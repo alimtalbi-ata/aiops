@@ -147,8 +147,8 @@ class LabRearmCompositionTests(unittest.TestCase):
                          'operational_decision': 'DENY', 'production_authorized': False,
                          'core_business_stages_qualified': False}
         self.args = dict(guard=self.guard, archive=self.archive, core_port=18001,
-                         core_token='x'*64, twin_port=18002, evidence_port=18003,
-                         select_comparison=lambda binding, action: fixtures.AFTER)
+                         core_token='x'*64, twin_port=18002, evidence_port=18003)
+        self.archive.save_comparison(self.binding, self.f.action, fixtures.AFTER)
 
     def call(self, **overrides):
         from collector_archived_rearm import rearm_lab_measurement
@@ -169,6 +169,34 @@ class LabRearmCompositionTests(unittest.TestCase):
             for args in worker.call_args_list:
                 self.assertEqual(args.args, (18001, 'x'*64, self.binding['run_id']))
         self.assertEqual(self.f.state(), ((1, 'ARMED'), 'READY'))
+
+    def test_persisted_selection_restart_conflict_and_worker_binding(self):
+        from collector_admission_archive import AdmissionArchive
+        import test_collector_rearm_verify as fixtures
+        reopened = AdmissionArchive(self.archive.root)
+        self.assertEqual(reopened.select_comparison(self.binding, self.f.action), fixtures.AFTER)
+        with self.assertRaises(FileExistsError):
+            reopened.save_comparison(self.binding, self.f.action, 'RUN-00000000000000FF')
+        changed = deepcopy(self.f.action)
+        changed['completed_at'] = '2026-01-01T00:00:00Z'
+        with self.assertRaises(FenceRejected):
+            reopened.select_comparison(self.binding, changed)
+        self.assertEqual(reopened.select_comparison(self.binding, self.f.action), fixtures.AFTER)
+
+    def test_missing_selection_blocks_rearm_without_context(self):
+        from unittest.mock import patch
+        from authority_restore_guard_candidate import RestoreBlocked
+        path = self.archive.root / ('comparison-' + self.binding['receipt_sha256'] + '.json')
+        path.unlink()
+        with patch('e17_readback.read_worker_receipt', return_value=self.envelope) as worker, \
+             patch('lab_context.dynamic_context') as context:
+            with self.assertRaises(FileNotFoundError):
+                self.call()
+            self.assertEqual(self.f.state(), ((0, 'COMMITTED'), 'BUSY'))
+            with self.assertRaises(RestoreBlocked):
+                self.call()
+            worker.assert_called_once()
+            context.assert_not_called()
 
     def test_invalid_configuration_precedes_busy_and_read(self):
         from unittest.mock import patch

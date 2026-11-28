@@ -83,6 +83,61 @@ class AdmissionArchive:
         check_response(binding, record['response'])
         return record['response']
 
+    def _comparison_record(self, binding, action, comparison):
+        binding = checked_binding(binding)
+        response = self.load(binding)
+        require(type(action) is dict and identity(action.get('receipt_id'), r'ACT-[a-f0-9]{32}')
+                and action.get('classification') == 'SYNTHETIC_LAB_ACTION_RECEIPT'
+                and action.get('status') == 'SIMULATED'
+                and action.get('production_authorized') is False
+                and action.get('executed_on_host') is False
+                and action.get('operational_decision') == 'DENY'
+                and action['binding']['run_id'] == action['binding']['workflow_id'] == binding['run_id']
+                and action['binding']['incident_id'] == response['publication']['core']['run']['incident_id']
+                and identity(comparison, r'RUN-[A-F0-9]{16}') and comparison != binding['run_id'])
+        return {'binding': binding, 'action_receipt_id': action['receipt_id'],
+                'action_receipt_sha256': digest(action), 'comparison_run_id': comparison}
+
+    def _comparison_path(self, binding):
+        self._directory()
+        return self.root / ('comparison-' + binding['receipt_sha256'] + '.json')
+
+    def save_comparison(self, binding, action, comparison):
+        """Server-only selection after publishing the comparison; never an authority.
+
+        No overwrite or automatic retry. Verify still checks the persisted
+        Core/Evidence/Worker data under BUSY before any rearm.
+        """
+        record = self._comparison_record(binding, action, comparison)
+        path = self._comparison_path(record['binding'])
+        raw = canonical(record)
+        require(0 < len(raw) <= MAX_BYTES)
+        exclusive_file(path, raw)
+        fd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            st = os.fstat(fd)
+            require((st.st_dev, st.st_ino) == self._directory_identity)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        require(self.select_comparison(binding, action) == comparison)
+
+    def select_comparison(self, binding, action):
+        binding = checked_binding(binding)
+        path = self._comparison_path(binding)
+        expected = private_file(path)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, 'rb') as source:
+            st = os.fstat(source.fileno())
+            require((st.st_dev, st.st_ino) == expected and 0 < st.st_size <= MAX_BYTES)
+            raw = source.read(MAX_BYTES + 1)
+        require(0 < len(raw) <= MAX_BYTES and private_file(path) == expected)
+        self._directory()
+        record = json.loads(raw)
+        require(type(record) is dict and canonical(record) == raw
+                and record == self._comparison_record(binding, action, record['comparison_run_id']))
+        return record['comparison_run_id']
+
     def save_verified(self, binding, response, *, read_context):
         binding, response = checked_binding(binding), deepcopy(response)
         correlation = check_response(binding, response)

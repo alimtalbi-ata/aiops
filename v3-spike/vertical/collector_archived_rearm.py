@@ -94,10 +94,11 @@ def rearm_archived_measurement(authority, witness, admission, *, archive,
         read_context=guarded_context, read_action_receipt=read_action)
 
 def rearm_lab_measurement(admission, *, guard, archive, core_port, core_token,
-                          twin_port, evidence_port, select_comparison):
+                          twin_port, evidence_port):
     """Server-only entry point using active LAB factories and real read adapters.
 
-    The server supplies a private archive and trusted comparison selector.
+    The server supplies the same private archive used at admission.
+    The comparison is read only from its persisted selection record.
     Core/Worker use the internal bearer; legacy loopback Evidence/Twin remain
     isolated but are NOT authenticated or tenant-qualified. No HTTP route or
     automatic comparison discovery, publication, action, or retry.
@@ -112,7 +113,6 @@ def rearm_lab_measurement(admission, *, guard, archive, core_port, core_token,
     scope_key(guard['scope'])
     require(type(admission) is AdmissionIdentity and admission.scope == guard['scope']
             and type(archive) is AdmissionArchive and archive is guard['admission_archive']
-            and callable(select_comparison)
             and all(callable(guard[k]) for k in ('authority', 'witness', 'restore_permitted')))
     ports = (core_port, twin_port, evidence_port)
     require(all(type(p) is int and 1024 <= p <= 65535
@@ -132,7 +132,7 @@ def rearm_lab_measurement(admission, *, guard, archive, core_port, core_token,
     with guard['authority']() as authority, guard['witness']() as witness:
         result = rearm_archived_measurement(
             authority, witness, admission, archive=archive,
-            select_comparison=select_comparison, read_worker_receipt=worker,
+            select_comparison=archive.select_comparison, read_worker_receipt=worker,
             read_context=context, maintenance_permitted=permitted)
         require(permitted() is True)
         return result
