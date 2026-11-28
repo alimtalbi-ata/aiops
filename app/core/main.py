@@ -196,6 +196,11 @@ def _record_ingestion_policy_gate(c, rid, run, body):
                 or hashlib.sha256(json.dumps(document,sort_keys=True,separators=(',',':')).encode()).hexdigest()!=digest):
             raise HTTPException(422,'foreign or unverified ingestion evidence')
         hashes[eid] = digest
+    from shared.v3_measured_observations import project as project_observations, persist as persist_observations
+    try:
+        observation_rows = project_observations(rid,incident_id,evidence)
+    except ValueError:
+        raise HTTPException(422,'unverified measured observation')
     # No client-supplied state, confidence, Critic or approval. Policy itself
     # decides the limited simulation classification; the action gate is separate.
     request = {'mode':'DEMO','command':'OBSERVE','severity':severity,'confidence':0.0,
@@ -233,6 +238,10 @@ def _record_ingestion_policy_gate(c, rid, run, body):
         if (type(saved) is not dict or
                 json.dumps(saved,sort_keys=True,separators=(',',':')) != json.dumps(record,sort_keys=True,separators=(',',':'))):
             raise HTTPException(409,'synthetic Policy replay audit mismatch')
+        try:
+            persist_observations(c,observation_rows,replay=True)
+        except ValueError:
+            raise HTTPException(409,'measured observation replay mismatch')
         return {**record,'audit_id':aid}
     if c.execute("select 1 from aiops.api_audit where path=%s limit 1",('/api/runs/'+rid+'/gates',)).fetchone():
         raise HTTPException(409,'synthetic Policy orphan audit')
@@ -253,6 +262,10 @@ def _record_ingestion_policy_gate(c, rid, run, body):
               'policy_request':request,'policy_response':decision,
               'hitl_approval_verified':False,'production_authorized':False}
     record['record_sha256'] = hashlib.sha256(json.dumps(record,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+    try:
+        persist_observations(c,observation_rows,replay=False)
+    except ValueError:
+        raise HTTPException(409,'measured observation persistence mismatch')
     c.execute("insert into aiops.gates(gate_id,run_id,stage,state,required_evidence,evidence_ids,decision,reason) values(%s,%s,'POLICY',%s,%s,%s,%s,%s)",
               (gate_id,rid,decision['state'],json.dumps(['verified_synthetic_ingestion']),json.dumps(sorted(refs)),decision['decision'],decision['reason']))
     c.execute("insert into aiops.api_audit(audit_id,method,path,actor,request_id,status_code,payload) values(%s,'POST',%s,'internal-synthetic-policy',%s,200,%s)",
