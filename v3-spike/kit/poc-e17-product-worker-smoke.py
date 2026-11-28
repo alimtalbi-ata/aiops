@@ -25,7 +25,7 @@ execute=runpy.run_path(str(Path(__file__).with_name('poc-temporal-e17-smoke.py')
 TOKEN=os.environ["AIOPS_INTERNAL_TOKEN"]
 ACTIVITY_TOKEN=os.environ["V3_E17_ACTIVITY_TOKEN"]
 PORTS={
-    18110:("core",810,{"GET":r"/api/noc/runs/RUN-[A-F0-9]{16}(?:/e17-receipt)?","POST":r"/api/(?:incidents|runs)"}),
+    18110:("core",810,{"GET":r"/api/noc/runs/RUN-[A-F0-9]{16}(?:/e17-receipt)?","POST":r"/api/(?:incidents|runs|runs/RUN-[A-F0-9]{16}/gates)"}),
     18111:("twin",811,{"GET":r"/api/twin/(?:graph|impact/NODE-CI-ROOT)"}),
     18112:("evidence",812,{"GET":r"/api/evidence\?run_id=RUN-[A-F0-9]{16}&limit=20","POST":r"/api/evidence"}),
     18113:("policy",813,{"POST":r"/api/policy/check"}),
