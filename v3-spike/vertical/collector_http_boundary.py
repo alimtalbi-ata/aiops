@@ -29,7 +29,7 @@ def unique_object(pairs):
     return result
 
 
-def dispatch(handler, *, scope, authority, witness, restore_permitted, graph_reader, publish_records, read_context):
+def dispatch(handler, *, scope, authority, witness, restore_permitted, graph_reader, publish_records, read_context, admission_archive=None):
     """Return True if handled. Never fall back on any admission error."""
     if handler.path in DELEGATE:
         return False
@@ -55,7 +55,7 @@ def dispatch(handler, *, scope, authority, witness, restore_permitted, graph_rea
             args = dict(scope=scope, authorization=auth[0], generation=body['generation'])
             if handler.path == ADMIT:
                 result = publish_guarded(db, guard_db, **args, rows=body['rows'], graph=graph_reader(), publish_records=publish_records,
-                                 read_context=read_context)
+                                 read_context=read_context, admission_archive=admission_archive)
             else:
                 result = lookup_guarded(db, guard_db, **args, episode=body['episode'], batch=body['batch'])
         handler.reply(200, json.dumps(result, allow_nan=False).encode())

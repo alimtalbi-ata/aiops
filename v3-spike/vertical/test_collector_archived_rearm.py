@@ -138,7 +138,8 @@ class LabRearmCompositionTests(unittest.TestCase):
         self.permitted = True
         self.guard = {'scope': identity.scope, 'authority': lambda: nullcontext(self.f.a),
                       'witness': lambda: nullcontext(self.f.w),
-                      'restore_permitted': lambda: self.permitted}
+                      'restore_permitted': lambda: self.permitted,
+                      'admission_archive': self.archive}
         self.envelope = {'classification': 'V3_E17_WORKER_RECEIPT_READBACK',
                          'run_id': fixtures.RUN, 'action_receipt': self.f.action,
                          'action_receipt_sha256': digest(self.f.action),

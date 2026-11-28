@@ -108,10 +108,11 @@ def rearm_lab_measurement(admission, *, guard, archive, core_port, core_token,
     from lab_context import dynamic_context
 
     require(type(guard) is dict and set(guard) == {
-        'scope', 'authority', 'witness', 'restore_permitted'})
+        'scope', 'authority', 'witness', 'restore_permitted', 'admission_archive'})
     scope_key(guard['scope'])
     require(type(admission) is AdmissionIdentity and admission.scope == guard['scope']
-            and type(archive) is AdmissionArchive and callable(select_comparison)
+            and type(archive) is AdmissionArchive and archive is guard['admission_archive']
+            and callable(select_comparison)
             and all(callable(guard[k]) for k in ('authority', 'witness', 'restore_permitted')))
     ports = (core_port, twin_port, evidence_port)
     require(all(type(p) is int and 1024 <= p <= 65535

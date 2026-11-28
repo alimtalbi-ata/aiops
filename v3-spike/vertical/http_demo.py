@@ -511,9 +511,11 @@ def server(port=0, core_config=None, context_config=None, policy_port=None, matt
     guarded_config = None
     if collector_guard is not None:
         from collector_admission_fence import scope_key
+        from collector_admission_archive import AdmissionArchive
         from continuous_collector import ROOT, port as lab_port
         if (container_lab or type(collector_guard) is not dict
-                or set(collector_guard) != {'scope', 'authority', 'witness', 'restore_permitted'}
+                or set(collector_guard) != {'scope', 'authority', 'witness', 'restore_permitted', 'admission_archive'}
+                or type(collector_guard['admission_archive']) is not AdmissionArchive
                 or not all(callable(collector_guard[k]) for k in ('authority', 'witness', 'restore_permitted'))
                 or core_config is None or context_config is None):
             raise ValueError('explicit isolated collector configuration required')

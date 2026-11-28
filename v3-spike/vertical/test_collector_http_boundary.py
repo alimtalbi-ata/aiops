@@ -165,13 +165,19 @@ class GammaGuardedIntegrationTests(unittest.TestCase):
             windows = [{'at': (now - timedelta(seconds=age)).strftime('%Y-%m-%dT%H:%M:%SZ'),
                         'median': value, 'samples': [value] * 5} for age, value in ((10, 10), (2, 100))]
             rows = batch(*windows)
+            from collector_admission_archive import AdmissionArchive
+            archive_root = Path(tmp).resolve() / 'archive'
+            archive_root.mkdir(mode=0o700)
+            archive = AdmissionArchive(archive_root)
             config = {'scope': scope,
                       'authority': lambda: closing(sqlite3.connect(authority_path)),
                       'witness': lambda: closing(sqlite3.connect(witness_path)),
-                      'restore_permitted': lambda: True}
+                      'restore_permitted': lambda: True, 'admission_archive': archive}
             core = (18101, 'x' * 32, 'RUN-CI-CONTEXT')
             context = (18102, 18103, 'NODE-CI-ROOT', 'INC-CI-CONTEXT')
-            for invalid in ({**config, 'witness': None}, {**config, 'scope': ('synthetic-demo', 'NODE-CI-OTHER', 'COLLECTOR-one')}):
+            for invalid in ({**config, 'admission_archive': None},
+                            {k:v for k,v in config.items() if k != 'admission_archive'},
+                            {**config, 'witness': None}, {**config, 'scope': ('synthetic-demo', 'NODE-CI-OTHER', 'COLLECTOR-one')}):
                 with self.assertRaises(ValueError):
                     gamma_server(core_config=core, context_config=context, collector_guard=invalid)
             with self.assertRaises(ValueError):
@@ -202,13 +208,20 @@ class GammaGuardedIntegrationTests(unittest.TestCase):
                         self.assertEqual(status, 200)
                         run_id = result['publication']['core']['run']['run_id']
                         publisher.assert_called_once_with(rows, core[0], core[1], context[1])
-                        reader.assert_called_once_with(core[0], core[1], run_id, context[0], context[1], context[2], include_signals=True)
+                        self.assertEqual(reader.call_count, 2)
+                        for args in reader.call_args_list:
+                            self.assertEqual(args.args, (core[0], core[1], run_id, context[0], context[1], context[2]))
+                            self.assertEqual(args.kwargs, {'include_signals': True})
+                        binding = {'scope': list(scope), 'generation': 0, 'episode': rows[0]['id'][:32],
+                                   'batch': digest(ingest(rows)['incidents'][0]), 'run_id': run_id,
+                                   'receipt_sha256': digest(result)}
+                        self.assertEqual(archive.load(binding), result)
                         graph_get.assert_called_once_with(context[0], '/api/twin/graph')
                         self.assertEqual(call(ADMIT, data)[0], 403)
                         query = {'generation': 0, 'episode': rows[0]['id'][:32], 'batch': digest(ingest(rows)['incidents'][0])}
                         self.assertEqual(call(RECEIPT, query), (200, {'state': 'COMMITTED', 'run_id': run_id, 'receipt_sha256': digest(result)}))
                         self.assertEqual(publisher.call_count, 1)
-                        self.assertEqual(reader.call_count, 1)
+                        self.assertEqual(reader.call_count, 2)
                     finally:
                         gamma.shutdown()
                         thread.join()
@@ -249,6 +262,29 @@ class LabCollectorConfigurationTests(unittest.TestCase):
                 self.assertTrue(restarted['restore_permitted']())
             self.assertEqual((control / 'collector.token').stat().st_mode & 0o077, 0)
             self.assertNotEqual(authority_dir, witness_dir)
+
+    def test_missing_archive_refuses_activation_and_replacement_invalidates_guard(self):
+        from collector_lab_config import provision_new, activation
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            provision_new(root)
+            directory = root / 'collector-control' / 'admission-archive'
+            moved = directory.with_name('archive-moved')
+            directory.rename(moved)
+            with self.assertRaises((OSError, ValueError)):
+                with activation(root):
+                    self.fail('missing archive activated')
+            self.assertFalse(directory.exists())
+            moved.rename(directory)
+            with activation(root) as config:
+                self.assertTrue(config['restore_permitted']())
+                directory.rename(moved)
+                directory.mkdir(mode=0o700)
+                self.assertFalse(config['restore_permitted']())
+                with self.assertRaises(ValueError):
+                    with config['authority']():
+                        self.fail('replaced archive permitted')
+            self.assertEqual(list(directory.iterdir()), [])
 
     def test_missing_or_untrusted_database_never_recreated(self):
         from collector_lab_config import provision_new, activation, paths
