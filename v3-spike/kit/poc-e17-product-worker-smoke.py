@@ -60,9 +60,27 @@ class Relay(Handler):
                 if not hmac.compare_digest(auth or "","Bearer "+TOKEN):
                     raise ValueError("internal token required")
                 headers["Authorization"]=auth
+            body=self.body() if method=="POST" else None
+            if host=="core" and method=="POST" and self.path.endswith("/gates"):
+                # Never turn the isolated relay into a generic legacy gate writer.
+                from core_read import read_run
+                rid=self.path.split("/")[3]
+                canonical=read_run(self.server.server_port,TOKEN,rid)["run"]
+                payload=json.loads(body)
+                if (canonical["mode"]!="DEMO"
+                        or not re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}",canonical["incident_id"])
+                        or type(payload) is not dict or set(payload)!={"stage","evidence_ids"}
+                        or payload["stage"]!="POLICY"
+                        or type(payload["evidence_ids"]) is not list
+                        or not 1<=len(payload["evidence_ids"])<=20
+                        or not all(isinstance(e,str) and re.fullmatch(r"EVD-[A-F0-9]{16}",e)
+                                   for e in payload["evidence_ids"])
+                        or len(set(payload["evidence_ids"]))!=len(payload["evidence_ids"])):
+                    raise ValueError("unverified synthetic Policy relay")
+                body=json.dumps(payload,allow_nan=False).encode("utf-8")
             conn=http.client.HTTPConnection(host,port,timeout=5)
             try:
-                conn.request(method,self.path,body=self.body() if method=="POST" else None,headers=headers)
+                conn.request(method,self.path,body=body,headers=headers)
                 response=conn.getresponse()
                 raw=response.read(65537)
                 if len(raw)>65536 or 300<=response.status<400:
