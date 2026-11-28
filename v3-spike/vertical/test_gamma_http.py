@@ -177,6 +177,8 @@ class GammaHttpTests(unittest.TestCase):
                             page.locator("#load-dynamic-context").click()
                             expect(page.locator("#context-result")).to_contain_text("Verified dynamic lab binding")
                             expect(page.locator("#context-result")).to_contain_text("Critic evidence: SUPPORTED")
+                            expect(page.locator("#overview-twin-levels")).to_contain_text("Depth 0")
+                            expect(page.locator("#overview-twin-levels")).to_contain_text("NODE-CI-ROOT")
                             self.assertEqual(read.call_args.args[2],run_id)
                         # Tamper only the browser response: duplicate one citation, omit the other.
                         def duplicate_citation(route):
@@ -202,7 +204,13 @@ class GammaHttpTests(unittest.TestCase):
                                       "run_id":run_id,"incident_id":incident_id,
                                       "production_authorized":False,"operational_decision":"DENY",
                                       "observed_outage_established":False,"causality_established":False,
-                                      "potential_exposure":{},"reported_user_ids":[],"timeline":[],
+                                      "potential_exposure":{},"reported_user_ids":[],
+                                      "root":"NODE-CI-ROOT",
+                                      "timeline":[{"source":"metric:fixture","event_id":"EV2","resource":"NODE-CI-ROOT",
+                                                   "evidence_id":"E2","payload_hash":"b"*64},
+                                                  {"source":"log:fixture","event_id":"EV1","resource":"NODE-CI-ROOT",
+                                                   "evidence_id":"E1","payload_hash":"a"*64,
+                                                   "occurred_at":"2026-01-01T10:00:00Z","message":"fixture incident"}],
                                       "document_references":[]}
                         search = {"run_id":run_id,"classification":"SYNTHETIC_HYBRID_RETRIEVAL_E9",
                                   "production_authorized":False,"operational_decision":"DENY",
@@ -212,6 +220,10 @@ class GammaHttpTests(unittest.TestCase):
                         page.route("**/api/v1/enterprise-search",lambda route: route.fulfill(json=search))
                         page.locator("#load-enterprise").click()
                         expect(page.locator("#enterprise-result")).to_contain_text(run_id)
+                        expect(page.locator("#timeline-state")).to_contain_text("2 scoped signals")
+                        expect(page.locator("#timeline-signals > li").first).to_contain_text("2026-01-01T10:00:00Z")
+                        expect(page.locator("#timeline-signals > li").last).to_contain_text("Time unspecified")
+                        expect(page.locator("#timeline-signals > li").first).to_contain_text("Evidence E1")
                         page.locator("#hybrid-search").click()
                         expect(page.locator("#hybrid-result")).to_contain_text("Synthetic references — not Evidence")
                         self.assertEqual(page.evaluate("window.__gammaSearchCalls"), 1)
@@ -233,6 +245,8 @@ class GammaHttpTests(unittest.TestCase):
                             await Promise.resolve();
                         }""", search)
                         expect(page.locator("#hybrid-result")).to_have_text("UNKNOWN / DENY — selection changed")
+                        expect(page.locator("#timeline-signals")).to_have_text("")
+                        expect(page.locator("#overview-twin-levels")).to_have_text("")
                         page.locator("#hybrid-search").click()
                         expect(page.locator("#hybrid-result")).to_have_text(
                             "UNKNOWN / DENY — verified Workbench context required")
