@@ -235,6 +235,11 @@ def prove_with_diagnostics(ctl, expected):
         phase = {1: 'source_before', 2: 'destination', 3: 'source_after'}.get(calls, 'unexpected_snapshot')
         announce(phase, 'START')
         result = bound_snapshot(query, expected)
+        if 'measured_receipt' in expected:
+            from poc_restore_measured_observations import verify
+            result['measured_observations'] = verify(query, expected['measured_receipt'])
+            from poc_restore_measured_impact import verify as verify_impact
+            result['measured_impact'] = verify_impact(query, expected['measured_receipt'],result['measured_observations'])
         metadata, parts = read_schema_parts(query)
         projections[phase] = (result, parts, metadata)
         if phase in ('destination', 'source_after'):
@@ -296,6 +301,7 @@ def main():
                            read('temporal-e17-product-worker-replay.json'),
                            read('temporal-e17-product-gamma.json'),
                            read('temporal-boundary-replay.json'))
+        expected['measured_receipt'] = read('multiasset-observed.json')
         announce('receipt_binding', 'PASS')
         receipt = prove_with_diagnostics(ctl, expected)
         receipt.update(classification='POC_ROOTLESS_POST_E17_PG_RESTORE_PROOF',

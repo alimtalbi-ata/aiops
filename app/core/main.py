@@ -159,7 +159,7 @@ def add_event(rid:str,x:Event,authorization:str|None=Header(default=None)):
         if existing: return {'run_id':rid,'sequence':seq,'version':nv,'idempotent':True}
         nv=row[0]+1
         c.execute('update aiops.runs set version=%s,overall_confidence=coalesce(%s,overall_confidence) where run_id=%s',(nv,x.confidence,rid)); set_stage(c,rid,x.stage,'PASS' if x.status=='PASS' else x.status); return {'run_id':rid,'sequence':seq,'version':nv,'idempotent':False}
-def _record_ingestion_policy_gate(c, rid, run, body):
+def _record_ingestion_policy_gate(c, rid, run, body, *, legacy_plan=False, legacy_repair_sha=None):
     """Server-evaluated, synthetic ingestion Policy only; never HITL approval."""
     mode, scenario, incident_id, synthetic, severity, source, payload = run
     if (mode != 'DEMO' or scenario != 'CI-INGEST' or synthetic is not True
@@ -196,6 +196,13 @@ def _record_ingestion_policy_gate(c, rid, run, body):
                 or hashlib.sha256(json.dumps(document,sort_keys=True,separators=(',',':')).encode()).hexdigest()!=digest):
             raise HTTPException(422,'foreign or unverified ingestion evidence')
         hashes[eid] = digest
+    from shared.v3_measured_observations import project as project_observations, persist as persist_observations
+    try:
+        observation_rows = project_observations(rid,incident_id,evidence)
+        from shared.v3_measured_impact import project as project_impact, persist as persist_impact
+        impact_rows = project_impact(rid,incident_id,observation_rows)
+    except ValueError:
+        raise HTTPException(422,'unverified measured observation')
     # No client-supplied state, confidence, Critic or approval. Policy itself
     # decides the limited simulation classification; the action gate is separate.
     request = {'mode':'DEMO','command':'OBSERVE','severity':severity,'confidence':0.0,
@@ -233,7 +240,20 @@ def _record_ingestion_policy_gate(c, rid, run, body):
         if (type(saved) is not dict or
                 json.dumps(saved,sort_keys=True,separators=(',',':')) != json.dumps(record,sort_keys=True,separators=(',',':'))):
             raise HTTPException(409,'synthetic Policy replay audit mismatch')
+        if legacy_plan:
+            from shared.v3_legacy_measurement_migration import plan
+            return plan(c,rid,observation_rows,impact_rows,record['record_sha256'])
+        if legacy_repair_sha is not None:
+            from shared.v3_legacy_measurement_migration import repair
+            return repair(c,rid,observation_rows,impact_rows,record['record_sha256'],legacy_repair_sha)
+        try:
+            persist_observations(c,observation_rows,replay=True)
+            persist_impact(c,rid,impact_rows,replay=True)
+        except ValueError:
+            raise HTTPException(409,'measured observation replay mismatch')
         return {**record,'audit_id':aid}
+    if legacy_plan or legacy_repair_sha is not None:
+        raise HTTPException(409,'existing verified Policy gate required for migration')
     if c.execute("select 1 from aiops.api_audit where path=%s limit 1",('/api/runs/'+rid+'/gates',)).fetchone():
         raise HTTPException(409,'synthetic Policy orphan audit')
     try:
@@ -253,6 +273,11 @@ def _record_ingestion_policy_gate(c, rid, run, body):
               'policy_request':request,'policy_response':decision,
               'hitl_approval_verified':False,'production_authorized':False}
     record['record_sha256'] = hashlib.sha256(json.dumps(record,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+    try:
+        persist_observations(c,observation_rows,replay=False)
+        persist_impact(c,rid,impact_rows,replay=False)
+    except ValueError:
+        raise HTTPException(409,'measured observation persistence mismatch')
     c.execute("insert into aiops.gates(gate_id,run_id,stage,state,required_evidence,evidence_ids,decision,reason) values(%s,%s,'POLICY',%s,%s,%s,%s,%s)",
               (gate_id,rid,decision['state'],json.dumps(['verified_synthetic_ingestion']),json.dumps(sorted(refs)),decision['decision'],decision['reason']))
     c.execute("insert into aiops.api_audit(audit_id,method,path,actor,request_id,status_code,payload) values(%s,'POST',%s,'internal-synthetic-policy',%s,200,%s)",

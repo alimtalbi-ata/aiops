@@ -128,5 +128,184 @@ class IngestionPolicyAudit(unittest.TestCase):
         self.assertEqual(self.snapshot(rid),saved)
 
 
+    def test_measured_observation_real_http_and_replay(self):
+        rid,iid,ev = self.create_run()
+        node = 'NODE-CI-ENT-OBS-'+uuid.uuid4().hex.upper()
+        # Only topology is a CI fixture. Observations must originate from real API calls.
+        with psycopg.connect(os.environ['DATABASE_URL']) as c:
+            c.execute("insert into aiops.twin_nodes(node_id,type,name) values(%s,'asset','CI measurement asset')",(node,))
+        def measurement(value):
+            doc = {'run_id':rid,'incident_id':iid,'resource':node,'signal':{
+                'event_id':uuid.uuid4().hex,'source':'metric:fixture',
+                'observation':{'metric':'latency_ms','phase':'incident','value':value},
+                'enterprise':{'asset_id':node,'occurred_at':'2026-11-28T17:00:00Z',
+                              'measurement':{'classification':'MEASURED_SYNTHETIC_LAB',
+                                  'method':'HTTP_MONOTONIC_MEDIAN_5','samples_ms':[119,120,121,122,123]}}}}
+            result = self.post(EVIDENCE+'/api/evidence',{'source':'v3-synthetic-ingestion',
+                'claim':'CI measured latency','confidence':0.0,
+                'provenance':{'synthetic':True,'run_id':rid},'payload':doc})
+            self.assertEqual(result['payload_hash'],digest(doc))
+            return result
+        def observations():
+            with psycopg.connect(os.environ['DATABASE_URL']) as c:
+                return c.execute("select observation_id,node_id,metric,value,unit,observed_at,known_at,status,evidence_id,payload from aiops.observations where payload->>'run_id'=%s order by observation_id",(rid,)).fetchall()
+        route=CORE+'/api/runs/'+rid+'/gates'
+        invalid=measurement(122)
+        self.post(route,{'stage':'POLICY','evidence_ids':[invalid['evidence_id']]},expected=422)
+        self.assertEqual(observations(),[])
+        self.assertEqual(self.snapshot(rid),([],[]))
+        measured=measurement(121)
+        body={'stage':'POLICY','evidence_ids':[measured['evidence_id']]}
+        receipt=self.post(route,body)
+        self.assertEqual(receipt['policy_response']['decision'],'SIMULATE')
+        saved=observations()
+        self.assertEqual(len(saved),1)
+        oid,asset,metric,value,unit,occurred,known,status,eid,payload=saved[0]
+        self.assertEqual((asset,metric,value,unit,status,eid),(node,'latency_ms',121,'ms','UNKNOWN',measured['evidence_id']))
+        self.assertEqual(occurred.timestamp(),__import__('datetime').datetime.fromisoformat('2026-11-28T17:00:00+00:00').timestamp())
+        self.assertEqual(payload['run_id'],rid)
+        self.assertEqual(payload['incident_id'],iid)
+        self.assertEqual(payload['evidence_sha256'],measured['payload_hash'])
+        self.assertIs(payload['production_authorized'],False)
+        gates_and_audits=self.snapshot(rid)
+        self.assertEqual(self.post(route,body),receipt)
+        self.assertEqual(observations(),saved)
+        self.assertEqual(self.snapshot(rid),gates_and_audits)
+        self.post(route,{'stage':'POLICY','evidence_ids':[ev['evidence_id']]},expected=409)
+        self.assertEqual(observations(),saved)
+        self.assertEqual(self.snapshot(rid),gates_and_audits)
+
+
+    def test_measured_impact_http_topology_and_atomic_replay(self):
+        rid,iid,_ = self.create_run()
+        suffix=uuid.uuid4().hex.upper()
+        asset='NODE-CI-ENT-ASSET-'+suffix
+        app='NODE-CI-ENT-APP-'+suffix
+        # Topology only; all observations, assessments and Policy rows come from APIs.
+        with psycopg.connect(os.environ['DATABASE_URL']) as c:
+            c.execute("insert into aiops.twin_nodes(node_id,type,name) values(%s,'asset','CI asset'),(%s,'application','CI application')",(asset,app))
+        def signal(phase,value,second):
+            doc={'run_id':rid,'incident_id':iid,'resource':asset,'signal':{
+                'event_id':uuid.uuid4().hex,'source':'metric:fixture',
+                'observation':{'metric':'latency_ms','phase':phase,'value':value},
+                'enterprise':{'asset_id':asset,'application_id':app,'occurred_at':f'2026-11-28T17:00:0{second}Z',
+                              'measurement':{'classification':'MEASURED_SYNTHETIC_LAB','method':'HTTP_MONOTONIC_MEDIAN_5','samples_ms':[value]*5}}}}
+            result=self.post(EVIDENCE+'/api/evidence',{'source':'v3-synthetic-ingestion','claim':'CI latency pair',
+                'confidence':0.0,'provenance':{'synthetic':True,'run_id':rid},'payload':doc})
+            self.assertEqual(result['payload_hash'],digest(doc))
+            return result
+        def state():
+            with psycopg.connect(os.environ['DATABASE_URL']) as c:
+                obs=c.execute("select to_jsonb(o) from aiops.observations o where payload->>'run_id'=%s order by observation_id",(rid,)).fetchall()
+                impacts=c.execute("select assessment_id,incident_id,service_id,impact_state,score,rationale,evidence_ids,created_at from aiops.impact_assessments where run_id=%s order by assessment_id",(rid,)).fetchall()
+            return obs,impacts,self.snapshot(rid)
+        b,i=signal('baseline',10,1),signal('incident',120,2)
+        refs={x['evidence_id']:x['payload_hash'] for x in (b,i)}
+        body={'stage':'POLICY','evidence_ids':sorted(refs)}
+        route=CORE+'/api/runs/'+rid+'/gates'
+        # Missing dependency: both observations already attempted in the transaction
+        # must roll back together with the assessment and gate/audit.
+        self.post(route,body,expected=409)
+        self.assertEqual(state(),([],[],([],[])))
+        with psycopg.connect(os.environ['DATABASE_URL']) as c:
+            c.execute("insert into aiops.twin_edges(edge_id,source_id,target_id,relation_type,confidence) values(%s,%s,%s,'depends_on',1)",('EDGE-CI-'+suffix,app,asset))
+        receipt=self.post(route,body)
+        self.assertEqual(receipt['policy_response']['decision'],'SIMULATE')
+        saved=state()
+        self.assertEqual(len(saved[0]),2)
+        self.assertEqual(len(saved[1]),1)
+        aid,incident,service,impact,score,rationale,eids,_=saved[1][0]
+        self.assertEqual((incident,service,impact,score,eids),(iid,app,'UNKNOWN',0,sorted(refs)))
+        reason=json.loads(rationale)
+        self.assertEqual(reason['evidence_sha256'],refs)
+        self.assertEqual(reason['score_semantics'],'NOT_EVALUATED')
+        self.assertTrue(reason['latency_regression_observed'])
+        self.assertFalse(reason['causality_established'])
+        self.assertFalse(reason['production_authorized'])
+        self.assertEqual(self.post(route,{'stage':'POLICY','evidence_ids':list(reversed(sorted(refs)))}),receipt)
+        self.assertEqual(state(),saved)
+        self.post(route,{'stage':'POLICY','evidence_ids':[b['evidence_id']]},expected=409)
+        self.assertEqual(state(),saved)
+
+        # Explicit upgrade scenario on this disposable CI run only. The original
+        # Evidence, gate and Policy audit remain intact; derived rows alone are removed.
+        import sys
+        from pathlib import Path
+        from unittest.mock import patch
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"app"))
+        from shared.v3_legacy_measurement_migration import inspect_run,repair_run
+        from core.main import _record_ingestion_policy_gate
+        def inventory():
+            with psycopg.connect(os.environ['DATABASE_URL']) as c:
+                c.execute("set transaction isolation level repeatable read read only")
+                return inspect_run(c,rid)
+        def migration_audit():
+            with psycopg.connect(os.environ['DATABASE_URL']) as c:
+                return c.execute("select audit_id,payload from aiops.api_audit where path=%s",
+                                 ('/internal/migrations/v3-measurement/'+rid,)).fetchall()
+        def evidence_snapshot():
+            with psycopg.connect(os.environ['DATABASE_URL']) as c:
+                return c.execute("select to_jsonb(e) from aiops.evidence e where provenance->>'run_id'=%s order by evidence_id",(rid,)).fetchall()
+        original_evidence=evidence_snapshot()
+        self.assertEqual(inventory()['result'],'NO_REPAIR_NEEDED')
+        self.assertEqual(migration_audit(),[])
+        with psycopg.connect(os.environ['DATABASE_URL']) as c:
+            c.execute("delete from aiops.impact_assessments where run_id=%s",(rid,))
+            c.execute("delete from aiops.observations where payload->>'run_id'=%s and payload->>'classification'='V3_MEASURED_LAB_OBSERVATION'",(rid,))
+        missing=state()
+        self.assertEqual(missing,([],[],saved[2]))
+        plan=inventory()
+        self.assertEqual((plan['missing_observations'],plan['missing_impacts']),(2,1))
+        self.assertEqual(plan['result'],'REVIEW_REQUIRED')
+        self.assertEqual(state(),missing)
+        self.post(route,body,expected=409)
+        # A stale review cannot mutate data. A forced failure after inserting
+        # projections must roll back to the savepoint even if caught by caller.
+        with patch('core.main.requests.post',side_effect=AssertionError('unexpected Policy invocation')):
+            with psycopg.connect(os.environ['DATABASE_URL']) as c:
+                c.execute("set transaction isolation level serializable")
+                with self.assertRaisesRegex(ValueError,'stale'):
+                    repair_run(c,rid,'0'*64)
+            with psycopg.connect(os.environ['DATABASE_URL']) as c:
+                c.execute("set transaction isolation level serializable")
+                with patch('shared.v3_legacy_measurement_migration.verify_impacts',side_effect=ValueError('forced rollback')):
+                    with self.assertRaisesRegex(ValueError,'forced rollback'):
+                        repair_run(c,rid,plan['plan_sha256'])
+            self.assertEqual(state(),missing)
+            self.assertEqual(migration_audit(),[])
+            with psycopg.connect(os.environ['DATABASE_URL']) as c:
+                c.execute("set transaction isolation level serializable")
+                result=repair_run(c,rid,plan['plan_sha256'])
+                self.assertFalse(result['committed'])
+                self.assertEqual((result['observations_inserted'],result['impacts_inserted']),(2,1))
+        repaired=state()
+        self.assertEqual(repaired[2],saved[2])
+        self.assertEqual(evidence_snapshot(),original_evidence)
+        self.assertEqual(len(repaired[0]),2)
+        self.assertEqual(len(repaired[1]),1)
+        def logical_observations(rows):
+            return [{k:v for k,v in row[0].items() if k!='known_at'} for row in rows]
+        self.assertEqual(logical_observations(repaired[0]),logical_observations(saved[0]))
+        self.assertEqual(repaired[1][0][:-1],saved[1][0][:-1])
+        self.assertEqual(inventory()['result'],'NO_REPAIR_NEEDED')
+        audit=migration_audit()
+        self.assertEqual(len(audit),1)
+        self.assertEqual(audit[0][0],result['audit_id'])
+        record=dict(audit[0][1])
+        sha=record.pop('record_sha256')
+        self.assertEqual(digest(record),sha)
+        self.assertEqual(record['reviewed_plan_sha256'],plan['plan_sha256'])
+        self.assertEqual(record['verified_gate_sha256'],receipt['record_sha256'])
+        self.assertEqual(record['verified_after_plan_sha256'],inventory()['plan_sha256'])
+        self.assertEqual(self.post(route,body),receipt)
+        self.assertEqual(state(),repaired)
+        with psycopg.connect(os.environ['DATABASE_URL']) as c:
+            c.execute("set transaction isolation level serializable")
+            with self.assertRaisesRegex(ValueError,'stale'):
+                repair_run(c,rid,plan['plan_sha256'])
+        self.assertEqual(migration_audit(),audit)
+        self.assertEqual(state(),repaired)
+
+
 if __name__ == '__main__':
     unittest.main()
