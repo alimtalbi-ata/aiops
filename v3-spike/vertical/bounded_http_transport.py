@@ -50,6 +50,14 @@ def post_ingestion_policy(port, token, run_id, evidence_ids, *, timeout=5, limit
                          timeout=timeout, limit=limit)
 
 
+def get_ingestion_evidence(port,run_id,*,timeout=5,limit=65536):
+    """Fixed read-only legacy Evidence route for one canonical synthetic run."""
+    if not isinstance(run_id,str) or not re.fullmatch(r"RUN-[A-F0-9]{16}",run_id):
+        raise ValueError("invalid synthetic Evidence scope")
+    return _request_json(port,None,"/api/evidence?run_id="+run_id+"&limit=20",
+                         method="GET",body=None,timeout=timeout,limit=limit,legacy_evidence=True)
+
+
 def post_legacy_evidence_json(port, body, *, timeout=5, limit=65536):
     """Existing unauthenticated synthetic Evidence route, never a Core bypass."""
     if type(body) is not dict:
@@ -65,7 +73,10 @@ def _request_json(port, token, path, *, method, body, timeout, limit, legacy_evi
     if type(port) is not int or not 1024 <= port <= 65535 or port in {7770, 7777, 7790}:
         raise ValueError("invalid isolated lab port")
     if legacy_evidence:
-        if token is not None or method != "POST" or path != "/api/evidence" or body is None:
+        allowed_post=method=="POST" and path=="/api/evidence" and body is not None
+        allowed_get=(method=="GET" and body is None and isinstance(path,str)
+                     and re.fullmatch(r"/api/evidence\?run_id=RUN-[A-F0-9]{16}&limit=20",path))
+        if token is not None or not (allowed_post or allowed_get):
             raise ValueError("invalid legacy Evidence transport")
     elif not isinstance(token, str) or not 32 <= len(token) <= 256 or any(not 33 <= ord(c) <= 126 for c in token):
         raise ValueError("invalid internal token")

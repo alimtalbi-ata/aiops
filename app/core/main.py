@@ -234,6 +234,8 @@ def _record_ingestion_policy_gate(c, rid, run, body):
                 json.dumps(saved,sort_keys=True,separators=(',',':')) != json.dumps(record,sort_keys=True,separators=(',',':'))):
             raise HTTPException(409,'synthetic Policy replay audit mismatch')
         return {**record,'audit_id':aid}
+    if c.execute("select 1 from aiops.api_audit where path=%s limit 1",('/api/runs/'+rid+'/gates',)).fetchone():
+        raise HTTPException(409,'synthetic Policy orphan audit')
     try:
         response = requests.post(POLICY+'/api/policy/check',json=request,timeout=5,allow_redirects=False)
         if response.status_code != 200 or len(response.content)>16384:

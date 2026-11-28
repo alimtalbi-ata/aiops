@@ -30,11 +30,51 @@ def create_run(records,port,token):
 
 def create_and_persist(records,core_port,token,evidence_port):
     from ingestion_store import persist
+    # Match the existing Policy and dynamic context bound before any writes.
+    checked=ingest(records)
+    if len(checked["incidents"])!=1 or not 1<=len(checked["incidents"][0]["evidence"])<=20:
+        raise ValueError("One bounded correlated incident required")
     result=create_run(records,core_port,token)
     run=result["core"]["run"]
     stored=persist(records,evidence_port,run["run_id"],core_config=(core_port,token))
     result["stored_evidence"]=stored["stored_evidence"]
+    observed=read_ingestion_evidence(evidence_port,run,result["correlation"]["incidents"][0],result["stored_evidence"])
+    record_ingestion_policy(core_port,token,run,result["stored_evidence"],observed)
+    # Keep the existing publication receipt shape stable for collector archives.
     return result
+
+
+def read_ingestion_evidence(port,run,incident,refs):
+    """Independently read the bounded legacy LAB Evidence corpus; no tenant ACL claim."""
+    from bounded_http_transport import get_ingestion_evidence
+    from evidence_retrieval import index_references
+    rid,iid=run["run_id"],run["incident_id"]
+    expected=index_references(refs)
+    documents={event["event_id"]:{"run_id":rid,"incident_id":iid,"signal":event,
+                                  "correlation_id":incident["id"],"resource":incident["resource"]}
+               for event in incident["evidence"]}
+    snapshot=get_ingestion_evidence(port,rid)
+    rows=snapshot.get("items")
+    if type(rows) is not list or not 1<=len(rows)==len(documents)==len(expected)<=20:
+        raise ValueError("Evidence readback count mismatch")
+    indexed=index_references(rows)
+    if indexed!=expected:
+        raise ValueError("Evidence readback reference mismatch")
+    seen=set()
+    for row in rows:
+        doc,prov=row.get("payload"),row.get("provenance")
+        if (row.get("source")!="v3-synthetic-ingestion" or type(prov) is not dict
+                or prov.get("run_id")!=rid or prov.get("synthetic") is not True or type(doc) is not dict
+                or type(doc.get("signal")) is not dict):
+            raise ValueError("Evidence readback scope mismatch")
+        event_id=doc["signal"].get("event_id")
+        if (not isinstance(event_id,str) or event_id in seen or doc!=documents.get(event_id)
+                or hashlib.sha256(json.dumps(doc,sort_keys=True,separators=(",",":")).encode()).hexdigest()!=row["payload_hash"]):
+            raise ValueError("Evidence readback content mismatch")
+        seen.add(event_id)
+    if seen!=set(documents):
+        raise ValueError("Evidence readback incomplete")
+    return list(indexed.values())
 
 
 def record_ingestion_policy(port, token, run, refs, observed_refs):
