@@ -1,0 +1,73 @@
+import contextlib
+import importlib.util
+import io
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+spec = importlib.util.spec_from_file_location('stage', Path(__file__).with_name('stage-e17-target.py'))
+stage = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(stage)
+
+# Synthetic digest, only to exercise stage's format check.
+REF = '127.0.0.1:15080/aiops-v3/worker@sha256:' + 'a' * 64
+PROBE = """
+import importlib
+from pathlib import Path
+import sys
+root = Path(sys.argv[1]).resolve(strict=True)
+sys.path.insert(0, str(root))
+for name in sys.argv[2:]:
+    module = importlib.import_module(name)
+    if Path(module.__file__).resolve(strict=True) != root / (name + '.py'):
+        raise SystemExit('unexpected module origin: ' + name)
+"""
+
+class SupportIsolation(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.src, self.out = self.root / 'src', self.root / 'out'
+        for path in (self.src / 'kit', self.src / 'vertical'):
+            path.mkdir(parents=True)
+        for name in stage.KIT:
+            (self.src / 'kit' / name).write_text('# fixture\n')
+        for name in stage.VERTICAL:
+            (self.src / 'vertical' / (name + '.py')).write_text('# fixture\n')
+        self.entry = self.src / 'vertical' / 'collector_archived_rearm.py'
+        self.entry.write_text('from e17_readback import marker\n')
+        (self.src / 'vertical' / 'e17_readback.py').write_text('marker = 1\n')
+
+    def build(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            stage.stage(self.src, self.out, REF)
+
+    def probe(self, *names):
+        return subprocess.run([sys.executable, '-I', '-S', '-B', '-c', PROBE,
+                               str(self.out / 'vertical'), *names],
+                              cwd=self.root, capture_output=True, text=True, timeout=10)
+
+    def test_import_only_staged_modules(self):
+        self.build()
+        result = self.probe('collector_archived_rearm', 'e17_readback')
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_missing_staged_dependency_cannot_use_source_checkout(self):
+        self.build()
+        (self.out / 'vertical' / 'e17_readback.py').unlink()
+        result = self.probe('collector_archived_rearm')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('ModuleNotFoundError', result.stderr)
+
+    def test_dynamic_import_requires_runtime_gate(self):
+        self.entry.write_text("import importlib\nimportlib.import_module('missing_dynamic_dependency')\n")
+        self.build()  # static AST gate does not resolve dynamic module names
+        result = self.probe('collector_archived_rearm')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('missing_dynamic_dependency', result.stderr)
+
+if __name__ == '__main__':
+    unittest.main()
