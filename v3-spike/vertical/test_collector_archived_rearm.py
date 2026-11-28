@@ -183,6 +183,38 @@ class LabRearmCompositionTests(unittest.TestCase):
             reopened.select_comparison(self.binding, changed)
         self.assertEqual(reopened.select_comparison(self.binding, self.f.action), fixtures.AFTER)
 
+    def test_failed_comparison_sync_requires_both_syncs_on_read(self):
+        import os
+        import stat
+        from unittest.mock import patch
+        import test_collector_rearm_verify as fixtures
+        from collector_admission_archive import AdmissionArchive
+        path = self.archive.root / ('comparison-' + self.binding['receipt_sha256'] + '.json')
+        real_sync = os.fsync
+        for kind in ('file', 'directory'):
+            with self.subTest(kind=kind):
+                path.unlink()
+                def fail(fd):
+                    actual = 'directory' if stat.S_ISDIR(os.fstat(fd).st_mode) else 'file'
+                    if actual == kind:
+                        raise OSError('injected comparison sync failure')
+                    real_sync(fd)
+                with patch('collector_admission_archive.os.fsync', side_effect=fail):
+                    with self.assertRaises(OSError):
+                        self.archive.save_comparison(self.binding, self.f.action, fixtures.AFTER)
+                    original = path.read_bytes()
+                    reopened = AdmissionArchive(self.archive.root)
+                    with self.assertRaises(OSError):
+                        reopened.select_comparison(self.binding, self.f.action)
+                calls = []
+                def trace(fd):
+                    calls.append('directory' if stat.S_ISDIR(os.fstat(fd).st_mode) else 'file')
+                    real_sync(fd)
+                with patch('collector_admission_archive.os.fsync', side_effect=trace):
+                    self.assertEqual(reopened.select_comparison(self.binding, self.f.action), fixtures.AFTER)
+                self.assertEqual(calls, ['file', 'directory'])
+                self.assertEqual(path.read_bytes(), original)
+
     def test_missing_selection_blocks_rearm_without_context(self):
         from unittest.mock import patch
         from authority_restore_guard_candidate import RestoreBlocked

@@ -113,6 +113,27 @@ class AdmissionArchive:
         raw = canonical(record)
         require(0 < len(raw) <= MAX_BYTES)
         exclusive_file(path, raw)
+        require(self.select_comparison(binding, action) == comparison)
+
+    def select_comparison(self, binding, action):
+        binding = checked_binding(binding)
+        path = self._comparison_path(binding)
+        expected = private_file(path)
+        # A previous exclusive write can leave a complete but unsynced file.
+        # Validate its exact bytes before syncing, never rewrite or replace it.
+        fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, 'r+b') as source:
+            st = os.fstat(source.fileno())
+            require((st.st_dev, st.st_ino) == expected and 0 < st.st_size <= MAX_BYTES)
+            raw = source.read(MAX_BYTES + 1)
+            require(0 < len(raw) <= MAX_BYTES and private_file(path) == expected)
+            self._directory()
+            record = json.loads(raw)
+            require(type(record) is dict and canonical(record) == raw
+                    and record == self._comparison_record(binding, action, record['comparison_run_id']))
+            os.fsync(source.fileno())
+            source.seek(0)
+            require(source.read(MAX_BYTES + 1) == raw and private_file(path) == expected)
         fd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
             st = os.fstat(fd)
@@ -120,22 +141,8 @@ class AdmissionArchive:
             os.fsync(fd)
         finally:
             os.close(fd)
-        require(self.select_comparison(binding, action) == comparison)
-
-    def select_comparison(self, binding, action):
-        binding = checked_binding(binding)
-        path = self._comparison_path(binding)
-        expected = private_file(path)
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        with os.fdopen(fd, 'rb') as source:
-            st = os.fstat(source.fileno())
-            require((st.st_dev, st.st_ino) == expected and 0 < st.st_size <= MAX_BYTES)
-            raw = source.read(MAX_BYTES + 1)
-        require(0 < len(raw) <= MAX_BYTES and private_file(path) == expected)
         self._directory()
-        record = json.loads(raw)
-        require(type(record) is dict and canonical(record) == raw
-                and record == self._comparison_record(binding, action, record['comparison_run_id']))
+        require(private_file(path) == expected)
         return record['comparison_run_id']
 
     def save_verified(self, binding, response, *, read_context):
