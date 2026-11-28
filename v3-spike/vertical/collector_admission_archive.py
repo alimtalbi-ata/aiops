@@ -143,6 +143,13 @@ class AdmissionArchive:
             os.close(fd)
         self._directory()
         require(private_file(path) == expected)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, 'rb') as source:
+            st = os.fstat(source.fileno())
+            require((st.st_dev, st.st_ino) == expected
+                    and source.read(MAX_BYTES + 1) == raw)
+        self._directory()
+        require(private_file(path) == expected)
         return record['comparison_run_id']
 
     def save_verified(self, binding, response, *, read_context):

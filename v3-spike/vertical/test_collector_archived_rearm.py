@@ -215,6 +215,54 @@ class LabRearmCompositionTests(unittest.TestCase):
                 self.assertEqual(calls, ['file', 'directory'])
                 self.assertEqual(path.read_bytes(), original)
 
+    def test_selection_rewritten_during_directory_sync_is_refused(self):
+        import json
+        import os
+        import stat
+        from unittest.mock import patch
+        from collector_admission_archive import canonical
+        path = self.archive.root / ('comparison-' + self.binding['receipt_sha256'] + '.json')
+        raw = path.read_bytes()
+        record = json.loads(raw)
+        record['comparison_run_id'] = 'RUN-00000000000000FF'
+        real_sync = os.fsync
+
+        def mutate(fd):
+            if stat.S_ISDIR(os.fstat(fd).st_mode):
+                path.write_bytes(canonical(record))
+            real_sync(fd)
+
+        with patch('collector_admission_archive.os.fsync', side_effect=mutate):
+            with self.assertRaises(FenceRejected):
+                self.archive.select_comparison(self.binding, self.f.action)
+        path.write_bytes(raw)
+
+    def test_selection_changed_under_busy_blocks_rearm(self):
+        import json
+        from unittest.mock import patch
+        from authority_restore_guard_candidate import RestoreBlocked
+        from collector_admission_archive import canonical
+        path = self.archive.root / ('comparison-' + self.binding['receipt_sha256'] + '.json')
+        calls = []
+        def worker(*args):
+            self.assertEqual(self.f.state(), ((0, 'COMMITTED'), 'BUSY'))
+            calls.append(args)
+            if len(calls) == 2:
+                record = json.loads(path.read_bytes())
+                record['comparison_run_id'] = 'RUN-00000000000000FF'
+                path.write_bytes(canonical(record))
+            return self.envelope
+        def context(core_port, token, rid, twin_port, evidence_port, node, *, include_signals):
+            return deepcopy(self.f.contexts[rid])
+        with patch('lab_context.dynamic_context', side_effect=context), \
+             patch('e17_readback.read_worker_receipt', side_effect=worker):
+            with self.assertRaises(FenceRejected):
+                self.call()
+            self.assertEqual(self.f.state(), ((0, 'COMMITTED'), 'BUSY'))
+            with self.assertRaises(RestoreBlocked):
+                self.call()
+        self.assertEqual(len(calls), 2)
+
     def test_missing_selection_blocks_rearm_without_context(self):
         from unittest.mock import patch
         from authority_restore_guard_candidate import RestoreBlocked

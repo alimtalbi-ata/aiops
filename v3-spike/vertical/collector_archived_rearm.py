@@ -54,19 +54,21 @@ def archived_readers(archive, *, select_comparison, read_worker_receipt, mainten
         comparison = select_comparison(deepcopy(binding), deepcopy(envelope['action_receipt']))
         require(identity(comparison, r'RUN-[A-F0-9]{16}') and comparison != binding['run_id']
                 and maintenance_permitted() is True)
-        state = (binding, deepcopy(response), envelope)
+        state = (binding, deepcopy(response), envelope, comparison)
         return {'admission_response': response, 'comparison_run_id': comparison,
                 'action_receipt_id': envelope['action_receipt']['receipt_id'],
                 'action_receipt_sha256': envelope['action_receipt_sha256']}
 
     def read_action(receipt_id):
         require(state is not None and maintenance_permitted() is True)
-        binding, original, expected = state
+        binding, original, expected, comparison = state
         require(receipt_id == expected['action_receipt']['receipt_id'])
         # Re-read both persisted sources; a changed Worker envelope or replaced
         # admission archive must never turn an earlier result into authority.
         current = worker_action(read_worker_receipt, binding['run_id'])
         require(current == expected and archive.load(binding) == original
+                and maintenance_permitted() is True)
+        require(select_comparison(deepcopy(binding), deepcopy(current['action_receipt'])) == comparison
                 and maintenance_permitted() is True)
         return deepcopy(current['action_receipt'])
 
