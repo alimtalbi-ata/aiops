@@ -81,6 +81,20 @@ class GammaHttpTests(unittest.TestCase):
                             expect(page.locator("#dynamic-result")).to_contain_text(run_id)
                             self.assertEqual(create.call_args.args[0][0]["resource"],"NODE-CI-ROOT")
                             self.assertEqual(create.call_args.args[0][1]["observation"]["value"],160)
+                        # Ingestion enables inspection, not historical retrieval.
+                        page.evaluate("""() => {
+                            window.__gammaSearchCalls = 0;
+                            const original = window.fetch.bind(window);
+                            window.fetch = (url, options) => {
+                                if (url === "/api/v1/enterprise-search") window.__gammaSearchCalls++;
+                                return original(url, options);
+                            };
+                        }""")
+                        page.locator("#hybrid-query").fill("synthetic latency")
+                        page.locator("#hybrid-search").click()
+                        expect(page.locator("#hybrid-result")).to_have_text(
+                            "UNKNOWN / DENY — verified Workbench context required")
+                        self.assertEqual(page.evaluate("window.__gammaSearchCalls"), 0)
                         with patch("http_demo.dynamic_context",return_value=(core,details)) as read:
                             page.locator("#load-dynamic-context").click()
                             expect(page.locator("#context-result")).to_contain_text("Verified dynamic lab binding")
@@ -105,7 +119,45 @@ class GammaHttpTests(unittest.TestCase):
                         with patch("http_demo.dynamic_context",return_value=({**core,"run":{**core["run"],"run_id":"RUN-"+"B"*16}},dict(details,run_id="RUN-"+"B"*16))):
                             page.locator("#load-dynamic-context").click()
                             expect(page.locator("#context-result")).to_contain_text("UNKNOWN / DENY")
+                        # A verified Workbench read permits historical retrieval for this run only.
+                        enterprise = {"classification":"SYNTHETIC_ENTERPRISE_CONTEXT_E1",
+                                      "run_id":run_id,"incident_id":incident_id,
+                                      "production_authorized":False,"operational_decision":"DENY",
+                                      "observed_outage_established":False,"causality_established":False,
+                                      "potential_exposure":{},"reported_user_ids":[],"timeline":[],
+                                      "document_references":[]}
+                        search = {"run_id":run_id,"classification":"SYNTHETIC_HYBRID_RETRIEVAL_E9",
+                                  "production_authorized":False,"operational_decision":"DENY",
+                                  "llm_inference_performed":False,"citations":[],
+                                  "logical_tick":0,"method":"fixture","state":"EMPTY","candidate_count":0}
+                        page.route("**/api/v1/enterprise-context?*",lambda route: route.fulfill(json=enterprise))
+                        page.route("**/api/v1/enterprise-search",lambda route: route.fulfill(json=search))
+                        page.locator("#load-enterprise").click()
+                        expect(page.locator("#enterprise-result")).to_contain_text(run_id)
+                        page.locator("#hybrid-search").click()
+                        expect(page.locator("#hybrid-result")).to_contain_text("Synthetic references — not Evidence")
+                        self.assertEqual(page.evaluate("window.__gammaSearchCalls"), 1)
+                        # Hold a second response until after clearing the run.
+                        page.evaluate("""() => {
+                            const original = window.fetch.bind(window);
+                            window.fetch = (url, options) => {
+                                if (url === "/api/v1/enterprise-search")
+                                    return new Promise(resolve => { window.__gammaRelease = resolve; });
+                                return original(url, options);
+                            };
+                        }""")
+                        page.locator("#hybrid-search").click()
+                        self.assertTrue(page.evaluate("typeof window.__gammaRelease === 'function'"))
                         page.locator("#clear").click()
+                        page.evaluate("""async payload => {
+                            window.__gammaRelease({ok:true,json:async()=>payload});
+                            await Promise.resolve();
+                            await Promise.resolve();
+                        }""", search)
+                        expect(page.locator("#hybrid-result")).to_have_text("UNKNOWN / DENY — selection changed")
+                        page.locator("#hybrid-search").click()
+                        expect(page.locator("#hybrid-result")).to_have_text(
+                            "UNKNOWN / DENY — verified Workbench context required")
                         expect(page.locator("#load-dynamic-context")).to_be_disabled()
                         expect(page.locator("#dynamic-result")).to_have_text("UNKNOWN / DENY")
                         page.locator("#http-sim").click()
