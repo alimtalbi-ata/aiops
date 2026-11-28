@@ -109,6 +109,148 @@ def verify_business_policy(query, campaign):
     return verified
 
 
+
+# Executed inside the digest-pinned Core container; no host port or HTTP proxy.
+_REPLAY_HTTP = """
+import json, os, re, sys, urllib.request, urllib.error
+request = json.load(sys.stdin)
+assert re.fullmatch(r"RUN-[A-F0-9]{16}", request["run_id"])
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+headers = {"Content-Type": "application/json", "Accept": "application/json"}
+if request["authenticated"]:
+    headers["Authorization"] = "Bearer " + os.environ["AIOPS_INTERNAL_TOKEN"]
+url = "http://127.0.0.1:810/api/runs/" + request["run_id"] + "/gates"
+req = urllib.request.Request(url, data=json.dumps(request["body"], allow_nan=False).encode(),
+                             headers=headers, method="POST")
+try:
+    response = opener.open(req, timeout=8)
+except urllib.error.HTTPError as error:
+    response = error
+with response:
+    raw = response.read(65537)
+    assert len(raw) <= 65536
+    print(json.dumps({"status": response.status, "body": json.loads(raw)}, sort_keys=True))
+"""
+
+
+def prove_policy_replay(docker, root, bom, project, cid, source, envfile,
+                        query, baseline, campaign):
+    """Actual API replay on restored PostgreSQL, never on the original source."""
+    require(len(campaign["episodes"]) == 2, "two business episodes required")
+    core_ref = bom["images"]["core"]["reference"]
+    require(re.fullmatch(r"127\.0\.0\.1:15080/aiops-v3/core@sha256:[a-f0-9]{64}", core_ref),
+            "wrong Core image")
+    network = project + "-restore-replay"
+    core_name = network + "-core"
+    require(network not in docker("network", "ls", "--format", "{{.Name}}").decode().splitlines()
+            and core_name not in docker("container", "ls", "-a", "--format", "{{.Names}}").decode().splitlines(),
+            "replay resource exists")
+    require(json.loads(docker("inspect", "--type", "container", source))[0]["State"]["Running"] is False,
+            "source running before replay")
+    password = dict(line.split("=", 1) for line in envfile.read_text().splitlines())["POSTGRES_PASSWORD"]
+    require(re.fullmatch(r"[a-f0-9]{48}", password), "invalid ephemeral database identity")
+    core_env = root / "e17-restore-replay-core.env"
+    fd = os.open(core_env, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w") as out:
+        out.write("DATABASE_URL=postgresql://aiops:" + password + "@restored-pg:5432/aiops\n"
+                  "AIOPS_INTERNAL_TOKEN=" + secrets.token_hex(32) + "\n"
+                  "POLICY_URL=http://unavailable-policy.invalid:813\n"
+                  "WORKER_URL=http://unavailable-worker.invalid:815\n")
+    network_id = None
+    core_id = None
+    connected = False
+    results = []
+    def inspect_container(identity):
+        return json.loads(docker("inspect", "--type", "container", identity))[0]
+    def check_network():
+        info = json.loads(docker("network", "inspect", network_id))[0]
+        require(info["Internal"] is True and set(info["Containers"]) == {cid, core_id},
+                "unexpected replay network membership")
+        for identity in (cid, core_id):
+            item = inspect_container(identity)
+            require(not item["HostConfig"]["PortBindings"]
+                    and set(item["NetworkSettings"]["Networks"]) == {network},
+                    "replay service not confined")
+        require(inspect_container(source)["State"]["Running"] is False,
+                "original database started during replay")
+    try:
+        network_id = docker("network", "create", "--internal", "--label",
+                            "com.docker.compose.project=" + project, network).decode().strip()
+        require(re.fullmatch(r"[a-f0-9]{64}", network_id), "invalid replay network")
+        docker("network", "connect", "--alias", "restored-pg", network_id, cid)
+        connected = True
+        core_id = docker("create", "--pull", "never", "--network", network_id, "--name", core_name,
+                         "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+                         "--env-file", str(core_env), core_ref).decode().strip()
+        require(re.fullmatch(r"[a-f0-9]{64}", core_id), "invalid replay Core identity")
+        require(inspect_container(core_id)["Image"] == bom["images"]["core"]["engine_image_id"],
+                "replay Core image mismatch")
+        docker("start", core_id)
+        for _ in range(45):
+            try:
+                docker("exec", core_id, "python", "-c",
+                       "import urllib.request; urllib.request.urlopen('http://127.0.0.1:810/health',timeout=2).read()",
+                       timeout=5)
+                break
+            except ValueError:
+                time.sleep(1)
+        else:
+            raise ValueError("restored Core not ready")
+        check_network()
+        require(snapshot(query) == baseline, "Core startup mutated restored database")
+        receipts = [ep["ingestion_policy_audit"] for ep in campaign["episodes"]]
+        def call(label, receipt, body, expected_status, authenticated=True):
+            raw = docker("exec", "-i", core_id, "python", "-c", _REPLAY_HTTP,
+                         data=json.dumps({"run_id": receipt["run_id"], "body": body,
+                                          "authenticated": authenticated}).encode(), timeout=20)
+            reply = json.loads(raw)
+            require(reply["status"] == expected_status, "unexpected replay HTTP status: " + label)
+            if expected_status == 200:
+                require(json.dumps(reply["body"], sort_keys=True, separators=(",", ":")) ==
+                        json.dumps(receipt, sort_keys=True, separators=(",", ":")),
+                        "restored API receipt changed")
+            require(snapshot(query) == baseline, "replay mutated restored database: " + label)
+            check_network()
+            results.append({"case": label, "run_id": receipt["run_id"], "status": expected_status,
+                            "snapshot_unchanged": True, "receipt_exact": expected_status == 200})
+        for i, receipt in enumerate(receipts):
+            ids = sorted(receipt["evidence_sha256"])
+            foreign = sorted(receipts[1-i]["evidence_sha256"])[0]
+            body = {"stage": "POLICY", "evidence_ids": ids}
+            call("exact", receipt, body, 200)
+            call("permutation", receipt, {"stage": "POLICY", "evidence_ids": list(reversed(ids))}, 200)
+            call("foreign_evidence", receipt, {"stage": "POLICY", "evidence_ids": [foreign]}, 422)
+            call("duplicate_evidence", receipt, {"stage": "POLICY", "evidence_ids": [ids[0], ids[0]]}, 422)
+            call("missing_evidence", receipt, {"stage": "POLICY", "evidence_ids": ["EVD-0000000000000000"]}, 422)
+            call("client_decision", receipt, {**body, "decision": "ALLOW"}, 422)
+            call("missing_auth", receipt, body, 401, False)
+            call("exact_after_negatives", receipt, body, 200)
+    finally:
+        try:
+            if core_id and re.fullmatch(r"[a-f0-9]{64}", core_id):
+                docker("rm", "-f", core_id)
+        finally:
+            try:
+                if connected:
+                    docker("network", "disconnect", network_id, cid)
+            finally:
+                try:
+                    if network_id and re.fullmatch(r"[a-f0-9]{64}", network_id):
+                        docker("network", "rm", network_id)
+                finally:
+                    core_env.unlink()
+    require(snapshot(query) == baseline, "replay teardown changed restored database")
+    require(inspect_container(source)["State"]["Running"] is False, "original database resumed")
+    return {"classification": "V3_E17_RESTORED_POLICY_API_REPLAY", "result": "PASS",
+            "source_sha": bom["source_sha"], "cases": results, "source_stopped": True,
+            "core_image": core_ref, "policy_service_present": False, "worker_present": False,
+            "restored_snapshot_unchanged": True, "collector_nonce_replay": "NOT_RUN",
+            "atomic_multistore_recovery": False, "production_authorized": False}
+
+
 def prove(docker, compose, root, bom, project, *, business_campaign=None):
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
             and os.getenv("V3_PG_RESTORE_CHECK")=="1" and os.getuid()!=0
@@ -234,6 +376,10 @@ def prove(docker, compose, root, bom, project, *, business_campaign=None):
         else:
             raise ValueError("existing restore destination accepted")
         require(snapshot(dest_query)==after,"overwrite refusal mutated state")
+        policy_replay = None
+        if business_campaign is not None:
+            policy_replay = prove_policy_replay(docker, root, bom, project, cid, source, envfile,
+                                                dest_query, after, business_campaign)
         receipt={"classification":"V3_E17_APPLICATION_PG_RESTORE","result":"PASS",
                  "source_sha":bom["source_sha"],"backup_sha256":expected,"backup_bytes":len(dump),
                  "source_stopped":True,"writers_stopped":True,"distinct_volume":True,
@@ -247,6 +393,7 @@ def prove(docker, compose, root, bom, project, *, business_campaign=None):
             filename="e17-business-pg-restore.json"
             receipt.update(classification="V3_E17_BUSINESS_PG_RESTORE",
                            business_policy_audit="PASS",business_runs=business_before,
+                           restored_policy_api_replay=policy_replay,
                            hitl_restore="NOT_RUN",atomic_multistore_recovery=False)
         with (root/filename).open("x") as out:
             out.write(json.dumps(receipt,sort_keys=True)+"\n")
