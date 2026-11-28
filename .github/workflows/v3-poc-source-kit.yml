@@ -523,6 +523,15 @@ jobs:
           individual=read_enterprise(other["core"]["run"]["run_id"])
           assert individual["run_id"]!=run and individual["reported_user_ids"]==[p+"USER-DIRECT-01"]
           assert len(individual["timeline"])==1 and individual["observed_outage_established"] is False
+          with urllib.request.urlopen(origin+"/api/v1/incident-context/dynamic?run_id="+individual["run_id"],timeout=20) as response:
+              insufficient=json.load(response)
+          abstain=insufficient["context"]["diagnosis"]
+          assert insufficient["core"]["run"]==other["core"]["run"]
+          assert abstain["root_cause"]==abstain["hypothesis"]=="UNKNOWN" and abstain["confidence"] is None
+          assert abstain["evidence_ids"]==[] and abstain["preview"] is None
+          assert insufficient["context"]["policy"]=="DENY" and insufficient["production_authorized"] is False
+          assert insufficient["copilot"]["root_cause"]=="UNKNOWN"
+          print(json.dumps({"classification":"V3_L4_RCA_ABSTENTION","result":"PASS","run_id":individual["run_id"],"incident_id":individual["incident_id"],"signal_count":1,"hypothesis":"UNKNOWN","root_cause":"UNKNOWN","confidence":None,"operational_decision":"DENY","production_authorized":False}))
           for bad in (dict(rows[2],id="ent-ci-invalid",enterprise=dict(rows[2]["enterprise"],user_id=p+"USER-HR-01")),dict(rows[2],id="ent-ci-foreign",tenant="foreign")):
               try: ingest_enterprise([bad])
               except urllib.error.HTTPError as exc: assert exc.code==503
@@ -678,6 +687,30 @@ jobs:
           python3 v3-spike/kit/poc-enterprise-correlation-smoke.py "$url" > "$V3_ROOT/correlation-preview-restart.json"
           cmp "$V3_ROOT/correlation-preview.json" "$V3_ROOT/correlation-preview-restart.json"
           echo "E15 deterministic preview after restart PASS"
+          python3 - "$url" <<'PY'
+          import json,os,sys,urllib.request,re
+          root=os.environ["V3_ROOT"]
+          measured=json.load(open(root+"/multiasset-observed.json"))
+          enterprise=json.load(open(root+"/enterprise-smoke.json"))
+          def read(rid):
+              assert re.fullmatch(r"RUN-[A-F0-9]{16}",rid)
+              with urllib.request.urlopen(sys.argv[1]+"/api/v1/incident-context/dynamic?run_id="+rid,timeout=20) as response:
+                  return json.load(response)
+          runs=[]
+          for ep in measured["incidents"]:
+              d=read(ep["run_id"]); ctx=d["context"]; ent=d["enterprise_context"]; rca=ctx["diagnosis"]
+              assert d["core"]["run"]["run_id"]==ep["run_id"] and d["core"]["run"]["incident_id"]==ep["incident_id"]
+              assert {e["evidence_id"]:e["payload_hash"] for e in ctx["evidence"]}==ep["evidence_sha256"]
+              assert {e["evidence_id"]:e["payload_hash"] for e in ent["timeline"]}==ep["evidence_sha256"]
+              assert sorted(x["node_id"] for x in ent["potential_exposure"]["applications"])==ep["potential_application_ids"]
+              assert rca["hypothesis"]==ep["rca_hypothesis"] and rca["root_cause"]=="UNKNOWN" and rca["confidence"] is None
+              assert rca["evidence_ids"]==ep["rca_evidence_ids"] and ctx["policy"]=="DENY" and d["production_authorized"] is False
+              runs.append(ep["run_id"])
+          d=read(enterprise["individual_run_id"]); rca=d["context"]["diagnosis"]
+          assert rca["root_cause"]==rca["hypothesis"]=="UNKNOWN" and rca["confidence"] is None and rca["preview"] is None and rca["evidence_ids"]==[]
+          assert d["context"]["policy"]=="DENY" and d["production_authorized"] is False
+          print(json.dumps({"classification":"V3_L4_MEASURED_BUSINESS_RESTART_READBACK","result":"PASS","run_ids":runs,"abstention_run_id":enterprise["individual_run_id"],"production_authorized":False}))
+          PY
           python3 v3-spike/kit/poc-enterprise-clock-smoke.py "$url" --restart > "$V3_ROOT/clock-restart.json"
           python3 v3-spike/kit/poc-measured-recovery-smoke.py "$url" > "$V3_ROOT/measured-recovery.json"
           cat "$V3_ROOT/measured-recovery.json"
@@ -1143,7 +1176,7 @@ jobs:
           fi
   e28-real-model:
     name: E28 actual Core Evidence LLM GAMMA experiment
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'v3-spike/full-ai-gamma-qualification-d-20261126' || github.event.pull_request.head.ref == 'v3-spike/prep-837-e28-convergence-20261128')
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'v3-spike/full-ai-gamma-qualification-d-20261126' || github.event.pull_request.head.ref == 'v3-spike/prep-837-e28-convergence-20261128' || github.event.pull_request.head.ref == 'v3-spike/qa-l4-business-e28-20261128')
     permissions:
       contents: read
     concurrency:
