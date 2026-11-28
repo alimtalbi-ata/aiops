@@ -18,6 +18,7 @@ import runpy
 import sys
 import threading
 import stat
+import sqlite3
 from temporalio.api.enums.v1 import EventType
 from temporalio.client import Client
 
@@ -259,6 +260,80 @@ async def audit_recreated(report,root):
             "new_target_id":scope["target_id"],"old_approval_rejected":True,"reservation_replay_blocked":True,
             "http_requests":10,"minimum_degraded_ms":min(baseline+observed),"production_authorized":False}
 
+def sqlite_audit_projection(db):
+    require(db.execute("PRAGMA integrity_check").fetchall()==[("ok",)],"invalid SQLite audit")
+    rows=list(db.iterdump())
+    require(sum(len(row) for row in rows)<=4*1024**2,"oversized audit projection")
+    return hashlib.sha256(json.dumps(rows,separators=(",",":")).encode()).hexdigest()
+
+
+async def restore_episode_audit(gate_root, report):
+    """Restore a finished synthetic episode into a private, distinct SQLite file.
+
+    This is an isolated audit/readback and replay-refusal test, never a restored
+    authority or execution path. It does not attest an atomic cross-store backup.
+    """
+    from enterprise_clock import EnterpriseClock
+    from hitl_demo import DurableApprovalGate
+    original=gate_root/"temporal-e17"/"enterprise-e2"/"world.sqlite3"
+    info=original.lstat()
+    require(original.resolve()==original and stat.S_ISREG(info.st_mode)
+            and info.st_uid==os.getuid() and info.st_nlink==1 and not info.st_mode&0o077
+            and 0<info.st_size<=4*1024**2,"invalid source audit")
+    gate=DurableApprovalGate(EnterpriseClock(gate_root/"temporal-e17"))
+    receipt=report["action_receipt"]
+    binding=receipt["binding"]
+    business=report["ingestion_policy_audit"]
+    rid=report["workflow_id"]
+    refs=report["verification"]["original_evidence"]
+    require(rid==binding["run_id"]==binding["workflow_id"]==business["run_id"]
+            and binding["incident_id"]==business["incident_id"]
+            and {e["evidence_id"]:e["payload_hash"] for e in refs}==business["evidence_sha256"]
+            and gate.binding(binding["incident_id"],rid,refs)==binding["context_sha256"],
+            "business/HITL context mismatch")
+    before=gate_snapshot(gate,receipt)
+    with closing(gate.clock.connect()) as db:
+        records=[json.loads(row[0]) for row in db.execute("SELECT payload FROM hitl_decision_receipts")]
+    require(len(records)==2 and all(rec["run_id"]==rid
+            and rec["incident_id"]==binding["incident_id"]
+            and rec["context_sha256"]==binding["context_sha256"]
+            and rec["evaluated_context_sha256"]==binding["context_sha256"]
+            and rec["lab_action"]==binding["lab_action"] for rec in records),
+            "foreign decision in audit")
+    restored=gate_root/"restored-hitl"
+    restored.mkdir(mode=0o700,exist_ok=False)
+    folder=restored/"temporal-e17"/"enterprise-e2"
+    folder.mkdir(mode=0o700,parents=True,exist_ok=False)
+    dest=folder/"world.sqlite3"
+    fd=os.open(dest,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+    os.close(fd)
+    with closing(sqlite3.connect(original.as_uri()+"?mode=ro",uri=True)) as src:
+        source_sha=sqlite_audit_projection(src)
+        with closing(sqlite3.connect(dest)) as dst:
+            src.backup(dst)
+            require(sqlite_audit_projection(dst)==source_sha,"restored SQLite projection differs")
+        require(sqlite_audit_projection(src)==source_sha,"backup mutated source")
+    require(not original.samefile(dest) and 0<dest.stat().st_size<=4*1024**2,"restore identity mismatch")
+    backup_sha=hashlib.sha256(dest.read_bytes()).hexdigest()
+    result=await audit_recreated({**report,"target_audit":before},restored)
+    require(result["result"]=="PASS" and result["run_id"]==rid
+            and result["audit"]==before and result["old_approval_rejected"] is True
+            and result["reservation_replay_blocked"] is True,"restored audit replay accepted")
+    with closing(sqlite3.connect(dest.as_uri()+"?mode=ro",uri=True)) as dst:
+        require(sqlite_audit_projection(dst)==source_sha,"restored readback mutated audit")
+    with closing(sqlite3.connect(original.as_uri()+"?mode=ro",uri=True)) as src:
+        require(sqlite_audit_projection(src)==source_sha,"restore mutated original audit")
+    return {"classification":"V3_E17_HITL_SQLITE_ISOLATED_RESTORE","result":"PASS",
+            "run_id":rid,"incident_id":binding["incident_id"],
+            "policy_record_sha256":business["record_sha256"],
+            "approval_receipt_id":binding["receipt_id"],"approval_receipt_sha256":binding["receipt_sha256"],
+            "action_receipt_sha256":report["action_receipt_sha256"],"audit":before,
+            "sqlite_projection_sha256":source_sha,"backup_sha256":backup_sha,
+            "distinct_file":True,"source_unchanged":True,"old_approval_rejected":True,
+            "reservation_replay_blocked":True,"atomic_multistore_recovery":False,
+            "production_authorized":False}
+
+
 async def guarded_campaign(root,audit):
     """Two real guarded admissions; restart authority handles between episodes."""
     from collector_lab_config import provision_new, activation, private_file
@@ -292,6 +367,7 @@ async def guarded_campaign(root,audit):
             report = await execute(root,"temporal:7233",*PORTS,product_submit=submit,
                 gate_root=gate_root,guarded=(guard,collector_token,generation))
             require(report['collector_generation_after']==generation+1,"missing guarded rearm")
+            report["hitl_sqlite_restore"]=await restore_episode_audit(gate_root,report)
             reports.append(report)
     with activation(control) as guard:
         for report in reports:
