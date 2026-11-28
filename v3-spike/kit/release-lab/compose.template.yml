@@ -25,6 +25,7 @@ services:
       AIOPS_ADMIN_TOKEN: ${V3_LAB_TOKEN:?required}
       AIOPS_INTERNAL_TOKEN: ${V3_LAB_TOKEN:?required}
       WORKER_URL: http://worker:815
+      POLICY_URL: http://policy:813
     depends_on:
       postgres:
         condition: service_healthy
