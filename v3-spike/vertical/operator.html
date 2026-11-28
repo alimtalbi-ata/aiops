@@ -178,9 +178,9 @@ async function hitl(action,approved=false){
 $("hitl-request").addEventListener("click",()=>hitl("request"));
 $("hitl-approve").addEventListener("click",()=>hitl("decide",true));
 $("hitl-deny").addEventListener("click",()=>hitl("decide",false));
-let selectedDynamicRun=null,dynamicGeneration=0,dynamicApproval=null;
+let selectedDynamicRun=null,dynamicGeneration=0,dynamicApproval=null,hybridVerifiedRun=null;
 function selectDynamicRun(run){
- selectedDynamicRun=run;
+ selectedDynamicRun=run;hybridVerifiedRun=null;
  ++hybridGeneration;
  $("hybrid-result").textContent="UNKNOWN / DENY — selection changed";
 }
@@ -252,7 +252,7 @@ async function loadEnterpriseContext(reason="context refresh"){
  const run=selectedDynamicRun,target=$("enterprise-result");
  if(!run)return;
  const generation=++dynamicGeneration;
- ++hybridGeneration;$("hybrid-result").textContent="UNKNOWN / DENY — "+reason;
+ hybridVerifiedRun=null;++hybridGeneration;$("hybrid-result").textContent="UNKNOWN / DENY — "+reason;
  ++contextGeneration;resetDynamicApproval();$("dynamic-hitl-request").disabled=true;$("context-result").textContent="UNKNOWN / DENY — not loaded";$("load-dynamic-context").disabled=true;$("simulate-dynamic-context").disabled=true;
  target.textContent="Loading enterprise context";
  try{
@@ -270,6 +270,7 @@ async function loadEnterpriseContext(reason="context refresh"){
   if(d.hybrid_retrieval)lines.push("Hybrid retrieval: "+d.hybrid_retrieval.state,...d.hybrid_retrieval.citations.map(x=>x.id+" v"+x.version+" | "+x.rrf_score+" | "+x.sha256));
   if(d.case_retrieval)lines.push("Historical case retrieval: "+d.case_retrieval.state,...d.case_retrieval.citations.map(x=>[x.id,x.family,x.source.run_id,x.sha256].join(" | ")));
   target.textContent=lines.join("\n");
+  hybridVerifiedRun=run;
   $("load-enterprise").disabled=false;$("load-dynamic-context").disabled=false;$("simulate-dynamic-context").disabled=false;resetDynamicApproval();
  }catch(_err){if(generation===dynamicGeneration&&run===selectedDynamicRun){target.textContent="UNKNOWN / DENY — enterprise context unavailable";selectDynamicRun(null);resetDynamicApproval();$("load-enterprise").disabled=true;$("load-dynamic-context").disabled=true;$("simulate-dynamic-context").disabled=true;}}
 }
@@ -416,7 +417,7 @@ $("knowledge-read").addEventListener("click",async()=>{
 });
 let hybridGeneration=0;
 $("hybrid-search").addEventListener("click",async()=>{
- if($("load-dynamic-context").disabled)return; // Context not yet verified.
+ if(!selectedDynamicRun||hybridVerifiedRun!==selectedDynamicRun){$("hybrid-result").textContent="UNKNOWN / DENY — verified Workbench context required";return;}
  const generation=++hybridGeneration,run=selectedDynamicRun,contextGeneration=dynamicGeneration,query=$("hybrid-query").value.trim(),target=$("hybrid-result");
  target.textContent="UNKNOWN / DENY";
  if(!/^RUN-[A-F0-9]{16}$/.test(run||"")||!query||query.length>512)return;
@@ -425,7 +426,7 @@ $("hybrid-search").addEventListener("click",async()=>{
   if(!response.ok)throw Error("historical search unavailable");
   const d=await response.json();
   if(generation!==hybridGeneration)return;
-  if(contextGeneration!==dynamicGeneration||run!==selectedDynamicRun){target.textContent="UNKNOWN / DENY — selection changed";return;}
+  if(contextGeneration!==dynamicGeneration||run!==selectedDynamicRun||hybridVerifiedRun!==run){target.textContent="UNKNOWN / DENY — selection changed";return;}
   if(d.run_id!==run||d.classification!=="SYNTHETIC_HYBRID_RETRIEVAL_E9"||d.production_authorized!==false||d.operational_decision!=="DENY"||d.llm_inference_performed!==false||!Array.isArray(d.citations)||d.citations.some(x=>x.observed_evidence!==false))throw Error("unverified search");
   target.textContent=[run,"Historical logical tick "+d.logical_tick,d.method,d.state+" | "+d.candidate_count+" eligible candidates",...d.citations.map(x=>[x.id+" v"+x.version,x.title,"BM25 "+x.bm25_score,"cosine "+x.vector_cosine,"RRF "+x.rrf_score,x.sha256,x.text].join(" | ")),...(d.case_retrieval?["Prior case reports: "+d.case_retrieval.state,...d.case_retrieval.citations.map(x=>[x.id,x.family,x.source.run_id,x.sha256,x.text].join(" | "))]:[]),"Synthetic references — not Evidence. Policy DENY."].join("\n");
  }catch(_err){if(generation===hybridGeneration)target.textContent="UNKNOWN / DENY";}
