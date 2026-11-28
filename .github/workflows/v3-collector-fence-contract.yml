@@ -28,6 +28,10 @@ on:
       - 'v3-spike/vertical/core_ingest.py'
       - 'v3-spike/vertical/ingestion_store.py'
       - 'v3-spike/vertical/lab_context.py'
+      - 'v3-spike/vertical/e17_readback.py'
+      - 'v3-spike/vertical/test_e17_worker_transport.py'
+      - 'v3-spike/kit/release-lab/stage-e17-target.py'
+      - 'v3-spike/kit/release-lab/test_stage_e17_support_isolation.py'
       - '.github/workflows/v3-collector-fence-contract.yml'
   workflow_dispatch:
 permissions:

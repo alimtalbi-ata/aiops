@@ -12,6 +12,7 @@ import sys
 ROOT = Path("/tmp/aiops-v3-rootless-ci")
 PROJECT = "v3-e17-pinned-runtime-ci"
 AUDIT = PROJECT + "-audit"
+CAMPAIGN_AUDIT = PROJECT + "-campaign-audit"
 SERVICES = ("postgres","core","twin","evidence","policy","temporal-postgres","temporal","worker","gamma")
 KIT = Path(__file__).resolve().parent.parent
 
@@ -45,7 +46,8 @@ def main():
     for kind in ("container","volume","network"):
         require(not docker(kind,"ls","-aq" if kind=="container" else "-q",
                            "--filter","label=com.docker.compose.project="+PROJECT).strip(),"existing project")
-    require(AUDIT not in docker("volume","ls","--format","{{.Name}}").decode().splitlines(),
+    existing_volumes = docker("volume","ls","--format","{{.Name}}").decode().splitlines()
+    require(AUDIT not in existing_volumes and CAMPAIGN_AUDIT not in existing_volumes,
             "existing E17 audit")
     bom=json.loads((ROOT/"e17-bom/image-bom.json").read_text())
     base=json.loads((ROOT/"bom/image-bom.json").read_text())
@@ -84,6 +86,7 @@ def main():
     def run(*args, **kw):
         return call([*compose,*args],**kw)
     audit_created=False
+    campaign_created=False
     try:
         cfg=json.loads(run("--profile","e17","config","--format","json"))
         require(set(cfg["services"])==set(bom["images"]),"wrong topology")
@@ -187,13 +190,55 @@ def main():
         if os.getenv("V3_TEMPORAL_RESTORE_CHECK") == "1":
             from e17_temporal_restore import prove as prove_temporal
             prove_temporal(docker, run, ROOT, bom, PROJECT, report, history_probe, history_replay)
+        if os.getenv("V3_GUARDED_CAMPAIGN") == "1":
+            # Preserve the historical E17 and restore cardinalities: use a
+            # fresh dedicated audit volume only after those checks finish.
+            docker("volume","create","--label","com.docker.compose.project="+PROJECT,CAMPAIGN_AUDIT)
+            campaign_created=True
+            docker("run","--rm","--network","none","--user","0:0","--cap-drop","ALL",
+                   "--cap-add","CHOWN","--security-opt","no-new-privileges",
+                   "--mount",f"type=volume,source={CAMPAIGN_AUDIT},target=/audit","--entrypoint","python",
+                   target["reference"],"-c",
+                   'import os; assert not os.listdir("/audit"); os.chmod("/audit",0o700); os.chown("/audit",1000,1000)')
+            campaign_override=bundle/"campaign-audit.json"
+            with campaign_override.open("x") as out:
+                json.dump({"volumes":{"e17-audit":{"external":True,"name":CAMPAIGN_AUDIT}}},out)
+            campaign_cfg=json.loads(run("-f",str(campaign_override),"--profile","e17","config","--format","json"))
+            require(campaign_cfg["services"]==cfg["services"]
+                    and campaign_cfg["networks"]==cfg["networks"]
+                    and campaign_cfg["volumes"]["e17-audit"]["name"]==CAMPAIGN_AUDIT,
+                    "campaign changed service confinement")
+            raw=run("-f",str(campaign_override),"--profile","e17","run","--rm","--no-deps",
+                    "--use-aliases","-T","e17-target","guarded-campaign")
+            campaign=json.loads(raw)
+            require(campaign["classification"]=="V3_GUARDED_E17_TWO_EPISODE_CAMPAIGN"
+                    and campaign["result"]=="PASS" and campaign["distinct_runs"]==4
+                    and campaign["authority_restart"] is True
+                    and campaign["old_rearm_rejected"] is True
+                    and campaign["production_authorized"] is False
+                    and campaign["core_business_stages_qualified"] is False,
+                    "guarded campaign gate failed")
+            episodes=campaign["episodes"]
+            require(len(episodes)==2 and all(ep["activity_executor"]=="V3_PRODUCT_WORKER"
+                    and ep["verification"]["status"]=="RECOVERED"
+                    and ep["collector_generation_after"]==i+1
+                    and ep["collector_binding"]["generation"]==i
+                    for i,ep in enumerate(episodes)),"guarded episodes not verified")
+            campaign["source_sha"]=os.environ["GITHUB_SHA"]
+            with (ROOT/"e17-guarded-campaign.json").open("x") as out:
+                json.dump(campaign,out,sort_keys=True)
+            print("E17 guarded two-episode campaign PASS; full business stages NOT_RUN")
     finally:
         try:
             run("--profile","e17","down","--volumes","--remove-orphans",timeout=180)
         finally:
             try:
-                if audit_created:
-                    docker("volume","rm",AUDIT)
+                try:
+                    if campaign_created:
+                        docker("volume","rm",CAMPAIGN_AUDIT)
+                finally:
+                    if audit_created:
+                        docker("volume","rm",AUDIT)
             finally:
                 secret.unlink()
 
