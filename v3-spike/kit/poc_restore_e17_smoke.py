@@ -240,6 +240,9 @@ def prove_with_diagnostics(ctl, expected):
             result['measured_observations'] = verify(query, expected['measured_receipt'])
             from poc_restore_measured_impact import verify as verify_impact
             result['measured_impact'] = verify_impact(query, expected['measured_receipt'],result['measured_observations'])
+        if 'change_receipt' in expected:
+            from poc_restore_verified_change import verify as verify_change
+            result['verified_change'] = verify_change(query,expected['change_receipt'])
         metadata, parts = read_schema_parts(query)
         projections[phase] = (result, parts, metadata)
         if phase in ('destination', 'source_after'):
@@ -302,6 +305,7 @@ def main():
                            read('temporal-e17-product-gamma.json'),
                            read('temporal-boundary-replay.json'))
         expected['measured_receipt'] = read('multiasset-observed.json')
+        expected['change_receipt'] = read('temporal-e17-core-change.json')
         announce('receipt_binding', 'PASS')
         receipt = prove_with_diagnostics(ctl, expected)
         receipt.update(classification='POC_ROOTLESS_POST_E17_PG_RESTORE_PROOF',

@@ -14,6 +14,7 @@ jobs:
       - run: bash -n v3-spike/kit/poc-start.sh
       - run: bash -n .github/scripts/retry-rootless-compose-port.sh .github/scripts/test_retry_rootless_compose_port.sh
       - run: bash .github/scripts/test_retry_rootless_compose_port.sh
+      - run: python3 -m unittest discover -s v3-spike/kit -p test_gamma_relay_policy.py -v
       - run: python3 -m unittest discover -s v3-spike/kit -p test_rootless_preflight.py -v
       - run: python3 -m unittest discover -s v3-spike/kit -p test_pocctl.py -v
       - run: python3 -m unittest discover -s v3-spike/kit -p 'test_poc_restore*.py' -v
@@ -964,6 +965,8 @@ jobs:
           test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
           project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
           compose=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml --profile orchestration -f "$V3_ROOT/temporal-e17-ci.yml" -f v3-spike/kit/compose.e17-product-ci.yml)
+          "${compose[@]}" exec -T core python -c "$(cat v3-spike/kit/poc-e17-core-change.py)" < "$V3_ROOT/temporal-e17-product.json" > "$V3_ROOT/temporal-e17-core-change.json"
+          cat "$V3_ROOT/temporal-e17-core-change.json"
           "${compose[@]}" stop worker
           test -z "$("${compose[@]}" ps -q --status running worker)"
           python3 v3-spike/kit/poc_restore_e17_smoke.py > "$V3_ROOT/poc-restore-post-e17-proof.json"
@@ -1006,6 +1009,7 @@ jobs:
             ${{ env.V3_ROOT }}/temporal-e17-product-worker.json
             ${{ env.V3_ROOT }}/temporal-e17-product-worker-replay.json
             ${{ env.V3_ROOT }}/temporal-e17-product-gamma.json
+            ${{ env.V3_ROOT }}/temporal-e17-core-change.json
             ${{ env.V3_ROOT }}/temporal-e17-recreated-target.json
             ${{ env.V3_ROOT }}/admission-controls.json
             ${{ env.V3_ROOT }}/admission-fault.json
@@ -1182,7 +1186,7 @@ jobs:
           fi
   e28-real-model:
     name: E28 actual Core Evidence LLM GAMMA experiment
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'v3-spike/full-ai-gamma-qualification-d-20261126' || github.event.pull_request.head.ref == 'v3-spike/prep-837-e28-convergence-20261128' || github.event.pull_request.head.ref == 'v3-spike/qa-l4-business-e28-20261128' || github.event.pull_request.head.ref == 'v3-spike/qa-l4-gamma-measured-browser-20261128')
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'v3-spike/full-ai-gamma-qualification-d-20261126' || github.event.pull_request.head.ref == 'v3-spike/prep-837-e28-convergence-20261128' || github.event.pull_request.head.ref == 'v3-spike/qa-l4-business-e28-20261128' || github.event.pull_request.head.ref == 'v3-spike/qa-l4-gamma-measured-browser-20261128' || github.event.pull_request.head.ref == 'v3-spike/prep-l4-verified-synthetic-changes-20261128')
     permissions:
       contents: read
     concurrency:

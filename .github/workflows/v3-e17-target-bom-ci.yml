@@ -1,7 +1,7 @@
 name: V3 isolated E17 target OCI BOM
 on:
   pull_request:
-    branches: [v3-spike/central-integration, v3-spike/po-e17-product-pg-restore-20261127]
+    branches: [v3-spike/central-integration, v3-spike/po-e17-product-pg-restore-20261127, v3-spike/prep-l4-measured-observations-20261128]
     paths:
       - 'v3-spike/kit/release-lab/distribution_manifest.py'
       - 'v3-spike/kit/release-lab/test_distribution_manifest.py'
@@ -10,6 +10,9 @@ on:
       - 'v3-spike/kit/release-lab/runtime_payload.py'
       - 'v3-spike/kit/release-lab/test_runtime_payload.py'
       - 'db/migrations/**'
+      - 'app/core/**'
+      - 'app/shared/v3_*'
+      - 'v3-spike/kit/poc_restore_verified_change.py'
       - 'v3-spike/kit/release-lab/oci_envelope.py'
       - 'v3-spike/kit/release-lab/test_oci_envelope.py'
       - 'v3-spike/kit/release-lab/oci_import.py'
@@ -23,6 +26,7 @@ on:
       - 'v3-spike/kit/release-lab/e17-runtime-ci.py'
       - 'v3-spike/kit/release-lab/e17-history-evidence.py'
       - 'v3-spike/kit/poc-image-bom.py'
+      - 'v3-spike/kit/gamma-container.py'
       - 'v3-spike/kit/compose.poc-source.yml'
       - 'v3-spike/kit/compose.gamma-ci.yml'
       - 'v3-spike/kit/poc*e17*.py'
@@ -347,6 +351,7 @@ jobs:
             /tmp/aiops-v3-rootless-ci/e17-bom/image-bom.json
             /tmp/aiops-v3-rootless-ci/e17-bom/compose.pinned.json
             /tmp/aiops-v3-rootless-ci/temporal-e17-product.json
+            /tmp/aiops-v3-rootless-ci/temporal-e17-core-change.json
             /tmp/aiops-v3-rootless-ci/e17-guarded-campaign.json
             /tmp/aiops-v3-rootless-ci/temporal-e17-product-worker.json
             /tmp/aiops-v3-rootless-ci/temporal-e17-product-worker-replay.json
@@ -642,11 +647,15 @@ jobs:
           assert restored["result"]=="PASS" and restored["source_sha"]==os.environ["GITHUB_SHA"] and restored["tables"]==17
           assert restored["temporal_restore"]=="NOT_RUN" and restored["collector_authority_restore"]=="NOT_RUN"
           assert restored["production_authorized"] is False
+          change=json.loads((root/"temporal-e17-core-change.json").read_text())
+          assert restored["verified_change"]["result"]=="PASS" and restored["verified_change"]["change_id"]==change["change_id"]
+          assert restored["verified_change"]["record_sha256"]==change["record_sha256"] and restored["snapshot"]["tables"]["changes"]["rows"]>=1
           business=json.loads((root/"e17-business-pg-restore.json").read_text())
           assert business["classification"]=="V3_E17_BUSINESS_PG_RESTORE" and business["result"]=="PASS"
           assert business["source_sha"]==os.environ["GITHUB_SHA"] and business["business_policy_audit"]=="PASS"
           assert business["hitl_restore"]=="NOT_RUN" and business["atomic_multistore_recovery"] is False
           assert business["production_authorized"] is False and len(business["business_runs"])==2
+          assert business["verified_change"]==restored["verified_change"]
           expected=[{k:ep["ingestion_policy_audit"][k] for k in ("run_id","incident_id","gate_id","audit_id","record_sha256","evidence_sha256")} for ep in campaign["episodes"]]
           assert business["business_runs"]==expected
           restored_hitl=[ep["hitl_sqlite_restore"] for ep in campaign["episodes"]]
@@ -680,6 +689,7 @@ jobs:
                    "distribution_signature":"EPHEMERAL_LAB_VERIFIED","sbom_index_sha256":json.loads((root/"cold-signature-verify.json").read_text())["statement"]["sbom_index_sha256"],
                    "vulnerability_scan":"NOT_RUN","application_pg_restore":"PASS","temporal_history_restore":"PASS",
                    "guarded_two_episode_campaign":"PASS","business_policy_audit_restore":"PASS",
+                   "verified_change_restore":"PASS","verified_change":restored["verified_change"],
                    "hitl_restore":"PASS_ISOLATED_SQLITE","atomic_multistore_recovery":False}
           (root/"cold-no-checkout.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
           print(json.dumps(receipt,sort_keys=True))
@@ -709,6 +719,7 @@ jobs:
             /tmp/aiops-v3-rootless-ci/cold-content-pull.json
             /tmp/aiops-v3-rootless-ci/e17-bom/image-bom.json
             /tmp/aiops-v3-rootless-ci/temporal-e17-product.json
+            /tmp/aiops-v3-rootless-ci/temporal-e17-core-change.json
             /tmp/aiops-v3-rootless-ci/e17-guarded-campaign.json
             /tmp/aiops-v3-rootless-ci/temporal-e17-product-worker.json
             /tmp/aiops-v3-rootless-ci/temporal-e17-product-worker-replay.json

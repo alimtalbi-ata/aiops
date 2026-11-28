@@ -8,11 +8,14 @@ import os
 from pathlib import Path
 import re
 import secrets
+import sys
 import time
 
 DATABASES = ("temporal", "temporal_visibility")
 ROOT = Path("/tmp/aiops-v3-rootless-ci")
 MAX_BYTES = 64 * 1024**2
+HISTORY_READY_SECONDS = 120
+HISTORY_READER_TIMEOUT = HISTORY_READY_SECONDS + 30
 
 
 def require(ok, reason):
@@ -240,13 +243,41 @@ def prove(docker, compose, root, bom, project, report, history_probe, history):
         # Explicit entrypoint: no worker process, activity polling, or target access.
         probe=history_probe.decode()
         connect='    client=await asyncio.wait_for(Client.connect("temporal:7233"),timeout=10)'
-        retry='    client=None\n    for _ in range(60):\n        try:\n            client=await asyncio.wait_for(Client.connect("temporal:7233"),timeout=5)\n            break\n        except Exception:\n            await asyncio.sleep(1)\n    require(client is not None,"restored Temporal server not ready")'
+        retry = (
+            '    client=None\n'
+            '    deadline=asyncio.get_running_loop().time()+' + str(HISTORY_READY_SECONDS) + '\n'
+            '    while (remaining:=deadline-asyncio.get_running_loop().time())>0:\n'
+            '        try:\n'
+            '            client=await asyncio.wait_for(Client.connect("temporal:7233"),timeout=min(5,remaining))\n'
+            '            break\n'
+            '        except Exception:\n'
+            '            await asyncio.sleep(min(1,max(0,deadline-asyncio.get_running_loop().time())))\n'
+            '    require(client is not None,"restored Temporal server not ready")'
+        )
         require(probe.count(connect)==1,"unexpected Temporal SDK probe")
         probe=probe.replace(connect,retry)
-        recovered=docker("run","--rm","-i","--pull","never","--name",names["reader"],
-                         "--network",names["net"],"--cap-drop","ALL","--security-opt","no-new-privileges",
-                         "--env","AIOPS_V3_BOUNDARY=1","--env","TEMPORAL_ADDRESS=temporal:7233",
-                         "--entrypoint","python",reader_ref,"-c",probe,data=report,timeout=70)
+        # Create separately: a timed-out attached CLI does not guarantee that its
+        # container has stopped. Register the exact ID before starting it.
+        reader=docker("create","-i","--pull","never","--name",names["reader"],"--label",label,
+                      "--network",names["net"],"--cap-drop","ALL","--security-opt","no-new-privileges",
+                      "--env","AIOPS_V3_BOUNDARY=1","--env","TEMPORAL_ADDRESS=temporal:7233",
+                      "--entrypoint","python",reader_ref,"-c",probe).decode().strip()
+        require(re.fullmatch(r"[a-f0-9]{64}",reader),"invalid history reader identity")
+        created.append(reader)
+        info=json.loads(docker("inspect","--type","container",reader))[0]
+        require(info["Image"]==bom["images"]["worker"]["engine_image_id"] and
+                not info["HostConfig"]["PortBindings"] and
+                set(info["NetworkSettings"]["Networks"])=={names["net"]},"wrong history reader isolation")
+        try:
+            recovered=docker("start","-a","-i",reader,data=report,timeout=HISTORY_READER_TIMEOUT)
+        except Exception:
+            # Bounded diagnostic, no raw Temporal or container logs.
+            print(json.dumps({"classification":"V3_E17_TEMPORAL_HISTORY_READER_FAILURE",
+                              "result":"FAIL","ready_budget_seconds":HISTORY_READY_SECONDS,
+                              "reader_timeout_seconds":HISTORY_READER_TIMEOUT},sort_keys=True),flush=True)
+            raise
+        state=json.loads(docker("inspect","--type","container",reader))[0]["State"]
+        require(state["Running"] is False and state["ExitCode"]==0,"history reader did not exit successfully")
         require(recovered==history,"restored history projection changed")
         receipt={"classification":"V3_E17_TEMPORAL_PERSISTENCE_RESTORE","result":"PASS",
                  "source_sha":bom["source_sha"],"workflow_id":parsed["workflow_id"],
@@ -263,18 +294,29 @@ def prove(docker, compose, root, bom, project, report, history_probe, history):
                  "wrong_digest_refused":True,"overwrite_refused":True,"history_projection_identical":True,
                  "raw_history_exported":False,"atomic_multistore_recovery":False,
                  "collector_authority_restore":"NOT_RUN","production_authorized":False}
-        (root/"e17-temporal-restore.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
-        print(json.dumps(receipt,sort_keys=True))
     finally:
-        try:
-            for cid in reversed(created):
-                docker("rm","-f",cid)
-        finally:
+        # Keep the primary failure, attempt every owned resource cleanup, and
+        # still fail a nominal run if any cleanup failed.
+        primary = sys.exc_info()[0] is not None
+        failed = []
+        def cleanup(kind, operation):
             try:
-                if volume:
-                    docker("volume","rm",names["data"])
-                if network:
-                    docker("network","rm",names["net"])
-            finally:
-                for path in created_files:
-                    path.unlink()
+                operation()
+            except Exception:
+                failed.append(kind)
+        for cid in reversed(created):
+            cleanup("container", lambda cid=cid: docker("rm","-f",cid,timeout=30))
+        if volume:
+            cleanup("volume", lambda: docker("volume","rm",names["data"],timeout=30))
+        if network:
+            cleanup("network", lambda: docker("network","rm",names["net"],timeout=30))
+        for path in created_files:
+            cleanup("envfile", path.unlink)
+        if failed:
+            print(json.dumps({"classification":"V3_E17_TEMPORAL_CLEANUP_FAILURE",
+                              "result":"FAIL","resources":failed},sort_keys=True),flush=True)
+            if not primary:
+                raise ValueError("Temporal restore cleanup failed")
+    # Publish only after every owned resource has been cleaned successfully.
+    (root/"e17-temporal-restore.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
+    print(json.dumps(receipt,sort_keys=True))
