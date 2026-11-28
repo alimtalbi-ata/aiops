@@ -23,6 +23,11 @@ class ReadOnly:
         if sql=="show transaction_isolation": return Cursor([(self.isolation,)])
         if sql.startswith("select observation_id"): return Cursor([(x,) for x in self.obs])
         if sql.startswith("select assessment_id from"): return Cursor([(x,) for x in self.imp])
+        if sql==("select assessment_id,run_id,incident_id,service_id,impact_state,score,rationale,evidence_ids "
+                 "from aiops.impact_assessments where run_id=%s order by assessment_id"):
+            if self.imp:
+                raise AssertionError("full impact rows must be explicitly supplied")
+            return Cursor([])
         raise AssertionError("unexpected SQL")
 
 
@@ -73,3 +78,11 @@ class MigrationPlanTest(unittest.TestCase):
     def test_explicit_repair_refuses_read_only(self):
         with self.assertRaises(ValueError):
             repair(ReadOnly(),"RUN-0123456789ABCDEF",[],[],"a"*64,"b"*64)
+
+
+    def test_exact_empty_impact_readback_is_not_skipped(self):
+        c=ReadOnly()
+        p=plan(c,"RUN-0123456789ABCDEF",[],[],"a"*64)
+        self.assertEqual(p["result"],"NO_REPAIR_NEEDED")
+        self.assertTrue(any(x.startswith("select assessment_id,run_id,incident_id") for x in c.calls))
+        self.assertTrue(all(x.startswith(("show ","select ")) for x in c.calls))
