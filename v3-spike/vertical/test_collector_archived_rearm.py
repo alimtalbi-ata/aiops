@@ -109,5 +109,86 @@ class ArchivedReaderTests(unittest.TestCase):
             resolve(self.binding)
 
 
+class LabRearmCompositionTests(unittest.TestCase):
+    def setUp(self):
+        from contextlib import nullcontext
+        from collector_admission_archive import AdmissionArchive
+        import test_collector_rearm_verify as fixtures
+        from pathlib import Path
+        self.f = fixtures.RearmVerifyTests()
+        self.f.setUp()
+        self.addCleanup(self.f.doCleanups)
+        root = Path(self.f.a.execute('PRAGMA database_list').fetchone()[2]).parent / 'archive'
+        root.mkdir(mode=0o700)
+        self.archive = AdmissionArchive(root)
+        identity = self.f.identity
+        self.binding = {'scope': list(identity.scope), 'generation': identity.generation,
+                        'episode': identity.episode, 'batch': identity.batch,
+                        'run_id': fixtures.RUN, 'receipt_sha256': self.f.receipt_hash}
+        self.archive.save_verified(self.binding, self.f.response,
+            read_context=lambda rid: deepcopy(self.f.contexts[rid]))
+        self.permitted = True
+        self.guard = {'scope': identity.scope, 'authority': lambda: nullcontext(self.f.a),
+                      'witness': lambda: nullcontext(self.f.w),
+                      'restore_permitted': lambda: self.permitted}
+        self.envelope = {'classification': 'V3_E17_WORKER_RECEIPT_READBACK',
+                         'run_id': fixtures.RUN, 'action_receipt': self.f.action,
+                         'action_receipt_sha256': digest(self.f.action),
+                         'history_events': 11, 'activities_completed': 1,
+                         'operational_decision': 'DENY', 'production_authorized': False,
+                         'core_business_stages_qualified': False}
+        self.args = dict(guard=self.guard, archive=self.archive, core_port=18001,
+                         core_token='x'*64, twin_port=18002, evidence_port=18003,
+                         select_comparison=lambda binding, action: fixtures.AFTER)
+
+    def call(self, **overrides):
+        from collector_archived_rearm import rearm_lab_measurement
+        return rearm_lab_measurement(self.f.identity, **(self.args | overrides))
+
+    def test_lab_composition_reuses_verify_with_scoped_readers(self):
+        from unittest.mock import patch
+        def context(core_port, token, rid, twin_port, evidence_port, node, *, include_signals):
+            self.assertEqual((core_port, token, twin_port, evidence_port, node, include_signals),
+                             (18001, 'x'*64, 18002, 18003, self.f.identity.scope[1], True))
+            self.assertEqual(self.f.state(), ((0, 'COMMITTED'), 'BUSY'))
+            return deepcopy(self.f.contexts[rid])
+        with patch('lab_context.dynamic_context', side_effect=context) as read, \
+             patch('e17_readback.read_worker_receipt', return_value=self.envelope) as worker:
+            self.assertEqual(self.call()['generation'], 1)
+            self.assertGreaterEqual(read.call_count, 4)
+            self.assertGreaterEqual(worker.call_count, 3)
+            for args in worker.call_args_list:
+                self.assertEqual(args.args, (18001, 'x'*64, self.binding['run_id']))
+        self.assertEqual(self.f.state(), ((1, 'ARMED'), 'READY'))
+
+    def test_invalid_configuration_precedes_busy_and_read(self):
+        from unittest.mock import patch
+        with patch('e17_readback.read_worker_receipt') as worker, \
+             patch('lab_context.dynamic_context') as context:
+            for overrides in ({'core_port': 7777}, {'twin_port': 18001},
+                              {'core_token': 'bad'}, {'archive': None}):
+                with self.subTest(overrides=list(overrides)), self.assertRaises(FenceRejected):
+                    self.call(**overrides)
+            self.permitted = False
+            with self.assertRaises(FenceRejected):
+                self.call()
+            worker.assert_not_called()
+            context.assert_not_called()
+        self.assertEqual(self.f.state(), ((0, 'COMMITTED'), 'READY'))
+
+    def test_worker_unavailable_latches_without_context_or_retry(self):
+        from unittest.mock import patch
+        from authority_restore_guard_candidate import RestoreBlocked
+        with patch('e17_readback.read_worker_receipt', side_effect=ValueError('unavailable')) as worker, \
+             patch('lab_context.dynamic_context') as context:
+            with self.assertRaises(ValueError):
+                self.call()
+            self.assertEqual(self.f.state(), ((0, 'COMMITTED'), 'BUSY'))
+            with self.assertRaises(RestoreBlocked):
+                self.call()
+            worker.assert_called_once()
+            context.assert_not_called()
+
+
 if __name__ == '__main__':
     unittest.main()
