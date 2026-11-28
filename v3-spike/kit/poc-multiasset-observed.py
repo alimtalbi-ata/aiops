@@ -204,13 +204,38 @@ def smoke(origin):
         with opener.open(req,timeout=30) as response:
             return json.load(response)
     batches=collect()
-    # Keep incident correlation per resource; do not combine unrelated applications.
+    # Exercise exact duplicate delivery through the real ingestion route, not a local mock.
+    # Each measured batch still yields four distinct Evidence records and one incident.
+    delivered=[rows+[rows[1]] for rows in batches]
     with ThreadPoolExecutor(max_workers=2) as pool:
-        created=list(pool.map(lambda rows:call("/api/v1/ingest/create",rows),batches))
+        created=list(pool.map(lambda rows:call("/api/v1/ingest/create",rows),delivered))
     receipts=[]
     for i,(rows,result) in enumerate(zip(batches,created)):
-        run=result["core"]["run"]["run_id"]
-        context=call("/api/v1/incident-context/dynamic?run_id="+run)
+        core_run=result["core"]["run"]
+        run=core_run["run_id"]
+        correlation=result["correlation"]
+        assert correlation["ingestion"]["received"]==5 and correlation["ingestion"]["unique"]==4
+        assert len(correlation["incidents"])==1
+        grouped=correlation["incidents"][0]
+        assert grouped["alert_count"]==4 and grouped["tenant"]=="synthetic-demo"
+        assert grouped["resource"]==CONFIGS[i][0] and grouped["policy"]=="DENY"
+        assert grouped["production_authorized"] is False
+        assert {e["source"].split(":",1)[0] for e in grouped["evidence"]}=={"metric","log","event"}
+        assert {e["event_id"] for e in grouped["evidence"]}=={row["id"] for row in rows}
+        assert result==call("/api/v1/ingest/create",delivered[i]),"duplicate replay changed receipt"
+        path="/api/v1/incident-context/dynamic?run_id="+run
+        context=call(path+"&decision=simulate")
+        assert context["core"]["run"]==core_run and context["production_authorized"] is False
+        details=context["context"]
+        diagnosis=details["diagnosis"]
+        assert details["rca"]=="UNKNOWN" and details["policy"]=="DENY"
+        assert diagnosis["hypothesis"]=="LATENCY_REGRESSION_OBSERVED" and diagnosis["root_cause"]=="UNKNOWN"
+        assert diagnosis["confidence"] is None
+        assert len(diagnosis["evidence_ids"])==2 and set(diagnosis["evidence_ids"]) <= {e["evidence_id"] for e in result["stored_evidence"]}
+        sim=context["simulation"]
+        assert sim["policy_decision"]=="SIMULATE" and sim["operational_decision"]=="DENY" and sim["executed_on_host"] is False
+        after=call(path)
+        assert after["core"]["run"]==core_run and after["context"]["evidence"]==details["evidence"]
         ent=context["enterprise_context"]
         assert ent["root"]==CONFIGS[i][0] and ent["reported_user_ids"]==[CONFIGS[i][4]]
         assert ent["production_authorized"] is False and ent["causality_established"] is False
@@ -222,7 +247,12 @@ def smoke(origin):
             match=next(x for x in ent["timeline"] if x["event_id"]==row["id"])
             assert match["measurement"]==row["enterprise"]["measurement"] and match["observation"]==row["observation"]
         assert context["copilot"]["sources"]==context["context"]["evidence"]
-        receipts.append({"run_id":run,"resource":ent["root"],"application":CONFIGS[i][2],"baseline_ms":rows[0]["observation"]["value"],"incident_ms":rows[1]["observation"]["value"],"evidence_count":4})
+        receipts.append({"run_id":run,"incident_id":core_run["incident_id"],"resource":ent["root"],"application":CONFIGS[i][2],"baseline_ms":rows[0]["observation"]["value"],"incident_ms":rows[1]["observation"]["value"],"evidence_count":4,
+            "received_signals":correlation["ingestion"]["received"],"unique_signals":correlation["ingestion"]["unique"],"grouped_incidents":len(correlation["incidents"]),
+            "signal_kinds":sorted({e["source"].split(":",1)[0] for e in grouped["evidence"]}),"rca_hypothesis":diagnosis["hypothesis"],"root_cause":diagnosis["root_cause"],"confidence":diagnosis["confidence"],"rca_evidence_ids":diagnosis["evidence_ids"],
+            "policy_decision":sim["policy_decision"],"operational_decision":sim["operational_decision"],"host_execution":False,"replay_unchanged":True,
+            "evidence_sha256":{e["evidence_id"]:e["payload_hash"] for e in result["stored_evidence"]},
+            "potential_application_ids":sorted(x["node_id"] for x in ent["potential_exposure"]["applications"])})
     assert receipts[0]["run_id"]!=receipts[1]["run_id"]
     print(json.dumps({"classification":"MULTIASSET_MEASURED_SYNTHETIC_LAB","result":"PASS","incidents":receipts,"production_authorized":False}))
 
