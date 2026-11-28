@@ -6,7 +6,7 @@ import io
 import hashlib
 import json
 import unittest
-from poc_restore_e17_smoke import binding, bound_snapshot, safe_reason, PostE17Lifecycle
+from poc_restore_e17_smoke import binding, bound_snapshot, safe_reason, PostE17Lifecycle, snapshot_difference, schema_parts
 
 R1, R2, R3 = ('RUN-000000000000000' + x for x in '123')
 ACTION = {'classification': 'SYNTHETIC_LAB_ACTION_RECEIPT', 'status': 'SIMULATED'}
@@ -120,6 +120,44 @@ class PostE17RestoreTests(unittest.TestCase):
         ctl.compose = compose
         with redirect_stderr(io.StringIO()), self.assertRaisesRegex(ValueError, 'writer container changed'):
             ctl.start()
+
+
+    def test_difference_reports_only_allowlisted_metadata(self):
+        from e17_pg_restore import TABLES
+        source = {'tables': {name: {'rows': 1, 'sha256': 'source'} for name in TABLES},
+                  'schema_sha256': 'source_schema', 'e17_binding': {'private': 'source_secret'}}
+        dest = deepcopy(source)
+        dest['tables']['evidence']['sha256'] = 'destination'
+        dest['tables']['runs']['rows'] = 2
+        dest['schema_sha256'] = 'dest_schema'
+        dest['e17_binding'] = {'private': 'destination_secret'}
+        parts = dict.fromkeys(('columns', 'constraints', 'indexes'), 'source')
+        after = dict(parts, indexes='destination')
+        delta = snapshot_difference(source, dest, parts, after)
+        self.assertEqual(set(delta['different_tables']), {'evidence', 'runs'})
+        self.assertEqual(delta['different_tables']['evidence'],
+                         {'source_rows': 1, 'destination_rows': 1, 'digest_equal': False})
+        self.assertFalse(delta['schema_equal'])
+        self.assertEqual(delta['schema_parts_equal'],
+                         {'columns': True, 'constraints': True, 'indexes': False})
+        self.assertFalse(delta['binding_equal'])
+        self.assertNotIn('secret', json.dumps(delta))
+        self.assertNotIn('source_schema', json.dumps(delta))
+        dest['tables']['secret_table'] = {'rows': 1, 'sha256': 'secret'}
+        with self.assertRaises(ValueError):
+            snapshot_difference(source, dest, parts, after)
+
+    def test_schema_parts_hash_fixed_bounded_queries(self):
+        calls = []
+        def query(sql):
+            calls.append(sql)
+            return b'[]'
+        parts = schema_parts(query)
+        self.assertEqual(set(parts), {'columns', 'constraints', 'indexes'})
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(len(set(parts.values())), 1)
+        with self.assertRaises(ValueError):
+            schema_parts(lambda sql: b'')
 
 
 if __name__ == '__main__':

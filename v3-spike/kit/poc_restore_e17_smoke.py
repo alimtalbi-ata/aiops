@@ -141,8 +141,55 @@ class PostE17Lifecycle(Lifecycle):
         announce('resume', 'PASS')
 
 
+
+# Metadata-only diagnostics. Compare fixed schema categories without exposing
+# SQL definitions, row contents or credentials. The original snapshot remains
+# the sole equality gate; these additional reads cannot turn FAIL into PASS.
+SCHEMA_PARTS = {
+    'columns': """SELECT coalesce(jsonb_agg(to_jsonb(c) ORDER BY table_name,ordinal_position),'[]')::text
+ FROM (SELECT table_name,column_name,ordinal_position,data_type,udt_name,is_nullable,column_default
+ FROM information_schema.columns WHERE table_schema='aiops') c;""",
+    'constraints': """SELECT coalesce(jsonb_agg(to_jsonb(c) ORDER BY rel,name),'[]')::text
+ FROM (SELECT conrelid::regclass::text rel,conname name,pg_get_constraintdef(oid) definition
+ FROM pg_constraint WHERE connamespace='aiops'::regnamespace) c;""",
+    'indexes': """SELECT coalesce(jsonb_agg(to_jsonb(i) ORDER BY tablename,indexname),'[]')::text
+ FROM (SELECT tablename,indexname,indexdef FROM pg_indexes WHERE schemaname='aiops') i;""",
+}
+
+
+def schema_parts(query):
+    result = {}
+    for key, sql in SCHEMA_PARTS.items():
+        raw = query(sql)
+        require(isinstance(raw, bytes) and 0 < len(raw) <= 32*1024**2, 'invalid schema projection')
+        result[key] = hashlib.sha256(raw).hexdigest()
+    return result
+
+
+def snapshot_difference(source, destination, source_parts, destination_parts):
+    """Report only allowlisted table names, count deltas and equality booleans."""
+    from e17_pg_restore import TABLES
+    require(set(source['tables']) == set(destination['tables']) == TABLES,
+            'unexpected LAB application tables')
+    require(set(source_parts) == set(destination_parts) == set(SCHEMA_PARTS),
+            'invalid schema projection')
+    differing = {}
+    for table in sorted(TABLES):
+        left, right = source['tables'][table], destination['tables'][table]
+        if left != right:
+            require(type(left['rows']) is int and type(right['rows']) is int
+                    and left['rows'] >= 0 and right['rows'] >= 0, 'invalid LAB snapshot')
+            differing[table] = {'source_rows': left['rows'], 'destination_rows': right['rows'],
+                                'digest_equal': left['sha256'] == right['sha256']}
+    return {'schema_equal': source['schema_sha256'] == destination['schema_sha256'],
+            'schema_parts_equal': {k: source_parts[k] == destination_parts[k] for k in SCHEMA_PARTS},
+            'different_tables': differing,
+            'binding_equal': source.get('e17_binding') == destination.get('e17_binding')}
+
+
 def prove_with_diagnostics(ctl, expected):
     calls = 0
+    projections = {}
 
     def projected(query):
         nonlocal calls
@@ -150,6 +197,13 @@ def prove_with_diagnostics(ctl, expected):
         phase = {1: 'source_before', 2: 'destination', 3: 'source_after'}.get(calls, 'unexpected_snapshot')
         announce(phase, 'START')
         result = bound_snapshot(query, expected)
+        parts = schema_parts(query)
+        projections[phase] = (result, parts)
+        if phase in ('destination', 'source_after'):
+            source, source_parts = projections['source_before']
+            delta = snapshot_difference(source, result, source_parts, parts)
+            print('post_e17_restore_delta ' + phase + ' ' + json.dumps(delta, sort_keys=True),
+                  file=sys.stderr, flush=True)
         announce(phase, 'PASS')
         return result
 
