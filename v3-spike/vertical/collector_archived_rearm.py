@@ -27,7 +27,7 @@ def worker_action(read_worker_receipt, run_id):
             and envelope['core_business_stages_qualified'] is False
             and type(envelope['activities_completed']) is int
             and envelope['activities_completed'] == 1
-            and type(envelope['history_events']) is int and envelope['history_events'] > 0
+            and type(envelope['history_events']) is int and 5 <= envelope['history_events'] <= 64
             and type(action) is dict and identity(action.get('receipt_id'), r'ACT-[a-f0-9]{32}')
             and action.get('classification') == 'SYNTHETIC_LAB_ACTION_RECEIPT'
             and action.get('status') == 'SIMULATED'

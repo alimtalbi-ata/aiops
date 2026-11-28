@@ -79,10 +79,18 @@ class ArchivedReaderTests(unittest.TestCase):
         original = deepcopy(self.envelope)
         for key,value in (('run_id',self.comparison),('action_receipt_sha256','0'*64),
                           ('activities_completed',True),('production_authorized',True),
-                          ('operational_decision','ALLOW'),('history_events',0)):
+                          ('operational_decision','ALLOW'),('history_events',0),
+                          ('history_events',1),('history_events',4),('history_events',65),
+                          ('history_events',True),('history_events',5.0)):
             self.envelope = dict(original,**{key:value})
             with self.subTest(key=key),self.assertRaises(FenceRejected):
                 worker_action(self.worker,self.run)
+
+    def test_worker_history_bounds_accept_exact_limits(self):
+        for count in (5, 11, 64):
+            self.envelope['history_events'] = count
+            with self.subTest(count=count):
+                self.assertEqual(worker_action(self.worker, self.run), self.envelope)
 
     def test_lock_loss_and_wrong_action_refused(self):
         resolve, read = self.readers()
