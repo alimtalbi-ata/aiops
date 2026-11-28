@@ -65,3 +65,53 @@ class IngestionTest(unittest.TestCase):
             finally:
                 http.shutdown()
                 thread.join(5)
+
+
+class IngestionPolicyWiringTest(unittest.TestCase):
+    def fixture(self):
+        import hashlib, json
+        records=[dict(id="m1",kind="metric",source="monitor",resource="NODE-CI-ROOT",
+                      severity="critical",tenant="synthetic-demo",synthetic=True)]
+        correlation=ingest(records)
+        incident=correlation["incidents"][0]
+        digest=lambda value: hashlib.sha256(json.dumps(value,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+        rid="RUN-0123456789ABCDEF"
+        iid="INC-CI-INGEST-"+digest(incident)[:32]
+        run={"run_id":rid,"incident_id":iid,"mode":"DEMO","status":"CREATED"}
+        event=incident["evidence"][0]
+        doc={"run_id":rid,"incident_id":iid,"signal":event,"correlation_id":incident["id"],"resource":incident["resource"]}
+        ref={"evidence_id":"EVD-0123456789ABCDEF","payload_hash":digest(doc)}
+        row={**ref,"source":"v3-synthetic-ingestion","provenance":{"run_id":rid,"synthetic":True},"payload":doc}
+        return records,correlation,run,ref,row
+
+    def test_exact_readback_before_policy_and_stable_publication_shape(self):
+        from unittest.mock import patch
+        from core_ingest import create_and_persist
+        records,correlation,run,ref,row=self.fixture()
+        created={"core":{"run":run},"correlation":correlation,"production_authorized":False}
+        with patch("core_ingest.create_run",return_value=created), patch("ingestion_store.persist",return_value={"stored_evidence":[ref]}), patch("bounded_http_transport.get_ingestion_evidence",return_value={"items":[row]}) as read, patch("core_ingest.record_ingestion_policy") as policy:
+            result=create_and_persist(records,1810,"t"*32,1815)
+            read.assert_called_once_with(1815,run["run_id"])
+            policy.assert_called_once_with(1810,"t"*32,run,[ref],[ref])
+            self.assertEqual(set(result),{"core","correlation","production_authorized","stored_evidence"})
+
+    def test_foreign_or_missing_evidence_never_calls_policy(self):
+        from unittest.mock import patch
+        from core_ingest import create_and_persist
+        records,correlation,run,ref,row=self.fixture()
+        for rows in ([],[row,row],[dict(row,provenance={"synthetic":True,"run_id":"foreign"})],
+                     [dict(row,payload=dict(row["payload"],resource="foreign"))]):
+            with self.subTest(rows=rows), patch("core_ingest.create_run",return_value={"core":{"run":run},"correlation":correlation,"production_authorized":False}), patch("ingestion_store.persist",return_value={"stored_evidence":[ref]}), patch("bounded_http_transport.get_ingestion_evidence",return_value={"items":rows}), patch("core_ingest.record_ingestion_policy") as policy:
+                with self.assertRaises(ValueError):
+                    create_and_persist(records,1810,"t"*32,1815)
+                policy.assert_not_called()
+
+    def test_oversize_correlation_rejected_before_core_write(self):
+        from unittest.mock import patch
+        from core_ingest import create_and_persist
+        records,_,_,_,_=self.fixture()
+        batch=[dict(records[0],id="m"+str(i)) for i in range(21)]
+        with patch("core_ingest.create_run") as create:
+            with self.assertRaises(ValueError):
+                create_and_persist(batch,1810,"t"*32,1815)
+            create.assert_not_called()

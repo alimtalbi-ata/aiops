@@ -75,8 +75,18 @@ class IngestionPolicyAudit(unittest.TestCase):
         self.assertEqual(saved[1],[(receipt['audit_id'],receipt['gate_id'],record)])
         h = record.pop('record_sha256')
         self.assertEqual(h,digest(record))
-        self.post(route,body,expected=409)
+        self.assertEqual(self.post(route,body),receipt)
         self.assertEqual(self.snapshot(rid),saved)
+        extra_doc = {'run_id':rid,'incident_id':iid,'resource':'NODE-CI-ROOT',
+                     'signal':{'event_id':uuid.uuid4().hex,'source':'log:fixture'}}
+        extra = self.post(EVIDENCE+'/api/evidence',{'source':'v3-synthetic-ingestion',
+            'claim':'additional synthetic CI signal','confidence':0.0,
+            'provenance':{'synthetic':True,'run_id':rid},'payload':extra_doc})
+        self.assertEqual(extra['payload_hash'],digest(extra_doc))
+        self.post(route,{'stage':'POLICY','evidence_ids':[ev['evidence_id'],extra['evidence_id']]},expected=409)
+        self.post(route,{'stage':'POLICY','evidence_ids':[extra['evidence_id']]},expected=409)
+        self.assertEqual(self.snapshot(rid),saved)
+        self.assertEqual(self.post(route,body),receipt)
         observed = requests.get(CORE+'/api/runs/'+rid+'/gates',timeout=5).json()['items']
         self.assertEqual([(x['stage'],x['state'],x['decision'],x['evidence_ids']) for x in observed],
                          [('POLICY','PASS','SIMULATE',[ev['evidence_id']])])
@@ -99,7 +109,8 @@ class IngestionPolicyAudit(unittest.TestCase):
             first = executor.submit(submit)
             second = executor.submit(submit)
             responses = [first.result(timeout=20),second.result(timeout=20)]
-        self.assertEqual(sorted(status for status,_ in responses),[200,409],responses)
+        self.assertEqual(sorted(status for status,_ in responses),[200,200],responses)
+        self.assertEqual(responses[0][1],responses[1][1])
         receipt = next(payload for status,payload in responses if status==200)
         self.assertEqual(receipt['run_id'],rid)
         self.assertEqual(receipt['incident_id'],iid)
@@ -113,7 +124,7 @@ class IngestionPolicyAudit(unittest.TestCase):
                                 [(receipt['audit_id'],receipt['gate_id'],record)]))
         fingerprint = record.pop('record_sha256')
         self.assertEqual(fingerprint,digest(record))
-        self.post(route,body,expected=409)
+        self.assertEqual(self.post(route,body),receipt)
         self.assertEqual(self.snapshot(rid),saved)
 
 

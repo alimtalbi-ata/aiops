@@ -236,6 +236,9 @@ class LabContextReal(unittest.TestCase):
                             db.execute("delete from aiops.evidence where provenance->>'run_id' in (select run_id from aiops.runs where scenario_id='CI-INGEST')")
                             db.execute("delete from aiops.run_events where run_id in (select run_id from aiops.runs where scenario_id='CI-INGEST')")
                             db.execute("delete from aiops.run_stage_state where run_id in (select run_id from aiops.runs where scenario_id='CI-INGEST')")
+                            # Ingestion now persists Policy gates and their audit receipts.
+                            db.execute("delete from aiops.api_audit where actor='internal-synthetic-policy' and path in (select '/api/runs/' || run_id || '/gates' from aiops.runs where scenario_id='CI-INGEST')")
+                            db.execute("delete from aiops.gates where run_id in (select run_id from aiops.runs where scenario_id='CI-INGEST')")
                             db.execute("delete from aiops.runs where scenario_id='CI-INGEST'")
                             db.execute("delete from aiops.incidents where external_id like 'CI-INGEST-%'")
                     stored=persist_http()
