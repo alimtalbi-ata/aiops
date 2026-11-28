@@ -324,7 +324,19 @@ class GammaHttpTests(unittest.TestCase):
                         page.goto("http://127.0.0.1:%d/" % http.server_port)
                         expect(page.locator("#e17-chart")).to_be_hidden()
                         page.locator("#e17-original").fill(original)
-                        page.locator("#e17-comparison").fill(comparison)
+                        catalog={"classification":"SYNTHETIC_GAMMA_INCIDENT_CATALOG","bounded":True,"limit":50,"truncated":False,
+                                 "production_authorized":False,"tenant_acl_qualified":False,"operational_decision":"DENY",
+                                 "items":[{"run_id":rid,"incident_id":"INC-CI-INGEST-"+hexchar*32,
+                                           "mode":"DEMO","status":"CREATED","severity":"P2","created_at":"2026-01-01T10:00:00Z"}
+                                          for rid,hexchar in ((original,"a"),(comparison,"b"))]}
+                        page.route("**/api/v1/incident-catalog",lambda route:route.fulfill(json=catalog))
+                        page.locator("#e17-catalog-read").click()
+                        expect(page.locator("#e17-catalog-state")).to_contain_text("1 distinct candidates")
+                        expect(page.locator("#e17-catalog-choice option")).to_have_count(2)
+                        page.locator("#e17-catalog-choice").select_option(comparison)
+                        expect(page.locator("#e17-comparison")).to_have_value(comparison)
+                        expect(page.locator("#e17-chart")).to_be_hidden()
+                        expect(page.locator("#e17-state")).to_have_text("UNKNOWN / DENY — explicit Verify required")
                         page.locator("#e17-read").click()
                         expect(page.locator("#e17-chart")).to_be_visible()
                         expect(page.locator("#e17-bars")).to_contain_text("Incident — 200.000 ms")
@@ -332,6 +344,7 @@ class GammaHttpTests(unittest.TestCase):
                         self.assertEqual(page.locator("#e17-bars [aria-hidden=true] > div").evaluate_all(
                             "(bars) => bars.map(b => b.style.width)"),["20%","100%","22.5%"])
                         page.locator("#e17-comparison").fill("RUN-"+"C"*16)
+                        expect(page.locator("#e17-catalog-choice")).to_be_disabled()
                         expect(page.locator("#e17-chart")).to_be_hidden()
                         expect(page.locator("#e17-bars")).to_have_text("")
                         page.locator("#e17-read").click()
