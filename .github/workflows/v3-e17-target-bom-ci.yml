@@ -649,6 +649,21 @@ jobs:
           assert business["production_authorized"] is False and len(business["business_runs"])==2
           expected=[{k:ep["ingestion_policy_audit"][k] for k in ("run_id","incident_id","gate_id","audit_id","record_sha256","evidence_sha256")} for ep in campaign["episodes"]]
           assert business["business_runs"]==expected
+          restored_hitl=[ep["hitl_sqlite_restore"] for ep in campaign["episodes"]]
+          for ep,hitl in zip(campaign["episodes"],restored_hitl):
+              policy=ep["ingestion_policy_audit"]
+              action=ep["action_receipt"]["binding"]
+              assert hitl["classification"]=="V3_E17_HITL_SQLITE_ISOLATED_RESTORE" and hitl["result"]=="PASS"
+              assert hitl["run_id"]==ep["workflow_id"]==policy["run_id"]==action["run_id"]
+              assert hitl["incident_id"]==policy["incident_id"]==action["incident_id"]
+              assert hitl["policy_record_sha256"]==policy["record_sha256"]
+              assert hitl["approval_receipt_id"]==action["receipt_id"] and hitl["approval_receipt_sha256"]==action["receipt_sha256"]
+              assert hitl["action_receipt_sha256"]==ep["action_receipt_sha256"]
+              assert hitl["audit"]["decision_count"]==2 and hitl["audit"]["reservation_count"]==1
+              assert all(hitl[k] is True for k in ("distinct_file","source_unchanged","old_approval_rejected","reservation_replay_blocked"))
+              assert hitl["atomic_multistore_recovery"] is False and hitl["production_authorized"] is False
+          assert all(len({h[k] for h in restored_hitl})==2 for k in ("run_id","approval_receipt_id","backup_sha256","sqlite_projection_sha256"))
+          (root/"e17-hitl-sqlite-restore.json").write_text(json.dumps({"classification":"V3_E17_HITL_SQLITE_RESTORE_CAMPAIGN","source_sha":os.environ["GITHUB_SHA"],"result":"PASS","episodes":restored_hitl,"atomic_multistore_recovery":False,"production_authorized":False},sort_keys=True)+"\n")
           temporal=json.loads((root/"e17-temporal-restore.json").read_text())
           assert temporal["result"]=="PASS" and temporal["source_sha"]==os.environ["GITHUB_SHA"]
           assert temporal["workflow_id"]==report["workflow_id"] and temporal["action_receipt_sha256"]==report["action_receipt_sha256"]
@@ -661,7 +676,7 @@ jobs:
                    "distribution_signature":"EPHEMERAL_LAB_VERIFIED","sbom_index_sha256":json.loads((root/"cold-signature-verify.json").read_text())["statement"]["sbom_index_sha256"],
                    "vulnerability_scan":"NOT_RUN","application_pg_restore":"PASS","temporal_history_restore":"PASS",
                    "guarded_two_episode_campaign":"PASS","business_policy_audit_restore":"PASS",
-                   "hitl_restore":"NOT_RUN","atomic_multistore_recovery":False}
+                   "hitl_restore":"PASS_ISOLATED_SQLITE","atomic_multistore_recovery":False}
           (root/"cold-no-checkout.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
           print(json.dumps(receipt,sort_keys=True))
           PY
@@ -682,6 +697,7 @@ jobs:
             /tmp/aiops-v3-rootless-ci/e17-temporal-restore.json
             /tmp/aiops-v3-rootless-ci/e17-application-pg-restore.json
             /tmp/aiops-v3-rootless-ci/e17-business-pg-restore.json
+            /tmp/aiops-v3-rootless-ci/e17-hitl-sqlite-restore.json
             /tmp/aiops-v3-rootless-ci/cold-no-checkout.json
             /tmp/aiops-v3-rootless-ci/runtime-support/runtime-manifest.json
             /tmp/aiops-v3-rootless-ci/cold-envelope-unpack.json
