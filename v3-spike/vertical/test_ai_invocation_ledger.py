@@ -45,6 +45,35 @@ class LedgerTest(unittest.TestCase):
         self.assertIsNone(groups[0]["total_tokens"])
         self.assertEqual(groups[0]["reported_partial_total_tokens"],15)
         self.assertIsNone(groups[0]["cost"])
+    def test_out_of_bounds_usage_persists_without_fabricated_tokens(self):
+        def oversized(payload, result):
+            payload["usage"]={"prompt_tokens":10**9,"completion_tokens":1,"total_tokens":10**9+1}
+        out, ar, cr = self.execute(am=oversized)
+        self.assertEqual((len(ar),len(cr)),(1,1))
+        saved=InvocationLedger(self.root.name).read(out["review_id"])
+        self.assertEqual(saved["receipt_sha256"],out["receipt_sha256"])
+        analyst,critic=saved["record"]["invocations"]
+        self.assertEqual(analyst["status"],"VALIDATED")
+        self.assertEqual(analyst["usage_source"],"unavailable")
+        for field in ("prompt_tokens","completion_tokens","total_tokens","cost","ttft_ms"):
+            self.assertIsNone(analyst[field])
+        self.assertEqual(critic["total_tokens"],15)
+        self.assertEqual(saved["record"]["state"],"CANDIDATE_ONLY")
+
+    def test_usage_boundary_matches_ledger(self):
+        from dual_model_advisory import usage
+        out,_,_=self.execute()
+        template=self.ledger.read(out["review_id"])["record"]["invocations"][0]
+        for p,c,total,expected in ((0,0,0,"provider_reported"),
+            (10**9,0,10**9,"provider_reported"),
+            (10**9,1,10**9+1,"unavailable"),
+            (True,0,1,"unavailable"),(-1,1,0,"unavailable"),
+            (1,2,4,"unavailable")):
+            with self.subTest(p=p,c=c,total=total):
+                counters=usage({"usage":{"prompt_tokens":p,"completion_tokens":c,"total_tokens":total}})
+                self.assertEqual(counters["usage_source"],expected)
+                validate_receipt(dict(template,**counters))
+
     def test_tampering_and_missing_id_fail(self):
         a,_,_=self.execute()
         ident=a["review_id"]
