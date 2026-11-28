@@ -6,7 +6,8 @@ import re
 import sys
 import requests
 
-assert os.environ.get("AIOPS_V3_BOUNDARY")=="1"
+assert os.environ.get("WORKER_URL")=="http://worker:815"
+assert os.environ.get("POLICY_URL")=="http://policy:813"
 report=json.load(sys.stdin)
 assert report["classification"]=="V3_TEMPORAL_E17_LAB_RUNTIME" and report["result"]=="PASS"
 rid=report["workflow_id"]
