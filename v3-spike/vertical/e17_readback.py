@@ -3,8 +3,7 @@
 No caller-supplied receipt, hash, samples or scope. The only inputs are two
 selected run identities, both re-read via the existing verified lab context.
 """
-import http.client
-import json
+from bounded_http_transport import get_json
 import re
 from recovery_verify import digest,verify_recovery
 from lab_context import dynamic_context
@@ -18,17 +17,7 @@ def read_worker_receipt(port,token,rid):
         or not isinstance(token,str) or not 32<=len(token)<=256 or not token.isascii()
         or any(not 33<=ord(c)<=126 for c in token) or not re.fullmatch(RUN,rid)):
         raise ValueError("invalid isolated Core config")
-    conn=http.client.HTTPConnection("127.0.0.1",port,timeout=20)
-    try:
-        conn.request("GET","/api/noc/runs/"+rid+"/e17-receipt",
-                     headers={"Authorization":"Bearer "+token,"Accept":"application/json"})
-        response=conn.getresponse()
-        raw=response.read(65537)
-        if response.status!=200 or len(raw)>65536:
-            raise ValueError("verified Worker receipt unavailable")
-        return json.loads(raw)
-    finally:
-        conn.close()
+    return get_json(port, token, "/api/noc/runs/"+rid+"/e17-receipt")
 
 
 def project_recovery(*,read_context,read_receipt,original_run_id,comparison_run_id):
