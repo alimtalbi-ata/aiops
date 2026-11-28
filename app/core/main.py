@@ -196,12 +196,44 @@ def _record_ingestion_policy_gate(c, rid, run, body):
                 or hashlib.sha256(json.dumps(document,sort_keys=True,separators=(',',':')).encode()).hexdigest()!=digest):
             raise HTTPException(422,'foreign or unverified ingestion evidence')
         hashes[eid] = digest
-    if c.execute("select 1 from aiops.gates where run_id=%s and stage='POLICY'",(rid,)).fetchone():
-        raise HTTPException(409,'synthetic Policy gate already recorded')
     # No client-supplied state, confidence, Critic or approval. Policy itself
     # decides the limited simulation classification; the action gate is separate.
     request = {'mode':'DEMO','command':'OBSERVE','severity':severity,'confidence':0.0,
                'evidence_count':len(refs),'critic_validated':False,'redundancy_ok':False}
+    # The caller holds the run row lock. An exact retry is a read of the
+    # previously committed receipt, never another Policy invocation or write.
+    existing = c.execute(
+        "select gate_id,state,required_evidence,evidence_ids,decision,reason "
+        "from aiops.gates where run_id=%s and stage='POLICY'", (rid,)).fetchone()
+    if existing:
+        gid, state, required, stored_refs, decision, reason = existing
+        if (state != 'PASS' or decision != 'SIMULATE'
+                or required != ['verified_synthetic_ingestion']
+                or stored_refs != sorted(refs)
+                or not isinstance(reason,str) or not 1<=len(reason)<=512):
+            raise HTTPException(409,'synthetic Policy replay mismatch')
+        audits = c.execute(
+            "select audit_id,method,actor,request_id,status_code,payload "
+            "from aiops.api_audit where path=%s limit 2",
+            ('/api/runs/'+rid+'/gates',)).fetchall()
+        if len(audits)!=1:
+            raise HTTPException(409,'synthetic Policy replay audit mismatch')
+        aid, method, actor, request_id, status_code, saved = audits[0]
+        if (method!='POST' or actor!='internal-synthetic-policy' or request_id!=gid
+                or status_code!=200 or not isinstance(aid,str)
+                or not re.fullmatch(r'AUD-[A-F0-9]{16}',aid)
+                or not isinstance(gid,str) or not re.fullmatch(r'GATE-[A-F0-9]{16}',gid)):
+            raise HTTPException(409,'synthetic Policy replay audit mismatch')
+        record = {'classification':'V3_SYNTHETIC_INGESTION_POLICY_AUDIT','run_id':rid,
+                  'incident_id':incident_id,'gate_id':gid,'evidence_sha256':hashes,
+                  'policy_request':request,'policy_response':{'state':state,'decision':decision,'reason':reason},
+                  'hitl_approval_verified':False,'production_authorized':False}
+        record['record_sha256'] = hashlib.sha256(json.dumps(record,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+        # Canonical JSON comparison also distinguishes booleans from integers.
+        if (type(saved) is not dict or
+                json.dumps(saved,sort_keys=True,separators=(',',':')) != json.dumps(record,sort_keys=True,separators=(',',':'))):
+            raise HTTPException(409,'synthetic Policy replay audit mismatch')
+        return {**record,'audit_id':aid}
     try:
         response = requests.post(POLICY+'/api/policy/check',json=request,timeout=5,allow_redirects=False)
         if response.status_code != 200 or len(response.content)>16384:
