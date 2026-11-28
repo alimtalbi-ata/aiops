@@ -149,6 +149,11 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
             rid,inc=run["run_id"],run["incident_id"]
             _,context=read_context(rid)
             assert context["diagnosis"]["hypothesis"]=="LATENCY_REGRESSION_OBSERVED"
+            policy_record = {}
+            if guarded is not None:
+                from core_ingest import record_ingestion_policy
+                policy_record = {"ingestion_policy_audit":
+                    record_ingestion_policy(core,token,run,refs,context["evidence"])}
             action_scope=target.bind(gate,inc,rid,refs,read_context=read_context,policy_port=policy)
             for approved in (False,True):
                 key=gate.request(inc,rid,refs,lab_action=action_scope)["request_id"]
@@ -241,7 +246,7 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                     "action_receipt":persisted,"action_receipt_sha256":receipt_hash,
                     "verification":result,"http_requests":15,
                     "core_business_stages_qualified":False,"production_authorized":False,
-                    **collector_result,
+                    **collector_result, **policy_record,
                     **({"activity_executor":"V3_PRODUCT_WORKER"} if product_submit is not None else {})}
         finally:
             target.shutdown()
