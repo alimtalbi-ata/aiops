@@ -12,6 +12,7 @@ from collector_admission_archive import AdmissionArchive
 from collector_admission_fence import initialize, provision, FenceRejected
 from collector_admission_service import publish_guarded
 from collector_archived_rearm import rearm_archived_measurement
+from collector_rearm_verify import ArchivedAdmissionRejected
 from collector_receipt import digest
 from continuous_collector import batch, SCOPE
 from test_collector_admission_service import GraphFixture
@@ -148,7 +149,37 @@ class ArchivedMultiepisodeTests(unittest.TestCase):
         self.assertEqual(len(list(self.archive_root.iterdir())),2)
         calls = list(self.worker_calls)
         before = snapshot(self.a)
+        with self.assertRaisesRegex(ArchivedAdmissionRejected, '^archived admission cannot rearm
+        self.assertEqual(self.worker_calls,calls)
+        self.assertEqual(snapshot(self.a),before)
+        self.assertEqual(self.state(),((2,'ARMED'),'READY'))
+        self.assertEqual(self.publications,[run1,run2])
+
+    def test_second_episode_not_recovered_preserves_first_history(self):
+        first,run1,after1,_ = self.episode(0)
+        self.rearm(first)
+        prior = lookup_receipt(self.a,self.w,first)
+        second,run2,after2,_ = self.episode(1)
+        signal = self.contexts[after2][1]['verified_signals'][-1]['signal']
+        signal['enterprise']['measurement']['samples_ms'] = [100]*5
+        signal['observation']['value'] = 100
+        before = snapshot(self.a)
         with self.assertRaises(FenceRejected):
+            self.rearm(second)
+        self.assertEqual(snapshot(self.a),before)
+        self.assertEqual(self.state(),((1,'COMMITTED'),'BUSY'))
+        self.assertEqual(self.a.execute('SELECT run_id,receipt FROM collector_history').fetchall(),
+                         [(run1,prior['receipt_sha256'])])
+        calls = list(self.worker_calls)
+        with self.assertRaises(RestoreBlocked):
+            self.rearm(second)
+        self.assertEqual(self.worker_calls,calls)
+        self.assertEqual(self.publications,[run1,run2])
+
+
+if __name__ == '__main__':
+    unittest.main()
+):
             self.rearm(first)
         self.assertEqual(self.worker_calls,calls)
         self.assertEqual(snapshot(self.a),before)

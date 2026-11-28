@@ -246,6 +246,11 @@ def main():
                     and restore["restored_generation"]==2
                     and restore["verified_runs"]==[ep["workflow_id"] for ep in episodes]
                     and restore["witness_unchanged"] is True and restore["archive_unchanged"] is True
+                    and restore["dependency_readback"]==[
+                        {"run_id":ep["workflow_id"],"comparison_run_id":ep["verification"]["comparison_run_id"],
+                         "worker_action_sha256":ep["action_receipt_sha256"],
+                         "core_evidence_twin_readback":True,"rearm_rejection":"ARCHIVED_ADMISSION"}
+                        for ep in episodes]
                     and restore["old_rearm_rejected"] is True
                     and restore["production_authorized"] is False
                     and restore["atomic_multistore_recovery"] is False

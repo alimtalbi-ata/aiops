@@ -368,8 +368,10 @@ def prove_authority_restore(control, backups, reports, token):
     from collector_lab_config import paths, maintenance_lock, private_file, activation
     from authority_restore_guard_candidate import snapshot
     from authority_guard_operations_candidate import AdmissionIdentity, lookup_receipt
-    from collector_admission_fence import FenceRejected
-    from collector_archived_rearm import rearm_lab_measurement
+    from collector_rearm_verify import ArchivedAdmissionRejected
+    from collector_archived_rearm import rearm_lab_measurement, worker_action
+    from e17_readback import read_worker_receipt
+    from lab_context import dynamic_context
     from collector_receipt import digest
     lock, authority_dir, witness_dir=paths(control)
     authority=authority_dir/'authority.db'
@@ -422,6 +424,7 @@ def prove_authority_restore(control, backups, reports, token):
     finally:
         replace(current,current_digest)
     verified=[]
+    dependency_readback=[]
     with activation(control) as guard:
         for report in reports:
             binding=report['collector_binding']
@@ -438,11 +441,29 @@ def prove_authority_restore(control, backups, reports, token):
                                      receipt_sha256=history['receipt_sha256'])
                 require(digest(guard['admission_archive'].load(archive_binding))==history['receipt_sha256'],
                         "archived admission does not match restored authority")
+            # Independently re-read the real dependencies after the physical restore.
+            # Do not rerun Verify: its freshness window has intentionally elapsed.
+            rid=history['run_id']
+            comparison=history['comparison_run_id']
+            envelope=worker_action(lambda r:read_worker_receipt(18110,TOKEN,r),rid)
+            require(envelope['action_receipt_sha256']==report['action_receipt_sha256']
+                    and envelope['action_receipt']==report['action_receipt'],"Worker receipt changed")
+            require(guard['admission_archive'].select_comparison(archive_binding,envelope['action_receipt'])
+                    ==comparison,"archived comparison changed")
+            for run in (rid,comparison):
+                core,context=dynamic_context(18110,TOKEN,run,18111,18112,identity.scope[1],include_signals=True)
+                require(core['run']['run_id']==context['run_id']==run and core['run']['mode']=='DEMO'
+                        and context['production_authorized'] is False and context['policy']=='DENY'
+                        and len(context['verified_signals'])==len(context['evidence'])>0,
+                        "restored dependency readback failed")
             try:
                 rearm_lab_measurement(identity,guard=guard,archive=guard['admission_archive'],
                     core_port=18110,core_token=TOKEN,twin_port=18111,evidence_port=18112)
-            except (FenceRejected,ValueError):
-                pass
+            except ArchivedAdmissionRejected as exc:
+                require(str(exc)=='archived admission cannot rearm',"unexpected replay reason")
+                dependency_readback.append({'run_id':rid,'comparison_run_id':comparison,
+                    'worker_action_sha256':envelope['action_receipt_sha256'],
+                    'core_evidence_twin_readback':True,'rearm_rejection':'ARCHIVED_ADMISSION'})
             else:
                 raise AssertionError("restored archived admission rearmed")
             verified.append(history['run_id'])
@@ -451,6 +472,7 @@ def prove_authority_restore(control, backups, reports, token):
     return {"classification":"V3_E17_COLLECTOR_AUTHORITY_PHYSICAL_RESTORE",
             "result":"PASS","stale_generations_rejected":rejected,
             "restored_generation":2,"verified_runs":verified,
+            "dependency_readback":dependency_readback,
             "authority_snapshot_sha256":current_digest,"witness_unchanged":True,
             "archive_unchanged":True,"old_rearm_rejected":True,
             "independent_witness_failure_domain":False,"atomic_multistore_recovery":False,
