@@ -137,7 +137,7 @@ with response:
 
 
 def prove_policy_replay(docker, root, bom, project, cid, source, envfile,
-                        query, baseline, campaign):
+                        query, baseline, campaign, network_id):
     """Actual API replay on restored PostgreSQL, never on the original source."""
     require(len(campaign["episodes"]) == 2, "two business episodes required")
     core_ref = bom["images"]["core"]["reference"]
@@ -145,9 +145,11 @@ def prove_policy_replay(docker, root, bom, project, cid, source, envfile,
             "wrong Core image")
     network = project + "-restore-replay"
     core_name = network + "-core"
-    require(network not in docker("network", "ls", "--format", "{{.Name}}").decode().splitlines()
-            and core_name not in docker("container", "ls", "-a", "--format", "{{.Names}}").decode().splitlines(),
-            "replay resource exists")
+    require(core_name not in docker("container", "ls", "-a", "--format", "{{.Names}}").decode().splitlines(),
+            "replay Core exists")
+    info = json.loads(docker("network", "inspect", network_id))[0]
+    require(info["Internal"] is True and info["Name"] == network and set(info["Containers"]) == {cid},
+            "restore network is not exclusive")
     require(json.loads(docker("inspect", "--type", "container", source))[0]["State"]["Running"] is False,
             "source running before replay")
     password = dict(line.split("=", 1) for line in envfile.read_text().splitlines())["POSTGRES_PASSWORD"]
@@ -159,9 +161,7 @@ def prove_policy_replay(docker, root, bom, project, cid, source, envfile,
                   "AIOPS_INTERNAL_TOKEN=" + secrets.token_hex(32) + "\n"
                   "POLICY_URL=http://unavailable-policy.invalid:813\n"
                   "WORKER_URL=http://unavailable-worker.invalid:815\n")
-    network_id = None
     core_id = None
-    connected = False
     results = []
     def inspect_container(identity):
         return json.loads(docker("inspect", "--type", "container", identity))[0]
@@ -177,11 +177,6 @@ def prove_policy_replay(docker, root, bom, project, cid, source, envfile,
         require(inspect_container(source)["State"]["Running"] is False,
                 "original database started during replay")
     try:
-        network_id = docker("network", "create", "--internal", "--label",
-                            "com.docker.compose.project=" + project, network).decode().strip()
-        require(re.fullmatch(r"[a-f0-9]{64}", network_id), "invalid replay network")
-        docker("network", "connect", "--alias", "restored-pg", network_id, cid)
-        connected = True
         core_id = docker("create", "--pull", "never", "--network", network_id, "--name", core_name,
                          "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
                          "--env-file", str(core_env), core_ref).decode().strip()
@@ -233,15 +228,7 @@ def prove_policy_replay(docker, root, bom, project, cid, source, envfile,
             if core_id and re.fullmatch(r"[a-f0-9]{64}", core_id):
                 docker("rm", "-f", core_id)
         finally:
-            try:
-                if connected:
-                    docker("network", "disconnect", network_id, cid)
-            finally:
-                try:
-                    if network_id and re.fullmatch(r"[a-f0-9]{64}", network_id):
-                        docker("network", "rm", network_id)
-                finally:
-                    core_env.unlink()
+            core_env.unlink()
     require(snapshot(query) == baseline, "replay teardown changed restored database")
     require(inspect_container(source)["State"]["Running"] is False, "original database resumed")
     return {"classification": "V3_E17_RESTORED_POLICY_API_REPLAY", "result": "PASS",
@@ -328,17 +315,32 @@ def prove(docker, compose, root, bom, project, *, business_campaign=None):
         f.write("POSTGRES_USER=aiops\nPOSTGRES_DB=aiops\nPOSTGRES_PASSWORD="+secrets.token_hex(24)+"\n")
     created_volume=False
     cid=None
+    network_id=None
     try:
         docker("volume","create","--label","com.docker.compose.project="+project,volume)
         created_volume=True
-        cid=docker("run","-d","--pull","never","--network","none","--name",name,
+        network_args = ["--network", "none"]
+        if business_campaign is not None:
+            network = project + "-restore-replay"
+            require(network not in docker("network", "ls", "--format", "{{.Name}}").decode().splitlines(),
+                    "restore network exists")
+            network_id = docker("network", "create", "--internal", "--label",
+                                "com.docker.compose.project=" + project, network).decode().strip()
+            require(re.fullmatch(r"[a-f0-9]{64}", network_id), "invalid restore network")
+            network_args = ["--network", network_id, "--network-alias", "restored-pg"]
+        cid=docker("run","-d","--pull","never",*network_args,"--name",name,
                    "--env-file",str(envfile),"--mount",f"type=volume,source={volume},target=/var/lib/postgresql/data",
                    ref).decode().strip()
         require(re.fullmatch(r"[a-f0-9]{64}",cid) and not cid.startswith(source),"destination identity invalid")
         info=json.loads(docker("inspect","--type","container",cid))[0]
         require(info["Image"]==bom["images"]["postgres"]["engine_image_id"]
-                and info["HostConfig"]["NetworkMode"]=="none"
                 and not info["HostConfig"]["PortBindings"],"unsafe restore container")
+        if network_id is None:
+            require(info["HostConfig"]["NetworkMode"]=="none", "restore network must be none")
+        else:
+            net = json.loads(docker("network", "inspect", network_id))[0]
+            require(net["Internal"] is True and set(net["Containers"]) == {cid}
+                    and set(info["NetworkSettings"]["Networks"]) == {network}, "unsafe restore network")
         for _ in range(60):
             try:
                 docker("exec",cid,"pg_isready","-h","127.0.0.1","-U","aiops","-d","aiops",timeout=5)
@@ -379,7 +381,7 @@ def prove(docker, compose, root, bom, project, *, business_campaign=None):
         policy_replay = None
         if business_campaign is not None:
             policy_replay = prove_policy_replay(docker, root, bom, project, cid, source, envfile,
-                                                dest_query, after, business_campaign)
+                                                dest_query, after, business_campaign, network_id)
         receipt={"classification":"V3_E17_APPLICATION_PG_RESTORE","result":"PASS",
                  "source_sha":bom["source_sha"],"backup_sha256":expected,"backup_bytes":len(dump),
                  "source_stopped":True,"writers_stopped":True,"distinct_volume":True,
@@ -407,4 +409,8 @@ def prove(docker, compose, root, bom, project, *, business_campaign=None):
                 if created_volume:
                     docker("volume","rm",volume)
             finally:
-                envfile.unlink()
+                try:
+                    if network_id and re.fullmatch(r"[a-f0-9]{64}", network_id):
+                        docker("network", "rm", network_id)
+                finally:
+                    envfile.unlink()
