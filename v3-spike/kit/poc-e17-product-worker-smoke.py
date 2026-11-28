@@ -343,6 +343,108 @@ async def restore_episode_audit(gate_root, report):
             "production_authorized":False}
 
 
+def backup_lab_authority(control, name):
+    """Only invoked in the fresh disposable E17 audit root, offline."""
+    from contextlib import closing
+    import sqlite3
+    from collector_lab_config import paths, maintenance_lock, private_file
+    lock, authority_dir, _ = paths(control)
+    source = authority_dir / 'authority.db'
+    destination = control / name
+    with maintenance_lock(lock):
+        private_file(source)
+        require(not destination.exists() and not destination.is_symlink(), "backup already exists")
+        fd = os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+        os.close(fd)
+        with closing(sqlite3.connect(source)) as src, closing(sqlite3.connect(destination)) as dst:
+            src.backup(dst)
+            require(dst.execute('PRAGMA integrity_check').fetchone() == ('ok',), "invalid authority backup")
+        private_file(destination)
+    return destination
+
+
+def qualify_campaign_authority_restore(control, previous, current, reports, collector_token):
+    """Replace only the disposable authority; never roll back the witness or archive."""
+    import hashlib
+    from collector_lab_config import paths, maintenance_lock, private_file, activation
+    from authority_guard_operations_candidate import AdmissionIdentity, lookup_receipt
+    from authority_restore_guard_candidate import snapshot
+    from collector_persisted_receipt import verify_persisted_receipt
+    from collector_archived_rearm import worker_action
+    from e17_readback import read_worker_receipt
+    from lab_context import dynamic_context
+    from recovery_verify import digest
+
+    lock, authority_dir, witness_dir = paths(control)
+    authority, witness = authority_dir / 'authority.db', witness_dir / 'witness.db'
+    archive_dir = lock / 'admission-archive'
+
+    def file_hash(path):
+        private_file(path)
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def archive_hashes():
+        return {p.name: file_hash(p) for p in archive_dir.iterdir()}
+
+    def replace(backup):
+        with maintenance_lock(lock):
+            private_file(authority)
+            private_file(backup)
+            require(not any(Path(str(authority) + suffix).exists() or
+                            Path(str(authority) + suffix).is_symlink()
+                            for suffix in ('-wal','-shm','-journal')), "authority has live sidecars")
+            os.replace(backup, authority)
+
+    with activation(control) as guard, guard['authority']() as a:
+        expected = snapshot(a)
+    witness_hash, archive_before = file_hash(witness), archive_hashes()
+    require(len(archive_before) == 4, "expected two admission and comparison archives")
+    require(file_hash(previous) != file_hash(current), "old and current physical snapshots equal")
+    replace(previous)
+    # Only the activation rejection is counted: an error inside a successful
+    # activation must not be mistaken for a stale snapshot refusal.
+    activated = False
+    try:
+        with activation(control):
+            activated = True
+    except ValueError:
+        require(not activated, "unexpected error after activation")
+    else:
+        raise AssertionError("stale authority activated")
+    require(file_hash(witness) == witness_hash and archive_hashes() == archive_before,
+            "stale activation mutated protected files")
+    replace(current)
+    with activation(control) as guard, guard['authority']() as a, guard['witness']() as w:
+        require(snapshot(a) == expected, "restored authority logical digest differs")
+        require(a.execute('SELECT generation,state FROM collector_fence').fetchone() == (2,'ARMED')
+                and a.execute('SELECT COUNT(*) FROM collector_history').fetchone() == (2,),
+                "restored authority history incomplete")
+        for report in reports:
+            binding = report['collector_binding']
+            identity = AdmissionIdentity(tuple(binding['scope']), collector_token, binding['generation'],
+                                         binding['episode'], binding['batch'])
+            history = lookup_receipt(a,w,identity)
+            require(history == report['collector_history'], "restored history differs")
+            response = guard['admission_archive'].load(binding)
+            require(digest(response) == history['receipt_sha256'], "restored admission archive differs")
+            run = verify_persisted_receipt(response['publication']['correlation'], response,
+                read_context=lambda rid: dynamic_context(18110,TOKEN,rid,18111,18112,
+                                                        binding['scope'][1],include_signals=True))
+            require(run == binding['run_id'], "persisted Core/Evidence readback differs")
+            worker = worker_action(lambda rid: read_worker_receipt(18110,TOKEN,rid), run)
+            require(guard['admission_archive'].select_comparison(binding,worker['action_receipt'])
+                    == history['comparison_run_id'], "restored comparison binding differs")
+        require(snapshot(a) == expected, "readback changed authority")
+    require(file_hash(witness) == witness_hash and archive_hashes() == archive_before,
+            "restore changed witness or archive")
+    return {"classification":"V3_E17_PHYSICAL_AUTHORITY_RESTORE_LAB","result":"PASS",
+            "stale_activation_rejected":True,"current_snapshot_restored":True,
+            "history_entries":2,"archive_files":4,"witness_unchanged":True,
+            "archive_unchanged":True,"core_evidence_worker_readback":True,
+            "same_host_witness":True,"atomic_multistore_recovery":False,
+            "production_authorized":False}
+
+
 async def guarded_campaign(root,audit):
     """Two real guarded admissions; restart authority handles between episodes."""
     from collector_lab_config import provision_new, activation, private_file
@@ -356,6 +458,7 @@ async def guarded_campaign(root,audit):
     private_file(token_file)
     collector_token = token_file.read_text().strip()
     reports = []
+    previous_authority = backup_lab_authority(control, 'authority-before-campaign.db')
     for generation in range(2):
         gate_root = control / ('episode-%d' % generation)
         gate_root.mkdir(mode=0o700)
@@ -388,12 +491,16 @@ async def guarded_campaign(root,audit):
                         "archived receipt changed")
                 require(authority.execute('SELECT generation,state FROM collector_fence').fetchone()==(2,'ARMED'),
                         "final generation not armed")
+    current_authority = backup_lab_authority(control, 'authority-after-campaign.db')
+    authority_restore = qualify_campaign_authority_restore(control, previous_authority,
+                                                            current_authority, reports, collector_token)
     runs = {run for report in reports for run in
             (report['workflow_id'],report['verification']['comparison_run_id'])}
     require(len(runs)==4,"episode identities reused")
     return {"classification":"V3_GUARDED_E17_TWO_EPISODE_CAMPAIGN","result":"PASS",
             "episodes":reports,"distinct_runs":4,"authority_restart":True,
-            "old_rearm_rejected":True,"production_authorized":False,
+            "old_rearm_rejected":True,"authority_physical_restore":authority_restore,
+            "production_authorized":False,
             "core_business_stages_qualified":False}
 
 
