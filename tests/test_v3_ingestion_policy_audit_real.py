@@ -4,6 +4,8 @@ import json
 import os
 import unittest
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 import psycopg
 import requests
 
@@ -56,6 +58,9 @@ class IngestionPolicyAudit(unittest.TestCase):
         self.post(route,{**body,'decision':'ALLOW'},expected=422)
         self.post(route,{**body,'evidence_ids':[foreign['evidence_id']]},expected=422)
         self.post(route,{**body,'evidence_ids':[ev['evidence_id']]*2},expected=422)
+        self.post(route,{**body,'evidence_ids':[ev['evidence_id'],foreign['evidence_id']]},expected=422)
+        missing = 'EVD-'+uuid.uuid4().hex[:16].upper()
+        self.post(route,{**body,'evidence_ids':[missing]},expected=422)
         self.assertEqual(self.snapshot(rid),([],[]))
         receipt = self.post(route,body)
         self.assertEqual(receipt['run_id'],rid)
@@ -75,6 +80,41 @@ class IngestionPolicyAudit(unittest.TestCase):
         observed = requests.get(CORE+'/api/runs/'+rid+'/gates',timeout=5).json()['items']
         self.assertEqual([(x['stage'],x['state'],x['decision'],x['evidence_ids']) for x in observed],
                          [('POLICY','PASS','SIMULATE',[ev['evidence_id']])])
+
+
+    def test_concurrent_policy_requests_commit_exactly_once(self):
+        rid,iid,ev = self.create_run()
+        route = CORE+'/api/runs/'+rid+'/gates'
+        body = {'stage':'POLICY','evidence_ids':[ev['evidence_id']]}
+        self.assertEqual(self.snapshot(rid),([],[]))
+        start = Barrier(2,timeout=5)
+
+        def submit():
+            start.wait()
+            response = requests.post(route,json=body,
+                headers={'Authorization':'Bearer '+TOKEN},timeout=15,allow_redirects=False)
+            return response.status_code,response.json()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            first = executor.submit(submit)
+            second = executor.submit(submit)
+            responses = [first.result(timeout=20),second.result(timeout=20)]
+        self.assertEqual(sorted(status for status,_ in responses),[200,409],responses)
+        receipt = next(payload for status,payload in responses if status==200)
+        self.assertEqual(receipt['run_id'],rid)
+        self.assertEqual(receipt['incident_id'],iid)
+        self.assertEqual(receipt['evidence_sha256'],{ev['evidence_id']:ev['payload_hash']})
+        self.assertEqual(receipt['policy_response']['decision'],'SIMULATE')
+        self.assertIs(receipt['production_authorized'],False)
+        self.assertIs(receipt['hitl_approval_verified'],False)
+        record = {k:v for k,v in receipt.items() if k!='audit_id'}
+        saved = self.snapshot(rid)
+        self.assertEqual(saved, ([(receipt['gate_id'],'PASS','SIMULATE',[ev['evidence_id']])],
+                                [(receipt['audit_id'],receipt['gate_id'],record)]))
+        fingerprint = record.pop('record_sha256')
+        self.assertEqual(fingerprint,digest(record))
+        self.post(route,body,expected=409)
+        self.assertEqual(self.snapshot(rid),saved)
 
 
 if __name__ == '__main__':
