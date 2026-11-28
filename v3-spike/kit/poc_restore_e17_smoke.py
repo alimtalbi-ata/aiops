@@ -107,6 +107,7 @@ SAFE_REASONS = frozenset({
     'unverified restore container ownership', 'unsafe restore container',
     'restore database not ready', 'restore database not empty',
     'writer container identity missing', 'writer container changed on resume',
+    'unexpected application physical ordinal difference',
 })
 
 
@@ -143,8 +144,8 @@ class PostE17Lifecycle(Lifecycle):
 
 
 # Metadata-only diagnostics. Compare fixed schema categories without exposing
-# SQL definitions, row contents or credentials. The original snapshot remains
-# the sole equality gate; these additional reads cannot turn FAIL into PASS.
+# SQL definitions, row contents or credentials. Strict source equality remains;
+# destination equality permits only the explicitly tested 008 attnum compaction.
 SCHEMA_PARTS = {
     'columns': """SELECT coalesce(jsonb_agg(to_jsonb(c) ORDER BY table_name,ordinal_position),'[]')::text
  FROM (SELECT table_name,column_name,ordinal_position,data_type,udt_name,is_nullable,column_default
@@ -157,13 +158,49 @@ SCHEMA_PARTS = {
 }
 
 
-def schema_parts(query):
-    result = {}
+def read_schema_parts(query):
+    metadata, parts = {}, {}
     for key, sql in SCHEMA_PARTS.items():
         raw = query(sql)
         require(isinstance(raw, bytes) and 0 < len(raw) <= 32*1024**2, 'invalid schema projection')
-        result[key] = hashlib.sha256(raw).hexdigest()
-    return result
+        metadata[key] = json.loads(raw)
+        require(type(metadata[key]) is list, 'invalid schema projection')
+        parts[key] = hashlib.sha256(raw).hexdigest()
+    return metadata, parts
+
+
+def schema_parts(query):
+    return read_schema_parts(query)[1]
+
+
+def verify_migrated_ordinals(source, destination):
+    """Only permit compaction of the known 008 upgrade's single attnum gap.
+
+    The CI upgrade drops the original 12th column, event_key, then appends
+    the same column at attnum 13. pg_dump recreates it at visible position 12.
+    No other table, field, logical order, index or constraint may differ.
+    """
+    from copy import deepcopy
+    from e17_temporal_restore import canonical_schema
+    canonical_schema(json.dumps(source))
+    canonical_schema(json.dumps(destination))
+    if source == destination:
+        return False
+    expected = deepcopy(source)
+    events = [col for col in expected['columns'] if col['table_name'] == 'run_events']
+    require(len(events) == 12
+            and [col['ordinal_position'] for col in events] == list(range(1, 12)) + [13]
+            and events[-1]['column_name'] == 'event_key',
+            'unexpected application physical ordinal difference')
+    events[-1]['ordinal_position'] = 12
+    require(expected == destination, 'unexpected application physical ordinal difference')
+    return True
+
+
+def logical_projection(result, metadata):
+    from e17_temporal_restore import canonical_schema
+    logical = canonical_schema(json.dumps(metadata))
+    return {**result, 'schema_sha256': logical['schema_sha256']}
 
 
 def snapshot_difference(source, destination, source_parts, destination_parts):
@@ -190,22 +227,30 @@ def snapshot_difference(source, destination, source_parts, destination_parts):
 def prove_with_diagnostics(ctl, expected):
     calls = 0
     projections = {}
+    normalization = False
 
     def projected(query):
-        nonlocal calls
+        nonlocal calls, normalization
         calls += 1
         phase = {1: 'source_before', 2: 'destination', 3: 'source_after'}.get(calls, 'unexpected_snapshot')
         announce(phase, 'START')
         result = bound_snapshot(query, expected)
-        parts = schema_parts(query)
-        projections[phase] = (result, parts)
+        metadata, parts = read_schema_parts(query)
+        projections[phase] = (result, parts, metadata)
         if phase in ('destination', 'source_after'):
-            source, source_parts = projections['source_before']
+            source, source_parts, source_metadata = projections['source_before']
             delta = snapshot_difference(source, result, source_parts, parts)
             print('post_e17_restore_delta ' + phase + ' ' + json.dumps(delta, sort_keys=True),
                   file=sys.stderr, flush=True)
+            if phase == 'source_after':
+                require(source == result and source_parts == parts and source_metadata == metadata,
+                        'source changed during backup or restore')
+            else:
+                normalization = verify_migrated_ordinals(source_metadata, metadata)
+                require(normalization or source['schema_sha256'] == result['schema_sha256'],
+                        'restored rows or schema differ')
         announce(phase, 'PASS')
-        return result
+        return logical_projection(result, metadata)
 
     def restore(*args):
         announce('archive_restore', 'START')
@@ -215,6 +260,15 @@ def prove_with_diagnostics(ctl, expected):
 
     announce('quiesced_restore', 'START')
     receipt = prove(ctl, project_snapshot=projected, restore=restore)
+    require(calls == 3, 'invalid LAB snapshot')
+    receipt['schema_comparison'] = {
+        'logical_schema_equal': True,
+        'physical_ordinal_compaction': normalization,
+        'source_physical_schema_sha256': projections['source_before'][0]['schema_sha256'],
+        'destination_physical_schema_sha256': projections['destination'][0]['schema_sha256'],
+        'source_physical_unchanged': True,
+        'allowed_difference': 'run_events.event_key:13->12' if normalization else 'NONE',
+    }
     announce('quiesced_restore', 'PASS')
     return receipt
 

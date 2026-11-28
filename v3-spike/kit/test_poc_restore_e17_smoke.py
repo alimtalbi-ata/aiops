@@ -6,7 +6,7 @@ import io
 import hashlib
 import json
 import unittest
-from poc_restore_e17_smoke import binding, bound_snapshot, safe_reason, PostE17Lifecycle, snapshot_difference, schema_parts
+from poc_restore_e17_smoke import binding, bound_snapshot, safe_reason, PostE17Lifecycle, snapshot_difference, schema_parts, verify_migrated_ordinals, logical_projection
 
 R1, R2, R3 = ('RUN-000000000000000' + x for x in '123')
 ACTION = {'classification': 'SYNTHETIC_LAB_ACTION_RECEIPT', 'status': 'SIMULATED'}
@@ -158,6 +158,52 @@ class PostE17RestoreTests(unittest.TestCase):
         self.assertEqual(len(set(parts.values())), 1)
         with self.assertRaises(ValueError):
             schema_parts(lambda sql: b'')
+
+
+    def ordinal_fixture(self):
+        names = ('event_id', 'run_id', 'sequence', 'stage', 'event_type', 'status',
+                 'occurred_at', 'evidence_ids', 'decision', 'confidence', 'payload', 'event_key')
+        columns = [dict(table_name='run_events', column_name=name,
+                        ordinal_position=i+1 if i < 11 else 13,
+                        data_type='text', udt_name='text', is_nullable='YES', column_default=None)
+                   for i, name in enumerate(names)]
+        columns.append(dict(columns[0], table_name='runs', column_name='run_id', ordinal_position=1))
+        source = {'columns':columns, 'constraints':[{'name':'fixture'}], 'indexes':[{'name':'fixture'}]}
+        destination = deepcopy(source)
+        destination['columns'][11]['ordinal_position'] = 12
+        return source, destination
+
+    def test_only_known_migration_compaction_accepted(self):
+        source, destination = self.ordinal_fixture()
+        self.assertTrue(verify_migrated_ordinals(source, destination))
+        self.assertFalse(verify_migrated_ordinals(source, deepcopy(source)))
+        left = logical_projection({'tables':{'fixture':{'rows':1}},'schema_sha256':'physical1'},source)
+        right = logical_projection({'tables':{'fixture':{'rows':1}},'schema_sha256':'physical2'},destination)
+        self.assertEqual(left,right)
+
+    def test_other_metadata_or_order_changes_rejected(self):
+        source, destination = self.ordinal_fixture()
+        for field, value in (('data_type','integer'), ('udt_name','int4'),
+                             ('is_nullable','NO'), ('column_default','42'),
+                             ('column_name','renamed'), ('ordinal_position',14)):
+            changed = deepcopy(destination)
+            changed['columns'][11][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                verify_migrated_ordinals(source, changed)
+        for part in ('constraints','indexes'):
+            changed = deepcopy(destination)
+            changed[part][0]['name']='changed'
+            with self.subTest(part=part), self.assertRaises(ValueError):
+                verify_migrated_ordinals(source, changed)
+        changed = deepcopy(destination)
+        changed['columns'][-1]['ordinal_position'] = 2
+        with self.assertRaises(ValueError):
+            verify_migrated_ordinals(source, changed)
+        changed = deepcopy(destination)
+        changed['columns'][0]['column_name'],changed['columns'][1]['column_name'] = (
+            changed['columns'][1]['column_name'],changed['columns'][0]['column_name'])
+        with self.assertRaises(ValueError):
+            verify_migrated_ordinals(source, changed)
 
 
 if __name__ == '__main__':
