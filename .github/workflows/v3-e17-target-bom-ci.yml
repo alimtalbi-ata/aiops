@@ -642,6 +642,13 @@ jobs:
           assert restored["result"]=="PASS" and restored["source_sha"]==os.environ["GITHUB_SHA"] and restored["tables"]==17
           assert restored["temporal_restore"]=="NOT_RUN" and restored["collector_authority_restore"]=="NOT_RUN"
           assert restored["production_authorized"] is False
+          business=json.loads((root/"e17-business-pg-restore.json").read_text())
+          assert business["classification"]=="V3_E17_BUSINESS_PG_RESTORE" and business["result"]=="PASS"
+          assert business["source_sha"]==os.environ["GITHUB_SHA"] and business["business_policy_audit"]=="PASS"
+          assert business["hitl_restore"]=="NOT_RUN" and business["atomic_multistore_recovery"] is False
+          assert business["production_authorized"] is False and len(business["business_runs"])==2
+          expected=[{k:ep["ingestion_policy_audit"][k] for k in ("run_id","incident_id","gate_id","audit_id","record_sha256","evidence_sha256")} for ep in campaign["episodes"]]
+          assert business["business_runs"]==expected
           temporal=json.loads((root/"e17-temporal-restore.json").read_text())
           assert temporal["result"]=="PASS" and temporal["source_sha"]==os.environ["GITHUB_SHA"]
           assert temporal["workflow_id"]==report["workflow_id"] and temporal["action_receipt_sha256"]==report["action_receipt_sha256"]
@@ -653,7 +660,8 @@ jobs:
                    "product_build":False,"support_unchanged":True,"production_authorized":False,
                    "distribution_signature":"EPHEMERAL_LAB_VERIFIED","sbom_index_sha256":json.loads((root/"cold-signature-verify.json").read_text())["statement"]["sbom_index_sha256"],
                    "vulnerability_scan":"NOT_RUN","application_pg_restore":"PASS","temporal_history_restore":"PASS",
-                   "guarded_two_episode_campaign":"PASS"}
+                   "guarded_two_episode_campaign":"PASS","business_policy_audit_restore":"PASS",
+                   "hitl_restore":"NOT_RUN","atomic_multistore_recovery":False}
           (root/"cold-no-checkout.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
           print(json.dumps(receipt,sort_keys=True))
           PY
@@ -673,6 +681,7 @@ jobs:
             /tmp/aiops-v3-rootless-ci/cold-support-after.json
             /tmp/aiops-v3-rootless-ci/e17-temporal-restore.json
             /tmp/aiops-v3-rootless-ci/e17-application-pg-restore.json
+            /tmp/aiops-v3-rootless-ci/e17-business-pg-restore.json
             /tmp/aiops-v3-rootless-ci/cold-no-checkout.json
             /tmp/aiops-v3-rootless-ci/runtime-support/runtime-manifest.json
             /tmp/aiops-v3-rootless-ci/cold-envelope-unpack.json

@@ -137,7 +137,7 @@ jobs:
           PY
       - name: Start actual Core HTTP service and verify readiness
         run: |
-          PYTHONPATH=app python -m uvicorn core.main:app --host 127.0.0.1 --port 1810 > /tmp/aiops-core-ci.log 2>&1 &
+          POLICY_URL=http://127.0.0.1:1813 PYTHONPATH=app python -m uvicorn core.main:app --host 127.0.0.1 --port 1810 > /tmp/aiops-core-ci.log 2>&1 &
           echo $! > /tmp/aiops-core-ci.pid
           python - <<'PY'
           import time, urllib.request
@@ -203,6 +203,7 @@ jobs:
               else: raise SystemExit("lab service unavailable")
           PY
           python -m unittest discover -s tests -p "test_v3_lab_context_real.py" -v
+          python -m unittest discover -s tests -p "test_v3_ingestion_policy_audit_real.py" -v
       - name: Stop ephemeral Core and Policy
         if: always()
         run: |
