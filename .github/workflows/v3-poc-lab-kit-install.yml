@@ -3,6 +3,11 @@ on:
   pull_request:
     paths:
       - 'v3-spike/kit/release-lab/**'
+      - 'v3-spike/kit/gamma-container.py'
+      - 'v3-spike/kit/test_gamma_relay_policy.py'
+      - 'v3-spike/kit/poc-gamma-container-smoke.py'
+      - 'v3-spike/vertical/core_ingest.py'
+      - 'v3-spike/vertical/bounded_http_transport.py'
       - '.github/workflows/v3-poc-lab-kit-install.yml'
       - 'v3-spike/qa/check-lab-install-failure.py'
   workflow_dispatch:
@@ -17,6 +22,8 @@ jobs:
       COMPOSE_PROJECT_NAME: v3-lab-kit-build-ci
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Verify bounded GAMMA ingestion Policy relay
+        run: python3 -m unittest discover -s v3-spike/kit -p test_gamma_relay_policy.py -v
       - name: Verify diagnostic fixture redaction and allowlist
         run: python3 v3-spike/qa/check-lab-install-failure.py fixture v3-spike/kit/release-lab/install-ci.py
       - name: Start isolated rootless daemon

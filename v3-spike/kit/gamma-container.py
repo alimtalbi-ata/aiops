@@ -1,6 +1,7 @@
 """Container-only synthetic GAMMA with embedded HITL; no Docker socket."""
 from contextlib import ExitStack,contextmanager
 import hmac
+import json
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 import os
@@ -16,7 +17,7 @@ from http_demo import server
 
 TOKEN=os.environ["AIOPS_INTERNAL_TOKEN"]
 PORTS={
-    18110:("core",810,{"GET":r"/api/noc/runs/(?:RUN-CI-CONTEXT|RUN-[A-F0-9]{16})(?:/e17-receipt)?","POST":r"/api/(?:incidents|runs)"}),
+    18110:("core",810,{"GET":r"/api/noc/runs/(?:RUN-CI-CONTEXT|RUN-[A-F0-9]{16})(?:/e17-receipt)?","POST":r"/api/(?:incidents|runs|runs/RUN-[A-F0-9]{16}/gates)"}),
     18111:("twin",811,{"GET":r"/api/twin/(?:graph|impact/NODE-CI-[A-Z0-9-]{1,80})"}),
     18112:("evidence",812,{"GET":r"/api/evidence\?run_id=(?:RUN-CI-CONTEXT|RUN-[A-F0-9]{16})&limit=20","POST":r"/api/evidence"}),
     18113:("policy",813,{"POST":r"/api/policy/check"}),
@@ -50,6 +51,14 @@ class Relay(BaseHTTPRequestHandler):
                 n=int(self.headers.get("Content-Length","0"))
                 if not 0<n<=65536: raise ValueError("bounded body required")
                 body=self.rfile.read(n)
+                if host=="core" and self.path.endswith("/gates"):
+                    stage="policy_scope"
+                    value=json.loads(body)
+                    if (type(value) is not dict or set(value)!={"stage","evidence_ids"} or value["stage"]!="POLICY"
+                            or type(value["evidence_ids"]) is not list or not 1<=len(value["evidence_ids"])<=20
+                            or not all(isinstance(e,str) and re.fullmatch(r"EVD-[A-F0-9]{16}",e) for e in value["evidence_ids"])
+                            or len(set(value["evidence_ids"]))!=len(value["evidence_ids"])):
+                        raise ValueError("bounded ingestion policy required")
             stage="upstream"
             conn=HTTPConnection(host,port,timeout=5)
             try:
