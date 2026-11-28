@@ -280,7 +280,11 @@ async def restore_episode_audit(gate_root, report):
     require(original.resolve()==original and stat.S_ISREG(info.st_mode)
             and info.st_uid==os.getuid() and info.st_nlink==1 and not info.st_mode&0o077
             and 0<info.st_size<=4*1024**2,"invalid source audit")
+    with closing(sqlite3.connect(original.as_uri()+"?mode=ro",uri=True)) as src:
+        pre_open_sha=sqlite_audit_projection(src)
     gate=DurableApprovalGate(EnterpriseClock(gate_root/"temporal-e17"))
+    with closing(sqlite3.connect(original.as_uri()+"?mode=ro",uri=True)) as src:
+        require(sqlite_audit_projection(src)==pre_open_sha,"opening source audit mutated projection")
     receipt=report["action_receipt"]
     binding=receipt["binding"]
     business=report["ingestion_policy_audit"]
@@ -309,6 +313,7 @@ async def restore_episode_audit(gate_root, report):
     os.close(fd)
     with closing(sqlite3.connect(original.as_uri()+"?mode=ro",uri=True)) as src:
         source_sha=sqlite_audit_projection(src)
+        require(source_sha==pre_open_sha,"source audit mutated before backup")
         with closing(sqlite3.connect(dest)) as dst:
             src.backup(dst)
             require(sqlite_audit_projection(dst)==source_sha,"restored SQLite projection differs")
