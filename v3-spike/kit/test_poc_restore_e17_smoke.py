@@ -1,9 +1,12 @@
 """Fixture tests; actual SQL and restore execute in the rootless CI job."""
 from copy import deepcopy
+from contextlib import redirect_stderr
+from types import SimpleNamespace
+import io
 import hashlib
 import json
 import unittest
-from poc_restore_e17_smoke import binding, bound_snapshot
+from poc_restore_e17_smoke import binding, bound_snapshot, safe_reason, PostE17Lifecycle
 
 R1, R2, R3 = ('RUN-000000000000000' + x for x in '123')
 ACTION = {'classification': 'SYNTHETIC_LAB_ACTION_RECEIPT', 'status': 'SIMULATED'}
@@ -83,6 +86,40 @@ class PostE17RestoreTests(unittest.TestCase):
         expected['evidence']["bad'"] = DIGEST
         with self.assertRaises(ValueError):
             bound_snapshot(lambda q: self.fail('unexpected SQL'), expected)
+
+
+    def test_diagnostics_allowlist_never_emits_arbitrary_error_text(self):
+        self.assertEqual(safe_reason(ValueError('source changed during backup or restore')),
+                         'source changed during backup or restore')
+        self.assertEqual(safe_reason(ValueError('secret token or SQL data')), 'ValueError')
+        self.assertEqual(safe_reason(KeyError('secret')), 'KeyError')
+
+    def test_resume_never_recreates_writers(self):
+        ctl = object.__new__(PostE17Lifecycle)
+        calls = []
+        def compose(args, **kwargs):
+            calls.append(args)
+            return SimpleNamespace(stdout='a'*64 if args[0] == 'ps' else '')
+        ctl.compose = compose
+        with redirect_stderr(io.StringIO()):
+            ctl.start()
+        start = next(args for args in calls if args[0] == 'up')
+        self.assertIn('--no-recreate', start)
+        self.assertIn('--no-deps', start)
+        self.assertIn('--no-build', start)
+        self.assertEqual(start[-4:], ['core', 'twin', 'evidence', 'policy'])
+
+    def test_resume_rejects_replaced_writer(self):
+        ctl = object.__new__(PostE17Lifecycle)
+        started = False
+        def compose(args, **kwargs):
+            nonlocal started
+            if args[0] == 'up':
+                started = True
+            return SimpleNamespace(stdout=('b' if started else 'a')*64)
+        ctl.compose = compose
+        with redirect_stderr(io.StringIO()), self.assertRaisesRegex(ValueError, 'writer container changed'):
+            ctl.start()
 
 
 if __name__ == '__main__':

@@ -5,7 +5,8 @@ import os
 import re
 import sys
 import subprocess
-from poc_restore_smoke import CI_ROOT, Lifecycle, prove, require, snapshot
+from poc_restore_smoke import (CI_ROOT, Lifecycle, WRITERS, prove, require, snapshot,
+                               verify_restore)
 
 RUN = r'RUN-[A-F0-9]{16}'
 HEX = r'[a-f0-9]{64}'
@@ -83,6 +84,87 @@ def bound_snapshot(query, expected, *, project=snapshot):
                                              'boundary_execution_receipt': True}}
 
 
+
+# Only fixed, reviewed diagnostics may leave the disposable runner. Never print
+# exception repr, subprocess arguments, SQL output, credentials or receipt data.
+SAFE_REASONS = frozenset({
+    'disposable rootless CI only', 'orchestration writer still running',
+    'invalid receipt size', 'unqualified LAB receipt', 'wrong receipt classification',
+    'invalid distinct run identities', 'unbound E17 or boundary receipt',
+    'missing evidence', 'invalid or duplicate evidence', 'invalid SQL binding',
+    'missing or non-DEMO run', 'E17 evidence identity or digest mismatch',
+    'missing exact Core execution receipt', 'unexpected LAB application tables',
+    'invalid LAB snapshot', 'invalid schema projection', 'invalid backup receipt',
+    'invalid restore receipt', 'restore archive identity mismatch',
+    'source changed during backup or restore', 'restored rows or schema differ',
+    'source writer still running', 'default POC profile required',
+    'invalid backup filename', 'expected SHA-256 required',
+    'private canonical backup directory required', 'invalid private backup archive',
+    'invalid custom archive', 'backup digest mismatch', 'ambiguous Docker identity',
+    'missing source PostgreSQL', 'unverified source PostgreSQL',
+    'restore destination exists', 'invalid volume creation receipt',
+    'unverified restore volume', 'invalid restore container identity',
+    'unverified restore container ownership', 'unsafe restore container',
+    'restore database not ready', 'restore database not empty',
+    'writer container identity missing', 'writer container changed on resume',
+})
+
+
+def safe_reason(exc):
+    if type(exc) is ValueError and len(exc.args) == 1 and isinstance(exc.args[0], str):
+        if exc.args[0] in SAFE_REASONS:
+            return exc.args[0]
+    return type(exc).__name__
+
+
+def announce(phase, status):
+    print('post_e17_restore phase=' + phase + ' status=' + status, file=sys.stderr, flush=True)
+
+
+class PostE17Lifecycle(Lifecycle):
+    def start(self):
+        # The source service graph has been extended by E17 CI overrides.
+        # Do not recreate any existing writer with the default Compose graph.
+        def identities():
+            ids = {}
+            for service in WRITERS:
+                cid = self.compose(['ps', '--all', '-q', service],
+                                   capture_output=True, text=True, timeout=20).stdout.strip()
+                require(matches(r'[a-f0-9]{12,64}', cid), 'writer container identity missing')
+                ids[service] = cid
+            return ids
+        announce('resume', 'START')
+        before = identities()
+        self.compose(['up', '-d', '--no-deps', '--no-recreate', '--no-build', '--pull', 'never',
+                      '--wait', '--wait-timeout', '300', *WRITERS], timeout=360)
+        require(identities() == before, 'writer container changed on resume')
+        announce('resume', 'PASS')
+
+
+def prove_with_diagnostics(ctl, expected):
+    calls = 0
+
+    def projected(query):
+        nonlocal calls
+        calls += 1
+        phase = {1: 'source_before', 2: 'destination', 3: 'source_after'}.get(calls, 'unexpected_snapshot')
+        announce(phase, 'START')
+        result = bound_snapshot(query, expected)
+        announce(phase, 'PASS')
+        return result
+
+    def restore(*args):
+        announce('archive_restore', 'START')
+        result = verify_restore(*args)
+        announce('archive_restore', 'PASS')
+        return result
+
+    announce('quiesced_restore', 'START')
+    receipt = prove(ctl, project_snapshot=projected, restore=restore)
+    announce('quiesced_restore', 'PASS')
+    return receipt
+
+
 def main():
     try:
         require(os.environ.get('GITHUB_ACTIONS') == 'true'
@@ -90,7 +172,8 @@ def main():
                 and os.environ.get('V3_ROOT') == str(CI_ROOT)
                 and os.getuid() != 0 and matches(r'[a-f0-9]{40}', os.environ.get('GITHUB_SHA')),
                 'disposable rootless CI only')
-        ctl = Lifecycle(CI_ROOT)
+        announce('preflight', 'START')
+        ctl = PostE17Lifecycle(CI_ROOT)
         running = ctl.compose(['ps', '-q', '--status', 'running', 'worker'],
                               all_profiles=True, capture_output=True, text=True, timeout=20).stdout.strip()
         require(not running, 'orchestration writer still running')
@@ -100,17 +183,19 @@ def main():
             require(0 < len(raw) <= 1024**2, 'invalid receipt size')
             return json.loads(raw)
 
+        announce('receipt_binding', 'START')
         expected = binding(read('temporal-e17-product.json'),
                            read('temporal-e17-product-worker-replay.json'),
                            read('temporal-e17-product-gamma.json'),
                            read('temporal-boundary-replay.json'))
-        receipt = prove(ctl, project_snapshot=lambda q: bound_snapshot(q, expected))
+        announce('receipt_binding', 'PASS')
+        receipt = prove_with_diagnostics(ctl, expected)
         receipt.update(classification='POC_ROOTLESS_POST_E17_PG_RESTORE_PROOF',
                        action_receipt_sha256=expected['action_receipt_sha256'],
                        core_business_stages_qualified=False, temporal_restore='NOT_RUN')
         print(json.dumps(receipt, sort_keys=True))
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
-        print('Post-E17 restore qualification failed: ' + type(exc).__name__, file=sys.stderr)
+        print('Post-E17 restore qualification failed: ' + safe_reason(exc), file=sys.stderr)
         return 2
     return 0
 
