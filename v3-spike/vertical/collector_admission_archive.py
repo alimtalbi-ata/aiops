@@ -96,6 +96,18 @@ class AdmissionArchive:
         except FileExistsError:
             # No overwrite; an incomplete or conflicting file blocks the caller.
             require(self.load(binding) == response)
+            # A prior exclusive_file may have written every byte but failed
+            # its file fsync. Directory fsync alone cannot make that durable.
+            expected = private_file(path)
+            existing = os.open(path, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK)
+            try:
+                st = os.fstat(existing)
+                require((st.st_dev, st.st_ino) == expected
+                        and private_file(path) == expected)
+                os.fsync(existing)
+                require(private_file(path) == expected)
+            finally:
+                os.close(existing)
         require(self.load(binding) == response)
         fd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:

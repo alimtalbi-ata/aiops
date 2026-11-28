@@ -3,6 +3,9 @@ from copy import deepcopy
 from pathlib import Path
 import tempfile
 import unittest
+import os
+import stat
+from unittest.mock import patch
 
 from collector_admission_archive import AdmissionArchive, MAX_BYTES
 from collector_admission_fence import FenceRejected
@@ -39,6 +42,61 @@ class AdmissionArchiveTests(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), original)
         self.assertEqual(AdmissionArchive(self.root).load(self.binding), self.response)
         self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+
+    def test_file_fsync_failure_requires_file_sync_on_archive_reuse(self):
+        real_sync = os.fsync
+        calls = []
+
+        def fail_file(fd):
+            if stat.S_ISREG(os.fstat(fd).st_mode):
+                raise OSError('injected file fsync failure')
+            real_sync(fd)
+
+        with patch('collector_admission_archive.os.fsync', side_effect=fail_file):
+            with self.assertRaises(OSError):
+                self.save()
+        # A complete readable file does not establish durable admission.
+        original = self.path.read_bytes()
+
+        def trace(fd):
+            calls.append('directory' if stat.S_ISDIR(os.fstat(fd).st_mode) else 'file')
+            real_sync(fd)
+
+        with patch('collector_admission_archive.os.fsync', side_effect=trace):
+            self.assertEqual(self.save(), self.binding['receipt_sha256'])
+        self.assertEqual(calls, ['file', 'directory'])
+        self.assertEqual(self.path.read_bytes(), original)
+
+    def test_directory_fsync_failure_requires_both_syncs_on_reuse(self):
+        real_sync = os.fsync
+        calls = []
+
+        def fail_directory(fd):
+            if stat.S_ISDIR(os.fstat(fd).st_mode):
+                raise OSError('injected directory fsync failure')
+            real_sync(fd)
+
+        with patch('collector_admission_archive.os.fsync', side_effect=fail_directory):
+            with self.assertRaises(OSError):
+                self.save()
+        original = self.path.read_bytes()
+
+        def trace(fd):
+            calls.append('directory' if stat.S_ISDIR(os.fstat(fd).st_mode) else 'file')
+            real_sync(fd)
+
+        with patch('collector_admission_archive.os.fsync', side_effect=trace):
+            self.assertEqual(self.save(), self.binding['receipt_sha256'])
+        self.assertEqual(calls, ['file', 'directory'])
+        self.assertEqual(self.path.read_bytes(), original)
+
+    def test_repeated_file_sync_failure_does_not_return_receipt(self):
+        self.save()
+        original = self.path.read_bytes()
+        with patch('collector_admission_archive.os.fsync', side_effect=OSError('fsync unavailable')):
+            with self.assertRaises(OSError):
+                self.save()
+        self.assertEqual(self.path.read_bytes(), original)
 
     def test_wrong_binding(self):
         self.save()
