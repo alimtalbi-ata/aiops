@@ -906,6 +906,8 @@ jobs:
           "$V3_ROOT/e17-browser-venv/bin/python" -m playwright install --with-deps chromium
           "$V3_ROOT/e17-browser-venv/bin/python" v3-spike/kit/poc-e17-gamma-browser.py "$url" "$V3_ROOT" > "$V3_ROOT/temporal-e17-gamma-browser.json"
           cat "$V3_ROOT/temporal-e17-gamma-browser.json"
+          "$V3_ROOT/e17-browser-venv/bin/python" v3-spike/kit/poc-l4-measured-browser.py "$url" "$V3_ROOT" > "$V3_ROOT/l4-measured-browser.json"
+          cat "$V3_ROOT/l4-measured-browser.json"
           test "$before" = "$(snapshot)"
           cat "$V3_ROOT/temporal-e17-gamma.json"
           python3 v3-spike/kit/poc-e17-gamma-readback.py "$url" "$V3_ROOT" product > "$V3_ROOT/temporal-e17-product-gamma.json"
@@ -998,6 +1000,10 @@ jobs:
             ${{ env.V3_ROOT }}/temporal-e17-worker-replay.json
             ${{ env.V3_ROOT }}/temporal-e17-gamma.json
             ${{ env.V3_ROOT }}/temporal-e17-gamma-browser.json
+            ${{ env.V3_ROOT }}/multiasset-observed.json
+            ${{ env.V3_ROOT }}/enterprise-smoke.json
+            ${{ env.V3_ROOT }}/l4-measured-browser.json
+            ${{ env.V3_ROOT }}/l4-browser-*.png
             ${{ env.V3_ROOT }}/temporal-e17-product.json
             ${{ env.V3_ROOT }}/temporal-e17-product-worker.json
             ${{ env.V3_ROOT }}/temporal-e17-product-worker-replay.json
@@ -1178,7 +1184,7 @@ jobs:
           fi
   e28-real-model:
     name: E28 actual Core Evidence LLM GAMMA experiment
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'v3-spike/full-ai-gamma-qualification-d-20261126' || github.event.pull_request.head.ref == 'v3-spike/prep-837-e28-convergence-20261128' || github.event.pull_request.head.ref == 'v3-spike/qa-l4-business-e28-20261128')
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'v3-spike/full-ai-gamma-qualification-d-20261126' || github.event.pull_request.head.ref == 'v3-spike/prep-837-e28-convergence-20261128' || github.event.pull_request.head.ref == 'v3-spike/qa-l4-business-e28-20261128' || github.event.pull_request.head.ref == 'v3-spike/qa-l4-gamma-measured-browser-20261128')
     permissions:
       contents: read
     concurrency:
