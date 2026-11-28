@@ -65,7 +65,14 @@ async def history_receipt(client,rid):
     return result,len(history.events)
 
 
-async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,gate_root=None):
+async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,gate_root=None,guarded=None):
+    # Optional guarded mode is a server-owned disposable product Worker recipe.
+    # The historic unguarded E17 proof retains its exact original behavior.
+    if guarded is not None:
+        from collector_lab_config import SCOPE as collector_scope
+        guard, collector_token, generation = guarded
+        assert product_submit is not None and guard['scope'] == collector_scope
+        assert guard['restore_permitted']() is True and type(generation) is int and generation >= 0
     token=dict(line.split("=",1) for line in (root/"poc.env").read_text().splitlines())["V3_LAB_TOKEN"]
     isolated=(root if gate_root is None else gate_root)/"temporal-e17"
     isolated.mkdir(mode=0o700,exist_ok=False)
@@ -89,7 +96,8 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                     enterprise=dict(scope,occurred_at=now(),message=message))
     def publish(rows):
         result=create_and_persist(rows,core,token,evidence)
-        assert result==create_and_persist(rows,core,token,evidence)
+        if guarded is None:
+            assert result==create_and_persist(rows,core,token,evidence)
         return result["core"]["run"],result["stored_evidence"]
     client=await Client.connect(temporal)
     with fixture["LabRecoveryTarget"]() as target:
@@ -105,7 +113,39 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
             assert all(record["status"]==200 for record in target.records)
             observed_log=event("http-log","Lab HTTP log: ten requests completed with status 200",kind="log")
             rows=[baseline,fault,incident,observed_log]
-            run,refs=publish(rows)
+            if guarded is None:
+                run,refs=publish(rows)
+                admission = binding = None
+            else:
+                from continuous_collector import batch, SCOPE as measurement_scope
+                from collector_admission_service import publish_guarded
+                from authority_guard_operations_candidate import AdmissionIdentity, lookup_receipt
+                from enterprise_context import Graph
+                from lab_context import get
+                assert (resource, asset, application) == (
+                    guard['scope'][1], measurement_scope['asset_id'], measurement_scope['application_id'])
+                def window(row):
+                    return {'at': row['enterprise']['occurred_at'],
+                            'samples': row['enterprise']['measurement']['samples_ms'],
+                            'median': row['observation']['value']}
+                rows = batch(window(baseline), window(incident))
+                with guard['authority']() as authority, guard['witness']() as witness:
+                    admission_response = publish_guarded(
+                        authority, witness, scope=guard['scope'], authorization='Bearer '+collector_token,
+                        generation=generation, rows=rows, graph=Graph(get(twin, '/api/twin/graph')),
+                        publish_records=lambda records: create_and_persist(records,core,token,evidence),
+                        read_context=read_context, admission_archive=guard['admission_archive'])
+                    publication = admission_response['publication']
+                    run, refs = publication['core']['run'], publication['stored_evidence']
+                    admission = AdmissionIdentity(guard['scope'], collector_token, generation,
+                        rows[0]['id'][:32], admission_response['admission']['batch_sha256'])
+                    reference = lookup_receipt(authority, witness, admission)
+                    assert reference == {'state':'COMMITTED', 'run_id':run['run_id'],
+                                         'receipt_sha256':digest(admission_response)}
+                    binding = {'scope':list(admission.scope), 'generation':generation,
+                               'episode':admission.episode, 'batch':admission.batch,
+                               'run_id':run['run_id'], 'receipt_sha256':reference['receipt_sha256']}
+                    assert guard['admission_archive'].load(binding) == admission_response
             rid,inc=run["run_id"],run["incident_id"]
             _,context=read_context(rid)
             assert context["diagnosis"]["hypothesis"]=="LATENCY_REGRESSION_OBSERVED"
@@ -177,11 +217,31 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                     comparison_refs=comparison_refs,action_receipt_id=persisted["receipt_id"],
                     action_receipt_sha256=receipt_hash)
             assert result["status"]=="RECOVERED"
+            collector_result = {}
+            if guarded is not None:
+                from collector_archived_rearm import worker_action, rearm_lab_measurement
+                from e17_readback import read_worker_receipt
+                envelope = worker_action(lambda run_id: read_worker_receipt(core,token,run_id), rid)
+                assert envelope['action_receipt'] == persisted
+                assert envelope['action_receipt_sha256'] == receipt_hash
+                assert guard['restore_permitted']() is True
+                guard['admission_archive'].save_comparison(binding, persisted, comparison['run_id'])
+                rearmed = rearm_lab_measurement(admission, guard=guard, archive=guard['admission_archive'],
+                    core_port=core,core_token=token,twin_port=twin,evidence_port=evidence)
+                assert rearmed['generation'] == generation + 1
+                with guard['authority']() as authority, guard['witness']() as witness:
+                    history = lookup_receipt(authority, witness, admission)
+                    assert history['comparison_run_id'] == comparison['run_id']
+                    assert history['receipt_sha256'] == binding['receipt_sha256']
+                    assert len(history['verify_sha256']) == 64
+                collector_result = {'collector_binding':binding, 'collector_history':history,
+                                    'collector_generation_after':rearmed['generation']}
             return {"classification":"V3_TEMPORAL_E17_LAB_RUNTIME","result":"PASS",
                     "workflow_id":rid,"history_events":events,"activities_completed":1,
                     "action_receipt":persisted,"action_receipt_sha256":receipt_hash,
                     "verification":result,"http_requests":15,
                     "core_business_stages_qualified":False,"production_authorized":False,
+                    **collector_result,
                     **({"activity_executor":"V3_PRODUCT_WORKER"} if product_submit is not None else {})}
         finally:
             target.shutdown()

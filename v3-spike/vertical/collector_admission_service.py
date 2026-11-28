@@ -74,12 +74,18 @@ def lookup(db, *, scope, authorization, generation, episode, batch):
     return reader(db, scope, token, generation, episode, batch)
 
 
-def publish_guarded(db, witness, *, scope, authorization, generation, rows, graph, publish_records, read_context):
+def publish_guarded(db, witness, *, scope, authorization, generation, rows, graph, publish_records, read_context,
+                    admission_archive=None):
     """Publish with a mandatory witness; never delegate to the legacy path.
 
     The caller must supply existing private databases and independent readback.
     No runtime provisioning, automatic unlock, or retry is performed here.
+    An explicitly configured private archive is server-owned; its failure must
+    prevent COMMITTED. Unconfigured legacy LAB callers retain prior behavior.
     """
+    if admission_archive is not None:
+        from collector_admission_archive import AdmissionArchive
+        require(type(admission_archive) is AdmissionArchive)
     token = bearer(authorization)
     with transaction(db):
         authenticated(db, scope, token, generation)
@@ -95,7 +101,14 @@ def publish_guarded(db, witness, *, scope, authorization, generation, rows, grap
         response = deepcopy({'admission': decision, 'publication': publish_records(rows),
                              'production_authorized': False})
         run = verify_persisted_receipt(correlation, response, read_context=read_context)
-        return run, digest(response)
+        receipt = digest(response)
+        if admission_archive is not None:
+            binding = {'scope': list(bound_scope), 'generation': bound_generation,
+                       'episode': bound_episode, 'batch': bound_batch,
+                       'run_id': run, 'receipt_sha256': receipt}
+            # Still PENDING/BUSY: a durable archive failure cannot commit.
+            require(admission_archive.save_verified(binding, response, read_context=read_context) == receipt)
+        return run, receipt
 
     publish_once(db, witness, identity, publish_verified)
     return response

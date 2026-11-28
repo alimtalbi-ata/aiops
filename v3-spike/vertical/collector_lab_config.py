@@ -83,6 +83,7 @@ def provision_new(root):
     control.mkdir(mode=0o700)
     exclusive_file(control / 'maintenance.lock')
     with maintenance_lock(control):
+        (control / 'admission-archive').mkdir(mode=0o700)
         authority_dir.mkdir(mode=0o700)
         witness_dir.mkdir(mode=0o700)
         authority, witness = authority_dir / 'authority.db', witness_dir / 'witness.db'
@@ -107,13 +108,16 @@ def activation(root):
     require(identities[authority] != identities[witness])
     token_path = control / 'collector.token'
     with maintenance_lock(control) as permitted:
+        from collector_admission_archive import AdmissionArchive
+        archive = AdmissionArchive(control / 'admission-archive')
         private_file(token_path)
         token = token_path.read_text().strip()
 
         def restore_permitted():
             try:
+                archive._directory()
                 return permitted() and all(private_file(p) == i for p, i in identities.items())
-            except (OSError, ValueError):
+            except (OSError, ValueError, RuntimeError):
                 return False
 
         @contextmanager
@@ -132,4 +136,5 @@ def activation(root):
             require(guard.execute('SELECT state,digest,lease FROM guard WHERE id=1').fetchone()
                     == ('READY', snapshot(db), None))
         yield {'scope': SCOPE, 'authority': lambda: connect(authority),
-               'witness': lambda: connect(witness), 'restore_permitted': restore_permitted}
+               'witness': lambda: connect(witness), 'restore_permitted': restore_permitted,
+               'admission_archive': archive}

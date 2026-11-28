@@ -262,6 +262,47 @@ class GuardedServiceTests(unittest.TestCase):
         self.assertEqual(len(self.calls), 1)
         self.assertEqual(len(self.reads), 1)
 
+    def test_archive_is_durable_before_commit_and_recoverable_after_lost_ack(self):
+        from collector_admission_archive import AdmissionArchive
+        root = self.root / 'archive'
+        root.mkdir(mode=0o700)
+        archive = AdmissionArchive(root)
+        result = self.publish(admission_archive=archive)
+        self.assertEqual(self.state(), ('COMMITTED', 'READY'))
+        # Simulate lost response: use the guarded receipt reference, not a
+        # replay or a generation query, to resolve the exact archived response.
+        reference = self.lookup()
+        binding = {'scope': list(self.scope), 'generation': 0,
+                   'episode': self.episode, 'batch': self.batch,
+                   'run_id': reference['run_id'], 'receipt_sha256': reference['receipt_sha256']}
+        self.assertEqual(AdmissionArchive(root).load(binding), result)
+        self.assertEqual(len(self.reads), 2)  # both reads asserted PENDING/BUSY
+        with self.assertRaises(FenceRejected):
+            self.publish(admission_archive=archive)
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(len(list(root.iterdir())), 1)
+
+    def test_archive_failure_blocks_commit_and_retry(self):
+        from collector_admission_archive import AdmissionArchive
+        root = self.root / 'archive'
+        root.mkdir(mode=0o700)
+        archive = AdmissionArchive(root)
+        root.rmdir()  # actual private directory disappears before durable write
+        with self.assertRaises(OSError):
+            self.publish(admission_archive=archive)
+        self.assertEqual(self.state(), ('PENDING', 'BUSY'))
+        with self.assertRaises(RestoreBlocked):
+            self.lookup()
+        with self.assertRaises(RestoreBlocked):
+            self.publish(admission_archive=archive)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_invalid_archive_configuration_is_preclaim(self):
+        with self.assertRaises(FenceRejected):
+            self.publish(admission_archive={})
+        self.assertEqual(self.state(), ('ARMED', 'READY'))
+        self.assertEqual(self.calls, [])
+
     def test_guarded_old_authority_refused(self):
         old = self.connect('old.db')
         self.db.backup(old)

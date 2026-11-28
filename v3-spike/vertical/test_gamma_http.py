@@ -40,6 +40,76 @@ class GammaHttpTests(unittest.TestCase):
                 http.shutdown()
                 worker.join(5)
 
+    def test_ai_provider_outage_receipt_and_no_automatic_retry(self):
+        from playwright.sync_api import sync_playwright, expect
+        ids=["RUN-"+"A"*16,"RUN-"+"B"*16]
+        review={"classification":"SYNTHETIC_GAMMA_AI_RUNTIME_E27",
+                "production_authorized":False,"operational_decision":"DENY",
+                "tenant_acl_qualified":False,"review_id":"AI-"+"a"*32,
+                "receipt_sha256":"b"*64,"run_ids":ids,
+                "assessment":{"classification":"SYNTHETIC_RAG_ADVISORY_E24",
+                              "production_authorized":False,"operational_decision":"DENY",
+                              "tenant_acl_qualified":False,"root_cause":"UNKNOWN",
+                              "confidence":None,"causality_established":False,
+                              "model_independence_attested":False,
+                              "context_sha256":"c"*64,"rag_sha256":"d"*64,
+                              "state":"UNKNOWN","analyst":None,"critic":None,
+                              "invocations":[{"role":"ANALYST","status":"UNAVAILABLE_OR_INVALID"}],
+                              "reference_reviews":{}}}
+        telemetry={"classification":"SYNTHETIC_GAMMA_AI_TELEMETRY_E26",
+                   "production_authorized":False,"operational_decision":"DENY",
+                   "tenant_acl_qualified":False,"run_ids":ids,
+                   "reviews":[{"review_id":review["review_id"],
+                               "receipt_sha256":review["receipt_sha256"],
+                               "context_sha256":review["assessment"]["context_sha256"],
+                               "state":"UNKNOWN","run_ids":ids}]}
+        calls=[]
+        with server() as http:
+            worker=threading.Thread(target=http.serve_forever,daemon=True)
+            worker.start()
+            try:
+                with sync_playwright() as pw:
+                    browser=pw.chromium.launch(headless=True)
+                    try:
+                        page=browser.new_page()
+                        page.route("**/api/v1/ai-runtime/status",lambda r:r.fulfill(json={
+                            "classification":"SYNTHETIC_GAMMA_AI_RUNTIME_STATUS_E27",
+                            "enabled":True,"production_authorized":False,
+                            "operational_decision":"DENY"}))
+                        def review_route(route):
+                            calls.append(route.request.post_data_json)
+                            if len(calls)==1:
+                                route.fulfill(json=review)
+                            else:
+                                route.fulfill(status=503,body="unavailable")
+                        page.route("**/api/v1/enterprise-correlation/ai-review",review_route)
+                        page.route("**/api/v1/ai-telemetry",lambda r:r.fulfill(json=telemetry))
+                        page.goto("http://127.0.0.1:%d/" % http.server_port)
+                        page.locator("#assessment-runs").fill("\n".join(ids))
+                        expect(page.locator("#ai-runtime-review")).to_be_enabled()
+                        page.locator("#ai-runtime-review").click()
+                        expect(page.locator("#ai-runtime-state")).to_have_text(
+                            "Provider unavailable or invalid — review persisted / UNKNOWN / DENY")
+                        expect(page.locator("#ai-runtime-result")).to_contain_text("Persisted receipt verified")
+                        expect(page.locator("#ai-runtime-measures")).to_be_enabled()
+                        expect(page.locator("#ai-runtime-review")).to_be_enabled()
+                        self.assertEqual(len(calls),1)
+                        self.assertEqual(calls[0]["run_ids"],ids)
+                        # A distinct operator action can fail before receipt readback.
+                        page.locator("#ai-runtime-review").click()
+                        expect(page.locator("#ai-runtime-state")).to_contain_text(
+                            "check persisted measures before retrying")
+                        expect(page.locator("#ai-runtime-result")).to_have_text("")
+                        expect(page.locator("#ai-runtime-measures")).to_be_disabled()
+                        expect(page.locator("#ai-runtime-review")).to_be_enabled()
+                        self.assertEqual(len(calls),2)
+                        expect(page.locator("#dynamic-hitl-approve")).to_be_disabled()
+                    finally:
+                        browser.close()
+            finally:
+                http.shutdown()
+                worker.join(5)
+
     def test_connected_gamma(self):
         from playwright.sync_api import sync_playwright, expect
         with server() as http:

@@ -28,6 +28,10 @@ on:
       - 'v3-spike/vertical/core_ingest.py'
       - 'v3-spike/vertical/ingestion_store.py'
       - 'v3-spike/vertical/lab_context.py'
+      - 'v3-spike/vertical/e17_readback.py'
+      - 'v3-spike/vertical/test_e17_worker_transport.py'
+      - 'v3-spike/kit/release-lab/stage-e17-target.py'
+      - 'v3-spike/kit/release-lab/test_stage_e17_support_isolation.py'
       - '.github/workflows/v3-collector-fence-contract.yml'
   workflow_dispatch:
 permissions:
@@ -56,7 +60,10 @@ jobs:
             test_collector_http_boundary test_fenced_durable_collector \
             test_recovery_verify_contract test_authority_restore_guard_candidate \
             test_authority_guard_preflight_candidate test_authority_guard_operations_candidate \
-            test_authority_guard_process_integration test_bounded_http_transport test_guarded_collector_rearm test_collector_rearm_verify
+            test_authority_guard_process_integration test_bounded_http_transport test_guarded_collector_rearm test_collector_rearm_verify \
+            test_collector_admission_archive test_collector_archived_rearm \
+            test_collector_archived_multiepisode test_e17_worker_transport
+          python3 ../kit/release-lab/test_stage_e17_support_isolation.py -v
       - name: Qualification boundary
         if: always()
         run: |

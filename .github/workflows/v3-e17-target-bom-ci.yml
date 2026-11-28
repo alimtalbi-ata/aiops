@@ -146,7 +146,7 @@ jobs:
           python3 v3-spike/kit/poc-image-bom.py create-e17-target "$V3_ROOT/target-bom" "$GITHUB_SHA"
           python3 v3-spike/kit/poc-image-bom.py extend-e17 "$V3_ROOT/bom" "$V3_ROOT/target-bom" "$V3_ROOT/e17-bom" "$GITHUB_SHA"
           target=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["images"]["e17-target"]["reference"])' "$V3_ROOT/e17-bom/image-bom.json")
-          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint python "$target" -c 'import os,sys,ast,pathlib; assert os.getuid()==1000; p=pathlib.Path("/lab"); files=list(p.rglob("*.py")); assert len(files)==30; assert (p/"vertical/bounded_http_transport.py").is_file(); [ast.parse(f.read_bytes()) for f in files]; import temporalio; print("E17_TARGET_IMAGE_STATIC_ONLY")'
+          docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint python "$target" -I -B -c 'import os,sys,ast,pathlib,json,hashlib,importlib; assert os.getuid()==1000; p=pathlib.Path("/lab"); expected={k:v for k,v in json.load(sys.stdin)["files"].items() if k.endswith(".py")}; files={str(f.relative_to(p)):f for f in p.rglob("*.py")}; assert len(expected)==45 and set(files)==set(expected); assert all(not f.is_symlink() and hashlib.sha256(f.read_bytes()).hexdigest()==expected[k] for k,f in files.items()); [ast.parse(f.read_bytes()) for f in files.values()]; sys.path.insert(0,str(p/"vertical")); modules=[importlib.import_module(f.stem) for f in files.values() if f.parent==p/"vertical"]; assert len(modules)==41 and all(pathlib.Path(m.__file__).resolve()==p/"vertical"/(m.__name__+".py") for m in modules); import temporalio; print("E17_TARGET_IMAGE_MANIFEST_AND_IMPORTS_PASS")' < "$V3_ROOT/e17-context-report.json"
       - name: Prepare isolated Chromium from integrated checkout
         run: |
           set -euo pipefail
@@ -161,6 +161,8 @@ jobs:
           "$V3_ROOT/browser-venv/bin/python" -m pip install --no-cache-dir playwright==1.51.0
           PLAYWRIGHT_BROWSERS_PATH="$V3_ROOT/chromium" "$V3_ROOT/browser-venv/bin/python" -m playwright install --with-deps chromium
       - name: Exercise pinned E17 Worker target and readback
+        env:
+          V3_GUARDED_CAMPAIGN: '1'
         run: python3 v3-spike/kit/release-lab/e17-runtime-ci.py
       - name: Export and independently verify original registry content
         run: |
@@ -345,6 +347,7 @@ jobs:
             /tmp/aiops-v3-rootless-ci/e17-bom/image-bom.json
             /tmp/aiops-v3-rootless-ci/e17-bom/compose.pinned.json
             /tmp/aiops-v3-rootless-ci/temporal-e17-product.json
+            /tmp/aiops-v3-rootless-ci/e17-guarded-campaign.json
             /tmp/aiops-v3-rootless-ci/temporal-e17-product-worker.json
             /tmp/aiops-v3-rootless-ci/temporal-e17-product-worker-replay.json
             /tmp/aiops-v3-rootless-ci/e17-history-before.json
@@ -613,6 +616,7 @@ jobs:
         env:
           V3_PG_RESTORE_CHECK: '1'
           V3_TEMPORAL_RESTORE_CHECK: '1'
+          V3_GUARDED_CAMPAIGN: '1'
         run: |
           set -euo pipefail
           cd "$V3_ROOT/runtime-support"
@@ -628,6 +632,9 @@ jobs:
           pull=json.loads((root/"cold-content-pull.json").read_text())
           report=json.loads((root/"temporal-e17-product.json").read_text())
           browser=json.loads((root/"e17-browser/e17-browser.json").read_text())
+          campaign=json.loads((root/"e17-guarded-campaign.json").read_text())
+          assert campaign["result"]=="PASS" and campaign["source_sha"]==os.environ["GITHUB_SHA"]
+          assert campaign["distinct_runs"]==4 and campaign["authority_restart"] is True and campaign["production_authorized"] is False
           assert support["result"]==pull["result"]==report["result"]==browser["result"]=="PASS"
           assert support["source_sha"]==pull["source_sha"]==os.environ["GITHUB_SHA"]
           assert report["production_authorized"] is False and browser["production_authorized"] is False
@@ -645,7 +652,8 @@ jobs:
                    "archive_sha256":os.environ["EXPECTED_ARCHIVE_SHA"],"checkout_present":False,
                    "product_build":False,"support_unchanged":True,"production_authorized":False,
                    "distribution_signature":"EPHEMERAL_LAB_VERIFIED","sbom_index_sha256":json.loads((root/"cold-signature-verify.json").read_text())["statement"]["sbom_index_sha256"],
-                   "vulnerability_scan":"NOT_RUN","application_pg_restore":"PASS","temporal_history_restore":"PASS"}
+                   "vulnerability_scan":"NOT_RUN","application_pg_restore":"PASS","temporal_history_restore":"PASS",
+                   "guarded_two_episode_campaign":"PASS"}
           (root/"cold-no-checkout.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
           print(json.dumps(receipt,sort_keys=True))
           PY
@@ -672,6 +680,7 @@ jobs:
             /tmp/aiops-v3-rootless-ci/cold-content-pull.json
             /tmp/aiops-v3-rootless-ci/e17-bom/image-bom.json
             /tmp/aiops-v3-rootless-ci/temporal-e17-product.json
+            /tmp/aiops-v3-rootless-ci/e17-guarded-campaign.json
             /tmp/aiops-v3-rootless-ci/temporal-e17-product-worker.json
             /tmp/aiops-v3-rootless-ci/temporal-e17-product-worker-replay.json
             /tmp/aiops-v3-rootless-ci/e17-history-before.json

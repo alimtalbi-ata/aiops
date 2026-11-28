@@ -18,7 +18,21 @@ VERTICAL = ("core_ingest", "enterprise_clock", "hitl_demo", "lab_context",
             "enterprise_case_knowledge", "enterprise_episodes", "enterprise_triage",
             "enterprise_parametric", "enterprise_scenarios", "evidence_retrieval",
             "policy_demo", "rca_preview", "measured_rca", "correlation_demo",
-            "vertical_demo", "bounded_http_transport")
+            "vertical_demo", "bounded_http_transport",
+            "authority_guard_operations_candidate",
+            "authority_guard_preflight_candidate",
+            "authority_restore_guard_candidate",
+            "collector_admission_archive",
+            "collector_admission_fence",
+            "collector_admission_service",
+            "collector_archived_rearm",
+            "collector_lab_config",
+            "collector_persisted_receipt",
+            "collector_rearm_verify",
+            "collector_receipt",
+            "guarded_collector_rearm",
+            "incident_admission",
+            "e17_readback", "continuous_collector")
 def stage(source, out, worker):
     if not re.fullmatch(r"127\.0\.0\.1:15080/aiops-v3/worker@sha256:[a-f0-9]{64}", worker):
         raise ValueError("verified disposable Worker digest reference required")
