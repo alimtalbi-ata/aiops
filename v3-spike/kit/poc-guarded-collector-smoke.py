@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -14,7 +15,8 @@ import time
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / 'vertical'))
-from collector_lab_config import SCOPE, private_file
+from collector_lab_config import SCOPE, private_file, paths, maintenance_lock, exclusive_file
+from authority_restore_guard_candidate import snapshot as authority_snapshot
 from fenced_durable_collector import FencedDurableCollector
 from continuous_collector import port
 from rootless_preflight import source_daemon_preflight
@@ -61,6 +63,60 @@ def request(gamma, route, token=None, data=None):
         raw = res.read(65537)
         require(len(raw) <= 65536 and res.headers.get('Cache-Control') == 'no-store', 'unverified response')
         return res.status, json.loads(raw)
+
+
+
+def offline_authority_backup(root, destination):
+    """Only on the stopped disposable GAMMA, with the actual maintenance lock."""
+    control, authority_dir, _ = paths(root)
+    source = authority_dir / "authority.db"
+    with maintenance_lock(control):
+        private_file(source)
+        exclusive_file(destination)
+        with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as src:
+            with closing(sqlite3.connect(destination)) as dst:
+                src.backup(dst)
+                require(dst.execute("PRAGMA integrity_check").fetchone() == ("ok",),
+                        "authority backup integrity")
+                expected = authority_snapshot(src)
+                require(authority_snapshot(dst) == expected, "authority backup mismatch")
+        private_file(destination)
+    return expected
+
+
+def offline_authority_replace(root, source, expected):
+    control, authority_dir, _ = paths(root)
+    authority = authority_dir / "authority.db"
+    with maintenance_lock(control):
+        private_file(source)
+        private_file(authority)
+        require(all(not Path(str(p) + suffix).exists() for p in (authority, source)
+                    for suffix in ("-wal", "-shm", "-journal")), "authority sidecars present")
+        with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as db:
+            require(authority_snapshot(db) == expected, "restore source digest mismatch")
+        os.replace(source, authority)
+        fd = os.open(authority_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        private_file(authority)
+        with closing(sqlite3.connect(authority.as_uri() + "?mode=ro", uri=True)) as db:
+            require(authority_snapshot(db) == expected, "restored authority mismatch")
+
+
+def witness_archive_identity(root):
+    control, _, witness_dir = paths(root)
+    witness = witness_dir / "witness.db"
+    private_file(witness)
+    archive = control / "admission-archive"
+    files = sorted(archive.iterdir())
+    for file in files:
+        private_file(file)
+    with closing(sqlite3.connect(witness.as_uri() + "?mode=ro", uri=True)) as db:
+        state = db.execute("SELECT state,digest,lease FROM guard WHERE id=1").fetchone()
+    return state, hashlib.sha256(witness.read_bytes()).hexdigest(), {
+        f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in files}
 
 
 def main():
@@ -129,6 +185,11 @@ def main():
                         process.wait(timeout=10)
                         raise AssertionError('GAMMA failed bounded shutdown')
 
+    restore_root = root / "collector-http-restore-qa"
+    restore_root.mkdir(mode=0o700, exist_ok=False)
+    stale = restore_root / "pre-admission.db"
+    current = restore_root / "committed.db"
+    stale_digest = offline_authority_backup(root, stale)
     observations = []
     before = counts()
     original = snapshot()
@@ -180,6 +241,68 @@ def main():
                             and len(result['context']['evidence']) == 3
                             and result['production_authorized'] is False, 'GAMMA readback mismatch')
                     require(snapshot() == committed and counts() == expected, 'restart mutated PG')
+            current_digest = offline_authority_backup(root, current)
+            require(current_digest != stale_digest, "authority did not change after admission")
+            protected = witness_archive_identity(root)
+            require(protected[0] == ("READY", current_digest, None)
+                    and len(protected[2]) == 1, "committed witness/archive mismatch")
+            try:
+                offline_authority_replace(root, stale, stale_digest)
+                require(witness_archive_identity(root) == protected, "stale restore changed witness/archive")
+                # The actual launcher must fail before binding its HTTP server.
+                stale_log = restore_root / "stale-launch.log"
+                with stale_log.open("x") as out:
+                    proc = subprocess.Popen(launcher + ["--guarded-collector"], env=env,
+                                            stdout=out, stderr=subprocess.STDOUT)
+                    try:
+                        rc = proc.wait(timeout=20)
+                    finally:
+                        if proc.poll() is None:
+                            proc.kill()
+                            proc.wait(timeout=10)
+                diagnostic = stale_log.read_text()
+                require(rc != 0 and "unsafe LAB collector configuration" in diagnostic
+                        and "POC GAMMA:" not in diagnostic, "stale activation not rejected")
+                require(snapshot() == committed and witness_archive_identity(root) == protected,
+                        "stale activation mutated persistent state")
+            finally:
+                offline_authority_replace(root, current, current_digest)
+            with gamma_server("restored"):
+                with FencedDurableCollector(target.server_port, gamma, journal, scope=SCOPE,
+                                            token=token, generation=0) as collector:
+                    require(collector.state == "LATCHED" and collector.run_id == run_id,
+                            "restored collector journal mismatch")
+                    require(collector.reconcile_reference() == reference,
+                            "restored HTTP receipt mismatch")
+                    # Replay the exact admission, then a different generation, and
+                    # read the original receipt again. No publication is allowed.
+                    statuses = []
+                    for generation in (0, 1):
+                        status, denial = request(gamma, "/api/v1/collector/admit", token,
+                                                 {"generation": generation, "rows": rows})
+                        require(status == 403 and denial == {"state":"UNKNOWN_BLOCKED","policy":"DENY"},
+                                "restored admission replay accepted")
+                        statuses.append(status)
+                        require(snapshot() == committed and counts() == expected,
+                                "restored admission changed PG")
+                    require(collector.reconcile_reference() == reference,
+                            "receipt changed after rejected replay")
+            final_copy = restore_root / "verified.db"
+            require(offline_authority_backup(root, final_copy) == current_digest,
+                    "restored HTTP replay changed authority")
+            require(witness_archive_identity(root) == protected and snapshot() == committed,
+                    "restored HTTP replay changed witness/archive/PG")
+            restore_proof = {"classification":"V3_COLLECTOR_HTTP_AUTHORITY_RESTORE",
+                             "result":"PASS", "run_id":run_id,
+                             "stale_activation_refused":True,
+                             "authority_snapshot_sha256":current_digest,
+                             "stale_snapshot_sha256":stale_digest,
+                             "receipt_exact":True, "replay_http_statuses":statuses,
+                             "pg_unchanged":True, "authority_unchanged":True,
+                             "witness_unchanged":True, "archive_unchanged":True,
+                             "independent_witness_failure_domain":False,
+                             "atomic_multistore_recovery":False,
+                             "production_authorized":False}
         finally:
             target.shutdown()
             thread.join(5)
@@ -189,6 +312,7 @@ def main():
               'nominal_no_write': True, 'legacy_and_replay_denied': True,
               'restart_receipt_exact': True, 'pg_snapshot_unchanged_after_commit': True,
               'observations': observations, 'rearm': 'NOT_RUN', 'physical_dr': 'NOT_RUN',
+              'collector_http_authority_restore': restore_proof,
               'production_authorized': False}
     with (root / 'guarded-collector-report.json').open('x') as out:
         json.dump(report, out, sort_keys=True)
