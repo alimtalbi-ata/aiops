@@ -294,8 +294,6 @@ def prove(docker, compose, root, bom, project, report, history_probe, history):
                  "wrong_digest_refused":True,"overwrite_refused":True,"history_projection_identical":True,
                  "raw_history_exported":False,"atomic_multistore_recovery":False,
                  "collector_authority_restore":"NOT_RUN","production_authorized":False}
-        (root/"e17-temporal-restore.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
-        print(json.dumps(receipt,sort_keys=True))
     finally:
         # Keep the primary failure, attempt every owned resource cleanup, and
         # still fail a nominal run if any cleanup failed.
@@ -319,3 +317,6 @@ def prove(docker, compose, root, bom, project, report, history_probe, history):
                               "result":"FAIL","resources":failed},sort_keys=True),flush=True)
             if not primary:
                 raise ValueError("Temporal restore cleanup failed")
+    # Publish only after every owned resource has been cleaned successfully.
+    (root/"e17-temporal-restore.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
+    print(json.dumps(receipt,sort_keys=True))
