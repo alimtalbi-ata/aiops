@@ -1,0 +1,63 @@
+"""Read-only inventory of legacy synthetic measurement projections.
+
+No repair, database connection, policy invocation or HTTP endpoint is provided here.
+Call inspect_run inside a caller-owned repeatable-read READ ONLY transaction.
+"""
+import re
+from shared.v3_measured_observations import persist as verify_observations
+from shared.v3_measured_impact import persist as verify_impacts
+
+
+def classify(expected, actual):
+    """Only complete absence or the exact expected identity set is eligible."""
+    if len(set(expected)) != len(expected) or len(set(actual)) != len(actual):
+        raise ValueError("duplicate projection identity")
+    if set(expected) == set(actual):
+        return "EXACT"
+    if expected and not actual:
+        return "MISSING"
+    raise ValueError("partial or foreign projection")
+
+
+def plan(c,rid,observations,impacts,gate_sha256):
+    if (c.execute("show transaction_read_only").fetchone()[0] != "on"
+            or c.execute("show transaction_isolation").fetchone()[0] not in ("repeatable read","serializable")):
+        raise ValueError("read-only stable snapshot required")
+    if not re.fullmatch(r"RUN-[A-F0-9]{16}",rid) or not re.fullmatch(r"[a-f0-9]{64}",gate_sha256):
+        raise ValueError("invalid verified gate identity")
+    eids=[r[7] for r in observations]
+    existing=c.execute("select observation_id from aiops.observations where payload->>'run_id'=%s or evidence_id=any(%s) order by observation_id limit 21",(rid,eids)).fetchall()
+    existing_impacts=c.execute("select assessment_id from aiops.impact_assessments where run_id=%s order by assessment_id limit 21",(rid,)).fetchall()
+    os=classify([r[0] for r in observations],[r[0] for r in existing])
+    ims=classify([r[0] for r in impacts],[r[0] for r in existing_impacts])
+    if os=="MISSING" and ims=="EXACT" and impacts:
+        raise ValueError("impact without verified observations")
+    if os=="EXACT":
+        verify_observations(c,observations,replay=True)
+    if ims=="EXACT":
+        verify_impacts(c,rid,impacts,replay=True)
+    return {"classification":"V3_LEGACY_MEASUREMENT_MIGRATION_PLAN","run_id":rid,
+            "verified_gate_sha256":gate_sha256,"observations":os,"impacts":ims,
+            "expected_observations":len(observations),"expected_impacts":len(impacts),
+            "missing_observations":len(observations) if os=="MISSING" else 0,
+            "missing_impacts":len(impacts) if ims=="MISSING" else 0,
+            "result":"REVIEW_REQUIRED" if "MISSING" in (os,ims) else "NO_REPAIR_NEEDED",
+            "topology_recheck_required":ims=="MISSING","writes_performed":False,
+            "production_authorized":False}
+
+
+def inspect_run(c,rid):
+    if not isinstance(rid,str) or not re.fullmatch(r"RUN-[A-F0-9]{16}",rid):
+        raise ValueError("invalid run")
+    if (c.execute("show transaction_read_only").fetchone()[0] != "on"
+            or c.execute("show transaction_isolation").fetchone()[0] not in ("repeatable read","serializable")):
+        raise ValueError("read-only stable snapshot required")
+    run=c.execute("select r.mode,r.scenario_id,r.incident_id,i.synthetic,i.severity,i.source,i.payload "
+                  "from aiops.runs r join aiops.incidents i on i.incident_id=r.incident_id "
+                  "where r.run_id=%s and r.mode='DEMO' and r.scenario_id='CI-INGEST' and i.synthetic=true",(rid,)).fetchone()
+    gate=c.execute("select evidence_ids from aiops.gates where run_id=%s and stage='POLICY'",(rid,)).fetchone()
+    if not run or not gate:
+        raise ValueError("verified synthetic gate required")
+    # Same authoritative receipt, Evidence and scope checks as normal replay.
+    from core.main import _record_ingestion_policy_gate
+    return _record_ingestion_policy_gate(c,rid,run,{"stage":"POLICY","evidence_ids":gate[0]},legacy_plan=True)

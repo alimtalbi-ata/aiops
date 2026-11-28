@@ -159,7 +159,7 @@ def add_event(rid:str,x:Event,authorization:str|None=Header(default=None)):
         if existing: return {'run_id':rid,'sequence':seq,'version':nv,'idempotent':True}
         nv=row[0]+1
         c.execute('update aiops.runs set version=%s,overall_confidence=coalesce(%s,overall_confidence) where run_id=%s',(nv,x.confidence,rid)); set_stage(c,rid,x.stage,'PASS' if x.status=='PASS' else x.status); return {'run_id':rid,'sequence':seq,'version':nv,'idempotent':False}
-def _record_ingestion_policy_gate(c, rid, run, body):
+def _record_ingestion_policy_gate(c, rid, run, body, *, legacy_plan=False):
     """Server-evaluated, synthetic ingestion Policy only; never HITL approval."""
     mode, scenario, incident_id, synthetic, severity, source, payload = run
     if (mode != 'DEMO' or scenario != 'CI-INGEST' or synthetic is not True
@@ -240,12 +240,17 @@ def _record_ingestion_policy_gate(c, rid, run, body):
         if (type(saved) is not dict or
                 json.dumps(saved,sort_keys=True,separators=(',',':')) != json.dumps(record,sort_keys=True,separators=(',',':'))):
             raise HTTPException(409,'synthetic Policy replay audit mismatch')
+        if legacy_plan:
+            from shared.v3_legacy_measurement_migration import plan
+            return plan(c,rid,observation_rows,impact_rows,record['record_sha256'])
         try:
             persist_observations(c,observation_rows,replay=True)
             persist_impact(c,rid,impact_rows,replay=True)
         except ValueError:
             raise HTTPException(409,'measured observation replay mismatch')
         return {**record,'audit_id':aid}
+    if legacy_plan:
+        raise HTTPException(409,'existing verified Policy gate required for migration plan')
     if c.execute("select 1 from aiops.api_audit where path=%s limit 1",('/api/runs/'+rid+'/gates',)).fetchone():
         raise HTTPException(409,'synthetic Policy orphan audit')
     try:
