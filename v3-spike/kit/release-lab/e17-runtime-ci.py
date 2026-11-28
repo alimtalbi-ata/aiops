@@ -240,6 +240,22 @@ def main():
                     and ep["collector_generation_after"]==i+1
                     and ep["collector_binding"]["generation"]==i
                     for i,ep in enumerate(episodes)),"guarded episodes not verified")
+            restore=campaign["collector_authority_restore"]
+            require(restore["classification"]=="V3_E17_COLLECTOR_AUTHORITY_PHYSICAL_RESTORE"
+                    and restore["result"]=="PASS" and restore["stale_generations_rejected"]==[0,1]
+                    and restore["restored_generation"]==2
+                    and restore["verified_runs"]==[ep["workflow_id"] for ep in episodes]
+                    and restore["witness_unchanged"] is True and restore["archive_unchanged"] is True
+                    and restore["dependency_readback"]==[
+                        {"run_id":ep["workflow_id"],"comparison_run_id":ep["verification"]["comparison_run_id"],
+                         "worker_action_sha256":ep["action_receipt_sha256"],
+                         "core_evidence_twin_readback":True,"rearm_rejection":"ARCHIVED_ADMISSION"}
+                        for ep in episodes]
+                    and restore["old_rearm_rejected"] is True
+                    and restore["production_authorized"] is False
+                    and restore["atomic_multistore_recovery"] is False
+                    and restore["independent_witness_failure_domain"] is False,
+                    "collector authority physical restore gate failed")
             campaign["source_sha"]=os.environ["GITHUB_SHA"]
             with (ROOT/"e17-guarded-campaign.json").open("x") as out:
                 json.dump(campaign,out,sort_keys=True)
