@@ -62,7 +62,7 @@ jobs:
             test_authority_guard_preflight_candidate test_authority_guard_operations_candidate \
             test_authority_guard_process_integration test_bounded_http_transport test_guarded_collector_rearm test_collector_rearm_verify \
             test_collector_admission_archive test_collector_archived_rearm \
-            test_collector_archived_multiepisode test_e17_worker_transport
+            test_collector_archived_multiepisode test_collector_activation_restore test_e17_worker_transport
           python3 ../kit/release-lab/test_stage_e17_support_isolation.py -v
       - name: Qualification boundary
         if: always()
