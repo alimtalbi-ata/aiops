@@ -262,6 +262,10 @@ async def audit_recreated(report,root):
 
 def sqlite_audit_projection(db):
     require(db.execute("PRAGMA integrity_check").fetchall()==[("ok",)],"invalid SQLite audit")
+    require(db.execute("PRAGMA foreign_key_check").fetchall()==[],"invalid SQLite foreign keys")
+    expected={"activity", "case_knowledge", "corpus", "episodes", "hitl_decision_receipts", "hitl_lab_reservations", "journal", "knowledge", "measured", "parametric_profile", "parametric_ticks", "scenarios", "technical", "triage"}
+    actual={row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
+    require(actual==expected,"unexpected SQLite audit tables")
     rows=list(db.iterdump())
     require(sum(len(row) for row in rows)<=4*1024**2,"oversized audit projection")
     return hashlib.sha256(json.dumps(rows,separators=(",",":")).encode()).hexdigest()
