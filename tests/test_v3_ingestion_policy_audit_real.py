@@ -176,5 +176,57 @@ class IngestionPolicyAudit(unittest.TestCase):
         self.assertEqual(self.snapshot(rid),gates_and_audits)
 
 
+    def test_measured_impact_http_topology_and_atomic_replay(self):
+        rid,iid,_ = self.create_run()
+        suffix=uuid.uuid4().hex.upper()
+        asset='NODE-CI-ENT-ASSET-'+suffix
+        app='NODE-CI-ENT-APP-'+suffix
+        # Topology only; all observations, assessments and Policy rows come from APIs.
+        with psycopg.connect(os.environ['DATABASE_URL']) as c:
+            c.execute("insert into aiops.twin_nodes(node_id,type,name) values(%s,'asset','CI asset'),(%s,'application','CI application')",(asset,app))
+        def signal(phase,value,second):
+            doc={'run_id':rid,'incident_id':iid,'resource':asset,'signal':{
+                'event_id':uuid.uuid4().hex,'source':'metric:fixture',
+                'observation':{'metric':'latency_ms','phase':phase,'value':value},
+                'enterprise':{'asset_id':asset,'application_id':app,'occurred_at':f'2026-11-28T17:00:0{second}Z',
+                              'measurement':{'classification':'MEASURED_SYNTHETIC_LAB','method':'HTTP_MONOTONIC_MEDIAN_5','samples_ms':[value]*5}}}}
+            result=self.post(EVIDENCE+'/api/evidence',{'source':'v3-synthetic-ingestion','claim':'CI latency pair',
+                'confidence':0.0,'provenance':{'synthetic':True,'run_id':rid},'payload':doc})
+            self.assertEqual(result['payload_hash'],digest(doc))
+            return result
+        def state():
+            with psycopg.connect(os.environ['DATABASE_URL']) as c:
+                obs=c.execute("select to_jsonb(o) from aiops.observations o where payload->>'run_id'=%s order by observation_id",(rid,)).fetchall()
+                impacts=c.execute("select assessment_id,incident_id,service_id,impact_state,score,rationale,evidence_ids,created_at from aiops.impact_assessments where run_id=%s order by assessment_id",(rid,)).fetchall()
+            return obs,impacts,self.snapshot(rid)
+        b,i=signal('baseline',10,1),signal('incident',120,2)
+        refs={x['evidence_id']:x['payload_hash'] for x in (b,i)}
+        body={'stage':'POLICY','evidence_ids':sorted(refs)}
+        route=CORE+'/api/runs/'+rid+'/gates'
+        # Missing dependency: both observations already attempted in the transaction
+        # must roll back together with the assessment and gate/audit.
+        self.post(route,body,expected=409)
+        self.assertEqual(state(),([],[],([],[])))
+        with psycopg.connect(os.environ['DATABASE_URL']) as c:
+            c.execute("insert into aiops.twin_edges(edge_id,source_id,target_id,relation_type,confidence) values(%s,%s,%s,'depends_on',1)",('EDGE-CI-'+suffix,app,asset))
+        receipt=self.post(route,body)
+        self.assertEqual(receipt['policy_response']['decision'],'SIMULATE')
+        saved=state()
+        self.assertEqual(len(saved[0]),2)
+        self.assertEqual(len(saved[1]),1)
+        aid,incident,service,impact,score,rationale,eids,_=saved[1][0]
+        self.assertEqual((incident,service,impact,score,eids),(iid,app,'UNKNOWN',0,sorted(refs)))
+        reason=json.loads(rationale)
+        self.assertEqual(reason['evidence_sha256'],refs)
+        self.assertEqual(reason['score_semantics'],'NOT_EVALUATED')
+        self.assertTrue(reason['latency_regression_observed'])
+        self.assertFalse(reason['causality_established'])
+        self.assertFalse(reason['production_authorized'])
+        self.assertEqual(self.post(route,{'stage':'POLICY','evidence_ids':list(reversed(sorted(refs)))}),receipt)
+        self.assertEqual(state(),saved)
+        self.post(route,{'stage':'POLICY','evidence_ids':[b['evidence_id']]},expected=409)
+        self.assertEqual(state(),saved)
+
+
 if __name__ == '__main__':
     unittest.main()

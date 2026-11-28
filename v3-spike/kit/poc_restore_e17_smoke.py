@@ -238,6 +238,8 @@ def prove_with_diagnostics(ctl, expected):
         if 'measured_receipt' in expected:
             from poc_restore_measured_observations import verify
             result['measured_observations'] = verify(query, expected['measured_receipt'])
+            from poc_restore_measured_impact import verify as verify_impact
+            result['measured_impact'] = verify_impact(query, expected['measured_receipt'],result['measured_observations'])
         metadata, parts = read_schema_parts(query)
         projections[phase] = (result, parts, metadata)
         if phase in ('destination', 'source_after'):
