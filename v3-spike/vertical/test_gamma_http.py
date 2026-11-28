@@ -180,6 +180,30 @@ class GammaHttpTests(unittest.TestCase):
                             expect(page.locator("#overview-twin-levels")).to_contain_text("Depth 0")
                             expect(page.locator("#overview-twin-levels")).to_contain_text("NODE-CI-ROOT")
                             self.assertEqual(read.call_args.args[2],run_id)
+                        # Exercise the overview Policy/HITL projection with isolated HTTP fixtures.
+                        fence={"production_authorized":False,"operational_decision":"DENY","executed_on_host":False}
+                        policy={**fence,"policy_decision":"SIMULATE","simulation_only":True}
+                        with patch("http_demo.dynamic_context",return_value=(core,details)), patch("http_demo.simulation_decision",return_value=policy):
+                            page.locator("#overview-policy-request").click()
+                            expect(page.locator("#overview-policy")).to_contain_text("SIMULATE — no host execution")
+                        pending={**fence,"run_id":run_id,"incident_id":incident_id,"decision":"HUMAN_APPROVAL","request_id":"fixture-request"}
+                        receipt={**fence,"run_id":run_id,"incident_id":incident_id,"decision":"SIMULATE_ONLY",
+                                 "receipt_id":"HITL-"+"a"*32,"receipt_sha256":"b"*64}
+                        page.route("**/api/v1/hitl/dynamic/request",lambda route:route.fulfill(json=pending))
+                        page.route("**/api/v1/hitl/dynamic/decide",lambda route:route.fulfill(json=receipt))
+                        page.locator("#overview-hitl-open").click()
+                        page.locator("#dynamic-hitl-request").click()
+                        expect(page.locator("#overview-hitl")).to_contain_text("HUMAN_APPROVAL — pending")
+                        page.locator("#dynamic-hitl-approve").click()
+                        expect(page.locator("#overview-hitl")).to_contain_text("Returned audit receipt")
+                        expect(page.locator("#overview-hitl")).to_contain_text(receipt["receipt_sha256"])
+                        receipt["incident_id"]="INC-CI-FOREIGN"
+                        page.locator("#dynamic-hitl-request").click()
+                        page.locator("#dynamic-hitl-approve").click()
+                        expect(page.locator("#overview-hitl")).to_have_text("UNKNOWN / DENY")
+                        expect(page.locator("#dynamic-hitl-approve")).to_be_disabled()
+                        page.unroute("**/api/v1/hitl/dynamic/request")
+                        page.unroute("**/api/v1/hitl/dynamic/decide")
                         # Tamper only the browser response: duplicate one citation, omit the other.
                         def duplicate_citation(route):
                             response = route.fetch()
