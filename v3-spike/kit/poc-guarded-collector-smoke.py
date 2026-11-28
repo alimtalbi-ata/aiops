@@ -142,11 +142,17 @@ def main():
             '(select count(*) from aiops.runs),(select count(*) from aiops.evidence),'
             '(select count(*) from aiops.execution_receipts)').split('|')))
 
+    # Reuse the identical bounded 17-table + schema projection from the OCI
+    # restore checker, rather than maintaining a second table allowlist.
+    sys.path.insert(0, str(HERE / 'release-lab'))
+    from e17_pg_restore import snapshot as postgres_snapshot, TABLES
+
     def snapshot():
-        return {table: sql("select count(*), md5(coalesce(string_agg(to_jsonb(t)::text,"
-                           "'|' order by to_jsonb(t)::text), '')) from aiops." + table + " t")
-                for table in ('incidents', 'runs', 'run_events', 'evidence', 'gates',
-                              'command_receipts', 'execution_receipts')}
+        def query(statement):
+            return subprocess.check_output(compose + ['exec', '-T', 'postgres', 'psql',
+                '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-U', 'aiops', '-d', 'aiops'],
+                input=("SET TIME ZONE 'UTC';\n" + statement).encode(), env=env, timeout=30)
+        return postgres_snapshot(query)
 
     launcher = [sys.executable, str(HERE / 'poc-gamma.py')]
     subprocess.run(launcher + ['--provision-collector'], env=env, check=True, timeout=60)
@@ -193,6 +199,7 @@ def main():
     observations = []
     before = counts()
     original = snapshot()
+    require(len(original['tables']) == len(TABLES) == 17, 'incomplete PostgreSQL projection')
     with ThreadingHTTPServer(('127.0.0.1', 0), Target) as target:
         target.delay = .01
         thread = threading.Thread(target=target.serve_forever)
@@ -299,6 +306,11 @@ def main():
                              "stale_snapshot_sha256":stale_digest,
                              "receipt_exact":True, "replay_http_statuses":statuses,
                              "pg_unchanged":True, "authority_unchanged":True,
+                             "pg_tables":len(committed["tables"]),
+                             "pg_rows":sum(row["rows"] for row in committed["tables"].values()),
+                             "pg_schema_sha256":committed["schema_sha256"],
+                             "pg_snapshot_sha256":hashlib.sha256(json.dumps(
+                                 committed,sort_keys=True,separators=(",",":")).encode()).hexdigest(),
                              "witness_unchanged":True, "archive_unchanged":True,
                              "independent_witness_failure_domain":False,
                              "atomic_multistore_recovery":False,
