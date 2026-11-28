@@ -962,6 +962,8 @@ jobs:
           test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
           project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
           compose=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml --profile orchestration -f "$V3_ROOT/temporal-e17-ci.yml" -f v3-spike/kit/compose.e17-product-ci.yml)
+          "${compose[@]}" exec -T core python -c "$(cat v3-spike/kit/poc-e17-core-change.py)" < "$V3_ROOT/temporal-e17-product.json" > "$V3_ROOT/temporal-e17-core-change.json"
+          cat "$V3_ROOT/temporal-e17-core-change.json"
           "${compose[@]}" stop worker
           test -z "$("${compose[@]}" ps -q --status running worker)"
           python3 v3-spike/kit/poc_restore_e17_smoke.py > "$V3_ROOT/poc-restore-post-e17-proof.json"

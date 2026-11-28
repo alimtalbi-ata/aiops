@@ -424,6 +424,30 @@ def noc_read_e17_receipt(rid: str, authorization: str | None = Header(default=No
         return _noc_core_response({"detail": "e17_receipt_unavailable"}, 503)
 
 
+@app.post("/api/noc/runs/{rid}/e17-change")
+def noc_record_e17_change(rid: str, x: dict, authorization: str | None = Header(default=None)):
+    """Internal DEMO change readback/persistence only; never executes a command."""
+    denial = _noc_core_auth_failure(authorization)
+    if denial is not None:
+        return denial
+    if WORKER != "http://worker:815" or set(x)!={"comparison_run_id"}:
+        return _noc_core_response({"detail":"e17_change_unverified"},503)
+    try:
+        from shared.v3_core_verified_change import record
+        def read_worker(run_id):
+            response=noc_read_e17_receipt(run_id,authorization)
+            if response.status_code!=200:
+                raise ValueError("Worker unavailable")
+            return json.loads(response.body)
+        with db() as c:
+            c.execute("set transaction isolation level serializable")
+            result=record(c,rid,x["comparison_run_id"],read_worker=read_worker,
+                          verify_gate=_record_ingestion_policy_gate)
+        return _noc_core_response(result)
+    except Exception:
+        return _noc_core_response({"detail":"e17_change_unverified","production_authorized":False},503)
+
+
 @app.get("/api/noc/runs/{rid}/policy-status")
 def noc_read_demo_policy_status(rid: str, authorization: str | None = Header(default=None)):
     """Observe a DEMO Core Run and its stored Policy gate without any mutation.
