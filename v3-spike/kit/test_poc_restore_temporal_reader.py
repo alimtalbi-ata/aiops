@@ -107,6 +107,7 @@ class TemporalReaderTest(unittest.TestCase):
                 if error:
                     with self.assertRaises(error):
                         restore.prove(lab.docker,lab.compose,root,lab.bom,PROJECT,REPORT,PROBE,HISTORY)
+                    self.assertFalse((root/"e17-temporal-restore.json").exists())
                 else:
                     restore.prove(lab.docker,lab.compose,root,lab.bom,PROJECT,REPORT,PROBE,HISTORY)
                     proof = json.loads((root/"e17-temporal-restore.json").read_text())
