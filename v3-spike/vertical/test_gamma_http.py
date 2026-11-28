@@ -54,7 +54,13 @@ class GammaHttpTests(unittest.TestCase):
                               "model_independence_attested":False,
                               "context_sha256":"c"*64,"rag_sha256":"d"*64,
                               "state":"UNKNOWN","analyst":None,"critic":None,
-                              "invocations":[{"role":"ANALYST","status":"UNAVAILABLE_OR_INVALID"}],
+                              "invocations":[{"role":"ANALYST","status":"UNAVAILABLE_OR_INVALID",
+                                              "model":"fixture-analyst","prompt_version":"E25_V4",
+                                              "request_bytes":512,"request_count":1,"retry_count":0,
+                                              "latency_ms":12.5,"provider_identity_attested":False,
+                                              "usage_source":"unavailable","prompt_tokens":None,
+                                              "completion_tokens":None,"total_tokens":None,
+                                              "cost":None,"ttft_ms":None}],
                               "reference_reviews":{}}}
         telemetry={"classification":"SYNTHETIC_GAMMA_AI_TELEMETRY_E26",
                    "production_authorized":False,"operational_decision":"DENY",
@@ -91,6 +97,8 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#ai-runtime-state")).to_have_text(
                             "Provider unavailable or invalid — review persisted / UNKNOWN / DENY")
                         expect(page.locator("#ai-runtime-result")).to_contain_text("Persisted receipt verified")
+                        expect(page.locator("#ai-runtime-result")).to_contain_text("Model: fixture-analyst")
+                        expect(page.locator("#ai-runtime-result")).to_contain_text("Tokens IN/OUT/total unavailable / unavailable / unavailable")
                         expect(page.locator("#ai-runtime-measures")).to_be_enabled()
                         expect(page.locator("#ai-runtime-review")).to_be_enabled()
                         self.assertEqual(len(calls),1)
