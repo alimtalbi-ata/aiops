@@ -11,14 +11,14 @@ from collector_receipt import digest
 from ingestion_demo import ingest
 
 
-def response_for(rows):
+def response_for(rows, *, run_id='RUN-0000000000000001'):
     correlation = ingest(rows)
     incident = correlation['incidents'][0]
     signals = incident['evidence']
     batch = digest(incident)
-    run = {'run_id': 'RUN-0000000000000001', 'incident_id': 'INC-CI-INGEST-' + batch[:32],
+    run = {'run_id': run_id, 'incident_id': 'INC-CI-INGEST-' + batch[:32],
            'mode': 'DEMO', 'status': 'CREATED'}
-    receipts = [{'evidence_id': 'EVID-' + str(i), 'payload_hash': digest({'run_id': run['run_id'],
+    receipts = [{'evidence_id': ('EVID-' if run_id == 'RUN-0000000000000001' else 'EVID-' + run_id + '-') + str(i), 'payload_hash': digest({'run_id': run['run_id'],
                  'incident_id': run['incident_id'], 'signal': s, 'correlation_id': incident['id'],
                  'resource': incident['resource']})} for i, s in enumerate(signals)]
     return {'production_authorized': False, 'admission': {'production_authorized': False,
@@ -30,9 +30,9 @@ def response_for(rows):
                      'policy': 'DENY', 'run': run}, 'stored_evidence': receipts}}
 
 
-def persisted_fixture(records):
+def persisted_fixture(records, *, run_id='RUN-0000000000000001'):
     """Independent synthetic readback of the unmodified publication."""
-    publication = response_for(records)['publication']
+    publication = response_for(records, run_id=run_id)['publication']
     core = publication['core']
     incident = publication['correlation']['incidents'][0]
     refs = publication['stored_evidence']

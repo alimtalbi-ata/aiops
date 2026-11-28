@@ -57,7 +57,8 @@ jobs:
             test_recovery_verify_contract test_authority_restore_guard_candidate \
             test_authority_guard_preflight_candidate test_authority_guard_operations_candidate \
             test_authority_guard_process_integration test_bounded_http_transport test_guarded_collector_rearm test_collector_rearm_verify \
-            test_collector_admission_archive test_collector_archived_rearm
+            test_collector_admission_archive test_collector_archived_rearm \
+            test_collector_archived_multiepisode test_e17_worker_transport
       - name: Qualification boundary
         if: always()
         run: |

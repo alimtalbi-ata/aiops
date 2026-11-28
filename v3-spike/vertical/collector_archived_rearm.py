@@ -92,3 +92,46 @@ def rearm_archived_measurement(authority, witness, admission, *, archive,
     return rearm_from_verified_measurement(
         authority, witness, admission, resolve_recovery=resolve,
         read_context=guarded_context, read_action_receipt=read_action)
+
+def rearm_lab_measurement(admission, *, guard, archive, core_port, core_token,
+                          twin_port, evidence_port, select_comparison):
+    """Server-only entry point using active LAB factories and real read adapters.
+
+    The server supplies a private archive and trusted comparison selector.
+    Core/Worker use the internal bearer; legacy loopback Evidence/Twin remain
+    isolated but are NOT authenticated or tenant-qualified. No HTTP route or
+    automatic comparison discovery, publication, action, or retry.
+    """
+    from authority_guard_operations_candidate import AdmissionIdentity
+    from collector_admission_fence import scope_key
+    from e17_readback import read_worker_receipt
+    from lab_context import dynamic_context
+
+    require(type(guard) is dict and set(guard) == {
+        'scope', 'authority', 'witness', 'restore_permitted'})
+    scope_key(guard['scope'])
+    require(type(admission) is AdmissionIdentity and admission.scope == guard['scope']
+            and type(archive) is AdmissionArchive and callable(select_comparison)
+            and all(callable(guard[k]) for k in ('authority', 'witness', 'restore_permitted')))
+    ports = (core_port, twin_port, evidence_port)
+    require(all(type(p) is int and 1024 <= p <= 65535
+                and p not in (7770, 7777, 7790) for p in ports) and len(set(ports)) == 3)
+    require(isinstance(core_token, str) and 32 <= len(core_token) <= 256
+            and core_token.isascii() and all(33 <= ord(c) <= 126 for c in core_token))
+    permitted = guard['restore_permitted']
+    require(permitted() is True)
+
+    def context(rid):
+        return dynamic_context(core_port, core_token, rid, twin_port, evidence_port,
+                               admission.scope[1], include_signals=True)
+
+    def worker(rid):
+        return read_worker_receipt(core_port, core_token, rid)
+
+    with guard['authority']() as authority, guard['witness']() as witness:
+        result = rearm_archived_measurement(
+            authority, witness, admission, archive=archive,
+            select_comparison=select_comparison, read_worker_receipt=worker,
+            read_context=context, maintenance_permitted=permitted)
+        require(permitted() is True)
+        return result
