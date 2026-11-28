@@ -33,7 +33,7 @@ jobs:
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_ai_invocation_ledger.py -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_historical_rag_context.py -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_real_rag_fixture.py -v
-      - run: python3 -m unittest discover -s v3-spike/vertical -p test_gamma_ai_telemetry.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p 'test_gamma_ai_telemetry*.py' -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_ai_runtime.py -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_clock.py -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_telemetry.py -v
@@ -1143,7 +1143,7 @@ jobs:
           fi
   e28-real-model:
     name: E28 actual Core Evidence LLM GAMMA experiment
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'v3-spike/full-ai-gamma-qualification-d-20261126'
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'v3-spike/full-ai-gamma-qualification-d-20261126' || github.event.pull_request.head.ref == 'v3-spike/prep-837-e28-convergence-20261128')
     permissions:
       contents: read
     concurrency:

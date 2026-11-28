@@ -13,6 +13,7 @@ from poc_real_rag import qualify
 from rag_model_advisory import prepare
 from enterprise_context import digest
 from ai_invocation_ledger import InvocationLedger
+from gamma_ai_telemetry import bounded_metrics
 
 KIT=Path(__file__).resolve().parent.parent/"kit"
 def call(origin,path,data=None):
@@ -134,14 +135,36 @@ def main():
             report["ledger_match"]=(stored["receipt_sha256"]==result["receipt_sha256"] and stored["record"]["invocations"]==out["invocations"]
                 and stored["record"]["context_sha256"]==digest(context)==out["context_sha256"] and telemetry["review_count"]==1
                 and telemetry["invocation_count"]==len(out["invocations"]) and telemetry["reviews"][0]["receipt_sha256"]==result["receipt_sha256"])
+            metrics=bounded_metrics(ledger.clock,ids,[spec[0] for spec in SPECS])
+            expected={}
+            for invocation in out["invocations"]:
+                model=invocation["model"]
+                profile="PROFILE_%d"%(1+[spec[0] for spec in SPECS].index(model))
+                key=(invocation["role"],profile)
+                group=expected.setdefault(key,{"role":key[0],"profile":key[1],"invocations":0,
+                    "status_counts":dict.fromkeys(("VALIDATED","REJECTED","UNAVAILABLE_OR_INVALID"),0),
+                    "usage_reported_count":0,"reported_partial_total_tokens":None})
+                group["invocations"]+=1
+                group["status_counts"][invocation["status"]]+=1
+                if invocation["usage_source"]=="provider_reported":
+                    group["usage_reported_count"]+=1
+                    group["reported_partial_total_tokens"]=(group["reported_partial_total_tokens"] or 0)+invocation["total_tokens"]
+            for group in expected.values():
+                group["usage_unavailable_count"]=group["invocations"]-group["usage_reported_count"]
+                group["total_tokens"]=group["reported_partial_total_tokens"] if not group["usage_unavailable_count"] else None
+            report["bounded_metrics"]=metrics
+            report["bounded_metrics_match"]=(metrics["review_count"]==1 and metrics["invocation_count"]==len(out["invocations"])
+                and metrics["groups"]==[expected[k] for k in sorted(expected)] and metrics["model_execution_attested"] is False
+                and metrics["production_authorized"] is False and metrics["operational_decision"]=="DENY")
             report["core_evidence_unchanged"]=before==snapshot(root)
             save()
         with gamma() as origin:
             report["restart_readback_match"]=(call(origin,"/api/v1/ai-telemetry",{"run_ids":ids})==telemetry
                 and call(origin,"/api/v1/enterprise-correlation/historical",payload)==history
-                and InvocationLedger(root).read(result["review_id"])==stored)
+                and InvocationLedger(root).read(result["review_id"])==stored
+                and bounded_metrics(InvocationLedger(root).clock,ids,[spec[0] for spec in SPECS])==metrics)
         report["model_digests_unchanged"]=[attest(p,*s) for p,s in zip(ports,SPECS)]==report["models"]
-        if report["quality"]["pass"] and all(report[k] for k in ("browser_receipt_verified","ledger_match","core_evidence_unchanged","restart_readback_match","model_digests_unchanged")):report["result"]="PASS"
+        if report["quality"]["pass"] and all(report[k] for k in ("browser_receipt_verified","ledger_match","bounded_metrics_match","core_evidence_unchanged","restart_readback_match","model_digests_unchanged")):report["result"]="PASS"
     except Exception as exc:
         report["error_class"]=type(exc).__name__
     finally:
