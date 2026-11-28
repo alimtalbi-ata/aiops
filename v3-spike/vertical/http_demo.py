@@ -267,6 +267,16 @@ class Handler(BaseHTTPRequestHandler):
             second = {**EVENT, "id": "synthetic-002", "source": "synthetic-log",
                       "severity": "warning"}
             self.reply(200, json.dumps(correlate([EVENT, second])).encode())
+        elif self.path == "/api/v1/incident-catalog":
+            try:
+                # The browser receives only the bounded projection, not the internal token.
+                if self.headers.get("Origin") not in (None, "http://127.0.0.1:%d" % self.server.server_port):
+                    raise ValueError("foreign origin")
+                from core_read import read_catalog
+                port,token,_=self.server.core_config
+                self.reply(200,json.dumps(read_catalog(port,token)).encode())
+            except Exception:
+                self.reply(503,b'{"error":"CATALOG_UNVERIFIED","policy":"DENY","production_authorized":false}')
         elif self.path == "/api/v1/core-run":
             config = self.server.core_config
             if config is None:
