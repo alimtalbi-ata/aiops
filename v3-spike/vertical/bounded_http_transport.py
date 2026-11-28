@@ -1,6 +1,7 @@
 """Bounded JSON GET, Core POST and legacy Evidence POST for the isolated loopback LAB, never a remote transport."""
 import json
 import math
+import re
 import socket
 import threading
 from http.client import HTTPConnection, HTTPException
@@ -35,6 +36,18 @@ def post_core_json(port, token, path, body, *, timeout=5, limit=65536):
     if len(raw) > 65536:
         raise ValueError("Core request too large")
     return _request_json(port, token, path, method="POST", body=raw, timeout=timeout, limit=limit)
+
+
+def post_ingestion_policy(port, token, run_id, evidence_ids, *, timeout=5, limit=65536):
+    """Only the fixed synthetic ingestion Policy route; no caller decision or retries."""
+    if (not isinstance(run_id, str) or not re.fullmatch(r"RUN-[A-F0-9]{16}", run_id)
+            or type(evidence_ids) is not list or not 1 <= len(evidence_ids) <= 20
+            or not all(isinstance(e, str) and re.fullmatch(r"EVD-[A-F0-9]{16}", e) for e in evidence_ids)
+            or len(set(evidence_ids)) != len(evidence_ids)):
+        raise ValueError("invalid synthetic Policy publication")
+    body = json.dumps({"stage":"POLICY","evidence_ids":sorted(evidence_ids)}, allow_nan=False).encode("utf-8")
+    return _request_json(port, token, "/api/runs/"+run_id+"/gates", method="POST", body=body,
+                         timeout=timeout, limit=limit)
 
 
 def post_legacy_evidence_json(port, body, *, timeout=5, limit=65536):

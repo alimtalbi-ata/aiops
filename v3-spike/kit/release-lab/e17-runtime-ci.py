@@ -244,6 +244,10 @@ def main():
             with (ROOT/"e17-guarded-campaign.json").open("x") as out:
                 json.dump(campaign,out,sort_keys=True)
             print("E17 guarded two-episode campaign PASS; full business stages NOT_RUN")
+            if os.getenv("V3_PG_RESTORE_CHECK") == "1":
+                from e17_pg_restore import prove
+                prove(docker, run, ROOT, bom, PROJECT, business_campaign=campaign)
+                print("E17 same-run Policy Gate/Audit PostgreSQL restore PASS; HITL restore NOT_RUN")
     finally:
         try:
             run("--profile","e17","down","--volumes","--remove-orphans",timeout=180)
