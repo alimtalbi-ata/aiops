@@ -12,6 +12,7 @@ from collector_admission_archive import AdmissionArchive
 from collector_admission_fence import initialize, provision, FenceRejected
 from collector_admission_service import publish_guarded
 from collector_archived_rearm import rearm_archived_measurement
+from collector_rearm_verify import ArchivedAdmissionRejected
 from collector_receipt import digest
 from continuous_collector import batch, SCOPE
 from test_collector_admission_service import GraphFixture
@@ -148,8 +149,9 @@ class ArchivedMultiepisodeTests(unittest.TestCase):
         self.assertEqual(len(list(self.archive_root.iterdir())),2)
         calls = list(self.worker_calls)
         before = snapshot(self.a)
-        with self.assertRaises(FenceRejected):
+        with self.assertRaises(ArchivedAdmissionRejected) as rejected:
             self.rearm(first)
+        self.assertEqual(str(rejected.exception), 'archived admission cannot rearm')
         self.assertEqual(self.worker_calls,calls)
         self.assertEqual(snapshot(self.a),before)
         self.assertEqual(self.state(),((2,'ARMED'),'READY'))

@@ -7,11 +7,15 @@ services. No HTTP route, measurement publisher or automatic retry is installed.
 """
 from copy import deepcopy
 from authority_guard_operations_candidate import AdmissionIdentity, lookup_receipt
-from collector_admission_fence import require
+from collector_admission_fence import require, FenceRejected
 from collector_receipt import digest, validate_receipt
 from evidence_retrieval import index_references
 from guarded_collector_rearm import rearm_guarded
 from recovery_verify import verify_recovery
+
+
+class ArchivedAdmissionRejected(FenceRejected):
+    """An exact authenticated historical receipt cannot rearm again."""
 
 
 def rearm_from_verified_measurement(authority, witness, admission, *,
@@ -19,7 +23,9 @@ def rearm_from_verified_measurement(authority, witness, admission, *,
     require(type(admission) is AdmissionIdentity and all(callable(fn) for fn in
             (resolve_recovery, read_context, read_action_receipt)))
     reference = lookup_receipt(authority, witness, admission)
-    require(reference['state'] == 'COMMITTED' and 'verify_sha256' not in reference)
+    require(reference['state'] == 'COMMITTED')
+    if 'verify_sha256' in reference:
+        raise ArchivedAdmissionRejected('archived admission cannot rearm')
     run_id, receipt_hash = reference['run_id'], reference['receipt_sha256']
 
     def reader(scope, generation, episode, batch, run, receipt):
