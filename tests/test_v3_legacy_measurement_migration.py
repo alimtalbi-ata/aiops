@@ -86,3 +86,37 @@ class MigrationPlanTest(unittest.TestCase):
         self.assertEqual(p["result"],"NO_REPAIR_NEEDED")
         self.assertTrue(any(x.startswith("select assessment_id,run_id,incident_id") for x in c.calls))
         self.assertTrue(all(x.startswith(("show ","select ")) for x in c.calls))
+
+    def test_plan_digest_binds_run_and_projection_identities(self):
+        rid = "RUN-0123456789ABCDEF"
+        a = ("OBS-A",None,None,None,None,None,None,"EVD-A",{})
+        b = ("OBS-B",None,None,None,None,None,None,"EVD-B",{})
+        original = plan(ReadOnly(),rid,[a,b],[("IMP-A",),("IMP-B",)],"a"*64)
+        reordered = plan(ReadOnly(),rid,[b,a],[("IMP-B",),("IMP-A",)],"a"*64)
+        self.assertEqual(original,reordered)
+        for different in (
+            plan(ReadOnly(),"RUN-FEDCBA9876543210",[a,b],[("IMP-A",),("IMP-B",)],"a"*64),
+            plan(ReadOnly(),rid,[a,("OBS-C",*b[1:])],[("IMP-A",),("IMP-B",)],"a"*64),
+            plan(ReadOnly(),rid,[a,b],[("IMP-A",),("IMP-C",)],"a"*64),
+        ):
+            self.assertNotEqual(original["plan_sha256"],different["plan_sha256"])
+
+    def test_invalid_identity_refused_before_inventory(self):
+        for rid, digest in (
+            ("RUN-INVALID","a"*64),
+            ("RUN-0123456789ABCDEF","A"*64),
+            ("RUN-0123456789ABCDEF","a"*63),
+        ):
+            with self.subTest(rid=rid,digest=digest):
+                c=ReadOnly()
+                with self.assertRaisesRegex(ValueError,"invalid verified gate identity"):
+                    plan(c,rid,[],[],digest)
+                self.assertEqual(c.calls,["show transaction_read_only","show transaction_isolation"])
+
+    def test_invalid_review_sha_refused_before_inventory(self):
+        for digest in (None,"a"*63,"A"*64):
+            with self.subTest(digest=digest):
+                c=ReadOnly(read_only="off",isolation="serializable")
+                with self.assertRaisesRegex(ValueError,"reviewed plan SHA required"):
+                    repair(c,"RUN-0123456789ABCDEF",[],[],"a"*64,digest)
+                self.assertEqual(c.calls,["show transaction_read_only","show transaction_isolation"])
