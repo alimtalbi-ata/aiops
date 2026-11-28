@@ -129,6 +129,19 @@ class RearmVerifyTests(unittest.TestCase):
             self.rearm()
         self.assertEqual(self.state(),((0,'COMMITTED'),'BUSY'))
 
+    def test_matching_original_and_comparison_signal_tamper_fails_closed(self):
+        # Both readers agree, and all reference hashes remain unchanged.
+        # The admitted response is the independent original signal binding.
+        for rid in (RUN, AFTER):
+            signal = next(row['signal'] for row in self.contexts[rid][1]['verified_signals']
+                          if row['signal']['source'].startswith('log:'))
+            signal['enterprise']['message'] = 'altered persisted projection'
+        before = snapshot(self.a)
+        with self.assertRaises(FenceRejected):
+            self.rearm()
+        self.assertEqual(self.state(), ((0, 'COMMITTED'), 'BUSY'))
+        self.assertEqual(snapshot(self.a), before)
+
     def test_unavailable_resolver_latches_without_retry(self):
         def fail(binding):
             raise OSError('fixture unavailable')
