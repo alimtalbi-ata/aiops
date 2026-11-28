@@ -32,7 +32,7 @@ VERTICAL = ("core_ingest", "enterprise_clock", "hitl_demo", "lab_context",
             "collector_receipt",
             "guarded_collector_rearm",
             "incident_admission",
-            "e17_readback")
+            "e17_readback", "continuous_collector")
 def stage(source, out, worker):
     if not re.fullmatch(r"127\.0\.0\.1:15080/aiops-v3/worker@sha256:[a-f0-9]{64}", worker):
         raise ValueError("verified disposable Worker digest reference required")

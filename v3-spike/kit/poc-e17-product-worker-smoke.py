@@ -25,7 +25,7 @@ execute=runpy.run_path(str(Path(__file__).with_name('poc-temporal-e17-smoke.py')
 TOKEN=os.environ["AIOPS_INTERNAL_TOKEN"]
 ACTIVITY_TOKEN=os.environ["V3_E17_ACTIVITY_TOKEN"]
 PORTS={
-    18110:("core",810,{"GET":r"/api/noc/runs/RUN-[A-F0-9]{16}","POST":r"/api/(?:incidents|runs)"}),
+    18110:("core",810,{"GET":r"/api/noc/runs/RUN-[A-F0-9]{16}(?:/e17-receipt)?","POST":r"/api/(?:incidents|runs)"}),
     18111:("twin",811,{"GET":r"/api/twin/(?:graph|impact/NODE-CI-ROOT)"}),
     18112:("evidence",812,{"GET":r"/api/evidence\?run_id=RUN-[A-F0-9]{16}&limit=20","POST":r"/api/evidence"}),
     18113:("policy",813,{"POST":r"/api/policy/check"}),
@@ -241,6 +241,59 @@ async def audit_recreated(report,root):
             "new_target_id":scope["target_id"],"old_approval_rejected":True,"reservation_replay_blocked":True,
             "http_requests":10,"minimum_degraded_ms":min(baseline+observed),"production_authorized":False}
 
+async def guarded_campaign(root,audit):
+    """Two real guarded admissions; restart authority handles between episodes."""
+    from collector_lab_config import provision_new, activation, private_file
+    from authority_guard_operations_candidate import AdmissionIdentity, lookup_receipt
+    from collector_archived_rearm import rearm_lab_measurement
+    from collector_admission_fence import FenceRejected
+    control = audit / 'guarded-campaign'
+    control.mkdir(mode=0o700)
+    provision_new(control)
+    token_file = control / 'collector-control' / 'collector.token'
+    private_file(token_file)
+    collector_token = token_file.read_text().strip()
+    reports = []
+    for generation in range(2):
+        gate_root = control / ('episode-%d' % generation)
+        gate_root.mkdir(mode=0o700)
+        with activation(control) as guard:
+            if generation:
+                old = reports[0]['collector_binding']
+                prior = AdmissionIdentity(tuple(old['scope']),collector_token,0,old['episode'],old['batch'])
+                with guard['authority']() as authority, guard['witness']() as witness:
+                    require(lookup_receipt(authority,witness,prior) == reports[0]['collector_history'],
+                            "restart lost first history")
+                try:
+                    rearm_lab_measurement(prior,guard=guard,archive=guard['admission_archive'],
+                        core_port=18110,core_token=TOKEN,twin_port=18111,evidence_port=18112)
+                except (FenceRejected,ValueError):
+                    pass
+                else:
+                    raise AssertionError("archived admission rearmed again")
+            report = await execute(root,"temporal:7233",*PORTS,product_submit=submit,
+                gate_root=gate_root,guarded=(guard,collector_token,generation))
+            require(report['collector_generation_after']==generation+1,"missing guarded rearm")
+            reports.append(report)
+    with activation(control) as guard:
+        for report in reports:
+            binding = report['collector_binding']
+            admission = AdmissionIdentity(tuple(binding['scope']),collector_token,binding['generation'],
+                                          binding['episode'],binding['batch'])
+            with guard['authority']() as authority, guard['witness']() as witness:
+                require(lookup_receipt(authority,witness,admission)==report['collector_history'],
+                        "archived receipt changed")
+                require(authority.execute('SELECT generation,state FROM collector_fence').fetchone()==(2,'ARMED'),
+                        "final generation not armed")
+    runs = {run for report in reports for run in
+            (report['workflow_id'],report['verification']['comparison_run_id'])}
+    require(len(runs)==4,"episode identities reused")
+    return {"classification":"V3_GUARDED_E17_TWO_EPISODE_CAMPAIGN","result":"PASS",
+            "episodes":reports,"distinct_runs":4,"authority_restart":True,
+            "old_rearm_rejected":True,"production_authorized":False,
+            "core_business_stages_qualified":False}
+
+
 if __name__=="__main__":
     require(os.environ.get("GITHUB_ACTIONS")=="true" and os.getuid()!=0,"disposable nonroot target required")
     require(os.environ.get("AIOPS_V3_E17_TARGET")=="http://e17-target:816"
@@ -250,11 +303,14 @@ if __name__=="__main__":
     with (root/"poc.env").open("x") as f: f.write("V3_LAB_TOKEN="+TOKEN+"\n")
     (root/"poc.env").chmod(0o600)
     audit=audit_root()
-    require(sys.argv[1:] in ([],["audit-recreated"]),"unsupported target mode")
+    require(sys.argv[1:] in ([],["audit-recreated"],["guarded-campaign"]),"unsupported target mode")
     with ExitStack() as stack:
         for port in PORTS: stack.enter_context(serve(("127.0.0.1",port),Relay))
-        if sys.argv[1:]:
+        if sys.argv[1:]==["audit-recreated"]:
             report=asyncio.run(audit_recreated(json.load(sys.stdin),audit))
+        elif sys.argv[1:]==["guarded-campaign"]:
+            require(not any(audit.iterdir()),"fresh audit volume required")
+            report=asyncio.run(guarded_campaign(root,audit))
         else:
             require(not any(audit.iterdir()),"fresh audit volume required")
             report=asyncio.run(execute(root,"temporal:7233",*PORTS,product_submit=submit,gate_root=audit))
