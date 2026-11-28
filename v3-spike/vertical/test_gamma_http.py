@@ -318,3 +318,42 @@ class GammaHttpTests(unittest.TestCase):
             finally:
                 http.shutdown()
                 worker.join(5)
+
+    def test_typed_inventory_graph_and_invalid_edges(self):
+        from playwright.sync_api import sync_playwright, expect
+        root,child,app="NODE-CI-ROOT","NODE-CI-CHILD","NODE-CI-ENT-APP"
+        payload={"classification":"SYNTHETIC_ENTERPRISE_INVENTORY",
+                 "production_authorized":False,"operational_decision":"DENY",
+                 "nodes":[{"node_id":root,"type":"service","name":"Root"},
+                          {"node_id":child,"type":"service","name":"Child"},
+                          {"node_id":app,"type":"application","name":"Application"}],
+                 "edges":[{"source_id":child,"target_id":root,"relation_type":"depends"},
+                          {"source_id":app,"target_id":child,"relation_type":"depends_on"}],
+                 "incident_roots":[root,child]}
+        with server() as http:
+            worker=threading.Thread(target=http.serve_forever,daemon=True)
+            worker.start()
+            try:
+                with sync_playwright() as pw:
+                    browser=pw.chromium.launch(headless=True)
+                    try:
+                        page=browser.new_page(viewport={"width":390,"height":800})
+                        page.route("**/api/v1/enterprise-inventory",lambda route:route.fulfill(json=payload))
+                        page.goto("http://127.0.0.1:%d/" % http.server_port)
+                        page.locator("#inventory-load").click()
+                        expect(page.locator("#inventory-graph-state")).to_contain_text("1 direct typed relationships")
+                        expect(page.locator("#inventory-graph")).to_contain_text("Child (service)")
+                        expect(page.locator("#inventory-graph")).not_to_contain_text("Application")
+                        page.locator("#inventory-root").select_option(child)
+                        expect(page.locator("#inventory-graph-state")).to_contain_text("2 direct typed relationships")
+                        expect(page.locator("#inventory-graph")).to_contain_text("depends_on")
+                        payload["edges"].append({"source_id":app,"target_id":"NODE-CI-FOREIGN","relation_type":"depends_on"})
+                        page.locator("#inventory-load").click()
+                        expect(page.locator("#inventory-graph-state")).to_contain_text("invalid or unavailable inventory")
+                        expect(page.locator("#inventory-graph")).to_have_text("")
+                        expect(page.locator("#inventory-impact")).to_be_disabled()
+                    finally:
+                        browser.close()
+            finally:
+                http.shutdown()
+                worker.join(5)
