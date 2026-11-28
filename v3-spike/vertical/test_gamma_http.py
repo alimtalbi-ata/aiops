@@ -247,3 +247,60 @@ class GammaHttpTests(unittest.TestCase):
             finally:
                 http.shutdown()
                 worker.join(5)
+
+    def test_verify_chart_clears_and_rejects_mismatched_comparison(self):
+        from playwright.sync_api import sync_playwright, expect
+        original, comparison = "RUN-"+"A"*16, "RUN-"+"B"*16
+        receipt_id = "ACT-"+"a"*32
+        fence = {"production_authorized":False,"operational_decision":"DENY"}
+        payload = {**fence,"classification":"SYNTHETIC_GAMMA_E17_VERIFIED_READBACK",
+                   "tenant_acl_qualified":False,"core_business_stages_qualified":False,
+                   "worker":{**fence,"classification":"V3_E17_WORKER_RECEIPT_READBACK",
+                             "run_id":original,"core_business_stages_qualified":False,
+                             "activities_completed":1,"history_events":8,"action_receipt_sha256":"a"*64,
+                             "action_receipt":{**fence,"classification":"SYNTHETIC_LAB_ACTION_RECEIPT",
+                                 "status":"SIMULATED","executed_on_host":False,"receipt_id":receipt_id,
+                                 "completed_at":"2026-01-01T10:00:00+00:00",
+                                 "binding":{"run_id":original,"workflow_id":original,
+                                            "lab_action":{"action":"RESET_LAB_HTTP_DELAY","resource":"NODE-CI-ROOT"},
+                                            "context_sha256":"b"*64,"receipt_sha256":"c"*64}}},
+                   "verification":{**fence,"classification":"SYNTHETIC_LAB_VERIFY",
+                                   "original_run_id":original,"comparison_run_id":comparison,
+                                   "action_receipt_id":receipt_id,"action_receipt_sha256":"a"*64,
+                                   "causality_established":False,"status":"RECOVERED",
+                                   "original_evidence":[{"evidence_id":"E1","payload_hash":"d"*64}],
+                                   "comparison_evidence":[{"evidence_id":"E2","payload_hash":"e"*64}],
+                                   "measurements":{**fence,"classification":"MEASURED_LAB_RECOVERY_COMPARISON",
+                                                   "causality_established":False,"baseline_ms":40,
+                                                   "incident_ms":200,"recovery_ms":45,
+                                                   "within_baseline_tolerance":True}}}
+        with server() as http:
+            worker=threading.Thread(target=http.serve_forever,daemon=True)
+            worker.start()
+            try:
+                with sync_playwright() as pw:
+                    browser=pw.chromium.launch(headless=True)
+                    try:
+                        page=browser.new_page(viewport={"width":390,"height":800})
+                        page.route("**/api/v1/e17/recovery?*",lambda route:route.fulfill(json=payload))
+                        page.goto("http://127.0.0.1:%d/" % http.server_port)
+                        expect(page.locator("#e17-chart")).to_be_hidden()
+                        page.locator("#e17-original").fill(original)
+                        page.locator("#e17-comparison").fill(comparison)
+                        page.locator("#e17-read").click()
+                        expect(page.locator("#e17-chart")).to_be_visible()
+                        expect(page.locator("#e17-bars")).to_contain_text("Incident — 200.000 ms")
+                        expect(page.locator("#e17-delta")).to_contain_text("-155.000 ms")
+                        self.assertEqual(page.locator("#e17-bars [aria-hidden=true] > div").evaluate_all(
+                            "(bars) => bars.map(b => b.style.width)"),["20%","100%","22.5%"])
+                        page.locator("#e17-comparison").fill("RUN-"+"C"*16)
+                        expect(page.locator("#e17-chart")).to_be_hidden()
+                        expect(page.locator("#e17-bars")).to_have_text("")
+                        page.locator("#e17-read").click()
+                        expect(page.locator("#e17-state")).to_have_text("UNKNOWN / DENY — recovery not verified")
+                        expect(page.locator("#e17-chart")).to_be_hidden()
+                    finally:
+                        browser.close()
+            finally:
+                http.shutdown()
+                worker.join(5)
