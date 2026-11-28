@@ -156,6 +156,15 @@ def prove(docker, compose, root, bom, project, *, business_campaign=None):
                                   ",".join("'"+eid+"'" for eid in sorted(refs))+");"))
         require(evidence==refs,"E17 evidence identity or digest mismatch")
     verify_e17(source_query)
+    # The verifier is part of the signed, exact runtime support inventory.
+    import sys
+    sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+    from poc_restore_verified_change import verify as verify_change
+    expected_change=json.loads((root/"temporal-e17-core-change.json").read_text())
+    require(expected_change["original_run_id"]==original and expected_change["comparison_run_id"]==comparison
+            and expected_change["worker"]["action_receipt_sha256"]==report["action_receipt_sha256"],
+            "unbound E17 change receipt")
+    change_before=verify_change(source_query,expected_change)
     business_before=None
     if business_campaign is not None:
         require(business_campaign.get("source_sha")==bom["source_sha"],"business campaign SHA mismatch")
@@ -213,6 +222,7 @@ def prove(docker, compose, root, bom, project, *, business_campaign=None):
         restore(dump,expected)
         after=snapshot(dest_query)
         verify_e17(dest_query)
+        require(verify_change(dest_query,expected_change)==change_before,"restored change identity mismatch")
         if business_before is not None:
             require(verify_business_policy(dest_query,business_campaign)==business_before,
                     "restored business identity mismatch")
@@ -228,7 +238,7 @@ def prove(docker, compose, root, bom, project, *, business_campaign=None):
                  "source_sha":bom["source_sha"],"backup_sha256":expected,"backup_bytes":len(dump),
                  "source_stopped":True,"writers_stopped":True,"distinct_volume":True,
                  "wrong_digest_refused":True,"overwrite_refused":True,"e17_runs_verified":2,
-                 "e17_evidence_refs_verified":len(refs),"snapshot":after,
+                 "e17_evidence_refs_verified":len(refs),"snapshot":after,"verified_change":change_before,
                  "tables":len(TABLES),"rows":sum(x["rows"] for x in after["tables"].values()),
                  "temporal_restore":"NOT_RUN","collector_authority_restore":"NOT_RUN",
                  "same_daemon":True,"production_authorized":False}

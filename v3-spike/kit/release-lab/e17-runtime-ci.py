@@ -185,6 +185,12 @@ def main():
                 and before==snapshot(),"browser proof or PostgreSQL snapshot mismatch")
         print("E17 pinned target activity, GAMMA and Chromium readback PASS; collector and full business stages NOT_RUN")
         if os.getenv("V3_PG_RESTORE_CHECK") == "1":
+            change=run("exec","-T","core","python","-c",(KIT/"poc-e17-core-change.py").read_text(),data=report)
+            change_receipt=json.loads(change)
+            require(change_receipt["classification"]=="V3_CORE_VERIFIED_SYNTHETIC_CHANGE"
+                    and change_receipt["original_run_id"]==parsed["workflow_id"]
+                    and change_receipt["production_authorized"] is False,"unverified persisted change")
+            (ROOT/"temporal-e17-core-change.json").write_bytes(change)
             from e17_pg_restore import prove
             prove(docker, run, ROOT, bom, PROJECT)
         if os.getenv("V3_TEMPORAL_RESTORE_CHECK") == "1":
