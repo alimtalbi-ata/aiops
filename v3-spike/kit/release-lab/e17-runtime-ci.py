@@ -191,6 +191,22 @@ def main():
             from e17_temporal_restore import prove as prove_temporal
             prove_temporal(docker, run, ROOT, bom, PROJECT, report, history_probe, history_replay)
         if os.getenv("V3_GUARDED_CAMPAIGN") == "1":
+            if os.getenv("V3_PG_RESTORE_CHECK") == "1" or os.getenv("V3_TEMPORAL_RESTORE_CHECK") == "1":
+                # Both isolated restore probes leave their original source
+                # services stopped. Resume the SAME source before new writes.
+                identities = {name:run("ps","-a","-q",name).decode().strip() for name in SERVICES}
+                require(all(re.fullmatch(r"[a-f0-9]{12,64}",cid) for cid in identities.values()),
+                        "source container missing after restore")
+                run("up","-d","--no-build","--no-recreate","--pull","never","--wait","--wait-timeout","300",*SERVICES)
+                for name,cid in identities.items():
+                    require(run("ps","-q",name).decode().strip()==cid,"source recreated after restore")
+                    info=json.loads(docker("inspect","--type","container",cid))[0]
+                    require(info["Image"]==bom["images"][name]["engine_image_id"]
+                            and info["State"]["Health"]["Status"]=="healthy","source not pinned and healthy")
+                require(snapshot()==before,"source PostgreSQL changed during restore/resume")
+                resumed_history=run("exec","-T","worker","python","-c",history_probe.decode(),data=report)
+                require(resumed_history==history,"source Temporal history changed during restore/resume")
+                print("E17 original source resumed unchanged after isolated restores")
             # Preserve the historical E17 and restore cardinalities: use a
             # fresh dedicated audit volume only after those checks finish.
             docker("volume","create","--label","com.docker.compose.project="+PROJECT,CAMPAIGN_AUDIT)
@@ -228,6 +244,10 @@ def main():
             with (ROOT/"e17-guarded-campaign.json").open("x") as out:
                 json.dump(campaign,out,sort_keys=True)
             print("E17 guarded two-episode campaign PASS; full business stages NOT_RUN")
+            if os.getenv("V3_PG_RESTORE_CHECK") == "1":
+                from e17_pg_restore import prove
+                prove(docker, run, ROOT, bom, PROJECT, business_campaign=campaign)
+                print("E17 same-run Policy Gate/Audit PostgreSQL restore PASS; HITL restore NOT_RUN")
     finally:
         try:
             run("--profile","e17","down","--volumes","--remove-orphans",timeout=180)
