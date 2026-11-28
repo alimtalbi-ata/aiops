@@ -58,7 +58,58 @@ SELECT jsonb_build_object(
     return {"tables": result, "schema_sha256": sha(metadata)}
 
 
-def prove(docker, compose, root, bom, project):
+def verify_business_policy(query, campaign):
+    """Read actual API-produced rows, never write fixtures or infer from counts."""
+    require(campaign["classification"]=="V3_GUARDED_E17_TWO_EPISODE_CAMPAIGN"
+            and campaign["result"]=="PASS" and campaign["production_authorized"] is False
+            and len(campaign["episodes"])==2, "invalid business campaign")
+    verified=[]
+    for ep in campaign["episodes"]:
+        receipt=ep["ingestion_policy_audit"]
+        rid=ep["workflow_id"]
+        iid=receipt["incident_id"]
+        gid,aid=receipt["gate_id"],receipt["audit_id"]
+        require(all(isinstance(v,str) and re.fullmatch(pattern,v) for v,pattern in (
+            (rid,r"RUN-[A-F0-9]{16}"),(iid,r"INC-CI-INGEST-[a-f0-9]{32}"),
+            (gid,r"GATE-[A-F0-9]{16}"),(aid,r"AUD-[A-F0-9]{16}"))),
+            "invalid business identity")
+        refs=receipt["evidence_sha256"]
+        require(type(refs) is dict and 1<=len(refs)<=20
+                and all(re.fullmatch(r"EVD-[A-F0-9]{16}",e)
+                        and isinstance(h,str) and re.fullmatch(r"[a-f0-9]{64}",h)
+                        for e,h in refs.items()),"invalid business Evidence")
+        original=ep["verification"]["original_evidence"]
+        require(len(original)==len(refs) and
+                {e["evidence_id"]:e["payload_hash"] for e in original}==refs,
+                "business Evidence differs from Verify")
+        record={k:v for k,v in receipt.items() if k not in ("audit_id","record_sha256")}
+        require(receipt["run_id"]==rid
+                and record["classification"]=="V3_SYNTHETIC_INGESTION_POLICY_AUDIT"
+                and record["policy_response"]["state"]=="PASS"
+                and record["policy_response"]["decision"]=="SIMULATE"
+                and record["production_authorized"] is False
+                and record["hitl_approval_verified"] is False
+                and hashlib.sha256(json.dumps(record,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+                    ==receipt["record_sha256"],"invalid business receipt")
+        record["record_sha256"]=receipt["record_sha256"]
+        run=json.loads(query("SELECT coalesce(json_agg(json_build_array(incident_id,mode,scenario_id)),'[]')::text FROM aiops.runs WHERE run_id='"+rid+"';"))
+        require(run==[[iid,"DEMO","CI-INGEST"]],"business Run mismatch")
+        gates=json.loads(query("SELECT coalesce(json_agg(json_build_array(gate_id,state,decision,evidence_ids,reason)),'[]')::text FROM aiops.gates WHERE run_id='"+rid+"' AND stage='POLICY';"))
+        require(gates==[[gid,"PASS","SIMULATE",sorted(refs),record["policy_response"]["reason"]]],"business Gate mismatch")
+        audits=json.loads(query("SELECT coalesce(json_agg(json_build_array(audit_id,request_id,actor,method,status_code,payload)),'[]')::text FROM aiops.api_audit WHERE path='/api/runs/"+rid+"/gates';"))
+        require(audits==[[aid,gid,"internal-synthetic-policy","POST",200,record]],"business Audit mismatch")
+        evidence=json.loads(query("SELECT coalesce(json_object_agg(evidence_id,payload_hash),'{}')::text FROM aiops.evidence WHERE payload->>'run_id'='"+rid+"' AND payload->>'incident_id'='"+iid+"' AND provenance->>'run_id'='"+rid+"' AND source='v3-synthetic-ingestion';"))
+        require(evidence==refs,"business Evidence persistence mismatch")
+        verified.append({"run_id":rid,"incident_id":iid,"gate_id":gid,"audit_id":aid,
+                         "record_sha256":receipt["record_sha256"],"evidence_sha256":refs})
+    for key in ("run_id","incident_id","gate_id","audit_id","record_sha256"):
+        require(len({v[key] for v in verified})==2,"reused business identity")
+    require(not set(verified[0]["evidence_sha256"]) & set(verified[1]["evidence_sha256"]),
+            "cross-episode Evidence reuse")
+    return verified
+
+
+def prove(docker, compose, root, bom, project, *, business_campaign=None):
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
             and os.getenv("V3_PG_RESTORE_CHECK")=="1" and os.getuid()!=0
             and root==Path("/tmp/aiops-v3-rootless-ci")
@@ -105,6 +156,10 @@ def prove(docker, compose, root, bom, project):
                                   ",".join("'"+eid+"'" for eid in sorted(refs))+");"))
         require(evidence==refs,"E17 evidence identity or digest mismatch")
     verify_e17(source_query)
+    business_before=None
+    if business_campaign is not None:
+        require(business_campaign.get("source_sha")==bom["source_sha"],"business campaign SHA mismatch")
+        business_before=verify_business_policy(source_query,business_campaign)
     dump = compose("exec","-T","postgres","pg_dump","-Fc","--schema=aiops",
                    "--no-owner","--no-privileges","-U","aiops","-d","aiops")
     require(0<len(dump)<=MAX_BYTES,"invalid application dump")
@@ -158,6 +213,9 @@ def prove(docker, compose, root, bom, project):
         restore(dump,expected)
         after=snapshot(dest_query)
         verify_e17(dest_query)
+        if business_before is not None:
+            require(verify_business_policy(dest_query,business_campaign)==business_before,
+                    "restored business identity mismatch")
         require(before==after,"application schema or rows differ")
         try:
             restore(dump,expected)
@@ -174,7 +232,14 @@ def prove(docker, compose, root, bom, project):
                  "tables":len(TABLES),"rows":sum(x["rows"] for x in after["tables"].values()),
                  "temporal_restore":"NOT_RUN","collector_authority_restore":"NOT_RUN",
                  "same_daemon":True,"production_authorized":False}
-        (root/"e17-application-pg-restore.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
+        filename="e17-application-pg-restore.json"
+        if business_before is not None:
+            filename="e17-business-pg-restore.json"
+            receipt.update(classification="V3_E17_BUSINESS_PG_RESTORE",
+                           business_policy_audit="PASS",business_runs=business_before,
+                           hitl_restore="NOT_RUN",atomic_multistore_recovery=False)
+        with (root/filename).open("x") as out:
+            out.write(json.dumps(receipt,sort_keys=True)+"\n")
         print(json.dumps(receipt,sort_keys=True))
     finally:
         try:
