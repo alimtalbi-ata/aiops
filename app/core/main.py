@@ -199,6 +199,8 @@ def _record_ingestion_policy_gate(c, rid, run, body):
     from shared.v3_measured_observations import project as project_observations, persist as persist_observations
     try:
         observation_rows = project_observations(rid,incident_id,evidence)
+        from shared.v3_measured_impact import project as project_impact, persist as persist_impact
+        impact_rows = project_impact(rid,incident_id,observation_rows)
     except ValueError:
         raise HTTPException(422,'unverified measured observation')
     # No client-supplied state, confidence, Critic or approval. Policy itself
@@ -240,6 +242,7 @@ def _record_ingestion_policy_gate(c, rid, run, body):
             raise HTTPException(409,'synthetic Policy replay audit mismatch')
         try:
             persist_observations(c,observation_rows,replay=True)
+            persist_impact(c,rid,impact_rows,replay=True)
         except ValueError:
             raise HTTPException(409,'measured observation replay mismatch')
         return {**record,'audit_id':aid}
@@ -264,6 +267,7 @@ def _record_ingestion_policy_gate(c, rid, run, body):
     record['record_sha256'] = hashlib.sha256(json.dumps(record,sort_keys=True,separators=(',',':')).encode()).hexdigest()
     try:
         persist_observations(c,observation_rows,replay=False)
+        persist_impact(c,rid,impact_rows,replay=False)
     except ValueError:
         raise HTTPException(409,'measured observation persistence mismatch')
     c.execute("insert into aiops.gates(gate_id,run_id,stage,state,required_evidence,evidence_ids,decision,reason) values(%s,%s,'POLICY',%s,%s,%s,%s,%s)",

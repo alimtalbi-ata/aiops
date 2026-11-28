@@ -233,6 +233,7 @@ class LabContextReal(unittest.TestCase):
                             self.assertEqual(db.execute("select status from aiops.runs where run_id=%s",(dynamic["run_id"],)).fetchone()[0],"CREATED")
                     finally:
                         with psycopg.connect(os.environ["DATABASE_URL"]) as db:
+                            db.execute("delete from aiops.impact_assessments where run_id in (select run_id from aiops.runs where scenario_id='CI-INGEST')")
                             db.execute("delete from aiops.observations where payload->>'classification'='V3_MEASURED_LAB_OBSERVATION' and payload->>'run_id' in (select run_id from aiops.runs where scenario_id='CI-INGEST')")
                             db.execute("delete from aiops.evidence where provenance->>'run_id' in (select run_id from aiops.runs where scenario_id='CI-INGEST')")
                             db.execute("delete from aiops.run_events where run_id in (select run_id from aiops.runs where scenario_id='CI-INGEST')")
