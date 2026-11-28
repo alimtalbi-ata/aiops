@@ -43,7 +43,7 @@ def strict_json(value):
 def usage(payload):
     item=payload.get("usage")
     keys=("prompt_tokens","completion_tokens","total_tokens")
-    if isinstance(item,dict) and all(type(item.get(k)) is int and item[k]>=0 for k in keys) and item["total_tokens"]==item["prompt_tokens"]+item["completion_tokens"]:
+    if isinstance(item,dict) and all(type(item.get(k)) is int and 0<=item[k]<=10**9 for k in keys) and item["total_tokens"]==item["prompt_tokens"]+item["completion_tokens"]:
         return {"usage_source":"provider_reported",**{k:item[k] for k in keys}}
     return {"usage_source":"unavailable",**{k:None for k in keys}}
 
