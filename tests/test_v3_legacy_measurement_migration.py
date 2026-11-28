@@ -1,9 +1,10 @@
 """Migration inventory classification tests; no database or host writes."""
 import sys
+from unittest.mock import patch
 import unittest
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"app"))
-from shared.v3_legacy_measurement_migration import classify, plan
+from shared.v3_legacy_measurement_migration import classify, plan, repair
 
 
 class Cursor:
@@ -52,3 +53,23 @@ class MigrationPlanTest(unittest.TestCase):
         c=ReadOnly(imp=["IMP-A"])
         with self.assertRaises(ValueError):
             plan(c,"RUN-0123456789ABCDEF",[("OBS-A",None,None,None,None,None,None,"EVD-A",{})],[("IMP-A",)],"a"*64)
+
+
+    def test_plan_digest_binds_gate_and_identity(self):
+        c=ReadOnly()
+        obs=[("OBS-A",None,None,None,None,None,None,"EVD-A",{})]
+        p=plan(c,"RUN-0123456789ABCDEF",obs,[],"a"*64)
+        self.assertEqual(p,plan(c,"RUN-0123456789ABCDEF",obs,[],"a"*64))
+        self.assertNotEqual(p["plan_sha256"],plan(c,"RUN-0123456789ABCDEF",obs,[],"b"*64)["plan_sha256"])
+
+    def test_stale_plan_refuses_before_writes(self):
+        c=ReadOnly(read_only="off",isolation="serializable")
+        obs=[("OBS-A",None,None,None,None,None,None,"EVD-A",{})]
+        with patch("shared.v3_legacy_measurement_migration.verify_observations") as writer:
+            with self.assertRaisesRegex(ValueError,"stale"):
+                repair(c,"RUN-0123456789ABCDEF",obs,[],"a"*64,"0"*64)
+            writer.assert_not_called()
+
+    def test_explicit_repair_refuses_read_only(self):
+        with self.assertRaises(ValueError):
+            repair(ReadOnly(),"RUN-0123456789ABCDEF",[],[],"a"*64,"b"*64)

@@ -1,9 +1,13 @@
-"""Read-only inventory of legacy synthetic measurement projections.
+"""Offline legacy synthetic measurement inventory and explicit repair.
 
-No repair, database connection, policy invocation or HTTP endpoint is provided here.
-Call inspect_run inside a caller-owned repeatable-read READ ONLY transaction.
+No database connection, Policy invocation or HTTP endpoint is provided here.
+Inventory requires repeatable-read READ ONLY; repair requires SERIALIZABLE,
+a locked run and a previously reviewed exact plan SHA. Caller owns commit.
 """
 import re
+import hashlib
+import hmac
+from shared.v3_measured_observations import canonical
 from shared.v3_measured_observations import persist as verify_observations
 from shared.v3_measured_impact import persist as verify_impacts
 
@@ -23,6 +27,10 @@ def plan(c,rid,observations,impacts,gate_sha256):
     if (c.execute("show transaction_read_only").fetchone()[0] != "on"
             or c.execute("show transaction_isolation").fetchone()[0] not in ("repeatable read","serializable")):
         raise ValueError("read-only stable snapshot required")
+    return _inventory(c,rid,observations,impacts,gate_sha256)
+
+
+def _inventory(c,rid,observations,impacts,gate_sha256):
     if not re.fullmatch(r"RUN-[A-F0-9]{16}",rid) or not re.fullmatch(r"[a-f0-9]{64}",gate_sha256):
         raise ValueError("invalid verified gate identity")
     eids=[r[7] for r in observations]
@@ -36,14 +44,18 @@ def plan(c,rid,observations,impacts,gate_sha256):
         verify_observations(c,observations,replay=True)
     if ims=="EXACT":
         verify_impacts(c,rid,impacts,replay=True)
-    return {"classification":"V3_LEGACY_MEASUREMENT_MIGRATION_PLAN","run_id":rid,
+    result={"classification":"V3_LEGACY_MEASUREMENT_MIGRATION_PLAN","run_id":rid,
             "verified_gate_sha256":gate_sha256,"observations":os,"impacts":ims,
             "expected_observations":len(observations),"expected_impacts":len(impacts),
             "missing_observations":len(observations) if os=="MISSING" else 0,
             "missing_impacts":len(impacts) if ims=="MISSING" else 0,
             "result":"REVIEW_REQUIRED" if "MISSING" in (os,ims) else "NO_REPAIR_NEEDED",
             "topology_recheck_required":ims=="MISSING","writes_performed":False,
-            "production_authorized":False}
+            "production_authorized":False,
+            "observation_ids":sorted(r[0] for r in observations),
+            "assessment_ids":sorted(r[0] for r in impacts)}
+    result["plan_sha256"]=hashlib.sha256(canonical(result).encode()).hexdigest()
+    return result
 
 
 def inspect_run(c,rid):
@@ -61,3 +73,56 @@ def inspect_run(c,rid):
     # Same authoritative receipt, Evidence and scope checks as normal replay.
     from core.main import _record_ingestion_policy_gate
     return _record_ingestion_policy_gate(c,rid,run,{"stage":"POLICY","evidence_ids":gate[0]},legacy_plan=True)
+
+
+def _require_repair_transaction(c):
+    if (c.execute("show transaction_read_only").fetchone()[0] != "off"
+            or c.execute("show transaction_isolation").fetchone()[0] != "serializable"):
+        raise ValueError("writable serializable repair transaction required")
+
+
+def repair(c,rid,observations,impacts,gate_sha256,expected_plan_sha256):
+    """Internal: only called from verified gate replay under run lock/savepoint."""
+    _require_repair_transaction(c)
+    if not isinstance(expected_plan_sha256,str) or not re.fullmatch(r"[a-f0-9]{64}",expected_plan_sha256):
+        raise ValueError("reviewed plan SHA required")
+    before=_inventory(c,rid,observations,impacts,gate_sha256)
+    if not hmac.compare_digest(before["plan_sha256"],expected_plan_sha256):
+        raise ValueError("stale or different migration plan")
+    if before["result"]!="REVIEW_REQUIRED":
+        raise ValueError("no missing projections to repair")
+    if before["observations"]=="MISSING":
+        verify_observations(c,observations,replay=False)
+    if before["impacts"]=="MISSING":
+        verify_impacts(c,rid,impacts,replay=False)
+    after=_inventory(c,rid,observations,impacts,gate_sha256)
+    if after["result"]!="NO_REPAIR_NEEDED":
+        raise ValueError("repair readback mismatch")
+    return {"classification":"V3_LEGACY_MEASUREMENT_REPAIR","run_id":rid,
+            "reviewed_plan_sha256":expected_plan_sha256,"verified_gate_sha256":gate_sha256,
+            "observations_inserted":before["missing_observations"],
+            "impacts_inserted":before["missing_impacts"],
+            "result":"VERIFIED_IN_TRANSACTION","committed":False,
+            "production_authorized":False}
+
+
+def repair_run(c,rid,expected_plan_sha256):
+    """Explicit offline operation; no auto repair on normal replay or startup."""
+    if not isinstance(rid,str) or not re.fullmatch(r"RUN-[A-F0-9]{16}",rid):
+        raise ValueError("invalid run")
+    _require_repair_transaction(c)
+    if not isinstance(expected_plan_sha256,str) or not re.fullmatch(r"[a-f0-9]{64}",expected_plan_sha256):
+        raise ValueError("reviewed plan SHA required")
+    # Outer caller controls the transaction; savepoint rolls back all inserts
+    # even if caller catches an error. Serialize with ordinary Policy replay.
+    with c.transaction():
+        run=c.execute("select r.mode,r.scenario_id,r.incident_id,i.synthetic,i.severity,i.source,i.payload "
+                      "from aiops.runs r join aiops.incidents i on i.incident_id=r.incident_id "
+                      "where r.run_id=%s and r.mode='DEMO' and r.scenario_id='CI-INGEST' and i.synthetic=true "
+                      "for update of r",(rid,)).fetchone()
+        gate=c.execute("select evidence_ids from aiops.gates where run_id=%s and stage='POLICY'",(rid,)).fetchone()
+        if not run or not gate:
+            raise ValueError("verified synthetic gate required")
+        from core.main import _record_ingestion_policy_gate
+        return _record_ingestion_policy_gate(c,rid,run,{"stage":"POLICY","evidence_ids":gate[0]},
+                                             legacy_repair_sha=expected_plan_sha256)
