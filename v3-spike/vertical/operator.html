@@ -706,6 +706,7 @@ function verifyAIReview(d,runIds){
    for(const [key,value] of Object.entries(decisions))lines.push(key+" | "+value);
   }
  }
+ if(a.invocations.some(call=>call.status==="UNAVAILABLE_OR_INVALID")&&a.state!=="UNKNOWN")throw Error("unavailable provider state");
  if(a.state!=="UNKNOWN"&&(a.invocations.length!==2||a.invocations.some(c=>c.status!=="VALIDATED")||!a.analyst||!a.critic))throw Error("state");
  return lines;
 }
@@ -728,7 +729,10 @@ $("ai-runtime-review").addEventListener("click",async()=>{
    JSON.stringify(telemetry.run_ids)!==JSON.stringify([...runIds].sort())||!Array.isArray(telemetry.reviews)||
    !telemetry.reviews.some(r=>r.review_id===d.review_id&&r.receipt_sha256===d.receipt_sha256&&r.context_sha256===d.assessment.context_sha256&&r.state===d.assessment.state&&JSON.stringify(r.run_ids)===JSON.stringify(d.run_ids)))throw Error("receipt mismatch");
   $("ai-runtime-result").textContent=[...lines,"Persisted receipt verified"].join("\n");
-  $("ai-runtime-state").textContent="Review persisted / DENY";aiRunIds=[...runIds];$("ai-runtime-measures").disabled=false;
+  const unavailable=d.assessment.invocations.some(call=>call.status==="UNAVAILABLE_OR_INVALID");
+  $("ai-runtime-state").textContent=unavailable?
+   "Provider unavailable or invalid — review persisted / UNKNOWN / DENY":"Review persisted / DENY";
+  aiRunIds=[...runIds];$("ai-runtime-measures").disabled=false;
  }catch(_err){if(generation===aiGeneration)resetAI("UNKNOWN / DENY — review or receipt unavailable; check persisted measures before retrying");}
  finally{aiBusy=false;$("ai-runtime-review").disabled=!aiEnabled;}
 });
