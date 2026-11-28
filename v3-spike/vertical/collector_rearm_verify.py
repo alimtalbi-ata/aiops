@@ -45,13 +45,32 @@ def rearm_from_verified_measurement(authority, witness, admission, *,
         require(all([signal['enterprise']['asset_id'], signal['enterprise']['application_id']]
                     == measured_scope[1:] for signal in signals))
         original_refs = list(index_references(response['publication']['stored_evidence']).values())
+        # Rebind each original signal to the exact admitted payload and Evidence
+        # identity, not merely to a set of reader-supplied reference hashes.
+        expected_by_hash = {
+            digest({'run_id': run, 'incident_id': response['publication']['core']['run']['incident_id'],
+                    'signal': signal, 'correlation_id': incident['id'],
+                    'resource': incident['resource']}): signal for signal in signals}
+        expected_rows = {
+            ref['evidence_id']: {**ref, 'signal': expected_by_hash[ref['payload_hash']]}
+            for ref in original_refs}
+        require(len(expected_rows) == len(signals))
+
+        def bound_context(rid):
+            core, context = deepcopy(read_context(rid))
+            if rid == run:
+                rows = context['verified_signals']
+                require(len(rows) == len(expected_rows)
+                        and {row['evidence_id']: row for row in rows} == expected_rows)
+            return core, context
+
         comparison = resolved['comparison_run_id']
         require(isinstance(comparison, str) and comparison != run)
         # Comparison references come from the independent persisted reader.
         _, context = deepcopy(read_context(comparison))
         comparison_refs = list(index_references(context['evidence']).values())
         proof = verify_recovery(
-            read_context=read_context, read_action_receipt=read_action_receipt,
+            read_context=bound_context, read_action_receipt=read_action_receipt,
             original_run_id=run, comparison_run_id=comparison, scope=measured_scope,
             original_refs=original_refs, comparison_refs=comparison_refs,
             action_receipt_id=resolved['action_receipt_id'],
