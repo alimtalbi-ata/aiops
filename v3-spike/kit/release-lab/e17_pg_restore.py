@@ -397,9 +397,6 @@ def prove(docker, compose, root, bom, project, *, business_campaign=None):
                            business_policy_audit="PASS",business_runs=business_before,
                            restored_policy_api_replay=policy_replay,
                            hitl_restore="NOT_RUN",atomic_multistore_recovery=False)
-        with (root/filename).open("x") as out:
-            out.write(json.dumps(receipt,sort_keys=True)+"\n")
-        print(json.dumps(receipt,sort_keys=True))
     finally:
         try:
             if cid and re.fullmatch(r"[a-f0-9]{64}",cid):
@@ -414,3 +411,7 @@ def prove(docker, compose, root, bom, project, *, business_campaign=None):
                         docker("network", "rm", network_id)
                 finally:
                     envfile.unlink()
+    # A PASS receipt must not survive a failed teardown.
+    with (root/filename).open("x") as out:
+        out.write(json.dumps(receipt,sort_keys=True)+"\n")
+    print(json.dumps(receipt,sort_keys=True),flush=True)
