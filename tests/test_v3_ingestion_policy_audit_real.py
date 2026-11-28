@@ -128,5 +128,53 @@ class IngestionPolicyAudit(unittest.TestCase):
         self.assertEqual(self.snapshot(rid),saved)
 
 
+    def test_measured_observation_real_http_and_replay(self):
+        rid,iid,ev = self.create_run()
+        node = 'NODE-CI-ENT-OBS-'+uuid.uuid4().hex.upper()
+        # Only topology is a CI fixture. Observations must originate from real API calls.
+        with psycopg.connect(os.environ['DATABASE_URL']) as c:
+            c.execute("insert into aiops.twin_nodes(node_id,type,name) values(%s,'asset','CI measurement asset')",(node,))
+        def measurement(value):
+            doc = {'run_id':rid,'incident_id':iid,'resource':node,'signal':{
+                'event_id':uuid.uuid4().hex,'source':'metric:fixture',
+                'observation':{'metric':'latency_ms','phase':'incident','value':value},
+                'enterprise':{'asset_id':node,'occurred_at':'2026-11-28T17:00:00Z',
+                              'measurement':{'classification':'MEASURED_SYNTHETIC_LAB',
+                                  'method':'HTTP_MONOTONIC_MEDIAN_5','samples_ms':[119,120,121,122,123]}}}}
+            result = self.post(EVIDENCE+'/api/evidence',{'source':'v3-synthetic-ingestion',
+                'claim':'CI measured latency','confidence':0.0,
+                'provenance':{'synthetic':True,'run_id':rid},'payload':doc})
+            self.assertEqual(result['payload_hash'],digest(doc))
+            return result
+        def observations():
+            with psycopg.connect(os.environ['DATABASE_URL']) as c:
+                return c.execute("select observation_id,node_id,metric,value,unit,observed_at,known_at,status,evidence_id,payload from aiops.observations where payload->>'run_id'=%s order by observation_id",(rid,)).fetchall()
+        route=CORE+'/api/runs/'+rid+'/gates'
+        invalid=measurement(122)
+        self.post(route,{'stage':'POLICY','evidence_ids':[invalid['evidence_id']]},expected=422)
+        self.assertEqual(observations(),[])
+        self.assertEqual(self.snapshot(rid),([],[]))
+        measured=measurement(121)
+        body={'stage':'POLICY','evidence_ids':[measured['evidence_id']]}
+        receipt=self.post(route,body)
+        self.assertEqual(receipt['policy_response']['decision'],'SIMULATE')
+        saved=observations()
+        self.assertEqual(len(saved),1)
+        oid,asset,metric,value,unit,occurred,known,status,eid,payload=saved[0]
+        self.assertEqual((asset,metric,value,unit,status,eid),(node,'latency_ms',121,'ms','UNKNOWN',measured['evidence_id']))
+        self.assertEqual(occurred.timestamp(),__import__('datetime').datetime.fromisoformat('2026-11-28T17:00:00+00:00').timestamp())
+        self.assertEqual(payload['run_id'],rid)
+        self.assertEqual(payload['incident_id'],iid)
+        self.assertEqual(payload['evidence_sha256'],measured['payload_hash'])
+        self.assertIs(payload['production_authorized'],False)
+        gates_and_audits=self.snapshot(rid)
+        self.assertEqual(self.post(route,body),receipt)
+        self.assertEqual(observations(),saved)
+        self.assertEqual(self.snapshot(rid),gates_and_audits)
+        self.post(route,{'stage':'POLICY','evidence_ids':[ev['evidence_id']]},expected=409)
+        self.assertEqual(observations(),saved)
+        self.assertEqual(self.snapshot(rid),gates_and_audits)
+
+
 if __name__ == '__main__':
     unittest.main()
