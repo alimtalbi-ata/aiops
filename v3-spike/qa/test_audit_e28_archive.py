@@ -1,12 +1,12 @@
 """Independent assertions against the actual E28 GitHub artifact plus negative controls."""
-import io
+import os
 from pathlib import Path
 import tempfile
 import unittest
 import zipfile
 from audit_e28_archive import audit
 
-ARCHIVE = Path('/mnt/data/github-actions-artifact-15326293709.zip')
+ARCHIVE = Path(os.environ.get('AIOPS_E28_ARTIFACT_ZIP', '/mnt/data/github-actions-artifact-15326293709.zip'))
 SHA = 'c28d5ce6d909144a832e528bc4ada01e9ef44825'
 
 
