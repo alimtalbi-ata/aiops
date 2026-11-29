@@ -66,7 +66,9 @@ async def history_receipt(client,rid):
     return result,len(history.events)
 
 
-async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,gate_root=None,guarded=None,post_action_disturbance=False,operator_post=None):
+async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,gate_root=None,guarded=None,post_action_disturbance=False,operator_post=None,operator_browser=False):
+    if type(operator_browser) is not bool or (operator_browser and operator_post is None):
+        raise ValueError('explicit linked browser campaign required')
     # Opt-in only for the existing disposable product campaign. No generic route.
     if operator_post is not None and (not callable(operator_post) or product_submit is None
             or guarded is not None or gate_root is None or os.getuid()!=1000
@@ -129,6 +131,7 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
         thread.start()
         operator_http=None
         operator_thread=None
+        live_browser=None
         try:
             baseline=metric("baseline",measure(target))
             await asyncio.sleep(1.1)
@@ -195,7 +198,9 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                 scoped=ScopedSubmission(gate,SubmissionJournal(gate.clock),lookup,
                                         lambda count:simulation_decision(policy,count),operator_post)
                 from http_demo import server as gamma_server
-                operator_http=gamma_server(enterprise_clock=gate.clock,e17_operator=scoped)
+                operator_http=gamma_server(enterprise_clock=gate.clock,e17_operator=scoped,
+                    core_config=(core,token,rid),context_config=(twin,evidence,resource,inc),policy_port=policy)
+                    # No credentials are passed to Chromium; only the loopback GAMMA UI.
                 operator_thread=threading.Thread(target=operator_http.serve_forever,daemon=True)
                 operator_thread.start()
                 class OperatorClient:
@@ -225,14 +230,19 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                     def submit(self,run,approval):
                         return self.command('submit',{'run_id':run,**approval})
                 operator=OperatorClient()
+                if operator_browser:
+                    from e17_live_operator_browser import LiveOperatorBrowser
+                    live_browser=LiveOperatorBrowser('http://127.0.0.1:%d'%operator_http.server_port,
+                        rid,inc,gate_root/'browser-evidence',os.environ['E28_SOURCE_SHA'],refs)
             for approved in (False,True):
                 if scoped is None:
                     key=gate.request(inc,rid,refs,lab_action=action_scope)["request_id"]
                     decision=gate.decide(key,inc,rid,refs,approved,lab_action=action_scope)
                     replay=gate.decide(key,inc,rid,refs,True,lab_action=action_scope)
                 elif approved:
-                    key=operator.request(rid)["request_id"]
-                    decision=operator.decide(rid,key,True)
+                    positive=live_browser if live_browser is not None else operator
+                    key=positive.request(rid)["request_id"]
+                    decision=positive.decide(rid,key,True)
                     replay=operator.decide(rid,key,True)
                 else:
                     # Retain the denied receipt for the existing negative target probe.
@@ -268,7 +278,7 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                 if scoped is None:
                     receipt=await product_submit(client,target,rid,approval)
                 else:
-                    receipt=await product_submit(client,target,rid,approval,scoped=operator)
+                    receipt=await product_submit(client,target,rid,approval,scoped=live_browser if live_browser is not None else operator)
             else:
                 queue="aiops-v3-e17-lab-"+identity
                 async with Worker(client,task_queue=queue,workflows=[E17LabRecoveryWorkflow],
@@ -315,6 +325,7 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                     action_receipt_sha256=receipt_hash)
             assert result["status"]==("NOT_RECOVERED" if post_action_disturbance else "RECOVERED")
             assert result["measurements"]["within_baseline_tolerance"] is (not post_action_disturbance)
+            browser_result = live_browser.verify(result,persisted,receipt_hash) if live_browser is not None else {}
             collector_result = {}
             if guarded is not None:
                 from collector_archived_rearm import worker_action, rearm_lab_measurement
@@ -339,19 +350,22 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                     "action_receipt":persisted,"action_receipt_sha256":receipt_hash,
                     "verification":result,"http_requests":15,
                     "core_business_stages_qualified":False,"production_authorized":False,
-                    **collector_result, **policy_record,
+                    **collector_result, **policy_record, **browser_result,
                     **({"test_scenario":"POST_ACTION_INDEPENDENT_LAB_DELAY",
                         "post_action_disturbance":True,"activity_executor":("V3_PRODUCT_WORKER" if product_submit is not None else "DEDICATED_CI_SDK_WORKER")}
                        if post_action_disturbance else {}),
                     **({"activity_executor":"V3_PRODUCT_WORKER"} if product_submit is not None else {})}
         finally:
-            if operator_http is not None:
-                if operator_thread is not None and operator_thread.is_alive():
-                    operator_http.shutdown()
-                    operator_thread.join(5)
-                operator_http.server_close()
-            target.shutdown()
-            thread.join(5)
+            try:
+                if live_browser is not None:live_browser.close()
+            finally:
+                if operator_http is not None:
+                    if operator_thread is not None and operator_thread.is_alive():
+                        operator_http.shutdown()
+                        operator_thread.join(5)
+                    operator_http.server_close()
+                target.shutdown()
+                thread.join(5)
 
 
 async def readback(temporal,report):

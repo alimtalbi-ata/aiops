@@ -26,7 +26,7 @@ execute=runpy.run_path(str(Path(__file__).with_name('poc-temporal-e17-smoke.py')
 TOKEN=os.environ["AIOPS_INTERNAL_TOKEN"]
 ACTIVITY_TOKEN=os.environ["V3_E17_ACTIVITY_TOKEN"]
 PORTS={
-    18110:("core",810,{"GET":r"/api/noc/runs/RUN-[A-F0-9]{16}(?:/e17-receipt)?","POST":r"/api/(?:incidents|runs|runs/RUN-[A-F0-9]{16}/gates)"}),
+    18110:("core",810,{"GET":r"/api/noc/(?:runs/RUN-[A-F0-9]{16}(?:/e17-receipt)?|incident-catalog)","POST":r"/api/(?:incidents|runs|runs/RUN-[A-F0-9]{16}/gates)"}),
     18111:("twin",811,{"GET":r"/api/twin/(?:graph|impact/NODE-CI-ROOT)"}),
     18112:("evidence",812,{"GET":r"/api/evidence\?run_id=RUN-[A-F0-9]{16}&limit=20","POST":r"/api/evidence"}),
     18113:("policy",813,{"POST":r"/api/policy/check"}),
@@ -545,7 +545,7 @@ async def guarded_campaign(root,audit):
             "core_business_stages_qualified":False}
 
 
-async def linked_campaign(root,audit):
+async def linked_campaign(root,audit,*,browser=False):
     """Two independent product Worker episodes for a common GAMMA/AI LAB.
     No collector rearm or new action authorization is qualified by this recipe.
     """
@@ -559,7 +559,11 @@ async def linked_campaign(root,audit):
         gate_root=control/("episode-%d"%index)
         gate_root.mkdir(mode=0o700,exist_ok=False)
         report=await execute(root,"temporal:7233",*PORTS,product_submit=submit,
-            gate_root=gate_root,post_action_disturbance=index==1,operator_post=post)
+            gate_root=gate_root,post_action_disturbance=index==1,operator_post=post,operator_browser=browser)
+        if browser:
+            require(report.get('browser_triggered_worker') is True and report.get('browser_verify_match') is True
+                    and report.get('browser_command_count')==3 and report.get('browser_capture_count')==8,
+                    'missing live browser proof')
         require(report["activity_executor"]=="V3_PRODUCT_WORKER"
                 and report["verification"]["status"]==status
                 and report["production_authorized"] is False,"unexpected linked verdict")
@@ -647,7 +651,7 @@ if __name__=="__main__":
     with (root/"poc.env").open("x") as f: f.write("V3_LAB_TOKEN="+TOKEN+"\n")
     (root/"poc.env").chmod(0o600)
     audit=audit_root()
-    require(sys.argv[1:] in ([],["audit-recreated"],["guarded-campaign"],["linked-campaign"],["linked-audit-recreated"]),"unsupported target mode")
+    require(sys.argv[1:] in ([],["audit-recreated"],["guarded-campaign"],["linked-campaign"],["linked-browser-campaign"],["linked-audit-recreated"]),"unsupported target mode")
     with ExitStack() as stack:
         for port in PORTS: stack.enter_context(serve(("127.0.0.1",port),Relay))
         if sys.argv[1:]==["audit-recreated"]:
@@ -655,9 +659,9 @@ if __name__=="__main__":
         elif sys.argv[1:]==["guarded-campaign"]:
             require(not any(audit.iterdir()),"fresh audit volume required")
             report=asyncio.run(guarded_campaign(root,audit))
-        elif sys.argv[1:]==["linked-campaign"]:
+        elif sys.argv[1:] in (["linked-campaign"],["linked-browser-campaign"]):
             require(not any(audit.iterdir()),"fresh audit volume required")
-            report=asyncio.run(linked_campaign(root,audit))
+            report=asyncio.run(linked_campaign(root,audit,browser=sys.argv[1:]==["linked-browser-campaign"]))
         elif sys.argv[1:]==["linked-audit-recreated"]:
             report=asyncio.run(linked_audit_recreated(json.load(sys.stdin),audit))
         else:

@@ -1225,7 +1225,7 @@ jobs:
           fi
   e28-real-model:
     name: E28 actual Core Evidence LLM GAMMA experiment
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'v3-spike/full-ai-gamma-qualification-d-20261126' || github.event.pull_request.head.ref == 'v3-spike/prep-837-e28-convergence-20261128' || github.event.pull_request.head.ref == 'v3-spike/qa-l4-business-e28-20261128' || github.event.pull_request.head.ref == 'v3-spike/qa-l4-gamma-measured-browser-20261128' || github.event.pull_request.head.ref == 'v3-spike/prep-l4-verified-synthetic-changes-20261128' || github.event.pull_request.head.ref == 'v3-spike/gamma-catalog-overview-convergence-20261129' || github.event.pull_request.head.ref == 'v3-spike/prep-gamma-catalog-fix-20261129' || github.event.pull_request.head.ref == 'v3-spike/prep-e17-gamma-submission-20261129')
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'v3-spike/full-ai-gamma-qualification-d-20261126' || github.event.pull_request.head.ref == 'v3-spike/prep-837-e28-convergence-20261128' || github.event.pull_request.head.ref == 'v3-spike/qa-l4-business-e28-20261128' || github.event.pull_request.head.ref == 'v3-spike/qa-l4-gamma-measured-browser-20261128' || github.event.pull_request.head.ref == 'v3-spike/prep-l4-verified-synthetic-changes-20261128' || github.event.pull_request.head.ref == 'v3-spike/gamma-catalog-overview-convergence-20261129' || github.event.pull_request.head.ref == 'v3-spike/prep-gamma-catalog-fix-20261129' || github.event.pull_request.head.ref == 'v3-spike/prep-e17-gamma-submission-20261129' || github.event.pull_request.head.ref == 'v3-spike/prep-e17-chromium-journey-20261129')
     permissions:
       contents: read
     concurrency:
@@ -1323,9 +1323,40 @@ jobs:
           test "$core_before" = "$("${compose[@]}" ps -q core)"
           test "$evidence_before" = "$("${compose[@]}" ps -q evidence)"
           docker run --rm --network none --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --mount "type=volume,source=$V3_E17_AUDIT_VOLUME,target=/audit" --entrypoint python aiops-v3-e17-worker-ci:local -c 'import os; assert not os.listdir("/audit"); os.chmod("/audit",0o700); os.chown("/audit",1000,1000)'
-          timeout --kill-after=10s 240s "${compose[@]}" run --rm --no-deps --use-aliases -T e17-target linked-campaign > "$V3_ROOT/linked-worker-campaign.json"
-          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["classification"]=="V3_E17_LINKED_PRODUCT_CAMPAIGN" and d["result"]=="PASS" and d["distinct_runs"]==4 and d["production_authorized"] is False; assert [e["verification"]["status"] for e in d["episodes"]]==["RECOVERED","NOT_RECOVERED"] and all(e["activity_executor"]=="V3_PRODUCT_WORKER" and e["scoped_submission_verified"] is True for e in d["episodes"])' "$V3_ROOT/linked-worker-campaign.json"
+          # Dedicated CI browser image, not a change to the actual product Worker.
+          browser_tag=mcr.microsoft.com/playwright/python:v1.51.0-noble
+          timeout 420s docker pull --platform linux/amd64 "$browser_tag"
+          browser_base=$(docker image inspect --format '{{index .RepoDigests 0}}' "$browser_tag")
+          [[ "$browser_base" =~ ^mcr\.microsoft\.com/playwright/python@sha256:[a-f0-9]{64}$ ]]
+          printf '%s\n' "$browser_base" > "$RUNNER_TEMP/e28/chromium-base-digest.txt"
+          timeout 420s docker build --build-arg "BROWSER_BASE=$browser_base" -t aiops-v3-e17-browser-ci:local -f v3-spike/kit/Dockerfile.e17-browser-ci .
+          docker image inspect --format '{{.Id}}' aiops-v3-e17-browser-ci:local > "$RUNNER_TEMP/e28/chromium-target-image.txt"
+          timeout --kill-after=10s 600s "${compose[@]}" -f v3-spike/kit/compose.e17-browser-ci.yml run --rm --no-deps --use-aliases -T e17-target linked-browser-campaign > "$V3_ROOT/linked-worker-campaign.json"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["classification"]=="V3_E17_LINKED_PRODUCT_CAMPAIGN" and d["result"]=="PASS" and d["distinct_runs"]==4 and d["production_authorized"] is False; assert [e["verification"]["status"] for e in d["episodes"]]==["RECOVERED","NOT_RECOVERED"] and all(e["activity_executor"]=="V3_PRODUCT_WORKER" and e["scoped_submission_verified"] is True and e["browser_triggered_worker"] is True and e["browser_verify_match"] is True and e["browser_command_count"]==3 and e["browser_capture_count"]==8 for e in d["episodes"])' "$V3_ROOT/linked-worker-campaign.json"
           cp "$V3_ROOT/linked-worker-campaign.json" "$RUNNER_TEMP/e28/linked-worker-campaign.json"
+      - name: Export only allowlisted live Chromium PNGs and manifests (including partial failures)
+        if: always()
+        run: |
+          set -euo pipefail
+          test "$V3_ROOT" = /tmp/aiops-v3-e28-ci
+          test "$(git rev-parse HEAD)" = "$E28_SOURCE_SHA"
+          project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
+          if [[ -z "${V3_E17_AUDIT_VOLUME:-}" ]]; then exit 0; fi
+          test "$V3_E17_AUDIT_VOLUME" = "${project}-linked-audit"
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          docker volume inspect "$V3_E17_AUDIT_VOLUME" >/dev/null
+          if ! docker image inspect aiops-v3-e17-worker-ci:local >/dev/null 2>&1; then exit 0; fi
+          bundle="$RUNNER_TEMP/e28-live-captures.zip"
+          docker run --rm --network none --read-only --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges \
+            --mount "type=volume,source=$V3_E17_AUDIT_VOLUME,target=/audit,readonly" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/v3-spike/kit/export-e17-browser-evidence.py,target=/export.py,readonly" \
+            --entrypoint python aiops-v3-e17-worker-ci:local /export.py "$E28_SOURCE_SHA" > "$bundle"
+          python3 -m zipfile -t "$bundle"
+          python3 -m zipfile -e "$bundle" "$RUNNER_TEMP/e28/chromium-live"
+          if [[ -f "$RUNNER_TEMP/e28/linked-worker-campaign.json" ]]; then
+            python3 -c 'import json,sys,pathlib; p=pathlib.Path(sys.argv[1]); assert all(json.loads((p/("episode-%d"%i)/"manifest.json").read_text())["result"]=="PASS" for i in range(2)); assert len(list(p.glob("episode-*/*.png")))==16' "$RUNNER_TEMP/e28/chromium-live"
+          fi
       - run: python3 -m pip install playwright==1.51.0
       - run: python3 -m playwright install --with-deps chromium
       - name: Actual model experiment with bounded process deadline
