@@ -79,4 +79,23 @@ class DispatchTest(unittest.TestCase):
         self.claim()
         with self.connect() as db:db.execute("UPDATE autonomous_dispatch SET payload_hash=?",("0"*64,))
         with self.assertRaises(ValueError):progress_for_run(self,A)
+    def test_http_progress_and_memory_routes(self):
+        import json,threading
+        from urllib.request import urlopen
+        from unittest.mock import patch
+        from http_demo import server
+        record=self.claim()
+        core={"run":{"run_id":A,"mode":"DEMO"},"production_authorized":False}
+        with server(core_config=(18110,"a"*64,A),enterprise_clock=self) as http,patch("http_demo.read_run",return_value=core):
+            thread=threading.Thread(target=http.serve_forever,daemon=True)
+            thread.start()
+            try:
+                origin="http://127.0.0.1:%d"%http.server_port
+                with urlopen(origin+"/api/v1/autonomous-progress?run_id="+A,timeout=5) as response:
+                    data=json.load(response)
+                self.assertEqual(data["journal"],record)
+                with urlopen(origin+"/api/v1/resolution-memory?run_id="+A,timeout=5) as response:
+                    self.assertEqual(json.load(response)["state"],"NO_LOCAL_REFERENCE")
+            finally:
+                http.shutdown();thread.join(5)
 if __name__=="__main__":unittest.main()

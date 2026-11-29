@@ -1,5 +1,6 @@
 """Loopback-only synthetic HTTP adapter for the existing vertical demo."""
 import json
+import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from vertical_demo import execute
