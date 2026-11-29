@@ -374,6 +374,10 @@ jobs:
           "${compose[@]}" up --no-build --wait --wait-timeout 300
           python3 v3-spike/kit/poc-expanded-cmdb-smoke.py readback < "$RUNNER_TEMP/expanded-cmdb/publish.json" > "$RUNNER_TEMP/expanded-cmdb/readback.json"
           cmp "$RUNNER_TEMP/expanded-cmdb/publish.json" "$RUNNER_TEMP/expanded-cmdb/readback.json"
+      - name: Persist measured DNS incident and independent comparison
+        run: |
+          set -euo pipefail
+          python3 v3-spike/kit/poc-dns-evidence-smoke.py > "$RUNNER_TEMP/expanded-cmdb/dns-evidence.json"
       - name: Preserve expanded CMDB receipts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
