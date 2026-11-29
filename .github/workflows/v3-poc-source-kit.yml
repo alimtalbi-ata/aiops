@@ -1315,6 +1315,35 @@ jobs:
           c=$(docker port v3-e28-c 11434/tcp)
           [[ "$a" =~ ^127\.0\.0\.1:[0-9]+$ && "$c" =~ ^127\.0\.0\.1:[0-9]+$ ]]
           timeout --kill-after=10s 760s python3 v3-spike/vertical/poc_real_gamma_ai.py --analyst-port "${a##*:}" --critic-port "${c##*:}" --report "$RUNNER_TEMP/e28/experiment.json" --worker-campaign "$V3_ROOT/linked-worker-campaign.json"
+      - name: Restart linked orchestration and verify both persisted HITL audits
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$V3_ROOT" = /tmp/aiops-v3-e28-ci
+          test "$(git rev-parse HEAD)" = "$E28_SOURCE_SHA"
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
+          test "$V3_E17_AUDIT_VOLUME" = "${project}-linked-audit"
+          compose=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml --profile orchestration -f v3-spike/kit/compose.e17-product-ci.yml)
+          identities() {
+            local service
+            for service in core twin evidence policy postgres temporal-postgres temporal worker; do
+              local id
+              id=$("${compose[@]}" ps --all -q "$service")
+              [[ "$id" =~ ^[a-f0-9]{12,64}$ ]]
+              printf '%s %s\n' "$service" "$id"
+            done
+          }
+          before=$(identities)
+          "${compose[@]}" stop worker temporal
+          "${compose[@]}" up --no-deps --no-recreate --no-build --pull never --wait --wait-timeout 300 temporal
+          "${compose[@]}" up --no-deps --no-recreate --no-build --pull never --wait --wait-timeout 300 worker
+          test "$before" = "$(identities)"
+          timeout --kill-after=10s 240s "${compose[@]}" run --rm --no-deps --use-aliases -T e17-target linked-audit-recreated < "$V3_ROOT/linked-worker-campaign.json" > "$RUNNER_TEMP/e28/linked-audit-restart.json"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["classification"]=="V3_E17_LINKED_PRODUCT_AUDIT_RESTART" and d["result"]=="PASS" and d["production_authorized"] is False; assert [e["verification"] for e in d["episodes"]]==["RECOVERED","NOT_RECOVERED"] and all(e["old_approval_rejected"] and e["reservation_replay_blocked"] for e in d["episodes"])' "$RUNNER_TEMP/e28/linked-audit-restart.json"
+          cat "$RUNNER_TEMP/e28/linked-audit-restart.json"
       - name: Preserve experiment evidence including failures
         if: always()
         uses: actions/upload-artifact@v4
