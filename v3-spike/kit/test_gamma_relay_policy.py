@@ -80,3 +80,22 @@ class GammaRelayPolicyTest(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertEqual(self.call(body=body),503)
         self.upstream.assert_not_called()
+
+    def test_exact_authenticated_read_only_catalogue(self):
+        path="/api/noc/incident-catalog"
+        self.assertEqual(self.call(path=path,method="GET"),200)
+        self.upstream.assert_called_once_with("core",810,timeout=5)
+        args,kw=self.conn.request.call_args
+        self.assertEqual(args,("GET",path))
+        self.assertIsNone(kw["body"])
+        self.assertEqual(kw["headers"]["Authorization"],"Bearer "+TOKEN)
+
+    def test_catalogue_rejects_noncanonical_or_unauthorized_requests(self):
+        path="/api/noc/incident-catalog"
+        for route,token,method in ((path,"wrong","GET"),(path,TOKEN,"POST"),
+                (path+"?limit=100",TOKEN,"GET"),(path+"/",TOKEN,"GET"),
+                (path+"/e17-receipt",TOKEN,"GET"),(path+"%2f",TOKEN,"GET"),
+                ("/api/noc/runs",TOKEN,"GET")):
+            with self.subTest(path=route,method=method):
+                self.assertEqual(self.call(path=route,token=token,method=method),503)
+        self.upstream.assert_not_called()
