@@ -1,11 +1,11 @@
 {
   "audit_context": {
-    "auditor_git_blob_sha": "3e152edfab248639d8960b454efee490aa891b25",
+    "auditor_git_blob_sha": "02b9231a43f8fe31ec693b7412a4a68f473f2437",
     "execution": "independent local Python 3.13.5, 2026-11-29",
     "git_source_sha": "c28d5ce6d909144a832e528bc4ada01e9ef44825",
     "qualified_new_runtime": false,
-    "unit_tests_passed": 7,
-    "unit_tests_total": 7
+    "unit_tests_passed": 11,
+    "unit_tests_total": 11
   },
   "checks": {
     "browser_worker_positive_and_negative": true,
@@ -23,7 +23,8 @@
     "manifest_source:chromium-real/manifest.json": true,
     "screenshot_integrity": true,
     "source_sha_valid": true,
-    "worker_ai_review_linked": false
+    "worker_ai_review_linked": false,
+    "worker_receipt_verify_chain_integrity": true
   },
   "classification": "INDEPENDENT_V3_E28_ARTIFACT_AUDIT",
   "integrity_pass": true,
@@ -31,7 +32,8 @@
   "limitations": [
     "Read-only ZIP assertions, not a deployed end-to-end rerun",
     "Image digest validates bytes, not visual UX quality",
-    "A screenshot viewport can differ from PNG pixel dimensions after cropping"
+    "A screenshot viewport can differ from PNG pixel dimensions after cropping",
+    "Worker/Verify chain integrity is independently checked, but does not prove a real LLM to Worker authorization link"
   ],
   "metrics": {
     "cropped_or_stitched_screenshots": 29,
@@ -58,7 +60,23 @@
       "RECOVERED",
       "NOT_RECOVERED"
     ],
-    "worker_episodes": 2
+    "worker_episodes": 2,
+    "worker_receipt_bindings": [
+      {
+        "original_run_id": "RUN-B8EDA9DFFC88667B",
+        "comparison_run_id": "RUN-B700310E1DA4FB3C",
+        "action_receipt_id": "ACT-35d1613356224305acffb20fc58c4c91",
+        "action_receipt_sha256": "83e986b086ad3daf63a6c4601881338f69310f6e5e349953c78a1f1581124a10",
+        "verify_status": "RECOVERED"
+      },
+      {
+        "original_run_id": "RUN-8B98BEE1242C29B8",
+        "comparison_run_id": "RUN-03EB5B0A025D828D",
+        "action_receipt_id": "ACT-72b52b282bb64628afaf0e6844dda216",
+        "action_receipt_sha256": "9f0683d89b3753d9fa41d610aec0dcea67ab47b6a23f41f5e181b9fb11e09936",
+        "verify_status": "NOT_RECOVERED"
+      }
+    ]
   },
   "non_go_reasons": [
     "core_business_stages_qualified",
