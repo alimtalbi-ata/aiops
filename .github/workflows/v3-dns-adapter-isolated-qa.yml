@@ -1,0 +1,52 @@
+name: V3 DNS adapter isolated QA
+
+on:
+  push:
+    branches:
+      - v3-spike/qa-incident-adapter-boundary-20261129
+    paths:
+      - .github/workflows/v3-dns-adapter-isolated-qa.yml
+      - v3-spike/qa/test_dns_gate_diagnostics.py
+      - v3-spike/qa/test_dns_gate_diagnostics_v2.py
+      - v3-spike/qa/test_dns_incident_adapter.py
+      - v3-spike/qa/test_dns_incident_adapter_real_modules.py
+      - v3-spike/qa/test_incident_adapter_contract.py
+      - v3-spike/qa/dns_gate_diagnostics.py
+      - v3-spike/vertical/incident_adapter_contract.py
+      - v3-spike/vertical/dns_incident_adapter.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v3-dns-adapter-qa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  adapter-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout exact branch SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Python 3.14 GA
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - name: Assert scope and source SHA
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = "v3-spike/qa-incident-adapter-boundary-20261129"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Pure contract and real-module DNS tests (no runtime/network)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s v3-spike/qa -p 'test_incident_adapter_contract.py' -v
+          python -m unittest discover -s v3-spike/qa -p 'test_dns_incident_adapter_real_modules.py' -v
+          python -m unittest discover -s v3-spike/qa -p 'test_dns_incident_adapter.py' -v
+          python -m unittest discover -s v3-spike/qa -p 'test_dns_gate_diagnostics*.py' -v
