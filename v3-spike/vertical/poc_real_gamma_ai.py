@@ -109,10 +109,26 @@ def main():
             with sync_playwright() as p:
                 browser=p.chromium.launch(headless=True)
                 try:
-                    page=browser.new_page()
+                    page=browser.new_page(viewport={"width":390,"height":800})
+                    review_requests=[]
+                    page.on("request", lambda req: review_requests.append(req.url)
+                            if req.url==origin+"/api/v1/enterprise-correlation/ai-review" else None)
                     page.goto(origin)
                     expect(page.locator("#ai-runtime-review")).to_be_enabled(timeout=10000)
-                    page.locator("#assessment-runs").fill(" ".join(ids))
+                    page.locator("#overview-persisted-refresh").click()
+                    expect(page.locator("#overview-persisted-status")).to_contain_text("persisted DEMO runs")
+                    for index,rid in enumerate(ids,1):
+                        page.locator("#overview-persisted").select_option(rid)
+                        page.locator("#overview-persisted-open").click()
+                        expect(page.locator("#overview-content")).to_be_visible(timeout=30000)
+                        expect(page.locator("#overview-identity")).to_contain_text(rid)
+                        page.locator("#overview-ai-add").click()
+                        expect(page.locator("#overview-ai-scope")).to_contain_text(
+                            "Selected Run added to scope (%d/5). No inference performed." % index)
+                    assert page.locator("#assessment-runs").input_value().split()==ids
+                    assert not review_requests, "catalogue selection triggered implicit inference"
+                    assert call(origin,"/api/v1/ai-telemetry",{"run_ids":ids})["state"]=="NO_RECEIPTS"
+                    report["catalogue_selection_without_typed_ids"]=True
                     page.locator("#assessment-window").fill("240")
                     with page.expect_response(lambda r:r.url==origin+"/api/v1/enterprise-correlation/ai-review",timeout=280000) as event:
                         page.locator("#ai-runtime-review").click()
@@ -126,6 +142,12 @@ def main():
                     report["receipt_sha256"]=result["receipt_sha256"]
                     save()
                     expect(page.locator("#ai-runtime-result")).to_contain_text("Persisted receipt verified",timeout=30000)
+                    expect(page.locator("#overview-ai-scope")).to_contain_text(result["review_id"])
+                    expect(page.locator("#overview-ai-result")).to_contain_text(result["receipt_sha256"])
+                    for rid in ids:
+                        expect(page.locator("#overview-ai-result")).to_contain_text(rid)
+                    assert len(review_requests)==1, "review request repeated"
+                    report["overview_linked_receipt_verified"]=True
                     page.locator("#ai-runtime-measures").click()
                     expect(page.locator("#ai-telemetry-result")).to_contain_text(result["review_id"],timeout=30000)
                     report["browser_receipt_verified"]=True
@@ -164,7 +186,7 @@ def main():
                 and InvocationLedger(root).read(result["review_id"])==stored
                 and bounded_metrics(InvocationLedger(root).clock,ids,[spec[0] for spec in SPECS])==metrics)
         report["model_digests_unchanged"]=[attest(p,*s) for p,s in zip(ports,SPECS)]==report["models"]
-        if report["quality"]["pass"] and all(report[k] for k in ("browser_receipt_verified","ledger_match","bounded_metrics_match","core_evidence_unchanged","restart_readback_match","model_digests_unchanged")):report["result"]="PASS"
+        if report["quality"]["pass"] and all(report[k] for k in ("browser_receipt_verified","catalogue_selection_without_typed_ids","overview_linked_receipt_verified","ledger_match","bounded_metrics_match","core_evidence_unchanged","restart_readback_match","model_digests_unchanged")):report["result"]="PASS"
     except Exception as exc:
         report["error_class"]=type(exc).__name__
     finally:
