@@ -3,6 +3,43 @@ import unittest
 from unittest.mock import patch
 from http_demo import server
 
+class VerifyReceiptComparisonTests(unittest.TestCase):
+    def test_only_evidence_order_is_ignored(self):
+        from copy import deepcopy
+        from e17_readback import canonical_verification
+        refs=[{"evidence_id":"EVD-"+"A"*16,"payload_hash":"a"*64},
+              {"evidence_id":"EVD-"+"B"*16,"payload_hash":"b"*64}]
+        report={"original_evidence":deepcopy(refs),
+                "comparison_evidence":[{"evidence_id":"EVD-"+"C"*16,"payload_hash":"c"*64},
+                                       {"evidence_id":"EVD-"+"D"*16,"payload_hash":"d"*64}],
+                "status":"RECOVERED","production_authorized":False,
+                "measurements":{"recovery_ms":10.5,"within_baseline_tolerance":True},
+                "action_receipt_sha256":"e"*64}
+        permuted=deepcopy(report)
+        for key in ("original_evidence","comparison_evidence"):
+            permuted[key].reverse()
+        self.assertEqual(canonical_verification(report),canonical_verification(permuted))
+        self.assertNotEqual(report,permuted)
+        for path,value in ((("status",),"NOT_RECOVERED"),
+                           (("production_authorized",),0),
+                           (("measurements","recovery_ms"),10.6),
+                           (("measurements","within_baseline_tolerance"),1),
+                           (("action_receipt_sha256",),"f"*64),
+                           (("original_evidence",0,"payload_hash"),"f"*64),
+                           (("comparison_evidence",0,"evidence_id"),"EVD-"+"E"*16)):
+            changed=deepcopy(report)
+            parent=changed
+            for key in path[:-1]:
+                parent=parent[key]
+            parent[path[-1]]=value
+            with self.subTest(path=path):
+                self.assertNotEqual(canonical_verification(report),canonical_verification(changed))
+        for bad in ([],[refs[0],refs[0]],[dict(refs[0],extra=True)],
+                    [dict(refs[0],payload_hash="invalid")]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                canonical_verification(dict(report,original_evidence=bad))
+
+
 class GammaHttpTests(unittest.TestCase):
     def test_walkthrough_keyboard_focus(self):
         from playwright.sync_api import sync_playwright, expect
