@@ -33,7 +33,7 @@ assert proof["action_receipt_sha256"]==digest
 assert all(re.fullmatch(r"RUN-[A-F0-9]{16}",x) for x in (rid,comparison))
 with sync_playwright() as pw:
     browser=pw.chromium.launch(headless=True)
-    page=browser.new_page(viewport={"width":390,"height":800})
+    page=browser.new_page(viewport={"width":1440,"height":900})
     errors=[]
     requests=[]
     page.on("request",lambda req: requests.append((req.method,req.url)) if req.url.startswith(origin+"/api/") else None)
