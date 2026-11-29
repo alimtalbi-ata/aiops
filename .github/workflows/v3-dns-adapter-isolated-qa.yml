@@ -11,6 +11,8 @@ on:
       - v3-spike/qa/test_dns_incident_adapter.py
       - v3-spike/qa/test_dns_incident_adapter_real_modules.py
       - v3-spike/qa/test_dns_incident_readback.py
+      - v3-spike/qa/test_dns_e29v2_prompt.py
+      - v3-spike/vertical/dual_model_advisory.py
       - v3-spike/qa/test_incident_adapter_contract.py
       - v3-spike/qa/dns_gate_diagnostics.py
       - v3-spike/vertical/incident_adapter_contract.py
@@ -50,5 +52,6 @@ jobs:
           python -m unittest discover -s v3-spike/qa -p 'test_incident_adapter_contract.py' -v
           python -m unittest discover -s v3-spike/qa -p 'test_dns_incident_adapter_real_modules.py' -v
           python -m unittest discover -s v3-spike/qa -p 'test_dns_incident_readback.py' -v
+          python -m unittest discover -s v3-spike/qa -p 'test_dns_e29v2_prompt.py' -v
           python -m unittest discover -s v3-spike/qa -p 'test_dns_incident_adapter.py' -v
           python -m unittest discover -s v3-spike/qa -p 'test_dns_gate_diagnostics*.py' -v
