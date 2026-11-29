@@ -293,6 +293,22 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, json.dumps(result).encode())
             except Exception:
                 self.reply(503, b'{"error":"CORE_UNVERIFIED","policy":"DENY"}')
+        elif self.path.startswith("/api/v1/autonomous-progress?run_id="):
+            try:
+                from autonomous_dispatch import progress_for_run
+                if self.headers.get("Origin") not in (None,"http://127.0.0.1:%d"%self.server.server_port):
+                    raise ValueError("foreign origin")
+                rid=self.path.split("=",1)[1]
+                if not re.fullmatch(r"RUN-[A-F0-9]{16}",rid) or self.server.enterprise_clock is None:
+                    raise ValueError("verified local journal required")
+                port,token,_=self.server.core_config
+                core=read_run(port,token,rid)
+                if core["run"]["run_id"]!=rid or core["run"]["mode"]!="DEMO" or core["production_authorized"] is not False:
+                    raise ValueError("foreign run")
+                result=progress_for_run(self.server.enterprise_clock,rid)
+                self.reply(200,json.dumps(result).encode())
+            except Exception:
+                self.reply(503,b'{"error":"DISPATCH_UNVERIFIED","operational_decision":"DENY","production_authorized":false}')
         elif self.path.startswith("/api/v1/resolution-memory?run_id="):
             try:
                 from autonomous_resolution_memory import catalog_for_run

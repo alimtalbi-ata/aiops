@@ -127,3 +127,39 @@ class Dispatch:
             and verification["causality_established"] is False and verification["operational_decision"]=="DENY")
         return self.advance(rid,"SUBMITTING",{"state":verification["status"],"receipt_sha256":digest(receipt),
             "verification_sha256":digest(verification)})
+
+
+def progress_for_run(clock,run_id):
+    """Read-only local journal summary. A stored transition is not fresh execution."""
+    from autonomous_resolution_memory import catalog_for_run
+    require(isinstance(run_id,str) and re.fullmatch(r"RUN-[A-F0-9]{16}",run_id))
+    result={"classification":"SYNTHETIC_AUTONOMOUS_PROGRESS","run_id":run_id,
+            "state":"NO_LOCAL_DISPATCH","journal":None,"learn":None,
+            "production_authorized":False,"action_authorized":False,"operational_decision":"DENY"}
+    with closing(clock.connect()) as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='autonomous_dispatch'").fetchone():
+            return result
+        if not db.execute("SELECT 1 FROM autonomous_dispatch WHERE run_id=?",(run_id,)).fetchone():
+            return result
+        record=Dispatch._read(db,run_id)
+    trigger=record["trigger"]
+    require(trigger["classification"]=="SYNTHETIC_MEASURED_AUTONOMY_TRIGGER"
+        and trigger["production_authorized"] is False and trigger["action_authorized"] is False
+        and trigger["operational_decision"]=="DENY"
+        and record["state"] in ("REVIEWING","ESCALATED","PROPOSED","SUBMITTING","RECOVERED","NOT_RECOVERED"))
+    state=record["state"]
+    result.update(state=state,journal=record,journal_sha256=digest(record))
+    catalog=catalog_for_run(clock,run_id)
+    cases=[entry for entry in catalog["cases"] if entry["case"]["source_run_id"]==run_id]
+    require(len(cases)<=1)
+    if cases:
+        entry=cases[0]
+        case=entry["case"]
+        require(state=="RECOVERED" and case["review_id"]==record["review_id"]
+            and case["plan_sha256"]==record["plan_sha256"]
+            and case["action_receipt_sha256"]==record["receipt_sha256"]
+            and case["verification_sha256"]==record["verification_sha256"]
+            and case["incident_id"]==trigger["incident_id"]
+            and digest(case)==entry["case_sha256"])
+        result["learn"]=entry
+    return result

@@ -61,4 +61,22 @@ class DispatchTest(unittest.TestCase):
         self.claim()
         with self.connect() as db:db.execute("UPDATE autonomous_dispatch SET payload_hash=?",("0"*64,))
         with self.assertRaises(ValueError):self.d.read(A)
+    def test_progress_read_only_and_exact_scope(self):
+        from autonomous_dispatch import progress_for_run
+        self.assertEqual(progress_for_run(self,A)["state"],"NO_LOCAL_DISPATCH")
+        with self.connect() as db:
+            self.assertIsNone(db.execute("SELECT name FROM sqlite_master WHERE name='autonomous_dispatch'").fetchone())
+        record=self.claim()
+        r=progress_for_run(self,A)
+        self.assertEqual(r["journal"],record)
+        self.assertEqual(r["journal_sha256"],digest(record))
+        self.assertIsNone(r["learn"])
+        self.assertEqual(progress_for_run(self,B)["state"],"NO_LOCAL_DISPATCH")
+        self.d.reviewed(A,self.review(record,"ESCALATE"))
+        self.assertEqual(progress_for_run(self,A)["state"],"ESCALATED")
+    def test_progress_corruption_fails_closed(self):
+        from autonomous_dispatch import progress_for_run
+        self.claim()
+        with self.connect() as db:db.execute("UPDATE autonomous_dispatch SET payload_hash=?",("0"*64,))
+        with self.assertRaises(ValueError):progress_for_run(self,A)
 if __name__=="__main__":unittest.main()

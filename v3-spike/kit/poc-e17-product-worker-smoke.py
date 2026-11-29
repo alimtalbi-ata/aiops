@@ -703,7 +703,22 @@ async def autonomous_learn(envelope,audit,*,second=False):
     case=remember(ledger.clock,report,worker=persisted,verification=actual,policy=policy,review=review)
     reopened=load(EnterpriseClock(isolated),case["case_id"])
     require(reopened==case,"learned case did not persist")
-    return {"classification":"V3_AUTONOMOUS_LEARN_READBACK","result":"PASS",
+    from http_demo import server as gamma_server
+    from lab_context import get
+    from autonomous_dispatch import Dispatch
+    with gamma_server(core_config=(18110,TOKEN,rid),context_config=(18111,18112,"NODE-CI-ROOT",action["binding"]["incident_id"]),
+                      enterprise_clock=ledger.clock,policy_port=18113) as gamma:
+        thread=threading.Thread(target=gamma.serve_forever,daemon=True)
+        thread.start()
+        try:
+            progress=get(gamma.server_port,"/api/v1/autonomous-progress?run_id="+rid)
+            require(progress["state"]=="RECOVERED" and progress["journal"]==report["dispatch"]
+                and progress["journal"]==Dispatch(ledger.clock).read(rid)
+                and progress["learn"]=={"case":case,"case_sha256":digest(case)}
+                and progress["production_authorized"] is False,"GAMMA progress differs from persisted proof")
+        finally:
+            gamma.shutdown();thread.join(5)
+    return {"classification":"V3_AUTONOMOUS_LEARN_READBACK","gamma_progress":progress,"result":"PASS",
         "case":case,"case_sha256":digest(case),"worker_history_readback":True,
         "verification_readback":True,"production_authorized":False,"operational_decision":"DENY"}
 
