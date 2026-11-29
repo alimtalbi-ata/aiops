@@ -9,17 +9,22 @@ from urllib.request import build_opener,ProxyHandler,HTTPRedirectHandler,Request
 from urllib.error import HTTPError
 
 origin,root=sys.argv[1:3]
-assert sys.argv[3:] in ([],["product"],["product-container"])
+assert sys.argv[3:] in ([],["product"],["product-container"],["not-recovered"])
 container_profile=sys.argv[3:]==["product-container"]
 if container_profile:
     assert origin=="http://127.0.0.1:18080"
-name="temporal-e17-product" if sys.argv[3:] else "temporal-e17"
+negative=sys.argv[3:]==["not-recovered"]
+name="temporal-e17-not-recovered" if negative else ("temporal-e17-product" if sys.argv[3:] else "temporal-e17")
 assert re.fullmatch(r"http://127\.0\.0\.1:[0-9]{4,5}",origin)
 assert int(origin.rsplit(":",1)[1]) not in (7770,7777,7790)
 root=Path(root)
 assert root==Path("/tmp/aiops-v3-rootless-ci")
 report=json.loads((root/(name+".json")).read_text())
 worker=json.loads((root/(name+"-worker-replay.json")).read_text())
+if negative:
+    assert report["test_scenario"]=="POST_ACTION_INDEPENDENT_LAB_DELAY"
+    assert report["verification"]["status"]=="NOT_RECOVERED"
+    assert report["verification"]["measurements"]["within_baseline_tolerance"] is False
 rid=report["workflow_id"]
 comparison=report["verification"]["comparison_run_id"]
 assert all(re.fullmatch(r"RUN-[A-F0-9]{16}",v) for v in (rid,comparison))
