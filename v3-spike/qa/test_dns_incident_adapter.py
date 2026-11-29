@@ -52,7 +52,8 @@ c.validate_advice = lambda obj, obs: SimpleNamespace(
     observation_sha256=obj['observation_sha256'], advice_sha256=obj['advice_sha256'])
 c.candidate_for_policy = lambda obs, advice: {
     'state': advice.state, 'resolution_candidate': advice.resolution_candidate,
-    'action_authorized': False, 'production_authorized': False, 'worker_submission': None}
+    'action_authorized': False, 'production_authorized': False,
+    'operational_decision': 'DENY', 'worker_submission': None}
 
 # Load with temporary mocked imports; restore sys.modules immediately.
 # Shared unittest discovery must not inherit these replacement validators.
