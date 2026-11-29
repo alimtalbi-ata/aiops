@@ -27,6 +27,7 @@ on:
       - v3-spike/qa/e28-chromium-inventory-46301848198.csv
       - v3-spike/vertical/incident_adapter_contract.py
       - v3-spike/vertical/dns_incident_adapter.py
+      - 'v3-spike/vertical/**'
   workflow_dispatch:
 
 permissions:
