@@ -246,4 +246,38 @@ class LedgerTest(unittest.TestCase):
         self.assertEqual(proof["plan"]["state"],"ESCALATE")
         self.assertIsNone(proof["plan"]["lab_action"])
 
+    def test_persisted_preaction_plan_is_policy_input_not_authority(self):
+        from incident_preaction_review import review_before_action,load_plan,revalidate_for_policy
+        from test_rag_model_advisory import provider as rag_provider
+        target=self._plan_target()
+        with rag_provider("fixture-a","ANALYST") as (a,ar),rag_provider("fixture-c","CRITIC") as (c,cr):
+            proof=review_before_action(self.ledger,lambda:self.history,lambda:target,a,c)
+        reopened=InvocationLedger(self.root.name)
+        self.assertEqual(load_plan(reopened,proof["review_id"]),proof)
+        result=revalidate_for_policy(reopened,proof["review_id"],lambda:self.history,lambda:target)
+        self.assertEqual(result["decision"],"POLICY_REVIEW_REQUIRED")
+        self.assertIs(result["action_authorized"],False)
+        self.assertEqual(result["plan_sha256"],proof["plan_sha256"])
+        with tempfile.TemporaryDirectory() as restored:
+            copy=InvocationLedger(restored)
+            with closing(reopened.clock.connect()) as src,closing(copy.clock.connect()) as dst:src.backup(dst)
+            self.assertEqual(load_plan(copy,proof["review_id"]),proof)
+        changed=dict(target,lab_action=dict(target["lab_action"],target_id="d"*32))
+        with self.assertRaises(ValueError):
+            revalidate_for_policy(reopened,proof["review_id"],lambda:self.history,lambda:changed)
+
+    def test_preaction_storage_tamper_and_missing_fail_closed(self):
+        from incident_preaction_review import review_before_action,load_plan
+        from test_rag_model_advisory import provider as rag_provider
+        target=self._plan_target()
+        with self.assertRaises(KeyError):load_plan(self.ledger,"AI-"+"0"*32)
+        with rag_provider("fixture-a","ANALYST") as (a,ar),rag_provider("fixture-c","CRITIC") as (c,cr):
+            proof=review_before_action(self.ledger,lambda:self.history,lambda:target,a,c)
+        with closing(self.ledger.clock.connect()) as db,db:
+            db.execute("UPDATE ai_preaction_plans SET payload_hash=?",("0"*64,))
+        with self.assertRaises(ValueError):load_plan(self.ledger,proof["review_id"])
+        with closing(self.ledger.clock.connect()) as db,db:
+            db.execute("DELETE FROM ai_preaction_plans")
+        with self.assertRaises(KeyError):load_plan(self.ledger,proof["review_id"])
+
 if __name__=="__main__":unittest.main()
