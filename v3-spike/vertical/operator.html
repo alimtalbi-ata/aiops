@@ -106,7 +106,7 @@ $("load-core").addEventListener("click",async()=>{
 let contextGeneration=0;
 $("clear").addEventListener("click",()=>{++contextGeneration;$("context-result").textContent="UNKNOWN / DENY — not loaded";});
 async function loadContext(simulate=false,dynamicRun=null){
- const generation=++contextGeneration,target=$("context-result");
+ const generation=++contextGeneration,target=$("context-result"),expectedIncident=dynamicRun===selectedDynamicRun?selectedCatalogueIncident:null;
  if(simulate&&dynamicRun===selectedDynamicRun)$("overview-policy").textContent="UNKNOWN / DENY — reading Policy";
  target.textContent="Loading incident context";
  try{
@@ -115,6 +115,8 @@ async function loadContext(simulate=false,dynamicRun=null){
   const response=await fetch(endpoint,{cache:"no-store"});
   if(!response.ok)throw Error("context unavailable");
   const data=await response.json(),c=data.context,r=data.core?.run;
+  if(generation!==contextGeneration)return;
+  if(expectedIncident!==null&&r?.incident_id!==expectedIncident)throw Error("catalogue incident mismatch");
   if(data.production_authorized!==false||data.binding!==(dynamicRun?"VERIFIED_DYNAMIC_LAB_NODE":"EXPLICIT_SYNTHETIC_LAB_CONFIG")||(dynamicRun&&r?.run_id!==dynamicRun)||data.core?.classification!=="SYNTHETIC_CANONICAL_RUN"||data.core?.production_authorized!==false||!r||!validString(r.incident_id)||c?.classification!=="SYNTHETIC_LAB_CONTEXT"||c.run_id!==r.run_id||c.production_authorized!==false||c.tenant_acl_qualified!==false||c.policy!=="DENY"||c.rca!=="UNKNOWN"||!Array.isArray(c.affected)||!Array.isArray(c.evidence))throw Error("unverified context");
   const lines=[r.incident_id,r.run_id,dynamicRun?"Verified dynamic lab binding":"Explicit lab binding","Affected nodes:",...c.affected.map(n=>n.node_id+" | depth "+n.depth),"Evidence:",...c.evidence.map(e=>e.evidence_id+" | "+e.payload_hash),"RCA: UNKNOWN","Policy: DENY"];
   const cp=data.copilot;
@@ -146,8 +148,8 @@ async function loadContext(simulate=false,dynamicRun=null){
     lines.push("Conditional preview: "+p.observed_ms+" ms → "+p.target_ms+" ms","Conditional reduction: "+p.conditional_reduction_ms+" ms","Model only — not causal proof");
    }
   }
-  if(generation===contextGeneration){target.textContent=lines.join("\n");if(dynamicRun&&!simulate&&dynamicRun===selectedDynamicRun)renderOverview(data);if(simulate&&dynamicRun===selectedDynamicRun&&r.incident_id===overviewIncident)$("overview-policy").textContent=data.simulation.policy_decision+" — no host execution; operational DENY";}
- }catch(_err){if(generation===contextGeneration){target.textContent="UNKNOWN / DENY — context unavailable or unverified";if(dynamicRun===selectedDynamicRun)resetOverview("UNKNOWN / DENY — context unavailable or unverified");}}
+  if(generation===contextGeneration){target.textContent=lines.join("\n");if(dynamicRun&&!simulate&&dynamicRun===selectedDynamicRun){renderOverview(data);if(selectedCatalogueIncident!==null){if(overviewIncident!==selectedCatalogueIncident||$("overview-content").hidden)throw Error("catalogue context not verified");resetDynamicApproval();$("load-enterprise").disabled=false;$("load-dynamic-context").disabled=false;$("simulate-dynamic-context").disabled=false;}}if(simulate&&dynamicRun===selectedDynamicRun&&r.incident_id===overviewIncident)$("overview-policy").textContent=data.simulation.policy_decision+" — no host execution; operational DENY";}
+ }catch(_err){if(generation===contextGeneration){target.textContent="UNKNOWN / DENY — context unavailable or unverified";if(dynamicRun===selectedDynamicRun){if(selectedCatalogueIncident!==null)invalidateCatalogueContext("UNKNOWN / DENY — context unavailable or unverified");else resetOverview("UNKNOWN / DENY — context unavailable or unverified");}}}
 }
 $("load-context").addEventListener("click",()=>loadContext(false));
 $("context-sim").addEventListener("click",()=>loadContext(true));
@@ -179,9 +181,9 @@ async function hitl(action,approved=false){
 $("hitl-request").addEventListener("click",()=>hitl("request"));
 $("hitl-approve").addEventListener("click",()=>hitl("decide",true));
 $("hitl-deny").addEventListener("click",()=>hitl("decide",false));
-let selectedDynamicRun=null,dynamicGeneration=0,dynamicApproval=null,hybridVerifiedRun=null;
-function selectDynamicRun(run){
- resetSignalTimeline();
+let selectedDynamicRun=null,dynamicGeneration=0,dynamicApproval=null,hybridVerifiedRun=null,selectedCatalogueIncident=null;
+function selectDynamicRun(run,catalogueIncident=null){
+ selectedCatalogueIncident=catalogueIncident;resetSignalTimeline();
  selectedDynamicRun=run;hybridVerifiedRun=null;
  resetOverview("UNKNOWN / DENY — selection changed");
  if(run&&/^RUN-[A-F0-9]{16}$/.test(run)){rememberOverviewRun(run,"Selected run");$("overview-run").value=run;}
@@ -190,10 +192,10 @@ function selectDynamicRun(run){
  ++hybridGeneration;
  $("hybrid-result").textContent="UNKNOWN / DENY — selection changed";
 }
-function resetDynamicApproval(){dynamicApproval=null;$("overview-hitl").textContent="UNKNOWN / DENY";$("dynamic-hitl-request").disabled=!selectedDynamicRun;$("dynamic-hitl-approve").disabled=true;$("dynamic-hitl-deny").disabled=true;$("dynamic-hitl-result").textContent="UNKNOWN / DENY";}
+function resetDynamicApproval(){dynamicApproval=null;$("overview-hitl").textContent="UNKNOWN / DENY";$("dynamic-hitl-request").disabled=!selectedDynamicRun||(selectedCatalogueIncident!==null&&overviewIncident!==selectedCatalogueIncident);$("dynamic-hitl-approve").disabled=true;$("dynamic-hitl-deny").disabled=true;$("dynamic-hitl-result").textContent="UNKNOWN / DENY";}
 async function dynamicHitl(action,approved=false){
  const generation=dynamicGeneration,run=selectedDynamicRun,key=dynamicApproval,incident=overviewIncident;
- if(!run|| (action==="decide"&&!key))return;
+ if(!run||(selectedCatalogueIncident!==null&&incident!==selectedCatalogueIncident)||(action==="decide"&&!key))return;
  resetDynamicApproval();$("dynamic-hitl-request").disabled=true;
  try{
   const response=await fetch("/api/v1/hitl/dynamic/"+action,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(action==="request"?{run_id:run}:{run_id:run,request_id:key,approved})});
@@ -208,7 +210,7 @@ async function dynamicHitl(action,approved=false){
   if(incident&&incident===overviewIncident)$("overview-hitl").textContent=hitlSummary(d,run,incident,action);
   $("dynamic-hitl-result").textContent=d.decision+" — "+run+" — operational DENY";
  }catch(_err){if(generation===dynamicGeneration)resetDynamicApproval();}
- finally{if(generation===dynamicGeneration)$("dynamic-hitl-request").disabled=!selectedDynamicRun;}
+ finally{if(generation===dynamicGeneration)$("dynamic-hitl-request").disabled=!selectedDynamicRun||(selectedCatalogueIncident!==null&&overviewIncident!==selectedCatalogueIncident);}
 }
 $("dynamic-hitl-request").addEventListener("click",()=>dynamicHitl("request"));
 $("dynamic-hitl-approve").addEventListener("click",()=>dynamicHitl("decide",true));
@@ -257,7 +259,7 @@ $("enterprise-open-run").addEventListener("click",()=>{
  $("load-enterprise").disabled=false;loadEnterpriseContext("selection changed");
 });
 async function loadEnterpriseContext(reason="context refresh"){
- const run=selectedDynamicRun,target=$("enterprise-result");
+ const run=selectedDynamicRun,target=$("enterprise-result"),expectedIncident=selectedCatalogueIncident;
  if(!run)return;
  const generation=++dynamicGeneration;
  hybridVerifiedRun=null;++hybridGeneration;$("hybrid-result").textContent="UNKNOWN / DENY — "+reason;
@@ -268,7 +270,7 @@ async function loadEnterpriseContext(reason="context refresh"){
   if(!response.ok)throw Error("context unavailable");
   const d=await response.json();
   if(generation!==dynamicGeneration||run!==selectedDynamicRun)return;
-  if(d.classification!=="SYNTHETIC_ENTERPRISE_CONTEXT_E1"||d.run_id!==run||d.production_authorized!==false||d.operational_decision!=="DENY"||d.observed_outage_established!==false||d.causality_established!==false)throw Error("unverified scope");
+  if(d.classification!=="SYNTHETIC_ENTERPRISE_CONTEXT_E1"||d.run_id!==run||(expectedIncident!==null&&d.incident_id!==expectedIncident)||d.production_authorized!==false||d.operational_decision!=="DENY"||d.observed_outage_established!==false||d.causality_established!==false)throw Error("unverified scope");
   const lines=[d.incident_id,d.run_id,d.exposure_semantics||"TOPOLOGICAL_POTENTIAL_ONLY","Potential exposure — not observed outage"];
   for(const [kind,nodes] of Object.entries(d.potential_exposure))lines.push(kind+": "+nodes.map(n=>n.name+" ("+n.node_id+")").join(", "));
   lines.push("Reported users: "+(d.reported_user_ids.join(", ")||"None explicitly reported"),"Timeline:");
@@ -954,6 +956,14 @@ function validatedOverviewCatalogue(d){
  }
  return result;
 }
+function invalidateCatalogueContext(message="UNKNOWN / DENY — catalogue selection changed"){
+ ++dynamicGeneration;++contextGeneration;selectDynamicRun(null);resetDynamicApproval();
+ for(const id of ["load-enterprise","load-dynamic-context","simulate-dynamic-context"])$(id).disabled=true;
+ for(const id of ["enterprise-result","context-result","dynamic-result","overview-status"])$(id).textContent=message;
+ $("enterprise-run-id").value="";
+ $("e17-original").value="";$("e17-comparison").value="";clearE17Catalogue();resetE17(message);
+ resetAI(message);resetAssessment(message);
+}
 function clearPersistedOverview(){
  persistedOverviewRuns.clear();
  const option=document.createElement("option");option.value="";option.textContent="Select a persisted run";
@@ -962,7 +972,7 @@ function clearPersistedOverview(){
 $("overview-persisted-refresh").addEventListener("click",async()=>{
  const button=$("overview-persisted-refresh"),status=$("overview-persisted-status");
  if(button.disabled)return;
- button.disabled=true;clearPersistedOverview();status.textContent="Reading persisted synthetic Run identities…";
+ button.disabled=true;invalidateCatalogueContext("UNKNOWN / DENY — refreshing catalogue");clearPersistedOverview();status.textContent="Reading persisted synthetic Run identities…";
  try{
   if(location.protocol!=="http:"||location.hostname!=="127.0.0.1")throw Error("isolated loopback required");
   const response=await fetch("/api/v1/incident-catalog",{cache:"no-store"});
@@ -980,14 +990,13 @@ $("overview-persisted-refresh").addEventListener("click",async()=>{
  finally{button.disabled=false;}
 });
 $("overview-persisted").addEventListener("change",()=>{
- $("overview-persisted-open").disabled=!persistedOverviewRuns.has($("overview-persisted").value);
+ invalidateCatalogueContext();$("overview-persisted-open").disabled=!persistedOverviewRuns.has($("overview-persisted").value);
 });
 $("overview-persisted-open").addEventListener("click",()=>{
  const run=$("overview-persisted").value;
- if(!persistedOverviewRuns.has(run))return;
- ++dynamicGeneration;++contextGeneration;selectDynamicRun(run);resetDynamicApproval();
- $("overview-status").textContent="Loading verified context…";
- $("load-enterprise").disabled=false;
+ const item=persistedOverviewRuns.get(run);if(!item)return;
+ invalidateCatalogueContext();selectDynamicRun(run,item.incident_id);resetDynamicApproval();
+ $("enterprise-run-id").value=run;$("overview-status").textContent="Loading verified context…";
  loadContext(false,run);
 });
 
@@ -1135,7 +1144,7 @@ function clearE17Catalogue(message="No candidates loaded. Selection is not proof
  $("e17-catalog-choice").replaceChildren(option);$("e17-catalog-choice").disabled=true;$("e17-catalog-state").textContent=message;
 }
 $("e17-catalog-read").addEventListener("click",async()=>{
- clearE17Catalogue("Reading bounded persisted catalogue…");
+ $("e17-comparison").value="";resetE17("UNKNOWN / DENY — refreshing comparison catalogue");clearE17Catalogue("Reading bounded persisted catalogue…");
  const original=$("e17-original").value.trim(),generation=e17CatalogGeneration,button=$("e17-catalog-read");
  button.disabled=true;
  try{
