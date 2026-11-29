@@ -75,3 +75,5 @@ Le contrôle ne lance aucun service, ne modifie aucun fichier et compare les qua
 Critères (pas encore résultats) : 46 CI, 78 relations, 16 Runs et 64 Evidence distinctes, catalogue HTTP validé, publication et relecture après recréation des services, latence de publication/relecture par scénario, aucune action Worker. Archive `expanded-cmdb` avec `publish.json` et `readback.json`. Conserver les statuts NOT_RUN jusqu'à CI exacte; les valeurs du scénario sont modélisées, pas des mesures de panne ou de récupération.
 
 - [Recette DNS composant mesurée — 69ada0bf](runs/2026-11-29-69ada0bf-dns.md) : résultats positifs et négatifs, distincts des scénarios modélisés et des futures résolutions autonomes.
+
+- [Recette CMDB Enterprise V2 — résultats mesurés](runs/2026-11-29-69ada0bf-cmdb.md) et [CSV 16 scénarios](runs/2026-11-29-69ada0bf-cmdb-kpi.csv) : persistance et relecture réelle PASS, pas remédiation. Le SHA de checkout est le merge de test GitHub, documenté avec head/base. Cette campagne remplace le statut NOT_RUN V2 dans la matrice, sans effacer l'historique.
