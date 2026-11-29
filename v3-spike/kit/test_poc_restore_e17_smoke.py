@@ -6,7 +6,7 @@ import io
 import hashlib
 import json
 import unittest
-from poc_restore_e17_smoke import binding, bound_snapshot, safe_reason, PostE17Lifecycle, snapshot_difference, schema_parts, verify_migrated_ordinals, logical_projection
+from poc_restore_e17_smoke import binding, negative_binding, bound_snapshot, safe_reason, PostE17Lifecycle, snapshot_difference, schema_parts, verify_migrated_ordinals, logical_projection
 
 R1, R2, R3 = ('RUN-000000000000000' + x for x in '123')
 ACTION = {'classification': 'SYNTHETIC_LAB_ACTION_RECEIPT', 'status': 'SIMULATED'}
@@ -41,6 +41,38 @@ class PostE17RestoreTests(unittest.TestCase):
     def test_exact_receipts(self):
         self.assertEqual(self.expected()['runs'], [R1, R2, R3])
         self.assertEqual(self.expected()['evidence'], REFS)
+
+    def test_negative_episode_is_independent_and_not_recovered(self):
+        positive = self.expected()
+        report, worker, gamma = map(deepcopy, (self.report, self.worker, self.gamma))
+        r4, r5 = ('RUN-000000000000000' + x for x in '45')
+        action = dict(ACTION, receipt_id='ACT-' + 'd'*32)
+        digest = hashlib.sha256(json.dumps(action, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+        report.update(workflow_id=r4, action_receipt=action, action_receipt_sha256=digest,
+                      test_scenario='POST_ACTION_INDEPENDENT_LAB_DELAY',
+                      activity_executor='DEDICATED_CI_SDK_WORKER', post_action_disturbance=True)
+        report['verification'].update(original_run_id=r4, comparison_run_id=r5,
+            status='NOT_RECOVERED', action_receipt_sha256=digest,
+            measurements={'within_baseline_tolerance': False},
+            original_evidence=[{'evidence_id':'E3','payload_hash':'d'*64}],
+            comparison_evidence=[{'evidence_id':'E4','payload_hash':'e'*64}])
+        worker.update(run_id=r4, action_receipt=action, action_receipt_sha256=digest)
+        gamma.update(original_run_id=r4, comparison_run_id=r5,
+                     action_receipt_sha256=digest, verification='NOT_RECOVERED')
+        result = negative_binding(report, worker, gamma, self.boundary, positive)
+        self.assertEqual(result['runs'], sorted([R3,r4,r5]))
+        self.assertEqual(result['evidence'], {'E3':'d'*64,'E4':'e'*64})
+        for key,value in (('activity_executor','V3_PRODUCT_WORKER'),('post_action_disturbance',False)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                negative_binding(dict(report, **{key:value}),worker,gamma,self.boundary,positive)
+        with self.assertRaises(ValueError):
+            negative_binding(report,worker,dict(gamma,verification='RECOVERED'),self.boundary,positive)
+        with self.assertRaises(ValueError):
+            negative_binding(report,worker,gamma,self.boundary,dict(positive,runs=[R3,r4,R2]))
+        with self.assertRaises(ValueError):
+            negative_binding(report,worker,gamma,self.boundary,dict(positive,evidence={'E3':'d'*64}))
+        with self.assertRaises(ValueError):
+            negative_binding(report,worker,gamma,self.boundary,dict(positive,action_receipt_sha256=digest))
 
     def test_wrong_receipt_and_live_rejected(self):
         self.worker['action_receipt_sha256'] = '0' * 64
