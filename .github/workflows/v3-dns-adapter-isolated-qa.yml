@@ -14,6 +14,7 @@ on:
       - v3-spike/qa/test_dns_e29v2_prompt.py
       - v3-spike/qa/e29_dns_replay_benchmark.py
       - v3-spike/qa/test_e29_dns_replay_benchmark.py
+      - v3-spike/qa/test_e29_dns_source_pin.py
       - v3-spike/vertical/dual_model_advisory.py
       - v3-spike/qa/test_incident_adapter_contract.py
       - v3-spike/qa/dns_gate_diagnostics.py
@@ -102,3 +103,12 @@ jobs:
             | tee "$RUNNER_TEMP/e28-artifact-audit.json"
           PYTHONPATH=v3-spike/qa python -m unittest -v test_audit_e28_archive
           echo "Archive integrity checks do not qualify L4 runtime; inspect l4_ready=false and non_go_reasons."
+      - name: Validate pinned E29 diagnostic against the actual artifact
+        shell: bash
+        env:
+          AIOPS_E28_ARTIFACT_ZIP: ${{ runner.temp }}/v3-e28-46301848198.zip
+        run: |
+          set -euo pipefail
+          test -s "$AIOPS_E28_ARTIFACT_ZIP"
+          PYTHONPATH=v3-spike/qa python -m unittest -v test_e29_dns_source_pin
+          echo "Historical input identity only: no LLM inference or Worker."
