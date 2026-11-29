@@ -11,6 +11,16 @@ Ne PAS lire ce document comme une qualification L4 ou une restauration DNS.
 - Source JSON : `dns-model-review.json` dans le ZIP E28 (nom de classe `V3_DNS_REAL_MODEL_REVIEW`).
 - État historique E29_V1 : Analyste qwen2.5:0.5b-instruct ABSTAIN, Critique non appelé, 203 tokens déclarés, 2295.734ms ; 0 Worker, 0 restauration.
 
+**Verrou d'identité (lot QA du 29/11/2026)** : le CLI refuse désormais toute
+substitution de `dns-model-review.json` et compare son SHA-256 JSON canonique
+`867b7c7dfdb764ef3773aae11b9aba83b35e029b4c54955068907d0b7a9b153c`,
+ainsi que le `diagnostic_sha256`
+`71349548d6ae32421d9eba43a4eca83ff586ecb23b5ddda8fb87e7f4063c8a3e`,
+le Run `RUN-1E846874E60CF006` et l'incident
+`INC-CI-INGEST-c04f32df6fe8a70ab123284825104af8`.
+Ce contrôle prouve la concordance avec le jeu d'archive étudié, **pas** une
+signature cryptographique de provenance externe.
+
 ## Exécuter E29_V2 avec de vrais modèles en LAB borné
 
 Sur une machine LAB où **deux serveurs de modèles OpenAI-compatibles sont déjà disponibles**
@@ -39,10 +49,26 @@ Les modèles, tags, digests et leur provenance doivent être relevés dans le re
 
 ## Recette et KPI à fournir par B/D
 
-Rejouer au minimum un cas SERVFAIL positif et un cas insuffisant ou contradictoire,
-sans modifier les réponses des modèles. Les cas insuffisants peuvent court-circuiter
-l'appel LLM dans le diagnostic déterministe : **ne jamais comptabiliser un tel cas
-comme un refus généré par un modèle**.
+Ce script rejoue **exclusivement le cas historique SERVFAIL positif**, même si
+un vrai modèle peut répondre ABSTAIN ou CHALLENGE. Pour la matrice complète,
+B/D doivent exécuter **séparément** les scénarios avec preuves insuffisantes ou
+contradictoires en générant de nouveaux diagnostics qualifiés ; ne pas
+modifier le JSON historique pour contourner son empreinte. Les cas insuffisants
+peuvent court-circuiter l'appel LLM dans le diagnostic déterministe :
+**ne jamais comptabiliser un tel cas comme un refus généré par un modèle**.
+
+Recette reproductible du verrou source (test sans serveur de modèles) :
+
+```bash
+AIOPS_E28_ARTIFACT_ZIP=/chemin/artefact-e28.zip \\
+  PYTHONPATH=v3-spike/qa python -m unittest -v test_e29_dns_source_pin
+```
+
+En CI, ce test s'exécute dans le job `historical-e28-artifact` après téléchargement
+de l'archive GitHub Actions `15326293709`; une archive manquante doit produire
+un **échec**, jamais un `SKIP`. Localement, sur ce véritable ZIP, sept tests
+de verrou source ont réussi (49/49 tests combinés avec les autres suites
+historiques QA). Ces tests ne qualifient ni IA réelle E29_V2 ni Worker DNS.
 
 Consigner exact source SHA, diagnostic SHA, Evidence IDs/digests, rôle/modèle,
 prompt E29_V2, statut, verdict, compteurs de tokens provider, latence, retries,
