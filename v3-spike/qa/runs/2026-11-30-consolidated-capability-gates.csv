@@ -1,0 +1,11 @@
+scenario,observation,diagnosis,worker,independent_verify,learn,qualification,next_gate
+HTTP_LATENCY,historical_lab,historical_lab,historical_lab,historical_lab,partial,REQUALIFY,exact consolidated positive and negative journeys
+DNS_SERVFAIL,measured_lab,real_model_historical_replay,not_attested,component_only,candidate_only,PARTIAL,scoped worker and fresh probes
+DISK_CAPACITY,logical_quota_fixture,not_attested,not_attested,component_only,not_attested,PARTIAL,canonical ingestion and scoped worker
+DB_CONNECTION_SATURATION,sqlite_admission_fixture,not_attested,not_attested,component_only,not_attested,PARTIAL,real PostgreSQL bounded connection scenario
+CPU_SATURATION,not_attested,not_attested,not_attested,not_attested,not_attested,PLANNED,bounded load fixture
+ESXI_HOST_DOWN,not_attested,not_attested,not_attested,not_attested,not_attested,PLANNED,read-only telemetry and topology
+NOVA_COMPUTE_DOWN,not_attested,not_attested,not_attested,not_attested,not_attested,PLANNED,read-only telemetry and topology
+BGP_SESSION_DOWN,not_attested,not_attested,not_attested,not_attested,not_attested,PLANNED,isolated routing lab
+LB_POOL_DEGRADED,not_attested,not_attested,not_attested,not_attested,not_attested,PLANNED,isolated backend health lab
+FIREWALL_FLOW_DENIED,not_attested,not_attested,not_attested,not_attested,not_attested,PLANNED,isolated flow observation
