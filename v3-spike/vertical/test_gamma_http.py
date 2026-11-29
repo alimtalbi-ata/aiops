@@ -343,6 +343,15 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#e17-delta")).to_contain_text("-155.000 ms")
                         self.assertEqual(page.locator("#e17-bars [aria-hidden=true] > div").evaluate_all(
                             "(bars) => bars.map(b => b.style.width)"),["20%","100%","22.5%"])
+                        # A failed catalogue refresh must invalidate an old verified graph.
+                        page.unroute("**/api/v1/incident-catalog")
+                        page.route("**/api/v1/incident-catalog",lambda route:route.fulfill(status=503,body="unavailable"))
+                        page.locator("#e17-catalog-read").click()
+                        expect(page.locator("#e17-catalog-state")).to_contain_text("unavailable or invalid")
+                        expect(page.locator("#e17-chart")).to_be_hidden()
+                        expect(page.locator("#e17-proof")).to_have_text("")
+                        expect(page.locator("#e17-comparison")).to_have_value("")
+                        expect(page.locator("#e17-catalog-choice")).to_be_disabled()
                         page.locator("#e17-comparison").fill("RUN-"+"C"*16)
                         expect(page.locator("#e17-catalog-choice")).to_be_disabled()
                         expect(page.locator("#e17-chart")).to_be_hidden()
