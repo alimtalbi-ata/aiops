@@ -632,36 +632,80 @@ async def autonomous_submit(client,target,rid,proof,load_verified):
         status,submission=await asyncio.to_thread(post,"worker",815,start,args)
         require(status==200 and submission=={"classification":"V3_E17_AUTONOMOUS_WORKER_SUBMITTED",
              "run_id":rid,"workflow_id":rid,"executor":"temporal","production_authorized":False},"unverified submission")
-        handle=client.get_workflow_handle(rid)
-        result=await asyncio.wait_for(handle.result(),timeout=65)
-        history=await asyncio.wait_for(handle.fetch_history(),timeout=10)
-        def one(kind):
-            rows=[e for e in history.events if e.event_type==kind]
-            require(len(rows)==1,"unexpected Temporal cardinality")
-            return rows[0]
-        first=one(EventType.EVENT_TYPE_WORKFLOW_EXECUTION_STARTED)
-        scheduled=one(EventType.EVENT_TYPE_ACTIVITY_TASK_SCHEDULED)
-        active=one(EventType.EVENT_TYPE_ACTIVITY_TASK_STARTED)
-        done=one(EventType.EVENT_TYPE_ACTIVITY_TASK_COMPLETED)
-        final=one(EventType.EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED)
-        a=scheduled.activity_task_scheduled_event_attributes
-        z=done.activity_task_completed_event_attributes
-        require(first.workflow_execution_started_event_attributes.workflow_type.name==WORKFLOW
-            and a.activity_type.name==ACTIVITY and a.retry_policy.maximum_attempts==1
-            and active.activity_task_started_event_attributes.attempt==1
-            and z.scheduled_event_id==scheduled.event_id and z.started_event_id==active.event_id
-            and history.events[0]==first and history.events[-1]==final
-            and history.workflow_id==rid,"wrong autonomous Temporal history")
-        require(await client.data_converter.decode(a.input.payloads)==[args]
-            and await client.data_converter.decode(first.workflow_execution_started_event_attributes.input.payloads)==[args]
-            and await client.data_converter.decode(z.result.payloads)==[result]
-            and await client.data_converter.decode(final.workflow_execution_completed_event_attributes.result.payloads)==[result],
-            "autonomous history differs")
+        result,events=await autonomous_history(client,rid,args)
         status,_=await asyncio.to_thread(post,"worker",815,start,args)
         require(status==409,"duplicate workflow accepted")
         status,_=await asyncio.to_thread(post,"127.0.0.1",816,"/internal/e17/autonomous-reset",{"workflow_id":rid,**args},ACTIVITY_TOKEN)
         require(status==409,"duplicate target action accepted")
-        return result,len(history.events)
+        return result,events
+
+
+async def autonomous_history(client,rid,args):
+    from worker.v3_autonomous_contract import WORKFLOW,ACTIVITY,validate_admission
+    validate_admission(args)
+    handle=client.get_workflow_handle(rid)
+    result=await asyncio.wait_for(handle.result(),timeout=65)
+    history=await asyncio.wait_for(handle.fetch_history(),timeout=10)
+    def one(kind):
+        rows=[e for e in history.events if e.event_type==kind]
+        require(len(rows)==1,"unexpected Temporal cardinality")
+        return rows[0]
+    first=one(EventType.EVENT_TYPE_WORKFLOW_EXECUTION_STARTED)
+    scheduled=one(EventType.EVENT_TYPE_ACTIVITY_TASK_SCHEDULED)
+    active=one(EventType.EVENT_TYPE_ACTIVITY_TASK_STARTED)
+    done=one(EventType.EVENT_TYPE_ACTIVITY_TASK_COMPLETED)
+    final=one(EventType.EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED)
+    a=scheduled.activity_task_scheduled_event_attributes
+    z=done.activity_task_completed_event_attributes
+    require(first.workflow_execution_started_event_attributes.workflow_type.name==WORKFLOW
+        and a.activity_type.name==ACTIVITY and a.retry_policy.maximum_attempts==1
+        and active.activity_task_started_event_attributes.attempt==1
+        and z.scheduled_event_id==scheduled.event_id and z.started_event_id==active.event_id
+        and history.events[0]==first and history.events[-1]==final
+        and history.workflow_id==rid,"wrong autonomous Temporal history")
+    require(await client.data_converter.decode(a.input.payloads)==[args]
+        and await client.data_converter.decode(first.workflow_execution_started_event_attributes.input.payloads)==[args]
+        and await client.data_converter.decode(z.result.payloads)==[result]
+        and await client.data_converter.decode(final.workflow_execution_completed_event_attributes.result.payloads)==[result],
+        "autonomous history differs")
+    return result,len(history.events)
+
+
+async def autonomous_learn(envelope,audit):
+    from enterprise_clock import EnterpriseClock
+    from ai_invocation_ledger import InvocationLedger
+    from incident_preaction_review import readback
+    from autonomous_resolution_memory import remember,load
+    from recovery_verify import verify_recovery,digest
+    from lab_context import dynamic_context
+    from worker.v3_autonomous_contract import FIELDS
+    report,policy=envelope["report"],envelope["policy"]
+    rid=report["workflow_id"]
+    action=report["action_receipt"]
+    args={k:action[k] for k in FIELDS}
+    client=await Client.connect("temporal:7233")
+    persisted,events=await autonomous_history(client,rid,args)
+    require(events==report["history_events"] and persisted==action,"autonomous history changed")
+    isolated=audit/"autonomous"/"temporal-e17"
+    ledger=InvocationLedger(isolated)
+    review=readback(ledger,report["review"])
+    def context(run):
+        return dynamic_context(18110,TOKEN,run,18111,18112,"NODE-CI-ROOT",include_signals=True,multiasset=True)
+    def receipt_reader(identity):
+        require(identity==persisted["receipt_id"],"foreign receipt")
+        return persisted
+    v=report["verification"]
+    actual=verify_recovery(read_context=context,read_action_receipt=receipt_reader,
+        original_run_id=rid,comparison_run_id=v["comparison_run_id"],
+        scope=["NODE-CI-ROOT","NODE-CI-ENT-ASSET-PAR","NODE-CI-ENT-APP-PAY"],
+        original_refs=v["original_evidence"],comparison_refs=v["comparison_evidence"],
+        action_receipt_id=persisted["receipt_id"],action_receipt_sha256=digest(persisted),autonomous=True)
+    case=remember(ledger.clock,report,worker=persisted,verification=actual,policy=policy,review=review)
+    reopened=load(EnterpriseClock(isolated),case["case_id"])
+    require(reopened==case,"learned case did not persist")
+    return {"classification":"V3_AUTONOMOUS_LEARN_READBACK","result":"PASS",
+        "case":case,"case_sha256":digest(case),"worker_history_readback":True,
+        "verification_readback":True,"production_authorized":False,"operational_decision":"DENY"}
 
 
 async def linked_campaign(root,audit,*,browser=False):
@@ -780,7 +824,7 @@ if __name__=="__main__":
     with (root/"poc.env").open("x") as f: f.write("V3_LAB_TOKEN="+TOKEN+"\n")
     (root/"poc.env").chmod(0o600)
     audit=audit_root()
-    require(sys.argv[1:] in ([],["audit-recreated"],["guarded-campaign"],["linked-campaign"],["linked-browser-campaign"],["linked-audit-recreated"],["autonomous-campaign"]),"unsupported target mode")
+    require(sys.argv[1:] in ([],["audit-recreated"],["guarded-campaign"],["linked-campaign"],["linked-browser-campaign"],["linked-audit-recreated"],["autonomous-campaign"],["autonomous-learn"]),"unsupported target mode")
     with ExitStack() as stack:
         for port in PORTS: stack.enter_context(serve(("127.0.0.1",port),Relay))
         if sys.argv[1:] in (["linked-browser-campaign"],["autonomous-campaign"]):
@@ -795,6 +839,8 @@ if __name__=="__main__":
             report=asyncio.run(linked_campaign(root,audit,browser=sys.argv[1:]==["linked-browser-campaign"]))
         elif sys.argv[1:]==["linked-audit-recreated"]:
             report=asyncio.run(linked_audit_recreated(json.load(sys.stdin),audit))
+        elif sys.argv[1:]==["autonomous-learn"]:
+            report=asyncio.run(autonomous_learn(json.load(sys.stdin),audit))
         elif sys.argv[1:]==["autonomous-campaign"]:
             gate_root=audit/"autonomous"
             gate_root.mkdir(mode=0o700,exist_ok=False)

@@ -39,6 +39,7 @@ jobs:
       - run: PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s app/policy -p test_lab_admission_journal.py -v
       - run: PYTHONPATH=app python3 -m unittest discover -s app/policy -p test_lab_authority.py -v
       - run: PYTHONPATH=app python3 -m unittest discover -s app/policy -p test_lab_admission_audit.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_autonomous_resolution_memory.py -v
       - run: PYTHONPATH=app python3 -m unittest discover -s app/worker -p test_v3_autonomous_contract.py -v
       - run: python3 -m py_compile app/worker/v3_autonomous_activity.py v3-spike/kit/poc-e17-product-worker-smoke.py v3-spike/kit/poc-multiasset-observed.py
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_historical_rag_context.py -v
@@ -1444,6 +1445,8 @@ jobs:
           test "$old_policy" != "$("${auto[@]}" ps -q policy)"
           "${auto[@]}" exec -T policy python -m policy.lab_admission_audit < "$RUNNER_TEMP/e28/autonomous-campaign.json" > "$RUNNER_TEMP/e28/autonomous-policy-readback.json"
           python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["result"]=="PASS" and d["admission_count"]==1 and d["production_authorized"] is False' "$RUNNER_TEMP/e28/autonomous-policy-readback.json"
+          python3 -c 'import json,sys; print(json.dumps({"report":json.load(open(sys.argv[1])),"policy":json.load(open(sys.argv[2]))}))' "$RUNNER_TEMP/e28/autonomous-campaign.json" "$RUNNER_TEMP/e28/autonomous-policy-readback.json" | timeout --kill-after=10s 120s "${auto[@]}" run --rm --no-deps --use-aliases -T e17-target autonomous-learn > "$RUNNER_TEMP/e28/autonomous-learn.json"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["result"]=="PASS" and d["case"]["outcome"]=="RECOVERED" and d["case"]["observed_evidence"] is False and d["production_authorized"] is False' "$RUNNER_TEMP/e28/autonomous-learn.json"
       - name: Preserve experiment evidence including failures
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
