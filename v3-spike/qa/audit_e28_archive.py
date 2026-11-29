@@ -151,6 +151,13 @@ def audit(path, expected_sha=None):
                      and not ({e['workflow_id'] for e in episodes} &
                               {e['verification']['comparison_run_id'] for e in episodes}))
         checks['worker_receipt_verify_chain_integrity'] = chains_ok
+        metrics['worker_receipt_bindings'] = [
+            {'original_run_id': e['workflow_id'],
+             'comparison_run_id': e['verification']['comparison_run_id'],
+             'action_receipt_id': e['action_receipt']['receipt_id'],
+             'action_receipt_sha256': e['action_receipt_sha256'],
+             'verify_status': e['verification']['status']}
+            for e in episodes]
 
         # Positive workflow outcomes do NOT prove all business and AI links.
         # Do not promote self-reported booleans to independently qualified L4.
