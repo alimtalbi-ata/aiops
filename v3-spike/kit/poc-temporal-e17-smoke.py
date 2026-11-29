@@ -65,7 +65,15 @@ async def history_receipt(client,rid):
     return result,len(history.events)
 
 
-async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,gate_root=None,guarded=None,post_action_disturbance=False):
+async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,gate_root=None,guarded=None,post_action_disturbance=False,operator_post=None):
+    # Opt-in only for the existing disposable product campaign. No generic route.
+    if operator_post is not None and (not callable(operator_post) or product_submit is None
+            or guarded is not None or gate_root is None or os.getuid()!=1000
+            or os.environ.get("GITHUB_ACTIONS")!="true"
+            or root!=Path("/tmp/aiops-v3-e17-target-ci") or temporal!="temporal:7233"
+            or (core,twin,evidence,policy)!=(18110,18111,18112,18113)
+            or gate_root not in (Path("/audit/linked-campaign/episode-0"),Path("/audit/linked-campaign/episode-1"))):
+        raise ValueError("disposable linked product campaign required")
     # Separate negative experiment only; never use it to qualify collector rearm.
     if type(post_action_disturbance) is not bool:
         raise ValueError("invalid test mode")
@@ -170,11 +178,30 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                 policy_record = {"ingestion_policy_audit":
                     record_ingestion_policy(core,token,run,refs,context["evidence"])}
             action_scope=target.bind(gate,inc,rid,refs,read_context=read_context,policy_port=policy)
+            scoped=None
+            if operator_post is not None:
+                from e17_scoped_submission import ScopedSubmission
+                from e17_submission_journal import SubmissionJournal
+                from policy_demo import simulation_decision
+                def lookup(selected):
+                    if selected!=rid:
+                        raise ValueError("foreign episode")
+                    fresh=target._check_context(read_context,gate,inc,rid,refs)
+                    return {"run_id":rid,"incident_id":inc,"mode":"DEMO",
+                            "evidence":fresh,"lab_action":dict(action_scope)}
+                scoped=ScopedSubmission(gate,SubmissionJournal(gate.clock),lookup,
+                                        lambda count:simulation_decision(policy,count),operator_post)
             for approved in (False,True):
-                key=gate.request(inc,rid,refs,lab_action=action_scope)["request_id"]
-                decision=gate.decide(key,inc,rid,refs,approved,lab_action=action_scope)
+                if scoped is None:
+                    key=gate.request(inc,rid,refs,lab_action=action_scope)["request_id"]
+                    decision=gate.decide(key,inc,rid,refs,approved,lab_action=action_scope)
+                    replay=gate.decide(key,inc,rid,refs,True,lab_action=action_scope)
+                else:
+                    key=scoped.request(rid)["request_id"]
+                    decision=scoped.decide(rid,key,approved)
+                    replay=scoped.decide(rid,key,True)
                 assert decision["decision"]==("SIMULATE_ONLY" if approved else "DENY")
-                assert gate.decide(key,inc,rid,refs,True,lab_action=action_scope)["decision"]=="DENY"
+                assert replay["decision"]=="DENY"
                 if not approved:
                     try:
                         target.simulate(decision["receipt_id"],decision["receipt_sha256"],workflow_id=rid)
@@ -199,7 +226,10 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
 
             await asyncio.sleep(1.1)
             if product_submit is not None:
-                receipt=await product_submit(client,target,rid,approval)
+                if scoped is None:
+                    receipt=await product_submit(client,target,rid,approval)
+                else:
+                    receipt=await product_submit(client,target,rid,approval,scoped=scoped)
             else:
                 queue="aiops-v3-e17-lab-"+identity
                 async with Worker(client,task_queue=queue,workflows=[E17LabRecoveryWorkflow],
