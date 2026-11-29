@@ -59,3 +59,13 @@ La matrice contient 16 scénarios E10 modélisés dont la suite de test est vert
 | P1 | RESTORE-01 / SEC-01 | RTO/RPO mesurés, restauration et isolation, tests négatifs indépendants |
 
 Aucun objectif chiffré de SLA production n'est approuvé. Les cibles de capacité doivent être fixées puis mesurées avant qualification. Le cahier ne remplace pas le registre des défauts ni les artefacts d'origine.
+
+## Vérification automatique du cahier
+
+Télécharger l'archive CI d'origine puis exécuter depuis la racine du dépôt :
+
+```sh
+python3 v3-spike/qa/verify_campaign.py archive.zip v3-spike/qa/runs/2026-11-29-1c5bf3a8-kpi.csv --sha256 ca3b96ec3631579b7772825e63aa9d7b4c9046599ee097fa3a52882ce25471d3 --source-sha 1c5bf3a8a2d70c2d2c76a2c2eb36c7b8c8aae490
+```
+
+Le contrôle ne lance aucun service, ne modifie aucun fichier et compare les quatre épisodes, métriques, identités, états et reçus avec les JSON d'origine. Une incohérence provoque un code de sortie non nul. Il vérifie la cohérence documentaire, pas une nouvelle exécution ni l'acceptation QA indépendante. Le script ne télécharge pas d'archive et ne publie aucun secret.
