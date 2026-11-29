@@ -127,4 +127,63 @@ class LedgerTest(unittest.TestCase):
         with self.assertRaises(KeyError):self.ledger.read_decision(ident)
         self.assertEqual(self.ledger.read(ident)["receipt_sha256"],out["receipt_sha256"])
 
+    def _plan_target(self):
+        from historical_analyst_critic import assess
+        h=assess(self.history)["analyst"]["hypotheses"][0]
+        ref=h["dependency_evidence"][0]
+        return {"run_id":ref["run_id"],"incident_id":ref["incident_id"],"mode":"DEMO",
+                "evidence":[{"evidence_id":ref["evidence_id"],"payload_hash":ref["payload_hash"]}],
+                "lab_action":{"action":"RESET_LAB_HTTP_DELAY","resource":h["candidate"]["dependency_resource"],"target_id":"c"*32}}
+
+    def test_resolution_proposal_is_bound_and_never_authorizes(self):
+        from incident_resolution_plan import propose
+        from enterprise_context import digest
+        out,_,_=self.execute()
+        target=self._plan_target()
+        view=propose(self.ledger,out["review_id"],self.history,target)
+        plan=view["plan"]
+        self.assertEqual(plan["state"],"PROPOSED")
+        self.assertEqual(plan["lab_action"],target["lab_action"])
+        self.assertEqual(plan["run_id"],target["run_id"])
+        self.assertEqual(view["plan_sha256"],digest(plan))
+        self.assertEqual(plan["max_attempts"],1)
+        self.assertIs(plan["action_authorized"],False)
+        self.assertIs(plan["approval_required"],True)
+        self.assertEqual(plan["operational_decision"],"DENY")
+        self.assertEqual(propose(InvocationLedger(self.root.name),out["review_id"],self.history,target),view)
+
+    def test_resolution_proposal_abstention_and_wrong_target(self):
+        from incident_resolution_plan import propose
+        target=self._plan_target()
+        bad,_,_=self.execute(am=lambda p,r:change(p,r,evidence_ids=["invented"]))
+        no=propose(self.ledger,bad["review_id"],self.history,target)["plan"]
+        self.assertEqual(no["state"],"ESCALATE")
+        self.assertIsNone(no["lab_action"])
+        out,_,_=self.execute()
+        for changed in (dict(target,lab_action=dict(target["lab_action"],resource="NODE-CI-OTHER")),
+                        dict(target,evidence=[dict(target["evidence"][0],payload_hash="0"*64)]),
+                        dict(target,incident_id="INC-CI-INGEST-"+"d"*32)):
+            with self.subTest(changed=changed):
+                plan=propose(self.ledger,out["review_id"],self.history,changed)["plan"]
+                self.assertEqual(plan["state"],"ESCALATE")
+                self.assertIsNone(plan["lab_action"])
+                self.assertEqual(plan["max_attempts"],0)
+
+    def test_resolution_proposal_rejects_stale_review_and_context(self):
+        from incident_resolution_plan import propose
+        from datetime import datetime,timezone,timedelta
+        from enterprise_context import digest
+        target=self._plan_target()
+        out,_,_=self.execute()
+        with self.assertRaises(ValueError):
+            propose(self.ledger,out["review_id"],HistoricalAnalystCriticTest().history(dependent_at="2026-01-01T09:00:02Z"),target)
+        with self.assertRaises(ValueError):
+            propose(self.ledger,out["review_id"],self.history,dict(target,mode="LIVE"))
+        future=datetime.now(timezone.utc)+timedelta(seconds=301)
+        with patch("incident_resolution_plan.datetime") as mocked:
+            mocked.now.return_value=future
+            mocked.fromisoformat.side_effect=datetime.fromisoformat
+            with self.assertRaises(ValueError):
+                propose(self.ledger,out["review_id"],self.history,target)
+
 if __name__=="__main__":unittest.main()
