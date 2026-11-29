@@ -66,7 +66,9 @@ async def history_receipt(client,rid):
     return result,len(history.events)
 
 
-async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,gate_root=None,guarded=None,post_action_disturbance=False,operator_post=None,operator_browser=False):
+async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,gate_root=None,guarded=None,post_action_disturbance=False,operator_post=None,operator_browser=False,application_probe=False):
+    if type(application_probe) is not bool or (application_probe and not operator_browser):
+        raise ValueError('application probe requires linked browser campaign')
     if type(operator_browser) is not bool or (operator_browser and operator_post is None):
         raise ValueError('explicit linked browser campaign required')
     # Opt-in only for the existing disposable product campaign. No generic route.
@@ -183,6 +185,30 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                 from core_ingest import record_ingestion_policy
                 policy_record = {"ingestion_policy_audit":
                     record_ingestion_policy(core,token,run,refs,context["evidence"])}
+            probe_report={}
+            if application_probe:
+                from e17_application_probe import capture_payment, APPLICATION
+                from enterprise_context import Graph
+                from enterprise_historical_correlation import historical_preview
+                from historical_analyst_critic import assess
+                from lab_context import get
+                probe=capture_payment(target,rows,measure,now)
+                assert len(target.records)==15 and probe["observation"]["value"]>2*baseline["observation"]["value"]
+                app_run,app_refs=publish([probe])
+                app_id=app_run["run_id"]
+                assert app_id!=rid and app_run["incident_id"]!=inc and len(app_refs)==1
+                history=historical_preview([rid,app_id],240,Graph(get(twin,"/api/twin/graph")),read_context)
+                hypotheses=assess(history)["analyst"]["hypotheses"]
+                assert len(hypotheses)==1 and hypotheses[0]["temporal_order"]=="DEPENDENCY_OBSERVED_FIRST"
+                assert hypotheses[0]["candidate"]["dependency_resource"]==resource
+                assert hypotheses[0]["candidate"]["dependent_resource"]==APPLICATION
+                assert history["verified_evidence_count"]==len(refs)+len(app_refs) and not history["undated"]
+                probe_report={"application_probe":{"classification":"MEASURED_PAYMENT_FRONTEND_PRE_ACTION",
+                    "service_run_id":rid,"run_id":app_id,"incident_id":app_run["incident_id"],
+                    "evidence":app_refs,"measurement":probe["enterprise"]["measurement"],
+                    "median_ms":probe["observation"]["value"],"correlation_sha256":digest(history),
+                    "candidate_id":hypotheses[0]["hypothesis_id"],"causality_established":False,
+                    "production_authorized":False,"ai_invoked":False}}
             action_scope=target.bind(gate,inc,rid,refs,read_context=read_context,policy_port=policy)
             scoped=None
             if operator_post is not None:
@@ -312,7 +338,7 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                     target.delay=fixture["CONFIGS"][0][-1]
                 assert target.read_action_result(persisted["receipt_id"])==persisted
             recovery=metric("recovery",measure(target))
-            assert len(target.records)==15
+            assert len(target.records)==(20 if application_probe else 15)
             comparison,comparison_refs=publish(rows+[action,recovery])
             def read_receipt(receipt_id):
                 if receipt_id!=persisted["receipt_id"]:
@@ -348,9 +374,9 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
             return {"classification":"V3_TEMPORAL_E17_LAB_RUNTIME","result":"PASS",
                     "workflow_id":rid,"history_events":events,"activities_completed":1,
                     "action_receipt":persisted,"action_receipt_sha256":receipt_hash,
-                    "verification":result,"http_requests":15,
+                    "verification":result,"http_requests":len(target.records),
                     "core_business_stages_qualified":False,"production_authorized":False,
-                    **collector_result, **policy_record, **browser_result,
+                    **collector_result, **policy_record, **browser_result, **probe_report,
                     **({"test_scenario":"POST_ACTION_INDEPENDENT_LAB_DELAY",
                         "post_action_disturbance":True,"activity_executor":("V3_PRODUCT_WORKER" if product_submit is not None else "DEDICATED_CI_SDK_WORKER")}
                        if post_action_disturbance else {}),

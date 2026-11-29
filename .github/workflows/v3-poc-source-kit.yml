@@ -17,6 +17,7 @@ jobs:
       - run: python3 -m unittest discover -s v3-spike/kit -p test_gamma_relay_policy.py -v
       - run: python3 -m unittest discover -s v3-spike/kit -p test_rootless_preflight.py -v
       - run: python3 -m unittest discover -s v3-spike/kit -p test_pocctl.py -v
+      - run: python3 -m unittest discover -s v3-spike/kit -p test_e17_application_probe.py -v
       - run: python3 -m unittest discover -s v3-spike/kit -p 'test_poc_restore*.py' -v
       - run: python3 -m py_compile app/worker/v3_boundary.py app/worker/v3_boundary_workflow.py v3-spike/kit/poc-temporal-boundary-smoke.py v3-spike/kit/poc-temporal-ui-smoke.py
       - name: Validate Workbench JavaScript syntax before service tests
@@ -1332,7 +1333,7 @@ jobs:
           timeout 420s docker build --build-arg "BROWSER_BASE=$browser_base" -t aiops-v3-e17-browser-ci:local -f v3-spike/kit/Dockerfile.e17-browser-ci .
           docker image inspect --format '{{.Id}}' aiops-v3-e17-browser-ci:local > "$RUNNER_TEMP/e28/chromium-target-image.txt"
           timeout --kill-after=10s 600s "${compose[@]}" -f v3-spike/kit/compose.e17-browser-ci.yml run --rm --no-deps --use-aliases -T e17-target linked-browser-campaign > "$V3_ROOT/linked-worker-campaign.json"
-          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["classification"]=="V3_E17_LINKED_PRODUCT_CAMPAIGN" and d["result"]=="PASS" and d["distinct_runs"]==4 and d["production_authorized"] is False; assert [e["verification"]["status"] for e in d["episodes"]]==["RECOVERED","NOT_RECOVERED"] and all(e["activity_executor"]=="V3_PRODUCT_WORKER" and e["scoped_submission_verified"] is True and e["browser_triggered_worker"] is True and e["browser_verify_match"] is True and e["browser_command_count"]==3 and e["browser_capture_count"]==8 for e in d["episodes"])' "$V3_ROOT/linked-worker-campaign.json"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["classification"]=="V3_E17_LINKED_PRODUCT_CAMPAIGN" and d["result"]=="PASS" and d["application_probe_runs"]==1 and d["episodes"][0]["application_probe"]["ai_invoked"] is False and d["distinct_runs"]==4 and d["production_authorized"] is False; assert [e["verification"]["status"] for e in d["episodes"]]==["RECOVERED","NOT_RECOVERED"] and all(e["activity_executor"]=="V3_PRODUCT_WORKER" and e["scoped_submission_verified"] is True and e["browser_triggered_worker"] is True and e["browser_verify_match"] is True and e["browser_command_count"]==3 and e["browser_capture_count"]==8 for e in d["episodes"])' "$V3_ROOT/linked-worker-campaign.json"
           cp "$V3_ROOT/linked-worker-campaign.json" "$RUNNER_TEMP/e28/linked-worker-campaign.json"
       - name: Export only allowlisted live Chromium PNGs and manifests (including partial failures)
         if: always()

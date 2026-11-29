@@ -27,7 +27,7 @@ TOKEN=os.environ["AIOPS_INTERNAL_TOKEN"]
 ACTIVITY_TOKEN=os.environ["V3_E17_ACTIVITY_TOKEN"]
 PORTS={
     18110:("core",810,{"GET":r"/api/noc/(?:runs/RUN-[A-F0-9]{16}(?:/e17-receipt)?|incident-catalog)","POST":r"/api/(?:incidents|runs|runs/RUN-[A-F0-9]{16}/gates)"}),
-    18111:("twin",811,{"GET":r"/api/twin/(?:graph|impact/NODE-CI-ROOT)"}),
+    18111:("twin",811,{"GET":r"/api/twin/(?:graph|impact/(?:NODE-CI-ROOT|NODE-CI-ENT-APP-PAY))"}),
     18112:("evidence",812,{"GET":r"/api/evidence\?run_id=RUN-[A-F0-9]{16}&limit=20","POST":r"/api/evidence"}),
     18113:("policy",813,{"POST":r"/api/policy/check"}),
 }
@@ -559,7 +559,8 @@ async def linked_campaign(root,audit,*,browser=False):
         gate_root=control/("episode-%d"%index)
         gate_root.mkdir(mode=0o700,exist_ok=False)
         report=await execute(root,"temporal:7233",*PORTS,product_submit=submit,
-            gate_root=gate_root,post_action_disturbance=index==1,operator_post=post,operator_browser=browser)
+            gate_root=gate_root,post_action_disturbance=index==1,operator_post=post,operator_browser=browser,
+            application_probe=browser and index==0)
         if browser:
             require(report.get('browser_triggered_worker') is True and report.get('browser_verify_match') is True
                     and report.get('browser_command_count')==3 and report.get('browser_capture_count')==8,
@@ -602,8 +603,12 @@ async def linked_campaign(root,audit,*,browser=False):
             and len({ep["action_receipt_sha256"] for ep in reports})==2
             and len({ep["target_audit"]["target_id"] for ep in reports})==2,
             "linked episode identity reused")
+    if browser:
+        probe=reports[0]["application_probe"]
+        require(probe["run_id"] not in runs and probe["service_run_id"]==runs[0] and "application_probe" not in reports[1],
+                "invalid separate application probe")
     return {"classification":"V3_E17_LINKED_PRODUCT_CAMPAIGN","result":"PASS",
-            "episodes":reports,"distinct_runs":4,"production_authorized":False,
+            "episodes":reports,"distinct_runs":4,"application_probe_runs":1 if browser else 0,"production_authorized":False,
             "operational_decision":"DENY","collector_rearm_qualified":False,
             "core_business_stages_qualified":False,"ai_review_linked":False}
 
