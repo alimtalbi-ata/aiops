@@ -613,6 +613,57 @@ async def guarded_campaign(root,audit):
             "core_business_stages_qualified":False}
 
 
+async def autonomous_submit(client,target,rid,proof,load_verified):
+    from worker.v3_autonomous_contract import validate_admission,validate_result,WORKFLOW,ACTIVITY
+    issuer=os.environ["V3_LAB_POLICY_ISSUER_TOKEN"]
+    require(re.fullmatch(r"[a-f0-9]{64}",issuer) and issuer not in (TOKEN,ACTIVITY_TOKEN,
+        os.environ["V3_LAB_POLICY_CONSUMER_TOKEN"],os.environ["V3_LAB_POLICY_CONTEXT_TOKEN"]),"distinct issuer required")
+    with serve(("0.0.0.0",816),AutonomousReset,target=target,rid=rid,review_id=proof["review_id"],load_verified=load_verified):
+        issue="/internal/lab-autonomy/issue"
+        start="/api/v3/lab/e17/autonomous-start/"+rid
+        status,_=await asyncio.to_thread(post,"policy",813,issue,{"review_id":proof["review_id"]},"invalid")
+        require(status==401,"unauthenticated issuance accepted")
+        status,grant=await asyncio.to_thread(post,"policy",813,issue,{"review_id":proof["review_id"]},issuer)
+        require(status==200,"Policy did not issue admission")
+        args={**grant,"review_id":proof["review_id"],"plan_sha256":proof["plan_sha256"]}
+        validate_admission(args)
+        status,_=await asyncio.to_thread(post,"worker",815,start,args,"invalid")
+        require(status==401,"unauthenticated autonomous start accepted")
+        status,submission=await asyncio.to_thread(post,"worker",815,start,args)
+        require(status==200 and submission=={"classification":"V3_E17_AUTONOMOUS_WORKER_SUBMITTED",
+             "run_id":rid,"workflow_id":rid,"executor":"temporal","production_authorized":False},"unverified submission")
+        handle=client.get_workflow_handle(rid)
+        result=await asyncio.wait_for(handle.result(),timeout=65)
+        history=await asyncio.wait_for(handle.fetch_history(),timeout=10)
+        def one(kind):
+            rows=[e for e in history.events if e.event_type==kind]
+            require(len(rows)==1,"unexpected Temporal cardinality")
+            return rows[0]
+        first=one(EventType.EVENT_TYPE_WORKFLOW_EXECUTION_STARTED)
+        scheduled=one(EventType.EVENT_TYPE_ACTIVITY_TASK_SCHEDULED)
+        active=one(EventType.EVENT_TYPE_ACTIVITY_TASK_STARTED)
+        done=one(EventType.EVENT_TYPE_ACTIVITY_TASK_COMPLETED)
+        final=one(EventType.EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED)
+        a=scheduled.activity_task_scheduled_event_attributes
+        z=done.activity_task_completed_event_attributes
+        require(first.workflow_execution_started_event_attributes.workflow_type.name==WORKFLOW
+            and a.activity_type.name==ACTIVITY and a.retry_policy.maximum_attempts==1
+            and active.activity_task_started_event_attributes.attempt==1
+            and z.scheduled_event_id==scheduled.event_id and z.started_event_id==active.event_id
+            and history.events[0]==first and history.events[-1]==final
+            and history.workflow_id==rid,"wrong autonomous Temporal history")
+        require(await client.data_converter.decode(a.input.payloads)==[args]
+            and await client.data_converter.decode(first.workflow_execution_started_event_attributes.input.payloads)==[args]
+            and await client.data_converter.decode(z.result.payloads)==[result]
+            and await client.data_converter.decode(final.workflow_execution_completed_event_attributes.result.payloads)==[result],
+            "autonomous history differs")
+        status,_=await asyncio.to_thread(post,"worker",815,start,args)
+        require(status==409,"duplicate workflow accepted")
+        status,_=await asyncio.to_thread(post,"127.0.0.1",816,"/internal/e17/autonomous-reset",{"workflow_id":rid,**args},ACTIVITY_TOKEN)
+        require(status==409,"duplicate target action accepted")
+        return result,len(history.events)
+
+
 async def linked_campaign(root,audit,*,browser=False):
     """Two independent product Worker episodes for a common GAMMA/AI LAB.
     No collector rearm or new action authorization is qualified by this recipe.
@@ -729,10 +780,10 @@ if __name__=="__main__":
     with (root/"poc.env").open("x") as f: f.write("V3_LAB_TOKEN="+TOKEN+"\n")
     (root/"poc.env").chmod(0o600)
     audit=audit_root()
-    require(sys.argv[1:] in ([],["audit-recreated"],["guarded-campaign"],["linked-campaign"],["linked-browser-campaign"],["linked-audit-recreated"]),"unsupported target mode")
+    require(sys.argv[1:] in ([],["audit-recreated"],["guarded-campaign"],["linked-campaign"],["linked-browser-campaign"],["linked-audit-recreated"],["autonomous-campaign"]),"unsupported target mode")
     with ExitStack() as stack:
         for port in PORTS: stack.enter_context(serve(("127.0.0.1",port),Relay))
-        if sys.argv[1:]==["linked-browser-campaign"]:
+        if sys.argv[1:] in (["linked-browser-campaign"],["autonomous-campaign"]):
             for port in MODEL_PORTS: stack.enter_context(serve(("127.0.0.1",port),Relay))
         if sys.argv[1:]==["audit-recreated"]:
             report=asyncio.run(audit_recreated(json.load(sys.stdin),audit))
@@ -744,6 +795,10 @@ if __name__=="__main__":
             report=asyncio.run(linked_campaign(root,audit,browser=sys.argv[1:]==["linked-browser-campaign"]))
         elif sys.argv[1:]==["linked-audit-recreated"]:
             report=asyncio.run(linked_audit_recreated(json.load(sys.stdin),audit))
+        elif sys.argv[1:]==["autonomous-campaign"]:
+            gate_root=audit/"autonomous"
+            gate_root.mkdir(mode=0o700,exist_ok=False)
+            report=asyncio.run(execute(root,"temporal:7233",*PORTS,gate_root=gate_root,application_probe=True,autonomous_submit=autonomous_submit))
         else:
             require(not any(audit.iterdir()),"fresh audit volume required")
             report=asyncio.run(execute(root,"temporal:7233",*PORTS,product_submit=submit,gate_root=audit))

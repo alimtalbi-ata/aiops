@@ -66,8 +66,15 @@ async def history_receipt(client,rid):
     return result,len(history.events)
 
 
-async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,gate_root=None,guarded=None,post_action_disturbance=False,operator_post=None,operator_browser=False,application_probe=False):
-    if type(application_probe) is not bool or (application_probe and not operator_browser):
+async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,gate_root=None,guarded=None,post_action_disturbance=False,operator_post=None,operator_browser=False,application_probe=False,autonomous_submit=None):
+    if autonomous_submit is not None and (not callable(autonomous_submit) or not application_probe
+            or operator_browser or operator_post is not None or product_submit is not None or guarded is not None
+            or gate_root!=Path('/audit/autonomous') or os.getuid()!=1000
+            or os.environ.get('GITHUB_ACTIONS')!='true' or os.environ.get('AIOPS_LAB_AUTONOMY_PROFILE')!='E17_DISPOSABLE_LAB_V1'
+            or root!=Path('/tmp/aiops-v3-e17-target-ci') or temporal!='temporal:7233'
+            or (core,twin,evidence,policy)!=(18110,18111,18112,18113)):
+        raise ValueError('dedicated autonomous campaign required')
+    if type(application_probe) is not bool or (application_probe and not operator_browser and autonomous_submit is None):
         raise ValueError('application probe requires linked browser campaign')
     if type(operator_browser) is not bool or (operator_browser and operator_post is None):
         raise ValueError('explicit linked browser campaign required')
@@ -234,6 +241,44 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                 assert proof["action_authorized"] is False
                 probe_report["application_probe"].update(ai_invoked=True,model_metadata=models,pre_action_review=proof,
                     manual_hitl_test_independent_of_ai=True)
+            if autonomous_submit is not None:
+                from incident_preaction_review import revalidate_for_policy,readback
+                from worker.v3_autonomous_contract import validate_result,FIELDS
+                if proof["plan"]["state"]!="PROPOSED":
+                    return {"classification":"V3_E17_AUTONOMOUS_CAMPAIGN","result":"ESCALATED",
+                            "review":proof,"worker_submissions":0,"production_authorized":False}
+                def load_verified(review_id):
+                    if review_id!=proof["review_id"]:raise ValueError("foreign review")
+                    return revalidate_for_policy(ledger,review_id,fresh_history,fresh_target)
+                receipt,events=await autonomous_submit(client,target,rid,proof,load_verified)
+                validate_result(receipt,{"run_id":rid,"incident_id":inc,"mode":"DEMO",
+                    "scenario_id":"CI-INGEST","status":"CREATED"},{k:receipt[k] for k in FIELDS})
+                assert receipt==target.read_action_result(receipt["receipt_id"])
+                receipt_hash=digest(receipt)
+                await asyncio.sleep(1.1)
+                action=event("action","Temporal lab action receipt "+receipt_hash+"; original run "+rid)
+                await asyncio.sleep(1.1)
+                recovery=metric("recovery",measure(target))
+                assert len(target.records)==20
+                comparison,comparison_refs=publish(rows+[action,recovery])
+                def receipt_reader(receipt_id):
+                    if receipt_id!=receipt["receipt_id"]:raise ValueError("foreign receipt")
+                    return receipt
+                result=verify_recovery(read_context=read_context,read_action_receipt=receipt_reader,
+                    original_run_id=rid,comparison_run_id=comparison["run_id"],
+                    scope=[resource,asset,application],original_refs=refs,comparison_refs=comparison_refs,
+                    action_receipt_id=receipt["receipt_id"],action_receipt_sha256=receipt_hash,autonomous=True)
+                assert result["status"]=="RECOVERED"
+                from contextlib import closing
+                with closing(gate.clock.connect()) as db:
+                    assert db.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='hitl_decision_receipts'").fetchone()[0]==0
+                return {"classification":"V3_E17_AUTONOMOUS_CAMPAIGN","result":"PASS",
+                    "activity_executor":"V3_PRODUCT_WORKER","worker_submissions":1,"hitl_receipts":0,
+                    "workflow_id":rid,"history_events":events,"action_receipt":receipt,
+                    "action_receipt_sha256":receipt_hash,"verification":result,
+                    "review":proof,"review_readback":readback(InvocationLedger(isolated),proof),
+                    "application_probe":probe_report["application_probe"],"production_authorized":False,
+                    "operational_decision":"DENY","core_business_stages_qualified":False}
             scoped=None
             if operator_post is not None:
                 from e17_scoped_submission import ScopedSubmission

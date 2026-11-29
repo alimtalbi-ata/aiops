@@ -70,7 +70,7 @@ def _snapshot(read_context, run_id, refs, scope):
 
 def verify_recovery(*, read_context, read_action_receipt, original_run_id,
                     comparison_run_id, scope, original_refs, comparison_refs,
-                    action_receipt_id, action_receipt_sha256):
+                    action_receipt_id, action_receipt_sha256, autonomous=False):
     """Return measured outcome, never an action permission or causal verdict.
 
     Proposed C/B receipt contract: SYNTHETIC_LAB_ACTION_RECEIPT with status
@@ -107,9 +107,13 @@ def verify_recovery(*, read_context, read_action_receipt, original_run_id,
     refs = index_references(original_refs)
     context_hash = digest([before["incident_id"], original_run_id,
                            [refs[k] for k in sorted(refs)]])
+    if type(autonomous) is not bool:raise ValueError("invalid verification mode")
+    if autonomous:
+        from worker.v3_autonomous_contract import validate_result,FIELDS
+        validate_result(receipt,{**before,"scenario_id":"CI-INGEST"},{k:receipt[k] for k in FIELDS})
     if (digest(receipt) != action_receipt_sha256
         or receipt.get("receipt_id") != action_receipt_id
-        or receipt.get("classification") != "SYNTHETIC_LAB_ACTION_RECEIPT"
+        or receipt.get("classification") != ("SYNTHETIC_LAB_AUTONOMOUS_ACTION_RECEIPT" if autonomous else "SYNTHETIC_LAB_ACTION_RECEIPT")
         or receipt.get("status") != "SIMULATED"
         or receipt.get("executed_on_host") is not False
         or receipt.get("production_authorized") is not False
@@ -121,10 +125,10 @@ def verify_recovery(*, read_context, read_action_receipt, original_run_id,
         or action.get("action") != "RESET_LAB_HTTP_DELAY"
         or action.get("resource") != scope[0]
         or not re.fullmatch(r"[a-f0-9]{32}", action.get("target_id", ""))
-        or not re.fullmatch(r"HITL-[a-f0-9]{32}", binding.get("receipt_id", ""))
-        or not re.fullmatch(r"[a-f0-9]{64}", binding.get("receipt_sha256", ""))):
+        or (not autonomous and (not re.fullmatch(r"HITL-[a-f0-9]{32}", binding.get("receipt_id", ""))
+        or not re.fullmatch(r"[a-f0-9]{64}", binding.get("receipt_sha256", ""))))):
         raise ValueError("unverified action receipt")
-    completed = stamp(receipt["completed_at"])
+    completed = datetime.fromisoformat(receipt["completed_at"]).replace(tzinfo=None,microsecond=0) if autonomous else stamp(receipt["completed_at"])
     observations = []
     action_events = []
     for row in new.values():
