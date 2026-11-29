@@ -1355,7 +1355,7 @@ jobs:
           python3 -m zipfile -t "$bundle"
           python3 -m zipfile -e "$bundle" "$RUNNER_TEMP/e28/chromium-live"
           if [[ -f "$RUNNER_TEMP/e28/linked-worker-campaign.json" ]]; then
-            python3 -c 'import json,sys,pathlib; p=pathlib.Path(sys.argv[1]); assert all(json.loads((p/("episode-%d"%i)/"manifest.json").read_text())["result"]=="PASS" for i in range(2)); assert len(list(p.glob("episode-*/*.png")))==16' "$RUNNER_TEMP/e28/chromium-live"
+            python3 -c 'import json,sys,pathlib; p=pathlib.Path(sys.argv[1]); assert all(json.loads((p/("episode-%d"%i)/"manifest.json").read_text())["result"]=="PASS" for i in range(2)); assert len(list(p.glob("episode-*/*.png")))==16; assert all(json.loads((p/("episode-%d"%i)/"desktop/manifest.json").read_text())["result"]=="PASS" for i in range(2)); assert len(list(p.glob("episode-*/desktop/*.png")))==32' "$RUNNER_TEMP/e28/chromium-live"
           fi
       - run: python3 -m pip install playwright==1.51.0
       - run: python3 -m playwright install --with-deps chromium

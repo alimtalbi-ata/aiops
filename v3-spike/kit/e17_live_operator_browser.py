@@ -2,7 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import re
-from gamma_browser_evidence import BrowserEvidence
+from gamma_browser_evidence import BrowserEvidence, DesktopEvidence
 from e17_readback import canonical_verification
 
 
@@ -15,6 +15,7 @@ class LiveOperatorBrowser:
         self.origin,self.run_id,self.incident_id=origin,run_id,incident_id
         self.refs=refs
         self.captures=BrowserEvidence(evidence_dir,source_sha,'REAL_CHROMIUM_TO_PRODUCT_WORKER')
+        self.desktop=DesktopEvidence(Path(evidence_dir)/'desktop',source_sha,run_id)
         self.executor=ThreadPoolExecutor(max_workers=1)
         self.pw=self.browser=self.page=None
         self.posts=[]
@@ -26,7 +27,11 @@ class LiveOperatorBrowser:
             raise
 
     def _call(self, func, *args):
-        return self.executor.submit(func,*args).result(timeout=100)
+        return self.executor.submit(func,*args).result(timeout=180)
+
+    def _capture(self,page,stage,selector,*,run_id=None,verdict=None):
+        self.captures.capture(page,stage,selector,run_id=run_id,verdict=verdict)
+        self.desktop.capture(page,stage,selector,verdict=verdict)
 
     def _open(self):
         from playwright.sync_api import sync_playwright,expect
@@ -42,7 +47,7 @@ class LiveOperatorBrowser:
         p.goto(self.origin,wait_until='domcontentloaded')
         p.locator('#overview-persisted-refresh').click()
         expect(p.locator('#overview-persisted-status')).to_contain_text('persisted DEMO runs',timeout=30000)
-        self.captures.capture(p,'01-catalogue','#operator-overview')
+        self._capture(p,'01-catalogue','#operator-overview')
         p.locator('#overview-persisted').select_option(self.run_id)
         p.locator('#overview-persisted-open').click()
         expect(p.locator('#overview-identity')).to_contain_text(self.incident_id,timeout=30000)
@@ -51,13 +56,13 @@ class LiveOperatorBrowser:
             expect(p.locator('#overview-evidence')).to_contain_text(ref['evidence_id']+' · '+ref['payload_hash'])
         p.get_by_text('Evidence identifiers and SHA-256',exact=True).evaluate('(e)=>e.parentElement.open=true')
         expect(p.locator('#e17-op-request')).to_be_enabled(timeout=30000)
-        self.captures.capture(p,'02-context-evidence','#overview-content',run_id=self.run_id)
+        self._capture(p,'02-context-evidence','#overview-content',run_id=self.run_id)
         p.locator('#overview-timeline-open').click()
         expect(p.locator('#timeline-state')).to_contain_text(self.run_id,timeout=30000)
-        self.captures.capture(p,'03-timeline','#timeline-signals',run_id=self.run_id)
+        self._capture(p,'03-timeline','#timeline-signals',run_id=self.run_id)
         p.locator('#overview-policy-request').click()
         expect(p.locator('#overview-policy')).to_contain_text('SIMULATE',timeout=30000)
-        self.captures.capture(p,'04-policy','#overview-content',run_id=self.run_id)
+        self._capture(p,'04-policy','#overview-content',run_id=self.run_id)
         assert not self.posts, 'implicit operator mutation'
 
     def _command(self,action,selector,body,expected):
@@ -81,7 +86,7 @@ class LiveOperatorBrowser:
 
     def _request(self):
         data=self._command('request','#e17-op-request',{'run_id':self.run_id},'HUMAN_APPROVAL')
-        self.captures.capture(self.page,'05-hitl-request','#e17-operator-panel',run_id=self.run_id)
+        self._capture(self.page,'05-hitl-request','#e17-operator-panel',run_id=self.run_id)
         return data
 
     def decide(self,run_id,key,approved):
@@ -90,7 +95,7 @@ class LiveOperatorBrowser:
 
     def _decide(self,key):
         data=self._command('decide','#e17-op-approve',{'run_id':self.run_id,'request_id':key,'approved':True},'SIMULATE_ONLY')
-        self.captures.capture(self.page,'06-hitl-approved','#e17-operator-panel',run_id=self.run_id)
+        self._capture(self.page,'06-hitl-approved','#e17-operator-panel',run_id=self.run_id)
         assert len(self.posts)==2 and all('/submit' not in url for url,_ in self.posts)
         return data
 
@@ -105,7 +110,7 @@ class LiveOperatorBrowser:
         data=self._command('submit','#e17-op-submit',{'run_id':self.run_id,**approval},'SUBMITTED / DENY — Verify UNKNOWN')
         expect(self.page.locator('#e17-op-submit')).to_be_disabled()
         assert len(self.posts)==3 and [url.rsplit('/',1)[1] for url,_ in self.posts]==['request','decide','submit']
-        self.captures.capture(self.page,'07-worker-submitted','#e17-operator-panel',run_id=self.run_id,verdict='UNKNOWN')
+        self._capture(self.page,'07-worker-submitted','#e17-operator-panel',run_id=self.run_id,verdict='UNKNOWN')
         return data
 
     def verify(self,verification,receipt,receipt_hash):
@@ -128,7 +133,8 @@ class LiveOperatorBrowser:
         expect(p.locator('#e17-state')).to_have_text(verification['status']+' — server-verified synthetic lab measurements / DENY',timeout=30000)
         expect(p.locator('#e17-chart')).to_be_visible()
         assert not self.errors and len(self.posts)==3
-        self.captures.capture(p,'08-verify-audit','#e17-recovery',run_id=self.run_id,verdict=verification['status'])
+        self._capture(p,'08-verify-audit','#e17-recovery',run_id=self.run_id,verdict=verification['status'])
+        self.desktop.complete()
         self.captures.complete()
         return {'browser_triggered_worker':True,'browser_verify_match':True,'browser_command_count':3,
                 'browser_capture_count':len(self.captures.manifest['captures'])}
