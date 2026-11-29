@@ -117,12 +117,32 @@ async def main(a):
         read = page.locator("#e17-read")
 
         async def select_pair():
-            await original.fill(a.original)
-            await comparison.fill(a.comparison)
+            # Positive path uses catalogue controls, never typed Run IDs.
+            await page.locator("#overview-persisted-refresh").click()
+            await expect(page.locator("#overview-persisted-status")).to_contain_text("persisted DEMO runs")
+            await page.locator("#overview-persisted").select_option(a.original)
+            await page.locator("#overview-persisted-open").click()
+            await expect(page.locator("#overview-content")).to_be_visible(timeout=30000)
+            await expect(page.locator("#overview-identity")).to_contain_text(a.original)
+            await expect(page.locator("#overview-identity")).to_contain_text(
+                a.expected["worker"]["action_receipt"]["binding"]["incident_id"])
+            for e in a.expected["verification"]["original_evidence"]:
+                await expect(page.locator("#overview-evidence")).to_contain_text(e["evidence_id"])
+                await expect(page.locator("#overview-evidence")).to_contain_text(e["payload_hash"])
+            await page.locator("#overview-verify-open").click()
+            await expect(original).to_have_value(a.original)
+            await page.locator("#e17-catalog-read").click()
+            await expect(page.locator("#e17-catalog-state")).to_contain_text("distinct candidates")
+            assert a.original not in await page.locator("#e17-catalog-choice option").evaluate_all(
+                "(options) => options.map(o => o.value)")
+            await page.locator("#e17-catalog-choice").select_option(a.comparison)
+            await expect(comparison).to_have_value(a.comparison)
+            await unknown()
 
         async def unknown():
             await expect(state).to_contain_text("UNKNOWN / DENY")
             await expect(measures).to_be_hidden()
+            await expect(page.locator("#e17-chart")).to_be_hidden()
             await expect(proof).to_have_text("")
 
         async def verify_projection(d):
@@ -139,6 +159,7 @@ async def main(a):
             assert v["causality_established"] is False and m["causality_established"] is False
             await expect(state).to_have_text(a.status + " — server-verified synthetic lab measurements / DENY")
             await expect(measures).to_be_visible()
+            await expect(page.locator("#e17-chart")).to_be_visible()
             for field, key in (("baseline", "baseline_ms"), ("incident", "incident_ms"), ("after", "recovery_ms")):
                 value = m[key]
                 assert value > 0
@@ -153,6 +174,8 @@ async def main(a):
 
         try:
             await page.goto(ORIGIN, wait_until="domcontentloaded")
+            mutations = []
+            page.on("request", lambda req: mutations.append(req.method) if req.method != "GET" and req.url.startswith(ORIGIN + "/api/") else None)
             await select_pair()
             async with page.expect_response(lambda r: r.url == url, timeout=30000) as pending:
                 await read.click()
@@ -204,11 +227,13 @@ async def main(a):
             await page.locator("#clear").click()
             await unknown()
             assert not errors, errors
+            assert not mutations, "read-only catalogue/Verify path issued a mutation"
             report = {"classification": "PACKAGED_GAMMA_E17_READBACK", "result": "PASS", "original_run_id": a.original,
                       "comparison_run_id": a.comparison, "receipt_sha256": a.receipt_sha256, "status": a.status,
                       "projection_sha256": projection_digest(a.expected),
                       "measurements": v["measurements"], "late_response": "PASS", "duplicate_pair": "PASS", "reset": "PASS",
-                      "production_authorized": False, "limitations": "Readback only; independent workflow history and target effects must be qualified by B/C/D."}
+                      "production_authorized": False, "catalogue_selection": "PASS", "read_only_http": "PASS",
+                      "limitations": "Readback only; independent workflow history and target effects must be qualified by B/C/D."}
             (a.out / "e17-browser.json").write_text(json.dumps(report, sort_keys=True) + "\n")
             print(json.dumps(report, sort_keys=True))
         finally:

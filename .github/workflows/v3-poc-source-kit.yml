@@ -820,6 +820,12 @@ jobs:
           cat "$V3_ROOT/temporal-e17.json"
           "${compose[@]}" exec -T worker python -c "$(cat v3-spike/kit/poc-temporal-e17-worker-readback.py)" "$run" < "$V3_ROOT/temporal-e17.json" > "$V3_ROOT/temporal-e17-worker.json"
           cat "$V3_ROOT/temporal-e17-worker.json"
+          # Independent negative SDK episode; preserve product Worker and guarded rearm semantics.
+          "$V3_ROOT/temporal-e17-venv/bin/python" v3-spike/kit/poc-temporal-e17-smoke.py "$V3_ROOT" "$temporal_endpoint" not-recovered \
+            "$("${compose[@]}" port core 810)" "$("${compose[@]}" port twin 811)" \
+            "$("${compose[@]}" port evidence 812)" "$("${compose[@]}" port policy 813)" > "$V3_ROOT/temporal-e17-not-recovered.json"
+          "${compose[@]}" exec -T worker python -c "$(cat v3-spike/kit/poc-temporal-e17-worker-readback.py)" "$run" < "$V3_ROOT/temporal-e17-not-recovered.json" > "$V3_ROOT/temporal-e17-not-recovered-worker.json"
+          cat "$V3_ROOT/temporal-e17-not-recovered.json"
           # Target runs as nonroot in the isolated backend. The actual existing
           # Worker container, not the runner SDK, executes its scheduled activity.
           docker run --rm --network none --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --mount "type=volume,source=$V3_E17_AUDIT_VOLUME,target=/audit" --entrypoint python aiops-v3-e17-worker-ci:local -c 'import os; assert not os.listdir("/audit"); os.chmod("/audit",0o700); os.chown("/audit",1000,1000)'
@@ -856,6 +862,10 @@ jobs:
           "${compose[@]}" exec -T worker python -c "$(cat v3-spike/kit/poc-temporal-e17-worker-readback.py)" "$run" < "$V3_ROOT/temporal-e17.json" > "$V3_ROOT/temporal-e17-worker-replay.json"
           cmp "$V3_ROOT/temporal-e17-worker.json" "$V3_ROOT/temporal-e17-worker-replay.json"
           echo "Worker E17 authenticated receipt readback PASS"
+          "$V3_ROOT/temporal-e17-venv/bin/python" v3-spike/kit/poc-temporal-e17-smoke.py "$V3_ROOT" "$temporal_restarted" readback-not-recovered > "$V3_ROOT/temporal-e17-not-recovered-replay.json"
+          "${compose[@]}" exec -T worker python -c "$(cat v3-spike/kit/poc-temporal-e17-worker-readback.py)" "$run" < "$V3_ROOT/temporal-e17-not-recovered.json" > "$V3_ROOT/temporal-e17-not-recovered-worker-replay.json"
+          cmp "$V3_ROOT/temporal-e17-not-recovered-worker.json" "$V3_ROOT/temporal-e17-not-recovered-worker-replay.json"
+          echo "E17 measured NOT_RECOVERED history and authenticated receipt restart PASS"
           "${compose[@]}" exec -T worker python -c "$(cat v3-spike/kit/poc-temporal-e17-worker-readback.py)" "$run" < "$V3_ROOT/temporal-e17-product.json" > "$V3_ROOT/temporal-e17-product-worker-replay.json"
           cmp "$V3_ROOT/temporal-e17-product-worker.json" "$V3_ROOT/temporal-e17-product-worker-replay.json"
           echo "Actual Worker E17 activity persisted receipt after restart PASS"
@@ -907,6 +917,9 @@ jobs:
           "$V3_ROOT/e17-browser-venv/bin/python" -m playwright install --with-deps chromium
           "$V3_ROOT/e17-browser-venv/bin/python" v3-spike/kit/poc-e17-gamma-browser.py "$url" "$V3_ROOT" > "$V3_ROOT/temporal-e17-gamma-browser.json"
           cat "$V3_ROOT/temporal-e17-gamma-browser.json"
+          python3 v3-spike/kit/poc-e17-gamma-readback.py "$url" "$V3_ROOT" not-recovered > "$V3_ROOT/temporal-e17-not-recovered-gamma.json"
+          "$V3_ROOT/e17-browser-venv/bin/python" v3-spike/kit/poc-e17-gamma-browser.py "$url" "$V3_ROOT" not-recovered > "$V3_ROOT/temporal-e17-not-recovered-gamma-browser.json"
+          cat "$V3_ROOT/temporal-e17-not-recovered-gamma-browser.json"
           "$V3_ROOT/e17-browser-venv/bin/python" v3-spike/kit/poc-l4-measured-browser.py "$url" "$V3_ROOT" > "$V3_ROOT/l4-measured-browser.json"
           cat "$V3_ROOT/l4-measured-browser.json"
           test "$before" = "$(snapshot)"
@@ -1001,6 +1014,12 @@ jobs:
             ${{ env.V3_ROOT }}/temporal-e17-worker-replay.json
             ${{ env.V3_ROOT }}/temporal-e17-gamma.json
             ${{ env.V3_ROOT }}/temporal-e17-gamma-browser.json
+            ${{ env.V3_ROOT }}/temporal-e17-not-recovered.json
+            ${{ env.V3_ROOT }}/temporal-e17-not-recovered-replay.json
+            ${{ env.V3_ROOT }}/temporal-e17-not-recovered-worker.json
+            ${{ env.V3_ROOT }}/temporal-e17-not-recovered-worker-replay.json
+            ${{ env.V3_ROOT }}/temporal-e17-not-recovered-gamma.json
+            ${{ env.V3_ROOT }}/temporal-e17-not-recovered-gamma-browser.json
             ${{ env.V3_ROOT }}/multiasset-observed.json
             ${{ env.V3_ROOT }}/enterprise-smoke.json
             ${{ env.V3_ROOT }}/l4-measured-browser.json
@@ -1186,7 +1205,7 @@ jobs:
           fi
   e28-real-model:
     name: E28 actual Core Evidence LLM GAMMA experiment
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'v3-spike/full-ai-gamma-qualification-d-20261126' || github.event.pull_request.head.ref == 'v3-spike/prep-837-e28-convergence-20261128' || github.event.pull_request.head.ref == 'v3-spike/qa-l4-business-e28-20261128' || github.event.pull_request.head.ref == 'v3-spike/qa-l4-gamma-measured-browser-20261128' || github.event.pull_request.head.ref == 'v3-spike/prep-l4-verified-synthetic-changes-20261128' || github.event.pull_request.head.ref == 'v3-spike/gamma-catalog-overview-convergence-20261129')
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'v3-spike/full-ai-gamma-qualification-d-20261126' || github.event.pull_request.head.ref == 'v3-spike/prep-837-e28-convergence-20261128' || github.event.pull_request.head.ref == 'v3-spike/qa-l4-business-e28-20261128' || github.event.pull_request.head.ref == 'v3-spike/qa-l4-gamma-measured-browser-20261128' || github.event.pull_request.head.ref == 'v3-spike/prep-l4-verified-synthetic-changes-20261128' || github.event.pull_request.head.ref == 'v3-spike/gamma-catalog-overview-convergence-20261129' || github.event.pull_request.head.ref == 'v3-spike/prep-gamma-catalog-fix-20261129')
     permissions:
       contents: read
     concurrency:
@@ -1256,6 +1275,37 @@ jobs:
           test ! -e "$V3_ROOT/poc.env"
           test ! -e "$V3_ROOT/data"
           bash v3-spike/kit/poc-start.sh
+      - name: Execute both measured verdicts with the actual Worker in E28 LAB
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$V3_ROOT" = /tmp/aiops-v3-e28-ci
+          test "$(git rev-parse HEAD)" = "$E28_SOURCE_SHA"
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
+          export V3_E17_ACTIVITY_TOKEN="$(openssl rand -hex 32)"
+          echo "::add-mask::$V3_E17_ACTIVITY_TOKEN"
+          echo "V3_E17_ACTIVITY_TOKEN=$V3_E17_ACTIVITY_TOKEN" >> "$GITHUB_ENV"
+          export V3_E17_AUDIT_VOLUME="${project}-linked-audit"
+          echo "V3_E17_AUDIT_VOLUME=$V3_E17_AUDIT_VOLUME" >> "$GITHUB_ENV"
+          if docker volume inspect "$V3_E17_AUDIT_VOLUME" >/dev/null 2>&1; then exit 1; fi
+          docker volume create "$V3_E17_AUDIT_VOLUME" >/dev/null
+          compose=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml --profile orchestration -f v3-spike/kit/compose.e17-product-ci.yml)
+          core_before=$("${compose[@]}" ps -q core)
+          evidence_before=$("${compose[@]}" ps -q evidence)
+          test -n "$core_before" && test -n "$evidence_before"
+          "${compose[@]}" up --no-deps --no-recreate --wait --wait-timeout 300 temporal-postgres
+          "${compose[@]}" up --no-deps --no-recreate --wait --wait-timeout 300 temporal
+          "${compose[@]}" build worker
+          "${compose[@]}" up --no-deps --no-recreate --wait --wait-timeout 300 worker
+          test "$core_before" = "$("${compose[@]}" ps -q core)"
+          test "$evidence_before" = "$("${compose[@]}" ps -q evidence)"
+          docker run --rm --network none --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --mount "type=volume,source=$V3_E17_AUDIT_VOLUME,target=/audit" --entrypoint python aiops-v3-e17-worker-ci:local -c 'import os; assert not os.listdir("/audit"); os.chmod("/audit",0o700); os.chown("/audit",1000,1000)'
+          timeout --kill-after=10s 240s "${compose[@]}" run --rm --no-deps --use-aliases -T e17-target linked-campaign > "$V3_ROOT/linked-worker-campaign.json"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["classification"]=="V3_E17_LINKED_PRODUCT_CAMPAIGN" and d["result"]=="PASS" and d["distinct_runs"]==4 and d["production_authorized"] is False; assert [e["verification"]["status"] for e in d["episodes"]]==["RECOVERED","NOT_RECOVERED"] and all(e["activity_executor"]=="V3_PRODUCT_WORKER" for e in d["episodes"])' "$V3_ROOT/linked-worker-campaign.json"
+          cp "$V3_ROOT/linked-worker-campaign.json" "$RUNNER_TEMP/e28/linked-worker-campaign.json"
       - run: python3 -m pip install playwright==1.51.0
       - run: python3 -m playwright install --with-deps chromium
       - name: Actual model experiment with bounded process deadline
@@ -1264,7 +1314,36 @@ jobs:
           a=$(docker port v3-e28-a 11434/tcp)
           c=$(docker port v3-e28-c 11434/tcp)
           [[ "$a" =~ ^127\.0\.0\.1:[0-9]+$ && "$c" =~ ^127\.0\.0\.1:[0-9]+$ ]]
-          timeout --kill-after=10s 760s python3 v3-spike/vertical/poc_real_gamma_ai.py --analyst-port "${a##*:}" --critic-port "${c##*:}" --report "$RUNNER_TEMP/e28/experiment.json"
+          timeout --kill-after=10s 760s python3 v3-spike/vertical/poc_real_gamma_ai.py --analyst-port "${a##*:}" --critic-port "${c##*:}" --report "$RUNNER_TEMP/e28/experiment.json" --worker-campaign "$V3_ROOT/linked-worker-campaign.json"
+      - name: Restart linked orchestration and verify both persisted HITL audits
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$V3_ROOT" = /tmp/aiops-v3-e28-ci
+          test "$(git rev-parse HEAD)" = "$E28_SOURCE_SHA"
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
+          test "$V3_E17_AUDIT_VOLUME" = "${project}-linked-audit"
+          compose=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml --profile orchestration -f v3-spike/kit/compose.e17-product-ci.yml)
+          identities() {
+            local service
+            for service in core twin evidence policy postgres temporal-postgres temporal worker; do
+              local id
+              id=$("${compose[@]}" ps --all -q "$service")
+              [[ "$id" =~ ^[a-f0-9]{12,64}$ ]]
+              printf '%s %s\n' "$service" "$id"
+            done
+          }
+          before=$(identities)
+          "${compose[@]}" stop worker temporal
+          "${compose[@]}" up --no-deps --no-recreate --no-build --pull never --wait --wait-timeout 300 temporal
+          "${compose[@]}" up --no-deps --no-recreate --no-build --pull never --wait --wait-timeout 300 worker
+          test "$before" = "$(identities)"
+          timeout --kill-after=10s 240s "${compose[@]}" run --rm --no-deps --use-aliases -T e17-target linked-audit-recreated < "$V3_ROOT/linked-worker-campaign.json" > "$RUNNER_TEMP/e28/linked-audit-restart.json"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["classification"]=="V3_E17_LINKED_PRODUCT_AUDIT_RESTART" and d["result"]=="PASS" and d["production_authorized"] is False; assert [e["verification"] for e in d["episodes"]]==["RECOVERED","NOT_RECOVERED"] and all(e["old_approval_rejected"] and e["reservation_replay_blocked"] for e in d["episodes"])' "$RUNNER_TEMP/e28/linked-audit-restart.json"
+          cat "$RUNNER_TEMP/e28/linked-audit-restart.json"
       - name: Preserve experiment evidence including failures
         if: always()
         uses: actions/upload-artifact@v4
@@ -1280,6 +1359,11 @@ jobs:
             docker rm -f v3-e28-a v3-e28-c || true
             if [[ "$V3_ROOT" = /tmp/aiops-v3-e28-ci && -f "$V3_ROOT/poc.env" ]]; then
               project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
-              docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml down || true
+              if [[ -n "${V3_E17_ACTIVITY_TOKEN:-}" && "${V3_E17_AUDIT_VOLUME:-}" = "${project}-linked-audit" ]]; then
+                docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml --profile orchestration -f v3-spike/kit/compose.e17-product-ci.yml down || true
+                docker volume rm "$V3_E17_AUDIT_VOLUME" || true
+              else
+                docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml down || true
+              fi
             fi
           fi

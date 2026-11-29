@@ -52,6 +52,25 @@ def project_recovery(*,read_context,read_receipt,original_run_id,comparison_run_
             "tenant_acl_qualified":False,"core_business_stages_qualified":False}
 
 
+def canonical_verification(value):
+    """Compare independent Verify receipts; only Evidence array order is irrelevant."""
+    from copy import deepcopy
+    import json
+    result=deepcopy(value)
+    for key in ("original_evidence","comparison_evidence"):
+        refs=result[key]
+        if (not isinstance(refs,list) or not 1<=len(refs)<=20
+                or not all(isinstance(e,dict) and set(e)=={"evidence_id","payload_hash"}
+                           and isinstance(e["evidence_id"],str)
+                           and re.fullmatch(r"[A-Za-z0-9_.-]{1,128}",e["evidence_id"])
+                           and isinstance(e["payload_hash"],str)
+                           and re.fullmatch(r"[a-f0-9]{64}",e["payload_hash"]) for e in refs)
+                or len({e["evidence_id"] for e in refs})!=len(refs)):
+            raise ValueError("invalid Verify Evidence references")
+        result[key]=sorted(refs,key=lambda e:e["evidence_id"])
+    return json.dumps(result,sort_keys=True,separators=(",",":"),allow_nan=False)
+
+
 def dynamic_recovery(core_port,token,twin_port,evidence_port,node,original,comparison):
     def context(rid):
         return dynamic_context(core_port,token,rid,twin_port,evidence_port,node,

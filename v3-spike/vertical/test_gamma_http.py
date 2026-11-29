@@ -3,6 +3,43 @@ import unittest
 from unittest.mock import patch
 from http_demo import server
 
+class VerifyReceiptComparisonTests(unittest.TestCase):
+    def test_only_evidence_order_is_ignored(self):
+        from copy import deepcopy
+        from e17_readback import canonical_verification
+        refs=[{"evidence_id":"EVD-"+"A"*16,"payload_hash":"a"*64},
+              {"evidence_id":"EVD-"+"B"*16,"payload_hash":"b"*64}]
+        report={"original_evidence":deepcopy(refs),
+                "comparison_evidence":[{"evidence_id":"EVD-"+"C"*16,"payload_hash":"c"*64},
+                                       {"evidence_id":"EVD-"+"D"*16,"payload_hash":"d"*64}],
+                "status":"RECOVERED","production_authorized":False,
+                "measurements":{"recovery_ms":10.5,"within_baseline_tolerance":True},
+                "action_receipt_sha256":"e"*64}
+        permuted=deepcopy(report)
+        for key in ("original_evidence","comparison_evidence"):
+            permuted[key].reverse()
+        self.assertEqual(canonical_verification(report),canonical_verification(permuted))
+        self.assertNotEqual(report,permuted)
+        for path,value in ((("status",),"NOT_RECOVERED"),
+                           (("production_authorized",),0),
+                           (("measurements","recovery_ms"),10.6),
+                           (("measurements","within_baseline_tolerance"),1),
+                           (("action_receipt_sha256",),"f"*64),
+                           (("original_evidence",0,"payload_hash"),"f"*64),
+                           (("comparison_evidence",0,"evidence_id"),"EVD-"+"E"*16)):
+            changed=deepcopy(report)
+            parent=changed
+            for key in path[:-1]:
+                parent=parent[key]
+            parent[path[-1]]=value
+            with self.subTest(path=path):
+                self.assertNotEqual(canonical_verification(report),canonical_verification(changed))
+        for bad in ([],[refs[0],refs[0]],[dict(refs[0],extra=True)],
+                    [dict(refs[0],payload_hash="invalid")]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                canonical_verification(dict(report,original_evidence=bad))
+
+
 class GammaHttpTests(unittest.TestCase):
     def test_walkthrough_keyboard_focus(self):
         from playwright.sync_api import sync_playwright, expect
@@ -343,6 +380,15 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#e17-delta")).to_contain_text("-155.000 ms")
                         self.assertEqual(page.locator("#e17-bars [aria-hidden=true] > div").evaluate_all(
                             "(bars) => bars.map(b => b.style.width)"),["20%","100%","22.5%"])
+                        # A failed catalogue refresh must invalidate an old verified graph.
+                        page.unroute("**/api/v1/incident-catalog")
+                        page.route("**/api/v1/incident-catalog",lambda route:route.fulfill(status=503,body="unavailable"))
+                        page.locator("#e17-catalog-read").click()
+                        expect(page.locator("#e17-catalog-state")).to_contain_text("unavailable or invalid")
+                        expect(page.locator("#e17-chart")).to_be_hidden()
+                        expect(page.locator("#e17-proof")).to_have_text("")
+                        expect(page.locator("#e17-comparison")).to_have_value("")
+                        expect(page.locator("#e17-catalog-choice")).to_be_disabled()
                         page.locator("#e17-comparison").fill("RUN-"+"C"*16)
                         expect(page.locator("#e17-catalog-choice")).to_be_disabled()
                         expect(page.locator("#e17-chart")).to_be_hidden()
@@ -389,6 +435,97 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#inventory-graph-state")).to_contain_text("invalid or unavailable inventory")
                         expect(page.locator("#inventory-graph")).to_have_text("")
                         expect(page.locator("#inventory-impact")).to_be_disabled()
+                    finally:
+                        browser.close()
+            finally:
+                http.shutdown()
+                worker.join(5)
+
+    def test_persisted_catalog_invalidates_stale_context_and_checks_incident(self):
+        from playwright.sync_api import sync_playwright, expect
+        from copilot_context import answer
+        a,b="RUN-"+"A"*16,"RUN-"+"B"*16
+        ia,ib="INC-CI-INGEST-"+"a"*32,"INC-CI-INGEST-"+"b"*32
+        fence={"production_authorized":False,"operational_decision":"DENY"}
+        catalog={**fence,"classification":"SYNTHETIC_GAMMA_INCIDENT_CATALOG",
+                 "tenant_acl_qualified":False,"bounded":True,"limit":50,"truncated":False,
+                 "items":[{"run_id":rid,"incident_id":iid,"mode":"DEMO","status":"CREATED",
+                           "severity":"P2","created_at":"2026-01-01T10:00:00Z"}
+                          for rid,iid in ((a,ia),(b,ib))]}
+        def context(rid,iid):
+            core={"classification":"SYNTHETIC_CANONICAL_RUN","production_authorized":False,
+                  "tenant_acl_qualified":False,"policy":"DENY","rca":"UNKNOWN",
+                  "run":{"run_id":rid,"incident_id":iid,"mode":"DEMO","status":"CREATED"}}
+            details={"classification":"SYNTHETIC_LAB_CONTEXT","run_id":rid,"production_authorized":False,
+                     "tenant_acl_qualified":False,"policy":"DENY","rca":"UNKNOWN",
+                     "affected":[{"node_id":"NODE-CI-ROOT","depth":0}],
+                     "evidence":[{"evidence_id":"E1","payload_hash":"a"*64},
+                                 {"evidence_id":"E2","payload_hash":"b"*64}]}
+            return {"core":core,"context":details,"copilot":answer(core,details),
+                    "binding":"VERIFIED_DYNAMIC_LAB_NODE","production_authorized":False}
+        payload_a,payload_b=context(a,ia),context(b,ib)
+        mismatch=context(b,ia)
+        unavailable=[False]
+        bad_identity=[False]
+        with server() as http:
+            worker=threading.Thread(target=http.serve_forever,daemon=True)
+            worker.start()
+            try:
+                with sync_playwright() as pw:
+                    browser=pw.chromium.launch(headless=True)
+                    try:
+                        page=browser.new_page(viewport={"width":390,"height":800})
+                        def catalog_route(route):
+                            if unavailable[0]:
+                                route.fulfill(status=503,body="unavailable")
+                            else:
+                                route.fulfill(json=catalog)
+                        page.route("**/api/v1/incident-catalog",catalog_route)
+                        page.route("**/api/v1/incident-context/dynamic?*",
+                                   lambda route:route.fulfill(json=mismatch if bad_identity[0] else payload_b))
+                        page.goto("http://127.0.0.1:%d/" % http.server_port)
+                        page.locator("#overview-persisted-refresh").click()
+                        expect(page.locator("#overview-persisted-status")).to_contain_text("2 persisted DEMO runs")
+                        page.evaluate("""rid => {
+                            const fetchOriginal=window.fetch.bind(window);
+                            window.fetch=(url,options)=>{
+                                if(typeof url==="string"&&url.includes("/incident-context/dynamic?run_id="+rid))
+                                    return new Promise(resolve=>{window.__releaseCatalogueContext=resolve;});
+                                return fetchOriginal(url,options);
+                            };
+                        }""",a)
+                        page.locator("#overview-persisted").select_option(a)
+                        page.locator("#overview-persisted-open").click()
+                        expect(page.locator("#dynamic-hitl-request")).to_be_disabled()
+                        self.assertTrue(page.evaluate("typeof window.__releaseCatalogueContext === 'function'"))
+                        page.locator("#overview-persisted").select_option(b)
+                        expect(page.locator("#overview-content")).to_be_hidden()
+                        expect(page.locator("#dynamic-hitl-request")).to_be_disabled()
+                        page.locator("#overview-persisted-open").click()
+                        expect(page.locator("#overview-identity")).to_contain_text(ib)
+                        expect(page.locator("#dynamic-hitl-request")).to_be_enabled()
+                        page.evaluate("""async payload=>{
+                            window.__releaseCatalogueContext({ok:true,json:async()=>payload});
+                            await Promise.resolve();
+                            await Promise.resolve();
+                        }""",payload_a)
+                        expect(page.locator("#overview-identity")).to_contain_text(ib)
+                        expect(page.locator("#context-result")).not_to_contain_text(ia)
+                        unavailable[0]=True
+                        page.locator("#overview-persisted-refresh").click()
+                        expect(page.locator("#overview-persisted-status")).to_contain_text("unavailable or unverified")
+                        expect(page.locator("#overview-content")).to_be_hidden()
+                        expect(page.locator("#overview-identity")).to_have_text("")
+                        expect(page.locator("#dynamic-hitl-request")).to_be_disabled()
+                        unavailable[0]=False
+                        bad_identity[0]=True
+                        page.locator("#overview-persisted-refresh").click()
+                        expect(page.locator("#overview-persisted-status")).to_contain_text("2 persisted DEMO runs")
+                        page.locator("#overview-persisted").select_option(b)
+                        page.locator("#overview-persisted-open").click()
+                        expect(page.locator("#context-result")).to_contain_text("unavailable or unverified")
+                        expect(page.locator("#overview-content")).to_be_hidden()
+                        expect(page.locator("#dynamic-hitl-request")).to_be_disabled()
                     finally:
                         browser.close()
             finally:

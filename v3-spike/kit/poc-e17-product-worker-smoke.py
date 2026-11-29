@@ -539,6 +539,93 @@ async def guarded_campaign(root,audit):
             "core_business_stages_qualified":False}
 
 
+async def linked_campaign(root,audit):
+    """Two independent product Worker episodes for a common GAMMA/AI LAB.
+    No collector rearm or new action authorization is qualified by this recipe.
+    """
+    from enterprise_clock import EnterpriseClock
+    from hitl_demo import DurableApprovalGate
+    from e17_readback import dynamic_recovery, canonical_verification
+    control=audit/"linked-campaign"
+    control.mkdir(mode=0o700,exist_ok=False)
+    reports=[]
+    for index,status in enumerate(("RECOVERED","NOT_RECOVERED")):
+        gate_root=control/("episode-%d"%index)
+        gate_root.mkdir(mode=0o700,exist_ok=False)
+        report=await execute(root,"temporal:7233",*PORTS,product_submit=submit,
+            gate_root=gate_root,post_action_disturbance=index==1)
+        require(report["activity_executor"]=="V3_PRODUCT_WORKER"
+                and report["verification"]["status"]==status
+                and report["production_authorized"] is False,"unexpected linked verdict")
+        gate=DurableApprovalGate(EnterpriseClock(gate_root/"temporal-e17"))
+        report["target_audit"]=gate_snapshot(gate,report["action_receipt"])
+        view=dynamic_recovery(18110,TOKEN,18111,18112,"NODE-CI-ROOT",
+                              report["workflow_id"],report["verification"]["comparison_run_id"])
+        actual=json.loads(canonical_verification(view["verification"]))
+        expected=json.loads(canonical_verification(report["verification"]))
+        # Diagnostics contain only fixed field labels; never actual receipt values.
+        if canonical_verification(actual)!=canonical_verification(expected):
+            allowed=("classification","status","original_run_id","comparison_run_id",
+                     "action_receipt_id","action_receipt_sha256","original_evidence",
+                     "comparison_evidence","recovery_observed_at","measurements",
+                     "causality_established","operational_decision","production_authorized")
+            fields=[key for key in allowed if json.dumps(actual.get(key),sort_keys=True)
+                    !=json.dumps(expected.get(key),sort_keys=True) or (key in actual)!=(key in expected)]
+            require(False,"independent product Verify changed fields="+",".join(fields)
+                    +" unknown_fields="+str(bool((set(actual)|set(expected))-set(allowed))))
+        require(view["worker"]["action_receipt"]==report["action_receipt"],
+                "independent Worker receipt changed")
+        require(view["worker"]["action_receipt_sha256"]==report["action_receipt_sha256"],
+                "independent Worker receipt digest changed")
+        reports.append(report)
+    runs=[r for ep in reports for r in (ep["workflow_id"],ep["verification"]["comparison_run_id"])]
+    refs=[e["evidence_id"] for ep in reports for key in ("original_evidence","comparison_evidence")
+          for e in ep["verification"][key]]
+    require(len(set(runs))==4 and len(set(refs))==len(refs)
+            and len({ep["action_receipt"]["binding"]["incident_id"] for ep in reports})==2
+            and len({ep["action_receipt_sha256"] for ep in reports})==2
+            and len({ep["target_audit"]["target_id"] for ep in reports})==2,
+            "linked episode identity reused")
+    return {"classification":"V3_E17_LINKED_PRODUCT_CAMPAIGN","result":"PASS",
+            "episodes":reports,"distinct_runs":4,"production_authorized":False,
+            "operational_decision":"DENY","collector_rearm_qualified":False,
+            "core_business_stages_qualified":False,"ai_review_linked":False}
+
+
+async def linked_audit_recreated(campaign,audit):
+    """Read both persisted approvals after a target and orchestration restart."""
+    require(campaign["classification"]=="V3_E17_LINKED_PRODUCT_CAMPAIGN"
+            and campaign["result"]=="PASS" and campaign["distinct_runs"]==4
+            and campaign["production_authorized"] is False
+            and len(campaign["episodes"])==2,"invalid linked campaign")
+    from e17_readback import dynamic_recovery, canonical_verification
+    replay=[]
+    for index,status in enumerate(("RECOVERED","NOT_RECOVERED")):
+        report=campaign["episodes"][index]
+        require(report["verification"]["status"]==status
+                and report["activity_executor"]=="V3_PRODUCT_WORKER","unexpected verdict")
+        gate_root=audit/"linked-campaign"/("episode-%d"%index)
+        info=gate_root.lstat()
+        require(gate_root.resolve()==gate_root and stat.S_ISDIR(info.st_mode)
+                and info.st_uid==os.getuid() and not info.st_mode&0o077,"invalid audit directory")
+        proof=await audit_recreated(report,gate_root)
+        require(proof["result"]=="PASS" and proof["run_id"]==report["workflow_id"]
+                and proof["historical_receipt_sha256"]==report["action_receipt_sha256"]
+                and proof["audit"]==report["target_audit"],"linked audit mismatch")
+        view=dynamic_recovery(18110,TOKEN,18111,18112,"NODE-CI-ROOT",
+                              report["workflow_id"],report["verification"]["comparison_run_id"])
+        require(canonical_verification(view["verification"])==canonical_verification(report["verification"])
+                and view["worker"]["action_receipt_sha256"]==report["action_receipt_sha256"]
+                and view["worker"]["action_receipt"]==report["action_receipt"],"linked Verify mismatch")
+        replay.append({**proof,"verification":status,
+                       "comparison_run_id":report["verification"]["comparison_run_id"]})
+    require(len({x["run_id"] for x in replay})==2
+            and len({x["new_target_id"] for x in replay})==2,"replayed identity reused")
+    return {"classification":"V3_E17_LINKED_PRODUCT_AUDIT_RESTART","result":"PASS",
+            "episodes":replay,"production_authorized":False,"operational_decision":"DENY",
+            "atomic_multistore_recovery":False}
+
+
 if __name__=="__main__":
     require(os.environ.get("GITHUB_ACTIONS")=="true" and os.getuid()!=0,"disposable nonroot target required")
     require(os.environ.get("AIOPS_V3_E17_TARGET")=="http://e17-target:816"
@@ -548,7 +635,7 @@ if __name__=="__main__":
     with (root/"poc.env").open("x") as f: f.write("V3_LAB_TOKEN="+TOKEN+"\n")
     (root/"poc.env").chmod(0o600)
     audit=audit_root()
-    require(sys.argv[1:] in ([],["audit-recreated"],["guarded-campaign"]),"unsupported target mode")
+    require(sys.argv[1:] in ([],["audit-recreated"],["guarded-campaign"],["linked-campaign"],["linked-audit-recreated"]),"unsupported target mode")
     with ExitStack() as stack:
         for port in PORTS: stack.enter_context(serve(("127.0.0.1",port),Relay))
         if sys.argv[1:]==["audit-recreated"]:
@@ -556,6 +643,11 @@ if __name__=="__main__":
         elif sys.argv[1:]==["guarded-campaign"]:
             require(not any(audit.iterdir()),"fresh audit volume required")
             report=asyncio.run(guarded_campaign(root,audit))
+        elif sys.argv[1:]==["linked-campaign"]:
+            require(not any(audit.iterdir()),"fresh audit volume required")
+            report=asyncio.run(linked_campaign(root,audit))
+        elif sys.argv[1:]==["linked-audit-recreated"]:
+            report=asyncio.run(linked_audit_recreated(json.load(sys.stdin),audit))
         else:
             require(not any(audit.iterdir()),"fresh audit volume required")
             report=asyncio.run(execute(root,"temporal:7233",*PORTS,product_submit=submit,gate_root=audit))
