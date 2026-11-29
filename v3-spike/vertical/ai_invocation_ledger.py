@@ -57,12 +57,62 @@ def validate_record(r):
         raise ValueError("invalid final state")
     return r
 
+def decision_projection(record, assessment, hypotheses):
+    """Bounded server-owned diagnostic handoff; never an action or authorization."""
+    validate_record(record)
+    if (assessment.get("classification") not in ("SYNTHETIC_DUAL_MODEL_ADVISORY_E20","SYNTHETIC_RAG_ADVISORY_E24")
+            or assessment.get("state")!=record["state"] or assessment.get("context_sha256")!=record["context_sha256"]
+            or assessment.get("invocations")!=record["invocations"] or assessment.get("production_authorized") is not False
+            or assessment.get("operational_decision")!="DENY" or assessment.get("root_cause")!="UNKNOWN"
+            or assessment.get("confidence") is not None or assessment.get("causality_established") is not False):
+        raise ValueError("unbound advisory decision")
+    result={"classification":"SYNTHETIC_AI_DECISION_HANDOFF","review_id":record["review_id"],
+            "receipt_sha256":digest(record),"run_ids":record["run_ids"],"context_sha256":record["context_sha256"],
+            "state":record["state"],"analyst":None,"critic":None,"observed_evidence":[],
+            "action_authorized":False,"production_authorized":False,"operational_decision":"DENY"}
+    refs={}
+    for role in ("analyst","critic"):
+        output=assessment.get(role)
+        if output is None:continue
+        if not isinstance(output,dict) or set(output) not in ({"candidate_id","evidence_ids","verdict"},{"candidate_id","evidence_ids","reference_ids","verdict"}):
+            raise ValueError("invalid advisory output")
+        calls=[c for c in record["invocations"] if c["role"]==role.upper()]
+        if len(calls)!=1 or calls[0]["status"]!="VALIDATED":raise ValueError("unvalidated advisory output")
+        cid,ids,verdict=output["candidate_id"],output["evidence_ids"],output["verdict"]
+        rag=output.get("reference_ids",[])
+        if (type(ids) is not list or type(rag) is not list or len(ids)>500 or len(rag)>500
+                or any(not isinstance(x,str) or not 1<=len(x)<=256 for x in ids+rag)
+                or len(set(ids))!=len(ids) or len(set(rag))!=len(rag)
+                or any(not re.fullmatch(r"REF-[a-f0-9]{64}",x) for x in rag)):
+            raise ValueError("invalid citation lists")
+        if verdict=="ABSTAIN":
+            if cid is not None or ids or rag:raise ValueError("invalid abstention")
+        else:
+            allowed=("SELECT_CANDIDATE",) if role=="analyst" else ("AGREE_CANDIDATE","CHALLENGE_CANDIDATE")
+            h=[h for h in hypotheses if h["hypothesis_id"]==cid]
+            if verdict not in allowed or len(h)!=1:raise ValueError("unbound candidate")
+            if role=="critic" and (result["analyst"] is None or cid!=result["analyst"]["candidate_id"]):raise ValueError("critic candidate mismatch")
+            observed=h[0]["dependent_evidence"]+h[0]["dependency_evidence"]
+            if sorted(ids)!=sorted(x["evidence_id"] for x in observed):raise ValueError("unbound evidence")
+            for x in observed:
+                item={k:x[k] for k in ("evidence_id","payload_hash","run_id","incident_id")}
+                if item["run_id"] not in record["run_ids"] or not re.fullmatch(r"[a-f0-9]{64}",item["payload_hash"]):
+                    raise ValueError("foreign evidence")
+                if item["evidence_id"] in refs and refs[item["evidence_id"]]!=item:raise ValueError("conflicting evidence")
+                refs[item["evidence_id"]]=item
+        result[role]={"candidate_id":cid,"verdict":verdict,"evidence_ids":sorted(ids),"reference_ids":sorted(rag)}
+    if record["state"]=="CANDIDATE_ONLY" and (result["analyst"] is None or result["critic"] is None or result["analyst"]["verdict"]!="SELECT_CANDIDATE" or result["critic"]["verdict"]!="AGREE_CANDIDATE"):
+        raise ValueError("inconsistent candidate decision")
+    result["observed_evidence"]=sorted(refs.values(),key=lambda x:(x["run_id"],x["evidence_id"]))
+    return result
+
 class InvocationLedger:
     def __init__(self,root):
         self.clock=EnterpriseClock(root)
         with closing(self.clock.connect()) as db,db:
             db.execute("CREATE TABLE IF NOT EXISTS ai_invocation_reviews(review_id TEXT PRIMARY KEY,payload TEXT NOT NULL,payload_hash TEXT NOT NULL)")
-    def _store(self,record):
+            db.execute("CREATE TABLE IF NOT EXISTS ai_decision_handoffs(review_id TEXT PRIMARY KEY,payload TEXT NOT NULL,payload_hash TEXT NOT NULL)")
+    def _store(self,record,decision=None):
         validate_record(record)
         raw=json.dumps(record,sort_keys=True,separators=(",",":"),allow_nan=False)
         with closing(self.clock.connect()) as db,db:
@@ -71,6 +121,8 @@ class InvocationLedger:
                 raise ValueError("ledger capacity reached")
             db.execute("INSERT INTO ai_invocation_reviews(review_id,payload,payload_hash) VALUES(?,?,?)",
                        (record["review_id"],raw,digest(record)))
+            if decision is not None:
+                db.execute("INSERT INTO ai_decision_handoffs VALUES(?,?,?)",(record["review_id"],json.dumps(decision,sort_keys=True,separators=(",",":"),allow_nan=False),digest(decision)))
     def execute(self,history,analyst_provider,critic_provider,*,timeout_seconds=10):
         return self._execute(history,lambda:review(history,analyst_provider,critic_provider,timeout_seconds=timeout_seconds))
     def execute_rag(self,history,analyst_provider,critic_provider,*,timeout_seconds=10):
@@ -89,7 +141,8 @@ class InvocationLedger:
                 "recorded_at":datetime.now(timezone.utc).isoformat(),"run_ids":sorted(baseline["analyst"]["run_ids"]),
                 "correlation_sha256":baseline["analyst"]["correlation_sha256"],"context_sha256":out["context_sha256"],
                 "state":out["state"],"invocations":out["invocations"],"production_authorized":False,"operational_decision":"DENY"}
-        self._store(record)
+        decision=decision_projection(record,out,baseline["analyst"]["hypotheses"])
+        self._store(record,decision)
         return {"review_id":record["review_id"],"receipt_sha256":digest(record),"assessment":out}
     def read(self,review_id):
         if not isinstance(review_id,str) or not re.fullmatch(r"AI-[a-f0-9]{32}",review_id):raise ValueError("invalid review id")
@@ -100,6 +153,22 @@ class InvocationLedger:
         if record["review_id"]!=review_id or digest(record)!=row[1]:raise ValueError("corrupt invocation receipt")
         validate_record(record)
         return {"record":record,"receipt_sha256":row[1]}
+    def read_decision(self,review_id):
+        """Read only; older reviews without a handoff fail closed. No inferred approval."""
+        receipt=self.read(review_id)
+        with closing(self.clock.connect()) as db:
+            row=db.execute("SELECT payload,payload_hash FROM ai_decision_handoffs WHERE review_id=?",(review_id,)).fetchone()
+        if row is None:raise KeyError("decision handoff unavailable")
+        decision=json.loads(row[0])
+        record=receipt["record"]
+        if (digest(decision)!=row[1] or decision.get("classification")!="SYNTHETIC_AI_DECISION_HANDOFF"
+                or decision.get("review_id")!=review_id or decision.get("receipt_sha256")!=receipt["receipt_sha256"]
+                or decision.get("run_ids")!=record["run_ids"] or decision.get("context_sha256")!=record["context_sha256"]
+                or decision.get("state")!=record["state"] or decision.get("action_authorized") is not False
+                or decision.get("production_authorized") is not False or decision.get("operational_decision")!="DENY"):
+            raise ValueError("corrupt decision handoff")
+        return {"decision":decision,"decision_sha256":row[1]}
+
     def summary(self,review_ids):
         if not isinstance(review_ids,list) or not 1<=len(review_ids)<=100 or len(set(review_ids))!=len(review_ids):
             raise ValueError("bounded distinct review IDs required")
