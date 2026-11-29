@@ -62,7 +62,7 @@ jobs:
             test "$GITHUB_REF_NAME" = "v3-spike/qa-incident-adapter-boundary-20261129"
           fi
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          printf '{"checkout_sha":"%s","head_sha":"%s","workflow":"V3 DNS adapter isolated QA"}\n' "$GITHUB_SHA" "${GITHUB_HEAD_REF:-$GITHUB_SHA}" > "$RUNNER_TEMP/v3-dns-adapter-source.json"
+          printf '{"checkout_sha":"%s","candidate_ref":"%s","workflow":"V3 DNS adapter isolated QA"}\n' "$GITHUB_SHA" "${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}" > "$RUNNER_TEMP/v3-dns-adapter-source.json"
       - name: Pure contract and real-module DNS tests (no runtime/network)
         shell: bash
         run: |
