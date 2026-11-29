@@ -109,10 +109,61 @@ def audit(path, expected_sha=None):
                     and e.get('activities_completed') == 1
                     and e.get('production_authorized') is False for e in episodes)
         )
+        # Independently bind every simulated Worker receipt to its Verify.
+        # Browser PASS flags alone are not evidence that the action which was
+        # verified belongs to the same Run, Policy scope and activity receipt.
+        def worker_chain_ok(episode):
+            receipt = episode.get('action_receipt') or {}
+            binding = receipt.get('binding') or {}
+            verify = episode.get('verification') or {}
+            action = binding.get('lab_action') or {}
+            if not all(isinstance(item, dict) for item in (receipt, binding, verify, action)):
+                return False
+            canonical = json.dumps(receipt, sort_keys=True, separators=(',', ':'),
+                                   allow_nan=False).encode()
+            receipt_hash = hashlib.sha256(canonical).hexdigest()
+            original = episode.get('workflow_id')
+            compared = verify.get('comparison_run_id')
+            return (type(original) is str and original.startswith('RUN-')
+                    and type(compared) is str and compared.startswith('RUN-')
+                    and original != compared
+                    and binding.get('run_id') == original
+                    and binding.get('workflow_id') == original
+                    and receipt.get('classification') == 'SYNTHETIC_LAB_ACTION_RECEIPT'
+                    and receipt.get('status') == 'SIMULATED'
+                    and receipt.get('production_authorized') is False
+                    and receipt.get('executed_on_host') is False
+                    and receipt.get('operational_decision') == 'DENY'
+                    and action.get('resource') == 'NODE-CI-ROOT'
+                    and action.get('action') == 'RESET_LAB_HTTP_DELAY'
+                    and receipt.get('receipt_id') == verify.get('action_receipt_id')
+                    and episode.get('action_receipt_sha256') == receipt_hash
+                    and verify.get('action_receipt_sha256') == receipt_hash
+                    and verify.get('classification') == 'SYNTHETIC_LAB_VERIFY'
+                    and verify.get('original_run_id') == original
+                    and verify.get('production_authorized') is False
+                    and verify.get('causality_established') is False
+                    and verify.get('operational_decision') == 'DENY')
+        chains_ok = (len(episodes) == 2
+                     and all(worker_chain_ok(e) for e in episodes)
+                     and len({e['workflow_id'] for e in episodes}) == 2
+                     and len({e['verification']['comparison_run_id'] for e in episodes}) == 2
+                     and not ({e['workflow_id'] for e in episodes} &
+                              {e['verification']['comparison_run_id'] for e in episodes}))
+        checks['worker_receipt_verify_chain_integrity'] = chains_ok
+
         # Positive workflow outcomes do NOT prove all business and AI links.
+        # Do not promote self-reported booleans to independently qualified L4.
         business = worker.get('core_business_stages_qualified') is True
         rearm = worker.get('collector_rearm_qualified') is True
-        ai_link = worker.get('ai_review_linked') is True
+        linked_review = experiment.get('linked_worker_review') or {}
+        ai_link = (worker.get('ai_review_linked') is True
+                   and isinstance(linked_review, dict)
+                   and linked_review.get('state') == 'CANDIDATE_ONLY'
+                   and type(linked_review.get('invocation_count')) is int
+                   and linked_review['invocation_count'] >= 2
+                   and set(linked_review.get('run_ids') or []) ==
+                       {e['workflow_id'] for e in episodes})
         checks['core_business_stages_qualified'] = business
         checks['collector_rearm_qualified'] = rearm
         checks['worker_ai_review_linked'] = ai_link
@@ -164,6 +215,7 @@ def audit(path, expected_sha=None):
 
     proof_checks = ('source_sha_valid', 'experiment_source_bound', 'e28_models_and_evidence',
                     'screenshot_integrity', 'browser_worker_positive_and_negative',
+                    'worker_receipt_verify_chain_integrity',
                     'dns_safe_abstention', 'dns_receipt_integrity')
     integrity_pass = all(checks.get(k) is True for k in proof_checks) and all(
         checks[k] for k in checks if k.startswith('manifest_source:'))
