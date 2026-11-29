@@ -5,6 +5,7 @@ on:
     branches:
       - v3-spike/prep-e17-gamma-submission-20261129
       - v3-spike/central-integration
+      - v3-spike/qa-incident-adapter-boundary-20261129
   push:
     branches:
       - v3-spike/qa-incident-adapter-boundary-20261129
@@ -42,7 +43,7 @@ concurrency:
 
 jobs:
   adapter-contract:
-    if: github.event_name != 'pull_request' || (github.event.pull_request.head.ref == 'v3-spike/qa-incident-adapter-boundary-20261129' && github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event_name != 'pull_request' || ((github.event.pull_request.head.ref == 'v3-spike/qa-incident-adapter-boundary-20261129' || github.event.pull_request.head.ref == 'v3-spike/qa-multidomain-release-book-20261130') && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -59,8 +60,8 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
-            test "$GITHUB_HEAD_REF" = "v3-spike/qa-incident-adapter-boundary-20261129"
-            [[ "$GITHUB_BASE_REF" == "v3-spike/prep-e17-gamma-submission-20261129" || "$GITHUB_BASE_REF" == "v3-spike/central-integration" ]]
+            [[ "$GITHUB_HEAD_REF" == "v3-spike/qa-incident-adapter-boundary-20261129" || "$GITHUB_HEAD_REF" == "v3-spike/qa-multidomain-release-book-20261130" ]]
+            [[ "$GITHUB_BASE_REF" == "v3-spike/prep-e17-gamma-submission-20261129" || "$GITHUB_BASE_REF" == "v3-spike/central-integration" || "$GITHUB_BASE_REF" == "v3-spike/qa-incident-adapter-boundary-20261129" ]]
           else
             [[ "$GITHUB_REF_NAME" == "v3-spike/qa-incident-adapter-boundary-20261129" || "$GITHUB_REF_NAME" == "v3-spike/qa-multidomain-release-book-20261130" ]]
           fi
@@ -101,7 +102,7 @@ jobs:
           retention-days: 7
 
   historical-e28-artifact:
-    if: github.event_name != 'pull_request' || (github.event.pull_request.head.ref == 'v3-spike/qa-incident-adapter-boundary-20261129' && github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event_name != 'pull_request' || ((github.event.pull_request.head.ref == 'v3-spike/qa-incident-adapter-boundary-20261129' || github.event.pull_request.head.ref == 'v3-spike/qa-multidomain-release-book-20261130') && github.event.pull_request.head.repo.full_name == github.repository)
     name: E28 historical ZIP integrity (not L4 qualification)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -159,7 +160,7 @@ jobs:
 
   real-model-replay:
     name: E29 V2 actual model replay (no execution authority)
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'v3-spike/qa-incident-adapter-boundary-20261129' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'v3-spike/qa-incident-adapter-boundary-20261129' || github.event.pull_request.head.ref == 'v3-spike/qa-multidomain-release-book-20261130') && github.event.pull_request.head.repo.full_name == github.repository
     needs: [adapter-contract, historical-e28-artifact]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
