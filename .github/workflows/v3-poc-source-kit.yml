@@ -560,7 +560,7 @@ jobs:
           print(json.dumps(receipt))
           with urllib.request.urlopen(origin+"/api/v1/enterprise-inventory",timeout=20) as response:
               inventory=json.load(response)
-          assert len(inventory["nodes"])==34 and len(inventory["incident_roots"])==16
+          assert len(inventory["nodes"])==34 and len(inventory["incident_roots"])==17 and "NODE-CI-ENT-APP-PAY" in inventory["incident_roots"]
           assert inventory["production_authorized"] is False
           technical=[]
           for name,app,expected_apps,expected_users,doc in (

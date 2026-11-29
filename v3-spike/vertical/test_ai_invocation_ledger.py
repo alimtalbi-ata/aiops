@@ -169,6 +169,30 @@ class LedgerTest(unittest.TestCase):
                 self.assertIsNone(plan["lab_action"])
                 self.assertEqual(plan["max_attempts"],0)
 
+    def test_payment_probe_can_propose_for_actual_e17_resource(self):
+        from enterprise_context import P,ROOT
+        from enterprise_historical_correlation import historical_preview
+        from test_enterprise_context import graph
+        from test_enterprise_correlation import row,T
+        from test_enterprise_historical_correlation import A,B,fixture
+        from incident_resolution_plan import propose
+        a=row("service",ROOT,T,"APP-PAY")
+        b=row("payment",P+"APP-PAY","2026-01-01T09:00:10Z","APP-PAY")
+        for item,value in ((a,120),(b,130)):
+            item["enterprise"].update(asset_id=P+"ASSET-PAR",measurement={
+                "classification":"MEASURED_SYNTHETIC_LAB","method":"HTTP_MONOTONIC_MEDIAN_5","samples_ms":[value]*5})
+            item["observation"]={"metric":"latency_ms","phase":"incident","value":value}
+        runs={A:fixture(A,a,"E1"),B:fixture(B,b,"E2")}
+        self.history=historical_preview([A,B],120,graph(),runs.__getitem__)
+        out,_,_=self.execute()
+        target=self._plan_target()
+        self.assertEqual(target["lab_action"]["resource"],ROOT)
+        plan=propose(self.ledger,out["review_id"],self.history,target)["plan"]
+        self.assertEqual(plan["state"],"PROPOSED")
+        self.assertEqual(plan["run_id"],A)
+        self.assertIs(plan["action_authorized"],False)
+        self.assertIs(plan["approval_required"],True)
+
     def test_resolution_proposal_rejects_stale_review_and_context(self):
         from incident_resolution_plan import propose
         from datetime import datetime,timezone,timedelta

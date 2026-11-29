@@ -12,7 +12,8 @@ LYON = P+"ASSET-LYO"
 CAPTURE_ROOTS = frozenset((ROOT,LYON))
 TECH_TYPES = {"network","compute","database","storage","identity","endpoint"}
 TECH_ROOTS = frozenset(P+x for x in ("NET-PAR","NET-LYO","WAN","LINUX-PAR","WIN-LYO","DB-PAY","DB-CRM","DB-HR","STORAGE-PAR","STORAGE-LYO","IDENTITY","PC-FIN-01","PC-HR-01","PC-SALES-01"))
-ENTERPRISE_ROOTS = CAPTURE_ROOTS | TECH_ROOTS
+APPLICATION_PROBE_ROOTS = frozenset((P+"APP-PAY",))
+ENTERPRISE_ROOTS = CAPTURE_ROOTS | TECH_ROOTS | APPLICATION_PROBE_ROOTS
 TYPES = {"enterprise","site","infrastructure","asset","application","user_group","user"} | TECH_TYPES
 REL = {
     "contains": {("enterprise","site"),("site","infrastructure"),("infrastructure","asset")} | {("infrastructure",t) for t in TECH_TYPES},
@@ -132,7 +133,17 @@ class Graph:
     def scope(self, root):
         if root not in ENTERPRISE_ROOTS or root not in self.nodes:
             raise ValueError("unsupported enterprise root")
-        if root in CAPTURE_ROOTS:
+        if root in APPLICATION_PROBE_ROOTS:
+            # Only the existing application-to-service dependency, not an
+            # inferred edge or a new execution target.
+            if self.nodes[root]["type"]!="application" or ROOT not in self.forward({root},"depends_on"):
+                raise ValueError("unverified application probe dependency")
+            assets=self.reverse({ROOT},"hosts")
+            if assets!={P+"ASSET-PAR"}:
+                raise ValueError("unverified application probe host")
+            apps={root}
+            tech=set()
+        elif root in CAPTURE_ROOTS:
             assets=self.reverse({root},"hosts") if root==ROOT else {root}
             services=self.forward(assets,"hosts")
             apps=self.reverse(services|assets,"depends_on")
@@ -168,6 +179,13 @@ class Graph:
     def validate_signal(self, root, scope):
         allowed=self.scope(root)
         asset=scope["asset_id"]
+        if root in APPLICATION_PROBE_ROOTS:
+            # Admit only a scoped HTTP measurement, not a modeled incident,
+            # arbitrary application, or user-wide outage assertion.
+            if (scope.get("application_id")!=root or asset!=P+"ASSET-PAR"
+                    or "measurement" not in scope or any(k in scope for k in ("scenario","telemetry","group_id","user_id","message"))):
+                raise ValueError("measured application probe required")
+            normalize(scope,"metric")
         if "scenario" in scope:
             from enterprise_scenarios import BY_ID, root_of
             if root!=root_of(BY_ID[scope["scenario"]["scenario_id"]]):
