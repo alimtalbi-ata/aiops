@@ -1,5 +1,6 @@
 """Read only an explicitly selected synthetic Core run on an isolated loopback lab."""
 import re
+from datetime import datetime
 from bounded_http_transport import get_json
 
 IDENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{1,95}")
@@ -28,3 +29,29 @@ def read_run(port, token, run_id):
             "run": {k:run[k] for k in ("run_id","incident_id","mode","status")},
             "tenant_acl_qualified":False, "policy":"DENY",
             "rca":"UNKNOWN", "production_authorized":False}
+
+def read_catalog(port, token):
+    """Read the bounded, synthetic-only catalogue; no payload or free-text title."""
+    data = get_json(port, token, "/api/noc/incident-catalog")
+    expected = {"classification","items","bounded","limit","truncated",
+                "production_authorized","tenant_acl_qualified","operational_decision"}
+    if (set(data)!=expected or data["classification"]!="SYNTHETIC_GAMMA_INCIDENT_CATALOG"
+        or data["bounded"] is not True or type(data["limit"]) is not int or data["limit"]!=50
+        or type(data["truncated"]) is not bool or data["production_authorized"] is not False
+        or data["tenant_acl_qualified"] is not False or data["operational_decision"]!="DENY"
+        or not isinstance(data["items"],list) or len(data["items"])>50):
+        raise ValueError("invalid LAB catalogue")
+    seen=set()
+    for item in data["items"]:
+        if (not isinstance(item,dict) or set(item)!={"run_id","incident_id","mode","status","severity","created_at"}
+            or not isinstance(item["run_id"],str) or not re.fullmatch(r"RUN-[A-F0-9]{16}",item["run_id"])
+            or item["run_id"] in seen or not isinstance(item["incident_id"],str)
+            or not re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}",item["incident_id"])
+            or item["mode"]!="DEMO" or item["status"] not in
+                ("CREATED","RUNNING","WAITING","BLOCKED","RESOLVED","FAILED","CANCELLED")
+            or item["severity"] not in ("P1","P2","P3","P4","UNKNOWN")
+            or not isinstance(item["created_at"],str) or len(item["created_at"])>40
+            or datetime.fromisoformat(item["created_at"]).tzinfo is None):
+            raise ValueError("invalid catalogue item")
+        seen.add(item["run_id"])
+    return data

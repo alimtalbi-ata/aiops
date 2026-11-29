@@ -37,3 +37,34 @@ class CoreReadTests(unittest.TestCase):
             finally:
                 server.shutdown()
                 thread.join(5)
+
+
+class CatalogueReadTests(unittest.TestCase):
+    def test_strict_catalogue_projection(self):
+        from copy import deepcopy
+        from unittest.mock import patch
+        from core_read import read_catalog
+        item={"run_id":"RUN-"+"A"*16,"incident_id":"INC-CI-INGEST-"+"a"*32,
+              "mode":"DEMO","status":"CREATED","severity":"P2",
+              "created_at":"2026-01-01T10:00:00+00:00"}
+        data={"classification":"SYNTHETIC_GAMMA_INCIDENT_CATALOG","items":[item],
+              "bounded":True,"limit":50,"truncated":False,"production_authorized":False,
+              "tenant_acl_qualified":False,"operational_decision":"DENY"}
+        with patch("core_read.get_json",return_value=data) as get:
+            self.assertEqual(read_catalog(1810,"x"*32),data)
+            get.assert_called_once_with(1810,"x"*32,"/api/noc/incident-catalog")
+        for field,value in (("mode","LIVE"),("run_id","RUN-FOREIGN"),("incident_id","INC-OTHER"),
+                            ("severity","unknown"),("created_at","2026-01-01T00:00:00"),
+                            ("payload",{"private":"not allowed"})):
+            with self.subTest(field=field):
+                invalid=deepcopy(data)
+                invalid["items"][0][field]=value
+                with patch("core_read.get_json",return_value=invalid),self.assertRaises(ValueError):
+                    read_catalog(1810,"x"*32)
+        for field,value in (("production_authorized",True),("tenant_acl_qualified",True),
+                            ("bounded",False),("items",[item,item]),("items",[item]*51)):
+            with self.subTest(field=field):
+                invalid=deepcopy(data)
+                invalid[field]=value
+                with patch("core_read.get_json",return_value=invalid),self.assertRaises(ValueError):
+                    read_catalog(1810,"x"*32)

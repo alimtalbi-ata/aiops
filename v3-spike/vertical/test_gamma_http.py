@@ -54,7 +54,13 @@ class GammaHttpTests(unittest.TestCase):
                               "model_independence_attested":False,
                               "context_sha256":"c"*64,"rag_sha256":"d"*64,
                               "state":"UNKNOWN","analyst":None,"critic":None,
-                              "invocations":[{"role":"ANALYST","status":"UNAVAILABLE_OR_INVALID"}],
+                              "invocations":[{"role":"ANALYST","status":"UNAVAILABLE_OR_INVALID",
+                                              "model":"fixture-analyst","prompt_version":"E25_V4",
+                                              "request_bytes":512,"request_count":1,"retry_count":0,
+                                              "latency_ms":12.5,"provider_identity_attested":False,
+                                              "usage_source":"unavailable","prompt_tokens":None,
+                                              "completion_tokens":None,"total_tokens":None,
+                                              "cost":None,"ttft_ms":None}],
                               "reference_reviews":{}}}
         telemetry={"classification":"SYNTHETIC_GAMMA_AI_TELEMETRY_E26",
                    "production_authorized":False,"operational_decision":"DENY",
@@ -91,6 +97,8 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#ai-runtime-state")).to_have_text(
                             "Provider unavailable or invalid — review persisted / UNKNOWN / DENY")
                         expect(page.locator("#ai-runtime-result")).to_contain_text("Persisted receipt verified")
+                        expect(page.locator("#ai-runtime-result")).to_contain_text("Model: fixture-analyst")
+                        expect(page.locator("#ai-runtime-result")).to_contain_text("Tokens IN/OUT/total unavailable / unavailable / unavailable")
                         expect(page.locator("#ai-runtime-measures")).to_be_enabled()
                         expect(page.locator("#ai-runtime-review")).to_be_enabled()
                         self.assertEqual(len(calls),1)
@@ -169,7 +177,33 @@ class GammaHttpTests(unittest.TestCase):
                             page.locator("#load-dynamic-context").click()
                             expect(page.locator("#context-result")).to_contain_text("Verified dynamic lab binding")
                             expect(page.locator("#context-result")).to_contain_text("Critic evidence: SUPPORTED")
+                            expect(page.locator("#overview-twin-levels")).to_contain_text("Depth 0")
+                            expect(page.locator("#overview-twin-levels")).to_contain_text("NODE-CI-ROOT")
                             self.assertEqual(read.call_args.args[2],run_id)
+                        # Exercise the overview Policy/HITL projection with isolated HTTP fixtures.
+                        fence={"production_authorized":False,"operational_decision":"DENY","executed_on_host":False}
+                        policy={**fence,"policy_decision":"SIMULATE","simulation_only":True}
+                        with patch("http_demo.dynamic_context",return_value=(core,details)), patch("http_demo.simulation_decision",return_value=policy):
+                            page.locator("#overview-policy-request").click()
+                            expect(page.locator("#overview-policy")).to_contain_text("SIMULATE — no host execution")
+                        pending={**fence,"run_id":run_id,"incident_id":incident_id,"decision":"HUMAN_APPROVAL","request_id":"fixture-request"}
+                        receipt={**fence,"run_id":run_id,"incident_id":incident_id,"decision":"SIMULATE_ONLY",
+                                 "receipt_id":"HITL-"+"a"*32,"receipt_sha256":"b"*64}
+                        page.route("**/api/v1/hitl/dynamic/request",lambda route:route.fulfill(json=pending))
+                        page.route("**/api/v1/hitl/dynamic/decide",lambda route:route.fulfill(json=receipt))
+                        page.locator("#overview-hitl-open").click()
+                        page.locator("#dynamic-hitl-request").click()
+                        expect(page.locator("#overview-hitl")).to_contain_text("HUMAN_APPROVAL — pending")
+                        page.locator("#dynamic-hitl-approve").click()
+                        expect(page.locator("#overview-hitl")).to_contain_text("Returned audit receipt")
+                        expect(page.locator("#overview-hitl")).to_contain_text(receipt["receipt_sha256"])
+                        receipt["incident_id"]="INC-CI-FOREIGN"
+                        page.locator("#dynamic-hitl-request").click()
+                        page.locator("#dynamic-hitl-approve").click()
+                        expect(page.locator("#overview-hitl")).to_have_text("UNKNOWN / DENY")
+                        expect(page.locator("#dynamic-hitl-approve")).to_be_disabled()
+                        page.unroute("**/api/v1/hitl/dynamic/request")
+                        page.unroute("**/api/v1/hitl/dynamic/decide")
                         # Tamper only the browser response: duplicate one citation, omit the other.
                         def duplicate_citation(route):
                             response = route.fetch()
@@ -194,7 +228,13 @@ class GammaHttpTests(unittest.TestCase):
                                       "run_id":run_id,"incident_id":incident_id,
                                       "production_authorized":False,"operational_decision":"DENY",
                                       "observed_outage_established":False,"causality_established":False,
-                                      "potential_exposure":{},"reported_user_ids":[],"timeline":[],
+                                      "potential_exposure":{},"reported_user_ids":[],
+                                      "root":"NODE-CI-ROOT",
+                                      "timeline":[{"source":"metric:fixture","event_id":"EV2","resource":"NODE-CI-ROOT",
+                                                   "evidence_id":"E2","payload_hash":"b"*64},
+                                                  {"source":"log:fixture","event_id":"EV1","resource":"NODE-CI-ROOT",
+                                                   "evidence_id":"E1","payload_hash":"a"*64,
+                                                   "occurred_at":"2026-01-01T10:00:00Z","message":"fixture incident"}],
                                       "document_references":[]}
                         search = {"run_id":run_id,"classification":"SYNTHETIC_HYBRID_RETRIEVAL_E9",
                                   "production_authorized":False,"operational_decision":"DENY",
@@ -204,6 +244,10 @@ class GammaHttpTests(unittest.TestCase):
                         page.route("**/api/v1/enterprise-search",lambda route: route.fulfill(json=search))
                         page.locator("#load-enterprise").click()
                         expect(page.locator("#enterprise-result")).to_contain_text(run_id)
+                        expect(page.locator("#timeline-state")).to_contain_text("2 scoped signals")
+                        expect(page.locator("#timeline-signals > li").first).to_contain_text("2026-01-01T10:00:00Z")
+                        expect(page.locator("#timeline-signals > li").last).to_contain_text("Time unspecified")
+                        expect(page.locator("#timeline-signals > li").first).to_contain_text("Evidence E1")
                         page.locator("#hybrid-search").click()
                         expect(page.locator("#hybrid-result")).to_contain_text("Synthetic references — not Evidence")
                         self.assertEqual(page.evaluate("window.__gammaSearchCalls"), 1)
@@ -225,6 +269,8 @@ class GammaHttpTests(unittest.TestCase):
                             await Promise.resolve();
                         }""", search)
                         expect(page.locator("#hybrid-result")).to_have_text("UNKNOWN / DENY — selection changed")
+                        expect(page.locator("#timeline-signals")).to_have_text("")
+                        expect(page.locator("#overview-twin-levels")).to_have_text("")
                         page.locator("#hybrid-search").click()
                         expect(page.locator("#hybrid-result")).to_have_text(
                             "UNKNOWN / DENY — verified Workbench context required")
@@ -234,6 +280,115 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#policy-value")).to_contain_text("SIMULATE_ONLY")
                         page.locator("#eligibility").click()
                         expect(page.locator("#decision")).to_contain_text("DENIED")
+                    finally:
+                        browser.close()
+            finally:
+                http.shutdown()
+                worker.join(5)
+
+    def test_verify_chart_clears_and_rejects_mismatched_comparison(self):
+        from playwright.sync_api import sync_playwright, expect
+        original, comparison = "RUN-"+"A"*16, "RUN-"+"B"*16
+        receipt_id = "ACT-"+"a"*32
+        fence = {"production_authorized":False,"operational_decision":"DENY"}
+        payload = {**fence,"classification":"SYNTHETIC_GAMMA_E17_VERIFIED_READBACK",
+                   "tenant_acl_qualified":False,"core_business_stages_qualified":False,
+                   "worker":{**fence,"classification":"V3_E17_WORKER_RECEIPT_READBACK",
+                             "run_id":original,"core_business_stages_qualified":False,
+                             "activities_completed":1,"history_events":8,"action_receipt_sha256":"a"*64,
+                             "action_receipt":{**fence,"classification":"SYNTHETIC_LAB_ACTION_RECEIPT",
+                                 "status":"SIMULATED","executed_on_host":False,"receipt_id":receipt_id,
+                                 "completed_at":"2026-01-01T10:00:00+00:00",
+                                 "binding":{"run_id":original,"workflow_id":original,
+                                            "lab_action":{"action":"RESET_LAB_HTTP_DELAY","resource":"NODE-CI-ROOT"},
+                                            "context_sha256":"b"*64,"receipt_sha256":"c"*64}}},
+                   "verification":{**fence,"classification":"SYNTHETIC_LAB_VERIFY",
+                                   "original_run_id":original,"comparison_run_id":comparison,
+                                   "action_receipt_id":receipt_id,"action_receipt_sha256":"a"*64,
+                                   "causality_established":False,"status":"RECOVERED",
+                                   "original_evidence":[{"evidence_id":"E1","payload_hash":"d"*64}],
+                                   "comparison_evidence":[{"evidence_id":"E2","payload_hash":"e"*64}],
+                                   "measurements":{**fence,"classification":"MEASURED_LAB_RECOVERY_COMPARISON",
+                                                   "causality_established":False,"baseline_ms":40,
+                                                   "incident_ms":200,"recovery_ms":45,
+                                                   "within_baseline_tolerance":True}}}
+        with server() as http:
+            worker=threading.Thread(target=http.serve_forever,daemon=True)
+            worker.start()
+            try:
+                with sync_playwright() as pw:
+                    browser=pw.chromium.launch(headless=True)
+                    try:
+                        page=browser.new_page(viewport={"width":390,"height":800})
+                        page.route("**/api/v1/e17/recovery?*",lambda route:route.fulfill(json=payload))
+                        page.goto("http://127.0.0.1:%d/" % http.server_port)
+                        expect(page.locator("#e17-chart")).to_be_hidden()
+                        page.locator("#e17-original").fill(original)
+                        catalog={"classification":"SYNTHETIC_GAMMA_INCIDENT_CATALOG","bounded":True,"limit":50,"truncated":False,
+                                 "production_authorized":False,"tenant_acl_qualified":False,"operational_decision":"DENY",
+                                 "items":[{"run_id":rid,"incident_id":"INC-CI-INGEST-"+hexchar*32,
+                                           "mode":"DEMO","status":"CREATED","severity":"P2","created_at":"2026-01-01T10:00:00Z"}
+                                          for rid,hexchar in ((original,"a"),(comparison,"b"))]}
+                        page.route("**/api/v1/incident-catalog",lambda route:route.fulfill(json=catalog))
+                        page.locator("#e17-catalog-read").click()
+                        expect(page.locator("#e17-catalog-state")).to_contain_text("1 distinct candidates")
+                        expect(page.locator("#e17-catalog-choice option")).to_have_count(2)
+                        page.locator("#e17-catalog-choice").select_option(comparison)
+                        expect(page.locator("#e17-comparison")).to_have_value(comparison)
+                        expect(page.locator("#e17-chart")).to_be_hidden()
+                        expect(page.locator("#e17-state")).to_have_text("UNKNOWN / DENY — explicit Verify required")
+                        page.locator("#e17-read").click()
+                        expect(page.locator("#e17-chart")).to_be_visible()
+                        expect(page.locator("#e17-bars")).to_contain_text("Incident — 200.000 ms")
+                        expect(page.locator("#e17-delta")).to_contain_text("-155.000 ms")
+                        self.assertEqual(page.locator("#e17-bars [aria-hidden=true] > div").evaluate_all(
+                            "(bars) => bars.map(b => b.style.width)"),["20%","100%","22.5%"])
+                        page.locator("#e17-comparison").fill("RUN-"+"C"*16)
+                        expect(page.locator("#e17-catalog-choice")).to_be_disabled()
+                        expect(page.locator("#e17-chart")).to_be_hidden()
+                        expect(page.locator("#e17-bars")).to_have_text("")
+                        page.locator("#e17-read").click()
+                        expect(page.locator("#e17-state")).to_have_text("UNKNOWN / DENY — recovery not verified")
+                        expect(page.locator("#e17-chart")).to_be_hidden()
+                    finally:
+                        browser.close()
+            finally:
+                http.shutdown()
+                worker.join(5)
+
+    def test_typed_inventory_graph_and_invalid_edges(self):
+        from playwright.sync_api import sync_playwright, expect
+        root,child,app="NODE-CI-ROOT","NODE-CI-CHILD","NODE-CI-ENT-APP"
+        payload={"classification":"SYNTHETIC_ENTERPRISE_INVENTORY",
+                 "production_authorized":False,"operational_decision":"DENY",
+                 "nodes":[{"node_id":root,"type":"service","name":"Root"},
+                          {"node_id":child,"type":"service","name":"Child"},
+                          {"node_id":app,"type":"application","name":"Application"}],
+                 "edges":[{"source_id":child,"target_id":root,"relation_type":"depends"},
+                          {"source_id":app,"target_id":child,"relation_type":"depends_on"}],
+                 "incident_roots":[root,child]}
+        with server() as http:
+            worker=threading.Thread(target=http.serve_forever,daemon=True)
+            worker.start()
+            try:
+                with sync_playwright() as pw:
+                    browser=pw.chromium.launch(headless=True)
+                    try:
+                        page=browser.new_page(viewport={"width":390,"height":800})
+                        page.route("**/api/v1/enterprise-inventory",lambda route:route.fulfill(json=payload))
+                        page.goto("http://127.0.0.1:%d/" % http.server_port)
+                        page.locator("#inventory-load").click()
+                        expect(page.locator("#inventory-graph-state")).to_contain_text("1 direct typed relationships")
+                        expect(page.locator("#inventory-graph")).to_contain_text("Child (service)")
+                        expect(page.locator("#inventory-graph")).not_to_contain_text("Application")
+                        page.locator("#inventory-root").select_option(child)
+                        expect(page.locator("#inventory-graph-state")).to_contain_text("2 direct typed relationships")
+                        expect(page.locator("#inventory-graph")).to_contain_text("depends_on")
+                        payload["edges"].append({"source_id":app,"target_id":"NODE-CI-FOREIGN","relation_type":"depends_on"})
+                        page.locator("#inventory-load").click()
+                        expect(page.locator("#inventory-graph-state")).to_contain_text("invalid or unavailable inventory")
+                        expect(page.locator("#inventory-graph")).to_have_text("")
+                        expect(page.locator("#inventory-impact")).to_be_disabled()
                     finally:
                         browser.close()
             finally:

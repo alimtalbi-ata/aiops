@@ -344,6 +344,47 @@ def _noc_core_auth_failure(authorization: str | None):
     return None
 
 
+@app.get("/api/noc/incident-catalog")
+def noc_read_incident_catalog(authorization: str | None = Header(default=None)):
+    """Recent persisted DEMO ingestion identities; not an ACL or Evidence attestation."""
+    denial = _noc_core_auth_failure(authorization)
+    if denial is not None:
+        return denial
+    try:
+        with db() as c:
+            rows = c.execute(
+                "select r.run_id,r.incident_id,r.mode,r.status,i.severity,r.created_at,i.payload "
+                "from aiops.runs r join aiops.incidents i on i.incident_id=r.incident_id "
+                "where r.mode='DEMO' and i.synthetic is true "
+                "and r.run_id ~ '^RUN-[A-F0-9]{16}$' "
+                "and i.incident_id ~ '^INC-CI-INGEST-[a-f0-9]{32}$' "
+                "order by r.created_at desc,r.run_id desc limit 51"
+            ).fetchall()
+        items = []
+        for rid,iid,mode,status,severity,created,payload in rows[:50]:
+            if (not re.fullmatch(r"RUN-[A-F0-9]{16}",rid)
+                or not re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}",iid)
+                or mode != "DEMO" or status not in
+                ("CREATED","RUNNING","WAITING","BLOCKED","RESOLVED","FAILED","CANCELLED")
+                or severity not in ("P1","P2","P3","P4","UNKNOWN")
+                or not isinstance(created,datetime.datetime) or created.tzinfo is None
+                or not isinstance(payload,dict)):
+                raise ValueError("invalid catalog identity")
+            # Scope claims cannot be silently included in an unqualified LAB catalogue.
+            try:
+                reject_unqualified_tenant_scope(payload)
+            except ValueError:
+                continue
+            items.append({"run_id":rid,"incident_id":iid,"mode":mode,"status":status,
+                          "severity":severity,"created_at":created.isoformat()})
+        return _noc_core_response({"classification":"SYNTHETIC_GAMMA_INCIDENT_CATALOG",
+            "items":items,"bounded":True,"limit":50,"truncated":len(rows)>50,
+            "production_authorized":False,"tenant_acl_qualified":False,
+            "operational_decision":"DENY"})
+    except Exception:
+        return _noc_core_response({"detail":"noc_core_catalog_unavailable_or_unverified"},503)
+
+
 @app.get("/api/noc/runs/{rid}")
 def noc_read_synthetic_run(rid: str, authorization: str | None = Header(default=None)):
     """Bounded synthetic-only Run identity for portal NOC correlation."""
