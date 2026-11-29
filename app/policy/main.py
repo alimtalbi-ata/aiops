@@ -1,6 +1,9 @@
 from typing import Literal
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
+from .lab_authority import dispatch, ISSUE, CONSUME
 from pydantic import BaseModel, Field
 
 app = FastAPI(title="ACME Policy Engine", version="2.1.0")
@@ -90,3 +93,15 @@ def check(x: Decision):
 @app.get("/metrics")
 def metrics():
     return "aiops_policy_up 1\n"
+
+
+@app.post(ISSUE,include_in_schema=False)
+@app.post(CONSUME,include_in_schema=False)
+async def lab_admission(request: Request):
+    chunks=bytearray()
+    async for chunk in request.stream():
+        if len(chunks)+len(chunk)>4096:
+            return JSONResponse({"operational_decision":"DENY","production_authorized":False},status_code=413)
+        chunks.extend(chunk)
+    status,result=await run_in_threadpool(dispatch,request.url.path,request.headers.get("authorization"),bytes(chunks))
+    return JSONResponse(result,status_code=status)
