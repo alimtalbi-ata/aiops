@@ -1,0 +1,70 @@
+{
+  "audit_context": {
+    "auditor_git_blob_sha": "3e152edfab248639d8960b454efee490aa891b25",
+    "execution": "independent local Python 3.13.5, 2026-11-29",
+    "git_source_sha": "c28d5ce6d909144a832e528bc4ada01e9ef44825",
+    "qualified_new_runtime": false,
+    "unit_tests_passed": 7,
+    "unit_tests_total": 7
+  },
+  "checks": {
+    "browser_worker_positive_and_negative": true,
+    "collector_rearm_qualified": false,
+    "core_business_stages_qualified": false,
+    "dns_positive_ai_review": false,
+    "dns_receipt_integrity": true,
+    "dns_safe_abstention": true,
+    "e28_models_and_evidence": true,
+    "experiment_source_bound": true,
+    "manifest_source:chromium-live/episode-0/desktop/manifest.json": true,
+    "manifest_source:chromium-live/episode-0/manifest.json": true,
+    "manifest_source:chromium-live/episode-1/desktop/manifest.json": true,
+    "manifest_source:chromium-live/episode-1/manifest.json": true,
+    "manifest_source:chromium-real/manifest.json": true,
+    "screenshot_integrity": true,
+    "source_sha_valid": true,
+    "worker_ai_review_linked": false
+  },
+  "classification": "INDEPENDENT_V3_E28_ARTIFACT_AUDIT",
+  "integrity_pass": true,
+  "l4_ready": false,
+  "limitations": [
+    "Read-only ZIP assertions, not a deployed end-to-end rerun",
+    "Image digest validates bytes, not visual UX quality",
+    "A screenshot viewport can differ from PNG pixel dimensions after cropping"
+  ],
+  "metrics": {
+    "cropped_or_stitched_screenshots": 29,
+    "desktop_screenshots": 32,
+    "dns_analyst_latency_ms": 2295.734,
+    "dns_analyst_total_tokens": 203,
+    "dns_analyst_verdict": "ABSTAIN",
+    "dns_model_version": "E29_V1",
+    "dns_review_state": "UNKNOWN",
+    "e28_ai_latencies_ms": [
+      3494.335,
+      44222.451
+    ],
+    "e28_ai_models": [
+      "qwen2.5:0.5b-instruct",
+      "qwen2.5:7b-instruct"
+    ],
+    "e28_ai_total_tokens": 926,
+    "exact_viewport_screenshots": 32,
+    "screenshots": 61,
+    "screenshots_integrity_pass": 61,
+    "source_sha": "c28d5ce6d909144a832e528bc4ada01e9ef44825",
+    "worker_browser_outcomes": [
+      "RECOVERED",
+      "NOT_RECOVERED"
+    ],
+    "worker_episodes": 2
+  },
+  "non_go_reasons": [
+    "core_business_stages_qualified",
+    "collector_rearm_qualified",
+    "worker_ai_review_linked",
+    "dns_positive_ai_review"
+  ],
+  "source_archive": "https://github.com/alimtalbi-ata/aiops/actions/runs/46301848198/artifacts/15326293709"
+}
