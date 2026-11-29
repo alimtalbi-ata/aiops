@@ -1,0 +1,74 @@
+"""Independent assertions against the actual E28 GitHub artifact plus negative controls."""
+import io
+from pathlib import Path
+import tempfile
+import unittest
+import zipfile
+from audit_e28_archive import audit
+
+ARCHIVE = Path('/mnt/data/github-actions-artifact-15326293709.zip')
+SHA = 'c28d5ce6d909144a832e528bc4ada01e9ef44825'
+
+
+class TestE28Archive(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if not ARCHIVE.exists():
+            raise unittest.SkipTest('actual GitHub Actions artifact not mounted')
+
+    def test_real_archive_integrity_pass_l4_holds(self):
+        r = audit(ARCHIVE, expected_sha=SHA)
+        self.assertTrue(r['integrity_pass'])
+        self.assertFalse(r['l4_ready'])
+        self.assertEqual(len(r['non_go_reasons']), 4)
+
+    def test_all_61_images_and_32_desktop(self):
+        m = audit(ARCHIVE, expected_sha=SHA)['metrics']
+        self.assertEqual(m['screenshots'], 61)
+        self.assertEqual(m['screenshots_integrity_pass'], 61)
+        self.assertEqual(m['desktop_screenshots'], 32)
+        self.assertEqual(m['cropped_or_stitched_screenshots'], 29)
+
+    def test_real_worker_positive_negative_and_dns_abstain(self):
+        r = audit(ARCHIVE, expected_sha=SHA)
+        self.assertTrue(r['checks']['browser_worker_positive_and_negative'])
+        self.assertEqual(r['metrics']['worker_browser_outcomes'], ['RECOVERED', 'NOT_RECOVERED'])
+        self.assertTrue(r['checks']['dns_safe_abstention'])
+        self.assertFalse(r['checks']['dns_positive_ai_review'])
+
+    def test_wrong_expected_source_sha_rejected(self):
+        r = audit(ARCHIVE, expected_sha='a' * 40)
+        self.assertFalse(r['integrity_pass'])
+        self.assertFalse(r['checks']['source_sha_valid'])
+
+    def test_tampered_capture_rejected(self):
+        # Only the manifest-listed PNG bytes are modified; manifest SHA stays.
+        with zipfile.ZipFile(ARCHIVE) as original:
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / 'tampered.zip'
+                image = 'chromium-live/episode-0/desktop/01-catalogue-1440x1000.png'
+                with zipfile.ZipFile(path, 'w', compression=zipfile.ZIP_DEFLATED) as out:
+                    for entry in original.infolist():
+                        data = original.read(entry.filename)
+                        if entry.filename == image:
+                            data = data[:-1] + bytes([data[-1] ^ 1])
+                        out.writestr(entry.filename, data)
+                r = audit(path, expected_sha=SHA)
+                self.assertFalse(r['integrity_pass'])
+                self.assertEqual(r['metrics']['screenshots_integrity_pass'], 60)
+
+    def test_duplicate_zip_name_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'duplicate.zip'
+            with zipfile.ZipFile(path, 'w') as archive:
+                archive.writestr('abc.json', '{}')
+                import warnings
+                with warnings.catch_warnings():
+                    warnings.simplefilter('ignore', UserWarning)
+                    archive.writestr('abc.json', '{}')
+            with self.assertRaisesRegex(ValueError, 'duplicate ZIP'):
+                audit(path)
+
+
+if __name__ == '__main__':
+    unittest.main()
