@@ -10,10 +10,12 @@ ROOT = "NODE-CI-ROOT"
 CHILD = "NODE-CI-CHILD"
 LYON = P+"ASSET-LYO"
 CAPTURE_ROOTS = frozenset((ROOT,LYON))
-TECH_TYPES = {"network","compute","database","storage","identity","endpoint"}
+EXPANDED_TYPES={'container_platform','container','registry','dns','load_balancer','firewall','certificate','cache','message_broker','backup','object_storage','vpn'}
+TECH_TYPES = {"network","compute","database","storage","identity","endpoint"} | EXPANDED_TYPES
 TECH_ROOTS = frozenset(P+x for x in ("NET-PAR","NET-LYO","WAN","LINUX-PAR","WIN-LYO","DB-PAY","DB-CRM","DB-HR","STORAGE-PAR","STORAGE-LYO","IDENTITY","PC-FIN-01","PC-HR-01","PC-SALES-01"))
+EXPANDED_ROOTS=frozenset(P+x for x in ('K8S-PAR','POD-PAY','REGISTRY-PAR','DNS-PAR','LB-PAR','FW-PAR','TLS-PAY','CACHE-PAY','QUEUE-CRM','BACKUP-LYO','OBJECT-LYO','VPN-LYO'))
 APPLICATION_PROBE_ROOTS = frozenset((P+"APP-PAY",))
-ENTERPRISE_ROOTS = CAPTURE_ROOTS | TECH_ROOTS | APPLICATION_PROBE_ROOTS
+ENTERPRISE_ROOTS = CAPTURE_ROOTS | TECH_ROOTS | APPLICATION_PROBE_ROOTS | EXPANDED_ROOTS
 TYPES = {"enterprise","site","infrastructure","asset","application","user_group","user"} | TECH_TYPES
 REL = {
     "contains": {("enterprise","site"),("site","infrastructure"),("infrastructure","asset")} | {("infrastructure",t) for t in TECH_TYPES},
@@ -22,7 +24,7 @@ REL = {
     "uses": {("user_group","application"),("user","application")},
     "member_of": {("user","user_group")},
     "depends": {("service","service")},
-    "requires": {("asset","compute"),("compute","network"),("network","network"),("application","database"),("database","storage"),("application","identity")},
+    "requires": {("asset","compute"),("compute","network"),("network","network"),("application","database"),("database","storage"),("application","identity")} | {("application",t) for t in EXPANDED_TYPES} | {("container","container_platform"),("container","registry"),("load_balancer","dns"),("load_balancer","firewall"),("firewall","network"),("message_broker","compute"),("vpn","network"),("backup","object_storage"),("object_storage","storage")},
     "uses_device": {("user","endpoint")},
 }
 DOCUMENTS = (
@@ -78,7 +80,10 @@ def normalize(raw, kind):
         if k.endswith("_id") and (not isinstance(v,str) or not re.fullmatch(r"NODE-CI-ENT-[A-Z0-9-]{1,80}",v)):
             raise ValueError("invalid enterprise identity")
     if "scenario" in raw:
-        from enterprise_scenarios import validate_metadata
+        if raw["scenario"].get("campaign")=="ENTERPRISE_EXPANDED_V2":
+            from enterprise_catalog_v2 import validate_metadata
+        else:
+            from enterprise_scenarios import validate_metadata
         if "measurement" in raw or "telemetry" in raw:
             raise ValueError("scenario is not measured telemetry")
         validate_metadata(raw["scenario"],kind,raw)
@@ -187,8 +192,13 @@ class Graph:
                 raise ValueError("measured application probe required")
             normalize(scope,"metric")
         if "scenario" in scope:
-            from enterprise_scenarios import BY_ID, root_of
-            if root!=root_of(BY_ID[scope["scenario"]["scenario_id"]]):
+            if scope["scenario"].get("campaign")=="ENTERPRISE_EXPANDED_V2":
+                from enterprise_catalog_v2 import BY_ID
+                expected_root=P+BY_ID[scope["scenario"]["scenario_id"]][1]
+            else:
+                from enterprise_scenarios import BY_ID, root_of
+                expected_root=root_of(BY_ID[scope["scenario"]["scenario_id"]])
+            if root!=expected_root:
                 raise ValueError("scenario root mismatch")
         if "telemetry" in scope:
             item=validate_telemetry(scope["telemetry"])
