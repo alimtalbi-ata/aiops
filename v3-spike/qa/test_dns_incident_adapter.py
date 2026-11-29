@@ -31,14 +31,14 @@ def index_references(rows):
 
 # These mocks replace upstream validation ONLY for this isolated unit suite.
 # Existing contract tests cover validation; actual Core/Graph CI remains pending.
-for name in ('dns_diagnostic', 'dns_measurement', 'enterprise_context',
-             'evidence_retrieval', 'incident_adapter_contract'):
-    sys.modules[name] = ModuleType(name)
-sys.modules['dns_diagnostic'].diagnose = lambda core, ctx, graph: graph['diagnostic']
-sys.modules['dns_measurement'].ROOT = 'NODE-CI-ENT-DNS-PAR'
-sys.modules['enterprise_context'].digest = digest
-sys.modules['evidence_retrieval'].index_references = index_references
-c = sys.modules['incident_adapter_contract']
+stubs = {name: ModuleType(name) for name in (
+    'dns_diagnostic', 'dns_measurement', 'enterprise_context',
+    'evidence_retrieval', 'incident_adapter_contract')}
+stubs['dns_diagnostic'].diagnose = lambda core, ctx, graph: graph['diagnostic']
+stubs['dns_measurement'].ROOT = 'NODE-CI-ENT-DNS-PAR'
+stubs['enterprise_context'].digest = digest
+stubs['evidence_retrieval'].index_references = index_references
+c = stubs['incident_adapter_contract']
 c.SCHEMA = 'incident-adapter/v1'
 c.LAB_CLASSIFICATION = 'SYNTHETIC_LAB_ADAPTER_OBSERVATION'
 c.ADVICE_CLASSIFICATION = 'SYNTHETIC_LAB_ADAPTER_ADVICE'
@@ -54,9 +54,15 @@ c.candidate_for_policy = lambda obs, advice: {
     'state': advice.state, 'resolution_candidate': advice.resolution_candidate,
     'action_authorized': False, 'production_authorized': False, 'worker_submission': None}
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'vertical'))
-import dns_incident_adapter as bridge
-
+# Load with temporary mocked imports; restore sys.modules immediately.
+# Shared unittest discovery must not inherit these replacement validators.
+from importlib.util import module_from_spec, spec_from_file_location
+from unittest.mock import patch
+spec = spec_from_file_location('dns_incident_adapter_isolated',
+    str(Path(__file__).resolve().parents[1] / 'vertical' / 'dns_incident_adapter.py'))
+with patch.dict(sys.modules, stubs):
+    bridge = module_from_spec(spec)
+    spec.loader.exec_module(bridge)
 
 def fixtures(positive=True):
     rid = 'RUN-0123456789ABCDEF'
