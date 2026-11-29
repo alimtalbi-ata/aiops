@@ -151,3 +151,36 @@ def advise(observation, diagnostic, review):
     advice['advice_sha256'] = digest(advice)
     checked = validate_advice(advice, observation)
     return checked, candidate_for_policy(observation, checked)
+
+def readback_policy_candidate(load_context, load_review, graph, *,
+                              run_id, tenant_id, now, max_age_seconds=300):
+    """Double readback before an unprivileged Policy candidate handoff.
+
+    Both sources MUST be trusted persistently-scoped readers supplied by C.
+    A matching digest is not provenance or an atomic transaction. This helper
+    has no Worker access; C must recheck inside its own atomic admission.
+    """
+    from copy import deepcopy
+    first, first_diag, _ = observe(
+        load_context, graph, run_id=run_id, tenant_id=tenant_id,
+        now=now, max_age_seconds=max_age_seconds,
+    )
+    review_first = deepcopy(load_review(run_id))
+    second, second_diag, _ = observe(
+        load_context, graph, run_id=run_id, tenant_id=tenant_id,
+        now=now, max_age_seconds=max_age_seconds,
+    )
+    review_second = deepcopy(load_review(run_id))
+    require(
+        first.observation_sha256 == second.observation_sha256
+        and first_diag['diagnostic_sha256'] == second_diag['diagnostic_sha256']
+        and review_first == review_second,
+        'DNS evidence or model review changed during readback',
+    )
+    advice, candidate = advise(second, second_diag, review_second)
+    require(candidate['action_authorized'] is False
+            and candidate['production_authorized'] is False
+            and candidate['operational_decision'] == 'DENY'
+            and candidate['worker_submission'] is None,
+            'unexpected Policy handoff authority')
+    return advice, candidate
