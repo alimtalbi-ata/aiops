@@ -444,6 +444,12 @@ class GammaHttpTests(unittest.TestCase):
     def test_e17_operator_explicit_controls_and_selection_fence(self):
         from playwright.sync_api import sync_playwright, expect
         from copilot_context import answer
+        import os
+        from gamma_browser_evidence import BrowserEvidence
+        directory=os.environ.get('GAMMA_FIXTURE_CAPTURES')
+        captures=BrowserEvidence(directory,os.environ['GAMMA_CAPTURE_SHA'],'FIXTURE_BROWSER_COMMANDS_NOT_REAL_WORKER') if directory else None
+        def shot(page,name,selector='#e17-operator-panel',run_id=None):
+            if captures is not None:captures.capture(page,name,selector,run_id=run_id)
         a,b="RUN-"+"A"*16,"RUN-"+"B"*16
         ia,ib="INC-CI-INGEST-"+"a"*32,"INC-CI-INGEST-"+"b"*32
         fence={"production_authorized":False,"operational_decision":"DENY"}
@@ -498,24 +504,29 @@ class GammaHttpTests(unittest.TestCase):
                         page.goto("http://127.0.0.1:%d/" % http.server_port)
                         page.locator("#overview-persisted-refresh").click()
                         expect(page.locator("#overview-persisted-status")).to_contain_text("2 persisted DEMO runs")
+                        shot(page,"01-catalogue","#operator-overview")
                         def select(rid):
                             page.locator("#overview-persisted").select_option(rid)
                             page.locator("#overview-persisted-open").click()
-                        def approve():
+                        def approve(prefix=None):
                             expect(page.locator("#e17-op-request")).to_be_enabled()
                             page.locator("#e17-op-request").click()
                             expect(page.locator("#e17-op-approve")).to_be_enabled()
+                            if prefix:shot(page,prefix+"-request",run_id=a)
                             page.locator("#e17-op-approve").click()
                             expect(page.locator("#e17-op-submit")).to_be_enabled()
+                            if prefix:shot(page,prefix+"-approved",run_id=a)
                         select(a)
                         expect(page.locator("#e17-op-request")).to_be_enabled()
                         self.assertEqual(posts,[])
-                        approve()
+                        shot(page,"02-context","#overview-content",a)
+                        approve("03")
                         self.assertEqual([x[0] for x in posts],["request","decide"])
                         select(b)
                         expect(page.locator("#e17-op-state")).to_contain_text("no verified active LAB target")
                         expect(page.locator("#e17-op-submit")).to_be_disabled()
                         expect(page.locator("#e17-op-receipt")).to_have_text("")
+                        shot(page,"04-selection-invalidated",run_id=b)
                         select(a)
                         approve()
                         page.locator("#e17-op-submit").click()
@@ -523,6 +534,7 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#e17-op-submit")).to_be_disabled()
                         self.assertEqual(posts[-1],("submit",{"run_id":a,**receipt}))
                         self.assertEqual(sum(action=="submit" for action,_ in posts),1)
+                        shot(page,"05-submitted-verify-unknown",run_id=a)
                         # Simulate another independent fixture attempt with ambiguous transport.
                         select(b);select(a)
                         approve()
@@ -531,6 +543,8 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#e17-op-state")).to_contain_text("command unconfirmed; no automatic retry")
                         expect(page.locator("#e17-op-submit")).to_be_disabled()
                         self.assertEqual(sum(action=="submit" for action,_ in posts),2)
+                        shot(page,"06-ambiguous-no-retry",run_id=a)
+                        if captures is not None:captures.complete()
                     finally:
                         browser.close()
             finally:

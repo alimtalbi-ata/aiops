@@ -87,7 +87,21 @@ jobs:
       - run: python3 -m pip install playwright==1.51.0
       - run: python3 -m playwright install --with-deps chromium
       - name: Verify explicit E17 operator browser controls (fixture transport)
-        run: python3 -m unittest discover -s v3-spike/vertical -p test_gamma_http.py -k test_e17_operator_explicit_controls_and_selection_fence -v
+        run: |
+          set -euo pipefail
+          export GAMMA_CAPTURE_SHA="$(git rev-parse HEAD)"
+          export GAMMA_FIXTURE_CAPTURES="$RUNNER_TEMP/gamma-fixture"
+          python3 -m unittest discover -s v3-spike/vertical -p test_gamma_http.py -k test_e17_operator_explicit_controls_and_selection_fence -v
+      - name: Preserve Chromium fixture screenshots even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gamma-chromium-fixture-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/gamma-fixture/*.png
+            ${{ runner.temp }}/gamma-fixture/manifest.json
+          if-no-files-found: warn
+          retention-days: 90
       - name: Verify GAMMA context against actual containers
         run: |
           python3 - <<'PY'
@@ -1028,6 +1042,8 @@ jobs:
             ${{ env.V3_ROOT }}/enterprise-smoke.json
             ${{ env.V3_ROOT }}/l4-measured-browser.json
             ${{ env.V3_ROOT }}/l4-browser-*.png
+            ${{ env.V3_ROOT }}/chromium-e17/**/*.png
+            ${{ env.V3_ROOT }}/chromium-e17/**/manifest.json
             ${{ env.V3_ROOT }}/temporal-e17-product.json
             ${{ env.V3_ROOT }}/temporal-e17-product-worker.json
             ${{ env.V3_ROOT }}/temporal-e17-product-worker-replay.json
@@ -1352,10 +1368,10 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: v3-e28-gamma-experiment-${{ github.run_id }}
+          name: v3-e28-gamma-experiment-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/e28/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90
       - name: Remove only isolated experiment containers
         if: always()
         run: |
