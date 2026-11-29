@@ -57,4 +57,22 @@ class MemoryTest(unittest.TestCase):
         record=self.save()
         with self.connect() as db:db.execute("UPDATE measured_resolution_memory SET payload_hash=?",("0"*64,))
         with self.assertRaises(ValueError):load(self,record["case_id"])
+    def test_scoped_catalog_and_no_initialization(self):
+        from autonomous_resolution_memory import catalog_for_run
+        rid=self.plan["run_id"]
+        self.assertEqual(catalog_for_run(self,rid)["state"],"NO_LOCAL_REFERENCE")
+        with self.connect() as db:
+            self.assertIsNone(db.execute("SELECT name FROM sqlite_master WHERE name='measured_resolution_memory'").fetchone())
+        case=self.save()
+        for selected in (rid,self.verify["comparison_run_id"]):
+            result=catalog_for_run(self,selected)
+            self.assertEqual(result["state"],"REFERENCES_ONLY")
+            self.assertEqual(result["cases"],[{"case":case,"case_sha256":digest(case)}])
+        self.assertEqual(catalog_for_run(self,"RUN-"+"C"*16)["cases"],[])
+        with self.assertRaises(ValueError):catalog_for_run(self,"bad")
+    def test_catalog_corruption(self):
+        from autonomous_resolution_memory import catalog_for_run
+        self.save()
+        with self.connect() as db:db.execute("UPDATE measured_resolution_memory SET payload_hash=?",("0"*64,))
+        with self.assertRaises(ValueError):catalog_for_run(self,self.plan["run_id"])
 if __name__=="__main__":unittest.main()

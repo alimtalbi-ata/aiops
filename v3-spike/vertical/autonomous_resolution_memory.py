@@ -4,6 +4,7 @@ Callers must be trusted readback adapters. This is not a diagnosis, training
 operation, permission or a generic knowledge ingestion endpoint.
 """
 import json
+import re
 from contextlib import closing
 from datetime import datetime,timezone
 from enterprise_context import digest
@@ -81,3 +82,33 @@ def load(clock,case_id):
     if digest(record)!=row[2] or record["case_id"]!=case_id or record["source_run_id"]!=row[0] or case_id!="LEARN-"+digest(content):
         raise ValueError("corrupt learned case")
     return record
+
+
+def catalog_for_run(clock, run_id):
+    """Bounded reference read for a verified Run; never initializes storage.
+
+    The caller must independently verify Core ownership. Only cases attached
+    to this exact Run are visible; no cross-world or tenant ACL claim.
+    """
+    if not isinstance(run_id,str) or not re.fullmatch(r"RUN-[A-F0-9]{16}",run_id):
+        raise ValueError("invalid learned case query")
+    with closing(clock.connect()) as db:
+        exists=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='measured_resolution_memory'").fetchone()
+        rows=[] if not exists else db.execute(
+            "SELECT case_id,payload,payload_hash FROM measured_resolution_memory WHERE source_run_id=? OR json_extract(payload,'$.comparison_run_id')=? ORDER BY case_id LIMIT 21",
+            (run_id,run_id)).fetchall()
+    if len(rows)>20:raise ValueError("learned case catalogue truncated")
+    result=[]
+    for ident,raw,sha in rows:
+        case=load(clock,ident)
+        if (digest(case)!=sha or case!=json.loads(raw) or run_id not in (case["source_run_id"],case["comparison_run_id"])
+                or case["classification"]!="SYNTHETIC_MEASURED_RESOLUTION_REFERENCE"
+                or case["outcome"]!="RECOVERED" or case["observed_evidence"] is not False
+                or case["action_authorized"] is not False or case["production_authorized"] is not False
+                or case["causality_established"] is not False or case["operational_decision"]!="DENY"):
+            raise ValueError("invalid measured case reference")
+        result.append({"case":case,"case_sha256":sha})
+    return {"classification":"SYNTHETIC_MEASURED_RESOLUTION_CATALOG",
+            "run_id":run_id,"state":"REFERENCES_ONLY" if result else "NO_LOCAL_REFERENCE",
+            "cases":result,"limit":20,"observed_evidence":False,
+            "production_authorized":False,"operational_decision":"DENY"}
