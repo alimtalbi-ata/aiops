@@ -12,6 +12,7 @@ import json
 import re
 import threading
 import uuid
+from datetime import datetime, timezone
 
 
 class LabTargetFence:
@@ -83,3 +84,44 @@ class LabTargetFence:
         return {"status": status, "target_id": self._target_id,
                 "action_authorized": False, "executed_on_host": False,
                 "operational_decision": "DENY", "production_authorized": False}
+
+    def claim_autonomous(self, admission_id, admission_sha256, review_id, plan_sha256, consume_verified):
+        """Target-owner-only admission; shares the HITL process-lifetime fence.
+
+        consume_verified is a trusted service adapter, not caller JSON. It must
+        authenticate the Policy service and consume the grant for this workflow.
+        No direct action here. A failed or ambiguous consumption permanently
+        blocks this incarnation, including a subsequent HITL claim.
+        """
+        for value,pattern in ((admission_id,r"LAB-[a-f0-9]{32}"),
+                              (admission_sha256,r"[a-f0-9]{64}"),
+                              (review_id,r"AI-[a-f0-9]{32}"),
+                              (plan_sha256,r"[a-f0-9]{64}")):
+            if not isinstance(value,str) or not re.fullmatch(pattern,value):
+                raise ValueError("invalid autonomous admission identity")
+        if not callable(consume_verified) or self._binding["lab_action"]["resource"]!="NODE-CI-ROOT":
+            raise ValueError("fixed E17 target and trusted Policy adapter required")
+        with self._lock:
+            if self._claimed:
+                return {"status":"UNKNOWN_BLOCKED","target_id":self._target_id,
+                        "action_authorized":False,"executed_on_host":False,
+                        "operational_decision":"DENY","production_authorized":False}
+            # Burn the target's attempt before calling the external authority.
+            # A timeout may mean the grant was consumed; never repeat.
+            self._claimed=True
+            proof=consume_verified(admission_id,admission_sha256,self._binding["workflow_id"])
+            expected_binding=self._binding | {"review_id":review_id,"plan_sha256":plan_sha256,
+                "rule":"E17_LAB_RESET_V1","max_attempts":1}
+            expected={"classification":"LAB_POLICY_ADMISSION_CONSUMED","admission_id":admission_id,
+                      "admission_sha256":admission_sha256,"binding":expected_binding,
+                      "consumed_at":proof["consumed_at"],"execution_status":"NOT_EXECUTED",
+                      "production_authorized":False,"operational_decision":"DENY","executed_on_host":False}
+            stamp=datetime.fromisoformat(proof["consumed_at"])
+            canonical=lambda obj:json.dumps(obj,sort_keys=True,separators=(",",":"),allow_nan=False)
+            if (stamp.utcoffset()!=timezone.utc.utcoffset(None)
+                    or not 0<=(datetime.now(timezone.utc)-stamp).total_seconds()<=60
+                    or canonical(proof)!=canonical(expected)):
+                raise ValueError("Policy consumption differs from target binding")
+            return {"status":"CLAIMED_NO_EXECUTION","target_id":self._target_id,
+                    "action_authorized":False,"executed_on_host":False,
+                    "operational_decision":"DENY","production_authorized":False}

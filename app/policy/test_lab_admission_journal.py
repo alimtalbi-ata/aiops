@@ -65,4 +65,54 @@ class JournalTest(unittest.TestCase):
         grant=self.issue()
         with self.connect() as db:db.execute("UPDATE lab_admissions SET payload_hash=?",("0"*64,))
         with self.assertRaises(ValueError):self.consume(grant)
+    def _target(self):
+        from lab_target_fence import LabTargetFence
+        from policy.lab_autonomy import digest
+        p=self.plan["plan"]
+        fence=LabTargetFence(run_id=p["run_id"],incident_id=p["incident_id"],
+                            resource=p["lab_action"]["resource"],context_sha256=p["target_context_sha256"])
+        p["lab_action"]=fence.scope()
+        self.plan["plan_sha256"]=digest(p)
+        return fence
+
+    def _claim(self,fence,grant,consume=None):
+        return fence.claim_autonomous(grant["admission_id"],grant["admission_sha256"],R,
+                      self.plan["plan_sha256"],consume or self.journal.consume)
+
+    def test_real_journal_target_claim_and_shared_fence(self):
+        from policy.lab_autonomy import digest
+        fence=self._target()
+        grant=self.issue()
+        proof=self._claim(fence,grant)
+        self.assertEqual(proof["status"],"CLAIMED_NO_EXECUTION")
+        self.assertIs(proof["action_authorized"],False)
+        self.assertIsNotNone(self.journal.read(grant["admission_id"])["consumed_at"])
+        self.assertEqual(self._claim(fence,grant)["status"],"UNKNOWN_BLOCKED")
+        binding=fence._binding | {"receipt_id":"HITL-"+"a"*32,"receipt_sha256":"b"*64}
+        record={"classification":"SYNTHETIC_LAB_RESERVATION","binding":binding,
+                "operational_decision":"DENY","executed_on_host":False,
+                "production_authorized":False,"action_authorized":False}
+        self.assertEqual(fence.claim(dict(record,reservation_sha256=digest(record),
+                    disposition="RESERVED_NO_EXECUTION"))["status"],"UNKNOWN_BLOCKED")
+
+    def test_ambiguous_policy_call_blocks_target(self):
+        from unittest.mock import Mock
+        fence=self._target()
+        grant=self.issue()
+        call=Mock(side_effect=TimeoutError())
+        with self.assertRaises(TimeoutError):self._claim(fence,grant,call)
+        self.assertEqual(self._claim(fence,grant,call)["status"],"UNKNOWN_BLOCKED")
+        call.assert_called_once()
+
+    def test_wrong_incarnation_consumption_cannot_claim(self):
+        from lab_target_fence import LabTargetFence
+        fence=self._target()
+        grant=self.issue()
+        p=self.plan["plan"]
+        replacement=LabTargetFence(run_id=p["run_id"],incident_id=p["incident_id"],
+                       resource=p["lab_action"]["resource"],context_sha256=p["target_context_sha256"])
+        with self.assertRaises(ValueError):self._claim(replacement,grant)
+        self.assertEqual(self._claim(replacement,grant)["status"],"UNKNOWN_BLOCKED")
+        with self.assertRaises(ValueError):self._claim(fence,grant)
+
 if __name__=="__main__":unittest.main()
