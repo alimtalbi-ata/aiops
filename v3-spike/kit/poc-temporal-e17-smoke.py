@@ -142,14 +142,38 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
         operator_thread=None
         live_browser=None
         try:
-            baseline=metric("baseline",measure(target))
-            await asyncio.sleep(1.1)
-            target.inject_fault()
-            fault=event("fault","Controlled lab response delay applied")
-            incident=metric("incident",measure(target))
-            assert len(target.records)==10
+            detection=None
+            if autonomous_submit is not None:
+                from continuous_collector import sample,PERIOD
+                from periodic_incident_detector import Detector
+                detector=Detector()
+                for _ in range(2):
+                    assert detector.observe(await asyncio.to_thread(sample,target.server_port)) is None
+                    await asyncio.sleep(PERIOD)
+                assert detector.state=="ARMED"
+                # Fault injection is a fixture operation, not a detector decision.
+                target.inject_fault()
+                fault=event("fault","Controlled lab response delay applied")
+                for _ in range(8):
+                    detection=detector.observe(await asyncio.to_thread(sample,target.server_port))
+                    if detection is not None:break
+                    await asyncio.sleep(PERIOD)
+                assert detection is not None and detector.state=="DETECTED"
+                baseline=metric("baseline",detection["baseline"]["samples"])
+                baseline["enterprise"]["occurred_at"]=detection["baseline"]["at"]
+                incident=metric("incident",detection["incident"]["samples"])
+                incident["enterprise"]["occurred_at"]=detection["incident"]["at"]
+                measured_requests=5*len(detection["windows"])
+            else:
+                baseline=metric("baseline",measure(target))
+                await asyncio.sleep(1.1)
+                target.inject_fault()
+                fault=event("fault","Controlled lab response delay applied")
+                incident=metric("incident",measure(target))
+                measured_requests=10
+            assert len(target.records)==measured_requests
             assert all(record["status"]==200 for record in target.records)
-            observed_log=event("http-log","Lab HTTP log: ten requests completed with status 200",kind="log")
+            observed_log=event("http-log","Lab HTTP log: "+str(measured_requests)+" requests completed with status 200",kind="log")
             rows=[baseline,fault,incident,observed_log]
             if guarded is None:
                 run,refs=publish(rows)
@@ -200,7 +224,7 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                 from historical_analyst_critic import assess
                 from lab_context import get
                 probe=capture_payment(target,rows,measure,now)
-                assert len(target.records)==15 and probe["observation"]["value"]>2*baseline["observation"]["value"]
+                assert len(target.records)==measured_requests+5 and probe["observation"]["value"]>2*baseline["observation"]["value"]
                 app_run,app_refs=publish([probe])
                 app_id=app_run["run_id"]
                 assert app_id!=rid and app_run["incident_id"]!=inc and len(app_refs)==1
@@ -266,7 +290,7 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                 action=event("action","Temporal lab action receipt "+receipt_hash+"; original run "+rid)
                 await asyncio.sleep(1.1)
                 recovery=metric("recovery",measure(target))
-                assert len(target.records)==20
+                assert len(target.records)==measured_requests+10
                 comparison,comparison_refs=publish(rows+[action,recovery])
                 def receipt_reader(receipt_id):
                     if receipt_id!=receipt["receipt_id"]:raise ValueError("foreign receipt")
@@ -286,7 +310,7 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                     "workflow_id":rid,"history_events":events,"action_receipt":receipt,
                     "action_receipt_sha256":receipt_hash,"verification":result,
                     "review":proof,"review_readback":readback(InvocationLedger(isolated),proof),
-                    "dispatch":dispatch_record,
+                    "dispatch":dispatch_record,"detection":detection,"http_requests":len(target.records),
                     "application_probe":probe_report["application_probe"],"production_authorized":False,
                     "operational_decision":"DENY","core_business_stages_qualified":False}
             scoped=None

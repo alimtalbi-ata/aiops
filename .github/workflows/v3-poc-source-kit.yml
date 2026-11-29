@@ -41,6 +41,7 @@ jobs:
       - run: PYTHONPATH=app python3 -m unittest discover -s app/policy -p test_lab_admission_audit.py -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_autonomous_resolution_memory.py -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_autonomous_dispatch.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_periodic_incident_detector.py -v
       - run: PYTHONPATH=app python3 -m unittest discover -s app/worker -p test_v3_autonomous_contract.py -v
       - run: python3 -m py_compile app/worker/v3_autonomous_activity.py v3-spike/kit/poc-e17-product-worker-smoke.py v3-spike/kit/poc-multiasset-observed.py
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_historical_rag_context.py -v
