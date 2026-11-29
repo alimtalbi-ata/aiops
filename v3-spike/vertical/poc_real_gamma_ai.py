@@ -11,6 +11,7 @@ from dual_model_advisory import NoRedirect,config
 from poc_real_dual_model import SPECS,IMAGE,attest
 from poc_real_rag import qualify
 from rag_model_advisory import prepare
+from e17_readback import canonical_verification
 from enterprise_context import digest
 from ai_invocation_ledger import InvocationLedger
 from gamma_ai_telemetry import bounded_metrics
@@ -153,6 +154,13 @@ def measured_abstention(origin,root):
             "production_authorized":False,"operational_decision":"DENY",
             "worker_e17_linked":False},payload,history,telemetry,stored
 
+def same_linked_view(actual,expected):
+    # All fields other than the two unordered Evidence arrays must still match.
+    def normalized(view):
+        return json.dumps({**view,"verification":json.loads(canonical_verification(view["verification"]))},
+                          sort_keys=True,separators=(",",":"),allow_nan=False)
+    return normalized(actual)==normalized(expected)
+
 def linked_worker_review(origin,root,campaign):
     from urllib.parse import urlencode
     assert campaign["classification"]=="V3_E17_LINKED_PRODUCT_CAMPAIGN"
@@ -210,7 +218,7 @@ def linked_worker_review(origin,root,campaign):
                 response=event.value
                 assert response.ok
                 view=response.json()
-                assert view["verification"]==v and view["worker"]["action_receipt"]==ep["action_receipt"]
+                assert canonical_verification(view["verification"])==canonical_verification(v) and view["worker"]["action_receipt"]==ep["action_receipt"]
                 assert view["worker"]["action_receipt_sha256"]==ep["action_receipt_sha256"]
                 expect(page.locator("#e17-state")).to_have_text(v["status"]+" — server-verified synthetic lab measurements / DENY")
                 expect(page.locator("#e17-chart")).to_be_visible()
@@ -367,7 +375,7 @@ def main():
             report["linked_restart_readback_match"]=(call(origin,"/api/v1/ai-telemetry",{"run_ids":linked["run_ids"]})==linked_telemetry
                 and call(origin,"/api/v1/enterprise-correlation/historical",linked_payload)==linked_history
                 and InvocationLedger(root).read(linked["review_id"])==linked_stored
-                and all(call(origin,path)==view for path,view in linked_views.items()))
+                and all(same_linked_view(call(origin,path),view) for path,view in linked_views.items()))
         report["model_digests_unchanged"]=[attest(p,*s) for p,s in zip(ports,SPECS)]==report["models"]
         if report["quality"]["pass"] and all(report[k] for k in ("browser_receipt_verified","catalogue_selection_without_typed_ids","overview_linked_receipt_verified","ledger_match","bounded_metrics_match","core_evidence_unchanged","restart_readback_match","measured_restart_readback_match","linked_restart_readback_match","model_digests_unchanged")) and report["measured_abstention"]["result"]==report["linked_worker_review"]["result"]=="PASS":report["result"]="PASS"
     except Exception as exc:
