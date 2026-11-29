@@ -671,7 +671,7 @@ async def autonomous_history(client,rid,args):
     return result,len(history.events)
 
 
-async def autonomous_learn(envelope,audit):
+async def autonomous_learn(envelope,audit,*,second=False):
     from enterprise_clock import EnterpriseClock
     from ai_invocation_ledger import InvocationLedger
     from incident_preaction_review import readback
@@ -686,7 +686,7 @@ async def autonomous_learn(envelope,audit):
     client=await Client.connect("temporal:7233")
     persisted,events=await autonomous_history(client,rid,args)
     require(events==report["history_events"] and persisted==action,"autonomous history changed")
-    isolated=audit/"autonomous"/"temporal-e17"
+    isolated=audit/("autonomous-2" if second else "autonomous")/"temporal-e17"
     ledger=InvocationLedger(isolated)
     review=readback(ledger,report["review"])
     def context(run):
@@ -824,10 +824,10 @@ if __name__=="__main__":
     with (root/"poc.env").open("x") as f: f.write("V3_LAB_TOKEN="+TOKEN+"\n")
     (root/"poc.env").chmod(0o600)
     audit=audit_root()
-    require(sys.argv[1:] in ([],["audit-recreated"],["guarded-campaign"],["linked-campaign"],["linked-browser-campaign"],["linked-audit-recreated"],["autonomous-campaign"],["autonomous-learn"]),"unsupported target mode")
+    require(sys.argv[1:] in ([],["audit-recreated"],["guarded-campaign"],["linked-campaign"],["linked-browser-campaign"],["linked-audit-recreated"],["autonomous-campaign"],["autonomous-learn"],["autonomous-campaign-2"],["autonomous-learn-2"]),"unsupported target mode")
     with ExitStack() as stack:
         for port in PORTS: stack.enter_context(serve(("127.0.0.1",port),Relay))
-        if sys.argv[1:] in (["linked-browser-campaign"],["autonomous-campaign"]):
+        if sys.argv[1:] in (["linked-browser-campaign"],["autonomous-campaign"],["autonomous-campaign-2"]):
             for port in MODEL_PORTS: stack.enter_context(serve(("127.0.0.1",port),Relay))
         if sys.argv[1:]==["audit-recreated"]:
             report=asyncio.run(audit_recreated(json.load(sys.stdin),audit))
@@ -839,10 +839,10 @@ if __name__=="__main__":
             report=asyncio.run(linked_campaign(root,audit,browser=sys.argv[1:]==["linked-browser-campaign"]))
         elif sys.argv[1:]==["linked-audit-recreated"]:
             report=asyncio.run(linked_audit_recreated(json.load(sys.stdin),audit))
-        elif sys.argv[1:]==["autonomous-learn"]:
-            report=asyncio.run(autonomous_learn(json.load(sys.stdin),audit))
-        elif sys.argv[1:]==["autonomous-campaign"]:
-            gate_root=audit/"autonomous"
+        elif sys.argv[1:] in (["autonomous-learn"],["autonomous-learn-2"]):
+            report=asyncio.run(autonomous_learn(json.load(sys.stdin),audit,second=sys.argv[1:]==["autonomous-learn-2"]))
+        elif sys.argv[1:] in (["autonomous-campaign"],["autonomous-campaign-2"]):
+            gate_root=audit/("autonomous-2" if sys.argv[1:]==["autonomous-campaign-2"] else "autonomous")
             gate_root.mkdir(mode=0o700,exist_ok=False)
             report=asyncio.run(execute(root,"temporal:7233",*PORTS,gate_root=gate_root,application_probe=True,autonomous_submit=autonomous_submit))
         else:

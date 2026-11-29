@@ -44,4 +44,18 @@ class AdmissionAuditTest(unittest.TestCase):
     def test_wrong_verify(self):
         self.report["verification"]["status"]="NOT_RECOVERED"
         with self.assertRaises(ValueError):self.verify()
+    def test_pair_rejects_repeated_episode(self):
+        from policy.lab_admission_audit import verify_pair
+        r=deepcopy(self.report)
+        r["application_probe"]={"run_id":"RUN-"+"C"*16,"service_run_id":A,"evidence":[{"evidence_id":"probe"}]}
+        r["verification"].update(comparison_run_id="RUN-"+"D"*16,
+            original_evidence=[{"evidence_id":"original"}],comparison_evidence=[{"evidence_id":"comparison"}])
+        r["action_receipt"]["receipt_id"]="ACT-"+"a"*32
+        with closing(self.connect()) as db:
+            with self.assertRaises(ValueError):verify_pair(db,[r,r])
+    def test_single_readback_rejects_extra_admission(self):
+        with closing(self.connect()) as db,db:
+            db.execute("INSERT INTO lab_admissions SELECT ?,?,?,?,payload,payload_hash,consumed_at FROM lab_admissions",
+                       ("LAB-"+"f"*32,"AI-"+"e"*32,"RUN-"+"E"*16,"e"*32))
+        with self.assertRaises(ValueError):self.verify()
 if __name__=="__main__":unittest.main()

@@ -69,7 +69,7 @@ async def history_receipt(client,rid):
 async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,gate_root=None,guarded=None,post_action_disturbance=False,operator_post=None,operator_browser=False,application_probe=False,autonomous_submit=None):
     if autonomous_submit is not None and (not callable(autonomous_submit) or not application_probe
             or operator_browser or operator_post is not None or product_submit is not None or guarded is not None
-            or gate_root!=Path('/audit/autonomous') or os.getuid()!=1000
+            or gate_root not in (Path('/audit/autonomous'),Path('/audit/autonomous-2')) or os.getuid()!=1000
             or os.environ.get('GITHUB_ACTIONS')!='true' or os.environ.get('AIOPS_LAB_AUTONOMY_PROFILE')!='E17_DISPOSABLE_LAB_V1'
             or root!=Path('/tmp/aiops-v3-e17-target-ci') or temporal!='temporal:7233'
             or (core,twin,evidence,policy)!=(18110,18111,18112,18113)):
