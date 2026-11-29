@@ -70,7 +70,7 @@ def validate_telemetry(item):
     return dict(item)
 
 def normalize(raw, kind):
-    if not isinstance(raw,dict) or not {"occurred_at","asset_id"} <= set(raw) or set(raw)-{"occurred_at","asset_id","application_id","group_id","user_id","message","measurement","telemetry","scenario"}:
+    if not isinstance(raw,dict) or not {"occurred_at","asset_id"} <= set(raw) or set(raw)-{"occurred_at","asset_id","application_id","group_id","user_id","message","measurement","telemetry","scenario","dns_measurement"}:
         raise ValueError("invalid enterprise signal scope")
     timestamp=raw["occurred_at"]
     if not isinstance(timestamp,str) or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ",timestamp):
@@ -79,6 +79,11 @@ def normalize(raw, kind):
     for k,v in raw.items():
         if k.endswith("_id") and (not isinstance(v,str) or not re.fullmatch(r"NODE-CI-ENT-[A-Z0-9-]{1,80}",v)):
             raise ValueError("invalid enterprise identity")
+    if "dns_measurement" in raw:
+        from dns_measurement import ROOT as DNS_ROOT,validate
+        if kind!="metric" or raw["asset_id"]!=DNS_ROOT or set(raw)-{"occurred_at","asset_id","dns_measurement"}:
+            raise ValueError("DNS measurement scope mismatch")
+        validate(raw["dns_measurement"])
     if "scenario" in raw:
         if raw["scenario"].get("campaign")=="ENTERPRISE_EXPANDED_V2":
             from enterprise_catalog_v2 import validate_metadata
@@ -200,6 +205,10 @@ class Graph:
                 expected_root=root_of(BY_ID[scope["scenario"]["scenario_id"]])
             if root!=expected_root:
                 raise ValueError("scenario root mismatch")
+        if "dns_measurement" in scope:
+            from dns_measurement import ROOT as DNS_ROOT,validate
+            if root!=DNS_ROOT or asset!=DNS_ROOT or self.nodes[root]["type"]!="dns":raise ValueError("DNS scope mismatch")
+            validate(scope["dns_measurement"])
         if "telemetry" in scope:
             item=validate_telemetry(scope["telemetry"])
             if root!=asset or self.nodes[root]["type"]!=TELEMETRY[item["metric"]][2]:
