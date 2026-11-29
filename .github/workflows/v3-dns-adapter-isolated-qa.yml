@@ -72,6 +72,7 @@ jobs:
           python -m unittest discover -s v3-spike/qa -p 'test_dns_incident_adapter_real_modules.py' -v
           python -m unittest discover -s v3-spike/qa -p 'test_dns_incident_readback.py' -v
           PYTHONPATH=v3-spike/vertical python -m unittest discover -s v3-spike/vertical -p 'test_dns_component_verify.py' -v
+          PYTHONPATH=v3-spike/vertical python -m unittest discover -s v3-spike/vertical -p 'test_dns_verify_binding.py' -v
           python -m unittest discover -s v3-spike/qa -p 'test_dns_e29v2_prompt.py' -v
           python -m unittest discover -s v3-spike/qa -p 'test_e29_dns_replay_benchmark.py' -v
           python -m unittest discover -s v3-spike/qa -p 'test_dns_incident_adapter.py' -v
