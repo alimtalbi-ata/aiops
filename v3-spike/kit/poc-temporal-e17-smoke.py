@@ -233,7 +233,13 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                     return {"run_id":rid,"incident_id":inc,"mode":"DEMO",
                             "evidence":target._check_context(read_context,gate,inc,rid,refs),
                             "lab_action":dict(action_scope)}
+                if autonomous_submit is not None:
+                    from autonomous_dispatch import Dispatch
+                    dispatch=Dispatch(ledger.clock)
+                    dispatch.claim(read_context,rid,app_id,fresh_target())
                 proof=await asyncio.to_thread(review_before_action,ledger,fresh_history,fresh_target,*providers)
+                if autonomous_submit is not None:
+                    dispatch.reviewed(rid,proof)
                 assert proof["correlation_sha256"]==probe_report["application_probe"]["correlation_sha256"]
                 assert proof["invocations"] and proof["invocations"][0]["status"]=="VALIDATED"
                 assert all(x["status"]=="VALIDATED" for x in proof["invocations"])
@@ -250,6 +256,7 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                 def load_verified(review_id):
                     if review_id!=proof["review_id"]:raise ValueError("foreign review")
                     return revalidate_for_policy(ledger,review_id,fresh_history,fresh_target)
+                dispatch.submitting(rid)
                 receipt,events=await autonomous_submit(client,target,rid,proof,load_verified)
                 validate_result(receipt,{"run_id":rid,"incident_id":inc,"mode":"DEMO",
                     "scenario_id":"CI-INGEST","status":"CREATED"},{k:receipt[k] for k in FIELDS})
@@ -268,6 +275,8 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                     original_run_id=rid,comparison_run_id=comparison["run_id"],
                     scope=[resource,asset,application],original_refs=refs,comparison_refs=comparison_refs,
                     action_receipt_id=receipt["receipt_id"],action_receipt_sha256=receipt_hash,autonomous=True)
+                dispatch_record=dispatch.verified(rid,receipt,result)
+                assert dispatch.read(rid)==dispatch_record
                 assert result["status"]=="RECOVERED"
                 from contextlib import closing
                 with closing(gate.clock.connect()) as db:
@@ -277,6 +286,7 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                     "workflow_id":rid,"history_events":events,"action_receipt":receipt,
                     "action_receipt_sha256":receipt_hash,"verification":result,
                     "review":proof,"review_readback":readback(InvocationLedger(isolated),proof),
+                    "dispatch":dispatch_record,
                     "application_probe":probe_report["application_probe"],"production_authorized":False,
                     "operational_decision":"DENY","core_business_stages_qualified":False}
             scoped=None
