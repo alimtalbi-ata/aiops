@@ -65,7 +65,15 @@ async def history_receipt(client,rid):
     return result,len(history.events)
 
 
-async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,gate_root=None,guarded=None):
+async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,gate_root=None,guarded=None,post_action_disturbance=False):
+    # Separate negative experiment only; never use it to qualify collector rearm.
+    if type(post_action_disturbance) is not bool:
+        raise ValueError("invalid test mode")
+    if post_action_disturbance and (guarded is not None or product_submit is not None
+            or os.environ.get("GITHUB_ACTIONS")!="true" or os.getuid()==0
+            or root!=Path("/tmp/aiops-v3-rootless-ci") or root.resolve()!=root
+            or root.stat().st_uid!=os.getuid() or gate_root!=root/"e17-not-recovered"):
+        raise ValueError("disposable SDK negative experiment only")
     # Optional guarded mode is a server-owned disposable product Worker recipe.
     # The historic unguarded E17 proof retains its exact original behavior.
     if guarded is not None:
@@ -209,6 +217,14 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
             receipt_hash=digest(persisted)
             action=event("action","Temporal lab action receipt "+receipt_hash+"; original run "+rid)
             await asyncio.sleep(1.1)
+            if post_action_disturbance:
+                # A separately imposed test delay AFTER a successful action;
+                # no second Worker call, approval, or change to the receipt/fence.
+                # This is not a claim that the original action caused the outcome.
+                with target._action_lock:
+                    assert target._state=="SIMULATED" and target.delay==.01
+                    target.delay=fixture["CONFIGS"][0][-1]
+                assert target.read_action_result(persisted["receipt_id"])==persisted
             recovery=metric("recovery",measure(target))
             assert len(target.records)==15
             comparison,comparison_refs=publish(rows+[action,recovery])
@@ -221,7 +237,8 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                     scope=[resource,asset,application],original_refs=refs,
                     comparison_refs=comparison_refs,action_receipt_id=persisted["receipt_id"],
                     action_receipt_sha256=receipt_hash)
-            assert result["status"]=="RECOVERED"
+            assert result["status"]==("NOT_RECOVERED" if post_action_disturbance else "RECOVERED")
+            assert result["measurements"]["within_baseline_tolerance"] is (not post_action_disturbance)
             collector_result = {}
             if guarded is not None:
                 from collector_archived_rearm import worker_action, rearm_lab_measurement
@@ -247,6 +264,9 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                     "verification":result,"http_requests":15,
                     "core_business_stages_qualified":False,"production_authorized":False,
                     **collector_result, **policy_record,
+                    **({"test_scenario":"POST_ACTION_INDEPENDENT_LAB_DELAY",
+                        "post_action_disturbance":True,"activity_executor":"DEDICATED_CI_SDK_WORKER"}
+                       if post_action_disturbance else {}),
                     **({"activity_executor":"V3_PRODUCT_WORKER"} if product_submit is not None else {})}
         finally:
             target.shutdown()
@@ -271,11 +291,22 @@ if __name__=="__main__":
         raise SystemExit("dedicated CI root required")
     temporal=sys.argv[2]
     endpoint(temporal)
-    if sys.argv[3:]==["readback"]:
-        result=asyncio.run(readback(temporal,json.loads((root/"temporal-e17.json").read_text())))
+    if sys.argv[3:] in (["readback"],["readback-not-recovered"]):
+        negative=sys.argv[3:]==["readback-not-recovered"]
+        report=json.loads((root/("temporal-e17-not-recovered.json" if negative else "temporal-e17.json")).read_text())
+        if negative and (report.get("test_scenario")!="POST_ACTION_INDEPENDENT_LAB_DELAY"
+                or report["verification"]["status"]!="NOT_RECOVERED"):
+            raise ValueError("negative report mismatch")
+        result=asyncio.run(readback(temporal,report))
     else:
-        ports=[endpoint(v) for v in sys.argv[3:]]
+        negative=sys.argv[3:4]==["not-recovered"]
+        ports=[endpoint(v) for v in sys.argv[4 if negative else 3:]]
         if len(ports)!=4 or len(set(ports+[endpoint(temporal)]))!=5:
             raise SystemExit("distinct service ports required")
-        result=asyncio.run(execute(root,temporal,*ports))
+        if negative:
+            gate_root=root/"e17-not-recovered"
+            gate_root.mkdir(mode=0o700,exist_ok=False)
+            result=asyncio.run(execute(root,temporal,*ports,gate_root=gate_root,post_action_disturbance=True))
+        else:
+            result=asyncio.run(execute(root,temporal,*ports))
     print(json.dumps(result,sort_keys=True))
