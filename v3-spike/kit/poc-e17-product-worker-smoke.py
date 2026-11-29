@@ -149,7 +149,7 @@ def post(host,port,path,args,token=TOKEN):
         return response.status,json.loads(data)
     finally: conn.close()
 
-async def submit(client,target,rid,approval):
+async def submit(client,target,rid,approval,*,scoped=None):
     path="/api/v3/lab/e17/start/"+rid
     with serve(("0.0.0.0",816),Reset,target=target,rid=rid):
         require(post("worker",815,path,approval,"invalid")[0]==401,"unauthenticated Worker start accepted")
@@ -159,9 +159,16 @@ async def submit(client,target,rid,approval):
         require(post("127.0.0.1",816,"/internal/e17/reset",{"workflow_id":"RUN-0000000000000000",**approval},ACTIVITY_TOKEN)[0]==409,"foreign workflow accepted")
         require(post("127.0.0.1",816,"/internal/e17/reset",{"workflow_id":rid,**approval,"receipt_sha256":"0"*64},ACTIVITY_TOKEN)[0]==409,"bad receipt accepted")
         require(target.delay==.12,"negative test changed target")
-        status,submission=await asyncio.to_thread(post,"worker",815,path,approval)
-        require(status==200 and submission=={"classification":"V3_E17_PRODUCT_WORKER_SUBMITTED",
-            "workflow_id":rid,"run_id":rid,"executor":"temporal","production_authorized":False},"unverified submission")
+        if scoped is None:
+            status,submission=await asyncio.to_thread(post,"worker",815,path,approval)
+            require(status==200 and submission=={"classification":"V3_E17_PRODUCT_WORKER_SUBMITTED",
+                "workflow_id":rid,"run_id":rid,"executor":"temporal","production_authorized":False},"unverified submission")
+        else:
+            submission=await asyncio.to_thread(scoped.submit,rid,approval)
+            require(submission=={"classification":"SYNTHETIC_E17_SUBMISSION_JOURNAL",
+                "run_id":rid,"state":"SUBMITTED","disposition":"ATTEMPTED",
+                "verification":"UNKNOWN","operational_decision":"DENY",
+                "production_authorized":False,"automatic_retry":False},"unverified scoped submission")
         handle=client.get_workflow_handle(rid)
         receipt=await asyncio.wait_for(handle.result(),timeout=80)
         history=await asyncio.wait_for(handle.fetch_history(),timeout=10)
@@ -553,12 +560,18 @@ async def linked_campaign(root,audit):
         gate_root=control/("episode-%d"%index)
         gate_root.mkdir(mode=0o700,exist_ok=False)
         report=await execute(root,"temporal:7233",*PORTS,product_submit=submit,
-            gate_root=gate_root,post_action_disturbance=index==1)
+            gate_root=gate_root,post_action_disturbance=index==1,operator_post=post)
         require(report["activity_executor"]=="V3_PRODUCT_WORKER"
                 and report["verification"]["status"]==status
                 and report["production_authorized"] is False,"unexpected linked verdict")
         gate=DurableApprovalGate(EnterpriseClock(gate_root/"temporal-e17"))
         report["target_audit"]=gate_snapshot(gate,report["action_receipt"])
+        with closing(gate.clock.connect()) as db:
+            attempts=db.execute("SELECT run_id,receipt_id,receipt_sha256,state FROM e17_submission_attempts").fetchall()
+        binding=report["action_receipt"]["binding"]
+        require(attempts==[(report["workflow_id"],binding["receipt_id"],binding["receipt_sha256"],"SUBMITTED")],
+                "scoped submission journal differs from Worker receipt")
+        report["scoped_submission_verified"]=True
         view=dynamic_recovery(18110,TOKEN,18111,18112,"NODE-CI-ROOT",
                               report["workflow_id"],report["verification"]["comparison_run_id"])
         actual=json.loads(canonical_verification(view["verification"]))
