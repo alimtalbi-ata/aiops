@@ -394,3 +394,94 @@ class GammaHttpTests(unittest.TestCase):
             finally:
                 http.shutdown()
                 worker.join(5)
+
+    def test_persisted_catalog_invalidates_stale_context_and_checks_incident(self):
+        from playwright.sync_api import sync_playwright, expect
+        from copilot_context import answer
+        a,b="RUN-"+"A"*16,"RUN-"+"B"*16
+        ia,ib="INC-CI-INGEST-"+"a"*32,"INC-CI-INGEST-"+"b"*32
+        fence={"production_authorized":False,"operational_decision":"DENY"}
+        catalog={**fence,"classification":"SYNTHETIC_GAMMA_INCIDENT_CATALOG",
+                 "tenant_acl_qualified":False,"bounded":True,"limit":50,"truncated":False,
+                 "items":[{"run_id":rid,"incident_id":iid,"mode":"DEMO","status":"CREATED",
+                           "severity":"P2","created_at":"2026-01-01T10:00:00Z"}
+                          for rid,iid in ((a,ia),(b,ib))]}
+        def context(rid,iid):
+            core={"classification":"SYNTHETIC_CANONICAL_RUN","production_authorized":False,
+                  "tenant_acl_qualified":False,"policy":"DENY","rca":"UNKNOWN",
+                  "run":{"run_id":rid,"incident_id":iid,"mode":"DEMO","status":"CREATED"}}
+            details={"classification":"SYNTHETIC_LAB_CONTEXT","run_id":rid,"production_authorized":False,
+                     "tenant_acl_qualified":False,"policy":"DENY","rca":"UNKNOWN",
+                     "affected":[{"node_id":"NODE-CI-ROOT","depth":0}],
+                     "evidence":[{"evidence_id":"E1","payload_hash":"a"*64},
+                                 {"evidence_id":"E2","payload_hash":"b"*64}]}
+            return {"core":core,"context":details,"copilot":answer(core,details),
+                    "binding":"VERIFIED_DYNAMIC_LAB_NODE","production_authorized":False}
+        payload_a,payload_b=context(a,ia),context(b,ib)
+        mismatch=context(b,ia)
+        unavailable=[False]
+        bad_identity=[False]
+        with server() as http:
+            worker=threading.Thread(target=http.serve_forever,daemon=True)
+            worker.start()
+            try:
+                with sync_playwright() as pw:
+                    browser=pw.chromium.launch(headless=True)
+                    try:
+                        page=browser.new_page(viewport={"width":390,"height":800})
+                        def catalog_route(route):
+                            if unavailable[0]:
+                                route.fulfill(status=503,body="unavailable")
+                            else:
+                                route.fulfill(json=catalog)
+                        page.route("**/api/v1/incident-catalog",catalog_route)
+                        page.route("**/api/v1/incident-context/dynamic?*",
+                                   lambda route:route.fulfill(json=mismatch if bad_identity[0] else payload_b))
+                        page.goto("http://127.0.0.1:%d/" % http.server_port)
+                        page.locator("#overview-persisted-refresh").click()
+                        expect(page.locator("#overview-persisted-status")).to_contain_text("2 persisted DEMO runs")
+                        page.evaluate("""rid => {
+                            const fetchOriginal=window.fetch.bind(window);
+                            window.fetch=(url,options)=>{
+                                if(typeof url==="string"&&url.includes("/incident-context/dynamic?run_id="+rid))
+                                    return new Promise(resolve=>{window.__releaseCatalogueContext=resolve;});
+                                return fetchOriginal(url,options);
+                            };
+                        }""",a)
+                        page.locator("#overview-persisted").select_option(a)
+                        page.locator("#overview-persisted-open").click()
+                        expect(page.locator("#dynamic-hitl-request")).to_be_disabled()
+                        self.assertTrue(page.evaluate("typeof window.__releaseCatalogueContext === 'function'"))
+                        page.locator("#overview-persisted").select_option(b)
+                        expect(page.locator("#overview-content")).to_be_hidden()
+                        expect(page.locator("#dynamic-hitl-request")).to_be_disabled()
+                        page.locator("#overview-persisted-open").click()
+                        expect(page.locator("#overview-identity")).to_contain_text(ib)
+                        expect(page.locator("#dynamic-hitl-request")).to_be_enabled()
+                        page.evaluate("""async payload=>{
+                            window.__releaseCatalogueContext({ok:true,json:async()=>payload});
+                            await Promise.resolve();
+                            await Promise.resolve();
+                        }""",payload_a)
+                        expect(page.locator("#overview-identity")).to_contain_text(ib)
+                        expect(page.locator("#context-result")).not_to_contain_text(ia)
+                        unavailable[0]=True
+                        page.locator("#overview-persisted-refresh").click()
+                        expect(page.locator("#overview-persisted-status")).to_contain_text("unavailable or unverified")
+                        expect(page.locator("#overview-content")).to_be_hidden()
+                        expect(page.locator("#overview-identity")).to_have_text("")
+                        expect(page.locator("#dynamic-hitl-request")).to_be_disabled()
+                        unavailable[0]=False
+                        bad_identity[0]=True
+                        page.locator("#overview-persisted-refresh").click()
+                        expect(page.locator("#overview-persisted-status")).to_contain_text("2 persisted DEMO runs")
+                        page.locator("#overview-persisted").select_option(b)
+                        page.locator("#overview-persisted-open").click()
+                        expect(page.locator("#context-result")).to_contain_text("unavailable or unverified")
+                        expect(page.locator("#overview-content")).to_be_hidden()
+                        expect(page.locator("#dynamic-hitl-request")).to_be_disabled()
+                    finally:
+                        browser.close()
+            finally:
+                http.shutdown()
+                worker.join(5)
