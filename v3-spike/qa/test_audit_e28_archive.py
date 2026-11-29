@@ -33,6 +33,10 @@ class TestE28Archive(unittest.TestCase):
         r = audit(ARCHIVE, expected_sha=SHA)
         self.assertTrue(r['checks']['browser_worker_positive_and_negative'])
         self.assertEqual(r['metrics']['worker_browser_outcomes'], ['RECOVERED', 'NOT_RECOVERED'])
+        self.assertTrue(r['checks']['worker_receipt_verify_chain_integrity'])
+        self.assertEqual(len(r['metrics']['worker_receipt_bindings']), 2)
+        self.assertEqual([x['verify_status'] for x in r['metrics']['worker_receipt_bindings']],
+                         ['RECOVERED', 'NOT_RECOVERED'])
         self.assertTrue(r['checks']['dns_safe_abstention'])
         self.assertFalse(r['checks']['dns_positive_ai_review'])
 
