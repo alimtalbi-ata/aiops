@@ -57,6 +57,26 @@ class TestE28Archive(unittest.TestCase):
                 self.assertFalse(r['integrity_pass'])
                 self.assertEqual(r['metrics']['screenshots_integrity_pass'], 60)
 
+    def test_tampered_dns_review_digest_rejected(self):
+        # A forged review field with unchanged digest must fail integrity,
+        # even when safe abstention and Worker=0 still look normal.
+        import json
+        with zipfile.ZipFile(ARCHIVE) as original:
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / 'tampered-dns.zip'
+                with zipfile.ZipFile(path, 'w', compression=zipfile.ZIP_DEFLATED) as out:
+                    for entry in original.infolist():
+                        data = original.read(entry.filename)
+                        if entry.filename == 'dns-model-review.json':
+                            receipt = json.loads(data)
+                            receipt['review']['root_cause'] = 'FORGED_CAUSAL_CLAIM'
+                            data = json.dumps(receipt).encode()
+                        out.writestr(entry.filename, data)
+                report = audit(path, expected_sha=SHA)
+                self.assertFalse(report['integrity_pass'])
+                self.assertFalse(report['checks']['dns_receipt_integrity'])
+                self.assertTrue(report['checks']['dns_safe_abstention'])
+
     def test_duplicate_zip_name_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'duplicate.zip'
