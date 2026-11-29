@@ -1503,6 +1503,20 @@ jobs:
           "${auto[@]}" exec -T policy python -m policy.lab_admission_audit < "$RUNNER_TEMP/e28/autonomous-pair.json" > "$RUNNER_TEMP/e28/autonomous-pair-readback.json"
           python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["result"]=="PASS" and d["admission_count"]==2 and d["distinct_runs"]==6 and d["distinct_evidence"]==22; assert d["episodes"][0]==json.load(open(sys.argv[2])); print(json.dumps({"report":json.load(open(sys.argv[3])),"policy":d["episodes"][1]}))' "$RUNNER_TEMP/e28/autonomous-pair-readback.json" "$RUNNER_TEMP/e28/autonomous-policy-readback.json" "$RUNNER_TEMP/e28/autonomous-campaign-2.json" | timeout --kill-after=10s 120s "${auto[@]}" run --rm --no-deps --use-aliases -T e17-target autonomous-learn-2 > "$RUNNER_TEMP/e28/autonomous-learn-2.json"
           python3 -c 'import json,sys; a,b=[json.load(open(p)) for p in sys.argv[1:]]; assert a["result"]==b["result"]=="PASS" and a["case"]["case_id"]!=b["case"]["case_id"] and a["case"]["source_run_id"]!=b["case"]["source_run_id"] and b["case"]["outcome"]=="RECOVERED" and b["case"]["observed_evidence"] is False and b["production_authorized"] is False' "$RUNNER_TEMP/e28/autonomous-learn.json" "$RUNNER_TEMP/e28/autonomous-learn-2.json"
+      - name: Review measured DNS incident with actual Analyst and Critic
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$V3_ROOT" = /tmp/aiops-v3-e28-ci
+          test "$(git rev-parse HEAD)" = "$E28_SOURCE_SHA"
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
+          compose=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml --profile orchestration -f v3-spike/kit/compose.e17-product-ci.yml)
+          "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed-expanded.sql
+          timeout --kill-after=10s 300s "${compose[@]}" run --rm --no-deps --use-aliases -T e17-target dns-model-review > "$RUNNER_TEMP/e28/dns-model-review.json"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["result"]=="PASS" and d["review"]["state"]=="CANDIDATE_ONLY" and len(d["review"]["invocations"])==2 and d["worker_executions"]==0 and d["production_authorized"] is False' "$RUNNER_TEMP/e28/dns-model-review.json"
       - name: Preserve experiment evidence including failures
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

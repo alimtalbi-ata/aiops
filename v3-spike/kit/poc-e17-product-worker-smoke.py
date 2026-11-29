@@ -27,7 +27,7 @@ TOKEN=os.environ["AIOPS_INTERNAL_TOKEN"]
 ACTIVITY_TOKEN=os.environ["V3_E17_ACTIVITY_TOKEN"]
 PORTS={
     18110:("core",810,{"GET":r"/api/noc/(?:runs/RUN-[A-F0-9]{16}(?:/e17-receipt)?|incident-catalog)","POST":r"/api/(?:incidents|runs|runs/RUN-[A-F0-9]{16}/gates)"}),
-    18111:("twin",811,{"GET":r"/api/twin/(?:graph|impact/(?:NODE-CI-ROOT|NODE-CI-ENT-APP-PAY))"}),
+    18111:("twin",811,{"GET":r"/api/twin/(?:graph|impact/(?:NODE-CI-ROOT|NODE-CI-ENT-APP-PAY|NODE-CI-ENT-DNS-PAR))"}),
     18112:("evidence",812,{"GET":r"/api/evidence\?run_id=RUN-[A-F0-9]{16}&limit=20","POST":r"/api/evidence"}),
     18113:("policy",813,{"POST":r"/api/policy/check"}),
 }
@@ -830,6 +830,36 @@ async def linked_audit_recreated(campaign,audit):
             "atomic_multistore_recovery":False}
 
 
+def dns_model_campaign():
+    from lab_dns_fixture import DNSFixture
+    from dns_measurement import ROOT,record
+    from dns_diagnostic import diagnose
+    from dns_ai_review import review
+    from core_ingest import create_and_persist
+    from lab_context import get,dynamic_context
+    from enterprise_context import Graph,normalize
+    from datetime import datetime,timezone
+    import time
+    def stamp():return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    graph=Graph(get(18111,"/api/twin/graph"))
+    with DNSFixture() as fixture:
+        b=record(fixture.target_id,"baseline",fixture.probe(),stamp())
+        time.sleep(1.05);fixture.inject()
+        i=record(fixture.target_id,"incident",fixture.probe(),stamp())
+        for row in (b,i):graph.validate_signal(ROOT,normalize(row["enterprise"],row["kind"]))
+        published=create_and_persist([b,i],18110,TOKEN,18112)
+        rid=published["core"]["run"]["run_id"]
+        def load():
+            core,details=dynamic_context(18110,TOKEN,rid,18111,18112,ROOT,include_signals=True,multiasset=True)
+            return diagnose(core,details,Graph(get(18111,"/api/twin/graph")))
+        diagnostic=load()
+        require(diagnostic["state"]=="CANDIDATE_ONLY","missing DNS diagnostic")
+        result=review(load,{"endpoint":"http://127.0.0.1:18114/v1/chat/completions","model":"qwen2.5:0.5b-instruct"},
+                      {"endpoint":"http://127.0.0.1:18115/v1/chat/completions","model":"qwen2.5:7b-instruct"})
+        passed=result["state"]=="CANDIDATE_ONLY" and len(result["invocations"])==2 and all(r["status"]=="VALIDATED" for r in result["invocations"])
+        return {"classification":"V3_DNS_REAL_MODEL_REVIEW","result":"PASS" if passed else "FAIL",
+                "diagnostic":diagnostic,"review":result,"worker_executions":0,"controller_restorations":0,"production_authorized":False}
+
 if __name__=="__main__":
     require(os.environ.get("GITHUB_ACTIONS")=="true" and os.getuid()!=0,"disposable nonroot target required")
     require(os.environ.get("AIOPS_V3_E17_TARGET")=="http://e17-target:816"
@@ -839,12 +869,14 @@ if __name__=="__main__":
     with (root/"poc.env").open("x") as f: f.write("V3_LAB_TOKEN="+TOKEN+"\n")
     (root/"poc.env").chmod(0o600)
     audit=audit_root()
-    require(sys.argv[1:] in ([],["audit-recreated"],["guarded-campaign"],["linked-campaign"],["linked-browser-campaign"],["linked-audit-recreated"],["autonomous-campaign"],["autonomous-learn"],["autonomous-campaign-2"],["autonomous-learn-2"]),"unsupported target mode")
+    require(sys.argv[1:] in ([],["audit-recreated"],["guarded-campaign"],["linked-campaign"],["linked-browser-campaign"],["linked-audit-recreated"],["autonomous-campaign"],["autonomous-learn"],["autonomous-campaign-2"],["autonomous-learn-2"],["dns-model-review"]),"unsupported target mode")
     with ExitStack() as stack:
         for port in PORTS: stack.enter_context(serve(("127.0.0.1",port),Relay))
-        if sys.argv[1:] in (["linked-browser-campaign"],["autonomous-campaign"],["autonomous-campaign-2"]):
+        if sys.argv[1:] in (["linked-browser-campaign"],["autonomous-campaign"],["autonomous-campaign-2"],["dns-model-review"]):
             for port in MODEL_PORTS: stack.enter_context(serve(("127.0.0.1",port),Relay))
-        if sys.argv[1:]==["audit-recreated"]:
+        if sys.argv[1:]==["dns-model-review"]:
+            report=dns_model_campaign()
+        elif sys.argv[1:]==["audit-recreated"]:
             report=asyncio.run(audit_recreated(json.load(sys.stdin),audit))
         elif sys.argv[1:]==["guarded-campaign"]:
             require(not any(audit.iterdir()),"fresh audit volume required")
