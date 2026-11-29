@@ -17,7 +17,8 @@ def matches(pattern, value):
     return isinstance(value, str) and re.fullmatch(pattern, value) is not None
 
 
-def binding(report, worker, gamma, boundary):
+def binding(report, worker, gamma, boundary, *, expected_status='RECOVERED'):
+    require(expected_status in ('RECOVERED', 'NOT_RECOVERED'), 'invalid Verify status')
     for receipt in (report, gamma, boundary):
         require(receipt['result'] == 'PASS' and receipt['production_authorized'] is False,
                 'unqualified LAB receipt')
@@ -43,7 +44,7 @@ def binding(report, worker, gamma, boundary):
             and gamma['comparison_run_id'] == comparison
             and verify['action_receipt_sha256'] == digest
             and verify['production_authorized'] is False and verify['operational_decision'] == 'DENY'
-            and verify['status'] == gamma['verification'] == 'RECOVERED'
+            and verify['status'] == gamma['verification'] == expected_status
             and boundary['workflow_id'] == boundary_run and boundary['core_status'] == 'BLOCKED',
             'unbound E17 or boundary receipt')
     refs = {}
@@ -57,6 +58,20 @@ def binding(report, worker, gamma, boundary):
             refs[eid] = sha
     return {'runs': sorted(runs), 'boundary_run': boundary_run,
             'evidence': refs, 'action_receipt_sha256': digest}
+
+
+def negative_binding(report, worker, gamma, boundary, positive):
+    require(report.get('test_scenario') == 'POST_ACTION_INDEPENDENT_LAB_DELAY'
+            and report.get('activity_executor') == 'DEDICATED_CI_SDK_WORKER'
+            and report.get('post_action_disturbance') is True
+            and report['verification']['measurements']['within_baseline_tolerance'] is False,
+            'invalid negative episode')
+    result = binding(report, worker, gamma, boundary, expected_status='NOT_RECOVERED')
+    require(set(result['runs']) & set(positive['runs']) == {result['boundary_run']}
+            and not set(result['evidence']) & set(positive['evidence'])
+            and result['action_receipt_sha256'] != positive['action_receipt_sha256'],
+            'negative episode reused positive identity')
+    return result
 
 
 def bound_snapshot(query, expected, *, project=snapshot):
@@ -235,6 +250,11 @@ def prove_with_diagnostics(ctl, expected):
         phase = {1: 'source_before', 2: 'destination', 3: 'source_after'}.get(calls, 'unexpected_snapshot')
         announce(phase, 'START')
         result = bound_snapshot(query, expected)
+        if 'negative_episode' in expected:
+            negative = bound_snapshot(query, expected['negative_episode'], project=lambda _: {})
+            result['e17_not_recovered_binding'] = {
+                **negative['e17_binding'], 'verification': 'NOT_RECOVERED',
+                'action_receipt_sha256': expected['negative_episode']['action_receipt_sha256']}
         if 'measured_receipt' in expected:
             from poc_restore_measured_observations import verify
             result['measured_observations'] = verify(query, expected['measured_receipt'])
@@ -304,6 +324,11 @@ def main():
                            read('temporal-e17-product-worker-replay.json'),
                            read('temporal-e17-product-gamma.json'),
                            read('temporal-boundary-replay.json'))
+        expected['negative_episode'] = negative_binding(
+            read('temporal-e17-not-recovered.json'),
+            read('temporal-e17-not-recovered-worker-replay.json'),
+            read('temporal-e17-not-recovered-gamma.json'),
+            read('temporal-boundary-replay.json'), expected)
         expected['measured_receipt'] = read('multiasset-observed.json')
         expected['change_receipt'] = read('temporal-e17-core-change.json')
         announce('receipt_binding', 'PASS')
