@@ -580,6 +580,49 @@ async def linked_campaign(root,audit):
             "core_business_stages_qualified":False,"ai_review_linked":False}
 
 
+async def linked_audit_recreated(campaign,audit):
+    """Read both persisted approvals after a target and orchestration restart."""
+    require(campaign["classification"]=="V3_E17_LINKED_PRODUCT_CAMPAIGN"
+            and campaign["result"]=="PASS" and campaign["distinct_runs"]==4
+            and campaign["production_authorized"] is False
+            and len(campaign["episodes"])==2,"invalid linked campaign")
+    from e17_readback import dynamic_recovery
+    from evidence_retrieval import index_references
+    from copy import deepcopy
+    def normalized(verification):
+        value=deepcopy(verification)
+        for key in ("original_evidence","comparison_evidence"):
+            refs=index_references(value[key])
+            require(len(refs)==len(value[key]),"duplicate Verify evidence")
+            value[key]=[refs[k] for k in sorted(refs)]
+        return value
+    replay=[]
+    for index,status in enumerate(("RECOVERED","NOT_RECOVERED")):
+        report=campaign["episodes"][index]
+        require(report["verification"]["status"]==status
+                and report["activity_executor"]=="V3_PRODUCT_WORKER","unexpected verdict")
+        gate_root=audit/"linked-campaign"/("episode-%d"%index)
+        info=gate_root.lstat()
+        require(gate_root.resolve()==gate_root and stat.S_ISDIR(info.st_mode)
+                and info.st_uid==os.getuid() and not info.st_mode&0o077,"invalid audit directory")
+        proof=await audit_recreated(report,gate_root)
+        require(proof["result"]=="PASS" and proof["run_id"]==report["workflow_id"]
+                and proof["historical_receipt_sha256"]==report["action_receipt_sha256"]
+                and proof["audit"]==report["target_audit"],"linked audit mismatch")
+        view=dynamic_recovery(18110,TOKEN,18111,18112,"NODE-CI-ROOT",
+                              report["workflow_id"],report["verification"]["comparison_run_id"])
+        require(normalized(view["verification"])==normalized(report["verification"])
+                and view["worker"]["action_receipt_sha256"]==report["action_receipt_sha256"]
+                and view["worker"]["action_receipt"]==report["action_receipt"],"linked Verify mismatch")
+        replay.append({**proof,"verification":status,
+                       "comparison_run_id":report["verification"]["comparison_run_id"]})
+    require(len({x["run_id"] for x in replay})==2
+            and len({x["new_target_id"] for x in replay})==2,"replayed identity reused")
+    return {"classification":"V3_E17_LINKED_PRODUCT_AUDIT_RESTART","result":"PASS",
+            "episodes":replay,"production_authorized":False,"operational_decision":"DENY",
+            "atomic_multistore_recovery":False}
+
+
 if __name__=="__main__":
     require(os.environ.get("GITHUB_ACTIONS")=="true" and os.getuid()!=0,"disposable nonroot target required")
     require(os.environ.get("AIOPS_V3_E17_TARGET")=="http://e17-target:816"
@@ -589,7 +632,7 @@ if __name__=="__main__":
     with (root/"poc.env").open("x") as f: f.write("V3_LAB_TOKEN="+TOKEN+"\n")
     (root/"poc.env").chmod(0o600)
     audit=audit_root()
-    require(sys.argv[1:] in ([],["audit-recreated"],["guarded-campaign"],["linked-campaign"]),"unsupported target mode")
+    require(sys.argv[1:] in ([],["audit-recreated"],["guarded-campaign"],["linked-campaign"],["linked-audit-recreated"]),"unsupported target mode")
     with ExitStack() as stack:
         for port in PORTS: stack.enter_context(serve(("127.0.0.1",port),Relay))
         if sys.argv[1:]==["audit-recreated"]:
@@ -600,6 +643,8 @@ if __name__=="__main__":
         elif sys.argv[1:]==["linked-campaign"]:
             require(not any(audit.iterdir()),"fresh audit volume required")
             report=asyncio.run(linked_campaign(root,audit))
+        elif sys.argv[1:]==["linked-audit-recreated"]:
+            report=asyncio.run(linked_audit_recreated(json.load(sys.stdin),audit))
         else:
             require(not any(audit.iterdir()),"fresh audit volume required")
             report=asyncio.run(execute(root,"temporal:7233",*PORTS,product_submit=submit,gate_root=audit))
