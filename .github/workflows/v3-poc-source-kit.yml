@@ -86,6 +86,8 @@ jobs:
           test "$("${compose[@]}" exec -T postgres psql -U aiops -d aiops -Atc "select status from aiops.runs where run_id='RUN-CI-CONTEXT'")" = CREATED
       - run: python3 -m pip install playwright==1.51.0
       - run: python3 -m playwright install --with-deps chromium
+      - name: Verify explicit E17 operator browser controls (fixture transport)
+        run: python3 -m unittest discover -s v3-spike/vertical -p test_gamma_http.py -k test_e17_operator_explicit_controls_and_selection_fence -v
       - name: Verify GAMMA context against actual containers
         run: |
           python3 - <<'PY'
