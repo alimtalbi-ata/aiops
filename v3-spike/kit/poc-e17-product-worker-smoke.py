@@ -716,9 +716,12 @@ async def autonomous_learn(envelope,audit,*,second=False):
                 and progress["journal"]==Dispatch(ledger.clock).read(rid)
                 and progress["learn"]=={"case":case,"case_sha256":digest(case)}
                 and progress["production_authorized"] is False,"GAMMA progress differs from persisted proof")
+            from autonomous_browser_readback import capture
+            browser_proof=await asyncio.to_thread(capture,"http://127.0.0.1:%d"%gamma.server_port,report,progress,
+                isolated.parent/"autonomous-browser",os.environ["E28_SOURCE_SHA"])
         finally:
             gamma.shutdown();thread.join(5)
-    return {"classification":"V3_AUTONOMOUS_LEARN_READBACK","gamma_progress":progress,"result":"PASS",
+    return {"classification":"V3_AUTONOMOUS_LEARN_READBACK","gamma_progress":progress,"browser_readback":browser_proof,"result":"PASS",
         "case":case,"case_sha256":digest(case),"worker_history_readback":True,
         "verification_readback":True,"production_authorized":False,"operational_decision":"DENY"}
 

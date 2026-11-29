@@ -1427,11 +1427,22 @@ jobs:
           done
           base=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml --profile orchestration -f v3-spike/kit/compose.e17-product-ci.yml)
           auto=("${base[@]}" -f v3-spike/kit/compose.e17-autonomous-ci.yml)
+          auto_browser=("${auto[@]}" -f v3-spike/kit/compose.e17-browser-ci.yml)
           for volume in "$V3_LAB_POLICY_VOLUME" "$V3_AUTONOMOUS_AUDIT_VOLUME"; do
             if docker volume inspect "$volume" >/dev/null 2>&1; then exit 1; fi
             docker volume create "$volume" >/dev/null
           done
+          export_autonomous_browser() {
+            local bundle="$RUNNER_TEMP/e28-autonomous-browser.zip"
+            docker run --rm --network none --read-only --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges \
+              --mount "type=volume,source=$V3_AUTONOMOUS_AUDIT_VOLUME,target=/audit,readonly" \
+              --mount "type=bind,source=$GITHUB_WORKSPACE/v3-spike/kit/autonomous_browser_readback.py,target=/export.py,readonly" \
+              --entrypoint python aiops-v3-e17-worker-ci:local /export.py "$E28_SOURCE_SHA" > "$bundle" &&
+              python3 -m zipfile -t "$bundle" &&
+              python3 -m zipfile -e "$bundle" "$RUNNER_TEMP/e28/chromium-autonomous"
+          }
           cleanup() {
+            export_autonomous_browser || true
             "${base[@]}" up --no-deps --force-recreate --no-build --pull never --wait --wait-timeout 300 policy worker || true
             docker volume rm "$V3_LAB_POLICY_VOLUME" "$V3_AUTONOMOUS_AUDIT_VOLUME" || true
           }
@@ -1447,7 +1458,7 @@ jobs:
           test "$old_policy" != "$("${auto[@]}" ps -q policy)"
           "${auto[@]}" exec -T policy python -m policy.lab_admission_audit < "$RUNNER_TEMP/e28/autonomous-campaign.json" > "$RUNNER_TEMP/e28/autonomous-policy-readback.json"
           python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["result"]=="PASS" and d["admission_count"]==1 and d["production_authorized"] is False' "$RUNNER_TEMP/e28/autonomous-policy-readback.json"
-          python3 -c 'import json,sys; print(json.dumps({"report":json.load(open(sys.argv[1])),"policy":json.load(open(sys.argv[2]))}))' "$RUNNER_TEMP/e28/autonomous-campaign.json" "$RUNNER_TEMP/e28/autonomous-policy-readback.json" | timeout --kill-after=10s 120s "${auto[@]}" run --rm --no-deps --use-aliases -T e17-target autonomous-learn > "$RUNNER_TEMP/e28/autonomous-learn.json"
+          python3 -c 'import json,sys; print(json.dumps({"report":json.load(open(sys.argv[1])),"policy":json.load(open(sys.argv[2]))}))' "$RUNNER_TEMP/e28/autonomous-campaign.json" "$RUNNER_TEMP/e28/autonomous-policy-readback.json" | timeout --kill-after=10s 240s "${auto_browser[@]}" run --rm --no-deps --use-aliases -T e17-target autonomous-learn > "$RUNNER_TEMP/e28/autonomous-learn.json"
           python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["result"]=="PASS" and d["case"]["outcome"]=="RECOVERED" and d["case"]["observed_evidence"] is False and d["production_authorized"] is False' "$RUNNER_TEMP/e28/autonomous-learn.json"
           # Second episode: retain the same Core/Evidence/Temporal/Policy deployment.
           # New target incarnation, review, admission, and audit directory.
@@ -1457,8 +1468,10 @@ jobs:
           "${auto[@]}" up --no-deps --force-recreate --no-build --pull never --wait --wait-timeout 300 policy
           test "$old_policy" != "$("${auto[@]}" ps -q policy)"
           "${auto[@]}" exec -T policy python -m policy.lab_admission_audit < "$RUNNER_TEMP/e28/autonomous-pair.json" > "$RUNNER_TEMP/e28/autonomous-pair-readback.json"
-          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["result"]=="PASS" and d["admission_count"]==2 and d["distinct_runs"]==6 and d["distinct_evidence"]==22; assert d["episodes"][0]==json.load(open(sys.argv[2])); print(json.dumps({"report":json.load(open(sys.argv[3])),"policy":d["episodes"][1]}))' "$RUNNER_TEMP/e28/autonomous-pair-readback.json" "$RUNNER_TEMP/e28/autonomous-policy-readback.json" "$RUNNER_TEMP/e28/autonomous-campaign-2.json" | timeout --kill-after=10s 120s "${auto[@]}" run --rm --no-deps --use-aliases -T e17-target autonomous-learn-2 > "$RUNNER_TEMP/e28/autonomous-learn-2.json"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["result"]=="PASS" and d["admission_count"]==2 and d["distinct_runs"]==6 and d["distinct_evidence"]==22; assert d["episodes"][0]==json.load(open(sys.argv[2])); print(json.dumps({"report":json.load(open(sys.argv[3])),"policy":d["episodes"][1]}))' "$RUNNER_TEMP/e28/autonomous-pair-readback.json" "$RUNNER_TEMP/e28/autonomous-policy-readback.json" "$RUNNER_TEMP/e28/autonomous-campaign-2.json" | timeout --kill-after=10s 240s "${auto_browser[@]}" run --rm --no-deps --use-aliases -T e17-target autonomous-learn-2 > "$RUNNER_TEMP/e28/autonomous-learn-2.json"
           python3 -c 'import json,sys; a,b=[json.load(open(p)) for p in sys.argv[1:]]; assert a["result"]==b["result"]=="PASS" and a["case"]["case_id"]!=b["case"]["case_id"] and a["case"]["source_run_id"]!=b["case"]["source_run_id"] and b["case"]["outcome"]=="RECOVERED" and b["case"]["observed_evidence"] is False and b["production_authorized"] is False' "$RUNNER_TEMP/e28/autonomous-learn.json" "$RUNNER_TEMP/e28/autonomous-learn-2.json"
+          export_autonomous_browser
+          python3 -c 'import json,pathlib,sys; p=pathlib.Path(sys.argv[1]); manifests=[json.loads((p/f/"manifest.json").read_text()) for f in ("autonomous","autonomous-2")]; assert all(m["result"]=="PASS" and m["browser_command_count"]==0 and len(m["captures"])==8 for m in manifests); assert len({m["run_id"] for m in manifests})==2 and len(list(p.glob("*/*.png")))==16; reports=[json.load(open(f)) for f in sys.argv[2:]]; assert manifests==[r["browser_readback"] for r in reports]' "$RUNNER_TEMP/e28/chromium-autonomous" "$RUNNER_TEMP/e28/autonomous-learn.json" "$RUNNER_TEMP/e28/autonomous-learn-2.json"
       - name: Preserve experiment evidence including failures
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
