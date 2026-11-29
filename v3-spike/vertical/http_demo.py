@@ -328,6 +328,17 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(503,b'{"error":"MEMORY_UNVERIFIED","operational_decision":"DENY","production_authorized":false}')
         elif self.path=="/api/v1/ai-runtime/status":
             self.reply(200,json.dumps({"classification":"SYNTHETIC_GAMMA_AI_RUNTIME_STATUS_E27","enabled":self.server.ai_runtime is not None,"production_authorized":False,"operational_decision":"DENY"}).encode())
+        elif self.path=="/api/v1/enterprise-discovery":
+            try:
+                if self.headers.get("Origin") not in (None,"http://127.0.0.1:%d"%self.server.server_port):
+                    raise ValueError("foreign origin")
+                from enterprise_catalog_contract import catalog_projection
+                from enterprise_scenario_crosswalk import scenario_crosswalk
+                result=catalog_projection()
+                result["scenario_links"]=scenario_crosswalk()
+                self.reply(200,json.dumps(result).encode())
+            except Exception:
+                self.reply(503,b'{"error":"DISCOVERY_UNVERIFIED","operational_decision":"DENY","production_authorized":false}')
         elif self.path=="/api/v1/enterprise-inventory":
             try:
                 twin,_,_,_=self.server.context_config
