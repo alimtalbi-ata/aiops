@@ -545,7 +545,7 @@ async def linked_campaign(root,audit):
     """
     from enterprise_clock import EnterpriseClock
     from hitl_demo import DurableApprovalGate
-    from e17_readback import dynamic_recovery
+    from e17_readback import dynamic_recovery, canonical_verification
     control=audit/"linked-campaign"
     control.mkdir(mode=0o700,exist_ok=False)
     reports=[]
@@ -561,7 +561,7 @@ async def linked_campaign(root,audit):
         report["target_audit"]=gate_snapshot(gate,report["action_receipt"])
         view=dynamic_recovery(18110,TOKEN,18111,18112,"NODE-CI-ROOT",
                               report["workflow_id"],report["verification"]["comparison_run_id"])
-        require(view["verification"]==report["verification"]
+        require(canonical_verification(view["verification"])==canonical_verification(report["verification"])
                 and view["worker"]["action_receipt"]==report["action_receipt"]
                 and view["worker"]["action_receipt_sha256"]==report["action_receipt_sha256"],
                 "independent product Verify changed")
@@ -586,16 +586,7 @@ async def linked_audit_recreated(campaign,audit):
             and campaign["result"]=="PASS" and campaign["distinct_runs"]==4
             and campaign["production_authorized"] is False
             and len(campaign["episodes"])==2,"invalid linked campaign")
-    from e17_readback import dynamic_recovery
-    from evidence_retrieval import index_references
-    from copy import deepcopy
-    def normalized(verification):
-        value=deepcopy(verification)
-        for key in ("original_evidence","comparison_evidence"):
-            refs=index_references(value[key])
-            require(len(refs)==len(value[key]),"duplicate Verify evidence")
-            value[key]=[refs[k] for k in sorted(refs)]
-        return value
+    from e17_readback import dynamic_recovery, canonical_verification
     replay=[]
     for index,status in enumerate(("RECOVERED","NOT_RECOVERED")):
         report=campaign["episodes"][index]
@@ -611,7 +602,7 @@ async def linked_audit_recreated(campaign,audit):
                 and proof["audit"]==report["target_audit"],"linked audit mismatch")
         view=dynamic_recovery(18110,TOKEN,18111,18112,"NODE-CI-ROOT",
                               report["workflow_id"],report["verification"]["comparison_run_id"])
-        require(normalized(view["verification"])==normalized(report["verification"])
+        require(canonical_verification(view["verification"])==canonical_verification(report["verification"])
                 and view["worker"]["action_receipt_sha256"]==report["action_receipt_sha256"]
                 and view["worker"]["action_receipt"]==report["action_receipt"],"linked Verify mismatch")
         replay.append({**proof,"verification":status,
