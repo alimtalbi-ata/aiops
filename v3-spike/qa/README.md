@@ -69,3 +69,7 @@ python3 v3-spike/qa/verify_campaign.py archive.zip v3-spike/qa/runs/2026-11-29-1
 ```
 
 Le contrôle ne lance aucun service, ne modifie aucun fichier et compare les quatre épisodes, métriques, identités, états et reçus avec les JSON d'origine. Une incohérence provoque un code de sortie non nul. Il vérifie la cohérence documentaire, pas une nouvelle exécution ni l'acceptation QA indépendante. Le script ne télécharge pas d'archive et ne publie aucun secret.
+
+## CMDB-V2 : recette réelle en préparation
+
+Critères (pas encore résultats) : 46 CI, 78 relations, 16 Runs et 64 Evidence distinctes, catalogue HTTP validé, publication et relecture après recréation des services, latence de publication/relecture par scénario, aucune action Worker. Archive `expanded-cmdb` avec `publish.json` et `readback.json`. Conserver les statuts NOT_RUN jusqu'à CI exacte; les valeurs du scénario sont modélisées, pas des mesures de panne ou de récupération.
