@@ -210,4 +210,40 @@ class LedgerTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 propose(self.ledger,out["review_id"],self.history,target)
 
+    def test_pre_action_review_and_readback(self):
+        from incident_preaction_review import review_before_action, readback
+        from test_rag_model_advisory import provider as rag_provider
+        target=self._plan_target()
+        with rag_provider("fixture-a","ANALYST") as (a,ar),rag_provider("fixture-c","CRITIC") as (c,cr):
+            proof=review_before_action(self.ledger,lambda:self.history,lambda:target,a,c)
+        self.assertEqual((len(ar),len(cr)),(1,1))
+        self.assertEqual(proof["plan"]["state"],"PROPOSED")
+        self.assertIs(proof["action_authorized"],False)
+        self.assertEqual(readback(InvocationLedger(self.root.name),proof)["review_id"],proof["review_id"])
+        with self.assertRaises(ValueError):
+            readback(self.ledger,dict(proof,plan_sha256="0"*64))
+
+    def test_pre_action_review_refuses_changed_target(self):
+        from incident_preaction_review import review_before_action
+        from test_rag_model_advisory import provider as rag_provider
+        from unittest.mock import Mock
+        target=self._plan_target()
+        load=Mock(side_effect=[target,dict(target,mode="LIVE")])
+        with rag_provider("fixture-a","ANALYST") as (a,ar),rag_provider("fixture-c","CRITIC") as (c,cr):
+            with self.assertRaises(ValueError):
+                review_before_action(self.ledger,lambda:self.history,load,a,c)
+        self.assertEqual((len(ar),len(cr)),(1,1))
+
+    def test_pre_action_review_abstention_escalates(self):
+        from incident_preaction_review import review_before_action
+        from test_rag_model_advisory import provider as rag_provider
+        target=self._plan_target()
+        def abstain(out):
+            out.update(candidate_id=None,evidence_ids=[],reference_reviews={},verdict="ABSTAIN")
+        with rag_provider("fixture-a","ANALYST",abstain) as (a,ar),rag_provider("fixture-c","CRITIC") as (c,cr):
+            proof=review_before_action(self.ledger,lambda:self.history,lambda:target,a,c)
+        self.assertEqual((len(ar),len(cr)),(1,0))
+        self.assertEqual(proof["plan"]["state"],"ESCALATE")
+        self.assertIsNone(proof["plan"]["lab_action"])
+
 if __name__=="__main__":unittest.main()

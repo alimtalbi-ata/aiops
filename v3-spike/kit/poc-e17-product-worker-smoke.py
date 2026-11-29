@@ -31,6 +31,8 @@ PORTS={
     18112:("evidence",812,{"GET":r"/api/evidence\?run_id=RUN-[A-F0-9]{16}&limit=20","POST":r"/api/evidence"}),
     18113:("policy",813,{"POST":r"/api/policy/check"}),
 }
+MODEL_PORTS={18114:("v3-e28-a",11434,{"GET":r"/api/(?:tags|version)","POST":r"/v1/chat/completions"}),
+             18115:("v3-e28-c",11434,{"GET":r"/api/(?:tags|version)","POST":r"/v1/chat/completions"})}
 def require(ok,msg):
     if not ok: raise AssertionError(msg)
 
@@ -52,7 +54,8 @@ class Relay(Handler):
     def do_POST(self): self.forward("POST")
     def forward(self,method):
         try:
-            host,port,routes=PORTS[self.server.server_port]
+            model_relay=self.server.server_port in MODEL_PORTS
+            host,port,routes=(MODEL_PORTS if model_relay else PORTS)[self.server.server_port]
             if not re.fullmatch(routes.get(method,r"(?!)"),self.path):
                 raise ValueError("unsupported route")
             headers={"Accept":"application/json","Content-Type":"application/json"}
@@ -79,7 +82,12 @@ class Relay(Handler):
                         or len(set(payload["evidence_ids"]))!=len(payload["evidence_ids"])):
                     raise ValueError("unverified synthetic Policy relay")
                 body=json.dumps(payload,allow_nan=False).encode("utf-8")
-            conn=http.client.HTTPConnection(host,port,timeout=5)
+            if model_relay and method=="POST":
+                request=json.loads(body)
+                expected="qwen2.5:0.5b-instruct" if self.server.server_port==18114 else "qwen2.5:7b-instruct"
+                if request.get("model")!=expected or request.get("stream",False) is not False:
+                    raise ValueError("fixed nonstreaming model required")
+            conn=http.client.HTTPConnection(host,port,timeout=125 if model_relay else 5)
             try:
                 conn.request(method,self.path,body=body,headers=headers)
                 response=conn.getresponse()
@@ -638,6 +646,11 @@ async def linked_audit_recreated(campaign,audit):
         require(canonical_verification(view["verification"])==canonical_verification(report["verification"])
                 and view["worker"]["action_receipt_sha256"]==report["action_receipt_sha256"]
                 and view["worker"]["action_receipt"]==report["action_receipt"],"linked Verify mismatch")
+        if "application_probe" in report and report["application_probe"].get("ai_invoked") is True:
+            from incident_preaction_review import readback
+            from ai_invocation_ledger import InvocationLedger
+            proof["pre_action_review"]=readback(InvocationLedger(gate_root/"temporal-e17"),
+                                              report["application_probe"]["pre_action_review"])
         replay.append({**proof,"verification":status,
                        "comparison_run_id":report["verification"]["comparison_run_id"]})
     require(len({x["run_id"] for x in replay})==2
@@ -659,6 +672,8 @@ if __name__=="__main__":
     require(sys.argv[1:] in ([],["audit-recreated"],["guarded-campaign"],["linked-campaign"],["linked-browser-campaign"],["linked-audit-recreated"]),"unsupported target mode")
     with ExitStack() as stack:
         for port in PORTS: stack.enter_context(serve(("127.0.0.1",port),Relay))
+        if sys.argv[1:]==["linked-browser-campaign"]:
+            for port in MODEL_PORTS: stack.enter_context(serve(("127.0.0.1",port),Relay))
         if sys.argv[1:]==["audit-recreated"]:
             report=asyncio.run(audit_recreated(json.load(sys.stdin),audit))
         elif sys.argv[1:]==["guarded-campaign"]:

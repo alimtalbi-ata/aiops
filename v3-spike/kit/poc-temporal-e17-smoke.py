@@ -210,6 +210,30 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                     "candidate_id":hypotheses[0]["hypothesis_id"],"causality_established":False,
                     "production_authorized":False,"ai_invoked":False}}
             action_scope=target.bind(gate,inc,rid,refs,read_context=read_context,policy_port=policy)
+            if application_probe:
+                from ai_invocation_ledger import InvocationLedger
+                from incident_preaction_review import review_before_action
+                from poc_real_dual_model import SPECS, attest
+                from dual_model_advisory import config
+                ports=(18114,18115)
+                models=[attest(port,*spec) for port,spec in zip(ports,SPECS)]
+                providers=[config({"endpoint":"http://127.0.0.1:%d/v1/chat/completions"%port,"model":spec[0]})
+                           for port,spec in zip(ports,SPECS)]
+                ledger=InvocationLedger(isolated)
+                def fresh_history():
+                    return historical_preview([rid,app_id],240,Graph(get(twin,"/api/twin/graph")),read_context)
+                def fresh_target():
+                    return {"run_id":rid,"incident_id":inc,"mode":"DEMO",
+                            "evidence":target._check_context(read_context,gate,inc,rid,refs),
+                            "lab_action":dict(action_scope)}
+                proof=await asyncio.to_thread(review_before_action,ledger,fresh_history,fresh_target,*providers)
+                assert proof["correlation_sha256"]==probe_report["application_probe"]["correlation_sha256"]
+                assert proof["invocations"] and proof["invocations"][0]["status"]=="VALIDATED"
+                assert all(x["status"]=="VALIDATED" for x in proof["invocations"])
+                assert proof["plan"]["state"] in ("PROPOSED","ESCALATE")
+                assert proof["action_authorized"] is False
+                probe_report["application_probe"].update(ai_invoked=True,model_metadata=models,pre_action_review=proof,
+                    manual_hitl_test_independent_of_ai=True)
             scoped=None
             if operator_post is not None:
                 from e17_scoped_submission import ScopedSubmission
