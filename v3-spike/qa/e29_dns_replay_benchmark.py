@@ -12,6 +12,20 @@ import sys
 
 SOURCE_CLASS = 'V3_DNS_REAL_MODEL_REVIEW'
 RESULT_CLASS = 'SYNTHETIC_DNS_HISTORICAL_DIAGNOSTIC_MODEL_REPLAY'
+# Fixed historical fixture: GitHub Actions 46301848198 / artifact 15326293709.
+# The canonical digest detects substitution after this fixture was recorded;
+# it is NOT a digital signature or an attestation of GitHub artifact origin.
+HISTORICAL_SOURCE_SHA = 'c28d5ce6d909144a832e528bc4ada01e9ef44825'
+HISTORICAL_ARTIFACT_ID = 15326293709
+HISTORICAL_CANONICAL_SHA256 = '867b7c7dfdb764ef3773aae11b9aba83b35e029b4c54955068907d0b7a9b153c'
+HISTORICAL_DIAGNOSTIC_SHA256 = '71349548d6ae32421d9eba43a4eca83ff586ecb23b5ddda8fb87e7f4063c8a3e'
+HISTORICAL_RUN_ID = 'RUN-1E846874E60CF006'
+HISTORICAL_INCIDENT_ID = 'INC-CI-INGEST-c04f32df6fe8a70ab123284825104af8'
+
+
+def canonical_hash(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':'),
+                                     ensure_ascii=True, allow_nan=False).encode('ascii')).hexdigest()
 
 
 def require(ok, message):
@@ -36,6 +50,15 @@ def load_source(path):
             and source['controller_restorations'] == 0,
             'historical source involved actions or production')
     require(isinstance(source.get('diagnostic'), dict), 'missing diagnostic')
+    # Fail closed on any re-bound diagnostic or a repackaged arbitrary lab run.
+    # JSON key ordering / whitespace may change, but the canonical receipt may not.
+    require(canonical_hash(source) == HISTORICAL_CANONICAL_SHA256,
+            'historical source fingerprint mismatch')
+    d = source['diagnostic']
+    require(d.get('diagnostic_sha256') == HISTORICAL_DIAGNOSTIC_SHA256
+            and d.get('run_id') == HISTORICAL_RUN_ID
+            and d.get('incident_id') == HISTORICAL_INCIDENT_ID,
+            'historical diagnostic identity mismatch')
     return source
 
 
@@ -131,6 +154,9 @@ def main(argv=None):
     receipt = benchmark(load_source(args.artifact_json), analyst, critic,
                         timeout_seconds=args.timeout_seconds,
                         checked_fn=checked, review_fn=review)
+    receipt['historical_source_sha'] = HISTORICAL_SOURCE_SHA
+    receipt['historical_artifact_id'] = HISTORICAL_ARTIFACT_ID
+    receipt['historical_canonical_sha256'] = HISTORICAL_CANONICAL_SHA256
     print(json.dumps(receipt, sort_keys=True, indent=2))
     return 0 if receipt['candidate_review_pass'] else 1
 
