@@ -820,6 +820,12 @@ jobs:
           cat "$V3_ROOT/temporal-e17.json"
           "${compose[@]}" exec -T worker python -c "$(cat v3-spike/kit/poc-temporal-e17-worker-readback.py)" "$run" < "$V3_ROOT/temporal-e17.json" > "$V3_ROOT/temporal-e17-worker.json"
           cat "$V3_ROOT/temporal-e17-worker.json"
+          # Independent negative SDK episode; preserve product Worker and guarded rearm semantics.
+          "$V3_ROOT/temporal-e17-venv/bin/python" v3-spike/kit/poc-temporal-e17-smoke.py "$V3_ROOT" "$temporal_endpoint" not-recovered \
+            "$("${compose[@]}" port core 810)" "$("${compose[@]}" port twin 811)" \
+            "$("${compose[@]}" port evidence 812)" "$("${compose[@]}" port policy 813)" > "$V3_ROOT/temporal-e17-not-recovered.json"
+          "${compose[@]}" exec -T worker python -c "$(cat v3-spike/kit/poc-temporal-e17-worker-readback.py)" "$run" < "$V3_ROOT/temporal-e17-not-recovered.json" > "$V3_ROOT/temporal-e17-not-recovered-worker.json"
+          cat "$V3_ROOT/temporal-e17-not-recovered.json"
           # Target runs as nonroot in the isolated backend. The actual existing
           # Worker container, not the runner SDK, executes its scheduled activity.
           docker run --rm --network none --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --mount "type=volume,source=$V3_E17_AUDIT_VOLUME,target=/audit" --entrypoint python aiops-v3-e17-worker-ci:local -c 'import os; assert not os.listdir("/audit"); os.chmod("/audit",0o700); os.chown("/audit",1000,1000)'
@@ -856,6 +862,10 @@ jobs:
           "${compose[@]}" exec -T worker python -c "$(cat v3-spike/kit/poc-temporal-e17-worker-readback.py)" "$run" < "$V3_ROOT/temporal-e17.json" > "$V3_ROOT/temporal-e17-worker-replay.json"
           cmp "$V3_ROOT/temporal-e17-worker.json" "$V3_ROOT/temporal-e17-worker-replay.json"
           echo "Worker E17 authenticated receipt readback PASS"
+          "$V3_ROOT/temporal-e17-venv/bin/python" v3-spike/kit/poc-temporal-e17-smoke.py "$V3_ROOT" "$temporal_restarted" readback-not-recovered > "$V3_ROOT/temporal-e17-not-recovered-replay.json"
+          "${compose[@]}" exec -T worker python -c "$(cat v3-spike/kit/poc-temporal-e17-worker-readback.py)" "$run" < "$V3_ROOT/temporal-e17-not-recovered.json" > "$V3_ROOT/temporal-e17-not-recovered-worker-replay.json"
+          cmp "$V3_ROOT/temporal-e17-not-recovered-worker.json" "$V3_ROOT/temporal-e17-not-recovered-worker-replay.json"
+          echo "E17 measured NOT_RECOVERED history and authenticated receipt restart PASS"
           "${compose[@]}" exec -T worker python -c "$(cat v3-spike/kit/poc-temporal-e17-worker-readback.py)" "$run" < "$V3_ROOT/temporal-e17-product.json" > "$V3_ROOT/temporal-e17-product-worker-replay.json"
           cmp "$V3_ROOT/temporal-e17-product-worker.json" "$V3_ROOT/temporal-e17-product-worker-replay.json"
           echo "Actual Worker E17 activity persisted receipt after restart PASS"
@@ -907,6 +917,9 @@ jobs:
           "$V3_ROOT/e17-browser-venv/bin/python" -m playwright install --with-deps chromium
           "$V3_ROOT/e17-browser-venv/bin/python" v3-spike/kit/poc-e17-gamma-browser.py "$url" "$V3_ROOT" > "$V3_ROOT/temporal-e17-gamma-browser.json"
           cat "$V3_ROOT/temporal-e17-gamma-browser.json"
+          python3 v3-spike/kit/poc-e17-gamma-readback.py "$url" "$V3_ROOT" not-recovered > "$V3_ROOT/temporal-e17-not-recovered-gamma.json"
+          "$V3_ROOT/e17-browser-venv/bin/python" v3-spike/kit/poc-e17-gamma-browser.py "$url" "$V3_ROOT" not-recovered > "$V3_ROOT/temporal-e17-not-recovered-gamma-browser.json"
+          cat "$V3_ROOT/temporal-e17-not-recovered-gamma-browser.json"
           "$V3_ROOT/e17-browser-venv/bin/python" v3-spike/kit/poc-l4-measured-browser.py "$url" "$V3_ROOT" > "$V3_ROOT/l4-measured-browser.json"
           cat "$V3_ROOT/l4-measured-browser.json"
           test "$before" = "$(snapshot)"
@@ -1001,6 +1014,12 @@ jobs:
             ${{ env.V3_ROOT }}/temporal-e17-worker-replay.json
             ${{ env.V3_ROOT }}/temporal-e17-gamma.json
             ${{ env.V3_ROOT }}/temporal-e17-gamma-browser.json
+            ${{ env.V3_ROOT }}/temporal-e17-not-recovered.json
+            ${{ env.V3_ROOT }}/temporal-e17-not-recovered-replay.json
+            ${{ env.V3_ROOT }}/temporal-e17-not-recovered-worker.json
+            ${{ env.V3_ROOT }}/temporal-e17-not-recovered-worker-replay.json
+            ${{ env.V3_ROOT }}/temporal-e17-not-recovered-gamma.json
+            ${{ env.V3_ROOT }}/temporal-e17-not-recovered-gamma-browser.json
             ${{ env.V3_ROOT }}/multiasset-observed.json
             ${{ env.V3_ROOT }}/enterprise-smoke.json
             ${{ env.V3_ROOT }}/l4-measured-browser.json
