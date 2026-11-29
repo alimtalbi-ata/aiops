@@ -77,6 +77,39 @@ def dispatch(handler, scoped):
     return True
 
 
+def dispatch_read(handler, scoped):
+    """GET-only availability: never request approval, call Policy or submit."""
+    path = handler.path
+    if not path.startswith(PREFIX):
+        return False
+    def reply(status, value):
+        handler.reply(status, json.dumps(value, separators=(',', ':')).encode())
+    denied = {'state':'UNKNOWN','operational_decision':'DENY','production_authorized':False}
+    match = re.fullmatch(PREFIX + r'availability\?run_id=(RUN-[A-F0-9]{16})', path)
+    if scoped is None or match is None:
+        reply(404, denied)
+        return True
+    try:
+        address, port = handler.server.server_address[:2]
+        host = '127.0.0.1:%d' % port
+        if (address != '127.0.0.1' or port in (7770,7777,7790)
+                or handler.headers.get_all('Host') != [host]
+                or handler.headers.get_all('Origin') not in (None, ['http://'+host])):
+            raise ValueError('unverified read origin')
+        rid = match.group(1)
+        result = scoped.availability(rid)
+        if (type(result) is not dict or set(result) != {'run_id','incident_id','state','operational_decision','production_authorized'}
+                or result['run_id'] != rid or type(result['incident_id']) is not str
+                or not re.fullmatch(r'INC-CI-INGEST-[a-f0-9]{32}', result['incident_id'])
+                or result['state'] not in ('AVAILABLE','ALREADY_ATTEMPTED')
+                or result['operational_decision'] != 'DENY' or result['production_authorized'] is not False):
+            raise ValueError('invalid availability')
+        reply(200, result)
+    except Exception:
+        reply(409, denied)
+    return True
+
+
 def _receipt(data):
     return (type(data.get('receipt_id')) is str and re.fullmatch(r'HITL-[a-f0-9]{32}', data['receipt_id'])
             and type(data.get('receipt_sha256')) is str and re.fullmatch(r'[a-f0-9]{64}', data['receipt_sha256']))

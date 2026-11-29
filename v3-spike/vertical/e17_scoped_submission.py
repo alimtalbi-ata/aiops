@@ -16,7 +16,7 @@ class ScopedSubmission:
         self.gate, self.journal = gate, journal
         self.lookup, self.check_policy, self.post = lookup, check_policy, post
 
-    def _context(self, run_id):
+    def _context(self, run_id, *, check_policy=True):
         if type(run_id) is not str or not re.fullmatch(r'RUN-[A-F0-9]{16}', run_id):
             raise ValueError('invalid run')
         ctx = self.lookup(run_id)
@@ -31,6 +31,8 @@ class ScopedSubmission:
             raise ValueError('target scope required')
         args = (ctx['incident_id'], run_id, ctx['evidence'])
         binding = self.gate.binding(*args)
+        if not check_policy:
+            return args, scope, binding
         policy = self.check_policy(len(ctx['evidence']))
         if (type(policy) is not dict or set(policy) != {'policy_decision','simulation_only','operational_decision','executed_on_host','production_authorized'}
                 or policy['policy_decision'] != 'SIMULATE' or policy['simulation_only'] is not True
@@ -38,6 +40,16 @@ class ScopedSubmission:
                 or policy['production_authorized'] is not False):
             raise ValueError('simulation policy required')
         return args, scope, binding
+
+    def availability(self, run_id):
+        """Read-only context and journal projection; not a Policy decision."""
+        from contextlib import closing
+        args, _, _ = self._context(run_id, check_policy=False)
+        with closing(self.journal.clock.connect()) as db:
+            row = db.execute('SELECT state FROM e17_submission_attempts WHERE run_id=?', (run_id,)).fetchone()
+        return {'run_id':run_id,'incident_id':args[0],
+                'state':'AVAILABLE' if row is None else 'ALREADY_ATTEMPTED',
+                'operational_decision':'DENY','production_authorized':False}
 
     def request(self, run_id):
         args, scope, _ = self._context(run_id)

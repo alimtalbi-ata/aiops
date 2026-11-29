@@ -260,6 +260,9 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(503,b'{"error":"REQUEST_UNVERIFIED","policy":"DENY"}')
 
     def do_GET(self):
+        from e17_operator_http import dispatch_read
+        if dispatch_read(self, getattr(self.server, 'e17_operator', None)):
+            return
         if self.path == "/":
             self.reply(200, Path(__file__).with_name("operator.html").read_bytes(),
                        "text/html; charset=utf-8")

@@ -36,6 +36,19 @@ class ScopedTests(unittest.TestCase):
                        'recorded_at':datetime.now(timezone.utc).isoformat()}
         self.gate.read_receipt.side_effect = lambda rid: {'record':copy.deepcopy(self.record),'receipt_sha256':APP['receipt_sha256']}
 
+    def test_availability_is_read_only_and_attempt_blocks(self):
+        result=self.service.availability(RUN)
+        self.assertEqual(result['state'],'AVAILABLE')
+        self.assertEqual(result['incident_id'],self.ctx['incident_id'])
+        self.policy.assert_not_called()
+        self.gate.request.assert_not_called()
+        self.post.assert_not_called()
+        self.service.submit(RUN,APP)
+        self.policy.reset_mock()
+        self.assertEqual(self.service.availability(RUN)['state'],'ALREADY_ATTEMPTED')
+        self.policy.assert_not_called()
+        self.post.assert_called_once()
+
     def test_request_and_decide_do_not_submit(self):
         self.service.request(RUN)
         self.gate.request.assert_called_once_with(self.ctx['incident_id'], RUN, self.ctx['evidence'], lab_action=self.ctx['lab_action'])

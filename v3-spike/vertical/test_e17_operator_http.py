@@ -4,7 +4,7 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import Mock
-from e17_operator_http import dispatch, PREFIX
+from e17_operator_http import dispatch, dispatch_read, PREFIX
 
 RUN = 'RUN-'+'A'*16
 KEY = 'k'*32
@@ -16,6 +16,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header('Content-Length',str(len(data)))
         self.end_headers(); self.wfile.write(data)
+    def do_GET(self):
+        if not dispatch_read(self,self.server.scoped): self.reply(404,b'{}')
     def do_POST(self):
         if not dispatch(self,self.server.scoped): self.reply(404,b'{}')
 
@@ -41,6 +43,28 @@ class HTTPTests(unittest.TestCase):
             c.request('POST',path,body=data if isinstance(data,str) else json.dumps(data),headers=h)
             r=c.getresponse(); return r.status,json.loads(r.read())
         finally: c.close()
+    def test_availability_read_only(self):
+        path=PREFIX+'availability?run_id='+RUN
+        valid={'run_id':RUN,'incident_id':'INC-CI-INGEST-'+'a'*32,'state':'AVAILABLE',
+               'operational_decision':'DENY','production_authorized':False}
+        self.service.availability.return_value=valid
+        def read(headers=None):
+            c=http.client.HTTPConnection('127.0.0.1',self.http.server_port,timeout=3)
+            try:
+                c.request('GET',path,headers=headers or {})
+                r=c.getresponse();return r.status,json.loads(r.read())
+            finally: c.close()
+        self.assertEqual(read(),(200,valid))
+        self.assertEqual(read({'Origin':'http://example.test'})[0],409)
+        self.service.availability.assert_called_once_with(RUN)
+        self.service.availability.return_value={**valid,'production_authorized':True}
+        self.assertEqual(read()[0],409)
+        self.http.scoped=None
+        self.assertEqual(read()[0],404)
+        self.service.request.assert_not_called()
+        self.service.decide.assert_not_called()
+        self.service.submit.assert_not_called()
+
     def test_explicit_commands(self):
         self.assertEqual(self.post(PREFIX+'request',{'run_id':RUN})[0],200)
         self.assertEqual(self.post(PREFIX+'decide',{'run_id':RUN,'request_id':KEY,'approved':True})[0],200)
