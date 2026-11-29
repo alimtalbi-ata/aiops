@@ -7,6 +7,7 @@ read through the existing lab adapters. CI supplies the synthetic approval.
 A lost activity result is a failed/unknown run, never an automatic retry.
 """
 import asyncio
+import http.client
 from datetime import timedelta
 import json
 import os
@@ -126,6 +127,8 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
     with fixture["LabRecoveryTarget"]() as target:
         thread=threading.Thread(target=target.serve_forever,daemon=True)
         thread.start()
+        operator_http=None
+        operator_thread=None
         try:
             baseline=metric("baseline",measure(target))
             await asyncio.sleep(1.1)
@@ -191,14 +194,50 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                             "evidence":fresh,"lab_action":dict(action_scope)}
                 scoped=ScopedSubmission(gate,SubmissionJournal(gate.clock),lookup,
                                         lambda count:simulation_decision(policy,count),operator_post)
+                from http_demo import server as gamma_server
+                operator_http=gamma_server(enterprise_clock=gate.clock,e17_operator=scoped)
+                operator_thread=threading.Thread(target=operator_http.serve_forever,daemon=True)
+                operator_thread.start()
+                class OperatorClient:
+                    def command(self,action,data):
+                        port=operator_http.server_port
+                        if port in (7770,7777,7790):
+                            raise ValueError('protected port')
+                        conn=http.client.HTTPConnection('127.0.0.1',port,timeout=30)
+                        try:
+                            conn.request('POST','/api/v1/e17/operator/'+action,json.dumps(data),
+                                         {'Origin':'http://127.0.0.1:%d'%port,'Content-Type':'application/json'})
+                            response=conn.getresponse()
+                            raw=response.read(65537)
+                            if response.status!=200 or len(raw)>65536:
+                                raise ValueError('operator command not confirmed')
+                            result=json.loads(raw)
+                            if (result.get('run_id')!=rid or result.get('production_authorized') is not False
+                                    or result.get('operational_decision')!='DENY'):
+                                raise ValueError('operator response mismatch')
+                            return result
+                        finally:
+                            conn.close()
+                    def request(self,run):
+                        return self.command('request',{'run_id':run})
+                    def decide(self,run,key,approved):
+                        return self.command('decide',{'run_id':run,'request_id':key,'approved':approved})
+                    def submit(self,run,approval):
+                        return self.command('submit',{'run_id':run,**approval})
+                operator=OperatorClient()
             for approved in (False,True):
                 if scoped is None:
                     key=gate.request(inc,rid,refs,lab_action=action_scope)["request_id"]
                     decision=gate.decide(key,inc,rid,refs,approved,lab_action=action_scope)
                     replay=gate.decide(key,inc,rid,refs,True,lab_action=action_scope)
+                elif approved:
+                    key=operator.request(rid)["request_id"]
+                    decision=operator.decide(rid,key,True)
+                    replay=operator.decide(rid,key,True)
                 else:
+                    # Retain the denied receipt for the existing negative target probe.
                     key=scoped.request(rid)["request_id"]
-                    decision=scoped.decide(rid,key,approved)
+                    decision=scoped.decide(rid,key,False)
                     replay=scoped.decide(rid,key,True)
                 assert decision["decision"]==("SIMULATE_ONLY" if approved else "DENY")
                 assert replay["decision"]=="DENY"
@@ -229,7 +268,7 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                 if scoped is None:
                     receipt=await product_submit(client,target,rid,approval)
                 else:
-                    receipt=await product_submit(client,target,rid,approval,scoped=scoped)
+                    receipt=await product_submit(client,target,rid,approval,scoped=operator)
             else:
                 queue="aiops-v3-e17-lab-"+identity
                 async with Worker(client,task_queue=queue,workflows=[E17LabRecoveryWorkflow],
@@ -306,6 +345,11 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                        if post_action_disturbance else {}),
                     **({"activity_executor":"V3_PRODUCT_WORKER"} if product_submit is not None else {})}
         finally:
+            if operator_http is not None:
+                if operator_thread is not None and operator_thread.is_alive():
+                    operator_http.shutdown()
+                    operator_thread.join(5)
+                operator_http.server_close()
             target.shutdown()
             thread.join(5)
 

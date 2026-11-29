@@ -54,6 +54,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_POST(self):
+        from e17_operator_http import dispatch as dispatch_e17_operator
+        if dispatch_e17_operator(self, getattr(self.server, 'e17_operator', None)):
+            return
         collector_guard = getattr(self.server, 'collector_guard', None)
         if collector_guard is not None:
             from collector_http_boundary import dispatch
@@ -515,7 +518,14 @@ class ContainerLabHandler(Handler):
         else:
             super().do_POST()
 
-def server(port=0, core_config=None, context_config=None, policy_port=None, mattermost_config=None, enterprise_clock=None, enterprise_collector=None, technical_collector=None, ai_providers=None, *, container_lab=False, collector_guard=None):
+def server(port=0, core_config=None, context_config=None, policy_port=None, mattermost_config=None, enterprise_clock=None, enterprise_collector=None, technical_collector=None, ai_providers=None, *, container_lab=False, collector_guard=None, e17_operator=None):
+    if e17_operator is not None:
+        from e17_scoped_submission import ScopedSubmission
+        if (type(e17_operator) is not ScopedSubmission or container_lab or collector_guard is not None
+                or os.environ.get('GITHUB_ACTIONS') != 'true' or os.getuid()!=1000
+                or port!=0 or enterprise_clock is not e17_operator.gate.clock
+                or not isinstance(e17_operator.gate, DurableApprovalGate)):
+            raise ValueError('explicit disposable E17 operator episode required')
     # Explicit, loopback-only LAB activation. No automatic provisioning or
     # trust in request-supplied scope, database paths, or publisher callbacks.
     guarded_config = None
@@ -555,6 +565,7 @@ def server(port=0, core_config=None, context_config=None, policy_port=None, matt
     if guarded_config is not None and (http.server_port in ports or http.server_port in (7770, 7777, 7790)):
         http.server_close()
         raise ValueError('unverified collector listener port')
+    http.e17_operator = e17_operator
     http.collector_guard = guarded_config
     http.core_config = core_config
     http.context_config = context_config

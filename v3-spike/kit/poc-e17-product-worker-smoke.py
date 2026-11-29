@@ -165,8 +165,7 @@ async def submit(client,target,rid,approval,*,scoped=None):
                 "workflow_id":rid,"run_id":rid,"executor":"temporal","production_authorized":False},"unverified submission")
         else:
             submission=await asyncio.to_thread(scoped.submit,rid,approval)
-            require(submission=={"classification":"SYNTHETIC_E17_SUBMISSION_JOURNAL",
-                "run_id":rid,"state":"SUBMITTED","disposition":"ATTEMPTED",
+            require(submission=={"run_id":rid,"state":"SUBMITTED","disposition":"ATTEMPTED",
                 "verification":"UNKNOWN","operational_decision":"DENY",
                 "production_authorized":False,"automatic_retry":False},"unverified scoped submission")
         handle=client.get_workflow_handle(rid)
