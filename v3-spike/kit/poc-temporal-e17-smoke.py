@@ -69,11 +69,18 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
     # Separate negative experiment only; never use it to qualify collector rearm.
     if type(post_action_disturbance) is not bool:
         raise ValueError("invalid test mode")
-    if post_action_disturbance and (guarded is not None or product_submit is not None
-            or os.environ.get("GITHUB_ACTIONS")!="true" or os.getuid()==0
-            or root!=Path("/tmp/aiops-v3-rootless-ci") or root.resolve()!=root
-            or root.stat().st_uid!=os.getuid() or gate_root!=root/"e17-not-recovered"):
-        raise ValueError("disposable SDK negative experiment only")
+    if post_action_disturbance:
+        sdk_profile=(product_submit is None and root==Path("/tmp/aiops-v3-rootless-ci")
+                     and gate_root==root/"e17-not-recovered")
+        product_profile=(product_submit is not None and os.getuid()==1000
+                         and os.environ.get("AIOPS_V3_E17_TARGET")=="http://e17-target:816"
+                         and root==Path("/tmp/aiops-v3-e17-target-ci")
+                         and temporal=="temporal:7233" and (core,twin,evidence,policy)==(18110,18111,18112,18113)
+                         and gate_root==Path("/audit/linked-campaign/episode-1"))
+        if (guarded is not None or os.environ.get("GITHUB_ACTIONS")!="true" or os.getuid()==0
+                or root.resolve()!=root or root.stat().st_uid!=os.getuid()
+                or not (sdk_profile or product_profile)):
+            raise ValueError("disposable negative experiment only")
     # Optional guarded mode is a server-owned disposable product Worker recipe.
     # The historic unguarded E17 proof retains its exact original behavior.
     if guarded is not None:
@@ -265,7 +272,7 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                     "core_business_stages_qualified":False,"production_authorized":False,
                     **collector_result, **policy_record,
                     **({"test_scenario":"POST_ACTION_INDEPENDENT_LAB_DELAY",
-                        "post_action_disturbance":True,"activity_executor":"DEDICATED_CI_SDK_WORKER"}
+                        "post_action_disturbance":True,"activity_executor":("V3_PRODUCT_WORKER" if product_submit is not None else "DEDICATED_CI_SDK_WORKER")}
                        if post_action_disturbance else {}),
                     **({"activity_executor":"V3_PRODUCT_WORKER"} if product_submit is not None else {})}
         finally:
