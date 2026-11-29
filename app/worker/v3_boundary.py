@@ -20,7 +20,9 @@ from temporalio.api.workflowservice.v1 import DescribeTaskQueueRequest
 from temporalio.exceptions import WorkflowAlreadyStartedError
 from temporalio.worker import Worker
 from shared.http import get_json, post_json
-from worker.v3_boundary_workflow import V3BoundaryWorkflow, V3ReadinessWorkflow, E17ProductRecoveryWorkflow
+from worker.v3_boundary_workflow import V3BoundaryWorkflow, V3ReadinessWorkflow, E17ProductRecoveryWorkflow, E17AutonomousRecoveryWorkflow
+from worker.v3_autonomous_activity import autonomous_enabled, autonomous_reset
+from worker.v3_autonomous_contract import validate_admission
 from worker.v3_e17_activity import enabled as e17_enabled, canonical_run, validate_approval, reset_lab_http_delay
 
 if os.getenv("AIOPS_V3_BOUNDARY")!="1":
@@ -118,6 +120,9 @@ async def worker_loop():
             if e17_enabled():
                 workflows.append(E17ProductRecoveryWorkflow)
                 activities.append(reset_lab_http_delay)
+            if autonomous_enabled():
+                workflows.append(E17AutonomousRecoveryWorkflow)
+                activities.append(autonomous_reset)
             engine=Worker(connected,task_queue=QUEUE,identity=identity,
                           workflows=workflows,
                           activities=activities,
@@ -260,3 +265,24 @@ async def e17_start(run_id:str,args:dict,authorization:str|None=Header(default=N
                 "classification":"V3_E17_PRODUCT_WORKER_SUBMITTED","production_authorized":False}
     except WorkflowAlreadyStartedError:
         raise HTTPException(409,"E17 workflow identity already consumed")
+
+
+@app.post("/api/v3/lab/e17/autonomous-start/{run_id}",include_in_schema=False)
+async def autonomous_start(run_id:str,args:dict,authorization:str|None=Header(default=None)):
+    if not autonomous_enabled():
+        raise HTTPException(404,"Dedicated autonomous LAB unavailable")
+    if not hmac.compare_digest(authorization or "","Bearer "+TOKEN):
+        raise HTTPException(401,"Invalid internal token")
+    try:
+        validate_admission(args)
+        await asyncio.to_thread(canonical_run,run_id)
+    except Exception:
+        raise HTTPException(422,"Unsupported autonomous LAB submission")
+    c=await ready()
+    try:
+        h=await c.start_workflow(E17AutonomousRecoveryWorkflow.run,args,id=run_id,task_queue=QUEUE,
+            id_reuse_policy=WorkflowIDReusePolicy.REJECT_DUPLICATE,execution_timeout=timedelta(seconds=60))
+        return {"workflow_id":h.id,"run_id":run_id,"executor":"temporal",
+                "classification":"V3_E17_AUTONOMOUS_WORKER_SUBMITTED","production_authorized":False}
+    except WorkflowAlreadyStartedError:
+        raise HTTPException(409,"Workflow identity already consumed")

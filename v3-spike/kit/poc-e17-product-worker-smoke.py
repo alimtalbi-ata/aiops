@@ -135,6 +135,66 @@ class Reset(Handler):
         except Exception:
             self.reply(409,b'{"policy":"DENY"}')
 
+async def verify_autonomous_scheduled(args):
+    from worker.v3_autonomous_contract import WORKFLOW,ACTIVITY,validate_admission
+    admission={k:v for k,v in args.items() if k!="workflow_id"}
+    validate_admission(admission)
+    client=await asyncio.wait_for(Client.connect("temporal:7233"),timeout=5)
+    history=await asyncio.wait_for(client.get_workflow_handle(args["workflow_id"]).fetch_history(),timeout=5)
+    starts=[e.workflow_execution_started_event_attributes for e in history.events if e.event_type==EventType.EVENT_TYPE_WORKFLOW_EXECUTION_STARTED]
+    scheduled=[e.activity_task_scheduled_event_attributes for e in history.events if e.event_type==EventType.EVENT_TYPE_ACTIVITY_TASK_SCHEDULED]
+    require(history.workflow_id==args["workflow_id"] and 1<=len(history.events)<=64 and len(starts)==len(scheduled)==1,
+            "unverified autonomous workflow")
+    start,action=starts[0],scheduled[0]
+    require(start.workflow_type.name==WORKFLOW and start.task_queue.name=="aiops-v3-boundary"
+            and action.activity_type.name==ACTIVITY and action.task_queue.name=="aiops-v3-boundary"
+            and action.retry_policy.maximum_attempts==1,"wrong autonomous activity")
+    require(await client.data_converter.decode(start.input.payloads)==[admission]
+            and await client.data_converter.decode(action.input.payloads)==[admission],"wrong scheduled admission")
+    require(not any(e.event_type in (EventType.EVENT_TYPE_ACTIVITY_TASK_COMPLETED,EventType.EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED,
+                EventType.EVENT_TYPE_ACTIVITY_TASK_FAILED,EventType.EVENT_TYPE_WORKFLOW_EXECUTION_FAILED)
+                for e in history.events),"terminal execution cannot act")
+
+class AutonomousReset(Handler):
+    """Separate CI-only target owner; never registered by the HITL campaign."""
+    def do_POST(self):
+        from worker.v3_autonomous_contract import PROFILE,validate_admission
+        if os.environ.get("AIOPS_LAB_AUTONOMY_PROFILE")!=PROFILE:
+            self.reply(404,b'{"policy":"DENY"}');return
+        context=os.environ.get("V3_LAB_POLICY_CONTEXT_TOKEN","")
+        consumer=os.environ.get("V3_LAB_POLICY_CONSUMER_TOKEN","")
+        if (not all(re.fullmatch(r"[a-f0-9]{64}",v) for v in (context,consumer,ACTIVITY_TOKEN))
+                or len({context,consumer,ACTIVITY_TOKEN,TOKEN})!=4):
+            self.reply(503,b'{"policy":"DENY"}');return
+        if self.path not in ("/internal/e17/admission-input","/internal/e17/autonomous-reset"):
+            self.reply(404,b'{"policy":"DENY"}');return
+        token=context if self.path.endswith("/admission-input") else ACTIVITY_TOKEN
+        if not hmac.compare_digest(self.headers.get("Authorization",""),"Bearer "+token):
+            self.reply(401,b'{"policy":"DENY"}');return
+        try:
+            raw=self.body()
+            if len(raw)>4096:raise ValueError("oversized autonomous request")
+            args=json.loads(raw)
+            if self.path.endswith("/admission-input"):
+                if set(args)!={"review_id"} or args["review_id"]!=self.server.review_id:
+                    raise ValueError("foreign review")
+                result=self.server.load_verified(args["review_id"])
+            else:
+                if args.get("workflow_id")!=self.server.rid:raise ValueError("foreign workflow")
+                admission={k:v for k,v in args.items() if k!="workflow_id"}
+                validate_admission(admission)
+                if admission["review_id"]!=self.server.review_id:raise ValueError("foreign review")
+                asyncio.run(verify_autonomous_scheduled(args))
+                def consume(a,h,w):
+                    status,proof=post("policy",813,"/internal/lab-autonomy/consume",
+                                     {"admission_id":a,"admission_sha256":h,"workflow_id":w},consumer)
+                    require(status==200,"Policy consumption refused")
+                    return proof
+                result=self.server.target.simulate_autonomous(admission,workflow_id=args["workflow_id"],consume_verified=consume)
+            self.reply(200,json.dumps(result,sort_keys=True).encode())
+        except Exception:
+            self.reply(409,b'{"policy":"DENY"}')
+
 @contextmanager
 def serve(address,handler,**attributes):
     with ThreadingHTTPServer(address,handler) as server:

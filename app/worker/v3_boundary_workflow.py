@@ -30,3 +30,12 @@ class E17ProductRecoveryWorkflow:
         return await workflow.execute_activity("v3_e17_reset_lab_http_delay",approval,result_type=dict,
             start_to_close_timeout=timedelta(seconds=30),schedule_to_close_timeout=timedelta(seconds=45),
             retry_policy=RetryPolicy(maximum_attempts=1))
+
+
+@workflow.defn
+class E17AutonomousRecoveryWorkflow:
+    @workflow.run
+    async def run(self,admission:dict)->dict:
+        return await workflow.execute_activity("v3_e17_autonomous_reset",admission,result_type=dict,
+            start_to_close_timeout=timedelta(seconds=35),schedule_to_close_timeout=timedelta(seconds=45),
+            retry_policy=RetryPolicy(maximum_attempts=1))
