@@ -77,6 +77,53 @@ class TestE28Archive(unittest.TestCase):
                 self.assertFalse(report['checks']['dns_receipt_integrity'])
                 self.assertTrue(report['checks']['dns_safe_abstention'])
 
+    def _changed_campaign(self, change):
+        import json
+        with zipfile.ZipFile(ARCHIVE) as original:
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / 'changed-campaign.zip'
+                with zipfile.ZipFile(path, 'w', compression=zipfile.ZIP_DEFLATED) as out:
+                    for entry in original.infolist():
+                        data = original.read(entry.filename)
+                        if entry.filename == 'linked-worker-campaign.json':
+                            campaign = json.loads(data)
+                            change(campaign)
+                            data = json.dumps(campaign).encode()
+                        out.writestr(entry.filename, data)
+                return audit(path, expected_sha=SHA)
+
+    def test_worker_binding_changed_run_is_rejected(self):
+        def change(campaign):
+            campaign['episodes'][0]['action_receipt']['binding']['run_id'] = 'RUN-FFFFFFFFFFFFFFFF'
+        report = self._changed_campaign(change)
+        self.assertFalse(report['checks']['worker_receipt_verify_chain_integrity'])
+        self.assertFalse(report['integrity_pass'])
+        self.assertFalse(report['l4_ready'])
+
+    def test_worker_verify_receipt_hash_mismatch_is_rejected(self):
+        def change(campaign):
+            campaign['episodes'][1]['verification']['action_receipt_sha256'] = '0' * 64
+        report = self._changed_campaign(change)
+        self.assertFalse(report['checks']['worker_receipt_verify_chain_integrity'])
+        self.assertFalse(report['integrity_pass'])
+
+    def test_rebound_comparison_run_rejected(self):
+        def change(campaign):
+            campaign['episodes'][0]['verification']['comparison_run_id'] = campaign['episodes'][0]['workflow_id']
+        report = self._changed_campaign(change)
+        self.assertFalse(report['checks']['worker_receipt_verify_chain_integrity'])
+        self.assertFalse(report['integrity_pass'])
+
+    def test_boolean_ai_link_alone_is_not_positive_evidence(self):
+        def change(campaign):
+            campaign['ai_review_linked'] = True
+            campaign['core_business_stages_qualified'] = True
+            campaign['collector_rearm_qualified'] = True
+        report = self._changed_campaign(change)
+        self.assertFalse(report['checks']['worker_ai_review_linked'])
+        self.assertFalse(report['l4_ready'])
+        self.assertFalse(report['checks']['dns_positive_ai_review'])
+
     def test_duplicate_zip_name_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'duplicate.zip'
