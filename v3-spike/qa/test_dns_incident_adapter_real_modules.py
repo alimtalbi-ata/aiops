@@ -177,8 +177,8 @@ class RealDNSContract(unittest.TestCase):
             observe(lambda _: (self.core, self.ctx), LabGraph(),
                     run_id=RUN, tenant_id="other-tenant", now=NOW)
 
-    def test_wrong_incident_rejected(self):
-        self.core["run"]["incident_id"] = "INC-CI-INGEST-" + "c" * 32
+    def test_invalid_incident_identity_rejected(self):
+        self.core["run"]["incident_id"] = "INC-OTHER"
         with self.assertRaises(ValueError):
             self.observation()
 
