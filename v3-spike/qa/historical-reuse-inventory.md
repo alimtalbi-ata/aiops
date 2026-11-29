@@ -10,3 +10,8 @@ Do not import whole legacy branches. Compare each exact source against CENTRAL a
 - #915 — [V3][B] Temporal windows and typed Twin dependency candidates; state=closed; merged=true; source=c9deadf302f4881e3e383b4bc3b6ea0d8aec0917. Review for selective reuse.
 
 Open references: #843 historical collection, #715 Twin, #794 edge proof, #785 signal proof, #822 UX, #767/#789 correlation, #729 AI negative tests, #830 demo. Owner CENTRAL coordinates A UX, B data/AI, C runtime, D independent tests. Search closed PRs before authoring parallel components.
+
+## File-level comparison
+- #50: `app/portal/acme_impact_read_model.py` historical blob 07e345de81812d0847c6f7983ec23e8627a03604; current 07e345de81812d0847c6f7983ec23e8627a03604; PRESENT_IDENTICAL.
+- #362: `app/twin/acme_sandbox.py` historical blob 2691cb2716122c5b84346ecc014fc2d997801f0b; current not retrieved; PORT_REVIEW.
+- #824: `app/portal/acme_run_journey_projection.py` historical blob b2ae43b3cf63d2205b0da7309627b95988c7561b; current not retrieved; PORT_REVIEW.
