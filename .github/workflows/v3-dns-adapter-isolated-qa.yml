@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - v3-spike/prep-e17-gamma-submission-20261129
+      - v3-spike/central-integration
   push:
     branches:
       - v3-spike/qa-incident-adapter-boundary-20261129
@@ -58,7 +59,7 @@ jobs:
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
             test "$GITHUB_HEAD_REF" = "v3-spike/qa-incident-adapter-boundary-20261129"
-            test "$GITHUB_BASE_REF" = "v3-spike/prep-e17-gamma-submission-20261129"
+            [[ "$GITHUB_BASE_REF" == "v3-spike/prep-e17-gamma-submission-20261129" || "$GITHUB_BASE_REF" == "v3-spike/central-integration" ]]
           else
             test "$GITHUB_REF_NAME" = "v3-spike/qa-incident-adapter-boundary-20261129"
           fi
