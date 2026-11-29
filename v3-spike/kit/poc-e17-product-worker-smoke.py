@@ -561,10 +561,22 @@ async def linked_campaign(root,audit):
         report["target_audit"]=gate_snapshot(gate,report["action_receipt"])
         view=dynamic_recovery(18110,TOKEN,18111,18112,"NODE-CI-ROOT",
                               report["workflow_id"],report["verification"]["comparison_run_id"])
-        require(canonical_verification(view["verification"])==canonical_verification(report["verification"])
-                and view["worker"]["action_receipt"]==report["action_receipt"]
-                and view["worker"]["action_receipt_sha256"]==report["action_receipt_sha256"],
-                "independent product Verify changed")
+        actual=json.loads(canonical_verification(view["verification"]))
+        expected=json.loads(canonical_verification(report["verification"]))
+        # Diagnostics contain only fixed field labels; never actual receipt values.
+        if canonical_verification(actual)!=canonical_verification(expected):
+            allowed=("classification","status","original_run_id","comparison_run_id",
+                     "action_receipt_id","action_receipt_sha256","original_evidence",
+                     "comparison_evidence","recovery_observed_at","measurements",
+                     "causality_established","operational_decision","production_authorized")
+            fields=[key for key in allowed if json.dumps(actual.get(key),sort_keys=True)
+                    !=json.dumps(expected.get(key),sort_keys=True) or (key in actual)!=(key in expected)]
+            require(False,"independent product Verify changed fields="+",".join(fields)
+                    +" unknown_fields="+str(bool((set(actual)|set(expected))-set(allowed))))
+        require(view["worker"]["action_receipt"]==report["action_receipt"],
+                "independent Worker receipt changed")
+        require(view["worker"]["action_receipt_sha256"]==report["action_receipt_sha256"],
+                "independent Worker receipt digest changed")
         reports.append(report)
     runs=[r for ep in reports for r in (ep["workflow_id"],ep["verification"]["comparison_run_id"])]
     refs=[e["evidence_id"] for ep in reports for key in ("original_evidence","comparison_evidence")
