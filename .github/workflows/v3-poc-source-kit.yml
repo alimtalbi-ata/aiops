@@ -1275,6 +1275,37 @@ jobs:
           test ! -e "$V3_ROOT/poc.env"
           test ! -e "$V3_ROOT/data"
           bash v3-spike/kit/poc-start.sh
+      - name: Execute both measured verdicts with the actual Worker in E28 LAB
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$V3_ROOT" = /tmp/aiops-v3-e28-ci
+          test "$(git rev-parse HEAD)" = "$E28_SOURCE_SHA"
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
+          export V3_E17_ACTIVITY_TOKEN="$(openssl rand -hex 32)"
+          echo "::add-mask::$V3_E17_ACTIVITY_TOKEN"
+          echo "V3_E17_ACTIVITY_TOKEN=$V3_E17_ACTIVITY_TOKEN" >> "$GITHUB_ENV"
+          export V3_E17_AUDIT_VOLUME="${project}-linked-audit"
+          echo "V3_E17_AUDIT_VOLUME=$V3_E17_AUDIT_VOLUME" >> "$GITHUB_ENV"
+          if docker volume inspect "$V3_E17_AUDIT_VOLUME" >/dev/null 2>&1; then exit 1; fi
+          docker volume create "$V3_E17_AUDIT_VOLUME" >/dev/null
+          compose=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml --profile orchestration -f v3-spike/kit/compose.e17-product-ci.yml)
+          core_before=$("${compose[@]}" ps -q core)
+          evidence_before=$("${compose[@]}" ps -q evidence)
+          test -n "$core_before" && test -n "$evidence_before"
+          "${compose[@]}" up --no-deps --no-recreate --wait --wait-timeout 300 temporal-postgres
+          "${compose[@]}" up --no-deps --no-recreate --wait --wait-timeout 300 temporal
+          "${compose[@]}" build worker
+          "${compose[@]}" up --no-deps --no-recreate --wait --wait-timeout 300 worker
+          test "$core_before" = "$("${compose[@]}" ps -q core)"
+          test "$evidence_before" = "$("${compose[@]}" ps -q evidence)"
+          docker run --rm --network none --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --mount "type=volume,source=$V3_E17_AUDIT_VOLUME,target=/audit" --entrypoint python aiops-v3-e17-worker-ci:local -c 'import os; assert not os.listdir("/audit"); os.chmod("/audit",0o700); os.chown("/audit",1000,1000)'
+          timeout --kill-after=10s 240s "${compose[@]}" run --rm --no-deps --use-aliases -T e17-target linked-campaign > "$V3_ROOT/linked-worker-campaign.json"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["classification"]=="V3_E17_LINKED_PRODUCT_CAMPAIGN" and d["result"]=="PASS" and d["distinct_runs"]==4 and d["production_authorized"] is False; assert [e["verification"]["status"] for e in d["episodes"]]==["RECOVERED","NOT_RECOVERED"] and all(e["activity_executor"]=="V3_PRODUCT_WORKER" for e in d["episodes"])' "$V3_ROOT/linked-worker-campaign.json"
+          cp "$V3_ROOT/linked-worker-campaign.json" "$RUNNER_TEMP/e28/linked-worker-campaign.json"
       - run: python3 -m pip install playwright==1.51.0
       - run: python3 -m playwright install --with-deps chromium
       - name: Actual model experiment with bounded process deadline
@@ -1283,7 +1314,7 @@ jobs:
           a=$(docker port v3-e28-a 11434/tcp)
           c=$(docker port v3-e28-c 11434/tcp)
           [[ "$a" =~ ^127\.0\.0\.1:[0-9]+$ && "$c" =~ ^127\.0\.0\.1:[0-9]+$ ]]
-          timeout --kill-after=10s 760s python3 v3-spike/vertical/poc_real_gamma_ai.py --analyst-port "${a##*:}" --critic-port "${c##*:}" --report "$RUNNER_TEMP/e28/experiment.json"
+          timeout --kill-after=10s 760s python3 v3-spike/vertical/poc_real_gamma_ai.py --analyst-port "${a##*:}" --critic-port "${c##*:}" --report "$RUNNER_TEMP/e28/experiment.json" --worker-campaign "$V3_ROOT/linked-worker-campaign.json"
       - name: Preserve experiment evidence including failures
         if: always()
         uses: actions/upload-artifact@v4
@@ -1299,6 +1330,11 @@ jobs:
             docker rm -f v3-e28-a v3-e28-c || true
             if [[ "$V3_ROOT" = /tmp/aiops-v3-e28-ci && -f "$V3_ROOT/poc.env" ]]; then
               project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
-              docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml down || true
+              if [[ -n "${V3_E17_ACTIVITY_TOKEN:-}" && "${V3_E17_AUDIT_VOLUME:-}" = "${project}-linked-audit" ]]; then
+                docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml --profile orchestration -f v3-spike/kit/compose.e17-product-ci.yml down || true
+                docker volume rm "$V3_E17_AUDIT_VOLUME" || true
+              else
+                docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml down || true
+              fi
             fi
           fi
