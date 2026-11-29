@@ -45,6 +45,7 @@ jobs:
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_catalog_v2.py -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_lab_dns_fixture.py -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_dns_measurement.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_dns_diagnostic.py -v
       - name: Measure positive and negative DNS component recovery
         run: |
           mkdir -p "$RUNNER_TEMP/dns-component"

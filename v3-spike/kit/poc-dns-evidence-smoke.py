@@ -7,6 +7,7 @@ from datetime import datetime,timezone
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"vertical"))
 from lab_dns_fixture import DNSFixture
 from dns_measurement import ROOT,record,assess
+from dns_diagnostic import diagnose
 from enterprise_context import Graph,digest,normalize
 from core_ingest import create_and_persist
 from lab_context import get,dynamic_context
@@ -43,6 +44,10 @@ def main():
             fixture.inject()
             i=record(fixture.target_id,"incident",fixture.probe(),stamp())
             original,old=publish([b,i])
+            core,details=dynamic_context(cp,token,original["run"]["run_id"],tp,ep,ROOT,include_signals=True,multiasset=True)
+            diagnostic=diagnose(core,details,graph)
+            assert diagnostic["state"]=="CANDIDATE_ONLY" and diagnostic["action_authorized"] is False
+            assert diagnostic["candidate"]["target"]==fixture.target_id
             if restore:fixture.restore()
             time.sleep(1.05)
             a=record(fixture.target_id,"recovery",fixture.probe(),stamp())
@@ -53,7 +58,7 @@ def main():
             assert original["run"]["incident_id"]!=comparison["run"]["incident_id"]
             assert not set(index_references(original["evidence"]))&set(index_references(comparison["evidence"]))
             assert fixture.server.requests==15
-            episodes.append({"scenario_id":"DNS_FAILURE","original":original,"comparison":comparison,
+            episodes.append({"scenario_id":"DNS_FAILURE","original":original,"comparison":comparison,"preaction_diagnostic":diagnostic,
                 "measurements":[r["enterprise"]["dns_measurement"] for r in (b,i,a)],"verification":verdict,
                 "controller_restorations":int(restore),"worker_executions":0,"ai_invocations":0,
                 "autonomous_policy_admissions":0,"production_authorized":False})
