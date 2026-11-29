@@ -121,6 +121,27 @@ def audit(path, expected_sha=None):
         d = dns.get('diagnostic', {})
         r = dns.get('review', {})
         invocations = r.get('invocations', [])
+        def receipt_digest(record, key):
+            if not isinstance(record, dict) or type(record.get(key)) is not str:
+                return False
+            canonical = json.dumps({k: v for k, v in record.items() if k != key},
+                                   sort_keys=True, separators=(',', ':'), allow_nan=False)
+            return hashlib.sha256(canonical.encode()).hexdigest() == record[key]
+
+        def refpairs(rows):
+            if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+                return None
+            return sorted((row.get('evidence_id'), row.get('payload_hash')) for row in rows)
+
+        checks['dns_receipt_integrity'] = (
+            receipt_digest(d, 'diagnostic_sha256')
+            and receipt_digest(r, 'review_sha256')
+            and r.get('diagnostic_sha256') == d.get('diagnostic_sha256')
+            and r.get('run_id') == d.get('run_id')
+            and r.get('incident_id') == d.get('incident_id')
+            and refpairs(d.get('evidence')) == refpairs(r.get('observed_evidence'))
+            and refpairs(d.get('evidence')) == refpairs(d.get('candidate', {}).get('evidence'))
+        )
         checks['dns_safe_abstention'] = (
             d.get('state') == 'CANDIDATE_ONLY'
             and d.get('candidate', {}).get('baseline_failure_rate_pct') == 0
@@ -142,7 +163,8 @@ def audit(path, expected_sha=None):
         metrics['source_sha'] = source
 
     proof_checks = ('source_sha_valid', 'experiment_source_bound', 'e28_models_and_evidence',
-                    'screenshot_integrity', 'browser_worker_positive_and_negative', 'dns_safe_abstention')
+                    'screenshot_integrity', 'browser_worker_positive_and_negative',
+                    'dns_safe_abstention', 'dns_receipt_integrity')
     integrity_pass = all(checks.get(k) is True for k in proof_checks) and all(
         checks[k] for k in checks if k.startswith('manifest_source:'))
     readiness_checks = ('core_business_stages_qualified', 'collector_rearm_qualified',
