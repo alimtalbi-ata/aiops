@@ -1,0 +1,24 @@
+name: QA D Twin relation index
+on:
+  push:
+    branches:
+      - v3-spike/qa-d-twin-index-20261130
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  exact-candidate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8c9ec17b669fee1bc41398e6ca49e0576a2bcf98
+          persist-credentials: false
+      - name: Verify candidate and execute existing regression
+        working-directory: v3-spike/vertical
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 8c9ec17b669fee1bc41398e6ca49e0576a2bcf98
+          python3 --version
+          python3 -m unittest -v test_enterprise_relation_index
