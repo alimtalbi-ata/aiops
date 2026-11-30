@@ -105,6 +105,38 @@ def run_action(target,a,read_run,root,*,load_verified=None):
         assert json.loads((root/(receipt["receipt_id"]+".json")).read_text())==receipt
         return receipt,proof
 
+def prove_policy_denial(target,a,read_run,root,*,load_verified):
+    """Actual authenticated product refusal, not just local evaluation.
+
+    Require successful context delivery of the exact negative proposal:
+    a disconnected owner or malformed response cannot count as this test.
+    """
+    p=a["plan"];review=p["review_id"];rid=p["run_id"];served=[]
+    assert p["state"]=="ESCALATE" and p["lab_action"] is None
+    class ObservedOwner(CapacityOwner):
+        def input(self,ident):
+            result=super().input(ident)
+            served.append(digest(result))
+            return result
+    owner=ObservedOwner(target=target,review_id=review,run_id=rid,context_sha256=p["target_context_sha256"],
+        load_verified=load_verified,read_run=read_run,receipt_root=root)
+    before=sorted(p.name for p in root.glob("ACT-*.json"))
+    with serve_capacity(owner):
+        conn=http.client.HTTPConnection("policy",813,timeout=10)
+        try:
+            conn.request("POST","/internal/capacity/issue",body=json.dumps({"review_id":review}),
+                headers={"Authorization":"Bearer "+os.environ["V3_CAPACITY_ISSUER_TOKEN"],"Content-Type":"application/json"})
+            res=conn.getresponse();raw=res.read(4097)
+            assert len(raw)<=4096
+            body=json.loads(raw)
+            assert res.status==409 and body=={"operational_decision":"DENY","production_authorized":False}
+        finally:conn.close()
+    assert served==[digest(a)]
+    assert target.attempts==0 and before==sorted(p.name for p in root.glob("ACT-*.json"))
+    return {"http_status":409,"response":body,"verified_context_sha256":served[0],"admission_granted":False,
+        "action_receipts_unchanged":True,"production_authorized":False}
+
+
 def main():
     assert os.environ["GITHUB_ACTIONS"]=="true" and os.environ["RUNNER_ENVIRONMENT"]=="github-hosted"
     from multidomain_capacity_action_verify import main as campaign

@@ -164,13 +164,15 @@ def main(mode,report_path,*,orchestrated=False,real_ai=False):
                         assert a["decision"]=="ESCALATE" and a["action_authorized"] is False
                         assert evaluate_capacity_admission(review,lambda _:a,enabled=True)["decision"]=="ESCALATE"
                         assert target.attempts==0 and target.probe()==fault["m"]
+                        from capacity_temporal_ci import prove_policy_denial
+                        denied=prove_policy_denial(target,a,lambda:load(rid)[0]["run"],root,load_verified=loader)
                         missing=assert_no_workflow(rid)
                         for run_id in (rid,prior_support,fr["run_id"]):
                             assert catalog_for_run(ai["runtime"].ledger.clock,run_id)["cases"]==[]
                         negative_cases.append({"incident_type":kind,"original_run_id":rid,"status":"ESCALATED",
                             "scenario":"REVERSE_OBSERVATION_ORDER","reason":p["reason"],"review":review_result,
                             "plan":a,"fresh_observation":refresh,"worker_submissions":0,"action_attempts":0,
-                            "workflow_readback":missing,"fault_still_present":True,"policy_evaluator":"ESCALATE"})
+                            "workflow_readback":missing,"fault_still_present":True,"policy_evaluator":"ESCALATE","policy_http":denied})
                         continue
                     if p["state"]!="PROPOSED":
                         cases.append({"incident_type":kind,"original_run_id":rid,"status":"ESCALATED",

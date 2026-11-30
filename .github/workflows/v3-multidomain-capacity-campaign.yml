@@ -309,6 +309,7 @@ jobs:
               assert c["status"]=="ESCALATED" and c["workflow_readback"]=="NOT_FOUND"
               assert c["worker_submissions"]==c["action_attempts"]==0 and "learn" not in c
               assert c["fault_still_present"] is True and c["policy_evaluator"]=="ESCALATE"
+              assert c["policy_http"]["http_status"]==409 and c["policy_http"]["admission_granted"] is False
           assert all(c["review"]["invocations"]>=1 for c in r["cases"])
           for c in r["cases"]:
               if c["status"]=="ESCALATED":assert c["worker_submissions"]==c["action_attempts"]==0 and "learn" not in c

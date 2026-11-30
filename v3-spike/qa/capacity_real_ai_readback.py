@@ -48,6 +48,10 @@ def readback(root,path,read_context,read_policy,verify):
                 from capacity_real_ai import assert_no_workflow
                 assert case["workflow_readback"]==assert_no_workflow(rid)=="NOT_FOUND"
                 assert case["plan"]["plan"]["state"]=="ESCALATE" and case["fault_still_present"] is True
+                refusal=case["policy_http"]
+                assert refusal["http_status"]==409 and refusal["verified_context_sha256"]==digest(case["plan"])
+                assert refusal["response"]=={"operational_decision":"DENY","production_authorized":False}
+                assert refusal["admission_granted"] is False and refusal["action_receipts_unchanged"] is True
                 for run in (case["review"]["support_run_id"],case["fresh_observation"]["run_id"]):
                     read_context(run)
                     assert catalog_for_run(ledger.clock,run)["cases"]==[]
