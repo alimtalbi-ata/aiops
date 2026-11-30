@@ -72,8 +72,14 @@ jobs:
         run: |
           set -euo pipefail
           python v3-spike/qa/multidomain_capacity_persistence.py publish "$RUNNER_TEMP/capacity-campaign.json" "$(date -u +%FT%TZ)" > "$RUNNER_TEMP/capacity-persisted.json"
-          docker compose -f v3-spike/kit/compose.poc-source.yml down
-          docker compose -f v3-spike/kit/compose.poc-source.yml up --no-build --wait --wait-timeout 300
+          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml)
+          # Restart existing containers, retaining their allocated loopback bindings.
+          # Recreating rootless containers can race with RootlessKit port release.
+          before=$("${compose[@]}" ps -q | sort)
+          test "$(printf '%s\n' "$before" | wc -l)" = 5
+          "${compose[@]}" restart --timeout 20
+          "${compose[@]}" up --no-build --no-recreate --wait --wait-timeout 300
+          test "$before" = "$("${compose[@]}" ps -q | sort)"
           python v3-spike/qa/multidomain_capacity_persistence.py readback "$RUNNER_TEMP/capacity-campaign.json" "$RUNNER_TEMP/capacity-persisted.json" > "$RUNNER_TEMP/capacity-readback.json"
           cmp "$RUNNER_TEMP/capacity-persisted.json" "$RUNNER_TEMP/capacity-readback.json"
       - name: Capture loopback product service bindings from the shared rootless daemon
