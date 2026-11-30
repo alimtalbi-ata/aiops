@@ -315,6 +315,19 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200,json.dumps(result).encode())
             except Exception:
                 self.reply(503,b'{"error":"DISPATCH_UNVERIFIED","operational_decision":"DENY","production_authorized":false}')
+        elif self.path.startswith("/api/v1/component-verification?run_id="):
+            try:
+                from recovery_verify import verify_component_archive
+                if self.headers.get("Origin") not in (None,"http://127.0.0.1:%d"%self.server.server_port):
+                    raise ValueError("foreign origin")
+                rid=self.path.split("=",1)[1]
+                port,token,_=self.server.core_config
+                twin,evidence,node,_=self.server.context_config
+                def load(run_id):
+                    return dynamic_context(port,token,run_id,twin,evidence,node,include_signals=True,multiasset=True)
+                self.reply(200,json.dumps(verify_component_archive(load,rid)).encode())
+            except Exception:
+                self.reply(503,b'{"error":"COMPONENT_VERIFY_UNVERIFIED","operational_decision":"DENY","production_authorized":false}')
         elif self.path.startswith("/api/v1/resolution-memory?run_id="):
             try:
                 from autonomous_resolution_memory import catalog_for_run

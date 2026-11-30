@@ -109,10 +109,15 @@ def qualify(report,stamp,prior=None):
                 assert not project["causality_established"] and not project["observed_outage_established"]
                 assert {r["event_id"]:r["message"] for r in project["timeline"]}=={r["id"]:r["enterprise"]["message"] for r in rows}
                 assert all(not {"telemetry","observation","measurement","scenario"}.intersection(r) for r in project["timeline"])
+                verified=call("/api/v1/component-verification?run_id="+rid)
+                assert verified["run_id"]==rid and verified["incident_id"]==iid and verified["incident_type"]==kind
+                assert verified["component_verdict"]==verdict and index_references(verified["evidence"])==idx
+                assert verified["worker_action_verified"] is False and verified["learn_eligible"] is False
+                assert verified["fresh_post_action_observation"] is False and verified["operational_decision"]=="DENY"
                 seen_runs.add(rid);seen_evidence.update(idx)
                 results.append({"pattern":pattern,"incident_type":kind,"component_verdict":verdict,
                                 "run_id":rid,"incident_id":iid,"evidence":[idx[k] for k in sorted(idx)],
-                                "context_sha256":digest(project)})
+                                "context_sha256":digest(project),"component_verify":verified})
             # Compare mixed component outcomes within each common archive window.
             # A shared archive timestamp is not evidence of physical simultaneity.
             for pattern in range(8):

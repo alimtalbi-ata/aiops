@@ -177,3 +177,85 @@ def verify_recovery(*, read_context, read_action_receipt, original_run_id,
             "recovery_observed_at": times["recovery"].strftime("%Y-%m-%dT%H:%M:%SZ"),
             "measurements": comparison, "causality_established": False,
             "operational_decision": "DENY", "production_authorized": False}
+
+
+# Archived component observations are not fresh post-Worker verification.
+# This adapter computes an independent verdict from existing canonical Evidence,
+# without a caller-supplied expected outcome or the fixture's verdict field.
+def verify_component_archive(read_context, run_id):
+    from enterprise_context import P, digest as canonical_digest
+    if not isinstance(run_id,str) or not re.fullmatch(r"RUN-[A-F0-9]{16}",run_id):
+        raise ValueError("invalid run")
+    core,ctx=deepcopy(read_context(run_id))
+    run=core["run"]
+    if (run["run_id"]!=run_id or run["mode"]!="DEMO"
+        or not re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}",run["incident_id"])
+        or core.get("production_authorized") is not False
+        or ctx.get("classification")!="SYNTHETIC_LAB_CONTEXT"
+        or ctx.get("run_id")!=run_id or ctx.get("policy")!="DENY"
+        or ctx.get("production_authorized") is not False):
+        raise ValueError("unverified archive scope")
+    refs=index_references(ctx["evidence"])
+    rows=ctx["verified_signals"]
+    if len(refs)!=3 or index_references(rows)!=refs:
+        raise ValueError("exact three archived phases required")
+    specs={
+        "CPU_SATURATION":(P+"LINUX-PAR","LAB_BOUNDED_PROCESS_PROXY"),
+        "DISK_CAPACITY":(P+"STORAGE-PAR","LAB_LOGICAL_QUOTA"),
+        "DB_CONNECTION_SATURATION":(P+"DB-PAY","LAB_SIMULATED_POOL")}
+    phases={}; identity=None; events=set()
+    for row in rows:
+        sig=row["signal"]
+        ent=sig["enterprise"]
+        if (sig.get("source")!="event:lab-component-archive"
+                or set(ent)!={"asset_id","occurred_at","message"}
+                or ent["asset_id"]!=ctx["root"]
+                or not isinstance(sig.get("event_id"),str) or sig["event_id"] in events):
+            raise ValueError("invalid archive provenance")
+        events.add(sig["event_id"])
+        stamp(ent["occurred_at"])
+        data=json.loads(ent["message"])
+        if (set(data)!={"classification","phase","incident_type","probe","receipt_sha256"}
+            or data["incident_type"] not in specs
+            or specs[data["incident_type"]]!=(ctx["root"],data["classification"])
+            or not re.fullmatch(r"[a-f0-9]{64}",data["receipt_sha256"])
+            or data["phase"] not in ("baseline","incident","after") or data["phase"] in phases
+            or type(data["probe"]) is not dict):
+            raise ValueError("invalid component phase")
+        key=(data["incident_type"],data["classification"],data["receipt_sha256"],ent["occurred_at"])
+        if identity is not None and key!=identity:raise ValueError("mixed archive identity")
+        identity=key;phases[data["phase"]]=data["probe"]
+    kind,classification,receipt_hash,archived_at=identity
+    baseline,fault,after=(phases[k] for k in ("baseline","incident","after"))
+    if kind=="CPU_SATURATION":
+        for row in phases.values():
+            if set(row)!={"load_process_active"} or type(row["load_process_active"]) is not bool:raise ValueError("invalid process proxy")
+        if baseline["load_process_active"] or not fault["load_process_active"]:raise ValueError("invalid proxy baseline or fault")
+        recovered=not after["load_process_active"]
+    elif kind=="DISK_CAPACITY":
+        for row in phases.values():
+            if (set(row)!={"used_bytes","free_bytes","quota_bytes"} or any(type(n) is not int for n in row.values())
+                or row["quota_bytes"]!=65536 or not 0<=row["used_bytes"]<=65536
+                or row["used_bytes"]+row["free_bytes"]!=65536):raise ValueError("invalid quota probe")
+        if baseline["free_bytes"]!=65536 or fault["free_bytes"]!=4096 or after["free_bytes"] not in (4096,65536):raise ValueError("unexpected quota phase")
+        recovered=after["free_bytes"]==65536
+    else:
+        for row in phases.values():
+            if (set(row)!={"active_connections","query_ok"} or type(row["active_connections"]) is not int
+                or type(row["query_ok"]) is not bool or row["active_connections"] not in (0,3)
+                or row["query_ok"]!=(row["active_connections"]==0)):raise ValueError("invalid pool probe")
+        if baseline["active_connections"]!=0 or fault["active_connections"]!=3:raise ValueError("invalid pool baseline or fault")
+        recovered=after["query_ok"]
+    verdict="RECOVERED" if recovered else "NOT_RECOVERED"
+    receipt={"incident_type":kind,"classification":classification,**phases,"verdict":verdict,
+             "production_authorized":False,"worker_executions":0}
+    if kind=="CPU_SATURATION":receipt["cpu_saturation_attested"]=False
+    if canonical_digest(receipt)!=receipt_hash:raise ValueError("archive receipt mismatch")
+    if deepcopy(read_context(run_id))!=(core,ctx):raise ValueError("archive changed during verification")
+    return {"classification":"SYNTHETIC_COMPONENT_ARCHIVE_VERIFY","run_id":run_id,
+            "incident_id":run["incident_id"],"incident_type":kind,"measurement_classification":classification,
+            "archive_stamp":archived_at,"receipt_sha256":receipt_hash,"component_verdict":verdict,
+            "evidence":[refs[k] for k in sorted(refs)],"measurements":phases,
+            "fresh_post_action_observation":False,"worker_action_verified":False,"learn_eligible":False,
+            "causality_established":False,"action_authorized":False,"production_authorized":False,
+            "operational_decision":"DENY"}

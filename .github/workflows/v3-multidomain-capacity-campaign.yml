@@ -4,6 +4,7 @@ on:
     branches:
       - v3-spike/po-capacity-campaign-20261130
       - v3-spike/po-ai-decision-readback-20261130
+      - v3-spike/po-component-verify-20261130
   pull_request:
     branches: [v3-spike/central-integration]
     paths:
@@ -15,6 +16,7 @@ on:
       - 'v3-spike/vertical/gamma_ai_telemetry.py'
       - 'v3-spike/vertical/test_gamma_ai_telemetry.py'
       - 'v3-spike/vertical/http_demo.py'
+      - 'v3-spike/vertical/recovery_verify.py'
       - 'v3-spike/vertical/operator.html'
       - '.github/workflows/v3-multidomain-capacity-campaign.yml'
 permissions:
