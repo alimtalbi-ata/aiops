@@ -1355,17 +1355,19 @@ $("overview-memory-read").addEventListener("click",async()=>{
    title.textContent=view.title;
    body.textContent=view.metric;
    detail.textContent="Root cause UNKNOWN · historical reference · no action authorization";
+   const selected=document.createElement("p");selected.className="gamma-memory-selected";
+   selected.textContent="Selected "+(run===c.source_run_id?"source":"comparison")+" Run: "+run;
    const identity=document.createElement("p");identity.textContent=c.source_run_id+" → "+c.comparison_run_id;
    const scope=document.createElement("small");scope.textContent=view.scope+(view.refresh?" · Refresh "+view.refresh:"");
    const proof=document.createElement("details"),summary=document.createElement("summary"),pre=document.createElement("pre");
    summary.textContent="Case and evidence identities";pre.textContent=JSON.stringify({case_id:c.case_id,case_sha256:entry.case_sha256,review_id:c.review_id,
        action:c.action,original_evidence:c.original_evidence,comparison_evidence:c.comparison_evidence,refresh_evidence:c.refresh_evidence},null,2);
    proof.append(summary,pre);
-   card.append(title,body,identity,scope,detail,proof);cards.push(card);
+   card.append(title,body,selected,identity,scope,detail,proof);cards.push(card);
   }
   if(d.state!==(cards.length?"REFERENCES_ONLY":"NO_LOCAL_REFERENCE"))throw Error("invalid memory state");
   root.replaceChildren(...cards);root.hidden=!cards.length;
-  state.textContent=cards.length?cards.length+" local historical reference(s) · DENY":"No local measured resolution reference for this Run.";
+  state.textContent=(cards.length?cards.length+" local historical reference(s) · DENY":"No local measured resolution reference for this Run.")+" · Selected "+run;
  }catch(_err){if(generation===memoryGeneration&&run===selectedDynamicRun){root.replaceChildren();root.hidden=true;state.textContent="Memory unavailable / DENY";}}
 });
 $("overview-ai-add").addEventListener("click",()=>{

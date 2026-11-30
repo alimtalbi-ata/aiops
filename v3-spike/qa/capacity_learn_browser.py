@@ -1,5 +1,5 @@
 """Chromium readback of actual learned references, without provider calls."""
-import json,os,sys
+import hashlib,json,os,sys
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 from multidomain_capacity_ai import gamma,product_ports
@@ -43,16 +43,21 @@ def main(path):
                     target="local historical reference(s)" if positive else "No local measured resolution reference"
                     page.wait_for_function("(t)=>document.querySelector('#overview-memory-state').textContent.includes(t)",arg=target)
                     cards=page.locator("#overview-memory-cases")
+                    assert rid in state.inner_text()
                     if positive:
+                        assert cards.locator(".gamma-memory-selected").inner_text()==("Selected "+("source" if rid==case["original_run_id"] else "comparison")+" Run: "+rid)
                         assert "RECOVERED" in cards.inner_text()
                         assert learned["scope"] in cards.inner_text()
                         cards.locator("summary").click()
                         assert learned["case_id"] in cards.inner_text() and learned["review_id"] in cards.inner_text()
                     else:assert cards.locator("div").count()==0
                     state.scroll_into_view_if_needed()
-                    page.screenshot(path=str(out/("learn-"+case["incident_type"]+"-"+rid+".png")))
-                    records.append({"run_id":rid,"incident_type":case["incident_type"],"learned_reference_present":positive,"state":state.inner_text()})
+                    shot=out/("learn-"+case["incident_type"]+"-"+rid+".png")
+                    page.screenshot(path=str(shot),animations="disabled")
+                    records.append({"run_id":rid,"incident_type":case["incident_type"],"learned_reference_present":positive,
+                        "state":state.inner_text(),"screenshot":shot.name,"screenshot_sha256":hashlib.sha256(shot.read_bytes()).hexdigest()})
             browser.close()
+    assert len({r["screenshot_sha256"] for r in records})==len(records),"duplicate Run screenshots"
     return {"classification":"V3_CAPACITY_LEARN_BROWSER_READBACK","source_sha":report["source_sha"],
             "result":"PASS","positive_views":sum(r["learned_reference_present"] for r in records),
             "negative_views":sum(not r["learned_reference_present"] for r in records),"views":records,
