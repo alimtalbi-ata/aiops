@@ -72,7 +72,7 @@ class CapacityFixture:
         elif self.kind=="DISK_CAPACITY":
             self.path.write_bytes(bytes(61440))
         else:
-            for _ in range(3):self.connections.append(sqlite3.connect(self.path))
+            for _ in range(3):self.connections.append(sqlite3.connect(self.path,check_same_thread=False))
 
     def restore(self, *, target_id, action):
         with self._policy_lock:
