@@ -51,3 +51,19 @@ def generate(seed, sites=2, apps_per_site=3):
     return {"classification":"SYNTHETIC_REFERENCE_ONLY","seed":seed,
             "graph":raw,"sha256":digest(raw),"production_authorized":False,
             "operational_decision":"DENY"}
+
+
+def campaign_resources(seed, sites=2, apps_per_site=3):
+    """Read-only topology-bound resource inventory for campaign planning."""
+    profile=generate(seed, sites, apps_per_site)
+    graph=Graph(profile["graph"])
+    resources=[]
+    for node_id,node in sorted(graph.nodes.items()):
+        if node["type"] not in ("compute","network","storage"):
+            continue
+        exposure=graph.synthetic_exposure(node_id)
+        resources.append({"resource":node_id,"resource_type":node["type"],
+                          "potential_exposure":exposure["potential_exposure"]})
+    return {"classification":"SYNTHETIC_CAMPAIGN_RESOURCE_INVENTORY",
+            "topology_sha256":profile["sha256"],"resources":resources,
+            "production_authorized":False,"operational_decision":"DENY"}
