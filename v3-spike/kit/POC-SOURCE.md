@@ -89,3 +89,7 @@ restricted to the dedicated CI LAB profile; do not set CI variables to bypass
 that restriction on a customer machine. The existing pocctl install/start
 commands do not provision this profile. A separately validated lifecycle
 and GAMMA integration for the installed kit remain required.
+
+### Shared capacity service profile (preparation)
+
+`compose.capacity-lab.yml` now owns the Policy/Worker wiring shared by the existing campaign and the future source-kit lifecycle. It does not publish additional ports. `capacity_profile_contract.py` verifies the normalized orchestration graph, private role separation, fixed target route, internal network and confined Policy store before startup. The existing CI-only runner restrictions remain unchanged. This is a preparatory step, not an operator launch command or OCI qualification. Do not manually enable the overlay on a running installation.
