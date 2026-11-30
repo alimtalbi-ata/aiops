@@ -9,7 +9,7 @@ class EnterpriseSeedTests(unittest.TestCase):
         self.assertEqual(a["sha256"],digest(a["graph"]))
         self.assertFalse(a["production_authorized"])
         self.assertEqual(a["operational_decision"],"DENY")
-        self.assertEqual(len(Graph(a["graph"]).nodes),59)
+        self.assertEqual(len(Graph(a["graph"]).nodes),63)
 
     def test_seed_varies_edges_not_identity(self):
         results=[generate(i,5,2)["graph"] for i in range(12)]
@@ -34,3 +34,10 @@ class EnterpriseSeedTests(unittest.TestCase):
             graph.scope(root)
         with self.assertRaises(ValueError):
             graph.validate_signal(root,{"asset_id":root})
+
+    def test_compute_and_wan_exposure(self):
+        graph=Graph(generate(42,4,3)["graph"])
+        for suffix,count in [("COMPUTE",3),("NET",12)]:
+            result=graph.synthetic_exposure("NODE-CI-ENT-SITE-00-"+suffix)
+            self.assertEqual(len(result["potential_exposure"]["applications"]),count)
+            self.assertEqual(result["operational_decision"],"DENY")
