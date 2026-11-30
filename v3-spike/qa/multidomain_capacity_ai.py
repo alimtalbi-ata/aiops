@@ -9,14 +9,30 @@ from enterprise_context import digest
 from http_demo import server
 from model_attestation import SPECS, attest
 from rag_model_advisory import prepare
-from multidomain_capacity_persistence import port
+from lab_context import get
+
+def product_ports():
+    ports={}
+    for service in ("core","twin","evidence","policy"):
+        raw=os.environ["CAPACITY_PRODUCT_"+service.upper()+"_PORT"]
+        if not re.fullmatch(r"[0-9]{4,5}",raw):
+            raise ValueError("invalid captured product port")
+        p=int(raw)
+        if not 1024<=p<=65535 or p in (7770,7777,7790):
+            raise ValueError("non-isolated product port")
+        # No Docker discovery after the model daemon switches context.
+        get(p,"/health")
+        ports[service]=p
+    if len(set(ports.values()))!=len(ports):
+        raise ValueError("product service port collision")
+    return ports
 
 @contextmanager
-def gamma(providers):
+def gamma(providers,product):
     clock=EnterpriseClock(os.environ["V3_ROOT"])
-    with server(core_config=(port("core",810),os.environ["V3_LAB_TOKEN"],"RUN-CI-CONTEXT"),
-                context_config=(port("twin",811),port("evidence",812),"NODE-CI-ROOT","INC-CI-CONTEXT"),
-                policy_port=port("policy",813),enterprise_clock=clock,ai_providers=providers) as http:
+    with server(core_config=(product["core"],os.environ["V3_LAB_TOKEN"],"RUN-CI-CONTEXT"),
+                context_config=(product["twin"],product["evidence"],"NODE-CI-ROOT","INC-CI-CONTEXT"),
+                policy_port=product["policy"],enterprise_clock=clock,ai_providers=providers) as http:
         t=threading.Thread(target=http.serve_forever,daemon=True);t.start()
         origin=f"http://127.0.0.1:{http.server_port}"
         def call(path,payload):
@@ -34,12 +50,14 @@ def main(path,ports):
     with open(path) as f: archive=json.load(f)
     assert archive["source_sha"]==os.environ["GITHUB_SHA"] and archive["result"]=="PASS_ARCHIVE_ONLY"
     assert archive["runs"]==24 and archive["evidence"]==72
+    product=product_ports()
+    if set(product.values())&set(ports):raise ValueError("model/product port collision")
     attestations=[attest(p,*spec) for p,spec in zip(ports,SPECS)]
     providers={role:{"endpoint":f"http://127.0.0.1:{p}/v1/chat/completions","model":spec[0]}
                for role,p,spec in zip(("analyst","critic"),ports,SPECS)}
     ledger=InvocationLedger(os.environ["V3_ROOT"])
     reviews=[]
-    with gamma(providers) as (clock,call):
+    with gamma(providers,product) as (clock,call):
         windows=archive["historical_windows"]
         selected=[windows[i] for i in (0,7)]
         # Negative control: two distinct Runs on the same asset have no
@@ -87,7 +105,7 @@ def main(path,ports):
                             "receipt":saved,"handoff":handoff,"telemetry":telemetry,
                             "state":assessment["state"],"reference_count":0,"invocations":calls})
     # Recreate GAMMA and ledger; do not infer again during readback.
-    with gamma(None) as (_,call):
+    with gamma(None,product) as (_,call):
         reopened=InvocationLedger(os.environ["V3_ROOT"])
         for review in reviews:
             assert reopened.read(review["review_id"])==review["receipt"]
