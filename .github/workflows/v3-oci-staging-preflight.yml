@@ -31,6 +31,12 @@ jobs:
           python v3-spike/kit/release-lab/stage-e17-target.py v3-spike "$RUNNER_TEMP/e17-context" "127.0.0.1:15080/aiops-v3/worker@sha256:$(printf '%064d' 0)" 2>&1 | tee "$RUNNER_TEMP/staging.log"
           python -I -B v3-spike/kit/release-lab/test_stage_e17_support_isolation.py -v 2>&1 | tee "$RUNNER_TEMP/staging-isolation.log"
           python -m unittest discover -s v3-spike/vertical -p test_enterprise_catalog_v2.py -v 2>&1 | tee "$RUNNER_TEMP/catalog-regression.log"
+      - name: Validate multidomain observation contract and topology regression (unit tests only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s v3-spike/qa -p test_incident_adapter_contract.py -v 2>&1 | tee "$RUNNER_TEMP/multidomain-contract.log"
+          python -m unittest discover -s v3-spike/vertical -p test_enterprise_episodes.py -v 2>&1 | tee "$RUNNER_TEMP/episodes-regression.log"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
@@ -40,3 +46,5 @@ jobs:
             ${{ runner.temp }}/staging.log
             ${{ runner.temp }}/staging-isolation.log
             ${{ runner.temp }}/catalog-regression.log
+            ${{ runner.temp }}/multidomain-contract.log
+            ${{ runner.temp }}/episodes-regression.log

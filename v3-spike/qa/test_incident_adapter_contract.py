@@ -10,8 +10,9 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "vertical"))
 from incident_adapter_contract import (  # noqa: E402
     ADVICE_CLASSIFICATION, LAB_CLASSIFICATION, SCHEMA, ContractError,
-    candidate_for_policy, validate_advice, validate_observation,
+    candidate_for_policy, validate_advice, validate_observation, UNKNOWN_INCIDENT,
 )
+from enterprise_incident_portfolio import list_enterprise_incidents
 
 NOW = datetime(2026, 11, 29, 20, 0, 30, tzinfo=timezone.utc)
 
@@ -75,6 +76,33 @@ class AdapterContractTests(unittest.TestCase):
             with self.subTest(state=state):
                 handoff = candidate_for_policy(obs, validate_advice(advisory(obs, state), obs))
                 self.assertIsNone(handoff["resolution_candidate"])
+
+    def test_multidomain_catalog_observations_and_abstention(self):
+        rows = list_enterprise_incidents()
+        self.assertGreaterEqual(len({r["domain"] for r in rows}), 10)
+        for row in rows:
+            with self.subTest(incident_type=row["incident_type"]):
+                obs = self.check(observed(row["incident_type"]))
+                self.assertEqual(obs.incident_type, row["incident_type"])
+                for state in ("UNKNOWN", "DISPUTED"):
+                    handoff = candidate_for_policy(obs, validate_advice(advisory(obs, state), obs))
+                    self.assertIsNone(handoff["worker_submission"])
+                    self.assertIsNone(handoff["resolution_candidate"])
+                    self.assertIs(handoff["action_authorized"], False)
+                    self.assertIs(handoff["production_authorized"], False)
+                    self.assertEqual(handoff["operational_decision"], "DENY")
+                if row["incident_type"] != "DNS_SERVFAIL":
+                    with self.assertRaises(ContractError):
+                        validate_advice(advisory(obs), obs)
+
+    def test_unclassified_observation_is_explicit_and_never_actionable(self):
+        obs = self.check(observed(UNKNOWN_INCIDENT))
+        handoff = candidate_for_policy(obs, validate_advice(advisory(obs, "UNKNOWN"), obs))
+        self.assertIsNone(handoff["worker_submission"])
+        self.assertIsNone(handoff["resolution_candidate"])
+        with self.assertRaises(ContractError):
+            validate_advice(advisory(obs), obs)
+        self.rejects(observed("UNREGISTERED_VENDOR_INCIDENT"))
 
     def test_denies_production_even_when_digest_is_valid(self):
         data = observed()

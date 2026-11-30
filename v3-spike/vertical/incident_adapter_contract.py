@@ -11,11 +11,17 @@ import hashlib
 import json
 import re
 from typing import Any, Mapping, Protocol
+from enterprise_incident_portfolio import list_enterprise_incidents
 
 SCHEMA = "incident-adapter/v1"
 LAB_CLASSIFICATION = "SYNTHETIC_LAB_ADAPTER_OBSERVATION"
 ADVICE_CLASSIFICATION = "SYNTHETIC_LAB_ADAPTER_ADVICE"
-INCIDENT_TYPES = frozenset({"HTTP_LATENCY", "DNS_SERVFAIL", "CACHE_TIMEOUT", "BROKER_LAG"})
+UNKNOWN_INCIDENT = "UNKNOWN_INCIDENT"
+# Discovery is not an execution registry. Preserve legacy adapter identifiers.
+# An unknown classification is explicit; arbitrary unregistered IDs fail closed.
+INCIDENT_TYPES = frozenset(row["incident_type"] for row in list_enterprise_incidents()) | frozenset({
+    "CACHE_TIMEOUT", "BROKER_LAG", UNKNOWN_INCIDENT,
+})
 # Candidates are identifiers only. They are not capabilities or admission grants.
 # HTTP uses an existing runtime-specific action; its ID requires C's mapping.
 # Cache and broker have no executable action mapping in this contract.
@@ -129,7 +135,8 @@ def validate_observation(
         _require(_id(raw[field], field) == _id(expected, f"trusted {field}"),
                  f"{field} scope mismatch")
     _id(raw["incident_id"], "incident_id")
-    _require(raw["incident_type"] in INCIDENT_TYPES, "unknown incident type")
+    _require(type(raw["incident_type"]) is str and raw["incident_type"] in INCIDENT_TYPES,
+             "unknown incident type")
     start = _signed_utc(raw["window_start"], "window_start")
     end = _signed_utc(raw["window_end"], "window_end")
     age = (now.astimezone(timezone.utc) - end).total_seconds()
