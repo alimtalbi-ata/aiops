@@ -1119,7 +1119,7 @@ jobs:
           fi
   e21-real-model:
     name: E21 actual dual-model CPU experiment
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'v3-spike/real-dual-model-benchmark-d-20261126'
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'v3-spike/real-dual-model-benchmark-d-20261126' || github.event.pull_request.head.ref == 'v3-spike/po-twin-index-20261130')
     permissions:
       contents: read
     concurrency:
@@ -1199,7 +1199,7 @@ jobs:
           fi
   e25-real-model:
     name: E25 actual RAG and ledger CPU experiment
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'v3-spike/real-rag-ledger-b-20261126'
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'v3-spike/real-rag-ledger-b-20261126' || github.event.pull_request.head.ref == 'v3-spike/po-twin-index-20261130')
     permissions:
       contents: read
     concurrency:
@@ -1279,7 +1279,7 @@ jobs:
           fi
   e28-real-model:
     name: E28 actual Core Evidence LLM GAMMA experiment
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'v3-spike/full-ai-gamma-qualification-d-20261126' || github.event.pull_request.head.ref == 'v3-spike/prep-837-e28-convergence-20261128' || github.event.pull_request.head.ref == 'v3-spike/qa-l4-business-e28-20261128' || github.event.pull_request.head.ref == 'v3-spike/qa-l4-gamma-measured-browser-20261128' || github.event.pull_request.head.ref == 'v3-spike/prep-l4-verified-synthetic-changes-20261128' || github.event.pull_request.head.ref == 'v3-spike/gamma-catalog-overview-convergence-20261129' || github.event.pull_request.head.ref == 'v3-spike/prep-gamma-catalog-fix-20261129' || github.event.pull_request.head.ref == 'v3-spike/prep-e17-gamma-submission-20261129' || github.event.pull_request.head.ref == 'v3-spike/prep-e17-chromium-journey-20261129')
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'v3-spike/full-ai-gamma-qualification-d-20261126' || github.event.pull_request.head.ref == 'v3-spike/prep-837-e28-convergence-20261128' || github.event.pull_request.head.ref == 'v3-spike/qa-l4-business-e28-20261128' || github.event.pull_request.head.ref == 'v3-spike/qa-l4-gamma-measured-browser-20261128' || github.event.pull_request.head.ref == 'v3-spike/prep-l4-verified-synthetic-changes-20261128' || github.event.pull_request.head.ref == 'v3-spike/gamma-catalog-overview-convergence-20261129' || github.event.pull_request.head.ref == 'v3-spike/prep-gamma-catalog-fix-20261129' || github.event.pull_request.head.ref == 'v3-spike/prep-e17-gamma-submission-20261129' || github.event.pull_request.head.ref == 'v3-spike/prep-e17-chromium-journey-20261129' || github.event.pull_request.head.ref == 'v3-spike/po-twin-index-20261130')
     permissions:
       contents: read
     concurrency:
