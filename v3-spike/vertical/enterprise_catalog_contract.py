@@ -1,5 +1,6 @@
 """Read-only catalog projection, not an inventory or execution authority."""
 from enterprise_incident_portfolio import list_enterprise_incidents
+from storage_vendor_catalog import storage_catalog
 
 def catalog_projection():
     rows=list_enterprise_incidents()
@@ -19,4 +20,5 @@ def catalog_projection():
         })
     return {"schema":"enterprise-discovery/v1","items":items,
             "asset_types":sorted({r["asset_type"] for r in items}),
-            "inventory_authority":False}
+            "inventory_authority":False,
+            "storage_reference":storage_catalog()}
