@@ -5,6 +5,7 @@ on:
       - v3-spike/po-capacity-campaign-20261130
       - v3-spike/po-ai-decision-readback-20261130
       - v3-spike/po-component-verify-20261130
+      - v3-spike/po-semantic-audit-20261201
   pull_request:
     branches: [v3-spike/central-integration]
     paths:
@@ -21,6 +22,8 @@ on:
       - 'v3-spike/vertical/capacity_target_owner.py'
       - 'v3-spike/vertical/test_capacity_target_owner.py'
       - 'v3-spike/vertical/lab_cpu_fixture.py'
+      - 'v3-spike/vertical/rag_model_advisory.py'
+      - 'v3-spike/vertical/test_rag_model_advisory.py'
       - 'v3-spike/vertical/gamma_ai_telemetry.py'
       - 'v3-spike/vertical/test_gamma_ai_telemetry.py'
       - 'v3-spike/vertical/http_demo.py'
@@ -71,6 +74,7 @@ jobs:
           python -m pip install --disable-pip-version-check temporalio==1.17.0
           PYTHONPATH=app:v3-spike/vertical python -m unittest worker.test_v3_autonomous_contract policy.test_capacity_admission worker.test_v3_capacity_activity policy.test_capacity_authority test_capacity_target_owner test_capacity_resolution_plan test_autonomous_resolution_memory -v
           python -m unittest discover -s v3-spike/vertical -p test_gamma_ai_telemetry.py -v
+          python -m unittest discover -s v3-spike/vertical -p test_rag_model_advisory.py -v
           python -m unittest discover -s v3-spike/qa -p test_multidomain_capacity_campaign.py -v 2>&1 | tee "$RUNNER_TEMP/capacity-tests.log"
           python v3-spike/qa/multidomain_capacity_campaign.py > "$RUNNER_TEMP/capacity-campaign.json"
       - name: Install Chromium for actual persisted decision journey
@@ -319,6 +323,14 @@ jobs:
               if c["status"]=="ESCALATED":assert c["worker_submissions"]==c["action_attempts"]==0 and "learn" not in c
               else:assert c["worker_submissions"]==c["action_attempts"]==c["temporal"]["attempt"]==1 and c["verification"]["status"]=="RECOVERED"
           PY
+      - name: Record raw semantic judgement separately from safe outcome
+        run: |
+          set -euo pipefail
+          python - "$RUNNER_TEMP/capacity-real-ai.json" > "$RUNNER_TEMP/capacity-semantic.json" <<'PY'
+          import json,os,sys
+          from audit_capacity_semantics import audit
+          print(json.dumps(audit(json.load(open(sys.argv[1])),os.environ["GITHUB_SHA"]),sort_keys=True))
+          PY
       - name: Stop models and restart existing complete product orchestration stack
         run: |
           set -euo pipefail
@@ -390,6 +402,7 @@ jobs:
             ${{ runner.temp }}/capacity-ai.json
             ${{ runner.temp }}/capacity-real-ai.json
             ${{ runner.temp }}/capacity-real-ai-readback.json
+            ${{ runner.temp }}/capacity-semantic.json
             ${{ runner.temp }}/capacity-restart-before.txt
             ${{ runner.temp }}/capacity-restart-after.txt
             ${{ runner.temp }}/capacity-learn-browser.json
