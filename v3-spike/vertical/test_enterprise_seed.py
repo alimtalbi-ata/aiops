@@ -20,3 +20,17 @@ class EnterpriseSeedTests(unittest.TestCase):
         for args in [(True,2,3),(1,0,3),(1,6,3),(1,5,8),(1,2,0)]:
             with self.assertRaises(ValueError):
                 generate(*args)
+
+    def test_dynamic_exposure_does_not_grant_admission(self):
+        graph=Graph(generate(42,2,3)["graph"])
+        root="NODE-CI-ENT-SITE-00-STORAGE"
+        result=graph.synthetic_exposure(root)
+        self.assertEqual(result["potential_exposure"]["applications"],
+                         ["NODE-CI-ENT-SITE-00-APP-%02d"%i for i in range(3)])
+        self.assertFalse(result["observed_outage_established"])
+        self.assertFalse(result["production_authorized"])
+        self.assertEqual(result["operational_decision"],"DENY")
+        with self.assertRaises(ValueError):
+            graph.scope(root)
+        with self.assertRaises(ValueError):
+            graph.validate_signal(root,{"asset_id":root})
