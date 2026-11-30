@@ -88,4 +88,51 @@ class CapacityPolicyTest(unittest.TestCase):
             with self.assertRaises(ValueError):journal.consume(**grant,workflow_id=RUN)
             self.assertIsNone(journal.read(grant["admission_id"])["consumed_at"])
 
+    def test_real_fixture_action_after_policy_consumption(self):
+        from lab_capacity_fixtures import CapacityFixture
+        for kind in PROBES:
+            with self.subTest(kind=kind),tempfile.TemporaryDirectory() as root,CapacityFixture(kind) as target:
+                baseline=target.probe()
+                target.inject()
+                a=input_for(kind)
+                a["observation"].update(target_id=target.target_id,probe=target.probe())
+                a["plan"]["lab_action"]["target_id"]=target.target_id
+                rehash(a)
+                journal=CapacityAdmissionJournal(lambda:sqlite3.connect(Path(root)/"policy.sqlite3"),lambda _:a,lambda:True)
+                grant=journal.issue(REVIEW)
+                args={**grant,"review_id":REVIEW,"plan_sha256":a["plan_sha256"]}
+                run={"mode":"DEMO","scenario_id":"CI-INGEST","status":"CREATED","run_id":RUN,"incident_id":INC}
+                used=[]
+                def consume(i,sha,rid):
+                    used.append(journal.consume(i,sha,rid))
+                    return used[-1]
+                result=target.apply_consumed_admission(args=args,read_run=lambda:run,consume_verified=consume,
+                    context_sha256=a["plan"]["target_context_sha256"])
+                validate_capacity_result(result,run,args,used[0])
+                self.assertEqual(target.probe(),baseline)
+                self.assertEqual(target.attempts,1)
+                with self.assertRaises(ValueError):target.apply_consumed_admission(args=args,read_run=lambda:run,consume_verified=consume,
+                    context_sha256=a["plan"]["target_context_sha256"])
+                self.assertEqual(len(used),1)
+
+    def test_ambiguous_admission_burns_incarnation(self):
+        from lab_capacity_fixtures import CapacityFixture
+        with CapacityFixture("DISK_CAPACITY") as target:
+            target.inject()
+            fault=target.probe()
+            args={"admission_id":"LAB-"+"a"*32,"admission_sha256":"b"*64,
+                  "review_id":REVIEW,"plan_sha256":"d"*64}
+            run={"run_id":RUN}
+            calls=[]
+            def consume(*args):
+                calls.append(args)
+                raise TimeoutError("ambiguous response")
+            kwargs=dict(args=args,read_run=lambda:run,consume_verified=consume,context_sha256="e"*64)
+            with self.assertRaises(TimeoutError):target.apply_consumed_admission(**kwargs)
+            with self.assertRaises(ValueError):target.apply_consumed_admission(**kwargs)
+            with self.assertRaises(ValueError):target.restore(target_id=target.target_id,action=target.action)
+            self.assertEqual(target.probe(),fault)
+            self.assertEqual(target.attempts,0)
+            self.assertEqual(len(calls),1)
+
 if __name__=="__main__":unittest.main()

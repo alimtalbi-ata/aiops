@@ -77,11 +77,8 @@ def validate_capacity_binding(binding,run,args):
         and (scope["action"],scope["resource"])==CAPACITY_SCOPES[kind]
         and match(scope["target_id"],r"[a-f0-9]{32}"))
 
-def validate_capacity_result(receipt,run,args,consumed):
-    """Validate action completion, not recovery. Trusted Policy readback required."""
-    import hashlib,json
-    def digest(value):
-        return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()
+def validate_capacity_consumption(run,args,consumed):
+    """Validate independently read Policy consumption before mutation."""
     validate_admission(args)
     require(type(consumed) is dict and set(consumed)=={
         "classification","admission_id","admission_sha256","binding","consumed_at",
@@ -93,6 +90,15 @@ def validate_capacity_result(receipt,run,args,consumed):
         and consumed["production_authorized"] is False and consumed["executed_on_host"] is False
         and consumed["operational_decision"]=="DENY")
     validate_capacity_binding(consumed["binding"],run,args)
+    used=datetime.fromisoformat(consumed["consumed_at"])
+    require(used.utcoffset()==timezone.utc.utcoffset(None))
+
+def validate_capacity_result(receipt,run,args,consumed):
+    """Validate action completion, not recovery. Trusted Policy readback required."""
+    import hashlib,json
+    def digest(value):
+        return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()
+    validate_capacity_consumption(run,args,consumed)
     require(type(receipt) is dict and set(receipt)==FIELDS|{
         "classification","status","receipt_id","binding","consumed_at","completed_at",
         "policy_readback_sha256","production_authorized","operational_decision","executed_on_host"}

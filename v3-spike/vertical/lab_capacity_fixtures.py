@@ -4,6 +4,9 @@ import subprocess
 import sys
 import tempfile
 import uuid
+import threading
+from copy import deepcopy
+from datetime import datetime,timezone
 from pathlib import Path
 
 SPECS={
@@ -30,6 +33,8 @@ class CapacityFixture:
         self.process=None
         self.connections=[]
         self.attempts=0
+        self._policy_lock=threading.Lock()
+        self._policy_claimed=False
 
     def __enter__(self):
         if self.state!="NEW":raise ValueError("fixture cannot reopen")
@@ -70,6 +75,11 @@ class CapacityFixture:
             for _ in range(3):self.connections.append(sqlite3.connect(self.path))
 
     def restore(self, *, target_id, action):
+        with self._policy_lock:
+            if self._policy_claimed:raise ValueError("policy claim already attempted")
+            return self._restore_owned(target_id=target_id,action=action)
+
+    def _restore_owned(self, *, target_id, action):
         self._active()
         if self.state!="FAULT" or self.attempts or target_id!=self.target_id or action!=self.action:
             raise ValueError("wrong target, action or repeated attempt")
@@ -84,6 +94,47 @@ class CapacityFixture:
             self.path.unlink()
         else:
             while self.connections:self.connections.pop().close()
+
+    def apply_consumed_admission(self, *, args, read_run, consume_verified, context_sha256):
+        """Target-owner-only local action adapter; no public endpoint or transport.
+
+        read_run and consume_verified must be deployment-owned authenticated
+        readers. Caller JSON never supplies a consumed grant or command.
+        A lost or ambiguous response burns the local incarnation.
+        """
+        from worker.v3_autonomous_contract import (validate_admission,validate_capacity_consumption,
+            validate_capacity_result,CAPACITY_SCOPES,require,match)
+        from enterprise_context import digest
+        validate_admission(args)
+        require(callable(read_run) and callable(consume_verified)
+            and match(context_sha256,r"[a-f0-9]{64}"))
+        with self._policy_lock:
+            require(self.state=="FAULT" and self.attempts==0 and not self._policy_claimed)
+            self._policy_claimed=True
+            run=deepcopy(read_run())
+            used=deepcopy(consume_verified(args["admission_id"],args["admission_sha256"],run["run_id"]))
+            validate_capacity_consumption(run,args,used)
+            binding=used["binding"]
+            action,resource=CAPACITY_SCOPES[self.kind]
+            require(binding["incident_type"]==self.kind and self.action==action
+                and binding["lab_action"]=={"action":action,"resource":resource,"target_id":self.target_id}
+                and binding["context_sha256"]==context_sha256
+                and 0<=(datetime.now(timezone.utc)-datetime.fromisoformat(used["consumed_at"])).total_seconds()<=60
+                and deepcopy(read_run())==run)
+            probe=self.probe()
+            expected={"CPU_SATURATION":{"load_process_active":True},
+                      "DISK_CAPACITY":{"used_bytes":61440,"free_bytes":4096,"quota_bytes":65536},
+                      "DB_CONNECTION_SATURATION":{"active_connections":3,"query_ok":False}}
+            require(probe==expected[self.kind])
+            self._restore_owned(target_id=self.target_id,action=self.action)
+            result={**args,"classification":"SYNTHETIC_LAB_CAPACITY_ACTION_RECEIPT",
+                    "status":"FIXTURE_ACTION_COMPLETED","receipt_id":"ACT-"+uuid.uuid4().hex,
+                    "binding":binding,"consumed_at":used["consumed_at"],"completed_at":datetime.now(timezone.utc).isoformat(),
+                    "policy_readback_sha256":digest(used),"production_authorized":False,
+                    "operational_decision":"DENY","executed_on_host":False}
+            require(deepcopy(read_run())==run)
+            validate_capacity_result(result,run,args,used)
+            return result
 
     def __exit__(self,*exc):
         self.state="CLOSED"
