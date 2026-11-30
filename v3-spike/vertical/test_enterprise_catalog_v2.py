@@ -37,8 +37,14 @@ class ExpandedTest(unittest.TestCase):
         with self.assertRaises(ValueError):g.validate_signal(P+"CACHE-PAY",rows[0]["enterprise"])
         raw=rows[0]["enterprise"]
         with self.assertRaises(ValueError):normalize(dict(raw,scenario=dict(raw["scenario"],classification="MEASURED")),"metric")
-        g.edges.remove((P+"LB-PAR",P+"DNS-PAR","requires"))
-        with self.assertRaises(ValueError):describe(g)
+        missing=(P+"LB-PAR",P+"DNS-PAR","requires")
+        self.assertIn(missing,g.edges)
+        incomplete=Graph({"nodes":list(g.nodes.values()),"edges":[
+            {"source_id":a,"target_id":b,"relation_type":r}
+            for a,b,r in g.edges if (a,b,r)!=missing]})
+        self.assertNotIn(P+"DNS-PAR",incomplete.forward({P+"LB-PAR"},"requires"))
+        self.assertIn(P+"DNS-PAR",g.forward({P+"LB-PAR"},"requires"))
+        with self.assertRaises(ValueError):describe(incomplete)
     def test_legacy_unchanged(self):
         from enterprise_scenarios import CATALOG
         self.assertEqual(len(CATALOG),16)

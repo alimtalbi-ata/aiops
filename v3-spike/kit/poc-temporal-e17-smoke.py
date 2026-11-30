@@ -244,7 +244,7 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
             if application_probe:
                 from ai_invocation_ledger import InvocationLedger
                 from incident_preaction_review import review_before_action
-                from poc_real_dual_model import SPECS, attest
+                from model_attestation import SPECS, attest
                 from dual_model_advisory import config
                 ports=(18114,18115)
                 models=[attest(port,*spec) for port,spec in zip(ports,SPECS)]
