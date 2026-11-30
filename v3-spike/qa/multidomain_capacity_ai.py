@@ -40,7 +40,7 @@ def gamma(providers,product):
                         headers={"Origin":origin,"Content-Type":"application/json"})
             with build_opener(ProxyHandler({}),NoRedirect()).open(req,timeout=260) as response:
                 return json.load(response)
-        try:yield clock,call
+        try:yield clock,call,origin
         finally:http.shutdown();t.join(5)
 
 def main(path,ports):
@@ -57,7 +57,7 @@ def main(path,ports):
                for role,p,spec in zip(("analyst","critic"),ports,SPECS)}
     ledger=InvocationLedger(os.environ["V3_ROOT"])
     reviews=[]
-    with gamma(providers,product) as (clock,call):
+    with gamma(providers,product) as (clock,call,_):
         windows=archive["historical_windows"]
         selected=[windows[i] for i in (0,7)]
         # Negative control: two distinct Runs on the same asset have no
@@ -108,18 +108,41 @@ def main(path,ports):
                             "receipt":saved,"handoff":handoff,"decision_readback":decision,"telemetry":telemetry,
                             "state":assessment["state"],"reference_count":0,"invocations":calls})
     # Recreate GAMMA and ledger; do not infer again during readback.
-    with gamma(None,product) as (_,call):
+    with gamma(None,product) as (_,call,origin):
         reopened=InvocationLedger(os.environ["V3_ROOT"])
         for review in reviews:
             assert reopened.read(review["review_id"])==review["receipt"]
             assert reopened.read_decision(review["review_id"])==review["handoff"]
             assert call("/api/v1/ai-decision",{"run_ids":review["run_ids"],"review_id":review["review_id"]})==review["decision_readback"]
             assert call("/api/v1/ai-telemetry",{"run_ids":review["run_ids"]})==review["telemetry"]
+        # Exercise the actual operator page after provider shutdown (readback only).
+        from pathlib import Path
+        from playwright.sync_api import sync_playwright
+        browser_dir=Path(os.environ["CAPACITY_BROWSER_DIR"])
+        browser_dir.mkdir(parents=True,exist_ok=True)
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch()
+            page=browser.new_page(viewport={"width":1600,"height":1000})
+            page.goto(origin+"/")
+            for review in reviews:
+                page.locator("#ai-telemetry-runs").fill("\n".join(review["run_ids"]))
+                page.locator("#ai-telemetry-read").click()
+                page.get_by_role("button",name="Read decision "+review["review_id"],exact=True).click(timeout=15000)
+                page.wait_for_function("document.querySelector('#ai-decision-state').textContent.includes('Persisted decision verified')")
+                shown=page.locator("#ai-decision-result").inner_text()
+                assert review["review_id"] in shown and review["handoff"]["decision_sha256"] in shown
+                assert "Policy DENY" in shown
+                page.locator("#ai-telemetry").scroll_into_view_if_needed()
+                page.screenshot(path=str(browser_dir/("decision-"+str(review["pattern"])+".png")))
+                page.locator("#ai-telemetry-runs").fill(review["run_ids"][0])
+                assert page.locator("#ai-decision-result").inner_text()==""
+                assert page.locator("#ai-decision-list button").count()==0
+            browser.close()
     return {"classification":"V3_MULTIDOMAIN_ARCHIVE_REAL_ADVISORY","source_sha":archive["source_sha"],
             "result":"PASS_ADVISORY_ONLY","model_attestations":attestations,"reviews":reviews,
             "invocations":sum(len(r["invocations"]) for r in reviews),
             "critic_invocations":sum(c["role"]=="CRITIC" for r in reviews for c in r["invocations"]),
-            "worker":"NOT_RUN","learn":"NOT_RUN","production_authorized":False}
+            "browser_readback":"PASS","worker":"NOT_RUN","learn":"NOT_RUN","production_authorized":False}
 
 if __name__=="__main__":
     assert len(sys.argv)==4

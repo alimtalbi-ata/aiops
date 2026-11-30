@@ -15,6 +15,7 @@ on:
       - 'v3-spike/vertical/gamma_ai_telemetry.py'
       - 'v3-spike/vertical/test_gamma_ai_telemetry.py'
       - 'v3-spike/vertical/http_demo.py'
+      - 'v3-spike/vertical/operator.html'
       - '.github/workflows/v3-multidomain-capacity-campaign.yml'
 permissions:
   contents: read
@@ -44,6 +45,10 @@ jobs:
           python -m unittest discover -s v3-spike/vertical -p test_gamma_ai_telemetry.py -v
           python -m unittest discover -s v3-spike/qa -p test_multidomain_capacity_campaign.py -v 2>&1 | tee "$RUNNER_TEMP/capacity-tests.log"
           python v3-spike/qa/multidomain_capacity_campaign.py > "$RUNNER_TEMP/capacity-campaign.json"
+      - name: Install Chromium for actual persisted decision journey
+        run: |
+          python -m pip install --disable-pip-version-check playwright==1.51.0
+          python -m playwright install --with-deps chromium
       - name: Start isolated rootless daemon
         run: |
           set -euo pipefail
@@ -119,6 +124,8 @@ jobs:
           timeout 420s docker exec v3-capacity-ai-a ollama pull qwen2.5:0.5b-instruct
           timeout 420s docker exec v3-capacity-ai-c ollama pull qwen2.5:7b-instruct
       - name: Review archived cross-domain evidence with actual pinned models
+        env:
+          CAPACITY_BROWSER_DIR: ${{ runner.temp }}/capacity-browser
         run: |
           set -euo pipefail
           a=$(docker port v3-capacity-ai-a 11434/tcp)
@@ -135,6 +142,7 @@ jobs:
             ${{ runner.temp }}/capacity-persisted.json
             ${{ runner.temp }}/capacity-readback.json
             ${{ runner.temp }}/capacity-ai.json
+            ${{ runner.temp }}/capacity-browser/*.png
             ${{ runner.temp }}/capacity-models/*.json
       - name: Stop only disposable product services
         if: always()
