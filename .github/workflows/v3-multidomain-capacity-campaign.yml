@@ -75,6 +75,7 @@ jobs:
           python -m pip install --disable-pip-version-check temporalio==1.17.0
           PYTHONPATH=app:v3-spike/vertical python -m unittest worker.test_v3_autonomous_contract policy.test_capacity_admission worker.test_v3_capacity_activity policy.test_capacity_authority test_capacity_target_owner test_capacity_resolution_plan test_autonomous_resolution_memory -v
           python -m unittest discover -s v3-spike/kit -p test_capacity_profile_contract.py -v
+          python -m unittest discover -s v3-spike/kit -p test_pocctl.py -v
           python -m unittest discover -s v3-spike/vertical -p test_gamma_ai_telemetry.py -v
           python -m unittest discover -s v3-spike/qa -p test_multidomain_capacity_campaign.py -v 2>&1 | tee "$RUNNER_TEMP/capacity-tests.log"
           python v3-spike/qa/multidomain_capacity_campaign.py > "$RUNNER_TEMP/capacity-campaign.json"
