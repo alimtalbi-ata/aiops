@@ -124,3 +124,15 @@ def timeline(db,decode):
             raise ValueError("corrupt campaign observation")
         output["records"].extend(records)
     return output
+
+# Public observation boundary: do not expose the private campaign plan, seed,
+# scenario-bearing episode IDs, predicted recovery, or expected metric values.
+# Keep the persisted journal and its integrity checks unchanged.
+PUBLIC_OBSERVATION_FIELDS = ("resource", "metric", "unit", "tick", "occurred_at",
+                             "value", "classification", "production_authorized")
+
+def public_observations(db, decode):
+    """Return only measured-in-model signals, never campaign truth or forecasts."""
+    private = timeline(db, decode)
+    return [{key: row[key] for key in PUBLIC_OBSERVATION_FIELDS}
+            for row in private["records"]]
