@@ -8,6 +8,7 @@ on:
     paths:
       - 'v3-spike/qa/*multidomain_capacity_campaign.py'
       - 'v3-spike/qa/multidomain_capacity_persistence.py'
+      - 'v3-spike/qa/multidomain_capacity_ai.py'
       - 'v3-spike/vertical/lab_capacity_fixtures.py'
       - 'v3-spike/vertical/lab_cpu_fixture.py'
       - '.github/workflows/v3-multidomain-capacity-campaign.yml'
@@ -16,8 +17,9 @@ permissions:
 jobs:
   components:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     env:
+      OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
       V3_ROOT: /tmp/aiops-v3-ci
       V3_DB_PASSWORD: synthetic-ci-only
       V3_LAB_TOKEN: synthetic-ci-only-not-real-credential-0000
@@ -51,6 +53,48 @@ jobs:
           docker compose -f v3-spike/kit/compose.poc-source.yml up --no-build --wait --wait-timeout 300
           python v3-spike/qa/multidomain_capacity_persistence.py readback "$RUNNER_TEMP/capacity-campaign.json" "$RUNNER_TEMP/capacity-persisted.json" > "$RUNNER_TEMP/capacity-readback.json"
           cmp "$RUNNER_TEMP/capacity-persisted.json" "$RUNNER_TEMP/capacity-readback.json"
+      - name: Prepare model evidence directory
+        run: mkdir -p "$RUNNER_TEMP/capacity-models"
+      - name: Start isolated rootless daemon
+        run: |
+          set -euo pipefail
+          sudo install -m 0755 -d /etc/apt/keyrings
+          sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker-rootless-ci.list
+          sudo apt-get update
+          sudo apt-get install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Pull exact CPU runtime and start two local model services
+        run: |
+          set -euo pipefail
+          docker info --format '{{json .SecurityOptions}}' | tee "$RUNNER_TEMP/capacity-models/docker-security.json" | grep -q name=rootless
+          timeout 420s docker pull --platform linux/amd64 "$OLLAMA_IMAGE"
+          docker image inspect --format '{{json .RepoDigests}}' "$OLLAMA_IMAGE" > "$RUNNER_TEMP/capacity-models/runtime-digests.json"
+          python3 -c 'import json,os,sys; assert os.environ["OLLAMA_IMAGE"] in json.load(open(sys.argv[1]))' "$RUNNER_TEMP/capacity-models/runtime-digests.json"
+          for role in a c; do
+            docker run -d --name "v3-capacity-ai-$role" --pull never --cap-drop ALL --security-opt no-new-privileges -e OLLAMA_NUM_PARALLEL=1 -e OLLAMA_MAX_LOADED_MODELS=1 -e OLLAMA_CONTEXT_LENGTH=4096 -p 127.0.0.1::11434 "$OLLAMA_IMAGE"
+            ready=0
+            for i in $(seq 1 60); do
+              if docker exec "v3-capacity-ai-$role" ollama list >/dev/null 2>&1; then ready=1; break; fi
+              sleep 1
+            done
+            test "$ready" = 1
+          done
+          timeout 420s docker exec v3-capacity-ai-a ollama pull qwen2.5:0.5b-instruct
+          timeout 420s docker exec v3-capacity-ai-c ollama pull qwen2.5:7b-instruct
+      - name: Review archived cross-domain evidence with actual pinned models
+        run: |
+          set -euo pipefail
+          a=$(docker port v3-capacity-ai-a 11434/tcp)
+          c=$(docker port v3-capacity-ai-c 11434/tcp)
+          [[ "$a" =~ ^127\.0\.0\.1:[0-9]+$ && "$c" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+          timeout --kill-after=10s 760s env -u DOCKER_HOST python v3-spike/qa/multidomain_capacity_ai.py "$RUNNER_TEMP/capacity-persisted.json" "${a##*:}" "${c##*:}" > "$RUNNER_TEMP/capacity-ai.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
@@ -60,6 +104,15 @@ jobs:
             ${{ runner.temp }}/capacity-campaign.json
             ${{ runner.temp }}/capacity-persisted.json
             ${{ runner.temp }}/capacity-readback.json
+            ${{ runner.temp }}/capacity-ai.json
+            ${{ runner.temp }}/capacity-models/*.json
       - name: Stop only disposable product services
         if: always()
-        run: docker compose -f v3-spike/kit/compose.poc-source.yml down
+        run: |
+          env -u DOCKER_HOST docker compose -f v3-spike/kit/compose.poc-source.yml down
+      - name: Stop only isolated rootless model containers
+        if: always()
+        run: |
+          if [[ -n "${DOCKER_HOST:-}" ]] && docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless; then
+            docker rm -f v3-capacity-ai-a v3-capacity-ai-c || true
+          fi
