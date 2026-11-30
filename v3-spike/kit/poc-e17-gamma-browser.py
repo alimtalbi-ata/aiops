@@ -1,9 +1,12 @@
 """Real Chromium operator readback; no mocked successful receipt or action."""
 import json
+import os
 from pathlib import Path
 import re
 import sys
 from playwright.sync_api import sync_playwright,expect
+sys.path.insert(0,str(Path(__file__).resolve().parent.parent/'vertical'))
+from gamma_browser_evidence import BrowserEvidence
 
 origin,root=sys.argv[1:3]
 assert sys.argv[3:] in ([],["not-recovered"])
@@ -14,6 +17,8 @@ assert re.fullmatch(r"http://127\.0\.0\.1:[0-9]{4,5}",origin)
 assert int(origin.rsplit(":",1)[1]) not in (7770,7777,7790)
 root=Path(root)
 assert root==Path("/tmp/aiops-v3-rootless-ci")
+assert os.environ.get("GITHUB_ACTIONS")=="true" and os.getuid()!=0
+captures=BrowserEvidence(root/"chromium-e17"/status.lower().replace("_","-"),os.environ["GITHUB_SHA"],"REAL_WORKER_PERSISTED_READBACK")
 report=json.loads((root/(name+".json")).read_text())
 proof=json.loads((root/(name+"-gamma.json")).read_text())
 assert report["verification"]["status"]==proof["verification"]==status
@@ -28,7 +33,7 @@ assert proof["action_receipt_sha256"]==digest
 assert all(re.fullmatch(r"RUN-[A-F0-9]{16}",x) for x in (rid,comparison))
 with sync_playwright() as pw:
     browser=pw.chromium.launch(headless=True)
-    page=browser.new_page(viewport={"width":390,"height":800})
+    page=browser.new_page(viewport={"width":1440,"height":900})
     errors=[]
     requests=[]
     page.on("request",lambda req: requests.append((req.method,req.url)) if req.url.startswith(origin+"/api/") else None)
@@ -53,6 +58,7 @@ with sync_playwright() as pw:
     # Both real verdicts must be available through the business catalogue.
     page.locator("#overview-persisted-refresh").click()
     expect(page.locator("#overview-persisted-status")).to_contain_text("persisted DEMO runs")
+    captures.capture(page,"01-catalogue","#operator-overview")
     page.locator("#overview-persisted").select_option(rid)
     page.locator("#overview-persisted-open").click()
     expect(page.locator("#overview-content")).to_be_visible(timeout=30000)
@@ -60,6 +66,8 @@ with sync_playwright() as pw:
     expect(page.locator("#overview-identity")).to_contain_text(report["action_receipt"]["binding"]["incident_id"])
     for ref in report["verification"]["original_evidence"]:
         expect(page.locator("#overview-evidence")).to_contain_text(ref["evidence_id"]+" · "+ref["payload_hash"])
+    page.get_by_text("Evidence identifiers and SHA-256",exact=True).evaluate("(e)=>e.parentElement.open=true")
+    captures.capture(page,"02-context","#overview-content",run_id=rid)
     page.locator("#overview-verify-open").click()
     expect(page.locator("#e17-original")).to_have_value(rid)
     page.locator("#e17-catalog-read").click()
@@ -76,12 +84,14 @@ with sync_playwright() as pw:
     assert response.json()["worker"]["action_receipt_sha256"]==digest
     assert "authorization" not in response.request.headers
     verified()
+    captures.capture(page,"03-verify","#e17-recovery",run_id=rid,verdict=status)
     # Selection change instantly clears the displayed proof; wrong run fails closed.
     select(comparison,rid)
     cleared()
     page.locator("#e17-read").click()
     expect(page.locator("#e17-state")).to_have_text("UNKNOWN / DENY — recovery not verified",timeout=45000)
     cleared()
+    captures.capture(page,"04-mismatched-run-denied","#e17-recovery",run_id=rid,verdict="UNKNOWN")
     select(rid,comparison)
     # Delay the actual successful response without altering or fabricating it.
     def stale(route):
@@ -101,6 +111,7 @@ with sync_playwright() as pw:
     cleared()
     assert not errors,errors
     assert all(method=="GET" for method,_ in requests), "readback issued non-GET API request"
+    captures.complete()
     browser.close()
 print(json.dumps({"classification":"V3_GAMMA_E17_OPERATOR_BROWSER","result":"PASS",
                   "original_run_id":rid,"comparison_run_id":comparison,

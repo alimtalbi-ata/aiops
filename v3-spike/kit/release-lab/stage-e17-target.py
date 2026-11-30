@@ -32,7 +32,41 @@ VERTICAL = ("core_ingest", "enterprise_clock", "hitl_demo", "lab_context",
             "collector_receipt",
             "guarded_collector_rearm",
             "incident_admission",
-            "e17_readback", "continuous_collector")
+            "e17_readback", "continuous_collector",
+            "ai_invocation_ledger", "historical_analyst_critic",
+            "dual_model_advisory", "rag_model_advisory",
+            "enterprise_correlation", "historical_rag_context",
+            "autonomous_dispatch",
+            "autonomous_resolution_memory",
+            "dns_ai_review",
+            "dns_diagnostic",
+            "dns_measurement",
+            "http_demo",
+            "incident_preaction_review",
+            "lab_dns_fixture",
+            "e17_scoped_submission",
+            "e17_submission_journal",
+            "enterprise_historical_correlation",
+            "periodic_incident_detector",
+            "enterprise_catalog_v2",
+            "model_attestation",
+            "copilot_context",
+            "mattermost_demo",
+            "glpi_demo",
+            "e17_operator_http",
+            "collector_http_boundary",
+            "gamma_ai_telemetry",
+            "enterprise_catalog_contract",
+            "enterprise_scenario_crosswalk",
+            "ai_runtime",
+            "incident_resolution_plan",
+            "e17_worker_submission",
+            "analyst_critic",
+            "document_retrieval",
+            "enterprise_incident_portfolio",
+            "storage_vendor_catalog",
+            "incident_portfolio",
+            "datacenter_incident_catalog")
 def stage(source, out, worker):
     if not re.fullmatch(r"127\.0\.0\.1:15080/aiops-v3/worker@sha256:[a-f0-9]{64}", worker):
         raise ValueError("verified disposable Worker digest reference required")
@@ -42,6 +76,7 @@ def stage(source, out, worker):
     available = {p.stem for p in (source/"vertical").glob("*.py")}
     included = {p.stem for p in paths}
     files = {}
+    unreviewed = set()
     for rel in paths:
         p = source/rel
         if not p.is_file() or p.resolve() != p.absolute():
@@ -52,8 +87,11 @@ def stage(source, out, worker):
                      [a.name for a in node.names] if isinstance(node, ast.Import) else [])
             for name in names:
                 if name and name.split(".")[0] in available - included:
-                    raise ValueError("unreviewed local dependency: "+name)
+                    unreviewed.add((rel.as_posix(), name))
         files[rel.as_posix()] = raw
+    if unreviewed:
+        raise ValueError("unreviewed local dependencies: " + "; ".join(
+            f"{source_file} -> {name}" for source_file, name in sorted(unreviewed)))
     out.mkdir(mode=0o700)
     for name, raw in files.items():
         dest = out/name

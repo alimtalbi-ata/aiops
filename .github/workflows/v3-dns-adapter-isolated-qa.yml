@@ -1,0 +1,239 @@
+name: V3 DNS adapter isolated QA
+
+on:
+  pull_request:
+    branches:
+      - v3-spike/prep-e17-gamma-submission-20261129
+      - v3-spike/central-integration
+      - v3-spike/qa-incident-adapter-boundary-20261129
+  push:
+    branches:
+      - v3-spike/qa-incident-adapter-boundary-20261129
+      - v3-spike/qa-multidomain-release-book-20261130
+    paths:
+      - .github/workflows/v3-dns-adapter-isolated-qa.yml
+      - v3-spike/qa/test_dns_gate_diagnostics.py
+      - v3-spike/qa/test_dns_gate_diagnostics_v2.py
+      - v3-spike/qa/test_dns_incident_adapter.py
+      - v3-spike/qa/test_dns_incident_adapter_real_modules.py
+      - v3-spike/qa/test_dns_incident_readback.py
+      - v3-spike/qa/test_dns_e29v2_prompt.py
+      - v3-spike/qa/e29_dns_replay_benchmark.py
+      - v3-spike/qa/test_e29_dns_replay_benchmark.py
+      - v3-spike/qa/test_e29_dns_source_pin.py
+      - v3-spike/vertical/dual_model_advisory.py
+      - v3-spike/qa/test_incident_adapter_contract.py
+      - v3-spike/qa/dns_gate_diagnostics.py
+      - v3-spike/qa/audit_e28_archive.py
+      - v3-spike/qa/test_audit_e28_archive.py
+      - v3-spike/qa/TESTBOOK-E28-46301848198.md
+      - v3-spike/qa/e28-chromium-inventory-46301848198.csv
+      - v3-spike/vertical/incident_adapter_contract.py
+      - v3-spike/vertical/dns_incident_adapter.py
+      - 'v3-spike/vertical/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: v3-dns-adapter-qa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  adapter-contract:
+    if: github.event_name != 'pull_request' || ((github.event.pull_request.head.ref == 'v3-spike/qa-incident-adapter-boundary-20261129' || github.event.pull_request.head.ref == 'v3-spike/qa-multidomain-release-book-20261130' || github.event.pull_request.head.ref == 'v3-spike/po-twin-index-20261130') && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout exact branch SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Python 3.14 GA
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - name: Assert scope and source SHA
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            [[ "$GITHUB_HEAD_REF" == "v3-spike/qa-incident-adapter-boundary-20261129" || "$GITHUB_HEAD_REF" == "v3-spike/qa-multidomain-release-book-20261130" || "$GITHUB_HEAD_REF" == "v3-spike/po-twin-index-20261130" ]]
+            [[ "$GITHUB_BASE_REF" == "v3-spike/prep-e17-gamma-submission-20261129" || "$GITHUB_BASE_REF" == "v3-spike/central-integration" || "$GITHUB_BASE_REF" == "v3-spike/qa-incident-adapter-boundary-20261129" ]]
+          else
+            [[ "$GITHUB_REF_NAME" == "v3-spike/qa-incident-adapter-boundary-20261129" || "$GITHUB_REF_NAME" == "v3-spike/qa-multidomain-release-book-20261130" ]]
+          fi
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf '{"checkout_sha":"%s","candidate_ref":"%s","workflow":"V3 DNS adapter isolated QA"}\n' "$GITHUB_SHA" "${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}" > "$RUNNER_TEMP/v3-dns-adapter-source.json"
+      - name: Pure contract and real-module DNS tests (no runtime/network)
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+          python -m unittest discover -s v3-spike/qa -p 'test_incident_adapter_contract.py' -v
+          python -m unittest discover -s v3-spike/qa -p 'test_dns_incident_adapter_real_modules.py' -v
+          python -m unittest discover -s v3-spike/qa -p 'test_dns_incident_readback.py' -v
+          PYTHONPATH=v3-spike/vertical python -m unittest discover -s v3-spike/vertical -p 'test_dns_component_verify.py' -v
+          PYTHONPATH=v3-spike/vertical python -m unittest discover -s v3-spike/vertical -p 'test_dns_verify_binding.py' -v
+          PYTHONPATH=v3-spike/vertical python -m unittest discover -s v3-spike/vertical -p 'test_dns_learn_candidate.py' -v
+          PYTHONPATH=v3-spike/vertical python -m unittest discover -s v3-spike/vertical -p 'test_incident_portfolio.py' -v
+          PYTHONPATH=v3-spike/vertical python -m unittest discover -s v3-spike/vertical -p 'test_lab_capacity_fixtures.py' -v
+          PYTHONPATH=v3-spike/vertical python -m unittest discover -s v3-spike/vertical -p 'test_storage_vendor_catalog.py' -v
+          PYTHONPATH=v3-spike/vertical python -m unittest discover -s v3-spike/vertical -p 'test_storage_historical_twin.py' -v
+          PYTHONPATH=v3-spike/vertical python -m unittest discover -s v3-spike/vertical -p 'test_lab_cpu_fixture.py' -v
+          PYTHONPATH=v3-spike/vertical python -m unittest discover -s v3-spike/vertical -p 'test_enterprise_incident_portfolio.py' -v
+          PYTHONPATH=v3-spike/vertical python -m unittest discover -s v3-spike/vertical -p 'test_enterprise_catalog_contract.py' -v
+          PYTHONPATH=v3-spike/vertical python -m unittest discover -s v3-spike/vertical -p 'test_enterprise_scenario_crosswalk.py' -v
+          PYTHONPATH=app:v3-spike/vertical python -m unittest discover -s v3-spike/vertical -p 'test_enterprise_discovery_http.py' -v
+          python -m unittest discover -s v3-spike/qa -p 'test_dns_e29v2_prompt.py' -v
+          python -m unittest discover -s v3-spike/qa -p 'test_e29_dns_replay_benchmark.py' -v
+          python -m unittest discover -s v3-spike/qa -p 'test_dns_incident_adapter.py' -v
+          python -m unittest discover -s v3-spike/qa -p 'test_dns_gate_diagnostics*.py' -v
+          } 2>&1 | tee "$RUNNER_TEMP/v3-dns-adapter-tests.log"
+      - name: Save QA logs and source identity (not L4 certificate)
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0 (Node 24 GA)
+        with:
+          name: v3-dns-adapter-tests-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/v3-dns-adapter-tests.log
+            ${{ runner.temp }}/v3-dns-adapter-source.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  historical-e28-artifact:
+    if: github.event_name != 'pull_request' || ((github.event.pull_request.head.ref == 'v3-spike/qa-incident-adapter-boundary-20261129' || github.event.pull_request.head.ref == 'v3-spike/qa-multidomain-release-book-20261130' || github.event.pull_request.head.ref == 'v3-spike/po-twin-index-20261130') && github.event.pull_request.head.repo.full_name == github.repository)
+    name: E28 historical ZIP integrity (not L4 qualification)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout exact branch SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Python 3.14 GA
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - name: Retrieve fixed 2026-11-29 E28 evidence artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          curl --fail --silent --show-error --location \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/alimtalbi-ata/aiops/actions/artifacts/15326293709/zip" \
+            -o "$RUNNER_TEMP/v3-e28-46301848198.zip"
+          unzip -t "$RUNNER_TEMP/v3-e28-46301848198.zip" >/dev/null
+      - name: Run independent historical archive audit
+        shell: bash
+        env:
+          AIOPS_E28_ARTIFACT_ZIP: ${{ runner.temp }}/v3-e28-46301848198.zip
+        run: |
+          set -euo pipefail
+          python v3-spike/qa/audit_e28_archive.py "$AIOPS_E28_ARTIFACT_ZIP" \
+            --expected-sha c28d5ce6d909144a832e528bc4ada01e9ef44825 \
+            | tee "$RUNNER_TEMP/e28-artifact-audit.json"
+          PYTHONPATH=v3-spike/qa python -m unittest -v test_audit_e28_archive
+          echo "Archive integrity checks do not qualify L4 runtime; inspect l4_ready=false and non_go_reasons."
+      - name: Validate pinned E29 diagnostic against the actual artifact
+        shell: bash
+        env:
+          AIOPS_E28_ARTIFACT_ZIP: ${{ runner.temp }}/v3-e28-46301848198.zip
+        run: |
+          set -euo pipefail
+          test -s "$AIOPS_E28_ARTIFACT_ZIP"
+          PYTHONPATH=v3-spike/qa python -m unittest -v test_e29_dns_source_pin
+          echo "Historical input identity only: no LLM inference or Worker."
+      - name: Save historical receipt audit and source identity
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0 (Node 24 GA)
+        with:
+          name: v3-e28-historical-audit-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/e28-artifact-audit.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  real-model-replay:
+    name: E29 V2 actual model replay (no execution authority)
+    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'v3-spike/qa-incident-adapter-boundary-20261129' || github.event.pull_request.head.ref == 'v3-spike/qa-multidomain-release-book-20261130' || github.event.pull_request.head.ref == 'v3-spike/po-twin-index-20261130') && github.event.pull_request.head.repo.full_name == github.repository
+    needs: [adapter-contract, historical-e28-artifact]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
+      ANALYST_MODEL: qwen2.5:0.5b-instruct
+      CRITIC_MODEL: qwen2.5:7b-instruct
+    steps:
+      - name: Checkout exact PR integration tree
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Python 3.14 GA
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - name: Retrieve immutable historical input
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p "$RUNNER_TEMP/e29-real"
+          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/e29-real/checkout-sha.txt"
+          curl --fail --silent --show-error --location --max-time 120 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/alimtalbi-ata/aiops/actions/artifacts/15326293709/zip" \
+            -o "$RUNNER_TEMP/e29-source.zip"
+          echo "a683347ab7a1a1e9314c8bf1c32e2aa994cdb0fa48c2e8578d0829c5417a4ff0  $RUNNER_TEMP/e29-source.zip" | sha256sum -c -
+          unzip -p "$RUNNER_TEMP/e29-source.zip" dns-model-review.json > "$RUNNER_TEMP/e29-input.json"
+      - name: Start two isolated model servers
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 420s docker pull --platform linux/amd64 "$OLLAMA_IMAGE"
+          docker image inspect --format '{{.Id}} {{json .RepoDigests}}' "$OLLAMA_IMAGE" > "$RUNNER_TEMP/e29-real/image.txt"
+          docker run -d --name e29-analyst -p 127.0.0.1:19000:11434 "$OLLAMA_IMAGE"
+          docker run -d --name e29-critic -p 127.0.0.1:19001:11434 "$OLLAMA_IMAGE"
+          for port in 19000 19001; do
+            for i in $(seq 1 60); do
+              if curl -fsS --max-time 2 "http://127.0.0.1:$port/api/tags" >/dev/null; then break; fi
+              sleep 2
+            done
+            curl -fsS --max-time 5 "http://127.0.0.1:$port/api/tags" >/dev/null
+          done
+          timeout 420s docker exec e29-analyst ollama pull "$ANALYST_MODEL"
+          timeout 420s docker exec e29-critic ollama pull "$CRITIC_MODEL"
+          curl -fsS --max-time 10 http://127.0.0.1:19000/api/tags > "$RUNNER_TEMP/e29-real/analyst-tags.json"
+          curl -fsS --max-time 10 http://127.0.0.1:19001/api/tags > "$RUNNER_TEMP/e29-real/critic-tags.json"
+      - name: Execute actual bounded E29 V2 replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout --kill-after=10s 270s python v3-spike/qa/e29_dns_replay_benchmark.py \
+            --artifact-json "$RUNNER_TEMP/e29-input.json" \
+            --analyst-endpoint http://127.0.0.1:19000/v1/chat/completions \
+            --analyst-model "$ANALYST_MODEL" \
+            --critic-endpoint http://127.0.0.1:19001/v1/chat/completions \
+            --critic-model "$CRITIC_MODEL" \
+            --timeout-seconds 120 > "$RUNNER_TEMP/e29-real/replay.json"
+      - name: Preserve result even on failure or abstention
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0 (Node 24 GA)
+        with:
+          name: e29-real-model-replay-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/e29-real/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Stop disposable model servers
+        if: always()
+        shell: bash
+        run: docker rm -f e29-analyst e29-critic || true

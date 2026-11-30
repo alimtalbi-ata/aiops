@@ -1,0 +1,42 @@
+name: V3 Twin seed QA
+on:
+  pull_request:
+    branches:
+      - v3-spike/qa-multidomain-release-book-20261130
+      - v3-spike/central-integration
+  push:
+    branches:
+      - v3-spike/po-twin-index-20261130
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  twin-contract:
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.ref == 'v3-spike/po-twin-index-20261130' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.14'
+      - name: Test exact candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/twin-sha.txt"
+          {
+            PYTHONPATH=v3-spike/vertical python -m unittest discover -s v3-spike/vertical -p 'test_enterprise_seed.py' -v
+            PYTHONPATH=v3-spike/vertical python -m unittest discover -s v3-spike/vertical -p 'test_enterprise_relation_index.py' -v
+          } 2>&1 | tee "$RUNNER_TEMP/twin-tests.log"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: twin-contract-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/twin-sha.txt
+            ${{ runner.temp }}/twin-tests.log
+          if-no-files-found: warn

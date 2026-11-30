@@ -39,6 +39,35 @@ class TemporalCorrelationTest(unittest.TestCase):
         self.assertEqual(result["operational_decision"],"DENY")
         self.assertEqual(preview([a,dict(b,enterprise=dict(b["enterprise"],occurred_at="2026-01-01T09:02:01Z"))],self.graph)["candidate_count"],0)
         self.assertEqual(preview([row("pay",P+"DB-PAY",T),row("hr",P+"DB-HR",T)],self.graph)["candidate_count"],0)
+    def test_measured_payment_probe_matches_existing_service_dependency(self):
+        pay=P+"APP-PAY"
+        a=row("service",ROOT,T,"APP-PAY")
+        b=row("payment",pay,"2026-01-01T09:00:10Z","APP-PAY")
+        for record,value in ((a,120),(b,130)):
+            record["enterprise"].update(asset_id=P+"ASSET-PAR",measurement={
+                "classification":"MEASURED_SYNTHETIC_LAB","method":"HTTP_MONOTONIC_MEDIAN_5","samples_ms":[value]*5})
+            record["observation"]={"metric":"latency_ms","phase":"incident","value":value}
+        d=preview([a,b],self.graph)
+        links=[c for c in d["candidates"] if c["dependency_resource"]==ROOT]
+        self.assertEqual(len(links),1)
+        self.assertEqual(links[0]["dependent_resource"],pay)
+        self.assertEqual(links[0]["path"],[{"source_id":pay,"target_id":ROOT,"relation_type":"depends_on"}])
+        self.assertFalse(d["causality_established"])
+        self.assertEqual(d["operational_decision"],"DENY")
+        for bad in (dict(b,enterprise={k:v for k,v in b["enterprise"].items() if k!="measurement"}),
+                    dict(b,enterprise=dict(b["enterprise"],application_id=P+"APP-CRM")),
+                    dict(b,enterprise=dict(b["enterprise"],asset_id=P+"ASSET-LYO")),
+                    dict(b,enterprise=dict(b["enterprise"],user_id=P+"USER-FIN-01"))):
+            with self.assertRaises(ValueError):preview([a,bad],self.graph)
+        from enterprise_context import Graph
+        original=graph()
+        missing=(pay,ROOT,"depends_on")
+        self.assertIn(missing,original.edges)
+        wrong_graph=Graph({"nodes":list(original.nodes.values()),"edges":[
+            {"source_id":source,"target_id":target,"relation_type":relation}
+            for source,target,relation in original.edges if (source,target,relation)!=missing]})
+        with self.assertRaises(ValueError):preview([a,b],wrong_graph)
+
     def test_scope_and_undated(self):
         a=row("fin1",ROOT,T,"APP-PAY","USER-FIN-01","GROUP-FIN")
         b=row("fin2",ROOT,T,"APP-PAY","USER-FIN-02","GROUP-FIN")

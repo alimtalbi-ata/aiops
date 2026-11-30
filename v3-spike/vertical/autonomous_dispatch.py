@@ -1,0 +1,165 @@
+"""Durable admission to the autonomous incident processing pipeline.
+
+A trusted local owner must supply canonical Core/Evidence readers and the
+bound disposable target. No execution privilege, no polling of arbitrary
+CREATED runs, no retry after an ambiguous interruption.
+"""
+import json
+import re
+import math
+from contextlib import closing
+from datetime import datetime
+from statistics import median
+from enterprise_context import digest
+from evidence_retrieval import index_references
+from hitl_demo import DurableApprovalGate
+
+def require(ok):
+    if not ok:raise ValueError("unverified autonomous dispatch")
+
+def snapshot(read_context,rid,resource):
+    require(isinstance(rid,str) and re.fullmatch(r"RUN-[A-F0-9]{16}",rid))
+    core,c=read_context(rid)
+    run=core["run"]
+    require(core["production_authorized"] is False and run["mode"]=="DEMO" and run["status"]=="CREATED"
+        and run["run_id"]==rid and re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}",run["incident_id"])
+        and c["classification"]=="SYNTHETIC_LAB_CONTEXT" and c["run_id"]==rid and c["root"]==resource
+        and c["production_authorized"] is False and c["policy"]=="DENY")
+    rows=c["verified_signals"]
+    refs=index_references(c["evidence"])
+    require(0<len(refs)<20 and len(rows)==len(refs) and index_references(rows)==refs)
+    measurements={}
+    times=[]
+    for row in rows:
+        signal=row["signal"]
+        ent=signal["enterprise"]
+        at=datetime.strptime(ent["occurred_at"],"%Y-%m-%dT%H:%M:%SZ")
+        times.append(at)
+        if "observation" not in signal:continue
+        obs=signal["observation"]
+        m=ent["measurement"]
+        require(obs["metric"]=="latency_ms" and obs["phase"] not in measurements
+            and ent["asset_id"]=="NODE-CI-ENT-ASSET-PAR" and ent["application_id"]=="NODE-CI-ENT-APP-PAY"
+            and m["classification"]=="MEASURED_SYNTHETIC_LAB" and m["method"]=="HTTP_MONOTONIC_MEDIAN_5"
+            and len(m["samples_ms"])==5 and all(type(x) in (float,int) and math.isfinite(x) and 0<x<=2000 for x in m["samples_ms"])
+            and obs["value"]==round(median(m["samples_ms"]),3))
+        measurements[obs["phase"]]=(obs["value"],at)
+    return run,refs,measurements,times
+
+class Dispatch:
+    def __init__(self,clock):
+        self.clock=clock
+    def claim(self,read_context,service_run,app_run,target):
+        require(service_run!=app_run)
+        a,ar,am,at=snapshot(read_context,service_run,"NODE-CI-ROOT")
+        b,br,bm,bt=snapshot(read_context,app_run,"NODE-CI-ENT-APP-PAY")
+        require(a["incident_id"]!=b["incident_id"] and not set(ar)&set(br)
+            and set(am)=={"baseline","incident"} and set(bm)=={"incident"}
+            and len(ar)==4 and len(br)==1)
+        baseline,before=am["baseline"]
+        fault,during=am["incident"]
+        app,after=bm["incident"]
+        require(0<baseline<=40 and fault>2*baseline and app>2*baseline
+            and before<during and max(at)<after and 0<(after-during).total_seconds()<=240)
+        scope=DurableApprovalGate.action_scope(target["lab_action"])
+        require(target["run_id"]==service_run and target["incident_id"]==a["incident_id"] and target["mode"]=="DEMO"
+            and scope["resource"]=="NODE-CI-ROOT" and index_references(target["evidence"])==ar)
+        data={"classification":"SYNTHETIC_MEASURED_AUTONOMY_TRIGGER","run_id":service_run,"application_run_id":app_run,
+              "incident_id":a["incident_id"],"target":scope,"context_sha256":DurableApprovalGate.binding(a["incident_id"],service_run,list(ar.values())),
+              "evidence":[ar[k] for k in sorted(ar)]+[br[k] for k in sorted(br)],
+              "measurement":{"baseline_ms":baseline,"incident_ms":fault,"application_ms":app},
+              "production_authorized":False,"action_authorized":False,"operational_decision":"DENY"}
+        with closing(self.clock.connect()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("CREATE TABLE IF NOT EXISTS autonomous_dispatch (run_id TEXT PRIMARY KEY, application_run_id TEXT UNIQUE NOT NULL, target_id TEXT UNIQUE NOT NULL, payload TEXT NOT NULL, payload_hash TEXT NOT NULL)")
+            if db.execute("SELECT COUNT(*) FROM autonomous_dispatch").fetchone()[0]>=10000:raise ValueError("dispatch capacity")
+            record={"trigger":data,"state":"REVIEWING","review_id":None,"plan_sha256":None,"receipt_sha256":None,"verification_sha256":None}
+            db.execute("INSERT INTO autonomous_dispatch VALUES(?,?,?,?,?)",(service_run,app_run,scope["target_id"],json.dumps(record,sort_keys=True),digest(record)))
+        return record
+
+    @staticmethod
+    def _read(db,rid):
+        row=db.execute("SELECT application_run_id,target_id,payload,payload_hash FROM autonomous_dispatch WHERE run_id=?",(rid,)).fetchone()
+        if row is None:raise KeyError("unknown dispatch")
+        r=json.loads(row[2])
+        t=r["trigger"]
+        require(digest(r)==row[3] and t["run_id"]==rid and t["application_run_id"]==row[0] and t["target"]["target_id"]==row[1])
+        return r
+    def read(self,rid):
+        with closing(self.clock.connect()) as db:return self._read(db,rid)
+
+    def advance(self,rid,prior,update):
+        with closing(self.clock.connect()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            record=self._read(db,rid)
+            require(record["state"]==prior and set(update)<=set(record)-{"trigger"})
+            next_state=update["state"]
+            require((prior,next_state) in {("REVIEWING","PROPOSED"),("REVIEWING","ESCALATED"),("PROPOSED","SUBMITTING"),
+                ("SUBMITTING","RECOVERED"),("SUBMITTING","NOT_RECOVERED")})
+            record.update(update)
+            db.execute("UPDATE autonomous_dispatch SET payload=?,payload_hash=? WHERE run_id=?",(json.dumps(record,sort_keys=True),digest(record),rid))
+        return record
+    def reviewed(self,rid,proof):
+        r=self.read(rid)
+        p=proof["plan"]
+        t=r["trigger"]
+        require(proof["classification"]=="SYNTHETIC_LAB_PRE_ACTION_AI_REVIEW" and proof["action_authorized"] is False
+            and proof["production_authorized"] is False and proof["operational_decision"]=="DENY"
+            and p["run_id"]==rid and p["incident_id"]==t["incident_id"] and p["target_context_sha256"]==t["context_sha256"]
+            and p["review_id"]==proof["review_id"] and digest(p)==proof["plan_sha256"]
+            and p["state"] in ("PROPOSED","ESCALATE"))
+        if p["state"]=="PROPOSED":
+            require(p["lab_action"]==t["target"] and index_references(p["observed_evidence"])==index_references(t["evidence"]))
+        return self.advance(rid,"REVIEWING",{"state":"PROPOSED" if p["state"]=="PROPOSED" else "ESCALATED",
+            "review_id":proof["review_id"],"plan_sha256":proof["plan_sha256"]})
+    def submitting(self,rid):
+        return self.advance(rid,"PROPOSED",{"state":"SUBMITTING"})
+    def verified(self,rid,receipt,verification):
+        r=self.read(rid)
+        b=receipt["binding"]
+        require(receipt["classification"]=="SYNTHETIC_LAB_AUTONOMOUS_ACTION_RECEIPT" and receipt["status"]=="SIMULATED"
+            and receipt["production_authorized"] is False and receipt["executed_on_host"] is False
+            and b["run_id"]==rid and b["review_id"]==r["review_id"] and b["plan_sha256"]==r["plan_sha256"]
+            and b["lab_action"]==r["trigger"]["target"] and b["context_sha256"]==r["trigger"]["context_sha256"]
+            and verification["classification"]=="SYNTHETIC_LAB_VERIFY" and verification["original_run_id"]==rid
+            and verification["comparison_run_id"]!=rid and verification["action_receipt_sha256"]==digest(receipt)
+            and verification["status"] in ("RECOVERED","NOT_RECOVERED") and verification["production_authorized"] is False
+            and verification["causality_established"] is False and verification["operational_decision"]=="DENY")
+        return self.advance(rid,"SUBMITTING",{"state":verification["status"],"receipt_sha256":digest(receipt),
+            "verification_sha256":digest(verification)})
+
+
+def progress_for_run(clock,run_id):
+    """Read-only local journal summary. A stored transition is not fresh execution."""
+    from autonomous_resolution_memory import catalog_for_run
+    require(isinstance(run_id,str) and re.fullmatch(r"RUN-[A-F0-9]{16}",run_id))
+    result={"classification":"SYNTHETIC_AUTONOMOUS_PROGRESS","run_id":run_id,
+            "state":"NO_LOCAL_DISPATCH","journal":None,"learn":None,
+            "production_authorized":False,"action_authorized":False,"operational_decision":"DENY"}
+    with closing(clock.connect()) as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='autonomous_dispatch'").fetchone():
+            return result
+        if not db.execute("SELECT 1 FROM autonomous_dispatch WHERE run_id=?",(run_id,)).fetchone():
+            return result
+        record=Dispatch._read(db,run_id)
+    trigger=record["trigger"]
+    require(trigger["classification"]=="SYNTHETIC_MEASURED_AUTONOMY_TRIGGER"
+        and trigger["production_authorized"] is False and trigger["action_authorized"] is False
+        and trigger["operational_decision"]=="DENY"
+        and record["state"] in ("REVIEWING","ESCALATED","PROPOSED","SUBMITTING","RECOVERED","NOT_RECOVERED"))
+    state=record["state"]
+    result.update(state=state,journal=record,journal_sha256=digest(record))
+    catalog=catalog_for_run(clock,run_id)
+    cases=[entry for entry in catalog["cases"] if entry["case"]["source_run_id"]==run_id]
+    require(len(cases)<=1)
+    if cases:
+        entry=cases[0]
+        case=entry["case"]
+        require(state=="RECOVERED" and case["review_id"]==record["review_id"]
+            and case["plan_sha256"]==record["plan_sha256"]
+            and case["action_receipt_sha256"]==record["receipt_sha256"]
+            and case["verification_sha256"]==record["verification_sha256"]
+            and case["incident_id"]==trigger["incident_id"]
+            and digest(case)==entry["case_sha256"])
+        result["learn"]=entry
+    return result

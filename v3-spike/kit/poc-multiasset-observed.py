@@ -125,6 +125,34 @@ class LabRecoveryTarget(HTTPServer):
             self._state="SIMULATED"
             return json.loads(json.dumps(result))
 
+    def simulate_autonomous(self,args,*,workflow_id,consume_verified):
+        """Only the fixed target owner may consume Policy and reset this delay."""
+        from datetime import datetime,timezone
+        with self._action_lock:
+            if self._fence is None or workflow_id!=self._run or self._state!="DEGRADED":
+                raise ValueError("unbound or consumed autonomous target")
+            self._check_context(self._read_context,self._gate,self._incident,self._run,self._evidence)
+            self._state="UNKNOWN_BLOCKED"
+            consumed=[]
+            def consume(a,h,w):
+                proof=consume_verified(a,h,w)
+                consumed.append(proof)
+                return proof
+            claim=self._fence.claim_autonomous(args["admission_id"],args["admission_sha256"],
+                    args["review_id"],args["plan_sha256"],consume)
+            if claim["status"]!="CLAIMED_NO_EXECUTION" or len(consumed)!=1:
+                raise ValueError("autonomous target claim blocked")
+            proof=consumed[0]
+            self.delay=.01
+            result={"classification":"SYNTHETIC_LAB_AUTONOMOUS_ACTION_RECEIPT",
+                    "status":"SIMULATED","receipt_id":"ACT-"+uuid.uuid4().hex,
+                    **args,"binding":proof["binding"],"consumed_at":proof["consumed_at"],
+                    "completed_at":datetime.now(timezone.utc).isoformat(),
+                    "operational_decision":"DENY","executed_on_host":False,"production_authorized":False}
+            self._result=json.loads(json.dumps(result))
+            self._state="SIMULATED"
+            return json.loads(json.dumps(result))
+
     def read_action_result(self,receipt_id):
         """Read an existing result without repeating an action."""
         with self._action_lock:

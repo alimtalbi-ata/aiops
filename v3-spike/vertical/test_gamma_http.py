@@ -441,6 +441,116 @@ class GammaHttpTests(unittest.TestCase):
                 http.shutdown()
                 worker.join(5)
 
+    def test_e17_operator_explicit_controls_and_selection_fence(self):
+        from playwright.sync_api import sync_playwright, expect
+        from copilot_context import answer
+        import os
+        from gamma_browser_evidence import BrowserEvidence
+        directory=os.environ.get('GAMMA_FIXTURE_CAPTURES')
+        captures=BrowserEvidence(directory,os.environ['GAMMA_CAPTURE_SHA'],'FIXTURE_BROWSER_COMMANDS_NOT_REAL_WORKER') if directory else None
+        def shot(page,name,selector='#e17-operator-panel',run_id=None):
+            if captures is not None:captures.capture(page,name,selector,run_id=run_id)
+        a,b="RUN-"+"A"*16,"RUN-"+"B"*16
+        ia,ib="INC-CI-INGEST-"+"a"*32,"INC-CI-INGEST-"+"b"*32
+        fence={"production_authorized":False,"operational_decision":"DENY"}
+        catalog={**fence,"classification":"SYNTHETIC_GAMMA_INCIDENT_CATALOG",
+                 "tenant_acl_qualified":False,"bounded":True,"limit":50,"truncated":False,
+                 "items":[{"run_id":rid,"incident_id":iid,"mode":"DEMO","status":"CREATED",
+                           "severity":"P2","created_at":"2026-01-01T10:00:00Z"}
+                          for rid,iid in ((a,ia),(b,ib))]}
+        def context(rid,iid):
+            core={"classification":"SYNTHETIC_CANONICAL_RUN","production_authorized":False,
+                  "tenant_acl_qualified":False,"policy":"DENY","rca":"UNKNOWN",
+                  "run":{"run_id":rid,"incident_id":iid,"mode":"DEMO","status":"CREATED"}}
+            details={"classification":"SYNTHETIC_LAB_CONTEXT","run_id":rid,"production_authorized":False,
+                     "tenant_acl_qualified":False,"policy":"DENY","rca":"UNKNOWN",
+                     "affected":[{"node_id":"NODE-CI-ROOT","depth":0}],
+                     "evidence":[{"evidence_id":"E1","payload_hash":"a"*64},
+                                 {"evidence_id":"E2","payload_hash":"b"*64}]}
+            return {"core":core,"context":details,"copilot":answer(core,details),
+                    "binding":"VERIFIED_DYNAMIC_LAB_NODE","production_authorized":False}
+        posts=[]
+        fail=[False]
+        receipt={"receipt_id":"HITL-"+"a"*32,"receipt_sha256":"b"*64}
+        with server() as http:
+            worker=threading.Thread(target=http.serve_forever,daemon=True)
+            worker.start()
+            try:
+                with sync_playwright() as pw:
+                    browser=pw.chromium.launch(headless=True)
+                    try:
+                        page=browser.new_page(viewport={"width":390,"height":800})
+                        page.route("**/api/v1/incident-catalog",lambda r:r.fulfill(json=catalog))
+                        page.route("**/api/v1/incident-context/dynamic?*",lambda r:r.fulfill(json=context(a,ia) if a in r.request.url else context(b,ib)))
+                        def commands(route):
+                            url=route.request.url
+                            if route.request.method=="GET":
+                                if a in url:
+                                    route.fulfill(json={**fence,"run_id":a,"incident_id":ia,"state":"AVAILABLE"})
+                                else:
+                                    route.fulfill(status=404,body="unavailable")
+                                return
+                            action=url.rsplit("/",1)[1]
+                            posts.append((action,route.request.post_data_json))
+                            if action=="request":
+                                route.fulfill(json={**fence,"run_id":a,"decision":"HUMAN_APPROVAL","request_id":"k"*32})
+                            elif action=="decide":
+                                route.fulfill(json={**fence,"run_id":a,"decision":"SIMULATE_ONLY",**receipt})
+                            elif fail[0]:
+                                route.fulfill(status=503,body="unavailable")
+                            else:
+                                route.fulfill(json={**fence,"run_id":a,"state":"SUBMITTED","disposition":"ATTEMPTED","verification":"UNKNOWN","automatic_retry":False})
+                        page.route("**/api/v1/e17/operator/**",commands)
+                        page.goto("http://127.0.0.1:%d/" % http.server_port)
+                        page.locator("#overview-persisted-refresh").click()
+                        expect(page.locator("#overview-persisted-status")).to_contain_text("2 persisted DEMO runs")
+                        shot(page,"01-catalogue","#operator-overview")
+                        def select(rid):
+                            page.locator("#overview-persisted").select_option(rid)
+                            page.locator("#overview-persisted-open").click()
+                        def approve(prefix=None):
+                            expect(page.locator("#e17-op-request")).to_be_enabled()
+                            page.locator("#e17-op-request").click()
+                            expect(page.locator("#e17-op-approve")).to_be_enabled()
+                            if prefix:shot(page,prefix+"-request",run_id=a)
+                            page.locator("#e17-op-approve").click()
+                            expect(page.locator("#e17-op-submit")).to_be_enabled()
+                            if prefix:shot(page,prefix+"-approved",run_id=a)
+                        select(a)
+                        expect(page.locator("#e17-op-request")).to_be_enabled()
+                        self.assertEqual(posts,[])
+                        shot(page,"02-context","#overview-content",a)
+                        approve("03")
+                        self.assertEqual([x[0] for x in posts],["request","decide"])
+                        select(b)
+                        expect(page.locator("#e17-op-state")).to_contain_text("no verified active LAB target")
+                        expect(page.locator("#e17-op-submit")).to_be_disabled()
+                        expect(page.locator("#e17-op-receipt")).to_have_text("")
+                        shot(page,"04-selection-invalidated",run_id=b)
+                        select(a)
+                        approve()
+                        page.locator("#e17-op-submit").click()
+                        expect(page.locator("#e17-op-state")).to_contain_text("SUBMITTED / DENY — Verify UNKNOWN")
+                        expect(page.locator("#e17-op-submit")).to_be_disabled()
+                        self.assertEqual(posts[-1],("submit",{"run_id":a,**receipt}))
+                        self.assertEqual(sum(action=="submit" for action,_ in posts),1)
+                        shot(page,"05-submitted-verify-unknown",run_id=a)
+                        # Simulate another independent fixture attempt with ambiguous transport.
+                        select(b);select(a)
+                        approve()
+                        fail[0]=True
+                        page.locator("#e17-op-submit").click()
+                        expect(page.locator("#e17-op-state")).to_contain_text("command unconfirmed; no automatic retry")
+                        expect(page.locator("#e17-op-submit")).to_be_disabled()
+                        self.assertEqual(sum(action=="submit" for action,_ in posts),2)
+                        shot(page,"06-ambiguous-no-retry",run_id=a)
+                        if captures is not None:captures.complete()
+                    finally:
+                        browser.close()
+            finally:
+                http.shutdown()
+                worker.join(5)
+
     def test_persisted_catalog_invalidates_stale_context_and_checks_incident(self):
         from playwright.sync_api import sync_playwright, expect
         from copilot_context import answer

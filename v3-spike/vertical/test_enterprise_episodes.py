@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from contextlib import closing
 from enterprise_clock import EnterpriseClock, model
+from enterprise_context import Graph
 from enterprise_episodes import modeled, validate_graph
 from test_enterprise_context import graph
 
@@ -19,8 +20,14 @@ class EpisodeTest(unittest.TestCase):
         self.assertEqual([r["observations"][0]["value"] for r in lyon],[0,20,0,25,0,65,5,0])
         individual=[r for r in rows if r["scenario"]=="INDIVIDUAL_FINANCE" and r["phase"]=="ONSET"][0]
         self.assertEqual(individual["resources"],["NODE-CI-ENT-PC-FIN-01","NODE-CI-ENT-USER-FIN-01"])
-        g.edges.remove(("NODE-CI-ENT-DB-PAY","NODE-CI-ENT-STORAGE-PAR","requires"))
-        with self.assertRaises(ValueError): validate_graph(rows,g)
+        missing=("NODE-CI-ENT-DB-PAY","NODE-CI-ENT-STORAGE-PAR","requires")
+        self.assertIn(missing,g.edges)
+        incomplete=Graph({"nodes":list(g.nodes.values()),"edges":[
+            {"source_id":a,"target_id":b,"relation_type":r}
+            for a,b,r in g.edges if (a,b,r)!=missing]})
+        self.assertNotIn(missing,incomplete.edges)
+        with self.assertRaises(ValueError): validate_graph(rows,incomplete)
+        validate_graph(rows,g)
 
     def test_durable_timeline_and_receipts(self):
         with tempfile.TemporaryDirectory() as root:

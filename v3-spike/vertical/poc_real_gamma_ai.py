@@ -15,6 +15,7 @@ from e17_readback import canonical_verification
 from enterprise_context import digest
 from ai_invocation_ledger import InvocationLedger
 from gamma_ai_telemetry import bounded_metrics
+from gamma_browser_evidence import BrowserEvidence
 
 KIT=Path(__file__).resolve().parent.parent/"kit"
 def call(origin,path,data=None):
@@ -74,7 +75,7 @@ def seed(origin):
     if len(actual)!=8 or actual!=expected or history["verified_evidence_count"]!=8:raise ValueError("Evidence mismatch")
     return payload,history
 
-def measured_abstention(origin,root):
+def measured_abstention(origin,root,captures):
     # Reuse the actual isolated HTTP measurement harness, not modeled scenarios.
     # This pair has explicitly distinct application scopes: no causal candidate.
     raw=subprocess.check_output([sys.executable,str(KIT/"poc-multiasset-observed.py"),origin],
@@ -140,6 +141,8 @@ def measured_abstention(origin,root):
             assert out["production_authorized"] is False and out["causality_established"] is False
             expect(page.locator("#overview-ai-result")).to_contain_text("No model invocation recorded")
             expect(page.locator("#overview-ai-result")).to_contain_text(result["receipt_sha256"])
+            page.locator("#overview-ai-details").evaluate("(e)=>e.open=true")
+            captures.capture(page,"measured-abstention","#overview-ai-result",verdict="UNKNOWN")
         finally:browser.close()
     telemetry=call(origin,"/api/v1/ai-telemetry",{"run_ids":ids})
     stored=ledger.read(result["review_id"])
@@ -161,7 +164,7 @@ def same_linked_view(actual,expected):
                           sort_keys=True,separators=(",",":"),allow_nan=False)
     return normalized(actual)==normalized(expected)
 
-def linked_worker_review(origin,root,campaign):
+def linked_worker_review(origin,root,campaign,captures):
     from urllib.parse import urlencode
     assert campaign["classification"]=="V3_E17_LINKED_PRODUCT_CAMPAIGN"
     assert campaign["result"]=="PASS" and campaign["production_authorized"] is False
@@ -207,6 +210,12 @@ def linked_worker_review(origin,root,campaign):
                 expect(page.locator("#overview-identity")).to_contain_text(ep["action_receipt"]["binding"]["incident_id"])
                 for e in v["original_evidence"]:
                     expect(page.locator("#overview-evidence")).to_contain_text(e["evidence_id"]+" · "+e["payload_hash"])
+                page.get_by_text("Evidence identifiers and SHA-256",exact=True).click()
+                prefix=v["status"].lower().replace("_","-")
+                captures.capture(page,prefix+"-01-context","#overview-content",run_id=rid)
+                page.locator("#overview-timeline-open").click()
+                expect(page.locator("#timeline-state")).to_contain_text(rid,timeout=30000)
+                captures.capture(page,prefix+"-02-timeline","#timeline-signals",run_id=rid)
                 page.locator("#overview-ai-add").click()
                 page.locator("#overview-verify-open").click()
                 page.locator("#e17-catalog-read").click()
@@ -222,6 +231,7 @@ def linked_worker_review(origin,root,campaign):
                 assert view["worker"]["action_receipt_sha256"]==ep["action_receipt_sha256"]
                 expect(page.locator("#e17-state")).to_have_text(v["status"]+" — server-verified synthetic lab measurements / DENY")
                 expect(page.locator("#e17-chart")).to_be_visible()
+                captures.capture(page,prefix+"-03-verify","#e17-recovery",run_id=rid,verdict=v["status"])
                 views[path]=view
             assert page.locator("#assessment-runs").input_value().split()==ids and not reviews
             page.locator("#assessment-window").fill("240")
@@ -237,6 +247,8 @@ def linked_worker_review(origin,root,campaign):
             assert out["context_sha256"]==digest(context) and out["production_authorized"] is False
             expect(page.locator("#overview-ai-result")).to_contain_text(result["receipt_sha256"])
             expect(page.locator("#overview-ai-result")).to_contain_text("No model invocation recorded")
+            page.locator("#overview-ai-details").evaluate("(e)=>e.open=true")
+            captures.capture(page,"linked-04-ai-abstention","#overview-ai-result",verdict="UNKNOWN")
         finally:browser.close()
     telemetry=call(origin,"/api/v1/ai-telemetry",{"run_ids":ids})
     stored=ledger.read(result["review_id"])
@@ -269,6 +281,7 @@ def main():
         args.report.parent.mkdir(parents=True,exist_ok=True)
         tmp=args.report.with_suffix(".tmp");tmp.write_text(json.dumps(report,indent=2,sort_keys=True)+"\n");tmp.replace(args.report)
     save()
+    captures=BrowserEvidence(args.report.parent/"chromium-real",os.environ["E28_SOURCE_SHA"],"REAL_LAB_USER_READBACK_AND_AI")
     config_path=root/"ai-runtime.json"
     created=False
     try:
@@ -296,11 +309,13 @@ def main():
                     expect(page.locator("#ai-runtime-review")).to_be_enabled(timeout=10000)
                     page.locator("#overview-persisted-refresh").click()
                     expect(page.locator("#overview-persisted-status")).to_contain_text("persisted DEMO runs")
+                    captures.capture(page,"ai-01-catalogue","#operator-overview")
                     for index,rid in enumerate(ids,1):
                         page.locator("#overview-persisted").select_option(rid)
                         page.locator("#overview-persisted-open").click()
                         expect(page.locator("#overview-content")).to_be_visible(timeout=30000)
                         expect(page.locator("#overview-identity")).to_contain_text(rid)
+                        captures.capture(page,"ai-02-context-%d"%index,"#overview-content",run_id=rid)
                         page.locator("#overview-ai-add").click()
                         expect(page.locator("#overview-ai-scope")).to_contain_text(
                             "Selected Run added to scope (%d/5). No inference performed." % index)
@@ -326,9 +341,12 @@ def main():
                     for rid in ids:
                         expect(page.locator("#overview-ai-result")).to_contain_text(rid)
                     assert len(review_requests)==1, "review request repeated"
+                    page.locator("#overview-ai-details").evaluate("(e)=>e.open=true")
+                    captures.capture(page,"ai-03-review","#ai-runtime",verdict=out["state"])
                     report["overview_linked_receipt_verified"]=True
                     page.locator("#ai-runtime-measures").click()
                     expect(page.locator("#ai-telemetry-result")).to_contain_text(result["review_id"],timeout=30000)
+                    captures.capture(page,"ai-04-telemetry","#ai-telemetry")
                     report["browser_receipt_verified"]=True
                 finally:browser.close()
             telemetry=call(origin,"/api/v1/ai-telemetry",{"run_ids":ids})
@@ -359,9 +377,9 @@ def main():
                 and metrics["production_authorized"] is False and metrics["operational_decision"]=="DENY")
             report["core_evidence_unchanged"]=before==snapshot(root)
             save()
-            measured,measured_payload,measured_history,measured_telemetry,measured_stored=measured_abstention(origin,root)
+            measured,measured_payload,measured_history,measured_telemetry,measured_stored=measured_abstention(origin,root,captures)
             report["measured_abstention"]=measured
-            linked,linked_payload,linked_history,linked_telemetry,linked_stored,linked_views=linked_worker_review(origin,root,campaign)
+            linked,linked_payload,linked_history,linked_telemetry,linked_stored,linked_views=linked_worker_review(origin,root,campaign,captures)
             report["linked_worker_review"]=linked
             save()
         with gamma() as origin:
@@ -383,6 +401,8 @@ def main():
     finally:
         if created:config_path.unlink()
         save();print(json.dumps(report,sort_keys=True))
+    if report["result"]=="PASS":
+        captures.complete()
     return 0 if report["result"]=="PASS" else 1
 
 if __name__=="__main__":sys.exit(main())

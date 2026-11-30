@@ -1,5 +1,6 @@
 """Loopback-only synthetic HTTP adapter for the existing vertical demo."""
 import json
+import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from vertical_demo import execute
@@ -54,6 +55,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_POST(self):
+        from e17_operator_http import dispatch as dispatch_e17_operator
+        if dispatch_e17_operator(self, getattr(self.server, 'e17_operator', None)):
+            return
         collector_guard = getattr(self.server, 'collector_guard', None)
         if collector_guard is not None:
             from collector_http_boundary import dispatch
@@ -257,6 +261,9 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(503,b'{"error":"REQUEST_UNVERIFIED","policy":"DENY"}')
 
     def do_GET(self):
+        from e17_operator_http import dispatch_read
+        if dispatch_read(self, getattr(self.server, 'e17_operator', None)):
+            return
         if self.path == "/":
             self.reply(200, Path(__file__).with_name("operator.html").read_bytes(),
                        "text/html; charset=utf-8")
@@ -287,8 +294,51 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, json.dumps(result).encode())
             except Exception:
                 self.reply(503, b'{"error":"CORE_UNVERIFIED","policy":"DENY"}')
+        elif self.path.startswith("/api/v1/autonomous-progress?run_id="):
+            try:
+                from autonomous_dispatch import progress_for_run
+                if self.headers.get("Origin") not in (None,"http://127.0.0.1:%d"%self.server.server_port):
+                    raise ValueError("foreign origin")
+                rid=self.path.split("=",1)[1]
+                if not re.fullmatch(r"RUN-[A-F0-9]{16}",rid) or self.server.enterprise_clock is None:
+                    raise ValueError("verified local journal required")
+                port,token,_=self.server.core_config
+                core=read_run(port,token,rid)
+                if core["run"]["run_id"]!=rid or core["run"]["mode"]!="DEMO" or core["production_authorized"] is not False:
+                    raise ValueError("foreign run")
+                result=progress_for_run(self.server.enterprise_clock,rid)
+                self.reply(200,json.dumps(result).encode())
+            except Exception:
+                self.reply(503,b'{"error":"DISPATCH_UNVERIFIED","operational_decision":"DENY","production_authorized":false}')
+        elif self.path.startswith("/api/v1/resolution-memory?run_id="):
+            try:
+                from autonomous_resolution_memory import catalog_for_run
+                if self.headers.get("Origin") not in (None,"http://127.0.0.1:%d"%self.server.server_port):
+                    raise ValueError("foreign origin")
+                rid=self.path.split("=",1)[1]
+                if not re.fullmatch(r"RUN-[A-F0-9]{16}",rid) or self.server.enterprise_clock is None:
+                    raise ValueError("verified local memory required")
+                port,token,_=self.server.core_config
+                core=read_run(port,token,rid)
+                if core["run"]["run_id"]!=rid or core["run"]["mode"]!="DEMO" or core["production_authorized"] is not False:
+                    raise ValueError("foreign run")
+                result=catalog_for_run(self.server.enterprise_clock,rid)
+                self.reply(200,json.dumps(result).encode())
+            except Exception:
+                self.reply(503,b'{"error":"MEMORY_UNVERIFIED","operational_decision":"DENY","production_authorized":false}')
         elif self.path=="/api/v1/ai-runtime/status":
             self.reply(200,json.dumps({"classification":"SYNTHETIC_GAMMA_AI_RUNTIME_STATUS_E27","enabled":self.server.ai_runtime is not None,"production_authorized":False,"operational_decision":"DENY"}).encode())
+        elif self.path=="/api/v1/enterprise-discovery":
+            try:
+                if self.headers.get("Origin") not in (None,"http://127.0.0.1:%d"%self.server.server_port):
+                    raise ValueError("foreign origin")
+                from enterprise_catalog_contract import catalog_projection
+                from enterprise_scenario_crosswalk import scenario_crosswalk
+                result=catalog_projection()
+                result["scenario_links"]=scenario_crosswalk()
+                self.reply(200,json.dumps(result).encode())
+            except Exception:
+                self.reply(503,b'{"error":"DISCOVERY_UNVERIFIED","operational_decision":"DENY","production_authorized":false}')
         elif self.path=="/api/v1/enterprise-inventory":
             try:
                 twin,_,_,_=self.server.context_config
@@ -312,6 +362,13 @@ class Handler(BaseHTTPRequestHandler):
                     "observed_outage_established":False,"production_authorized":False,"operational_decision":"DENY"}).encode())
             except Exception:
                 self.reply(503,b'{"error":"IMPACT_UNVERIFIED","policy":"DENY"}')
+        elif self.path=="/api/v1/enterprise-expanded-catalog":
+            try:
+                from enterprise_catalog_v2 import describe
+                twin,_,_,_=self.server.context_config
+                self.reply(200,json.dumps(describe(Graph(get(twin,"/api/twin/graph")))).encode())
+            except Exception:
+                self.reply(503,b'{"error":"EXPANDED_CMDB_UNVERIFIED","operational_decision":"DENY","production_authorized":false}')
         elif self.path=="/api/v1/enterprise-scenarios":
             try:
                 from enterprise_scenarios import describe,VERSION
@@ -515,7 +572,14 @@ class ContainerLabHandler(Handler):
         else:
             super().do_POST()
 
-def server(port=0, core_config=None, context_config=None, policy_port=None, mattermost_config=None, enterprise_clock=None, enterprise_collector=None, technical_collector=None, ai_providers=None, *, container_lab=False, collector_guard=None):
+def server(port=0, core_config=None, context_config=None, policy_port=None, mattermost_config=None, enterprise_clock=None, enterprise_collector=None, technical_collector=None, ai_providers=None, *, container_lab=False, collector_guard=None, e17_operator=None):
+    if e17_operator is not None:
+        from e17_scoped_submission import ScopedSubmission
+        if (type(e17_operator) is not ScopedSubmission or container_lab or collector_guard is not None
+                or os.environ.get('GITHUB_ACTIONS') != 'true' or os.getuid()!=1000
+                or port!=0 or enterprise_clock is not e17_operator.gate.clock
+                or not isinstance(e17_operator.gate, DurableApprovalGate)):
+            raise ValueError('explicit disposable E17 operator episode required')
     # Explicit, loopback-only LAB activation. No automatic provisioning or
     # trust in request-supplied scope, database paths, or publisher callbacks.
     guarded_config = None
@@ -555,6 +619,7 @@ def server(port=0, core_config=None, context_config=None, policy_port=None, matt
     if guarded_config is not None and (http.server_port in ports or http.server_port in (7770, 7777, 7790)):
         http.server_close()
         raise ValueError('unverified collector listener port')
+    http.e17_operator = e17_operator
     http.collector_guard = guarded_config
     http.core_config = core_config
     http.context_config = context_config

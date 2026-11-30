@@ -1,0 +1,8 @@
+# Layer only over the disposable E17 target profile; never over production.
+services:
+  e17-target:
+    image: aiops-v3-e17-browser-ci:local
+    environment:
+      E28_SOURCE_SHA: ${E28_SOURCE_SHA:?exact checkout required}
+      HOME: /tmp
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright

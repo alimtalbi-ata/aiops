@@ -1,0 +1,101 @@
+import sqlite3,tempfile,unittest
+from pathlib import Path
+from copy import deepcopy
+from autonomous_dispatch import Dispatch
+from enterprise_context import digest
+
+A="RUN-"+"A"*16
+B="RUN-"+"B"*16
+def fixture():
+    def row(k,phase,at,value):
+        e={"evidence_id":"EVD-"+k*16,"payload_hash":k.lower()*64}
+        ent={"occurred_at":at}
+        sig={"enterprise":ent}
+        if phase:
+            ent.update(asset_id="NODE-CI-ENT-ASSET-PAR",application_id="NODE-CI-ENT-APP-PAY",
+                measurement={"classification":"MEASURED_SYNTHETIC_LAB","method":"HTTP_MONOTONIC_MEDIAN_5","samples_ms":[value]*5})
+            sig["observation"]={"metric":"latency_ms","phase":phase,"value":value}
+        return {**e,"signal":sig}
+    original=[row("A","baseline","2026-01-01T10:00:00Z",10),row("B","incident","2026-01-01T10:00:02Z",120),
+        row("C",None,"2026-01-01T10:00:02Z",None),row("D",None,"2026-01-01T10:00:02Z",None)]
+    app=[row("E","incident","2026-01-01T10:00:03Z",121)]
+    data={}
+    for rid,key,rows,resource in ((A,"a",original,"NODE-CI-ROOT"),(B,"b",app,"NODE-CI-ENT-APP-PAY")):
+        refs=[{k:x[k] for k in ("evidence_id","payload_hash")} for x in rows]
+        data[rid]=({"production_authorized":False,"run":{"run_id":rid,"incident_id":"INC-CI-INGEST-"+key*32,"mode":"DEMO","status":"CREATED"}},
+          {"classification":"SYNTHETIC_LAB_CONTEXT","run_id":rid,"root":resource,"production_authorized":False,"policy":"DENY",
+           "verified_signals":rows,"evidence":refs})
+    target={"run_id":A,"incident_id":"INC-CI-INGEST-"+"a"*32,"mode":"DEMO","evidence":data[A][1]["evidence"],
+        "lab_action":{"action":"RESET_LAB_HTTP_DELAY","resource":"NODE-CI-ROOT","target_id":"f"*32}}
+    return data,target
+class DispatchTest(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup)
+        self.db=Path(tmp.name)/"db"
+        self.data,self.target=fixture()
+        self.d=Dispatch(self)
+    def connect(self):return sqlite3.connect(self.db)
+    def claim(self):return self.d.claim(self.data.__getitem__,A,B,self.target)
+    def review(self,record,state):
+        t=record["trigger"]
+        p={"run_id":A,"incident_id":t["incident_id"],"review_id":"AI-"+"a"*32,"state":state,
+            "target_context_sha256":t["context_sha256"],"lab_action":t["target"],"observed_evidence":t["evidence"]}
+        return {"classification":"SYNTHETIC_LAB_PRE_ACTION_AI_REVIEW","action_authorized":False,
+            "production_authorized":False,"operational_decision":"DENY","review_id":p["review_id"],"plan":p,"plan_sha256":digest(p)}
+    def test_persistent_claim_no_duplicate(self):
+        r=self.claim()
+        self.assertEqual(Dispatch(self).read(A),r)
+        with self.assertRaises(sqlite3.IntegrityError):self.claim()
+    def test_reject_nominal_or_foreign(self):
+        self.data[B][1]["verified_signals"][0]["signal"]["observation"]["value"]=10
+        with self.assertRaises(ValueError):self.claim()
+    def test_escalation_terminal(self):
+        r=self.claim();self.d.reviewed(A,self.review(r,"ESCALATE"))
+        self.assertEqual(Dispatch(self).read(A)["state"],"ESCALATED")
+        with self.assertRaises(ValueError):self.d.submitting(A)
+    def test_submission_one_shot(self):
+        r=self.claim();self.d.reviewed(A,self.review(r,"PROPOSED"))
+        self.d.submitting(A)
+        with self.assertRaises(ValueError):Dispatch(self).submitting(A)
+    def test_tamper(self):
+        self.claim()
+        with self.connect() as db:db.execute("UPDATE autonomous_dispatch SET payload_hash=?",("0"*64,))
+        with self.assertRaises(ValueError):self.d.read(A)
+    def test_progress_read_only_and_exact_scope(self):
+        from autonomous_dispatch import progress_for_run
+        self.assertEqual(progress_for_run(self,A)["state"],"NO_LOCAL_DISPATCH")
+        with self.connect() as db:
+            self.assertIsNone(db.execute("SELECT name FROM sqlite_master WHERE name='autonomous_dispatch'").fetchone())
+        record=self.claim()
+        r=progress_for_run(self,A)
+        self.assertEqual(r["journal"],record)
+        self.assertEqual(r["journal_sha256"],digest(record))
+        self.assertIsNone(r["learn"])
+        self.assertEqual(progress_for_run(self,B)["state"],"NO_LOCAL_DISPATCH")
+        self.d.reviewed(A,self.review(record,"ESCALATE"))
+        self.assertEqual(progress_for_run(self,A)["state"],"ESCALATED")
+    def test_progress_corruption_fails_closed(self):
+        from autonomous_dispatch import progress_for_run
+        self.claim()
+        with self.connect() as db:db.execute("UPDATE autonomous_dispatch SET payload_hash=?",("0"*64,))
+        with self.assertRaises(ValueError):progress_for_run(self,A)
+    def test_http_progress_and_memory_routes(self):
+        import json,threading
+        from urllib.request import urlopen
+        from unittest.mock import patch
+        from http_demo import server
+        record=self.claim()
+        core={"run":{"run_id":A,"mode":"DEMO"},"production_authorized":False}
+        with server(core_config=(18110,"a"*64,A),enterprise_clock=self) as http,patch("http_demo.read_run",return_value=core):
+            thread=threading.Thread(target=http.serve_forever,daemon=True)
+            thread.start()
+            try:
+                origin="http://127.0.0.1:%d"%http.server_port
+                with urlopen(origin+"/api/v1/autonomous-progress?run_id="+A,timeout=5) as response:
+                    data=json.load(response)
+                self.assertEqual(data["journal"],record)
+                with urlopen(origin+"/api/v1/resolution-memory?run_id="+A,timeout=5) as response:
+                    self.assertEqual(json.load(response)["state"],"NO_LOCAL_REFERENCE")
+            finally:
+                http.shutdown();thread.join(5)
+if __name__=="__main__":unittest.main()

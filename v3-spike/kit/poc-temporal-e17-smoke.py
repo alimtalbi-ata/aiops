@@ -7,6 +7,7 @@ read through the existing lab adapters. CI supplies the synthetic approval.
 A lost activity result is a failed/unknown run, never an automatic retry.
 """
 import asyncio
+import http.client
 from datetime import timedelta
 import json
 import os
@@ -65,7 +66,26 @@ async def history_receipt(client,rid):
     return result,len(history.events)
 
 
-async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,gate_root=None,guarded=None,post_action_disturbance=False):
+async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,gate_root=None,guarded=None,post_action_disturbance=False,operator_post=None,operator_browser=False,application_probe=False,autonomous_submit=None):
+    if autonomous_submit is not None and (not callable(autonomous_submit) or not application_probe
+            or operator_browser or operator_post is not None or product_submit is not None or guarded is not None
+            or gate_root not in (Path('/audit/autonomous'),Path('/audit/autonomous-2')) or os.getuid()!=1000
+            or os.environ.get('GITHUB_ACTIONS')!='true' or os.environ.get('AIOPS_LAB_AUTONOMY_PROFILE')!='E17_DISPOSABLE_LAB_V1'
+            or root!=Path('/tmp/aiops-v3-e17-target-ci') or temporal!='temporal:7233'
+            or (core,twin,evidence,policy)!=(18110,18111,18112,18113)):
+        raise ValueError('dedicated autonomous campaign required')
+    if type(application_probe) is not bool or (application_probe and not operator_browser and autonomous_submit is None):
+        raise ValueError('application probe requires linked browser campaign')
+    if type(operator_browser) is not bool or (operator_browser and operator_post is None):
+        raise ValueError('explicit linked browser campaign required')
+    # Opt-in only for the existing disposable product campaign. No generic route.
+    if operator_post is not None and (not callable(operator_post) or product_submit is None
+            or guarded is not None or gate_root is None or os.getuid()!=1000
+            or os.environ.get("GITHUB_ACTIONS")!="true"
+            or root!=Path("/tmp/aiops-v3-e17-target-ci") or temporal!="temporal:7233"
+            or (core,twin,evidence,policy)!=(18110,18111,18112,18113)
+            or gate_root not in (Path("/audit/linked-campaign/episode-0"),Path("/audit/linked-campaign/episode-1"))):
+        raise ValueError("disposable linked product campaign required")
     # Separate negative experiment only; never use it to qualify collector rearm.
     if type(post_action_disturbance) is not bool:
         raise ValueError("invalid test mode")
@@ -118,15 +138,42 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
     with fixture["LabRecoveryTarget"]() as target:
         thread=threading.Thread(target=target.serve_forever,daemon=True)
         thread.start()
+        operator_http=None
+        operator_thread=None
+        live_browser=None
         try:
-            baseline=metric("baseline",measure(target))
-            await asyncio.sleep(1.1)
-            target.inject_fault()
-            fault=event("fault","Controlled lab response delay applied")
-            incident=metric("incident",measure(target))
-            assert len(target.records)==10
+            detection=None
+            if autonomous_submit is not None:
+                from continuous_collector import sample,PERIOD
+                from periodic_incident_detector import Detector
+                detector=Detector()
+                for _ in range(2):
+                    assert detector.observe(await asyncio.to_thread(sample,target.server_port)) is None
+                    await asyncio.sleep(PERIOD)
+                assert detector.state=="ARMED"
+                # Fault injection is a fixture operation, not a detector decision.
+                target.inject_fault()
+                fault=event("fault","Controlled lab response delay applied")
+                for _ in range(8):
+                    detection=detector.observe(await asyncio.to_thread(sample,target.server_port))
+                    if detection is not None:break
+                    await asyncio.sleep(PERIOD)
+                assert detection is not None and detector.state=="DETECTED"
+                baseline=metric("baseline",detection["baseline"]["samples"])
+                baseline["enterprise"]["occurred_at"]=detection["baseline"]["at"]
+                incident=metric("incident",detection["incident"]["samples"])
+                incident["enterprise"]["occurred_at"]=detection["incident"]["at"]
+                measured_requests=5*len(detection["windows"])
+            else:
+                baseline=metric("baseline",measure(target))
+                await asyncio.sleep(1.1)
+                target.inject_fault()
+                fault=event("fault","Controlled lab response delay applied")
+                incident=metric("incident",measure(target))
+                measured_requests=10
+            assert len(target.records)==measured_requests
             assert all(record["status"]==200 for record in target.records)
-            observed_log=event("http-log","Lab HTTP log: ten requests completed with status 200",kind="log")
+            observed_log=event("http-log","Lab HTTP log: "+str(measured_requests)+" requests completed with status 200",kind="log")
             rows=[baseline,fault,incident,observed_log]
             if guarded is None:
                 run,refs=publish(rows)
@@ -169,12 +216,170 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                 from core_ingest import record_ingestion_policy
                 policy_record = {"ingestion_policy_audit":
                     record_ingestion_policy(core,token,run,refs,context["evidence"])}
+            probe_report={}
+            if application_probe:
+                from e17_application_probe import capture_payment, APPLICATION
+                from enterprise_context import Graph
+                from enterprise_historical_correlation import historical_preview
+                from historical_analyst_critic import assess
+                from lab_context import get
+                probe=capture_payment(target,rows,measure,now)
+                assert len(target.records)==measured_requests+5 and probe["observation"]["value"]>2*baseline["observation"]["value"]
+                app_run,app_refs=publish([probe])
+                app_id=app_run["run_id"]
+                assert app_id!=rid and app_run["incident_id"]!=inc and len(app_refs)==1
+                history=historical_preview([rid,app_id],240,Graph(get(twin,"/api/twin/graph")),read_context)
+                hypotheses=assess(history)["analyst"]["hypotheses"]
+                assert len(hypotheses)==1 and hypotheses[0]["temporal_order"]=="DEPENDENCY_OBSERVED_FIRST"
+                assert hypotheses[0]["candidate"]["dependency_resource"]==resource
+                assert hypotheses[0]["candidate"]["dependent_resource"]==APPLICATION
+                assert history["verified_evidence_count"]==len(refs)+len(app_refs) and not history["undated"]
+                probe_report={"application_probe":{"classification":"MEASURED_PAYMENT_FRONTEND_PRE_ACTION",
+                    "service_run_id":rid,"run_id":app_id,"incident_id":app_run["incident_id"],
+                    "evidence":app_refs,"measurement":probe["enterprise"]["measurement"],
+                    "median_ms":probe["observation"]["value"],"correlation_sha256":digest(history),
+                    "candidate_id":hypotheses[0]["hypothesis_id"],"causality_established":False,
+                    "production_authorized":False,"ai_invoked":False}}
             action_scope=target.bind(gate,inc,rid,refs,read_context=read_context,policy_port=policy)
+            if application_probe:
+                from ai_invocation_ledger import InvocationLedger
+                from incident_preaction_review import review_before_action
+                from model_attestation import SPECS, attest
+                from dual_model_advisory import config
+                ports=(18114,18115)
+                models=[attest(port,*spec) for port,spec in zip(ports,SPECS)]
+                providers=[config({"endpoint":"http://127.0.0.1:%d/v1/chat/completions"%port,"model":spec[0]})
+                           for port,spec in zip(ports,SPECS)]
+                ledger=InvocationLedger(isolated)
+                def fresh_history():
+                    return historical_preview([rid,app_id],240,Graph(get(twin,"/api/twin/graph")),read_context)
+                def fresh_target():
+                    return {"run_id":rid,"incident_id":inc,"mode":"DEMO",
+                            "evidence":target._check_context(read_context,gate,inc,rid,refs),
+                            "lab_action":dict(action_scope)}
+                if autonomous_submit is not None:
+                    from autonomous_dispatch import Dispatch
+                    dispatch=Dispatch(ledger.clock)
+                    dispatch.claim(read_context,rid,app_id,fresh_target())
+                proof=await asyncio.to_thread(review_before_action,ledger,fresh_history,fresh_target,*providers)
+                if autonomous_submit is not None:
+                    dispatch.reviewed(rid,proof)
+                assert proof["correlation_sha256"]==probe_report["application_probe"]["correlation_sha256"]
+                assert proof["invocations"] and proof["invocations"][0]["status"]=="VALIDATED"
+                assert all(x["status"]=="VALIDATED" for x in proof["invocations"])
+                assert proof["plan"]["state"] in ("PROPOSED","ESCALATE")
+                assert proof["action_authorized"] is False
+                probe_report["application_probe"].update(ai_invoked=True,model_metadata=models,pre_action_review=proof,
+                    manual_hitl_test_independent_of_ai=True)
+            if autonomous_submit is not None:
+                from incident_preaction_review import revalidate_for_policy,readback
+                from worker.v3_autonomous_contract import validate_result,FIELDS
+                if proof["plan"]["state"]!="PROPOSED":
+                    return {"classification":"V3_E17_AUTONOMOUS_CAMPAIGN","result":"ESCALATED",
+                            "review":proof,"worker_submissions":0,"production_authorized":False}
+                def load_verified(review_id):
+                    if review_id!=proof["review_id"]:raise ValueError("foreign review")
+                    return revalidate_for_policy(ledger,review_id,fresh_history,fresh_target)
+                dispatch.submitting(rid)
+                receipt,events=await autonomous_submit(client,target,rid,proof,load_verified)
+                validate_result(receipt,{"run_id":rid,"incident_id":inc,"mode":"DEMO",
+                    "scenario_id":"CI-INGEST","status":"CREATED"},{k:receipt[k] for k in FIELDS})
+                assert receipt==target.read_action_result(receipt["receipt_id"])
+                receipt_hash=digest(receipt)
+                await asyncio.sleep(1.1)
+                action=event("action","Temporal lab action receipt "+receipt_hash+"; original run "+rid)
+                await asyncio.sleep(1.1)
+                recovery=metric("recovery",measure(target))
+                assert len(target.records)==measured_requests+10
+                comparison,comparison_refs=publish(rows+[action,recovery])
+                def receipt_reader(receipt_id):
+                    if receipt_id!=receipt["receipt_id"]:raise ValueError("foreign receipt")
+                    return receipt
+                result=verify_recovery(read_context=read_context,read_action_receipt=receipt_reader,
+                    original_run_id=rid,comparison_run_id=comparison["run_id"],
+                    scope=[resource,asset,application],original_refs=refs,comparison_refs=comparison_refs,
+                    action_receipt_id=receipt["receipt_id"],action_receipt_sha256=receipt_hash,autonomous=True)
+                dispatch_record=dispatch.verified(rid,receipt,result)
+                assert dispatch.read(rid)==dispatch_record
+                assert result["status"]=="RECOVERED"
+                from contextlib import closing
+                with closing(gate.clock.connect()) as db:
+                    assert db.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='hitl_decision_receipts'").fetchone()[0]==0
+                return {"classification":"V3_E17_AUTONOMOUS_CAMPAIGN","result":"PASS",
+                    "activity_executor":"V3_PRODUCT_WORKER","worker_submissions":1,"hitl_receipts":0,
+                    "workflow_id":rid,"history_events":events,"action_receipt":receipt,
+                    "action_receipt_sha256":receipt_hash,"verification":result,
+                    "review":proof,"review_readback":readback(InvocationLedger(isolated),proof),
+                    "dispatch":dispatch_record,"detection":detection,"http_requests":len(target.records),
+                    "application_probe":probe_report["application_probe"],"production_authorized":False,
+                    "operational_decision":"DENY","core_business_stages_qualified":False}
+            scoped=None
+            if operator_post is not None:
+                from e17_scoped_submission import ScopedSubmission
+                from e17_submission_journal import SubmissionJournal
+                from policy_demo import simulation_decision
+                def lookup(selected):
+                    if selected!=rid:
+                        raise ValueError("foreign episode")
+                    fresh=target._check_context(read_context,gate,inc,rid,refs)
+                    return {"run_id":rid,"incident_id":inc,"mode":"DEMO",
+                            "evidence":fresh,"lab_action":dict(action_scope)}
+                scoped=ScopedSubmission(gate,SubmissionJournal(gate.clock),lookup,
+                                        lambda count:simulation_decision(policy,count),operator_post)
+                from http_demo import server as gamma_server
+                operator_http=gamma_server(enterprise_clock=gate.clock,e17_operator=scoped,
+                    core_config=(core,token,rid),context_config=(twin,evidence,resource,inc),policy_port=policy)
+                    # No credentials are passed to Chromium; only the loopback GAMMA UI.
+                operator_thread=threading.Thread(target=operator_http.serve_forever,daemon=True)
+                operator_thread.start()
+                class OperatorClient:
+                    def command(self,action,data):
+                        port=operator_http.server_port
+                        if port in (7770,7777,7790):
+                            raise ValueError('protected port')
+                        conn=http.client.HTTPConnection('127.0.0.1',port,timeout=30)
+                        try:
+                            conn.request('POST','/api/v1/e17/operator/'+action,json.dumps(data),
+                                         {'Origin':'http://127.0.0.1:%d'%port,'Content-Type':'application/json'})
+                            response=conn.getresponse()
+                            raw=response.read(65537)
+                            if response.status!=200 or len(raw)>65536:
+                                raise ValueError('operator command not confirmed')
+                            result=json.loads(raw)
+                            if (result.get('run_id')!=rid or result.get('production_authorized') is not False
+                                    or result.get('operational_decision')!='DENY'):
+                                raise ValueError('operator response mismatch')
+                            return result
+                        finally:
+                            conn.close()
+                    def request(self,run):
+                        return self.command('request',{'run_id':run})
+                    def decide(self,run,key,approved):
+                        return self.command('decide',{'run_id':run,'request_id':key,'approved':approved})
+                    def submit(self,run,approval):
+                        return self.command('submit',{'run_id':run,**approval})
+                operator=OperatorClient()
+                if operator_browser:
+                    from e17_live_operator_browser import LiveOperatorBrowser
+                    live_browser=LiveOperatorBrowser('http://127.0.0.1:%d'%operator_http.server_port,
+                        rid,inc,gate_root/'browser-evidence',os.environ['E28_SOURCE_SHA'],refs)
             for approved in (False,True):
-                key=gate.request(inc,rid,refs,lab_action=action_scope)["request_id"]
-                decision=gate.decide(key,inc,rid,refs,approved,lab_action=action_scope)
+                if scoped is None:
+                    key=gate.request(inc,rid,refs,lab_action=action_scope)["request_id"]
+                    decision=gate.decide(key,inc,rid,refs,approved,lab_action=action_scope)
+                    replay=gate.decide(key,inc,rid,refs,True,lab_action=action_scope)
+                elif approved:
+                    positive=live_browser if live_browser is not None else operator
+                    key=positive.request(rid)["request_id"]
+                    decision=positive.decide(rid,key,True)
+                    replay=operator.decide(rid,key,True)
+                else:
+                    # Retain the denied receipt for the existing negative target probe.
+                    key=scoped.request(rid)["request_id"]
+                    decision=scoped.decide(rid,key,False)
+                    replay=scoped.decide(rid,key,True)
                 assert decision["decision"]==("SIMULATE_ONLY" if approved else "DENY")
-                assert gate.decide(key,inc,rid,refs,True,lab_action=action_scope)["decision"]=="DENY"
+                assert replay["decision"]=="DENY"
                 if not approved:
                     try:
                         target.simulate(decision["receipt_id"],decision["receipt_sha256"],workflow_id=rid)
@@ -199,7 +404,10 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
 
             await asyncio.sleep(1.1)
             if product_submit is not None:
-                receipt=await product_submit(client,target,rid,approval)
+                if scoped is None:
+                    receipt=await product_submit(client,target,rid,approval)
+                else:
+                    receipt=await product_submit(client,target,rid,approval,scoped=live_browser if live_browser is not None else operator)
             else:
                 queue="aiops-v3-e17-lab-"+identity
                 async with Worker(client,task_queue=queue,workflows=[E17LabRecoveryWorkflow],
@@ -233,7 +441,7 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                     target.delay=fixture["CONFIGS"][0][-1]
                 assert target.read_action_result(persisted["receipt_id"])==persisted
             recovery=metric("recovery",measure(target))
-            assert len(target.records)==15
+            assert len(target.records)==(20 if application_probe else 15)
             comparison,comparison_refs=publish(rows+[action,recovery])
             def read_receipt(receipt_id):
                 if receipt_id!=persisted["receipt_id"]:
@@ -246,6 +454,7 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                     action_receipt_sha256=receipt_hash)
             assert result["status"]==("NOT_RECOVERED" if post_action_disturbance else "RECOVERED")
             assert result["measurements"]["within_baseline_tolerance"] is (not post_action_disturbance)
+            browser_result = live_browser.verify(result,persisted,receipt_hash) if live_browser is not None else {}
             collector_result = {}
             if guarded is not None:
                 from collector_archived_rearm import worker_action, rearm_lab_measurement
@@ -268,16 +477,24 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
             return {"classification":"V3_TEMPORAL_E17_LAB_RUNTIME","result":"PASS",
                     "workflow_id":rid,"history_events":events,"activities_completed":1,
                     "action_receipt":persisted,"action_receipt_sha256":receipt_hash,
-                    "verification":result,"http_requests":15,
+                    "verification":result,"http_requests":len(target.records),
                     "core_business_stages_qualified":False,"production_authorized":False,
-                    **collector_result, **policy_record,
+                    **collector_result, **policy_record, **browser_result, **probe_report,
                     **({"test_scenario":"POST_ACTION_INDEPENDENT_LAB_DELAY",
                         "post_action_disturbance":True,"activity_executor":("V3_PRODUCT_WORKER" if product_submit is not None else "DEDICATED_CI_SDK_WORKER")}
                        if post_action_disturbance else {}),
                     **({"activity_executor":"V3_PRODUCT_WORKER"} if product_submit is not None else {})}
         finally:
-            target.shutdown()
-            thread.join(5)
+            try:
+                if live_browser is not None:live_browser.close()
+            finally:
+                if operator_http is not None:
+                    if operator_thread is not None and operator_thread.is_alive():
+                        operator_http.shutdown()
+                        operator_thread.join(5)
+                    operator_http.server_close()
+                target.shutdown()
+                thread.join(5)
 
 
 async def readback(temporal,report):

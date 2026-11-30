@@ -1,7 +1,7 @@
 name: V3 isolated E17 target OCI BOM
 on:
   pull_request:
-    branches: [v3-spike/central-integration, v3-spike/po-e17-product-pg-restore-20261127, v3-spike/prep-l4-measured-observations-20261128]
+    branches: [v3-spike/central-integration, v3-spike/po-e17-product-pg-restore-20261127, v3-spike/prep-l4-measured-observations-20261128, v3-spike/qa-multidomain-release-book-20261130]
     paths:
       - 'v3-spike/kit/release-lab/distribution_manifest.py'
       - 'v3-spike/kit/release-lab/test_distribution_manifest.py'
@@ -38,6 +38,7 @@ permissions:
   contents: read
 jobs:
   target-bom:
+    if: github.event_name != 'pull_request' || github.event.pull_request.base.ref != 'v3-spike/qa-multidomain-release-book-20261130' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'v3-spike/po-twin-index-20261130')
     outputs:
       bom_sha256: ${{ steps.transport_identity.outputs.bom_sha256 }}
       archive_sha256: ${{ steps.transport_identity.outputs.archive_sha256 }}
@@ -150,7 +151,7 @@ jobs:
           python3 v3-spike/kit/poc-image-bom.py create-e17-target "$V3_ROOT/target-bom" "$GITHUB_SHA"
           python3 v3-spike/kit/poc-image-bom.py extend-e17 "$V3_ROOT/bom" "$V3_ROOT/target-bom" "$V3_ROOT/e17-bom" "$GITHUB_SHA"
           target=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["images"]["e17-target"]["reference"])' "$V3_ROOT/e17-bom/image-bom.json")
-          docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint python "$target" -I -B -c 'import os,sys,ast,pathlib,json,hashlib,importlib; assert os.getuid()==1000; p=pathlib.Path("/lab"); expected={k:v for k,v in json.load(sys.stdin)["files"].items() if k.endswith(".py")}; files={str(f.relative_to(p)):f for f in p.rglob("*.py")}; assert len(expected)==45 and set(files)==set(expected); assert all(not f.is_symlink() and hashlib.sha256(f.read_bytes()).hexdigest()==expected[k] for k,f in files.items()); [ast.parse(f.read_bytes()) for f in files.values()]; sys.path.insert(0,str(p/"vertical")); modules=[importlib.import_module(f.stem) for f in files.values() if f.parent==p/"vertical"]; assert len(modules)==41 and all(pathlib.Path(m.__file__).resolve()==p/"vertical"/(m.__name__+".py") for m in modules); import temporalio; print("E17_TARGET_IMAGE_MANIFEST_AND_IMPORTS_PASS")' < "$V3_ROOT/e17-context-report.json"
+          docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint python "$target" -I -B -c 'import os,sys,ast,pathlib,json,hashlib,importlib; assert os.getuid()==1000; p=pathlib.Path("/lab"); expected={k:v for k,v in json.load(sys.stdin)["files"].items() if k.endswith(".py")}; files={str(f.relative_to(p)):f for f in p.rglob("*.py")}; assert len(expected)==82 and set(files)==set(expected); assert all(not f.is_symlink() and hashlib.sha256(f.read_bytes()).hexdigest()==expected[k] for k,f in files.items()); [ast.parse(f.read_bytes()) for f in files.values()]; sys.path.insert(0,str(p/"vertical")); modules=[importlib.import_module(f.stem) for f in files.values() if f.parent==p/"vertical"]; assert len(modules)==78 and all(pathlib.Path(m.__file__).resolve()==p/"vertical"/(m.__name__+".py") for m in modules); import temporalio; print("E17_TARGET_IMAGE_MANIFEST_AND_IMPORTS_PASS")' < "$V3_ROOT/e17-context-report.json"
       - name: Prepare isolated Chromium from integrated checkout
         run: |
           set -euo pipefail

@@ -10,9 +10,12 @@ ROOT = "NODE-CI-ROOT"
 CHILD = "NODE-CI-CHILD"
 LYON = P+"ASSET-LYO"
 CAPTURE_ROOTS = frozenset((ROOT,LYON))
-TECH_TYPES = {"network","compute","database","storage","identity","endpoint"}
+EXPANDED_TYPES={'container_platform','container','registry','dns','load_balancer','firewall','certificate','cache','message_broker','backup','object_storage','vpn'}
+TECH_TYPES = {"network","compute","database","storage","identity","endpoint"} | EXPANDED_TYPES
 TECH_ROOTS = frozenset(P+x for x in ("NET-PAR","NET-LYO","WAN","LINUX-PAR","WIN-LYO","DB-PAY","DB-CRM","DB-HR","STORAGE-PAR","STORAGE-LYO","IDENTITY","PC-FIN-01","PC-HR-01","PC-SALES-01"))
-ENTERPRISE_ROOTS = CAPTURE_ROOTS | TECH_ROOTS
+EXPANDED_ROOTS=frozenset(P+x for x in ('K8S-PAR','POD-PAY','REGISTRY-PAR','DNS-PAR','LB-PAR','FW-PAR','TLS-PAY','CACHE-PAY','QUEUE-CRM','BACKUP-LYO','OBJECT-LYO','VPN-LYO'))
+APPLICATION_PROBE_ROOTS = frozenset((P+"APP-PAY",))
+ENTERPRISE_ROOTS = CAPTURE_ROOTS | TECH_ROOTS | APPLICATION_PROBE_ROOTS | EXPANDED_ROOTS
 TYPES = {"enterprise","site","infrastructure","asset","application","user_group","user"} | TECH_TYPES
 REL = {
     "contains": {("enterprise","site"),("site","infrastructure"),("infrastructure","asset")} | {("infrastructure",t) for t in TECH_TYPES},
@@ -21,7 +24,7 @@ REL = {
     "uses": {("user_group","application"),("user","application")},
     "member_of": {("user","user_group")},
     "depends": {("service","service")},
-    "requires": {("asset","compute"),("compute","network"),("network","network"),("application","database"),("database","storage"),("application","identity")},
+    "requires": {("asset","compute"),("compute","network"),("network","network"),("application","database"),("database","storage"),("application","identity")} | {("application",t) for t in EXPANDED_TYPES} | {("container","container_platform"),("container","registry"),("load_balancer","dns"),("load_balancer","firewall"),("firewall","network"),("message_broker","compute"),("vpn","network"),("backup","object_storage"),("object_storage","storage")},
     "uses_device": {("user","endpoint")},
 }
 DOCUMENTS = (
@@ -67,7 +70,7 @@ def validate_telemetry(item):
     return dict(item)
 
 def normalize(raw, kind):
-    if not isinstance(raw,dict) or not {"occurred_at","asset_id"} <= set(raw) or set(raw)-{"occurred_at","asset_id","application_id","group_id","user_id","message","measurement","telemetry","scenario"}:
+    if not isinstance(raw,dict) or not {"occurred_at","asset_id"} <= set(raw) or set(raw)-{"occurred_at","asset_id","application_id","group_id","user_id","message","measurement","telemetry","scenario","dns_measurement"}:
         raise ValueError("invalid enterprise signal scope")
     timestamp=raw["occurred_at"]
     if not isinstance(timestamp,str) or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ",timestamp):
@@ -76,8 +79,16 @@ def normalize(raw, kind):
     for k,v in raw.items():
         if k.endswith("_id") and (not isinstance(v,str) or not re.fullmatch(r"NODE-CI-ENT-[A-Z0-9-]{1,80}",v)):
             raise ValueError("invalid enterprise identity")
+    if "dns_measurement" in raw:
+        from dns_measurement import ROOT as DNS_ROOT,validate
+        if kind!="metric" or raw["asset_id"]!=DNS_ROOT or set(raw)-{"occurred_at","asset_id","dns_measurement"}:
+            raise ValueError("DNS measurement scope mismatch")
+        validate(raw["dns_measurement"])
     if "scenario" in raw:
-        from enterprise_scenarios import validate_metadata
+        if raw["scenario"].get("campaign")=="ENTERPRISE_EXPANDED_V2":
+            from enterprise_catalog_v2 import validate_metadata
+        else:
+            from enterprise_scenarios import validate_metadata
         if "measurement" in raw or "telemetry" in raw:
             raise ValueError("scenario is not measured telemetry")
         validate_metadata(raw["scenario"],kind,raw)
@@ -125,14 +136,42 @@ class Graph:
                 raise ValueError("duplicate edge")
             seen.add(key)
             self.edges.append(key)
+        self.edges = tuple(self.edges)
+        self._forward = {}
+        self._reverse = {}
+        for a,b,r in self.edges:
+            self._forward.setdefault((r,a),set()).add(b)
+            self._reverse.setdefault((r,b),set()).add(a)
     def forward(self, ids, rel):
-        return {b for a,b,r in self.edges if a in ids and r==rel}
+        return {b for a in ids for b in self._forward.get((rel,a),())}
     def reverse(self, ids, rel):
-        return {a for a,b,r in self.edges if b in ids and r==rel}
+        return {a for b in ids for a in self._reverse.get((rel,b),())}
     def scope(self, root):
         if root not in ENTERPRISE_ROOTS or root not in self.nodes:
             raise ValueError("unsupported enterprise root")
-        if root in CAPTURE_ROOTS:
+        return self._scope(root)
+
+    def synthetic_exposure(self, root):
+        """Read-only topology exposure; never grants signal or action admission."""
+        if root not in self.nodes or self.nodes[root]["type"] not in TECH_TYPES-{"endpoint"}:
+            raise ValueError("unsupported synthetic exposure root")
+        return {"potential_exposure":{k:sorted(v) for k,v in self._scope(root).items()},
+                "classification":"SYNTHETIC_REFERENCE_ONLY",
+                "observed_outage_established":False,"causality_established":False,
+                "operational_decision":"DENY","production_authorized":False}
+
+    def _scope(self, root):
+        if root in APPLICATION_PROBE_ROOTS:
+            # Only the existing application-to-service dependency, not an
+            # inferred edge or a new execution target.
+            if self.nodes[root]["type"]!="application" or ROOT not in self.forward({root},"depends_on"):
+                raise ValueError("unverified application probe dependency")
+            assets=self.reverse({ROOT},"hosts")
+            if assets!={P+"ASSET-PAR"}:
+                raise ValueError("unverified application probe host")
+            apps={root}
+            tech=set()
+        elif root in CAPTURE_ROOTS:
             assets=self.reverse({root},"hosts") if root==ROOT else {root}
             services=self.forward(assets,"hosts")
             apps=self.reverse(services|assets,"depends_on")
@@ -168,10 +207,26 @@ class Graph:
     def validate_signal(self, root, scope):
         allowed=self.scope(root)
         asset=scope["asset_id"]
+        if root in APPLICATION_PROBE_ROOTS:
+            # Admit only a scoped HTTP measurement, not a modeled incident,
+            # arbitrary application, or user-wide outage assertion.
+            if (scope.get("application_id")!=root or asset!=P+"ASSET-PAR"
+                    or "measurement" not in scope or any(k in scope for k in ("scenario","telemetry","group_id","user_id","message"))):
+                raise ValueError("measured application probe required")
+            normalize(scope,"metric")
         if "scenario" in scope:
-            from enterprise_scenarios import BY_ID, root_of
-            if root!=root_of(BY_ID[scope["scenario"]["scenario_id"]]):
+            if scope["scenario"].get("campaign")=="ENTERPRISE_EXPANDED_V2":
+                from enterprise_catalog_v2 import BY_ID
+                expected_root=P+BY_ID[scope["scenario"]["scenario_id"]][1]
+            else:
+                from enterprise_scenarios import BY_ID, root_of
+                expected_root=root_of(BY_ID[scope["scenario"]["scenario_id"]])
+            if root!=expected_root:
                 raise ValueError("scenario root mismatch")
+        if "dns_measurement" in scope:
+            from dns_measurement import ROOT as DNS_ROOT,validate
+            if root!=DNS_ROOT or asset!=DNS_ROOT or self.nodes[root]["type"]!="dns":raise ValueError("DNS scope mismatch")
+            validate(scope["dns_measurement"])
         if "telemetry" in scope:
             item=validate_telemetry(scope["telemetry"])
             if root!=asset or self.nodes[root]["type"]!=TELEMETRY[item["metric"]][2]:
