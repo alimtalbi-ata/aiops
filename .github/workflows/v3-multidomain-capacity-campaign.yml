@@ -3,14 +3,37 @@ on:
   push:
     branches:
       - v3-spike/po-capacity-campaign-20261130
+      - v3-spike/po-ai-decision-readback-20261130
+      - v3-spike/po-component-verify-20261130
   pull_request:
     branches: [v3-spike/central-integration]
     paths:
       - 'v3-spike/qa/*multidomain_capacity_campaign.py'
       - 'v3-spike/qa/multidomain_capacity_persistence.py'
       - 'v3-spike/qa/multidomain_capacity_ai.py'
+      - 'v3-spike/qa/multidomain_capacity_action_verify.py'
+      - 'v3-spike/qa/capacity_temporal_ci.py'
       - 'v3-spike/vertical/lab_capacity_fixtures.py'
+      - 'v3-spike/vertical/capacity_target_owner.py'
+      - 'v3-spike/vertical/test_capacity_target_owner.py'
       - 'v3-spike/vertical/lab_cpu_fixture.py'
+      - 'v3-spike/vertical/gamma_ai_telemetry.py'
+      - 'v3-spike/vertical/test_gamma_ai_telemetry.py'
+      - 'v3-spike/vertical/http_demo.py'
+      - 'v3-spike/vertical/recovery_verify.py'
+      - 'app/worker/v3_autonomous_contract.py'
+      - 'app/worker/v3_boundary_workflow.py'
+      - 'app/worker/v3_boundary.py'
+      - 'app/worker/v3_capacity_activity.py'
+      - 'app/worker/test_v3_capacity_activity.py'
+      - 'app/worker/test_v3_autonomous_contract.py'
+      - 'app/policy/lab_autonomy.py'
+      - 'app/policy/lab_authority.py'
+      - 'app/policy/main.py'
+      - 'app/policy/test_capacity_authority.py'
+      - 'app/policy/lab_admission_journal.py'
+      - 'app/policy/test_capacity_admission.py'
+      - 'v3-spike/vertical/operator.html'
       - '.github/workflows/v3-multidomain-capacity-campaign.yml'
 permissions:
   contents: read
@@ -37,8 +60,15 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python -m pip install --disable-pip-version-check temporalio==1.17.0
+          PYTHONPATH=app:v3-spike/vertical python -m unittest worker.test_v3_autonomous_contract policy.test_capacity_admission worker.test_v3_capacity_activity policy.test_capacity_authority test_capacity_target_owner -v
+          python -m unittest discover -s v3-spike/vertical -p test_gamma_ai_telemetry.py -v
           python -m unittest discover -s v3-spike/qa -p test_multidomain_capacity_campaign.py -v 2>&1 | tee "$RUNNER_TEMP/capacity-tests.log"
           python v3-spike/qa/multidomain_capacity_campaign.py > "$RUNNER_TEMP/capacity-campaign.json"
+      - name: Install Chromium for actual persisted decision journey
+        run: |
+          python -m pip install --disable-pip-version-check playwright==1.51.0
+          python -m playwright install --with-deps chromium
       - name: Start isolated rootless daemon
         run: |
           set -euo pipefail
@@ -66,29 +96,112 @@ jobs:
           docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
           test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
           mkdir -p "$V3_ROOT/data/postgres"
-          docker compose -f v3-spike/kit/compose.poc-source.yml up --build --wait --wait-timeout 300
-          docker compose -f v3-spike/kit/compose.poc-source.yml exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed.sql
+          install -m 0700 -d "$V3_ROOT/policy-capacity" "$V3_ROOT/capacity-temporal"
+          for role in ISSUER CONSUMER CONTEXT READBACK ACTIVITY; do
+            value=$(python -c 'import secrets; print(secrets.token_hex(32))')
+            echo "::add-mask::$value"
+            printf 'V3_CAPACITY_%s_TOKEN=%s\n' "$role" "$value" >> "$GITHUB_ENV"
+            export "V3_CAPACITY_${role}_TOKEN=$value"
+          done
+          override="$RUNNER_TEMP/capacity-ports.yml"
+          python - "$override" <<'PY'
+          import pathlib,socket,sys
+          bindings={"core":(18110,810),"twin":(18111,811),"evidence":(18112,812),"policy":(18113,813)}
+          low,high=map(int,open("/proc/sys/net/ipv4/ip_local_port_range").read().split())
+          sockets=[]
+          try:
+              for port,_ in bindings.values():
+                  if low<=port<=high:raise ValueError("product port in ephemeral range")
+                  sock=socket.socket()
+                  sockets.append(sock)
+                  sock.bind(("127.0.0.1",port))
+          finally:
+              for sock in sockets:sock.close()
+          pathlib.Path(sys.argv[1]).write_text("services:\n"+"".join(
+              f'  {name}:\n    ports: !override ["127.0.0.1:{port}:{internal}"]\n' for name,(port,internal) in bindings.items() if name!="policy"))
+          PY
+          cat >> "$override" <<'YAML'
+            policy:
+              ports: !override ["127.0.0.1:18113:813"]
+              environment:
+                AIOPS_LAB_AUTONOMY_PROFILE: CAPACITY_DISPOSABLE_LAB_V1
+                V3_CAPACITY_ISSUER_TOKEN: ${V3_CAPACITY_ISSUER_TOKEN:?required}
+                V3_CAPACITY_CONSUMER_TOKEN: ${V3_CAPACITY_CONSUMER_TOKEN:?required}
+                V3_CAPACITY_CONTEXT_TOKEN: ${V3_CAPACITY_CONTEXT_TOKEN:?required}
+                V3_CAPACITY_READBACK_TOKEN: ${V3_CAPACITY_READBACK_TOKEN:?required}
+              volumes:
+                - ${V3_ROOT:?required}/policy-capacity:/var/lib/aiops-lab-policy
+            worker:
+              environment:
+                AIOPS_LAB_AUTONOMY_PROFILE: CAPACITY_DISPOSABLE_LAB_V1
+                AIOPS_V3_CAPACITY_TARGET: http://capacity-target:817
+                V3_CAPACITY_ACTIVITY_TOKEN: ${V3_CAPACITY_ACTIVITY_TOKEN:?required}
+                V3_CAPACITY_READBACK_TOKEN: ${V3_CAPACITY_READBACK_TOKEN:?required}
+          YAML
+          export CAPACITY_COMPOSE_OVERRIDE="$override"
+          echo "CAPACITY_COMPOSE_OVERRIDE=$override" >> "$GITHUB_ENV"
+          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f "$override")
+          (umask 077; "${compose[@]}" config --format json > "$RUNNER_TEMP/capacity-compose.json")
+          python - "$RUNNER_TEMP/capacity-compose.json" <<'PY'
+          import json,sys
+          services=json.load(open(sys.argv[1]))["services"]
+          for name,external,internal in (("core",18110,810),("twin",18111,811),("evidence",18112,812),("policy",18113,813)):
+              ports=services[name]["ports"]
+              assert len(ports)==1 and ports[0]["host_ip"]=="127.0.0.1" and int(ports[0]["published"])==external and ports[0]["target"]==internal
+          PY
+          rm -f "$RUNNER_TEMP/capacity-compose.json"
+          "${compose[@]}" up --build --wait --wait-timeout 300
+          "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed.sql
       - name: Publish component archives via actual GAMMA Core Evidence and read back after restart
         run: |
           set -euo pipefail
           python v3-spike/qa/multidomain_capacity_persistence.py publish "$RUNNER_TEMP/capacity-campaign.json" "$(date -u +%FT%TZ)" > "$RUNNER_TEMP/capacity-persisted.json"
-          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml)
+          PYTHONPATH=app:v3-spike/vertical:v3-spike/qa python v3-spike/qa/multidomain_capacity_action_verify.py publish "$RUNNER_TEMP/capacity-persisted.json" > "$RUNNER_TEMP/capacity-action-verify.json"
+          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f "$CAPACITY_COMPOSE_OVERRIDE")
           # Restart existing containers, retaining their allocated loopback bindings.
           # Recreating rootless containers can race with RootlessKit port release.
           before=$("${compose[@]}" ps -q | sort)
           test "$(printf '%s\n' "$before" | wc -l)" = 5
-          "${compose[@]}" restart --timeout 20
+          "${compose[@]}" stop --timeout 20 core twin evidence policy
+          "${compose[@]}" stop --timeout 20 postgres
           "${compose[@]}" up --no-build --no-recreate --wait --wait-timeout 300
           test "$before" = "$("${compose[@]}" ps -q | sort)"
           python v3-spike/qa/multidomain_capacity_persistence.py readback "$RUNNER_TEMP/capacity-campaign.json" "$RUNNER_TEMP/capacity-persisted.json" > "$RUNNER_TEMP/capacity-readback.json"
           cmp "$RUNNER_TEMP/capacity-persisted.json" "$RUNNER_TEMP/capacity-readback.json"
+          PYTHONPATH=app:v3-spike/vertical:v3-spike/qa python v3-spike/qa/multidomain_capacity_action_verify.py readback "$RUNNER_TEMP/capacity-action-verify.json" > "$RUNNER_TEMP/capacity-action-readback.json"
+          cmp "$RUNNER_TEMP/capacity-action-verify.json" "$RUNNER_TEMP/capacity-action-readback.json"
+      - name: Execute three real Temporal capacity workflows with product Worker and Policy
+        run: |
+          set -euo pipefail
+          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f "$CAPACITY_COMPOSE_OVERRIDE")
+          "${compose[@]}" --profile orchestration up --build --wait --wait-timeout 300 worker
+          image=$("${compose[@]}" images -q worker)
+          test -n "$image"
+          network=$("${compose[@]}" ps -q worker)
+          network=$(docker inspect --format '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{end}}' "$network")
+          test "$network" = aiops-v3-poc_backend
+          docker run --rm --name capacity-target --network "$network" --network-alias capacity-target \
+            --cap-drop ALL --security-opt no-new-privileges \
+            -e GITHUB_ACTIONS -e RUNNER_ENVIRONMENT -e GITHUB_SHA -e V3_ROOT -e V3_LAB_TOKEN \
+            -e AIOPS_INTERNAL_TOKEN="$V3_LAB_TOKEN" -e AIOPS_LAB_AUTONOMY_PROFILE=CAPACITY_DISPOSABLE_LAB_V1 \
+            -e V3_CAPACITY_ISSUER_TOKEN -e V3_CAPACITY_CONSUMER_TOKEN -e V3_CAPACITY_CONTEXT_TOKEN -e V3_CAPACITY_READBACK_TOKEN -e V3_CAPACITY_ACTIVITY_TOKEN \
+            -e PYTHONPATH=/app:/source/app:/source/v3-spike/vertical:/source/v3-spike/qa \
+            -v "$GITHUB_WORKSPACE:/source:ro" -v "$V3_ROOT/capacity-temporal:$V3_ROOT/capacity-temporal" \
+            -v "$RUNNER_TEMP/capacity-persisted.json:/proof/capacity-persisted.json:ro" \
+            "$image" python /source/v3-spike/qa/capacity_temporal_ci.py > "$RUNNER_TEMP/capacity-temporal.json"
+          python - "$RUNNER_TEMP/capacity-temporal.json" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1]))
+          assert r["result"]=="PASS_TEMPORAL_FIXTURE_PLAN" and r["worker"]=="TEMPORAL"
+          assert len(r["cases"])==3 and all(c["verification"]["status"]=="RECOVERED" and c["temporal"]["attempt"]==1 for c in r["cases"])
+          PY
       - name: Capture loopback product service bindings from the shared rootless daemon
         run: |
           set -euo pipefail
           docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
           for pair in core:810 twin:811 evidence:812 policy:813; do
             service="${pair%:*}"
-            binding=$(docker compose -f v3-spike/kit/compose.poc-source.yml port "$service" "${pair#*:}")
+            binding=$(docker compose -f v3-spike/kit/compose.poc-source.yml -f "$CAPACITY_COMPOSE_OVERRIDE" port "$service" "${pair#*:}")
             [[ "$binding" =~ ^127\.0\.0\.1:[0-9]{4,5}$ ]]
             curl --fail --silent --show-error --max-time 5 "http://$binding/health" >/dev/null
             printf 'CAPACITY_PRODUCT_%s_PORT=%s\n' "${service^^}" "${binding##*:}" >> "$GITHUB_ENV"
@@ -102,8 +215,27 @@ jobs:
           timeout 420s docker pull --platform linux/amd64 "$OLLAMA_IMAGE"
           docker image inspect --format '{{json .RepoDigests}}' "$OLLAMA_IMAGE" > "$RUNNER_TEMP/capacity-models/runtime-digests.json"
           python3 -c 'import json,os,sys; assert os.environ["OLLAMA_IMAGE"] in json.load(open(sys.argv[1]))' "$RUNNER_TEMP/capacity-models/runtime-digests.json"
+          # Dedicated CI loopback ports outside Linux's ephemeral allocation range.
+          # RootlessKit can otherwise select a stale ephemeral binding after restart.
+          python - <<'PY'
+          import os,socket
+          low,high=map(int,open("/proc/sys/net/ipv4/ip_local_port_range").read().split())
+          product={int(os.environ["CAPACITY_PRODUCT_"+s+"_PORT"]) for s in ("CORE","TWIN","EVIDENCE","POLICY")}
+          sockets=[]
+          try:
+              for port in (18134,18135):
+                  if low<=port<=high or port in product:
+                      raise ValueError("model port overlaps ephemeral or product allocation")
+                  sock=socket.socket()
+                  sockets.append(sock)
+                  sock.bind(("127.0.0.1",port))
+          finally:
+              for sock in sockets:sock.close()
+          PY
           for role in a c; do
-            docker run -d --name "v3-capacity-ai-$role" --pull never --cap-drop ALL --security-opt no-new-privileges -e OLLAMA_NUM_PARALLEL=1 -e OLLAMA_MAX_LOADED_MODELS=1 -e OLLAMA_CONTEXT_LENGTH=4096 -p 127.0.0.1::11434 "$OLLAMA_IMAGE"
+            if [[ "$role" == a ]]; then port=18134; else port=18135; fi
+            docker run -d --name "v3-capacity-ai-$role" --pull never --cap-drop ALL --security-opt no-new-privileges -e OLLAMA_NUM_PARALLEL=1 -e OLLAMA_MAX_LOADED_MODELS=1 -e OLLAMA_CONTEXT_LENGTH=4096 -p "127.0.0.1:$port:11434" "$OLLAMA_IMAGE"
+            test "$(docker port "v3-capacity-ai-$role" 11434/tcp)" = "127.0.0.1:$port"
             ready=0
             for i in $(seq 1 60); do
               if docker exec "v3-capacity-ai-$role" ollama list >/dev/null 2>&1; then ready=1; break; fi
@@ -114,6 +246,8 @@ jobs:
           timeout 420s docker exec v3-capacity-ai-a ollama pull qwen2.5:0.5b-instruct
           timeout 420s docker exec v3-capacity-ai-c ollama pull qwen2.5:7b-instruct
       - name: Review archived cross-domain evidence with actual pinned models
+        env:
+          CAPACITY_BROWSER_DIR: ${{ runner.temp }}/capacity-browser
         run: |
           set -euo pipefail
           a=$(docker port v3-capacity-ai-a 11434/tcp)
@@ -129,13 +263,19 @@ jobs:
             ${{ runner.temp }}/capacity-campaign.json
             ${{ runner.temp }}/capacity-persisted.json
             ${{ runner.temp }}/capacity-readback.json
+            ${{ runner.temp }}/capacity-action-verify.json
+            ${{ runner.temp }}/capacity-action-readback.json
+            ${{ runner.temp }}/capacity-temporal.json
             ${{ runner.temp }}/capacity-ai.json
+            ${{ runner.temp }}/capacity-browser/*.png
             ${{ runner.temp }}/capacity-models/*.json
       - name: Stop only disposable product services
         if: always()
         run: |
           if [[ -n "${DOCKER_HOST:-}" ]] && docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless; then
-            docker compose -f v3-spike/kit/compose.poc-source.yml down
+            if [[ -n "${CAPACITY_COMPOSE_OVERRIDE:-}" && -f "$CAPACITY_COMPOSE_OVERRIDE" ]]; then
+              docker compose -f v3-spike/kit/compose.poc-source.yml -f "$CAPACITY_COMPOSE_OVERRIDE" --profile orchestration down
+            fi
           fi
       - name: Stop only isolated rootless model containers
         if: always()

@@ -1,6 +1,7 @@
 import unittest
 from copy import deepcopy
-from worker.v3_autonomous_contract import validate_admission,validate_result
+from worker.v3_autonomous_contract import (validate_admission,validate_result,validate_capacity_result,
+    CAPACITY_PROFILE,CAPACITY_RULE,CAPACITY_SCOPES)
 
 A={"admission_id":"LAB-"+"a"*32,"admission_sha256":"b"*64,
    "review_id":"AI-"+"c"*32,"plan_sha256":"d"*64}
@@ -37,4 +38,52 @@ class ContractTest(unittest.TestCase):
         for k,v in (("executed_on_host",True),("production_authorized",True),("operational_decision","ALLOW")):
             r=receipt();r[k]=v
             with self.assertRaises(ValueError):validate_result(r,R,A)
+class CapacityContractTest(unittest.TestCase):
+    def pair(self,kind):
+        import hashlib,json
+        action,resource=CAPACITY_SCOPES[kind]
+        b={**receipt()["binding"],"profile":CAPACITY_PROFILE,"rule":CAPACITY_RULE,
+            "incident_type":kind,"lab_action":{"action":action,"resource":resource,"target_id":"f"*32}}
+        c={"classification":"LAB_POLICY_ADMISSION_CONSUMED","admission_id":A["admission_id"],
+           "admission_sha256":A["admission_sha256"],"binding":b,
+           "consumed_at":receipt()["consumed_at"],"execution_status":"NOT_EXECUTED",
+           "production_authorized":False,"operational_decision":"DENY","executed_on_host":False}
+        r={**receipt(),"binding":deepcopy(b),"classification":"SYNTHETIC_LAB_CAPACITY_ACTION_RECEIPT",
+           "status":"FIXTURE_ACTION_COMPLETED",
+           "policy_readback_sha256":hashlib.sha256(json.dumps(c,sort_keys=True,separators=(",",":")).encode()).hexdigest()}
+        return r,c
+
+    def test_three_distinct_scopes(self):
+        for kind in CAPACITY_SCOPES:
+            with self.subTest(kind=kind):
+                r,c=self.pair(kind)
+                validate_capacity_result(r,R,A,c)
+                with self.assertRaises(ValueError):validate_result(r,R,A)
+
+    def test_wrong_scope_and_authority(self):
+        for kind in CAPACITY_SCOPES:
+            for field,value in (("rule","E17_LAB_RESET_V1"),("profile","LIVE"),
+                ("max_attempts",True),("run_id","RUN-"+"B"*16)):
+                r,c=self.pair(kind)
+                r["binding"][field]=value;c["binding"][field]=value
+                with self.assertRaises(ValueError):validate_capacity_result(r,R,A,c)
+            r,c=self.pair(kind)
+            r["binding"]["lab_action"]["resource"]="NODE-CI-ROOT"
+            with self.assertRaises(ValueError):validate_capacity_result(r,R,A,c)
+            r,c=self.pair(kind)
+            with self.assertRaises(ValueError):validate_capacity_result(r,dict(R,mode="LIVE"),A,c)
+
+    def test_receipt_not_recovery_or_admission(self):
+        for key,value in (("status","RECOVERED"),("production_authorized",True),
+                          ("executed_on_host",True),("policy_readback_sha256","0"*64),
+                          ("completed_at","2026-01-01T10:01:01+00:00")):
+            r,c=self.pair("DISK_CAPACITY")
+            r[key]=value
+            with self.assertRaises(ValueError):validate_capacity_result(r,R,A,c)
+        r,c=self.pair("DISK_CAPACITY")
+        c["execution_status"]="EXECUTED"
+        with self.assertRaises(ValueError):validate_capacity_result(r,R,A,c)
+        r,c=self.pair("DISK_CAPACITY")
+        with self.assertRaises(ValueError):validate_capacity_result(r,R,A,None)
+
 if __name__=="__main__":unittest.main()

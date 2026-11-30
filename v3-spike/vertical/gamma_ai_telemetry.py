@@ -77,3 +77,34 @@ def bounded_metrics(clock,run_ids,profiles=()):
         "review_count":source["review_count"],"invocation_count":source["invocation_count"],
         "metric_kind":"SCOPED_SNAPSHOT_GAUGES","model_execution_attested":False,
         "groups":[groups[k] for k in sorted(groups)],"production_authorized":False,"operational_decision":"DENY"}
+
+
+def decision_snapshot(clock,review_id,run_ids):
+    """Exact-scope read of durable advisory; never creates tables or runs inference."""
+    if (not isinstance(review_id,str) or not re.fullmatch(r"AI-[a-f0-9]{32}",review_id)
+            or not isinstance(run_ids,list) or not 2<=len(run_ids)<=5
+            or any(not isinstance(x,str) or not re.fullmatch(r"RUN-[A-F0-9]{16}",x) for x in run_ids)
+            or len(set(run_ids))!=len(run_ids)):
+        raise ValueError("invalid review scope")
+    ids=sorted(run_ids)
+    with closing(sqlite3.connect(clock.path.as_uri()+"?mode=ro",uri=True,timeout=10)) as db:
+        db.execute("PRAGMA query_only=ON")
+        db.execute("BEGIN")
+        tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('ai_invocation_reviews','ai_decision_handoffs')")}
+        if tables!={"ai_invocation_reviews","ai_decision_handoffs"}:
+            raise ValueError("decision unavailable")
+        row=db.execute("SELECT r.payload,r.payload_hash,d.payload,d.payload_hash FROM ai_invocation_reviews r JOIN ai_decision_handoffs d ON d.review_id=r.review_id WHERE r.review_id=?",(review_id,)).fetchone()
+    if row is None:raise ValueError("decision unavailable")
+    record,decision=json.loads(row[0]),json.loads(row[2])
+    validate_record(record)
+    if (digest(record)!=row[1] or digest(decision)!=row[3] or record["review_id"]!=review_id
+            or record["run_ids"]!=ids or decision.get("classification")!="SYNTHETIC_AI_DECISION_HANDOFF"
+            or decision.get("review_id")!=review_id or decision.get("receipt_sha256")!=row[1]
+            or decision.get("run_ids")!=ids or decision.get("context_sha256")!=record["context_sha256"]
+            or decision.get("state")!=record["state"] or decision.get("action_authorized") is not False
+            or decision.get("production_authorized") is not False or decision.get("operational_decision")!="DENY"):
+        raise ValueError("unverified decision or scope")
+    return {"classification":"SYNTHETIC_GAMMA_AI_DECISION_READBACK","review_id":review_id,
+            "run_ids":ids,"decision":decision,"decision_sha256":row[3],
+            "receipt_sha256":row[1],"inference_performed":False,"tenant_acl_qualified":False,
+            "action_authorized":False,"production_authorized":False,"operational_decision":"DENY"}

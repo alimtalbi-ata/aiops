@@ -1,0 +1,133 @@
+"""Actual local fixture actions + real Core/Evidence post-action verification.
+
+Plan and model hashes are explicitly contract fixtures. No Temporal submission,
+real AI admission, tenant ACL, Learn, or production qualification is claimed.
+"""
+import json,os,sqlite3,sys,uuid
+from pathlib import Path
+from datetime import datetime,timezone
+from copy import deepcopy
+from enterprise_context import digest
+from core_ingest import create_and_persist
+from lab_context import dynamic_context
+from evidence_retrieval import index_references
+from lab_capacity_fixtures import CapacityFixture
+from recovery_verify import verify_capacity_action
+from policy.lab_admission_journal import CapacityAdmissionJournal
+from policy.lab_autonomy import CAPACITY_SCOPES
+from policy.test_capacity_admission import input_for,rehash
+from multidomain_capacity_persistence import port
+
+def main(mode,report_path,*,orchestrated=False):
+    assert os.environ["GITHUB_ACTIONS"]=="true" and os.environ["RUNNER_ENVIRONMENT"]=="github-hosted"
+    root=Path(os.environ["V3_ROOT"]);assert str(root)=="/tmp/aiops-v3-ci"
+    if orchestrated:
+        from capacity_temporal_ci import run_action,policy_readback
+        root=root/"capacity-temporal"
+        assert root.is_dir()
+    token=os.environ["V3_LAB_TOKEN"]
+    cp,tp,ep=(18110,18111,18112) if orchestrated else (port("core",810),port("twin",811),port("evidence",812))
+    def load(rid):
+        from bounded_http_transport import get_json
+        # The NOC projection intentionally omits scenario_id. Read the actual
+        # internal Core run, then cross-check all projected identity fields.
+        before=get_json(cp,token,"/api/runs/"+rid)["run"]
+        core,ctx=dynamic_context(cp,token,rid,tp,ep,"NODE-CI-ROOT",include_signals=True,multiasset=True)
+        after=get_json(cp,token,"/api/runs/"+rid)["run"]
+        if (before!=after or before["run_id"]!=rid or before["scenario_id"]!="CI-INGEST"
+            or before["mode"]!="DEMO" or before["status"]!="CREATED"
+            or any(before[k]!=value for k,value in core["run"].items())):
+            raise ValueError("Core canonical and NOC projections differ")
+        return {**core,"run":before},ctx
+    dbpath=root/"capacity-action-admissions.sqlite3"
+    journal=lambda loader:CapacityAdmissionJournal(lambda:sqlite3.connect(dbpath),loader,lambda:True)
+    def read_policy(admission_id):
+        if orchestrated:return policy_readback(admission_id)
+        saved=journal(lambda _:None).read(admission_id)
+        r=saved["record"]
+        if saved["consumed_at"] is None:raise ValueError("not consumed")
+        return {"classification":"LAB_POLICY_ADMISSION_CONSUMED","admission_id":admission_id,
+                "admission_sha256":saved["admission_sha256"],"binding":r["binding"],"consumed_at":saved["consumed_at"],
+                "execution_status":"NOT_EXECUTED","production_authorized":False,"operational_decision":"DENY","executed_on_host":False}
+    def observation(target,phase,receipt_hash=None):
+        data={"p":phase,"t":target.target_id,"m":target.probe(),"at":datetime.now(timezone.utc).isoformat()}
+        if receipt_hash is not None:data["a"]=receipt_hash
+        return data
+    def publish(kind,observations):
+        resource=CAPACITY_SCOPES[kind][1]
+        rows=[]
+        for data in observations:
+            message=json.dumps(data,sort_keys=True,separators=(",",":"))
+            assert len(message)<=256
+            rows.append({"id":"cap-live-"+data["t"]+"-"+data["p"],"kind":"event","source":"lab-capacity-live-probe",
+                "resource":resource,"tenant":"synthetic-demo","synthetic":True,"severity":"critical" if data["p"]=="fault" else "warning",
+                "enterprise":{"asset_id":resource,"occurred_at":datetime.fromisoformat(data["at"]).strftime("%Y-%m-%dT%H:%M:%SZ"),"message":message}})
+        return create_and_persist(rows,cp,token,ep)
+    def verify(case):
+        def read_receipt(ident):
+            saved=json.loads((root/(ident+".json")).read_text())
+            if saved["receipt_id"]!=ident:raise ValueError("wrong local receipt")
+            return saved
+        return verify_capacity_action(read_context=load,read_receipt=read_receipt,read_policy=read_policy,
+                    original_run_id=case["original_run_id"],comparison_run_id=case["comparison_run_id"],
+                    receipt_id=case["receipt_id"],receipt_sha256=case["receipt_sha256"])
+    if mode=="readback":
+        report=json.loads(Path(report_path).read_text())
+        assert report["source_sha"]==os.environ["GITHUB_SHA"]
+        for case in report["cases"]:assert verify(case)==case["verification"]
+        return report
+    assert mode=="publish"
+    archive=json.loads(Path(report_path).read_text())
+    assert archive["source_sha"]==os.environ["GITHUB_SHA"]
+    cases=[]
+    for kind in CAPACITY_SCOPES:
+        with CapacityFixture(kind,orchestrated=orchestrated) as target:
+            baseline=observation(target,"baseline")
+            target.inject()
+            fault=observation(target,"fault")
+            pre=publish(kind,[baseline,fault])
+            run=pre["core"]["run"];rid=run["run_id"];iid=run["incident_id"]
+            refs=sorted(index_references(pre["stored_evidence"]).values(),key=lambda x:x["evidence_id"])
+            support=next(row for row in archive["incidents"] if row["incident_type"]!=kind)
+            sr,sc=load(support["run_id"])
+            # Real supporting evidence, but fixture proposal (not model output).
+            a=input_for(kind)
+            review="AI-"+uuid.uuid4().hex
+            a["review_id"]=review
+            a["observation"].update(target_id=target.target_id,run_id=rid,incident_id=iid,
+                                    measured_at=fault["at"],probe=fault["m"])
+            p=a["plan"]
+            p.update(review_id=review,run_id=rid,incident_id=iid,target_context_sha256=digest([iid,rid,refs]),
+                     observed_evidence=[{**e,"run_id":rid,"incident_id":iid} for e in refs]+
+                         [{**e,"run_id":sr["run"]["run_id"],"incident_id":sr["run"]["incident_id"]} for e in sc["evidence"]])
+            p["lab_action"]["target_id"]=target.target_id
+            rehash(a)
+            execution=None
+            if orchestrated:
+                result,execution=run_action(target,a,lambda:load(rid)[0]["run"],root)
+            else:
+                j=journal(lambda _:deepcopy(a))
+                grant=j.issue(review);args={**grant,"review_id":review,"plan_sha256":a["plan_sha256"]}
+                result=target.apply_consumed_admission(args=args,read_run=lambda:load(rid)[0]["run"],
+                            consume_verified=j.consume,context_sha256=p["target_context_sha256"])
+            sha=digest(result)
+            after=observation(target,"after",sha)
+            post=publish(kind,[after])
+            if not orchestrated:
+                with (root/(result["receipt_id"]+".json")).open("x") as f:json.dump(result,f,sort_keys=True)
+            case={"incident_type":kind,"original_run_id":rid,"comparison_run_id":post["core"]["run"]["run_id"],
+                  "receipt_id":result["receipt_id"],"receipt_sha256":sha}
+            verdict=verify(case)
+            assert verdict["status"]=="RECOVERED" and verdict["fresh_post_action_observation"] is True
+            assert verdict["worker_action_verified"] is False and verdict["learn_eligible"] is False
+            assert target.attempts==1
+            cases.append({**case,"verification":verdict,**({"temporal":execution} if orchestrated else {})})
+    assert len({c[k] for c in cases for k in ("original_run_id","comparison_run_id")})==6
+    return {"classification":"V3_CAPACITY_TEMPORAL_CONTRACT_FIXTURE" if orchestrated else "V3_CAPACITY_POLICY_LOCAL_ACTION_FRESH_EVIDENCE","source_sha":os.environ["GITHUB_SHA"],
+            "result":"PASS_TEMPORAL_FIXTURE_PLAN" if orchestrated else "PASS_LOCAL_ACTION_VERIFY_ONLY","cases":cases,"runs":6,"evidence":9,
+            "policy":"PRODUCT_AUTHORITY" if orchestrated else "LOCAL_REAL_JOURNAL","advisory_plan":"CONTRACT_FIXTURE_NOT_MODEL",
+            "worker":"TEMPORAL" if orchestrated else "NOT_RUN","learn":"NOT_RUN","production_authorized":False}
+
+if __name__=="__main__":
+    assert len(sys.argv)==3
+    print(json.dumps(main(sys.argv[1],sys.argv[2]),sort_keys=True))

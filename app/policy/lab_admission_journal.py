@@ -102,3 +102,24 @@ class AdmissionJournal:
                 "admission_sha256":admission_sha256,"binding":fresh,"consumed_at":used_at,
                 "execution_status":"NOT_EXECUTED","production_authorized":False,
                 "operational_decision":"DENY","executed_on_host":False}
+
+
+class CapacityAdmissionJournal(AdmissionJournal):
+    """Reuse the durable admission journal, with a separate fixed profile.
+
+    Not mounted by the existing E17 HTTP authority. The deployment owner
+    must provide an independently verified live loader before activation.
+    The inherited unique indexes also prevent competing E17 admissions.
+    """
+    def _eligible(self,review_id):
+        from copy import deepcopy
+        from .lab_autonomy import evaluate_capacity_admission,CAPACITY_RULE,CAPACITY_PROFILE
+        a=deepcopy(self._load(review_id))
+        decision=evaluate_capacity_admission(review_id,lambda _:a,enabled=self._enabled())
+        if decision["decision"]!="LAB_ELIGIBLE":raise ValueError("capacity admission not eligible")
+        p=a["plan"]
+        return {"review_id":review_id,"run_id":p["run_id"],"incident_id":p["incident_id"],
+                "workflow_id":p["run_id"],"plan_sha256":a["plan_sha256"],
+                "context_sha256":p["target_context_sha256"],"lab_action":p["lab_action"],
+                "rule":CAPACITY_RULE,"profile":CAPACITY_PROFILE,"incident_type":p["incident_type"],
+                "max_attempts":1}
