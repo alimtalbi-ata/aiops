@@ -287,6 +287,8 @@ jobs:
           test "$(docker image inspect --format '{{.Id}}' "$image")" = "$image"
           network=aiops-v3-poc_backend
           install -m 0700 -d "$V3_ROOT/capacity-real-ai"
+          test -f "$V3_ROOT/enterprise-e2/world.sqlite3"
+          test ! -e "$V3_ROOT/capacity-real-ai/enterprise-e2"
           for role in a c; do
             docker network connect --alias "v3-capacity-ai-$role" "$network" "v3-capacity-ai-$role"
           done
@@ -297,12 +299,14 @@ jobs:
             -e CAPACITY_REAL_AI=1 -e AIOPS_INTERNAL_TOKEN="$V3_LAB_TOKEN" -e AIOPS_LAB_AUTONOMY_PROFILE=CAPACITY_DISPOSABLE_LAB_V1 \
             -e V3_CAPACITY_ISSUER_TOKEN -e V3_CAPACITY_CONSUMER_TOKEN -e V3_CAPACITY_CONTEXT_TOKEN -e V3_CAPACITY_READBACK_TOKEN -e V3_CAPACITY_ACTIVITY_TOKEN \
             -v "$V3_ROOT/capacity-real-ai:$V3_ROOT/capacity-real-ai" \
+            -v "$V3_ROOT/enterprise-e2:$V3_ROOT/enterprise-e2" \
             "$image" > "$RUNNER_TEMP/capacity-real-ai.json"
           python - "$RUNNER_TEMP/capacity-real-ai.json" <<'PY'
           import json,sys
           r=json.load(open(sys.argv[1]))
           assert r["result"]=="PASS_CONDITIONAL_CAMPAIGN" and r["recovered"]+r["escalated"]==3
           assert r["learned"]==r["recovered"] and r["fixture_archive_used"] is False
+          assert r["canonical_ledger"] is True and len(r["prior_reviews"])==3
           assert r["negative_escalated"]==len(r["negative_cases"])==3
           assert {c["incident_type"] for c in r["negative_cases"]}=={c["incident_type"] for c in r["cases"]}
           for c in r["negative_cases"]:
@@ -352,6 +356,7 @@ jobs:
             -e CAPACITY_REAL_AI=1 -e AIOPS_INTERNAL_TOKEN="$V3_LAB_TOKEN" \
             -e V3_CAPACITY_READBACK_TOKEN \
             -v "$V3_ROOT/capacity-real-ai:$V3_ROOT/capacity-real-ai" \
+            -v "$V3_ROOT/enterprise-e2:$V3_ROOT/enterprise-e2" \
             -v "$RUNNER_TEMP/capacity-real-ai.json:/proof/capacity-real-ai.json:ro" \
             "$image" readback > "$RUNNER_TEMP/capacity-real-ai-readback.json"
           python - "$RUNNER_TEMP/capacity-real-ai.json" "$RUNNER_TEMP/capacity-real-ai-readback.json" <<'PY'
@@ -361,6 +366,7 @@ jobs:
           assert b["recovered"]==a["recovered"] and b["learned"]==a["learned"]
           assert b["negative_escalated"]==a["negative_escalated"]==3
           assert b["inference_performed"] is False and b["workflow_submissions"]==0
+          assert b["canonical_ledger"] is True and b["prior_reviews_preserved"]==len(a["prior_reviews"])
           PY
       - name: Read actual model-led Learn references in Chromium
         env:

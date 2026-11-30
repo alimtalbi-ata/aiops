@@ -19,7 +19,9 @@ def readback(root,path,read_context,read_policy,verify):
     assert len(report["cases"])==3 and len(report["negative_cases"])==3 and report["negative_escalated"]==3
     # The ledger and its tables must already exist. Never let a missing store
     # appear successful by initializing an empty database during readback.
-    db=root/"enterprise-e2"/"world.sqlite3"
+    clock_root=Path(os.environ["V3_ROOT"])
+    assert report["canonical_ledger"] is True and not (root/"enterprise-e2").exists()
+    db=clock_root/"enterprise-e2"/"world.sqlite3"
     assert db.is_file()
     def counts():
         with closing(sqlite3.connect(db.as_uri()+"?mode=ro",uri=True)) as conn:
@@ -31,7 +33,12 @@ def readback(root,path,read_context,read_policy,verify):
             return {t:conn.execute("SELECT COUNT(*) FROM "+t).fetchone()[0] if t in tables else 0
                 for t in ("ai_invocation_reviews","ai_decision_handoffs","measured_resolution_memory")}
     before=counts()
-    ledger=InvocationLedger(str(root))
+    ledger=InvocationLedger(str(clock_root))
+    from capacity_real_ai import ledger_snapshot
+    snapshot=ledger_snapshot(ledger)
+    prior=report["prior_reviews"]
+    assert all(snapshot.get(ident)==value for ident,value in prior.items())
+    assert set(snapshot)==set(prior)|{c["review"]["review_id"] for c in report["cases"]+report["negative_cases"]}
     results=[]
     for case in report["cases"]+report["negative_cases"]:
         review=case["review"];ident=review["review_id"];rid=case["original_run_id"]
@@ -85,8 +92,8 @@ def readback(root,path,read_context,read_policy,verify):
             "status":"RECOVERED","review_sha256":saved["receipt_sha256"],"receipt_sha256":digest(receipt),
             "policy_sha256":digest(policy),"history_sha256":digest(history),"verification_sha256":digest(verdict),
             "learned":True,"case_id":learned["case_id"],"case_sha256":digest(learned)})
-    assert before==counts()
+    assert before==counts() and snapshot==ledger_snapshot(ledger)
     assert sum(x["learned"] for x in results)==report["recovered"]
     return {"classification":"V3_CAPACITY_POST_RESTART_READBACK","source_sha":report["source_sha"],
         "result":"PASS","cases":results,"recovered":report["recovered"],"learned":report["learned"],
-        "negative_escalated":report["negative_escalated"],"ledger_counts":before,"inference_performed":False,"workflow_submissions":0,"production_authorized":False}
+        "negative_escalated":report["negative_escalated"],"canonical_ledger":True,"prior_reviews_preserved":len(prior),"ledger_counts":before,"inference_performed":False,"workflow_submissions":0,"production_authorized":False}

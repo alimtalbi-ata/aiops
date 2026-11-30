@@ -4,6 +4,7 @@ Synthetic dependent application probe is a separately measured local HTTP
 response, not an assertion of an observed production outage or causal proof.
 """
 import json,time,threading,uuid
+from contextlib import closing
 from datetime import datetime,timezone
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.request import build_opener,ProxyHandler
@@ -18,13 +19,21 @@ from core_ingest import create_and_persist
 from incident_resolution_plan import propose_capacity
 from policy.lab_autonomy import CAPACITY_SCOPES
 
+def ledger_snapshot(ledger):
+    """Preserve pre-existing canonical review identities and verified hashes."""
+    with closing(ledger.clock.connect()) as db:
+        ids=[r[0] for r in db.execute("SELECT review_id FROM ai_invocation_reviews ORDER BY review_id")]
+    return {ident:{"receipt_sha256":ledger.read(ident)["receipt_sha256"],
+        "decision_sha256":ledger.read_decision(ident)["decision_sha256"]} for ident in ids}
+
 def prepare_runtime(root):
     ledger=InvocationLedger(str(root))
+    prior=ledger_snapshot(ledger)
     attestations=[attest(port,*spec) for port,spec in zip((18114,18115),SPECS)]
     providers={role:{"endpoint":f"http://127.0.0.1:{port}/v1/chat/completions","model":spec[0]}
         for role,port,spec in zip(("analyst","critic"),(18114,18115),SPECS)}
     runtime=AdvisoryRuntime(ledger.clock,providers)
-    return {"runtime":runtime,"attestations":attestations}
+    return {"runtime":runtime,"attestations":attestations,"clock_root":str(root),"prior_reviews":prior}
 
 def observation_record(kind,target,rid,iid,fault):
     _,resource,classification=CAPACITY_SCOPES[kind]
@@ -100,7 +109,7 @@ def remember_recovery(ai,case,root,load_context,policy_readback):
         "read_review":ledger.read,"read_decision":ledger.read_decision,
         "read_workflow":lambda rid,args:asyncio.run(collect(rid,args))}
     learned=remember_capacity(ledger.clock,case,**kwargs)
-    reopened=InvocationLedger(str(root))
+    reopened=InvocationLedger(ai["clock_root"])
     assert load(reopened.clock,learned["case_id"])==learned
     assert remember_capacity(reopened.clock,case,**kwargs)==learned
     for rid in (case["original_run_id"],case["comparison_run_id"]):

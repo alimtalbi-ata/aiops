@@ -92,7 +92,10 @@ def main(mode,report_path,*,orchestrated=False,real_ai=False):
     cases=[];negative_cases=[]
     if real_ai:
         from capacity_real_ai import review_live,make_proposal,prepare_runtime,observation_record
-        ai=prepare_runtime(root)
+        # GAMMA already owns the canonical EnterpriseClock under V3_ROOT.
+        # Action receipts stay in the separately mounted owner directory.
+        ai=prepare_runtime(Path(os.environ["V3_ROOT"]))
+        assert not (root/"enterprise-e2").exists()
     scenarios=[(kind,False) for kind in CAPACITY_SCOPES]
     if real_ai:scenarios.extend((kind,True) for kind in CAPACITY_SCOPES)
     for kind,negative in scenarios:
@@ -210,9 +213,15 @@ def main(mode,report_path,*,orchestrated=False,real_ai=False):
         assert len(cases)==3 and {c["incident_type"] for c in cases}==set(CAPACITY_SCOPES)
         assert len(negative_cases)==3 and {c["incident_type"] for c in negative_cases}==set(CAPACITY_SCOPES)
         assert all(c["review"]["invocations"]>=1 for c in cases+negative_cases)
+        from capacity_real_ai import ledger_snapshot
+        after=ledger_snapshot(ai["runtime"].ledger)
+        prior=ai["prior_reviews"]
+        assert all(after.get(ident)==value for ident,value in prior.items())
+        new={c["review"]["review_id"] for c in cases+negative_cases}
+        assert len(new)==6 and set(after)==set(prior)|new and not set(prior)&new
         return {"classification":"V3_CAPACITY_REAL_AI_CAMPAIGN","source_sha":os.environ["GITHUB_SHA"],
                 "result":"PASS_CONDITIONAL_CAMPAIGN","cases":cases,"model_attestations":ai["attestations"],
-                "fixture_archive_used":False,"negative_cases":negative_cases,"negative_escalated":len(negative_cases),
+                "fixture_archive_used":False,"canonical_ledger":True,"prior_reviews":prior,"negative_cases":negative_cases,"negative_escalated":len(negative_cases),
                 "recovered":sum(c["status"]=="RECOVERED" for c in cases),"escalated":sum(c["status"]=="ESCALATED" for c in cases),
                 "worker":"TEMPORAL","learn":"RECOVERED_ONLY","learned":sum("learn" in c for c in cases),"production_authorized":False}
     ids={c[k] for c in cases for k in ("original_run_id","comparison_run_id")}
