@@ -84,7 +84,7 @@ def _propose(ledger,review_id,history,target,scope_validator):
     return {"plan":result,"plan_sha256":digest(result)}
 
 
-def propose_capacity(ledger,review_id,history,read_context,observation):
+def propose_capacity(ledger,review_id,history,read_context,observation,*,fresh_observation=None):
     """Derive a proposal from persisted Analyst/Critic, not fixture hashes.
 
     read_context and observation originate from trusted owner-side readers.
@@ -145,10 +145,37 @@ def propose_capacity(ledger,review_id,history,read_context,observation):
                 plan.update(state="ESCALATE",reason="INCOMPLETE_AGREED_EVIDENCE",lab_action=None,max_attempts=0)
                 break
     age=(datetime.now(timezone.utc)-datetime.fromisoformat(o["measured_at"])).total_seconds()
-    if not 0<=age<=60:
+    if not 0<=age<=(300 if fresh_observation is not None else 60):
         plan.update(state="ESCALATE",reason="STALE_LIVE_OBSERVATION",lab_action=None,max_attempts=0)
     if deepcopy(read_context(rid))!=(core,ctx):raise ValueError("live context changed")
-    return {"classification":"SYNTHETIC_LAB_CAPACITY_POLICY_INPUT","review_id":review_id,
+    result={"classification":"SYNTHETIC_LAB_CAPACITY_POLICY_INPUT","review_id":review_id,
             "plan":plan,"plan_sha256":digest(plan),"observation":o,
             "decision":"POLICY_REVIEW_REQUIRED" if plan["state"]=="PROPOSED" else "ESCALATE",
             "action_authorized":False,"production_authorized":False,"operational_decision":"DENY"}
+    if fresh_observation is not None and plan["state"]=="PROPOSED":
+        from policy.lab_autonomy import check_capacity_refresh
+        r=deepcopy(fresh_observation)
+        plan["fresh_observation_sha256"]=digest(r)
+        result["fresh_observation"]=r
+        result["plan_sha256"]=digest(plan)
+        try:
+            check_capacity_refresh(result,datetime.now(timezone.utc))
+            refresh_core,refresh_ctx=read_context(r["run_id"])
+            if (refresh_core["run"]["run_id"]!=r["run_id"] or refresh_core["run"]["incident_id"]!=r["incident_id"]
+                or refresh_core["run"]["mode"]!="DEMO" or refresh_core["run"]["status"]!="CREATED"
+                or refresh_ctx["run_id"]!=r["run_id"] or refresh_ctx["root"]!=r["resource"]
+                or refresh_ctx["production_authorized"] is not False
+                or refresh_ctx["evidence"]!=[{"evidence_id":r["evidence_id"],"payload_hash":r["payload_hash"]}]
+                or len(refresh_ctx["verified_signals"])!=1):
+                raise ValueError("unverified fresh context")
+            item=refresh_ctx["verified_signals"][0];sig=item["signal"];ent=sig["enterprise"]
+            if (index_references([item])!=index_references(refresh_ctx["evidence"])
+                or sig["source"]!="event:lab-capacity-live-refresh" or ent["asset_id"]!=r["resource"]
+                or ent["occurred_at"]!=datetime.fromisoformat(r["measured_at"]).strftime("%Y-%m-%dT%H:%M:%SZ")
+                or json.loads(ent["message"])!={"p":"refresh","t":r["target_id"],"m":r["probe"],
+                                               "at":r["measured_at"],"r":rid}):
+                raise ValueError("unverified refresh signal")
+        except (ValueError,KeyError,TypeError):
+            plan.update(state="ESCALATE",reason="INVALID_FRESH_OBSERVATION",lab_action=None,max_attempts=0)
+            result.update(decision="ESCALATE",plan_sha256=digest(plan))
+    return result

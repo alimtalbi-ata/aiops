@@ -80,6 +80,10 @@ class CapacityOwner:
             and p["incident_type"]==self.target.kind and digest(p)==data["plan_sha256"]
             and p["lab_action"]=={"target_id":self.target.target_id,"action":action,"resource":resource}
             and o["target_id"]==self.target.target_id and o["probe"]==self.target.probe())
+        if "fresh_observation" in data:
+            from policy.lab_autonomy import check_capacity_refresh
+            from datetime import datetime,timezone
+            check_capacity_refresh(data,datetime.now(timezone.utc))
         return data
 
     def restore(self,args):
