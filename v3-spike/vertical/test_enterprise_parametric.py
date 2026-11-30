@@ -2,12 +2,30 @@ import tempfile
 import unittest
 from contextlib import closing
 from enterprise_clock import EnterpriseClock
-from enterprise_parametric import plan,validate_graph
+from enterprise_parametric import plan,validate_graph,public_observations
+from unittest.mock import patch
 from test_enterprise_context import graph
 
 CFG={"seed":42,"horizon":32,"frequency_pct":100,"min_duration":1,"max_duration":5,"max_users":5}
 
 class ParametricTest(unittest.TestCase):
+    def test_public_projection_hides_private_truth_across_families(self):
+        from enterprise_parametric import materialize
+        rows=plan(CFG)
+        private=[record for tick in range(1,33)
+                 for record in materialize({"plan":rows},{"tick":tick,"simulated_at":"2026-01-01T00:00:00Z"})]
+        self.assertGreaterEqual(len({r["family"] for r in private}),3)
+        self.assertGreater(len(private),len(rows))
+        with patch("enterprise_parametric.timeline",return_value={"records":private}):
+            public=public_observations(None,None)
+        self.assertEqual(len(public),len(private))
+        for original, observation in zip(private,public):
+            self.assertEqual(set(observation),{"resource","metric","unit","tick","occurred_at",
+                                               "value","classification","production_authorized"})
+            self.assertEqual(observation["value"],original["value"])
+            self.assertFalse(observation["production_authorized"])
+        self.assertIn("scenario_id",private[0])
+
     def test_seed_bounds_and_population(self):
         rows=plan(CFG)
         self.assertEqual(rows,plan(dict(CFG)))
