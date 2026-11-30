@@ -136,10 +136,15 @@ class Graph:
                 raise ValueError("duplicate edge")
             seen.add(key)
             self.edges.append(key)
+        self._forward = {}
+        self._reverse = {}
+        for a,b,r in self.edges:
+            self._forward.setdefault((r,a),set()).add(b)
+            self._reverse.setdefault((r,b),set()).add(a)
     def forward(self, ids, rel):
-        return {b for a,b,r in self.edges if a in ids and r==rel}
+        return {b for a in ids for b in self._forward.get((rel,a),())}
     def reverse(self, ids, rel):
-        return {a for a,b,r in self.edges if b in ids and r==rel}
+        return {a for b in ids for a in self._reverse.get((rel,b),())}
     def scope(self, root):
         if root not in ENTERPRISE_ROOTS or root not in self.nodes:
             raise ValueError("unsupported enterprise root")
