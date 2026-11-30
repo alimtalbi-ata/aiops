@@ -17,6 +17,8 @@ on:
       - 'v3-spike/vertical/test_gamma_ai_telemetry.py'
       - 'v3-spike/vertical/http_demo.py'
       - 'v3-spike/vertical/recovery_verify.py'
+      - 'app/worker/v3_autonomous_contract.py'
+      - 'app/worker/test_v3_autonomous_contract.py'
       - 'v3-spike/vertical/operator.html'
       - '.github/workflows/v3-multidomain-capacity-campaign.yml'
 permissions:
@@ -44,6 +46,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          PYTHONPATH=app python -m unittest worker.test_v3_autonomous_contract -v
           python -m unittest discover -s v3-spike/vertical -p test_gamma_ai_telemetry.py -v
           python -m unittest discover -s v3-spike/qa -p test_multidomain_capacity_campaign.py -v 2>&1 | tee "$RUNNER_TEMP/capacity-tests.log"
           python v3-spike/qa/multidomain_capacity_campaign.py > "$RUNNER_TEMP/capacity-campaign.json"
