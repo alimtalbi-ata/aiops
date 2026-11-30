@@ -20,8 +20,9 @@ from temporalio.api.workflowservice.v1 import DescribeTaskQueueRequest
 from temporalio.exceptions import WorkflowAlreadyStartedError
 from temporalio.worker import Worker
 from shared.http import get_json, post_json
-from worker.v3_boundary_workflow import V3BoundaryWorkflow, V3ReadinessWorkflow, E17ProductRecoveryWorkflow, E17AutonomousRecoveryWorkflow
+from worker.v3_boundary_workflow import V3BoundaryWorkflow, V3ReadinessWorkflow, E17ProductRecoveryWorkflow, E17AutonomousRecoveryWorkflow, CapacityAutonomousRecoveryWorkflow
 from worker.v3_autonomous_activity import autonomous_enabled, autonomous_reset
+from worker.v3_capacity_activity import capacity_enabled,capacity_restore,capacity_run
 from worker.v3_autonomous_contract import validate_admission
 from worker.v3_e17_activity import enabled as e17_enabled, canonical_run, validate_approval, reset_lab_http_delay
 
@@ -123,6 +124,9 @@ async def worker_loop():
             if autonomous_enabled():
                 workflows.append(E17AutonomousRecoveryWorkflow)
                 activities.append(autonomous_reset)
+            if capacity_enabled():
+                workflows.append(CapacityAutonomousRecoveryWorkflow)
+                activities.append(capacity_restore)
             engine=Worker(connected,task_queue=QUEUE,identity=identity,
                           workflows=workflows,
                           activities=activities,
@@ -284,5 +288,26 @@ async def autonomous_start(run_id:str,args:dict,authorization:str|None=Header(de
             id_reuse_policy=WorkflowIDReusePolicy.REJECT_DUPLICATE,execution_timeout=timedelta(seconds=60))
         return {"workflow_id":h.id,"run_id":run_id,"executor":"temporal",
                 "classification":"V3_E17_AUTONOMOUS_WORKER_SUBMITTED","production_authorized":False}
+    except WorkflowAlreadyStartedError:
+        raise HTTPException(409,"Workflow identity already consumed")
+
+
+@app.post("/api/v3/lab/capacity/autonomous-start/{run_id}",include_in_schema=False)
+async def capacity_start(run_id:str,args:dict,authorization:str|None=Header(default=None)):
+    if not capacity_enabled():
+        raise HTTPException(404,"Dedicated capacity LAB unavailable")
+    if not hmac.compare_digest(authorization or "","Bearer "+TOKEN):
+        raise HTTPException(401,"Invalid internal token")
+    try:
+        validate_admission(args)
+        await asyncio.to_thread(capacity_run,run_id)
+    except Exception:
+        raise HTTPException(422,"Unsupported capacity LAB submission")
+    c=await ready()
+    try:
+        h=await c.start_workflow(CapacityAutonomousRecoveryWorkflow.run,args,id=run_id,task_queue=QUEUE,
+            id_reuse_policy=WorkflowIDReusePolicy.REJECT_DUPLICATE,execution_timeout=timedelta(seconds=60))
+        return {"workflow_id":h.id,"run_id":run_id,"executor":"temporal",
+                "classification":"V3_CAPACITY_AUTONOMOUS_WORKER_SUBMITTED","production_authorized":False}
     except WorkflowAlreadyStartedError:
         raise HTTPException(409,"Workflow identity already consumed")

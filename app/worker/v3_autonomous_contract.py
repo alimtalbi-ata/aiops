@@ -114,3 +114,6 @@ def validate_capacity_result(receipt,run,args,consumed):
     used,done=(datetime.fromisoformat(receipt[k]) for k in ("consumed_at","completed_at"))
     require(used.utcoffset()==done.utcoffset()==timezone.utc.utcoffset(None)
         and 0<=(done-used).total_seconds()<=60)
+
+CAPACITY_WORKFLOW="CapacityAutonomousRecoveryWorkflow"
+CAPACITY_ACTIVITY="v3_capacity_autonomous_restore"
