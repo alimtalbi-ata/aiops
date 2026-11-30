@@ -114,8 +114,27 @@ jobs:
           timeout 420s docker pull --platform linux/amd64 "$OLLAMA_IMAGE"
           docker image inspect --format '{{json .RepoDigests}}' "$OLLAMA_IMAGE" > "$RUNNER_TEMP/capacity-models/runtime-digests.json"
           python3 -c 'import json,os,sys; assert os.environ["OLLAMA_IMAGE"] in json.load(open(sys.argv[1]))' "$RUNNER_TEMP/capacity-models/runtime-digests.json"
+          # Dedicated CI loopback ports outside Linux's ephemeral allocation range.
+          # RootlessKit can otherwise select a stale ephemeral binding after restart.
+          python - <<'PY'
+          import os,socket
+          low,high=map(int,open("/proc/sys/net/ipv4/ip_local_port_range").read().split())
+          product={int(os.environ["CAPACITY_PRODUCT_"+s+"_PORT"]) for s in ("CORE","TWIN","EVIDENCE","POLICY")}
+          sockets=[]
+          try:
+              for port in (18134,18135):
+                  if low<=port<=high or port in product:
+                      raise ValueError("model port overlaps ephemeral or product allocation")
+                  sock=socket.socket()
+                  sockets.append(sock)
+                  sock.bind(("127.0.0.1",port))
+          finally:
+              for sock in sockets:sock.close()
+          PY
           for role in a c; do
-            docker run -d --name "v3-capacity-ai-$role" --pull never --cap-drop ALL --security-opt no-new-privileges -e OLLAMA_NUM_PARALLEL=1 -e OLLAMA_MAX_LOADED_MODELS=1 -e OLLAMA_CONTEXT_LENGTH=4096 -p 127.0.0.1::11434 "$OLLAMA_IMAGE"
+            if [[ "$role" == a ]]; then port=18134; else port=18135; fi
+            docker run -d --name "v3-capacity-ai-$role" --pull never --cap-drop ALL --security-opt no-new-privileges -e OLLAMA_NUM_PARALLEL=1 -e OLLAMA_MAX_LOADED_MODELS=1 -e OLLAMA_CONTEXT_LENGTH=4096 -p "127.0.0.1:$port:11434" "$OLLAMA_IMAGE"
+            test "$(docker port "v3-capacity-ai-$role" 11434/tcp)" = "127.0.0.1:$port"
             ready=0
             for i in $(seq 1 60); do
               if docker exec "v3-capacity-ai-$role" ollama list >/dev/null 2>&1; then ready=1; break; fi
