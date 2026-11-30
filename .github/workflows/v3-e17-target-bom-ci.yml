@@ -1,7 +1,7 @@
 name: V3 isolated E17 target OCI BOM
 on:
   pull_request:
-    branches: [v3-spike/central-integration, v3-spike/po-e17-product-pg-restore-20261127, v3-spike/prep-l4-measured-observations-20261128]
+    branches: [v3-spike/central-integration, v3-spike/po-e17-product-pg-restore-20261127, v3-spike/prep-l4-measured-observations-20261128, v3-spike/qa-multidomain-release-book-20261130]
     paths:
       - 'v3-spike/kit/release-lab/distribution_manifest.py'
       - 'v3-spike/kit/release-lab/test_distribution_manifest.py'
@@ -38,6 +38,7 @@ permissions:
   contents: read
 jobs:
   target-bom:
+    if: github.event_name != 'pull_request' || github.event.pull_request.base.ref != 'v3-spike/qa-multidomain-release-book-20261130' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'v3-spike/po-twin-index-20261130')
     outputs:
       bom_sha256: ${{ steps.transport_identity.outputs.bom_sha256 }}
       archive_sha256: ${{ steps.transport_identity.outputs.archive_sha256 }}
