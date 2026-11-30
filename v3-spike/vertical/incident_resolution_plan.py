@@ -19,6 +19,9 @@ def propose(ledger, review_id, history, target):
     The caller must reload history and target via trusted service boundaries.
     Policy must independently revalidate the proposal before any admission.
     """
+    return _propose(ledger,review_id,history,target,DurableApprovalGate.action_scope)
+
+def _propose(ledger,review_id,history,target,scope_validator):
     saved=ledger.read_decision(review_id)
     receipt=ledger.read(review_id)
     d=saved["decision"]
@@ -42,7 +45,7 @@ def propose(ledger, review_id, history, target):
             or target["run_id"] not in r["run_ids"] or not isinstance(target["incident_id"],str)
             or not re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}",target["incident_id"])):
         raise ValueError("invalid active LAB target")
-    scope=DurableApprovalGate.action_scope(target["lab_action"])
+    scope=scope_validator(target["lab_action"])
     if scope is None:raise ValueError("missing target scope")
     refs=index_references(target["evidence"])
     if not refs:raise ValueError("no current evidence")
@@ -79,3 +82,73 @@ def propose(ledger, review_id, history, target):
     result.update(state="PROPOSED",reason="AGREED_EVIDENCE_BOUND_LAB_CANDIDATE",
                   candidate_id=a["candidate_id"],lab_action=scope,observed_evidence=expected,max_attempts=1)
     return {"plan":result,"plan_sha256":digest(result)}
+
+
+def propose_capacity(ledger,review_id,history,read_context,observation):
+    """Derive a proposal from persisted Analyst/Critic, not fixture hashes.
+
+    read_context and observation originate from trusted owner-side readers.
+    No inference, admission or execution here. A stale/closed target cannot
+    become eligible merely because an earlier model review was favorable.
+    """
+    import json
+    from copy import deepcopy
+    from worker.v3_autonomous_contract import CAPACITY_PROFILE,CAPACITY_SCOPES
+    o=deepcopy(observation)
+    kind=o["incident_type"]
+    action,resource=CAPACITY_SCOPES[kind]
+    scope={"action":action,"resource":resource,"target_id":o["target_id"]}
+    rid=o["run_id"];iid=o["incident_id"]
+    core,ctx=deepcopy(read_context(rid))
+    run=core["run"]
+    if (run["run_id"]!=rid or run["incident_id"]!=iid or run["mode"]!="DEMO"
+        or run["status"]!="CREATED" or core["production_authorized"] is not False
+        or ctx["run_id"]!=rid or ctx["root"]!=resource or ctx["policy"]!="DENY"
+        or ctx["production_authorized"] is not False
+        or ctx["classification"]!="SYNTHETIC_LAB_CONTEXT"
+        or o["resource"]!=resource or not re.fullmatch(r"[a-f0-9]{32}",scope["target_id"])):
+        raise ValueError("unverified capacity target")
+    refs=index_references(ctx["evidence"])
+    if len(refs)!=2 or index_references(ctx["verified_signals"])!=refs:
+        raise ValueError("complete live evidence required")
+    phases={}
+    for item in ctx["verified_signals"]:
+        sig=item["signal"];ent=sig["enterprise"]
+        if sig["source"]!="event:lab-capacity-live-probe" or ent["asset_id"]!=resource:
+            raise ValueError("archive or foreign observation cannot propose")
+        data=json.loads(ent["message"])
+        if (set(data)!={"p","t","m","at"} or data["p"] not in ("baseline","fault")
+            or data["p"] in phases or data["t"]!=o["target_id"]
+            or datetime.fromisoformat(data["at"]).strftime("%Y-%m-%dT%H:%M:%SZ")!=ent["occurred_at"]):
+            raise ValueError("invalid live evidence")
+        phases[data["p"]]=data
+    if (set(phases)!={"baseline","fault"} or phases["fault"]["m"]!=o["probe"]
+        or phases["fault"]["at"]!=o["measured_at"]):
+        raise ValueError("current fault not bound to Evidence")
+    target={"run_id":rid,"incident_id":iid,"mode":"DEMO","evidence":ctx["evidence"],"lab_action":scope}
+    view=_propose(ledger,review_id,history,target,lambda s:scope if s==scope else None)
+    plan=view["plan"]
+    plan.update(classification="SYNTHETIC_LAB_CAPACITY_RESOLUTION_PROPOSAL",
+                profile=CAPACITY_PROFILE,incident_type=kind,observation_sha256=digest(o))
+    if plan["state"]=="PROPOSED":
+        # The agreed candidate must cover every canonical reference in each
+        # selected run; never append evidence the models did not cite.
+        groups={}
+        for ref in plan["observed_evidence"]:
+            groups.setdefault(ref["run_id"],[]).append(ref)
+        for selected,observed in groups.items():
+            c,d=deepcopy(read_context(selected))
+            expected=[{"run_id":selected,"incident_id":c["run"]["incident_id"],**r} for r in d["evidence"]]
+            if (c["run"]["run_id"]!=selected or c["run"]["mode"]!="DEMO"
+                or d["run_id"]!=selected or d["production_authorized"] is not False
+                or sorted(expected,key=lambda x:x["evidence_id"])!=sorted(observed,key=lambda x:x["evidence_id"])):
+                plan.update(state="ESCALATE",reason="INCOMPLETE_AGREED_EVIDENCE",lab_action=None,max_attempts=0)
+                break
+    age=(datetime.now(timezone.utc)-datetime.fromisoformat(o["measured_at"])).total_seconds()
+    if not 0<=age<=60:
+        plan.update(state="ESCALATE",reason="STALE_LIVE_OBSERVATION",lab_action=None,max_attempts=0)
+    if deepcopy(read_context(rid))!=(core,ctx):raise ValueError("live context changed")
+    return {"classification":"SYNTHETIC_LAB_CAPACITY_POLICY_INPUT","review_id":review_id,
+            "plan":plan,"plan_sha256":digest(plan),"observation":o,
+            "decision":"POLICY_REVIEW_REQUIRED" if plan["state"]=="PROPOSED" else "ESCALATE",
+            "action_authorized":False,"production_authorized":False,"operational_decision":"DENY"}

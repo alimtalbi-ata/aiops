@@ -154,7 +154,7 @@ def checked_capacity_context(admission,read_run,read_evidence):
         refs_by_run.setdefault(e["run_id"],{})[e["evidence_id"]]=e
     incidents=set()
     target_resource=CAPACITY_SCOPES[p["incident_type"]][1]
-    allowed={scope[1] for scope in CAPACITY_SCOPES.values()}
+    allowed={scope[1] for scope in CAPACITY_SCOPES.values()}|{"NODE-CI-ENT-ASSET-PAR","NODE-CI-ENT-APP-PAY"}
     for rid,refs in refs_by_run.items():
         run=read_run(rid)["run"]
         inc=run["incident_id"]

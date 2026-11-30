@@ -21,6 +21,8 @@ on:
       - 'v3-spike/vertical/test_gamma_ai_telemetry.py'
       - 'v3-spike/vertical/http_demo.py'
       - 'v3-spike/vertical/recovery_verify.py'
+      - 'v3-spike/vertical/incident_resolution_plan.py'
+      - 'v3-spike/vertical/test_capacity_resolution_plan.py'
       - 'app/worker/v3_autonomous_contract.py'
       - 'app/worker/v3_boundary_workflow.py'
       - 'app/worker/v3_boundary.py'
@@ -61,7 +63,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python -m pip install --disable-pip-version-check temporalio==1.17.0
-          PYTHONPATH=app:v3-spike/vertical python -m unittest worker.test_v3_autonomous_contract policy.test_capacity_admission worker.test_v3_capacity_activity policy.test_capacity_authority test_capacity_target_owner -v
+          PYTHONPATH=app:v3-spike/vertical python -m unittest worker.test_v3_autonomous_contract policy.test_capacity_admission worker.test_v3_capacity_activity policy.test_capacity_authority test_capacity_target_owner test_capacity_resolution_plan -v
           python -m unittest discover -s v3-spike/vertical -p test_gamma_ai_telemetry.py -v
           python -m unittest discover -s v3-spike/qa -p test_multidomain_capacity_campaign.py -v 2>&1 | tee "$RUNNER_TEMP/capacity-tests.log"
           python v3-spike/qa/multidomain_capacity_campaign.py > "$RUNNER_TEMP/capacity-campaign.json"
