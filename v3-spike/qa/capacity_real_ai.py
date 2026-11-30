@@ -81,3 +81,27 @@ def review_live(ai,kind,target,rid,fault,cp,token,ep,tp,load):
 def make_proposal(ai,review,history,load,original,refresh):
     # Re-open persisted review on each Policy request; no model replay.
     return propose_capacity(ai["runtime"].ledger,review,history,load,original,fresh_observation=refresh)
+
+
+def remember_recovery(ai,case,root,load_context,policy_readback):
+    """Independent post-completion readback and replay of the same durable case."""
+    import asyncio
+    from autonomous_resolution_memory import remember_capacity,load,catalog_for_run
+    from capacity_temporal_ci import collect
+    ledger=ai["runtime"].ledger
+    def receipt(ident):
+        import re
+        if not re.fullmatch(r"ACT-[a-f0-9]{32}",ident):raise ValueError("bad receipt")
+        return json.loads((root/(ident+".json")).read_text())
+    kwargs={"read_receipt":receipt,"read_policy":policy_readback,"read_context":load_context,
+        "read_review":ledger.read,"read_decision":ledger.read_decision,
+        "read_workflow":lambda rid,args:asyncio.run(collect(rid,args))}
+    learned=remember_capacity(ledger.clock,case,**kwargs)
+    reopened=InvocationLedger(str(root))
+    assert load(reopened.clock,learned["case_id"])==learned
+    assert remember_capacity(reopened.clock,case,**kwargs)==learned
+    for rid in (case["original_run_id"],case["comparison_run_id"]):
+        assert catalog_for_run(reopened.clock,rid)["cases"]==[{"case":learned,"case_sha256":digest(learned)}]
+    assert catalog_for_run(reopened.clock,case["fresh_observation"]["run_id"])["cases"]==[]
+    return {"case_id":learned["case_id"],"case_sha256":digest(learned),"record":learned,
+            "reopen":"PASS","idempotent_replay":"PASS","observed_evidence":False,"production_authorized":False}

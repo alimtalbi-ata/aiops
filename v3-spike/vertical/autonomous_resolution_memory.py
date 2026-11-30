@@ -57,6 +57,11 @@ def remember(clock, report, *, worker, verification, policy, review):
         "original_evidence":[old[k] for k in sorted(old)],"comparison_evidence":[new[k] for k in sorted(new)],
         "root_cause":"UNKNOWN","causality_established":False,"observed_evidence":False,
         "production_authorized":False,"action_authorized":False,"operational_decision":"DENY"}
+    return _remember_reference(clock,content)
+
+
+def _remember_reference(clock,content):
+    run=content["source_run_id"]
     ident="LEARN-"+digest(content)
     with closing(clock.connect()) as db,db:
         db.execute("BEGIN IMMEDIATE")
@@ -112,3 +117,86 @@ def catalog_for_run(clock, run_id):
             "run_id":run_id,"state":"REFERENCES_ONLY" if result else "NO_LOCAL_REFERENCE",
             "cases":result,"limit":20,"observed_evidence":False,
             "production_authorized":False,"operational_decision":"DENY"}
+
+
+def remember_capacity(clock,case,*,read_receipt,read_policy,read_context,read_review,read_decision,read_workflow):
+    """Persist only independently re-read completed, recovered model-led LAB actions.
+
+    This is structured reference memory, not training, causal proof or action
+    authority. Readers are deployment-owned; no public mutation endpoint.
+    A contract fixture or escalation must never be treated as learned success.
+    """
+    from copy import deepcopy
+    from model_attestation import SPECS
+    from ai_invocation_ledger import validate_record
+    from recovery_verify import verify_capacity_action
+    from worker.v3_autonomous_contract import CAPACITY_WORKFLOW,CAPACITY_ACTIVITY,FIELDS
+    if (case["status"]!="RECOVERED" or case["worker_submissions"]!=1 or case["action_attempts"]!=1):
+        raise ValueError("no recovered autonomous action")
+    a=deepcopy(case["plan"]);p=a["plan"];rid=case["original_run_id"];cid=case["comparison_run_id"]
+    review=p["review_id"];ph=digest(p)
+    receipt=deepcopy(read_receipt(case["receipt_id"]));ah=digest(receipt)
+    saved=deepcopy(read_review(review));handoff=deepcopy(read_decision(review))
+    r=saved["record"];d=handoff["decision"]
+    validate_record(r)
+    if (p["classification"]!="SYNTHETIC_LAB_CAPACITY_RESOLUTION_PROPOSAL"
+        or p["state"]!="PROPOSED" or p["run_id"]!=rid or p["max_attempts"]!=1
+        or p["action_authorized"] is not False or p["production_authorized"] is not False
+        or p["operational_decision"]!="DENY" or a["plan_sha256"]!=ph or case["plan_sha256"]!=ph
+        or a["decision"]!="POLICY_REVIEW_REQUIRED" or r["review_id"]!=review
+        or r["state"]!="CANDIDATE_ONLY" or d["state"]!="CANDIDATE_ONLY"
+        or saved["receipt_sha256"]!=digest(r) or handoff["decision_sha256"]!=digest(d)
+        or p["review_receipt_sha256"]!=saved["receipt_sha256"] or p["decision_sha256"]!=handoff["decision_sha256"]
+        or d["review_id"]!=review or d["receipt_sha256"]!=saved["receipt_sha256"]
+        or d["run_ids"]!=r["run_ids"] or d["context_sha256"]!=r["context_sha256"]
+        or d["production_authorized"] is not False or d["action_authorized"] is not False
+        or d["operational_decision"]!="DENY" or d["observed_evidence"]!=p["observed_evidence"]
+        or d["analyst"]["verdict"]!="SELECT_CANDIDATE" or d["critic"]["verdict"]!="AGREE_CANDIDATE"
+        or d["analyst"]["candidate_id"]!=p["candidate_id"] or d["critic"]["candidate_id"]!=p["candidate_id"]
+        or [x["model"] for x in r["invocations"]]!=[s[0] for s in SPECS]
+        or any(x["status"]!="VALIDATED" or x["retry_count"]!=0 for x in r["invocations"])
+        or receipt["binding"]["plan_sha256"]!=ph or receipt["binding"]["review_id"]!=review
+        or receipt["binding"]["run_id"]!=rid or receipt["binding"]["incident_type"]!=p["incident_type"]
+        or receipt["binding"]["lab_action"]!=p["lab_action"] or ah!=case["receipt_sha256"]):
+        raise ValueError("unbound model-led recovery")
+    policy=deepcopy(read_policy(receipt["admission_id"]))
+    actual,history=read_workflow(rid,{k:receipt[k] for k in FIELDS})
+    if (actual!=receipt or history!=case["temporal"] or history["workflow_id"]!=rid
+        or history["workflow_type"]!=CAPACITY_WORKFLOW or history["activity_type"]!=CAPACITY_ACTIVITY
+        or history["attempt"]!=1 or history["receipt_sha256"]!=ah):
+        raise ValueError("unverified Temporal execution")
+    verified=verify_capacity_action(read_context=read_context,read_receipt=read_receipt,read_policy=read_policy,
+        original_run_id=rid,comparison_run_id=cid,receipt_id=receipt["receipt_id"],receipt_sha256=ah)
+    if (verified!=case["verification"] or verified["status"]!="RECOVERED"
+        or verified["fresh_post_action_observation"] is not True or verified["policy_readback_sha256"]!=digest(policy)):
+        raise ValueError("unverified post-action measurement")
+    fresh=a["fresh_observation"]
+    if digest(fresh)!=p["fresh_observation_sha256"] or fresh!=case["fresh_observation"]:
+        raise ValueError("unbound fresh observation")
+    fc,fx=read_context(fresh["run_id"])
+    if (fc["run"]["incident_id"]!=fresh["incident_id"] or fx["root"]!=p["lab_action"]["resource"]
+        or fx["evidence"]!=[{"evidence_id":fresh["evidence_id"],"payload_hash":fresh["payload_hash"]}]
+        or len(fx["verified_signals"])!=1):raise ValueError("fresh evidence missing")
+    sig=fx["verified_signals"][0]["signal"]
+    if (sig["source"]!="event:lab-capacity-live-refresh" or json.loads(sig["enterprise"]["message"])!={
+        "p":"refresh","t":fresh["target_id"],"m":fresh["probe"],"at":fresh["measured_at"],"r":rid}
+        or not datetime.fromisoformat(r["recorded_at"])<=datetime.fromisoformat(fresh["measured_at"])<datetime.fromisoformat(receipt["consumed_at"])):
+        raise ValueError("fresh observation not after review and before action")
+    # Keep shared catalogue schema and exact Run semantics; explicitly
+    # distinguish capacity outcomes from the existing E17 reference.
+    content={"classification":"SYNTHETIC_MEASURED_RESOLUTION_REFERENCE",
+        "source_run_id":rid,"comparison_run_id":cid,"incident_id":p["incident_id"],"review_id":review,
+        "incident_type":p["incident_type"],"measurement_classification":a["observation"]["measurement_classification"],
+        "plan_sha256":ph,"action_receipt_sha256":ah,"policy_readback_sha256":digest(policy),
+        "verification_sha256":digest(verified),"temporal_history_sha256":digest(history),
+        "decision_sha256":handoff["decision_sha256"],"review_receipt_sha256":saved["receipt_sha256"],
+        "refresh_run_id":fresh["run_id"],"refresh_evidence":{"evidence_id":fresh["evidence_id"],"payload_hash":fresh["payload_hash"]},
+        "outcome":"RECOVERED","scope":p["lab_action"]["resource"],"action":p["lab_action"]["action"],
+        "measurements":verified["measurements"],"original_evidence":verified["original_evidence"],
+        "comparison_evidence":verified["comparison_evidence"],"root_cause":"UNKNOWN",
+        "causality_established":False,"observed_evidence":False,"production_authorized":False,
+        "action_authorized":False,"operational_decision":"DENY"}
+    if (deepcopy(read_receipt(receipt["receipt_id"]))!=receipt or deepcopy(read_policy(receipt["admission_id"]))!=policy
+        or deepcopy(read_review(review))!=saved or deepcopy(read_decision(review))!=handoff):
+        raise ValueError("Learn inputs changed")
+    return _remember_reference(clock,content)

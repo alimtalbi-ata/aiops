@@ -163,14 +163,18 @@ def main(mode,report_path,*,orchestrated=False,real_ai=False):
             assert verdict["status"]=="RECOVERED" and verdict["fresh_post_action_observation"] is True
             assert verdict["worker_action_verified"] is False and verdict["learn_eligible"] is False
             assert target.attempts==1
-            cases.append({**case,"verification":verdict,**({"temporal":execution,"fresh_observation":refresh,"plan_sha256":digest(p)} if orchestrated else {}),**({"status":"RECOVERED","review":review_result,"plan":a,"worker_submissions":1,"action_attempts":target.attempts} if real_ai else {})})
+            entry={**case,"verification":verdict,**({"temporal":execution,"fresh_observation":refresh,"plan_sha256":digest(p)} if orchestrated else {}),**({"status":"RECOVERED","review":review_result,"plan":a,"worker_submissions":1,"action_attempts":target.attempts} if real_ai else {})}
+            if real_ai:
+                from capacity_real_ai import remember_recovery
+                entry["learn"]=remember_recovery(ai,entry,root,load,read_policy)
+            cases.append(entry)
     if real_ai:
         assert len(cases)==3 and {c["incident_type"] for c in cases}==set(CAPACITY_SCOPES)
         assert all(c["review"]["invocations"]>=1 for c in cases)
         return {"classification":"V3_CAPACITY_REAL_AI_CAMPAIGN","source_sha":os.environ["GITHUB_SHA"],
                 "result":"PASS_CONDITIONAL_CAMPAIGN","cases":cases,"model_attestations":ai["attestations"],
                 "recovered":sum(c["status"]=="RECOVERED" for c in cases),"escalated":sum(c["status"]=="ESCALATED" for c in cases),
-                "worker":"TEMPORAL","learn":"NOT_RUN","production_authorized":False}
+                "worker":"TEMPORAL","learn":"RECOVERED_ONLY","learned":sum("learn" in c for c in cases),"production_authorized":False}
     ids={c[k] for c in cases for k in ("original_run_id","comparison_run_id")}
     assert len(ids)==6
     if orchestrated:

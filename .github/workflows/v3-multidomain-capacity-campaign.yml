@@ -23,6 +23,8 @@ on:
       - 'v3-spike/vertical/http_demo.py'
       - 'v3-spike/vertical/recovery_verify.py'
       - 'v3-spike/vertical/incident_resolution_plan.py'
+      - 'v3-spike/vertical/autonomous_resolution_memory.py'
+      - 'v3-spike/vertical/test_autonomous_resolution_memory.py'
       - 'v3-spike/vertical/test_capacity_resolution_plan.py'
       - 'app/worker/v3_autonomous_contract.py'
       - 'app/worker/v3_boundary_workflow.py'
@@ -64,7 +66,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python -m pip install --disable-pip-version-check temporalio==1.17.0
-          PYTHONPATH=app:v3-spike/vertical python -m unittest worker.test_v3_autonomous_contract policy.test_capacity_admission worker.test_v3_capacity_activity policy.test_capacity_authority test_capacity_target_owner test_capacity_resolution_plan -v
+          PYTHONPATH=app:v3-spike/vertical python -m unittest worker.test_v3_autonomous_contract policy.test_capacity_admission worker.test_v3_capacity_activity policy.test_capacity_authority test_capacity_target_owner test_capacity_resolution_plan test_autonomous_resolution_memory -v
           python -m unittest discover -s v3-spike/vertical -p test_gamma_ai_telemetry.py -v
           python -m unittest discover -s v3-spike/qa -p test_multidomain_capacity_campaign.py -v 2>&1 | tee "$RUNNER_TEMP/capacity-tests.log"
           python v3-spike/qa/multidomain_capacity_campaign.py > "$RUNNER_TEMP/capacity-campaign.json"
@@ -282,9 +284,10 @@ jobs:
           import json,sys
           r=json.load(open(sys.argv[1]))
           assert r["result"]=="PASS_CONDITIONAL_CAMPAIGN" and r["recovered"]+r["escalated"]==3
+          assert r["learned"]==r["recovered"]
           assert all(c["review"]["invocations"]>=1 for c in r["cases"])
           for c in r["cases"]:
-              if c["status"]=="ESCALATED":assert c["worker_submissions"]==c["action_attempts"]==0
+              if c["status"]=="ESCALATED":assert c["worker_submissions"]==c["action_attempts"]==0 and "learn" not in c
               else:assert c["worker_submissions"]==c["action_attempts"]==c["temporal"]["attempt"]==1 and c["verification"]["status"]=="RECOVERED"
           PY
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
