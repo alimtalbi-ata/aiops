@@ -99,10 +99,13 @@ def main(path,ports):
             assert saved["record"]["invocations"]==calls and saved["record"]["run_ids"]==ids
             handoff=ledger.read_decision(response["review_id"])
             assert handoff["decision"]["action_authorized"] is False
+            decision=call("/api/v1/ai-decision",{"run_ids":ids,"review_id":response["review_id"]})
+            assert decision["decision"]==handoff["decision"] and decision["decision_sha256"]==handoff["decision_sha256"]
+            assert decision["action_authorized"] is False and decision["inference_performed"] is False
             telemetry=call("/api/v1/ai-telemetry",{"run_ids":ids})
             assert telemetry["review_count"]==1 and telemetry["invocation_count"]==len(calls)
             reviews.append({"pattern":window["pattern"],"run_ids":ids,"review_id":response["review_id"],
-                            "receipt":saved,"handoff":handoff,"telemetry":telemetry,
+                            "receipt":saved,"handoff":handoff,"decision_readback":decision,"telemetry":telemetry,
                             "state":assessment["state"],"reference_count":0,"invocations":calls})
     # Recreate GAMMA and ledger; do not infer again during readback.
     with gamma(None,product) as (_,call):
@@ -110,6 +113,7 @@ def main(path,ports):
         for review in reviews:
             assert reopened.read(review["review_id"])==review["receipt"]
             assert reopened.read_decision(review["review_id"])==review["handoff"]
+            assert call("/api/v1/ai-decision",{"run_ids":review["run_ids"],"review_id":review["review_id"]})==review["decision_readback"]
             assert call("/api/v1/ai-telemetry",{"run_ids":review["run_ids"]})==review["telemetry"]
     return {"classification":"V3_MULTIDOMAIN_ARCHIVE_REAL_ADVISORY","source_sha":archive["source_sha"],
             "result":"PASS_ADVISORY_ONLY","model_attestations":attestations,"reviews":reviews,

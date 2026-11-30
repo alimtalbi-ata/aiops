@@ -4,7 +4,7 @@ from urllib.request import Request,urlopen
 from urllib.error import HTTPError
 from ai_invocation_ledger import InvocationLedger
 from enterprise_clock import EnterpriseClock
-from gamma_ai_telemetry import snapshot
+from gamma_ai_telemetry import snapshot,decision_snapshot
 from test_historical_analyst_critic import HistoricalAnalystCriticTest
 from test_dual_model_advisory import provider
 from http_demo import server
@@ -47,5 +47,41 @@ class GammaTelemetryTest(unittest.TestCase):
                     with closing(ledger.clock.connect()) as db,db:db.execute("UPDATE ai_invocation_reviews SET payload_hash=?",("0"*64,))
                     with self.assertRaises(HTTPError):post({"run_ids":ids})
                 finally:http.shutdown();t.join(5)
+
+    def test_decision_readback_exact_scope_and_no_mutation(self):
+        with tempfile.TemporaryDirectory() as root:
+            clock=EnterpriseClock(root)
+            missing="AI-"+"0"*32
+            with self.assertRaises(ValueError):decision_snapshot(clock,missing,["RUN-"+"A"*16,"RUN-"+"B"*16])
+            with closing(clock.connect()) as db:self.assertIsNone(db.execute("SELECT 1 FROM sqlite_master WHERE name='ai_decision_handoffs'").fetchone())
+            ledger=InvocationLedger(root)
+            ids,review=fixture(ledger)
+            extra=next("RUN-"+x*16 for x in "ABCDEF" if "RUN-"+x*16 not in ids)
+            saved=ledger.read_decision(review)
+            with server(enterprise_clock=clock) as http:
+                thread=threading.Thread(target=http.serve_forever,daemon=True);thread.start()
+                base="http://127.0.0.1:%d"%http.server_port
+                def post(payload,origin=base):
+                    req=Request(base+"/api/v1/ai-decision",data=json.dumps(payload).encode(),
+                                headers={"Origin":origin,"Content-Type":"application/json"})
+                    with urlopen(req,timeout=5) as r:return json.load(r)
+                try:
+                    query={"review_id":review,"run_ids":ids}
+                    d=post(query)
+                    self.assertEqual(d["decision"],saved["decision"])
+                    self.assertEqual(d["decision_sha256"],saved["decision_sha256"])
+                    self.assertFalse(d["action_authorized"])
+                    self.assertFalse(d["inference_performed"])
+                    self.assertEqual(d,post(dict(query,run_ids=list(reversed(ids)))))
+                    for bad in (dict(query,run_ids=ids[:1]),dict(query,run_ids=ids+[extra]),
+                                dict(query,run_ids=[ids[0],ids[0]]),dict(query,review_id=missing),
+                                dict(query,action_authorized=True)):
+                        with self.assertRaises(HTTPError):post(bad)
+                    with self.assertRaises(HTTPError):post(query,"http://foreign.invalid")
+                    self.assertEqual(ledger.read_decision(review),saved)
+                    with closing(clock.connect()) as db,db:
+                        db.execute("UPDATE ai_decision_handoffs SET payload_hash=?",("0"*64,))
+                    with self.assertRaises(HTTPError):post(query)
+                finally:http.shutdown();thread.join(5)
 
 if __name__=="__main__":unittest.main()
