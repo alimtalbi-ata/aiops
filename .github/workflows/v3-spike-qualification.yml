@@ -512,11 +512,14 @@ jobs:
           set -eu
           docker compose version
           # The fixture remains canonical; specialized LAB/integration overlays coexist.
-          expected=$(printf '%s\n' compose.e17-product-ci.yml compose.gamma-ci.yml compose.poc-source.yml docker-compose.yml glpi-native.compose.yml mattermost-native.compose.yml | LC_ALL=C sort)
+          expected=$(printf '%s\n' compose.e17-autonomous-ci.yml compose.e17-browser-ci.yml compose.e17-product-ci.yml compose.gamma-ci.yml compose.poc-source.yml docker-compose.yml glpi-native.compose.yml mattermost-native.compose.yml | LC_ALL=C sort)
           actual=$(find . -maxdepth 1 \( -name '*compose*.yml' -o -name '*compose*.yaml' \) -printf '%f\n' | LC_ALL=C sort)
-          test "$actual" = "$expected"
+          if [ "$actual" != "$expected" ]; then
+            printf 'Expected Compose inventory:\n%s\nActual Compose inventory:\n%s\n' "$expected" "$actual"
+            exit 1
+          fi
           while IFS= read -r name; do test -f "$name" && test ! -L "$name"; done <<< "$expected"
-          echo "PASS canonical fixture and six-file Compose inventory"
+          echo "PASS canonical fixture and eight-file Compose inventory"
           mkdir -p reports
           for profile in default demo; do
             if [ "$profile" = default ]; then
