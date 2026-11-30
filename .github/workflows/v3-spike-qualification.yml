@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Exact SHA and clean checkout
@@ -61,7 +61,7 @@ jobs:
           PY
       - name: Publish contracts JUnit
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: v3-contracts-junit
           path: reports/*.xml
@@ -78,7 +78,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Exact SHA and clean checkout
@@ -140,7 +140,7 @@ jobs:
           PY
       - name: Publish gamma JUnit
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: v3-gamma-junit
           path: reports/**/*.xml
@@ -158,7 +158,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Exact SHA and clean checkout
@@ -253,7 +253,7 @@ jobs:
           echo "runtime=NOT_RUN"
       - name: Publish kit JUnit (preflight6 and OCI5)
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: v3-kit-junit
           path: v3-spike/kit/reports/*.xml
@@ -265,7 +265,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Exact SHA and clean checkout
@@ -325,7 +325,7 @@ jobs:
           PY
       - name: Publish security JUnit
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: v3-security-junit
           path: reports/*.xml
@@ -344,7 +344,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Exact SHA and clean checkout
@@ -481,7 +481,7 @@ jobs:
           echo "resource_binding=synthetic_only runtime=NOT_RUN deploy_authorized=false"
       - name: Publish snapshot JUnit
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: v3-snapshot-junit
           path: reports/*.xml
@@ -498,7 +498,7 @@ jobs:
       CORE_IMAGE: fixture/core@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
       DEMO_IMAGE: fixture/demo@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Exact SHA and clean checkout
@@ -512,11 +512,14 @@ jobs:
           set -eu
           docker compose version
           # The fixture remains canonical; specialized LAB/integration overlays coexist.
-          expected=$(printf '%s\n' compose.e17-product-ci.yml compose.gamma-ci.yml compose.poc-source.yml docker-compose.yml glpi-native.compose.yml mattermost-native.compose.yml | LC_ALL=C sort)
+          expected=$(printf '%s\n' compose.e17-autonomous-ci.yml compose.e17-browser-ci.yml compose.e17-product-ci.yml compose.gamma-ci.yml compose.poc-source.yml docker-compose.yml glpi-native.compose.yml mattermost-native.compose.yml | LC_ALL=C sort)
           actual=$(find . -maxdepth 1 \( -name '*compose*.yml' -o -name '*compose*.yaml' \) -printf '%f\n' | LC_ALL=C sort)
-          test "$actual" = "$expected"
+          if [ "$actual" != "$expected" ]; then
+            printf 'Expected Compose inventory:\n%s\nActual Compose inventory:\n%s\n' "$expected" "$actual"
+            exit 1
+          fi
           while IFS= read -r name; do test -f "$name" && test ! -L "$name"; done <<< "$expected"
-          echo "PASS canonical fixture and six-file Compose inventory"
+          echo "PASS canonical fixture and eight-file Compose inventory"
           mkdir -p reports
           for profile in default demo; do
             if [ "$profile" = default ]; then
@@ -564,7 +567,7 @@ jobs:
           PY
       - name: Publish Compose JUnit
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: v3-compose-junit
           path: v3-spike/kit/reports/compose-static.xml
