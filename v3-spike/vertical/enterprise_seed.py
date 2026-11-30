@@ -18,12 +18,14 @@ def generate(seed, sites=2, apps_per_site=3):
         edges.append(dict(source_id=a,target_id=b,relation_type=r))
     node(ROOT,"service","LAB"); node(CHILD,"service","LAB")
     company=node(P+"COMPANY","enterprise","LAB")
+    networks=[]
     for s in range(sites):
         site="SITE-%02d"%s
         location=node(P+site,"site",site)
         infra=node(P+site+"-INFRA","infrastructure",site)
         edge(company,location,"contains"); edge(location,infra,"contains")
         net=node(P+site+"-NET","network",site)
+        networks.append(net)
         compute=node(P+site+"-COMPUTE","compute",site)
         storage=node(P+site+"-STORAGE","storage",site)
         for asset in (net,compute,storage): edge(infra,asset,"contains")
@@ -36,7 +38,11 @@ def generate(seed, sites=2, apps_per_site=3):
             edge(infra,db,"contains")
             edge(app,db,"requires"); edge(db,storage,"requires")
             edge(group,app,"uses")
-    rng.shuffle(nodes); rng.shuffle(edges)
+    # A seeded WAN tree varies inter-site dependencies without cycles.
+    for i in range(1,len(networks)):
+        edge(networks[i],networks[rng.randrange(i)],"requires")
+    nodes.sort(key=lambda n:n["node_id"])
+    edges.sort(key=lambda e:(e["source_id"],e["target_id"],e["relation_type"]))
     raw={"nodes":nodes,"edges":edges}
     Graph(raw)
     return {"classification":"SYNTHETIC_REFERENCE_ONLY","seed":seed,
