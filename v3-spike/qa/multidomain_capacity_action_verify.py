@@ -80,14 +80,39 @@ def main(mode,report_path,*,orchestrated=False,real_ai=False):
         for case in report["cases"]:assert verify(case)==case["verification"]
         return report
     assert mode=="publish"
-    archive=json.loads(Path(report_path).read_text())
-    assert archive["source_sha"]==os.environ["GITHUB_SHA"]
-    cases=[]
+    # Archive evidence is only used by the contract-fixture path. The real
+    # model path builds its own support and fault evidence from live probes.
+    archive=None
+    if real_ai:
+        if not orchestrated or report_path is not None:
+            raise ValueError("real AI campaign must be independent of fixture archives")
+    else:
+        archive=json.loads(Path(report_path).read_text())
+        assert archive["source_sha"]==os.environ["GITHUB_SHA"]
+    cases=[];negative_cases=[];recurrences=[]
     if real_ai:
         from capacity_real_ai import review_live,make_proposal,prepare_runtime,observation_record
-        ai=prepare_runtime(root)
-    for kind in CAPACITY_SCOPES:
+        # GAMMA already owns the canonical EnterpriseClock under V3_ROOT.
+        # Action receipts stay in the separately mounted owner directory.
+        ai=prepare_runtime(Path(os.environ["V3_ROOT"]))
+        assert not (root/"enterprise-e2").exists()
+    scenarios=[(kind,False,False) for kind in CAPACITY_SCOPES]
+    if real_ai:
+        scenarios.extend((kind,True,False) for kind in CAPACITY_SCOPES)
+        scenarios.extend((kind,False,True) for kind in CAPACITY_SCOPES)
+    for kind,negative,recurrence in scenarios:
         with CapacityFixture(kind,orchestrated=orchestrated,model_review=real_ai) as target:
+            prior_support=None
+            if recurrence or negative:
+                import time
+                # Ensure a new second-precision observation strictly follows Learn.
+                time.sleep(1.05)
+            if negative:
+                from capacity_real_ai import measured_support
+                import time
+                # Actual measurement before baseline/fault, not a rewritten timestamp.
+                prior_support=measured_support(kind,target,None,cp,token,ep)
+                time.sleep(1.05)
             baseline=observation(target,"baseline")
             target.inject()
             fault=observation(target,"fault")
@@ -96,10 +121,31 @@ def main(mode,report_path,*,orchestrated=False,real_ai=False):
             refs=sorted(index_references(pre["stored_evidence"]).values(),key=lambda x:x["evidence_id"])
             if real_ai:
                 original=observation_record(kind,target,rid,iid,fault)
-                history,review_result=review_live(ai,kind,target,rid,fault,cp,token,ep,tp,load)
+                history,review_result=review_live(ai,kind,target,rid,fault,cp,token,ep,tp,load,prior_support=prior_support)
                 review=review_result["review_id"]
+                if recurrence or negative:
+                    prior_case=next(c for c in cases if c["incident_type"]==kind)
+                    learned=review_result["learned_context"]
+                    if prior_case["status"]=="RECOVERED":
+                        assert len(learned["references"])==1
+                        ref=learned["references"][0]
+                        assert ref["reference_id"]==prior_case["learn"]["case_id"] and ref["sha256"]==prior_case["learn"]["case_sha256"]
+                        assert ref["run_id"]==prior_case["original_run_id"] and ref["observed_evidence"] is False
+                        assert ref["run_id"] not in review_result["run_ids"]
+                        assert ref["citation_id"] not in {e["evidence_id"] for e in review_result["handoff"]["decision"]["observed_evidence"]}
+                    else:assert learned["references"]==[]
+                if recurrence:
+                    from capacity_real_ai import assert_no_workflow
+                    from autonomous_resolution_memory import catalog_for_run
+                    assert target.attempts==0 and target.probe()==fault["m"]
+                    assert assert_no_workflow(rid)=="NOT_FOUND"
+                    assert catalog_for_run(ai["runtime"].ledger.clock,rid)["cases"]==[]
+                    recurrences.append({"incident_type":kind,"original_run_id":rid,"status":"ADVISORY_ONLY",
+                        "review":review_result,"worker_submissions":0,"action_attempts":0,"workflow_readback":"NOT_FOUND"})
+                    continue
                 # Expired process or a changed fault is an escalation, never an action.
                 if target.probe()!=fault["m"]:
+                    if negative:raise ValueError("negative scenario fault expired before decision")
                     cases.append({"incident_type":kind,"original_run_id":rid,"status":"ESCALATED",
                         "reason":"FAULT_NO_LONGER_PRESENT","review":review_result,"worker_submissions":0,"action_attempts":target.attempts})
                     continue
@@ -139,6 +185,24 @@ def main(mode,report_path,*,orchestrated=False,real_ai=False):
                 if real_ai:
                     loader=lambda _:make_proposal(ai,review,history,load,original,refresh)
                     a=loader(review);p=a["plan"]
+                    if negative:
+                        from capacity_real_ai import assert_no_workflow
+                        from policy.lab_autonomy import evaluate_capacity_admission
+                        from autonomous_resolution_memory import catalog_for_run
+                        assert p["state"]=="ESCALATE" and p["lab_action"] is None and p["max_attempts"]==0
+                        assert a["decision"]=="ESCALATE" and a["action_authorized"] is False
+                        assert evaluate_capacity_admission(review,lambda _:a,enabled=True)["decision"]=="ESCALATE"
+                        assert target.attempts==0 and target.probe()==fault["m"]
+                        from capacity_temporal_ci import prove_policy_denial
+                        denied=prove_policy_denial(target,a,lambda:load(rid)[0]["run"],root,load_verified=loader)
+                        missing=assert_no_workflow(rid)
+                        for run_id in (rid,prior_support,fr["run_id"]):
+                            assert catalog_for_run(ai["runtime"].ledger.clock,run_id)["cases"]==[]
+                        negative_cases.append({"incident_type":kind,"original_run_id":rid,"status":"ESCALATED",
+                            "scenario":"REVERSE_OBSERVATION_ORDER","reason":p["reason"],"review":review_result,
+                            "plan":a,"fresh_observation":refresh,"worker_submissions":0,"action_attempts":0,
+                            "workflow_readback":missing,"fault_still_present":True,"policy_evaluator":"ESCALATE","policy_http":denied})
+                        continue
                     if p["state"]!="PROPOSED":
                         cases.append({"incident_type":kind,"original_run_id":rid,"status":"ESCALATED",
                             "reason":p["reason"],"review":review_result,"plan":a,"fresh_observation":refresh,
@@ -173,9 +237,21 @@ def main(mode,report_path,*,orchestrated=False,real_ai=False):
             cases.append(entry)
     if real_ai:
         assert len(cases)==3 and {c["incident_type"] for c in cases}==set(CAPACITY_SCOPES)
-        assert all(c["review"]["invocations"]>=1 for c in cases)
+        assert len(negative_cases)==3 and {c["incident_type"] for c in negative_cases}==set(CAPACITY_SCOPES)
+        assert len(recurrences)==3 and {c["incident_type"] for c in recurrences}==set(CAPACITY_SCOPES)
+        assert all(c["review"]["invocations"]>=1 for c in cases+negative_cases+recurrences)
+        from capacity_real_ai import ledger_snapshot
+        after=ledger_snapshot(ai["runtime"].ledger)
+        prior=ai["prior_reviews"]
+        assert all(after.get(ident)==value for ident,value in prior.items())
+        new={c["review"]["review_id"] for c in cases+negative_cases+recurrences}
+        assert len(new)==9 and set(after)==set(prior)|new and not set(prior)&new
         return {"classification":"V3_CAPACITY_REAL_AI_CAMPAIGN","source_sha":os.environ["GITHUB_SHA"],
                 "result":"PASS_CONDITIONAL_CAMPAIGN","cases":cases,"model_attestations":ai["attestations"],
+                "fixture_archive_used":False,"canonical_ledger":True,"prior_reviews":prior,"recurrences":recurrences,
+                "reuse_contexts":sum(bool(c["review"]["learned_context"]["references"]) for c in recurrences),
+                "reuse_model_reviews":sum(len(v) for c in recurrences for v in c["review"]["learned_context"]["model_reviews"].values()),
+                "negative_cases":negative_cases,"negative_escalated":len(negative_cases),
                 "recovered":sum(c["status"]=="RECOVERED" for c in cases),"escalated":sum(c["status"]=="ESCALATED" for c in cases),
                 "worker":"TEMPORAL","learn":"RECOVERED_ONLY","learned":sum("learn" in c for c in cases),"production_authorized":False}
     ids={c[k] for c in cases for k in ("original_run_id","comparison_run_id")}

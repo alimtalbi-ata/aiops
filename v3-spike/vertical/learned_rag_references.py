@@ -6,9 +6,9 @@ from enterprise_context import digest
 from enterprise_correlation import timestamp
 
 SCOPES={
-    "NODE-CI-ENT-LINUX-PAR":("CPU_SATURATION","STOP_LAB_CPU_LOAD","LAB_BOUNDED_PROCESS_PROXY","CPU process proxy"),
-    "NODE-CI-ENT-STORAGE-PAR":("DISK_CAPACITY","REMOVE_LAB_FIXTURE_FILES","LAB_LOGICAL_QUOTA","storage logical quota"),
-    "NODE-CI-ENT-DB-PAY":("DB_CONNECTION_SATURATION","RELEASE_LAB_CONNECTIONS","LAB_SIMULATED_POOL","database simulated pool"),
+    "NODE-CI-ENT-LINUX-PAR":("CPU_SATURATION","STOP_LAB_CPU_LOAD","LAB_BOUNDED_PROCESS_PROXY","CPU process proxy; check current process activity and compare with its baseline"),
+    "NODE-CI-ENT-STORAGE-PAR":("DISK_CAPACITY","REMOVE_LAB_FIXTURE_FILES","LAB_LOGICAL_QUOTA","storage logical quota; check current available quota against baseline"),
+    "NODE-CI-ENT-DB-PAY":("DB_CONNECTION_SATURATION","RELEASE_LAB_CONNECTIONS","LAB_SIMULATED_POOL","database simulated pool; check current connection count and query availability"),
 }
 LIMIT=3
 

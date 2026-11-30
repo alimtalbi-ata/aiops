@@ -11,10 +11,20 @@ from enterprise_context import digest
 def main(path):
     report=json.loads(Path(path).read_text())
     assert report["source_sha"]==os.environ["GITHUB_SHA"] and report["classification"]=="V3_CAPACITY_REAL_AI_CAMPAIGN"
-    root=str(Path(os.environ["V3_ROOT"])/"capacity-real-ai")
+    root=os.environ["V3_ROOT"]
+    assert report["canonical_ledger"] is True
+    assert not (Path(root)/"capacity-real-ai"/"enterprise-e2").exists()
     out=Path(os.environ["CAPACITY_BROWSER_DIR"]);out.mkdir(parents=True,exist_ok=True)
     records=[]
-    with gamma(None,product_ports(),clock_root=root) as (clock,_,origin):
+    with gamma(None,product_ports()) as (clock,call,origin):
+        assert clock.path==Path(root)/"enterprise-e2"/"world.sqlite3"
+        # Verify the same exact decision is visible in the default GAMMA store.
+        for case in report["cases"]+report["negative_cases"]:
+            review=case["review"]
+            decision=call("/api/v1/ai-decision",{"review_id":review["review_id"],"run_ids":review["run_ids"]})
+            assert decision["decision_sha256"]==review["handoff"]["decision_sha256"]
+            assert decision["decision"]==review["handoff"]["decision"]
+            assert decision["inference_performed"] is False
         with sync_playwright() as pw:
             browser=pw.chromium.launch()
             page=browser.new_page(viewport={"width":1600,"height":1000})
@@ -22,7 +32,7 @@ def main(path):
             page.locator("#overview-persisted-refresh").click()
             page.wait_for_function("document.querySelector('#overview-persisted-status').textContent.includes('persisted DEMO runs')")
             selected=page.locator("#overview-persisted")
-            for case in report["cases"]:
+            for case in report["cases"]+report["negative_cases"]:
                 runs=[case["original_run_id"]]
                 if case["status"]=="RECOVERED":runs.append(case["comparison_run_id"])
                 if "fresh_observation" in case:runs.append(case["fresh_observation"]["run_id"])

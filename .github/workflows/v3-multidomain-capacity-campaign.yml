@@ -14,6 +14,7 @@ on:
       - 'v3-spike/qa/multidomain_capacity_ai.py'
       - 'v3-spike/qa/multidomain_capacity_action_verify.py'
       - 'v3-spike/qa/capacity_temporal_ci.py'
+      - 'v3-spike/kit/capacity-lab.Dockerfile'
       - 'v3-spike/qa/capacity_real_ai.py'
       - 'v3-spike/qa/capacity_real_ai_readback.py'
       - 'v3-spike/qa/capacity_learn_browser.py'
@@ -187,8 +188,26 @@ jobs:
           set -euo pipefail
           compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f "$CAPACITY_COMPOSE_OVERRIDE")
           "${compose[@]}" --profile orchestration up --build --wait --wait-timeout 300 worker
-          image=$("${compose[@]}" images -q worker)
-          test -n "$image"
+          worker=$("${compose[@]}" images -q worker)
+          test -n "$worker"
+          worker_id=$(docker image inspect --format '{{.Id}}' "$worker")
+          [[ "$worker_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          base="aiops-v3-capacity-worker:$GITHUB_SHA"
+          image="aiops-v3-capacity-lab:$GITHUB_SHA"
+          docker tag "$worker_id" "$base"
+          test "$(docker image inspect --format '{{.Id}}' "$base")" = "$worker_id"
+          docker build --pull=false -f v3-spike/kit/capacity-lab.Dockerfile --build-arg "WORKER_BASE=$base" --build-arg "SOURCE_SHA=$GITHUB_SHA" -t "$image" .
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$GITHUB_SHA"
+          test "$(docker image inspect --format '{{index .Config.Labels "io.aiops.scope"}}' "$image")" = CAPACITY_DISPOSABLE_LAB_ONLY
+          test "$(docker image inspect --format '{{json .Config.Entrypoint}}' "$image")" = '["python","/lab/qa/capacity_temporal_ci.py"]'
+          image_id=$(docker image inspect --format '{{.Id}}' "$image")
+          [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          printf 'CAPACITY_LAB_IMAGE_ID=%s\n' "$image_id" >> "$GITHUB_ENV"
+          python - "$RUNNER_TEMP/capacity-runner-image.json" "$worker_id" "$image_id" <<'PY'
+          import json,os,sys
+          with open(sys.argv[1],"w") as f:
+              json.dump({"source_sha":os.environ["GITHUB_SHA"],"worker_image_id":sys.argv[2],"runner_image_id":sys.argv[3],"scope":"SOURCE_BUILT_LAB_ONLY","immutable_distribution_qualified":False,"source_bind_mount":False},f,sort_keys=True)
+          PY
           network=$("${compose[@]}" ps -q worker)
           network=$(docker inspect --format '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{end}}' "$network")
           test "$network" = aiops-v3-poc_backend
@@ -197,10 +216,9 @@ jobs:
             -e GITHUB_ACTIONS -e RUNNER_ENVIRONMENT -e GITHUB_SHA -e V3_ROOT -e V3_LAB_TOKEN \
             -e AIOPS_INTERNAL_TOKEN="$V3_LAB_TOKEN" -e AIOPS_LAB_AUTONOMY_PROFILE=CAPACITY_DISPOSABLE_LAB_V1 \
             -e V3_CAPACITY_ISSUER_TOKEN -e V3_CAPACITY_CONSUMER_TOKEN -e V3_CAPACITY_CONTEXT_TOKEN -e V3_CAPACITY_READBACK_TOKEN -e V3_CAPACITY_ACTIVITY_TOKEN \
-            -e PYTHONPATH=/app:/source/app:/source/v3-spike/vertical:/source/v3-spike/qa \
-            -v "$GITHUB_WORKSPACE:/source:ro" -v "$V3_ROOT/capacity-temporal:$V3_ROOT/capacity-temporal" \
+            -v "$V3_ROOT/capacity-temporal:$V3_ROOT/capacity-temporal" \
             -v "$RUNNER_TEMP/capacity-persisted.json:/proof/capacity-persisted.json:ro" \
-            "$image" python /source/v3-spike/qa/capacity_temporal_ci.py > "$RUNNER_TEMP/capacity-temporal.json"
+            "$image_id" > "$RUNNER_TEMP/capacity-temporal.json"
           python - "$RUNNER_TEMP/capacity-temporal.json" <<'PY'
           import json,sys
           r=json.load(open(sys.argv[1]))
@@ -270,10 +288,12 @@ jobs:
         run: |
           set -euo pipefail
           compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f "$CAPACITY_COMPOSE_OVERRIDE")
-          image=$("${compose[@]}" images -q worker)
-          test -n "$image"
+          image="$CAPACITY_LAB_IMAGE_ID"
+          test "$(docker image inspect --format '{{.Id}}' "$image")" = "$image"
           network=aiops-v3-poc_backend
           install -m 0700 -d "$V3_ROOT/capacity-real-ai"
+          test -f "$V3_ROOT/enterprise-e2/world.sqlite3"
+          test ! -e "$V3_ROOT/capacity-real-ai/enterprise-e2"
           for role in a c; do
             docker network connect --alias "v3-capacity-ai-$role" "$network" "v3-capacity-ai-$role"
           done
@@ -283,15 +303,25 @@ jobs:
             -e GITHUB_ACTIONS -e RUNNER_ENVIRONMENT -e GITHUB_SHA -e V3_ROOT -e V3_LAB_TOKEN \
             -e CAPACITY_REAL_AI=1 -e AIOPS_INTERNAL_TOKEN="$V3_LAB_TOKEN" -e AIOPS_LAB_AUTONOMY_PROFILE=CAPACITY_DISPOSABLE_LAB_V1 \
             -e V3_CAPACITY_ISSUER_TOKEN -e V3_CAPACITY_CONSUMER_TOKEN -e V3_CAPACITY_CONTEXT_TOKEN -e V3_CAPACITY_READBACK_TOKEN -e V3_CAPACITY_ACTIVITY_TOKEN \
-            -e PYTHONPATH=/app:/source/app:/source/v3-spike/vertical:/source/v3-spike/qa \
-            -v "$GITHUB_WORKSPACE:/source:ro" -v "$V3_ROOT/capacity-real-ai:$V3_ROOT/capacity-real-ai" \
-            -v "$RUNNER_TEMP/capacity-persisted.json:/proof/capacity-persisted.json:ro" \
-            "$image" python /source/v3-spike/qa/capacity_temporal_ci.py > "$RUNNER_TEMP/capacity-real-ai.json"
+            -v "$V3_ROOT/capacity-real-ai:$V3_ROOT/capacity-real-ai" \
+            -v "$V3_ROOT/enterprise-e2:$V3_ROOT/enterprise-e2" \
+            "$image" > "$RUNNER_TEMP/capacity-real-ai.json"
           python - "$RUNNER_TEMP/capacity-real-ai.json" <<'PY'
           import json,sys
           r=json.load(open(sys.argv[1]))
           assert r["result"]=="PASS_CONDITIONAL_CAMPAIGN" and r["recovered"]+r["escalated"]==3
-          assert r["learned"]==r["recovered"]
+          assert r["learned"]==r["recovered"] and r["fixture_archive_used"] is False
+          assert len(r["recurrences"])==3 and r["reuse_contexts"]==r["learned"]
+          for c in r["recurrences"]:
+              assert c["status"]=="ADVISORY_ONLY" and c["worker_submissions"]==c["action_attempts"]==0
+          assert r["canonical_ledger"] is True and len(r["prior_reviews"])==3
+          assert r["negative_escalated"]==len(r["negative_cases"])==3
+          assert {c["incident_type"] for c in r["negative_cases"]}=={c["incident_type"] for c in r["cases"]}
+          for c in r["negative_cases"]:
+              assert c["status"]=="ESCALATED" and c["workflow_readback"]=="NOT_FOUND"
+              assert c["worker_submissions"]==c["action_attempts"]==0 and "learn" not in c
+              assert c["fault_still_present"] is True and c["policy_evaluator"]=="ESCALATE"
+              assert c["policy_http"]["http_status"]==409 and c["policy_http"]["admission_granted"] is False
           assert all(c["review"]["invocations"]>=1 for c in r["cases"])
           for c in r["cases"]:
               if c["status"]=="ESCALATED":assert c["worker_submissions"]==c["action_attempts"]==0 and "learn" not in c
@@ -326,23 +356,26 @@ jobs:
         run: |
           set -euo pipefail
           compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f "$CAPACITY_COMPOSE_OVERRIDE")
-          image=$("${compose[@]}" images -q worker)
-          test -n "$image"
+          image="$CAPACITY_LAB_IMAGE_ID"
+          test "$(docker image inspect --format '{{.Id}}' "$image")" = "$image"
           docker run --rm --name capacity-readback --network aiops-v3-poc_backend \
             --cap-drop ALL --security-opt no-new-privileges \
             -e GITHUB_ACTIONS -e RUNNER_ENVIRONMENT -e GITHUB_SHA -e V3_ROOT -e V3_LAB_TOKEN \
             -e CAPACITY_REAL_AI=1 -e AIOPS_INTERNAL_TOKEN="$V3_LAB_TOKEN" \
             -e V3_CAPACITY_READBACK_TOKEN \
-            -e PYTHONPATH=/app:/source/app:/source/v3-spike/vertical:/source/v3-spike/qa \
-            -v "$GITHUB_WORKSPACE:/source:ro" -v "$V3_ROOT/capacity-real-ai:$V3_ROOT/capacity-real-ai" \
+            -v "$V3_ROOT/capacity-real-ai:$V3_ROOT/capacity-real-ai" \
+            -v "$V3_ROOT/enterprise-e2:$V3_ROOT/enterprise-e2" \
             -v "$RUNNER_TEMP/capacity-real-ai.json:/proof/capacity-real-ai.json:ro" \
-            "$image" python /source/v3-spike/qa/capacity_temporal_ci.py readback > "$RUNNER_TEMP/capacity-real-ai-readback.json"
+            "$image" readback > "$RUNNER_TEMP/capacity-real-ai-readback.json"
           python - "$RUNNER_TEMP/capacity-real-ai.json" "$RUNNER_TEMP/capacity-real-ai-readback.json" <<'PY'
           import json,sys
           a,b=(json.load(open(p)) for p in sys.argv[1:])
           assert b["result"]=="PASS" and b["source_sha"]==a["source_sha"]
           assert b["recovered"]==a["recovered"] and b["learned"]==a["learned"]
+          assert b["negative_escalated"]==a["negative_escalated"]==3
+          assert b["reuse_contexts"]==a["reuse_contexts"] and b["reuse_model_reviews"]==a["reuse_model_reviews"]
           assert b["inference_performed"] is False and b["workflow_submissions"]==0
+          assert b["canonical_ledger"] is True and b["prior_reviews_preserved"]==len(a["prior_reviews"])
           PY
       - name: Read actual model-led Learn references in Chromium
         env:
@@ -362,6 +395,7 @@ jobs:
             ${{ runner.temp }}/capacity-action-verify.json
             ${{ runner.temp }}/capacity-action-readback.json
             ${{ runner.temp }}/capacity-temporal.json
+            ${{ runner.temp }}/capacity-runner-image.json
             ${{ runner.temp }}/capacity-ai.json
             ${{ runner.temp }}/capacity-real-ai.json
             ${{ runner.temp }}/capacity-real-ai-readback.json

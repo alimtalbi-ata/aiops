@@ -4,6 +4,7 @@ Synthetic dependent application probe is a separately measured local HTTP
 response, not an assertion of an observed production outage or causal proof.
 """
 import json,time,threading,uuid
+from contextlib import closing
 from datetime import datetime,timezone
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.request import build_opener,ProxyHandler
@@ -18,13 +19,21 @@ from core_ingest import create_and_persist
 from incident_resolution_plan import propose_capacity
 from policy.lab_autonomy import CAPACITY_SCOPES
 
+def ledger_snapshot(ledger):
+    """Preserve pre-existing canonical review identities and verified hashes."""
+    with closing(ledger.clock.connect()) as db:
+        ids=[r[0] for r in db.execute("SELECT review_id FROM ai_invocation_reviews ORDER BY review_id")]
+    return {ident:{"receipt_sha256":ledger.read(ident)["receipt_sha256"],
+        "decision_sha256":ledger.read_decision(ident)["decision_sha256"]} for ident in ids}
+
 def prepare_runtime(root):
     ledger=InvocationLedger(str(root))
+    prior=ledger_snapshot(ledger)
     attestations=[attest(port,*spec) for port,spec in zip((18114,18115),SPECS)]
     providers={role:{"endpoint":f"http://127.0.0.1:{port}/v1/chat/completions","model":spec[0]}
         for role,port,spec in zip(("analyst","critic"),(18114,18115),SPECS)}
     runtime=AdvisoryRuntime(ledger.clock,providers)
-    return {"runtime":runtime,"attestations":attestations}
+    return {"runtime":runtime,"attestations":attestations,"clock_root":str(root),"prior_reviews":prior}
 
 def observation_record(kind,target,rid,iid,fault):
     _,resource,classification=CAPACITY_SCOPES[kind]
@@ -62,21 +71,30 @@ def measured_support(kind,target,fault,cp,token,ep):
         "observation":{"metric":"latency_ms","phase":"incident","value":round(median(samples),3)}}
     return create_and_persist([record],cp,token,ep)["core"]["run"]["run_id"]
 
-def review_live(ai,kind,target,rid,fault,cp,token,ep,tp,load):
-    support=measured_support(kind,target,fault,cp,token,ep)
+def review_live(ai,kind,target,rid,fault,cp,token,ep,tp,load,*,prior_support=None):
+    support=prior_support if prior_support is not None else measured_support(kind,target,fault,cp,token,ep)
     def history_loader():return historical_preview([rid,support],120,Graph(get(tp,"/api/twin/graph")),load)
     history=history_loader()
     assert history["candidate_count"]==1 and history["verified_evidence_count"]==3
+    from historical_analyst_critic import assess
+    expected="DEPENDENT_OBSERVED_FIRST" if prior_support is not None else "DEPENDENCY_OBSERVED_FIRST"
+    assert [x["temporal_order"] for x in assess(history)["analyst"]["hypotheses"]]==[expected]
+    from rag_model_advisory import prepare
+    context=prepare(history,ai["runtime"].ledger.clock)
+    learned=[ref for candidate in context["candidates"] for ref in candidate["reference_context"] if ref["reference_id"].startswith("LEARN-")]
     response=ai["runtime"].execute(history_loader)
     ledger=ai["runtime"].ledger
     saved=ledger.read(response["review_id"]);handoff=ledger.read_decision(response["review_id"])
     assert saved["receipt_sha256"]==response["receipt_sha256"] and saved["record"]["correlation_sha256"]==digest(history)
+    assert saved["record"]["context_sha256"]==digest(context)
+    learned_reviews={role:{k:v for k,v in decisions.items() if k in {ref["citation_id"] for ref in learned}} for role,decisions in response["assessment"]["reference_reviews"].items()}
     assert handoff["decision"]["production_authorized"] is False
     assert handoff["decision"]["action_authorized"] is False
     assert saved["record"]["invocations"] and saved["record"]["invocations"][0]["role"]=="ANALYST"
     return history,{"review_id":response["review_id"],"receipt":saved,"handoff":handoff,
         "run_ids":response["run_ids"],"invocations":len(saved["record"]["invocations"]),
-        "state":response["assessment"]["state"],"support_run_id":support}
+        "state":response["assessment"]["state"],"support_run_id":support,
+        "learned_context":{"references":learned,"context_sha256":digest(context),"model_reviews":learned_reviews}}
 
 def make_proposal(ai,review,history,load,original,refresh):
     # Re-open persisted review on each Policy request; no model replay.
@@ -97,7 +115,7 @@ def remember_recovery(ai,case,root,load_context,policy_readback):
         "read_review":ledger.read,"read_decision":ledger.read_decision,
         "read_workflow":lambda rid,args:asyncio.run(collect(rid,args))}
     learned=remember_capacity(ledger.clock,case,**kwargs)
-    reopened=InvocationLedger(str(root))
+    reopened=InvocationLedger(ai["clock_root"])
     assert load(reopened.clock,learned["case_id"])==learned
     assert remember_capacity(reopened.clock,case,**kwargs)==learned
     for rid in (case["original_run_id"],case["comparison_run_id"]):
@@ -105,3 +123,19 @@ def remember_recovery(ai,case,root,load_context,policy_readback):
     assert catalog_for_run(reopened.clock,case["fresh_observation"]["run_id"])["cases"]==[]
     return {"case_id":learned["case_id"],"case_sha256":digest(learned),"record":learned,
             "reopen":"PASS","idempotent_replay":"PASS","observed_evidence":False,"production_authorized":False}
+
+
+def assert_no_workflow(rid):
+    """Distinguish a missing workflow from network errors or an unknown state."""
+    import asyncio
+    from temporalio.client import Client
+    from temporalio.service import RPCError,RPCStatusCode
+    async def check():
+        client=await asyncio.wait_for(Client.connect("temporal:7233"),timeout=5)
+        try:
+            await asyncio.wait_for(client.get_workflow_handle(rid).describe(),timeout=5)
+        except RPCError as exc:
+            if exc.status!=RPCStatusCode.NOT_FOUND:raise
+            return "NOT_FOUND"
+        raise ValueError("unexpected workflow for escalated incident")
+    return asyncio.run(check())

@@ -16,10 +16,12 @@ def readback(root,path,read_context,read_policy,verify):
     report=json.loads(Path(path).read_text())
     assert report["source_sha"]==os.environ["GITHUB_SHA"] and report["classification"]=="V3_CAPACITY_REAL_AI_CAMPAIGN"
     assert report["result"]=="PASS_CONDITIONAL_CAMPAIGN" and report["learned"]==report["recovered"]
-    assert len(report["cases"])==3
+    assert len(report["cases"])==3 and len(report["negative_cases"])==3 and report["negative_escalated"]==3
     # The ledger and its tables must already exist. Never let a missing store
     # appear successful by initializing an empty database during readback.
-    db=root/"enterprise-e2"/"world.sqlite3"
+    clock_root=Path(os.environ["V3_ROOT"])
+    assert report["canonical_ledger"] is True and not (root/"enterprise-e2").exists()
+    db=clock_root/"enterprise-e2"/"world.sqlite3"
     assert db.is_file()
     def counts():
         with closing(sqlite3.connect(db.as_uri()+"?mode=ro",uri=True)) as conn:
@@ -31,9 +33,15 @@ def readback(root,path,read_context,read_policy,verify):
             return {t:conn.execute("SELECT COUNT(*) FROM "+t).fetchone()[0] if t in tables else 0
                 for t in ("ai_invocation_reviews","ai_decision_handoffs","measured_resolution_memory")}
     before=counts()
-    ledger=InvocationLedger(str(root))
+    ledger=InvocationLedger(str(clock_root))
+    from capacity_real_ai import ledger_snapshot
+    snapshot=ledger_snapshot(ledger)
+    prior=report["prior_reviews"]
+    assert all(snapshot.get(ident)==value for ident,value in prior.items())
+    assert len(report["recurrences"])==3
+    assert set(snapshot)==set(prior)|{c["review"]["review_id"] for c in report["cases"]+report["negative_cases"]+report["recurrences"]}
     results=[]
-    for case in report["cases"]:
+    for case in report["cases"]+report["negative_cases"]+report["recurrences"]:
         review=case["review"];ident=review["review_id"];rid=case["original_run_id"]
         saved=ledger.read(ident);decision=ledger.read_decision(ident)
         assert saved==review["receipt"] and decision==review["handoff"]
@@ -41,9 +49,37 @@ def readback(root,path,read_context,read_policy,verify):
             core,ctx=read_context(run)
             assert core["run"]["run_id"]==ctx["run_id"]==run
         assert decision["decision"]["production_authorized"] is False
+        if case["status"]=="ADVISORY_ONLY":
+            from capacity_real_ai import assert_no_workflow
+            assert case["worker_submissions"]==case["action_attempts"]==0 and case["workflow_readback"]==assert_no_workflow(rid)=="NOT_FOUND"
+            assert catalog_for_run(ledger.clock,rid)["cases"]==[]
+            proof=review["learned_context"]
+            assert proof["context_sha256"]==saved["record"]["context_sha256"]
+            for ref in proof["references"]:
+                record=load(ledger.clock,ref["reference_id"])
+                assert digest(record)==ref["sha256"] and record["source_run_id"]==ref["run_id"]
+                assert ref["run_id"] not in review["run_ids"] and ref["observed_evidence"] is False
+            for role,decisions in proof["model_reviews"].items():
+                output=decision["decision"][role.lower()]
+                assert output is not None
+                assert {k for k,v in decisions.items() if v=="APPLICABLE_CHECK"}==set(output["reference_ids"])&{r["citation_id"] for r in proof["references"]}
+            results.append({"incident_type":case["incident_type"],"run_id":rid,"review_id":ident,
+                "status":"ADVISORY_ONLY","learned":False,"learned_context":proof})
+            continue
         if case["status"]=="ESCALATED":
             assert case["worker_submissions"]==case["action_attempts"]==0 and "learn" not in case
             assert catalog_for_run(ledger.clock,rid)["cases"]==[]
+            if case.get("scenario")=="REVERSE_OBSERVATION_ORDER":
+                from capacity_real_ai import assert_no_workflow
+                assert case["workflow_readback"]==assert_no_workflow(rid)=="NOT_FOUND"
+                assert case["plan"]["plan"]["state"]=="ESCALATE" and case["fault_still_present"] is True
+                refusal=case["policy_http"]
+                assert refusal["http_status"]==409 and refusal["verified_context_sha256"]==digest(case["plan"])
+                assert refusal["response"]=={"operational_decision":"DENY","production_authorized":False}
+                assert refusal["admission_granted"] is False and refusal["action_receipts_unchanged"] is True
+                for run in (case["review"]["support_run_id"],case["fresh_observation"]["run_id"]):
+                    read_context(run)
+                    assert catalog_for_run(ledger.clock,run)["cases"]==[]
             results.append({"incident_type":case["incident_type"],"run_id":rid,"review_id":ident,
                 "status":"ESCALATED","review_sha256":saved["receipt_sha256"],"learned":False})
             continue
@@ -74,8 +110,8 @@ def readback(root,path,read_context,read_policy,verify):
             "status":"RECOVERED","review_sha256":saved["receipt_sha256"],"receipt_sha256":digest(receipt),
             "policy_sha256":digest(policy),"history_sha256":digest(history),"verification_sha256":digest(verdict),
             "learned":True,"case_id":learned["case_id"],"case_sha256":digest(learned)})
-    assert before==counts()
+    assert before==counts() and snapshot==ledger_snapshot(ledger)
     assert sum(x["learned"] for x in results)==report["recovered"]
     return {"classification":"V3_CAPACITY_POST_RESTART_READBACK","source_sha":report["source_sha"],
         "result":"PASS","cases":results,"recovered":report["recovered"],"learned":report["learned"],
-        "ledger_counts":before,"inference_performed":False,"workflow_submissions":0,"production_authorized":False}
+        "negative_escalated":report["negative_escalated"],"reuse_contexts":report["reuse_contexts"],"reuse_model_reviews":report["reuse_model_reviews"],"canonical_ledger":True,"prior_reviews_preserved":len(prior),"ledger_counts":before,"inference_performed":False,"workflow_submissions":0,"production_authorized":False}
