@@ -31,9 +31,9 @@ class CapacityProposalTest(unittest.TestCase):
                 "tenant":"synthetic-demo","synthetic":True,"severity":"critical",
                 "enterprise":{"asset_id":resource,"occurred_at":stamp.strftime("%Y-%m-%dT%H:%M:%SZ"),"message":msg}})
         stamp=(at+timedelta(seconds=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        dependent={"CPU_SATURATION":P+"ASSET-PAR","DISK_CAPACITY":P+"DB-PAY","DB_CONNECTION_SATURATION":P+"APP-PAY"}[kind]
+        dependent={"CPU_SATURATION":P+"APP-PAY","DISK_CAPACITY":P+"DB-PAY","DB_CONNECTION_SATURATION":P+"APP-PAY"}[kind]
         support=row("support",dependent,stamp)
-        if kind=="DB_CONNECTION_SATURATION":
+        if kind in ("CPU_SATURATION","DB_CONNECTION_SATURATION"):
             support["enterprise"].update(asset_id=P+"ASSET-PAR",application_id=dependent,
                 measurement={"classification":"MEASURED_SYNTHETIC_LAB","method":"HTTP_MONOTONIC_MEDIAN_5","samples_ms":[100]*5})
             support["observation"]={"metric":"latency_ms","phase":"incident","value":100}
