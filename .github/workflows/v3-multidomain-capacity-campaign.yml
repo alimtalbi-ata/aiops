@@ -7,6 +7,7 @@ on:
     branches: [v3-spike/central-integration]
     paths:
       - 'v3-spike/qa/*multidomain_capacity_campaign.py'
+      - 'v3-spike/qa/multidomain_capacity_persistence.py'
       - 'v3-spike/vertical/lab_capacity_fixtures.py'
       - 'v3-spike/vertical/lab_cpu_fixture.py'
       - '.github/workflows/v3-multidomain-capacity-campaign.yml'
@@ -15,7 +16,12 @@ permissions:
 jobs:
   components:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 20
+    env:
+      V3_ROOT: /tmp/aiops-v3-ci
+      V3_DB_PASSWORD: synthetic-ci-only
+      V3_LAB_TOKEN: synthetic-ci-only-not-real-credential-0000
+      PYTHONPATH: v3-spike/vertical:v3-spike/qa
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -31,6 +37,20 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python -m unittest discover -s v3-spike/qa -p test_multidomain_capacity_campaign.py -v 2>&1 | tee "$RUNNER_TEMP/capacity-tests.log"
           python v3-spike/qa/multidomain_capacity_campaign.py > "$RUNNER_TEMP/capacity-campaign.json"
+      - name: Start existing disposable product services
+        run: |
+          set -euo pipefail
+          mkdir -p "$V3_ROOT/data/postgres"
+          docker compose -f v3-spike/kit/compose.poc-source.yml up --build --wait --wait-timeout 300
+          docker compose -f v3-spike/kit/compose.poc-source.yml exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed.sql
+      - name: Publish component archives via actual GAMMA Core Evidence and read back after restart
+        run: |
+          set -euo pipefail
+          python v3-spike/qa/multidomain_capacity_persistence.py publish "$RUNNER_TEMP/capacity-campaign.json" "$(date -u +%FT%TZ)" > "$RUNNER_TEMP/capacity-persisted.json"
+          docker compose -f v3-spike/kit/compose.poc-source.yml down
+          docker compose -f v3-spike/kit/compose.poc-source.yml up --no-build --wait --wait-timeout 300
+          python v3-spike/qa/multidomain_capacity_persistence.py readback "$RUNNER_TEMP/capacity-campaign.json" "$RUNNER_TEMP/capacity-persisted.json" > "$RUNNER_TEMP/capacity-readback.json"
+          cmp "$RUNNER_TEMP/capacity-persisted.json" "$RUNNER_TEMP/capacity-readback.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
@@ -38,3 +58,8 @@ jobs:
           path: |
             ${{ runner.temp }}/capacity-tests.log
             ${{ runner.temp }}/capacity-campaign.json
+            ${{ runner.temp }}/capacity-persisted.json
+            ${{ runner.temp }}/capacity-readback.json
+      - name: Stop only disposable product services
+        if: always()
+        run: docker compose -f v3-spike/kit/compose.poc-source.yml down
