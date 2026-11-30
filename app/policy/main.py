@@ -3,7 +3,7 @@ from typing import Literal
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
-from .lab_authority import dispatch, ISSUE, CONSUME
+from .lab_authority import dispatch, ISSUE, CONSUME, capacity_dispatch, CAPACITY_ISSUE, CAPACITY_CONSUME, CAPACITY_READ
 from pydantic import BaseModel, Field
 
 app = FastAPI(title="ACME Policy Engine", version="2.1.0")
@@ -104,4 +104,21 @@ async def lab_admission(request: Request):
             return JSONResponse({"operational_decision":"DENY","production_authorized":False},status_code=413)
         chunks.extend(chunk)
     status,result=await run_in_threadpool(dispatch,request.url.path,request.headers.get("authorization"),bytes(chunks))
+    return JSONResponse(result,status_code=status)
+
+
+@app.post(CAPACITY_ISSUE,include_in_schema=False)
+@app.post(CAPACITY_CONSUME,include_in_schema=False)
+async def capacity_admission(request: Request):
+    chunks=bytearray()
+    async for chunk in request.stream():
+        if len(chunks)+len(chunk)>4096:
+            return JSONResponse({"operational_decision":"DENY","production_authorized":False},status_code=413)
+        chunks.extend(chunk)
+    status,result=await run_in_threadpool(capacity_dispatch,request.url.path,request.headers.get("authorization"),bytes(chunks))
+    return JSONResponse(result,status_code=status)
+
+@app.get(CAPACITY_READ+"{admission_id}",include_in_schema=False)
+async def capacity_readback(admission_id:str,request:Request):
+    status,result=await run_in_threadpool(capacity_dispatch,CAPACITY_READ+admission_id,request.headers.get("authorization"),b"")
     return JSONResponse(result,status_code=status)
