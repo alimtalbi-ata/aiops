@@ -24,7 +24,17 @@ def main(mode,report_path):
     token=os.environ["V3_LAB_TOKEN"]
     cp,tp,ep=port("core",810),port("twin",811),port("evidence",812)
     def load(rid):
-        return dynamic_context(cp,token,rid,tp,ep,"NODE-CI-ROOT",include_signals=True,multiasset=True)
+        from bounded_http_transport import get_json
+        # The NOC projection intentionally omits scenario_id. Read the actual
+        # internal Core run, then cross-check all projected identity fields.
+        before=get_json(cp,token,"/api/runs/"+rid)["run"]
+        core,ctx=dynamic_context(cp,token,rid,tp,ep,"NODE-CI-ROOT",include_signals=True,multiasset=True)
+        after=get_json(cp,token,"/api/runs/"+rid)["run"]
+        if (before!=after or before["run_id"]!=rid or before["scenario_id"]!="CI-INGEST"
+            or before["mode"]!="DEMO" or before["status"]!="CREATED"
+            or any(before[k]!=value for k,value in core["run"].items())):
+            raise ValueError("Core canonical and NOC projections differ")
+        return {**core,"run":before},ctx
     dbpath=root/"capacity-action-admissions.sqlite3"
     journal=lambda loader:CapacityAdmissionJournal(lambda:sqlite3.connect(dbpath),loader,lambda:True)
     def read_policy(admission_id):
