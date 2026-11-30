@@ -68,6 +68,22 @@ with sync_playwright() as pw:
         expect(page.locator("#overview-evidence")).to_contain_text(ref["evidence_id"]+" · "+ref["payload_hash"])
     page.get_by_text("Evidence identifiers and SHA-256",exact=True).evaluate("(e)=>e.parentElement.open=true")
     captures.capture(page,"02-context","#overview-content",run_id=rid)
+    # Exercise the canonical catalogue with a second persisted Run, then return.
+    # This is a real readback, not a claim of multidomain qualification.
+    options=page.locator("#overview-persisted option").evaluate_all("(opts)=>opts.map(o=>o.value)")
+    assert comparison in options, "comparison Run missing from persisted catalogue"
+    page.locator("#overview-persisted").select_option(comparison)
+    page.locator("#overview-persisted-open").click()
+    expect(page.locator("#overview-identity")).to_contain_text(comparison,timeout=30000)
+    expect(page.locator("#overview-identity")).not_to_contain_text(rid)
+    captures.capture(page,"02b-comparison-context","#overview-content",run_id=comparison)
+    page.locator("#overview-persisted").select_option(rid)
+    page.locator("#overview-persisted-open").click()
+    expect(page.locator("#overview-identity")).to_contain_text(rid,timeout=30000)
+    expect(page.locator("#overview-identity")).not_to_contain_text(comparison)
+    for ref in report["verification"]["original_evidence"]:
+        expect(page.locator("#overview-evidence")).to_contain_text(ref["evidence_id"]+" · "+ref["payload_hash"])
+    assert page.viewport_size=={"width":1440,"height":900}
     page.locator("#overview-verify-open").click()
     expect(page.locator("#e17-original")).to_have_value(rid)
     page.locator("#e17-catalog-read").click()
