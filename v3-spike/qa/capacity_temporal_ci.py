@@ -117,7 +117,10 @@ def main():
     if real_ai:
         PORTS.update({18114:("v3-capacity-ai-a",11434,{"GET":r"/api/(?:tags|version)","POST":r"/v1/chat/completions"}),
                       18115:("v3-capacity-ai-c",11434,{"GET":r"/api/(?:tags|version)","POST":r"/v1/chat/completions"})})
-    with relays():report=campaign("publish","/proof/capacity-persisted.json",orchestrated=True,real_ai=real_ai)
+    report_path=None if real_ai else "/proof/capacity-persisted.json"
+    if real_ai and os.path.exists("/proof/capacity-persisted.json"):
+        raise ValueError("unexpected archive mounted in real-model campaign")
+    with relays():report=campaign("publish",report_path,orchestrated=True,real_ai=real_ai)
     assert report["worker"]=="TEMPORAL" and len(report["cases"])==3
     for case in report["cases"]:
         if case.get("status")=="ESCALATED":

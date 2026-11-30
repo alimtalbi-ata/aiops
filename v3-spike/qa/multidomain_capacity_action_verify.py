@@ -80,8 +80,15 @@ def main(mode,report_path,*,orchestrated=False,real_ai=False):
         for case in report["cases"]:assert verify(case)==case["verification"]
         return report
     assert mode=="publish"
-    archive=json.loads(Path(report_path).read_text())
-    assert archive["source_sha"]==os.environ["GITHUB_SHA"]
+    # Archive evidence is only used by the contract-fixture path. The real
+    # model path builds its own support and fault evidence from live probes.
+    archive=None
+    if real_ai:
+        if not orchestrated or report_path is not None:
+            raise ValueError("real AI campaign must be independent of fixture archives")
+    else:
+        archive=json.loads(Path(report_path).read_text())
+        assert archive["source_sha"]==os.environ["GITHUB_SHA"]
     cases=[]
     if real_ai:
         from capacity_real_ai import review_live,make_proposal,prepare_runtime,observation_record
@@ -176,6 +183,7 @@ def main(mode,report_path,*,orchestrated=False,real_ai=False):
         assert all(c["review"]["invocations"]>=1 for c in cases)
         return {"classification":"V3_CAPACITY_REAL_AI_CAMPAIGN","source_sha":os.environ["GITHUB_SHA"],
                 "result":"PASS_CONDITIONAL_CAMPAIGN","cases":cases,"model_attestations":ai["attestations"],
+                "fixture_archive_used":False,
                 "recovered":sum(c["status"]=="RECOVERED" for c in cases),"escalated":sum(c["status"]=="ESCALATED" for c in cases),
                 "worker":"TEMPORAL","learn":"RECOVERED_ONLY","learned":sum("learn" in c for c in cases),"production_authorized":False}
     ids={c[k] for c in cases for k in ("original_run_id","comparison_run_id")}

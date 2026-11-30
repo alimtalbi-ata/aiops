@@ -297,13 +297,12 @@ jobs:
             -e CAPACITY_REAL_AI=1 -e AIOPS_INTERNAL_TOKEN="$V3_LAB_TOKEN" -e AIOPS_LAB_AUTONOMY_PROFILE=CAPACITY_DISPOSABLE_LAB_V1 \
             -e V3_CAPACITY_ISSUER_TOKEN -e V3_CAPACITY_CONSUMER_TOKEN -e V3_CAPACITY_CONTEXT_TOKEN -e V3_CAPACITY_READBACK_TOKEN -e V3_CAPACITY_ACTIVITY_TOKEN \
             -v "$V3_ROOT/capacity-real-ai:$V3_ROOT/capacity-real-ai" \
-            -v "$RUNNER_TEMP/capacity-persisted.json:/proof/capacity-persisted.json:ro" \
             "$image" > "$RUNNER_TEMP/capacity-real-ai.json"
           python - "$RUNNER_TEMP/capacity-real-ai.json" <<'PY'
           import json,sys
           r=json.load(open(sys.argv[1]))
           assert r["result"]=="PASS_CONDITIONAL_CAMPAIGN" and r["recovered"]+r["escalated"]==3
-          assert r["learned"]==r["recovered"]
+          assert r["learned"]==r["recovered"] and r["fixture_archive_used"] is False
           assert all(c["review"]["invocations"]>=1 for c in r["cases"])
           for c in r["cases"]:
               if c["status"]=="ESCALATED":assert c["worker_submissions"]==c["action_attempts"]==0 and "learn" not in c
