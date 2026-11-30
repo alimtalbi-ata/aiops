@@ -136,6 +136,7 @@ class Graph:
                 raise ValueError("duplicate edge")
             seen.add(key)
             self.edges.append(key)
+        self.edges = tuple(self.edges)
         self._forward = {}
         self._reverse = {}
         for a,b,r in self.edges:
