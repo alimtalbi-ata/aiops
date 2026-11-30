@@ -1,0 +1,34 @@
+name: V3 OCI staging preflight
+on:
+  push:
+    branches:
+      - v3-spike/po-twin-index-20261130
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  staging:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.14'
+      - name: Validate source closure only (no OCI or runtime qualification)
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/staging-sha.txt"
+          # Placeholder digest is never pulled or used to build an image.
+          python v3-spike/kit/release-lab/stage-e17-target.py v3-spike "$RUNNER_TEMP/e17-context" "127.0.0.1:15080/aiops-v3/worker@sha256:$(printf '%064d' 0)" 2>&1 | tee "$RUNNER_TEMP/staging.log"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: staging-preflight-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/staging-sha.txt
+            ${{ runner.temp }}/staging.log
