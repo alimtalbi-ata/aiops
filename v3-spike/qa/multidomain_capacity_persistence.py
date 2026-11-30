@@ -16,6 +16,7 @@ from core_ingest import read_ingestion_evidence
 from ingestion_demo import ingest
 from evidence_retrieval import index_references
 from http_demo import server
+from enterprise_clock import EnterpriseClock
 from multidomain_capacity_campaign import FIXTURES, validate
 
 ROOTS = {"CPU_SATURATION":P+"LINUX-PAR",
@@ -73,9 +74,10 @@ def qualify(report,stamp,prior=None):
     token=os.environ["V3_LAB_TOKEN"]
     graph=Graph(get(tp,"/api/twin/graph"))
     plan=batches(report,stamp,graph) # prevalidate all before publishing anything
-    results=[]; seen_runs=set(); seen_evidence=set()
+    results=[]; seen_runs=set(); seen_evidence=set(); history_windows=[]
     with server(core_config=(cp,token,"RUN-CI-CONTEXT"),
-                context_config=(tp,ep,"NODE-CI-ROOT","INC-CI-CONTEXT"),policy_port=port("policy",813)) as gamma:
+                context_config=(tp,ep,"NODE-CI-ROOT","INC-CI-CONTEXT"),policy_port=port("policy",813),
+                enterprise_clock=EnterpriseClock(os.environ["V3_ROOT"])) as gamma:
         thread=threading.Thread(target=gamma.serve_forever,daemon=True);thread.start()
         origin=f"http://127.0.0.1:{gamma.server_port}"
         opener=build_opener(ProxyHandler({}),NoRedirect())
@@ -111,12 +113,46 @@ def qualify(report,stamp,prior=None):
                 results.append({"pattern":pattern,"incident_type":kind,"component_verdict":verdict,
                                 "run_id":rid,"incident_id":iid,"evidence":[idx[k] for k in sorted(idx)],
                                 "context_sha256":digest(project)})
+            # Compare mixed component outcomes within each common archive window.
+            # A shared archive timestamp is not evidence of physical simultaneity.
+            for pattern in range(8):
+                selected=[r for r in results if r["pattern"]==pattern]
+                assert len(selected)==3 and len({r["incident_type"] for r in selected})==3
+                ids=[r["run_id"] for r in selected]
+                request={"run_ids":ids,"window_seconds":120}
+                history=call("/api/v1/enterprise-correlation/historical",request)
+                assert history==call("/api/v1/enterprise-correlation/historical",{"run_ids":list(reversed(ids)),"window_seconds":120})
+                expected={e["evidence_id"]:(r["run_id"],r["incident_id"],e["payload_hash"])
+                          for r in selected for e in r["evidence"]}
+                refs=[ref for group in history["groups"] for signal in group["signals"] for ref in signal["evidence_refs"]]
+                actual={r["evidence_id"]:(r["run_id"],r["incident_id"],r["payload_hash"]) for r in refs}
+                assert len(refs)==len(actual)==len(expected)==9 and actual==expected
+                assert history["verified_evidence_count"]==9 and history["unique"]==9
+                assert not history["undated"] and not history["causality_established"] and not history["incidents_created"]
+                analysis=call("/api/v1/enterprise-correlation/assessment",request)
+                assert analysis["analyst"]["correlation_sha256"]==digest(history)
+                assert analysis["analyst"]["root_cause"]=="UNKNOWN" and analysis["analyst"]["llm_inference_performed"] is False
+                assert analysis["critic"]["projection_matches"] is True and analysis["operational_decision"]=="DENY"
+                rag=call("/api/v1/enterprise-correlation/rag-context",request)
+                # The archive is not bound to a logical clock publication.
+                # Never substitute a current runbook for historical provenance.
+                assert rag["correlation_sha256"]==digest(history) and rag["state"]=="NO_REFERENCES"
+                assert rag["reference_count"]==0 and rag["llm_inference_performed"] is False
+                assert len(rag["runs"])==3 and {r["run_id"] for r in rag["runs"]}==set(ids)
+                assert all(r["state"]=="UNBOUND_LEGACY" and r["logical_tick"] is None and not r["references"] for r in rag["runs"])
+                assert rag["production_authorized"] is False and rag["operational_decision"]=="DENY"
+                history_windows.append({"pattern":pattern,"run_ids":sorted(ids),"evidence_count":len(actual),
+                    "candidate_count":history["candidate_count"],"history_sha256":digest(history),
+                    "assessment_sha256":digest(analysis),"rag_sha256":digest(rag),
+                    "root_cause":"UNKNOWN","rag_state":rag["state"]})
         finally:
             gamma.shutdown();thread.join(5)
     assert len(seen_runs)==24 and len(seen_evidence)==72
     result={"classification":"V3_COMPONENT_ARCHIVE_PRODUCT_PERSISTENCE","source_sha":sha,
             "result":"PASS_ARCHIVE_ONLY","archive_stamp":stamp,"component_report_sha256":digest(report),
             "runs":len(seen_runs),"evidence":len(seen_evidence),"incidents":results,
+            "historical_windows":history_windows,"rule_based_assessment":"PASS_ABSTENTION",
+            "rag_reference_binding":"UNBOUND_LEGACY_NO_REFERENCES",
             "real_ai":"NOT_RUN","worker":"NOT_RUN","verify":"NOT_RUN","learn":"NOT_RUN",
             "production_authorized":False}
     if prior is not None:assert result==prior
