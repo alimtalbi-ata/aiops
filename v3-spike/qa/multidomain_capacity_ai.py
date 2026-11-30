@@ -28,8 +28,8 @@ def product_ports():
     return ports
 
 @contextmanager
-def gamma(providers,product):
-    clock=EnterpriseClock(os.environ["V3_ROOT"])
+def gamma(providers,product,*,clock_root=None):
+    clock=EnterpriseClock(clock_root if clock_root is not None else os.environ["V3_ROOT"])
     with server(core_config=(product["core"],os.environ["V3_LAB_TOKEN"],"RUN-CI-CONTEXT"),
                 context_config=(product["twin"],product["evidence"],"NODE-CI-ROOT","INC-CI-CONTEXT"),
                 policy_port=product["policy"],enterprise_clock=clock,ai_providers=providers) as http:

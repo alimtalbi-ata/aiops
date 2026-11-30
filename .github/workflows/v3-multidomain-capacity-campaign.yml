@@ -14,6 +14,7 @@ on:
       - 'v3-spike/qa/multidomain_capacity_action_verify.py'
       - 'v3-spike/qa/capacity_temporal_ci.py'
       - 'v3-spike/qa/capacity_real_ai.py'
+      - 'v3-spike/qa/capacity_learn_browser.py'
       - 'v3-spike/vertical/lab_capacity_fixtures.py'
       - 'v3-spike/vertical/capacity_target_owner.py'
       - 'v3-spike/vertical/test_capacity_target_owner.py'
@@ -290,6 +291,12 @@ jobs:
               if c["status"]=="ESCALATED":assert c["worker_submissions"]==c["action_attempts"]==0 and "learn" not in c
               else:assert c["worker_submissions"]==c["action_attempts"]==c["temporal"]["attempt"]==1 and c["verification"]["status"]=="RECOVERED"
           PY
+      - name: Read actual model-led Learn references in Chromium
+        env:
+          CAPACITY_BROWSER_DIR: ${{ runner.temp }}/capacity-browser
+        run: |
+          set -euo pipefail
+          PYTHONPATH=app:v3-spike/vertical:v3-spike/qa python v3-spike/qa/capacity_learn_browser.py "$RUNNER_TEMP/capacity-real-ai.json" > "$RUNNER_TEMP/capacity-learn-browser.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
@@ -304,6 +311,7 @@ jobs:
             ${{ runner.temp }}/capacity-temporal.json
             ${{ runner.temp }}/capacity-ai.json
             ${{ runner.temp }}/capacity-real-ai.json
+            ${{ runner.temp }}/capacity-learn-browser.json
             ${{ runner.temp }}/capacity-browser/*.png
             ${{ runner.temp }}/capacity-models/*.json
       - name: Stop only disposable product services

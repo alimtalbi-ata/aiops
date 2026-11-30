@@ -131,7 +131,8 @@ def remember_capacity(clock,case,*,read_receipt,read_policy,read_context,read_re
     from ai_invocation_ledger import validate_record
     from recovery_verify import verify_capacity_action
     from worker.v3_autonomous_contract import CAPACITY_WORKFLOW,CAPACITY_ACTIVITY,FIELDS
-    if (case["status"]!="RECOVERED" or case["worker_submissions"]!=1 or case["action_attempts"]!=1):
+    if (case["status"]!="RECOVERED" or type(case["worker_submissions"]) is not int or case["worker_submissions"]!=1
+        or type(case["action_attempts"]) is not int or case["action_attempts"]!=1):
         raise ValueError("no recovered autonomous action")
     a=deepcopy(case["plan"]);p=a["plan"];rid=case["original_run_id"];cid=case["comparison_run_id"]
     review=p["review_id"];ph=digest(p)
@@ -174,11 +175,17 @@ def remember_capacity(clock,case,*,read_receipt,read_policy,read_context,read_re
     if digest(fresh)!=p["fresh_observation_sha256"] or fresh!=case["fresh_observation"]:
         raise ValueError("unbound fresh observation")
     fc,fx=read_context(fresh["run_id"])
-    if (fc["run"]["incident_id"]!=fresh["incident_id"] or fx["root"]!=p["lab_action"]["resource"]
+    if (fc["run"]["run_id"]!=fresh["run_id"] or fc["run"]["incident_id"]!=fresh["incident_id"]
+        or fc["run"]["mode"]!="DEMO" or fc["run"]["status"]!="CREATED" or fc["production_authorized"] is not False
+        or fx["run_id"]!=fresh["run_id"] or fx["production_authorized"] is not False or fx["policy"]!="DENY"
+        or fx["root"]!=p["lab_action"]["resource"]
         or fx["evidence"]!=[{"evidence_id":fresh["evidence_id"],"payload_hash":fresh["payload_hash"]}]
         or len(fx["verified_signals"])!=1):raise ValueError("fresh evidence missing")
     sig=fx["verified_signals"][0]["signal"]
-    if (sig["source"]!="event:lab-capacity-live-refresh" or json.loads(sig["enterprise"]["message"])!={
+    if (index_references(fx["verified_signals"])!=index_references(fx["evidence"])
+        or sig["source"]!="event:lab-capacity-live-refresh" or sig["enterprise"]["asset_id"]!=fresh["resource"]
+        or sig["enterprise"]["occurred_at"]!=datetime.fromisoformat(fresh["measured_at"]).strftime("%Y-%m-%dT%H:%M:%SZ")
+        or json.loads(sig["enterprise"]["message"])!={
         "p":"refresh","t":fresh["target_id"],"m":fresh["probe"],"at":fresh["measured_at"],"r":rid}
         or not datetime.fromisoformat(r["recorded_at"])<=datetime.fromisoformat(fresh["measured_at"])<datetime.fromisoformat(receipt["consumed_at"])):
         raise ValueError("fresh observation not after review and before action")
