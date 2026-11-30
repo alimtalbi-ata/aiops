@@ -1,0 +1,122 @@
+"""Real model review of verified, simultaneous archive windows; advisory only."""
+import json, os, re, sys, threading
+from contextlib import contextmanager
+from urllib.request import Request, build_opener, ProxyHandler
+from ai_invocation_ledger import InvocationLedger
+from dual_model_advisory import NoRedirect
+from enterprise_clock import EnterpriseClock
+from enterprise_context import digest
+from http_demo import server
+from model_attestation import SPECS, attest
+from rag_model_advisory import prepare
+from lab_context import get
+
+def product_ports():
+    ports={}
+    for service in ("core","twin","evidence","policy"):
+        raw=os.environ["CAPACITY_PRODUCT_"+service.upper()+"_PORT"]
+        if not re.fullmatch(r"[0-9]{4,5}",raw):
+            raise ValueError("invalid captured product port")
+        p=int(raw)
+        if not 1024<=p<=65535 or p in (7770,7777,7790):
+            raise ValueError("non-isolated product port")
+        # No Docker discovery after the model daemon switches context.
+        get(p,"/health")
+        ports[service]=p
+    if len(set(ports.values()))!=len(ports):
+        raise ValueError("product service port collision")
+    return ports
+
+@contextmanager
+def gamma(providers,product):
+    clock=EnterpriseClock(os.environ["V3_ROOT"])
+    with server(core_config=(product["core"],os.environ["V3_LAB_TOKEN"],"RUN-CI-CONTEXT"),
+                context_config=(product["twin"],product["evidence"],"NODE-CI-ROOT","INC-CI-CONTEXT"),
+                policy_port=product["policy"],enterprise_clock=clock,ai_providers=providers) as http:
+        t=threading.Thread(target=http.serve_forever,daemon=True);t.start()
+        origin=f"http://127.0.0.1:{http.server_port}"
+        def call(path,payload):
+            req=Request(origin+path,data=json.dumps(payload).encode(),
+                        headers={"Origin":origin,"Content-Type":"application/json"})
+            with build_opener(ProxyHandler({}),NoRedirect()).open(req,timeout=260) as response:
+                return json.load(response)
+        try:yield clock,call
+        finally:http.shutdown();t.join(5)
+
+def main(path,ports):
+    assert os.environ["GITHUB_ACTIONS"]=="true" and os.environ["RUNNER_ENVIRONMENT"]=="github-hosted"
+    assert os.environ["V3_ROOT"]=="/tmp/aiops-v3-ci" and len(set(ports))==2
+    assert all(1024<=p<=65535 and p not in (7770,7777,7790) for p in ports)
+    with open(path) as f: archive=json.load(f)
+    assert archive["source_sha"]==os.environ["GITHUB_SHA"] and archive["result"]=="PASS_ARCHIVE_ONLY"
+    assert archive["runs"]==24 and archive["evidence"]==72
+    product=product_ports()
+    if set(product.values())&set(ports):raise ValueError("model/product port collision")
+    attestations=[attest(p,*spec) for p,spec in zip(ports,SPECS)]
+    providers={role:{"endpoint":f"http://127.0.0.1:{p}/v1/chat/completions","model":spec[0]}
+               for role,p,spec in zip(("analyst","critic"),ports,SPECS)}
+    ledger=InvocationLedger(os.environ["V3_ROOT"])
+    reviews=[]
+    with gamma(providers,product) as (clock,call):
+        windows=archive["historical_windows"]
+        selected=[windows[i] for i in (0,7)]
+        # Negative control: two distinct Runs on the same asset have no
+        # cross-resource dependency hypothesis, hence no provider invocation.
+        same=[r["run_id"] for r in archive["incidents"] if r["incident_type"]=="CPU_SATURATION"][:2]
+        for window in selected+[{"pattern":"same_resource_negative","run_ids":same}]:
+            ids=sorted(window["run_ids"])
+            payload={"run_ids":ids,"window_seconds":120}
+            history=call("/api/v1/enterprise-correlation/historical",payload)
+            if "history_sha256" in window:assert digest(history)==window["history_sha256"]
+            context=prepare(history,clock)
+            negative=window["pattern"]=="same_resource_negative"
+            assert all(not c["reference_context"] and c["temporal_order"]=="OVERLAPPING_OR_SIMULTANEOUS" for c in context["candidates"])
+            assert bool(context["candidates"]) is not negative
+            assert call("/api/v1/ai-telemetry",{"run_ids":ids})["state"]=="NO_RECEIPTS"
+            response=call("/api/v1/enterprise-correlation/ai-review",payload)
+            assessment=response["assessment"]
+            assert response["run_ids"]==ids and response["operational_decision"]=="DENY"
+            assert assessment["context_sha256"]==digest(context) and assessment["root_cause"]=="UNKNOWN"
+            assert assessment["causality_established"] is False and assessment["production_authorized"] is False
+            assert assessment["state"] in ("UNKNOWN","DISPUTED")
+            calls=assessment["invocations"]
+            if negative:assert not calls
+            else:
+                assert 1<=len(calls)<=2 and calls[0]["role"]=="ANALYST"
+                assert all(c["status"]=="VALIDATED" and c["retry_count"]==0 for c in calls)
+                assert [c["model"] for c in calls]==[s[0] for s in SPECS[:len(calls)]]
+                if assessment["analyst"]["verdict"]!="ABSTAIN":
+                    assert len(calls)==2 and calls[1]["role"]=="CRITIC"
+            for role in ("analyst","critic"):
+                answer=assessment[role]
+                if answer is not None:
+                    assert answer["reference_ids"]==[]
+                    if answer["candidate_id"] is not None:
+                        chosen=next(c for c in context["candidates"] if c["candidate_id"]==answer["candidate_id"])
+                        assert answer["evidence_ids"]==chosen["evidence_ids"]
+            saved=ledger.read(response["review_id"])
+            assert saved["receipt_sha256"]==response["receipt_sha256"]
+            assert saved["record"]["invocations"]==calls and saved["record"]["run_ids"]==ids
+            handoff=ledger.read_decision(response["review_id"])
+            assert handoff["decision"]["action_authorized"] is False
+            telemetry=call("/api/v1/ai-telemetry",{"run_ids":ids})
+            assert telemetry["review_count"]==1 and telemetry["invocation_count"]==len(calls)
+            reviews.append({"pattern":window["pattern"],"run_ids":ids,"review_id":response["review_id"],
+                            "receipt":saved,"handoff":handoff,"telemetry":telemetry,
+                            "state":assessment["state"],"reference_count":0,"invocations":calls})
+    # Recreate GAMMA and ledger; do not infer again during readback.
+    with gamma(None,product) as (_,call):
+        reopened=InvocationLedger(os.environ["V3_ROOT"])
+        for review in reviews:
+            assert reopened.read(review["review_id"])==review["receipt"]
+            assert reopened.read_decision(review["review_id"])==review["handoff"]
+            assert call("/api/v1/ai-telemetry",{"run_ids":review["run_ids"]})==review["telemetry"]
+    return {"classification":"V3_MULTIDOMAIN_ARCHIVE_REAL_ADVISORY","source_sha":archive["source_sha"],
+            "result":"PASS_ADVISORY_ONLY","model_attestations":attestations,"reviews":reviews,
+            "invocations":sum(len(r["invocations"]) for r in reviews),
+            "critic_invocations":sum(c["role"]=="CRITIC" for r in reviews for c in r["invocations"]),
+            "worker":"NOT_RUN","learn":"NOT_RUN","production_authorized":False}
+
+if __name__=="__main__":
+    assert len(sys.argv)==4
+    print(json.dumps(main(sys.argv[1],[int(x) for x in sys.argv[2:]]),sort_keys=True))
