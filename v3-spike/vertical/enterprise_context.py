@@ -114,7 +114,7 @@ def normalize(raw, kind):
 class Graph:
     def __init__(self, raw):
         self.nodes={}
-        self.edges=[]
+        edges=[]
         for n in raw["nodes"]:
             nid=n["node_id"]
             if nid not in (ROOT,CHILD) and not nid.startswith(P):
@@ -135,12 +135,18 @@ class Graph:
             if key in seen:
                 raise ValueError("duplicate edge")
             seen.add(key)
-            self.edges.append(key)
+            edges.append(key)
+        self._edges = tuple(edges)
         self._forward = {}
         self._reverse = {}
         for a,b,r in self.edges:
             self._forward.setdefault((r,a),set()).add(b)
             self._reverse.setdefault((r,b),set()).add(a)
+    @property
+    def edges(self):
+        """Immutable validated relation snapshot shared by traversal and digest."""
+        return self._edges
+
     def forward(self, ids, rel):
         return {b for a in ids for b in self._forward.get((rel,a),())}
     def reverse(self, ids, rel):
