@@ -1,0 +1,40 @@
+name: V3 multidomain capacity component campaign
+on:
+  push:
+    branches:
+      - v3-spike/po-capacity-campaign-20261130
+  pull_request:
+    branches: [v3-spike/central-integration]
+    paths:
+      - 'v3-spike/qa/*multidomain_capacity_campaign.py'
+      - 'v3-spike/vertical/lab_capacity_fixtures.py'
+      - 'v3-spike/vertical/lab_cpu_fixture.py'
+      - '.github/workflows/v3-multidomain-capacity-campaign.yml'
+permissions:
+  contents: read
+jobs:
+  components:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.14'
+      - name: Run existing bounded fixtures together and validate mixed outcomes
+        env:
+          PYTHONPATH: v3-spike/vertical:v3-spike/qa
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python -m unittest discover -s v3-spike/qa -p test_multidomain_capacity_campaign.py -v 2>&1 | tee "$RUNNER_TEMP/capacity-tests.log"
+          python v3-spike/qa/multidomain_capacity_campaign.py > "$RUNNER_TEMP/capacity-campaign.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: v3-capacity-component-campaign-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/capacity-tests.log
+            ${{ runner.temp }}/capacity-campaign.json
