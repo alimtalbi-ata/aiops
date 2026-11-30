@@ -34,6 +34,26 @@ with sync_playwright() as pw:
     page.on("request",lambda req: requests.append((req.method,req.url)) if req.url.startswith(origin+"/api/") else None)
     page.on("pageerror",lambda e: errors.append(str(e)))
     page.goto(origin,wait_until="domcontentloaded")
+    # Desktop Twin filter: use actual validated inventory, never fabricated edges.
+    page.set_viewport_size({"width":1440,"height":900})
+    with page.expect_response(lambda r:r.url.endswith("/api/v1/enterprise-inventory")) as inventory_reply:
+        page.locator("#inventory-load").click()
+    assert inventory_reply.value.ok
+    expect(page.locator("#inventory-graph-state")).to_contain_text("topology only / DENY")
+    rows=page.locator("#inventory-graph > div")
+    assert rows.count()>0
+    before=rows.all_text_contents()
+    selected=page.locator("#inventory-root").input_value()
+    page.locator("#inventory-relation-filter").fill("no-match-4b6c0bfe")
+    expect(rows).to_have_count(0)
+    expect(page.locator("#inventory-root")).to_have_value(selected)
+    page.locator("#inventory-relation-filter").fill("")
+    expect(rows).to_have_count(len(before))
+    assert rows.all_text_contents()==before
+    page.locator("#enterprise-inventory").scroll_into_view_if_needed()
+    page.screenshot(path=str(root/(name+"-inventory-desktop.png")))
+    page.set_viewport_size({"width":390,"height":800})
+
     def select(a,b):
         page.locator("#e17-original").fill(a)
         page.locator("#e17-comparison").fill(b)
