@@ -11,6 +11,7 @@ on:
       - 'v3-spike/qa/*multidomain_capacity_campaign.py'
       - 'v3-spike/qa/multidomain_capacity_persistence.py'
       - 'v3-spike/qa/multidomain_capacity_ai.py'
+      - 'v3-spike/qa/multidomain_capacity_action_verify.py'
       - 'v3-spike/vertical/lab_capacity_fixtures.py'
       - 'v3-spike/vertical/lab_cpu_fixture.py'
       - 'v3-spike/vertical/gamma_ai_telemetry.py'
@@ -118,6 +119,7 @@ jobs:
         run: |
           set -euo pipefail
           python v3-spike/qa/multidomain_capacity_persistence.py publish "$RUNNER_TEMP/capacity-campaign.json" "$(date -u +%FT%TZ)" > "$RUNNER_TEMP/capacity-persisted.json"
+          PYTHONPATH=app:v3-spike/vertical:v3-spike/qa python v3-spike/qa/multidomain_capacity_action_verify.py publish "$RUNNER_TEMP/capacity-persisted.json" > "$RUNNER_TEMP/capacity-action-verify.json"
           compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f "$CAPACITY_COMPOSE_OVERRIDE")
           # Restart existing containers, retaining their allocated loopback bindings.
           # Recreating rootless containers can race with RootlessKit port release.
@@ -129,6 +131,8 @@ jobs:
           test "$before" = "$("${compose[@]}" ps -q | sort)"
           python v3-spike/qa/multidomain_capacity_persistence.py readback "$RUNNER_TEMP/capacity-campaign.json" "$RUNNER_TEMP/capacity-persisted.json" > "$RUNNER_TEMP/capacity-readback.json"
           cmp "$RUNNER_TEMP/capacity-persisted.json" "$RUNNER_TEMP/capacity-readback.json"
+          PYTHONPATH=app:v3-spike/vertical:v3-spike/qa python v3-spike/qa/multidomain_capacity_action_verify.py readback "$RUNNER_TEMP/capacity-action-verify.json" > "$RUNNER_TEMP/capacity-action-readback.json"
+          cmp "$RUNNER_TEMP/capacity-action-verify.json" "$RUNNER_TEMP/capacity-action-readback.json"
       - name: Capture loopback product service bindings from the shared rootless daemon
         run: |
           set -euo pipefail
@@ -197,6 +201,8 @@ jobs:
             ${{ runner.temp }}/capacity-campaign.json
             ${{ runner.temp }}/capacity-persisted.json
             ${{ runner.temp }}/capacity-readback.json
+            ${{ runner.temp }}/capacity-action-verify.json
+            ${{ runner.temp }}/capacity-action-readback.json
             ${{ runner.temp }}/capacity-ai.json
             ${{ runner.temp }}/capacity-browser/*.png
             ${{ runner.temp }}/capacity-models/*.json
