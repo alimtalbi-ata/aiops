@@ -22,7 +22,7 @@ def main(path):
             page.locator("#overview-persisted-refresh").click()
             page.wait_for_function("document.querySelector('#overview-persisted-status').textContent.includes('persisted DEMO runs')")
             selected=page.locator("#overview-persisted")
-            for case in report["cases"]:
+            for case in report["cases"]+report["negative_cases"]:
                 runs=[case["original_run_id"]]
                 if case["status"]=="RECOVERED":runs.append(case["comparison_run_id"])
                 if "fresh_observation" in case:runs.append(case["fresh_observation"]["run_id"])

@@ -62,11 +62,14 @@ def measured_support(kind,target,fault,cp,token,ep):
         "observation":{"metric":"latency_ms","phase":"incident","value":round(median(samples),3)}}
     return create_and_persist([record],cp,token,ep)["core"]["run"]["run_id"]
 
-def review_live(ai,kind,target,rid,fault,cp,token,ep,tp,load):
-    support=measured_support(kind,target,fault,cp,token,ep)
+def review_live(ai,kind,target,rid,fault,cp,token,ep,tp,load,*,prior_support=None):
+    support=prior_support if prior_support is not None else measured_support(kind,target,fault,cp,token,ep)
     def history_loader():return historical_preview([rid,support],120,Graph(get(tp,"/api/twin/graph")),load)
     history=history_loader()
     assert history["candidate_count"]==1 and history["verified_evidence_count"]==3
+    from historical_analyst_critic import assess
+    expected="DEPENDENT_OBSERVED_FIRST" if prior_support is not None else "DEPENDENCY_OBSERVED_FIRST"
+    assert [x["temporal_order"] for x in assess(history)["analyst"]["hypotheses"]]==[expected]
     response=ai["runtime"].execute(history_loader)
     ledger=ai["runtime"].ledger
     saved=ledger.read(response["review_id"]);handoff=ledger.read_decision(response["review_id"])
@@ -105,3 +108,19 @@ def remember_recovery(ai,case,root,load_context,policy_readback):
     assert catalog_for_run(reopened.clock,case["fresh_observation"]["run_id"])["cases"]==[]
     return {"case_id":learned["case_id"],"case_sha256":digest(learned),"record":learned,
             "reopen":"PASS","idempotent_replay":"PASS","observed_evidence":False,"production_authorized":False}
+
+
+def assert_no_workflow(rid):
+    """Distinguish a missing workflow from network errors or an unknown state."""
+    import asyncio
+    from temporalio.client import Client
+    from temporalio.service import RPCError,RPCStatusCode
+    async def check():
+        client=await asyncio.wait_for(Client.connect("temporal:7233"),timeout=5)
+        try:
+            await asyncio.wait_for(client.get_workflow_handle(rid).describe(),timeout=5)
+        except RPCError as exc:
+            if exc.status!=RPCStatusCode.NOT_FOUND:raise
+            return "NOT_FOUND"
+        raise ValueError("unexpected workflow for escalated incident")
+    return asyncio.run(check())

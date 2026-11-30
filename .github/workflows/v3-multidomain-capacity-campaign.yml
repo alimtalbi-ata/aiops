@@ -303,6 +303,12 @@ jobs:
           r=json.load(open(sys.argv[1]))
           assert r["result"]=="PASS_CONDITIONAL_CAMPAIGN" and r["recovered"]+r["escalated"]==3
           assert r["learned"]==r["recovered"] and r["fixture_archive_used"] is False
+          assert r["negative_escalated"]==len(r["negative_cases"])==3
+          assert {c["incident_type"] for c in r["negative_cases"]}=={c["incident_type"] for c in r["cases"]}
+          for c in r["negative_cases"]:
+              assert c["status"]=="ESCALATED" and c["workflow_readback"]=="NOT_FOUND"
+              assert c["worker_submissions"]==c["action_attempts"]==0 and "learn" not in c
+              assert c["fault_still_present"] is True and c["policy_evaluator"]=="ESCALATE"
           assert all(c["review"]["invocations"]>=1 for c in r["cases"])
           for c in r["cases"]:
               if c["status"]=="ESCALATED":assert c["worker_submissions"]==c["action_attempts"]==0 and "learn" not in c
@@ -352,6 +358,7 @@ jobs:
           a,b=(json.load(open(p)) for p in sys.argv[1:])
           assert b["result"]=="PASS" and b["source_sha"]==a["source_sha"]
           assert b["recovered"]==a["recovered"] and b["learned"]==a["learned"]
+          assert b["negative_escalated"]==a["negative_escalated"]==3
           assert b["inference_performed"] is False and b["workflow_submissions"]==0
           PY
       - name: Read actual model-led Learn references in Chromium

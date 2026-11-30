@@ -16,7 +16,7 @@ def readback(root,path,read_context,read_policy,verify):
     report=json.loads(Path(path).read_text())
     assert report["source_sha"]==os.environ["GITHUB_SHA"] and report["classification"]=="V3_CAPACITY_REAL_AI_CAMPAIGN"
     assert report["result"]=="PASS_CONDITIONAL_CAMPAIGN" and report["learned"]==report["recovered"]
-    assert len(report["cases"])==3
+    assert len(report["cases"])==3 and len(report["negative_cases"])==3 and report["negative_escalated"]==3
     # The ledger and its tables must already exist. Never let a missing store
     # appear successful by initializing an empty database during readback.
     db=root/"enterprise-e2"/"world.sqlite3"
@@ -33,7 +33,7 @@ def readback(root,path,read_context,read_policy,verify):
     before=counts()
     ledger=InvocationLedger(str(root))
     results=[]
-    for case in report["cases"]:
+    for case in report["cases"]+report["negative_cases"]:
         review=case["review"];ident=review["review_id"];rid=case["original_run_id"]
         saved=ledger.read(ident);decision=ledger.read_decision(ident)
         assert saved==review["receipt"] and decision==review["handoff"]
@@ -44,6 +44,13 @@ def readback(root,path,read_context,read_policy,verify):
         if case["status"]=="ESCALATED":
             assert case["worker_submissions"]==case["action_attempts"]==0 and "learn" not in case
             assert catalog_for_run(ledger.clock,rid)["cases"]==[]
+            if case.get("scenario")=="REVERSE_OBSERVATION_ORDER":
+                from capacity_real_ai import assert_no_workflow
+                assert case["workflow_readback"]==assert_no_workflow(rid)=="NOT_FOUND"
+                assert case["plan"]["plan"]["state"]=="ESCALATE" and case["fault_still_present"] is True
+                for run in (case["review"]["support_run_id"],case["fresh_observation"]["run_id"]):
+                    read_context(run)
+                    assert catalog_for_run(ledger.clock,run)["cases"]==[]
             results.append({"incident_type":case["incident_type"],"run_id":rid,"review_id":ident,
                 "status":"ESCALATED","review_sha256":saved["receipt_sha256"],"learned":False})
             continue
@@ -78,4 +85,4 @@ def readback(root,path,read_context,read_policy,verify):
     assert sum(x["learned"] for x in results)==report["recovered"]
     return {"classification":"V3_CAPACITY_POST_RESTART_READBACK","source_sha":report["source_sha"],
         "result":"PASS","cases":results,"recovered":report["recovered"],"learned":report["learned"],
-        "ledger_counts":before,"inference_performed":False,"workflow_submissions":0,"production_authorized":False}
+        "negative_escalated":report["negative_escalated"],"ledger_counts":before,"inference_performed":False,"workflow_submissions":0,"production_authorized":False}
