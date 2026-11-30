@@ -149,6 +149,18 @@ class Graph:
     def scope(self, root):
         if root not in ENTERPRISE_ROOTS or root not in self.nodes:
             raise ValueError("unsupported enterprise root")
+        return self._scope(root)
+
+    def synthetic_exposure(self, root):
+        """Read-only topology exposure; never grants signal or action admission."""
+        if root not in self.nodes or self.nodes[root]["type"] not in TECH_TYPES-{"endpoint"}:
+            raise ValueError("unsupported synthetic exposure root")
+        return {"potential_exposure":{k:sorted(v) for k,v in self._scope(root).items()},
+                "classification":"SYNTHETIC_REFERENCE_ONLY",
+                "observed_outage_established":False,"causality_established":False,
+                "operational_decision":"DENY","production_authorized":False}
+
+    def _scope(self, root):
         if root in APPLICATION_PROBE_ROOTS:
             # Only the existing application-to-service dependency, not an
             # inferred edge or a new execution target.
