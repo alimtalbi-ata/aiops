@@ -23,10 +23,12 @@ class CapacityFixture:
     The future trusted Worker adapter must independently bind its own receipt
     and admission to this owner; a fixture ID alone is NOT permission.
     """
-    def __init__(self,kind,*,orchestrated=False):
+    def __init__(self,kind,*,orchestrated=False,model_review=False):
         if kind not in SPECS:raise ValueError("unregistered fixture")
         if type(orchestrated) is not bool:raise ValueError("invalid fixture mode")
+        if type(model_review) is not bool or (model_review and not orchestrated):raise ValueError("invalid review mode")
         self._orchestrated=orchestrated
+        self._model_review=model_review
         self.kind=kind
         self.classification,self.action=SPECS[kind]
         self.target_id=uuid.uuid4().hex
@@ -68,8 +70,10 @@ class CapacityFixture:
         if self.state!="BASELINE":raise ValueError("fault already injected")
         self.state="FAULT"
         if self.kind=="CPU_SATURATION":
-            seconds=30 if self._orchestrated else 2
-            code=f"import time; end=time.monotonic()+{seconds}; x=0\nwhile time.monotonic()<end: x+=1"
+            seconds=270 if self._model_review else 30 if self._orchestrated else 2
+            # Long review mode is only a bounded process-liveness proxy, not host saturation.
+            loop="time.sleep(.02)" if self._model_review else "x+=1"
+            code=f"import time; end=time.monotonic()+{seconds}; x=0\nwhile time.monotonic()<end: {loop}"
             self.process=subprocess.Popen([sys.executable,"-c",code],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             if self.process.poll() is not None:raise RuntimeError("load fixture did not start")
         elif self.kind=="DISK_CAPACITY":

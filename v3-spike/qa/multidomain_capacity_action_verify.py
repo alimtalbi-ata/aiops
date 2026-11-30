@@ -18,12 +18,12 @@ from policy.lab_autonomy import CAPACITY_SCOPES
 from policy.test_capacity_admission import input_for,rehash
 from multidomain_capacity_persistence import port
 
-def main(mode,report_path,*,orchestrated=False):
+def main(mode,report_path,*,orchestrated=False,real_ai=False):
     assert os.environ["GITHUB_ACTIONS"]=="true" and os.environ["RUNNER_ENVIRONMENT"]=="github-hosted"
     root=Path(os.environ["V3_ROOT"]);assert str(root)=="/tmp/aiops-v3-ci"
     if orchestrated:
         from capacity_temporal_ci import run_action,policy_readback
-        root=root/"capacity-temporal"
+        root=root/("capacity-real-ai" if real_ai else "capacity-temporal")
         assert root.is_dir()
     token=os.environ["V3_LAB_TOKEN"]
     cp,tp,ep=(18110,18111,18112) if orchestrated else (port("core",810),port("twin",811),port("evidence",812))
@@ -80,28 +80,42 @@ def main(mode,report_path,*,orchestrated=False):
     archive=json.loads(Path(report_path).read_text())
     assert archive["source_sha"]==os.environ["GITHUB_SHA"]
     cases=[]
+    if real_ai:
+        from capacity_real_ai import review_live,make_proposal,prepare_runtime,observation_record
+        ai=prepare_runtime(root)
     for kind in CAPACITY_SCOPES:
-        with CapacityFixture(kind,orchestrated=orchestrated) as target:
+        with CapacityFixture(kind,orchestrated=orchestrated,model_review=real_ai) as target:
             baseline=observation(target,"baseline")
             target.inject()
             fault=observation(target,"fault")
             pre=publish(kind,[baseline,fault])
             run=pre["core"]["run"];rid=run["run_id"];iid=run["incident_id"]
             refs=sorted(index_references(pre["stored_evidence"]).values(),key=lambda x:x["evidence_id"])
-            support=next(row for row in archive["incidents"] if row["incident_type"]!=kind)
-            sr,sc=load(support["run_id"])
-            # Real supporting evidence, but fixture proposal (not model output).
-            a=input_for(kind)
-            review="AI-"+uuid.uuid4().hex
-            a["review_id"]=review
-            a["observation"].update(target_id=target.target_id,run_id=rid,incident_id=iid,
-                                    measured_at=fault["at"],probe=fault["m"])
-            p=a["plan"]
-            p.update(review_id=review,run_id=rid,incident_id=iid,target_context_sha256=digest([iid,rid,refs]),
-                     observed_evidence=[{**e,"run_id":rid,"incident_id":iid} for e in refs]+
-                         [{**e,"run_id":sr["run"]["run_id"],"incident_id":sr["run"]["incident_id"]} for e in sc["evidence"]])
-            p["lab_action"]["target_id"]=target.target_id
-            rehash(a)
+            if real_ai:
+                original=observation_record(kind,target,rid,iid,fault)
+                history,review_result=review_live(ai,kind,target,rid,fault,cp,token,ep,tp,load)
+                review=review_result["review_id"]
+                # Expired process or a changed fault is an escalation, never an action.
+                if target.probe()!=fault["m"]:
+                    cases.append({"incident_type":kind,"original_run_id":rid,"status":"ESCALATED",
+                        "reason":"FAULT_NO_LONGER_PRESENT","review":review_result,"worker_submissions":0,"action_attempts":target.attempts})
+                    continue
+                a=None;p=None
+            else:
+                support=next(row for row in archive["incidents"] if row["incident_type"]!=kind)
+                sr,sc=load(support["run_id"])
+                # Real supporting evidence, but fixture proposal (not model output).
+                a=input_for(kind)
+                review="AI-"+uuid.uuid4().hex
+                a["review_id"]=review
+                a["observation"].update(target_id=target.target_id,run_id=rid,incident_id=iid,
+                                        measured_at=fault["at"],probe=fault["m"])
+                p=a["plan"]
+                p.update(review_id=review,run_id=rid,incident_id=iid,target_context_sha256=digest([iid,rid,refs]),
+                         observed_evidence=[{**e,"run_id":rid,"incident_id":iid} for e in refs]+
+                             [{**e,"run_id":sr["run"]["run_id"],"incident_id":sr["run"]["incident_id"]} for e in sc["evidence"]])
+                p["lab_action"]["target_id"]=target.target_id
+                rehash(a)
             execution=None
             if orchestrated:
                 # A fresh probe is acquired from the same owner, independently
@@ -118,9 +132,19 @@ def main(mode,report_path,*,orchestrated=False):
                     "run_id":fr["run_id"],"incident_id":fr["incident_id"],"measured_at":fresh["at"],
                     "probe":fresh["m"],"evidence_id":ev[0]["evidence_id"],"payload_hash":ev[0]["payload_hash"],
                     "production_authorized":False,"operational_decision":"DENY"}
-                a["fresh_observation"]=refresh;p["fresh_observation_sha256"]=digest(refresh);rehash(a)
+                loader=None
+                if real_ai:
+                    loader=lambda _:make_proposal(ai,review,history,load,original,refresh)
+                    a=loader(review);p=a["plan"]
+                    if p["state"]!="PROPOSED":
+                        cases.append({"incident_type":kind,"original_run_id":rid,"status":"ESCALATED",
+                            "reason":p["reason"],"review":review_result,"plan":a,"fresh_observation":refresh,
+                            "worker_submissions":0,"action_attempts":target.attempts})
+                        continue
+                else:
+                    a["fresh_observation"]=refresh;p["fresh_observation_sha256"]=digest(refresh);rehash(a)
                 assert index_references(load(rid)[1]["evidence"])==index_references(refs)
-                result,execution=run_action(target,a,lambda:load(rid)[0]["run"],root)
+                result,execution=run_action(target,a,lambda:load(rid)[0]["run"],root,load_verified=loader)
                 assert result["binding"]["plan_sha256"]==digest(p)
                 assert index_references(load(fr["run_id"])[1]["evidence"])==index_references(ev)
             else:
@@ -139,7 +163,14 @@ def main(mode,report_path,*,orchestrated=False):
             assert verdict["status"]=="RECOVERED" and verdict["fresh_post_action_observation"] is True
             assert verdict["worker_action_verified"] is False and verdict["learn_eligible"] is False
             assert target.attempts==1
-            cases.append({**case,"verification":verdict,**({"temporal":execution,"fresh_observation":refresh,"plan_sha256":digest(p)} if orchestrated else {})})
+            cases.append({**case,"verification":verdict,**({"temporal":execution,"fresh_observation":refresh,"plan_sha256":digest(p)} if orchestrated else {}),**({"status":"RECOVERED","review":review_result,"plan":a,"worker_submissions":1,"action_attempts":target.attempts} if real_ai else {})})
+    if real_ai:
+        assert len(cases)==3 and {c["incident_type"] for c in cases}==set(CAPACITY_SCOPES)
+        assert all(c["review"]["invocations"]>=1 for c in cases)
+        return {"classification":"V3_CAPACITY_REAL_AI_CAMPAIGN","source_sha":os.environ["GITHUB_SHA"],
+                "result":"PASS_CONDITIONAL_CAMPAIGN","cases":cases,"model_attestations":ai["attestations"],
+                "recovered":sum(c["status"]=="RECOVERED" for c in cases),"escalated":sum(c["status"]=="ESCALATED" for c in cases),
+                "worker":"TEMPORAL","learn":"NOT_RUN","production_authorized":False}
     ids={c[k] for c in cases for k in ("original_run_id","comparison_run_id")}
     assert len(ids)==6
     if orchestrated:

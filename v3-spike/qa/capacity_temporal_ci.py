@@ -42,7 +42,12 @@ class Relay(BaseHTTPRequestHandler):
                 if self.path.endswith("/gates"):
                     body=json.loads(raw)
                     if set(body)!={"stage","evidence_ids"} or body["stage"]!="POLICY":raise ValueError("gate")
-            conn=http.client.HTTPConnection(host,port,timeout=5)
+            model=host in ("v3-capacity-ai-a","v3-capacity-ai-c")
+            if model and method=="POST":
+                body=json.loads(raw)
+                expected="qwen2.5:0.5b-instruct" if host.endswith("-a") else "qwen2.5:7b-instruct"
+                if body.get("model")!=expected or body.get("stream",False) is not False:raise ValueError("model scope")
+            conn=http.client.HTTPConnection(host,port,timeout=125 if model else 5)
             try:
                 conn.request(method,self.path,body=raw,headers=headers)
                 res=conn.getresponse();data=res.read(65537)
@@ -86,10 +91,10 @@ async def collect(rid,args):
     return receipt,{"workflow_id":rid,"workflow_type":CAPACITY_WORKFLOW,"activity_type":CAPACITY_ACTIVITY,
         "attempt":1,"history_events":len(history.events),"receipt_sha256":digest(receipt)}
 
-def run_action(target,a,read_run,root):
+def run_action(target,a,read_run,root,*,load_verified=None):
     p=a["plan"];rid=p["run_id"];review=p["review_id"]
     owner=CapacityOwner(target=target,review_id=review,run_id=rid,context_sha256=p["target_context_sha256"],
-        load_verified=lambda _:a,read_run=read_run,receipt_root=root)
+        load_verified=load_verified if load_verified is not None else lambda _:a,read_run=read_run,receipt_root=root)
     with serve_capacity(owner):
         grant=read_json("policy",813,"POST","/internal/capacity/issue",os.environ["V3_CAPACITY_ISSUER_TOKEN"],{"review_id":review})
         args={**grant,"review_id":review,"plan_sha256":a["plan_sha256"]}
@@ -103,10 +108,17 @@ def run_action(target,a,read_run,root):
 def main():
     assert os.environ["GITHUB_ACTIONS"]=="true" and os.environ["RUNNER_ENVIRONMENT"]=="github-hosted"
     from multidomain_capacity_action_verify import main as campaign
-    with relays():report=campaign("publish","/proof/capacity-persisted.json",orchestrated=True)
+    real_ai=os.environ.get("CAPACITY_REAL_AI")=="1"
+    if real_ai:
+        PORTS.update({18114:("v3-capacity-ai-a",11434,{"GET":r"/api/(?:tags|version)","POST":r"/v1/chat/completions"}),
+                      18115:("v3-capacity-ai-c",11434,{"GET":r"/api/(?:tags|version)","POST":r"/v1/chat/completions"})})
+    with relays():report=campaign("publish","/proof/capacity-persisted.json",orchestrated=True,real_ai=real_ai)
     assert report["worker"]=="TEMPORAL" and len(report["cases"])==3
     for case in report["cases"]:
-        assert case["temporal"]["attempt"]==1 and case["temporal"]["receipt_sha256"]==case["receipt_sha256"]
+        if case.get("status")=="ESCALATED":
+            assert real_ai and case["worker_submissions"]==0 and case["action_attempts"]==0
+        else:
+            assert case["temporal"]["attempt"]==1 and case["temporal"]["receipt_sha256"]==case["receipt_sha256"]
     print(json.dumps(report,sort_keys=True))
 
 if __name__=="__main__":
