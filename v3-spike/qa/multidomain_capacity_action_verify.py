@@ -59,7 +59,7 @@ def main(mode,report_path,*,orchestrated=False):
         for data in observations:
             message=json.dumps(data,sort_keys=True,separators=(",",":"))
             assert len(message)<=256
-            rows.append({"id":"cap-live-"+data["t"]+"-"+data["p"],"kind":"event","source":"lab-capacity-live-probe",
+            rows.append({"id":"cap-live-"+data["t"]+"-"+data["p"],"kind":"event","source":"lab-capacity-live-refresh" if data["p"]=="refresh" else "lab-capacity-live-probe",
                 "resource":resource,"tenant":"synthetic-demo","synthetic":True,"severity":"critical" if data["p"]=="fault" else "warning",
                 "enterprise":{"asset_id":resource,"occurred_at":datetime.fromisoformat(data["at"]).strftime("%Y-%m-%dT%H:%M:%SZ"),"message":message}})
         return create_and_persist(rows,cp,token,ep)
@@ -104,7 +104,25 @@ def main(mode,report_path,*,orchestrated=False):
             rehash(a)
             execution=None
             if orchestrated:
+                # A fresh probe is acquired from the same owner, independently
+                # published in a third Run, and bound without changing old refs.
+                fresh=observation(target,"refresh")
+                fresh["r"]=rid
+                assert fresh["m"]==fault["m"] and fresh["at"]>fault["at"]
+                published=publish(kind,[fresh])
+                fr=published["core"]["run"]
+                ev=published["stored_evidence"]
+                assert len(ev)==1 and fr["run_id"]!=rid
+                refresh={"classification":"SYNTHETIC_LAB_CAPACITY_REFRESH","target_id":target.target_id,
+                    "incident_type":kind,"resource":CAPACITY_SCOPES[kind][1],"original_run_id":rid,
+                    "run_id":fr["run_id"],"incident_id":fr["incident_id"],"measured_at":fresh["at"],
+                    "probe":fresh["m"],"evidence_id":ev[0]["evidence_id"],"payload_hash":ev[0]["payload_hash"],
+                    "production_authorized":False,"operational_decision":"DENY"}
+                a["fresh_observation"]=refresh;p["fresh_observation_sha256"]=digest(refresh);rehash(a)
+                assert index_references(load(rid)[1]["evidence"])==index_references(refs)
                 result,execution=run_action(target,a,lambda:load(rid)[0]["run"],root)
+                assert result["binding"]["plan_sha256"]==digest(p)
+                assert index_references(load(fr["run_id"])[1]["evidence"])==index_references(ev)
             else:
                 j=journal(lambda _:deepcopy(a))
                 grant=j.issue(review);args={**grant,"review_id":review,"plan_sha256":a["plan_sha256"]}
@@ -121,10 +139,14 @@ def main(mode,report_path,*,orchestrated=False):
             assert verdict["status"]=="RECOVERED" and verdict["fresh_post_action_observation"] is True
             assert verdict["worker_action_verified"] is False and verdict["learn_eligible"] is False
             assert target.attempts==1
-            cases.append({**case,"verification":verdict,**({"temporal":execution} if orchestrated else {})})
-    assert len({c[k] for c in cases for k in ("original_run_id","comparison_run_id")})==6
+            cases.append({**case,"verification":verdict,**({"temporal":execution,"fresh_observation":refresh,"plan_sha256":digest(p)} if orchestrated else {})})
+    ids={c[k] for c in cases for k in ("original_run_id","comparison_run_id")}
+    assert len(ids)==6
+    if orchestrated:
+        ids.update(c["fresh_observation"]["run_id"] for c in cases)
+        assert len(ids)==9
     return {"classification":"V3_CAPACITY_TEMPORAL_CONTRACT_FIXTURE" if orchestrated else "V3_CAPACITY_POLICY_LOCAL_ACTION_FRESH_EVIDENCE","source_sha":os.environ["GITHUB_SHA"],
-            "result":"PASS_TEMPORAL_FIXTURE_PLAN" if orchestrated else "PASS_LOCAL_ACTION_VERIFY_ONLY","cases":cases,"runs":6,"evidence":9,
+            "result":"PASS_TEMPORAL_FIXTURE_PLAN" if orchestrated else "PASS_LOCAL_ACTION_VERIFY_ONLY","cases":cases,"runs":9 if orchestrated else 6,"evidence":12 if orchestrated else 9,
             "policy":"PRODUCT_AUTHORITY" if orchestrated else "LOCAL_REAL_JOURNAL","advisory_plan":"CONTRACT_FIXTURE_NOT_MODEL",
             "worker":"TEMPORAL" if orchestrated else "NOT_RUN","learn":"NOT_RUN","production_authorized":False}
 
