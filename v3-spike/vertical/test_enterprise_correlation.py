@@ -59,8 +59,13 @@ class TemporalCorrelationTest(unittest.TestCase):
                     dict(b,enterprise=dict(b["enterprise"],asset_id=P+"ASSET-LYO")),
                     dict(b,enterprise=dict(b["enterprise"],user_id=P+"USER-FIN-01"))):
             with self.assertRaises(ValueError):preview([a,bad],self.graph)
-        wrong_graph=graph()
-        wrong_graph.edges.remove((pay,ROOT,"depends_on"))
+        from enterprise_context import Graph
+        original=graph()
+        missing=(pay,ROOT,"depends_on")
+        self.assertIn(missing,original.edges)
+        wrong_graph=Graph({"nodes":list(original.nodes.values()),"edges":[
+            {"source_id":source,"target_id":target,"relation_type":relation}
+            for source,target,relation in original.edges if (source,target,relation)!=missing]})
         with self.assertRaises(ValueError):preview([a,b],wrong_graph)
 
     def test_scope_and_undated(self):

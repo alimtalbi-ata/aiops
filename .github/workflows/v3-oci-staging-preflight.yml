@@ -37,6 +37,8 @@ jobs:
           set -euo pipefail
           python -m unittest discover -s v3-spike/qa -p test_incident_adapter_contract.py -v 2>&1 | tee "$RUNNER_TEMP/multidomain-contract.log"
           python -m unittest discover -s v3-spike/vertical -p test_enterprise_episodes.py -v 2>&1 | tee "$RUNNER_TEMP/episodes-regression.log"
+          python -m unittest discover -s v3-spike/vertical -p test_enterprise_correlation.py -v 2>&1 | tee "$RUNNER_TEMP/correlation-regression.log"
+          AIOPS_MULTIDOMAIN_REPORT="$RUNNER_TEMP/multidomain-campaign.json" python -m unittest discover -s v3-spike/vertical -p test_multidomain_campaign.py -v 2>&1 | tee "$RUNNER_TEMP/multidomain-campaign.log"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
@@ -48,3 +50,6 @@ jobs:
             ${{ runner.temp }}/catalog-regression.log
             ${{ runner.temp }}/multidomain-contract.log
             ${{ runner.temp }}/episodes-regression.log
+            ${{ runner.temp }}/correlation-regression.log
+            ${{ runner.temp }}/multidomain-campaign.log
+            ${{ runner.temp }}/multidomain-campaign.json
