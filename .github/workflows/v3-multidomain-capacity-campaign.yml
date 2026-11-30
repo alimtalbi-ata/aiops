@@ -5,6 +5,7 @@ on:
       - v3-spike/po-capacity-campaign-20261130
       - v3-spike/po-ai-decision-readback-20261130
       - v3-spike/po-component-verify-20261130
+      - v3-spike/po-learn-rag-reuse-20261130
   pull_request:
     branches: [v3-spike/central-integration]
     paths:
@@ -26,6 +27,9 @@ on:
       - 'v3-spike/vertical/recovery_verify.py'
       - 'v3-spike/vertical/incident_resolution_plan.py'
       - 'v3-spike/vertical/autonomous_resolution_memory.py'
+      - 'v3-spike/vertical/learned_rag_references.py'
+      - 'v3-spike/vertical/test_learned_rag_references.py'
+      - 'v3-spike/vertical/rag_model_advisory.py'
       - 'v3-spike/vertical/test_autonomous_resolution_memory.py'
       - 'v3-spike/vertical/test_capacity_resolution_plan.py'
       - 'app/worker/v3_autonomous_contract.py'
@@ -69,6 +73,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python -m pip install --disable-pip-version-check temporalio==1.17.0
           PYTHONPATH=app:v3-spike/vertical python -m unittest worker.test_v3_autonomous_contract policy.test_capacity_admission worker.test_v3_capacity_activity policy.test_capacity_authority test_capacity_target_owner test_capacity_resolution_plan test_autonomous_resolution_memory -v
+          python -m unittest test_learned_rag_references test_rag_model_advisory -v
           python -m unittest discover -s v3-spike/vertical -p test_gamma_ai_telemetry.py -v
           python -m unittest discover -s v3-spike/qa -p test_multidomain_capacity_campaign.py -v 2>&1 | tee "$RUNNER_TEMP/capacity-tests.log"
           python v3-spike/qa/multidomain_capacity_campaign.py > "$RUNNER_TEMP/capacity-campaign.json"

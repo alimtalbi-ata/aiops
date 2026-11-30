@@ -6,6 +6,7 @@ import json
 from dual_model_advisory import config,strict_json,NoRedirect,usage
 from enterprise_context import digest
 from historical_rag_context import build
+from learned_rag_references import references as learned_references
 from historical_analyst_critic import assess
 from urllib.request import Request,build_opener,ProxyHandler
 import time
@@ -30,6 +31,7 @@ def prepare(history,clock):
                 docs.append({"citation_id":key,"run_id":rid,"reference_id":ref["reference_id"],
                     "version":ref["version"],"sha256":ref["sha256"],"resource":runs[rid]["resource"],"excerpt":ref["approved_excerpt"],
                     "observed_evidence":False})
+        docs.extend(learned_references(clock,h["candidate"]["dependency_resource"],history["run_ids"],refs))
         if len({d["citation_id"] for d in docs})!=len(docs) or {d["citation_id"] for d in docs}&set(ids):
             raise ValueError("ambiguous citation")
         candidates.append({"candidate_id":h["hypothesis_id"],"temporal_order":h["temporal_order"],
