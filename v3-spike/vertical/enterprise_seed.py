@@ -7,7 +7,7 @@ def generate(seed, sites=2, apps_per_site=3):
         raise ValueError("integer configuration required")
     if not 1 <= sites <= 5 or not 1 <= apps_per_site <= 8:
         raise ValueError("configuration outside bounded profile")
-    if 3 + sites*(5+3*apps_per_site)>100:
+    if 3 + sites*(6+3*apps_per_site)>100:
         raise ValueError("canonical graph capacity exceeded")
     rng=random.Random(seed)
     nodes=[]; edges=[]
@@ -28,7 +28,9 @@ def generate(seed, sites=2, apps_per_site=3):
         networks.append(net)
         compute=node(P+site+"-COMPUTE","compute",site)
         storage=node(P+site+"-STORAGE","storage",site)
-        for asset in (net,compute,storage): edge(infra,asset,"contains")
+        host=node(P+site+"-HOST","asset",site)
+        edge(host,compute,"requires")
+        for asset in (net,compute,storage,host): edge(infra,asset,"contains")
         edge(compute,net,"requires")
         for a in range(apps_per_site):
             key=P+site+"-APP-%02d"%a
@@ -36,6 +38,7 @@ def generate(seed, sites=2, apps_per_site=3):
             db=node(key+"-DB","database",site)
             group=node(key+"-GROUP","user_group",site)
             edge(infra,db,"contains")
+            edge(app,host,"depends_on")
             edge(app,db,"requires"); edge(db,storage,"requires")
             edge(group,app,"uses")
     # A seeded WAN tree varies inter-site dependencies without cycles.
