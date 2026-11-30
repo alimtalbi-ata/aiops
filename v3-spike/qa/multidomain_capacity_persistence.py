@@ -60,7 +60,11 @@ class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs): return None
 
 def port(name,number):
-    value=subprocess.check_output(["docker","compose","-f","v3-spike/kit/compose.poc-source.yml","port",name,str(number)],text=True).strip()
+    args=["docker","compose","-f","v3-spike/kit/compose.poc-source.yml"]
+    override=os.environ.get("CAPACITY_COMPOSE_OVERRIDE")
+    if override:
+        args+=["-f",override]
+    value=subprocess.check_output(args+["port",name,str(number)],text=True).strip()
     if not re.fullmatch(r"127\.0\.0\.1:[0-9]{4,5}",value):
         raise ValueError("loopback LAB required")
     return int(value.rsplit(":",1)[1])
