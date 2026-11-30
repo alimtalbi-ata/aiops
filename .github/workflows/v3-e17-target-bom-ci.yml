@@ -1,5 +1,15 @@
 name: V3 isolated E17 target OCI BOM
 on:
+  push:
+    branches:
+      - v3-spike/central-integration
+      - v3-spike/po-oci-central-receipt-20261130
+    paths:
+      - 'app/**'
+      - 'db/migrations/**'
+      - 'v3-spike/kit/**'
+      - 'v3-spike/vertical/**'
+      - '.github/workflows/v3-e17-target-bom-ci.yml'
   pull_request:
     branches: [v3-spike/central-integration, v3-spike/po-e17-product-pg-restore-20261127, v3-spike/prep-l4-measured-observations-20261128, v3-spike/qa-multidomain-release-book-20261130]
     paths:
@@ -695,6 +705,34 @@ jobs:
           (root/"cold-no-checkout.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
           print(json.dumps(receipt,sort_keys=True))
           PY
+      - name: Publish exact-source LAB release status without claiming product release
+        run: |
+          set -euo pipefail
+          python3 -I - <<'PY'
+          import hashlib,json,os,pathlib
+          root=pathlib.Path(os.environ["V3_ROOT"])
+          p=root/"cold-no-checkout.json"
+          raw=p.read_bytes()
+          r=json.loads(raw)
+          if (r["source_sha"]!=os.environ["GITHUB_SHA"] or r["result"]!="PASS"
+              or r["production_authorized"] is not False or r["checkout_present"] is not False
+              or r["product_build"] is not False or r["distribution_signature"]!="EPHEMERAL_LAB_VERIFIED"):
+              raise ValueError("unverified cold LAB receipt")
+          status={"classification":"V3_LAB_RELEASE_STATUS","source_sha":r["source_sha"],
+                  "ci_run_id":os.environ["GITHUB_RUN_ID"],"ci_run_attempt":os.environ["GITHUB_RUN_ATTEMPT"],
+                  "cold_receipt_sha256":hashlib.sha256(raw).hexdigest(),
+                  "bom_sha256":r["bom_sha256"],"archive_sha256":r["archive_sha256"],
+                  "sbom_index_sha256":r["sbom_index_sha256"],
+                  "lab_installation":"PASS","distribution_signature":r["distribution_signature"],
+                  "hitl_topology":"EMBEDDED_IN_GAMMA","product_bom":"NOT_QUALIFIED",
+                  "vulnerability_scan":"NOT_RUN","production_authorized":False}
+          (root/"lab-release-status.json").write_text(json.dumps(status,sort_keys=True)+"\n")
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as out:
+              print("### Exact-source OCI LAB qualification",file=out)
+              print("Source: "+status["source_sha"],file=out)
+              print("Cold install: PASS; signed LAB distribution; no source checkout or product rebuild.",file=out)
+              print("HITL embedded in GAMMA. Product BOM, vulnerability gate and production release remain unqualified.",file=out)
+          PY
       - name: Preserve cold-runner proof
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -714,6 +752,7 @@ jobs:
             /tmp/aiops-v3-rootless-ci/e17-business-pg-restore.json
             /tmp/aiops-v3-rootless-ci/e17-hitl-sqlite-restore.json
             /tmp/aiops-v3-rootless-ci/cold-no-checkout.json
+            /tmp/aiops-v3-rootless-ci/lab-release-status.json
             /tmp/aiops-v3-rootless-ci/runtime-support/runtime-manifest.json
             /tmp/aiops-v3-rootless-ci/cold-envelope-unpack.json
             /tmp/aiops-v3-rootless-ci/cold-content-verify.json
