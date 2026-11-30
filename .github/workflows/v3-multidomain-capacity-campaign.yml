@@ -14,6 +14,7 @@ on:
       - 'v3-spike/qa/multidomain_capacity_action_verify.py'
       - 'v3-spike/qa/capacity_temporal_ci.py'
       - 'v3-spike/qa/capacity_real_ai.py'
+      - 'v3-spike/qa/capacity_real_ai_readback.py'
       - 'v3-spike/qa/capacity_learn_browser.py'
       - 'v3-spike/vertical/lab_capacity_fixtures.py'
       - 'v3-spike/vertical/capacity_target_owner.py'
@@ -291,6 +292,53 @@ jobs:
               if c["status"]=="ESCALATED":assert c["worker_submissions"]==c["action_attempts"]==0 and "learn" not in c
               else:assert c["worker_submissions"]==c["action_attempts"]==c["temporal"]["attempt"]==1 and c["verification"]["status"]=="RECOVERED"
           PY
+      - name: Stop models and restart existing complete product orchestration stack
+        run: |
+          set -euo pipefail
+          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f "$CAPACITY_COMPOSE_OVERRIDE" --profile orchestration)
+          services=(postgres core twin evidence policy temporal-postgres temporal worker)
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          for role in a c; do
+            docker rm -f "v3-capacity-ai-$role"
+          done
+          : > "$RUNNER_TEMP/capacity-restart-before.txt"
+          for service in "${services[@]}"; do
+            id=$("${compose[@]}" ps -q "$service")
+            test -n "$id"
+            printf '%s %s\n' "$service" "$id" >> "$RUNNER_TEMP/capacity-restart-before.txt"
+          done
+          "${compose[@]}" stop --timeout 20 worker temporal core twin evidence policy
+          "${compose[@]}" stop --timeout 20 postgres temporal-postgres
+          "${compose[@]}" up -d --no-build --no-recreate --wait --wait-timeout 300 "${services[@]}"
+          : > "$RUNNER_TEMP/capacity-restart-after.txt"
+          for service in "${services[@]}"; do
+            id=$("${compose[@]}" ps -q "$service")
+            test -n "$id"
+            printf '%s %s\n' "$service" "$id" >> "$RUNNER_TEMP/capacity-restart-after.txt"
+          done
+          cmp "$RUNNER_TEMP/capacity-restart-before.txt" "$RUNNER_TEMP/capacity-restart-after.txt"
+      - name: Independently read completed model-led outcomes after full stack restart
+        run: |
+          set -euo pipefail
+          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f "$CAPACITY_COMPOSE_OVERRIDE")
+          image=$("${compose[@]}" images -q worker)
+          test -n "$image"
+          docker run --rm --name capacity-readback --network aiops-v3-poc_backend \
+            --cap-drop ALL --security-opt no-new-privileges \
+            -e GITHUB_ACTIONS -e RUNNER_ENVIRONMENT -e GITHUB_SHA -e V3_ROOT -e V3_LAB_TOKEN \
+            -e CAPACITY_REAL_AI=1 -e AIOPS_INTERNAL_TOKEN="$V3_LAB_TOKEN" \
+            -e V3_CAPACITY_READBACK_TOKEN \
+            -e PYTHONPATH=/app:/source/app:/source/v3-spike/vertical:/source/v3-spike/qa \
+            -v "$GITHUB_WORKSPACE:/source:ro" -v "$V3_ROOT/capacity-real-ai:$V3_ROOT/capacity-real-ai" \
+            -v "$RUNNER_TEMP/capacity-real-ai.json:/proof/capacity-real-ai.json:ro" \
+            "$image" python /source/v3-spike/qa/capacity_temporal_ci.py readback > "$RUNNER_TEMP/capacity-real-ai-readback.json"
+          python - "$RUNNER_TEMP/capacity-real-ai.json" "$RUNNER_TEMP/capacity-real-ai-readback.json" <<'PY'
+          import json,sys
+          a,b=(json.load(open(p)) for p in sys.argv[1:])
+          assert b["result"]=="PASS" and b["source_sha"]==a["source_sha"]
+          assert b["recovered"]==a["recovered"] and b["learned"]==a["learned"]
+          assert b["inference_performed"] is False and b["workflow_submissions"]==0
+          PY
       - name: Read actual model-led Learn references in Chromium
         env:
           CAPACITY_BROWSER_DIR: ${{ runner.temp }}/capacity-browser
@@ -311,6 +359,9 @@ jobs:
             ${{ runner.temp }}/capacity-temporal.json
             ${{ runner.temp }}/capacity-ai.json
             ${{ runner.temp }}/capacity-real-ai.json
+            ${{ runner.temp }}/capacity-real-ai-readback.json
+            ${{ runner.temp }}/capacity-restart-before.txt
+            ${{ runner.temp }}/capacity-restart-after.txt
             ${{ runner.temp }}/capacity-learn-browser.json
             ${{ runner.temp }}/capacity-browser/*.png
             ${{ runner.temp }}/capacity-models/*.json

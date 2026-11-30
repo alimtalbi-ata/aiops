@@ -109,6 +109,11 @@ def main():
     assert os.environ["GITHUB_ACTIONS"]=="true" and os.environ["RUNNER_ENVIRONMENT"]=="github-hosted"
     from multidomain_capacity_action_verify import main as campaign
     real_ai=os.environ.get("CAPACITY_REAL_AI")=="1"
+    if len(sys.argv)==2 and sys.argv[1]=="readback":
+        assert real_ai
+        with relays():report=campaign("readback","/proof/capacity-real-ai.json",orchestrated=True,real_ai=True)
+        print(json.dumps(report,sort_keys=True));return
+    assert len(sys.argv)==1
     if real_ai:
         PORTS.update({18114:("v3-capacity-ai-a",11434,{"GET":r"/api/(?:tags|version)","POST":r"/v1/chat/completions"}),
                       18115:("v3-capacity-ai-c",11434,{"GET":r"/api/(?:tags|version)","POST":r"/v1/chat/completions"})})

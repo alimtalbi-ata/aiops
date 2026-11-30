@@ -71,6 +71,9 @@ def main(mode,report_path,*,orchestrated=False,real_ai=False):
         return verify_capacity_action(read_context=load,read_receipt=read_receipt,read_policy=read_policy,
                     original_run_id=case["original_run_id"],comparison_run_id=case["comparison_run_id"],
                     receipt_id=case["receipt_id"],receipt_sha256=case["receipt_sha256"])
+    if mode=="readback" and real_ai:
+        from capacity_real_ai_readback import readback
+        return readback(root,report_path,load,read_policy,verify)
     if mode=="readback":
         report=json.loads(Path(report_path).read_text())
         assert report["source_sha"]==os.environ["GITHUB_SHA"]

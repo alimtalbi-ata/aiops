@@ -1,0 +1,81 @@
+"""Independent replay-free readback of completed real-model LAB cases.
+
+No target, model calls, admission issuance, workflow submission or memory
+insertion. Readback is intentionally separate from the positive campaign.
+"""
+import asyncio,json,os,re,sqlite3
+from pathlib import Path
+from contextlib import closing
+from ai_invocation_ledger import InvocationLedger
+from autonomous_resolution_memory import catalog_for_run,load
+from capacity_temporal_ci import collect
+from enterprise_context import digest
+from worker.v3_autonomous_contract import FIELDS,validate_capacity_result
+
+def readback(root,path,read_context,read_policy,verify):
+    report=json.loads(Path(path).read_text())
+    assert report["source_sha"]==os.environ["GITHUB_SHA"] and report["classification"]=="V3_CAPACITY_REAL_AI_CAMPAIGN"
+    assert report["result"]=="PASS_CONDITIONAL_CAMPAIGN" and report["learned"]==report["recovered"]
+    assert len(report["cases"])==3
+    # The ledger and its tables must already exist. Never let a missing store
+    # appear successful by initializing an empty database during readback.
+    db=root/"enterprise-e2"/"world.sqlite3"
+    assert db.is_file()
+    def counts():
+        with closing(sqlite3.connect(db.as_uri()+"?mode=ro",uri=True)) as conn:
+            conn.execute("PRAGMA query_only=ON")
+            tables={r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            required={"ai_invocation_reviews","ai_decision_handoffs"}
+            assert required<=tables
+            if report["recovered"]:assert "measured_resolution_memory" in tables
+            return {t:conn.execute("SELECT COUNT(*) FROM "+t).fetchone()[0] if t in tables else 0
+                for t in ("ai_invocation_reviews","ai_decision_handoffs","measured_resolution_memory")}
+    before=counts()
+    ledger=InvocationLedger(str(root))
+    results=[]
+    for case in report["cases"]:
+        review=case["review"];ident=review["review_id"];rid=case["original_run_id"]
+        saved=ledger.read(ident);decision=ledger.read_decision(ident)
+        assert saved==review["receipt"] and decision==review["handoff"]
+        for run in review["run_ids"]:
+            core,ctx=read_context(run)
+            assert core["run"]["run_id"]==ctx["run_id"]==run
+        assert decision["decision"]["production_authorized"] is False
+        if case["status"]=="ESCALATED":
+            assert case["worker_submissions"]==case["action_attempts"]==0 and "learn" not in case
+            assert catalog_for_run(ledger.clock,rid)["cases"]==[]
+            results.append({"incident_type":case["incident_type"],"run_id":rid,"review_id":ident,
+                "status":"ESCALATED","review_sha256":saved["receipt_sha256"],"learned":False})
+            continue
+        assert case["status"]=="RECOVERED" and case["worker_submissions"]==case["action_attempts"]==1
+        receipt_id=case["receipt_id"]
+        assert re.fullmatch(r"ACT-[a-f0-9]{32}",receipt_id)
+        receipt=json.loads((root/(receipt_id+".json")).read_text())
+        assert receipt["receipt_id"]==receipt_id and digest(receipt)==case["receipt_sha256"]
+        args={k:receipt[k] for k in FIELDS}
+        policy=read_policy(receipt["admission_id"])
+        validate_capacity_result(receipt,read_context(rid)[0]["run"],args,policy)
+        actual,history=asyncio.run(collect(rid,args))
+        assert actual==receipt and history==case["temporal"]
+        verdict=verify(case)
+        assert verdict==case["verification"] and verdict["status"]=="RECOVERED"
+        learned=case["learn"]["record"];cid=case["comparison_run_id"]
+        assert load(ledger.clock,learned["case_id"])==learned and digest(learned)==case["learn"]["case_sha256"]
+        assert learned["policy_readback_sha256"]==digest(policy)
+        assert learned["temporal_history_sha256"]==digest(history)
+        assert learned["verification_sha256"]==digest(verdict)
+        for run in (rid,cid):
+            assert catalog_for_run(ledger.clock,run)["cases"]==[{"case":learned,"case_sha256":digest(learned)}]
+        refresh=case["fresh_observation"]
+        _,ctx=read_context(refresh["run_id"])
+        assert ctx["evidence"]==[{"evidence_id":refresh["evidence_id"],"payload_hash":refresh["payload_hash"]}]
+        assert catalog_for_run(ledger.clock,refresh["run_id"])["cases"]==[]
+        results.append({"incident_type":case["incident_type"],"run_id":rid,"review_id":ident,
+            "status":"RECOVERED","review_sha256":saved["receipt_sha256"],"receipt_sha256":digest(receipt),
+            "policy_sha256":digest(policy),"history_sha256":digest(history),"verification_sha256":digest(verdict),
+            "learned":True,"case_id":learned["case_id"],"case_sha256":digest(learned)})
+    assert before==counts()
+    assert sum(x["learned"] for x in results)==report["recovered"]
+    return {"classification":"V3_CAPACITY_POST_RESTART_READBACK","source_sha":report["source_sha"],
+        "result":"PASS","cases":results,"recovered":report["recovered"],"learned":report["learned"],
+        "ledger_counts":before,"inference_performed":False,"workflow_submissions":0,"production_authorized":False}
