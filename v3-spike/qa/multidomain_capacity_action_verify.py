@@ -18,11 +18,15 @@ from policy.lab_autonomy import CAPACITY_SCOPES
 from policy.test_capacity_admission import input_for,rehash
 from multidomain_capacity_persistence import port
 
-def main(mode,report_path):
+def main(mode,report_path,*,orchestrated=False):
     assert os.environ["GITHUB_ACTIONS"]=="true" and os.environ["RUNNER_ENVIRONMENT"]=="github-hosted"
     root=Path(os.environ["V3_ROOT"]);assert str(root)=="/tmp/aiops-v3-ci"
+    if orchestrated:
+        from capacity_temporal_ci import run_action,policy_readback
+        root=root/"capacity-temporal"
+        assert root.is_dir()
     token=os.environ["V3_LAB_TOKEN"]
-    cp,tp,ep=port("core",810),port("twin",811),port("evidence",812)
+    cp,tp,ep=(18110,18111,18112) if orchestrated else (port("core",810),port("twin",811),port("evidence",812))
     def load(rid):
         from bounded_http_transport import get_json
         # The NOC projection intentionally omits scenario_id. Read the actual
@@ -38,6 +42,7 @@ def main(mode,report_path):
     dbpath=root/"capacity-action-admissions.sqlite3"
     journal=lambda loader:CapacityAdmissionJournal(lambda:sqlite3.connect(dbpath),loader,lambda:True)
     def read_policy(admission_id):
+        if orchestrated:return policy_readback(admission_id)
         saved=journal(lambda _:None).read(admission_id)
         r=saved["record"]
         if saved["consumed_at"] is None:raise ValueError("not consumed")
@@ -76,7 +81,7 @@ def main(mode,report_path):
     assert archive["source_sha"]==os.environ["GITHUB_SHA"]
     cases=[]
     for kind in CAPACITY_SCOPES:
-        with CapacityFixture(kind) as target:
+        with CapacityFixture(kind,orchestrated=orchestrated) as target:
             baseline=observation(target,"baseline")
             target.inject()
             fault=observation(target,"fault")
@@ -97,26 +102,31 @@ def main(mode,report_path):
                          [{**e,"run_id":sr["run"]["run_id"],"incident_id":sr["run"]["incident_id"]} for e in sc["evidence"]])
             p["lab_action"]["target_id"]=target.target_id
             rehash(a)
-            j=journal(lambda _:deepcopy(a))
-            grant=j.issue(review);args={**grant,"review_id":review,"plan_sha256":a["plan_sha256"]}
-            result=target.apply_consumed_admission(args=args,read_run=lambda:load(rid)[0]["run"],
-                        consume_verified=j.consume,context_sha256=p["target_context_sha256"])
+            execution=None
+            if orchestrated:
+                result,execution=run_action(target,a,lambda:load(rid)[0]["run"],root)
+            else:
+                j=journal(lambda _:deepcopy(a))
+                grant=j.issue(review);args={**grant,"review_id":review,"plan_sha256":a["plan_sha256"]}
+                result=target.apply_consumed_admission(args=args,read_run=lambda:load(rid)[0]["run"],
+                            consume_verified=j.consume,context_sha256=p["target_context_sha256"])
             sha=digest(result)
             after=observation(target,"after",sha)
             post=publish(kind,[after])
-            with (root/(result["receipt_id"]+".json")).open("x") as f:json.dump(result,f,sort_keys=True)
+            if not orchestrated:
+                with (root/(result["receipt_id"]+".json")).open("x") as f:json.dump(result,f,sort_keys=True)
             case={"incident_type":kind,"original_run_id":rid,"comparison_run_id":post["core"]["run"]["run_id"],
                   "receipt_id":result["receipt_id"],"receipt_sha256":sha}
             verdict=verify(case)
             assert verdict["status"]=="RECOVERED" and verdict["fresh_post_action_observation"] is True
             assert verdict["worker_action_verified"] is False and verdict["learn_eligible"] is False
             assert target.attempts==1
-            cases.append({**case,"verification":verdict})
+            cases.append({**case,"verification":verdict,**({"temporal":execution} if orchestrated else {})})
     assert len({c[k] for c in cases for k in ("original_run_id","comparison_run_id")})==6
-    return {"classification":"V3_CAPACITY_POLICY_LOCAL_ACTION_FRESH_EVIDENCE","source_sha":os.environ["GITHUB_SHA"],
-            "result":"PASS_LOCAL_ACTION_VERIFY_ONLY","cases":cases,"runs":6,"evidence":9,
-            "policy":"LOCAL_REAL_JOURNAL","advisory_plan":"CONTRACT_FIXTURE_NOT_MODEL",
-            "worker":"NOT_RUN","learn":"NOT_RUN","production_authorized":False}
+    return {"classification":"V3_CAPACITY_TEMPORAL_CONTRACT_FIXTURE" if orchestrated else "V3_CAPACITY_POLICY_LOCAL_ACTION_FRESH_EVIDENCE","source_sha":os.environ["GITHUB_SHA"],
+            "result":"PASS_TEMPORAL_FIXTURE_PLAN" if orchestrated else "PASS_LOCAL_ACTION_VERIFY_ONLY","cases":cases,"runs":6,"evidence":9,
+            "policy":"PRODUCT_AUTHORITY" if orchestrated else "LOCAL_REAL_JOURNAL","advisory_plan":"CONTRACT_FIXTURE_NOT_MODEL",
+            "worker":"TEMPORAL" if orchestrated else "NOT_RUN","learn":"NOT_RUN","production_authorized":False}
 
 if __name__=="__main__":
     assert len(sys.argv)==3
