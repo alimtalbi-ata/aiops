@@ -28,14 +28,13 @@ assert proof["action_receipt_sha256"]==digest
 assert all(re.fullmatch(r"RUN-[A-F0-9]{16}",x) for x in (rid,comparison))
 with sync_playwright() as pw:
     browser=pw.chromium.launch(headless=True)
-    page=browser.new_page(viewport={"width":390,"height":800})
+    page=browser.new_page(viewport={"width":1440,"height":900})
     errors=[]
     requests=[]
     page.on("request",lambda req: requests.append((req.method,req.url)) if req.url.startswith(origin+"/api/") else None)
     page.on("pageerror",lambda e: errors.append(str(e)))
     page.goto(origin,wait_until="domcontentloaded")
     # Desktop Twin filter: use actual validated inventory, never fabricated edges.
-    page.set_viewport_size({"width":1440,"height":900})
     with page.expect_response(lambda r:r.url.endswith("/api/v1/enterprise-inventory")) as inventory_reply:
         page.locator("#inventory-load").click()
     assert inventory_reply.value.ok
@@ -52,7 +51,6 @@ with sync_playwright() as pw:
     assert rows.all_text_contents()==before
     page.locator("#enterprise-inventory").scroll_into_view_if_needed()
     page.screenshot(path=str(root/(name+"-inventory-desktop.png")))
-    page.set_viewport_size({"width":390,"height":800})
 
     def select(a,b):
         page.locator("#e17-original").fill(a)
@@ -78,6 +76,8 @@ with sync_playwright() as pw:
     expect(page.locator("#overview-content")).to_be_visible(timeout=30000)
     expect(page.locator("#overview-identity")).to_contain_text(rid)
     expect(page.locator("#overview-identity")).to_contain_text(report["action_receipt"]["binding"]["incident_id"])
+    page.locator("#overview-content").scroll_into_view_if_needed()
+    page.screenshot(path=str(root/(name+"-incident-desktop.png")))
     for ref in report["verification"]["original_evidence"]:
         expect(page.locator("#overview-evidence")).to_contain_text(ref["evidence_id"]+" · "+ref["payload_hash"])
     page.locator("#overview-verify-open").click()
@@ -96,6 +96,8 @@ with sync_playwright() as pw:
     assert response.json()["worker"]["action_receipt_sha256"]==digest
     assert "authorization" not in response.request.headers
     verified()
+    page.locator("#e17-chart").scroll_into_view_if_needed()
+    page.screenshot(path=str(root/(name+"-verify-desktop.png")))
     # Selection change instantly clears the displayed proof; wrong run fails closed.
     select(comparison,rid)
     cleared()
@@ -121,6 +123,7 @@ with sync_playwright() as pw:
     cleared()
     assert not errors,errors
     assert all(method=="GET" for method,_ in requests), "readback issued non-GET API request"
+    assert page.viewport_size=={"width":1440,"height":900}
     browser.close()
 print(json.dumps({"classification":"V3_GAMMA_E17_OPERATOR_BROWSER","result":"PASS",
                   "original_run_id":rid,"comparison_run_id":comparison,
