@@ -75,7 +75,6 @@ jobs:
       OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
       V3_ROOT: /tmp/aiops-v3-ci
       V3_DB_PASSWORD: synthetic-ci-only
-      V3_LAB_TOKEN: synthetic-ci-only-not-real-credential-0000
       PYTHONPATH: v3-spike/vertical:v3-spike/qa
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -84,6 +83,12 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.14'
+      - name: Generate isolated campaign internal identity
+        run: |
+          set -euo pipefail
+          token=$(python -c 'import secrets; print(secrets.token_hex(32))')
+          echo "::add-mask::$token"
+          printf 'V3_LAB_TOKEN=%s\n' "$token" >> "$GITHUB_ENV"
       - name: Run existing bounded fixtures together and validate mixed outcomes
         env:
           PYTHONPATH: v3-spike/vertical:v3-spike/qa
