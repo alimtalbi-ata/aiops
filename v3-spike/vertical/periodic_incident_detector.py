@@ -155,3 +155,42 @@ def validate_capacity_detection(proof, baseline, fault):
             canonical(proof['fault_windows'][-1]) != canonical(fault)):
         raise ValueError('detection differs from measured Evidence')
     return result
+
+
+def verify_capacity_detection_witness(proof, witness, read_context, original_run_id, resource):
+    """Bind the first two detector windows to a separate durable Core/Evidence run.
+
+    The canonical action run keeps its existing two-Evidence contract. The
+    witness is observation-only, never an action or an AI authorization.
+    """
+    from evidence_retrieval import index_references
+    if (type(witness) is not dict or set(witness) != {"run_id", "incident_id", "evidence"}
+            or witness["run_id"] == original_run_id):
+        raise ValueError("distinct detection witness required")
+    core, context = read_context(witness["run_id"])
+    run = core["run"]
+    if (run["run_id"] != witness["run_id"] or run["incident_id"] != witness["incident_id"]
+            or run["mode"] != "DEMO" or core["production_authorized"] is not False
+            or context["run_id"] != witness["run_id"] or context["root"] != resource
+            or context["production_authorized"] is not False):
+        raise ValueError("invalid detection witness scope")
+    refs = index_references(witness["evidence"])
+    rows = context["verified_signals"]
+    if len(refs) != 2 or len(rows) != 2 or index_references(context["evidence"]) != refs or index_references(rows) != refs:
+        raise ValueError("invalid detection witness inventory")
+    phases = {}
+    for row in rows:
+        signal = row["signal"]
+        if signal["source"] != "event:lab-capacity-detection-witness":
+            raise ValueError("invalid detection witness source")
+        value = json.loads(signal["enterprise"]["message"])
+        if value["p"] in phases:
+            raise ValueError("duplicate witness phase")
+        phases[value["p"]] = value
+    def canonical(value):
+        return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    if (set(phases) != {"baseline", "fault"}
+            or canonical(phases["baseline"]) != canonical(proof["baseline_windows"][0])
+            or canonical(phases["fault"]) != canonical(proof["fault_windows"][0])):
+        raise ValueError("detection witness differs from measured windows")
+    return witness

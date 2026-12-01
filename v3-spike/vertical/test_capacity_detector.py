@@ -84,4 +84,35 @@ class CapacityDetectorTest(unittest.TestCase):
                         validate_capacity_detection(proof,changed if which=='baseline' else b,
                                                     changed if which=='fault' else f)
 
+    def test_persisted_first_windows_and_distinct_run(self):
+        import json
+        from copy import deepcopy
+        from periodic_incident_detector import verify_capacity_detection_witness
+        for kind, (nominal, fault) in CapacityDetector.PROBES.items():
+            d=CapacityDetector(kind,'a'*32)
+            for i,phase,probe in ((0,'baseline',nominal),(1,'baseline',nominal),
+                                  (2,'fault',fault),(3,'fault',fault)):
+                proof=d.observe(self.sample(d,i,phase,probe))
+            rid="RUN-"+"A"*16
+            original="RUN-"+"B"*16
+            iid="INC-CI-INGEST-"+"c"*32
+            refs=[{"evidence_id":"EVD-"+c*16,"payload_hash":c.lower()*64} for c in ("A","B")]
+            rows=[dict(ref,signal={"source":"event:lab-capacity-detection-witness",
+                    "enterprise":{"message":json.dumps(window)}})
+                  for ref,window in zip(refs,(proof["baseline_windows"][0],proof["fault_windows"][0]))]
+            core={"run":{"run_id":rid,"incident_id":iid,"mode":"DEMO"},"production_authorized":False}
+            context={"run_id":rid,"root":"LAB","production_authorized":False,"evidence":refs,"verified_signals":rows}
+            witness={"run_id":rid,"incident_id":iid,"evidence":refs}
+            check=lambda p,w,ctx:verify_capacity_detection_witness(p,w,lambda _: (core,ctx),original,"LAB")
+            self.assertEqual(check(proof,witness,context),witness)
+            with self.assertRaises(ValueError):check(proof,dict(witness,run_id=original),context)
+            for altered in (dict(context,root="OTHER"),dict(context,verified_signals=rows[:1])):
+                with self.assertRaises(ValueError):check(proof,witness,altered)
+            changed=deepcopy(context)
+            changed["verified_signals"][0]["signal"]["enterprise"]["message"]=json.dumps(proof["baseline_windows"][1])
+            with self.assertRaises(ValueError):check(proof,witness,changed)
+            changed=deepcopy(proof)
+            changed["fault_windows"][0]["at"]=proof["fault_windows"][1]["at"]
+            with self.assertRaises(ValueError):check(changed,witness,context)
+
 if __name__=='__main__':unittest.main()

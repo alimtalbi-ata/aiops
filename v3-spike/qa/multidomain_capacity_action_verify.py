@@ -81,13 +81,16 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
         data={"p":phase,"t":target.target_id,"m":target.probe(),"at":datetime.now(timezone.utc).isoformat()}
         if receipt_hash is not None:data["a"]=receipt_hash
         return data
-    def publish(kind,observations):
+    def publish(kind,observations,*,detection_witness=False):
         resource=CAPACITY_SCOPES[kind][1]
         rows=[]
         for data in observations:
             message=json.dumps(data,sort_keys=True,separators=(",",":"))
             assert len(message)<=256
-            rows.append({"id":"cap-live-"+data["t"]+"-"+data["p"],"kind":"event","source":"lab-capacity-live-refresh" if data["p"]=="refresh" else "lab-capacity-live-probe",
+            prefix="cap-detect-" if detection_witness else "cap-live-"
+            source=("lab-capacity-detection-witness" if detection_witness else
+                    "lab-capacity-live-refresh" if data["p"]=="refresh" else "lab-capacity-live-probe")
+            rows.append({"id":prefix+data["t"]+"-"+data["p"],"kind":"event","source":source,
                 "resource":resource,"tenant":"synthetic-demo","synthetic":True,"severity":"critical" if data["p"]=="fault" else "warning",
                 "enterprise":{"asset_id":resource,"occurred_at":datetime.fromisoformat(data["at"]).strftime("%Y-%m-%dT%H:%M:%SZ"),"message":message}})
         return create_and_persist(rows,cp,token,ep)
@@ -171,6 +174,14 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
             run=pre["core"]["run"];rid=run["run_id"];iid=run["incident_id"]
             refs=sorted(index_references(pre["stored_evidence"]).values(),key=lambda x:x["evidence_id"])
             if real_ai:
+                # The first windows are independently persisted without changing
+                # the canonical two-Evidence AI/Policy action run.
+                from periodic_incident_detector import verify_capacity_detection_witness
+                observed=publish(kind,[detection["baseline_windows"][0],detection["fault_windows"][0]],detection_witness=True)
+                wr=observed["core"]["run"]
+                witness={"run_id":wr["run_id"],"incident_id":wr["incident_id"],
+                         "evidence":sorted(index_references(observed["stored_evidence"]).values(),key=lambda x:x["evidence_id"])}
+                verify_capacity_detection_witness(detection,witness,load,rid,CAPACITY_SCOPES[kind][1])
                 original=observation_record(kind,target,rid,iid,fault)
                 history,review_result=review_live(ai,kind,target,rid,fault,cp,token,ep,tp,load,prior_support=prior_support)
                 review=review_result["review_id"]
@@ -191,13 +202,13 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
                     assert target.attempts==0 and target.probe()==fault["m"]
                     assert assert_no_workflow(rid)=="NOT_FOUND"
                     assert catalog_for_run(ai["runtime"].ledger.clock,rid)["cases"]==[]
-                    recurrences.append({"incident_type":kind,"original_run_id":rid,"status":"ADVISORY_ONLY","detection":detection,
+                    recurrences.append({"incident_type":kind,"original_run_id":rid,"status":"ADVISORY_ONLY","detection":detection,"detection_witness":witness,
                         "review":review_result,"worker_submissions":0,"action_attempts":0,"workflow_readback":"NOT_FOUND"})
                     continue
                 # Expired process or a changed fault is an escalation, never an action.
                 if target.probe()!=fault["m"]:
                     if negative:raise ValueError("negative scenario fault expired before decision")
-                    cases.append({"incident_type":kind,"original_run_id":rid,"status":"ESCALATED","detection":detection,
+                    cases.append({"incident_type":kind,"original_run_id":rid,"status":"ESCALATED","detection":detection,"detection_witness":witness,
                         "reason":"FAULT_NO_LONGER_PRESENT","review":review_result,"worker_submissions":0,"action_attempts":target.attempts})
                     continue
                 a=None;p=None
@@ -248,13 +259,13 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
                         missing=assert_no_workflow(rid)
                         for run_id in (rid,prior_support,fr["run_id"]):
                             assert catalog_for_run(ai["runtime"].ledger.clock,run_id)["cases"]==[]
-                        negative_cases.append({"incident_type":kind,"original_run_id":rid,"status":"ESCALATED","detection":detection,
+                        negative_cases.append({"incident_type":kind,"original_run_id":rid,"status":"ESCALATED","detection":detection,"detection_witness":witness,
                             "scenario":"REVERSE_OBSERVATION_ORDER","reason":p["reason"],"review":review_result,
                             "plan":a,"fresh_observation":refresh,"worker_submissions":0,"action_attempts":0,
                             "workflow_readback":missing,"fault_still_present":True,"policy_evaluator":"ESCALATE","policy_http":denied})
                         continue
                     if p["state"]!="PROPOSED":
-                        cases.append({"incident_type":kind,"original_run_id":rid,"status":"ESCALATED","detection":detection,
+                        cases.append({"incident_type":kind,"original_run_id":rid,"status":"ESCALATED","detection":detection,"detection_witness":witness,
                             "reason":p["reason"],"review":review_result,"plan":a,"fresh_observation":refresh,
                             "worker_submissions":0,"action_attempts":target.attempts})
                         continue
@@ -286,6 +297,7 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
             if real_ai:
                 from capacity_real_ai import remember_recovery
                 entry["detection"]=detection
+                entry["detection_witness"]=witness
                 entry["learn"]=remember_recovery(ai,entry,root,load,read_policy)
             cases.append(entry)
     if real_ai:
