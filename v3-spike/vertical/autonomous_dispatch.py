@@ -267,13 +267,20 @@ class CapacityDispatch:
     def reviewed(self,rid,review,ledger):
         ident=review["review_id"]
         saved=ledger.read(ident);decision=ledger.read_decision(ident)
+        rec=saved["record"];hand=decision["decision"]
         require(saved==review["receipt"] and decision==review["handoff"]
-                and rid in review["run_ids"] and decision["decision"]["production_authorized"] is False
-                and decision["decision"]["action_authorized"] is False)
+                and digest(rec)==saved["receipt_sha256"] and digest(hand)==decision["decision_sha256"]
+                and rec["review_id"]==hand["review_id"]==ident
+                and hand["receipt_sha256"]==saved["receipt_sha256"]
+                and rec["context_sha256"]==hand["context_sha256"] and rec["state"]==hand["state"]
+                and type(rec["run_ids"]) is list and len(rec["run_ids"])==len(set(rec["run_ids"]))
+                and rec["run_ids"]==hand["run_ids"]==review["run_ids"] and rid in rec["run_ids"]
+                and hand["production_authorized"] is False and hand["action_authorized"] is False
+                and hand["operational_decision"]=="DENY")
         with closing(self.clock.connect()) as db,db:
             db.execute("BEGIN IMMEDIATE")
             record=self._read(db,rid)
-            require(record["state"]=="REVIEWING")
+            require(record["state"]=="REVIEWING" and record["witness_run_id"] not in rec["run_ids"])
             record.update(state="REVIEWED",review_id=ident,review_sha256=saved["receipt_sha256"],decision_sha256=decision["decision_sha256"])
             self._save(db,record)
         return record
@@ -292,6 +299,10 @@ class CapacityDispatch:
                 require(record["state"]=="REVIEWED" and p["state"]=="PROPOSED"
                         and p["classification"]=="SYNTHETIC_LAB_CAPACITY_RESOLUTION_PROPOSAL"
                         and a["review_id"]==p["review_id"]==record["review_id"]
+                        and p["review_receipt_sha256"]==record["review_sha256"]
+                        and p["decision_sha256"]==record["decision_sha256"]
+                        and re.fullmatch(r"[a-f0-9]{64}",record["review_sha256"])
+                        and re.fullmatch(r"[a-f0-9]{64}",record["decision_sha256"])
                         and p["incident_id"]==record["incident_id"] and p["incident_type"]==record["incident_type"]
                         and p["target_context_sha256"]==record["context_sha256"]
                         and p["lab_action"]=={"action":action,"resource":resource,"target_id":record["target_id"]}

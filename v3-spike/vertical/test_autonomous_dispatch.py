@@ -143,15 +143,51 @@ class CapacityDispatchTests(unittest.TestCase):
                 rid="RUN-"+str(i)*16;target=str(i)*32;review="AI-"+str(i)*32
                 record={"run_id":rid,"target_id":target,"witness_run_id":"RUN-"+str(i+3)*16,
                     "incident_id":"INC-"+str(i),"incident_type":kind,"context_sha256":"a"*64,
-                    "state":"REVIEWED","review_id":review,"production_authorized":False,"action_authorized":False,"operational_decision":"DENY"}
+                    "state":"REVIEWED","review_id":review,"review_sha256":"b"*64,"decision_sha256":"c"*64,
+                    "production_authorized":False,"action_authorized":False,"operational_decision":"DENY"}
                 db.execute("INSERT INTO capacity_dispatch VALUES(?,?,?,?,?)",(rid,target,record["witness_run_id"],json.dumps(record),digest(record)))
                 p={"classification":"SYNTHETIC_LAB_CAPACITY_RESOLUTION_PROPOSAL","run_id":rid,"incident_id":record["incident_id"],
-                    "incident_type":kind,"review_id":review,"target_context_sha256":record["context_sha256"],"state":"PROPOSED","max_attempts":1,
+                    "incident_type":kind,"review_id":review,"review_receipt_sha256":record["review_sha256"],
+                    "decision_sha256":record["decision_sha256"],"target_context_sha256":record["context_sha256"],"state":"PROPOSED","max_attempts":1,
                     "lab_action":{"action":action,"resource":resource,"target_id":target}}
                 self.rows.append(record)
                 self.proposals.append({"review_id":review,"plan":p,"plan_sha256":digest(p),
                     "production_authorized":False,"action_authorized":False,"operational_decision":"DENY"})
     def connect(self):return sqlite3.connect(self.db)
+    def test_batch_rejects_rehashed_foreign_review_and_decision(self):
+        for key in ("review_receipt_sha256","decision_sha256"):
+            bad=deepcopy(self.proposals)
+            bad[-1]["plan"][key]="f"*64
+            bad[-1]["plan_sha256"]=digest(bad[-1]["plan"])
+            with self.assertRaises(ValueError):self.d.submitting(bad)
+            self.assertEqual([self.d.read(r["run_id"]) for r in self.rows],self.rows)
+
+    def test_review_binds_persisted_inventory_and_excludes_witness(self):
+        from unittest.mock import Mock
+        r=deepcopy(self.rows[0])
+        r.update(state="REVIEWING",review_id=None,review_sha256=None,decision_sha256=None)
+        rid=r["run_id"]
+        with self.connect() as db:self.d._save(db,r)
+        ident="AI-"+"1"*32
+        def envelope(ids):
+            rec={"review_id":ident,"run_ids":ids,"context_sha256":"d"*64,"state":"CANDIDATE_ONLY"}
+            receipt={"record":rec,"receipt_sha256":digest(rec)}
+            hand={**rec,"receipt_sha256":receipt["receipt_sha256"],"production_authorized":False,
+                  "action_authorized":False,"operational_decision":"DENY"}
+            decision={"decision":hand,"decision_sha256":digest(hand)}
+            ledger=Mock();ledger.read.return_value=receipt;ledger.read_decision.return_value=decision
+            return {"review_id":ident,"receipt":receipt,"handoff":decision,"run_ids":ids},ledger
+        for ids in ([self.rows[1]["run_id"]],[rid,r["witness_run_id"]],[rid,rid]):
+            view,ledger=envelope(ids)
+            view["run_ids"]=[rid] if rid not in ids else ids
+            with self.assertRaises(ValueError):self.d.reviewed(rid,view,ledger)
+            self.assertEqual(self.d.read(rid),r)
+        view,ledger=envelope([rid])
+        result=self.d.reviewed(rid,view,ledger)
+        self.assertEqual(result["review_sha256"],view["receipt"]["receipt_sha256"])
+        self.assertEqual(result["decision_sha256"],view["handoff"]["decision_sha256"])
+        self.assertEqual(result["state"],"REVIEWED")
+
     def test_batch_is_atomic_and_restart_does_not_retry(self):
         from autonomous_dispatch import CapacityDispatch
         bad=deepcopy(self.proposals);bad[-1]["plan"]["lab_action"]["target_id"]="f"*32
