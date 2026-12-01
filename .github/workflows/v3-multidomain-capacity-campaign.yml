@@ -15,6 +15,7 @@ on:
       - v3-spike/po-capacity-kit-20261201
       - v3-spike/po-adapter-handoff-20261201
       - v3-spike/po-multiowner-20261201
+      - v3-spike/po-dispatch-readback-contract-20261201
   pull_request:
     branches: [v3-spike/central-integration]
     paths:
@@ -85,6 +86,7 @@ jobs:
       V3_ROOT: /tmp/aiops-v3-ci
       V3_DB_PASSWORD: synthetic-ci-only
       PYTHONPATH: v3-spike/vertical:v3-spike/qa
+      CAPACITY_CAMPAIGN_STRATEGY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/v3-spike/po-dispatch-readback-contract-20261201' && 'ready' || 'batch' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -347,6 +349,11 @@ jobs:
             docker network connect --alias "v3-capacity-ai-$role" "$network" "v3-capacity-ai-$role"
           done
           trap 'docker network disconnect "$network" v3-capacity-ai-a || true; docker network disconnect "$network" v3-capacity-ai-c || true' EXIT
+          case "$CAPACITY_CAMPAIGN_STRATEGY" in
+            batch) strategy_args=() ;;
+            ready) strategy_args=(ready) ;;
+            *) exit 2 ;;
+          esac
           timeout --kill-after=10s 1000s docker run --rm --name capacity-target --network "$network" --network-alias capacity-target \
             --cap-drop ALL --security-opt no-new-privileges \
             -e GITHUB_ACTIONS -e RUNNER_ENVIRONMENT -e GITHUB_SHA -e V3_ROOT -e V3_LAB_TOKEN \
@@ -354,11 +361,19 @@ jobs:
             -e V3_CAPACITY_ISSUER_TOKEN -e V3_CAPACITY_CONSUMER_TOKEN -e V3_CAPACITY_CONTEXT_TOKEN -e V3_CAPACITY_READBACK_TOKEN -e V3_CAPACITY_ACTIVITY_TOKEN \
             -v "$V3_ROOT/capacity-real-ai:$V3_ROOT/capacity-real-ai" \
             -v "$V3_ROOT/enterprise-e2:$V3_ROOT/enterprise-e2" \
-            "$image" > "$RUNNER_TEMP/capacity-real-ai.json"
+            "$image" "${strategy_args[@]}" > "$RUNNER_TEMP/capacity-real-ai.json"
           python - "$RUNNER_TEMP/capacity-real-ai.json" "$RUNNER_TEMP/capacity-ai.json" <<'PY'
-          import json,sys
+          import json,os,sys
           r=json.load(open(sys.argv[1]))
           archive=json.load(open(sys.argv[2]))
+          assert r["source_sha"]==os.environ["GITHUB_SHA"]
+          if os.environ["CAPACITY_CAMPAIGN_STRATEGY"]=="ready":
+              assert r["dispatch_mode"]=="SEQUENTIAL_READY_REAL_AI_PLANS"
+              assert r["simultaneous_faults_attested"] is False and r["temporal_history_overlap_attested"] is False
+              assert r["model_reviews_concurrent"] is False and "temporal_overlap" not in r
+              assert r["recovered"]==r["learned"]==3 and r["escalated"]==0
+          else:
+              assert r["dispatch_mode"]=="SHARED_OWNER_CONCURRENT_REAL_AI_PLANS"
           assert r["result"]=="PASS_CONDITIONAL_CAMPAIGN" and r["recovered"]+r["escalated"]==3
           assert r["learned"]==r["recovered"] and r["fixture_archive_used"] is False
           assert len(r["recurrences"])==3 and r["reuse_contexts"]==r["learned"]
@@ -434,9 +449,14 @@ jobs:
             -v "$RUNNER_TEMP/capacity-real-ai.json:/proof/capacity-real-ai.json:ro" \
             "$image" readback > "$RUNNER_TEMP/capacity-real-ai-readback.json"
           python - "$RUNNER_TEMP/capacity-real-ai.json" "$RUNNER_TEMP/capacity-real-ai-readback.json" <<'PY'
-          import json,sys
+          import json,os,sys
           a,b=(json.load(open(p)) for p in sys.argv[1:])
-          assert b["result"]=="PASS" and b["source_sha"]==a["source_sha"]
+          assert b["result"]=="PASS" and b["source_sha"]==a["source_sha"]==os.environ["GITHUB_SHA"]
+          if os.environ["CAPACITY_CAMPAIGN_STRATEGY"]=="ready":
+              from audit_worker_history import audit_dispatch_checkpoints
+              assert b["recovered"]==b["learned"]==3 and "temporal_overlap" not in b
+              assert len(b["poll_receipts"])==9 and b["poll_receipts"]==a["poll_receipts"]
+              assert audit_dispatch_checkpoints(a,b)["verified_checkpoints"]==3
           assert b["recovered"]==a["recovered"] and b["learned"]==a["learned"]
           assert b["negative_escalated"]==a["negative_escalated"]==3
           assert b["reuse_contexts"]==a["reuse_contexts"] and b["reuse_model_reviews"]==a["reuse_model_reviews"]
