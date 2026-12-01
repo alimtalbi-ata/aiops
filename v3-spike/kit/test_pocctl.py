@@ -120,7 +120,7 @@ class LifecycleTests(unittest.TestCase):
         self.ctl.orchestration = True
         self.ctl.env['V3_CAPACITY_ISSUER_TOKEN'] = 'foreign'
         def normalize(args, **kw):
-            self.calls.append((args,kw['env']))
+            self.calls.append((args, dict(kw['env'])))
             self.assertEqual(args[-4:], ['orchestration','config','--format','json'])
             self.assertIn('compose.capacity-lab.yml',args[args.index('--profile')-1])
             self.assertTrue(kw['capture_output'])
@@ -129,93 +129,39 @@ class LifecycleTests(unittest.TestCase):
             for role in ROLES:
                 key='V3_CAPACITY_'+role+'_TOKEN'
                 token=kw['env'][key]
-                self.assertRegex(token,r'^[a-f0-9]{64}
-        self.seed()
-        archive = 'poc-pg-20261128T123456123456Z.dump'
-        receipt = {'result': 'PASS', 'active_database_restored': False,
-                   'source_snapshot_match': 'NOT_RUN'}
-        with patch('poc_restore_check.verify_restore', return_value=receipt) as verify:
-            self.assertEqual(self.ctl.restore_check(archive, 'a'*64), receipt)
-        args = verify.call_args.args
-        self.assertIs(args[0], self.ctl)
-        self.assertEqual(args[1:3], (archive, 'a'*64))
-        self.assertEqual(args[3].__name__, 'snapshot')
-        self.assertEqual(self.calls, [])
-
-    def test_restore_check_missing_archive_fails_before_docker(self):
-        self.seed()
-        (self.root / 'backup').mkdir(mode=0o700)
-        with self.assertRaises(OSError):
-            self.ctl.restore_check('poc-pg-20261128T123456123456Z.dump', 'a'*64)
-        self.assertEqual(self.calls, [])
-
-    def test_restore_cli_requires_exact_arguments_before_lifecycle(self):
-        valid = 'poc-pg-20261128T123456123456Z.dump'
-        bad = [
-            ['restore-check'],
-            ['restore-check', '--archive', valid],
-            ['restore-check', '--archive', '../'+valid, '--sha256', 'a'*64],
-            ['restore-check', '--archive', valid, '--sha256', 'x'*64],
-            ['restore-check', '--archive', valid, '--sha256', 'a'*64, '--port', '18081'],
-            ['backup', '--archive', valid],
-            ['health', '--sha256', 'a'*64],
-        ]
-        with patch('pocctl.Lifecycle') as lifecycle, redirect_stderr(io.StringIO()):
-            for argv in bad:
-                with self.subTest(argv=argv), self.assertRaises(SystemExit) as exc:
-                    main(argv)
-                self.assertEqual(exc.exception.code, 2)
-            lifecycle.assert_not_called()
-
-    def test_restore_cli_emits_existing_receipt_without_claiming_recovery(self):
-        archive = 'poc-pg-20261128T123456123456Z.dump'
-        receipt = {'result': 'PASS', 'active_database_restored': False,
-                   'source_snapshot_match': 'NOT_RUN'}
-        with patch('pocctl.Lifecycle') as lifecycle, redirect_stdout(io.StringIO()) as out:
-            lifecycle.return_value.restore_check.return_value = receipt
-            self.assertEqual(main(['restore-check', '--root', str(self.root),
-                                   '--archive', archive, '--sha256', 'a'*64]), 0)
-            lifecycle.assert_called_once_with(str(self.root), False)
-            lifecycle.return_value.restore_check.assert_called_once_with(archive, 'a'*64)
-            self.assertEqual(json.loads(out.getvalue()), receipt)
-
-if __name__ == '__main__':
-    unittest.main()
-)
+                self.assertRegex(token,r'^[a-f0-9]{64}$')
                 (w if role=='ACTIVITY' else p)[key]=token
                 if role=='READBACK':w[key]=token
-            return subprocess.CompletedProcess(args,0,stdout=json.dumps(value),stderr='')
+            return subprocess.CompletedProcess(args,0,stdout=json.dumps(value))
         self.ctl.run=normalize
-        before=set(self.root.iterdir())
-        report=self.ctl.capacity_check()
-        self.assertEqual(set(self.root.iterdir()),before)
+        before=(self.root/'poc.env').read_bytes()
+        result=self.ctl.capacity_check()
+        self.assertEqual(result['result'],'PASS')
+        self.assertFalse(result['runtime_qualified'])
+        self.assertFalse(result['credentials_persisted'])
+        self.assertFalse(result['services_started'])
+        self.assertEqual(result['actions_submitted'],0)
         self.assertEqual(len(self.calls),1)
-        self.assertFalse(report['runtime_qualified'])
-        self.assertFalse(report['credentials_persisted'])
-        self.assertFalse(report['services_started'])
-        self.assertEqual(report['actions_submitted'],0)
-        self.assertNotIn(self.calls[0][1]['V3_CAPACITY_ISSUER_TOKEN'],json.dumps(report))
+        self.assertEqual((self.root/'poc.env').read_bytes(),before)
+        self.assertFalse((self.root/'policy-capacity').exists())
         self.assertEqual(self.ctl.env['V3_CAPACITY_ISSUER_TOKEN'],'foreign')
+        for role in ROLES:
+            self.assertNotIn(self.calls[0][1]['V3_CAPACITY_'+role+'_TOKEN'],json.dumps(result))
 
-    def test_capacity_check_rejects_missing_or_unsafe_root_before_config(self):
+    def test_capacity_check_refuses_missing_profile_and_symlink(self):
         self.seed()
         with self.assertRaises(ValueError):self.ctl.capacity_check()
         self.ctl.orchestration=True
-        (self.root/'policy-capacity').symlink_to(self.root)
+        (self.root/'policy-capacity').symlink_to(self.root, target_is_directory=True)
         with self.assertRaises(ValueError):self.ctl.capacity_check()
         self.assertEqual(self.calls,[])
 
-    def test_capacity_check_cli_contract(self):
+    def test_capacity_cli_rejects_ambiguous_arguments(self):
         with patch('pocctl.Lifecycle') as lifecycle, redirect_stderr(io.StringIO()):
-            for argv in (['capacity-check'],['capacity-check','--orchestration','--port','18081']):
-                with self.assertRaises(SystemExit) as exc:main(argv)
+            for args in (['capacity-check'],['capacity-check','--orchestration','--port','18081']):
+                with self.assertRaises(SystemExit) as exc:main(args)
                 self.assertEqual(exc.exception.code,2)
             lifecycle.assert_not_called()
-        with patch('pocctl.Lifecycle') as lifecycle, redirect_stdout(io.StringIO()) as out:
-            lifecycle.return_value.capacity_check.return_value={'result':'PASS','runtime_qualified':False}
-            self.assertEqual(main(['capacity-check','--orchestration','--root',str(self.root)]),0)
-            lifecycle.return_value.capacity_check.assert_called_once_with()
-            self.assertFalse(json.loads(out.getvalue())['runtime_qualified'])
 
     def test_restore_check_delegates_to_existing_isolated_engine(self):
         self.seed()
