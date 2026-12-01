@@ -31,6 +31,28 @@ class BindingTests(unittest.TestCase):
             main('readback','proof.json',orchestrated=True,real_ai=True)
             self.assertNotIn('batch_action',run.call_args.kwargs)
 
+    def test_ready_strategy_is_explicit_real_ai_publish_only(self):
+        import sys
+        from types import SimpleNamespace
+        env={'GITHUB_ACTIONS':'true','RUNNER_ENVIRONMENT':'github-hosted','V3_ROOT':'/tmp/aiops-v3-ci',
+             'GITHUB_SHA':'a'*40,'V3_LAB_TOKEN':'b'*64}
+        fn=lambda:None
+        # No batch attribute: the ready entrypoint must not even import it.
+        module=SimpleNamespace(run_action=fn,policy_readback=fn,prove_policy_denial=fn)
+        with patch.dict('os.environ',env,clear=True),patch.dict(sys.modules,{'capacity_temporal_ci':module}),patch('multidomain_capacity_action_verify._campaign') as run:
+            main('publish',None,orchestrated=True,real_ai=True,dispatch_strategy='ready')
+            self.assertNotIn('batch_action',run.call_args.kwargs)
+            self.assertEqual(run.call_args.kwargs['transport'],(fn,fn,fn))
+            run.reset_mock()
+            for mode,orchestrated,real_ai,strategy in (
+                    ('readback',True,True,'ready'),('publish',True,False,'ready'),
+                    ('publish',False,True,'ready'),('publish',True,1,'ready'),
+                    ('publish',True,True,'unknown')):
+                with self.subTest(mode=mode,orchestrated=orchestrated,real_ai=real_ai,strategy=strategy):
+                    with self.assertRaises(ValueError):
+                        main(mode,None,orchestrated=orchestrated,real_ai=real_ai,dispatch_strategy=strategy)
+                    run.assert_not_called()
+
     def test_readback_requires_complete_dispatch_proofs(self):
         from copy import deepcopy
         from capacity_real_ai_readback import require_dispatch_proofs

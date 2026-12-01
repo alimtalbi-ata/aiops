@@ -19,17 +19,20 @@ from policy.lab_autonomy import CAPACITY_SCOPES
 from policy.test_capacity_admission import input_for,rehash
 from multidomain_capacity_persistence import port
 
-def main(mode,report_path,*,orchestrated=False,real_ai=False):
+def main(mode,report_path,*,orchestrated=False,real_ai=False,dispatch_strategy="batch"):
     """Existing guarded CI entrypoint. No client entrypoint is exposed here."""
     if (os.environ.get("GITHUB_ACTIONS")!="true" or os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted"
             or os.environ.get("V3_ROOT")!="/tmp/aiops-v3-ci"):
         raise ValueError("CI LAB scope required")
+    if dispatch_strategy not in ("batch","ready") or (dispatch_strategy=="ready" and
+            (mode!="publish" or orchestrated is not True or real_ai is not True)):
+        raise ValueError("invalid CI dispatch strategy")
     transport=None
     extra={}
     if orchestrated:
         from capacity_temporal_ci import run_action,policy_readback,prove_policy_denial
         transport=(run_action,policy_readback,prove_policy_denial)
-        if mode=="publish":
+        if mode=="publish" and dispatch_strategy=="batch":
             from capacity_temporal_ci import run_actions
             extra["batch_action"]=run_actions
     return _campaign(mode,report_path,clock_root=Path(os.environ["V3_ROOT"]),
@@ -442,7 +445,9 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
                 "recovered":sum(c["status"]=="RECOVERED" for c in cases),"escalated":sum(c["status"]=="ESCALATED" for c in cases),
                 "worker":"TEMPORAL","learn":"RECOVERED_ONLY","learned":sum("learn" in c for c in cases),"production_authorized":False,
                 **({"dispatch_mode":"SHARED_OWNER_CONCURRENT_REAL_AI_PLANS","simultaneously_faulted_targets":len(real_pending),
-                    "model_reviews_concurrent":False,"temporal_history_overlap_attested":overlap["workflow"]["all_overlap_ns"]>0,"temporal_overlap":overlap} if batch_action is not None else {})}
+                    "model_reviews_concurrent":False,"temporal_history_overlap_attested":overlap["workflow"]["all_overlap_ns"]>0,"temporal_overlap":overlap} if batch_action is not None else
+                    {"dispatch_mode":"SEQUENTIAL_READY_REAL_AI_PLANS","model_reviews_concurrent":False,
+                     "simultaneous_faults_attested":False,"temporal_history_overlap_attested":False})}
     ids={c[k] for c in cases for k in ("original_run_id","comparison_run_id")}
     assert len(ids)==6
     if orchestrated:

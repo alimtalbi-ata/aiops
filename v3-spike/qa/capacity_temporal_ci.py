@@ -90,14 +90,16 @@ def main():
         assert real_ai
         with relays():report=campaign("readback","/proof/capacity-real-ai.json",orchestrated=True,real_ai=True)
         print(json.dumps(report,sort_keys=True));return
-    assert len(sys.argv)==1
+    if sys.argv[1:] not in ([],["ready"]) or (sys.argv[1:]==["ready"] and not real_ai):
+        raise ValueError("invalid bounded campaign command")
+    dispatch_strategy="ready" if sys.argv[1:]==["ready"] else "batch"
     if real_ai:
         PORTS.update({18114:("v3-capacity-ai-a",11434,{"GET":r"/api/(?:tags|version)","POST":r"/v1/chat/completions"}),
                       18115:("v3-capacity-ai-c",11434,{"GET":r"/api/(?:tags|version)","POST":r"/v1/chat/completions"})})
     report_path=None if real_ai else "/proof/capacity-persisted.json"
     if real_ai and os.path.exists("/proof/capacity-persisted.json"):
         raise ValueError("unexpected archive mounted in real-model campaign")
-    with relays():report=campaign("publish",report_path,orchestrated=True,real_ai=real_ai)
+    with relays():report=campaign("publish",report_path,orchestrated=True,real_ai=real_ai,dispatch_strategy=dispatch_strategy)
     assert report["worker"]=="TEMPORAL" and len(report["cases"])==3
     for case in report["cases"]:
         if case.get("status")=="ESCALATED":
