@@ -84,4 +84,52 @@ class TransportTests(unittest.TestCase):
             with self.assertRaises(ValueError):asyncio.run(collect("invalid",{}))
             conn.assert_not_called()
 
+    def test_batch_preflight_concurrency_and_no_retry(self):
+        from contextlib import ExitStack,contextmanager
+        from threading import Barrier,Lock
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from policy.test_capacity_admission import input_for,rehash,PROBES
+        from lab_capacity_fixtures import CapacityFixture
+        from capacity_product_transport import run_actions,BatchActionError
+        with TemporaryDirectory() as root,ExitStack() as stack:
+            items=[]
+            for i,kind in enumerate(PROBES):
+                target=stack.enter_context(CapacityFixture(kind,orchestrated=True))
+                target.inject()
+                a=input_for(kind)
+                review="AI-"+str(i+1)*32
+                rid="RUN-"+str(i+1)*16
+                a["review_id"]=review
+                a["observation"].update(run_id=rid,target_id=target.target_id)
+                a["plan"].update(review_id=review,run_id=rid)
+                a["plan"]["lab_action"]["target_id"]=target.target_id
+                rehash(a)
+                items.append((target,a,lambda rid=rid:{"run_id":rid},lambda _,a=a:a))
+            calls=[];lock=Lock();opened=[]
+            @contextmanager
+            def serve(routes):
+                opened.append(True)
+                self.assertEqual(len(routes._by_run),3)
+                yield
+            def execute(owner,a,roles):
+                with lock:calls.append(owner.run_id)
+                barrier.wait(timeout=5)
+                if owner.run_id==fail:raise TimeoutError("ambiguous response")
+                return owner.run_id,"fixture"
+            with patch("capacity_product_transport.serve_capacity",side_effect=serve) as server,patch("capacity_product_transport._execute_action",side_effect=execute):
+                with self.assertRaises(ValueError):run_actions([items[0],items[0]],Path(root),env=valid())
+                server.assert_not_called();self.assertEqual(calls,[])
+                malformed=[*items[:2],(*items[2][:3],None)]
+                with self.assertRaises(ValueError):run_actions(malformed,Path(root),env=valid())
+                server.assert_not_called();self.assertEqual(calls,[])
+                fail=None;barrier=Barrier(3)
+                self.assertEqual(run_actions(items,Path(root),env=valid()),[(a["plan"]["run_id"],"fixture") for _,a,_,_ in items])
+                self.assertEqual(len(set(calls)),len(calls))
+                calls.clear();fail=items[1][1]["plan"]["run_id"];barrier=Barrier(3)
+                with self.assertRaises(BatchActionError) as err:run_actions(items,Path(root),env=valid())
+                self.assertEqual([x["state"] for x in err.exception.outcomes],["COMPLETED","UNCONFIRMED","COMPLETED"])
+                self.assertEqual(len(set(calls)),len(calls))
+                self.assertEqual(len(calls),3);self.assertEqual(len(opened),2)
+
 if __name__=="__main__":unittest.main()

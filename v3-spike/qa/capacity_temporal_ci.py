@@ -75,6 +75,10 @@ def run_action(target,a,read_run,root,*,load_verified=None):
     return product_action(target,a,read_run,root,
         load_verified=load_verified if load_verified is not None else lambda _:a,env=os.environ)
 
+def run_actions(items,root):
+    from capacity_product_transport import run_actions as product_batch
+    return product_batch(items,root,env=os.environ)
+
 def prove_policy_denial(target,a,read_run,root,*,load_verified):
     return product_denial(target,a,read_run,root,load_verified=load_verified,env=os.environ)
 

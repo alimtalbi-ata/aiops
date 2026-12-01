@@ -7,6 +7,7 @@ import json,os,re,sqlite3,sys,uuid
 from pathlib import Path
 from datetime import datetime,timezone
 from copy import deepcopy
+from contextlib import ExitStack,nullcontext
 from enterprise_context import digest
 from core_ingest import create_and_persist
 from lab_context import dynamic_context
@@ -24,14 +25,18 @@ def main(mode,report_path,*,orchestrated=False,real_ai=False):
             or os.environ.get("V3_ROOT")!="/tmp/aiops-v3-ci"):
         raise ValueError("CI LAB scope required")
     transport=None
+    extra={}
     if orchestrated:
         from capacity_temporal_ci import run_action,policy_readback,prove_policy_denial
         transport=(run_action,policy_readback,prove_policy_denial)
+        if not real_ai and mode=="publish":
+            from capacity_temporal_ci import run_actions
+            extra["batch_action"]=run_actions
     return _campaign(mode,report_path,clock_root=Path(os.environ["V3_ROOT"]),
         source_sha=os.environ["GITHUB_SHA"],token=os.environ["V3_LAB_TOKEN"],
-        orchestrated=orchestrated,real_ai=real_ai,transport=transport)
+        orchestrated=orchestrated,real_ai=real_ai,transport=transport,**extra)
 
-def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_ai,transport):
+def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_ai,transport,batch_action=None):
     """Internal bounded campaign engine with explicit deployment inputs.
 
     This is not a launch authority. The deployment entrypoint must attest the
@@ -43,7 +48,8 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
             or not clock_root.is_absolute() or clock_root.resolve()!=clock_root
             or not isinstance(source_sha,str) or not re.fullmatch(r"[a-f0-9]{40}",source_sha)
             or not isinstance(token,str) or not re.fullmatch(r"[a-f0-9]{64}",token)
-            or (real_ai and not orchestrated)):
+            or (real_ai and not orchestrated)
+            or (batch_action is not None and (not callable(batch_action) or not orchestrated or real_ai or mode!="publish"))):
         raise ValueError("invalid bounded campaign binding")
     root=clock_root
     if orchestrated:
@@ -136,170 +142,194 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
     if real_ai:
         scenarios.extend((kind,True,False) for kind in CAPACITY_SCOPES)
         scenarios.extend((kind,False,True) for kind in CAPACITY_SCOPES)
-    for kind,negative,recurrence in scenarios:
-        with CapacityFixture(kind,orchestrated=orchestrated,model_review=real_ai) as target:
-            prior_support=None
-            if recurrence or negative:
-                import time
-                # Ensure a new second-precision observation strictly follows Learn.
-                time.sleep(1.05)
-            if negative:
-                from capacity_real_ai import measured_support
-                import time
-                # Actual measurement before baseline/fault, not a rewritten timestamp.
-                prior_support=measured_support(kind,target,None,cp,token,ep)
-                time.sleep(1.05)
-            detection=None
-            if real_ai:
-                import time
-                from periodic_incident_detector import CapacityDetector,validate_capacity_detection
-                detector=CapacityDetector(kind,target.target_id)
-                detector.observe(observation(target,"baseline"))
-                time.sleep(1.05)
-                baseline=observation(target,"baseline")
-                detector.observe(baseline)
-                if detector.state!="ARMED":raise ValueError("nominal capacity not commissioned")
-                target.inject()
-                detector.observe(observation(target,"fault"))
-                time.sleep(1.05)
-                fault=observation(target,"fault")
-                detection=detector.observe(fault)
-                if detection is None:raise ValueError("no consecutive measured capacity fault")
-                validate_capacity_detection(detection,baseline,fault)
-            else:
-                baseline=observation(target,"baseline")
-                target.inject()
-                fault=observation(target,"fault")
-            pre=publish(kind,[baseline,fault])
-            run=pre["core"]["run"];rid=run["run_id"];iid=run["incident_id"]
-            refs=sorted(index_references(pre["stored_evidence"]).values(),key=lambda x:x["evidence_id"])
-            if real_ai:
-                # The first windows are independently persisted without changing
-                # the canonical two-Evidence AI/Policy action run.
-                from periodic_incident_detector import verify_capacity_detection_witness
-                observed=publish(kind,[detection["baseline_windows"][0],detection["fault_windows"][0]],detection_witness=True)
-                wr=observed["core"]["run"]
-                witness={"run_id":wr["run_id"],"incident_id":wr["incident_id"],
-                         "evidence":sorted(index_references(observed["stored_evidence"]).values(),key=lambda x:x["evidence_id"])}
-                verify_capacity_detection_witness(detection,witness,load,rid,CAPACITY_SCOPES[kind][1])
-                original=observation_record(kind,target,rid,iid,fault)
-                history,review_result=review_live(ai,kind,target,rid,fault,cp,token,ep,tp,load,prior_support=prior_support)
-                review=review_result["review_id"]
+    def finalize(kind,target,rid,p,result,execution,refresh,a,review_result,detection,witness):
+        sha=digest(result)
+        after=observation(target,"after",sha)
+        post=publish(kind,[after])
+        if not orchestrated:
+            with (root/(result["receipt_id"]+".json")).open("x") as f:json.dump(result,f,sort_keys=True)
+        case={"incident_type":kind,"original_run_id":rid,"comparison_run_id":post["core"]["run"]["run_id"],
+              "receipt_id":result["receipt_id"],"receipt_sha256":sha}
+        verdict=verify(case)
+        assert verdict["status"]=="RECOVERED" and verdict["fresh_post_action_observation"] is True
+        assert verdict["worker_action_verified"] is real_ai and verdict["learn_eligible"] is real_ai
+        assert verdict["causality_established"] is False
+        if real_ai:assert verdict["worker_history_sha256"]==digest(execution) and verdict["worker_identity_attested"] is False
+        assert target.attempts==1
+        entry={**case,"verification":verdict,**({"temporal":execution,"fresh_observation":refresh,"plan_sha256":digest(p)} if orchestrated else {}),**({"status":"RECOVERED","review":review_result,"plan":a,"worker_submissions":1,"action_attempts":target.attempts} if real_ai else {})}
+        if real_ai:
+            from capacity_real_ai import remember_recovery
+            entry["detection"]=detection
+            entry["detection_witness"]=witness
+            entry["learn"]=remember_recovery(ai,entry,root,load,read_policy)
+        cases.append(entry)
+    pending=[]
+    if batch_action is not None:
+        # Keep the short-lived CPU proxy last; all faults are live before dispatch.
+        scenarios.sort(key=lambda row:row[0]=="CPU_SATURATION")
+    with ExitStack() as owners:
+        for kind,negative,recurrence in scenarios:
+            fixture=CapacityFixture(kind,orchestrated=orchestrated,model_review=real_ai)
+            with (nullcontext(owners.enter_context(fixture)) if batch_action is not None else fixture) as target:
+                prior_support=None
+                refresh=review_result=witness=None
                 if recurrence or negative:
-                    prior_case=next(c for c in cases if c["incident_type"]==kind)
-                    learned=review_result["learned_context"]
-                    if prior_case["status"]=="RECOVERED":
-                        assert len(learned["references"])==1
-                        ref=learned["references"][0]
-                        assert ref["reference_id"]==prior_case["learn"]["case_id"] and ref["sha256"]==prior_case["learn"]["case_sha256"]
-                        assert ref["run_id"]==prior_case["original_run_id"] and ref["observed_evidence"] is False
-                        assert ref["run_id"] not in review_result["run_ids"]
-                        assert ref["citation_id"] not in {e["evidence_id"] for e in review_result["handoff"]["decision"]["observed_evidence"]}
-                    else:assert learned["references"]==[]
-                if recurrence:
-                    from capacity_real_ai import assert_no_workflow
-                    from autonomous_resolution_memory import catalog_for_run
-                    assert target.attempts==0 and target.probe()==fault["m"]
-                    assert assert_no_workflow(rid)=="NOT_FOUND"
-                    assert catalog_for_run(ai["runtime"].ledger.clock,rid)["cases"]==[]
-                    recurrences.append({"incident_type":kind,"original_run_id":rid,"status":"ADVISORY_ONLY","detection":detection,"detection_witness":witness,
-                        "review":review_result,"worker_submissions":0,"action_attempts":0,"workflow_readback":"NOT_FOUND"})
-                    continue
-                # Expired process or a changed fault is an escalation, never an action.
-                if target.probe()!=fault["m"]:
-                    if negative:raise ValueError("negative scenario fault expired before decision")
-                    cases.append({"incident_type":kind,"original_run_id":rid,"status":"ESCALATED","detection":detection,"detection_witness":witness,
-                        "reason":"FAULT_NO_LONGER_PRESENT","review":review_result,"worker_submissions":0,"action_attempts":target.attempts})
-                    continue
-                a=None;p=None
-            else:
-                support=next(row for row in archive["incidents"] if row["incident_type"]!=kind)
-                sr,sc=load(support["run_id"])
-                # Real supporting evidence, but fixture proposal (not model output).
-                a=input_for(kind)
-                review="AI-"+uuid.uuid4().hex
-                a["review_id"]=review
-                a["observation"].update(target_id=target.target_id,run_id=rid,incident_id=iid,
-                                        measured_at=fault["at"],probe=fault["m"])
-                p=a["plan"]
-                p.update(review_id=review,run_id=rid,incident_id=iid,target_context_sha256=digest([iid,rid,refs]),
-                         observed_evidence=[{**e,"run_id":rid,"incident_id":iid} for e in refs]+
-                             [{**e,"run_id":sr["run"]["run_id"],"incident_id":sr["run"]["incident_id"]} for e in sc["evidence"]])
-                p["lab_action"]["target_id"]=target.target_id
-                rehash(a)
-            execution=None
-            if orchestrated:
-                # A fresh probe is acquired from the same owner, independently
-                # published in a third Run, and bound without changing old refs.
-                fresh=observation(target,"refresh")
-                fresh["r"]=rid
-                assert fresh["m"]==fault["m"] and fresh["at"]>fault["at"]
-                published=publish(kind,[fresh])
-                fr=published["core"]["run"]
-                ev=published["stored_evidence"]
-                assert len(ev)==1 and fr["run_id"]!=rid
-                refresh={"classification":"SYNTHETIC_LAB_CAPACITY_REFRESH","target_id":target.target_id,
-                    "incident_type":kind,"resource":CAPACITY_SCOPES[kind][1],"original_run_id":rid,
-                    "run_id":fr["run_id"],"incident_id":fr["incident_id"],"measured_at":fresh["at"],
-                    "probe":fresh["m"],"evidence_id":ev[0]["evidence_id"],"payload_hash":ev[0]["payload_hash"],
-                    "production_authorized":False,"operational_decision":"DENY"}
-                loader=None
+                    import time
+                    # Ensure a new second-precision observation strictly follows Learn.
+                    time.sleep(1.05)
+                if negative:
+                    from capacity_real_ai import measured_support
+                    import time
+                    # Actual measurement before baseline/fault, not a rewritten timestamp.
+                    prior_support=measured_support(kind,target,None,cp,token,ep)
+                    time.sleep(1.05)
+                detection=None
                 if real_ai:
-                    loader=lambda _:make_proposal(ai,review,history,load,original,refresh)
-                    a=loader(review);p=a["plan"]
-                    if negative:
-                        from capacity_real_ai import assert_no_workflow
-                        from policy.lab_autonomy import evaluate_capacity_admission
-                        from autonomous_resolution_memory import catalog_for_run
-                        assert p["state"]=="ESCALATE" and p["lab_action"] is None and p["max_attempts"]==0
-                        assert a["decision"]=="ESCALATE" and a["action_authorized"] is False
-                        assert evaluate_capacity_admission(review,lambda _:a,enabled=True)["decision"]=="ESCALATE"
-                        assert target.attempts==0 and target.probe()==fault["m"]
-                        denied=prove_policy_denial(target,a,lambda:load(rid)[0]["run"],root,load_verified=loader)
-                        missing=assert_no_workflow(rid)
-                        for run_id in (rid,prior_support,fr["run_id"]):
-                            assert catalog_for_run(ai["runtime"].ledger.clock,run_id)["cases"]==[]
-                        negative_cases.append({"incident_type":kind,"original_run_id":rid,"status":"ESCALATED","detection":detection,"detection_witness":witness,
-                            "scenario":"REVERSE_OBSERVATION_ORDER","reason":p["reason"],"review":review_result,
-                            "plan":a,"fresh_observation":refresh,"worker_submissions":0,"action_attempts":0,
-                            "workflow_readback":missing,"fault_still_present":True,"policy_evaluator":"ESCALATE","policy_http":denied})
-                        continue
-                    if p["state"]!="PROPOSED":
-                        cases.append({"incident_type":kind,"original_run_id":rid,"status":"ESCALATED","detection":detection,"detection_witness":witness,
-                            "reason":p["reason"],"review":review_result,"plan":a,"fresh_observation":refresh,
-                            "worker_submissions":0,"action_attempts":target.attempts})
-                        continue
+                    import time
+                    from periodic_incident_detector import CapacityDetector,validate_capacity_detection
+                    detector=CapacityDetector(kind,target.target_id)
+                    detector.observe(observation(target,"baseline"))
+                    time.sleep(1.05)
+                    baseline=observation(target,"baseline")
+                    detector.observe(baseline)
+                    if detector.state!="ARMED":raise ValueError("nominal capacity not commissioned")
+                    target.inject()
+                    detector.observe(observation(target,"fault"))
+                    time.sleep(1.05)
+                    fault=observation(target,"fault")
+                    detection=detector.observe(fault)
+                    if detection is None:raise ValueError("no consecutive measured capacity fault")
+                    validate_capacity_detection(detection,baseline,fault)
                 else:
-                    a["fresh_observation"]=refresh;p["fresh_observation_sha256"]=digest(refresh);rehash(a)
-                assert index_references(load(rid)[1]["evidence"])==index_references(refs)
-                result,execution=run_action(target,a,lambda:load(rid)[0]["run"],root,load_verified=loader)
+                    baseline=observation(target,"baseline")
+                    target.inject()
+                    fault=observation(target,"fault")
+                pre=publish(kind,[baseline,fault])
+                run=pre["core"]["run"];rid=run["run_id"];iid=run["incident_id"]
+                refs=sorted(index_references(pre["stored_evidence"]).values(),key=lambda x:x["evidence_id"])
+                if real_ai:
+                    # The first windows are independently persisted without changing
+                    # the canonical two-Evidence AI/Policy action run.
+                    from periodic_incident_detector import verify_capacity_detection_witness
+                    observed=publish(kind,[detection["baseline_windows"][0],detection["fault_windows"][0]],detection_witness=True)
+                    wr=observed["core"]["run"]
+                    witness={"run_id":wr["run_id"],"incident_id":wr["incident_id"],
+                             "evidence":sorted(index_references(observed["stored_evidence"]).values(),key=lambda x:x["evidence_id"])}
+                    verify_capacity_detection_witness(detection,witness,load,rid,CAPACITY_SCOPES[kind][1])
+                    original=observation_record(kind,target,rid,iid,fault)
+                    history,review_result=review_live(ai,kind,target,rid,fault,cp,token,ep,tp,load,prior_support=prior_support)
+                    review=review_result["review_id"]
+                    if recurrence or negative:
+                        prior_case=next(c for c in cases if c["incident_type"]==kind)
+                        learned=review_result["learned_context"]
+                        if prior_case["status"]=="RECOVERED":
+                            assert len(learned["references"])==1
+                            ref=learned["references"][0]
+                            assert ref["reference_id"]==prior_case["learn"]["case_id"] and ref["sha256"]==prior_case["learn"]["case_sha256"]
+                            assert ref["run_id"]==prior_case["original_run_id"] and ref["observed_evidence"] is False
+                            assert ref["run_id"] not in review_result["run_ids"]
+                            assert ref["citation_id"] not in {e["evidence_id"] for e in review_result["handoff"]["decision"]["observed_evidence"]}
+                        else:assert learned["references"]==[]
+                    if recurrence:
+                        from capacity_real_ai import assert_no_workflow
+                        from autonomous_resolution_memory import catalog_for_run
+                        assert target.attempts==0 and target.probe()==fault["m"]
+                        assert assert_no_workflow(rid)=="NOT_FOUND"
+                        assert catalog_for_run(ai["runtime"].ledger.clock,rid)["cases"]==[]
+                        recurrences.append({"incident_type":kind,"original_run_id":rid,"status":"ADVISORY_ONLY","detection":detection,"detection_witness":witness,
+                            "review":review_result,"worker_submissions":0,"action_attempts":0,"workflow_readback":"NOT_FOUND"})
+                        continue
+                    # Expired process or a changed fault is an escalation, never an action.
+                    if target.probe()!=fault["m"]:
+                        if negative:raise ValueError("negative scenario fault expired before decision")
+                        cases.append({"incident_type":kind,"original_run_id":rid,"status":"ESCALATED","detection":detection,"detection_witness":witness,
+                            "reason":"FAULT_NO_LONGER_PRESENT","review":review_result,"worker_submissions":0,"action_attempts":target.attempts})
+                        continue
+                    a=None;p=None
+                else:
+                    support=next(row for row in archive["incidents"] if row["incident_type"]!=kind)
+                    sr,sc=load(support["run_id"])
+                    # Real supporting evidence, but fixture proposal (not model output).
+                    a=input_for(kind)
+                    review="AI-"+uuid.uuid4().hex
+                    a["review_id"]=review
+                    a["observation"].update(target_id=target.target_id,run_id=rid,incident_id=iid,
+                                            measured_at=fault["at"],probe=fault["m"])
+                    p=a["plan"]
+                    p.update(review_id=review,run_id=rid,incident_id=iid,target_context_sha256=digest([iid,rid,refs]),
+                             observed_evidence=[{**e,"run_id":rid,"incident_id":iid} for e in refs]+
+                                 [{**e,"run_id":sr["run"]["run_id"],"incident_id":sr["run"]["incident_id"]} for e in sc["evidence"]])
+                    p["lab_action"]["target_id"]=target.target_id
+                    rehash(a)
+                execution=None
+                if orchestrated:
+                    # A fresh probe is acquired from the same owner, independently
+                    # published in a third Run, and bound without changing old refs.
+                    fresh=observation(target,"refresh")
+                    fresh["r"]=rid
+                    assert fresh["m"]==fault["m"] and fresh["at"]>fault["at"]
+                    published=publish(kind,[fresh])
+                    fr=published["core"]["run"]
+                    ev=published["stored_evidence"]
+                    assert len(ev)==1 and fr["run_id"]!=rid
+                    refresh={"classification":"SYNTHETIC_LAB_CAPACITY_REFRESH","target_id":target.target_id,
+                        "incident_type":kind,"resource":CAPACITY_SCOPES[kind][1],"original_run_id":rid,
+                        "run_id":fr["run_id"],"incident_id":fr["incident_id"],"measured_at":fresh["at"],
+                        "probe":fresh["m"],"evidence_id":ev[0]["evidence_id"],"payload_hash":ev[0]["payload_hash"],
+                        "production_authorized":False,"operational_decision":"DENY"}
+                    loader=None
+                    if real_ai:
+                        loader=lambda _:make_proposal(ai,review,history,load,original,refresh)
+                        a=loader(review);p=a["plan"]
+                        if negative:
+                            from capacity_real_ai import assert_no_workflow
+                            from policy.lab_autonomy import evaluate_capacity_admission
+                            from autonomous_resolution_memory import catalog_for_run
+                            assert p["state"]=="ESCALATE" and p["lab_action"] is None and p["max_attempts"]==0
+                            assert a["decision"]=="ESCALATE" and a["action_authorized"] is False
+                            assert evaluate_capacity_admission(review,lambda _:a,enabled=True)["decision"]=="ESCALATE"
+                            assert target.attempts==0 and target.probe()==fault["m"]
+                            denied=prove_policy_denial(target,a,lambda:load(rid)[0]["run"],root,load_verified=loader)
+                            missing=assert_no_workflow(rid)
+                            for run_id in (rid,prior_support,fr["run_id"]):
+                                assert catalog_for_run(ai["runtime"].ledger.clock,run_id)["cases"]==[]
+                            negative_cases.append({"incident_type":kind,"original_run_id":rid,"status":"ESCALATED","detection":detection,"detection_witness":witness,
+                                "scenario":"REVERSE_OBSERVATION_ORDER","reason":p["reason"],"review":review_result,
+                                "plan":a,"fresh_observation":refresh,"worker_submissions":0,"action_attempts":0,
+                                "workflow_readback":missing,"fault_still_present":True,"policy_evaluator":"ESCALATE","policy_http":denied})
+                            continue
+                        if p["state"]!="PROPOSED":
+                            cases.append({"incident_type":kind,"original_run_id":rid,"status":"ESCALATED","detection":detection,"detection_witness":witness,
+                                "reason":p["reason"],"review":review_result,"plan":a,"fresh_observation":refresh,
+                                "worker_submissions":0,"action_attempts":target.attempts})
+                            continue
+                    else:
+                        a["fresh_observation"]=refresh;p["fresh_observation_sha256"]=digest(refresh);rehash(a)
+                    assert index_references(load(rid)[1]["evidence"])==index_references(refs)
+                    if batch_action is not None:
+                        pending.append((kind,target,rid,a,p,refresh,ev))
+                        continue
+                    result,execution=run_action(target,a,lambda:load(rid)[0]["run"],root,load_verified=loader)
+                    assert result["binding"]["plan_sha256"]==digest(p)
+                    assert index_references(load(fr["run_id"])[1]["evidence"])==index_references(ev)
+                else:
+                    j=journal(lambda _:deepcopy(a))
+                    grant=j.issue(review);args={**grant,"review_id":review,"plan_sha256":a["plan_sha256"]}
+                    result=target.apply_consumed_admission(args=args,read_run=lambda:load(rid)[0]["run"],
+                                consume_verified=j.consume,context_sha256=p["target_context_sha256"])
+                finalize(kind,target,rid,p,result,execution,refresh,a,review_result,detection,witness)
+        if batch_action is not None:
+            assert len(pending)==3 and all(t.state=="FAULT" and t.attempts==0 and t.probe()==a["observation"]["probe"]
+                                           for _,t,_,a,_,_,_ in pending)
+            items=[(t,a,lambda rid=rid:load(rid)[0]["run"],lambda _,a=a:deepcopy(a))
+                   for _,t,rid,a,_,_,_ in pending]
+            outcomes=batch_action(items,root)
+            assert len(outcomes)==len(pending)
+            for (kind,target,rid,a,p,refresh,ev),(result,execution) in zip(pending,outcomes):
                 assert result["binding"]["plan_sha256"]==digest(p)
-                assert index_references(load(fr["run_id"])[1]["evidence"])==index_references(ev)
-            else:
-                j=journal(lambda _:deepcopy(a))
-                grant=j.issue(review);args={**grant,"review_id":review,"plan_sha256":a["plan_sha256"]}
-                result=target.apply_consumed_admission(args=args,read_run=lambda:load(rid)[0]["run"],
-                            consume_verified=j.consume,context_sha256=p["target_context_sha256"])
-            sha=digest(result)
-            after=observation(target,"after",sha)
-            post=publish(kind,[after])
-            if not orchestrated:
-                with (root/(result["receipt_id"]+".json")).open("x") as f:json.dump(result,f,sort_keys=True)
-            case={"incident_type":kind,"original_run_id":rid,"comparison_run_id":post["core"]["run"]["run_id"],
-                  "receipt_id":result["receipt_id"],"receipt_sha256":sha}
-            verdict=verify(case)
-            assert verdict["status"]=="RECOVERED" and verdict["fresh_post_action_observation"] is True
-            assert verdict["worker_action_verified"] is real_ai and verdict["learn_eligible"] is real_ai
-            assert verdict["causality_established"] is False
-            if real_ai:assert verdict["worker_history_sha256"]==digest(execution) and verdict["worker_identity_attested"] is False
-            assert target.attempts==1
-            entry={**case,"verification":verdict,**({"temporal":execution,"fresh_observation":refresh,"plan_sha256":digest(p)} if orchestrated else {}),**({"status":"RECOVERED","review":review_result,"plan":a,"worker_submissions":1,"action_attempts":target.attempts} if real_ai else {})}
-            if real_ai:
-                from capacity_real_ai import remember_recovery
-                entry["detection"]=detection
-                entry["detection_witness"]=witness
-                entry["learn"]=remember_recovery(ai,entry,root,load,read_policy)
-            cases.append(entry)
+                assert index_references(load(refresh["run_id"])[1]["evidence"])==index_references(ev)
+                finalize(kind,target,rid,p,result,execution,refresh,a,None,None,None)
+            cases.sort(key=lambda c:list(CAPACITY_SCOPES).index(c["incident_type"]))
     if real_ai:
         assert len(cases)==3 and {c["incident_type"] for c in cases}==set(CAPACITY_SCOPES)
         assert len(negative_cases)==3 and {c["incident_type"] for c in negative_cases}==set(CAPACITY_SCOPES)
@@ -327,7 +357,9 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
     return {"classification":"V3_CAPACITY_TEMPORAL_CONTRACT_FIXTURE" if orchestrated else "V3_CAPACITY_POLICY_LOCAL_ACTION_FRESH_EVIDENCE","source_sha":source_sha,
             "result":"PASS_TEMPORAL_FIXTURE_PLAN" if orchestrated else "PASS_LOCAL_ACTION_VERIFY_ONLY","cases":cases,"runs":9 if orchestrated else 6,"evidence":12 if orchestrated else 9,
             "policy":"PRODUCT_AUTHORITY" if orchestrated else "LOCAL_REAL_JOURNAL","advisory_plan":"CONTRACT_FIXTURE_NOT_MODEL",
-            "worker":"TEMPORAL" if orchestrated else "NOT_RUN","learn":"NOT_RUN","production_authorized":False}
+            "worker":"TEMPORAL" if orchestrated else "NOT_RUN","learn":"NOT_RUN","production_authorized":False,
+            **({"dispatch_mode":"SHARED_OWNER_CONCURRENT_SUBMISSIONS","simultaneously_faulted_targets":len(pending),
+                "temporal_history_overlap_attested":False} if batch_action is not None else {})}
 
 if __name__=="__main__":
     assert len(sys.argv)==3

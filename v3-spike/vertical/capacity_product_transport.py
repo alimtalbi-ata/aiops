@@ -11,7 +11,8 @@ from temporalio.client import Client
 from worker.v3_e17_activity import read_json
 from worker.v3_autonomous_contract import (CAPACITY_PROFILE,CAPACITY_WORKFLOW,
     CAPACITY_ACTIVITY,validate_admission,validate_capacity_result,match,require)
-from capacity_target_owner import CapacityOwner,serve_capacity
+from capacity_target_owner import CapacityOwner,CapacityOwnerSet,serve_capacity
+from concurrent.futures import ThreadPoolExecutor
 from enterprise_context import digest
 
 ROLES=tuple("V3_CAPACITY_"+r+"_TOKEN" for r in ("ISSUER","CONSUMER","CONTEXT","READBACK","ACTIVITY"))
@@ -105,8 +106,7 @@ async def collect(rid,args):
         "attempt":1,"history_events":len(history.events),"receipt_sha256":digest(receipt),
         "activity_event_chain":chain,"worker_history_bound":True,"worker_identity_attested":False}
 
-def run_action(target,a,read_run,root,*,load_verified,env):
-    roles=deployment_roles(env)
+def _prepare_action(target,a,read_run,root,*,load_verified,roles):
     require(callable(load_verified) and callable(read_run))
     a=deepcopy(a)
     p=a["plan"];rid=p["run_id"];review=p["review_id"]
@@ -115,16 +115,63 @@ def run_action(target,a,read_run,root,*,load_verified,env):
     require(load_verified(review)==a)
     owner=CapacityOwner(target=target,review_id=review,run_id=rid,context_sha256=p["target_context_sha256"],
         load_verified=load_verified,read_run=read_run,receipt_root=root,env=roles)
+    return owner,a
+
+
+def _execute_action(owner,a,roles):
+    p=a["plan"];rid=p["run_id"];review=p["review_id"]
+    grant=read_json("policy",813,"POST","/internal/capacity/issue",roles["V3_CAPACITY_ISSUER_TOKEN"],{"review_id":review})
+    args={**grant,"review_id":review,"plan_sha256":a["plan_sha256"]}
+    validate_admission(args)
+    submitted=read_json("worker",815,"POST","/api/v3/lab/capacity/autonomous-start/"+rid,roles["AIOPS_INTERNAL_TOKEN"],args)
+    require(submitted["workflow_id"]==rid and submitted["executor"]=="temporal" and submitted["production_authorized"] is False)
+    receipt,proof=asyncio.run(collect(rid,args))
+    validate_capacity_result(receipt,owner.read_run(),args,policy_readback(args["admission_id"],env=roles))
+    require(json.loads((owner.root/(receipt["receipt_id"]+".json")).read_text())==receipt)
+    return receipt,proof
+
+
+def run_action(target,a,read_run,root,*,load_verified,env):
+    roles=deployment_roles(env)
+    owner,plan=_prepare_action(target,a,read_run,root,load_verified=load_verified,roles=roles)
     with serve_capacity(owner):
-        grant=read_json("policy",813,"POST","/internal/capacity/issue",roles["V3_CAPACITY_ISSUER_TOKEN"],{"review_id":review})
-        args={**grant,"review_id":review,"plan_sha256":a["plan_sha256"]}
-        validate_admission(args)
-        submitted=read_json("worker",815,"POST","/api/v3/lab/capacity/autonomous-start/"+rid,roles["AIOPS_INTERNAL_TOKEN"],args)
-        require(submitted["workflow_id"]==rid and submitted["executor"]=="temporal" and submitted["production_authorized"] is False)
-        receipt,proof=asyncio.run(collect(rid,args))
-        validate_capacity_result(receipt,read_run(),args,policy_readback(args["admission_id"],env=roles))
-        require(json.loads((root/(receipt["receipt_id"]+".json")).read_text())==receipt)
-        return receipt,proof
+        return _execute_action(owner,plan,roles)
+
+
+class BatchActionError(RuntimeError):
+    """No automatic replay: an unconfirmed outcome requires independent readback."""
+    def __init__(self,outcomes):
+        super().__init__("capacity batch has unconfirmed outcomes; do not retry")
+        self.outcomes=outcomes
+
+
+def run_actions(items,root,*,env):
+    """Internal bounded dispatch on one owned service, not an admission bypass.
+
+    Each item is (target, proposal, canonical_run_reader, verified_plan_loader).
+    All routes are validated before any issuance. All started tasks settle before
+    owner teardown. Never retry even if one outcome becomes unconfirmed.
+    """
+    roles=deployment_roles(env)
+    require(type(items) in (tuple,list) and 2<=len(items)<=8
+            and all(type(item) is tuple and len(item)==4 for item in items))
+    prepared=tuple(_prepare_action(target,a,reader,root,load_verified=loader,roles=roles)
+                   for target,a,reader,loader in items)
+    routes=CapacityOwnerSet(tuple(owner for owner,_ in prepared))
+    results=[];outcomes=[]
+    with serve_capacity(routes),ThreadPoolExecutor(max_workers=len(prepared)) as pool:
+        futures=[pool.submit(_execute_action,owner,a,roles) for owner,a in prepared]
+        for (owner,_),future in zip(prepared,futures):
+            try:
+                results.append(future.result())
+                outcomes.append({"run_id":owner.run_id,"state":"COMPLETED"})
+            except Exception:
+                results.append(None)
+                outcomes.append({"run_id":owner.run_id,"state":"UNCONFIRMED"})
+    if any(result is None for result in results):
+        raise BatchActionError(outcomes)
+    return results
+
 
 def prove_policy_denial(target,a,read_run,root,*,load_verified,env):
     """Actual authenticated product refusal, not just local evaluation.
