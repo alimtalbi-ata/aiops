@@ -1,5 +1,6 @@
 """Pure unit tests; no runtime, network, execution or real LAB coverage implied."""
 import copy
+from dataclasses import replace
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -103,6 +104,39 @@ class AdapterContractTests(unittest.TestCase):
         with self.assertRaises(ContractError):
             validate_advice(advisory(obs), obs)
         self.rejects(observed("UNREGISTERED_VENDOR_INCIDENT"))
+
+    def test_handoff_rejects_replaced_advice_even_for_unknown_incident(self):
+        for kind in (UNKNOWN_INCIDENT, "CACHE_TIMEOUT", "CPU_SATURATION",
+                     "DISK_CAPACITY", "DB_CONNECTION_SATURATION"):
+            with self.subTest(kind=kind):
+                obs = self.check(observed(kind))
+                unknown = validate_advice(advisory(obs, "UNKNOWN"), obs)
+                forged = advisory(obs)
+                # A recomputed, internally consistent hash still cannot turn
+                # an unclassified or unmapped incident into an action candidate.
+                fake = replace(unknown, state=forged["state"],
+                               hypothesis=forged["hypothesis"],
+                               resolution_candidate=forged["resolution_candidate"],
+                               advice_sha256=forged["advice_sha256"])
+                with self.assertRaises(ContractError):
+                    candidate_for_policy(obs, fake)
+                with self.assertRaises(ContractError):
+                    candidate_for_policy(obs, replace(unknown, resolution_candidate="RESET_LAB_DNS_FIXTURE"))
+                self.assertIsNone(candidate_for_policy(obs, unknown)["resolution_candidate"])
+
+    def test_handoff_rejects_mutated_observation_projection(self):
+        obs = self.check(observed())
+        advice = validate_advice(advisory(obs), obs)
+        for changes in ({"tenant_id": "OTHER"}, {"asset_id": "OTHER"},
+                        {"run_id": "RUN-OTHER"}, {"incident_id": "INC-OTHER"},
+                        {"incident_type": UNKNOWN_INCIDENT},
+                        {"evidence": (replace(obs.evidence[0], sha256="b"*64),)}):
+            with self.subTest(changes=changes), self.assertRaises(ContractError):
+                candidate_for_policy(replace(obs, **changes), advice)
+        with self.assertRaises(ContractError):
+            candidate_for_policy(obs, replace(advice, advice_sha256="0"*64))
+        self.assertEqual(candidate_for_policy(obs, advice)["resolution_candidate"],
+                         "RESET_LAB_DNS_FIXTURE")
 
     def test_denies_production_even_when_digest_is_valid(self):
         data = observed()
