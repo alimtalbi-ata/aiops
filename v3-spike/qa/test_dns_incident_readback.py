@@ -6,7 +6,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "vertical"))
-from dns_incident_adapter import observe, readback_policy_candidate
+from dns_incident_adapter import observe, readback_policy_candidate, bind_live_review
 from enterprise_context import digest
 from test_dns_incident_adapter_real_modules import (
     LabGraph, canonical_context, model_review, NOW, RUN, TENANT,
@@ -27,6 +27,41 @@ class DNSReadbackTests(unittest.TestCase):
         return readback_policy_candidate(
             context_reader, review_reader, LabGraph(),
             run_id=RUN, tenant_id=TENANT, now=now)
+
+    def test_live_review_bridge_rechecks_canonical_scope(self):
+        def read(rid):
+            self.assertEqual(rid, RUN)
+            return self.core, self.context
+        first, diag, wire = observe(read, LabGraph(), run_id=RUN, tenant_id=TENANT, now=NOW)
+        bridge = bind_live_review(first, diag, self.review, read, LabGraph(),
+                                  run_id=RUN, tenant_id=TENANT, now=NOW)
+        self.assertEqual(bridge['observation'], wire)
+        self.assertEqual(bridge['handoff']['state'], 'CANDIDATE_ONLY')
+        self.assertEqual(bridge['handoff']['resolution_candidate'], 'RESET_LAB_DNS_FIXTURE')
+        self.assertEqual(bridge['handoff']['observation_sha256'], wire['observation_sha256'])
+        self.assertEqual(bridge['handoff']['advice_sha256'], bridge['advice_sha256'])
+        self.assertIs(bridge['review_persistence_attested'], False)
+        self.assertIs(bridge['handoff']['action_authorized'], False)
+        self.assertIsNone(bridge['handoff']['worker_submission'])
+        for state in ('UNKNOWN', 'DISPUTED'):
+            with self.subTest(state=state):
+                x = bind_live_review(first, diag, model_review(diag, state), read, LabGraph(),
+                                     run_id=RUN, tenant_id=TENANT, now=NOW)
+                self.assertIsNone(x['handoff']['resolution_candidate'])
+        with self.assertRaises(ValueError):
+            bind_live_review(first, diag, self.review, read, LabGraph(),
+                             run_id=RUN, tenant_id='foreign-tenant', now=NOW)
+        with self.assertRaises(ValueError):
+            bind_live_review(first, diag, self.review, read, LabGraph(),
+                             run_id=RUN, tenant_id=TENANT,
+                             now=datetime(2026, 11, 29, 20, 20, tzinfo=timezone.utc))
+        # Change the complete canonical Evidence inventory consistently:
+        # even a freshly valid envelope must not bind to the earlier review.
+        self.context['evidence'][0]['payload_hash'] = 'c' * 64
+        self.context['verified_signals'][0]['payload_hash'] = 'c' * 64
+        with self.assertRaisesRegex(ValueError, 'changed during model review'):
+            bind_live_review(first, diag, self.review, read, LabGraph(),
+                             run_id=RUN, tenant_id=TENANT, now=NOW)
 
     def test_positive_is_non_executable(self):
         advice, handoff = self.call()

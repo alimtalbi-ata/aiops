@@ -1645,7 +1645,20 @@ jobs:
           compose=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml --profile orchestration -f v3-spike/kit/compose.e17-product-ci.yml)
           "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed-expanded.sql
           timeout --kill-after=10s 300s "${compose[@]}" run --rm --no-deps --use-aliases -T e17-target dns-model-review > "$RUNNER_TEMP/e28/dns-model-review.json"
-          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["result"]=="PASS" and d["review"]["state"]=="CANDIDATE_ONLY" and len(d["review"]["invocations"])==2 and d["worker_executions"]==0 and d["production_authorized"] is False' "$RUNNER_TEMP/e28/dns-model-review.json"
+          python3 - "$RUNNER_TEMP/e28/dns-model-review.json" <<'PY'
+          import json,sys
+          d=json.load(open(sys.argv[1]))
+          assert d["result"]=="PASS" and d["review"]["state"]=="CANDIDATE_ONLY" and len(d["review"]["invocations"])==2
+          assert d["worker_executions"]==0 and d["controller_restorations"]==0 and d["production_authorized"] is False
+          b=d["adapter_bridge"]; h=b["handoff"]; o=b["observation"]
+          assert h["run_id"]==o["run_id"]==d["review"]["run_id"]==d["diagnostic"]["run_id"]
+          assert h["incident_id"]==o["incident_id"]==d["review"]["incident_id"]
+          assert h["observation_sha256"]==o["observation_sha256"] and h["advice_sha256"]==b["advice_sha256"]
+          assert h["incident_type"]=="DNS_SERVFAIL" and h["state"]=="CANDIDATE_ONLY"
+          assert h["resolution_candidate"]=="RESET_LAB_DNS_FIXTURE" and h["worker_submission"] is None
+          assert h["action_authorized"] is False and h["production_authorized"] is False and h["operational_decision"]=="DENY"
+          assert b["review_persistence_attested"] is False
+          PY
       - name: Preserve experiment evidence including failures
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
