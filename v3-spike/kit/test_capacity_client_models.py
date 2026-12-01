@@ -2,7 +2,7 @@ import io,tempfile,unittest
 from pathlib import Path
 from contextlib import redirect_stdout
 from unittest.mock import Mock,patch
-from capacity_client_models import config,image_identity,validate_container,start_models,IMAGE,PORTS
+from capacity_client_models import config,image_identity,validate_container,start_models,status_models,managed_models_present,IMAGE,PORTS
 from pocctl import main
 
 class ClientModelsTests(unittest.TestCase):
@@ -32,6 +32,32 @@ class ClientModelsTests(unittest.TestCase):
             ctl=Mock();ctl.root=Path(tmp);(ctl.root/'capacity-models.pending.json').write_text('{}')
             with self.assertRaises(ValueError):start_models(ctl)
             ctl.command.assert_not_called();ctl._capacity_write_once.assert_not_called()
+    def test_partial_managed_state_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ctl=Mock();ctl.root=Path(tmp);ctl.orchestration=True
+            self.assertFalse(managed_models_present(ctl.root))
+            pending=ctl.root/'capacity-models.pending.json'
+            pending.write_text('{}');pending.chmod(0o600)
+            self.assertTrue(managed_models_present(ctl.root))
+            with self.assertRaises(OSError):status_models(ctl)
+            ctl.command.assert_not_called()
+
+    def test_managed_config_tamper_fails_before_docker(self):
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            ctl=Mock();ctl.root=Path(tmp).resolve();ctl.project='p';ctl.orchestration=True
+            values={
+                'capacity-models.pending.json':{'classification':'SOURCE_LAB_MODELS_ATTEMPTED','project':'p'},
+                'capacity-models.verified.json':{'classification':'SOURCE_LAB_PINNED_MODELS_READY','result':'PASS',
+                    'product_network_attached':False,'actions_submitted':0,'production_authorized':False,
+                    'image_id':'sha256:'+'c'*64,'model_containers':{'v3-client-advisory-a':'a'*64,'v3-client-advisory-c':'b'*64}},
+                'ai-runtime.json':{**config(),'analyst':{'endpoint':'http://127.0.0.1:18136/v1/chat/completions','model':'qwen2.5:0.5b-instruct'}}}
+            for name,val in values.items():
+                path=ctl.root/name;path.write_text(json.dumps(val));path.chmod(0o600)
+            (ctl.root/'capacity-model-data').mkdir(mode=0o700)
+            with self.assertRaises(ValueError):status_models(ctl)
+            ctl.command.assert_not_called()
+
     def test_cli_dispatch(self):
         with patch('pocctl.Lifecycle',autospec=True) as ctl,redirect_stdout(io.StringIO()):
             ctl.return_value.capacity_models_start.return_value={'result':'PASS'}

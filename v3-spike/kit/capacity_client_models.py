@@ -123,3 +123,47 @@ def start_models(ctl):
             try:docker('rm','-f',ident)
             except (OSError,ValueError,subprocess.SubprocessError):pass
         raise
+
+def managed_models_present(root):
+    return any((root/name).exists() or (root/name).is_symlink() for name in
+        ('capacity-models.pending.json','capacity-models.verified.json','capacity-model-data'))
+
+def status_models(ctl):
+    """Read-only identity check of the provisioned local model containers."""
+    from ai_runtime import read_config
+    ctl.installed()
+    require(ctl.orchestration,'orchestration required')
+    root=ctl.root
+    for name in ('capacity-models.pending.json','capacity-models.verified.json','ai-runtime.json'):
+        private(root/name)
+    model_root=root/'capacity-model-data'
+    private(model_root,directory=True)
+    require(json.loads((root/'capacity-models.pending.json').read_text())==
+            {'classification':'SOURCE_LAB_MODELS_ATTEMPTED','project':ctl.project},'model pending identity')
+    saved=json.loads((root/'capacity-models.verified.json').read_text())
+    require(saved['classification']=='SOURCE_LAB_PINNED_MODELS_READY' and saved['result']=='PASS'
+            and saved['product_network_attached'] is False and saved['actions_submitted']==0
+            and saved['production_authorized'] is False,'model receipt mismatch')
+    ids=saved['model_containers'];image_id=saved['image_id']
+    require(set(ids)==set(NAMES) and len(set(ids.values()))==2
+            and all(re.fullmatch(r'[a-f0-9]{64}',v) for v in ids.values()),'model receipt identity')
+    require(read_config(root)==config(),'managed model configuration changed')
+    def docker(*args):
+        return ctl.command(['docker',*args],capture_output=True,text=True,timeout=30).stdout.strip()
+    def inspect(ident,kind):
+        values=json.loads(docker('inspect','--type',kind,ident))
+        require(isinstance(values,list) and len(values)==1,'inspect identity')
+        return values[0]
+    require(image_identity(inspect(image_id,'image'))==image_id,'model image changed')
+    for name,port in zip(NAMES,PORTS):
+        store=model_root/name;private(store,directory=True)
+        row=inspect(ids[name],'container')
+        require(row['Name']=='/'+name,'managed model name changed')
+        validate_container(row,ids[name],image_id,port,ctl.project,store)
+        require(docker('port',ids[name],'11434/tcp')==f'127.0.0.1:{port}','model port changed')
+    receipts=attest_providers(config(),())
+    require(receipts==saved['model_attestations'],'model manifests changed')
+    return {'result':'PASS','classification':'SOURCE_LAB_PINNED_MODELS_VERIFIED',
+            'model_containers':ids,'image_id':image_id,'model_attestations':receipts,
+            'product_network_attached':False,'actions_submitted':0,'production_authorized':False,
+            'inference_performed':False}

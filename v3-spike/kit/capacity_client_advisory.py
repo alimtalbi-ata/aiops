@@ -56,4 +56,10 @@ def running_profile(ctl):
     config=read_config(ctl.root)
     require(config is not None,'explicit AI config required')
     receipts=attest_providers(config,tuple(ports.values()))
+    # Existing explicitly configured advisory providers remain supported.
+    # A provisioned kit must instead preserve its exact bound owner identities.
+    from capacity_client_models import managed_models_present,status_models
+    if managed_models_present(ctl.root):
+        managed=status_models(ctl)
+        require(managed['model_attestations']==receipts,'managed model attestation mismatch')
     return ports,config,receipts

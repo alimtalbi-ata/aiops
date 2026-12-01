@@ -1183,12 +1183,17 @@ jobs:
         run: |
           set -euo pipefail
           python3 v3-spike/kit/pocctl.py capacity-models-start --orchestration > "$RUNNER_TEMP/capacity-models-proof.json"
-          python3 - "$RUNNER_TEMP/capacity-models-proof.json" <<'PY'
+          python3 v3-spike/kit/pocctl.py capacity-models-status --orchestration > "$RUNNER_TEMP/capacity-models-status.json"
+          python3 - "$RUNNER_TEMP/capacity-models-proof.json" "$RUNNER_TEMP/capacity-models-status.json" <<'PY'
           import json,sys
           r=json.load(open(sys.argv[1]))
           assert r["result"]=="PASS" and r["installed_services_preserved"]==9
           assert len(r["model_attestations"])==2 and r["product_network_attached"] is False
           assert r["product_services_started"] is False and r["actions_submitted"]==0
+          s=json.load(open(sys.argv[2]))
+          assert s["classification"]=="SOURCE_LAB_PINNED_MODELS_VERIFIED" and s["result"]=="PASS"
+          assert all(s[k]==r[k] for k in ("image_id","model_containers","model_attestations"))
+          assert s["inference_performed"] is False and s["actions_submitted"]==0
           PY
       - name: Install Chromium for actual client desktop journey
         run: |
@@ -1233,6 +1238,7 @@ jobs:
             ${{ runner.temp }}/capacity-start-proof.json
             ${{ runner.temp }}/capacity-client-audit.json
             ${{ runner.temp }}/capacity-models-proof.json
+            ${{ runner.temp }}/capacity-models-status.json
             ${{ env.V3_ROOT }}/capacity-client-proof/*.json
             ${{ env.V3_ROOT }}/capacity-client-proof/browser/*.png
           if-no-files-found: warn
