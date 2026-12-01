@@ -328,5 +328,58 @@ class LifecycleTests(unittest.TestCase):
             lifecycle.return_value.restore_check.assert_called_once_with(archive, 'a'*64)
             self.assertEqual(json.loads(out.getvalue()), receipt)
 
+class CapacityNetworkTests(unittest.TestCase):
+    def setUp(self):
+        from types import SimpleNamespace
+        self.ctl=Lifecycle.__new__(Lifecycle)
+        self.ctl.project='isolated'
+        self.edge={'core','twin','evidence','policy','temporal-ui'}
+        services=BASE+('temporal-postgres','temporal','worker','temporal-ui')
+        self.rows={}
+        for i,name in enumerate(services):
+            networks={'isolated_backend':{'Aliases':[name]}}
+            if name in self.edge:networks['isolated_edge']={'Aliases':[name]}
+            self.rows[name]={'Id':str(i),'State':{'Status':'running'},
+                             'NetworkSettings':{'Networks':networks}}
+        self.nets={}
+        for name in ('backend','edge'):
+            self.nets[name]={'Name':'isolated_'+name,
+                'Labels':{'com.docker.compose.project':'isolated'},
+                'Internal':name=='backend',
+                'Containers':{r['Id']:{} for s,r in self.rows.items()
+                              if name=='backend' or s in self.edge}}
+        self.ctl.command=lambda args,**kw:SimpleNamespace(
+            stdout=json.dumps([self.nets[args[-1].removeprefix('isolated_')]]))
+
+    def test_exact_running_topology(self):
+        self.ctl._capacity_network(self.rows)
+
+    def test_missing_running_endpoint(self):
+        del self.nets['backend']['Containers'][self.rows['core']['Id']]
+        with self.assertRaises(ValueError):self.ctl._capacity_network(self.rows)
+
+    def test_worker_on_edge(self):
+        self.nets['edge']['Containers'][self.rows['worker']['Id']]={}
+        with self.assertRaises(ValueError):self.ctl._capacity_network(self.rows)
+
+    def test_foreign_network_on_service(self):
+        self.rows['core']['NetworkSettings']['Networks']['foreign']={}
+        with self.assertRaises(ValueError):self.ctl._capacity_network(self.rows)
+
+    def test_owner_alias_collision(self):
+        self.rows['core']['NetworkSettings']['Networks']['isolated_backend']['Aliases'].append('capacity-target')
+        with self.assertRaises(ValueError):self.ctl._capacity_network(self.rows)
+
+    def test_stopped_endpoints_may_be_absent(self):
+        for row in self.rows.values():row['State']['Status']='exited'
+        for net in self.nets.values():net['Containers']={}
+        self.ctl._capacity_network(self.rows)
+
+    def test_stopped_foreign_endpoint_still_refused(self):
+        for row in self.rows.values():row['State']['Status']='exited'
+        self.nets['backend']['Containers']['foreign']={}
+        with self.assertRaises(ValueError):self.ctl._capacity_network(self.rows)
+
+
 if __name__ == '__main__':
     unittest.main()

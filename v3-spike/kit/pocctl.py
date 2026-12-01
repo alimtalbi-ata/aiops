@@ -214,16 +214,32 @@ class Lifecycle:
         return rows
 
     def _capacity_network(self, rows):
-        # The idle client profile has no owner, models or foreign containers.
+        # Idle topology must match Compose exactly while running. Stopped
+        # containers may have no live endpoints; foreign endpoints remain forbidden.
         allowed={v['Id'] for v in rows.values()}
+        running=all(v['State']['Status']=='running' for v in rows.values())
+        edge={'core','twin','evidence','policy','temporal-ui'}
         for name in ('backend','edge'):
             data=json.loads(self.command(['docker','network','inspect',self.project+'_'+name],
                 capture_output=True,text=True,timeout=20).stdout)
             require(isinstance(data,list) and len(data)==1,'network identity')
             net=data[0]
+            attached=set(net.get('Containers') or {})
+            expected={v['Id'] for service,v in rows.items() if name=='backend' or service in edge}
             require(net['Name']==self.project+'_'+name and net['Labels']['com.docker.compose.project']==self.project
-                    and net['Internal'] is (name=='backend') and set(net.get('Containers') or {})<=allowed,
+                    and net['Internal'] is (name=='backend') and attached<=expected,
                     'foreign or unsafe capacity network')
+            if running:
+                require(attached==expected,'missing capacity network endpoint')
+        if running:
+            for service,row in rows.items():
+                networks=row['NetworkSettings']['Networks']
+                expected={self.project+'_backend'}
+                if service in edge:expected.add(self.project+'_edge')
+                require(set(networks)==expected,'unexpected service network attachment')
+                for endpoint in networks.values():
+                    require('capacity-target' not in (endpoint.get('Aliases') or []),
+                            'capacity owner alias already occupied')
 
     def _capacity_up(self, cmd, env, phase, services, *, recreate=False):
         require(bool(services) and set(services)<=set(BASE+ORCHESTRATION),'unexpected activation services')
@@ -252,6 +268,8 @@ class Lifecycle:
                     and {k:v for k,v in actual.items() if k.startswith('V3_CAPACITY_')}==expected,
                     'activated role configuration mismatch')
         worker=after['worker']
+        require('AIOPS_V3_CAPACITY_TARGET=http://capacity-target:817' in worker['Config']['Env'],
+                'activated target route mismatch')
         require(not worker['HostConfig'].get('PortBindings') and
                 set(worker['NetworkSettings']['Networks'])=={self.project+'_backend'},'worker exposed')
 
