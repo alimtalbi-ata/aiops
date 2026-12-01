@@ -540,4 +540,6 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
+    # CLI helpers import pocctl; share the same exception class and lifecycle.
+    sys.modules['pocctl'] = sys.modules[__name__]
     raise SystemExit(main())

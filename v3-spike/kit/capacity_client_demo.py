@@ -48,17 +48,21 @@ def _run_demo(ctl,phase):
     # Dedicated client entrypoint; never impersonate a GitHub-hosted CI runner.
     require(not any(k in ctl.env for k in ('GITHUB_ACTIONS','RUNNER_ENVIRONMENT','GITHUB_SHA')),
             'client demo requires no CI execution flags')
+    phase[0]='SOURCE'
     sha=ctl.command(['git','rev-parse','HEAD'],capture_output=True,text=True,timeout=10).stdout.strip()
     require(re.fullmatch(r'[a-f0-9]{40}',sha) is not None,'source identity')
     require(not ctl.command(['git','status','--porcelain','--untracked-files=normal'],
         capture_output=True,text=True,timeout=20).stdout.strip(),'clean source checkout required')
+    phase[0]='STATE'
     for name in ('capacity-resume.pending','capacity-resume.verified.json'):
         private(ctl.root/name)
     for name in ('capacity-reopen.pending','capacity-reopen.verified.json','capacity-client-autonomy.pending.json',
                  'capacity-client-autonomy.verified.json','capacity-real-ai','capacity-client-proof'):
         require(not (ctl.root/name).exists() and not (ctl.root/name).is_symlink(),'demo already attempted')
     private(ctl.root/'enterprise-e2',directory=True)
+    phase[0]='LEDGER'
     prior=prior_reviews(ctl.root)
+    phase[0]='PROFILE'
     product,config,attestations=running_profile(ctl)
     rows=ctl._capacity_inventory('running')
     before=ctl._capacity_binding(rows)
@@ -87,7 +91,9 @@ def _run_demo(ctl,phase):
             and len(set([token,*roles.values()]))==6,'invalid roles')
     base='aiops-v3-client-worker:'+sha
     image='aiops-v3-client-demo:'+sha
+    phase[0]='MODELS'
     managed=status_models(ctl)
+    phase[0]='INVENTORY'
     model_ids={role:managed['model_containers']['v3-client-advisory-'+role] for role in ('a','c')}
     require(set(docker(['ps','-aq','--no-trunc']).split())=={
         *[row['Id'] for row in rows.values()],*model_ids.values()},'unexpected dedicated daemon inventory')
@@ -133,9 +139,12 @@ def _run_demo(ctl,phase):
                        or k=='V3_CAPACITY_READBACK_TOKEN') if read_only else names
         credential_args=[arg for key in selected for arg in ('-e',key)]
         run_env={k:v for k,v in env.items() if not k.startswith('V3_CAPACITY_') or k in selected}
+        stage='READBACK' if read_only else 'PUBLISH'
+        phase[0]=stage+'_CREATE'
         cid=docker(['create','--name',name,*common,*credential_args,*extra,image_id,*tail],env=run_env)
         require(re.fullmatch(r'[a-f0-9]{64}',cid) is not None,'runner container identity')
         try:
+            phase[0]=stage+'_INSPECT'
             row=inspect(cid)
             require(row['Image']==image_id and not row['HostConfig'].get('PortBindings')
                 and row['HostConfig']['NetworkMode']==backend
@@ -151,7 +160,16 @@ def _run_demo(ctl,phase):
             if read_only:expected['/proof/capacity-real-ai.json']=(str(proof_root/'capacity-real-ai.json'),False)
             require({v['Destination']:(v['Source'],v['RW']) for v in row['Mounts'] if v['Type']=='bind'}==expected
                     and all(v['Type'] in ('bind','tmpfs') for v in row['Mounts']),'runner mount scope')
-            return json.loads(docker(['start','-a',cid],timeout=1400,env=run_env))
+            phase[0]=stage+'_EXECUTE'
+            try:
+                raw=docker(['start','-a',cid],timeout=1400,env=run_env)
+            except subprocess.CalledProcessError as exc:
+                # Forward only a fixed allowlisted diagnostic from the runner.
+                match=re.fullmatch(r'CAPACITY_RUNNER_(BINDING|STORES|IMPORTS|ROLES|RELAYS|CAMPAIGN)\s*',exc.stderr or '')
+                if match:phase[0]=stage+'_'+match.group(1)
+                raise
+            phase[0]=stage+'_RESULT'
+            return json.loads(raw)
         finally:
             docker(['rm','-f',cid])
     connected=[]

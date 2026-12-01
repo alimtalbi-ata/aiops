@@ -1,4 +1,4 @@
-import io,sys,unittest,tempfile,json
+import io,sys,unittest,tempfile,json,subprocess
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock,patch
@@ -29,6 +29,34 @@ class DemoTests(unittest.TestCase):
         with patch('capacity_client_demo._run_demo',side_effect=fail):
             with self.assertRaisesRegex(CapacityActivationError,'^CAPACITY_DEMO_PUBLISH$'):
                 run_demo(Mock())
+    def test_script_entrypoint_preserves_helper_error_identity(self):
+        # Exercise the actual __main__ path, not only imported main().
+        # The daemon and helper are stubs; no real Docker or secrets involved.
+        code="""import runpy,sys,types
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+root=sys.argv[2]
+preflight=types.ModuleType('rootless_preflight')
+preflight.source_daemon_preflight=lambda *args,**kwargs:None
+preflight.validate_root=lambda value:Path(value)
+sys.modules['rootless_preflight']=preflight
+helper=types.ModuleType('capacity_client_demo')
+def run_demo(ctl):
+    from pocctl import CapacityActivationError
+    raise CapacityActivationError('CAPACITY_DEMO_PUBLISH_INSPECT')
+helper.run_demo=run_demo
+sys.modules['capacity_client_demo']=helper
+script=str(Path(sys.argv[1])/'pocctl.py')
+sys.argv=[script,'capacity-demo','--orchestration','--root',root]
+runpy.run_path(script,run_name='__main__')
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            result=subprocess.run([sys.executable,'-c',code,str(Path(__file__).resolve().parent),tmp],
+                                  capture_output=True,text=True,timeout=10)
+        self.assertEqual(result.returncode,2)
+        self.assertEqual(result.stderr,'POC command failed: CAPACITY_DEMO_PUBLISH_INSPECT\n')
+        self.assertEqual(result.stdout,'')
+
     def test_checkpoint_retained_without_claiming_autonomy(self):
         from poc_capacity_start_smoke import preserve_pre_action
         source='a'*40
