@@ -21,6 +21,8 @@ on:
       - 'v3-spike/qa/multidomain_capacity_ai.py'
       - 'v3-spike/qa/multidomain_capacity_action_verify.py'
       - 'v3-spike/qa/test_capacity_campaign_binding.py'
+      - 'v3-spike/qa/capacity_navigation_contract.py'
+      - 'v3-spike/qa/test_capacity_navigation_contract.py'
       - 'v3-spike/vertical/periodic_incident_detector.py'
       - 'v3-spike/vertical/test_capacity_detector.py'
       - 'v3-spike/qa/capacity_temporal_ci.py'
@@ -103,7 +105,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python -m pip install --disable-pip-version-check temporalio==1.17.0
-          PYTHONPATH=app:v3-spike/vertical:v3-spike/qa python -m unittest test_capacity_campaign_binding test_capacity_detector -v
+          PYTHONPATH=app:v3-spike/vertical:v3-spike/qa python -m unittest test_capacity_campaign_binding test_capacity_detector test_capacity_navigation_contract -v
           PYTHONPATH=app:v3-spike/vertical python -m unittest worker.test_v3_autonomous_contract policy.test_capacity_admission worker.test_v3_capacity_activity policy.test_capacity_authority test_capacity_target_owner test_capacity_product_transport test_capacity_resolution_plan test_autonomous_resolution_memory test_autonomous_dispatch -v
           python -m unittest test_learned_rag_references test_rag_model_advisory test_audit_learn_recurrence -v
           python -m unittest discover -s v3-spike/kit -p test_capacity_profile_contract.py -v

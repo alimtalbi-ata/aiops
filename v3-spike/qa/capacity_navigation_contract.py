@@ -47,5 +47,7 @@ def validate_navigation(report, browser, *, strict=False):
     if 'navigation_views' not in browser:
         require(not strict, 'navigation receipt required')
         return {'strict_pass': False, 'transitions': 0}
-    require(browser['navigation_views'] == navigation_plan(report), 'navigation order or catalog mismatch')
+    # Canonical JSON comparison distinguishes booleans from numeric 0/1.
+    require(digest(browser['navigation_views']) == digest(navigation_plan(report)),
+            'navigation order, type or catalog mismatch')
     return {'strict_pass': True, 'transitions': 7}
