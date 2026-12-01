@@ -2,7 +2,7 @@ import io,sys,unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock,patch
-from pocctl import main
+from pocctl import main,CapacityActivationError
 from capacity_client_demo import run_demo
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'qa'))
 from capacity_client_runner import binding
@@ -22,6 +22,13 @@ class DemoTests(unittest.TestCase):
         ctl=Mock();ctl.orchestration=True;ctl.env={'GITHUB_ACTIONS':'true'}
         with self.assertRaises(ValueError):run_demo(ctl)
         ctl.command.assert_not_called()
+    def test_demo_failure_reports_only_fixed_phase(self):
+        def fail(ctl,phase):
+            phase[0]='PUBLISH'
+            raise ValueError('secret token or captured provider response')
+        with patch('capacity_client_demo._run_demo',side_effect=fail):
+            with self.assertRaisesRegex(CapacityActivationError,'^CAPACITY_DEMO_PUBLISH$'):
+                run_demo(Mock())
     def test_cli_dispatch(self):
         with patch('pocctl.Lifecycle',autospec=True) as ctl,redirect_stdout(io.StringIO()):
             ctl.return_value.capacity_demo.return_value={'result':'PASS'}

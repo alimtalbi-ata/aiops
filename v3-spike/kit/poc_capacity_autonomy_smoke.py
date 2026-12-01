@@ -25,7 +25,10 @@ def qualify_autonomy(ctl,advisory):
     env={k:v for k,v in ctl.env.items() if k not in ('GITHUB_ACTIONS','RUNNER_ENVIRONMENT','GITHUB_SHA')}
     proc=subprocess.run([sys.executable,str(HERE/'pocctl.py'),'capacity-demo','--orchestration'],
         cwd=HERE,env=env,capture_output=True,text=True,timeout=2000)
-    require(proc.returncode==0,'CLIENT_DEMO_FAILED')
+    if proc.returncode!=0:
+        # Allow only fixed phase codes, never captured subprocess output.
+        match=re.fullmatch(r'POC command failed: (CAPACITY_DEMO_[A-Z_]{1,40})\n?',proc.stderr)
+        raise ValueError(match.group(1) if match else 'CLIENT_DEMO_FAILED')
     demo=json.loads(proc.stdout)
     require(demo['result']=='PASS' and demo['source_sha']==sha and demo['ci_execution_flags_used'] is False
             and demo['prior_reviews_preserved']==1,'client demo receipt')

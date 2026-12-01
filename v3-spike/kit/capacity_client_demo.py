@@ -7,7 +7,7 @@ endpoint, image or source SHA is accepted. Failed attempts are not replayed.
 import json,os,re,sqlite3,stat,subprocess,tempfile
 from contextlib import closing
 from pathlib import Path
-from pocctl import require,private
+from pocctl import require,private,CapacityActivationError
 from capacity_client_advisory import running_profile
 from capacity_client_models import status_models
 
@@ -36,6 +36,13 @@ def prior_reviews(root):
                    'decision_sha256':ledger.read_decision(ident)['decision_sha256']} for ident in ids}
 
 def run_demo(ctl):
+    phase=['PRECHECK']
+    try:
+        return _run_demo(ctl,phase)
+    except (OSError,ValueError,KeyError,TypeError,RuntimeError,AssertionError,subprocess.SubprocessError):
+        raise CapacityActivationError('CAPACITY_DEMO_'+phase[0]) from None
+
+def _run_demo(ctl,phase):
     require(ctl.orchestration,'orchestration required')
     ctl.installed()
     # Dedicated client entrypoint; never impersonate a GitHub-hosted CI runner.
@@ -85,6 +92,7 @@ def run_demo(ctl):
     require(set(docker(['ps','-aq','--no-trunc']).split())=={
         *[row['Id'] for row in rows.values()],*model_ids.values()},'unexpected dedicated daemon inventory')
     # Build only the exact committed source, never arbitrary untracked files.
+    phase[0]='BUILD'
     docker(['tag',worker,base])
     require(inspect(base,'image')['Id']==worker,'base identity')
     with tempfile.TemporaryFile(dir=ctl.root) as archive:
@@ -102,6 +110,7 @@ def run_demo(ctl):
             and labels['io.aiops.scope']=='CAPACITY_CLIENT_DISPOSABLE_LAB_ONLY'
             and runner['Config']['Entrypoint']==['python','/lab/qa/capacity_client_runner.py'],
             'runner identity')
+    phase[0]='BINDING'
     receipt_root=ctl.root/'capacity-real-ai'
     proof_root=ctl.root/'capacity-client-proof'
     for path in (receipt_root,proof_root):
@@ -146,6 +155,7 @@ def run_demo(ctl):
         finally:
             docker(['rm','-f',cid])
     connected=[]
+    phase[0]='ATTACH'
     try:
         for role,ident in model_ids.items():
             docker(['network','connect','--alias','v3-capacity-ai-'+role,backend,ident])
@@ -154,11 +164,22 @@ def run_demo(ctl):
         require(net['Internal'] is True and set(net['Containers'])=={
             *[row['Id'] for row in rows.values() if backend in row['NetworkSettings']['Networks']],
             *model_ids.values()},'unexpected backend membership')
+        phase[0]='PUBLISH'
         report=run_owned('capacity-target',['--network-alias','capacity-target'],['publish'])
         write_private(proof_root/'capacity-real-ai.json',report)
     finally:
+        # Attempt every owned detachment even when an earlier detach fails.
+        # Never retry the action or disconnect unrelated containers.
+        failed=False
         for ident in reversed(connected):
-            docker(['network','disconnect',backend,ident])
+            try:
+                docker(['network','disconnect',backend,ident])
+            except (OSError,ValueError,subprocess.SubprocessError):
+                failed=True
+        if failed:
+            phase[0]='DETACH'
+            raise ValueError('owned network cleanup failed')
+    phase[0]='VERIFY'
     ctl._capacity_network(ctl._capacity_inventory('running'))
     require(report['source_sha']==sha and report['result']=='PASS_CONDITIONAL_CAMPAIGN'
             and report['production_authorized'] is False
@@ -176,6 +197,7 @@ def run_demo(ctl):
             'unexpected action receipts')
     # The target and model network attachments are gone. Restart the entire
     # installed product, rather than only reopening the GAMMA process.
+    phase[0]='RESTART'
     ctl.stop()
     stopped=ctl._capacity_inventory('exited')
     ctl._capacity_network(stopped)
@@ -183,12 +205,14 @@ def run_demo(ctl):
     reopened=ctl.capacity_reopen()
     require(reopened['result']=='PASS' and reopened['containers_preserved']==9
             and reopened['services_healthy']==9 and reopened['actions_submitted']==0,'post-action restart mismatch')
+    phase[0]='READBACK'
     reread=run_owned('capacity-client-readback',
         ['-v',str(proof_root/'capacity-real-ai.json')+':/proof/capacity-real-ai.json:ro'],['readback'])
     write_private(proof_root/'capacity-real-ai-readback.json',reread)
     require(reread['result']=='PASS' and reread['recovered']==reread['learned']==3
             and reread['prior_reviews_preserved']==len(prior) and reread['inference_performed'] is False
             and reread['workflow_submissions']==0,'readback mismatch')
+    phase[0]='FINAL'
     after=ctl._capacity_inventory('running');ctl._capacity_network(after)
     require(ctl._capacity_binding(after)==before,'installed runtime identity changed')
     require(status_models(ctl)==managed,'managed models changed')
