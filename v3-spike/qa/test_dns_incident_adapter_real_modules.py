@@ -245,5 +245,140 @@ class RealDNSContract(unittest.TestCase):
         self.assertEqual((self.core, self.ctx), original)
 
 
+    def test_coexisting_dns_cpu_storage_sql_owned_measurements(self):
+        """Actual UDP/process/quota/pool probes; only Core/Graph reader doubles.
+
+        Controller restorations below are test stimulus, never Policy or Worker.
+        The advisory UNKNOWN envelope is a test fixture, not an LLM invocation.
+        """
+        from contextlib import ExitStack
+        import time
+        import uuid
+        from lab_dns_fixture import DNSFixture
+        from lab_capacity_fixtures import CapacityFixture, SPECS
+        from dns_component_verify import verify_dns
+        from incident_adapter_contract import (
+            SCHEMA, ADVICE_CLASSIFICATION, LAB_CLASSIFICATION, ContractError,
+            validate_observation, validate_advice, candidate_for_policy, _digest,
+        )
+
+        def timestamp():
+            return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        def run_id():
+            return "RUN-" + uuid.uuid4().hex[:16].upper()
+
+        resources = {
+            "CPU_SATURATION": "NODE-CI-ENT-LINUX-PAR",
+            "DISK_CAPACITY": "NODE-CI-ENT-STORAGE-PAR",
+            "DB_CONNECTION_SATURATION": "NODE-CI-ENT-DB-PAY",
+        }
+        expected_fault = {
+            "CPU_SATURATION": {"load_process_active": True},
+            "DISK_CAPACITY": {"used_bytes": 61440, "free_bytes": 4096, "quota_bytes": 65536},
+            "DB_CONNECTION_SATURATION": {"active_connections": 3, "query_ok": False},
+        }
+        with ExitStack() as stack:
+            dns = stack.enter_context(DNSFixture())
+            capacities = {kind: stack.enter_context(CapacityFixture(kind, orchestrated=True))
+                          for kind in SPECS}
+            targets = [dns.target_id] + [t.target_id for t in capacities.values()]
+            self.assertEqual(len(set(targets)), 4)
+            dns_before = dns.probe()
+            baseline = {kind: target.probe() for kind, target in capacities.items()}
+            at_before = timestamp()
+            self.assertEqual(dns_before["successes"], 5)
+            self.assertEqual(baseline["CPU_SATURATION"], {"load_process_active": False})
+            self.assertEqual(baseline["DISK_CAPACITY"], {"used_bytes": 0, "free_bytes": 65536, "quota_bytes": 65536})
+            self.assertEqual(baseline["DB_CONNECTION_SATURATION"], {"active_connections": 0, "query_ok": True})
+            # The DNS diagnostic's existing contract uses second-precision UTC.
+            time.sleep(1.05)
+            dns.inject()
+            for kind in ("DISK_CAPACITY", "DB_CONNECTION_SATURATION", "CPU_SATURATION"):
+                capacities[kind].inject()
+            dns_fault = dns.probe()
+            faults = {kind: target.probe() for kind, target in capacities.items()}
+            at_fault = timestamp()
+            self.assertLess(at_before, at_fault)
+            self.assertEqual(faults, expected_fault)
+            self.assertEqual([x["status"] for x in dns_fault["samples"]], ["SERVFAIL"] * 5)
+
+            # Use existing DNS diagnostic and adapter with actual measured windows.
+            core, ctx = canonical_context()
+            rid = run_id()
+            core["run"]["run_id"] = ctx["run_id"] = rid
+            core["run"]["incident_id"] = "INC-CI-INGEST-" + uuid.uuid4().hex
+            for row, phase, at, window in zip(ctx["verified_signals"],
+                    ("baseline", "incident"), (at_before, at_fault), (dns_before, dns_fault)):
+                sig = row["signal"]
+                sig["event_id"] = "dns-" + dns.target_id + "-" + phase
+                sig["enterprise"]["occurred_at"] = at
+                sig["enterprise"]["dns_measurement"] = validate_dns({
+                    "classification": "MEASURED_LOOPBACK_DNS_COMPONENT",
+                    "method": "UDP_FIXED_A_PROBE_5", "phase": phase,
+                    "target": dns.target_id, "window": window,
+                })
+                row["payload_hash"] = digest(sig)
+            ctx["evidence"] = [{k: row[k] for k in ("evidence_id", "payload_hash")}
+                               for row in ctx["verified_signals"]]
+            def read(ident):
+                if ident != rid: raise ValueError("foreign DNS run")
+                return copy.deepcopy((core, ctx))
+            now = datetime.now(timezone.utc)
+            dns_obs, diag, _ = observe(read, LabGraph(), run_id=rid, tenant_id=TENANT, now=now)
+            self.assertEqual(diag["state"], "CANDIDATE_ONLY")
+            self.assertIs(diag["llm_inference_performed"], False)
+            dns_advice, dns_handoff = advise(dns_obs, diag, model_review(diag, "UNKNOWN"))
+            observations = [(dns_obs, dns_advice, dns_handoff)]
+
+            for kind, target in capacities.items():
+                scope = {"tenant_id": TENANT, "asset_id": resources[kind], "run_id": run_id()}
+                raw = {"schema": SCHEMA, "classification": LAB_CLASSIFICATION,
+                       **scope, "incident_id": "INC-CI-INGEST-" + uuid.uuid4().hex,
+                       "incident_type": kind, "mode": "DEMO",
+                       "window_start": at_before, "window_end": at_fault,
+                       "evidence": [{**scope, "ref_id": "EV-" + uuid.uuid4().hex,
+                                     "sha256": _digest({"target": target.target_id, "probe": probe, "at": at}),
+                                     "observed_at": at}
+                                    for probe, at in ((baseline[kind], at_before), (faults[kind], at_fault))],
+                       "production_authorized": False, "action_authorized": False, "operational_decision": "DENY"}
+                obs = validate_observation({**raw, "observation_sha256": _digest(raw)}, **scope, now=now)
+                data = {"schema": SCHEMA, "classification": ADVICE_CLASSIFICATION,
+                        "observation_sha256": obs.observation_sha256, "state": "DIAGNOSIS_ONLY",
+                        "hypothesis": "Measured LAB fixture degradation", "resolution_candidate": None,
+                        "evidence_refs": sorted(e.ref_id for e in obs.evidence),
+                        "production_authorized": False, "action_authorized": False, "operational_decision": "DENY"}
+                advice = validate_advice({**data, "advice_sha256": _digest(data)}, obs)
+                observations.append((obs, advice, candidate_for_policy(obs, advice)))
+
+            self.assertEqual(len({o.run_id for o, _, _ in observations}), 4)
+            for i, (obs, _, handoff) in enumerate(observations):
+                self.assertIs(handoff["action_authorized"], False)
+                self.assertIs(handoff["production_authorized"], False)
+                self.assertIsNone(handoff["worker_submission"])
+                self.assertIsNone(handoff["resolution_candidate"])
+                for j, (_, advice, _) in enumerate(observations):
+                    if i != j:
+                        with self.assertRaises(ContractError):
+                            candidate_for_policy(obs, advice)
+            # All four faults are still present before any local test restoration.
+            self.assertEqual({k: t.probe() for k, t in capacities.items()}, expected_fault)
+            self.assertEqual(dns.probe()["successes"], 0)
+            self.assertTrue(all(t.attempts == 0 for t in capacities.values()))
+            # Local controller only, no Policy/Temporal/Worker or real model.
+            for kind in ("CPU_SATURATION", "DISK_CAPACITY", "DB_CONNECTION_SATURATION"):
+                t = capacities[kind]
+                t.restore(target_id=t.target_id, action=t.action)
+            dns.restore()
+            after = {kind: target.probe() for kind, target in capacities.items()}
+            self.assertEqual(after, baseline)
+            self.assertTrue(all(t.attempts == 1 for t in capacities.values()))
+            verdict = verify_dns(dns_fault, dns.probe(), original_run=rid,
+                                 comparison_run=run_id(), target_id=dns.target_id)
+            self.assertEqual(verdict["status"], "RECOVERED")
+            self.assertIs(verdict["provenance_attested"], False)
+            print("MIXED_COMPONENT_PROBES DNS CPU DISK SQL PASS; 12 cross-run substitutions refused; controller only; no AI or Worker", flush=True)
+
+
 if __name__ == "__main__":
     unittest.main()
