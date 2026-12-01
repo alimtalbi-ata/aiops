@@ -6,6 +6,9 @@ on:
       - v3-spike/po-ai-decision-readback-20261130
       - v3-spike/po-component-verify-20261130
       - v3-spike/po-learn-rag-reuse-20261130
+      - v3-spike/po-capacity-gamma-progress-20261201
+      - v3-spike/po-semantic-audit-20261201
+      - v3-spike/po-next-convergence-20261201
   pull_request:
     branches: [v3-spike/central-integration]
     paths:
@@ -28,6 +31,12 @@ on:
       - 'v3-spike/vertical/recovery_verify.py'
       - 'v3-spike/vertical/incident_resolution_plan.py'
       - 'v3-spike/vertical/autonomous_resolution_memory.py'
+      - 'v3-spike/vertical/autonomous_dispatch.py'
+      - 'v3-spike/vertical/test_autonomous_dispatch.py'
+      - 'v3-spike/vertical/test_rag_model_advisory.py'
+      - 'v3-spike/qa/audit_capacity_semantics.py'
+      - 'v3-spike/qa/audit_learn_recurrence.py'
+      - 'v3-spike/qa/test_audit_learn_recurrence.py'
       - 'v3-spike/vertical/learned_rag_references.py'
       - 'v3-spike/vertical/test_learned_rag_references.py'
       - 'v3-spike/vertical/rag_model_advisory.py'
@@ -73,8 +82,8 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python -m pip install --disable-pip-version-check temporalio==1.17.0
-          PYTHONPATH=app:v3-spike/vertical python -m unittest worker.test_v3_autonomous_contract policy.test_capacity_admission worker.test_v3_capacity_activity policy.test_capacity_authority test_capacity_target_owner test_capacity_resolution_plan test_autonomous_resolution_memory -v
-          python -m unittest test_learned_rag_references test_rag_model_advisory -v
+          PYTHONPATH=app:v3-spike/vertical python -m unittest worker.test_v3_autonomous_contract policy.test_capacity_admission worker.test_v3_capacity_activity policy.test_capacity_authority test_capacity_target_owner test_capacity_resolution_plan test_autonomous_resolution_memory test_autonomous_dispatch -v
+          python -m unittest test_learned_rag_references test_rag_model_advisory test_audit_learn_recurrence -v
           python -m unittest discover -s v3-spike/vertical -p test_gamma_ai_telemetry.py -v
           python -m unittest discover -s v3-spike/qa -p test_multidomain_capacity_campaign.py -v 2>&1 | tee "$RUNNER_TEMP/capacity-tests.log"
           python v3-spike/qa/multidomain_capacity_campaign.py > "$RUNNER_TEMP/capacity-campaign.json"
@@ -327,6 +336,15 @@ jobs:
               if c["status"]=="ESCALATED":assert c["worker_submissions"]==c["action_attempts"]==0 and "learn" not in c
               else:assert c["worker_submissions"]==c["action_attempts"]==c["temporal"]["attempt"]==1 and c["verification"]["status"]=="RECOVERED"
           PY
+      - name: Audit raw semantic judgement and learned-reference reuse separately
+        run: |
+          set -euo pipefail
+          python - "$RUNNER_TEMP/capacity-real-ai.json" > "$RUNNER_TEMP/capacity-semantic.json" <<'PY'
+          import json,os,sys
+          from audit_capacity_semantics import audit
+          print(json.dumps(audit(json.load(open(sys.argv[1])),os.environ["GITHUB_SHA"]),sort_keys=True))
+          PY
+          python v3-spike/qa/audit_learn_recurrence.py "$RUNNER_TEMP/capacity-real-ai.json" --source-sha "$GITHUB_SHA" > "$RUNNER_TEMP/capacity-learn-recurrence.json"
       - name: Stop models and restart existing complete product orchestration stack
         run: |
           set -euo pipefail
@@ -399,6 +417,8 @@ jobs:
             ${{ runner.temp }}/capacity-ai.json
             ${{ runner.temp }}/capacity-real-ai.json
             ${{ runner.temp }}/capacity-real-ai-readback.json
+            ${{ runner.temp }}/capacity-semantic.json
+            ${{ runner.temp }}/capacity-learn-recurrence.json
             ${{ runner.temp }}/capacity-restart-before.txt
             ${{ runner.temp }}/capacity-restart-after.txt
             ${{ runner.temp }}/capacity-learn-browser.json

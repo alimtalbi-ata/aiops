@@ -7,7 +7,7 @@ from unittest.mock import Mock
 from enterprise_context import DOCUMENTS,digest
 from enterprise_hybrid import retrieve
 from historical_rag_context import build
-from rag_model_advisory import prepare,review_with_rag,wire_projection,translate
+from rag_model_advisory import prepare,review_with_rag,wire_projection,translate,schema
 from test_historical_analyst_critic import HistoricalAnalystCriticTest
 
 @contextmanager
@@ -61,8 +61,11 @@ class RagModelTest(unittest.TestCase):
         self.assertEqual(out["analyst"]["evidence_ids"],["E1","E2"])
         wire,maps,reverse=wire_projection(prepare(self.history,self.clock))
         self.assertEqual(ar[0],wire)
-        self.assertEqual(cr[0]["analyst_selection"],translate(out["analyst"],maps))
-        self.assertEqual(translate(cr[0]["analyst_selection"],reverse),out["analyst"])
+        expected=translate(out["analyst"],maps)
+        self.assertEqual(cr[0]["analyst_selection"],{k:v for k,v in expected.items() if k!="verdict"})
+        self.assertNotIn("verdict",cr[0]["analyst_selection"])
+        self.assertIn("Judge chronology independently",cr[0]["review_task"])
+        self.assertEqual(translate({**cr[0]["analyst_selection"],"verdict":expected["verdict"]},reverse),out["analyst"])
         self.assertNotIn("REF-",json.dumps(ar[0]))
         self.assertNotIn("sha256",json.dumps(ar[0]))
         refs=ar[0]["candidates"][0]["reference_context"]
@@ -89,6 +92,20 @@ class RagModelTest(unittest.TestCase):
         self.assertEqual(out["critic"]["reference_ids"],[])
         self.assertEqual(set(out["reference_reviews"]["ANALYST"].values()),{"NOT_APPLICABLE"})
         self.assertEqual(set(out["reference_reviews"]["CRITIC"].values()),{"UNCERTAIN"})
+    def test_reverse_and_overlap_preserve_raw_wrong_judgement_and_guard(self):
+        for history in (HistoricalAnalystCriticTest().history(dep_at="2026-01-01T09:00:02Z"),
+                        HistoricalAnalystCriticTest().history(dependent_at="2026-01-01T09:00:00Z")):
+            self.history=history
+            out,_,cr=self.run_review()
+            self.assertEqual(out["critic"]["verdict"],"AGREE_CANDIDATE")
+            self.assertEqual(out["state"],"DISPUTED")
+            self.assertFalse(out["production_authorized"])
+            allowed=schema(cr[0]["candidates"],"CRITIC")["anyOf"][0]["properties"]["verdict"]["enum"]
+            self.assertEqual(set(allowed),{"AGREE_CANDIDATE","CHALLENGE_CANDIDATE"})
+            out,_,_=self.run_review(cm=lambda o:o.update(verdict="CHALLENGE_CANDIDATE"))
+            self.assertEqual(out["critic"]["verdict"],"CHALLENGE_CANDIDATE")
+            self.assertEqual(out["state"],"DISPUTED")
+
     def test_critic_rejects_foreign_reference(self):
         out,_,_=self.run_review(cm=lambda o:o.update(reference_reviews={"invented":"APPLICABLE_CHECK"}))
         self.assertEqual(out["state"],"UNKNOWN")
