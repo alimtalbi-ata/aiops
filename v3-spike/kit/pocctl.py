@@ -161,6 +161,8 @@ class Lifecycle:
         """Read back prepared role identities and validate the graph, never activate."""
         from capacity_profile_contract import ROLES, validate
         require(self.orchestration, 'capacity-status requires --orchestration')
+        require(not (self.root/'capacity-activation.pending').exists() and not (self.root/'capacity-activation.pending').is_symlink(),
+                'activation already attempted; staging status unavailable')
         self.installed()
         marker=self.root/'capacity.env'
         store=self.root/'policy-capacity'
@@ -184,6 +186,86 @@ class Lifecycle:
                 'services_started':False,'runtime_qualified':False,'actions_submitted':0,
                 'production_authorized':False,'roles_prepared':len(roles),'stopped_services':count,
                 'credentials_reused':True}
+
+    def _capacity_inventory(self, state):
+        ids=self.compose(['ps','--all','--quiet'],all_profiles=True,
+                         capture_output=True,text=True,timeout=20).stdout.split()
+        require(len(ids)==len(BASE+ORCHESTRATION) and len(set(ids))==len(ids),'unexpected service inventory')
+        rows={}
+        for cid in ids:
+            require(re.fullmatch(r'[a-f0-9]{12,64}',cid),'invalid container id')
+            raw=self.command(['docker','inspect','--type','container','--format','{{json .}}',cid],
+                capture_output=True,text=True,timeout=20).stdout
+            v=json.loads(raw);labels=v['Config']['Labels'];name=labels['com.docker.compose.service']
+            require(labels['com.docker.compose.project']==self.project and name in BASE+ORCHESTRATION
+                and name not in rows and v['State']['Status']==state,'foreign or unexpected service state')
+            require(re.fullmatch(r'sha256:[a-f0-9]{64}',v['Image']) and v['Id'].startswith(cid),'invalid image identity')
+            rows[name]=v
+        require(set(rows)==set(BASE+ORCHESTRATION),'missing service')
+        return rows
+
+    def _capacity_network(self, rows):
+        # The idle client profile has no owner, models or foreign containers.
+        allowed={v['Id'] for v in rows.values()}
+        for name in ('backend','edge'):
+            data=json.loads(self.command(['docker','network','inspect',self.project+'_'+name],
+                capture_output=True,text=True,timeout=20).stdout)
+            require(isinstance(data,list) and len(data)==1,'network identity')
+            net=data[0]
+            require(net['Name']==self.project+'_'+name and net['Labels']['com.docker.compose.project']==self.project
+                    and net['Internal'] is (name=='backend') and set(net.get('Containers') or {})<=allowed,
+                    'foreign or unsafe capacity network')
+
+    def capacity_start(self):
+        """One first activation of a prepared idle LAB, without a target owner."""
+        from capacity_profile_contract import ROLES,validate
+        marker=self.root/'capacity-activation.pending'
+        require(not marker.exists() and not marker.is_symlink(),'activation already attempted; inspect and stop')
+        self.capacity_status()
+        before=self._capacity_inventory('exited')
+        self._capacity_network(before)
+        # Ensure tags still resolve to exactly the installed local images.
+        for row in before.values():
+            current=self.command(['docker','image','inspect','--format','{{.Id}}',row['Config']['Image']],
+                capture_output=True,text=True,timeout=20).stdout.strip()
+            require(current==row['Image'],'installed image identity changed')
+        roles=dict(line.split('=',1) for line in (self.root/'capacity.env').read_text().splitlines())
+        env={k:v for k,v in self.env.items() if not k.startswith('V3_CAPACITY_')}
+        env.update(roles)
+        cmd=self.base+['-f',str(HERE/'compose.capacity-lab.yml'),'--profile','orchestration']
+        result=self.run(cmd+['config','--format','json'],env=env,cwd=HERE,check=True,capture_output=True,text=True,timeout=30)
+        require(len(result.stdout)<=1024*1024,'oversize normalized graph')
+        validate(json.loads(result.stdout),self.root)
+        # Once mutation is attempted never retry automatically. A failed
+        # activation keeps the marker and requires operator inspection/stop.
+        fd=os.open(marker,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+        with os.fdopen(fd,'w') as f:
+            f.write('SOURCE_IDLE_ACTIVATION_ATTEMPTED\n');f.flush();os.fsync(f.fileno())
+        self.run(cmd+['up','-d','--no-build','--pull','never','--wait','--wait-timeout','300'],
+            env=env,cwd=HERE,check=True,capture_output=True,text=True,timeout=360)
+        after=self._capacity_inventory('running')
+        self._capacity_network(after)
+        for name,row in after.items():
+            require(row['Image']==before[name]['Image'],'activated image identity changed')
+            require(name in ('policy','worker') or row['Id']==before[name]['Id'],'unrelated service recreated')
+        # Inspect actual configured roles without publishing credentials.
+        for name in ('policy','worker'):
+            actual=dict(item.split('=',1) for item in after[name]['Config']['Env'])
+            expected={k:v for k,v in roles.items() if
+                (name=='policy' and not k.endswith('_ACTIVITY_TOKEN')) or
+                (name=='worker' and (k.endswith('_ACTIVITY_TOKEN') or k.endswith('_READBACK_TOKEN')))}
+            require(actual.get('AIOPS_LAB_AUTONOMY_PROFILE')=='CAPACITY_DISPOSABLE_LAB_V1'
+                    and {k:v for k,v in actual.items() if k.startswith('V3_CAPACITY_')}==expected,
+                    'activated role configuration mismatch')
+        worker=after['worker']
+        require(not worker['HostConfig'].get('PortBindings') and
+                set(worker['NetworkSettings']['Networks'])=={self.project+'_backend'},'worker exposed')
+        health=self.health()
+        require(health['result']=='PASS','service health failed')
+        return {'result':'PASS','classification':'SOURCE_CAPACITY_IDLE_ACTIVATED','services_started':True,
+            'services_healthy':len(health['services']),'existing_images_preserved':True,
+            'unrelated_containers_preserved':7,'target_owner_attached':False,'actions_submitted':0,
+            'runtime_qualified':False,'production_authorized':False}
 
     def capacity_prepare(self):
         """Prepare a private capability profile on an explicitly stopped source LAB.
@@ -265,14 +347,14 @@ class Lifecycle:
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('install', 'start', 'stop', 'health', 'backup', 'restore-check', 'provision', 'gamma', 'capacity-check', 'capacity-prepare', 'capacity-status'))
+    parser.add_argument('action', choices=('install', 'start', 'stop', 'health', 'backup', 'restore-check', 'provision', 'gamma', 'capacity-check', 'capacity-prepare', 'capacity-status', 'capacity-start'))
     parser.add_argument('--root', default=os.environ.get('V3_ROOT', '/srv/aiops-v3'))
     parser.add_argument('--orchestration', action='store_true')
     parser.add_argument('--port', type=int)
     parser.add_argument('--archive', help='trusted backup basename under V3_ROOT/backup')
     parser.add_argument('--sha256', help='expected digest from the backup receipt')
     args = parser.parse_args(argv)
-    if args.action in ('capacity-check','capacity-prepare','capacity-status') and (not args.orchestration or args.port is not None):
+    if args.action in ('capacity-check','capacity-prepare','capacity-status','capacity-start') and (not args.orchestration or args.port is not None):
         parser.error('capacity commands require --orchestration and no --port')
     if args.action == 'restore-check':
         if (not args.archive or not re.fullmatch(r'poc-pg-[0-9]{8}T[0-9]{12}Z\.dump', args.archive)
@@ -295,6 +377,8 @@ def main(argv=None):
                 report = ctl.capacity_prepare()
             elif args.action == 'capacity-status':
                 report = ctl.capacity_status()
+            elif args.action == 'capacity-start':
+                report = ctl.capacity_start()
             else:
                 report = getattr(ctl, args.action)()
             if report is not None:

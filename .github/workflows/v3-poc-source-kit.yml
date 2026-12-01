@@ -1175,12 +1175,19 @@ jobs:
           set -euo pipefail
           python3 v3-spike/kit/poc_capacity_prepare_smoke.py > "$RUNNER_TEMP/capacity-preparation-proof.json"
           cat "$RUNNER_TEMP/capacity-preparation-proof.json"
+      - name: Activate prepared idle capacity profile and stop without action
+        run: |
+          set -euo pipefail
+          python3 v3-spike/kit/poc_capacity_start_smoke.py > "$RUNNER_TEMP/capacity-start-proof.json"
+          cat "$RUNNER_TEMP/capacity-start-proof.json"
       - name: Preserve redacted preparation receipt
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: capacity-preparation-proof
-          path: ${{ runner.temp }}/capacity-preparation-proof.json
+          path: |
+            ${{ runner.temp }}/capacity-preparation-proof.json
+            ${{ runner.temp }}/capacity-start-proof.json
           if-no-files-found: warn
       - name: Remove only disposable source containers
         if: always()

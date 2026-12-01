@@ -6,6 +6,9 @@ export V3_ROOT="${V3_ROOT:-/srv/aiops-v3}"
 [[ "$(id -u)" != 0 ]] || { echo "Rootless user required" >&2; exit 1; }
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 python3 "$here/rootless_preflight.py" "$V3_ROOT" --source-daemon-only
+for marker in capacity.env policy-capacity capacity-activation.pending; do
+  [[ ! -e "$V3_ROOT/$marker" && ! -L "$V3_ROOT/$marker" ]] || { echo "Prepared capacity requires dedicated lifecycle" >&2; exit 1; }
+done
 mkdir -p "$V3_ROOT"
 [[ "$(realpath "$V3_ROOT")" = "$V3_ROOT" && -O "$V3_ROOT" ]] || exit 1
 [[ ! -L "$V3_ROOT/data" && ! -L "$V3_ROOT/data/postgres" ]] || exit 1

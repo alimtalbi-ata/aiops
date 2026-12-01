@@ -211,6 +211,18 @@ class LifecycleTests(unittest.TestCase):
         self.assertFalse((self.root/'capacity.env').exists())
         self.assertFalse((self.root/'policy-capacity').exists())
 
+    def test_capacity_start_cli_dispatch_and_replay_guard(self):
+        with patch('pocctl.Lifecycle',autospec=True) as lifecycle, redirect_stdout(io.StringIO()) as out:
+            lifecycle.return_value.capacity_start.return_value={'result':'PASS','actions_submitted':0}
+            self.assertEqual(main(['capacity-start','--orchestration','--root',str(self.root)]),0)
+            lifecycle.return_value.capacity_start.assert_called_once_with()
+            self.assertEqual(json.loads(out.getvalue())['actions_submitted'],0)
+        self.seed();self.ctl.orchestration=True
+        (self.root/'capacity-activation.pending').touch()
+        with self.assertRaises(ValueError):self.ctl.capacity_start()
+        with self.assertRaises(ValueError):self.ctl.capacity_status()
+        self.assertEqual(self.calls,[])
+
     def test_capacity_cli_success_dispatches_to_capacity_check(self):
         receipt = {'result': 'PASS', 'runtime_qualified': False,
                    'services_started': False, 'actions_submitted': 0}
