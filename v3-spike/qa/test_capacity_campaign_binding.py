@@ -18,6 +18,19 @@ class BindingTests(unittest.TestCase):
             self.assertEqual(main('publish','fixture.json'),{'result':'fixture'})
             run.assert_called_once_with('publish','fixture.json',clock_root=Path('/tmp/aiops-v3-ci'),
                 source_sha='a'*40,token='b'*64,orchestrated=False,real_ai=False,transport=None)
+    def test_ci_real_model_publish_passes_batch_transport_but_readback_does_not(self):
+        import sys
+        from types import SimpleNamespace
+        env={'GITHUB_ACTIONS':'true','RUNNER_ENVIRONMENT':'github-hosted','V3_ROOT':'/tmp/aiops-v3-ci',
+             'GITHUB_SHA':'a'*40,'V3_LAB_TOKEN':'b'*64}
+        fn=lambda:None
+        module=SimpleNamespace(run_action=fn,policy_readback=fn,prove_policy_denial=fn,run_actions=fn)
+        with patch.dict('os.environ',env,clear=True),patch.dict(sys.modules,{'capacity_temporal_ci':module}),patch('multidomain_capacity_action_verify._campaign') as run:
+            main('publish',None,orchestrated=True,real_ai=True)
+            self.assertIs(run.call_args.kwargs['batch_action'],fn)
+            main('readback','proof.json',orchestrated=True,real_ai=True)
+            self.assertNotIn('batch_action',run.call_args.kwargs)
+
     def test_invalid_engine_inputs_refused_before_network(self):
         with tempfile.TemporaryDirectory() as tmp:
             valid=dict(clock_root=Path(tmp).resolve(),source_sha='a'*40,token='b'*64,

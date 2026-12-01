@@ -29,7 +29,7 @@ def main(mode,report_path,*,orchestrated=False,real_ai=False):
     if orchestrated:
         from capacity_temporal_ci import run_action,policy_readback,prove_policy_denial
         transport=(run_action,policy_readback,prove_policy_denial)
-        if not real_ai and mode=="publish":
+        if mode=="publish":
             from capacity_temporal_ci import run_actions
             extra["batch_action"]=run_actions
     return _campaign(mode,report_path,clock_root=Path(os.environ["V3_ROOT"]),
@@ -49,7 +49,7 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
             or not isinstance(source_sha,str) or not re.fullmatch(r"[a-f0-9]{40}",source_sha)
             or not isinstance(token,str) or not re.fullmatch(r"[a-f0-9]{64}",token)
             or (real_ai and not orchestrated)
-            or (batch_action is not None and (not callable(batch_action) or not orchestrated or real_ai or mode!="publish"))):
+            or (batch_action is not None and (not callable(batch_action) or not orchestrated or mode!="publish"))):
         raise ValueError("invalid bounded campaign binding")
     root=clock_root
     if orchestrated:
@@ -142,6 +142,20 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
     if real_ai:
         scenarios.extend((kind,True,False) for kind in CAPACITY_SCOPES)
         scenarios.extend((kind,False,True) for kind in CAPACITY_SCOPES)
+    def refresh_for(kind,target,rid,fault):
+        fresh=observation(target,"refresh")
+        fresh["r"]=rid
+        assert fresh["m"]==fault["m"] and fresh["at"]>fault["at"]
+        published=publish(kind,[fresh])
+        fr=published["core"]["run"]
+        ev=published["stored_evidence"]
+        assert len(ev)==1 and fr["run_id"]!=rid
+        refresh={"classification":"SYNTHETIC_LAB_CAPACITY_REFRESH","target_id":target.target_id,
+            "incident_type":kind,"resource":CAPACITY_SCOPES[kind][1],"original_run_id":rid,
+            "run_id":fr["run_id"],"incident_id":fr["incident_id"],"measured_at":fresh["at"],
+            "probe":fresh["m"],"evidence_id":ev[0]["evidence_id"],"payload_hash":ev[0]["payload_hash"],
+            "production_authorized":False,"operational_decision":"DENY"}
+        return refresh,ev
     def finalize(kind,target,rid,p,result,execution,refresh,a,review_result,detection,witness):
         sha=digest(result)
         after=observation(target,"after",sha)
@@ -163,14 +177,41 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
             entry["detection_witness"]=witness
             entry["learn"]=remember_recovery(ai,entry,root,load,read_policy)
         cases.append(entry)
-    pending=[]
+    pending=[];real_pending=[]
+    def execute_real_batch():
+        # All positive reviews complete before any fresh admission observation.
+        # Fail closed if a positive target was lost or a proposal is refused.
+        assert len(real_pending)==3 and not cases
+        ready=[]
+        for kind,target,rid,refs,fault,original,history,review_result,detection,witness in real_pending:
+            assert target.state=="FAULT" and target.attempts==0 and target.probe()==fault["m"]
+            refresh,ev=refresh_for(kind,target,rid,fault)
+            review=review_result["review_id"]
+            def loader(ident,review=review,history=history,original=original,refresh=refresh):
+                if ident!=review:raise ValueError("review identity changed")
+                return make_proposal(ai,review,history,load,original,refresh)
+            a=loader(review);p=a["plan"]
+            assert p["state"]=="PROPOSED" and p["max_attempts"]==1
+            assert index_references(load(rid)[1]["evidence"])==index_references(refs)
+            ready.append((kind,target,rid,a,p,refresh,ev,loader,review_result,detection,witness))
+        items=[(t,a,lambda rid=rid:load(rid)[0]["run"],loader)
+               for _,t,rid,a,_,_,_,loader,_,_,_ in ready]
+        outcomes=batch_action(items,root)
+        assert len(outcomes)==len(ready)
+        for (kind,target,rid,a,p,refresh,ev,_,review_result,detection,witness),(result,execution) in zip(ready,outcomes):
+            assert result["binding"]["plan_sha256"]==digest(p)
+            assert index_references(load(refresh["run_id"])[1]["evidence"])==index_references(ev)
+            finalize(kind,target,rid,p,result,execution,refresh,a,review_result,detection,witness)
+        cases.sort(key=lambda c:list(CAPACITY_SCOPES).index(c["incident_type"]))
     if batch_action is not None:
-        # Keep the short-lived CPU proxy last; all faults are live before dispatch.
-        scenarios.sort(key=lambda row:row[0]=="CPU_SATURATION")
+        # Keep CPU last only within positives, never reorder Learn dependencies.
+        scenarios.sort(key=lambda row:(row[2],row[1],row[0]=="CPU_SATURATION"))
     with ExitStack() as owners:
         for kind,negative,recurrence in scenarios:
+            if real_ai and batch_action is not None and (negative or recurrence) and real_pending and not cases:
+                execute_real_batch()
             fixture=CapacityFixture(kind,orchestrated=orchestrated,model_review=real_ai)
-            with (nullcontext(owners.enter_context(fixture)) if batch_action is not None else fixture) as target:
+            with (nullcontext(owners.enter_context(fixture)) if batch_action is not None and not (negative or recurrence) else fixture) as target:
                 prior_support=None
                 refresh=review_result=witness=None
                 if recurrence or negative:
@@ -245,6 +286,9 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
                         cases.append({"incident_type":kind,"original_run_id":rid,"status":"ESCALATED","detection":detection,"detection_witness":witness,
                             "reason":"FAULT_NO_LONGER_PRESENT","review":review_result,"worker_submissions":0,"action_attempts":target.attempts})
                         continue
+                    if batch_action is not None and not negative:
+                        real_pending.append((kind,target,rid,refs,fault,original,history,review_result,detection,witness))
+                        continue
                     a=None;p=None
                 else:
                     support=next(row for row in archive["incidents"] if row["incident_type"]!=kind)
@@ -265,18 +309,7 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
                 if orchestrated:
                     # A fresh probe is acquired from the same owner, independently
                     # published in a third Run, and bound without changing old refs.
-                    fresh=observation(target,"refresh")
-                    fresh["r"]=rid
-                    assert fresh["m"]==fault["m"] and fresh["at"]>fault["at"]
-                    published=publish(kind,[fresh])
-                    fr=published["core"]["run"]
-                    ev=published["stored_evidence"]
-                    assert len(ev)==1 and fr["run_id"]!=rid
-                    refresh={"classification":"SYNTHETIC_LAB_CAPACITY_REFRESH","target_id":target.target_id,
-                        "incident_type":kind,"resource":CAPACITY_SCOPES[kind][1],"original_run_id":rid,
-                        "run_id":fr["run_id"],"incident_id":fr["incident_id"],"measured_at":fresh["at"],
-                        "probe":fresh["m"],"evidence_id":ev[0]["evidence_id"],"payload_hash":ev[0]["payload_hash"],
-                        "production_authorized":False,"operational_decision":"DENY"}
+                    refresh,ev=refresh_for(kind,target,rid,fault)
                     loader=None
                     if real_ai:
                         loader=lambda _:make_proposal(ai,review,history,load,original,refresh)
@@ -291,7 +324,7 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
                             assert target.attempts==0 and target.probe()==fault["m"]
                             denied=prove_policy_denial(target,a,lambda:load(rid)[0]["run"],root,load_verified=loader)
                             missing=assert_no_workflow(rid)
-                            for run_id in (rid,prior_support,fr["run_id"]):
+                            for run_id in (rid,prior_support,refresh["run_id"]):
                                 assert catalog_for_run(ai["runtime"].ledger.clock,run_id)["cases"]==[]
                             negative_cases.append({"incident_type":kind,"original_run_id":rid,"status":"ESCALATED","detection":detection,"detection_witness":witness,
                                 "scenario":"REVERSE_OBSERVATION_ORDER","reason":p["reason"],"review":review_result,
@@ -306,19 +339,19 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
                     else:
                         a["fresh_observation"]=refresh;p["fresh_observation_sha256"]=digest(refresh);rehash(a)
                     assert index_references(load(rid)[1]["evidence"])==index_references(refs)
-                    if batch_action is not None:
+                    if batch_action is not None and not real_ai:
                         pending.append((kind,target,rid,a,p,refresh,ev))
                         continue
                     result,execution=run_action(target,a,lambda:load(rid)[0]["run"],root,load_verified=loader)
                     assert result["binding"]["plan_sha256"]==digest(p)
-                    assert index_references(load(fr["run_id"])[1]["evidence"])==index_references(ev)
+                    assert index_references(load(refresh["run_id"])[1]["evidence"])==index_references(ev)
                 else:
                     j=journal(lambda _:deepcopy(a))
                     grant=j.issue(review);args={**grant,"review_id":review,"plan_sha256":a["plan_sha256"]}
                     result=target.apply_consumed_admission(args=args,read_run=lambda:load(rid)[0]["run"],
                                 consume_verified=j.consume,context_sha256=p["target_context_sha256"])
                 finalize(kind,target,rid,p,result,execution,refresh,a,review_result,detection,witness)
-        if batch_action is not None:
+        if batch_action is not None and not real_ai:
             assert len(pending)==3 and all(t.state=="FAULT" and t.attempts==0 and t.probe()==a["observation"]["probe"]
                                            for _,t,_,a,_,_,_ in pending)
             items=[(t,a,lambda rid=rid:load(rid)[0]["run"],lambda _,a=a:deepcopy(a))
@@ -348,7 +381,9 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
                 "reuse_model_reviews":sum(len(v) for c in recurrences for v in c["review"]["learned_context"]["model_reviews"].values()),
                 "negative_cases":negative_cases,"negative_escalated":len(negative_cases),
                 "recovered":sum(c["status"]=="RECOVERED" for c in cases),"escalated":sum(c["status"]=="ESCALATED" for c in cases),
-                "worker":"TEMPORAL","learn":"RECOVERED_ONLY","learned":sum("learn" in c for c in cases),"production_authorized":False}
+                "worker":"TEMPORAL","learn":"RECOVERED_ONLY","learned":sum("learn" in c for c in cases),"production_authorized":False,
+                **({"dispatch_mode":"SHARED_OWNER_CONCURRENT_REAL_AI_PLANS","simultaneously_faulted_targets":len(real_pending),
+                    "model_reviews_concurrent":False,"temporal_history_overlap_attested":False} if batch_action is not None else {})}
     ids={c[k] for c in cases for k in ("original_run_id","comparison_run_id")}
     assert len(ids)==6
     if orchestrated:
