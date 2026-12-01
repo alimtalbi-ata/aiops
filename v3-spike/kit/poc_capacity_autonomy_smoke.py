@@ -67,6 +67,7 @@ def qualify_autonomy(ctl,advisory):
         browser=readback_views(report,clock,call,origin,proof_root/'browser')
         require(browser['result']=='PASS' and browser['source_sha']==sha
                 and browser['positive_views']==6 and browser['negative_views']==9
+                and len(browser['recurrence_views'])==3
                 and browser['inference_performed'] is False
                 and {v['run_id']:v['learned_reference_present'] for v in browser['views']}
                     =={v['run_id']:v['learned'] for v in visible},'client browser proof mismatch')
