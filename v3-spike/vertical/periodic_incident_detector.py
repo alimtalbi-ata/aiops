@@ -5,6 +5,7 @@ breaks consecutiveness. The detector never injects a fault or executes a fix.
 A service owner must provide a fresh isolated target incarnation per episode.
 """
 import math
+import json
 import re
 from copy import deepcopy
 from datetime import datetime
@@ -136,7 +137,7 @@ class CapacityDetector:
 
 def validate_capacity_detection(proof, baseline, fault):
     """Check the four-window receipt and bind its final windows to persisted Evidence."""
-    if type(proof) is not dict or proof.get('observation_count') != 4:
+    if type(proof) is not dict or type(proof.get('observation_count')) is not int or proof['observation_count'] != 4:
         raise ValueError('four-window campaign required')
     d = CapacityDetector(proof['incident_type'], proof['target_id'])
     windows = proof['baseline_windows'] + proof['fault_windows']
@@ -147,6 +148,10 @@ def validate_capacity_detection(proof, baseline, fault):
         result = d.observe(window)
         if i < 3 and result is not None:
             raise ValueError('early detection')
-    if result != proof or proof['baseline_windows'][-1] != baseline or proof['fault_windows'][-1] != fault:
+    def canonical(value):
+        return json.dumps(value, sort_keys=True, separators=(',', ':'), allow_nan=False)
+    if (canonical(result) != canonical(proof) or
+            canonical(proof['baseline_windows'][-1]) != canonical(baseline) or
+            canonical(proof['fault_windows'][-1]) != canonical(fault)):
         raise ValueError('detection differs from measured Evidence')
     return result

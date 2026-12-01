@@ -81,6 +81,7 @@ jobs:
           PYTHONPATH=v3-spike/vertical python -m unittest discover -s v3-spike/vertical -p 'test_dns_learn_candidate.py' -v
           PYTHONPATH=v3-spike/vertical python -m unittest discover -s v3-spike/vertical -p 'test_incident_portfolio.py' -v
           PYTHONPATH=v3-spike/vertical python -m unittest discover -s v3-spike/vertical -p 'test_lab_capacity_fixtures.py' -v
+          PYTHONPATH=v3-spike/vertical python -m unittest discover -s v3-spike/vertical -p 'test_capacity_detector.py' -v
           PYTHONPATH=v3-spike/vertical python -m unittest discover -s v3-spike/vertical -p 'test_storage_vendor_catalog.py' -v
           PYTHONPATH=v3-spike/vertical python -m unittest discover -s v3-spike/vertical -p 'test_storage_historical_twin.py' -v
           PYTHONPATH=v3-spike/vertical python -m unittest discover -s v3-spike/vertical -p 'test_lab_cpu_fixture.py' -v

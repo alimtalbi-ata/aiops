@@ -63,4 +63,25 @@ class CapacityDetectorTest(unittest.TestCase):
         with self.assertRaises(ValueError):validate_capacity_detection(bad,b,f)
         with self.assertRaises(ValueError):validate_capacity_detection(result,b,{**f,'at':b['at']})
 
+    def test_receipt_and_evidence_types_are_not_interchangeable(self):
+        from copy import deepcopy
+        for kind, (nominal, fault) in CapacityDetector.PROBES.items():
+            d=CapacityDetector(kind,'a'*32)
+            for i,phase,probe in ((0,'baseline',nominal),(1,'baseline',nominal),
+                                  (2,'fault',fault),(3,'fault',fault)):
+                proof=d.observe(self.sample(d,i,phase,probe))
+            b,f=proof['baseline_windows'][-1],proof['fault_windows'][-1]
+            self.assertEqual(validate_capacity_detection(proof,b,f),proof)
+            for field,value in (('observation_count',4.0),('action_authorized',0),
+                                ('production_authorized',0.0)):
+                with self.subTest(kind=kind,field=field),self.assertRaises(ValueError):
+                    validate_capacity_detection({**proof,field:value},b,f)
+            for original,which in ((b,'baseline'),(f,'fault')):
+                for field,value in original['m'].items():
+                    changed=deepcopy(original)
+                    changed['m'][field]=int(value) if type(value) is bool else float(value)
+                    with self.subTest(kind=kind,phase=which,field=field),self.assertRaises(ValueError):
+                        validate_capacity_detection(proof,changed if which=='baseline' else b,
+                                                    changed if which=='fault' else f)
+
 if __name__=='__main__':unittest.main()
