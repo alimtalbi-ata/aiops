@@ -8,6 +8,19 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'qa'))
 from capacity_client_runner import binding
 
 class DemoTests(unittest.TestCase):
+    def test_oci_binding_is_explicit_and_bom_bound(self):
+        marker={'classification':'OCI_CLIENT_DEMO_ATTEMPTED','source_sha':'a'*40,
+                'project':'v3-capacity-oci-idle-ci','worker_image_id':'sha256:'+'c'*64,
+                'runner_image_id':'sha256:'+'d'*64,'bom_sha256':'sha256:'+'e'*64}
+        env={'V3_ROOT':'/lab-state','V3_CLIENT_SOURCE_SHA':'a'*40,'V3_LAB_TOKEN':'b'*64,
+             'AIOPS_INTERNAL_TOKEN':'b'*64,'AIOPS_LAB_AUTONOMY_PROFILE':'CAPACITY_DISPOSABLE_LAB_V1',
+             'V3_CLIENT_BOM_SHA256':marker['bom_sha256']}
+        self.assertEqual(binding(env,marker,'a'*40,'publish'),Path('/lab-state'))
+        for changed in ({'V3_CLIENT_BOM_SHA256':'sha256:'+'f'*64},{'GITHUB_ACTIONS':'true'}):
+            with self.assertRaises(ValueError):binding({**env,**changed},marker,'a'*40,'publish')
+        for change in ({'project':'aiops-v3-poc-'+'a'*12},{'source_sha':'f'*40}):
+            with self.assertRaises(ValueError):binding(env,{**marker,**change},'a'*40,'readback')
+
     def test_client_binding_rejects_ci_flags_wrong_source_and_root(self):
         env={'V3_ROOT':'/lab-state','V3_CLIENT_SOURCE_SHA':'a'*40,'V3_LAB_TOKEN':'b'*64,
              'AIOPS_INTERNAL_TOKEN':'b'*64,'AIOPS_LAB_AUTONOMY_PROFILE':'CAPACITY_DISPOSABLE_LAB_V1'}

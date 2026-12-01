@@ -154,6 +154,9 @@ def main():
             'role_count':len(roles),'shared_gamma_store_readback':True,'ledger':first,
             'checkout_required':False,'product_build':False,'actions_submitted':0,
             'inference_performed':False,'autonomy_qualified':False,'production_authorized':False},sort_keys=True))
+        from capacity_oci_campaign import campaign
+        campaign(docker=docker,run=run,inventory=inventory,rows=after,bom=bom,source=source,
+            expected=expected,project=PROJECT,roles=roles,token=token,env=env,root=ROOT)
     finally:
         if started:run('down','--volumes','--remove-orphans',timeout=180)
 

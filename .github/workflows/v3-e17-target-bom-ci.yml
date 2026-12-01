@@ -35,6 +35,7 @@ on:
       - 'v3-spike/kit/release-lab/test_stage_e17_support_isolation.py'
       - 'v3-spike/kit/release-lab/capacity_oci_probe.py'
       - 'v3-spike/kit/release-lab/capacity_oci_idle.py'
+      - 'v3-spike/kit/release-lab/capacity_oci_campaign.py'
       - 'v3-spike/kit/capacity_profile_contract.py'
       - 'v3-spike/kit/test_capacity_profile_contract.py'
       - 'v3-spike/kit/compose.capacity-lab.yml'
@@ -430,7 +431,7 @@ jobs:
   cold-install:
     needs: target-bom
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 70
     env:
       V3_ROOT: /tmp/aiops-v3-rootless-ci
       COMPOSE_PROJECT_NAME: v3-e17-cold-install-ci
@@ -752,12 +753,13 @@ jobs:
           (root/"cold-no-checkout.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
           print(json.dumps(receipt,sort_keys=True))
           PY
-      - name: Activate pinned OCI capacity profile and prove shared GAMMA ledger across restart
+      - name: Activate pinned OCI capacity profile and run bounded real-model campaign
         run: |
           set -euo pipefail
           cd "$V3_ROOT/runtime-support"
           PYTHONDONTWRITEBYTECODE=1 python3 v3-spike/kit/release-lab/capacity_oci_idle.py > "$V3_ROOT/capacity-oci-idle.json"
           cat "$V3_ROOT/capacity-oci-idle.json"
+          cat "$V3_ROOT/capacity-oci-campaign.json"
       - name: Publish exact-source LAB release status without claiming product release
         run: |
           set -euo pipefail
@@ -813,6 +815,9 @@ jobs:
             /tmp/aiops-v3-rootless-ci/cold-content-pull.json
             /tmp/aiops-v3-rootless-ci/capacity-cold-probe.json
             /tmp/aiops-v3-rootless-ci/capacity-oci-idle.json
+            /tmp/aiops-v3-rootless-ci/capacity-oci-campaign.json
+            /tmp/aiops-v3-rootless-ci/capacity-oci-real-ai.json
+            /tmp/aiops-v3-rootless-ci/capacity-oci-real-ai-readback.json
             /tmp/aiops-v3-rootless-ci/e17-bom/image-bom.json
             /tmp/aiops-v3-rootless-ci/temporal-e17-product.json
             /tmp/aiops-v3-rootless-ci/temporal-e17-core-change.json

@@ -4,15 +4,20 @@ from functools import partial
 from pathlib import Path
 
 def binding(env,marker,source,mode):
+    oci = marker.get('classification') == 'OCI_CLIENT_DEMO_ATTEMPTED'
+    expected = {'classification','source_sha','worker_image_id','runner_image_id','project'}
+    if oci: expected.add('bom_sha256')
     if (not __debug__ or mode not in ('publish','readback')
             or any(k in env for k in ('GITHUB_ACTIONS','RUNNER_ENVIRONMENT','GITHUB_SHA'))
             or env.get('V3_ROOT')!='/lab-state'
             or not re.fullmatch(r'[a-f0-9]{40}',source)
             or env.get('V3_CLIENT_SOURCE_SHA')!=source
-            or set(marker)!={'classification','source_sha','worker_image_id','runner_image_id','project'}
-            or marker['classification']!='SOURCE_CLIENT_DEMO_ATTEMPTED'
+            or set(marker)!=expected
+            or marker['classification'] not in ('SOURCE_CLIENT_DEMO_ATTEMPTED','OCI_CLIENT_DEMO_ATTEMPTED')
+            or (oci and (marker['project']!='v3-capacity-oci-idle-ci' or not re.fullmatch(r'sha256:[a-f0-9]{64}',marker['bom_sha256'])
+                or env.get('V3_CLIENT_BOM_SHA256')!=marker['bom_sha256']))
+            or (not oci and ('V3_CLIENT_BOM_SHA256' in env or not re.fullmatch(r'aiops-v3-poc-[a-f0-9]{12}',marker['project'])))
             or marker['source_sha']!=source
-            or not re.fullmatch(r'aiops-v3-poc-[a-f0-9]{12}',marker['project'])
             or not all(re.fullmatch(r'sha256:[a-f0-9]{64}',marker[k]) for k in ('worker_image_id','runner_image_id'))
             or not re.fullmatch(r'[a-f0-9]{64}',env.get('V3_LAB_TOKEN',''))
             or env.get('AIOPS_INTERNAL_TOKEN')!=env.get('V3_LAB_TOKEN')
@@ -23,10 +28,13 @@ def binding(env,marker,source,mode):
 def _main(phase):
     if len(sys.argv)!=2 or not Path('/.dockerenv').is_file():raise ValueError('dedicated LAB container required')
     mode=sys.argv[1]
-    path=Path('/client-binding.json');info=path.lstat()
+    oci='V3_CLIENT_BOM_SHA256' in os.environ
+    path=Path('/lab-state/client-binding.json' if oci else '/client-binding.json');info=path.lstat()
     if not stat.S_ISREG(info.st_mode) or info.st_mode&0o077 or info.st_nlink!=1:raise ValueError('invalid binding file')
     source=Path('/lab/source-sha').read_text().strip()
     root=binding(os.environ,json.loads(path.read_text()),source,mode)
+    if oci and (os.getuid()!=1000 or info.st_uid!=1000 or path.resolve()!=path):raise ValueError('invalid OCI binding ownership')
+    proof=Path('/lab-state/capacity-oci-report.json' if oci else '/proof/capacity-real-ai.json')
     phase[0]='STORES'
     for name in ('capacity-real-ai','enterprise-e2'):
         sub=root/name
@@ -40,12 +48,12 @@ def _main(phase):
         deployment_roles(os.environ)
         PORTS.update({18114:('v3-capacity-ai-a',11434,{'GET':r'/api/(?:tags|version)','POST':r'/v1/chat/completions'}),
                       18115:('v3-capacity-ai-c',11434,{'GET':r'/api/(?:tags|version)','POST':r'/v1/chat/completions'})})
-        if Path('/proof/capacity-real-ai.json').exists():raise ValueError('unexpected prior proof')
+        if proof.exists() or proof.is_symlink():raise ValueError('unexpected prior proof')
         report_path=None
     else:
         if {k for k in ROLES if k in os.environ}!={'V3_CAPACITY_READBACK_TOKEN'}:raise ValueError('readback role scope')
         readback_token(os.environ)
-        report_path='/proof/capacity-real-ai.json'
+        report_path=str(proof)
     transport=tuple(partial(fn,env=os.environ) for fn in (run_action,policy_readback,prove_policy_denial))
     phase[0]='RELAYS'
     with relays():
