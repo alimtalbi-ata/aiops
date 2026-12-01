@@ -23,6 +23,7 @@ FILES = frozenset([
                         'runtime_payload.py', 'distribution_manifest.py', 'sbom_contract.py', 'e17_pg_restore.py', 'e17_temporal_restore.py', 'capacity_oci_probe.py', 'capacity_oci_idle.py', 'capacity_oci_campaign.py')),
     'v3-spike/vertical/tests/gamma_oci_e17_readback.py',
     'v3-spike/qa/audit_worker_history.py',
+    'v3-spike/vertical/periodic_incident_detector.py',
     'v3-spike/qa/capacity_learn_browser.py',
     'v3-spike/qa/capacity_oci_browser.py',
 ])

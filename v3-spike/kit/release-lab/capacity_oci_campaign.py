@@ -161,7 +161,7 @@ def campaign(*,docker,run,inventory,rows,bom,source,expected,project,roles,token
         and reread['ledger_counts']=={'ai_invocation_reviews':9,'ai_decision_handoffs':9,'measured_resolution_memory':3},
         'readback mismatch')
     (root/'capacity-oci-real-ai-readback.json').write_text(json.dumps(reread,sort_keys=True))
-    worker_proof=audit_worker_history(report,reread,source,strict=True)
+    worker_proof=audit_worker_history(report,reread,source,strict=True,strict_detection=True)
     require(worker_proof['strict_pass'] is True and worker_proof['worker_history_bound']==3,'unverified Worker histories')
     # Use the installed GAMMA HTTP service, never a second host GAMMA instance.
     import subprocess

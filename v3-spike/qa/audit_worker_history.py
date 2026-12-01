@@ -17,7 +17,51 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':'), allow_nan=False).encode()).hexdigest()
 
 
-def audit(report, readback, source_sha, *, strict=False):
+
+def audit_detection(report, readback, *, strict=False):
+    """Distinguish a four-window receipt from legacy two-window evidence.
+
+    The first windows are campaign observations, not independently persisted
+    Evidence. The final nominal/fault windows are bound at runtime readback.
+    """
+    rows = {r['run_id']: r for r in readback['cases']}
+    groups = (report['cases'], report['negative_cases'], report['recurrences'])
+    require(all(len(g) == 3 and {c['incident_type'] for c in g} == FAMILIES for g in groups),
+            'detection family coverage')
+    cases = [c for group in groups for c in group]
+    require(len({c['original_run_id'] for c in cases}) == len(rows) == len(readback['cases']) == 9
+            and set(rows) == {c['original_run_id'] for c in cases}, 'detection Run inventory')
+    present = [c for c in cases if 'detection' in c or 'detection_sha256' in rows[c['original_run_id']]]
+    if not present:
+        require(not strict, 'periodic detection required')
+        return {'verified_episodes': 0, 'legacy_episodes': 9, 'strict_pass': False,
+                'independent_first_windows': False}
+    require(len(present) == 9, 'mixed or missing detection')
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'vertical'))
+    from periodic_incident_detector import validate_capacity_detection
+    targets = set()
+    for c in cases:
+        rid = c['original_run_id']
+        rb = rows[rid]
+        proof = c['detection']
+        require(proof['incident_type'] == rb['incident_type'] == c['incident_type']
+                and rb['status'] == c['status']
+                and proof['target_id'] not in targets
+                and digest(proof) == rb['detection_sha256'], 'detection identity or digest')
+        targets.add(proof['target_id'])
+        baseline, fault = proof['baseline_windows'][-1], proof['fault_windows'][-1]
+        if c['status'] == 'RECOVERED':
+            measurements = c['verification']['measurements']
+            require(digest(baseline) == digest(measurements['baseline'])
+                    and digest(fault) == digest(measurements['fault']), 'detection/Verify mismatch')
+        validate_capacity_detection(proof, baseline, fault)
+    return {'verified_episodes': 9, 'legacy_episodes': 0, 'strict_pass': True,
+            'independent_first_windows': False}
+
+
+def audit(report, readback, source_sha, *, strict=False, strict_detection=False):
     require(re.fullmatch(r'[a-f0-9]{40}', source_sha) is not None, 'invalid source')
     require(all(x['source_sha'] == source_sha and x['production_authorized'] is False
                 for x in (report, readback)), 'source or authority')
@@ -70,7 +114,8 @@ def audit(report, readback, source_sha, *, strict=False):
     require(verified in (0, 3), 'mixed legacy and linked Worker evidence')
     if strict:
         require(verified == 3, 'linked Worker history required for every recovery')
-    return {'source_sha': source_sha, 'recovered': 3, 'worker_history_bound': verified,
+    detection = audit_detection(report, readback, strict=strict_detection)
+    return {'source_sha': source_sha, 'recovered': 3, 'worker_history_bound': verified, 'periodic_detection': detection,
             'legacy_measured_only': 3 - verified, 'strict_pass': verified == 3,
             'worker_identity_attested': False, 'causality_established': False,
             'runtime_independently_executed': False, 'production_authorized': False}
