@@ -1,5 +1,9 @@
 name: V3 source POC kit static
 on:
+  push:
+    branches:
+      - v3-spike/po-capacity-kit-20261201
+      - v3-spike/po-next-convergence-20261201
   pull_request:
     paths:
       - 'v3-spike/kit/**'
@@ -17,6 +21,7 @@ jobs:
       - run: python3 -m unittest discover -s v3-spike/kit -p test_gamma_relay_policy.py -v
       - run: python3 -m unittest discover -s v3-spike/kit -p test_rootless_preflight.py -v
       - run: python3 -m unittest discover -s v3-spike/kit -p test_pocctl.py -v
+      - run: python3 -m unittest discover -s v3-spike/kit -p test_poc_capacity_check_smoke.py -v
       - run: python3 -m unittest discover -s v3-spike/kit -p test_e17_application_probe.py -v
       - run: python3 -m unittest discover -s v3-spike/kit -p 'test_poc_restore*.py' -v
       - run: python3 -m py_compile app/worker/v3_boundary.py app/worker/v3_boundary_workflow.py v3-spike/kit/poc-temporal-boundary-smoke.py v3-spike/kit/poc-temporal-ui-smoke.py
@@ -426,6 +431,12 @@ jobs:
           if V3_ROOT="$rejected" bash v3-spike/kit/poc-start.sh; then exit 1; fi
           test ! -e "$rejected"
           python3 v3-spike/kit/pocctl.py install
+      - name: Prove installed capacity preflight does not mutate live source kit
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 v3-spike/kit/poc_capacity_check_smoke.py > "$V3_ROOT/capacity-preflight-proof.json"
+          cat "$V3_ROOT/capacity-preflight-proof.json"
       - name: Qualify executable POC lifecycle and PostgreSQL backup
         run: |
           set -euo pipefail
@@ -1109,6 +1120,7 @@ jobs:
             ${{ env.V3_ROOT }}/guarded-collector-report.json
             ${{ env.V3_ROOT }}/poc-lifecycle-backup.json
             ${{ env.V3_ROOT }}/poc-restore-proof.json
+            ${{ env.V3_ROOT }}/capacity-preflight-proof.json
             ${{ env.V3_ROOT }}/poc-restore-post-e17-proof.json
           if-no-files-found: warn
       - if: always()

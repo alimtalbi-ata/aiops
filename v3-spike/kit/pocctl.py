@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import stat
 import subprocess
 import sys
@@ -136,6 +137,34 @@ class Lifecycle:
         from e17_pg_restore import snapshot
         return verify_restore(self, archive, sha256, snapshot)
 
+    def capacity_check(self):
+        """Read-only prevalidation of the shared capacity overlay.
+
+        Generate transient isolated credentials for normalization only. Never
+        activate Policy, provision a store, change the existing installation,
+        or persist these sample credentials.
+        """
+        from capacity_profile_contract import ROLES, validate
+        require(self.orchestration, 'capacity-check requires --orchestration')
+        self.installed()
+        candidate = self.root / 'policy-capacity'
+        if candidate.exists() or candidate.is_symlink():
+            private(candidate, directory=True)
+        env = {k:v for k,v in self.env.items() if not k.startswith('V3_CAPACITY_')}
+        env.update({'V3_CAPACITY_'+role+'_TOKEN': secrets.token_hex(32) for role in ROLES})
+        cmd = self.base + ['-f', str(HERE / 'compose.capacity-lab.yml'),
+                           '--profile', 'orchestration', 'config', '--format', 'json']
+        # Never pass this graph or captured stderr to the caller: it contains
+        # the existing installation credentials and transient role tokens.
+        result = self.run(cmd, env=env, cwd=HERE, check=True, capture_output=True,
+                          text=True, timeout=30)
+        require(len(result.stdout) <= 1024*1024, 'oversize normalized graph')
+        graph = json.loads(result.stdout)
+        report = validate(graph, self.root)
+        return {**report, 'project': self.project, 'scope': 'SOURCE_PREFLIGHT_ONLY',
+                'credentials_persisted': False, 'services_started': False,
+                'actions_submitted': 0}
+
     def gamma(self, provision=False, port=None):
         self.installed()
         args = [sys.executable, str(HERE / 'poc-gamma.py')]
@@ -151,13 +180,15 @@ class Lifecycle:
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('install', 'start', 'stop', 'health', 'backup', 'restore-check', 'provision', 'gamma'))
+    parser.add_argument('action', choices=('install', 'start', 'stop', 'health', 'backup', 'restore-check', 'provision', 'gamma', 'capacity-check'))
     parser.add_argument('--root', default=os.environ.get('V3_ROOT', '/srv/aiops-v3'))
     parser.add_argument('--orchestration', action='store_true')
     parser.add_argument('--port', type=int)
     parser.add_argument('--archive', help='trusted backup basename under V3_ROOT/backup')
     parser.add_argument('--sha256', help='expected digest from the backup receipt')
     args = parser.parse_args(argv)
+    if args.action == 'capacity-check' and (not args.orchestration or args.port is not None):
+        parser.error('capacity-check requires --orchestration and no --port')
     if args.action == 'restore-check':
         if (not args.archive or not re.fullmatch(r'poc-pg-[0-9]{8}T[0-9]{12}Z\.dump', args.archive)
                 or not args.sha256 or not re.fullmatch(r'[a-f0-9]{64}', args.sha256)):
@@ -171,8 +202,12 @@ def main(argv=None):
         if args.action in ('provision', 'gamma'):
             ctl.gamma(provision=args.action == 'provision', port=args.port)
         else:
-            report = (ctl.restore_check(args.archive, args.sha256) if args.action == 'restore-check'
-                      else getattr(ctl, args.action)())
+            if args.action == 'restore-check':
+                report = ctl.restore_check(args.archive, args.sha256)
+            elif args.action == 'capacity-check':
+                report = ctl.capacity_check()
+            else:
+                report = getattr(ctl, args.action)()
             if report is not None:
                 print(json.dumps(report, sort_keys=True))
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:

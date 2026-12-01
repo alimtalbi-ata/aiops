@@ -9,6 +9,7 @@ on:
       - v3-spike/po-capacity-gamma-progress-20261201
       - v3-spike/po-semantic-audit-20261201
       - v3-spike/po-next-convergence-20261201
+      - v3-spike/po-capacity-kit-20261201
   pull_request:
     branches: [v3-spike/central-integration]
     paths:
@@ -18,6 +19,11 @@ on:
       - 'v3-spike/qa/multidomain_capacity_action_verify.py'
       - 'v3-spike/qa/capacity_temporal_ci.py'
       - 'v3-spike/kit/capacity-lab.Dockerfile'
+      - 'v3-spike/kit/compose.capacity-lab.yml'
+      - 'v3-spike/kit/capacity_profile_contract.py'
+      - 'v3-spike/kit/test_capacity_profile_contract.py'
+      - 'v3-spike/kit/pocctl.py'
+      - 'v3-spike/kit/test_pocctl.py'
       - 'v3-spike/qa/capacity_real_ai.py'
       - 'v3-spike/qa/capacity_real_ai_readback.py'
       - 'v3-spike/qa/capacity_learn_browser.py'
@@ -84,6 +90,9 @@ jobs:
           python -m pip install --disable-pip-version-check temporalio==1.17.0
           PYTHONPATH=app:v3-spike/vertical python -m unittest worker.test_v3_autonomous_contract policy.test_capacity_admission worker.test_v3_capacity_activity policy.test_capacity_authority test_capacity_target_owner test_capacity_resolution_plan test_autonomous_resolution_memory test_autonomous_dispatch -v
           python -m unittest test_learned_rag_references test_rag_model_advisory test_audit_learn_recurrence -v
+          python -m unittest discover -s v3-spike/kit -p test_capacity_profile_contract.py -v
+          python -m unittest discover -s v3-spike/kit -p test_pocctl.py -v
+          python -m unittest discover -s v3-spike/kit -p test_poc_capacity_check_smoke.py -v
           python -m unittest discover -s v3-spike/vertical -p test_gamma_ai_telemetry.py -v
           python -m unittest discover -s v3-spike/qa -p test_multidomain_capacity_campaign.py -v 2>&1 | tee "$RUNNER_TEMP/capacity-tests.log"
           python v3-spike/qa/multidomain_capacity_campaign.py > "$RUNNER_TEMP/capacity-campaign.json"
@@ -145,24 +154,10 @@ jobs:
           cat >> "$override" <<'YAML'
             policy:
               ports: !override ["127.0.0.1:18113:813"]
-              environment:
-                AIOPS_LAB_AUTONOMY_PROFILE: CAPACITY_DISPOSABLE_LAB_V1
-                V3_CAPACITY_ISSUER_TOKEN: ${V3_CAPACITY_ISSUER_TOKEN:?required}
-                V3_CAPACITY_CONSUMER_TOKEN: ${V3_CAPACITY_CONSUMER_TOKEN:?required}
-                V3_CAPACITY_CONTEXT_TOKEN: ${V3_CAPACITY_CONTEXT_TOKEN:?required}
-                V3_CAPACITY_READBACK_TOKEN: ${V3_CAPACITY_READBACK_TOKEN:?required}
-              volumes:
-                - ${V3_ROOT:?required}/policy-capacity:/var/lib/aiops-lab-policy
-            worker:
-              environment:
-                AIOPS_LAB_AUTONOMY_PROFILE: CAPACITY_DISPOSABLE_LAB_V1
-                AIOPS_V3_CAPACITY_TARGET: http://capacity-target:817
-                V3_CAPACITY_ACTIVITY_TOKEN: ${V3_CAPACITY_ACTIVITY_TOKEN:?required}
-                V3_CAPACITY_READBACK_TOKEN: ${V3_CAPACITY_READBACK_TOKEN:?required}
           YAML
           export CAPACITY_COMPOSE_OVERRIDE="$override"
           echo "CAPACITY_COMPOSE_OVERRIDE=$override" >> "$GITHUB_ENV"
-          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f "$override")
+          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.capacity-lab.yml -f "$override")
           (umask 077; "${compose[@]}" config --format json > "$RUNNER_TEMP/capacity-compose.json")
           python - "$RUNNER_TEMP/capacity-compose.json" <<'PY'
           import json,sys
@@ -171,6 +166,8 @@ jobs:
               ports=services[name]["ports"]
               assert len(ports)==1 and ports[0]["host_ip"]=="127.0.0.1" and int(ports[0]["published"])==external and ports[0]["target"]==internal
           PY
+          "${compose[@]}" --profile orchestration config --format json > "$RUNNER_TEMP/capacity-compose.json"
+          python v3-spike/kit/capacity_profile_contract.py "$RUNNER_TEMP/capacity-compose.json" "$V3_ROOT"
           rm -f "$RUNNER_TEMP/capacity-compose.json"
           "${compose[@]}" up --build --wait --wait-timeout 300
           "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed.sql
@@ -179,7 +176,7 @@ jobs:
           set -euo pipefail
           python v3-spike/qa/multidomain_capacity_persistence.py publish "$RUNNER_TEMP/capacity-campaign.json" "$(date -u +%FT%TZ)" > "$RUNNER_TEMP/capacity-persisted.json"
           PYTHONPATH=app:v3-spike/vertical:v3-spike/qa python v3-spike/qa/multidomain_capacity_action_verify.py publish "$RUNNER_TEMP/capacity-persisted.json" > "$RUNNER_TEMP/capacity-action-verify.json"
-          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f "$CAPACITY_COMPOSE_OVERRIDE")
+          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.capacity-lab.yml -f "$CAPACITY_COMPOSE_OVERRIDE")
           # Restart existing containers, retaining their allocated loopback bindings.
           # Recreating rootless containers can race with RootlessKit port release.
           before=$("${compose[@]}" ps -q | sort)
@@ -195,7 +192,7 @@ jobs:
       - name: Execute three real Temporal capacity workflows with product Worker and Policy
         run: |
           set -euo pipefail
-          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f "$CAPACITY_COMPOSE_OVERRIDE")
+          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.capacity-lab.yml -f "$CAPACITY_COMPOSE_OVERRIDE")
           "${compose[@]}" --profile orchestration up --build --wait --wait-timeout 300 worker
           worker=$("${compose[@]}" images -q worker)
           test -n "$worker"
@@ -240,7 +237,7 @@ jobs:
           docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
           for pair in core:810 twin:811 evidence:812 policy:813; do
             service="${pair%:*}"
-            binding=$(docker compose -f v3-spike/kit/compose.poc-source.yml -f "$CAPACITY_COMPOSE_OVERRIDE" port "$service" "${pair#*:}")
+            binding=$(docker compose -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.capacity-lab.yml -f "$CAPACITY_COMPOSE_OVERRIDE" port "$service" "${pair#*:}")
             [[ "$binding" =~ ^127\.0\.0\.1:[0-9]{4,5}$ ]]
             curl --fail --silent --show-error --max-time 5 "http://$binding/health" >/dev/null
             printf 'CAPACITY_PRODUCT_%s_PORT=%s\n' "${service^^}" "${binding##*:}" >> "$GITHUB_ENV"
@@ -296,7 +293,7 @@ jobs:
       - name: Review live capacity incidents with real models and conditionally execute Temporal
         run: |
           set -euo pipefail
-          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f "$CAPACITY_COMPOSE_OVERRIDE")
+          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.capacity-lab.yml -f "$CAPACITY_COMPOSE_OVERRIDE")
           image="$CAPACITY_LAB_IMAGE_ID"
           test "$(docker image inspect --format '{{.Id}}' "$image")" = "$image"
           network=aiops-v3-poc_backend
@@ -348,7 +345,7 @@ jobs:
       - name: Stop models and restart existing complete product orchestration stack
         run: |
           set -euo pipefail
-          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f "$CAPACITY_COMPOSE_OVERRIDE" --profile orchestration)
+          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.capacity-lab.yml -f "$CAPACITY_COMPOSE_OVERRIDE" --profile orchestration)
           services=(postgres core twin evidence policy temporal-postgres temporal worker)
           docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
           for role in a c; do
@@ -373,7 +370,7 @@ jobs:
       - name: Independently read completed model-led outcomes after full stack restart
         run: |
           set -euo pipefail
-          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f "$CAPACITY_COMPOSE_OVERRIDE")
+          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.capacity-lab.yml -f "$CAPACITY_COMPOSE_OVERRIDE")
           image="$CAPACITY_LAB_IMAGE_ID"
           test "$(docker image inspect --format '{{.Id}}' "$image")" = "$image"
           docker run --rm --name capacity-readback --network aiops-v3-poc_backend \
@@ -429,7 +426,7 @@ jobs:
         run: |
           if [[ -n "${DOCKER_HOST:-}" ]] && docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless; then
             if [[ -n "${CAPACITY_COMPOSE_OVERRIDE:-}" && -f "$CAPACITY_COMPOSE_OVERRIDE" ]]; then
-              docker compose -f v3-spike/kit/compose.poc-source.yml -f "$CAPACITY_COMPOSE_OVERRIDE" --profile orchestration down
+              docker compose -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.capacity-lab.yml -f "$CAPACITY_COMPOSE_OVERRIDE" --profile orchestration down
             fi
           fi
       - name: Stop only isolated rootless model containers

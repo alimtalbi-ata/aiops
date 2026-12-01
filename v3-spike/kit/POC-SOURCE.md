@@ -89,3 +89,19 @@ restricted to the dedicated CI LAB profile; do not set CI variables to bypass
 that restriction on a customer machine. The existing pocctl install/start
 commands do not provision this profile. A separately validated lifecycle
 and GAMMA integration for the installed kit remain required.
+
+### Shared capacity service profile (preparation)
+
+`compose.capacity-lab.yml` now owns the Policy/Worker wiring shared by the existing campaign and the future source-kit lifecycle. It does not publish additional ports. `capacity_profile_contract.py` verifies the normalized orchestration graph, private role separation, fixed target route, internal network and confined Policy store before startup. The existing CI-only runner restrictions remain unchanged. This is a preparatory step, not an operator launch command or OCI qualification. Do not manually enable the overlay on a running installation.
+
+#### Read-only installed-kit profile check
+
+On an existing dedicated rootless source installation, run:
+
+```sh
+python3 v3-spike/kit/pocctl.py capacity-check --orchestration
+```
+
+This normalizes and validates the shared capacity overlay using transient role credentials. It neither creates stores nor starts services, modifies credentials, or submits actions. PASS is a configuration check, not runtime activation. A separate lifecycle and client qualification are still required.
+
+The installed source-kit CI now invokes the real `capacity-check` CLI after installation on the dedicated rootless daemon. Its proof compares container identities/restart counts, seven seeded PostgreSQL tables, the private credential file and root entries before/after; it asserts that no capacity Policy store is created. The proof excludes credential contents and their hashes. Runtime activation is still a separate qualification.
