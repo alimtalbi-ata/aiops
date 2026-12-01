@@ -1281,6 +1281,22 @@ $("overview-autonomy-read").addEventListener("click",async()=>{
   if(g!==autonomyGeneration||run!==selectedDynamicRun||$("overview-content").hidden)return;
   if(d.classification!=="SYNTHETIC_AUTONOMOUS_PROGRESS"||d.run_id!==run||d.production_authorized!==false||d.action_authorized!==false||d.operational_decision!=="DENY")throw Error("unverified");
   if(d.state==="NO_LOCAL_DISPATCH"&&d.journal===null&&d.learn===null){state.textContent="No local autonomous dispatch for this Run.";return;}
+  if(d.state==="HISTORICAL_RECOVERY"){
+   const c=d.learn?.case;
+   if(d.journal!==null||d.live_execution_verified!==false||!c||c.outcome!=="RECOVERED"
+    ||c.classification!=="SYNTHETIC_MEASURED_RESOLUTION_REFERENCE"||c.root_cause!=="UNKNOWN"
+    ||c.observed_evidence!==false||c.action_authorized!==false||c.production_authorized!==false||c.causality_established!==false
+    ||c.operational_decision!=="DENY"||!/^LEARN-[a-f0-9]{64}$/.test(c.case_id)||! /^[a-f0-9]{64}$/.test(d.learn.case_sha256)
+    ||!["source","comparison"].includes(d.selected_role)||c[d.selected_role+"_run_id"]!==run)throw Error("unverified historical recovery");
+   const summary=describeMeasuredMemory(c);
+   const entries=[["Detect / Correlate",c.incident_type+" · "+c.scope+" · source "+c.source_run_id],
+     ["Diagnosis / Plan","Historical review "+c.review_id+" · cause UNKNOWN"],
+     ["Policy / Worker","Stored Policy and Temporal receipt references · not live execution"],
+     ["Verify",summary.metric+" · comparison "+c.comparison_run_id],
+     ["Learn",c.case_id+" · refresh "+c.refresh_run_id]];
+   for(const [label,value] of entries){const card=document.createElement("div"),title=document.createElement("strong"),body=document.createElement("p");title.textContent=label;body.textContent=value;card.append(title,body);root.append(card);}
+   root.hidden=false;state.textContent="Historical RECOVERED · "+d.selected_role+" Run "+run+" · not live execution / DENY";return;
+  }
   const j=d.journal,t=j.trigger,m=t.measurement,states=["REVIEWING","ESCALATED","PROPOSED","SUBMITTING","RECOVERED","NOT_RECOVERED"];
   if(!states.includes(d.state)||j.state!==d.state||t.run_id!==run||t.action_authorized!==false||t.production_authorized!==false||t.operational_decision!=="DENY"||! /^[a-f0-9]{64}$/.test(d.journal_sha256)||![m.baseline_ms,m.incident_ms,m.application_ms].every(x=>Number.isFinite(x)&&x>0))throw Error("unverified journal");
   const entries=[["Detect / Correlate",m.baseline_ms.toFixed(2)+" → "+m.incident_ms.toFixed(2)+" ms · Payments "+m.application_ms.toFixed(2)+" ms"],["Diagnosis / Plan",j.review_id||"Review started; no recorded proposal"],["Policy / Worker",d.state==="SUBMITTING"?"Submission in progress or unknown":j.receipt_sha256?"Recorded action receipt":"No recorded action receipt"],["Verify",["RECOVERED","NOT_RECOVERED"].includes(d.state)?"Recorded "+d.state:"No recorded verification"]];

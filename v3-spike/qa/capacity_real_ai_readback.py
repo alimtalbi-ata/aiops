@@ -38,9 +38,10 @@ def readback(root,path,read_context,read_policy,verify):
     snapshot=ledger_snapshot(ledger)
     prior=report["prior_reviews"]
     assert all(snapshot.get(ident)==value for ident,value in prior.items())
-    assert set(snapshot)==set(prior)|{c["review"]["review_id"] for c in report["cases"]+report["negative_cases"]}
+    assert len(report["recurrences"])==3
+    assert set(snapshot)==set(prior)|{c["review"]["review_id"] for c in report["cases"]+report["negative_cases"]+report["recurrences"]}
     results=[]
-    for case in report["cases"]+report["negative_cases"]:
+    for case in report["cases"]+report["negative_cases"]+report["recurrences"]:
         review=case["review"];ident=review["review_id"];rid=case["original_run_id"]
         saved=ledger.read(ident);decision=ledger.read_decision(ident)
         assert saved==review["receipt"] and decision==review["handoff"]
@@ -48,6 +49,23 @@ def readback(root,path,read_context,read_policy,verify):
             core,ctx=read_context(run)
             assert core["run"]["run_id"]==ctx["run_id"]==run
         assert decision["decision"]["production_authorized"] is False
+        if case["status"]=="ADVISORY_ONLY":
+            from capacity_real_ai import assert_no_workflow
+            assert case["worker_submissions"]==case["action_attempts"]==0 and case["workflow_readback"]==assert_no_workflow(rid)=="NOT_FOUND"
+            assert catalog_for_run(ledger.clock,rid)["cases"]==[]
+            proof=review["learned_context"]
+            assert proof["context_sha256"]==saved["record"]["context_sha256"]
+            for ref in proof["references"]:
+                record=load(ledger.clock,ref["reference_id"])
+                assert digest(record)==ref["sha256"] and record["source_run_id"]==ref["run_id"]
+                assert ref["run_id"] not in review["run_ids"] and ref["observed_evidence"] is False
+            for role,decisions in proof["model_reviews"].items():
+                output=decision["decision"][role.lower()]
+                assert output is not None
+                assert {k for k,v in decisions.items() if v=="APPLICABLE_CHECK"}==set(output["reference_ids"])&{r["citation_id"] for r in proof["references"]}
+            results.append({"incident_type":case["incident_type"],"run_id":rid,"review_id":ident,
+                "status":"ADVISORY_ONLY","learned":False,"learned_context":proof})
+            continue
         if case["status"]=="ESCALATED":
             assert case["worker_submissions"]==case["action_attempts"]==0 and "learn" not in case
             assert catalog_for_run(ledger.clock,rid)["cases"]==[]
@@ -96,4 +114,4 @@ def readback(root,path,read_context,read_policy,verify):
     assert sum(x["learned"] for x in results)==report["recovered"]
     return {"classification":"V3_CAPACITY_POST_RESTART_READBACK","source_sha":report["source_sha"],
         "result":"PASS","cases":results,"recovered":report["recovered"],"learned":report["learned"],
-        "negative_escalated":report["negative_escalated"],"canonical_ledger":True,"prior_reviews_preserved":len(prior),"ledger_counts":before,"inference_performed":False,"workflow_submissions":0,"production_authorized":False}
+        "negative_escalated":report["negative_escalated"],"reuse_contexts":report["reuse_contexts"],"reuse_model_reviews":report["reuse_model_reviews"],"canonical_ledger":True,"prior_reviews_preserved":len(prior),"ledger_counts":before,"inference_performed":False,"workflow_submissions":0,"production_authorized":False}
