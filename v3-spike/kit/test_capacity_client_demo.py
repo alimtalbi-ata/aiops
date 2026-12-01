@@ -31,7 +31,7 @@ class DemoTests(unittest.TestCase):
                       {'GITHUB_SHA':'a'*40},{'V3_ROOT':'/tmp/other'},{'V3_CLIENT_SOURCE_SHA':'b'*40}):
             with self.assertRaises(ValueError):binding({**env,**extra},marker,'a'*40,'publish')
         with self.assertRaises(ValueError):binding(env,marker,'a'*40,'arbitrary')
-    def test_concurrent_source_only_and_readback_has_no_dispatch(self):
+    def test_concurrent_source_and_oci_publish_readback_has_no_dispatch(self):
         from capacity_client_runner import campaign_options
         fn=Mock()
         env={"scope":"fixture"}
@@ -39,7 +39,8 @@ class DemoTests(unittest.TestCase):
         options["batch_action"]([],Path("/fixture"))
         fn.assert_called_once_with([],Path("/fixture"),env=env)
         self.assertEqual(campaign_options("readback",False,fn,env),{})
-        self.assertEqual(campaign_options("publish",True,fn,env),{})
+        campaign_options("publish",True,fn,env)["batch_action"]([],Path("/fixture"))
+        self.assertEqual(fn.call_count,2)
         self.assertEqual(campaign_options("readback",True,fn,env),{})
 
     def test_client_overlap_receipt(self):

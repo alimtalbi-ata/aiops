@@ -6,6 +6,7 @@ on:
       - v3-spike/po-oci-central-receipt-20261130
       - v3-spike/po-learn-recurrence-20261201
       - v3-spike/po-oci-capacity-transport-20261201
+      - v3-spike/po-multiowner-20261201
     paths:
       - 'app/**'
       - 'db/migrations/**'
@@ -810,6 +811,10 @@ jobs:
               or capacity["worker_history"]["causality_established"] is not False
               or capacity["worker_history"]["periodic_detection"]["strict_pass"] is not True
               or capacity["worker_history"]["periodic_detection"]["verified_episodes"]!=9
+              or capacity["concurrency"]["dispatch_mode"]!="SHARED_OWNER_CONCURRENT_REAL_AI_PLANS"
+              or capacity["concurrency"]["simultaneously_faulted_targets"]!=3
+              or capacity["dispatch_lifecycle"]["verified_journals"]!=3 or capacity["dispatch_lifecycle"]["verified_checkpoints"]!=3
+              or capacity["dispatch_lifecycle"]["new_workflow_submissions"]!=0 or capacity["dispatch_lifecycle"]["new_inference_calls"]!=0
               or capacity["gamma_browser_views"]!=18 or capacity["gamma_browser_readback"]!="PASS"
               or capacity["gamma_navigation"]!={"strict_pass":True,"transitions":7}
               or capacity["l4_ready"] is not False or capacity["readback_inference_performed"] is not False
@@ -822,7 +827,8 @@ jobs:
                   "sbom_index_sha256":r["sbom_index_sha256"],
                   "lab_installation":"PASS","distribution_signature":r["distribution_signature"],
                   "capacity_runner_cold_imports":r["capacity_runner_cold_imports"],"capacity_autonomy_from_oci":"PASS_BOUNDED_LAB",
-                  "capacity_campaign_sha256":hashlib.sha256(capacity_raw).hexdigest(),"model_artifacts_fetched_separately":True,
+                  "capacity_campaign_sha256":hashlib.sha256(capacity_raw).hexdigest(),"capacity_concurrency":capacity["concurrency"],
+                  "capacity_dispatch_lifecycle":capacity["dispatch_lifecycle"],"model_artifacts_fetched_separately":True,
                   "hitl_topology":"EMBEDDED_IN_GAMMA","product_bom":"NOT_QUALIFIED",
                   "vulnerability_scan":"NOT_RUN","production_authorized":False}
           (root/"lab-release-status.json").write_text(json.dumps(status,sort_keys=True)+"\n")

@@ -26,8 +26,9 @@ def binding(env,marker,source,mode):
     return Path('/lab-state')
 
 def campaign_options(mode,oci,batch,env):
-    # Source installation alone opts in until the OCI envelope is qualified.
-    return {"batch_action":partial(batch,env=env)} if mode=="publish" and not oci else {}
+    # Both deployment entrypoints have already verified their source/BOM binding.
+    # Readback must never acquire a submission callback.
+    return {"batch_action":partial(batch,env=env)} if mode=="publish" else {}
 
 def _main(phase):
     if len(sys.argv)!=2 or not Path('/.dockerenv').is_file():raise ValueError('dedicated LAB container required')
