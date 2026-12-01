@@ -103,3 +103,5 @@ python3 v3-spike/kit/pocctl.py capacity-check --orchestration
 ```
 
 This normalizes and validates the shared capacity overlay using transient role credentials. It neither creates stores nor starts services, modifies credentials, or submits actions. PASS is a configuration check, not runtime activation. A separate lifecycle and client qualification are still required.
+
+The installed source-kit CI now invokes the real `capacity-check` CLI after installation on the dedicated rootless daemon. Its proof compares container identities/restart counts, seven seeded PostgreSQL tables, the private credential file and root entries before/after; it asserts that no capacity Policy store is created. The proof excludes credential contents and their hashes. Runtime activation is still a separate qualification.
