@@ -61,7 +61,13 @@ def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_
                 page.wait_for_function("(rid)=>!document.querySelector('#overview-content').hidden && document.querySelector('#overview-identity').textContent.includes(rid)",arg=rid)
                 page.locator("#overview-autonomy-read").click()
                 progress_state=page.locator("#overview-autonomy-state")
-                progress_target="Historical RECOVERED" if positive else "No local autonomous dispatch"
+                journal=case.get("dispatch_journal") if rid==case["original_run_id"] else None
+                progress_target="Persisted capacity RECOVERED" if journal else "Historical RECOVERED" if positive else "No local autonomous dispatch"
+                if journal:
+                    with build_opener(ProxyHandler({}),NoRedirect()).open(origin+"/api/v1/autonomous-progress?run_id="+rid,timeout=10) as res:
+                        projected=json.load(res)
+                    assert projected["journal"]==journal and projected["journal_sha256"]==digest(journal)
+                    assert projected["retry_authorized"] is False and projected["reconciliation_required"] is False
                 page.wait_for_function("(t)=>document.querySelector('#overview-autonomy-state').textContent.includes(t)",arg=progress_target)
                 if positive:
                     assert rid in progress_state.inner_text() and "not live execution" in progress_state.inner_text()

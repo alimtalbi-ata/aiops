@@ -143,11 +143,17 @@ def progress_for_run(clock,run_id):
     result={"classification":"SYNTHETIC_AUTONOMOUS_PROGRESS","run_id":run_id,
             "state":"NO_LOCAL_DISPATCH","journal":None,"learn":None,
             "production_authorized":False,"action_authorized":False,"operational_decision":"DENY"}
-    record=None
+    record=None;capacity=None
     with closing(clock.connect()) as db:
+        if (db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='capacity_dispatch'").fetchone()
+            and db.execute("SELECT 1 FROM capacity_dispatch WHERE run_id=?",(run_id,)).fetchone()):
+            capacity=CapacityDispatch._read(db,run_id)
         if (db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='autonomous_dispatch'").fetchone()
             and db.execute("SELECT 1 FROM autonomous_dispatch WHERE run_id=?",(run_id,)).fetchone()):
             record=Dispatch._read(db,run_id)
+    require(capacity is None or record is None)
+    if capacity is not None:
+        return capacity_progress(clock,result,capacity)
     if record is None:
         # Capacity outcomes have a verified historical Learn receipt, not
         # an E17 dispatch journal. Never invent live lifecycle transitions.
@@ -320,3 +326,49 @@ class CapacityDispatch:
                 verification_sha256=digest(v),learn_sha256=learn["case_sha256"])
             self._save(db,record)
         return record
+
+
+def capacity_progress(clock,result,record):
+    """Project a stored source journal, not a live health probe or a retry grant."""
+    from autonomous_resolution_memory import catalog_for_run
+    rid=result["run_id"];state=record["state"]
+    require(record["classification"]=="SYNTHETIC_LAB_CAPACITY_DISPATCH"
+            and record["incident_type"] in CAPACITY_HISTORY_SCOPES
+            and record["resource"]==CAPACITY_HISTORY_SCOPES[record["incident_type"]][1]
+            and re.fullmatch(r"[a-f0-9]{32}",record["target_id"])
+            and re.fullmatch(r"RUN-[A-F0-9]{16}",record["witness_run_id"])
+            and record["witness_run_id"]!=rid
+            and all(re.fullmatch(r"[a-f0-9]{64}",record[k]) for k in
+                ("context_sha256","detection_sha256","witness_sha256")))
+    review_keys=("review_sha256","decision_sha256")
+    final_keys=("receipt_sha256","history_sha256","verification_sha256","learn_sha256")
+    if state=="REVIEWING":
+        require(record["review_id"] is None and all(record[k] is None for k in review_keys))
+    else:
+        require(re.fullmatch(r"AI-[a-f0-9]{32}",record["review_id"])
+                and all(re.fullmatch(r"[a-f0-9]{64}",record[k]) for k in review_keys))
+    if state in ("REVIEWING","REVIEWED"):require(record["plan_sha256"] is None)
+    else:require(re.fullmatch(r"[a-f0-9]{64}",record["plan_sha256"]))
+    if state=="RECOVERED":require(all(re.fullmatch(r"[a-f0-9]{64}",record[k]) for k in final_keys))
+    else:require(all(record[k] is None for k in final_keys))
+    entries=catalog_for_run(clock,rid)["cases"]
+    require(len(entries)<=1)
+    if entries:
+        entry=entries[0];case=entry["case"]
+        require(state in ("SUBMITTING","RECOVERED") and case["source_run_id"]==rid
+                and case["incident_type"]==record["incident_type"] and case["scope"]==record["resource"]
+                and case["review_id"]==record["review_id"] and case["plan_sha256"]==record["plan_sha256"]
+                and case["review_receipt_sha256"]==record["review_sha256"]
+                and case["decision_sha256"]==record["decision_sha256"])
+    if state=="RECOVERED":
+        require(len(entries)==1 and entry["case_sha256"]==record["learn_sha256"]
+                and case["action_receipt_sha256"]==record["receipt_sha256"]
+                and case["verification_sha256"]==record["verification_sha256"]
+                and case["temporal_history_sha256"]==record["history_sha256"])
+        result["learn"]=entry
+    # A crash between Learn and journal finalization is still SUBMITTING.
+    # Do not silently promote it or resubmit, even if a Learn record exists.
+    result.update(state=state,journal=record,journal_sha256=digest(record),
+        journal_kind="CAPACITY",selected_role="source",live_execution_verified=False,
+        reconciliation_required=state=="SUBMITTING",retry_authorized=False)
+    return result

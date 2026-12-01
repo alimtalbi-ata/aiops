@@ -164,6 +164,51 @@ class CapacityDispatchTests(unittest.TestCase):
         reopened=CapacityDispatch(self)
         self.assertEqual([reopened.read(r["run_id"]) for r in self.rows],result)
         with self.assertRaises(ValueError):reopened.submitting(self.proposals)
+    def test_capacity_progress_pending_and_recovery(self):
+        import json
+        from autonomous_dispatch import progress_for_run,CAPACITY_HISTORY_SCOPES
+        from autonomous_resolution_memory import _remember_reference
+        r=deepcopy(self.rows[0])
+        r.update(classification="SYNTHETIC_LAB_CAPACITY_DISPATCH",resource=CAPACITY_HISTORY_SCOPES[r["incident_type"]][1],
+                 detection_sha256="b"*64,witness_sha256="c"*64,review_sha256="d"*64,decision_sha256="e"*64,
+                 plan_sha256=None,receipt_sha256=None,history_sha256=None,verification_sha256=None,learn_sha256=None)
+        rid=r["run_id"]
+        with self.connect() as db:self.d._save(db,r)
+        progress=progress_for_run(self,rid)
+        self.assertEqual(progress["state"],"REVIEWED")
+        self.assertFalse(progress["retry_authorized"])
+        self.assertFalse(progress["live_execution_verified"])
+        self.assertIsNone(progress["learn"])
+        r.update(state="SUBMITTING",plan_sha256="f"*64)
+        with self.connect() as db:self.d._save(db,r)
+        progress=progress_for_run(self,rid)
+        self.assertTrue(progress["reconciliation_required"])
+        self.assertFalse(progress["retry_authorized"])
+        action,resource,measurement=CAPACITY_HISTORY_SCOPES[r["incident_type"]]
+        content={"classification":"SYNTHETIC_MEASURED_RESOLUTION_REFERENCE","source_run_id":rid,
+            "comparison_run_id":"RUN-"+"A"*16,"refresh_run_id":"RUN-"+"B"*16,
+            "incident_type":r["incident_type"],"action":action,"scope":resource,"measurement_classification":measurement,
+            "root_cause":"UNKNOWN","outcome":"RECOVERED","production_authorized":False,"action_authorized":False,
+            "observed_evidence":False,"causality_established":False,"operational_decision":"DENY",
+            "review_id":r["review_id"],"plan_sha256":r["plan_sha256"],"review_receipt_sha256":r["review_sha256"],
+            "decision_sha256":r["decision_sha256"],"action_receipt_sha256":"1"*64,"verification_sha256":"2"*64,
+            "temporal_history_sha256":"3"*64,"policy_readback_sha256":"4"*64}
+        case=_remember_reference(self,content)
+        self.assertIsNone(progress_for_run(self,rid)["learn"])
+        self.assertTrue(progress_for_run(self,rid)["reconciliation_required"])
+        r.update(state="RECOVERED",receipt_sha256=content["action_receipt_sha256"],
+                 history_sha256=content["temporal_history_sha256"],verification_sha256=content["verification_sha256"],
+                 learn_sha256=digest(case))
+        with self.connect() as db:self.d._save(db,r)
+        progress=progress_for_run(self,rid)
+        self.assertEqual(progress["state"],"RECOVERED")
+        self.assertEqual(progress["learn"]["case"],case)
+        self.assertFalse(progress["reconciliation_required"])
+        self.assertEqual(progress_for_run(self,content["comparison_run_id"])["state"],"HISTORICAL_RECOVERY")
+        r["history_sha256"]="0"*64
+        with self.connect() as db:self.d._save(db,r)
+        with self.assertRaises(ValueError):progress_for_run(self,rid)
+
     def test_corruption_blocks_entire_batch(self):
         with self.connect() as db:db.execute("UPDATE capacity_dispatch SET payload_hash=? WHERE run_id=?",("0"*64,self.rows[-1]["run_id"]))
         with self.assertRaises(ValueError):self.d.submitting(self.proposals)

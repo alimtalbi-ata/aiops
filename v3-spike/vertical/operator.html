@@ -1310,6 +1310,27 @@ $("overview-autonomy-read").addEventListener("click",async()=>{
   if(g!==autonomyGeneration||run!==selectedDynamicRun||$("overview-content").hidden)return;
   if(d.classification!=="SYNTHETIC_AUTONOMOUS_PROGRESS"||d.run_id!==run||d.production_authorized!==false||d.action_authorized!==false||d.operational_decision!=="DENY")throw Error("unverified");
   if(d.state==="NO_LOCAL_DISPATCH"&&d.journal===null&&d.learn===null){state.textContent="No local autonomous dispatch for this Run.";return;}
+  if(d.journal_kind==="CAPACITY"){
+   const j=d.journal,c=d.learn?.case,sha=x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x);
+   if(!j||j.classification!=="SYNTHETIC_LAB_CAPACITY_DISPATCH"||j.run_id!==run||j.state!==d.state||
+    !["REVIEWING","REVIEWED","SUBMITTING","RECOVERED"].includes(d.state)||!sha(d.journal_sha256)||
+    j.production_authorized!==false||j.action_authorized!==false||j.operational_decision!=="DENY"||
+    d.live_execution_verified!==false||d.retry_authorized!==false||d.selected_role!=="source"||
+    d.reconciliation_required!==(d.state==="SUBMITTING")||!sha(j.detection_sha256)||!sha(j.witness_sha256))throw Error("unverified capacity journal");
+   if(d.state==="RECOVERED"){
+    if(!c||c.source_run_id!==run||c.review_id!==j.review_id||c.plan_sha256!==j.plan_sha256||
+     c.action_receipt_sha256!==j.receipt_sha256||c.temporal_history_sha256!==j.history_sha256||
+     c.verification_sha256!==j.verification_sha256||d.learn.case_sha256!==j.learn_sha256||
+     c.production_authorized!==false||c.action_authorized!==false||c.observed_evidence!==false)throw Error("unverified capacity Learn");
+   }else if(d.learn!==null)throw Error("premature capacity recovery");
+   const entries=[["Detect / Correlate",j.incident_type+" · "+j.resource+" · witness "+j.witness_run_id],
+    ["Diagnosis / Plan",j.review_id||"Review started; no recorded decision"],
+    ["Policy / Worker",d.reconciliation_required?"Submission outcome unknown — reconciliation required; no retry":j.receipt_sha256?"Recorded receipt "+j.receipt_sha256:"No recorded action receipt"],
+    ["Verify",c?describeMeasuredMemory(c).metric+" · comparison "+c.comparison_run_id:"No confirmed recovery"],
+    ["Learn",c?c.case_id:"No finalized learned reference"]];
+   for(const [label,value] of entries){const card=document.createElement("div"),title=document.createElement("strong"),body=document.createElement("p");title.textContent=label;body.textContent=value;card.append(title,body);root.append(card);}
+   root.hidden=false;state.textContent="Persisted capacity "+d.state+" · "+run+(d.reconciliation_required?" · reconciliation required / no retry":"")+" · not live execution / DENY";return;
+  }
   if(d.state==="HISTORICAL_RECOVERY"){
    const c=d.learn?.case;
    if(d.journal!==null||d.live_execution_verified!==false||!c||c.outcome!=="RECOVERED"
