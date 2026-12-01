@@ -12,7 +12,7 @@ def port(service,n):
         raise ValueError("non-loopback binding")
     return int(value.rsplit(":",1)[1])
 
-def run(report,out):
+def run(report,out,dns=None):
     if (os.environ.get("GITHUB_ACTIONS")!="true" or os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted"
         or os.environ.get("V3_ROOT")!="/tmp/aiops-v3-ci"):
         raise ValueError("disposable CI required")
@@ -28,7 +28,7 @@ def run(report,out):
     out.mkdir(mode=0o700,parents=False,exist_ok=False)
     cp,tp,ep=port("core",810),port("twin",811),port("evidence",812)
     token=os.environ["V3_LAB_TOKEN"]
-    captures=[];cases=[];writes=[];responses=[]
+    captures=[];cases=[];writes=[];responses=[];dns_cases=[]
     with server(core_config=(cp,token,"unused"),context_config=(tp,ep,"NODE-CI-ROOT","INC-CI-CONTEXT")) as gamma:
         thread=threading.Thread(target=gamma.serve_forever,daemon=True);thread.start()
         try:
@@ -100,6 +100,32 @@ def run(report,out):
                         expect(page.locator("#inventory-graph-state")).to_contain_text("topology only / DENY")
                     page.locator("#inventory-graph").scroll_into_view_if_needed()
                     capture("09-twin-inventory")
+                    if dns is not None:
+                        assert dns["source_sha"]==sha and dns["result"]=="PASS" and dns["rejected_pairs"]==6
+                        for index,d in enumerate(dns["comparisons"],1):
+                            rid,cid=d["original_run_id"],d["comparison_run_id"]
+                            page.locator("#overview-persisted").select_option(rid)
+                            page.locator("#overview-persisted-open").click()
+                            expect(page.locator("#overview-status")).to_have_text("Verified DEMO context / DENY",timeout=15000)
+                            page.locator("#overview-verify-open").click()
+                            expect(page.locator("#e17-original")).to_have_value(rid)
+                            page.locator("#e17-catalog-read").click()
+                            expect(page.locator("#e17-catalog-choice")).to_be_enabled(timeout=15000)
+                            page.locator("#e17-catalog-choice").select_option(cid)
+                            page.locator("#dns-verify-read").click()
+                            expect(page.locator("#dns-verify-result")).to_be_visible(timeout=15000)
+                            expect(page.locator("#dns-verify-state")).to_have_text(d["state"]+" — measured DNS component / DENY")
+                            expect(page.locator("#dns-verify-proof")).to_contain_text(d["comparison_sha256"])
+                            expect(page.locator("#dns-verify-bars")).to_contain_text("incident: 100% failures")
+                            expect(page.locator("#dns-verify-bars")).to_contain_text("recovery: "+str(int(d["windows"]["recovery"]["failure_rate_pct"]))+"% failures")
+                            capture("dns-"+str(index)+"-"+d["state"].lower(),page.locator("#dns-verify-result"))
+                            dns_cases.append({"original_run_id":rid,"comparison_run_id":cid,"state":d["state"],"comparison_sha256":d["comparison_sha256"],"capture":captures[-1]["file"]})
+                            other=dns["comparisons"][1-(index-1)]["comparison_run_id"]
+                            page.locator("#e17-catalog-choice").select_option(other)
+                            expect(page.locator("#dns-verify-result")).to_be_hidden()
+                            page.locator("#dns-verify-read").click()
+                            expect(page.locator("#e17-state")).to_have_text("UNKNOWN / DENY — DNS comparison not verified",timeout=15000)
+                            expect(page.locator("#dns-verify-result")).to_be_hidden()
                     if writes:raise ValueError("unexpected mutating browser request")
                     for row in cases:
                         if not any(url.endswith("/api/v1/enterprise-context?run_id="+row["run_id"]) and status==200 for url,status in responses):
@@ -109,9 +135,11 @@ def run(report,out):
     result={"classification":"V3_DATACENTER_GAMMA_DESKTOP_READBACK","source_sha":sha,"result":"PASS",
             "viewport":[1600,1000],"cases":cases,"captures":captures,"mutating_requests":len(writes),
             "real_ai":"NOT_RUN","worker_executions":0,"production_authorized":False,"operational_decision":"DENY"}
+    if dns is not None:result["dns_cases"]=dns_cases
     (out/"manifest.json").write_text(json.dumps(result,sort_keys=True,indent=2)+"\n")
     return result
 
 if __name__=="__main__":
-    if len(sys.argv)!=3:raise SystemExit("usage: browser.py READBACK_JSON NEW_CAPTURE_DIR")
-    print(json.dumps(run(json.loads(Path(sys.argv[1]).read_text()),Path(sys.argv[2])),sort_keys=True))
+    if len(sys.argv) not in (3,4):raise SystemExit("usage: browser.py READBACK_JSON NEW_CAPTURE_DIR [DNS_READBACK_JSON]")
+    dns=json.loads(Path(sys.argv[3]).read_text()) if len(sys.argv)==4 else None
+    print(json.dumps(run(json.loads(Path(sys.argv[1]).read_text()),Path(sys.argv[2]),dns),sort_keys=True))
