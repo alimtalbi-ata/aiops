@@ -16,6 +16,13 @@ def validate_approval(args):
             and matches(args["receipt_id"],r"HITL-[a-f0-9]{32}")
             and matches(args["receipt_sha256"],r"[a-f0-9]{64}"))
 
+class LabHTTPResponseError(ValueError):
+    """Bounded HTTP rejection; never include URL, token or response body."""
+    def __init__(self,status):
+        self.status=status
+        super().__init__("LAB HTTP response rejected: status=%d"%status)
+
+
 def read_json(host,port,method,path,token,body=None,timeout=8):
     connection=http.client.HTTPConnection(host,port,timeout=timeout)
     try:
@@ -23,7 +30,8 @@ def read_json(host,port,method,path,token,body=None,timeout=8):
                            headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"})
         response=connection.getresponse()
         raw=response.read(65537)
-        require(response.status==200 and len(raw)<=65536)
+        if response.status!=200:raise LabHTTPResponseError(response.status)
+        require(len(raw)<=65536)
         return json.loads(raw)
     finally:
         connection.close()
