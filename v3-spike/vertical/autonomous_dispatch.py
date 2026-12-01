@@ -288,6 +288,18 @@ class CapacityDispatch:
     def submitting(self,proposals):
         """One atomic journal barrier for the complete positive batch."""
         require(type(proposals) is list and 2<=len(proposals)<=8)
+        return self._submitting(proposals)
+
+    def submitting_one(self,proposal):
+        """Commit the same durable barrier for one ready plan.
+
+        This does not grant Policy authority or submit a Worker. A failed
+        or ambiguous subsequent transport must never rearm the incarnation.
+        """
+        require(type(proposal) is dict)
+        return self._submitting([proposal])[0]
+
+    def _submitting(self,proposals):
         ids=[a["plan"]["run_id"] for a in proposals]
         require(len(set(ids))==len(ids))
         with closing(self.clock.connect()) as db,db:

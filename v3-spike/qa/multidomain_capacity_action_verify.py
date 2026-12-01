@@ -139,7 +139,7 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
         ai=prepare_runtime(clock_root)
         assert not (root/"enterprise-e2").exists()
     dispatch=None
-    if real_ai and batch_action is not None:
+    if real_ai:
         from autonomous_dispatch import CapacityDispatch
         dispatch=CapacityDispatch(ai["runtime"].ledger.clock)
     scenarios=[(kind,False,False) for kind in CAPACITY_SCOPES]
@@ -385,6 +385,10 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
                     if batch_action is not None and not real_ai:
                         pending.append((kind,target,rid,a,p,refresh,ev))
                         continue
+                    if real_ai:
+                        # Non-batch path shares the exact pre-network journal
+                        # barrier and final Verify/Learn checkpoint machinery.
+                        dispatch.submitting_one(a)
                     result,execution=run_action(target,a,lambda:load(rid)[0]["run"],root,load_verified=loader)
                     assert result["binding"]["plan_sha256"]==digest(p)
                     assert index_references(load(refresh["run_id"])[1]["evidence"])==index_references(ev)

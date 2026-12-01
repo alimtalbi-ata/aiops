@@ -188,6 +188,40 @@ class CapacityDispatchTests(unittest.TestCase):
         self.assertEqual(result["decision_sha256"],view["handoff"]["decision_sha256"])
         self.assertEqual(result["state"],"REVIEWED")
 
+    def test_single_ready_plan_does_not_claim_other_runs(self):
+        from autonomous_dispatch import CapacityDispatch
+        with self.assertRaises(ValueError):self.d.submitting([self.proposals[0]])
+        bad=deepcopy(self.proposals[0])
+        bad["plan"]["decision_sha256"]="f"*64
+        bad["plan_sha256"]=digest(bad["plan"])
+        with self.assertRaises(ValueError):self.d.submitting_one(bad)
+        self.assertEqual([self.d.read(r["run_id"]) for r in self.rows],self.rows)
+        one=self.d.submitting_one(self.proposals[0])
+        self.assertEqual(one["state"],"SUBMITTING")
+        self.assertEqual(one["plan_sha256"],self.proposals[0]["plan_sha256"])
+        reopened=CapacityDispatch(self)
+        self.assertEqual(reopened.read(self.rows[0]["run_id"]),one)
+        self.assertEqual([reopened.read(r["run_id"]) for r in self.rows[1:]],self.rows[1:])
+        with self.assertRaises(ValueError):reopened.submitting_one(self.proposals[0])
+        with self.assertRaises(ValueError):reopened.submitting(self.proposals)
+        self.assertEqual([reopened.read(r["run_id"]) for r in self.rows[1:]],self.rows[1:])
+        rest=reopened.submitting(self.proposals[1:])
+        self.assertTrue(all(r["state"]=="SUBMITTING" for r in rest))
+
+    def test_concurrent_single_claim_has_one_winner(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from autonomous_dispatch import CapacityDispatch
+        barrier=Barrier(2)
+        def claim():
+            barrier.wait(timeout=5)
+            try:return CapacityDispatch(self).submitting_one(self.proposals[0])["state"]
+            except ValueError:return "REFUSED"
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes=list(pool.map(lambda _:claim(),range(2)))
+        self.assertCountEqual(outcomes,["SUBMITTING","REFUSED"])
+        self.assertEqual([self.d.read(r["run_id"]) for r in self.rows[1:]],self.rows[1:])
+
     def test_batch_is_atomic_and_restart_does_not_retry(self):
         from autonomous_dispatch import CapacityDispatch
         bad=deepcopy(self.proposals);bad[-1]["plan"]["lab_action"]["target_id"]="f"*32
