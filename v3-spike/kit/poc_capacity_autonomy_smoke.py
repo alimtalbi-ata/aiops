@@ -134,6 +134,15 @@ def qualify_autonomy(ctl,advisory):
     require(len(report['recurrences'])==3 and report['reuse_contexts']==3,'Learn recurrence mismatch')
     require(set(p.name for p in receipt_root.glob('ACT-*.json'))=={c['receipt_id']+'.json' for c in report['cases']},
             'unexpected action receipts')
+    # The target and model network attachments are gone. Restart the entire
+    # installed product, rather than only reopening the GAMMA process.
+    ctl.stop()
+    stopped=ctl._capacity_inventory('exited')
+    ctl._capacity_network(stopped)
+    require(ctl._capacity_binding(stopped)==before,'post-action stopped identity mismatch')
+    reopened=ctl.capacity_reopen()
+    require(reopened['result']=='PASS' and reopened['containers_preserved']==9
+            and reopened['services_healthy']==9 and reopened['actions_submitted']==0,'post-action restart mismatch')
     reread=run_owned('capacity-client-readback',
         ['-v',str(proof_root/'capacity-real-ai.json')+':/proof/capacity-real-ai.json:ro'],['readback'])
     write_private(proof_root/'capacity-real-ai-readback.json',reread)
@@ -176,6 +185,7 @@ def qualify_autonomy(ctl,advisory):
         'worker_image_id':worker,'runner_image_id':image_id,'installed_containers_preserved':9,
         'prior_advisory_review_preserved':True,'recovered':3,'learned':3,'negative_escalated':3,
         'readback_without_inference_or_submission':True,'gamma_views':visible,
+        'post_action_stack_restart':reopened,
         'desktop_browser':{'positive_views':browser['positive_views'],'negative_views':browser['negative_views'],
                            'manifest_sha256':digest(browser)},
         'owner_removed':True,'source_bound_runner':True,'production_authorized':False,

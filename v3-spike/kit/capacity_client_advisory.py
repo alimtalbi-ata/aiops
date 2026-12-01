@@ -40,6 +40,11 @@ def running_profile(ctl):
         private(ctl.root/'capacity-resume.verified.json')
         require(json.loads((ctl.root/'capacity-resume.verified.json').read_text())==current,
                 'resume binding changed')
+    if (ctl.root/'capacity-reopen.pending').exists() or (ctl.root/'capacity-reopen.pending').is_symlink():
+        private(ctl.root/'capacity-reopen.pending')
+        private(ctl.root/'capacity-reopen.verified.json')
+        require(json.loads((ctl.root/'capacity-reopen.verified.json').read_text())==current,
+                'reopen binding changed')
     roles=dict(line.split('=',1) for line in (ctl.root/'capacity.env').read_text().splitlines())
     ctl._capacity_roles(rows,roles)
     require(ctl.health()['result']=='PASS','services unhealthy')

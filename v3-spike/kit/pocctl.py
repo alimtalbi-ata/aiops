@@ -273,16 +273,29 @@ class Lifecycle:
             'production_authorized':False,'target_owner_attached':False}
 
     def capacity_resume(self):
-        """One controlled restart of the already verified idle profile."""
+        """First controlled restart of the already verified idle profile."""
+        return self._capacity_resume_verified(reopen=False)
+
+    def capacity_reopen(self):
+        """Second bounded restart, after a completed first resume and stop."""
+        return self._capacity_resume_verified(reopen=True)
+
+    def _capacity_resume_verified(self, *, reopen):
+        """Never recreate or resume a partially completed prior attempt."""
         from capacity_profile_contract import ROLES,validate
         require(self.orchestration,'capacity-resume requires --orchestration')
         self.installed()
         for name in ('capacity.env','capacity-activation.pending','capacity-activation.verified.json'):
             private(self.root/name)
         private(self.root/'policy-capacity',directory=True)
+        pending,verified=('capacity-reopen.pending','capacity-reopen.verified.json') if reopen else (
+                          'capacity-resume.pending','capacity-resume.verified.json')
         require(not any((self.root/n).exists() or (self.root/n).is_symlink() for n in
-                        ('capacity-resume.pending','capacity-resume.verified.json',*GUARD_DIRS)),
+                        (pending,verified,*GUARD_DIRS)),
                 'resume already attempted or incompatible LAB')
+        if reopen:
+            private(self.root/'capacity-resume.pending')
+            private(self.root/'capacity-resume.verified.json')
         raw=(self.root/'capacity.env').read_text()
         names=['V3_CAPACITY_'+role+'_TOKEN' for role in ROLES]
         require(re.fullmatch(''.join(k+'=[a-f0-9]{64}\\n' for k in names),raw),'invalid capacity credential file')
@@ -292,6 +305,9 @@ class Lifecycle:
         binding=self._capacity_binding(before)
         require(json.loads((self.root/'capacity-activation.verified.json').read_text())==binding,
                 'activation identity or credentials changed')
+        if reopen:
+            require(json.loads((self.root/'capacity-resume.verified.json').read_text())==binding,
+                    'first resume identity changed')
         for row in before.values():
             current=self.command(['docker','image','inspect','--format','{{.Id}}',row['Config']['Image']],
                 capture_output=True,text=True,timeout=20).stdout.strip()
@@ -302,7 +318,7 @@ class Lifecycle:
         result=self.run(cmd+['config','--format','json'],env=env,cwd=HERE,check=True,capture_output=True,text=True,timeout=30)
         require(len(result.stdout)<=1024*1024,'oversize normalized graph')
         validate(json.loads(result.stdout),self.root)
-        self._capacity_write_once('capacity-resume.pending',{'classification':'SOURCE_IDLE_RESUME_ATTEMPTED'})
+        self._capacity_write_once(pending,{'classification':'SOURCE_CAPACITY_REOPEN_ATTEMPTED' if reopen else 'SOURCE_IDLE_RESUME_ATTEMPTED'})
         self._capacity_up(cmd,env,'RESUME_DATABASES',('postgres','temporal-postgres'))
         self._capacity_up(cmd,env,'RESUME_CORE_TEMPORAL',('core','twin','evidence','temporal'))
         self._capacity_up(cmd,env,'RESUME_CONSOLE',('temporal-ui',))
@@ -313,8 +329,8 @@ class Lifecycle:
         self._capacity_roles(after,roles)
         health=self.health()
         require(health['result']=='PASS','resume health failed')
-        self._capacity_write_once('capacity-resume.verified.json',binding)
-        return {'result':'PASS','classification':'SOURCE_CAPACITY_IDLE_RESUMED',
+        self._capacity_write_once(verified,binding)
+        return {'result':'PASS','classification':'SOURCE_CAPACITY_REOPENED' if reopen else 'SOURCE_CAPACITY_IDLE_RESUMED',
                 'services_healthy':len(health['services']),'containers_preserved':9,
                 'existing_images_preserved':True,'credentials_preserved':True,
                 'target_owner_attached':False,'actions_submitted':0,
@@ -456,14 +472,14 @@ class Lifecycle:
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('install', 'start', 'stop', 'health', 'backup', 'restore-check', 'provision', 'gamma', 'capacity-check', 'capacity-prepare', 'capacity-status', 'capacity-start', 'capacity-resume', 'capacity-gamma'))
+    parser.add_argument('action', choices=('install', 'start', 'stop', 'health', 'backup', 'restore-check', 'provision', 'gamma', 'capacity-check', 'capacity-prepare', 'capacity-status', 'capacity-start', 'capacity-resume', 'capacity-reopen', 'capacity-gamma'))
     parser.add_argument('--root', default=os.environ.get('V3_ROOT', '/srv/aiops-v3'))
     parser.add_argument('--orchestration', action='store_true')
     parser.add_argument('--port', type=int)
     parser.add_argument('--archive', help='trusted backup basename under V3_ROOT/backup')
     parser.add_argument('--sha256', help='expected digest from the backup receipt')
     args = parser.parse_args(argv)
-    if args.action in ('capacity-check','capacity-prepare','capacity-status','capacity-start','capacity-resume','capacity-gamma') and (not args.orchestration or args.port is not None):
+    if args.action in ('capacity-check','capacity-prepare','capacity-status','capacity-start','capacity-resume','capacity-reopen','capacity-gamma') and (not args.orchestration or args.port is not None):
         parser.error('capacity commands require --orchestration and no --port')
     if args.action == 'restore-check':
         if (not args.archive or not re.fullmatch(r'poc-pg-[0-9]{8}T[0-9]{12}Z\.dump', args.archive)
@@ -490,6 +506,8 @@ def main(argv=None):
                 report = ctl.capacity_start()
             elif args.action == 'capacity-resume':
                 report = ctl.capacity_resume()
+            elif args.action == 'capacity-reopen':
+                report = ctl.capacity_reopen()
             elif args.action == 'capacity-gamma':
                 report = ctl.capacity_gamma()
             else:
