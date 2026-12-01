@@ -1,5 +1,5 @@
 """Real installed source-kit capacity-check proof; read-only, no activation."""
-import hashlib
+import re
 import json
 import os
 from pathlib import Path
@@ -11,8 +11,11 @@ from pocctl import Lifecycle, BASE
 
 TABLES=("incidents","runs","run_events","evidence","gates","command_receipts","execution_receipts")
 
+class ProofError(ValueError):
+    """Only fixed, non-secret diagnostic codes."""
+
 def require(ok,reason):
-    if not ok:raise ValueError(reason)
+    if not ok:raise ProofError(reason)
 
 def snapshot(ctl):
     # Explicit project; compare identities and restart counters of every
@@ -21,26 +24,29 @@ def snapshot(ctl):
     require(len(ids)==len(BASE) and len(set(ids))==len(ids),"unexpected installed services")
     containers={}
     for cid in sorted(ids):
+        require(bool(re.fullmatch(r"[a-f0-9]{12,64}",cid)),"CONTAINER_ID_FORMAT")
         raw=ctl.command(["docker","inspect","--type","container","--format",
-            '{{json .Id}} {{json .RestartCount}} {{json .State.Status}} {{json (index .Config.Labels "com.docker.compose.service")}} {{json (index .Config.Labels "com.docker.compose.project")}}',cid],
+            '[{{json .Id}},{{json .RestartCount}},{{json .State.Status}},{{json (index .Config.Labels "com.docker.compose.service")}},{{json (index .Config.Labels "com.docker.compose.project")}}]',cid],
             capture_output=True,text=True,timeout=20).stdout
-        decoder=json.JSONDecoder();values=[]
-        while raw.strip():
-            value,n=decoder.raw_decode(raw.lstrip());values.append(value);raw=raw.lstrip()[n:]
+        try:values=json.loads(raw)
+        except ValueError:raise ProofError("CONTAINER_INSPECT_JSON") from None
+        require(isinstance(values,list) and len(values)==5,"CONTAINER_INSPECT_SHAPE")
         ident,restarts,state,service,project=values
-        require(project==ctl.project and state=="running" and service in BASE and service not in containers,"invalid container identity")
+        require(project==ctl.project and state=="running" and service in BASE and service not in containers
+            and isinstance(ident,str) and ident.startswith(cid) and type(restarts) is int and restarts>=0,"CONTAINER_IDENTITY")
         containers[service]={"id":ident,"restarts":restarts}
-    require(set(containers)==set(BASE),"missing service")
-    # Read-only exact row projections for bounded seeded synthetic tables.
-    sql="BEGIN TRANSACTION READ ONLY;\n"+"\n".join(
-        "SELECT '"+t+"',count(*),md5(coalesce(string_agg(to_jsonb(t)::text,'|' ORDER BY to_jsonb(t)::text),'')) FROM aiops."+t+" t;" for t in TABLES)+"\nCOMMIT;"
-    raw=ctl.compose(["exec","-T","postgres","psql","-X","-q","-v","ON_ERROR_STOP=1","-U","aiops","-d","aiops","-At"],input=sql,capture_output=True,text=True,timeout=30).stdout
+    require(set(containers)==set(BASE),"SERVICE_SET")
+    # Use the same one-table psql -Atc query as the qualified source kit
+    # backup test, with a read-only transaction enforced by PGOPTIONS.
     rows={}
-    for line in raw.splitlines():
-        table,count,signature=line.split("|")
-        require(table in TABLES and table not in rows and len(signature)==32,"invalid database projection")
+    for table in TABLES:
+        sql="select count(*), md5(coalesce(string_agg(to_jsonb(t)::text, '|' order by to_jsonb(t)::text), '')) from aiops."+table+" t"
+        raw=ctl.compose(["exec","-T","-e","PGOPTIONS=-c default_transaction_read_only=on","postgres",
+            "psql","-X","-v","ON_ERROR_STOP=1","-U","aiops","-d","aiops","-Atc",sql],
+            capture_output=True,text=True,timeout=30).stdout.strip()
+        require(bool(re.fullmatch(r"[0-9]+\|[a-f0-9]{32}",raw)),"DATABASE_PROJECTION_"+table.upper())
+        count,signature=raw.split("|")
         rows[table]={"count":int(count),"row_digest":signature}
-    require(set(rows)==set(TABLES),"incomplete database projection")
     return {"containers":containers,"database":rows,
         "root_entries":sorted(p.name for p in ctl.root.iterdir())}
 
@@ -56,7 +62,20 @@ def main():
     run=subprocess.run([sys.executable,str(Path(__file__).with_name("pocctl.py")),"capacity-check","--root",str(root),"--orchestration"],
         env=ctl.env,capture_output=True,text=True,timeout=60)
     duration=round((time.monotonic_ns()-start)/1e6,3)
-    require(run.returncode==0,"capacity-check failed")
+    if run.returncode!=0:
+        # Keep captured CLI output private. Diagnose only the trusted code
+        # path, using a fixed allowlist of locally authored messages.
+        try:Lifecycle(root,orchestration=True).capacity_check()
+        except ValueError as exc:
+            allowed={"capacity profile missing","target route mismatch","role credential invalid",
+                "readback role mismatch","role credential leakage","role credentials must be distinct",
+                "worker port must not be published","worker network mismatch","backend must be internal",
+                "policy storage mismatch","container isolation mismatch","foreign role credentials",
+                "unexpected service set","canonical root required","oversize normalized graph"}
+            reason=str(exc)
+            if reason in allowed:raise ProofError("CAPACITY_CONTRACT_"+reason.upper().replace(" ","_")) from None
+        except (OSError,KeyError,TypeError,subprocess.SubprocessError):pass
+        raise ProofError("CAPACITY_CLI_FAILED")
     report=json.loads(run.stdout)
     require(report=={"classification":"SOURCE_CAPACITY_PROFILE_CONTRACT","result":"PASS","production_authorized":False,
         "runtime_qualified":False,"project":ctl.project,"scope":"SOURCE_PREFLIGHT_ONLY","credentials_persisted":False,
@@ -77,5 +96,6 @@ if __name__=="__main__":
     try:print(json.dumps(main(),sort_keys=True))
     except (ValueError,OSError,KeyError,TypeError,subprocess.SubprocessError) as exc:
         # Never echo subprocess output or configuration with credentials.
-        print("Installed capacity preflight proof failed: "+type(exc).__name__,file=sys.stderr)
+        code=str(exc) if isinstance(exc,ProofError) else type(exc).__name__
+        print("Installed capacity preflight proof failed: "+code,file=sys.stderr)
         raise SystemExit(2)
