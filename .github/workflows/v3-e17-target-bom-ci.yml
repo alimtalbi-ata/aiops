@@ -11,6 +11,7 @@ on:
       - 'db/migrations/**'
       - 'v3-spike/kit/**'
       - 'v3-spike/vertical/**'
+      - 'v3-spike/qa/**'
       - '.github/workflows/v3-e17-target-bom-ci.yml'
   pull_request:
     branches: [v3-spike/central-integration, v3-spike/po-e17-product-pg-restore-20261127, v3-spike/prep-l4-measured-observations-20261128, v3-spike/qa-multidomain-release-book-20261130]

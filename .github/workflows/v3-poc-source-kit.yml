@@ -11,6 +11,7 @@ on:
     paths:
       - 'v3-spike/kit/**'
       - 'v3-spike/vertical/**'
+      - 'v3-spike/qa/**'
       - '.github/workflows/v3-poc-source-kit.yml'
       - '.github/scripts/**'
 jobs:
