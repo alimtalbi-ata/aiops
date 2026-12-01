@@ -67,6 +67,24 @@ VERTICAL = ("core_ingest", "enterprise_clock", "hitl_demo", "lab_context",
             "storage_vendor_catalog",
             "incident_portfolio",
             "datacenter_incident_catalog")
+def validate_report(report):
+    """Check the build report against the reviewed source allowlist, not a stale count."""
+    expected = {"kit/" + name for name in KIT} | {
+        "vertical/" + name + ".py" for name in VERTICAL
+    } | {"Dockerfile"}
+    if (len(expected) != len(KIT) + len(VERTICAL) + 1
+            or type(report) is not dict
+            or report.get("classification") != "V3_E17_TARGET_BUILD_CONTEXT"
+            or report.get("production_authorized") is not False
+            or report.get("runtime") != "NOT_RUN"
+            or type(report.get("files")) is not dict
+            or set(report["files"]) != expected
+            or any(not isinstance(sha, str) or not re.fullmatch(r"[a-f0-9]{64}", sha)
+                   for sha in report["files"].values())):
+        raise ValueError("unverified E17 context inventory")
+    return report
+
+
 def stage(source, out, worker):
     if not re.fullmatch(r"127\.0\.0\.1:15080/aiops-v3/worker@sha256:[a-f0-9]{64}", worker):
         raise ValueError("verified disposable Worker digest reference required")
@@ -108,6 +126,7 @@ def stage(source, out, worker):
     report = {"classification":"V3_E17_TARGET_BUILD_CONTEXT", "worker_base":worker,
               "files":{name:hashlib.sha256(raw).hexdigest() for name,raw in sorted(files.items())},
               "production_authorized":False,"runtime":"NOT_RUN"}
+    validate_report(report)
     print(json.dumps(report,sort_keys=True))
     return report
 
