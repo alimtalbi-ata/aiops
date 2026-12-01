@@ -85,6 +85,30 @@ jobs:
       - name: Verify source and OCI capacity role contract
         working-directory: v3-spike/kit
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_capacity_profile_contract
+      - name: Verify source and OCI runner binding without external dependencies
+        working-directory: v3-spike/kit
+        run: |
+          PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=../qa python3 - <<'PY'
+          from capacity_client_runner import binding
+          from pathlib import Path
+          marker={'classification':'SOURCE_CLIENT_DEMO_ATTEMPTED','source_sha':'a'*40,
+                  'project':'aiops-v3-poc-'+'a'*12,'worker_image_id':'sha256:'+'c'*64,
+                  'runner_image_id':'sha256:'+'d'*64}
+          env={'V3_ROOT':'/lab-state','V3_CLIENT_SOURCE_SHA':'a'*40,'V3_LAB_TOKEN':'b'*64,
+               'AIOPS_INTERNAL_TOKEN':'b'*64,'AIOPS_LAB_AUTONOMY_PROFILE':'CAPACITY_DISPOSABLE_LAB_V1'}
+          assert binding(env,marker,'a'*40,'publish')==Path('/lab-state')
+          oci={**marker,'classification':'OCI_CLIENT_DEMO_ATTEMPTED','project':'v3-capacity-oci-idle-ci',
+               'bom_sha256':'sha256:'+'e'*64}
+          bound={**env,'V3_CLIENT_BOM_SHA256':oci['bom_sha256']}
+          assert binding(bound,oci,'a'*40,'readback')==Path('/lab-state')
+          for e,m in ((env,oci),(bound,marker),({**bound,'GITHUB_ACTIONS':'true'},oci),
+                      ({**bound,'V3_CLIENT_BOM_SHA256':'sha256:'+'f'*64},oci),
+                      (bound,{**oci,'project':marker['project']})):
+              try: binding(e,m,'a'*40,'publish')
+              except ValueError: pass
+              else: raise AssertionError('unsafe binding accepted')
+          print('PASS source and OCI bindings; 5 unsafe mutations refused')
+          PY
       - name: Verify isolated E17 support imports before image build
         working-directory: v3-spike/kit/release-lab
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_stage_e17_support_isolation
@@ -760,6 +784,9 @@ jobs:
           PYTHONDONTWRITEBYTECODE=1 python3 v3-spike/kit/release-lab/capacity_oci_idle.py > "$V3_ROOT/capacity-oci-idle.json"
           cat "$V3_ROOT/capacity-oci-idle.json"
           cat "$V3_ROOT/capacity-oci-campaign.json"
+          python3 -I -B v3-spike/kit/release-lab/runtime_payload.py verify "$V3_ROOT/runtime-support" "$EXPECTED_SUPPORT_MANIFEST" "$GITHUB_SHA" > "$V3_ROOT/cold-support-after-capacity.json"
+          cmp "$V3_ROOT/cold-support-verify.json" "$V3_ROOT/cold-support-after-capacity.json"
+          test -z "$(find "$GITHUB_WORKSPACE" -mindepth 1 -maxdepth 1 -print -quit)"
       - name: Publish exact-source LAB release status without claiming product release
         run: |
           set -euo pipefail
@@ -773,13 +800,22 @@ jobs:
               or r["production_authorized"] is not False or r["checkout_present"] is not False
               or r["product_build"] is not False or r["distribution_signature"]!="EPHEMERAL_LAB_VERIFIED"):
               raise ValueError("unverified cold LAB receipt")
+          capacity_raw=(root/"capacity-oci-campaign.json").read_bytes()
+          capacity=json.loads(capacity_raw)
+          if (capacity["result"]!="PASS" or capacity["source_sha"]!=r["source_sha"] or capacity["bom_sha256"]!=r["bom_sha256"]
+              or capacity["recovered"]!=3 or capacity["learned"]!=3 or capacity["negative_escalated"]!=3 or capacity["recurrences"]!=3
+              or capacity["production_authorized"] is not False or capacity["product_build"] is not False
+              or capacity["l4_ready"] is not False or capacity["readback_inference_performed"] is not False
+              or capacity["readback_workflow_submissions"]!=0):
+              raise ValueError("unverified OCI capacity campaign")
           status={"classification":"V3_LAB_RELEASE_STATUS","source_sha":r["source_sha"],
                   "ci_run_id":os.environ["GITHUB_RUN_ID"],"ci_run_attempt":os.environ["GITHUB_RUN_ATTEMPT"],
                   "cold_receipt_sha256":hashlib.sha256(raw).hexdigest(),
                   "bom_sha256":r["bom_sha256"],"archive_sha256":r["archive_sha256"],
                   "sbom_index_sha256":r["sbom_index_sha256"],
                   "lab_installation":"PASS","distribution_signature":r["distribution_signature"],
-                  "capacity_runner_cold_imports":r["capacity_runner_cold_imports"],"capacity_autonomy_from_oci":r["capacity_autonomy_from_oci"],
+                  "capacity_runner_cold_imports":r["capacity_runner_cold_imports"],"capacity_autonomy_from_oci":"PASS_BOUNDED_LAB",
+                  "capacity_campaign_sha256":hashlib.sha256(capacity_raw).hexdigest(),"model_artifacts_fetched_separately":True,
                   "hitl_topology":"EMBEDDED_IN_GAMMA","product_bom":"NOT_QUALIFIED",
                   "vulnerability_scan":"NOT_RUN","production_authorized":False}
           (root/"lab-release-status.json").write_text(json.dumps(status,sort_keys=True)+"\n")
@@ -803,6 +839,7 @@ jobs:
             /tmp/aiops-v3-rootless-ci/distribution-proof/sbom/index.json
             /tmp/aiops-v3-rootless-ci/cold-support-verify.json
             /tmp/aiops-v3-rootless-ci/cold-support-after.json
+            /tmp/aiops-v3-rootless-ci/cold-support-after-capacity.json
             /tmp/aiops-v3-rootless-ci/e17-temporal-restore.json
             /tmp/aiops-v3-rootless-ci/e17-application-pg-restore.json
             /tmp/aiops-v3-rootless-ci/e17-business-pg-restore.json
