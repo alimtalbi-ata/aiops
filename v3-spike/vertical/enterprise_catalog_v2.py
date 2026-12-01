@@ -35,12 +35,12 @@ def describe(graph):
             "production_authorized":False,"operational_decision":"DENY"}
     return {**result,"catalog_sha256":digest(result)}
 
-def validate_metadata(meta,kind,scope):
+def validate_metadata(meta,kind,scope,*,version=VERSION,by_id=BY_ID):
     if (type(meta) is not dict or set(meta)!={"classification","campaign","scenario_id","tick","metric","unit","phase","value"}
-        or meta["classification"]!="MODEL_GENERATED" or meta["campaign"]!=VERSION
+        or meta["classification"]!="MODEL_GENERATED" or meta["campaign"]!=version
         or type(meta["tick"]) is not int or not 1<=meta["tick"]<=10000):
         raise ValueError("invalid expanded scenario")
-    row=BY_ID[meta["scenario_id"]]
+    row=by_id[meta["scenario_id"]]
     if (scope["asset_id"]!=P+row[1] or any(k in scope for k in ("application_id","group_id","user_id"))
             or meta["metric"]!=row[3] or meta["unit"]!=row[4]):
         raise ValueError("expanded scope mismatch")
@@ -51,17 +51,17 @@ def validate_metadata(meta,kind,scope):
         raise ValueError("modeled phase mismatch")
     return row
 
-def batch(scenario_id,tick,at):
-    row=BY_ID[scenario_id]
+def batch(scenario_id,tick,at,*,version=VERSION,by_id=BY_ID,source="expanded-enterprise-v2",prefix="expanded-v2"):
+    row=by_id[scenario_id]
     ident,asset,category,metric,unit,nominal,abnormal,action,diagnostic,verify=row
     stamp=datetime.strptime(at,"%Y-%m-%dT%H:%M:%SZ")
     records=[]
     for kind,phase,value,offset in (("metric","baseline",nominal,-30),("metric","incident",abnormal,0),("log","log",None,1),("event","event",None,2)):
         scope={"asset_id":P+asset,"occurred_at":(stamp+timedelta(seconds=offset)).strftime("%Y-%m-%dT%H:%M:%SZ"),
-               "scenario":{"classification":"MODEL_GENERATED","campaign":VERSION,"scenario_id":ident,"tick":tick,
+               "scenario":{"classification":"MODEL_GENERATED","campaign":version,"scenario_id":ident,"tick":tick,
                             "metric":metric,"unit":unit,"phase":phase,"value":value}}
         if kind!="metric":scope["message"]="Modeled "+ident+" "+kind
         normalize(scope,kind)
-        records.append({"id":f"expanded-v2-{tick}-{ident.lower()}-{phase}","kind":kind,"source":"expanded-enterprise-v2",
+        records.append({"id":f"{prefix}-{tick}-{ident.lower()}-{phase}","kind":kind,"source":source,
                         "resource":P+asset,"tenant":"synthetic-demo","synthetic":True,"severity":"critical","enterprise":scope})
     return records

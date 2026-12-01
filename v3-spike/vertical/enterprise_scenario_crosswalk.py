@@ -35,8 +35,15 @@ def bind_modeled_timeline(timeline, *, run_id, incident_id, root):
     Group by logical scenario and tick, not by an inferred incident type.
     Missing phases remain explicit; do not silently fill from the catalogue.
     """
+    import enterprise_catalog_v2 as v2
+    import enterprise_datacenter_scenarios as v3
+    return (_bind(timeline,run_id,incident_id,root,v2,LINKS,"expanded-enterprise-v2","expanded-v2")
+            + _bind(timeline,run_id,incident_id,root,v3,{i:i for i in v3.BY_ID},v3.SOURCE,v3.PREFIX))
+
+
+def _bind(timeline,run_id,incident_id,root,catalog,links,source,prefix):
     from datetime import datetime, timedelta
-    from enterprise_catalog_v2 import VERSION, ASSET_TYPES, validate_metadata
+    VERSION,ASSET_TYPES,validate_metadata,by_id=catalog.VERSION,catalog.ASSET_TYPES,catalog.validate_metadata,catalog.BY_ID
     from enterprise_context import P, digest, normalize
     from evidence_retrieval import index_references
     phases={"baseline":("metric",-30),"incident":("metric",0),"log":("log",1),"event":("event",2)}
@@ -49,9 +56,9 @@ def bind_modeled_timeline(timeline, *, run_id, incident_id, root):
         ident=meta["scenario_id"];tick=meta["tick"];phase=meta["phase"]
         if phase not in phases:raise ValueError("unrecognized scenario phase")
         kind,offset=phases[phase]
-        if (row["source"]!=kind+":expanded-enterprise-v2" or row["resource"]!=root
-                or row["event_id"]!=f"expanded-v2-{tick}-{ident.lower()}-{phase}"
-                or row["asset_id"]!=root or root!=P+BY_ID[ident][1]
+        if (row["source"]!=kind+":"+source or row["resource"]!=root
+                or row["event_id"]!=f"{prefix}-{tick}-{ident.lower()}-{phase}"
+                or row["asset_id"]!=root or root!=P+by_id[ident][1]
                 or "observation" in row or "measurement" in row or "telemetry" in row):
             raise ValueError("unverified modeled scenario binding")
         scope={k:row[k] for k in ("asset_id","occurred_at","scenario","message") if k in row}
@@ -65,8 +72,8 @@ def bind_modeled_timeline(timeline, *, run_id, incident_id, root):
             "payload_hash":row["payload_hash"],"occurred_at":row["occurred_at"],"value":meta["value"]}
     result=[]
     for (ident,tick),group in sorted(groups.items()):
-        definition=BY_ID[ident]
-        link=LINKS.get(ident)
+        definition=by_id[ident]
+        link=links.get(ident)
         if link is not None:get_enterprise_incident(link)
         observed=group["phases"]
         missing=[phase for phase in phases if phase not in observed]
