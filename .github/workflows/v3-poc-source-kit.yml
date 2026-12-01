@@ -5,6 +5,8 @@ on:
       - v3-spike/po-capacity-kit-20261201
       - v3-spike/po-next-convergence-20261201
       - v3-spike/po-learn-recurrence-20261201
+      - v3-spike/po-worker-verify-20261201
+      - v3-spike/po-oci-capacity-transport-20261201
   pull_request:
     paths:
       - 'v3-spike/kit/**'
@@ -16,6 +18,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Verify exact event and checkout parents
+        run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - run: python3 -m unittest discover -s .github/scripts -p test_verify_v3_ci_checkout.py -v
       - run: bash -n v3-spike/kit/poc-start.sh
       - run: bash -n .github/scripts/retry-rootless-compose-port.sh .github/scripts/test_retry_rootless_compose_port.sh
       - run: bash .github/scripts/test_retry_rootless_compose_port.sh
@@ -99,6 +104,8 @@ jobs:
       V3_LAB_TOKEN: synthetic-ci-only-not-real-credential-0000
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Verify exact event and checkout parents
+        run: python3 .github/scripts/verify_v3_ci_checkout.py
       - run: mkdir -p "$V3_ROOT/data/postgres"
       - run: docker compose -f v3-spike/kit/compose.poc-source.yml up --build --wait --wait-timeout 300
       - name: Verify actual HTTP health
@@ -406,6 +413,8 @@ jobs:
       V3_ROOT: /tmp/aiops-v3-rootless-ci
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Verify exact event and checkout parents
+        run: python3 .github/scripts/verify_v3_ci_checkout.py
       - name: Start isolated rootless daemon
         run: |
           sudo install -m 0755 -d /etc/apt/keyrings
@@ -1158,6 +1167,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Verify exact event and checkout parents
+        run: python3 .github/scripts/verify_v3_ci_checkout.py
       - name: Start isolated rootless daemon
         run: |
           sudo install -m 0755 -d /etc/apt/keyrings
@@ -1237,7 +1248,7 @@ jobs:
                   assert path.is_file() and not path.is_symlink()
                   z.write(path,path.name)
           PY
-          python3 v3-spike/qa/audit_client_autonomy.py "$RUNNER_TEMP/capacity-client-audit-input.zip" "$GITHUB_SHA" --self-test > "$RUNNER_TEMP/capacity-client-audit.json"
+          python3 v3-spike/qa/audit_client_autonomy.py "$RUNNER_TEMP/capacity-client-audit-input.zip" "$GITHUB_SHA" --self-test --require-worker-history > "$RUNNER_TEMP/capacity-client-audit.json"
           python3 - "$RUNNER_TEMP/capacity-client-audit.json" <<'PY'
           import json,sys
           r=json.load(open(sys.argv[1]))

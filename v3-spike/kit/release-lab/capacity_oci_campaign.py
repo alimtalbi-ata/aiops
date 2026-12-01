@@ -5,9 +5,12 @@ Model artifacts are fetched separately, not part of the eleven-image BOM.
 """
 import json
 import re
+import sys
 import time
 from pathlib import Path
 from oci_transport import require
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'qa'))
+from audit_worker_history import audit as audit_worker_history
 
 MODEL_IMAGE = 'ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99'
 MODELS = (('a','qwen2.5:0.5b-instruct','a8b0c51577010a279d933d14c2a8ab4b268079d44c5c8830c0a93900f1827c67'),
@@ -158,10 +161,13 @@ def campaign(*,docker,run,inventory,rows,bom,source,expected,project,roles,token
         and reread['ledger_counts']=={'ai_invocation_reviews':9,'ai_decision_handoffs':9,'measured_resolution_memory':3},
         'readback mismatch')
     (root/'capacity-oci-real-ai-readback.json').write_text(json.dumps(reread,sort_keys=True))
+    worker_proof=audit_worker_history(report,reread,source,strict=True)
+    require(worker_proof['strict_pass'] is True and worker_proof['worker_history_bound']==3,'unverified Worker histories')
     require(run('exec','-T','gamma','cat','/audit/client-binding.json')==marker_raw,'binding changed')
     network(owned)
     result={'classification':'V3_OCI_CAPACITY_BOUNDED_CAMPAIGN','result':'PASS',
         'source_sha':source,'bom_sha256':expected,'services_preserved':9,'recovered':3,'learned':3,
+        'worker_history':worker_proof,
         'negative_escalated':3,'recurrences':3,'model_artifacts_fetched_separately':True,
         'runner_ci_flags_used':False,'checkout_required':False,'product_build':False,
         'readback_inference_performed':False,'readback_workflow_submissions':0,

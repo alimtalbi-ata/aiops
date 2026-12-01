@@ -6,6 +6,7 @@ Integrity and consistency, not independent proof of runtime execution or signatu
 import argparse, copy, hashlib, json, re, statistics, struct, zipfile
 from datetime import datetime
 from pathlib import Path
+from audit_worker_history import audit as audit_worker_history
 
 FAMILIES = {'CPU_SATURATION', 'DISK_CAPACITY', 'DB_CONNECTION_SATURATION'}
 
@@ -29,9 +30,10 @@ def read_archive(path):
                 files[base]=json.loads(z.read(name)) if name.endswith('.json') else z.read(name)
         return files
 
-def audit(files, sha):
+def audit(files, sha, *, require_worker_history=False):
     check(re.fullmatch('[a-f0-9]{40}',sha) is not None, 'source SHA syntax')
     p,s,r,b=(files[n] for n in ('capacity-preparation-proof.json','capacity-start-proof.json','capacity-real-ai.json','capacity-real-ai-readback.json'))
+    worker_proof=audit_worker_history(r,b,sha,strict=require_worker_history)
     a=s['autonomy']; g=s['gamma_advisory']
     check(all(v['source_sha']==sha and v['production_authorized'] is False for v in (p,s,r,b,a,g)), 'source or authority')
     check(all(v['result']=='PASS' for v in (p,s,b,a,g)) and r['result']=='PASS_CONDITIONAL_CAMPAIGN', 'verdict')
@@ -126,20 +128,20 @@ def audit(files, sha):
         png_count=len(shots)
     reopened=a.get('post_action_stack_restart')
     if reopened is not None: check(reopened['result']=='PASS' and reopened['containers_preserved']==reopened['services_healthy']==9 and reopened['actions_submitted']==0,'post-action restart')
-    return {'integrity_pass':True,'source_sha':sha,'recovered':3,'escalated':3,'recurrences':3,'validated_calls':len(calls),'tokens':sum(v['total_tokens'] for v in calls),'median_fault_to_after_s':statistics.median(timings),'gamma_views':15,'reuse_verdicts':{v:reuse_verdicts.count(v) for v in sorted(set(reuse_verdicts))},'desktop_png':png_count,'post_action_restart_receipt_present':reopened is not None,'runtime_independently_executed':False,'l4_ready':False}
+    return {'integrity_pass':True,'worker_history':worker_proof,'source_sha':sha,'recovered':3,'escalated':3,'recurrences':3,'validated_calls':len(calls),'tokens':sum(v['total_tokens'] for v in calls),'median_fault_to_after_s':statistics.median(timings),'gamma_views':15,'reuse_verdicts':{v:reuse_verdicts.count(v) for v in sorted(set(reuse_verdicts))},'desktop_png':png_count,'post_action_restart_receipt_present':reopened is not None,'runtime_independently_executed':False,'l4_ready':False}
 
-def self_test(files,sha):
+def self_test(files,sha,*,require_worker_history=False):
     r='capacity-real-ai.json';s='capacity-start-proof.json';b='capacity-real-ai-readback.json'
     mutations=[('wrong source',lambda f:f[r].update(source_sha='0'*40)),('alter review',lambda f:f[r]['cases'][0]['review']['receipt']['record'].update(state='FORGED')),('replay action',lambda f:f[r]['negative_cases'][0].update(action_attempts=1)),('alter Learn',lambda f:f[r]['cases'][0]['learn']['record'].update(observed_evidence=True)),('swap recurrence',lambda f:f[r]['recurrences'][0]['review']['learned_context']['references'][0].update(run_id='RUN-0000000000000000')),('duplicate Run',lambda f:f[r]['cases'][1].update(original_run_id=f[r]['cases'][0]['original_run_id'])),('wrong Policy digest',lambda f:f[r]['cases'][0]['verification'].update(policy_readback_sha256='0'*64)),('readback inference',lambda f:f[b].update(inference_performed=True)),('wrong UI identity',lambda f:f[s]['autonomy']['gamma_views'][0].update(learned=False)),('missing container',lambda f:f[s]['autonomy'].update(installed_containers_preserved=8))]
     for label,mutate in mutations:
         changed=copy.deepcopy(files);mutate(changed)
-        try: audit(changed,sha)
+        try: audit(changed,sha,require_worker_history=require_worker_history)
         except (ValueError,KeyError,TypeError): continue
         raise ValueError('mutation accepted: '+label)
     return len(mutations)
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('archive');p.add_argument('source_sha');p.add_argument('--self-test',action='store_true');args=p.parse_args()
-    files=read_archive(args.archive);result=audit(files,args.source_sha)
-    if args.self_test:result['mutations_rejected']=self_test(files,args.source_sha)
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('archive');p.add_argument('source_sha');p.add_argument('--self-test',action='store_true');p.add_argument('--require-worker-history',action='store_true');args=p.parse_args()
+    files=read_archive(args.archive);result=audit(files,args.source_sha,require_worker_history=args.require_worker_history)
+    if args.self_test:result['mutations_rejected']=self_test(files,args.source_sha,require_worker_history=args.require_worker_history)
     result['archive_sha256']=hashlib.sha256(Path(args.archive).read_bytes()).hexdigest();print(json.dumps(result,indent=2,sort_keys=True))
