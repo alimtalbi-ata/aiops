@@ -145,6 +145,18 @@ def readback(root,path,read_context,read_policy,verify,*,clock_root,source_sha):
                 assert proof["new_workflow_submissions"]==proof["new_inference_calls"]==proof["new_learn_records"]==0
                 assert proof["production_authorized"] is False
                 row["reconciliation_sha256"]=digest(proof)
+            if "dispatch_checkpoint" in case:
+                proof=case["dispatch_checkpoint"]
+                checkpoint=dispatch.read_checkpoint(rid)
+                assert proof["classification"]=="VERIFIED_RECOVERY_CHECKPOINT_REOPEN"
+                assert proof["checkpoint_sha256"]==digest(checkpoint)
+                assert checkpoint["case"]==dispatch.recovery_case(case)
+                assert proof["prior_journal_sha256"]==checkpoint["prior_journal_sha256"]==digest(prior_record)
+                assert checkpoint["reference_content_sha256"]==digest({k:v for k,v in learned.items() if k not in ("case_id","learned_at")})
+                assert proof["learn_absent_before_reopen"] is True and proof["store_reopened"] is True
+                assert proof["idempotent_readback"] is True and proof["learn_records_created"]==1
+                assert proof["new_workflow_submissions"]==proof["new_inference_calls"]==0 and proof["production_authorized"] is False
+                row["checkpoint_sha256"]=digest(checkpoint)
             journal_rows.append(row)
         results.append({"incident_type":case["incident_type"],"run_id":rid,"review_id":ident,
             "status":"RECOVERED","review_sha256":saved["receipt_sha256"],"receipt_sha256":digest(receipt),"detection_sha256":detection_sha256,"detection_witness_sha256":witness_sha256,

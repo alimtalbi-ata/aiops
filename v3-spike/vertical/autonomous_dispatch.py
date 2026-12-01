@@ -303,6 +303,96 @@ class CapacityDispatch:
             for record in records:self._save(db,record)
         return records
 
+    CHECKPOINT_FIELDS=("incident_type","original_run_id","comparison_run_id","receipt_id",
+        "receipt_sha256","verification","temporal","fresh_observation","plan_sha256",
+        "status","plan","worker_submissions","action_attempts")
+
+    @classmethod
+    def recovery_case(cls,case):
+        from copy import deepcopy
+        return {**{k:deepcopy(case[k]) for k in cls.CHECKPOINT_FIELDS},
+                "review":{"review_id":case["review"]["review_id"]}}
+
+    @staticmethod
+    def _bind_reference(record,content):
+        require(record["run_id"]==content["source_run_id"] and record["incident_id"]==content["incident_id"]
+                and record["incident_type"]==content["incident_type"] and record["resource"]==content["scope"]
+                and record["plan_sha256"]==content["plan_sha256"] and record["review_id"]==content["review_id"]
+                and record["review_sha256"]==content["review_receipt_sha256"]
+                and record["decision_sha256"]==content["decision_sha256"])
+
+    @staticmethod
+    def _checkpoint_read(db,rid):
+        row=db.execute("SELECT payload,payload_hash FROM capacity_recovery_checkpoint WHERE run_id=?",(rid,)).fetchone()
+        if row is None:raise KeyError("missing verified recovery checkpoint")
+        payload=json.loads(row[0])
+        require(digest(payload)==row[1] and payload["case"]["original_run_id"]==rid
+                and payload["classification"]=="SYNTHETIC_LAB_VERIFIED_RECOVERY_CHECKPOINT"
+                and payload["production_authorized"] is False
+                and payload["action_authorized"] is False and payload["operational_decision"]=="DENY")
+        return payload
+
+    def read_checkpoint(self,rid):
+        with closing(self.clock.connect()) as db:return self._checkpoint_read(db,rid)
+
+    def checkpoint_recovery(self,case,**readers):
+        """Persist the exact post-Verify recovery inputs before writing Learn."""
+        from autonomous_resolution_memory import validate_capacity_reference
+        case=self.recovery_case(case)
+        rid=case["original_run_id"]
+        before=self.read(rid)
+        require(before["state"]=="SUBMITTING" and case["review"]["review_id"]==before["review_id"])
+        content=validate_capacity_reference(case,**readers)
+        self._bind_reference(before,content)
+        payload={"classification":"SYNTHETIC_LAB_VERIFIED_RECOVERY_CHECKPOINT",
+            "case":case,"reference_content_sha256":digest(content),"prior_journal_sha256":digest(before),
+            "production_authorized":False,"action_authorized":False,"operational_decision":"DENY"}
+        raw=json.dumps(payload,sort_keys=True,allow_nan=False)
+        require(len(raw.encode())<=262144)
+        with closing(self.clock.connect()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            require(self._read(db,rid)==before)
+            db.execute("CREATE TABLE IF NOT EXISTS capacity_recovery_checkpoint (run_id TEXT PRIMARY KEY, payload TEXT NOT NULL, payload_hash TEXT NOT NULL)")
+            if db.execute("SELECT 1 FROM capacity_recovery_checkpoint WHERE run_id=?",(rid,)).fetchone():
+                require(self._checkpoint_read(db,rid)==payload)
+            else:
+                require(db.execute("SELECT COUNT(*) FROM capacity_recovery_checkpoint").fetchone()[0]<10000)
+                db.execute("INSERT INTO capacity_recovery_checkpoint VALUES(?,?,?)",(rid,raw,digest(payload)))
+        return payload
+
+    def reconcile_checkpoint(self,rid,**readers):
+        """Reopen exact checkpoint and complete Learn/journal; no action replay.
+
+        Only the existing immutable reference insertion is permitted. A crash
+        after it leaves a matching Learn row that the next invocation reuses.
+        Missing or inconsistent receipts cannot produce a recovery.
+        """
+        from autonomous_resolution_memory import validate_capacity_reference,_remember_reference
+        from copy import deepcopy
+        before=self.read(rid)
+        require(before["state"] in ("SUBMITTING","RECOVERED"))
+        checkpoint=self.read_checkpoint(rid)
+        prior={**before,"state":"SUBMITTING",**{k:None for k in
+            ("receipt_sha256","history_sha256","verification_sha256","learn_sha256")}}
+        require(checkpoint["prior_journal_sha256"]==digest(prior))
+        case=deepcopy(checkpoint["case"])
+        require(case==self.recovery_case(case) and case["review"]["review_id"]==before["review_id"])
+        content=validate_capacity_reference(case,**readers)
+        self._bind_reference(before,content)
+        require(digest(content)==checkpoint["reference_content_sha256"])
+        require(self.read_checkpoint(rid)==checkpoint and self.read(rid)==before)
+        if before["state"]=="RECOVERED":
+            # Never repair a missing Learn row for an already finalized journal.
+            from autonomous_resolution_memory import load
+            learned=load(self.clock,"LEARN-"+digest(content))
+            require({k:v for k,v in learned.items() if k not in ("case_id","learned_at")}==content)
+        else:
+            learned=_remember_reference(self.clock,content)
+        case["learn"]={"case_id":learned["case_id"],"case_sha256":digest(learned),"record":learned,
+            "reopen":"PASS","idempotent_replay":"PASS","observed_evidence":False,"production_authorized":False}
+        final=self.reconcile_recovered(case,**readers)
+        return {"journal":final,"learn":case["learn"],"checkpoint_sha256":digest(checkpoint)}
+
     def reconcile_recovered(self,case,**readers):
         """Finish a verified existing recovery; never submit or create Learn.
 

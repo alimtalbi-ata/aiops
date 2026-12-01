@@ -179,6 +179,39 @@ class CapacityDispatchTests(unittest.TestCase):
         self.assertEqual(self.d.read(rid),before)
         with self.assertRaises(ValueError):self.d.submitting(self.proposals)
 
+    def test_recovery_checkpoint_rejects_missing_or_changed_reference(self):
+        import json
+        from unittest.mock import patch
+        from autonomous_dispatch import CapacityDispatch
+        self.d.submitting(self.proposals)
+        rid=self.rows[0]["run_id"]
+        r=self.d.read(rid)
+        r.update(resource=self.proposals[0]["plan"]["lab_action"]["resource"],
+                 review_sha256="b"*64,decision_sha256="c"*64,
+                 receipt_sha256=None,history_sha256=None,verification_sha256=None,learn_sha256=None)
+        with self.connect() as db:self.d._save(db,r)
+        case={k:None for k in CapacityDispatch.CHECKPOINT_FIELDS}
+        case.update(original_run_id=rid,review={"review_id":r["review_id"]},plan_sha256=r["plan_sha256"])
+        content={"source_run_id":rid,"incident_id":r["incident_id"],"incident_type":r["incident_type"],
+                 "scope":r["resource"],"plan_sha256":r["plan_sha256"],"review_id":r["review_id"],
+                 "review_receipt_sha256":r["review_sha256"],"decision_sha256":r["decision_sha256"]}
+        with patch("autonomous_resolution_memory.validate_capacity_reference",return_value=content):
+            checkpoint=self.d.checkpoint_recovery(case)
+            self.assertEqual(self.d.checkpoint_recovery(case),checkpoint)
+        reopened=CapacityDispatch(self)
+        self.assertEqual(reopened.read_checkpoint(rid),checkpoint)
+        self.assertEqual(reopened.read(rid),r)
+        with patch("autonomous_resolution_memory.validate_capacity_reference",side_effect=ValueError("missing receipt")):
+            with self.assertRaises(ValueError):reopened.reconcile_checkpoint(rid)
+        with patch("autonomous_resolution_memory.validate_capacity_reference",return_value={**content,"plan_sha256":"0"*64}):
+            with self.assertRaises(ValueError):reopened.reconcile_checkpoint(rid)
+        with self.connect() as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM sqlite_master WHERE name='measured_resolution_memory'").fetchone())
+            db.execute("UPDATE capacity_recovery_checkpoint SET payload_hash=?",("0"*64,))
+        with self.assertRaises(ValueError):reopened.read_checkpoint(rid)
+        self.assertEqual(reopened.read(rid),r)
+        with self.assertRaises(ValueError):reopened.submitting(self.proposals)
+
     def test_capacity_progress_pending_and_recovery(self):
         import json
         from autonomous_dispatch import progress_for_run,CAPACITY_HISTORY_SCOPES
