@@ -45,6 +45,45 @@ def prior_reviews(root):
     return {ident:{'receipt_sha256':ledger.read(ident)['receipt_sha256'],
                    'decision_sha256':ledger.read_decision(ident)['decision_sha256']} for ident in ids}
 
+def verify_concurrent_report(report,reread=None):
+    """Client-side receipt consistency; server history is re-read in the runner."""
+    from enterprise_context import digest
+    from itertools import combinations
+    require(report.get("dispatch_mode")=="SHARED_OWNER_CONCURRENT_REAL_AI_PLANS"
+        and type(report.get("simultaneously_faulted_targets")) is int
+        and report["simultaneously_faulted_targets"]==3
+        and report.get("model_reviews_concurrent") is False,"missing concurrent dispatch")
+    overlap=report["temporal_overlap"]
+    require(overlap["classification"]=="TEMPORAL_SERVER_HISTORY_INTERVALS"
+        and overlap["production_authorized"] is False
+        and overlap["worker_identity_attested"] is False,"overlap authority mismatch")
+    cases={c["original_run_id"]:c for c in report["cases"]}
+    rows=overlap["runs"]
+    require(len(rows)==len(cases)==3 and {row["run_id"] for row in rows}==set(cases),"overlap inventory mismatch")
+    require(len({row["run_id"] for row in rows})==3,"duplicate overlap run")
+    names=("workflow_started","activity_scheduled","activity_started","activity_completed","workflow_completed")
+    times=[]
+    for row in rows:
+        case=cases[row["run_id"]]
+        require(row["receipt_sha256"]==case["receipt_sha256"]
+            and row["history_sha256"]==digest(case["temporal"]),"overlap receipt mismatch")
+        t=row["event_time_ns"]
+        require(set(t)==set(names) and all(type(t[n]) is str and re.fullmatch(r"[1-9][0-9]{9,21}",t[n]) for n in names),"invalid history time")
+        values=[int(t[n]) for n in names]
+        require(values==sorted(values),"unordered history time")
+        times.append(dict(zip(names,values)))
+    for label,start,end in (("workflow",names[0],names[-1]),("activity",names[2],names[3])):
+        def duration(group):
+            return max(0,min(r[end] for r in group)-max(r[start] for r in group))
+        expected={"all_overlap_ns":duration(times),"overlapping_pairs":sum(duration(pair)>0 for pair in combinations(times,2)),"possible_pairs":3}
+        require(digest(overlap[label])==digest(expected),"overlap calculation mismatch")
+    require(report["temporal_history_overlap_attested"] is (overlap["workflow"]["all_overlap_ns"]>0),"overlap claim mismatch")
+    if reread is not None:
+        require(digest(reread["temporal_overlap"])==digest(overlap),"overlap changed after restart")
+    return {"dispatch_mode":report["dispatch_mode"],"simultaneously_faulted_targets":3,
+            "workflow_overlap_ns":overlap["workflow"]["all_overlap_ns"],"activity_overlap_ns":overlap["activity"]["all_overlap_ns"],
+            "overlap_sha256":digest(overlap),"model_reviews_concurrent":False}
+
 def run_demo(ctl):
     phase=['PRECHECK']
     try:
@@ -210,6 +249,7 @@ def _run_demo(ctl,phase):
             raise ValueError('owned network cleanup failed')
     phase[0]='VERIFY'
     ctl._capacity_network(ctl._capacity_inventory('running'))
+    verify_concurrent_report(report)
     require(report['source_sha']==sha and report['result']=='PASS_CONDITIONAL_CAMPAIGN'
             and report['production_authorized'] is False
             and report['recovered']==report['learned']==3 and report['negative_escalated']==3
@@ -241,6 +281,7 @@ def _run_demo(ctl,phase):
     require(reread['result']=='PASS' and reread['recovered']==reread['learned']==3
             and reread['prior_reviews_preserved']==len(prior) and reread['inference_performed'] is False
             and reread['workflow_submissions']==0,'readback mismatch')
+    concurrency=verify_concurrent_report(report,reread)
     phase[0]='FINAL'
     after=ctl._capacity_inventory('running');ctl._capacity_network(after)
     require(ctl._capacity_binding(after)==before,'installed runtime identity changed')
@@ -250,6 +291,7 @@ def _run_demo(ctl,phase):
         'prior_reviews_preserved':len(prior),'recovered':3,'learned':3,'negative_escalated':3,
         'readback_without_inference_or_submission':True,'post_action_stack_restart':reopened,
         'owner_removed':True,'source_bound_runner':True,'ci_execution_flags_used':False,
+        'concurrency':concurrency,
         'production_authorized':False,'oci_distribution_qualified':False}
     ctl._capacity_write_once('capacity-client-autonomy.verified.json',result)
     return result

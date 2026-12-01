@@ -35,6 +35,10 @@ def qualify_autonomy(ctl,advisory):
     worker=demo['worker_image_id'];image_id=demo['runner_image_id'];reopened=demo['post_action_stack_restart']
     proof_root=ctl.root/'capacity-client-proof'
     report=json.loads((proof_root/'capacity-real-ai.json').read_text())
+    from capacity_client_demo import verify_concurrent_report
+    reread=json.loads((proof_root/'capacity-real-ai-readback.json').read_text())
+    concurrency=verify_concurrent_report(report,reread)
+    require(demo['concurrency']==concurrency,'client concurrency receipt mismatch')
     require(report['prior_reviews']=={advisory['review_id']:{
         'receipt_sha256':advisory['review_sha256'],'decision_sha256':advisory['decision_sha256']}},'prior review mismatch')
     def write_private(path,data):
@@ -83,4 +87,5 @@ def qualify_autonomy(ctl,advisory):
         'desktop_browser':{'positive_views':browser['positive_views'],'negative_views':browser['negative_views'],
                            'manifest_sha256':digest(browser)},
         'owner_removed':True,'source_bound_runner':True,'production_authorized':False,
+        'concurrency':concurrency,
         'client_autonomous_launcher_qualified':True,'client_cli_without_ci_flags':True,'oci_distribution_qualified':False}

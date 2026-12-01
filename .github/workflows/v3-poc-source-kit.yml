@@ -7,6 +7,7 @@ on:
       - v3-spike/po-learn-recurrence-20261201
       - v3-spike/po-worker-verify-20261201
       - v3-spike/po-oci-capacity-transport-20261201
+      - v3-spike/po-enterprise-coverage-20261201
   pull_request:
     paths:
       - 'v3-spike/kit/**'

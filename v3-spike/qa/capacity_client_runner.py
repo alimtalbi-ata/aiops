@@ -25,6 +25,10 @@ def binding(env,marker,source,mode):
         raise ValueError('invalid client LAB binding')
     return Path('/lab-state')
 
+def campaign_options(mode,oci,batch,env):
+    # Source installation alone opts in until the OCI envelope is qualified.
+    return {"batch_action":partial(batch,env=env)} if mode=="publish" and not oci else {}
+
 def _main(phase):
     if len(sys.argv)!=2 or not Path('/.dockerenv').is_file():raise ValueError('dedicated LAB container required')
     mode=sys.argv[1]
@@ -40,7 +44,7 @@ def _main(phase):
         sub=root/name
         if not sub.is_dir() or sub.resolve()!=sub:raise ValueError('missing bounded store')
     phase[0]='IMPORTS'
-    from capacity_product_transport import deployment_roles,readback_token,run_action,policy_readback,prove_policy_denial,ROLES
+    from capacity_product_transport import deployment_roles,readback_token,run_action,run_actions,policy_readback,prove_policy_denial,ROLES
     from capacity_temporal_ci import relays,PORTS
     from multidomain_capacity_action_verify import _campaign
     phase[0]='ROLES'
@@ -59,7 +63,7 @@ def _main(phase):
     with relays():
         phase[0]='CAMPAIGN'
         result=_campaign(mode,report_path,clock_root=root,source_sha=source,token=os.environ['V3_LAB_TOKEN'],
-                         orchestrated=True,real_ai=True,transport=transport)
+                         orchestrated=True,real_ai=True,transport=transport,**campaign_options(mode,oci,run_actions,os.environ))
     print(json.dumps(result,sort_keys=True))
 
 def main():
