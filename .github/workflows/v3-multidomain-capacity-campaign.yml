@@ -302,12 +302,20 @@ jobs:
             -v "$V3_ROOT/capacity-real-ai:$V3_ROOT/capacity-real-ai" \
             -v "$V3_ROOT/enterprise-e2:$V3_ROOT/enterprise-e2" \
             "$image" > "$RUNNER_TEMP/capacity-real-ai.json"
-          python - "$RUNNER_TEMP/capacity-real-ai.json" <<'PY'
+          python - "$RUNNER_TEMP/capacity-real-ai.json" "$RUNNER_TEMP/capacity-ai.json" <<'PY'
           import json,sys
           r=json.load(open(sys.argv[1]))
+          archive=json.load(open(sys.argv[2]))
           assert r["result"]=="PASS_CONDITIONAL_CAMPAIGN" and r["recovered"]+r["escalated"]==3
           assert r["learned"]==r["recovered"] and r["fixture_archive_used"] is False
-          assert r["canonical_ledger"] is True and len(r["prior_reviews"])==3
+          assert archive["source_sha"]==r["source_sha"]
+          reviews=archive["reviews"]
+          assert len(reviews)==4 and {v["pattern"] for v in reviews}=={0,7,"same_resource_negative","live_overlapping_faults"}
+          expected={v["review_id"]:{"receipt_sha256":v["receipt"]["receipt_sha256"],"decision_sha256":v["handoff"]["decision_sha256"]} for v in reviews}
+          assert len(expected)==4 and r["canonical_ledger"] is True and r["prior_reviews"]==expected
+          live=archive["live_overlap"]
+          assert live["review_id"] in expected and live["faults_still_present"] is True
+          assert live["action_attempts"]==live["worker_submissions"]==0 and live["owner_endpoint_attached"] is False
           assert r["negative_escalated"]==len(r["negative_cases"])==3
           assert {c["incident_type"] for c in r["negative_cases"]}=={c["incident_type"] for c in r["cases"]}
           for c in r["negative_cases"]:
