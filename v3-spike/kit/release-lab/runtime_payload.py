@@ -18,7 +18,7 @@ FILES = frozenset([
                         'poc-temporal-e17-worker-readback.py', 'poc-e17-core-change.py',
                         'poc_restore_verified_change.py', 'capacity_profile_contract.py', 'compose.capacity-lab.yml')),
     *(LAB + n for n in ('assemble.py', 'compose.template.yml', 'install-ci.py', 'README.md',
-                        'e17-runtime-ci.py', 'e17-history-evidence.py',
+                        'e17-runtime-ci.py', 'e17-history-evidence.py', 'e17_history_reader.py',
                         'oci_transport.py', 'oci_import.py', 'oci_envelope.py',
                         'runtime_payload.py', 'distribution_manifest.py', 'sbom_contract.py', 'e17_pg_restore.py', 'e17_temporal_restore.py', 'capacity_oci_probe.py', 'capacity_oci_idle.py', 'capacity_oci_campaign.py')),
     'v3-spike/vertical/tests/gamma_oci_e17_readback.py',

@@ -48,6 +48,8 @@ on:
       - 'v3-spike/kit/release-lab/test_e17_temporal_restore.py'
       - 'v3-spike/kit/release-lab/e17_pg_restore.py'
       - 'v3-spike/kit/release-lab/e17-runtime-ci.py'
+      - 'v3-spike/kit/release-lab/e17_history_reader.py'
+      - 'v3-spike/kit/release-lab/test_e17_history_reader.py'
       - 'v3-spike/kit/release-lab/e17-history-evidence.py'
       - 'v3-spike/kit/poc-image-bom.py'
       - 'v3-spike/kit/gamma-container.py'
@@ -84,7 +86,7 @@ jobs:
         run: python3 .github/scripts/verify_v3_ci_checkout.py
       - name: Qualify transport against isolated HTTP registry fixture
         working-directory: v3-spike/kit/release-lab
-        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_oci_transport.TransportTests test_oci_import.RestoreTests test_oci_envelope.EnvelopeTests test_runtime_payload.RuntimePayloadTests test_distribution_manifest.DistributionTests test_sbom_contract.SBOMTests test_e17_temporal_restore.TemporalRestoreSchemaTests
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_oci_transport.TransportTests test_oci_import.RestoreTests test_oci_envelope.EnvelopeTests test_runtime_payload.RuntimePayloadTests test_distribution_manifest.DistributionTests test_sbom_contract.SBOMTests test_e17_temporal_restore.TemporalRestoreSchemaTests test_e17_history_reader.HistoryReaderTests
       - name: Verify source and OCI capacity role contract
         working-directory: v3-spike/kit
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_capacity_profile_contract
