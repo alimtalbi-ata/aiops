@@ -210,6 +210,16 @@ def candidate_for_policy(observation: Observation, advice: Advice) -> dict[str, 
     """Return non-executable handoff; C must independently resolve and authorize."""
     _require(advice.observation_sha256 == observation.observation_sha256,
              "cross-run candidate")
+    # Frozen dataclasses are not validation tokens: callers can construct them.
+    validate_advice({
+        "schema": SCHEMA, "classification": ADVICE_CLASSIFICATION,
+        "observation_sha256": advice.observation_sha256, "state": advice.state,
+        "hypothesis": advice.hypothesis,
+        "resolution_candidate": advice.resolution_candidate,
+        "evidence_refs": sorted(e.ref_id for e in observation.evidence),
+        "production_authorized": False, "action_authorized": False,
+        "operational_decision": "DENY", "advice_sha256": advice.advice_sha256,
+    }, observation)
     return {"schema": SCHEMA, "tenant_id": observation.tenant_id,
             "asset_id": observation.asset_id, "run_id": observation.run_id,
             "incident_id": observation.incident_id,
