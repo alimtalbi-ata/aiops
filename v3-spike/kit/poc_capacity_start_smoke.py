@@ -24,12 +24,16 @@ def main():
           resumed['services_healthy']==9 and resumed['actions_submitted']==0 and
           resumed['target_owner_attached'] is False and resumed['runtime_qualified'] is False,'RESUME_RECEIPT')
     cli(ctl,'capacity-resume',2)
+    advisory=None
+    if '--gamma-proof' in sys.argv[1:]:
+        from poc_capacity_gamma_smoke import qualify
+        advisory=qualify(ctl)
     ctl.stop()
     check(after==inventory(ctl),'RESUME_CONTAINER_CHANGED')
     check((ctl.root/'capacity.env').read_bytes()==creds,'RESUME_CREDENTIAL_MUTATION')
     return {**receipt,'source_sha':os.environ['GITHUB_SHA'],'stopped_after_activation':len(after),
             'activation_replay_refused':True,'credentials_preserved':True,'resume':resumed,
-            'resume_replay_refused':True,'stopped_after_resume':len(after)}
+            'resume_replay_refused':True,'stopped_after_resume':len(after),'gamma_advisory':advisory}
 
 if __name__=='__main__':
     try:print(json.dumps(main(),sort_keys=True))

@@ -1131,9 +1131,10 @@ jobs:
           fi
   capacity-preparation:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     env:
       V3_ROOT: /tmp/aiops-v3-capacity-preparation
+      OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -1176,10 +1177,54 @@ jobs:
           set -euo pipefail
           python3 v3-spike/kit/poc_capacity_prepare_smoke.py > "$RUNNER_TEMP/capacity-preparation-proof.json"
           cat "$RUNNER_TEMP/capacity-preparation-proof.json"
-      - name: Activate prepared idle capacity profile and stop without action
+      - name: Provision exact pinned advisory models outside the product networks
         run: |
           set -euo pipefail
-          python3 v3-spike/kit/poc_capacity_start_smoke.py > "$RUNNER_TEMP/capacity-start-proof.json"
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          timeout 420s docker pull --platform linux/amd64 "$OLLAMA_IMAGE"
+          docker image inspect --format '{{json .RepoDigests}}' "$OLLAMA_IMAGE" | python3 -c 'import json,os,sys; assert os.environ["OLLAMA_IMAGE"] in json.load(sys.stdin)'
+          python3 - <<'PY'
+          import socket
+          low,high=map(int,open('/proc/sys/net/ipv4/ip_local_port_range').read().split())
+          sockets=[]
+          try:
+              for port in (18134,18135):
+                  assert not low<=port<=high
+                  sock=socket.socket();sockets.append(sock);sock.bind(('127.0.0.1',port))
+          finally:
+              for sock in sockets:sock.close()
+          PY
+          for role in a c; do
+            if [[ "$role" == a ]]; then port=18134; else port=18135; fi
+            docker run -d --name "v3-client-advisory-$role" --pull never --cap-drop ALL --security-opt no-new-privileges -e OLLAMA_NUM_PARALLEL=1 -e OLLAMA_MAX_LOADED_MODELS=1 -e OLLAMA_CONTEXT_LENGTH=4096 -p "127.0.0.1:$port:11434" "$OLLAMA_IMAGE"
+            test "$(docker port "v3-client-advisory-$role" 11434/tcp)" = "127.0.0.1:$port"
+            ready=0
+            for i in $(seq 1 60); do
+              if docker exec "v3-client-advisory-$role" ollama list >/dev/null 2>&1; then ready=1; break; fi
+              sleep 1
+            done
+            test "$ready" = 1
+          done
+          pull_model() {
+            local container="$1" model="$2" attempt rc log
+            log=$(mktemp "$RUNNER_TEMP/client-model-pull.XXXXXX")
+            for attempt in 1 2 3; do
+              if timeout 420s docker exec "$container" ollama pull "$model" >"$log" 2>&1; then
+                rm -f "$log"; return 0
+              else rc=$?; fi
+              if [[ "$attempt" == 3 ]] || ! grep -Eqi '(^|[^0-9])(502|503|504)([^0-9]|$)|connection timeout|connection reset|unexpected EOF' "$log"; then
+                rm -f "$log"; return "$rc"
+              fi
+              sleep "$((attempt * 15))"
+            done
+          }
+          pull_model v3-client-advisory-a qwen2.5:0.5b-instruct
+          pull_model v3-client-advisory-c qwen2.5:7b-instruct
+          (umask 077; set -o noclobber; printf '%s\n' '{"analyst":{"endpoint":"http://127.0.0.1:18134/v1/chat/completions","model":"qwen2.5:0.5b-instruct"},"critic":{"endpoint":"http://127.0.0.1:18135/v1/chat/completions","model":"qwen2.5:7b-instruct"}}' > "$V3_ROOT/ai-runtime.json")
+      - name: Activate resume and review actual client GAMMA without action
+        run: |
+          set -euo pipefail
+          python3 v3-spike/kit/poc_capacity_start_smoke.py --gamma-proof > "$RUNNER_TEMP/capacity-start-proof.json"
           cat "$RUNNER_TEMP/capacity-start-proof.json"
       - name: Preserve redacted preparation receipt
         if: always()
@@ -1193,6 +1238,9 @@ jobs:
       - name: Remove only disposable source containers
         if: always()
         run: |
+          if [[ -n "${DOCKER_HOST:-}" ]] && docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless; then
+            docker rm -f v3-client-advisory-a v3-client-advisory-c || true
+          fi
           if [[ -f "$V3_ROOT/poc.env" ]]; then
             project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
             docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml --profile orchestration down

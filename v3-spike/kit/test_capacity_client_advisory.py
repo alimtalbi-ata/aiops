@@ -1,11 +1,16 @@
 import unittest
 from unittest.mock import Mock
-from capacity_client_advisory import attest_providers,running_profile,SPECS
+from capacity_client_advisory import attest_providers,running_profile,loopback_port,SPECS
 
 class ClientAdvisoryTests(unittest.TestCase):
     def config(self):
         return {r:{'endpoint':f'http://127.0.0.1:{port}/v1/chat/completions','model':spec[0]}
                 for r,port,spec in zip(('analyst','critic'),(18134,18135),SPECS)}
+    def test_actual_compose_port_syntax(self):
+        self.assertEqual(loopback_port('127.0.0.1:18134'),18134)
+        for raw in ('0.0.0.0:18134','127x0x0x1:18134','127.0.0.1:7777',
+                    '127.0.0.1:99999','127.0.0.1:80','127.0.0.1:18134\n127.0.0.1:18135'):
+            with self.subTest(raw=raw),self.assertRaises(ValueError):loopback_port(raw)
     def test_exact_pinned_roles(self):
         verify=Mock(side_effect=lambda p,m,d:{'model':m,'manifest_sha256':d})
         receipt=attest_providers(self.config(),(18110,18111),attestor=verify)

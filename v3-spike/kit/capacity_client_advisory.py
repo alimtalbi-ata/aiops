@@ -17,6 +17,11 @@ def attest_providers(config,product_ports,*,attestor=attest):
         receipts.append(attestor(urlsplit(provider['endpoint']).port,*spec))
     return receipts
 
+def loopback_port(raw):
+    m=re.fullmatch(r'127\.0\.0\.1:([0-9]{4,5})',raw)
+    require(m is not None and 1024<=int(m[1])<=65535 and int(m[1]) not in (7770,7777,7790),'unsafe product port')
+    return int(m[1])
+
 def running_profile(ctl):
     ctl.installed()
     require(ctl.orchestration,'orchestration required')
@@ -41,9 +46,7 @@ def running_profile(ctl):
     ports={}
     for service,internal in (('core',810),('twin',811),('evidence',812),('policy',813),('temporal-ui',8080)):
         raw=ctl.compose(['port',service,str(internal)],capture_output=True,text=True,timeout=20).stdout.strip()
-        m=re.fullmatch(r'127\\.0\\.0\\.1:([0-9]{4,5})',raw)
-        require(m is not None and 1024<=int(m[1])<=65535 and int(m[1]) not in (7770,7777,7790),'unsafe product port')
-        ports[service]=int(m[1])
+        ports[service]=loopback_port(raw)
     require(len(set(ports.values()))==len(ports),'product port collision')
     config=read_config(ctl.root)
     require(config is not None,'explicit AI config required')
