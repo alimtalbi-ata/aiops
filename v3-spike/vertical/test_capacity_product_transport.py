@@ -36,6 +36,36 @@ class TransportTests(unittest.TestCase):
             events=fixture();mutate(events)
             with self.assertRaises(ValueError):activity_event_chain(events)
 
+    def test_server_history_timing_and_overlap(self):
+        from types import SimpleNamespace as N
+        from copy import deepcopy
+        from capacity_product_transport import event_timing,summarize_overlap,TIMING_NAMES
+        chain=dict(zip(TIMING_NAMES,range(1,6)))
+        def row(i,points):
+            events=[N(event_id=n+1,event_time=N(seconds=1_700_000_000,nanos=x))
+                    for n,x in enumerate(points)]
+            return {"run_id":"RUN-"+str(i)*16,"receipt_sha256":"a"*64,
+                    "history_sha256":"b"*64,"event_time_ns":event_timing(events,chain)}
+        rows=[row(1,[0,10,20,60,90]),row(2,[10,20,30,70,100]),row(3,[15,25,40,50,80])]
+        result=summarize_overlap(rows)
+        self.assertEqual(result["workflow"],{"all_overlap_ns":65,"overlapping_pairs":3,"possible_pairs":3})
+        self.assertEqual(result["activity"],{"all_overlap_ns":10,"overlapping_pairs":3,"possible_pairs":3})
+        self.assertEqual(result,summarize_overlap(list(reversed(rows))))
+        sequential=[row(1,[0,1,2,3,4]),row(2,[4,5,6,7,8])]
+        self.assertEqual(summarize_overlap(sequential)["workflow"]["all_overlap_ns"],0)
+        self.assertEqual(summarize_overlap(sequential)["workflow"]["overlapping_pairs"],0)
+        # Workflows can overlap even when activity execution is sequential.
+        mixed=[row(1,[0,1,2,3,10]),row(2,[4,5,6,7,8])]
+        self.assertEqual(summarize_overlap(mixed)["workflow"]["all_overlap_ns"],4)
+        self.assertEqual(summarize_overlap(mixed)["activity"]["all_overlap_ns"],0)
+        for mutation in (lambda r:r[0]["event_time_ns"].update(activity_started=True),
+                         lambda r:r[0]["event_time_ns"].update(activity_started=r[0]["event_time_ns"]["workflow_completed"]),
+                         lambda r:r[1].update(run_id=r[0]["run_id"])):
+            bad=deepcopy(rows);mutation(bad)
+            with self.assertRaises(ValueError):summarize_overlap(bad)
+        with self.assertRaises(ValueError):row(1,[0,1,2,3,1_000_000_000])
+        with self.assertRaises(ValueError):row(1,[0,3,2,4,5])
+
     def test_explicit_distinct_role_snapshot(self):
         env=valid();env["OTHER"]="private"
         roles=deployment_roles(env)

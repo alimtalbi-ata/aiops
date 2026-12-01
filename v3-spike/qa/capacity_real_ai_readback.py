@@ -127,8 +127,15 @@ def readback(root,path,read_context,read_policy,verify,*,clock_root,source_sha):
             "status":"RECOVERED","review_sha256":saved["receipt_sha256"],"receipt_sha256":digest(receipt),"detection_sha256":detection_sha256,"detection_witness_sha256":witness_sha256,
             "policy_sha256":digest(policy),"history_sha256":digest(history),"verification_sha256":digest(verdict),
             "learned":True,"case_id":learned["case_id"],"case_sha256":digest(learned)})
+    overlap=None
+    if report.get("dispatch_mode")=="SHARED_OWNER_CONCURRENT_REAL_AI_PLANS":
+        from capacity_product_transport import measure_batch_overlap
+        overlap=measure_batch_overlap(report["cases"],root)
+        assert digest(overlap)==digest(report["temporal_overlap"])
+        assert report["temporal_history_overlap_attested"] is (overlap["workflow"]["all_overlap_ns"]>0)
     assert before==counts() and snapshot==ledger_snapshot(ledger)
     assert sum(x["learned"] for x in results)==report["recovered"]
     return {"classification":"V3_CAPACITY_POST_RESTART_READBACK","source_sha":report["source_sha"],
         "result":"PASS","cases":results,"recovered":report["recovered"],"learned":report["learned"],
-        "negative_escalated":report["negative_escalated"],"reuse_contexts":report["reuse_contexts"],"reuse_model_reviews":report["reuse_model_reviews"],"canonical_ledger":True,"prior_reviews_preserved":len(prior),"ledger_counts":before,"inference_performed":False,"workflow_submissions":0,"production_authorized":False}
+        "negative_escalated":report["negative_escalated"],"reuse_contexts":report["reuse_contexts"],"reuse_model_reviews":report["reuse_model_reviews"],"canonical_ledger":True,"prior_reviews_preserved":len(prior),"ledger_counts":before,"inference_performed":False,"workflow_submissions":0,"production_authorized":False,
+        **({"temporal_overlap":overlap} if overlap is not None else {})}

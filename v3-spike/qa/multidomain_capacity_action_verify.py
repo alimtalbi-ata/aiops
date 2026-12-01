@@ -363,6 +363,10 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
                 assert index_references(load(refresh["run_id"])[1]["evidence"])==index_references(ev)
                 finalize(kind,target,rid,p,result,execution,refresh,a,None,None,None)
             cases.sort(key=lambda c:list(CAPACITY_SCOPES).index(c["incident_type"]))
+    overlap=None
+    if batch_action is not None:
+        from capacity_product_transport import measure_batch_overlap
+        overlap=measure_batch_overlap(cases,root)
     if real_ai:
         assert len(cases)==3 and {c["incident_type"] for c in cases}==set(CAPACITY_SCOPES)
         assert len(negative_cases)==3 and {c["incident_type"] for c in negative_cases}==set(CAPACITY_SCOPES)
@@ -383,7 +387,7 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
                 "recovered":sum(c["status"]=="RECOVERED" for c in cases),"escalated":sum(c["status"]=="ESCALATED" for c in cases),
                 "worker":"TEMPORAL","learn":"RECOVERED_ONLY","learned":sum("learn" in c for c in cases),"production_authorized":False,
                 **({"dispatch_mode":"SHARED_OWNER_CONCURRENT_REAL_AI_PLANS","simultaneously_faulted_targets":len(real_pending),
-                    "model_reviews_concurrent":False,"temporal_history_overlap_attested":False} if batch_action is not None else {})}
+                    "model_reviews_concurrent":False,"temporal_history_overlap_attested":overlap["workflow"]["all_overlap_ns"]>0,"temporal_overlap":overlap} if batch_action is not None else {})}
     ids={c[k] for c in cases for k in ("original_run_id","comparison_run_id")}
     assert len(ids)==6
     if orchestrated:
@@ -394,7 +398,7 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
             "policy":"PRODUCT_AUTHORITY" if orchestrated else "LOCAL_REAL_JOURNAL","advisory_plan":"CONTRACT_FIXTURE_NOT_MODEL",
             "worker":"TEMPORAL" if orchestrated else "NOT_RUN","learn":"NOT_RUN","production_authorized":False,
             **({"dispatch_mode":"SHARED_OWNER_CONCURRENT_SUBMISSIONS","simultaneously_faulted_targets":len(pending),
-                "temporal_history_overlap_attested":False} if batch_action is not None else {})}
+                "temporal_history_overlap_attested":overlap["workflow"]["all_overlap_ns"]>0,"temporal_overlap":overlap} if batch_action is not None else {})}
 
 if __name__=="__main__":
     assert len(sys.argv)==3

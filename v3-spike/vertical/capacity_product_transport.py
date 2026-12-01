@@ -83,7 +83,55 @@ def activity_event_chain(events):
                      'activity_completed','workflow_completed'), ids))
 
 
-async def collect(rid,args):
+TIMING_NAMES=("workflow_started","activity_scheduled","activity_started",
+              "activity_completed","workflow_completed")
+
+
+def event_timing(events,chain):
+    """Server event times in decimal epoch nanoseconds, not client wall clock."""
+    require(set(chain)==set(TIMING_NAMES))
+    values=[]
+    for name in TIMING_NAMES:
+        event=events[chain[name]-1]
+        stamp=event.event_time
+        require(event.event_id==chain[name] and type(stamp.seconds) is int
+                and stamp.seconds>0 and type(stamp.nanos) is int and 0<=stamp.nanos<1_000_000_000)
+        values.append(stamp.seconds*1_000_000_000+stamp.nanos)
+    require(values==sorted(values))
+    return dict(zip(TIMING_NAMES,map(str,values)))
+
+
+def summarize_overlap(rows):
+    """Measure common and pairwise server-history intervals; zero is valid."""
+    from itertools import combinations
+    require(type(rows) is list and 2<=len(rows)<=8)
+    ordered=sorted(rows,key=lambda row:row["run_id"])
+    require(len({row["run_id"] for row in ordered})==len(rows))
+    clocks=[]
+    for row in ordered:
+        require(set(row)=={"run_id","receipt_sha256","history_sha256","event_time_ns"}
+                and match(row["run_id"],r"RUN-[A-F0-9]{16}")
+                and match(row["receipt_sha256"],r"[a-f0-9]{64}")
+                and match(row["history_sha256"],r"[a-f0-9]{64}"))
+        times=row["event_time_ns"]
+        require(type(times) is dict and set(times)==set(TIMING_NAMES)
+                and all(match(times[name],r"[1-9][0-9]{9,21}") for name in TIMING_NAMES))
+        vals=[int(times[name]) for name in TIMING_NAMES]
+        require(vals==sorted(vals))
+        clocks.append(dict(zip(TIMING_NAMES,vals)))
+    def overlap(group,start,end):
+        return max(0,min(row[end] for row in group)-max(row[start] for row in group))
+    def metrics(start,end):
+        return {"all_overlap_ns":overlap(clocks,start,end),
+                "overlapping_pairs":sum(overlap(pair,start,end)>0 for pair in combinations(clocks,2)),
+                "possible_pairs":len(clocks)*(len(clocks)-1)//2}
+    return {"classification":"TEMPORAL_SERVER_HISTORY_INTERVALS","runs":deepcopy(ordered),
+            "workflow":metrics("workflow_started","workflow_completed"),
+            "activity":metrics("activity_started","activity_completed"),
+            "worker_identity_attested":False,"production_authorized":False}
+
+
+async def collect(rid,args,*,with_timing=False):
     require(match(rid,r"RUN-[A-F0-9]{16}"));validate_admission(args)
     client=await asyncio.wait_for(Client.connect("temporal:7233"),timeout=5)
     handle=client.get_workflow_handle(rid)
@@ -102,9 +150,30 @@ async def collect(rid,args):
     require(await client.data_converter.decode(scheduled[0].input.payloads)==[args])
     require(await client.data_converter.decode(completed[0].result.payloads)==[receipt])
     require(await client.data_converter.decode(terminal[0].result.payloads)==[receipt])
-    return receipt,{"workflow_id":rid,"workflow_type":CAPACITY_WORKFLOW,"activity_type":CAPACITY_ACTIVITY,
+    proof={"workflow_id":rid,"workflow_type":CAPACITY_WORKFLOW,"activity_type":CAPACITY_ACTIVITY,
         "attempt":1,"history_events":len(history.events),"receipt_sha256":digest(receipt),
         "activity_event_chain":chain,"worker_history_bound":True,"worker_identity_attested":False}
+    # Keep canonical historical proof unchanged for existing Learn and Verify.
+    if with_timing:return receipt,proof,event_timing(history.events,chain)
+    return receipt,proof
+
+
+def measure_batch_overlap(cases,root):
+    """Read completed histories and exact owner receipts, without submission."""
+    from worker.v3_autonomous_contract import FIELDS
+    require(type(cases) is list and 2<=len(cases)<=8)
+    require(len({c["original_run_id"] for c in cases})==len(cases))
+    async def read(case):
+        ident=case["receipt_id"];rid=case["original_run_id"]
+        require(match(ident,r"ACT-[a-f0-9]{32}") and match(rid,r"RUN-[A-F0-9]{16}"))
+        saved=json.loads((root/(ident+".json")).read_text())
+        require(saved["receipt_id"]==ident and digest(saved)==case["receipt_sha256"])
+        receipt,proof,timing=await collect(rid,{k:saved[k] for k in FIELDS},with_timing=True)
+        require(receipt==saved and digest(proof)==digest(case["temporal"]))
+        return {"run_id":rid,"receipt_sha256":digest(receipt),"history_sha256":digest(proof),"event_time_ns":timing}
+    async def all_rows():
+        return await asyncio.gather(*(read(case) for case in cases))
+    return summarize_overlap(asyncio.run(all_rows()))
 
 def _prepare_action(target,a,read_run,root,*,load_verified,roles):
     require(callable(load_verified) and callable(read_run))
