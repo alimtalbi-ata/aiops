@@ -55,3 +55,6 @@ jobs:
         run: |
           python3 -m unittest discover -s v3-spike/qa -p test_incident_adapter_contract.py -v
           python3 -m unittest discover -s v3-spike/vertical -p test_advisory_diagnosis_contract.py -v
+
+      - name: Validate simultaneous owned LAB targets over existing HTTP boundary
+        run: PYTHONPATH=app:v3-spike/vertical python3 -m unittest test_capacity_target_owner -v
