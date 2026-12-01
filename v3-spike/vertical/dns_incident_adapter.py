@@ -21,6 +21,7 @@ def require(ok, reason):
 
 def _reference_rows(context, diagnostic, run_id, tenant_id):
     """Use canonical independently read signal timestamps, never LLM timestamps."""
+    require(tenant_id == 'synthetic-demo', 'unsupported LAB tenant')
     references = index_references(diagnostic['evidence'])
     rows = context['verified_signals']
     require(isinstance(rows, list) and 1 <= len(rows) <= 2,
@@ -35,9 +36,20 @@ def _reference_rows(context, diagnostic, run_id, tenant_id):
         require(phase in ('baseline', 'incident') and phase not in seen_phases,
                 'invalid DNS evidence phase')
         seen_phases.add(phase)
-        require(scope['asset_id'] == ROOT and row['signal']['source'] == 'metric:lab-dns-probe'
-                and row['signal'].get('tenant') == tenant_id,
+        signal = row['signal']
+        require(scope['asset_id'] == ROOT and signal['source'] == 'metric:lab-dns-probe',
                 'foreign DNS evidence')
+        if 'tenant' in signal:
+            # Existing explicit-tenant trusted reader shape; never override it.
+            require(signal['tenant'] == tenant_id, 'foreign DNS tenant')
+        else:
+            # Actual Core ingestion stores the normalized signal without tenant
+            # or severity. Reproduce its digest using the existing canonical
+            # reconstruction, which only admits synthetic-demo. No ACL claim.
+            from enterprise_historical_correlation import reconstruct
+            original = reconstruct(signal, ROOT)
+            require(original['tenant'] == tenant_id and original['synthetic'] is True,
+                    'foreign canonical DNS evidence')
         evidence.append({
             'ref_id': row['evidence_id'], 'sha256': row['payload_hash'],
             'observed_at': scope['occurred_at'],

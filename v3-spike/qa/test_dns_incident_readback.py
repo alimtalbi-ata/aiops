@@ -28,6 +28,41 @@ class DNSReadbackTests(unittest.TestCase):
             context_reader, review_reader, LabGraph(),
             run_id=RUN, tenant_id=TENANT, now=now)
 
+    def test_normalized_persisted_signal_has_no_explicit_tenant(self):
+        from ingestion_demo import ingest
+        from dns_measurement import ROOT,record
+        from dns_incident_adapter import bind_live_review
+        rows=[]
+        for row in self.context['verified_signals']:
+            scope=row['signal']['enterprise']
+            m=scope['dns_measurement']
+            rows.append(record(m['target'],m['phase'],m['window'],scope['occurred_at']))
+        signals=ingest(rows)['incidents'][0]['evidence']
+        self.assertTrue(all('tenant' not in s and 'sha256' in s for s in signals))
+        self.context['verified_signals']=[
+            {'evidence_id':'EV-CANONICAL-'+str(i),'payload_hash':digest(s),'signal':s}
+            for i,s in enumerate(signals)]
+        self.context['evidence']=[{k:r[k] for k in ('evidence_id','payload_hash')}
+                                  for r in self.context['verified_signals']]
+        def read(rid):
+            self.assertEqual(rid,RUN)
+            return self.core,self.context
+        first,diag,_=observe(read,LabGraph(),run_id=RUN,tenant_id=TENANT,now=NOW)
+        review=model_review(diag)
+        bridge=bind_live_review(first,diag,review,read,LabGraph(),run_id=RUN,tenant_id=TENANT,now=NOW)
+        self.assertEqual(bridge['handoff']['state'],'CANDIDATE_ONLY')
+        self.assertIsNone(bridge['handoff']['worker_submission'])
+        with self.assertRaises(ValueError):
+            observe(read,LabGraph(),run_id=RUN,tenant_id='foreign-tenant',now=NOW)
+        original=copy.deepcopy(self.context)
+        for mutation in (lambda s:s.update(sha256='f'*64),
+                         lambda s:s.pop('sha256'),
+                         lambda s:s.update(tenant='foreign-tenant')):
+            self.context=copy.deepcopy(original)
+            mutation(self.context['verified_signals'][0]['signal'])
+            with self.assertRaises(ValueError):
+                observe(read,LabGraph(),run_id=RUN,tenant_id=TENANT,now=NOW)
+
     def test_live_review_bridge_rechecks_canonical_scope(self):
         def read(rid):
             self.assertEqual(rid, RUN)
