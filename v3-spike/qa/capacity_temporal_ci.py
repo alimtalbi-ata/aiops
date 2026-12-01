@@ -42,7 +42,12 @@ class Relay(BaseHTTPRequestHandler):
                 if self.path.endswith("/gates"):
                     body=json.loads(raw)
                     if set(body)!={"stage","evidence_ids"} or body["stage"]!="POLICY":raise ValueError("gate")
-            conn=http.client.HTTPConnection(host,port,timeout=5)
+            model=host in ("v3-capacity-ai-a","v3-capacity-ai-c")
+            if model and method=="POST":
+                body=json.loads(raw)
+                expected="qwen2.5:0.5b-instruct" if host.endswith("-a") else "qwen2.5:7b-instruct"
+                if body.get("model")!=expected or body.get("stream",False) is not False:raise ValueError("model scope")
+            conn=http.client.HTTPConnection(host,port,timeout=125 if model else 5)
             try:
                 conn.request(method,self.path,body=raw,headers=headers)
                 res=conn.getresponse();data=res.read(65537)
@@ -86,10 +91,10 @@ async def collect(rid,args):
     return receipt,{"workflow_id":rid,"workflow_type":CAPACITY_WORKFLOW,"activity_type":CAPACITY_ACTIVITY,
         "attempt":1,"history_events":len(history.events),"receipt_sha256":digest(receipt)}
 
-def run_action(target,a,read_run,root):
+def run_action(target,a,read_run,root,*,load_verified=None):
     p=a["plan"];rid=p["run_id"];review=p["review_id"]
     owner=CapacityOwner(target=target,review_id=review,run_id=rid,context_sha256=p["target_context_sha256"],
-        load_verified=lambda _:a,read_run=read_run,receipt_root=root)
+        load_verified=load_verified if load_verified is not None else lambda _:a,read_run=read_run,receipt_root=root)
     with serve_capacity(owner):
         grant=read_json("policy",813,"POST","/internal/capacity/issue",os.environ["V3_CAPACITY_ISSUER_TOKEN"],{"review_id":review})
         args={**grant,"review_id":review,"plan_sha256":a["plan_sha256"]}
@@ -100,13 +105,60 @@ def run_action(target,a,read_run,root):
         assert json.loads((root/(receipt["receipt_id"]+".json")).read_text())==receipt
         return receipt,proof
 
+def prove_policy_denial(target,a,read_run,root,*,load_verified):
+    """Actual authenticated product refusal, not just local evaluation.
+
+    Require successful context delivery of the exact negative proposal:
+    a disconnected owner or malformed response cannot count as this test.
+    """
+    p=a["plan"];review=p["review_id"];rid=p["run_id"];served=[]
+    assert p["state"]=="ESCALATE" and p["lab_action"] is None
+    class ObservedOwner(CapacityOwner):
+        def input(self,ident):
+            result=super().input(ident)
+            served.append(digest(result))
+            return result
+    owner=ObservedOwner(target=target,review_id=review,run_id=rid,context_sha256=p["target_context_sha256"],
+        load_verified=load_verified,read_run=read_run,receipt_root=root)
+    before=sorted(p.name for p in root.glob("ACT-*.json"))
+    with serve_capacity(owner):
+        conn=http.client.HTTPConnection("policy",813,timeout=10)
+        try:
+            conn.request("POST","/internal/capacity/issue",body=json.dumps({"review_id":review}),
+                headers={"Authorization":"Bearer "+os.environ["V3_CAPACITY_ISSUER_TOKEN"],"Content-Type":"application/json"})
+            res=conn.getresponse();raw=res.read(4097)
+            assert len(raw)<=4096
+            body=json.loads(raw)
+            assert res.status==409 and body=={"operational_decision":"DENY","production_authorized":False}
+        finally:conn.close()
+    assert served==[digest(a)]
+    assert target.attempts==0 and before==sorted(p.name for p in root.glob("ACT-*.json"))
+    return {"http_status":409,"response":body,"verified_context_sha256":served[0],"admission_granted":False,
+        "action_receipts_unchanged":True,"production_authorized":False}
+
+
 def main():
     assert os.environ["GITHUB_ACTIONS"]=="true" and os.environ["RUNNER_ENVIRONMENT"]=="github-hosted"
     from multidomain_capacity_action_verify import main as campaign
-    with relays():report=campaign("publish","/proof/capacity-persisted.json",orchestrated=True)
+    real_ai=os.environ.get("CAPACITY_REAL_AI")=="1"
+    if len(sys.argv)==2 and sys.argv[1]=="readback":
+        assert real_ai
+        with relays():report=campaign("readback","/proof/capacity-real-ai.json",orchestrated=True,real_ai=True)
+        print(json.dumps(report,sort_keys=True));return
+    assert len(sys.argv)==1
+    if real_ai:
+        PORTS.update({18114:("v3-capacity-ai-a",11434,{"GET":r"/api/(?:tags|version)","POST":r"/v1/chat/completions"}),
+                      18115:("v3-capacity-ai-c",11434,{"GET":r"/api/(?:tags|version)","POST":r"/v1/chat/completions"})})
+    report_path=None if real_ai else "/proof/capacity-persisted.json"
+    if real_ai and os.path.exists("/proof/capacity-persisted.json"):
+        raise ValueError("unexpected archive mounted in real-model campaign")
+    with relays():report=campaign("publish",report_path,orchestrated=True,real_ai=real_ai)
     assert report["worker"]=="TEMPORAL" and len(report["cases"])==3
     for case in report["cases"]:
-        assert case["temporal"]["attempt"]==1 and case["temporal"]["receipt_sha256"]==case["receipt_sha256"]
+        if case.get("status")=="ESCALATED":
+            assert real_ai and case["worker_submissions"]==0 and case["action_attempts"]==0
+        else:
+            assert case["temporal"]["attempt"]==1 and case["temporal"]["receipt_sha256"]==case["receipt_sha256"]
     print(json.dumps(report,sort_keys=True))
 
 if __name__=="__main__":

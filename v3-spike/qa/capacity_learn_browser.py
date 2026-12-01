@@ -1,0 +1,76 @@
+"""Chromium readback of actual learned references, without provider calls."""
+import hashlib,json,os,sys
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+from multidomain_capacity_ai import gamma,product_ports
+from autonomous_resolution_memory import catalog_for_run
+from urllib.request import build_opener,ProxyHandler
+from dual_model_advisory import NoRedirect
+from enterprise_context import digest
+
+def main(path):
+    report=json.loads(Path(path).read_text())
+    assert report["source_sha"]==os.environ["GITHUB_SHA"] and report["classification"]=="V3_CAPACITY_REAL_AI_CAMPAIGN"
+    root=os.environ["V3_ROOT"]
+    assert report["canonical_ledger"] is True
+    assert not (Path(root)/"capacity-real-ai"/"enterprise-e2").exists()
+    out=Path(os.environ["CAPACITY_BROWSER_DIR"]);out.mkdir(parents=True,exist_ok=True)
+    records=[]
+    with gamma(None,product_ports()) as (clock,call,origin):
+        assert clock.path==Path(root)/"enterprise-e2"/"world.sqlite3"
+        # Verify the same exact decision is visible in the default GAMMA store.
+        for case in report["cases"]+report["negative_cases"]:
+            review=case["review"]
+            decision=call("/api/v1/ai-decision",{"review_id":review["review_id"],"run_ids":review["run_ids"]})
+            assert decision["decision_sha256"]==review["handoff"]["decision_sha256"]
+            assert decision["decision"]==review["handoff"]["decision"]
+            assert decision["inference_performed"] is False
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch()
+            page=browser.new_page(viewport={"width":1600,"height":1000})
+            page.goto(origin+"/")
+            page.locator("#overview-persisted-refresh").click()
+            page.wait_for_function("document.querySelector('#overview-persisted-status').textContent.includes('persisted DEMO runs')")
+            selected=page.locator("#overview-persisted")
+            for case in report["cases"]+report["negative_cases"]:
+                runs=[case["original_run_id"]]
+                if case["status"]=="RECOVERED":runs.append(case["comparison_run_id"])
+                if "fresh_observation" in case:runs.append(case["fresh_observation"]["run_id"])
+                for rid in runs:
+                    expected=catalog_for_run(clock,rid)
+                    with build_opener(ProxyHandler({}),NoRedirect()).open(origin+"/api/v1/resolution-memory?run_id="+rid,timeout=10) as res:
+                        assert json.load(res)==expected
+                    positive=case["status"]=="RECOVERED" and rid in (case["original_run_id"],case["comparison_run_id"])
+                    if positive:
+                        learned=case["learn"]["record"]
+                        assert expected["cases"]==[{"case":learned,"case_sha256":digest(learned)}]
+                    else:assert expected["cases"]==[]
+                    selected.select_option(rid)
+                    page.locator("#overview-persisted-open").click()
+                    page.wait_for_function("(rid)=>!document.querySelector('#overview-content').hidden && document.querySelector('#overview-identity').textContent.includes(rid)",arg=rid)
+                    page.locator("#overview-memory-read").click()
+                    state=page.locator("#overview-memory-state")
+                    target="local historical reference(s)" if positive else "No local measured resolution reference"
+                    page.wait_for_function("(t)=>document.querySelector('#overview-memory-state').textContent.includes(t)",arg=target)
+                    cards=page.locator("#overview-memory-cases")
+                    assert rid in state.inner_text()
+                    if positive:
+                        assert cards.locator(".gamma-memory-selected").inner_text()==("Selected "+("source" if rid==case["original_run_id"] else "comparison")+" Run: "+rid)
+                        assert "RECOVERED" in cards.inner_text()
+                        assert learned["scope"] in cards.inner_text()
+                        cards.locator("summary").click()
+                        assert learned["case_id"] in cards.inner_text() and learned["review_id"] in cards.inner_text()
+                    else:assert cards.locator("div").count()==0
+                    state.scroll_into_view_if_needed()
+                    shot=out/("learn-"+case["incident_type"]+"-"+rid+".png")
+                    page.screenshot(path=str(shot),animations="disabled")
+                    records.append({"run_id":rid,"incident_type":case["incident_type"],"learned_reference_present":positive,
+                        "state":state.inner_text(),"screenshot":shot.name,"screenshot_sha256":hashlib.sha256(shot.read_bytes()).hexdigest()})
+            browser.close()
+    assert len({r["screenshot_sha256"] for r in records})==len(records),"duplicate Run screenshots"
+    return {"classification":"V3_CAPACITY_LEARN_BROWSER_READBACK","source_sha":report["source_sha"],
+            "result":"PASS","positive_views":sum(r["learned_reference_present"] for r in records),
+            "negative_views":sum(not r["learned_reference_present"] for r in records),"views":records,
+            "inference_performed":False,"production_authorized":False}
+
+if __name__=="__main__":print(json.dumps(main(sys.argv[1]),sort_keys=True))

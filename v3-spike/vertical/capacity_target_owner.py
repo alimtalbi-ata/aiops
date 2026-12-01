@@ -78,8 +78,21 @@ class CapacityOwner:
         require(data["review_id"]==review_id and p["review_id"]==review_id
             and p["run_id"]==self.run_id and p["target_context_sha256"]==self.context_sha256
             and p["incident_type"]==self.target.kind and digest(p)==data["plan_sha256"]
-            and p["lab_action"]=={"target_id":self.target.target_id,"action":action,"resource":resource}
-            and o["target_id"]==self.target.target_id and o["probe"]==self.target.probe())
+            and o["target_id"]==self.target.target_id and o["resource"]==resource
+            and o["probe"]==self.target.probe())
+        # Read-only context may expose an explicit refusal to Policy. This is
+        # not a grant and restore must independently require PROPOSED.
+        if p["state"]=="ESCALATE":
+            require(data["decision"]=="ESCALATE" and p["lab_action"] is None and type(p["max_attempts"]) is int and p["max_attempts"]==0
+                and p["action_authorized"] is False and p["production_authorized"] is False
+                and p["operational_decision"]=="DENY" and data["action_authorized"] is False
+                and data["production_authorized"] is False and data["operational_decision"]=="DENY")
+            return data
+        require(p["state"]=="PROPOSED" and p["lab_action"]=={"target_id":self.target.target_id,"action":action,"resource":resource})
+        if "fresh_observation" in data:
+            from policy.lab_autonomy import check_capacity_refresh
+            from datetime import datetime,timezone
+            check_capacity_refresh(data,datetime.now(timezone.utc))
         return data
 
     def restore(self,args):
@@ -89,7 +102,8 @@ class CapacityOwner:
         require(admission["review_id"]==self.review_id)
         # Read proposal without a lock spanning the Policy callback: Policy
         # independently reloads this same owner via admission-input.
-        require(self.input(self.review_id)["plan_sha256"]==admission["plan_sha256"])
+        current=self.input(self.review_id)
+        require(current["plan"]["state"]=="PROPOSED" and current["plan_sha256"]==admission["plan_sha256"])
         self.verify(self.run_id,admission)
         result=self.target.apply_consumed_admission(args=admission,read_run=self.read_run,
             consume_verified=self.consume,context_sha256=self.context_sha256)

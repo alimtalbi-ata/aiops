@@ -1293,6 +1293,48 @@ $("overview-autonomy-read").addEventListener("click",async()=>{
   root.hidden=false;state.textContent="Persisted "+d.state+" · LAB only / DENY";
  }catch(_err){if(g===autonomyGeneration&&run===selectedDynamicRun){root.replaceChildren();root.hidden=true;state.textContent="Autonomous progress unavailable / DENY";}}
 });
+function describeMeasuredMemory(c){
+ const m=c.measurements;
+ const sha=x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x);
+ const rid=x=>typeof x==="string"&&/^RUN-[A-F0-9]{16}$/.test(x);
+ const refs=(x,n)=>Array.isArray(x)&&x.length===n&&x.every(e=>e&&/^EVD-[A-F0-9]{16}$/.test(e.evidence_id)&&sha(e.payload_hash))&&new Set(x.map(e=>e.evidence_id)).size===n;
+ if(!m||typeof m!=="object")throw Error("missing measures");
+ if(c.action==="RESET_LAB_HTTP_DELAY"&&c.incident_type===undefined){
+  if(m.within_baseline_tolerance!==true)throw Error("unverified HTTP recovery");
+  return {title:"RECOVERED · measured HTTP LAB reference",metric:Number.isFinite(m.recovery_ms)?m.recovery_ms.toFixed(2)+" ms after action":"Within recorded baseline tolerance",scope:c.scope};
+ }
+ const specs={CPU_SATURATION:["STOP_LAB_CPU_LOAD","NODE-CI-ENT-LINUX-PAR","LAB_BOUNDED_PROCESS_PROXY","CPU process proxy"],
+  DISK_CAPACITY:["REMOVE_LAB_FIXTURE_FILES","NODE-CI-ENT-STORAGE-PAR","LAB_LOGICAL_QUOTA","Storage logical quota"],
+  DB_CONNECTION_SATURATION:["RELEASE_LAB_CONNECTIONS","NODE-CI-ENT-DB-PAY","LAB_SIMULATED_POOL","SQL simulated pool"]};
+ if(!Object.hasOwn(specs,c.incident_type))throw Error("unrecognized capacity family");
+ const [action,scope,classification,title]=specs[c.incident_type];
+ if(c.action!==action||c.scope!==scope||c.measurement_classification!==classification||!rid(c.refresh_run_id)
+  ||new Set([c.source_run_id,c.comparison_run_id,c.refresh_run_id]).size!==3
+  ||!refs(c.original_evidence,2)||!refs(c.comparison_evidence,1)||!refs([c.refresh_evidence],1)
+  ||new Set([...c.original_evidence,...c.comparison_evidence,c.refresh_evidence].map(e=>e.evidence_id)).size!==4
+  ||![c.plan_sha256,c.action_receipt_sha256,c.policy_readback_sha256,c.verification_sha256,c.temporal_history_sha256,c.decision_sha256,c.review_receipt_sha256].every(sha)
+  ||!/^AI-[a-f0-9]{32}$/.test(c.review_id||""))throw Error("unverified capacity reference");
+ const phases=["baseline","fault","after"];
+ if(phases.some(p=>!m[p]||m[p].p!==p||!m[p].m||!Number.isFinite(Date.parse(m[p].at)))
+  ||!m.baseline.t||m.baseline.t!==m.fault.t||m.fault.t!==m.after.t
+  ||!sha(m.after.a)||m.after.a!==c.action_receipt_sha256
+  ||Date.parse(m.baseline.at)>Date.parse(m.fault.at)||Date.parse(m.fault.at)>Date.parse(m.after.at))throw Error("invalid capacity phases");
+ const [b,f,a]=phases.map(p=>m[p].m);
+ let metric;
+ if(c.incident_type==="CPU_SATURATION"){
+  if(b.load_process_active!==false||f.load_process_active!==true||a.load_process_active!==false)throw Error("process not recovered");
+  metric="Load process: inactive → active → inactive";
+ }else if(c.incident_type==="DISK_CAPACITY"){
+  if([b,f,a].some(v=>![v.used_bytes,v.free_bytes,v.quota_bytes].every(Number.isSafeInteger)||v.quota_bytes!==65536||v.free_bytes<0||v.used_bytes<0||v.free_bytes+v.used_bytes!==v.quota_bytes)
+   ||b.free_bytes!==65536||f.free_bytes!==4096||a.free_bytes<32768)throw Error("quota not recovered");
+  metric="Free quota: "+[b,f,a].map(v=>(v.free_bytes/1024).toFixed(0)+" KiB").join(" → ");
+ }else{
+  if([b,f,a].some(v=>!Number.isSafeInteger(v.active_connections)||v.active_connections<0||v.active_connections>3||v.query_ok!==(v.active_connections<3))
+   ||b.active_connections!==0||f.active_connections!==3||a.query_ok!==true)throw Error("pool not recovered");
+  metric="Connections: "+[b,f,a].map(v=>v.active_connections).join(" → ")+" · query available";
+ }
+ return {title:"RECOVERED · "+title,metric,scope,refresh:c.refresh_run_id,review:c.review_id};
+}
 $("overview-memory-read").addEventListener("click",async()=>{
  const run=selectedDynamicRun,generation=++memoryGeneration,root=$("overview-memory-cases"),state=$("overview-memory-state");
  root.replaceChildren();root.hidden=true;
@@ -1306,17 +1348,26 @@ $("overview-memory-read").addEventListener("click",async()=>{
   if(d.classification!=="SYNTHETIC_MEASURED_RESOLUTION_CATALOG"||d.run_id!==run||d.production_authorized!==false||d.operational_decision!=="DENY"||d.observed_evidence!==false||!Array.isArray(d.cases)||d.cases.length>20)throw Error("invalid memory");
   const cards=[];
   for(const entry of d.cases){
-   const c=entry.case,m=c.measurements;
-   if(!/^LEARN-[a-f0-9]{64}$/.test(c.case_id)||! /^[a-f0-9]{64}$/.test(entry.case_sha256)||![c.source_run_id,c.comparison_run_id].includes(run)||c.outcome!=="RECOVERED"||c.observed_evidence!==false||c.action_authorized!==false||c.production_authorized!==false||c.causality_established!==false||c.operational_decision!=="DENY"||m.within_baseline_tolerance!==true)throw Error("invalid case");
+   const c=entry.case;
+   if(!/^LEARN-[a-f0-9]{64}$/.test(c.case_id)||! /^[a-f0-9]{64}$/.test(entry.case_sha256)||![c.source_run_id,c.comparison_run_id].includes(run)||c.outcome!=="RECOVERED"||c.observed_evidence!==false||c.action_authorized!==false||c.production_authorized!==false||c.causality_established!==false||c.operational_decision!=="DENY")throw Error("invalid case");
+   const view=describeMeasuredMemory(c);
    const card=document.createElement("div"),title=document.createElement("strong"),body=document.createElement("p"),detail=document.createElement("small");
-   title.textContent="RECOVERED · measured LAB reference";
-   body.textContent=c.source_run_id+" → "+c.comparison_run_id;
+   title.textContent=view.title;
+   body.textContent=view.metric;
    detail.textContent="Root cause UNKNOWN · historical reference · no action authorization";
-   card.append(title,body,detail);cards.push(card);
+   const selected=document.createElement("p");selected.className="gamma-memory-selected";
+   selected.textContent="Selected "+(run===c.source_run_id?"source":"comparison")+" Run: "+run;
+   const identity=document.createElement("p");identity.textContent=c.source_run_id+" → "+c.comparison_run_id;
+   const scope=document.createElement("small");scope.textContent=view.scope+(view.refresh?" · Refresh "+view.refresh:"");
+   const proof=document.createElement("details"),summary=document.createElement("summary"),pre=document.createElement("pre");
+   summary.textContent="Case and evidence identities";pre.textContent=JSON.stringify({case_id:c.case_id,case_sha256:entry.case_sha256,review_id:c.review_id,
+       action:c.action,original_evidence:c.original_evidence,comparison_evidence:c.comparison_evidence,refresh_evidence:c.refresh_evidence},null,2);
+   proof.append(summary,pre);
+   card.append(title,body,selected,identity,scope,detail,proof);cards.push(card);
   }
   if(d.state!==(cards.length?"REFERENCES_ONLY":"NO_LOCAL_REFERENCE"))throw Error("invalid memory state");
   root.replaceChildren(...cards);root.hidden=!cards.length;
-  state.textContent=cards.length?cards.length+" local historical reference(s) · DENY":"No local measured resolution reference for this Run.";
+  state.textContent=(cards.length?cards.length+" local historical reference(s) · DENY":"No local measured resolution reference for this Run.")+" · Selected "+run;
  }catch(_err){if(generation===memoryGeneration&&run===selectedDynamicRun){root.replaceChildren();root.hidden=true;state.textContent="Memory unavailable / DENY";}}
 });
 $("overview-ai-add").addEventListener("click",()=>{

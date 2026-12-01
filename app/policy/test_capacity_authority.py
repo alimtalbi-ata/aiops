@@ -46,6 +46,52 @@ class CapacityAuthorityTest(unittest.TestCase):
             self.assertEqual(checked_capacity_context(a,r.__getitem__,e.__getitem__),a)
             e[RUN]["items"][0]["payload"]["signal"]["source"]="event:lab-component-archive"
             with self.assertRaises(ValueError):checked_capacity_context(a,r.__getitem__,e.__getitem__)
+    def test_refresh_keeps_original_evidence_immutable(self):
+        from datetime import timezone
+        from policy.lab_autonomy import evaluate_capacity_admission
+        for kind in CAPACITY_SCOPES:
+            a,r,e=self.canonical(kind)
+            p=a["plan"];o=a["observation"]
+            # Move the original observation beyond the admission window,
+            # before building the review digest. Never rewrite after issuance.
+            old=(datetime.now(timezone.utc)-timedelta(seconds=90))
+            for item in e[RUN]["items"]:
+                ent=item["payload"]["signal"]["enterprise"]
+                msg=json.loads(ent["message"])
+                at=old-timedelta(seconds=1) if msg["p"]=="baseline" else old
+                msg["at"]=at.isoformat();ent.update(message=json.dumps(msg),occurred_at=at.strftime("%Y-%m-%dT%H:%M:%SZ"))
+                item["payload_hash"]=digest(item["payload"])
+                next(x for x in p["observed_evidence"] if x["evidence_id"]==item["evidence_id"])["payload_hash"]=item["payload_hash"]
+            o["measured_at"]=old.isoformat()
+            refs=sorted(({k:x[k] for k in ("evidence_id","payload_hash")} for x in e[RUN]["items"]),key=lambda x:x["evidence_id"])
+            p["target_context_sha256"]=digest([INC,RUN,refs]);rehash(a)
+            self.assertEqual(evaluate_capacity_admission(REVIEW,lambda _:a,enabled=True)["decision"],"ESCALATE")
+            rid="RUN-"+"D"*16;iid="INC-CI-INGEST-"+"d"*32;eid="EVD-"+"D"*16
+            stamp=datetime.now(timezone.utc)
+            fresh={"classification":"SYNTHETIC_LAB_CAPACITY_REFRESH","target_id":o["target_id"],
+                "incident_type":kind,"resource":o["resource"],"original_run_id":RUN,
+                "run_id":rid,"incident_id":iid,"measured_at":stamp.isoformat(),"probe":deepcopy(o["probe"]),
+                "evidence_id":eid,"production_authorized":False,"operational_decision":"DENY"}
+            payload={"run_id":rid,"incident_id":iid,"resource":o["resource"],"signal":{
+                "source":"event:lab-capacity-live-refresh","enterprise":{"asset_id":o["resource"],
+                "occurred_at":stamp.strftime("%Y-%m-%dT%H:%M:%SZ"),"message":json.dumps({"p":"refresh",
+                "t":o["target_id"],"m":o["probe"],"at":stamp.isoformat(),"r":RUN})}}}
+            fresh["payload_hash"]=digest(payload)
+            r[rid]={"run":{"run_id":rid,"incident_id":iid,"mode":"DEMO","scenario_id":"CI-INGEST","status":"CREATED"}}
+            e[rid]={"items":[{"evidence_id":eid,"payload_hash":digest(payload),"payload":payload,
+                "source":"v3-synthetic-ingestion","provenance":{"run_id":rid,"synthetic":True}}]}
+            original=deepcopy(e[RUN])
+            a["fresh_observation"]=fresh;p["fresh_observation_sha256"]=digest(fresh);rehash(a)
+            self.assertEqual(checked_capacity_context(a,r.__getitem__,e.__getitem__),a)
+            self.assertEqual(e[RUN],original)
+            for updates in ({"target_id":"f"*32},{"original_run_id":OTHER},{"run_id":RUN},
+                            {"measured_at":(stamp-timedelta(seconds=61)).isoformat()},{"probe":{}}):
+                bad=deepcopy(a);bad["fresh_observation"].update(updates)
+                bad["plan"]["fresh_observation_sha256"]=digest(bad["fresh_observation"]);rehash(bad)
+                self.assertEqual(evaluate_capacity_admission(REVIEW,lambda _:bad,enabled=True)["decision"],"ESCALATE")
+            e[rid]["items"][0]["payload"]["signal"]["source"]="event:lab-component-archive"
+            with self.assertRaises(ValueError):checked_capacity_context(a,r.__getitem__,e.__getitem__)
+
     def test_roles_and_readback(self):
         for kind in CAPACITY_SCOPES:
             with tempfile.TemporaryDirectory() as root:

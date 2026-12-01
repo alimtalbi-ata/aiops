@@ -154,7 +154,7 @@ def checked_capacity_context(admission,read_run,read_evidence):
         refs_by_run.setdefault(e["run_id"],{})[e["evidence_id"]]=e
     incidents=set()
     target_resource=CAPACITY_SCOPES[p["incident_type"]][1]
-    allowed={scope[1] for scope in CAPACITY_SCOPES.values()}
+    allowed={scope[1] for scope in CAPACITY_SCOPES.values()}|{"NODE-CI-ENT-APP-PAY"}
     for rid,refs in refs_by_run.items():
         run=read_run(rid)["run"]
         inc=run["incident_id"]
@@ -191,6 +191,27 @@ def checked_capacity_context(admission,read_run,read_evidence):
             if (set(phases)!={"baseline","fault"} or phases["fault"]["at"]!=o["measured_at"]
                 or phases["fault"]["m"]!=o["probe"] or not datetime.fromisoformat(phases["baseline"]["at"])<datetime.fromisoformat(o["measured_at"])):
                 raise ValueError("live fault differs from evidence")
+    if "fresh_observation" in admission:
+        from .lab_autonomy import check_capacity_refresh
+        from datetime import timezone
+        r=check_capacity_refresh(admission,datetime.now(timezone.utc))
+        rid=r["run_id"];run=read_run(rid)["run"]
+        if (run["run_id"]!=rid or run["incident_id"]!=r["incident_id"]
+            or run["incident_id"] in incidents or run["mode"]!="DEMO"
+            or run["scenario_id"]!="CI-INGEST" or run["status"]!="CREATED"):
+            raise ValueError("foreign refresh run")
+        rows=read_evidence(rid)["items"]
+        if type(rows) is not list or len(rows)!=1:raise ValueError("incomplete refresh")
+        e=rows[0];payload=e["payload"];sig=payload["signal"];ent=sig["enterprise"]
+        if (e["evidence_id"]!=r["evidence_id"] or e["payload_hash"]!=r["payload_hash"]
+            or e["source"]!="v3-synthetic-ingestion" or e["provenance"]["synthetic"] is not True
+            or e["provenance"]["run_id"]!=rid or payload["run_id"]!=rid
+            or payload["incident_id"]!=r["incident_id"] or payload["resource"]!=r["resource"]
+            or digest(payload)!=r["payload_hash"] or sig["source"]!="event:lab-capacity-live-refresh"
+            or ent["asset_id"]!=r["resource"] or ent["occurred_at"]!=datetime.fromisoformat(r["measured_at"]).strftime("%Y-%m-%dT%H:%M:%SZ")
+            or json.loads(ent["message"])!={"p":"refresh","t":r["target_id"],"m":r["probe"],
+                                            "at":r["measured_at"],"r":r["original_run_id"]}):
+            raise ValueError("refresh evidence mismatch")
     return admission
 
 def capacity_secrets(env):

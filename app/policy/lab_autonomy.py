@@ -77,6 +77,32 @@ CAPACITY_SCOPES={
     "DB_CONNECTION_SATURATION":("RELEASE_LAB_CONNECTIONS","NODE-CI-ENT-DB-PAY","LAB_SIMULATED_POOL"),
 }
 
+def check_capacity_refresh(admission,now):
+    """Validate a second, immutable observation reference; canonical reader checks its contents."""
+    from datetime import datetime,timezone
+    p=admission["plan"];o=admission["observation"];r=admission["fresh_observation"]
+    if (type(r) is not dict or set(r)!={"classification","target_id","incident_type","resource",
+        "original_run_id","run_id","incident_id","measured_at","probe","evidence_id","payload_hash",
+        "production_authorized","operational_decision"}
+        or r["classification"]!="SYNTHETIC_LAB_CAPACITY_REFRESH"
+        or r["target_id"]!=o["target_id"] or r["incident_type"]!=o["incident_type"]
+        or r["resource"]!=o["resource"] or r["original_run_id"]!=o["run_id"]
+        or r["run_id"]==o["run_id"] or r["incident_id"]==o["incident_id"]
+        or not matches(r["run_id"],r"RUN-[A-F0-9]{16}")
+        or not matches(r["incident_id"],r"INC-CI-INGEST-[a-f0-9]{32}")
+        or not matches(r["evidence_id"],r"EVD-[A-F0-9]{16}") or not matches(r["payload_hash"],r"[a-f0-9]{64}")
+        or r["production_authorized"] is not False or r["operational_decision"]!="DENY"
+        or r["probe"]!=o["probe"] or digest(r)!=p["fresh_observation_sha256"]
+        or any(e["run_id"]==r["run_id"] or e["incident_id"]==r["incident_id"] or e["evidence_id"]==r["evidence_id"]
+               for e in p["observed_evidence"])):
+        raise ValueError("foreign refresh")
+    original,measured=(datetime.fromisoformat(x) for x in (o["measured_at"],r["measured_at"]))
+    if (original.utcoffset()!=timezone.utc.utcoffset(None) or measured.utcoffset()!=timezone.utc.utcoffset(None)
+        or not original<measured or not 0<=(now-measured).total_seconds()<=60
+        or not 0<=(now-original).total_seconds()<=300):
+        raise ValueError("stale refresh")
+    return r
+
 def evaluate_capacity_admission(review_id,load_verified,*,enabled=False,now=None):
     """Candidate capacity rule; trusted live loader required, never a public gate.
 
@@ -124,7 +150,10 @@ def evaluate_capacity_admission(review_id,load_verified,*,enabled=False,now=None
             or o["operational_decision"]!="DENY"):return result
         measured=datetime.fromisoformat(o["measured_at"])
         current=datetime.now(timezone.utc) if now is None else now
-        if measured.utcoffset()!=timezone.utc.utcoffset(None) or current.utcoffset() is None or not 0<=(current-measured).total_seconds()<=60:return result
+        if measured.utcoffset()!=timezone.utc.utcoffset(None) or current.utcoffset() is None:return result
+        if "fresh_observation" in a or "fresh_observation_sha256" in p:
+            check_capacity_refresh(a,current)
+        elif not 0<=(current-measured).total_seconds()<=60:return result
         probe=o["probe"]
         if kind=="CPU_SATURATION":
             fault=type(probe) is dict and set(probe)=={"load_process_active"} and probe["load_process_active"] is True

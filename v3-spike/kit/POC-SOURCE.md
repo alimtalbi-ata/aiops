@@ -71,3 +71,21 @@ python3 v3-spike/kit/poc_restore_check.py "$ARCHIVE_BASENAME" "$BACKUP_SHA256"
 ```
 
 This restores into a fresh disconnected disposable container, not the active database. The archive must be private, canonical, no larger than 32 MiB and match the supplied digest. PASS means the archive could be restored and the destination schema and rows projected; the standalone check does not attest equality with an independently captured source snapshot. It does not restore Temporal, the collector authority or witness. If resource creation has an ambiguous result, investigate the isolated residue; do not delete unverified resources. The post-E17 CI recipe is separate and checks source/destination hashes, DEMO run identities, Evidence digests and the exact Core execution receipt. Full business stages and coordinated recovery are not qualified by it.
+
+
+## Multidomain autonomous LAB image (CI qualification in progress)
+
+The capacity runner candidate is built from the already-built product Worker image using
+`capacity-lab.Dockerfile`. It includes the owner-scoped LAB fixtures, model-led
+proposal, Policy/Temporal adapters, Verify and Learn. The real-model publish path
+does not consume an archive or a pre-existing contract-fixture plan. It creates
+its own Core/Evidence records. The readback path uses the completed campaign
+report and persisted state without model calls or action submission.
+
+The existing campaign CI records source and image IDs and invokes this image
+without a checkout mount or Docker socket. This is a source-built image,
+not yet part of the immutable OCI distribution. It remains explicitly
+restricted to the dedicated CI LAB profile; do not set CI variables to bypass
+that restriction on a customer machine. The existing pocctl install/start
+commands do not provision this profile. A separately validated lifecycle
+and GAMMA integration for the installed kit remain required.
