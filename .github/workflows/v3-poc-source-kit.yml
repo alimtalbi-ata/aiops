@@ -1238,7 +1238,7 @@ jobs:
                   assert path.is_file() and not path.is_symlink()
                   z.write(path,path.name)
           PY
-          python3 v3-spike/qa/audit_client_autonomy.py "$RUNNER_TEMP/capacity-client-audit-input.zip" "$GITHUB_SHA" --self-test > "$RUNNER_TEMP/capacity-client-audit.json"
+          python3 v3-spike/qa/audit_client_autonomy.py "$RUNNER_TEMP/capacity-client-audit-input.zip" "$GITHUB_SHA" --self-test --require-worker-history > "$RUNNER_TEMP/capacity-client-audit.json"
           python3 - "$RUNNER_TEMP/capacity-client-audit.json" <<'PY'
           import json,sys
           r=json.load(open(sys.argv[1]))
