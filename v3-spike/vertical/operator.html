@@ -809,6 +809,30 @@ async function readPersistedDecision(review){
    lines.push(role.toUpperCase()+": "+output.verdict+" | Candidate "+(output.candidate_id??"none"),
     "Evidence citations: "+output.evidence_ids.join(", "), "RAG references (not Evidence): "+output.reference_ids.join(", "));
   }
+  if(r.learned_references===undefined){
+   lines.push("Historical Learn review details not recorded (legacy receipt).");
+  }else{
+   if(!Array.isArray(r.learned_references)||r.learned_references.length>6)throw Error("Learn reference inventory");
+   const seenLearn=new Set();
+   for(const ref of r.learned_references){
+    if(!/^LEARN-[a-f0-9]{64}$/.test(ref.reference_id)||!/^REF-[a-f0-9]{64}$/.test(ref.citation_id)||
+     !/^RUN-[A-F0-9]{16}$/.test(ref.run_id)||r.run_ids.includes(ref.run_id)||seenLearn.has(ref.citation_id)||
+     !assessmentHash(ref.sha256)||!validString(ref.resource)||ref.observed_evidence!==false||ref.version!==1||
+     !ref.model_reviews||Array.isArray(ref.model_reviews)||!Object.keys(ref.model_reviews).length||
+     !Object.keys(ref.model_reviews).every(k=>["ANALYST","CRITIC"].includes(k)))throw Error("Learn reference binding");
+    seenLearn.add(ref.citation_id);
+    lines.push("Historical Learn (not Evidence): "+ref.reference_id+" | prior Run "+ref.run_id+" | "+ref.resource);
+    for(const role of ["ANALYST","CRITIC"]){
+     const verdict=ref.model_reviews[role],output=r[role.toLowerCase()];
+     const cited=output!==null&&output.reference_ids.includes(ref.citation_id);
+     if(verdict===undefined){if(cited)throw Error("missing model reference review");continue;}
+     if(!["APPLICABLE_CHECK","NOT_APPLICABLE","UNCERTAIN"].includes(verdict)||output===null||output.candidate_id===null||
+        cited!==(verdict==="APPLICABLE_CHECK"))throw Error("Learn model verdict");
+     lines.push(role+" Learn: "+verdict);
+    }
+    lines.push("Reference SHA256 "+ref.sha256+" | no action authority");
+   }
+  }
   $("ai-decision-result").textContent=lines.join("\n");
   $("ai-decision-state").textContent="Persisted decision verified / no new inference / DENY";
  }catch(_err){if(generation===decisionGeneration)resetDecision("UNKNOWN / DENY — decision unavailable or unverified");}

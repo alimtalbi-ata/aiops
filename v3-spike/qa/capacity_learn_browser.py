@@ -69,12 +69,39 @@ def readback_views(report,clock,call,origin,out):
                 page.screenshot(path=str(shot),animations="disabled")
                 records.append({"run_id":rid,"incident_type":case["incident_type"],"learned_reference_present":positive,
                     "state":state.inner_text(),"autonomous_progress":progress_state.inner_text(),"screenshot":shot.name,"screenshot_sha256":hashlib.sha256(shot.read_bytes()).hexdigest()})
+        recurrence_views=[]
+        for case in report.get("recurrences",[]):
+            review=case["review"]
+            expected=review["learned_context"]
+            response=call("/api/v1/ai-decision",{"review_id":review["review_id"],"run_ids":review["run_ids"]})
+            assert response["decision_sha256"]==review["handoff"]["decision_sha256"]
+            assert response["inference_performed"] is False and response["action_authorized"] is False
+            refs=response["decision"]["learned_references"]
+            assert len(refs)==len(expected["references"])==1
+            ref=refs[0];prior=expected["references"][0]
+            assert all(ref[k]==prior[k] for k in ("citation_id","reference_id","run_id","sha256","resource","version","observed_evidence"))
+            assert ref["model_reviews"]=={role:v[ref["citation_id"]] for role,v in expected["model_reviews"].items()}
+            assert case["worker_submissions"]==case["action_attempts"]==0 and case["workflow_readback"]=="NOT_FOUND"
+            page.locator("#ai-telemetry-runs").fill("\\n".join(review["run_ids"]))
+            page.locator("#ai-telemetry-read").click()
+            page.get_by_role("button",name="Read decision "+review["review_id"],exact=True).click()
+            page.wait_for_function("document.querySelector('#ai-decision-state').textContent.includes('Persisted decision verified')")
+            shown=page.locator("#ai-decision-result").inner_text()
+            assert ref["reference_id"] in shown and ref["run_id"] in shown and "Historical Learn (not Evidence)" in shown
+            assert all(role+" Learn: "+verdict in shown for role,verdict in ref["model_reviews"].items())
+            page.locator("#ai-telemetry").scroll_into_view_if_needed()
+            shot=out/("recurrence-"+case["incident_type"]+"-"+case["original_run_id"]+".png")
+            page.screenshot(path=str(shot),animations="disabled")
+            recurrence_views.append({"run_id":case["original_run_id"],"review_id":review["review_id"],
+                "learn_reference":ref["reference_id"],"historical_run_id":ref["run_id"],"model_reviews":ref["model_reviews"],
+                "screenshot":shot.name,"screenshot_sha256":hashlib.sha256(shot.read_bytes()).hexdigest()})
+        assert len(recurrence_views)==len(report.get("recurrences",[]))
         browser.close()
     assert len({r["screenshot_sha256"] for r in records})==len(records),"duplicate Run screenshots"
     return {"classification":"V3_CAPACITY_LEARN_BROWSER_READBACK","source_sha":report["source_sha"],
             "result":"PASS","positive_views":sum(r["learned_reference_present"] for r in records),
             "negative_views":sum(not r["learned_reference_present"] for r in records),"views":records,
-            "inference_performed":False,"production_authorized":False}
+            "recurrence_views":recurrence_views,"inference_performed":False,"production_authorized":False}
 
 
 def main(path):
