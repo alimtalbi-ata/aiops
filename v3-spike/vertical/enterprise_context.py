@@ -276,6 +276,8 @@ class Graph:
                 scoped.update(v for k,v in scope.items() if k.endswith("_id"))
             timeline.append(entry)
         timeline.sort(key=lambda e:(e.get("occurred_at",""),e["event_id"]))
+        from enterprise_scenario_crosswalk import bind_modeled_timeline
+        scenario_bindings=bind_modeled_timeline(timeline,run_id=run["run_id"],incident_id=run["incident_id"],root=root)
         # Topological exposure is not an observed outage; even a single user report
         # must not silently become proof of a group-wide incident.
         exposed=set().union(*allowed.values())
@@ -290,5 +292,6 @@ class Graph:
                 "exposure_semantics":"INDIVIDUAL_ACCESS_ONLY" if self.nodes[root]["type"]=="endpoint" else "TOPOLOGICAL_POTENTIAL_ONLY",
                 "potential_exposure":{k:[self.nodes[n] for n in sorted(v)] for k,v in allowed.items()},
                 "reported_user_ids":sorted(subjects),"timeline":timeline,"document_references":citations,
+                **({"scenario_bindings":scenario_bindings} if scenario_bindings else {}),
                 "observed_outage_established":False,"causality_established":False,
                 "tenant_acl_qualified":False,"operational_decision":"DENY","production_authorized":False}

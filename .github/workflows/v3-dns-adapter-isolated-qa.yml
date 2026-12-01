@@ -89,6 +89,7 @@ jobs:
           PYTHONPATH=v3-spike/vertical python -m unittest discover -s v3-spike/vertical -p 'test_enterprise_incident_portfolio.py' -v
           PYTHONPATH=v3-spike/vertical python -m unittest discover -s v3-spike/vertical -p 'test_enterprise_catalog_contract.py' -v
           PYTHONPATH=v3-spike/vertical python -m unittest discover -s v3-spike/vertical -p 'test_enterprise_scenario_crosswalk.py' -v
+          PYTHONPATH=v3-spike/vertical python -m unittest discover -s v3-spike/vertical -p 'test_enterprise_catalog_v2.py' -v
           PYTHONPATH=app:v3-spike/vertical python -m unittest discover -s v3-spike/vertical -p 'test_enterprise_discovery_http.py' -v
           python -m unittest discover -s v3-spike/qa -p 'test_dns_e29v2_prompt.py' -v
           python -m unittest discover -s v3-spike/qa -p 'test_e29_dns_replay_benchmark.py' -v
