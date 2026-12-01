@@ -18,6 +18,38 @@ class DemoTests(unittest.TestCase):
                       {'GITHUB_SHA':'a'*40},{'V3_ROOT':'/tmp/other'},{'V3_CLIENT_SOURCE_SHA':'b'*40}):
             with self.assertRaises(ValueError):binding({**env,**extra},marker,'a'*40,'publish')
         with self.assertRaises(ValueError):binding(env,marker,'a'*40,'arbitrary')
+    def test_client_source_archive_from_kit_workdir(self):
+        import tarfile
+        from capacity_client_demo import archive_client_source
+        with tempfile.TemporaryDirectory() as tmp:
+            repo=Path(tmp).resolve()
+            def git(*args):
+                return subprocess.run(['git','-C',str(repo),*args],check=True,
+                                      capture_output=True,text=True,timeout=20).stdout.strip()
+            git('init','-q')
+            paths=('app/policy/example.py','v3-spike/vertical/example.py',
+                   'v3-spike/qa/example.py','v3-spike/kit/capacity-client-lab.Dockerfile')
+            for path in (*paths,'unrelated.txt'):
+                f=repo/path;f.parent.mkdir(parents=True,exist_ok=True);f.write_text('committed')
+            git('add','.');git('-c','user.name=Test','-c','user.email=test@example.invalid',
+                             'commit','-qm','fixture')
+            sha=git('rev-parse','HEAD')
+            (repo/paths[0]).write_text('working tree modification')
+            (repo/'v3-spike/qa/untracked.py').write_text('untracked')
+            ctl=Mock()
+            ctl.command.side_effect=lambda args,**kw:subprocess.run(
+                args,cwd=repo/'v3-spike/kit',check=True,**kw)
+            with tempfile.TemporaryFile() as output:
+                # The original call really fails under Lifecycle.command cwd.
+                with self.assertRaises(subprocess.CalledProcessError):
+                    ctl.command(['git','archive','--format=tar',sha,*paths],
+                                stdout=output,stderr=subprocess.PIPE,timeout=20)
+            with tempfile.TemporaryFile() as output,patch('capacity_client_demo.REPO',repo):
+                archive_client_source(ctl,sha,output)
+                with tarfile.open(fileobj=output,mode='r:') as tar:
+                    self.assertEqual({m.name for m in tar.getmembers() if m.isfile()},set(paths))
+                    self.assertTrue(all(tar.extractfile(p).read()==b'committed' for p in paths))
+
     def test_host_rejects_ci_flags_before_docker(self):
         ctl=Mock();ctl.orchestration=True;ctl.env={'GITHUB_ACTIONS':'true'}
         with self.assertRaises(ValueError):run_demo(ctl)

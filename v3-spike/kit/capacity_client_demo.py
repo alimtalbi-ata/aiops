@@ -16,6 +16,16 @@ REPO=HERE.parents[1]
 FAMILIES={'CPU_SATURATION','DISK_CAPACITY','DB_CONNECTION_SATURATION'}
 STATE='/lab-state'
 
+def archive_client_source(ctl,sha,archive):
+    # Lifecycle.command runs from the kit directory. Git archive interprets
+    # pathspecs relative to cwd, so explicitly anchor to the source root.
+    ctl.command(['git','-C',str(REPO),'archive','--format=tar',sha,'--',
+                 'app/policy','v3-spike/vertical','v3-spike/qa',
+                 'v3-spike/kit/capacity-client-lab.Dockerfile'],
+                stdout=archive,stderr=subprocess.PIPE,timeout=60)
+    archive.seek(0)
+
+
 def prior_reviews(root):
     from ai_invocation_ledger import InvocationLedger
     db=root/'enterprise-e2'/'world.sqlite3'
@@ -49,9 +59,9 @@ def _run_demo(ctl,phase):
     require(not any(k in ctl.env for k in ('GITHUB_ACTIONS','RUNNER_ENVIRONMENT','GITHUB_SHA')),
             'client demo requires no CI execution flags')
     phase[0]='SOURCE'
-    sha=ctl.command(['git','rev-parse','HEAD'],capture_output=True,text=True,timeout=10).stdout.strip()
+    sha=ctl.command(['git','-C',str(REPO),'rev-parse','HEAD'],capture_output=True,text=True,timeout=10).stdout.strip()
     require(re.fullmatch(r'[a-f0-9]{40}',sha) is not None,'source identity')
-    require(not ctl.command(['git','status','--porcelain','--untracked-files=normal'],
+    require(not ctl.command(['git','-C',str(REPO),'status','--porcelain','--untracked-files=normal'],
         capture_output=True,text=True,timeout=20).stdout.strip(),'clean source checkout required')
     phase[0]='STATE'
     for name in ('capacity-resume.pending','capacity-resume.verified.json'):
@@ -98,16 +108,17 @@ def _run_demo(ctl,phase):
     require(set(docker(['ps','-aq','--no-trunc']).split())=={
         *[row['Id'] for row in rows.values()],*model_ids.values()},'unexpected dedicated daemon inventory')
     # Build only the exact committed source, never arbitrary untracked files.
-    phase[0]='BUILD'
+    phase[0]='BUILD_BASE'
     docker(['tag',worker,base])
     require(inspect(base,'image')['Id']==worker,'base identity')
+    phase[0]='BUILD_ARCHIVE'
     with tempfile.TemporaryFile(dir=ctl.root) as archive:
-        ctl.command(['git','archive','--format=tar',sha,'app/policy','v3-spike/vertical','v3-spike/qa',
-                     'v3-spike/kit/capacity-client-lab.Dockerfile'],stdout=archive,stderr=subprocess.PIPE,timeout=60)
-        archive.seek(0)
+        archive_client_source(ctl,sha,archive)
+        phase[0]='BUILD_IMAGE'
         subprocess.run(['docker','build','--pull=false','--network','none','-f','v3-spike/kit/capacity-client-lab.Dockerfile',
             '--build-arg','WORKER_BASE='+base,'--build-arg','SOURCE_SHA='+sha,'-t',image,'-'],
             cwd=REPO,env=ctl.env,stdin=archive,capture_output=True,check=True,timeout=300)
+    phase[0]='BUILD_VERIFY'
     runner=inspect(image,'image')
     image_id=runner['Id']
     labels=runner['Config']['Labels']
