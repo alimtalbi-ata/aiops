@@ -185,9 +185,18 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(marker.stat().st_mode & 0o777,0o600)
         self.assertEqual((self.root/'policy-capacity').stat().st_mode & 0o777,0o700)
         for token in values.values():self.assertNotIn(token,json.dumps(report))
+        status=self.ctl.capacity_status()
+        self.assertTrue(status['credentials_reused'])
+        self.assertEqual(status['stopped_services'],9)
+        self.assertEqual(dict(x.split('=',1) for x in marker.read_text().splitlines()),values)
+        for k,v in values.items():self.assertEqual(self.calls[-1][1][k],v)
         calls=len(self.calls)
         with self.assertRaises(ValueError):self.ctl.capacity_prepare()
         with self.assertRaises(ValueError):self.ctl.start()
+        with self.assertRaises(ValueError):self.ctl.gamma(provision=True)
+        self.assertEqual(len(self.calls),calls)
+        marker.write_text('broken')
+        with self.assertRaises(ValueError):self.ctl.capacity_status()
         self.assertEqual(len(self.calls),calls)
 
     def test_capacity_prepare_refuses_running_project(self):

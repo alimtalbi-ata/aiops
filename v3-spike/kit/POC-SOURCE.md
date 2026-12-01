@@ -109,3 +109,5 @@ The installed source-kit CI now invokes the real `capacity-check` CLI after inst
 ### Staged capability provisioning (development candidate)
 
 `capacity-prepare --orchestration` is a separate, explicit preparation on a complete stopped, unguarded source LAB. It validates the actual overlay with five distinct newly generated credentials, then exclusively creates private `capacity.env` (0600) and `policy-capacity` (0700). It never starts services or submits an action; default `pocctl start` refuses the prepared state. Do not use this command for a demonstration until the dedicated activation and recovery lifecycle is qualified. A partially prepared root requires investigation, not automatic deletion or retry.
+
+`capacity-status --orchestration` reopens the exact staged credentials on the stopped project, revalidates the graph and empty Policy store without mutation. Ordinary start and GAMMA/provision refuse complete or partial staging. The isolated `capacity-preparation` CI job exercises real install, all nine stopped services, preparation/reopen and refusal paths. Activation remains intentionally unavailable.
