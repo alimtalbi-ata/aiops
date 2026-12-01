@@ -7,7 +7,11 @@ import sys
 from oci_transport import read_bom
 
 PROBE = r"""
-import importlib, json, pathlib, sys
+import importlib, json, os, pathlib, sys
+# Import-only legacy relay requires a token at module load. Never pass a
+# real credential into this networkless probe; no relay/server is started.
+assert 'AIOPS_INTERNAL_TOKEN' not in os.environ
+os.environ['AIOPS_INTERNAL_TOKEN'] = '0' * 64
 root = pathlib.Path('/lab')
 assert (root/'source-sha').read_text().strip() == sys.argv[1]
 assert pathlib.Path('/.dockerenv').is_file()
