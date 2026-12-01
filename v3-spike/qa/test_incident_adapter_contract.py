@@ -185,6 +185,38 @@ class AdapterContractTests(unittest.TestCase):
         data["shell_command"] = "rm -rf /"
         self.rejects(stamp(data, "observation_sha256"))
 
+    def test_policy_revalidates_directly_constructed_advice(self):
+        from dataclasses import replace
+        obs = self.check(observed())
+        valid = validate_advice(advisory(obs), obs)
+        for changes in ({"state": "UNKNOWN"}, {"state": "INVALID"},
+                        {"hypothesis": "changed"}, {"resolution_candidate": "UNREGISTERED"},
+                        {"advice_sha256": "0" * 64}):
+            with self.subTest(changes=changes), self.assertRaises(ContractError):
+                candidate_for_policy(obs, replace(valid, **changes))
+
+    def test_policy_rejects_cross_run_advice_across_domains(self):
+        rows = list_enterprise_incidents()
+        selected = {}
+        for row in rows:
+            selected.setdefault(row["domain"], row["incident_type"])
+        observations = []
+        for i, incident_type in enumerate(list(selected.values())[:3] + [UNKNOWN_INCIDENT]):
+            raw = observed(incident_type)
+            raw["run_id"] = raw["evidence"][0]["run_id"] = f"RUN-{i}"
+            raw["asset_id"] = raw["evidence"][0]["asset_id"] = f"ASSET-{i}"
+            raw["incident_id"] = f"INC-{i}"
+            obs = validate_observation(stamp(raw, "observation_sha256"),
+                tenant_id="TENANT-LAB", asset_id=f"ASSET-{i}", run_id=f"RUN-{i}", now=NOW)
+            advice = validate_advice(advisory(obs, "UNKNOWN"), obs)
+            self.assertIsNone(candidate_for_policy(obs, advice)["resolution_candidate"])
+            observations.append((obs, advice))
+        for i, (obs, _) in enumerate(observations):
+            for j, (_, advice) in enumerate(observations):
+                if i != j:
+                    with self.assertRaises(ContractError):
+                        candidate_for_policy(obs, advice)
+
     def test_rejects_advisory_authority_spoofing(self):
         obs = self.check(observed())
         data = advisory(obs)
