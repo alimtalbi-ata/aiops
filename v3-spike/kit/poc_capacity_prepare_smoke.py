@@ -23,7 +23,7 @@ def inventory(ctl):
 def cli(ctl,action,expected=0):
     proc=subprocess.run([sys.executable,str(Path(__file__).with_name('pocctl.py')),action,'--orchestration'],
         cwd=Path(__file__).parent,env=ctl.env,capture_output=True,text=True,
-        timeout=920 if action=='capacity-start' else 60)
+        timeout=920 if action in ('capacity-start','capacity-resume') else 60)
     if proc.returncode!=expected:
         import re
         match=re.fullmatch(r'POC command failed: (CAPACITY_[A-Z0-9_]{1,80})\s*',proc.stderr)

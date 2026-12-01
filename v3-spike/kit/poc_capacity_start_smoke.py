@@ -19,8 +19,17 @@ def main():
     check(all(before[name]==after[name] for name in before if name not in ('policy','worker')),'UNRELATED_SERVICE_CHANGED')
     check((ctl.root/'capacity.env').read_bytes()==creds,'CREDENTIAL_MUTATION')
     check((ctl.root/'capacity-activation.pending').is_file(),'MISSING_ACTIVATION_MARKER')
+    resumed=cli(ctl,'capacity-resume')
+    check(resumed['result']=='PASS' and resumed['containers_preserved']==9 and
+          resumed['services_healthy']==9 and resumed['actions_submitted']==0 and
+          resumed['target_owner_attached'] is False and resumed['runtime_qualified'] is False,'RESUME_RECEIPT')
+    cli(ctl,'capacity-resume',2)
+    ctl.stop()
+    check(after==inventory(ctl),'RESUME_CONTAINER_CHANGED')
+    check((ctl.root/'capacity.env').read_bytes()==creds,'RESUME_CREDENTIAL_MUTATION')
     return {**receipt,'source_sha':os.environ['GITHUB_SHA'],'stopped_after_activation':len(after),
-            'activation_replay_refused':True,'credentials_preserved':True}
+            'activation_replay_refused':True,'credentials_preserved':True,'resume':resumed,
+            'resume_replay_refused':True,'stopped_after_resume':len(after)}
 
 if __name__=='__main__':
     try:print(json.dumps(main(),sort_keys=True))

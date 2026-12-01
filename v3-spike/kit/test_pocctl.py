@@ -232,6 +232,16 @@ class LifecycleTests(unittest.TestCase):
         with self.assertRaisesRegex(CapacityActivationError,'^CAPACITY_CONSOLE_PORT_COLLISION$'):
             self.ctl._capacity_up(['docker','compose'],{},'CONSOLE',('temporal-ui',))
 
+    def test_capacity_resume_requires_verified_activation(self):
+        self.seed();self.ctl.orchestration=True
+        with self.assertRaises(OSError):self.ctl.capacity_resume()
+        self.assertEqual(self.calls,[])
+        with patch('pocctl.Lifecycle',autospec=True) as lifecycle, redirect_stdout(io.StringIO()) as out:
+            lifecycle.return_value.capacity_resume.return_value={'result':'PASS','actions_submitted':0}
+            self.assertEqual(main(['capacity-resume','--orchestration','--root',str(self.root)]),0)
+            lifecycle.return_value.capacity_resume.assert_called_once_with()
+            self.assertEqual(json.loads(out.getvalue())['actions_submitted'],0)
+
     def test_capacity_start_cli_dispatch_and_replay_guard(self):
         with patch('pocctl.Lifecycle',autospec=True) as lifecycle, redirect_stdout(io.StringIO()) as out:
             lifecycle.return_value.capacity_start.return_value={'result':'PASS','actions_submitted':0}

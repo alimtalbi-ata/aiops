@@ -241,6 +241,85 @@ class Lifecycle:
         except subprocess.TimeoutExpired:
             raise CapacityActivationError('CAPACITY_'+phase+'_TIMEOUT') from None
 
+    def _capacity_roles(self, after, roles):
+        # Inspect actual configured roles without publishing credentials.
+        for name in ('policy','worker'):
+            actual=dict(item.split('=',1) for item in after[name]['Config']['Env'])
+            expected={k:v for k,v in roles.items() if
+                (name=='policy' and not k.endswith('_ACTIVITY_TOKEN')) or
+                (name=='worker' and (k.endswith('_ACTIVITY_TOKEN') or k.endswith('_READBACK_TOKEN')))}
+            require(actual.get('AIOPS_LAB_AUTONOMY_PROFILE')=='CAPACITY_DISPOSABLE_LAB_V1'
+                    and {k:v for k,v in actual.items() if k.startswith('V3_CAPACITY_')}==expected,
+                    'activated role configuration mismatch')
+        worker=after['worker']
+        require(not worker['HostConfig'].get('PortBindings') and
+                set(worker['NetworkSettings']['Networks'])=={self.project+'_backend'},'worker exposed')
+
+    def _capacity_identity(self, rows):
+        return {name:{'id':row['Id'],'image':row['Image']} for name,row in rows.items()}
+
+    def _capacity_write_once(self, name, value):
+        path=self.root/name
+        fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+        with os.fdopen(fd,'w') as f:
+            json.dump(value,f,sort_keys=True);f.write('\n');f.flush();os.fsync(f.fileno())
+        private(path)
+
+    def _capacity_binding(self, rows):
+        return {'classification':'SOURCE_CAPACITY_IDLE_BINDING','project':self.project,
+            'containers':self._capacity_identity(rows),
+            'credential_sha256':hashlib.sha256((self.root/'capacity.env').read_bytes()).hexdigest(),
+            'base_env_sha256':hashlib.sha256(self.envfile.read_bytes()).hexdigest(),
+            'production_authorized':False,'target_owner_attached':False}
+
+    def capacity_resume(self):
+        """One controlled restart of the already verified idle profile."""
+        from capacity_profile_contract import ROLES,validate
+        require(self.orchestration,'capacity-resume requires --orchestration')
+        self.installed()
+        for name in ('capacity.env','capacity-activation.pending','capacity-activation.verified.json'):
+            private(self.root/name)
+        private(self.root/'policy-capacity',directory=True)
+        require(not any((self.root/n).exists() or (self.root/n).is_symlink() for n in
+                        ('capacity-resume.pending','capacity-resume.verified.json',*GUARD_DIRS)),
+                'resume already attempted or incompatible LAB')
+        raw=(self.root/'capacity.env').read_text()
+        names=['V3_CAPACITY_'+role+'_TOKEN' for role in ROLES]
+        require(re.fullmatch(''.join(k+'=[a-f0-9]{64}\\n' for k in names),raw),'invalid capacity credential file')
+        roles=dict(line.split('=',1) for line in raw.splitlines())
+        before=self._capacity_inventory('exited')
+        self._capacity_network(before)
+        binding=self._capacity_binding(before)
+        require(json.loads((self.root/'capacity-activation.verified.json').read_text())==binding,
+                'activation identity or credentials changed')
+        for row in before.values():
+            current=self.command(['docker','image','inspect','--format','{{.Id}}',row['Config']['Image']],
+                capture_output=True,text=True,timeout=20).stdout.strip()
+            require(current==row['Image'],'installed image identity changed')
+        env={k:v for k,v in self.env.items() if not k.startswith('V3_CAPACITY_')}
+        env.update(roles)
+        cmd=self.base+['-f',str(HERE/'compose.capacity-lab.yml'),'--profile','orchestration']
+        result=self.run(cmd+['config','--format','json'],env=env,cwd=HERE,check=True,capture_output=True,text=True,timeout=30)
+        require(len(result.stdout)<=1024*1024,'oversize normalized graph')
+        validate(json.loads(result.stdout),self.root)
+        self._capacity_write_once('capacity-resume.pending',{'classification':'SOURCE_IDLE_RESUME_ATTEMPTED'})
+        self._capacity_up(cmd,env,'RESUME_DATABASES',('postgres','temporal-postgres'))
+        self._capacity_up(cmd,env,'RESUME_CORE_TEMPORAL',('core','twin','evidence','temporal'))
+        self._capacity_up(cmd,env,'RESUME_CONSOLE',('temporal-ui',))
+        self._capacity_up(cmd,env,'RESUME_POLICY_WORKER',('policy','worker'))
+        after=self._capacity_inventory('running')
+        self._capacity_network(after)
+        require(self._capacity_binding(after)==binding,'resume identity changed')
+        self._capacity_roles(after,roles)
+        health=self.health()
+        require(health['result']=='PASS','resume health failed')
+        self._capacity_write_once('capacity-resume.verified.json',binding)
+        return {'result':'PASS','classification':'SOURCE_CAPACITY_IDLE_RESUMED',
+                'services_healthy':len(health['services']),'containers_preserved':9,
+                'existing_images_preserved':True,'credentials_preserved':True,
+                'target_owner_attached':False,'actions_submitted':0,
+                'runtime_qualified':False,'production_authorized':False}
+
     def capacity_start(self):
         """One first activation of a prepared idle LAB, without a target owner."""
         from capacity_profile_contract import ROLES,validate
@@ -280,23 +359,13 @@ class Lifecycle:
         for name,row in after.items():
             if row['Image']!=before[name]['Image']:raise CapacityActivationError('CAPACITY_IMAGE_CHANGED')
             if name not in ('policy','worker') and row['Id']!=before[name]['Id']:raise CapacityActivationError('CAPACITY_UNRELATED_RECREATED')
-        # Inspect actual configured roles without publishing credentials.
-        for name in ('policy','worker'):
-            actual=dict(item.split('=',1) for item in after[name]['Config']['Env'])
-            expected={k:v for k,v in roles.items() if
-                (name=='policy' and not k.endswith('_ACTIVITY_TOKEN')) or
-                (name=='worker' and (k.endswith('_ACTIVITY_TOKEN') or k.endswith('_READBACK_TOKEN')))}
-            require(actual.get('AIOPS_LAB_AUTONOMY_PROFILE')=='CAPACITY_DISPOSABLE_LAB_V1'
-                    and {k:v for k,v in actual.items() if k.startswith('V3_CAPACITY_')}==expected,
-                    'activated role configuration mismatch')
-        worker=after['worker']
-        require(not worker['HostConfig'].get('PortBindings') and
-                set(worker['NetworkSettings']['Networks'])=={self.project+'_backend'},'worker exposed')
+        self._capacity_roles(after,roles)
         try:
             health=self.health()
             require(health['result']=='PASS','service health failed')
         except (ValueError,KeyError,TypeError,subprocess.SubprocessError):
             raise CapacityActivationError('CAPACITY_POST_HEALTH') from None
+        self._capacity_write_once('capacity-activation.verified.json',self._capacity_binding(after))
         return {'result':'PASS','classification':'SOURCE_CAPACITY_IDLE_ACTIVATED','services_started':True,
             'services_healthy':len(health['services']),'existing_images_preserved':True,
             'unrelated_containers_preserved':7,'target_owner_attached':False,'actions_submitted':0,
@@ -382,14 +451,14 @@ class Lifecycle:
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('install', 'start', 'stop', 'health', 'backup', 'restore-check', 'provision', 'gamma', 'capacity-check', 'capacity-prepare', 'capacity-status', 'capacity-start'))
+    parser.add_argument('action', choices=('install', 'start', 'stop', 'health', 'backup', 'restore-check', 'provision', 'gamma', 'capacity-check', 'capacity-prepare', 'capacity-status', 'capacity-start', 'capacity-resume'))
     parser.add_argument('--root', default=os.environ.get('V3_ROOT', '/srv/aiops-v3'))
     parser.add_argument('--orchestration', action='store_true')
     parser.add_argument('--port', type=int)
     parser.add_argument('--archive', help='trusted backup basename under V3_ROOT/backup')
     parser.add_argument('--sha256', help='expected digest from the backup receipt')
     args = parser.parse_args(argv)
-    if args.action in ('capacity-check','capacity-prepare','capacity-status','capacity-start') and (not args.orchestration or args.port is not None):
+    if args.action in ('capacity-check','capacity-prepare','capacity-status','capacity-start','capacity-resume') and (not args.orchestration or args.port is not None):
         parser.error('capacity commands require --orchestration and no --port')
     if args.action == 'restore-check':
         if (not args.archive or not re.fullmatch(r'poc-pg-[0-9]{8}T[0-9]{12}Z\.dump', args.archive)
@@ -414,6 +483,8 @@ def main(argv=None):
                 report = ctl.capacity_status()
             elif args.action == 'capacity-start':
                 report = ctl.capacity_start()
+            elif args.action == 'capacity-resume':
+                report = ctl.capacity_resume()
             else:
                 report = getattr(ctl, args.action)()
             if report is not None:
