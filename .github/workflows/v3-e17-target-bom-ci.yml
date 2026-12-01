@@ -34,6 +34,10 @@ on:
       - 'v3-spike/kit/release-lab/stage-e17-target.py'
       - 'v3-spike/kit/release-lab/test_stage_e17_support_isolation.py'
       - 'v3-spike/kit/release-lab/capacity_oci_probe.py'
+      - 'v3-spike/kit/release-lab/capacity_oci_idle.py'
+      - 'v3-spike/kit/capacity_profile_contract.py'
+      - 'v3-spike/kit/test_capacity_profile_contract.py'
+      - 'v3-spike/kit/compose.capacity-lab.yml'
       - 'v3-spike/kit/capacity-client-lab.Dockerfile'
       - 'v3-spike/qa/**'
       - 'v3-spike/kit/release-lab/e17_temporal_restore.py'
@@ -77,6 +81,9 @@ jobs:
       - name: Qualify transport against isolated HTTP registry fixture
         working-directory: v3-spike/kit/release-lab
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_oci_transport.TransportTests test_oci_import.RestoreTests test_oci_envelope.EnvelopeTests test_runtime_payload.RuntimePayloadTests test_distribution_manifest.DistributionTests test_sbom_contract.SBOMTests test_e17_temporal_restore.TemporalRestoreSchemaTests
+      - name: Verify source and OCI capacity role contract
+        working-directory: v3-spike/kit
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_capacity_profile_contract
       - name: Verify isolated E17 support imports before image build
         working-directory: v3-spike/kit/release-lab
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_stage_e17_support_isolation
@@ -745,6 +752,12 @@ jobs:
           (root/"cold-no-checkout.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
           print(json.dumps(receipt,sort_keys=True))
           PY
+      - name: Activate pinned OCI capacity profile and prove shared GAMMA ledger across restart
+        run: |
+          set -euo pipefail
+          cd "$V3_ROOT/runtime-support"
+          PYTHONDONTWRITEBYTECODE=1 python3 v3-spike/kit/release-lab/capacity_oci_idle.py > "$V3_ROOT/capacity-oci-idle.json"
+          cat "$V3_ROOT/capacity-oci-idle.json"
       - name: Publish exact-source LAB release status without claiming product release
         run: |
           set -euo pipefail
@@ -799,6 +812,7 @@ jobs:
             /tmp/aiops-v3-rootless-ci/cold-content-verify.json
             /tmp/aiops-v3-rootless-ci/cold-content-pull.json
             /tmp/aiops-v3-rootless-ci/capacity-cold-probe.json
+            /tmp/aiops-v3-rootless-ci/capacity-oci-idle.json
             /tmp/aiops-v3-rootless-ci/e17-bom/image-bom.json
             /tmp/aiops-v3-rootless-ci/temporal-e17-product.json
             /tmp/aiops-v3-rootless-ci/temporal-e17-core-change.json
