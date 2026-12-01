@@ -279,8 +279,29 @@ jobs:
             done
             test "$ready" = 1
           done
-          timeout 420s docker exec v3-capacity-ai-a ollama pull qwen2.5:0.5b-instruct
-          timeout 420s docker exec v3-capacity-ai-c ollama pull qwen2.5:7b-instruct
+          # Retry only bounded transient upstream failures, not model identity,
+          # configuration or authentication errors. Attestation remains mandatory.
+          pull_model() {
+            local container="$1" model="$2" attempt rc log
+            log=$(mktemp "$RUNNER_TEMP/model-pull.XXXXXX")
+            for attempt in 1 2 3; do
+              if timeout 420s docker exec "$container" ollama pull "$model" >"$log" 2>&1; then
+                rm -f "$log"
+                return 0
+              else
+                rc=$?
+              fi
+              if [[ "$attempt" == 3 ]] || ! grep -Eqi '(^|[^0-9])(502|503|504)([^0-9]|$)|connection timeout|connection reset|unexpected EOF' "$log"; then
+                tail -c 2000 "$log" >&2
+                rm -f "$log"
+                return "$rc"
+              fi
+              echo "Transient model registry error for $container; retry $attempt/2"
+              sleep "$((attempt * 15))"
+            done
+          }
+          pull_model v3-capacity-ai-a qwen2.5:0.5b-instruct
+          pull_model v3-capacity-ai-c qwen2.5:7b-instruct
       - name: Review archived cross-domain evidence with actual pinned models
         env:
           CAPACITY_BROWSER_DIR: ${{ runner.temp }}/capacity-browser
