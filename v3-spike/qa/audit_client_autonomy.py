@@ -106,6 +106,23 @@ def audit(files, sha):
         for v in browser['views']:
             name=v['screenshot'];raw=files[name];h=hashlib.sha256(raw).hexdigest()
             check(h==v['screenshot_sha256'] and h not in shots and raw[:8]==b'\x89PNG\r\n\x1a\n' and struct.unpack('>II',raw[16:24])==(1600,1000),'PNG hash/dimensions');shots.add(h)
+        # New receipts include independent UI readback of prior Learn references.
+        # Old campaign archives remain auditable without implying this coverage.
+        if 'recurrence_views' in browser:
+            recurrences={c['original_run_id']:c for c in r['recurrences']}
+            rr=browser['recurrence_views']
+            check(len(rr)==3 and {v['run_id'] for v in rr}==set(recurrences),'recurrence browser inventory')
+            for v in rr:
+                review=recurrences[v['run_id']]['review']
+                ref=review['learned_context']['references'][0]
+                check(v['review_id']==review['review_id'] and v['learn_reference']==ref['reference_id']
+                      and v['historical_run_id']==ref['run_id'] and v['model_reviews']=={
+                          role:values[ref['citation_id']] for role,values in review['learned_context']['model_reviews'].items()},
+                      'recurrence browser binding')
+                raw=files[v['screenshot']];h=hashlib.sha256(raw).hexdigest()
+                check(h==v['screenshot_sha256'] and h not in shots and raw[:8]==b'\x89PNG\r\n\x1a\n'
+                      and struct.unpack('>II',raw[16:24])==(1600,1000),'recurrence PNG hash/dimensions')
+                shots.add(h)
         png_count=len(shots)
     reopened=a.get('post_action_stack_restart')
     if reopened is not None: check(reopened['result']=='PASS' and reopened['containers_preserved']==reopened['services_healthy']==9 and reopened['actions_submitted']==0,'post-action restart')

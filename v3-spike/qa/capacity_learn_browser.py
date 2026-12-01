@@ -82,7 +82,7 @@ def readback_views(report,clock,call,origin,out):
             assert all(ref[k]==prior[k] for k in ("citation_id","reference_id","run_id","sha256","resource","version","observed_evidence"))
             assert ref["model_reviews"]=={role:v[ref["citation_id"]] for role,v in expected["model_reviews"].items()}
             assert case["worker_submissions"]==case["action_attempts"]==0 and case["workflow_readback"]=="NOT_FOUND"
-            page.locator("#ai-telemetry-runs").fill("\\n".join(review["run_ids"]))
+            page.locator("#ai-telemetry-runs").fill("\n".join(review["run_ids"]))
             page.locator("#ai-telemetry-read").click()
             page.get_by_role("button",name="Read decision "+review["review_id"],exact=True).click()
             page.wait_for_function("document.querySelector('#ai-decision-state').textContent.includes('Persisted decision verified')")

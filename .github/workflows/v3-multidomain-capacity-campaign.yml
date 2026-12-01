@@ -9,6 +9,7 @@ on:
       - v3-spike/po-capacity-gamma-progress-20261201
       - v3-spike/po-semantic-audit-20261201
       - v3-spike/po-next-convergence-20261201
+      - v3-spike/po-learn-recurrence-20261201
       - v3-spike/po-capacity-kit-20261201
   pull_request:
     branches: [v3-spike/central-integration]
