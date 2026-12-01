@@ -8,6 +8,7 @@ from urllib.request import Request, build_opener, ProxyHandler
 
 from audit_worker_history import audit, require, digest
 from capacity_learn_browser import readback_views, NoRedirect
+from capacity_navigation_contract import validate_navigation
 
 ORIGIN = "http://127.0.0.1:18080"
 
@@ -66,6 +67,7 @@ def main(report_path, readback_path, source, out):
             and sha==row["screenshot_sha256"] and sha not in hashes,"invalid screenshot")
         hashes.add(sha)
     require(set(expected)=={v["run_id"] for v in result["views"]},"browser run inventory")
+    validate_navigation(report,result,strict=True)
     result["target"]="INSTALLED_OCI_GAMMA"
     result["read_only_network"]=True
     return result

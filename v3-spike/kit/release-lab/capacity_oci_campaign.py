@@ -174,6 +174,8 @@ def campaign(*,docker,run,inventory,rows,bom,source,expected,project,roles,token
         source,str(browser_dir)],env=browser_env,cwd=root,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=240)
     require(p.returncode==0,'installed GAMMA browser failed')
     browser=json.loads(p.stdout)
+    from capacity_navigation_contract import validate_navigation
+    navigation=validate_navigation(report,browser,strict=True)
     require(browser['target']=='INSTALLED_OCI_GAMMA' and browser['source_sha']==source
         and browser['result']=='PASS' and browser['read_only_network'] is True
         and len(browser['views'])+len(browser['recurrence_views'])==18,'browser proof missing')
@@ -183,7 +185,7 @@ def campaign(*,docker,run,inventory,rows,bom,source,expected,project,roles,token
     network(owned)
     result={'classification':'V3_OCI_CAPACITY_BOUNDED_CAMPAIGN','result':'PASS',
         'source_sha':source,'bom_sha256':expected,'services_preserved':9,'recovered':3,'learned':3,
-        'worker_history':worker_proof,'gamma_browser_views':18,'gamma_browser_readback':'PASS',
+        'worker_history':worker_proof,'gamma_browser_views':18,'gamma_browser_readback':'PASS','gamma_navigation':navigation,
         'negative_escalated':3,'recurrences':3,'model_artifacts_fetched_separately':True,
         'runner_ci_flags_used':False,'checkout_required':False,'product_build':False,
         'readback_inference_performed':False,'readback_workflow_submissions':0,

@@ -810,6 +810,7 @@ jobs:
               or capacity["worker_history"]["periodic_detection"]["strict_pass"] is not True
               or capacity["worker_history"]["periodic_detection"]["verified_episodes"]!=9
               or capacity["gamma_browser_views"]!=18 or capacity["gamma_browser_readback"]!="PASS"
+              or capacity["gamma_navigation"]!={"strict_pass":True,"transitions":7}
               or capacity["l4_ready"] is not False or capacity["readback_inference_performed"] is not False
               or capacity["readback_workflow_submissions"]!=0):
               raise ValueError("unverified OCI capacity campaign")

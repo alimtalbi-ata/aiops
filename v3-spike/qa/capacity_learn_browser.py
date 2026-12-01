@@ -2,6 +2,7 @@
 import hashlib,json,os,sys
 from pathlib import Path
 from urllib.request import build_opener,ProxyHandler,HTTPRedirectHandler
+from capacity_navigation_contract import navigation_plan,validate_navigation
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
@@ -85,6 +86,35 @@ def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_
                 page.screenshot(path=str(shot),animations="disabled")
                 records.append({"run_id":rid,"incident_type":case["incident_type"],"learned_reference_present":positive,
                     "state":state.inner_text(),"autonomous_progress":progress_state.inner_text(),"screenshot":shot.name,"screenshot_sha256":hashlib.sha256(shot.read_bytes()).hexdigest()})
+        # Revisit both recovered and refused Runs, then return to the first.
+        navigation_views=[]
+        for record in navigation_plan(report):
+            rid=record["run_id"]
+            selected.select_option(rid)
+            page.locator("#overview-persisted-open").click()
+            page.wait_for_function("(rid)=>!document.querySelector('#overview-content').hidden && document.querySelector('#overview-identity').textContent.includes(rid)",arg=rid)
+            page.locator("#overview-memory-read").click()
+            state=page.locator("#overview-memory-state")
+            target="local historical reference(s)" if record["learned_reference_present"] else "No local measured resolution reference"
+            page.wait_for_function("([rid,t])=>{const s=document.querySelector('#overview-memory-state').textContent;return s.includes(rid)&&s.includes(t)}",arg=[rid,target])
+            cards=page.locator("#overview-memory-cases")
+            with build_opener(ProxyHandler({}),NoRedirect()).open(origin+"/api/v1/resolution-memory?run_id="+rid,timeout=10) as res:
+                observed=json.load(res)
+            assert observed==catalog_reader(rid) and digest(observed)==record["catalog_sha256"]
+            case_id=None
+            if record["learned_reference_present"]:
+                assert len(observed["cases"])==1
+                assert rid in cards.locator(".gamma-memory-selected").inner_text()
+                summary=cards.locator("summary")
+                if not summary.evaluate("(e)=>e.parentElement.open"):
+                    summary.click()
+                case_id=observed["cases"][0]["case"]["case_id"]
+                assert case_id in cards.inner_text()
+            else:
+                assert observed["cases"]==[] and cards.locator("div").count()==0
+            navigation_views.append({"run_id":rid,"incident_type":record["incident_type"],
+                "learned_reference_present":bool(observed["cases"]),"case_id":case_id,"catalog_sha256":digest(observed)})
+        assert navigation_views[0]==navigation_views[-1],"return to initial Run changed catalog"
         recurrence_views=[]
         for case in report.get("recurrences",[]):
             review=case["review"]
@@ -115,10 +145,12 @@ def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_
         assert not blocked,"unexpected browser request outside read-only journey"
         browser.close()
     assert len({r["screenshot_sha256"] for r in records})==len(records),"duplicate Run screenshots"
-    return {"classification":"V3_CAPACITY_LEARN_BROWSER_READBACK","source_sha":report["source_sha"],
+    result={"classification":"V3_CAPACITY_LEARN_BROWSER_READBACK","source_sha":report["source_sha"],
             "result":"PASS","positive_views":sum(r["learned_reference_present"] for r in records),
             "negative_views":sum(not r["learned_reference_present"] for r in records),"views":records,
-            "recurrence_views":recurrence_views,"inference_performed":False,"production_authorized":False}
+            "recurrence_views":recurrence_views,"navigation_views":navigation_views,"inference_performed":False,"production_authorized":False}
+    validate_navigation(report,result,strict=True)
+    return result
 
 
 def main(path):

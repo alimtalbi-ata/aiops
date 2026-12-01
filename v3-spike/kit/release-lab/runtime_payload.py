@@ -25,6 +25,7 @@ FILES = frozenset([
     'v3-spike/qa/audit_worker_history.py',
     'v3-spike/vertical/periodic_incident_detector.py',
     'v3-spike/qa/capacity_learn_browser.py',
+    'v3-spike/qa/capacity_navigation_contract.py',
     'v3-spike/qa/capacity_oci_browser.py',
 ])
 MANIFEST = 'runtime-manifest.json'
