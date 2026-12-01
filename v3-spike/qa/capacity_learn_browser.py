@@ -48,6 +48,15 @@ def main(path):
                     selected.select_option(rid)
                     page.locator("#overview-persisted-open").click()
                     page.wait_for_function("(rid)=>!document.querySelector('#overview-content').hidden && document.querySelector('#overview-identity').textContent.includes(rid)",arg=rid)
+                    page.locator("#overview-autonomy-read").click()
+                    progress_state=page.locator("#overview-autonomy-state")
+                    progress_target="Historical RECOVERED" if positive else "No local autonomous dispatch"
+                    page.wait_for_function("(t)=>document.querySelector('#overview-autonomy-state').textContent.includes(t)",arg=progress_target)
+                    if positive:
+                        assert rid in progress_state.inner_text() and "not live execution" in progress_state.inner_text()
+                        progress_cards=page.locator("#overview-autonomy-cards")
+                        assert learned["case_id"] in progress_cards.inner_text() and learned["review_id"] in progress_cards.inner_text()
+                        assert progress_cards.locator("div").count()==5
                     page.locator("#overview-memory-read").click()
                     state=page.locator("#overview-memory-state")
                     target="local historical reference(s)" if positive else "No local measured resolution reference"
@@ -65,7 +74,7 @@ def main(path):
                     shot=out/("learn-"+case["incident_type"]+"-"+rid+".png")
                     page.screenshot(path=str(shot),animations="disabled")
                     records.append({"run_id":rid,"incident_type":case["incident_type"],"learned_reference_present":positive,
-                        "state":state.inner_text(),"screenshot":shot.name,"screenshot_sha256":hashlib.sha256(shot.read_bytes()).hexdigest()})
+                        "state":state.inner_text(),"autonomous_progress":progress_state.inner_text(),"screenshot":shot.name,"screenshot_sha256":hashlib.sha256(shot.read_bytes()).hexdigest()})
             browser.close()
     assert len({r["screenshot_sha256"] for r in records})==len(records),"duplicate Run screenshots"
     return {"classification":"V3_CAPACITY_LEARN_BROWSER_READBACK","source_sha":report["source_sha"],

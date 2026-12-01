@@ -136,12 +136,32 @@ def progress_for_run(clock,run_id):
     result={"classification":"SYNTHETIC_AUTONOMOUS_PROGRESS","run_id":run_id,
             "state":"NO_LOCAL_DISPATCH","journal":None,"learn":None,
             "production_authorized":False,"action_authorized":False,"operational_decision":"DENY"}
+    record=None
     with closing(clock.connect()) as db:
-        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='autonomous_dispatch'").fetchone():
-            return result
-        if not db.execute("SELECT 1 FROM autonomous_dispatch WHERE run_id=?",(run_id,)).fetchone():
-            return result
-        record=Dispatch._read(db,run_id)
+        if (db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='autonomous_dispatch'").fetchone()
+            and db.execute("SELECT 1 FROM autonomous_dispatch WHERE run_id=?",(run_id,)).fetchone()):
+            record=Dispatch._read(db,run_id)
+    if record is None:
+        # Capacity outcomes have a verified historical Learn receipt, not
+        # an E17 dispatch journal. Never invent live lifecycle transitions.
+        catalog=catalog_for_run(clock,run_id)
+        entries=[e for e in catalog["cases"] if "incident_type" in e["case"]]
+        require(len(entries)<=1)
+        if entries:
+            entry=entries[0];case=entry["case"]
+            from worker.v3_autonomous_contract import CAPACITY_SCOPES
+            action,resource,measurement=CAPACITY_SCOPES[case["incident_type"]]
+            require(case["action"]==action and case["scope"]==resource and case["measurement_classification"]==measurement
+                and case["root_cause"]=="UNKNOWN" and case["action_authorized"] is False
+                and len({case["source_run_id"],case["comparison_run_id"],case["refresh_run_id"]})==3
+                and run_id in (case["source_run_id"],case["comparison_run_id"])
+                and all(re.fullmatch(r"[a-f0-9]{64}",case[k]) for k in ("plan_sha256","action_receipt_sha256",
+                    "policy_readback_sha256","verification_sha256","temporal_history_sha256","decision_sha256","review_receipt_sha256"))
+                and re.fullmatch(r"AI-[a-f0-9]{32}",case["review_id"]) and digest(case)==entry["case_sha256"])
+            result.update(state="HISTORICAL_RECOVERY",learn=entry,
+                selected_role="source" if run_id==case["source_run_id"] else "comparison",
+                live_execution_verified=False)
+        return result
     trigger=record["trigger"]
     require(trigger["classification"]=="SYNTHETIC_MEASURED_AUTONOMY_TRIGGER"
         and trigger["production_authorized"] is False and trigger["action_authorized"] is False

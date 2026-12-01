@@ -74,6 +74,35 @@ class DispatchTest(unittest.TestCase):
         self.assertEqual(progress_for_run(self,B)["state"],"NO_LOCAL_DISPATCH")
         self.d.reviewed(A,self.review(record,"ESCALATE"))
         self.assertEqual(progress_for_run(self,A)["state"],"ESCALATED")
+    def test_capacity_history_not_live_dispatch(self):
+        from autonomous_dispatch import progress_for_run
+        from autonomous_resolution_memory import _remember_reference
+        from worker.v3_autonomous_contract import CAPACITY_SCOPES
+        for i,(kind,(action,resource,measurement)) in enumerate(CAPACITY_SCOPES.items()):
+            source="RUN-"+str(i)*16
+            comparison="RUN-"+str(i+3)*16
+            refresh="RUN-"+str(i+6)*16
+            content={"classification":"SYNTHETIC_MEASURED_RESOLUTION_REFERENCE",
+                "source_run_id":source,"comparison_run_id":comparison,"refresh_run_id":refresh,
+                "incident_type":kind,"action":action,"scope":resource,"measurement_classification":measurement,
+                "root_cause":"UNKNOWN","outcome":"RECOVERED","production_authorized":False,
+                "action_authorized":False,"observed_evidence":False,"causality_established":False,"operational_decision":"DENY",
+                "review_id":"AI-"+"a"*32}
+            content.update({k:"a"*64 for k in ("plan_sha256","action_receipt_sha256","policy_readback_sha256",
+                "verification_sha256","temporal_history_sha256","decision_sha256","review_receipt_sha256")})
+            case=_remember_reference(self,content)
+            for role,rid in (("source",source),("comparison",comparison)):
+                report=progress_for_run(self,rid)
+                self.assertEqual(report["state"],"HISTORICAL_RECOVERY")
+                self.assertEqual(report["selected_role"],role)
+                self.assertEqual(report["learn"]["case"],case)
+                self.assertIsNone(report["journal"])
+                self.assertIs(report["live_execution_verified"],False)
+            self.assertEqual(progress_for_run(self,refresh)["state"],"NO_LOCAL_DISPATCH")
+        with self.connect() as db:
+            self.assertIsNone(db.execute("SELECT name FROM sqlite_master WHERE name='autonomous_dispatch'").fetchone())
+            db.execute("UPDATE measured_resolution_memory SET payload_hash=?",("0"*64,))
+        with self.assertRaises(ValueError):progress_for_run(self,"RUN-"+"0"*16)
     def test_progress_corruption_fails_closed(self):
         from autonomous_dispatch import progress_for_run
         self.claim()
