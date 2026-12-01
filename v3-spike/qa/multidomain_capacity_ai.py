@@ -1,6 +1,10 @@
 """Real model review of verified, simultaneous archive windows; advisory only."""
 import json, os, re, sys, threading
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
+from datetime import datetime, timezone
+import time
+from lab_capacity_fixtures import CapacityFixture
+from multidomain_capacity_persistence import ROOTS
 from urllib.request import Request, build_opener, ProxyHandler
 from ai_invocation_ledger import InvocationLedger
 from dual_model_advisory import NoRedirect
@@ -43,6 +47,56 @@ def gamma(providers,product,*,clock_root=None):
         try:yield clock,call,origin
         finally:http.shutdown();t.join(5)
 
+@contextmanager
+def overlapping_live_faults(call):
+    """Three independently probed live LAB fixtures with overlapping windows.
+
+    No owner endpoint, admission, action call or fabricated shared timestamp.
+    CPU is a liveness proxy, disk a logical quota, SQL a simulated pool.
+    """
+    with ExitStack() as stack:
+        targets={kind:stack.enter_context(CapacityFixture(kind,orchestrated=True,model_review=True))
+                 for kind in ROOTS}
+        def sample(target,phase):
+            probe=target.probe()
+            stamp=datetime.now(timezone.utc)
+            return {"phase":phase,"probe":probe,"measured_at":stamp.isoformat(),
+                    "stamp":stamp.strftime("%Y-%m-%dT%H:%M:%SZ")}
+        baseline={kind:sample(target,"baseline") for kind,target in targets.items()}
+        time.sleep(1.05)
+        for target in targets.values():target.inject()
+        faults={kind:sample(target,"fault") for kind,target in targets.items()}
+        assert max(v["measured_at"] for v in baseline.values())<min(v["measured_at"] for v in faults.values())
+        cases=[]
+        for kind,target in targets.items():
+            resource=ROOTS[kind]
+            rows=[]
+            for record in (baseline[kind],faults[kind]):
+                msg=json.dumps({"classification":target.classification,"phase":record["phase"],
+                    "probe":record["probe"],"measured_at":record["measured_at"]},sort_keys=True,separators=(",",":"))
+                assert len(msg)<=256
+                rows.append({"id":"overlap-"+target.target_id+"-"+record["phase"],"kind":"event",
+                    "source":"lab-overlap-live-probe","resource":resource,"tenant":"synthetic-demo",
+                    "synthetic":True,"severity":"critical" if record["phase"]=="fault" else "warning",
+                    "enterprise":{"asset_id":resource,"occurred_at":record["stamp"],"message":msg}})
+            persisted=call("/api/v1/ingest/create",rows)
+            run=persisted["core"]["run"]
+            assert run["mode"]=="DEMO" and len(persisted["stored_evidence"])==2
+            cases.append({"incident_type":kind,"run_id":run["run_id"],"incident_id":run["incident_id"],
+                "classification":target.classification,"baseline":baseline[kind],"fault":faults[kind],
+                "evidence":[{"evidence_id":e["evidence_id"],"payload_hash":e["payload_hash"]}
+                            for e in persisted["stored_evidence"]]})
+        assert len({c["run_id"] for c in cases})==3 and len({e["evidence_id"] for c in cases for e in c["evidence"]})==6
+        proof={"classification":"SYNTHETIC_LAB_OVERLAPPING_LIVE_PROBES","cases":cases,
+               "run_ids":sorted(c["run_id"] for c in cases),"production_authorized":False}
+        yield proof
+        # The three owned faults must still be present after model review.
+        # ExitStack cleanup is not a remediation and happens only after proof.
+        for kind,target in targets.items():
+            assert target.attempts==0 and target.probe()==faults[kind]["probe"]
+        proof.update({"faults_still_present":True,"action_attempts":0,
+                      "worker_submissions":0,"owner_endpoint_attached":False})
+
 def main(path,ports):
     assert os.environ["GITHUB_ACTIONS"]=="true" and os.environ["RUNNER_ENVIRONMENT"]=="github-hosted"
     assert os.environ["V3_ROOT"]=="/tmp/aiops-v3-ci" and len(set(ports))==2
@@ -63,11 +117,18 @@ def main(path,ports):
         # Negative control: two distinct Runs on the same asset have no
         # cross-resource dependency hypothesis, hence no provider invocation.
         same=[r["run_id"] for r in archive["incidents"] if r["incident_type"]=="CPU_SATURATION"][:2]
-        for window in selected+[{"pattern":"same_resource_negative","run_ids":same}]:
+        def review_window(window):
             ids=sorted(window["run_ids"])
             payload={"run_ids":ids,"window_seconds":120}
             history=call("/api/v1/enterprise-correlation/historical",payload)
             if "history_sha256" in window:assert digest(history)==window["history_sha256"]
+            if window["pattern"]=="live_overlapping_faults":
+                expected={e["evidence_id"]:(c["run_id"],c["incident_id"],e["payload_hash"])
+                          for c in window["cases"] for e in c["evidence"]}
+                refs=[ref for group in history["groups"] for signal in group["signals"] for ref in signal["evidence_refs"]]
+                actual={e["evidence_id"]:(e["run_id"],e["incident_id"],e["payload_hash"]) for e in refs}
+                assert len(refs)==len(actual)==len(expected)==6 and actual==expected
+                assert history["verified_evidence_count"]==6 and history["causality_established"] is False
             context=prepare(history,clock)
             negative=window["pattern"]=="same_resource_negative"
             assert all(not c["reference_context"] and c["temporal_order"]=="OVERLAPPING_OR_SIMULTANEOUS" for c in context["candidates"])
@@ -107,6 +168,12 @@ def main(path,ports):
             reviews.append({"pattern":window["pattern"],"run_ids":ids,"review_id":response["review_id"],
                             "receipt":saved,"handoff":handoff,"decision_readback":decision,"telemetry":telemetry,
                             "state":assessment["state"],"reference_count":0,"invocations":calls})
+        for window in selected+[{"pattern":"same_resource_negative","run_ids":same}]:
+            review_window(window)
+        with overlapping_live_faults(call) as live:
+            review_window({"pattern":"live_overlapping_faults",**live})
+            live["review_id"]=reviews[-1]["review_id"]
+            live["review_state"]=reviews[-1]["state"]
     # Recreate GAMMA and ledger; do not infer again during readback.
     with gamma(None,product) as (_,call,origin):
         reopened=InvocationLedger(os.environ["V3_ROOT"])
@@ -139,7 +206,7 @@ def main(path,ports):
                 assert page.locator("#ai-decision-list button").count()==0
             browser.close()
     return {"classification":"V3_MULTIDOMAIN_ARCHIVE_REAL_ADVISORY","source_sha":archive["source_sha"],
-            "result":"PASS_ADVISORY_ONLY","model_attestations":attestations,"reviews":reviews,
+            "result":"PASS_ADVISORY_ONLY","model_attestations":attestations,"reviews":reviews,"live_overlap":live,
             "invocations":sum(len(r["invocations"]) for r in reviews),
             "critic_invocations":sum(c["role"]=="CRITIC" for r in reviews for c in r["invocations"]),
             "browser_readback":"PASS","worker":"NOT_RUN","learn":"NOT_RUN","production_authorized":False}

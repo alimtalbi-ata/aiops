@@ -5,6 +5,7 @@ on:
       - v3-spike/po-capacity-campaign-20261130
       - v3-spike/po-ai-decision-readback-20261130
       - v3-spike/po-component-verify-20261130
+      - v3-spike/b-advisory-no-action-20261201
   pull_request:
     branches: [v3-spike/central-integration]
     paths:
