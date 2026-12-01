@@ -58,6 +58,14 @@ def audit(files, sha, *, require_worker_history=False):
             check(record['review_id']==decision['review_id']==ident and record['run_ids']==decision['run_ids']==review['run_ids'] and rid in review['run_ids'], 'review identity')
             check(decision['receipt_sha256']==rec['receipt_sha256'] and decision['production_authorized'] is decision['action_authorized'] is False and record['production_authorized'] is False, 'review authority')
             rb=rows[rid]; check(rb['incident_type']==kind and rb['review_id']==ident and rb['status']==c['status'], 'readback identity')
+            if 'detection' in c or 'detection_sha256' in rb:
+                detection=c['detection']
+                check(digest(detection)==rb['detection_sha256'] and detection['incident_type']==kind
+                    and detection['classification']=='SYNTHETIC_LAB_PERIODIC_CAPACITY_DETECTION'
+                    and detection['state']=='DETECTED' and detection['observation_count']==4
+                    and len(detection['baseline_windows'])==len(detection['fault_windows'])==2
+                    and detection['action_authorized'] is detection['production_authorized'] is False
+                    and detection['operational_decision']=='DENY','periodic detection binding')
             check(len(record['invocations'])==review['invocations'] and all(v['status']=='VALIDATED' for v in record['invocations']), 'invocations')
             calls+=record['invocations']
             if i==0:
@@ -72,6 +80,9 @@ def audit(files, sha, *, require_worker_history=False):
                 check(all(m[k] is False for k in ('production_authorized','action_authorized','observed_evidence','causality_established')) and m['operational_decision']=='DENY', 'Learn authority')
                 check(m['measurements']==v['measurements'] and v['fresh_post_action_observation'] is True, 'measurement binding')
                 measurements=m['measurements']; times=[datetime.fromisoformat(measurements[k]['at']) for k in ('baseline','fault','after')]
+                if 'detection' in c:
+                    check(c['detection']['baseline_windows'][-1]==measurements['baseline']
+                        and c['detection']['fault_windows'][-1]==measurements['fault'],'detection/Verify measurement link')
                 check(times[0]<=times[1]<times[2] and measurements['after']['a']==c['receipt_sha256'], 'measurement ordering')
                 before,fault,after=(measurements[k]['m'] for k in ('baseline','fault','after'))
                 if kind=='CPU_SATURATION': check([x['load_process_active'] for x in (before,fault,after)]==[False,True,False], 'CPU recovery')

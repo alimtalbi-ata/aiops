@@ -40,9 +40,22 @@ def readback(root,path,read_context,read_policy,verify,*,clock_root,source_sha):
     assert len(report["recurrences"])==3
     assert set(snapshot)==set(prior)|{c["review"]["review_id"] for c in report["cases"]+report["negative_cases"]+report["recurrences"]}
     results=[]
+    from periodic_incident_detector import validate_capacity_detection
     for case in report["cases"]+report["negative_cases"]+report["recurrences"]:
         review=case["review"];ident=review["review_id"];rid=case["original_run_id"]
         saved=ledger.read(ident);decision=ledger.read_decision(ident)
+        _,detected_context=read_context(rid)
+        phases={}
+        for row in detected_context["verified_signals"]:
+            sig=row["signal"]
+            assert sig["source"]=="event:lab-capacity-live-probe"
+            value=json.loads(sig["enterprise"]["message"])
+            assert value["p"] not in phases
+            phases[value["p"]]=value
+        assert set(phases)=={"baseline","fault"}
+        detection=validate_capacity_detection(case["detection"],phases["baseline"],phases["fault"])
+        assert detection["incident_type"]==case["incident_type"]
+        detection_sha256=digest(detection)
         assert saved==review["receipt"] and decision==review["handoff"]
         for run in review["run_ids"]:
             core,ctx=read_context(run)
@@ -63,7 +76,7 @@ def readback(root,path,read_context,read_policy,verify,*,clock_root,source_sha):
                 assert output is not None
                 assert {k for k,v in decisions.items() if v=="APPLICABLE_CHECK"}==set(output["reference_ids"])&{r["citation_id"] for r in proof["references"]}
             results.append({"incident_type":case["incident_type"],"run_id":rid,"review_id":ident,
-                "status":"ADVISORY_ONLY","learned":False,"learned_context":proof})
+                "status":"ADVISORY_ONLY","learned":False,"learned_context":proof,"detection_sha256":detection_sha256})
             continue
         if case["status"]=="ESCALATED":
             assert case["worker_submissions"]==case["action_attempts"]==0 and "learn" not in case
@@ -80,7 +93,7 @@ def readback(root,path,read_context,read_policy,verify,*,clock_root,source_sha):
                     read_context(run)
                     assert catalog_for_run(ledger.clock,run)["cases"]==[]
             results.append({"incident_type":case["incident_type"],"run_id":rid,"review_id":ident,
-                "status":"ESCALATED","review_sha256":saved["receipt_sha256"],"learned":False})
+                "status":"ESCALATED","review_sha256":saved["receipt_sha256"],"learned":False,"detection_sha256":detection_sha256})
             continue
         assert case["status"]=="RECOVERED" and case["worker_submissions"]==case["action_attempts"]==1
         receipt_id=case["receipt_id"]
@@ -106,7 +119,7 @@ def readback(root,path,read_context,read_policy,verify,*,clock_root,source_sha):
         assert ctx["evidence"]==[{"evidence_id":refresh["evidence_id"],"payload_hash":refresh["payload_hash"]}]
         assert catalog_for_run(ledger.clock,refresh["run_id"])["cases"]==[]
         results.append({"incident_type":case["incident_type"],"run_id":rid,"review_id":ident,
-            "status":"RECOVERED","review_sha256":saved["receipt_sha256"],"receipt_sha256":digest(receipt),
+            "status":"RECOVERED","review_sha256":saved["receipt_sha256"],"receipt_sha256":digest(receipt),"detection_sha256":detection_sha256,
             "policy_sha256":digest(policy),"history_sha256":digest(history),"verification_sha256":digest(verdict),
             "learned":True,"case_id":learned["case_id"],"case_sha256":digest(learned)})
     assert before==counts() and snapshot==ledger_snapshot(ledger)

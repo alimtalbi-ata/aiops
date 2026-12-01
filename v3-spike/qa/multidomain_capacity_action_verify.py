@@ -146,9 +146,27 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
                 # Actual measurement before baseline/fault, not a rewritten timestamp.
                 prior_support=measured_support(kind,target,None,cp,token,ep)
                 time.sleep(1.05)
-            baseline=observation(target,"baseline")
-            target.inject()
-            fault=observation(target,"fault")
+            detection=None
+            if real_ai:
+                import time
+                from periodic_incident_detector import CapacityDetector,validate_capacity_detection
+                detector=CapacityDetector(kind,target.target_id)
+                detector.observe(observation(target,"baseline"))
+                time.sleep(1.05)
+                baseline=observation(target,"baseline")
+                detector.observe(baseline)
+                if detector.state!="ARMED":raise ValueError("nominal capacity not commissioned")
+                target.inject()
+                detector.observe(observation(target,"fault"))
+                time.sleep(1.05)
+                fault=observation(target,"fault")
+                detection=detector.observe(fault)
+                if detection is None:raise ValueError("no consecutive measured capacity fault")
+                validate_capacity_detection(detection,baseline,fault)
+            else:
+                baseline=observation(target,"baseline")
+                target.inject()
+                fault=observation(target,"fault")
             pre=publish(kind,[baseline,fault])
             run=pre["core"]["run"];rid=run["run_id"];iid=run["incident_id"]
             refs=sorted(index_references(pre["stored_evidence"]).values(),key=lambda x:x["evidence_id"])
@@ -173,13 +191,13 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
                     assert target.attempts==0 and target.probe()==fault["m"]
                     assert assert_no_workflow(rid)=="NOT_FOUND"
                     assert catalog_for_run(ai["runtime"].ledger.clock,rid)["cases"]==[]
-                    recurrences.append({"incident_type":kind,"original_run_id":rid,"status":"ADVISORY_ONLY",
+                    recurrences.append({"incident_type":kind,"original_run_id":rid,"status":"ADVISORY_ONLY","detection":detection,
                         "review":review_result,"worker_submissions":0,"action_attempts":0,"workflow_readback":"NOT_FOUND"})
                     continue
                 # Expired process or a changed fault is an escalation, never an action.
                 if target.probe()!=fault["m"]:
                     if negative:raise ValueError("negative scenario fault expired before decision")
-                    cases.append({"incident_type":kind,"original_run_id":rid,"status":"ESCALATED",
+                    cases.append({"incident_type":kind,"original_run_id":rid,"status":"ESCALATED","detection":detection,
                         "reason":"FAULT_NO_LONGER_PRESENT","review":review_result,"worker_submissions":0,"action_attempts":target.attempts})
                     continue
                 a=None;p=None
@@ -230,13 +248,13 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
                         missing=assert_no_workflow(rid)
                         for run_id in (rid,prior_support,fr["run_id"]):
                             assert catalog_for_run(ai["runtime"].ledger.clock,run_id)["cases"]==[]
-                        negative_cases.append({"incident_type":kind,"original_run_id":rid,"status":"ESCALATED",
+                        negative_cases.append({"incident_type":kind,"original_run_id":rid,"status":"ESCALATED","detection":detection,
                             "scenario":"REVERSE_OBSERVATION_ORDER","reason":p["reason"],"review":review_result,
                             "plan":a,"fresh_observation":refresh,"worker_submissions":0,"action_attempts":0,
                             "workflow_readback":missing,"fault_still_present":True,"policy_evaluator":"ESCALATE","policy_http":denied})
                         continue
                     if p["state"]!="PROPOSED":
-                        cases.append({"incident_type":kind,"original_run_id":rid,"status":"ESCALATED",
+                        cases.append({"incident_type":kind,"original_run_id":rid,"status":"ESCALATED","detection":detection,
                             "reason":p["reason"],"review":review_result,"plan":a,"fresh_observation":refresh,
                             "worker_submissions":0,"action_attempts":target.attempts})
                         continue
@@ -267,13 +285,14 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
             entry={**case,"verification":verdict,**({"temporal":execution,"fresh_observation":refresh,"plan_sha256":digest(p)} if orchestrated else {}),**({"status":"RECOVERED","review":review_result,"plan":a,"worker_submissions":1,"action_attempts":target.attempts} if real_ai else {})}
             if real_ai:
                 from capacity_real_ai import remember_recovery
+                entry["detection"]=detection
                 entry["learn"]=remember_recovery(ai,entry,root,load,read_policy)
             cases.append(entry)
     if real_ai:
         assert len(cases)==3 and {c["incident_type"] for c in cases}==set(CAPACITY_SCOPES)
         assert len(negative_cases)==3 and {c["incident_type"] for c in negative_cases}==set(CAPACITY_SCOPES)
         assert len(recurrences)==3 and {c["incident_type"] for c in recurrences}==set(CAPACITY_SCOPES)
-        assert all(c["review"]["invocations"]>=1 for c in cases+negative_cases+recurrences)
+        assert all(c["review"]["invocations"]>=1 and c["detection"]["observation_count"]==4 for c in cases+negative_cases+recurrences)
         from capacity_real_ai import ledger_snapshot
         after=ledger_snapshot(ai["runtime"].ledger)
         prior=ai["prior_reviews"]

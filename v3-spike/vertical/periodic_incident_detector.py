@@ -5,6 +5,7 @@ breaks consecutiveness. The detector never injects a fault or executes a fix.
 A service owner must provide a fresh isolated target incarnation per episode.
 """
 import math
+import re
 from copy import deepcopy
 from datetime import datetime
 from statistics import median
@@ -64,3 +65,88 @@ class Detector:
                     "windows":deepcopy(self.windows),"action_authorized":False,
                     "production_authorized":False,"operational_decision":"DENY"}
         return None
+
+
+class CapacityDetector:
+    """Two nominal and two degraded observations on one owned LAB incarnation.
+
+    This is a measurement gate, not a classifier of arbitrary infrastructure,
+    action authority, or proof of host saturation. Unknown observations break
+    streaks; a detected incarnation cannot be reused.
+    """
+    PROBES = {
+        'CPU_SATURATION': ({'load_process_active': False}, {'load_process_active': True}),
+        'DISK_CAPACITY': ({'used_bytes': 0, 'free_bytes': 65536, 'quota_bytes': 65536},
+                          {'used_bytes': 61440, 'free_bytes': 4096, 'quota_bytes': 65536}),
+        'DB_CONNECTION_SATURATION': ({'active_connections': 0, 'query_ok': True},
+                                     {'active_connections': 3, 'query_ok': False}),
+    }
+
+    def __init__(self, kind, target_id):
+        if kind not in self.PROBES or not isinstance(target_id, str) or not re.fullmatch(r'[a-f0-9]{32}', target_id):
+            raise ValueError('registered LAB target required')
+        self.kind, self.target_id = kind, target_id
+        self.state = 'COMMISSIONING'
+        self.streak = []
+        self.baseline = []
+        self.last = None
+        self.windows = 0
+
+    @staticmethod
+    def _matches(actual, expected):
+        return (type(actual) is dict and set(actual) == set(expected)
+                and all(type(actual[k]) is type(v) and actual[k] == v for k, v in expected.items()))
+
+    def observe(self, observation):
+        if self.state == 'DETECTED' or self.windows >= 100:
+            raise ValueError('episode closed or observation budget exhausted')
+        self.windows += 1
+        if observation is None:
+            self.streak = []
+            return None
+        if (type(observation) is not dict or set(observation) != {'p', 't', 'm', 'at'}
+                or observation['t'] != self.target_id or observation['p'] not in ('baseline', 'fault')
+                or not isinstance(observation['at'], str)):
+            raise ValueError('invalid owned observation')
+        stamp = datetime.fromisoformat(observation['at'])
+        if stamp.tzinfo is None or stamp.utcoffset().total_seconds() != 0 or (self.last is not None and stamp <= self.last):
+            raise ValueError('strictly increasing UTC observation required')
+        self.last = stamp
+        nominal, degraded = self.PROBES[self.kind]
+        expected = nominal if self.state == 'COMMISSIONING' else degraded
+        phase = 'baseline' if self.state == 'COMMISSIONING' else 'fault'
+        if observation['p'] != phase or not self._matches(observation['m'], expected):
+            self.streak = []
+            return None
+        self.streak.append(deepcopy(observation))
+        if len(self.streak) < 2:
+            return None
+        if self.state == 'COMMISSIONING':
+            self.baseline = self.streak
+            self.streak = []
+            self.state = 'ARMED'
+            return None
+        self.state = 'DETECTED'
+        return {'classification': 'SYNTHETIC_LAB_PERIODIC_CAPACITY_DETECTION',
+                'incident_type': self.kind, 'target_id': self.target_id, 'state': self.state,
+                'baseline_windows': deepcopy(self.baseline), 'fault_windows': deepcopy(self.streak),
+                'observation_count': self.windows, 'action_authorized': False,
+                'production_authorized': False, 'operational_decision': 'DENY'}
+
+
+def validate_capacity_detection(proof, baseline, fault):
+    """Check the four-window receipt and bind its final windows to persisted Evidence."""
+    if type(proof) is not dict or proof.get('observation_count') != 4:
+        raise ValueError('four-window campaign required')
+    d = CapacityDetector(proof['incident_type'], proof['target_id'])
+    windows = proof['baseline_windows'] + proof['fault_windows']
+    if len(proof['baseline_windows']) != 2 or len(proof['fault_windows']) != 2:
+        raise ValueError('invalid window inventory')
+    result = None
+    for i, window in enumerate(windows):
+        result = d.observe(window)
+        if i < 3 and result is not None:
+            raise ValueError('early detection')
+    if result != proof or proof['baseline_windows'][-1] != baseline or proof['fault_windows'][-1] != fault:
+        raise ValueError('detection differs from measured Evidence')
+    return result
