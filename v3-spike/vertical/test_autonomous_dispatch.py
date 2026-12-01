@@ -77,8 +77,8 @@ class DispatchTest(unittest.TestCase):
     def test_capacity_history_not_live_dispatch(self):
         from autonomous_dispatch import progress_for_run
         from autonomous_resolution_memory import _remember_reference
-        from worker.v3_autonomous_contract import CAPACITY_SCOPES
-        for i,(kind,(action,resource,measurement)) in enumerate(CAPACITY_SCOPES.items()):
+        from autonomous_dispatch import CAPACITY_HISTORY_SCOPES
+        for i,(kind,(action,resource,measurement)) in enumerate(CAPACITY_HISTORY_SCOPES.items()):
             source="RUN-"+str(i)*16
             comparison="RUN-"+str(i+3)*16
             refresh="RUN-"+str(i+6)*16

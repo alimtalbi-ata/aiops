@@ -14,6 +14,13 @@ from enterprise_context import digest
 from evidence_retrieval import index_references
 from hitl_demo import DurableApprovalGate
 
+# Read-only projection contract; GAMMA need not import product Worker.
+CAPACITY_HISTORY_SCOPES={
+    "CPU_SATURATION":("STOP_LAB_CPU_LOAD","NODE-CI-ENT-LINUX-PAR","LAB_BOUNDED_PROCESS_PROXY"),
+    "DISK_CAPACITY":("REMOVE_LAB_FIXTURE_FILES","NODE-CI-ENT-STORAGE-PAR","LAB_LOGICAL_QUOTA"),
+    "DB_CONNECTION_SATURATION":("RELEASE_LAB_CONNECTIONS","NODE-CI-ENT-DB-PAY","LAB_SIMULATED_POOL"),
+}
+
 def require(ok):
     if not ok:raise ValueError("unverified autonomous dispatch")
 
@@ -149,8 +156,8 @@ def progress_for_run(clock,run_id):
         require(len(entries)<=1)
         if entries:
             entry=entries[0];case=entry["case"]
-            from worker.v3_autonomous_contract import CAPACITY_SCOPES
-            action,resource,measurement=CAPACITY_SCOPES[case["incident_type"]]
+            require(case["incident_type"] in CAPACITY_HISTORY_SCOPES)
+            action,resource,measurement=CAPACITY_HISTORY_SCOPES[case["incident_type"]]
             require(case["action"]==action and case["scope"]==resource and case["measurement_classification"]==measurement
                 and case["root_cause"]=="UNKNOWN" and case["action_authorized"] is False
                 and len({case["source_run_id"],case["comparison_run_id"],case["refresh_run_id"]})==3
