@@ -52,9 +52,12 @@ def main(path,ports):
     assert archive["runs"]==24 and archive["evidence"]==72
     product=product_ports()
     if set(product.values())&set(ports):raise ValueError("model/product port collision")
-    attestations=[attest(p,*spec) for p,spec in zip(ports,SPECS)]
     providers={role:{"endpoint":f"http://127.0.0.1:{p}/v1/chat/completions","model":spec[0]}
                for role,p,spec in zip(("analyst","critic"),ports,SPECS)}
+    from pathlib import Path
+    sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'kit'))
+    from capacity_client_advisory import attest_providers
+    attestations=attest_providers(providers,tuple(product.values()))
     ledger=InvocationLedger(os.environ["V3_ROOT"])
     reviews=[]
     with gamma(providers,product) as (clock,call,_):

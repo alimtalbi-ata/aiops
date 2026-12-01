@@ -434,6 +434,11 @@ class Lifecycle:
                 'credentials_persisted': False, 'services_started': False,
                 'actions_submitted': 0}
 
+    def capacity_gamma(self):
+        require(self.orchestration,'capacity-gamma requires --orchestration')
+        self.installed()
+        self.command([sys.executable,str(HERE/'poc-gamma.py'),'--capacity-advisory'])
+
     def gamma(self, provision=False, port=None):
         self.installed()
         require(not any((self.root/n).exists() or (self.root/n).is_symlink() for n in ('capacity.env','policy-capacity')),
@@ -451,14 +456,14 @@ class Lifecycle:
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('install', 'start', 'stop', 'health', 'backup', 'restore-check', 'provision', 'gamma', 'capacity-check', 'capacity-prepare', 'capacity-status', 'capacity-start', 'capacity-resume'))
+    parser.add_argument('action', choices=('install', 'start', 'stop', 'health', 'backup', 'restore-check', 'provision', 'gamma', 'capacity-check', 'capacity-prepare', 'capacity-status', 'capacity-start', 'capacity-resume', 'capacity-gamma'))
     parser.add_argument('--root', default=os.environ.get('V3_ROOT', '/srv/aiops-v3'))
     parser.add_argument('--orchestration', action='store_true')
     parser.add_argument('--port', type=int)
     parser.add_argument('--archive', help='trusted backup basename under V3_ROOT/backup')
     parser.add_argument('--sha256', help='expected digest from the backup receipt')
     args = parser.parse_args(argv)
-    if args.action in ('capacity-check','capacity-prepare','capacity-status','capacity-start','capacity-resume') and (not args.orchestration or args.port is not None):
+    if args.action in ('capacity-check','capacity-prepare','capacity-status','capacity-start','capacity-resume','capacity-gamma') and (not args.orchestration or args.port is not None):
         parser.error('capacity commands require --orchestration and no --port')
     if args.action == 'restore-check':
         if (not args.archive or not re.fullmatch(r'poc-pg-[0-9]{8}T[0-9]{12}Z\.dump', args.archive)
@@ -485,6 +490,8 @@ def main(argv=None):
                 report = ctl.capacity_start()
             elif args.action == 'capacity-resume':
                 report = ctl.capacity_resume()
+            elif args.action == 'capacity-gamma':
+                report = ctl.capacity_gamma()
             else:
                 report = getattr(ctl, args.action)()
             if report is not None:

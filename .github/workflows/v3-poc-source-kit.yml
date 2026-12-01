@@ -20,6 +20,7 @@ jobs:
       - run: python3 -m unittest discover -s v3-spike/kit -p test_gamma_relay_policy.py -v
       - run: python3 -m unittest discover -s v3-spike/kit -p test_rootless_preflight.py -v
       - run: python3 -m unittest discover -s v3-spike/kit -p test_pocctl.py -v
+      - run: python3 -m unittest discover -s v3-spike/kit -p test_capacity_client_advisory.py -v
       - run: python3 -m unittest discover -s v3-spike/kit -p test_poc_capacity_check_smoke.py -v
       - run: python3 -m unittest discover -s v3-spike/kit -p test_e17_application_probe.py -v
       - run: python3 -m unittest discover -s v3-spike/kit -p 'test_poc_restore*.py' -v
