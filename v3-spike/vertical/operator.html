@@ -1494,7 +1494,7 @@ function renderSignalTimeline(d){
  $("timeline-state").textContent=rows.length+" scoped signals · "+d.run_id+" · DENY";
 }
 function typedInventory(d){
- const types=["enterprise","site","infrastructure","asset","service","application","user_group","user","network","compute","database","storage","identity","endpoint"];
+ const types=["enterprise","site","infrastructure","asset","service","application","user_group","user","network","compute","database","storage","identity","endpoint","container_platform","container","registry","dns","load_balancer","firewall","certificate","cache","message_broker","backup","object_storage","vpn","esxi_host","nova_compute","virtual_network","san_path","nas_share","object_pool"];
  const relations=["contains","hosts","depends_on","uses","member_of","depends","requires","uses_device"];
  if(d?.classification!=="SYNTHETIC_ENTERPRISE_INVENTORY"||d.production_authorized!==false||d.operational_decision!=="DENY"||!Array.isArray(d.nodes)||d.nodes.length>100||!Array.isArray(d.edges)||d.edges.length>1000||!Array.isArray(d.incident_roots))throw Error("unverified inventory");
  const nodes=new Map(),edges=[],seen=new Set();

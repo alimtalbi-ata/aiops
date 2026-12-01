@@ -1,0 +1,109 @@
+"""Desktop Chromium over real persisted Datacenter Runs; read-only LAB."""
+import hashlib,json,os,re,subprocess,sys,threading
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"vertical"))
+from http_demo import server
+from playwright.sync_api import sync_playwright,expect
+from enterprise_datacenter_scenarios import BY_ID
+
+def port(service,n):
+    value=subprocess.check_output(["docker","compose","-f","v3-spike/kit/compose.poc-source.yml","port",service,str(n)],text=True).strip()
+    if not re.fullmatch(r"127\.0\.0\.1:[0-9]{4,5}",value):
+        raise ValueError("non-loopback binding")
+    return int(value.rsplit(":",1)[1])
+
+def run(report,out):
+    if (os.environ.get("GITHUB_ACTIONS")!="true" or os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted"
+        or os.environ.get("V3_ROOT")!="/tmp/aiops-v3-ci"):
+        raise ValueError("disposable CI required")
+    sha=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+    if (report["source_sha"]!=sha or report["result"]!="PASS" or report["distinct_runs"]!=8
+        or report["distinct_evidence"]!=32 or report["worker_executions"]!=0
+        or report["production_authorized"] is not False):
+        raise ValueError("foreign persistence report")
+    rows=report["scenarios"]
+    if (len(rows)!=8 or {x["scenario_id"] for x in rows}!=set(BY_ID)
+        or len({x["run_id"] for x in rows})!=8):
+        raise ValueError("incomplete scenario roster")
+    out.mkdir(mode=0o700,parents=False,exist_ok=False)
+    cp,tp,ep=port("core",810),port("twin",811),port("evidence",812)
+    token=os.environ["V3_LAB_TOKEN"]
+    captures=[];cases=[];writes=[];responses=[]
+    with server(core_config=(cp,token,"unused"),context_config=(tp,ep,"NODE-CI-ROOT","INC-CI-CONTEXT")) as gamma:
+        thread=threading.Thread(target=gamma.serve_forever,daemon=True);thread.start()
+        try:
+            with sync_playwright() as p:
+                browser=p.chromium.launch(headless=True)
+                try:
+                    page=browser.new_page(viewport={"width":1600,"height":1000},device_scale_factor=1)
+                    page.on("request",lambda req:writes.append(req.method+" "+req.url) if req.method not in ("GET","HEAD") else None)
+                    page.on("response",lambda resp:responses.append((resp.url,resp.status)))
+                    def capture(name,locator=None):
+                        dest=out/(name+".png")
+                        if locator is None:page.screenshot(path=str(dest),animations="disabled")
+                        else:locator.screenshot(path=str(dest),animations="disabled")
+                        raw=dest.read_bytes()
+                        if not raw.startswith(b"\x89PNG\r\n\x1a\n"):raise ValueError("invalid capture")
+                        captures.append({"file":dest.name,"sha256":hashlib.sha256(raw).hexdigest(),"bytes":len(raw)})
+                    page.goto("http://127.0.0.1:%d/"%gamma.server_port)
+                    page.locator("#overview-persisted-refresh").click()
+                    expect(page.locator("#overview-persisted-status")).to_contain_text("persisted DEMO runs / DENY",timeout=15000)
+                    for saved in rows:
+                        ident=saved["scenario_id"];rid=saved["run_id"];iid=saved["incident_id"]
+                        assert re.fullmatch(r"RUN-[A-F0-9]{16}",rid)
+                        expect(page.locator("#overview-persisted option[value='"+rid+"']")).to_have_count(1)
+                    page.locator("#operator-overview").scroll_into_view_if_needed()
+                    capture("00-persisted-catalogue")
+                    for i,saved in enumerate(rows,1):
+                        ident=saved["scenario_id"];rid=saved["run_id"];iid=saved["incident_id"]
+                        prefix=f"{i:02d}-{ident.lower()}"
+                        page.locator("#overview-persisted").select_option(rid)
+                        page.locator("#overview-persisted-open").click()
+                        expect(page.locator("#overview-status")).to_have_text("Verified DEMO context / DENY",timeout=15000)
+                        expect(page.locator("#overview-identity")).to_contain_text(rid)
+                        expect(page.locator("#overview-identity")).to_contain_text(iid)
+                        expect(page.locator("#overview-evidence-count")).to_have_text("4")
+                        expect(page.locator("#overview-context-summary")).to_contain_text("Root cause UNKNOWN")
+                        expect(page.locator("#e17-op-submit")).to_be_disabled()
+                        page.locator("#overview-identity").scroll_into_view_if_needed()
+                        capture(prefix+"-overview")
+                        page.locator("#overview-timeline-open").click()
+                        expect(page.locator("#enterprise-result")).to_contain_text(saved["binding_sha256"],timeout=15000)
+                        expect(page.locator("#enterprise-result")).to_contain_text(ident)
+                        expect(page.locator("#enterprise-result")).to_contain_text("Modeled scenario readback — not measured incidents")
+                        expect(page.locator("#enterprise-result")).to_contain_text("COMPLETE_MODELED_WINDOW")
+                        expect(page.locator("#timeline-state")).to_have_text("4 scoped signals · "+rid+" · DENY")
+                        expect(page.locator("#timeline-signals li")).to_have_count(4)
+                        timeline=page.locator("#timeline-signals").inner_text()
+                        for e in saved["evidence"]:
+                            if e["evidence_id"] not in timeline or e["payload_hash"] not in timeline:
+                                raise ValueError("browser Evidence binding mismatch")
+                        capture(prefix+"-timeline",page.locator("#enterprise-timeline"))
+                        cases.append({"scenario_id":ident,"run_id":rid,"incident_id":iid,
+                                      "binding_sha256":saved["binding_sha256"],
+                                      "evidence_ids":sorted(e["evidence_id"] for e in saved["evidence"]),
+                                      "overview":captures[-2]["file"],"timeline":captures[-1]["file"]})
+                    page.locator("#inventory-load").click()
+                    expect(page.locator("#inventory-result")).to_contain_text("52 nodes · 90 typed relationships",timeout=15000)
+                    for saved in rows:
+                        root=saved["asset_id"]
+                        page.locator("#inventory-root").select_option(root)
+                        expect(page.locator("#inventory-graph-state")).to_contain_text(root)
+                        expect(page.locator("#inventory-graph-state")).to_contain_text("topology only / DENY")
+                    page.locator("#inventory-graph").scroll_into_view_if_needed()
+                    capture("09-twin-inventory")
+                    if writes:raise ValueError("unexpected mutating browser request")
+                    for row in cases:
+                        if not any(url.endswith("/api/v1/enterprise-context?run_id="+row["run_id"]) and status==200 for url,status in responses):
+                            raise ValueError("missing real context response")
+                finally:browser.close()
+        finally:gamma.shutdown();thread.join(5)
+    result={"classification":"V3_DATACENTER_GAMMA_DESKTOP_READBACK","source_sha":sha,"result":"PASS",
+            "viewport":[1600,1000],"cases":cases,"captures":captures,"mutating_requests":len(writes),
+            "real_ai":"NOT_RUN","worker_executions":0,"production_authorized":False,"operational_decision":"DENY"}
+    (out/"manifest.json").write_text(json.dumps(result,sort_keys=True,indent=2)+"\n")
+    return result
+
+if __name__=="__main__":
+    if len(sys.argv)!=3:raise SystemExit("usage: browser.py READBACK_JSON NEW_CAPTURE_DIR")
+    print(json.dumps(run(json.loads(Path(sys.argv[1]).read_text()),Path(sys.argv[2])),sort_keys=True))

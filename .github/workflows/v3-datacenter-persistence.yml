@@ -14,7 +14,7 @@ concurrency:
 jobs:
   persistence:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       V3_ROOT: /tmp/aiops-v3-ci
       V3_DB_PASSWORD: synthetic-ci-only
@@ -63,12 +63,30 @@ jobs:
           "${compose[@]}" up --no-build --wait --wait-timeout 300
           python3 v3-spike/kit/poc-expanded-cmdb-smoke.py readback datacenter < "$RUNNER_TEMP/datacenter/publish.json" > "$RUNNER_TEMP/datacenter/readback.json"
           cmp "$RUNNER_TEMP/datacenter/publish.json" "$RUNNER_TEMP/datacenter/readback.json"
+      - name: Install existing desktop Chromium test runtime
+        run: |
+          python3 -m pip install playwright==1.51.0
+          python3 -m playwright install --with-deps chromium
+      - name: Open all eight persisted Datacenter incidents in actual GAMMA desktop
+        run: |
+          set -euo pipefail
+          python3 v3-spike/kit/poc-datacenter-gamma-browser.py "$RUNNER_TEMP/datacenter/readback.json" "$RUNNER_TEMP/datacenter/desktop" > "$RUNNER_TEMP/datacenter/browser.json"
+          python3 - "$RUNNER_TEMP/datacenter/browser.json" <<'PY'
+          import json,os,sys
+          p=json.load(open(sys.argv[1]))
+          assert p["source_sha"]==os.environ["GITHUB_SHA"] and p["result"]=="PASS"
+          assert len(p["cases"])==8 and len(p["captures"])==18 and p["mutating_requests"]==0
+          assert p["worker_executions"]==0 and p["production_authorized"] is False
+          PY
       - name: Preserve exact receipts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: datacenter-persistence-${{ github.run_id }}
-          path: ${{ runner.temp }}/datacenter/*.json
+          path: |
+            ${{ runner.temp }}/datacenter/*.json
+            ${{ runner.temp }}/datacenter/desktop/*.png
+            ${{ runner.temp }}/datacenter/desktop/manifest.json
           if-no-files-found: warn
           retention-days: 90
       - name: Stop disposable services
