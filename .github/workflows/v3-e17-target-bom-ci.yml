@@ -5,6 +5,7 @@ on:
       - v3-spike/central-integration
       - v3-spike/po-oci-central-receipt-20261130
       - v3-spike/po-learn-recurrence-20261201
+      - v3-spike/po-oci-capacity-transport-20261201
     paths:
       - 'app/**'
       - 'db/migrations/**'
@@ -32,6 +33,9 @@ on:
       - 'v3-spike/kit/release-lab/test_oci_transport.py'
       - 'v3-spike/kit/release-lab/stage-e17-target.py'
       - 'v3-spike/kit/release-lab/test_stage_e17_support_isolation.py'
+      - 'v3-spike/kit/release-lab/capacity_oci_probe.py'
+      - 'v3-spike/kit/capacity-client-lab.Dockerfile'
+      - 'v3-spike/qa/**'
       - 'v3-spike/kit/release-lab/e17_temporal_restore.py'
       - 'v3-spike/kit/release-lab/test_e17_temporal_restore.py'
       - 'v3-spike/kit/release-lab/e17_pg_restore.py'
@@ -168,6 +172,22 @@ jobs:
           target=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["images"]["e17-target"]["reference"])' "$V3_ROOT/e17-bom/image-bom.json")
           python3 -c 'import json,runpy,sys; runpy.run_path("v3-spike/kit/release-lab/stage-e17-target.py")["validate_report"](json.load(open(sys.argv[1])))' "$V3_ROOT/e17-context-report.json"
           docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint python "$target" -I -B -c 'import os,sys,ast,pathlib,json,hashlib,importlib; assert os.getuid()==1000; p=pathlib.Path("/lab"); expected={k:v for k,v in json.load(sys.stdin)["files"].items() if k.endswith(".py")}; files={str(f.relative_to(p)):f for f in p.rglob("*.py")}; assert expected and set(files)==set(expected); assert all(not f.is_symlink() and hashlib.sha256(f.read_bytes()).hexdigest()==expected[k] for k,f in files.items()); [ast.parse(f.read_bytes()) for f in files.values()]; sys.path.insert(0,str(p/"vertical")); modules=[importlib.import_module(f.stem) for f in files.values() if f.parent==p/"vertical"]; assert len(modules)==sum(k.startswith("vertical/") for k in expected) and all(pathlib.Path(m.__file__).resolve()==p/"vertical"/(m.__name__+".py") for m in modules); import temporalio; print("E17_TARGET_IMAGE_MANIFEST_AND_IMPORTS_PASS")' < "$V3_ROOT/e17-context-report.json"
+      - name: Publish prebuilt capacity runner into signed LAB transport profile
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_ACTIONS" = true
+          test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          worker=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["images"]["worker"]["reference"])' "$V3_ROOT/bom/image-bom.json")
+          git archive --format=tar "$GITHUB_SHA" -- app/policy v3-spike/vertical v3-spike/qa v3-spike/kit/capacity-client-lab.Dockerfile |
+            docker build --network none --pull --platform linux/amd64 --build-arg "WORKER_BASE=$worker" --build-arg "SOURCE_SHA=$GITHUB_SHA" -f v3-spike/kit/capacity-client-lab.Dockerfile -t 127.0.0.1:15080/aiops-v3/capacity-client:ci -
+          install -m 0700 -d "$V3_ROOT/capacity-runner-bom"
+          python3 v3-spike/kit/poc-image-bom.py create-capacity-client "$V3_ROOT/capacity-runner-bom" "$GITHUB_SHA"
+          python3 v3-spike/kit/poc-image-bom.py extend-capacity "$V3_ROOT/e17-bom" "$V3_ROOT/capacity-runner-bom" "$V3_ROOT/distribution-bom" "$GITHUB_SHA"
+          python3 v3-spike/kit/release-lab/capacity_oci_probe.py "$V3_ROOT/distribution-bom/image-bom.json" "$GITHUB_SHA" > "$V3_ROOT/capacity-producer-probe.json"
       - name: Prepare isolated Chromium from integrated checkout
         run: |
           set -euo pipefail
@@ -194,7 +214,7 @@ jobs:
           test "$(id -u)" != 0
           docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
           test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
-          bom="$V3_ROOT/e17-bom/image-bom.json"
+          bom="$V3_ROOT/distribution-bom/image-bom.json"
           expected="sha256:$(sha256sum "$bom" | cut -d' ' -f1)"
           python3 v3-spike/kit/release-lab/oci_transport.py export "$bom" "$V3_ROOT/e17-content-export" > "$V3_ROOT/e17-content-export.json"
           python3 v3-spike/kit/release-lab/oci_transport.py verify "$V3_ROOT/e17-content-export" "$expected" > "$V3_ROOT/e17-content-verify.json"
@@ -243,7 +263,7 @@ jobs:
           python3 v3-spike/kit/release-lab/runtime_payload.py verify "$V3_ROOT/runtime-support" "$manifest" "$GITHUB_SHA" > "$V3_ROOT/runtime-support-verify.json"
           cmp "$V3_ROOT/runtime-support-stage.json" "$V3_ROOT/runtime-support-verify.json"
           printf 'manifest=%s\nverifier=%s\n' "$manifest" "$verifier" >> "$GITHUB_OUTPUT"
-      - name: Scan actual ten pinned OCI references with checksum-verified Syft
+      - name: Scan all eleven pinned OCI references with checksum-verified Syft
         run: |
           set -euo pipefail
           umask 077
@@ -325,12 +345,12 @@ jobs:
           done
           curl -fsS --max-time 5 http://127.0.0.1:15081/v2/ >/dev/null
           if curl -fsS --max-time 2 http://127.0.0.1:15080/v2/ >/dev/null; then exit 1; fi
-          expected="sha256:$(sha256sum "$V3_ROOT/e17-bom/image-bom.json" | cut -d' ' -f1)"
+          expected="sha256:$(sha256sum "$V3_ROOT/distribution-bom/image-bom.json" | cut -d' ' -f1)"
           python3 v3-spike/kit/release-lab/oci_import.py "$V3_ROOT/e17-content-export" "$expected" > "$V3_ROOT/e17-content-restore.json"
           python3 - "$V3_ROOT" <<'PY'
           import json, pathlib, runpy, subprocess, sys
           root = pathlib.Path(sys.argv[1])
-          bom = json.loads((root / "e17-bom/image-bom.json").read_text())
+          bom = json.loads((root / "distribution-bom/image-bom.json").read_text())
           restore = json.loads((root / "e17-content-restore.json").read_text())
           reader = runpy.run_path("v3-spike/kit/poc-image-bom.py")["platform_config"]
           if restore["result"] != "PASS" or restore["manifests"] != {s:r["manifest_digest"] for s,r in bom["images"].items()}:
@@ -365,6 +385,8 @@ jobs:
             /tmp/aiops-v3-rootless-ci/e17-content-export.json
             /tmp/aiops-v3-rootless-ci/e17-content-verify.json
             /tmp/aiops-v3-rootless-ci/e17-context-report.json
+            /tmp/aiops-v3-rootless-ci/distribution-bom/image-bom.json
+            /tmp/aiops-v3-rootless-ci/capacity-producer-probe.json
             /tmp/aiops-v3-rootless-ci/e17-bom/image-bom.json
             /tmp/aiops-v3-rootless-ci/e17-bom/compose.pinned.json
             /tmp/aiops-v3-rootless-ci/temporal-e17-product.json
@@ -566,8 +588,8 @@ jobs:
           receipt=json.loads((root/"cold-signature-verify.json").read_text())
           assert receipt["statement"]["sbom_index_sha256"]=="sha256:"+hashlib.sha256(index.read_bytes()).hexdigest()
           report=json.loads((root/"cold-sbom-verify.json").read_text())
-          assert report["result"]=="PASS" and report["vulnerability_scan"]=="NOT_RUN" and len(report["images"])==10
-          print("PASS verified ten SPDX reports against signed index and original BOM")
+          assert report["result"]=="PASS" and report["vulnerability_scan"]=="NOT_RUN" and len(report["images"])==11 and "capacity-client" in report["images"]
+          print("PASS verified eleven SPDX reports against signed index and original BOM")
           PY
       - name: Bootstrap only the pinned registry
         shell: bash
@@ -614,14 +636,22 @@ jobs:
               row["engine_image_id"] = info["Id"]
           (root/"e17-bom").mkdir(mode=0o700)
           (root/"bom").mkdir(mode=0o700)
-          (root/"e17-bom/image-bom.json").write_text(json.dumps(bom,sort_keys=True)+"\n")
-          base = {**bom,"classification":"DISPOSABLE_POC_IMAGE_BOM","images":{s:r for s,r in bom["images"].items() if s!="e17-target"}}
+          assert bom["classification"]=="DISPOSABLE_POC_E17_CAPACITY_IMAGE_BOM" and len(bom["images"])==11
+          e17 = {**bom,"classification":"DISPOSABLE_POC_E17_IMAGE_BOM","images":{s:r for s,r in bom["images"].items() if s!="capacity-client"}}
+          (root/"e17-bom/image-bom.json").write_text(json.dumps(e17,sort_keys=True)+"\n")
+          base = {**e17,"classification":"DISPOSABLE_POC_IMAGE_BOM","images":{s:r for s,r in e17["images"].items() if s!="e17-target"}}
           (root/"bom/image-bom.json").write_text(json.dumps(base,sort_keys=True)+"\n")
           receipt = {**result,"classification":"V3_E17_COLD_RUNNER_PULL","source_sha":bom["source_sha"],
                      "empty_distinct_daemon":True,"product_build":False,"product_references_present_before_pull":False}
           (root/"cold-content-pull.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
           print(json.dumps(receipt,sort_keys=True))
           PY
+      - name: Verify prebuilt capacity runner after independent cold pull
+        run: |
+          set -euo pipefail
+          cd "$V3_ROOT/runtime-support"
+          python3 v3-spike/kit/release-lab/capacity_oci_probe.py "$V3_ROOT/e17-content-export/image-bom.json" "$GITHUB_SHA" > "$V3_ROOT/capacity-cold-probe.json"
+          cat "$V3_ROOT/capacity-cold-probe.json"
       - name: Prepare isolated Chromium from verified runtime support
         run: |
           set -euo pipefail
@@ -699,11 +729,15 @@ jobs:
           assert temporal["workflow_id"]==report["workflow_id"] and temporal["action_receipt_sha256"]==report["action_receipt_sha256"]
           assert temporal["history_projection_identical"] is True and temporal["worker_started"] is False
           assert set(temporal["databases"])=={"temporal","temporal_visibility"} and temporal["production_authorized"] is False
+          capacity=json.loads((root/"capacity-cold-probe.json").read_text())
+          assert capacity["result"]=="PASS" and capacity["source_sha"]==os.environ["GITHUB_SHA"] and capacity["autonomy_qualified"] is False
+          assert capacity["actions_submitted"]==0 and capacity["inference_performed"] is False and capacity["product_build"] is False
           receipt={"classification":"V3_E17_NO_CHECKOUT_RUNTIME","result":"PASS","source_sha":os.environ["GITHUB_SHA"],
                    "support_manifest_sha256":support["manifest_sha256"],"bom_sha256":pull["bom_sha256"],
                    "archive_sha256":os.environ["EXPECTED_ARCHIVE_SHA"],"checkout_present":False,
                    "product_build":False,"support_unchanged":True,"production_authorized":False,
                    "distribution_signature":"EPHEMERAL_LAB_VERIFIED","sbom_index_sha256":json.loads((root/"cold-signature-verify.json").read_text())["statement"]["sbom_index_sha256"],
+                   "capacity_runner_cold_imports":"PASS","capacity_autonomy_from_oci":"NOT_RUN",
                    "vulnerability_scan":"NOT_RUN","application_pg_restore":"PASS","temporal_history_restore":"PASS",
                    "guarded_two_episode_campaign":"PASS","business_policy_audit_restore":"PASS",
                    "verified_change_restore":"PASS","verified_change":restored["verified_change"],
@@ -730,6 +764,7 @@ jobs:
                   "bom_sha256":r["bom_sha256"],"archive_sha256":r["archive_sha256"],
                   "sbom_index_sha256":r["sbom_index_sha256"],
                   "lab_installation":"PASS","distribution_signature":r["distribution_signature"],
+                  "capacity_runner_cold_imports":r["capacity_runner_cold_imports"],"capacity_autonomy_from_oci":r["capacity_autonomy_from_oci"],
                   "hitl_topology":"EMBEDDED_IN_GAMMA","product_bom":"NOT_QUALIFIED",
                   "vulnerability_scan":"NOT_RUN","production_authorized":False}
           (root/"lab-release-status.json").write_text(json.dumps(status,sort_keys=True)+"\n")
@@ -763,6 +798,7 @@ jobs:
             /tmp/aiops-v3-rootless-ci/cold-envelope-unpack.json
             /tmp/aiops-v3-rootless-ci/cold-content-verify.json
             /tmp/aiops-v3-rootless-ci/cold-content-pull.json
+            /tmp/aiops-v3-rootless-ci/capacity-cold-probe.json
             /tmp/aiops-v3-rootless-ci/e17-bom/image-bom.json
             /tmp/aiops-v3-rootless-ci/temporal-e17-product.json
             /tmp/aiops-v3-rootless-ci/temporal-e17-core-change.json
