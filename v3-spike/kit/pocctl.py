@@ -64,7 +64,7 @@ class Lifecycle:
 
     def install(self):
         require(not any((self.root / name).exists() or (self.root / name).is_symlink()
-                        for name in ('poc.env', 'data', 'backup', *GUARD_DIRS)),
+                        for name in ('poc.env', 'data', 'backup', 'capacity.env', 'policy-capacity', *GUARD_DIRS)),
                 'install requires a fresh dedicated root; use start for existing data')
         if self.orchestration:
             self.env['COMPOSE_PROFILES'] = 'orchestration'
@@ -75,6 +75,8 @@ class Lifecycle:
         self.installed()
 
     def start(self):
+        require(not (self.root/'capacity.env').exists() and not (self.root/'capacity.env').is_symlink(),
+                'prepared capacity profile requires dedicated activation lifecycle')
         self.compose(['up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '300'],
                      timeout=360)
 
@@ -137,6 +139,55 @@ class Lifecycle:
         from e17_pg_restore import snapshot
         return verify_restore(self, archive, sha256, snapshot)
 
+    def capacity_prepare(self):
+        """Prepare a private capability profile on an explicitly stopped source LAB.
+
+        No services start, no action is submitted. The persistent file is a
+        staging boundary, not an activation receipt. Never overwrite it.
+        """
+        from capacity_profile_contract import ROLES, validate
+        require(self.orchestration, 'capacity-prepare requires --orchestration')
+        self.installed()
+        require(not any((self.root/n).exists() or (self.root/n).is_symlink() for n in
+                        ('capacity.env','policy-capacity',*GUARD_DIRS)),
+                'capacity preparation requires a clean unguarded LAB profile')
+        # Inspect the exact existing project, including stopped containers.
+        raw=self.compose(['ps','--all','--quiet'],all_profiles=True,
+                         capture_output=True,text=True,timeout=20).stdout.split()
+        require(len(raw)==len(BASE+ORCHESTRATION) and len(set(raw))==len(raw),
+                'complete stopped orchestration installation required')
+        services=set()
+        for cid in raw:
+            require(re.fullmatch(r'[a-f0-9]{12,64}',cid),'invalid container identity')
+            v=json.loads(self.command(['docker','inspect','--type','container','--format',
+                '[{{json .State.Status}},{{json (index .Config.Labels "com.docker.compose.project")}},{{json (index .Config.Labels "com.docker.compose.service")}}]',cid],
+                capture_output=True,text=True,timeout=20).stdout)
+            require(isinstance(v,list) and len(v)==3 and v[0]=='exited' and v[1]==self.project
+                    and v[2] in BASE+ORCHESTRATION and v[2] not in services,'foreign or running container')
+            services.add(v[2])
+        require(services==set(BASE+ORCHESTRATION),'missing stopped service')
+        # Use the actual persistent role identities in the normalized graph.
+        roles={'V3_CAPACITY_'+role+'_TOKEN':secrets.token_hex(32) for role in ROLES}
+        env={k:v for k,v in self.env.items() if not k.startswith('V3_CAPACITY_')}
+        env.update(roles)
+        cmd=self.base+['-f',str(HERE/'compose.capacity-lab.yml'),'--profile','orchestration','config','--format','json']
+        result=self.run(cmd,env=env,cwd=HERE,check=True,capture_output=True,text=True,timeout=30)
+        require(len(result.stdout)<=1024*1024,'oversize normalized graph')
+        validate(json.loads(result.stdout),self.root)
+        # Exclusive file creation and private permissions. A partial
+        # preparation requires investigation; do not retry/overwrite.
+        marker=self.root/'capacity.env'
+        fd=os.open(marker,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+        with os.fdopen(fd,'w') as f:
+            for key,token in roles.items():f.write(key+'='+token+'\n')
+            f.flush();os.fsync(f.fileno())
+        store=self.root/'policy-capacity'
+        store.mkdir(mode=0o700)
+        private(marker);private(store,directory=True)
+        return {'result':'PASS','classification':'SOURCE_CAPACITY_PROFILE_PREPARED',
+                'services_started':False,'runtime_qualified':False,'actions_submitted':0,
+                'production_authorized':False,'roles_prepared':len(roles)}
+
     def capacity_check(self):
         """Read-only prevalidation of the shared capacity overlay.
 
@@ -180,15 +231,15 @@ class Lifecycle:
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('install', 'start', 'stop', 'health', 'backup', 'restore-check', 'provision', 'gamma', 'capacity-check'))
+    parser.add_argument('action', choices=('install', 'start', 'stop', 'health', 'backup', 'restore-check', 'provision', 'gamma', 'capacity-check', 'capacity-prepare'))
     parser.add_argument('--root', default=os.environ.get('V3_ROOT', '/srv/aiops-v3'))
     parser.add_argument('--orchestration', action='store_true')
     parser.add_argument('--port', type=int)
     parser.add_argument('--archive', help='trusted backup basename under V3_ROOT/backup')
     parser.add_argument('--sha256', help='expected digest from the backup receipt')
     args = parser.parse_args(argv)
-    if args.action == 'capacity-check' and (not args.orchestration or args.port is not None):
-        parser.error('capacity-check requires --orchestration and no --port')
+    if args.action in ('capacity-check','capacity-prepare') and (not args.orchestration or args.port is not None):
+        parser.error('capacity commands require --orchestration and no --port')
     if args.action == 'restore-check':
         if (not args.archive or not re.fullmatch(r'poc-pg-[0-9]{8}T[0-9]{12}Z\.dump', args.archive)
                 or not args.sha256 or not re.fullmatch(r'[a-f0-9]{64}', args.sha256)):
@@ -206,6 +257,8 @@ def main(argv=None):
                 report = ctl.restore_check(args.archive, args.sha256)
             elif args.action == 'capacity-check':
                 report = ctl.capacity_check()
+            elif args.action == 'capacity-prepare':
+                report = ctl.capacity_prepare()
             else:
                 report = getattr(ctl, args.action)()
             if report is not None:
