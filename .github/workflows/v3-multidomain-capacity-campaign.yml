@@ -18,6 +18,8 @@ on:
       - 'v3-spike/qa/multidomain_capacity_ai.py'
       - 'v3-spike/qa/multidomain_capacity_action_verify.py'
       - 'v3-spike/qa/capacity_temporal_ci.py'
+      - 'v3-spike/vertical/capacity_product_transport.py'
+      - 'v3-spike/vertical/test_capacity_product_transport.py'
       - 'v3-spike/kit/capacity-lab.Dockerfile'
       - 'v3-spike/kit/compose.capacity-lab.yml'
       - 'v3-spike/kit/capacity_profile_contract.py'
@@ -88,7 +90,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python -m pip install --disable-pip-version-check temporalio==1.17.0
-          PYTHONPATH=app:v3-spike/vertical python -m unittest worker.test_v3_autonomous_contract policy.test_capacity_admission worker.test_v3_capacity_activity policy.test_capacity_authority test_capacity_target_owner test_capacity_resolution_plan test_autonomous_resolution_memory test_autonomous_dispatch -v
+          PYTHONPATH=app:v3-spike/vertical python -m unittest worker.test_v3_autonomous_contract policy.test_capacity_admission worker.test_v3_capacity_activity policy.test_capacity_authority test_capacity_target_owner test_capacity_product_transport test_capacity_resolution_plan test_autonomous_resolution_memory test_autonomous_dispatch -v
           python -m unittest test_learned_rag_references test_rag_model_advisory test_audit_learn_recurrence -v
           python -m unittest discover -s v3-spike/kit -p test_capacity_profile_contract.py -v
           python -m unittest discover -s v3-spike/kit -p test_pocctl.py -v

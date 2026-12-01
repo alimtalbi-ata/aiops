@@ -8,7 +8,7 @@ from pathlib import Path
 from contextlib import closing
 from ai_invocation_ledger import InvocationLedger
 from autonomous_resolution_memory import catalog_for_run,load
-from capacity_temporal_ci import collect
+from capacity_product_transport import collect
 from enterprise_context import digest
 from worker.v3_autonomous_contract import FIELDS,validate_capacity_result
 
