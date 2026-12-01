@@ -1253,7 +1253,12 @@ jobs:
           import json,sys
           r=json.load(open(sys.argv[1]))
           assert r["integrity_pass"] is True and r["post_action_restart_receipt_present"] is True
-          assert r["desktop_png"]==18 and r["mutations_rejected"]==10
+          assert r["desktop_png"]==18 and r["mutations_rejected"]==12
+          worker=r["worker_history"]
+          assert worker["strict_pass"] is True and worker["worker_history_bound"]==3
+          detection=worker["periodic_detection"]
+          assert detection["strict_pass"] is True and detection["verified_episodes"]==9
+          assert detection["legacy_episodes"]==0 and detection["independent_first_windows"] is False
           assert r["runtime_independently_executed"] is False and r["l4_ready"] is False
           PY
       - name: Preserve redacted preparation receipt
