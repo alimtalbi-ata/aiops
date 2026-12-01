@@ -85,6 +85,34 @@ def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_
                 page.screenshot(path=str(shot),animations="disabled")
                 records.append({"run_id":rid,"incident_type":case["incident_type"],"learned_reference_present":positive,
                     "state":state.inner_text(),"autonomous_progress":progress_state.inner_text(),"screenshot":shot.name,"screenshot_sha256":hashlib.sha256(shot.read_bytes()).hexdigest()})
+        # Revisit the actual catalog in a different order; do not generate new Runs.
+        navigation_views=[]
+        first_by_family={}
+        for record in records:
+            first_by_family.setdefault(record["incident_type"],record)
+        assert len(first_by_family)>=3,"multidomain navigation requires three families"
+        route=list(first_by_family.values())
+        route=route+list(reversed(route[:-1]))
+        for record in route:
+            rid=record["run_id"]
+            selected.select_option(rid)
+            page.locator("#overview-persisted-open").click()
+            page.wait_for_function("(rid)=>!document.querySelector('#overview-content').hidden && document.querySelector('#overview-identity').textContent.includes(rid)",arg=rid)
+            page.locator("#overview-memory-read").click()
+            state=page.locator("#overview-memory-state")
+            target="local historical reference(s)" if record["learned_reference_present"] else "No local measured resolution reference"
+            page.wait_for_function("([rid,t])=>{const s=document.querySelector('#overview-memory-state').textContent;return s.includes(rid)&&s.includes(t)}",arg=[rid,target])
+            cards=page.locator("#overview-memory-cases")
+            expected=catalog_reader(rid)
+            if record["learned_reference_present"]:
+                assert len(expected["cases"])==1
+                assert rid in cards.locator(".gamma-memory-selected").inner_text()
+                cards.locator("summary").click()
+                assert expected["cases"][0]["case"]["case_id"] in cards.inner_text()
+            else:
+                assert expected["cases"]==[] and cards.locator("div").count()==0
+            navigation_views.append({"run_id":rid,"incident_type":record["incident_type"],"catalog_sha256":digest(expected)})
+        assert navigation_views[0]==navigation_views[-1],"return to initial Run changed catalog"
         recurrence_views=[]
         for case in report.get("recurrences",[]):
             review=case["review"]
@@ -118,7 +146,7 @@ def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_
     return {"classification":"V3_CAPACITY_LEARN_BROWSER_READBACK","source_sha":report["source_sha"],
             "result":"PASS","positive_views":sum(r["learned_reference_present"] for r in records),
             "negative_views":sum(not r["learned_reference_present"] for r in records),"views":records,
-            "recurrence_views":recurrence_views,"inference_performed":False,"production_authorized":False}
+            "recurrence_views":recurrence_views,"navigation_views":navigation_views,"inference_performed":False,"production_authorized":False}
 
 
 def main(path):
