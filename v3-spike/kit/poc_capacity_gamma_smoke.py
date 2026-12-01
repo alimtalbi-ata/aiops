@@ -14,7 +14,7 @@ RESOURCES={'CPU_SATURATION':'NODE-CI-ENT-LINUX-PAR',
            'DB_CONNECTION_SATURATION':'NODE-CI-ENT-DB-PAY'}
 
 @contextlib.contextmanager
-def gamma(ctl):
+def gamma(ctl,*,with_origin=False):
     proc=subprocess.Popen([sys.executable,str(HERE/'pocctl.py'),'capacity-gamma','--orchestration'],
         cwd=HERE,env=ctl.env,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
         text=True,start_new_session=True)
@@ -37,7 +37,7 @@ def gamma(ctl):
         status=call('/api/v1/ai-runtime/status')
         require(status['enabled'] is True and status['production_authorized'] is False
                 and status['operational_decision']=='DENY','runtime unavailable')
-        yield call
+        yield (call,origin) if with_origin else call
     finally:
         try:os.killpg(proc.pid,signal.SIGTERM)
         except ProcessLookupError:pass

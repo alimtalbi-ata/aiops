@@ -3,13 +3,14 @@
 Reuse the existing guarded campaign runner; no production launcher or arbitrary
 target, no host/shell command supplied by an incident or a model.
 """
-import json,os,re,subprocess
+import json,os,re,subprocess,sys
 from pathlib import Path
 from pocctl import require,private
 from capacity_client_advisory import running_profile
 from poc_capacity_gamma_smoke import gamma
 from model_attestation import IMAGE
 from enterprise_context import digest
+from enterprise_clock import EnterpriseClock
 
 HERE=Path(__file__).resolve().parent
 REPO=HERE.parents[1]
@@ -33,8 +34,6 @@ def qualify_autonomy(ctl,advisory):
         value=json.loads(docker(['inspect','--type',kind,ident]))
         require(isinstance(value,list) and len(value)==1,'inspect identity')
         return value[0]
-    def publish(path,data):
-        ctl._capacity_write_once(path.name,data) if path.parent==ctl.root else write_private(path,data)
     def write_private(path,data):
         fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
         with os.fdopen(fd,'w') as stream:
@@ -135,7 +134,7 @@ def qualify_autonomy(ctl,advisory):
             and reread['workflow_submissions']==0,'readback mismatch')
     # Reopen the real client launcher after the owner has been removed.
     visible=[]
-    with gamma(ctl) as call:
+    with gamma(ctl,with_origin=True) as (call,origin):
         for case in report['cases']+report['negative_cases']:
             review=case['review']
             decision=call('/api/v1/ai-decision',{'review_id':review['review_id'],'run_ids':review['run_ids']})
@@ -150,6 +149,18 @@ def qualify_autonomy(ctl,advisory):
                 observed=call('/api/v1/resolution-memory?run_id='+rid)
                 require(observed['cases']==expected,'GAMMA Learn mismatch')
                 visible.append({'run_id':rid,'learned':bool(expected)})
+        # The exact same desktop test used by the component campaign now
+        # exercises the real installed client launcher, not a second server.
+        sys.path.insert(0,str(HERE.parent/'qa'))
+        from capacity_learn_browser import readback_views
+        clock=EnterpriseClock(str(ctl.root))
+        browser=readback_views(report,clock,call,origin,proof_root/'browser')
+        require(browser['result']=='PASS' and browser['source_sha']==sha
+                and browser['positive_views']==6 and browser['negative_views']==9
+                and browser['inference_performed'] is False
+                and {v['run_id']:v['learned_reference_present'] for v in browser['views']}
+                    =={v['run_id']:v['learned'] for v in visible},'client browser proof mismatch')
+        write_private(proof_root/'capacity-client-browser.json',browser)
     rows_after=ctl._capacity_inventory('running')
     ctl._capacity_network(rows_after)
     require(ctl._capacity_binding(rows_after)==before,'installed runtime identity changed')
@@ -157,5 +168,7 @@ def qualify_autonomy(ctl,advisory):
         'worker_image_id':worker,'runner_image_id':image_id,'installed_containers_preserved':9,
         'prior_advisory_review_preserved':True,'recovered':3,'learned':3,'negative_escalated':3,
         'readback_without_inference_or_submission':True,'gamma_views':visible,
+        'desktop_browser':{'positive_views':browser['positive_views'],'negative_views':browser['negative_views'],
+                           'manifest_sha256':digest(browser)},
         'owner_removed':True,'source_bound_runner':True,'production_authorized':False,
         'client_autonomous_launcher_qualified':False,'oci_distribution_qualified':False}

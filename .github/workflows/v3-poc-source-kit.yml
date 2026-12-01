@@ -1222,6 +1222,10 @@ jobs:
           pull_model v3-client-advisory-a qwen2.5:0.5b-instruct
           pull_model v3-client-advisory-c qwen2.5:7b-instruct
           (umask 077; set -o noclobber; printf '%s\n' '{"analyst":{"endpoint":"http://127.0.0.1:18134/v1/chat/completions","model":"qwen2.5:0.5b-instruct"},"critic":{"endpoint":"http://127.0.0.1:18135/v1/chat/completions","model":"qwen2.5:7b-instruct"}}' > "$V3_ROOT/ai-runtime.json")
+      - name: Install Chromium for actual client desktop journey
+        run: |
+          python3 -m pip install --disable-pip-version-check playwright==1.51.0
+          python3 -m playwright install --with-deps chromium
       - name: Activate resume review GAMMA and exercise autonomous LAB on same installed runtime
         run: |
           set -euo pipefail
@@ -1236,6 +1240,7 @@ jobs:
             ${{ runner.temp }}/capacity-preparation-proof.json
             ${{ runner.temp }}/capacity-start-proof.json
             ${{ env.V3_ROOT }}/capacity-client-proof/*.json
+            ${{ env.V3_ROOT }}/capacity-client-proof/browser/*.png
           if-no-files-found: warn
       - name: Remove only disposable source containers
         if: always()
