@@ -552,6 +552,14 @@ class GammaHttpTests(unittest.TestCase):
                 worker.join(5)
 
     def test_persisted_catalog_invalidates_stale_context_and_checks_incident(self):
+        self._persisted_catalog_selection_fence(390, 800)
+
+    def test_operations_studio_desktop_catalog_and_selection_fence(self):
+        for width, height in ((1440, 900), (1920, 1080)):
+            with self.subTest(width=width, height=height):
+                self._persisted_catalog_selection_fence(width, height)
+
+    def _persisted_catalog_selection_fence(self, width, height):
         from playwright.sync_api import sync_playwright, expect
         from copilot_context import answer
         a,b="RUN-"+"A"*16,"RUN-"+"B"*16
@@ -584,7 +592,7 @@ class GammaHttpTests(unittest.TestCase):
                 with sync_playwright() as pw:
                     browser=pw.chromium.launch(headless=True)
                     try:
-                        page=browser.new_page(viewport={"width":390,"height":800})
+                        page=browser.new_page(viewport={"width":width,"height":height})
                         def catalog_route(route):
                             if unavailable[0]:
                                 route.fulfill(status=503,body="unavailable")
@@ -594,6 +602,8 @@ class GammaHttpTests(unittest.TestCase):
                         page.route("**/api/v1/incident-context/dynamic?*",
                                    lambda route:route.fulfill(json=mismatch if bad_identity[0] else payload_b))
                         page.goto("http://127.0.0.1:%d/" % http.server_port)
+                        expect(page.locator("#overview-content")).to_be_hidden()
+                        expect(page.locator("#e17-op-submit")).to_be_disabled()
                         page.locator("#overview-persisted-refresh").click()
                         expect(page.locator("#overview-persisted-status")).to_contain_text("2 persisted DEMO runs")
                         page.evaluate("""rid => {
@@ -614,6 +624,35 @@ class GammaHttpTests(unittest.TestCase):
                         page.locator("#overview-persisted-open").click()
                         expect(page.locator("#overview-identity")).to_contain_text(ib)
                         expect(page.locator("#dynamic-hitl-request")).to_be_enabled()
+                        if width >= 1360:
+                            expect(page.locator("#overview-content")).to_be_visible()
+                            panes = page.evaluate("""() => {
+                                const box = s => {
+                                    const r = document.querySelector(s).getBoundingClientRect();
+                                    return {left:r.left, right:r.right, width:r.width};
+                                };
+                                return {queue:box(".gamma-catalogue"),
+                                        context:box(".gamma-studio-context"),
+                                        intervention:box(".gamma-studio-intervention"),
+                                        main:box("#operator-overview"),
+                                        mode:getComputedStyle(document.querySelector("#overview-content")).display};
+                            }""")
+                            self.assertEqual(panes["mode"], "grid")
+                            self.assertLessEqual(panes["queue"]["right"], panes["context"]["left"] + 1)
+                            self.assertLessEqual(panes["context"]["right"], panes["intervention"]["left"] + 1)
+                            self.assertGreaterEqual(panes["queue"]["left"], panes["main"]["left"] - 1)
+                            self.assertLessEqual(panes["intervention"]["right"], panes["main"]["right"] + 1)
+                            for key in ("queue", "context", "intervention"):
+                                self.assertGreater(panes[key]["width"], 200)
+                            # Optional evidence capture; synthetic API fixtures, not runtime proof.
+                            import os
+                            from pathlib import Path
+                            output = os.environ.get("GAMMA_DESKTOP_SCREENSHOTS")
+                            if output:
+                                folder = Path(output)
+                                folder.mkdir(parents=True, exist_ok=True)
+                                page.locator("#operator-overview").scroll_into_view_if_needed()
+                                page.screenshot(path=str(folder / f"gamma-{width}x{height}-catalog-context.png"))
                         page.evaluate("""async payload=>{
                             window.__releaseCatalogueContext({ok:true,json:async()=>payload});
                             await Promise.resolve();
