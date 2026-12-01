@@ -1231,6 +1231,30 @@ jobs:
           set -euo pipefail
           python3 v3-spike/kit/poc_capacity_start_smoke.py --gamma-proof --autonomy-proof > "$RUNNER_TEMP/capacity-start-proof.json"
           cat "$RUNNER_TEMP/capacity-start-proof.json"
+      - name: Independently audit the installed client proof bundle
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os,zipfile
+          from pathlib import Path
+          temp=Path(os.environ["RUNNER_TEMP"])
+          proof=Path(os.environ["V3_ROOT"])/"capacity-client-proof"
+          files=[temp/"capacity-preparation-proof.json",temp/"capacity-start-proof.json",
+                 *sorted(proof.glob("*.json")),*sorted((proof/"browser").glob("*.png"))]
+          assert len(files)==20 and len({p.name for p in files})==20
+          with zipfile.ZipFile(temp/"capacity-client-audit-input.zip","x",compression=zipfile.ZIP_DEFLATED) as z:
+              for path in files:
+                  assert path.is_file() and not path.is_symlink()
+                  z.write(path,path.name)
+          PY
+          python3 v3-spike/qa/audit_client_autonomy.py "$RUNNER_TEMP/capacity-client-audit-input.zip" "$GITHUB_SHA" --self-test > "$RUNNER_TEMP/capacity-client-audit.json"
+          python3 - "$RUNNER_TEMP/capacity-client-audit.json" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1]))
+          assert r["integrity_pass"] is True and r["post_action_restart_receipt_present"] is True
+          assert r["desktop_png"]==15 and r["mutations_rejected"]==10
+          assert r["runtime_independently_executed"] is False and r["l4_ready"] is False
+          PY
       - name: Preserve redacted preparation receipt
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -1239,6 +1263,7 @@ jobs:
           path: |
             ${{ runner.temp }}/capacity-preparation-proof.json
             ${{ runner.temp }}/capacity-start-proof.json
+            ${{ runner.temp }}/capacity-client-audit.json
             ${{ env.V3_ROOT }}/capacity-client-proof/*.json
             ${{ env.V3_ROOT }}/capacity-client-proof/browser/*.png
           if-no-files-found: warn
