@@ -31,6 +31,36 @@ class BindingTests(unittest.TestCase):
             main('readback','proof.json',orchestrated=True,real_ai=True)
             self.assertNotIn('batch_action',run.call_args.kwargs)
 
+    def test_readback_requires_complete_dispatch_proofs(self):
+        from copy import deepcopy
+        from capacity_real_ai_readback import require_dispatch_proofs
+        keys=("dispatch_journal","dispatch_reconciliation","dispatch_checkpoint")
+        report={"cases":[{"status":"RECOVERED",**{key:{"proof":True} for key in keys}}
+                         for _ in range(3)],"recovered":3,
+                "negative_cases":[{"status":"ESCALATED"}],
+                "recurrences":[{"status":"ADVISORY_ONLY"}]}
+        require_dispatch_proofs(report)
+        for key in keys:
+            for replacement in (None,{},[]):
+                with self.subTest(key=key,replacement=replacement):
+                    bad=deepcopy(report);bad["cases"][0][key]=replacement
+                    with self.assertRaises(ValueError):require_dispatch_proofs(bad)
+            bad=deepcopy(report)
+            for case in bad["cases"]:del case[key]
+            with self.assertRaises(ValueError):require_dispatch_proofs(bad)
+        bad=deepcopy(report)
+        for case in bad["cases"]:
+            for key in keys:del case[key]
+        with self.assertRaises(ValueError):require_dispatch_proofs(bad)
+        for count in (0,2,True,4):
+            bad=deepcopy(report);bad["recovered"]=count
+            with self.assertRaises(ValueError):require_dispatch_proofs(bad)
+        for bucket in ("negative_cases","recurrences"):
+            bad=deepcopy(report);bad[bucket][0][keys[0]]={"proof":True}
+            with self.assertRaises(ValueError):require_dispatch_proofs(bad)
+        bad=deepcopy(report);bad["cases"][0]["status"]="ESCALATED";bad["recovered"]=2
+        with self.assertRaises(ValueError):require_dispatch_proofs(bad)
+
     def test_invalid_engine_inputs_refused_before_network(self):
         with tempfile.TemporaryDirectory() as tmp:
             valid=dict(clock_root=Path(tmp).resolve(),source_sha='a'*40,token='b'*64,

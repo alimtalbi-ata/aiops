@@ -12,10 +12,25 @@ from capacity_product_transport import collect
 from enterprise_context import digest
 from worker.v3_autonomous_contract import FIELDS,validate_capacity_result
 
+def require_dispatch_proofs(report):
+    """Reject omitted durable recovery proofs before opening any runtime stores."""
+    keys=("dispatch_journal","dispatch_reconciliation","dispatch_checkpoint")
+    recovered=[case for case in report["cases"] if case["status"]=="RECOVERED"]
+    if type(report["recovered"]) is not int or report["recovered"]!=len(recovered):
+        raise ValueError("inconsistent recovered case count")
+    for case in recovered:
+        if any(type(case.get(key)) is not dict or not case[key] for key in keys):
+            raise ValueError("missing durable recovery proof")
+    for case in report["cases"]+report["negative_cases"]+report["recurrences"]:
+        if case["status"]!="RECOVERED" and any(key in case for key in keys):
+            raise ValueError("unexpected recovery proof for non-recovered case")
+
+
 def readback(root,path,read_context,read_policy,verify,*,clock_root,source_sha):
     report=json.loads(Path(path).read_text())
     assert report["source_sha"]==source_sha and report["classification"]=="V3_CAPACITY_REAL_AI_CAMPAIGN"
     assert report["result"]=="PASS_CONDITIONAL_CAMPAIGN" and report["learned"]==report["recovered"]
+    require_dispatch_proofs(report)
     assert len(report["cases"])==3 and len(report["negative_cases"])==3 and report["negative_escalated"]==3
     # The ledger and its tables must already exist. Never let a missing store
     # appear successful by initializing an empty database during readback.
