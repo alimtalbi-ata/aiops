@@ -814,9 +814,27 @@ jobs:
           project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
           compose=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml --profile orchestration)
           # The dedicated SDK lab worker runs on this disposable runner only.
-          # Publish Temporal on an ephemeral loopback port, never in the product Compose.
+          # RootlessKit can lose an ephemeral host port to an unrelated outbound
+          # connection during stop/start. Choose a free loopback port outside the
+          # kernel ephemeral range, only in this isolated CI override.
+          temporal_ci_port=$(python3 - <<'PY'
+          import socket
+          from pathlib import Path
+          low,high=map(int,Path("/proc/sys/net/ipv4/ip_local_port_range").read_text().split())
+          for port in range(18240,18256):
+              if low<=port<=high:
+                  continue
+              with socket.socket() as sock:
+                  try:sock.bind(("127.0.0.1",port))
+                  except OSError:continue
+                  print(port)
+                  break
+          else:raise SystemExit("No dedicated non-ephemeral Temporal CI loopback port")
+          PY
+          )
+          [[ "$temporal_ci_port" =~ ^182(4[0-9]|5[0-5])$ ]]
           override="$V3_ROOT/temporal-e17-ci.yml"
-          (umask 077; set -o noclobber; printf '%s\n' 'services:' '  temporal:' '    ports: ["127.0.0.1::7233"]' '    networks: [backend, edge]' > "$override")
+          (umask 077; set -o noclobber; printf '%s\n' 'services:' '  temporal:' "    ports: [\"127.0.0.1:$temporal_ci_port:7233\"]" '    networks: [backend, edge]' > "$override")
           # An isolated target and dedicated credential exist only in this CI proof.
           export V3_E17_ACTIVITY_TOKEN="$(openssl rand -hex 32)"
           echo "::add-mask::$V3_E17_ACTIVITY_TOKEN"
@@ -894,8 +912,7 @@ jobs:
           python3 v3-spike/kit/poc-temporal-ui-smoke.py "http://$ui" "$V3_ROOT/temporal-boundary.json" > "$V3_ROOT/temporal-ui.json"
           cat "$V3_ROOT/temporal-ui.json"
           temporal_endpoint=$("${compose[@]}" port temporal 7233)
-          [[ "$temporal_endpoint" =~ ^127\.0\.0\.1:[0-9]+$ ]]
-          case "${temporal_endpoint##*:}" in 7770|7777|7790) exit 1 ;; esac
+          test "$temporal_endpoint" = "127.0.0.1:$temporal_ci_port"
           python3 -m venv "$V3_ROOT/temporal-e17-venv"
           sdk=$(grep -xE 'temporalio==[0-9]+\.[0-9]+\.[0-9]+' app/requirements.txt)
           "$V3_ROOT/temporal-e17-venv/bin/python" -m pip install --no-cache-dir "$sdk"
@@ -934,12 +951,10 @@ jobs:
           test "$evidence_before" = "$("${compose[@]}" ps -q evidence)" || { echo "Evidence container changed" >&2; exit 1; }
           test "$temporal_before" = "$("${compose[@]}" ps -q temporal)" || { echo "Temporal container changed" >&2; exit 1; }
           test "$temporal_db_before" = "$("${compose[@]}" ps -q temporal-postgres)" || { echo "Temporal database container changed" >&2; exit 1; }
-          # A rootless daemon may allocate a new ephemeral host port on restart.
-          # Re-resolve the SAME container; persistence is proven by history and
-          # receipt equality, not by the host port number.
+          # Preserve the same non-ephemeral binding AND the same container.
+          # History and receipt equality remain mandatory after restart.
           temporal_restarted=$("${compose[@]}" port temporal 7233)
-          [[ "$temporal_restarted" =~ ^127\.0\.0\.1:[0-9]+$ ]] || { echo "Invalid restarted Temporal endpoint" >&2; exit 1; }
-          case "${temporal_restarted##*:}" in 7770|7777|7790) exit 1 ;; esac
+          test "$temporal_restarted" = "$temporal_endpoint"
           printf 'Temporal loopback before=%s after=%s\n' "$temporal_endpoint" "$temporal_restarted"
           "$V3_ROOT/temporal-e17-venv/bin/python" v3-spike/kit/poc-temporal-e17-smoke.py "$V3_ROOT" "$temporal_restarted" readback > "$V3_ROOT/temporal-e17-replay.json"
           cat "$V3_ROOT/temporal-e17-replay.json"
