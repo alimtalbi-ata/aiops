@@ -10,6 +10,7 @@ on:
     branches:
       - v3-spike/qa-incident-adapter-boundary-20261129
       - v3-spike/qa-multidomain-release-book-20261130
+      - v3-spike/b-advice-boundary-20261201
     paths:
       - .github/workflows/v3-dns-adapter-isolated-qa.yml
       - v3-spike/qa/test_dns_gate_diagnostics.py
@@ -63,7 +64,7 @@ jobs:
             [[ "$GITHUB_HEAD_REF" == "v3-spike/qa-incident-adapter-boundary-20261129" || "$GITHUB_HEAD_REF" == "v3-spike/qa-multidomain-release-book-20261130" || "$GITHUB_HEAD_REF" == "v3-spike/po-twin-index-20261130" ]]
             [[ "$GITHUB_BASE_REF" == "v3-spike/prep-e17-gamma-submission-20261129" || "$GITHUB_BASE_REF" == "v3-spike/central-integration" || "$GITHUB_BASE_REF" == "v3-spike/qa-incident-adapter-boundary-20261129" ]]
           else
-            [[ "$GITHUB_REF_NAME" == "v3-spike/qa-incident-adapter-boundary-20261129" || "$GITHUB_REF_NAME" == "v3-spike/qa-multidomain-release-book-20261130" ]]
+            [[ "$GITHUB_REF_NAME" == "v3-spike/qa-incident-adapter-boundary-20261129" || "$GITHUB_REF_NAME" == "v3-spike/qa-multidomain-release-book-20261130" || "$GITHUB_REF_NAME" == "v3-spike/b-advice-boundary-20261201" ]]
           fi
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           printf '{"checkout_sha":"%s","candidate_ref":"%s","workflow":"V3 DNS adapter isolated QA"}\n' "$GITHUB_SHA" "${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}" > "$RUNNER_TEMP/v3-dns-adapter-source.json"
@@ -73,6 +74,7 @@ jobs:
           set -euo pipefail
           {
           python -m unittest discover -s v3-spike/qa -p 'test_incident_adapter_contract.py' -v
+          PYTHONPATH=v3-spike/vertical python -m unittest discover -s v3-spike/vertical -p 'test_advisory_diagnosis_contract.py' -v
           python -m unittest discover -s v3-spike/qa -p 'test_dns_incident_adapter_real_modules.py' -v
           python -m unittest discover -s v3-spike/qa -p 'test_dns_incident_readback.py' -v
           PYTHONPATH=v3-spike/vertical python -m unittest discover -s v3-spike/vertical -p 'test_dns_component_verify.py' -v
@@ -104,7 +106,7 @@ jobs:
           retention-days: 7
 
   historical-e28-artifact:
-    if: github.event_name != 'pull_request' || ((github.event.pull_request.head.ref == 'v3-spike/qa-incident-adapter-boundary-20261129' || github.event.pull_request.head.ref == 'v3-spike/qa-multidomain-release-book-20261130' || github.event.pull_request.head.ref == 'v3-spike/po-twin-index-20261130') && github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.ref_name != 'v3-spike/b-advice-boundary-20261201' && (github.event_name != 'pull_request' || ((github.event.pull_request.head.ref == 'v3-spike/qa-incident-adapter-boundary-20261129' || github.event.pull_request.head.ref == 'v3-spike/qa-multidomain-release-book-20261130' || github.event.pull_request.head.ref == 'v3-spike/po-twin-index-20261130') && github.event.pull_request.head.repo.full_name == github.repository))
     name: E28 historical ZIP integrity (not L4 qualification)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
