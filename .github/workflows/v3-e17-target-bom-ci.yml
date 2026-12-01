@@ -807,6 +807,7 @@ jobs:
               or capacity["production_authorized"] is not False or capacity["product_build"] is not False
               or capacity["worker_history"]["strict_pass"] is not True or capacity["worker_history"]["worker_history_bound"]!=3
               or capacity["worker_history"]["causality_established"] is not False
+              or capacity["gamma_browser_views"]!=18 or capacity["gamma_browser_readback"]!="PASS"
               or capacity["l4_ready"] is not False or capacity["readback_inference_performed"] is not False
               or capacity["readback_workflow_submissions"]!=0):
               raise ValueError("unverified OCI capacity campaign")
@@ -857,6 +858,8 @@ jobs:
             /tmp/aiops-v3-rootless-ci/capacity-oci-campaign.json
             /tmp/aiops-v3-rootless-ci/capacity-oci-real-ai.json
             /tmp/aiops-v3-rootless-ci/capacity-oci-real-ai-readback.json
+            /tmp/aiops-v3-rootless-ci/capacity-oci-browser.json
+            /tmp/aiops-v3-rootless-ci/capacity-oci-browser/*.png
             /tmp/aiops-v3-rootless-ci/e17-bom/image-bom.json
             /tmp/aiops-v3-rootless-ci/temporal-e17-product.json
             /tmp/aiops-v3-rootless-ci/temporal-e17-core-change.json

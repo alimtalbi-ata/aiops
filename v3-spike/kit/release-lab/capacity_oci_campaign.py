@@ -163,11 +163,27 @@ def campaign(*,docker,run,inventory,rows,bom,source,expected,project,roles,token
     (root/'capacity-oci-real-ai-readback.json').write_text(json.dumps(reread,sort_keys=True))
     worker_proof=audit_worker_history(report,reread,source,strict=True)
     require(worker_proof['strict_pass'] is True and worker_proof['worker_history_bound']==3,'unverified Worker histories')
+    # Use the installed GAMMA HTTP service, never a second host GAMMA instance.
+    import subprocess
+    browser_dir=root/'capacity-oci-browser'
+    require(not browser_dir.exists(),'browser output already exists')
+    browser_env={**env,'PLAYWRIGHT_BROWSERS_PATH':str(root/'chromium'),'PYTHONDONTWRITEBYTECODE':'1'}
+    browser_script=Path(__file__).resolve().parents[2]/'qa'/'capacity_oci_browser.py'
+    p=subprocess.run([str(root/'browser-venv/bin/python'),str(browser_script),
+        str(root/'capacity-oci-real-ai.json'),str(root/'capacity-oci-real-ai-readback.json'),
+        source,str(browser_dir)],env=browser_env,cwd=root,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=240)
+    require(p.returncode==0,'installed GAMMA browser failed')
+    browser=json.loads(p.stdout)
+    require(browser['target']=='INSTALLED_OCI_GAMMA' and browser['source_sha']==source
+        and browser['result']=='PASS' and browser['read_only_network'] is True
+        and len(browser['views'])+len(browser['recurrence_views'])==18,'browser proof missing')
+    (root/'capacity-oci-browser.json').write_bytes(p.stdout)
+    require(execute('readback')==reread,'browser changed persisted campaign')
     require(run('exec','-T','gamma','cat','/audit/client-binding.json')==marker_raw,'binding changed')
     network(owned)
     result={'classification':'V3_OCI_CAPACITY_BOUNDED_CAMPAIGN','result':'PASS',
         'source_sha':source,'bom_sha256':expected,'services_preserved':9,'recovered':3,'learned':3,
-        'worker_history':worker_proof,
+        'worker_history':worker_proof,'gamma_browser_views':18,'gamma_browser_readback':'PASS',
         'negative_escalated':3,'recurrences':3,'model_artifacts_fetched_separately':True,
         'runner_ci_flags_used':False,'checkout_required':False,'product_build':False,
         'readback_inference_performed':False,'readback_workflow_submissions':0,

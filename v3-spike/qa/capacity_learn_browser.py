@@ -1,14 +1,20 @@
 """Chromium readback of actual learned references, without provider calls."""
 import hashlib,json,os,sys
 from pathlib import Path
-from playwright.sync_api import sync_playwright
-from autonomous_resolution_memory import catalog_for_run
-from urllib.request import build_opener,ProxyHandler
-from dual_model_advisory import NoRedirect
-from enterprise_context import digest
+from urllib.request import build_opener,ProxyHandler,HTTPRedirectHandler
 
-def readback_views(report,clock,call,origin,out):
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self,*args,**kwargs):return None
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+
+def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_network=False):
     """Reuse the actual desktop journey against either qualified launcher."""
+    from playwright.sync_api import sync_playwright
+    if catalog_reader is None:
+        from autonomous_resolution_memory import catalog_for_run
+        catalog_reader=lambda rid:catalog_for_run(clock,rid)
     out=Path(out)
     out.mkdir(parents=True,exist_ok=True)
     records=[]
@@ -21,7 +27,17 @@ def readback_views(report,clock,call,origin,out):
         assert decision["inference_performed"] is False
     with sync_playwright() as pw:
         browser=pw.chromium.launch()
-        page=browser.new_page(viewport={"width":1600,"height":1000})
+        page=browser.new_page(viewport={"width":1600,"height":1000},service_workers="block")
+        blocked=[]
+        if read_only_network:
+            def fence(route):
+                request=route.request
+                allowed=request.url.startswith(origin+"/") and (
+                    request.method=="GET" or (request.method=="POST" and request.url in
+                    (origin+"/api/v1/ai-decision",origin+"/api/v1/ai-telemetry")))
+                if allowed:route.continue_()
+                else:blocked.append((request.method,request.url));route.abort()
+            page.route("**/*",fence)
         page.goto(origin+"/")
         page.locator("#overview-persisted-refresh").click()
         page.wait_for_function("document.querySelector('#overview-persisted-status').textContent.includes('persisted DEMO runs')")
@@ -31,7 +47,7 @@ def readback_views(report,clock,call,origin,out):
             if case["status"]=="RECOVERED":runs.append(case["comparison_run_id"])
             if "fresh_observation" in case:runs.append(case["fresh_observation"]["run_id"])
             for rid in runs:
-                expected=catalog_for_run(clock,rid)
+                expected=catalog_reader(rid)
                 with build_opener(ProxyHandler({}),NoRedirect()).open(origin+"/api/v1/resolution-memory?run_id="+rid,timeout=10) as res:
                     assert json.load(res)==expected
                 positive=case["status"]=="RECOVERED" and rid in (case["original_run_id"],case["comparison_run_id"])
@@ -96,6 +112,7 @@ def readback_views(report,clock,call,origin,out):
                 "learn_reference":ref["reference_id"],"historical_run_id":ref["run_id"],"model_reviews":ref["model_reviews"],
                 "screenshot":shot.name,"screenshot_sha256":hashlib.sha256(shot.read_bytes()).hexdigest()})
         assert len(recurrence_views)==len(report.get("recurrences",[]))
+        assert not blocked,"unexpected browser request outside read-only journey"
         browser.close()
     assert len({r["screenshot_sha256"] for r in records})==len(records),"duplicate Run screenshots"
     return {"classification":"V3_CAPACITY_LEARN_BROWSER_READBACK","source_sha":report["source_sha"],
