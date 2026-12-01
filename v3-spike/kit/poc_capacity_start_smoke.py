@@ -25,4 +25,6 @@ def main():
 if __name__=='__main__':
     try:print(json.dumps(main(),sort_keys=True))
     except (ValueError,OSError,KeyError,TypeError,subprocess.SubprocessError) as exc:
-        print('Idle activation proof failed: '+type(exc).__name__,file=sys.stderr);raise SystemExit(2)
+        import re
+        code=str(exc) if isinstance(exc,ValueError) and re.fullmatch(r'[A-Z0-9_]{1,90}',str(exc)) else type(exc).__name__
+        print('Idle activation proof failed: '+code,file=sys.stderr);raise SystemExit(2)

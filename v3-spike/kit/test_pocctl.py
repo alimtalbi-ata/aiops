@@ -211,6 +211,27 @@ class LifecycleTests(unittest.TestCase):
         self.assertFalse((self.root/'capacity.env').exists())
         self.assertFalse((self.root/'policy-capacity').exists())
 
+    def test_capacity_up_preserves_existing_services_and_classifies_failure(self):
+        from pocctl import CapacityActivationError
+        calls=[]
+        def run(args,**kw):
+            calls.append(args)
+            return subprocess.CompletedProcess(args,0,stdout='',stderr='')
+        self.ctl.run=run
+        self.ctl._capacity_up(['docker','compose'],{},'DATABASES',('postgres','temporal-postgres'))
+        self.assertIn('--no-recreate',calls[-1])
+        self.assertNotIn('--force-recreate',calls[-1])
+        self.ctl._capacity_up(['docker','compose'],{},'POLICY_WORKER',('policy','worker'),recreate=True)
+        self.assertEqual(calls[-1][-2:],['policy','worker'])
+        self.assertIn('--force-recreate',calls[-1])
+        self.assertIn('--no-deps',calls[-1])
+        self.assertIn('--no-build',calls[-1])
+        def fail(args,**kw):
+            raise subprocess.CalledProcessError(1,args,stderr='port is already allocated private-secret')
+        self.ctl.run=fail
+        with self.assertRaisesRegex(CapacityActivationError,'^CAPACITY_CONSOLE_PORT_COLLISION$'):
+            self.ctl._capacity_up(['docker','compose'],{},'CONSOLE',('temporal-ui',))
+
     def test_capacity_start_cli_dispatch_and_replay_guard(self):
         with patch('pocctl.Lifecycle',autospec=True) as lifecycle, redirect_stdout(io.StringIO()) as out:
             lifecycle.return_value.capacity_start.return_value={'result':'PASS','actions_submitted':0}

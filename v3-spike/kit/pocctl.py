@@ -25,6 +25,15 @@ def require(ok, message):
         raise ValueError(message)
 
 
+class CapacityActivationError(ValueError):
+    """Fixed diagnostic codes; never embed subprocess output or credentials."""
+
+    def __init__(self, code):
+        if not re.fullmatch(r'CAPACITY_[A-Z0-9_]{1,80}',code):
+            raise ValueError('invalid diagnostic code')
+        super().__init__(code)
+
+
 def private(path, directory=False):
     st = path.lstat()
     require((stat.S_ISDIR(st.st_mode) if directory else stat.S_ISREG(st.st_mode))
@@ -216,6 +225,22 @@ class Lifecycle:
                     and net['Internal'] is (name=='backend') and set(net.get('Containers') or {})<=allowed,
                     'foreign or unsafe capacity network')
 
+    def _capacity_up(self, cmd, env, phase, services, *, recreate=False):
+        require(bool(services) and set(services)<=set(BASE+ORCHESTRATION),'unexpected activation services')
+        try:
+            self.run(cmd+['up','-d','--no-deps','--no-build','--pull','never',
+                          '--force-recreate' if recreate else '--no-recreate',
+                          '--wait','--wait-timeout','180',*services],
+                     env=env,cwd=HERE,check=True,capture_output=True,text=True,timeout=210)
+        except subprocess.CalledProcessError as exc:
+            # Classify only; never expose compose output (may include credentials).
+            msg=(exc.stderr or '')+' '+(exc.stdout or '')
+            suffix=('PORT_COLLISION' if re.search(r'address already in use|port is already allocated',msg,re.I)
+                    else 'SERVICE_FAILED')
+            raise CapacityActivationError('CAPACITY_'+phase+'_'+suffix) from None
+        except subprocess.TimeoutExpired:
+            raise CapacityActivationError('CAPACITY_'+phase+'_TIMEOUT') from None
+
     def capacity_start(self):
         """One first activation of a prepared idle LAB, without a target owner."""
         from capacity_profile_contract import ROLES,validate
@@ -241,13 +266,20 @@ class Lifecycle:
         fd=os.open(marker,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
         with os.fdopen(fd,'w') as f:
             f.write('SOURCE_IDLE_ACTIVATION_ATTEMPTED\n');f.flush();os.fsync(f.fileno())
-        self.run(cmd+['up','-d','--no-build','--pull','never','--wait','--wait-timeout','300'],
-            env=env,cwd=HERE,check=True,capture_output=True,text=True,timeout=360)
-        after=self._capacity_inventory('running')
-        self._capacity_network(after)
+        self._capacity_up(cmd,env,'DATABASES',('postgres','temporal-postgres'))
+        self._capacity_up(cmd,env,'CORE_TEMPORAL',('core','twin','evidence','temporal'))
+        self._capacity_up(cmd,env,'CONSOLE',('temporal-ui',))
+        self._capacity_up(cmd,env,'POLICY_WORKER',('policy','worker'),recreate=True)
+        try:
+            after=self._capacity_inventory('running')
+        except (ValueError,KeyError,TypeError,subprocess.SubprocessError):
+            raise CapacityActivationError('CAPACITY_POST_INVENTORY') from None
+        try:self._capacity_network(after)
+        except (ValueError,KeyError,TypeError,subprocess.SubprocessError):
+            raise CapacityActivationError('CAPACITY_POST_NETWORK') from None
         for name,row in after.items():
-            require(row['Image']==before[name]['Image'],'activated image identity changed')
-            require(name in ('policy','worker') or row['Id']==before[name]['Id'],'unrelated service recreated')
+            if row['Image']!=before[name]['Image']:raise CapacityActivationError('CAPACITY_IMAGE_CHANGED')
+            if name not in ('policy','worker') and row['Id']!=before[name]['Id']:raise CapacityActivationError('CAPACITY_UNRELATED_RECREATED')
         # Inspect actual configured roles without publishing credentials.
         for name in ('policy','worker'):
             actual=dict(item.split('=',1) for item in after[name]['Config']['Env'])
@@ -260,8 +292,11 @@ class Lifecycle:
         worker=after['worker']
         require(not worker['HostConfig'].get('PortBindings') and
                 set(worker['NetworkSettings']['Networks'])=={self.project+'_backend'},'worker exposed')
-        health=self.health()
-        require(health['result']=='PASS','service health failed')
+        try:
+            health=self.health()
+            require(health['result']=='PASS','service health failed')
+        except (ValueError,KeyError,TypeError,subprocess.SubprocessError):
+            raise CapacityActivationError('CAPACITY_POST_HEALTH') from None
         return {'result':'PASS','classification':'SOURCE_CAPACITY_IDLE_ACTIVATED','services_started':True,
             'services_healthy':len(health['services']),'existing_images_preserved':True,
             'unrelated_containers_preserved':7,'target_owner_attached':False,'actions_submitted':0,
@@ -385,7 +420,7 @@ def main(argv=None):
                 print(json.dumps(report, sort_keys=True))
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
         # Never emit subprocess captured output or credentials.
-        print('POC command failed: ' + type(exc).__name__, file=sys.stderr)
+        print('POC command failed: ' + (str(exc) if isinstance(exc,CapacityActivationError) else type(exc).__name__), file=sys.stderr)
         return 2
     return 0
 
