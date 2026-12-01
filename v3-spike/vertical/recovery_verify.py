@@ -262,8 +262,8 @@ def verify_component_archive(read_context, run_id):
 
 
 def verify_capacity_action(*,read_context,read_receipt,read_policy,original_run_id,
-                           comparison_run_id,receipt_id,receipt_sha256):
-    """Verify fresh local LAB action observations; no Temporal or Learn claim.
+                           comparison_run_id,receipt_id,receipt_sha256,read_workflow=None):
+    """Verify fresh local LAB observations; optional independent Temporal readback.
 
     All readers are trusted owner-side adapters. Evidence is reloaded from
     Core/Evidence, action and consumed admission from independent readbacks.
@@ -347,11 +347,33 @@ def verify_capacity_action(*,read_context,read_receipt,read_policy,original_run_
     if (load(original_run_id,("baseline","fault"))!=old or load(comparison_run_id,("after",))!=new
         or deepcopy(read_receipt(receipt_id))!=receipt or deepcopy(read_policy(receipt["admission_id"]))!=used):
         raise ValueError("verification inputs changed")
-    return {"classification":"SYNTHETIC_LAB_CAPACITY_ACTION_VERIFY","incident_type":kind,
+    history = None
+    if read_workflow is not None:
+        from worker.v3_autonomous_contract import CAPACITY_WORKFLOW,CAPACITY_ACTIVITY
+        if not callable(read_workflow):raise ValueError("invalid workflow reader")
+        actual,history=deepcopy(read_workflow(original_run_id,{k:receipt[k] for k in FIELDS}))
+        names=("workflow_started","activity_scheduled","activity_started","activity_completed","workflow_completed")
+        chain=history.get("activity_event_chain")
+        if (actual!=receipt or history.get("workflow_id")!=original_run_id
+                or history.get("workflow_type")!=CAPACITY_WORKFLOW or history.get("activity_type")!=CAPACITY_ACTIVITY
+                or type(history.get("attempt")) is not int or history["attempt"]!=1
+                or history.get("receipt_sha256")!=receipt_sha256 or history.get("worker_history_bound") is not True
+                or history.get("worker_identity_attested") is not False or type(chain) is not dict or set(chain)!=set(names)
+                or any(type(chain[k]) is not int or chain[k]<1 for k in names)
+                or [chain[k] for k in names]!=sorted(set(chain.values()))
+                or chain["workflow_started"]!=1 or chain["workflow_completed"]!=history.get("history_events")):
+            raise ValueError("unverified independent Temporal execution")
+        if deepcopy(read_workflow(original_run_id,{k:receipt[k] for k in FIELDS}))!=(actual,history):
+            raise ValueError("workflow history changed")
+    result={"classification":"SYNTHETIC_LAB_CAPACITY_ACTION_VERIFY","incident_type":kind,
             "original_run_id":original_run_id,"comparison_run_id":comparison_run_id,
             "receipt_id":receipt_id,"receipt_sha256":receipt_sha256,"policy_readback_sha256":canonical_digest(used),
             "status":"RECOVERED" if recovered else "NOT_RECOVERED",
             "original_evidence":[old[2][k] for k in sorted(old[2])],"comparison_evidence":[new[2][k] for k in sorted(new[2])],
             "measurements":phases,"fresh_post_action_observation":True,
-            "worker_action_verified":False,"learn_eligible":False,"causality_established":False,
+            "worker_action_verified":history is not None,"learn_eligible":history is not None and recovered,"causality_established":False,
             "production_authorized":False,"action_authorized":False,"operational_decision":"DENY"}
+    if history is not None:
+        result["worker_history_sha256"]=canonical_digest(history)
+        result["worker_identity_attested"]=False
+    return result

@@ -48,12 +48,47 @@ def policy_readback(ident,*,env):
     require(match(ident,r"LAB-[a-f0-9]{32}"))
     return read_json("policy",813,"GET","/internal/capacity/admissions/"+ident,token)
 
+def activity_event_chain(events):
+    """Validate completed activity event links, not a caller verdict.
+
+    Temporal history binds execution and payloads; its identity string is not
+    a cryptographic attestation of the host or causal proof.
+    """
+    types = (
+        EventType.EVENT_TYPE_WORKFLOW_EXECUTION_STARTED,
+        EventType.EVENT_TYPE_ACTIVITY_TASK_SCHEDULED,
+        EventType.EVENT_TYPE_ACTIVITY_TASK_STARTED,
+        EventType.EVENT_TYPE_ACTIVITY_TASK_COMPLETED,
+        EventType.EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED,
+    )
+    selected = [[e for e in events if e.event_type == kind] for kind in types]
+    require(all(len(group) == 1 for group in selected))
+    start, scheduled, started, completed, terminal = [group[0] for group in selected]
+    ids = [e.event_id for e in (start, scheduled, started, completed, terminal)]
+    require(all(type(i) is int and i > 0 for i in ids) and ids == sorted(set(ids)))
+    require(terminal.event_id == events[-1].event_id)
+    all_ids = [e.event_id for e in events]
+    require(all_ids == list(range(1, len(events) + 1)))
+    s = started.activity_task_started_event_attributes
+    c = completed.activity_task_completed_event_attributes
+    require(s.scheduled_event_id == c.scheduled_event_id == scheduled.event_id
+            and c.started_event_id == started.event_id and s.attempt == 1)
+    forbidden = {EventType.EVENT_TYPE_ACTIVITY_TASK_FAILED,
+                 EventType.EVENT_TYPE_ACTIVITY_TASK_TIMED_OUT,
+                 EventType.EVENT_TYPE_ACTIVITY_TASK_CANCELED,
+                 EventType.EVENT_TYPE_ACTIVITY_TASK_CANCEL_REQUESTED}
+    require(not any(e.event_type in forbidden for e in events))
+    return dict(zip(('workflow_started','activity_scheduled','activity_started',
+                     'activity_completed','workflow_completed'), ids))
+
+
 async def collect(rid,args):
     require(match(rid,r"RUN-[A-F0-9]{16}"));validate_admission(args)
     client=await asyncio.wait_for(Client.connect("temporal:7233"),timeout=5)
     handle=client.get_workflow_handle(rid)
     receipt=await asyncio.wait_for(handle.result(),timeout=50)
     history=await asyncio.wait_for(handle.fetch_history(),timeout=5)
+    chain=activity_event_chain(history.events)
     starts=[e.workflow_execution_started_event_attributes for e in history.events if e.event_type==EventType.EVENT_TYPE_WORKFLOW_EXECUTION_STARTED]
     scheduled=[e.activity_task_scheduled_event_attributes for e in history.events if e.event_type==EventType.EVENT_TYPE_ACTIVITY_TASK_SCHEDULED]
     started=[e.activity_task_started_event_attributes for e in history.events if e.event_type==EventType.EVENT_TYPE_ACTIVITY_TASK_STARTED]
@@ -67,7 +102,8 @@ async def collect(rid,args):
     require(await client.data_converter.decode(completed[0].result.payloads)==[receipt])
     require(await client.data_converter.decode(terminal[0].result.payloads)==[receipt])
     return receipt,{"workflow_id":rid,"workflow_type":CAPACITY_WORKFLOW,"activity_type":CAPACITY_ACTIVITY,
-        "attempt":1,"history_events":len(history.events),"receipt_sha256":digest(receipt)}
+        "attempt":1,"history_events":len(history.events),"receipt_sha256":digest(receipt),
+        "activity_event_chain":chain,"worker_history_bound":True,"worker_identity_attested":False}
 
 def run_action(target,a,read_run,root,*,load_verified,env):
     roles=deployment_roles(env)

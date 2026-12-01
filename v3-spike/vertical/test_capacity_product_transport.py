@@ -1,7 +1,7 @@
 """Offline boundary tests; actual product transport exercised by existing CI."""
 import asyncio,unittest
 from unittest.mock import patch
-from capacity_product_transport import ROLES,deployment_roles,policy_readback,run_action,collect
+from capacity_product_transport import ROLES,deployment_roles,policy_readback,run_action,collect,activity_event_chain
 
 def valid():
     return {"AIOPS_LAB_AUTONOMY_PROFILE":"CAPACITY_DISPOSABLE_LAB_V1",
@@ -9,6 +9,33 @@ def valid():
             **{k:str(i+1)*64 for i,k in enumerate(ROLES)}}
 
 class TransportTests(unittest.TestCase):
+    def test_activity_history_links(self):
+        from temporalio.api.enums.v1 import EventType
+        from types import SimpleNamespace as N
+        def fixture():
+            kinds=[EventType.EVENT_TYPE_WORKFLOW_EXECUTION_STARTED,
+                   EventType.EVENT_TYPE_ACTIVITY_TASK_SCHEDULED,
+                   EventType.EVENT_TYPE_ACTIVITY_TASK_STARTED,
+                   EventType.EVENT_TYPE_ACTIVITY_TASK_COMPLETED,
+                   EventType.EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED]
+            events=[N(event_id=i+1,event_type=k) for i,k in enumerate(kinds)]
+            events[2].activity_task_started_event_attributes=N(scheduled_event_id=2,attempt=1)
+            events[3].activity_task_completed_event_attributes=N(scheduled_event_id=2,started_event_id=3)
+            return events
+        self.assertEqual(activity_event_chain(fixture()),{"workflow_started":1,"activity_scheduled":2,
+            "activity_started":3,"activity_completed":4,"workflow_completed":5})
+        for mutate in (
+            lambda e:setattr(e[2].activity_task_started_event_attributes,"scheduled_event_id",1),
+            lambda e:setattr(e[2].activity_task_started_event_attributes,"attempt",2),
+            lambda e:setattr(e[3].activity_task_completed_event_attributes,"started_event_id",2),
+            lambda e:setattr(e[3].activity_task_completed_event_attributes,"scheduled_event_id",1),
+            lambda e:setattr(e[3],"event_id",3),
+            lambda e:e.pop(2),
+            lambda e:e.insert(3,N(event_id=4,event_type=EventType.EVENT_TYPE_ACTIVITY_TASK_FAILED)),
+        ):
+            events=fixture();mutate(events)
+            with self.assertRaises(ValueError):activity_event_chain(events)
+
     def test_explicit_distinct_role_snapshot(self):
         env=valid();env["OTHER"]="private"
         roles=deployment_roles(env)

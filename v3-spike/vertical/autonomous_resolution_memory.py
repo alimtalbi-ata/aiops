@@ -167,9 +167,11 @@ def remember_capacity(clock,case,*,read_receipt,read_policy,read_context,read_re
         or history["attempt"]!=1 or history["receipt_sha256"]!=ah):
         raise ValueError("unverified Temporal execution")
     verified=verify_capacity_action(read_context=read_context,read_receipt=read_receipt,read_policy=read_policy,
-        original_run_id=rid,comparison_run_id=cid,receipt_id=receipt["receipt_id"],receipt_sha256=ah)
+        original_run_id=rid,comparison_run_id=cid,receipt_id=receipt["receipt_id"],receipt_sha256=ah,read_workflow=read_workflow)
     if (verified!=case["verification"] or verified["status"]!="RECOVERED"
-        or verified["fresh_post_action_observation"] is not True or verified["policy_readback_sha256"]!=digest(policy)):
+        or verified["fresh_post_action_observation"] is not True or verified["policy_readback_sha256"]!=digest(policy)
+        or verified["worker_action_verified"] is not True or verified["learn_eligible"] is not True
+        or verified["worker_history_sha256"]!=digest(history) or verified["worker_identity_attested"] is not False):
         raise ValueError("unverified post-action measurement")
     fresh=a["fresh_observation"]
     if digest(fresh)!=p["fresh_observation_sha256"] or fresh!=case["fresh_observation"]:

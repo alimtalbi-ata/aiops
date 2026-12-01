@@ -96,9 +96,14 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
             saved=json.loads((root/(ident+".json")).read_text())
             if saved["receipt_id"]!=ident:raise ValueError("wrong local receipt")
             return saved
+        workflow_reader=None
+        if real_ai:
+            import asyncio
+            from capacity_product_transport import collect
+            workflow_reader=lambda rid,args:asyncio.run(collect(rid,args))
         return verify_capacity_action(read_context=load,read_receipt=read_receipt,read_policy=read_policy,
                     original_run_id=case["original_run_id"],comparison_run_id=case["comparison_run_id"],
-                    receipt_id=case["receipt_id"],receipt_sha256=case["receipt_sha256"])
+                    receipt_id=case["receipt_id"],receipt_sha256=case["receipt_sha256"],read_workflow=workflow_reader)
     if mode=="readback" and real_ai:
         from capacity_real_ai_readback import readback
         return readback(root,report_path,load,read_policy,verify,clock_root=clock_root,source_sha=source_sha)
@@ -255,7 +260,9 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
                   "receipt_id":result["receipt_id"],"receipt_sha256":sha}
             verdict=verify(case)
             assert verdict["status"]=="RECOVERED" and verdict["fresh_post_action_observation"] is True
-            assert verdict["worker_action_verified"] is False and verdict["learn_eligible"] is False
+            assert verdict["worker_action_verified"] is real_ai and verdict["learn_eligible"] is real_ai
+            assert verdict["causality_established"] is False
+            if real_ai:assert verdict["worker_history_sha256"]==digest(execution) and verdict["worker_identity_attested"] is False
             assert target.attempts==1
             entry={**case,"verification":verdict,**({"temporal":execution,"fresh_observation":refresh,"plan_sha256":digest(p)} if orchestrated else {}),**({"status":"RECOVERED","review":review_result,"plan":a,"worker_submissions":1,"action_attempts":target.attempts} if real_ai else {})}
             if real_ai:
