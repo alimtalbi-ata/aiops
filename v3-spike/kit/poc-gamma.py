@@ -39,9 +39,20 @@ from ai_runtime import read_config
 from collector_lab_config import activation, provision_new
 
 mode = sys.argv[1:]
-if mode not in ([], ['--provision-collector'], ['--guarded-collector']):
-    raise SystemExit('usage: poc-gamma.py [--provision-collector | --guarded-collector]')
-if mode:
+if mode not in ([], ['--provision-collector'], ['--guarded-collector'], ['--capacity-advisory']):
+    raise SystemExit('usage: poc-gamma.py [--provision-collector | --guarded-collector | --capacity-advisory]')
+capacity_mode=mode==['--capacity-advisory']
+capacity_marked=any((root/n).exists() or (root/n).is_symlink() for n in ('capacity.env','policy-capacity','capacity-activation.pending'))
+if capacity_marked and not capacity_mode:
+    raise SystemExit('Prepared capacity requires dedicated advisory launcher')
+if capacity_mode:
+    from pocctl import Lifecycle
+    from capacity_client_advisory import running_profile
+    try:capacity_ports,ai_providers,attestations=running_profile(Lifecycle(str(root),True))
+    except (ValueError,OSError,KeyError,TypeError,subprocess.SubprocessError):
+        raise SystemExit('Capacity advisory preflight failed') from None
+    gamma_port=0
+elif mode:
     from rootless_preflight import source_daemon_preflight
     source_daemon_preflight(root)
     if mode == ['--provision-collector']:
@@ -57,21 +68,21 @@ else:
            for name in ('collector-control', 'collector-authority', 'collector-witness')):
         raise SystemExit('Provisioned collector requires explicit guarded launcher')
     gamma_port = 0
-ai_providers=read_config(root)
+if not capacity_mode:ai_providers=read_config(root)
 chatops=None
 chatfile=root/'mattermost.env'
-if chatfile.exists() or chatfile.is_symlink():
+if not capacity_mode and (chatfile.exists() or chatfile.is_symlink()):
     if chatfile.is_symlink() or chatfile.stat().st_uid!=os.getuid() or chatfile.stat().st_mode & 0o077:
         raise SystemExit('Unsafe Mattermost config')
     chat=dict(line.split('=',1) for line in chatfile.read_text().splitlines())
     if not re.fullmatch(r'[A-Za-z0-9_-]{26,128}',chat['TOKEN']) or not re.fullmatch(r'[a-z0-9]{26}',chat['CHANNEL_ID']):
         raise SystemExit('Invalid Mattermost configuration')
     chatops=(chat['TOKEN'],chat['CHANNEL_ID'])
-with (activation(root) if mode else nullcontext(None)) as guard, server(port=gamma_port, collector_guard=guard, core_config=(port("core",810),token,"RUN-CI-CONTEXT"),
-            context_config=(port("twin",811),port("evidence",812),"NODE-CI-ROOT","INC-CI-CONTEXT"),
-            policy_port=port("policy",813),mattermost_config=chatops,enterprise_clock=EnterpriseClock(root),
-            enterprise_collector=runpy.run_path(str(here/'poc-multiasset-observed.py'))['collect'],
-            technical_collector=lambda:runpy.run_path(str(here/'poc-technical-observed.py'))['collect'](root),
+with (activation(root) if mode==['--guarded-collector'] else nullcontext(None)) as guard, server(port=gamma_port, collector_guard=guard, core_config=(capacity_ports['core'] if capacity_mode else port("core",810),token,"RUN-CI-CONTEXT"),
+            context_config=(capacity_ports['twin'] if capacity_mode else port("twin",811),capacity_ports['evidence'] if capacity_mode else port("evidence",812),"NODE-CI-ROOT","INC-CI-CONTEXT"),
+            policy_port=capacity_ports['policy'] if capacity_mode else port("policy",813),mattermost_config=chatops,enterprise_clock=EnterpriseClock(root),
+            enterprise_collector=None if capacity_mode else runpy.run_path(str(here/'poc-multiasset-observed.py'))['collect'],
+            technical_collector=None if capacity_mode else lambda:runpy.run_path(str(here/'poc-technical-observed.py'))['collect'](root),
             ai_providers=ai_providers) as http:
     if guard is not None:
         # Join request threads before releasing the lifetime maintenance lock.

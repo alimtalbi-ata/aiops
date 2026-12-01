@@ -184,13 +184,17 @@ def validate_advice(raw: Mapping[str, Any], observation: Observation) -> Advice:
              and refs == sorted(e.ref_id for e in observation.evidence),
              "evidence linkage mismatch")
     state = raw["state"]
-    _require(state in ("UNKNOWN", "DISPUTED", "CANDIDATE_ONLY"), "invalid advice state")
-    if state == "CANDIDATE_ONLY":
+    _require(state in ("UNKNOWN", "DISPUTED", "DIAGNOSIS_ONLY", "CANDIDATE_ONLY"), "invalid advice state")
+    if state in ("DIAGNOSIS_ONLY", "CANDIDATE_ONLY"):
+        _require(observation.incident_type != UNKNOWN_INCIDENT, "unknown incident must abstain")
         _require(type(raw["hypothesis"]) is str and
                  1 <= len(raw["hypothesis"]) <= 256, "missing hypothesis")
-        _require(raw["resolution_candidate"] in
-                 KNOWN_LAB_CANDIDATES.get(observation.incident_type, frozenset()),
-                 "candidate not declared for this incident type")
+        if state == "DIAGNOSIS_ONLY":
+            _require(raw["resolution_candidate"] is None, "diagnosis cannot propose an action")
+        else:
+            _require(type(raw["resolution_candidate"]) is str and raw["resolution_candidate"] in
+                     KNOWN_LAB_CANDIDATES.get(observation.incident_type, frozenset()),
+                     "candidate not declared for this incident type")
     else:
         _require(raw["hypothesis"] is None and raw["resolution_candidate"] is None,
                  "abstention may not recommend an action")

@@ -156,6 +156,104 @@ class LifecycleTests(unittest.TestCase):
         with self.assertRaises(ValueError):self.ctl.capacity_check()
         self.assertEqual(self.calls,[])
 
+    def test_capacity_prepare_stopped_project_and_no_start(self):
+        from test_capacity_profile_contract import graph
+        from capacity_profile_contract import ROLES
+        from pocctl import ORCHESTRATION
+        self.seed();self.ctl.orchestration=True
+        ids={format(i+1,'064x'):name for i,name in enumerate(BASE+ORCHESTRATION)}
+        def fake(args,**kw):
+            self.calls.append((args,dict(kw['env'])))
+            if 'ps' in args:return subprocess.CompletedProcess(args,0,stdout='\n'.join(ids))
+            if 'inspect' in args:
+                return subprocess.CompletedProcess(args,0,stdout=json.dumps(['exited',self.ctl.project,ids[args[-1]]]))
+            self.assertIn('config',args)
+            g=graph(str(self.root))
+            p,w=g['services']['policy']['environment'],g['services']['worker']['environment']
+            for role in ROLES:
+                key='V3_CAPACITY_'+role+'_TOKEN'
+                (w if role=='ACTIVITY' else p)[key]=kw['env'][key]
+                if role=='READBACK':w[key]=kw['env'][key]
+            return subprocess.CompletedProcess(args,0,stdout=json.dumps(g))
+        self.ctl.run=fake
+        report=self.ctl.capacity_prepare()
+        self.assertEqual(report['roles_prepared'],5)
+        self.assertFalse(report['services_started'])
+        marker=self.root/'capacity.env'
+        values=dict(x.split('=',1) for x in marker.read_text().splitlines())
+        self.assertEqual(len(set(values.values())),5)
+        self.assertEqual(marker.stat().st_mode & 0o777,0o600)
+        self.assertEqual((self.root/'policy-capacity').stat().st_mode & 0o777,0o700)
+        for token in values.values():self.assertNotIn(token,json.dumps(report))
+        status=self.ctl.capacity_status()
+        self.assertTrue(status['credentials_reused'])
+        self.assertEqual(status['stopped_services'],9)
+        self.assertEqual(dict(x.split('=',1) for x in marker.read_text().splitlines()),values)
+        for k,v in values.items():self.assertEqual(self.calls[-1][1][k],v)
+        calls=len(self.calls)
+        with self.assertRaises(ValueError):self.ctl.capacity_prepare()
+        with self.assertRaises(ValueError):self.ctl.start()
+        with self.assertRaises(ValueError):self.ctl.gamma(provision=True)
+        self.assertEqual(len(self.calls),calls)
+        marker.write_text('broken')
+        with self.assertRaises(ValueError):self.ctl.capacity_status()
+        self.assertEqual(len(self.calls),calls)
+
+    def test_capacity_prepare_refuses_running_project(self):
+        from pocctl import ORCHESTRATION
+        self.seed();self.ctl.orchestration=True
+        ids=[format(i+1,'064x') for i in range(len(BASE+ORCHESTRATION))]
+        def fake(args,**kw):
+            if 'ps' in args:return subprocess.CompletedProcess(args,0,stdout='\n'.join(ids))
+            return subprocess.CompletedProcess(args,0,stdout=json.dumps(['running',self.ctl.project,'core']))
+        self.ctl.run=fake
+        with self.assertRaises(ValueError):self.ctl.capacity_prepare()
+        self.assertFalse((self.root/'capacity.env').exists())
+        self.assertFalse((self.root/'policy-capacity').exists())
+
+    def test_capacity_up_preserves_existing_services_and_classifies_failure(self):
+        from pocctl import CapacityActivationError
+        calls=[]
+        def run(args,**kw):
+            calls.append(args)
+            return subprocess.CompletedProcess(args,0,stdout='',stderr='')
+        self.ctl.run=run
+        self.ctl._capacity_up(['docker','compose'],{},'DATABASES',('postgres','temporal-postgres'))
+        self.assertIn('--no-recreate',calls[-1])
+        self.assertNotIn('--force-recreate',calls[-1])
+        self.ctl._capacity_up(['docker','compose'],{},'POLICY_WORKER',('policy','worker'),recreate=True)
+        self.assertEqual(calls[-1][-2:],['policy','worker'])
+        self.assertIn('--force-recreate',calls[-1])
+        self.assertIn('--no-deps',calls[-1])
+        self.assertIn('--no-build',calls[-1])
+        def fail(args,**kw):
+            raise subprocess.CalledProcessError(1,args,stderr='port is already allocated private-secret')
+        self.ctl.run=fail
+        with self.assertRaisesRegex(CapacityActivationError,'^CAPACITY_CONSOLE_PORT_COLLISION$'):
+            self.ctl._capacity_up(['docker','compose'],{},'CONSOLE',('temporal-ui',))
+
+    def test_capacity_resume_requires_verified_activation(self):
+        self.seed();self.ctl.orchestration=True
+        with self.assertRaises(OSError):self.ctl.capacity_resume()
+        self.assertEqual(self.calls,[])
+        with patch('pocctl.Lifecycle',autospec=True) as lifecycle, redirect_stdout(io.StringIO()) as out:
+            lifecycle.return_value.capacity_resume.return_value={'result':'PASS','actions_submitted':0}
+            self.assertEqual(main(['capacity-resume','--orchestration','--root',str(self.root)]),0)
+            lifecycle.return_value.capacity_resume.assert_called_once_with()
+            self.assertEqual(json.loads(out.getvalue())['actions_submitted'],0)
+
+    def test_capacity_start_cli_dispatch_and_replay_guard(self):
+        with patch('pocctl.Lifecycle',autospec=True) as lifecycle, redirect_stdout(io.StringIO()) as out:
+            lifecycle.return_value.capacity_start.return_value={'result':'PASS','actions_submitted':0}
+            self.assertEqual(main(['capacity-start','--orchestration','--root',str(self.root)]),0)
+            lifecycle.return_value.capacity_start.assert_called_once_with()
+            self.assertEqual(json.loads(out.getvalue())['actions_submitted'],0)
+        self.seed();self.ctl.orchestration=True
+        (self.root/'capacity-activation.pending').touch()
+        with self.assertRaises(ValueError):self.ctl.capacity_start()
+        with self.assertRaises(ValueError):self.ctl.capacity_status()
+        self.assertEqual(self.calls,[])
+
     def test_capacity_cli_success_dispatches_to_capacity_check(self):
         receipt = {'result': 'PASS', 'runtime_qualified': False,
                    'services_started': False, 'actions_submitted': 0}
