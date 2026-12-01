@@ -138,6 +138,10 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
         # Action receipts stay in the separately mounted owner directory.
         ai=prepare_runtime(clock_root)
         assert not (root/"enterprise-e2").exists()
+    dispatch=None
+    if real_ai and batch_action is not None:
+        from autonomous_dispatch import CapacityDispatch
+        dispatch=CapacityDispatch(ai["runtime"].ledger.clock)
     scenarios=[(kind,False,False) for kind in CAPACITY_SCOPES]
     if real_ai:
         scenarios.extend((kind,True,False) for kind in CAPACITY_SCOPES)
@@ -176,6 +180,7 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
             entry["detection"]=detection
             entry["detection_witness"]=witness
             entry["learn"]=remember_recovery(ai,entry,root,load,read_policy)
+            if dispatch is not None:entry["dispatch_journal"]=dispatch.recovered(entry)
         cases.append(entry)
     pending=[];real_pending=[]
     def execute_real_batch():
@@ -196,6 +201,7 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
             ready.append((kind,target,rid,a,p,refresh,ev,loader,review_result,detection,witness))
         items=[(t,a,lambda rid=rid:load(rid)[0]["run"],loader)
                for _,t,rid,a,_,_,_,loader,_,_,_ in ready]
+        dispatch.submitting([a for _,a,_,_ in items])
         outcomes=batch_action(items,root)
         assert len(outcomes)==len(ready)
         for (kind,target,rid,a,p,refresh,ev,_,review_result,detection,witness),(result,execution) in zip(ready,outcomes):
@@ -258,8 +264,10 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
                              "evidence":sorted(index_references(observed["stored_evidence"]).values(),key=lambda x:x["evidence_id"])}
                     verify_capacity_detection_witness(detection,witness,load,rid,CAPACITY_SCOPES[kind][1])
                     original=observation_record(kind,target,rid,iid,fault)
+                    if dispatch is not None and not (negative or recurrence):dispatch.claim(load,rid,detection,witness)
                     history,review_result=review_live(ai,kind,target,rid,fault,cp,token,ep,tp,load,prior_support=prior_support)
                     review=review_result["review_id"]
+                    if dispatch is not None and not (negative or recurrence):dispatch.reviewed(rid,review_result,ai["runtime"].ledger)
                     if recurrence or negative:
                         prior_case=next(c for c in cases if c["incident_type"]==kind)
                         learned=review_result["learned_context"]

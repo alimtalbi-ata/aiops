@@ -33,6 +33,9 @@ def readback(root,path,read_context,read_policy,verify,*,clock_root,source_sha):
                 for t in ("ai_invocation_reviews","ai_decision_handoffs","measured_resolution_memory")}
     before=counts()
     ledger=InvocationLedger(str(clock_root))
+    from autonomous_dispatch import CapacityDispatch
+    dispatch=CapacityDispatch(ledger.clock)
+    journal_rows=[]
     from capacity_real_ai import ledger_snapshot
     snapshot=ledger_snapshot(ledger)
     prior=report["prior_reviews"]
@@ -123,6 +126,14 @@ def readback(root,path,read_context,read_policy,verify,*,clock_root,source_sha):
         _,ctx=read_context(refresh["run_id"])
         assert ctx["evidence"]==[{"evidence_id":refresh["evidence_id"],"payload_hash":refresh["payload_hash"]}]
         assert catalog_for_run(ledger.clock,refresh["run_id"])["cases"]==[]
+        if "dispatch_journal" in case:
+            record=dispatch.read(rid)
+            assert record==case["dispatch_journal"] and record["state"]=="RECOVERED"
+            assert record["detection_sha256"]==detection_sha256 and record["witness_sha256"]==witness_sha256
+            assert record["review_sha256"]==saved["receipt_sha256"] and record["decision_sha256"]==decision["decision_sha256"]
+            assert record["receipt_sha256"]==digest(receipt) and record["history_sha256"]==digest(history)
+            assert record["verification_sha256"]==digest(verdict) and record["learn_sha256"]==digest(learned)
+            journal_rows.append({"run_id":rid,"journal_sha256":digest(record)})
         results.append({"incident_type":case["incident_type"],"run_id":rid,"review_id":ident,
             "status":"RECOVERED","review_sha256":saved["receipt_sha256"],"receipt_sha256":digest(receipt),"detection_sha256":detection_sha256,"detection_witness_sha256":witness_sha256,
             "policy_sha256":digest(policy),"history_sha256":digest(history),"verification_sha256":digest(verdict),
@@ -133,9 +144,13 @@ def readback(root,path,read_context,read_policy,verify,*,clock_root,source_sha):
         overlap=measure_batch_overlap(report["cases"],root)
         assert digest(overlap)==digest(report["temporal_overlap"])
         assert report["temporal_history_overlap_attested"] is (overlap["workflow"]["all_overlap_ns"]>0)
+    if journal_rows:
+        assert len(journal_rows)==report["recovered"]==3
+        assert all(digest(dispatch.read(row["run_id"]))==row["journal_sha256"] for row in journal_rows)
     assert before==counts() and snapshot==ledger_snapshot(ledger)
     assert sum(x["learned"] for x in results)==report["recovered"]
     return {"classification":"V3_CAPACITY_POST_RESTART_READBACK","source_sha":report["source_sha"],
         "result":"PASS","cases":results,"recovered":report["recovered"],"learned":report["learned"],
         "negative_escalated":report["negative_escalated"],"reuse_contexts":report["reuse_contexts"],"reuse_model_reviews":report["reuse_model_reviews"],"canonical_ledger":True,"prior_reviews_preserved":len(prior),"ledger_counts":before,"inference_performed":False,"workflow_submissions":0,"production_authorized":False,
-        **({"temporal_overlap":overlap} if overlap is not None else {})}
+        **({"temporal_overlap":overlap} if overlap is not None else {}),
+        **({"dispatch_journals":journal_rows} if journal_rows else {})}

@@ -190,3 +190,133 @@ def progress_for_run(clock,run_id):
             and digest(case)==entry["case_sha256"])
         result["learn"]=entry
     return result
+
+
+class CapacityDispatch:
+    """Durable positive LAB episode journal; not admission or execution authority.
+
+    Once SUBMITTING is committed, no transition permits another submission.
+    A process interruption stays ambiguous until independent reconciliation.
+    No polling arbitrary Core runs, no automatic retry or rearming.
+    """
+    def __init__(self,clock):
+        self.clock=clock
+
+    @staticmethod
+    def _read(db,rid):
+        row=db.execute("SELECT target_id,witness_run_id,payload,payload_hash FROM capacity_dispatch WHERE run_id=?",(rid,)).fetchone()
+        if row is None:raise KeyError("unknown capacity dispatch")
+        record=json.loads(row[2])
+        require(digest(record)==row[3] and record["run_id"]==rid
+                and record["target_id"]==row[0] and record["witness_run_id"]==row[1]
+                and record["state"] in ("REVIEWING","REVIEWED","SUBMITTING","RECOVERED")
+                and record["production_authorized"] is False and record["action_authorized"] is False
+                and record["operational_decision"]=="DENY")
+        return record
+
+    @staticmethod
+    def _save(db,record):
+        db.execute("UPDATE capacity_dispatch SET payload=?,payload_hash=? WHERE run_id=?",
+            (json.dumps(record,sort_keys=True),digest(record),record["run_id"]))
+
+    def read(self,rid):
+        with closing(self.clock.connect()) as db:return self._read(db,rid)
+
+    def claim(self,read_context,rid,detection,witness):
+        from periodic_incident_detector import validate_capacity_detection,verify_capacity_detection_witness
+        kind=detection["incident_type"]
+        _,resource,_=CAPACITY_HISTORY_SCOPES[kind]
+        require(re.fullmatch(r"RUN-[A-F0-9]{16}",rid))
+        core,ctx=read_context(rid);run=core["run"]
+        require(run["run_id"]==rid and run["mode"]=="DEMO" and run["status"]=="CREATED"
+                and core["production_authorized"] is False and ctx["production_authorized"] is False
+                and ctx["run_id"]==rid and ctx["root"]==resource and ctx["policy"]=="DENY")
+        refs=index_references(ctx["evidence"]);rows=ctx["verified_signals"]
+        require(len(refs)==len(rows)==2 and index_references(rows)==refs)
+        phases={}
+        for row in rows:
+            sig=row["signal"]
+            require(sig["source"]=="event:lab-capacity-live-probe" and sig["enterprise"]["asset_id"]==resource)
+            value=json.loads(sig["enterprise"]["message"])
+            require(value["p"] not in phases)
+            phases[value["p"]]=value
+        require(set(phases)=={"baseline","fault"})
+        validate_capacity_detection(detection,phases["baseline"],phases["fault"])
+        verify_capacity_detection_witness(detection,witness,read_context,rid,resource)
+        require(not set(refs)&set(index_references(witness["evidence"])))
+        record={"classification":"SYNTHETIC_LAB_CAPACITY_DISPATCH","run_id":rid,
+                "incident_id":run["incident_id"],"incident_type":kind,"target_id":detection["target_id"],
+                "resource":resource,"witness_run_id":witness["run_id"],"detection_sha256":digest(detection),
+                "witness_sha256":digest(witness),"context_sha256":digest([run["incident_id"],rid,sorted(refs.values(),key=lambda x:x["evidence_id"])]),
+                "state":"REVIEWING","review_id":None,"review_sha256":None,"decision_sha256":None,
+                "plan_sha256":None,"receipt_sha256":None,"history_sha256":None,"verification_sha256":None,"learn_sha256":None,
+                "production_authorized":False,"action_authorized":False,"operational_decision":"DENY"}
+        with closing(self.clock.connect()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("CREATE TABLE IF NOT EXISTS capacity_dispatch (run_id TEXT PRIMARY KEY, target_id TEXT UNIQUE NOT NULL, witness_run_id TEXT UNIQUE NOT NULL, payload TEXT NOT NULL, payload_hash TEXT NOT NULL)")
+            require(db.execute("SELECT COUNT(*) FROM capacity_dispatch").fetchone()[0]<10000)
+            db.execute("INSERT INTO capacity_dispatch VALUES(?,?,?,?,?)",(rid,record["target_id"],record["witness_run_id"],json.dumps(record,sort_keys=True),digest(record)))
+        return record
+
+    def reviewed(self,rid,review,ledger):
+        ident=review["review_id"]
+        saved=ledger.read(ident);decision=ledger.read_decision(ident)
+        require(saved==review["receipt"] and decision==review["handoff"]
+                and rid in review["run_ids"] and decision["decision"]["production_authorized"] is False
+                and decision["decision"]["action_authorized"] is False)
+        with closing(self.clock.connect()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            record=self._read(db,rid)
+            require(record["state"]=="REVIEWING")
+            record.update(state="REVIEWED",review_id=ident,review_sha256=saved["receipt_sha256"],decision_sha256=decision["decision_sha256"])
+            self._save(db,record)
+        return record
+
+    def submitting(self,proposals):
+        """One atomic journal barrier for the complete positive batch."""
+        require(type(proposals) is list and 2<=len(proposals)<=8)
+        ids=[a["plan"]["run_id"] for a in proposals]
+        require(len(set(ids))==len(ids))
+        with closing(self.clock.connect()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            records=[]
+            for a in proposals:
+                p=a["plan"];record=self._read(db,p["run_id"])
+                action,resource,_=CAPACITY_HISTORY_SCOPES[record["incident_type"]]
+                require(record["state"]=="REVIEWED" and p["state"]=="PROPOSED"
+                        and p["classification"]=="SYNTHETIC_LAB_CAPACITY_RESOLUTION_PROPOSAL"
+                        and a["review_id"]==p["review_id"]==record["review_id"]
+                        and p["incident_id"]==record["incident_id"] and p["incident_type"]==record["incident_type"]
+                        and p["target_context_sha256"]==record["context_sha256"]
+                        and p["lab_action"]=={"action":action,"resource":resource,"target_id":record["target_id"]}
+                        and type(p["max_attempts"]) is int and p["max_attempts"]==1
+                        and a["plan_sha256"]==digest(p) and a["production_authorized"] is False
+                        and a["action_authorized"] is False and a["operational_decision"]=="DENY")
+                record.update(state="SUBMITTING",plan_sha256=a["plan_sha256"])
+                records.append(record)
+            for record in records:self._save(db,record)
+        return records
+
+    def recovered(self,case):
+        """Record only a recovery already verified by product Verify and Learn."""
+        rid=case["original_run_id"];v=case["verification"];h=case["temporal"];learn=case["learn"]
+        with closing(self.clock.connect()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            record=self._read(db,rid)
+            require(record["state"]=="SUBMITTING" and record["plan_sha256"]==case["plan_sha256"]
+                    and case["incident_type"]==record["incident_type"] and case["review"]["review_id"]==record["review_id"]
+                    and case["status"]==v["status"]=="RECOVERED" and v["original_run_id"]==h["workflow_id"]==rid
+                    and v["comparison_run_id"]==case["comparison_run_id"]!=rid
+                    and v["receipt_sha256"]==h["receipt_sha256"]==case["receipt_sha256"]
+                    and v["worker_action_verified"] is True and v["learn_eligible"] is True
+                    and v["worker_history_sha256"]==digest(h) and v["production_authorized"] is False
+                    and v["causality_established"] is False and h["attempt"]==1
+                    and digest(learn["record"])==learn["case_sha256"]
+                    and learn["record"]["source_run_id"]==rid
+                    and learn["record"]["plan_sha256"]==record["plan_sha256"]
+                    and learn["record"]["verification_sha256"]==digest(v)
+                    and learn["record"]["temporal_history_sha256"]==digest(h))
+            record.update(state="RECOVERED",receipt_sha256=case["receipt_sha256"],history_sha256=digest(h),
+                verification_sha256=digest(v),learn_sha256=learn["case_sha256"])
+            self._save(db,record)
+        return record

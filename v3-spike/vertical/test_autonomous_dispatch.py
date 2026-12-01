@@ -127,4 +127,46 @@ class DispatchTest(unittest.TestCase):
                     self.assertEqual(json.load(response)["state"],"NO_LOCAL_REFERENCE")
             finally:
                 http.shutdown();thread.join(5)
+
+class CapacityDispatchTests(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup)
+        self.db=Path(tmp.name)/"db"
+        from autonomous_dispatch import CapacityDispatch,CAPACITY_HISTORY_SCOPES
+        self.d=CapacityDispatch(self)
+        self.rows=[]
+        self.proposals=[]
+        with self.connect() as db:
+            db.execute("CREATE TABLE capacity_dispatch (run_id TEXT PRIMARY KEY, target_id TEXT UNIQUE NOT NULL, witness_run_id TEXT UNIQUE NOT NULL, payload TEXT NOT NULL, payload_hash TEXT NOT NULL)")
+            import json
+            for i,(kind,(action,resource,_)) in enumerate(CAPACITY_HISTORY_SCOPES.items(),1):
+                rid="RUN-"+str(i)*16;target=str(i)*32;review="AI-"+str(i)*32
+                record={"run_id":rid,"target_id":target,"witness_run_id":"RUN-"+str(i+3)*16,
+                    "incident_id":"INC-"+str(i),"incident_type":kind,"context_sha256":"a"*64,
+                    "state":"REVIEWED","review_id":review,"production_authorized":False,"action_authorized":False,"operational_decision":"DENY"}
+                db.execute("INSERT INTO capacity_dispatch VALUES(?,?,?,?,?)",(rid,target,record["witness_run_id"],json.dumps(record),digest(record)))
+                p={"classification":"SYNTHETIC_LAB_CAPACITY_RESOLUTION_PROPOSAL","run_id":rid,"incident_id":record["incident_id"],
+                    "incident_type":kind,"review_id":review,"target_context_sha256":record["context_sha256"],"state":"PROPOSED","max_attempts":1,
+                    "lab_action":{"action":action,"resource":resource,"target_id":target}}
+                self.rows.append(record)
+                self.proposals.append({"review_id":review,"plan":p,"plan_sha256":digest(p),
+                    "production_authorized":False,"action_authorized":False,"operational_decision":"DENY"})
+    def connect(self):return sqlite3.connect(self.db)
+    def test_batch_is_atomic_and_restart_does_not_retry(self):
+        from autonomous_dispatch import CapacityDispatch
+        bad=deepcopy(self.proposals);bad[-1]["plan"]["lab_action"]["target_id"]="f"*32
+        bad[-1]["plan_sha256"]=digest(bad[-1]["plan"])
+        with self.assertRaises(ValueError):self.d.submitting(bad)
+        self.assertEqual([self.d.read(r["run_id"]) for r in self.rows],self.rows)
+        with self.assertRaises(ValueError):self.d.submitting([self.proposals[0]]*2)
+        result=self.d.submitting(self.proposals)
+        self.assertTrue(all(r["state"]=="SUBMITTING" for r in result))
+        reopened=CapacityDispatch(self)
+        self.assertEqual([reopened.read(r["run_id"]) for r in self.rows],result)
+        with self.assertRaises(ValueError):reopened.submitting(self.proposals)
+    def test_corruption_blocks_entire_batch(self):
+        with self.connect() as db:db.execute("UPDATE capacity_dispatch SET payload_hash=? WHERE run_id=?",("0"*64,self.rows[-1]["run_id"]))
+        with self.assertRaises(ValueError):self.d.submitting(self.proposals)
+        self.assertEqual(self.d.read(self.rows[0]["run_id"]),self.rows[0])
+
 if __name__=="__main__":unittest.main()
