@@ -15,7 +15,8 @@ SERVICES=("postgres","core","twin","evidence","policy","temporal-postgres","temp
 VOLUMES=("postgres-data","temporal-data","gamma-audit")
 FILES={"compose.yml","image-bom.json","install-ci.py","README.md","poc-temporal-boundary-smoke.py",
        "poc-gamma-container-smoke.py","poc-image-bom.py","sql/001_schema.sql","sql/004_operational_model.sql",
-       "sql/008_event_idempotency.sql","sql/poc-execution-receipts.sql","sql/poc-seed.sql"}
+       "sql/008_event_idempotency.sql","sql/poc-execution-receipts.sql","sql/poc-seed.sql",
+       "sql/poc-seed-expanded.sql","sql/poc-seed-datacenter.sql"}
 def require(ok,msg):
     if not ok: raise ValueError(msg)
 def sha(path): return hashlib.sha256(path.read_bytes()).hexdigest()

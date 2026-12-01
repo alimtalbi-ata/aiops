@@ -2,6 +2,8 @@
 Disposable GitHub rootless runner; not a product install or production action.
 """
 import json
+import hashlib
+import urllib.request
 import os
 from pathlib import Path
 import re
@@ -270,6 +272,54 @@ def main():
                 from e17_pg_restore import prove
                 prove(docker, run, ROOT, bom, PROJECT, business_campaign=campaign)
                 print("E17 same-run Policy Gate/Audit PostgreSQL restore PASS; HITL restore NOT_RUN")
+        if os.getenv("V3_DATACENTER_OCI_CHECK")=="1":
+            # Extend only the disposable world after existing E17/restore gates.
+            # Do not publish modeled incidents or claim a measured recovery.
+            manifest=json.loads((bundle/"manifest.json").read_text())
+            require(manifest["source_sha"]==os.environ["GITHUB_SHA"],"foreign bundle source")
+            seeds=("poc-seed-expanded.sql","poc-seed-datacenter.sql")
+            hashes={}
+            for name in seeds:
+                raw=(bundle/"sql"/name).read_bytes()
+                h=hashlib.sha256(raw).hexdigest()
+                require(h==manifest["files"]["sql/"+name],"invalid seed hash")
+                hashes[name]=h
+            def snapshot():
+                tables=("incidents","runs","evidence","execution_receipts")
+                return {t:run("exec","-T","postgres","psql","-v","ON_ERROR_STOP=1","-U","aiops","-d","aiops","-Atc","select count(*) from aiops."+t).decode().strip() for t in tables}
+            before_counts=snapshot()
+            def seed():
+                for name in seeds:
+                    run("exec","-T","postgres","psql","-v","ON_ERROR_STOP=1","-U","aiops","-d","aiops",data=(bundle/"sql"/name).read_bytes())
+            def catalogue():
+                opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                with opener.open("http://127.0.0.1:18080/api/v1/enterprise-datacenter-catalog",timeout=15) as response:
+                    require(response.status==200,"Datacenter catalogue unavailable")
+                    raw=response.read(65537)
+                    require(len(raw)<=65536,"oversize Datacenter catalogue")
+                d=json.loads(raw)
+                require(d["version"]=="ENTERPRISE_DATACENTER_V3" and d["inventory_authority"] is False
+                        and len(d["items"])==8 and len({x["scenario_id"] for x in d["items"]})==8
+                        and all(x["measurement_performed"] is False and x["action_authorized"] is False
+                                and x["production_authorized"] is False and x["operational_decision"]=="DENY"
+                                and x["worker_submission"] is None for x in d["items"]),"invalid modeled catalogue")
+                return d
+            seed()
+            first=catalogue()
+            seed()
+            require(catalogue()==first,"non-idempotent CMDB seed")
+            run("restart","postgres","twin","gamma")
+            run("up","-d","--no-build","--no-recreate","--wait","--wait-timeout","300",*SERVICES)
+            require(catalogue()==first and snapshot()==before_counts,"Datacenter readback changed")
+            graph=run("exec","-T","postgres","psql","-v","ON_ERROR_STOP=1","-U","aiops","-d","aiops","-Atc",
+                      "select (select count(*) from aiops.twin_nodes),(select count(*) from aiops.twin_edges)").decode().strip()
+            require(graph=="52|90","unexpected modeled topology")
+            receipt={"classification":"V3_OCI_DATACENTER_CATALOGUE_READBACK","source_sha":os.environ["GITHUB_SHA"],
+                     "result":"PASS","seed_sha256":hashes,"nodes":52,"edges":90,"modeled_scenarios":8,
+                     "catalogue":first,"readback_equal":True,"idempotent_seed":True,"business_counts_unchanged":True,
+                     "incident_publication":"NOT_RUN","real_ai":"NOT_RUN","production_authorized":False}
+            with (ROOT/"datacenter-oci-catalogue.json").open("x") as out:
+                json.dump(receipt,out,sort_keys=True)
     finally:
         try:
             run("--profile","e17","down","--volumes","--remove-orphans",timeout=180)

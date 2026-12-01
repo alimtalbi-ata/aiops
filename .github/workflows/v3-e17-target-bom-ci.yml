@@ -7,6 +7,7 @@ on:
       - v3-spike/po-learn-recurrence-20261201
       - v3-spike/po-oci-capacity-transport-20261201
       - v3-spike/po-multiowner-20261201
+      - v3-spike/po-oci-datacenter-payload-20261202
     paths:
       - 'app/**'
       - 'db/migrations/**'
@@ -700,6 +701,7 @@ jobs:
           PLAYWRIGHT_BROWSERS_PATH="$V3_ROOT/chromium" "$V3_ROOT/browser-venv/bin/python" -m playwright install --with-deps chromium
       - name: Run E17 from support only without checkout or rebuild
         env:
+          V3_DATACENTER_OCI_CHECK: '1'
           V3_PG_RESTORE_CHECK: '1'
           V3_TEMPORAL_RESTORE_CHECK: '1'
           V3_GUARDED_CAMPAIGN: '1'
@@ -707,6 +709,7 @@ jobs:
           set -euo pipefail
           cd "$V3_ROOT/runtime-support"
           python3 v3-spike/kit/release-lab/e17-runtime-ci.py
+          test -s "$V3_ROOT/datacenter-oci-catalogue.json"
           python3 -I -B v3-spike/kit/release-lab/runtime_payload.py verify "$V3_ROOT/runtime-support" "$EXPECTED_SUPPORT_MANIFEST" "$GITHUB_SHA" > "$V3_ROOT/cold-support-after.json"
           cmp "$V3_ROOT/cold-support-verify.json" "$V3_ROOT/cold-support-after.json"
           workspace_entry=$(find "$GITHUB_WORKSPACE" -mindepth 1 -maxdepth 1 -print -quit)
@@ -858,6 +861,7 @@ jobs:
             /tmp/aiops-v3-rootless-ci/e17-business-pg-restore.json
             /tmp/aiops-v3-rootless-ci/e17-hitl-sqlite-restore.json
             /tmp/aiops-v3-rootless-ci/cold-no-checkout.json
+            /tmp/aiops-v3-rootless-ci/datacenter-oci-catalogue.json
             /tmp/aiops-v3-rootless-ci/lab-release-status.json
             /tmp/aiops-v3-rootless-ci/runtime-support/runtime-manifest.json
             /tmp/aiops-v3-rootless-ci/cold-envelope-unpack.json

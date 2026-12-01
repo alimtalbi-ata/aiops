@@ -12,7 +12,7 @@ KIT = 'v3-spike/kit/'
 LAB = KIT + 'release-lab/'
 FILES = frozenset([
     *('db/migrations/' + n for n in ('001_schema.sql', '004_operational_model.sql', '008_event_idempotency.sql')),
-    *(KIT + n for n in ('poc-execution-receipts.sql', 'poc-seed.sql',
+    *(KIT + n for n in ('poc-execution-receipts.sql', 'poc-seed.sql', 'poc-seed-expanded.sql', 'poc-seed-datacenter.sql',
                         'poc-temporal-boundary-smoke.py', 'poc-gamma-container-smoke.py',
                         'poc-image-bom.py', 'poc-e17-gamma-readback.py',
                         'poc-temporal-e17-worker-readback.py', 'poc-e17-core-change.py',
