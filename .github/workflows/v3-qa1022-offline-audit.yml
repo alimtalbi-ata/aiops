@@ -1,0 +1,102 @@
+name: V3 exact 1022 offline QA evidence
+on:
+  push:
+    branches: [v3-spike/po-1022-audit-ci-20261202]
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+jobs:
+  audit:
+    if: github.repository == 'alimtalbi-ata/aiops'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      TARGET_HEAD: 4245f8ac980f3cbea2ad6f99b819c8c3017a0173
+      TARGET_BASE: e2d5100df38c6661a172c9b132a794373ab7bd8c
+      TARGET_MERGE: e051bf6a3a59e0af0100a74ffc5cba7c9f827036
+      TARGET_TREE: 850edc5a545a481b53bfe73723ede2eca611a947
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Confirm exact audit source and frozen candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git hash-object v3-spike/qa/audit_1022_bundle.py)" = 5fe90e0267a255d22d9fb596311e62cf4e2f7ef8
+          mkdir "$RUNNER_TEMP/qa1022"
+          cd "$RUNNER_TEMP/qa1022"
+          gh api "repos/$GITHUB_REPOSITORY/pulls/1022" > pr-before.json
+          gh api "repos/$GITHUB_REPOSITORY/git/commits/$TARGET_MERGE" > merge.json
+          python3 - <<'PY'
+          import json,os
+          p=json.load(open("pr-before.json")); m=json.load(open("merge.json"))
+          assert p["state"]=="open" and p["merged"] is False
+          assert (p["head"]["sha"],p["base"]["sha"],p["merge_commit_sha"])==tuple(os.environ[k] for k in ("TARGET_HEAD","TARGET_BASE","TARGET_MERGE"))
+          assert m["sha"]==os.environ["TARGET_MERGE"] and m["tree"]["sha"]==os.environ["TARGET_TREE"]
+          assert [p["sha"] for p in m["parents"]]==[os.environ["TARGET_BASE"],os.environ["TARGET_HEAD"]]
+          PY
+      - name: Retrieve original CI archives and verify GitHub provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/qa1022"
+          while read -r label run artifact hash; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" > "$label-run.json"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?per_page=100" > "$label-artifacts.json"
+            python3 - "$label" "$run" "$artifact" "$hash" <<'PY'
+          import json,os,sys
+          label,run,artifact,h=sys.argv[1:]
+          r=json.load(open(label+"-run.json"))
+          assert r["id"]==int(run) and r["head_sha"]==os.environ["TARGET_HEAD"]
+          assert r["status"]=="completed" and r["conclusion"]=="success" and r["event"]=="pull_request"
+          rows=json.load(open(label+"-artifacts.json"))["artifacts"]
+          a,=[a for a in rows if a["id"]==int(artifact)]
+          assert a["expired"] is False and a["digest"]=="sha256:"+h and 0<a["size_in_bytes"]<=10000000
+          assert a["workflow_run"]["id"]==int(run) and a["workflow_run"]["head_sha"]==os.environ["TARGET_HEAD"]
+          PY
+            curl --fail --silent --show-error --location --max-time 120 --max-filesize 10000000 --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" -o "$label.zip"
+            echo "$hash  $label.zip" | sha256sum -c -
+          done <<'ROWS'
+          kit 46651798024 15492406419 6303af159ebfcbeaad14517bc9bed3a368784e8b58d87abcc6842bc088a62c45
+          campaign 46651798769 15490652003 51b5be43c5ac89da1e27ad80f1fd769bbb4cc870ef8a14ddb33aad92bf5eb144
+          oci 46651798384 15490367293 4c634e18936f98de778a3cb56684a800d2e70de560f57959a1f675bf7c837a7a
+          ROWS
+      - name: Run existing semantic evidence audit
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/qa1022"
+          python3 "$GITHUB_WORKSPACE/v3-spike/qa/audit_1022_bundle.py" "$TARGET_MERGE" kit.zip campaign.zip oci.zip > audit.json
+          python3 - <<'PY'
+          import json,os
+          r=json.load(open("audit.json"))
+          assert r["source_sha"]==os.environ["TARGET_MERGE"] and r["result"]=="PASS_OFFLINE_CONSISTENCY"
+          assert r["episodes"]==18 and r["recovered"]==6 and r["validated_calls"]==36 and r["desktop_hashes"]==30
+          assert r["independent_go"] is False and r["runtime_independently_executed"] is False and r["l4_ready"] is False
+          print(json.dumps(r,sort_keys=True))
+          PY
+      - name: Recheck candidate identity after audit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/qa1022"
+          gh api "repos/$GITHUB_REPOSITORY/pulls/1022" > pr-after.json
+          python3 - <<'PY'
+          import json,os
+          p=json.load(open("pr-after.json"))
+          assert p["state"]=="open" and p["merged"] is False
+          assert (p["head"]["sha"],p["base"]["sha"],p["merge_commit_sha"])==tuple(os.environ[k] for k in ("TARGET_HEAD","TARGET_BASE","TARGET_MERGE"))
+          PY
+      - name: Preserve audit evidence, not an independent GO
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: qa1022-offline-audit-${{ github.run_id }}
+          path: ${{ runner.temp }}/qa1022/*.json
+          if-no-files-found: error
+          retention-days: 90
