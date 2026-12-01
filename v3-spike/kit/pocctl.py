@@ -202,8 +202,12 @@ def main(argv=None):
         if args.action in ('provision', 'gamma'):
             ctl.gamma(provision=args.action == 'provision', port=args.port)
         else:
-            report = (ctl.restore_check(args.archive, args.sha256) if args.action == 'restore-check'
-                      else getattr(ctl, args.action)())
+            if args.action == 'restore-check':
+                report = ctl.restore_check(args.archive, args.sha256)
+            elif args.action == 'capacity-check':
+                report = ctl.capacity_check()
+            else:
+                report = getattr(ctl, args.action)()
             if report is not None:
                 print(json.dumps(report, sort_keys=True))
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:

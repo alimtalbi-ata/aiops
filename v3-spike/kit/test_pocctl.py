@@ -156,6 +156,23 @@ class LifecycleTests(unittest.TestCase):
         with self.assertRaises(ValueError):self.ctl.capacity_check()
         self.assertEqual(self.calls,[])
 
+    def test_capacity_cli_success_dispatches_to_capacity_check(self):
+        receipt = {'result': 'PASS', 'runtime_qualified': False,
+                   'services_started': False, 'actions_submitted': 0}
+        with patch('pocctl.Lifecycle', autospec=True) as lifecycle, redirect_stdout(io.StringIO()) as out:
+            lifecycle.return_value.capacity_check.return_value = receipt
+            self.assertEqual(main(['capacity-check', '--root', str(self.root), '--orchestration']), 0)
+            lifecycle.assert_called_once_with(str(self.root), True)
+            lifecycle.return_value.capacity_check.assert_called_once_with()
+            self.assertEqual(json.loads(out.getvalue()), receipt)
+
+    def test_capacity_cli_failure_is_redacted(self):
+        with patch('pocctl.Lifecycle', autospec=True) as lifecycle, redirect_stderr(io.StringIO()) as err, redirect_stdout(io.StringIO()) as out:
+            lifecycle.return_value.capacity_check.side_effect = ValueError('private credential data')
+            self.assertEqual(main(['capacity-check', '--root', str(self.root), '--orchestration']), 2)
+            self.assertEqual(out.getvalue(), '')
+            self.assertEqual(err.getvalue().strip(), 'POC command failed: ValueError')
+
     def test_capacity_cli_rejects_ambiguous_arguments(self):
         with patch('pocctl.Lifecycle') as lifecycle, redirect_stderr(io.StringIO()):
             for args in (['capacity-check'],['capacity-check','--orchestration','--port','18081']):
