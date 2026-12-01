@@ -1132,9 +1132,9 @@ jobs:
           fi
   capacity-preparation:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
-      V3_ROOT: /tmp/aiops-v3-capacity-preparation
+      V3_ROOT: /tmp/aiops-v3-ci
       OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -1222,10 +1222,10 @@ jobs:
           pull_model v3-client-advisory-a qwen2.5:0.5b-instruct
           pull_model v3-client-advisory-c qwen2.5:7b-instruct
           (umask 077; set -o noclobber; printf '%s\n' '{"analyst":{"endpoint":"http://127.0.0.1:18134/v1/chat/completions","model":"qwen2.5:0.5b-instruct"},"critic":{"endpoint":"http://127.0.0.1:18135/v1/chat/completions","model":"qwen2.5:7b-instruct"}}' > "$V3_ROOT/ai-runtime.json")
-      - name: Activate resume and review actual client GAMMA without action
+      - name: Activate resume review GAMMA and exercise autonomous LAB on same installed runtime
         run: |
           set -euo pipefail
-          python3 v3-spike/kit/poc_capacity_start_smoke.py --gamma-proof > "$RUNNER_TEMP/capacity-start-proof.json"
+          python3 v3-spike/kit/poc_capacity_start_smoke.py --gamma-proof --autonomy-proof > "$RUNNER_TEMP/capacity-start-proof.json"
           cat "$RUNNER_TEMP/capacity-start-proof.json"
       - name: Preserve redacted preparation receipt
         if: always()
@@ -1235,6 +1235,7 @@ jobs:
           path: |
             ${{ runner.temp }}/capacity-preparation-proof.json
             ${{ runner.temp }}/capacity-start-proof.json
+            ${{ env.V3_ROOT }}/capacity-client-proof/*.json
           if-no-files-found: warn
       - name: Remove only disposable source containers
         if: always()

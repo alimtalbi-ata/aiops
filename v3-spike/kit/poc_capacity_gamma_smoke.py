@@ -48,7 +48,7 @@ def gamma(ctl):
 
 def qualify(ctl):
     require(os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted'
-        and str(ctl.root)=='/tmp/aiops-v3-capacity-preparation','CI scope')
+        and str(ctl.root)=='/tmp/aiops-v3-ci','CI scope')
     product,config,attestations=running_profile(ctl)
     before=ctl._capacity_binding(ctl._capacity_inventory('running'))
     with gamma(ctl) as call,contextlib.ExitStack() as stack:

@@ -28,12 +28,17 @@ def main():
     if '--gamma-proof' in sys.argv[1:]:
         from poc_capacity_gamma_smoke import qualify
         advisory=qualify(ctl)
+    autonomy=None
+    if '--autonomy-proof' in sys.argv[1:]:
+        check(advisory is not None,'ADVISORY_REQUIRED')
+        from poc_capacity_autonomy_smoke import qualify_autonomy
+        autonomy=qualify_autonomy(ctl,advisory)
     ctl.stop()
     check(after==inventory(ctl),'RESUME_CONTAINER_CHANGED')
     check((ctl.root/'capacity.env').read_bytes()==creds,'RESUME_CREDENTIAL_MUTATION')
     return {**receipt,'source_sha':os.environ['GITHUB_SHA'],'stopped_after_activation':len(after),
             'activation_replay_refused':True,'credentials_preserved':True,'resume':resumed,
-            'resume_replay_refused':True,'stopped_after_resume':len(after),'gamma_advisory':advisory}
+            'resume_replay_refused':True,'stopped_after_resume':len(after),'gamma_advisory':advisory,'autonomy':autonomy}
 
 if __name__=='__main__':
     try:print(json.dumps(main(),sort_keys=True))
