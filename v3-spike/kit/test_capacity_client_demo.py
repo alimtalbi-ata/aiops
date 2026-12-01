@@ -1,4 +1,4 @@
-import io,sys,unittest
+import io,sys,unittest,tempfile,json
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock,patch
@@ -29,6 +29,25 @@ class DemoTests(unittest.TestCase):
         with patch('capacity_client_demo._run_demo',side_effect=fail):
             with self.assertRaisesRegex(CapacityActivationError,'^CAPACITY_DEMO_PUBLISH$'):
                 run_demo(Mock())
+    def test_checkpoint_retained_without_claiming_autonomy(self):
+        from poc_capacity_start_smoke import preserve_pre_action
+        source='a'*40
+        receipt={'result':'PASS','services_healthy':9,'containers_preserved':9,'actions_submitted':0}
+        advisory={'source_sha':source,'result':'PASS','action_attempts':0,'worker_submissions':0,
+                  'launcher_reopen_verified':True,'review_id':'AI-'+'b'*32,'review_sha256':'c'*64,
+                  'decision_sha256':'d'*64,'run_ids':['RUN-'+'A'*16],'evidence_count':6,
+                  'untrusted_extra':'not exported'}
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/'proof.json'
+            result=preserve_pre_action(p,source,receipt,receipt,advisory)
+            self.assertEqual(json.loads(p.read_text()),result)
+            self.assertEqual(p.stat().st_mode&0o777,0o600)
+            self.assertFalse(result['autonomy_qualified'])
+            self.assertNotIn('untrusted_extra',result)
+            with self.assertRaises(FileExistsError):preserve_pre_action(p,source,receipt,receipt,advisory)
+            with self.assertRaises(ValueError):
+                preserve_pre_action(Path(tmp)/'bad.json',source,receipt,receipt,{**advisory,'action_attempts':1})
+            self.assertFalse((Path(tmp)/'bad.json').exists())
     def test_cli_dispatch(self):
         with patch('pocctl.Lifecycle',autospec=True) as ctl,redirect_stdout(io.StringIO()):
             ctl.return_value.capacity_demo.return_value={'result':'PASS'}

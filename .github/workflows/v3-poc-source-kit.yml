@@ -1252,6 +1252,7 @@ jobs:
           path: |
             ${{ runner.temp }}/capacity-preparation-proof.json
             ${{ runner.temp }}/capacity-start-proof.json
+            ${{ runner.temp }}/capacity-client-pre-action.json
             ${{ runner.temp }}/capacity-client-audit.json
             ${{ runner.temp }}/capacity-models-proof.json
             ${{ runner.temp }}/capacity-models-status.json
