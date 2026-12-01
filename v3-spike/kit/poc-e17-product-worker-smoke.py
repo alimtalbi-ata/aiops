@@ -835,6 +835,7 @@ def dns_model_campaign():
     from dns_measurement import ROOT,record
     from dns_diagnostic import diagnose
     from dns_ai_review import review
+    from dns_incident_adapter import observe,bind_live_review
     from core_ingest import create_and_persist
     from lab_context import get,dynamic_context
     from enterprise_context import Graph,normalize
@@ -849,16 +850,25 @@ def dns_model_campaign():
         for row in (b,i):graph.validate_signal(ROOT,normalize(row["enterprise"],row["kind"]))
         published=create_and_persist([b,i],18110,TOKEN,18112)
         rid=published["core"]["run"]["run_id"]
+        def load_context(ident):
+            require(ident==rid,"foreign DNS run")
+            return dynamic_context(18110,TOKEN,ident,18111,18112,ROOT,include_signals=True,multiasset=True)
         def load():
-            core,details=dynamic_context(18110,TOKEN,rid,18111,18112,ROOT,include_signals=True,multiasset=True)
+            core,details=load_context(rid)
             return diagnose(core,details,Graph(get(18111,"/api/twin/graph")))
-        diagnostic=load()
+        observation,diagnostic,_=observe(load_context,Graph(get(18111,"/api/twin/graph")),
+            run_id=rid,tenant_id="synthetic-demo",now=datetime.now(timezone.utc))
         require(diagnostic["state"]=="CANDIDATE_ONLY","missing DNS diagnostic")
         result=review(load,{"endpoint":"http://127.0.0.1:18114/v1/chat/completions","model":"qwen2.5:0.5b-instruct"},
                       {"endpoint":"http://127.0.0.1:18115/v1/chat/completions","model":"qwen2.5:7b-instruct"})
+        bridge=bind_live_review(observation,diagnostic,result,load_context,Graph(get(18111,"/api/twin/graph")),
+            run_id=rid,tenant_id="synthetic-demo",now=datetime.now(timezone.utc))
+        handoff=bridge["handoff"]
         passed=result["state"]=="CANDIDATE_ONLY" and len(result["invocations"])==2 and all(r["status"]=="VALIDATED" for r in result["invocations"])
+        passed=passed and handoff["state"]=="CANDIDATE_ONLY" and handoff["resolution_candidate"]=="RESET_LAB_DNS_FIXTURE"
         return {"classification":"V3_DNS_REAL_MODEL_REVIEW","result":"PASS" if passed else "FAIL",
-                "diagnostic":diagnostic,"review":result,"worker_executions":0,"controller_restorations":0,"production_authorized":False}
+                "diagnostic":diagnostic,"review":result,"adapter_bridge":bridge,
+                "worker_executions":0,"controller_restorations":0,"production_authorized":False}
 
 if __name__=="__main__":
     require(os.environ.get("GITHUB_ACTIONS")=="true" and os.getuid()!=0,"disposable nonroot target required")

@@ -1,7 +1,7 @@
 name: V3 Datacenter modeled persistence
 on:
   push:
-    branches: [v3-spike/po-datacenter-scenarios-20261201]
+    branches: [v3-spike/po-datacenter-scenarios-20261201, v3-spike/po-multiowner-20261201]
     paths:
       - 'v3-spike/kit/**'
       - 'v3-spike/vertical/**'
