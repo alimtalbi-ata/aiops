@@ -115,4 +115,59 @@ class CapacityDetectorTest(unittest.TestCase):
             changed["fault_windows"][0]["at"]=proof["fault_windows"][1]["at"]
             with self.assertRaises(ValueError):check(changed,witness,context)
 
+# Separate suite uses the same measured-window fixture helper.
+class RollingPollingTest(unittest.TestCase):
+    sample=CapacityDetectorTest.sample
+    def test_long_nominal_polling_yields_exact_four_window_receipt(self):
+        from periodic_incident_detector import RollingCapacityDetector
+        for kind,(nominal,fault) in CapacityDetector.PROBES.items():
+            with self.subTest(kind=kind):
+                d=RollingCapacityDetector(kind,"a"*32)
+                for i in range(20):
+                    self.assertIsNone(d.observe(self.sample(d,i,"baseline",nominal)))
+                self.assertEqual(d.state,"ARMED")
+                self.assertIsNone(d.observe(self.sample(d,20,"fault",fault)))
+                proof=d.observe(self.sample(d,21,"fault",fault))
+                self.assertEqual(d.polls,22)
+                self.assertEqual(proof["observation_count"],4)
+                self.assertEqual(proof["baseline_windows"][0],self.sample(d,18,"baseline",nominal))
+                self.assertEqual(validate_capacity_detection(proof,self.sample(d,19,"baseline",nominal),self.sample(d,21,"fault",fault)),proof)
+                with self.assertRaises(ValueError):d.observe(self.sample(d,22,"fault",fault))
+
+    def test_gap_requires_new_commissioning_and_targets_are_independent(self):
+        from periodic_incident_detector import RollingCapacityDetector
+        detectors=[RollingCapacityDetector(k,str(i+1)*32) for i,k in enumerate(CapacityDetector.PROBES)]
+        for d in detectors:
+            n,f=CapacityDetector.PROBES[d.kind]
+            d.observe(self.sample(d,0,"baseline",n))
+            d.observe(self.sample(d,1,"baseline",n))
+            d.observe(self.sample(d,2,"fault",f))
+        detectors[0].observe(None)
+        for i,d in enumerate(detectors):
+            n,f=CapacityDetector.PROBES[d.kind]
+            proof=d.observe(self.sample(d,3,"fault",f))
+            if i==0:
+                self.assertIsNone(proof)
+                self.assertEqual(d.state,"COMMISSIONING")
+                d.observe(self.sample(d,4,"baseline",n))
+                d.observe(self.sample(d,5,"baseline",n))
+                d.observe(self.sample(d,6,"fault",f))
+                proof=d.observe(self.sample(d,7,"fault",f))
+            self.assertEqual(proof["target_id"],d.target_id)
+            self.assertEqual(proof["observation_count"],4)
+
+    def test_replay_foreign_target_and_budget_fail_closed(self):
+        from periodic_incident_detector import RollingCapacityDetector
+        n,f=CapacityDetector.PROBES["CPU_SATURATION"]
+        for change in (lambda w:w,lambda w:{**w,"t":"b"*32}):
+            d=RollingCapacityDetector("CPU_SATURATION","a"*32)
+            w=self.sample(d,0,"baseline",n)
+            d.observe(w)
+            with self.assertRaises(ValueError):d.observe(change(w))
+            self.assertEqual(d.state,"BLOCKED")
+            with self.assertRaises(ValueError):d.observe(self.sample(d,1,"baseline",n))
+        d=RollingCapacityDetector("CPU_SATURATION","a"*32,max_polls=4)
+        for i in range(4):d.observe(None)
+        with self.assertRaises(ValueError):d.observe(None)
+
 if __name__=='__main__':unittest.main()

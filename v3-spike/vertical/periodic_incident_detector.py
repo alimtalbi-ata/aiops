@@ -135,6 +135,73 @@ class CapacityDetector:
                 'production_authorized': False, 'operational_decision': 'DENY'}
 
 
+class RollingCapacityDetector:
+    """Bounded polling of one owned incarnation, with a canonical 4-window receipt.
+
+    Extra nominal polls refresh the commissioning pair. Missing, unknown or
+    interrupted evidence clears the pair and requires fresh commissioning.
+    A detected incarnation is closed permanently. The count in the existing
+    proof describes its four selected windows, not the total polling count.
+    This is not a daemon, an action dispatcher, or host measurement.
+    """
+    def __init__(self,kind,target_id,*,max_polls=1000):
+        CapacityDetector(kind,target_id)
+        if type(max_polls) is not int or not 4<=max_polls<=10000:
+            raise ValueError("invalid bounded polling budget")
+        self.kind,self.target_id=kind,target_id
+        self.max_polls=max_polls
+        self.polls=0
+        self.state="COMMISSIONING"
+        self.last=None
+        self.baseline=[]
+        self.fault=[]
+
+    def _reset(self):
+        self.baseline=[]
+        self.fault=[]
+        self.state="COMMISSIONING"
+
+    def observe(self,observation):
+        if self.state in ("DETECTED","BLOCKED") or self.polls>=self.max_polls:
+            raise ValueError("closed or exhausted polling incarnation")
+        self.polls+=1
+        if observation is None:
+            self._reset()
+            return None
+        try:
+            if (type(observation) is not dict or set(observation)!={"p","t","m","at"}
+                or observation["t"]!=self.target_id or observation["p"] not in ("baseline","fault")
+                or type(observation["at"]) is not str):
+                raise ValueError("invalid owned poll")
+            stamp=datetime.fromisoformat(observation["at"])
+            if stamp.tzinfo is None or stamp.utcoffset().total_seconds()!=0 or (self.last is not None and stamp<=self.last):
+                raise ValueError("non-increasing UTC poll")
+        except (ValueError,TypeError):
+            self._reset()
+            self.state="BLOCKED"
+            raise
+        self.last=stamp
+        nominal,degraded=CapacityDetector.PROBES[self.kind]
+        if observation["p"]=="baseline" and CapacityDetector._matches(observation["m"],nominal):
+            if self.fault:self._reset()
+            self.baseline=(self.baseline+[deepcopy(observation)])[-2:]
+            self.state="ARMED" if len(self.baseline)==2 else "COMMISSIONING"
+            return None
+        if observation["p"]=="fault" and CapacityDetector._matches(observation["m"],degraded) and self.state=="ARMED":
+            self.fault.append(deepcopy(observation))
+            if len(self.fault)<2:return None
+            detector=CapacityDetector(self.kind,self.target_id)
+            proof=None
+            for window in self.baseline+self.fault:
+                proof=detector.observe(window)
+            if proof is None:raise ValueError("rolling evidence cannot form canonical receipt")
+            validate_capacity_detection(proof,self.baseline[-1],self.fault[-1])
+            self.state="DETECTED"
+            return proof
+        self._reset()
+        return None
+
+
 def validate_capacity_detection(proof, baseline, fault):
     """Check the four-window receipt and bind its final windows to persisted Evidence."""
     if type(proof) is not dict or type(proof.get('observation_count')) is not int or proof['observation_count'] != 4:

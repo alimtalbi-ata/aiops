@@ -265,10 +265,12 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
                 detection=None
                 if real_ai:
                     import time
-                    from periodic_incident_detector import CapacityDetector,validate_capacity_detection
-                    detector=CapacityDetector(kind,target.target_id)
-                    detector.observe(observation(target,"baseline"))
-                    time.sleep(1.05)
+                    from periodic_incident_detector import RollingCapacityDetector,validate_capacity_detection
+                    detector=RollingCapacityDetector(kind,target.target_id)
+                    # Observe three nominal windows; only the latest two are admitted.
+                    for _ in range(2):
+                        detector.observe(observation(target,"baseline"))
+                        time.sleep(1.05)
                     baseline=observation(target,"baseline")
                     detector.observe(baseline)
                     if detector.state!="ARMED":raise ValueError("nominal capacity not commissioned")
@@ -277,7 +279,7 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
                     time.sleep(1.05)
                     fault=observation(target,"fault")
                     detection=detector.observe(fault)
-                    if detection is None:raise ValueError("no consecutive measured capacity fault")
+                    if detection is None or detector.polls!=5:raise ValueError("no consecutive measured capacity fault")
                     validate_capacity_detection(detection,baseline,fault)
                 else:
                     baseline=observation(target,"baseline")
