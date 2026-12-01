@@ -164,6 +164,21 @@ class CapacityDispatchTests(unittest.TestCase):
         reopened=CapacityDispatch(self)
         self.assertEqual([reopened.read(r["run_id"]) for r in self.rows],result)
         with self.assertRaises(ValueError):reopened.submitting(self.proposals)
+    def test_reconciliation_missing_reference_keeps_submission_ambiguous(self):
+        from unittest.mock import patch
+        self.d.submitting(self.proposals)
+        rid=self.rows[0]["run_id"]
+        before=self.d.read(rid)
+        case={"original_run_id":rid,"plan_sha256":before["plan_sha256"]}
+        with patch("autonomous_resolution_memory.verify_existing_capacity_reference",side_effect=KeyError("missing")):
+            with self.assertRaises(KeyError):self.d.reconcile_recovered(case)
+        self.assertEqual(self.d.read(rid),before)
+        with patch("autonomous_resolution_memory.verify_existing_capacity_reference",return_value={
+                "review_id":"AI-"+"f"*32}):
+            with self.assertRaises(ValueError):self.d.reconcile_recovered(case)
+        self.assertEqual(self.d.read(rid),before)
+        with self.assertRaises(ValueError):self.d.submitting(self.proposals)
+
     def test_capacity_progress_pending_and_recovery(self):
         import json
         from autonomous_dispatch import progress_for_run,CAPACITY_HISTORY_SCOPES

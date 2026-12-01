@@ -133,7 +133,19 @@ def readback(root,path,read_context,read_policy,verify,*,clock_root,source_sha):
             assert record["review_sha256"]==saved["receipt_sha256"] and record["decision_sha256"]==decision["decision_sha256"]
             assert record["receipt_sha256"]==digest(receipt) and record["history_sha256"]==digest(history)
             assert record["verification_sha256"]==digest(verdict) and record["learn_sha256"]==digest(learned)
-            journal_rows.append({"run_id":rid,"journal_sha256":digest(record)})
+            row={"run_id":rid,"journal_sha256":digest(record)}
+            if "dispatch_reconciliation" in case:
+                proof=case["dispatch_reconciliation"]
+                assert proof["classification"]=="VERIFIED_EXISTING_RECOVERY_FINALIZATION"
+                assert proof["prior_state"]=="SUBMITTING" and proof["final_state"]=="RECOVERED"
+                assert proof["final_journal_sha256"]==digest(record)
+                prior_record={**record,"state":"SUBMITTING",**{k:None for k in ("receipt_sha256","history_sha256","verification_sha256","learn_sha256")}}
+                assert proof["prior_journal_sha256"]==digest(prior_record)
+                assert proof["store_reopened"] is True and proof["idempotent_readback"] is True
+                assert proof["new_workflow_submissions"]==proof["new_inference_calls"]==proof["new_learn_records"]==0
+                assert proof["production_authorized"] is False
+                row["reconciliation_sha256"]=digest(proof)
+            journal_rows.append(row)
         results.append({"incident_type":case["incident_type"],"run_id":rid,"review_id":ident,
             "status":"RECOVERED","review_sha256":saved["receipt_sha256"],"receipt_sha256":digest(receipt),"detection_sha256":detection_sha256,"detection_witness_sha256":witness_sha256,
             "policy_sha256":digest(policy),"history_sha256":digest(history),"verification_sha256":digest(verdict),

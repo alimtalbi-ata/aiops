@@ -303,13 +303,29 @@ class CapacityDispatch:
             for record in records:self._save(db,record)
         return records
 
-    def recovered(self,case):
+    def reconcile_recovered(self,case,**readers):
+        """Finish a verified existing recovery; never submit or create Learn.
+
+        The caller supplies trusted, read-only deployment readers and the
+        original exact case. No public endpoint or arbitrary Core scan.
+        An absent or inconsistent receipt leaves SUBMITTING unchanged.
+        """
+        from autonomous_resolution_memory import verify_existing_capacity_reference
+        rid=case["original_run_id"]
+        before=self.read(rid)
+        require(before["state"] in ("SUBMITTING","RECOVERED") and before["plan_sha256"]==case["plan_sha256"])
+        saved=verify_existing_capacity_reference(self.clock,case,**readers)
+        require(saved["review_id"]==before["review_id"] and saved["review_receipt_sha256"]==before["review_sha256"]
+            and saved["decision_sha256"]==before["decision_sha256"] and saved["incident_id"]==before["incident_id"])
+        return self.recovered(case,expected=before)
+
+    def recovered(self,case,*,expected=None):
         """Record only a recovery already verified by product Verify and Learn."""
         rid=case["original_run_id"];v=case["verification"];h=case["temporal"];learn=case["learn"]
         with closing(self.clock.connect()) as db,db:
             db.execute("BEGIN IMMEDIATE")
             record=self._read(db,rid)
-            require(record["state"]=="SUBMITTING" and record["plan_sha256"]==case["plan_sha256"]
+            require(record["state"] in ("SUBMITTING","RECOVERED") and record["plan_sha256"]==case["plan_sha256"]
                     and case["incident_type"]==record["incident_type"] and case["review"]["review_id"]==record["review_id"]
                     and case["status"]==v["status"]=="RECOVERED" and v["original_run_id"]==h["workflow_id"]==rid
                     and v["comparison_run_id"]==case["comparison_run_id"]!=rid
@@ -322,9 +338,14 @@ class CapacityDispatch:
                     and learn["record"]["plan_sha256"]==record["plan_sha256"]
                     and learn["record"]["verification_sha256"]==digest(v)
                     and learn["record"]["temporal_history_sha256"]==digest(h))
-            record.update(state="RECOVERED",receipt_sha256=case["receipt_sha256"],history_sha256=digest(h),
-                verification_sha256=digest(v),learn_sha256=learn["case_sha256"])
-            self._save(db,record)
+            final={**record,"state":"RECOVERED","receipt_sha256":case["receipt_sha256"],"history_sha256":digest(h),
+                "verification_sha256":digest(v),"learn_sha256":learn["case_sha256"]}
+            if record["state"]=="RECOVERED":
+                require(record==final)
+                return record
+            require(expected is None or record==expected)
+            self._save(db,final)
+            record=final
         return record
 
 

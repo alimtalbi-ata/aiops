@@ -180,7 +180,27 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
             entry["detection"]=detection
             entry["detection_witness"]=witness
             entry["learn"]=remember_recovery(ai,entry,root,load,read_policy)
-            if dispatch is not None:entry["dispatch_journal"]=dispatch.recovered(entry)
+            if dispatch is not None:
+                # Explicit interruption boundary: Learn committed, journal not yet finalized.
+                # Reopen the store and validate the actual receipts, without new action.
+                from autonomous_dispatch import CapacityDispatch,progress_for_run
+                from ai_invocation_ledger import InvocationLedger
+                from capacity_real_ai import recovery_readers
+                reopened=InvocationLedger(ai["clock_root"])
+                pending=CapacityDispatch(reopened.clock)
+                before=progress_for_run(reopened.clock,rid)
+                assert before["state"]=="SUBMITTING" and before["reconciliation_required"] is True
+                assert before["learn"] is None and before["retry_authorized"] is False
+                readers=recovery_readers(reopened,root,load,read_policy)
+                final=pending.reconcile_recovered(entry,**readers)
+                assert pending.reconcile_recovered(entry,**readers)==final
+                assert target.attempts==1
+                entry["dispatch_journal"]=final
+                entry["dispatch_reconciliation"]={"classification":"VERIFIED_EXISTING_RECOVERY_FINALIZATION",
+                    "prior_state":"SUBMITTING","prior_journal_sha256":before["journal_sha256"],
+                    "final_state":"RECOVERED","final_journal_sha256":digest(final),
+                    "store_reopened":True,"idempotent_readback":True,"new_workflow_submissions":0,
+                    "new_inference_calls":0,"new_learn_records":0,"production_authorized":False}
         cases.append(entry)
     pending=[];real_pending=[]
     def execute_real_batch():

@@ -101,19 +101,24 @@ def make_proposal(ai,review,history,load,original,refresh):
     return propose_capacity(ai["runtime"].ledger,review,history,load,original,fresh_observation=refresh)
 
 
-def remember_recovery(ai,case,root,load_context,policy_readback):
-    """Independent post-completion readback and replay of the same durable case."""
+def recovery_readers(ledger,root,load_context,policy_readback):
+    """Read-only adapters for completed receipts and histories."""
     import asyncio
-    from autonomous_resolution_memory import remember_capacity,load,catalog_for_run
     from capacity_product_transport import collect
-    ledger=ai["runtime"].ledger
     def receipt(ident):
         import re
         if not re.fullmatch(r"ACT-[a-f0-9]{32}",ident):raise ValueError("bad receipt")
         return json.loads((root/(ident+".json")).read_text())
-    kwargs={"read_receipt":receipt,"read_policy":policy_readback,"read_context":load_context,
+    return {"read_receipt":receipt,"read_policy":policy_readback,"read_context":load_context,
         "read_review":ledger.read,"read_decision":ledger.read_decision,
         "read_workflow":lambda rid,args:asyncio.run(collect(rid,args))}
+
+
+def remember_recovery(ai,case,root,load_context,policy_readback):
+    """Independent post-completion readback and replay of the same durable case."""
+    from autonomous_resolution_memory import remember_capacity,load,catalog_for_run
+    ledger=ai["runtime"].ledger
+    kwargs=recovery_readers(ledger,root,load_context,policy_readback)
     learned=remember_capacity(ledger.clock,case,**kwargs)
     reopened=InvocationLedger(ai["clock_root"])
     assert load(reopened.clock,learned["case_id"])==learned
