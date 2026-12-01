@@ -66,7 +66,11 @@ def main(path):
                     state.scroll_into_view_if_needed()
                     shot=out/("learn-"+case["incident_type"]+"-"+rid+".png")
                     page.screenshot(path=str(shot),animations="disabled")
-                    records.append({"run_id":rid,"incident_type":case["incident_type"],"learned_reference_present":positive,
+                    png=shot.read_bytes()
+                    assert png[:8]==b"\x89PNG\r\n\x1a\n" and png[12:16]==b"IHDR", "invalid PNG capture"
+                    dimensions=(int.from_bytes(png[16:20],"big"),int.from_bytes(png[20:24],"big"))
+                    assert dimensions==(1440,900), f"unexpected PNG dimensions: {dimensions}"
+                    records.append({"png_width":dimensions[0],"png_height":dimensions[1],"run_id":rid,"incident_type":case["incident_type"],"learned_reference_present":positive,
                         "state":state.inner_text(),"viewport":page.viewport_size,"screenshot":shot.name,"screenshot_sha256":hashlib.sha256(shot.read_bytes()).hexdigest()})
             browser.close()
     assert len({r["screenshot_sha256"] for r in records})==len(records),"duplicate Run screenshots"
