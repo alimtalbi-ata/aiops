@@ -27,7 +27,8 @@ def main(path):
             assert decision["inference_performed"] is False
         with sync_playwright() as pw:
             browser=pw.chromium.launch()
-            page=browser.new_page(viewport={"width":1600,"height":1000})
+            page=browser.new_page(viewport={"width":1440,"height":900})
+            assert page.viewport_size=={"width":1440,"height":900}
             page.goto(origin+"/")
             page.locator("#overview-persisted-refresh").click()
             page.wait_for_function("document.querySelector('#overview-persisted-status').textContent.includes('persisted DEMO runs')")
@@ -61,16 +62,17 @@ def main(path):
                         cards.locator("summary").click()
                         assert learned["case_id"] in cards.inner_text() and learned["review_id"] in cards.inner_text()
                     else:assert cards.locator("div").count()==0
+                    assert selected.input_value()==rid
                     state.scroll_into_view_if_needed()
                     shot=out/("learn-"+case["incident_type"]+"-"+rid+".png")
                     page.screenshot(path=str(shot),animations="disabled")
                     records.append({"run_id":rid,"incident_type":case["incident_type"],"learned_reference_present":positive,
-                        "state":state.inner_text(),"screenshot":shot.name,"screenshot_sha256":hashlib.sha256(shot.read_bytes()).hexdigest()})
+                        "state":state.inner_text(),"viewport":page.viewport_size,"screenshot":shot.name,"screenshot_sha256":hashlib.sha256(shot.read_bytes()).hexdigest()})
             browser.close()
     assert len({r["screenshot_sha256"] for r in records})==len(records),"duplicate Run screenshots"
     return {"classification":"V3_CAPACITY_LEARN_BROWSER_READBACK","source_sha":report["source_sha"],
             "result":"PASS","positive_views":sum(r["learned_reference_present"] for r in records),
             "negative_views":sum(not r["learned_reference_present"] for r in records),"views":records,
-            "inference_performed":False,"production_authorized":False}
+            "viewport":{"width":1440,"height":900},"inference_performed":False,"production_authorized":False}
 
 if __name__=="__main__":print(json.dumps(main(sys.argv[1]),sort_keys=True))
