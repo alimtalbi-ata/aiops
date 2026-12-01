@@ -380,6 +380,15 @@ class Handler(BaseHTTPRequestHandler):
                     "observed_outage_established":False,"production_authorized":False,"operational_decision":"DENY"}).encode())
             except Exception:
                 self.reply(503,b'{"error":"IMPACT_UNVERIFIED","policy":"DENY"}')
+        elif self.path=="/api/v1/enterprise-datacenter-catalog":
+            try:
+                if self.headers.get("Origin") not in (None,"http://127.0.0.1:%d"%self.server.server_port):
+                    raise ValueError("foreign origin")
+                from enterprise_datacenter_scenarios import describe
+                twin,_,_,_=self.server.context_config
+                self.reply(200,json.dumps(describe(Graph(get(twin,"/api/twin/graph")))).encode())
+            except Exception:
+                self.reply(503,b'{"error":"DATACENTER_CMDB_UNVERIFIED","operational_decision":"DENY","production_authorized":false}')
         elif self.path=="/api/v1/enterprise-expanded-catalog":
             try:
                 from enterprise_catalog_v2 import describe
