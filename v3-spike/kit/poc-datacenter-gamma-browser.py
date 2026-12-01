@@ -64,8 +64,15 @@ def run(report,out):
                         expect(page.locator("#overview-identity")).to_contain_text(iid)
                         expect(page.locator("#overview-evidence-count")).to_have_text("4")
                         expect(page.locator("#overview-context-summary")).to_contain_text("Root cause UNKNOWN")
+                        expect(page.locator("#overview-modeled-scenario")).to_be_visible(timeout=15000)
+                        expect(page.locator("#overview-modeled-title")).to_contain_text(ident)
+                        expect(page.locator("#overview-modeled-hash")).to_have_text(saved["binding_sha256"])
+                        expect(page.locator("#overview-modeled-safety")).to_contain_text("Not measured")
+                        expect(page.locator("#overview-modeled-values")).to_contain_text("Baseline: "+str(saved["modeled_baseline"])+" "+saved["unit"])
+                        expect(page.locator("#overview-modeled-values")).to_contain_text("Incident: "+str(saved["modeled_incident"])+" "+saved["unit"])
+                        expect(page.locator("#overview-modeled-values .gamma-depth-bar")).to_have_count(2)
                         expect(page.locator("#e17-op-submit")).to_be_disabled()
-                        page.locator("#overview-identity").scroll_into_view_if_needed()
+                        page.locator("#overview-modeled-scenario").scroll_into_view_if_needed()
                         capture(prefix+"-overview")
                         page.locator("#overview-timeline-open").click()
                         expect(page.locator("#enterprise-result")).to_contain_text(saved["binding_sha256"],timeout=15000)
@@ -75,6 +82,7 @@ def run(report,out):
                         expect(page.locator("#timeline-state")).to_have_text("4 scoped signals · "+rid+" · DENY")
                         expect(page.locator("#timeline-signals li")).to_have_count(4)
                         timeline=page.locator("#timeline-signals").inner_text()
+                        assert timeline.count("Modeled — not measured")==4 and '"classification":"MODEL_GENERATED"' not in timeline
                         for e in saved["evidence"]:
                             if e["evidence_id"] not in timeline or e["payload_hash"] not in timeline:
                                 raise ValueError("browser Evidence binding mismatch")
