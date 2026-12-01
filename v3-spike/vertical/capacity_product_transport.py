@@ -27,10 +27,26 @@ def deployment_roles(env):
     return {**dict(zip(ROLES,tokens)),"AIOPS_INTERNAL_TOKEN":internal,
             "AIOPS_LAB_AUTONOMY_PROFILE":CAPACITY_PROFILE}
 
+def readback_token(env):
+    """Validate the least-privilege verifier separately from action admission.
+
+    A full action deployment still needs all five distinct credentials. A
+    dedicated readback container must not need any write credentials.
+    """
+    if any(key in env for key in ROLES if key!="V3_CAPACITY_READBACK_TOKEN"):
+        return deployment_roles(env)["V3_CAPACITY_READBACK_TOKEN"]
+    require(env.get("AIOPS_LAB_AUTONOMY_PROFILE") in (None,CAPACITY_PROFILE))
+    internal=env.get("AIOPS_INTERNAL_TOKEN")
+    token=env.get("V3_CAPACITY_READBACK_TOKEN")
+    require(isinstance(internal,str) and 32<=len(internal)<=256
+            and all(33<=ord(ch)<=126 for ch in internal))
+    require(match(token,r"[a-f0-9]{64}") and token!=internal)
+    return token
+
 def policy_readback(ident,*,env):
-    roles=deployment_roles(env)
+    token=readback_token(env)
     require(match(ident,r"LAB-[a-f0-9]{32}"))
-    return read_json("policy",813,"GET","/internal/capacity/admissions/"+ident,roles["V3_CAPACITY_READBACK_TOKEN"])
+    return read_json("policy",813,"GET","/internal/capacity/admissions/"+ident,token)
 
 async def collect(rid,args):
     require(match(rid,r"RUN-[A-F0-9]{16}"));validate_admission(args)

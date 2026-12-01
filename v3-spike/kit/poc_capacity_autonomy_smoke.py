@@ -82,18 +82,26 @@ def qualify_autonomy(ctl,advisory):
     names=('GITHUB_ACTIONS','RUNNER_ENVIRONMENT','GITHUB_SHA','V3_ROOT','V3_LAB_TOKEN',
            'AIOPS_INTERNAL_TOKEN','AIOPS_LAB_AUTONOMY_PROFILE','CAPACITY_REAL_AI',*roles)
     common=['--network',backend,'--cap-drop','ALL','--security-opt','no-new-privileges']
-    for key in names:common+=['-e',key]
     common+=['-v',str(receipt_root)+':'+str(receipt_root),
              '-v',str(ctl.root/'enterprise-e2')+':'+str(ctl.root/'enterprise-e2')]
     def run_owned(name,extra,tail):
-        cid=docker(['create','--name',name,*common,*extra,image_id,*tail],env=env)
+        read_only=tail==['readback']
+        selected=tuple(k for k in names if not k.startswith('V3_CAPACITY_')
+                       or k=='V3_CAPACITY_READBACK_TOKEN') if read_only else names
+        credential_args=[arg for key in selected for arg in ('-e',key)]
+        run_env={k:v for k,v in env.items() if not k.startswith('V3_CAPACITY_') or k in selected}
+        cid=docker(['create','--name',name,*common,*credential_args,*extra,image_id,*tail],env=run_env)
         require(re.fullmatch(r'[a-f0-9]{64}',cid) is not None,'runner container identity')
         try:
             row=inspect(cid)
             require(row['Image']==image_id and not row['HostConfig'].get('PortBindings')
                 and row['HostConfig']['NetworkMode']==backend
                 and not row['HostConfig']['Privileged'],'runner network scope')
-            return json.loads(docker(['start','-a',cid],timeout=1400,env=env))
+            if read_only:
+                supplied={item.split('=',1)[0] for item in row['Config']['Env']
+                          if item.startswith('V3_CAPACITY_')}
+                require(supplied=={'V3_CAPACITY_READBACK_TOKEN'},'readback role leakage')
+            return json.loads(docker(['start','-a',cid],timeout=1400,env=run_env))
         finally:
             docker(['rm','-f',cid])
     connected=[]
