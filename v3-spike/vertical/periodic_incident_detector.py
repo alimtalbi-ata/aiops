@@ -180,6 +180,9 @@ class RollingCapacityDetector:
             self._reset()
             self.state="BLOCKED"
             raise
+        # A long telemetry gap is not a consecutive pair.
+        if self.last is not None and (stamp-self.last).total_seconds()>5:
+            self._reset()
         self.last=stamp
         nominal,degraded=CapacityDetector.PROBES[self.kind]
         if observation["p"]=="baseline" and CapacityDetector._matches(observation["m"],nominal):
@@ -200,6 +203,106 @@ class RollingCapacityDetector:
             return proof
         self._reset()
         return None
+
+
+class DurableCapacityDetector:
+    """Bounded durable observation transcript, not authority to execute.
+
+    One registered incarnation. Atomic poll append and deterministic replay.
+    Reopening is read-only; a resumed sampler must explicitly record an
+    interruption before new polls. Terminal incarnations cannot be reused.
+    """
+    @staticmethod
+    def _encode(value):
+        return json.dumps(value,sort_keys=True,separators=(",",":"),allow_nan=False)
+
+    @classmethod
+    def _digest(cls,value):
+        import hashlib
+        return hashlib.sha256(cls._encode(value).encode()).hexdigest()
+
+    def __init__(self,clock,kind,target_id):
+        CapacityDetector(kind,target_id)
+        self.clock,self.kind,self.target_id=clock,kind,target_id
+
+    def register(self):
+        from contextlib import closing
+        with closing(self.clock.connect()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("CREATE TABLE IF NOT EXISTS capacity_poll_transcript (target_id TEXT PRIMARY KEY, payload TEXT NOT NULL, payload_hash TEXT NOT NULL)")
+            if db.execute("SELECT COUNT(*) FROM capacity_poll_transcript").fetchone()[0]>=10000:
+                raise ValueError("poll transcript inventory exhausted")
+            payload={"classification":"SYNTHETIC_LAB_CAPACITY_POLL_TRANSCRIPT",
+                     "target_id":self.target_id,"incident_type":self.kind,"polls":[],
+                     "blocked":False,"production_authorized":False,"action_authorized":False,
+                     "operational_decision":"DENY"}
+            db.execute("INSERT INTO capacity_poll_transcript VALUES(?,?,?)",
+                       (self.target_id,self._encode(payload),self._digest(payload)))
+
+    def _read(self,db):
+        row=db.execute("SELECT payload,payload_hash FROM capacity_poll_transcript WHERE target_id=?",(self.target_id,)).fetchone()
+        if row is None:raise KeyError("unregistered polling incarnation")
+        payload=json.loads(row[0])
+        if (self._digest(payload)!=row[1] or set(payload)!={"classification","target_id","incident_type","polls","blocked","production_authorized","action_authorized","operational_decision"}
+                or payload["classification"]!="SYNTHETIC_LAB_CAPACITY_POLL_TRANSCRIPT"
+                or payload["target_id"]!=self.target_id or payload["incident_type"]!=self.kind
+                or type(payload["blocked"]) is not bool or type(payload["polls"]) is not list
+                or len(payload["polls"])>100 or payload["production_authorized"] is not False
+                or payload["action_authorized"] is not False or payload["operational_decision"]!="DENY"):
+            raise ValueError("invalid polling transcript")
+        detector=RollingCapacityDetector(self.kind,self.target_id,max_polls=100)
+        proof=None
+        for observation in payload["polls"]:
+            proof=detector.observe(observation)
+        if payload["blocked"]:
+            if proof is not None:raise ValueError("blocked terminal detection")
+            detector.state="BLOCKED"
+        return payload,detector,proof
+
+    def read(self):
+        from contextlib import closing
+        with closing(self.clock.connect()) as db:
+            payload,detector,proof=self._read(db)
+        return {"classification":"SYNTHETIC_LAB_CAPACITY_POLL_READBACK",
+                "target_id":self.target_id,"incident_type":self.kind,"state":detector.state,
+                "poll_count":detector.polls,"transcript_sha256":self._digest(payload),
+                "detection":proof,"action_authorized":False,"production_authorized":False,
+                "operational_decision":"DENY"}
+
+    @property
+    def state(self):
+        return self.read()["state"]
+
+    @property
+    def polls(self):
+        return self.read()["poll_count"]
+
+    def observe(self,observation):
+        from contextlib import closing
+        error=None
+        with closing(self.clock.connect()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            payload,detector,proof=self._read(db)
+            if detector.state in ("DETECTED","BLOCKED") or detector.polls>=100:
+                raise ValueError("closed or exhausted polling incarnation")
+            try:
+                # Reject non-JSON, oversize or foreign input without persisting it.
+                raw=self._encode(observation)
+                if len(raw.encode())>4096:raise ValueError("oversize owned poll")
+                observation=json.loads(raw)
+                proof=detector.observe(observation)
+                payload["polls"].append(observation)
+            except (ValueError,TypeError) as exc:
+                payload["blocked"]=True
+                error=exc
+            db.execute("UPDATE capacity_poll_transcript SET payload=?,payload_hash=? WHERE target_id=?",
+                       (self._encode(payload),self._digest(payload),self.target_id))
+        if error is not None:raise ValueError("polling incarnation blocked") from error
+        return proof
+
+    def interrupt(self):
+        """Mark loss of sampling continuity; require fresh nominal pair."""
+        return self.observe(None)
 
 
 def validate_capacity_detection(proof, baseline, fault):

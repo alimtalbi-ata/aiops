@@ -170,4 +170,58 @@ class RollingPollingTest(unittest.TestCase):
         for i in range(4):d.observe(None)
         with self.assertRaises(ValueError):d.observe(None)
 
+class DurablePollingTest(unittest.TestCase):
+    sample=CapacityDetectorTest.sample
+    def test_reopen_and_gap_recommission_all_families(self):
+        import sqlite3,tempfile
+        from pathlib import Path
+        from periodic_incident_detector import DurableCapacityDetector
+        for i,(kind,(nominal,fault)) in enumerate(CapacityDetector.PROBES.items(),1):
+            with self.subTest(kind=kind),tempfile.TemporaryDirectory() as tmp:
+                path=Path(tmp)/"poll.db"
+                class Clock:
+                    def connect(self):return sqlite3.connect(path)
+                d=DurableCapacityDetector(Clock(),kind,str(i)*32)
+                d.register()
+                d.observe(self.sample(d,0,"baseline",nominal))
+                d.observe(self.sample(d,1,"baseline",nominal))
+                d.observe(self.sample(d,2,"fault",fault))
+                reopened=DurableCapacityDetector(Clock(),kind,d.target_id)
+                self.assertEqual(d.read(),reopened.read())
+                reopened.interrupt()
+                self.assertIsNone(reopened.observe(self.sample(d,3,"fault",fault)))
+                self.assertEqual(reopened.state,"COMMISSIONING")
+                for j in (4,5):reopened.observe(self.sample(d,j,"baseline",nominal))
+                reopened.observe(self.sample(d,6,"fault",fault))
+                proof=reopened.observe(self.sample(d,7,"fault",fault))
+                final=DurableCapacityDetector(Clock(),kind,d.target_id).read()
+                self.assertEqual(final["detection"],proof)
+                self.assertEqual(final["poll_count"],9)
+                self.assertEqual(final["state"],"DETECTED")
+                with self.assertRaises(ValueError):reopened.observe(None)
+                with self.assertRaises(sqlite3.IntegrityError):reopened.register()
+                with Clock().connect() as db:
+                    db.execute("UPDATE capacity_poll_transcript SET payload_hash=?",("0"*64,))
+                with self.assertRaises(ValueError):reopened.read()
+
+    def test_elapsed_gap_and_foreign_poll_block(self):
+        import sqlite3,tempfile
+        from pathlib import Path
+        from periodic_incident_detector import DurableCapacityDetector
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"poll.db"
+            class Clock:
+                def connect(self):return sqlite3.connect(path)
+            d=DurableCapacityDetector(Clock(),"CPU_SATURATION","a"*32)
+            n,f=CapacityDetector.PROBES[d.kind]
+            d.register()
+            d.observe(self.sample(d,0,"baseline",n))
+            d.observe(self.sample(d,1,"baseline",n))
+            self.assertIsNone(d.observe(self.sample(d,10,"fault",f)))
+            self.assertEqual(d.state,"COMMISSIONING")
+            with self.assertRaises(ValueError):d.observe({**self.sample(d,11,"baseline",n),"t":"b"*32})
+            reopened=DurableCapacityDetector(Clock(),d.kind,d.target_id)
+            self.assertEqual(reopened.state,"BLOCKED")
+            with self.assertRaises(ValueError):reopened.observe(None)
+
 if __name__=='__main__':unittest.main()

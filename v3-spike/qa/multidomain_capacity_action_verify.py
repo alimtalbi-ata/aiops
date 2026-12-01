@@ -265,8 +265,9 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
                 detection=None
                 if real_ai:
                     import time
-                    from periodic_incident_detector import RollingCapacityDetector,validate_capacity_detection
-                    detector=RollingCapacityDetector(kind,target.target_id)
+                    from periodic_incident_detector import DurableCapacityDetector,validate_capacity_detection
+                    detector=DurableCapacityDetector(ai["runtime"].ledger.clock,kind,target.target_id)
+                    detector.register()
                     # Observe three nominal windows; only the latest two are admitted.
                     for _ in range(2):
                         detector.observe(observation(target,"baseline"))
@@ -414,6 +415,13 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
         assert len(negative_cases)==3 and {c["incident_type"] for c in negative_cases}==set(CAPACITY_SCOPES)
         assert len(recurrences)==3 and {c["incident_type"] for c in recurrences}==set(CAPACITY_SCOPES)
         assert all(c["review"]["invocations"]>=1 and c["detection"]["observation_count"]==4 for c in cases+negative_cases+recurrences)
+        from periodic_incident_detector import DurableCapacityDetector
+        poll_receipts=[]
+        for case in cases+negative_cases+recurrences:
+            detection=case["detection"]
+            receipt=DurableCapacityDetector(ai["runtime"].ledger.clock,case["incident_type"],detection["target_id"]).read()
+            assert receipt["state"]=="DETECTED" and receipt["poll_count"]==5 and receipt["detection"]==detection
+            poll_receipts.append({"run_id":case["original_run_id"],"receipt":receipt})
         from capacity_real_ai import ledger_snapshot
         after=ledger_snapshot(ai["runtime"].ledger)
         prior=ai["prior_reviews"]
@@ -423,6 +431,7 @@ def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_a
         return {"classification":"V3_CAPACITY_REAL_AI_CAMPAIGN","source_sha":source_sha,
                 "result":"PASS_CONDITIONAL_CAMPAIGN","cases":cases,"model_attestations":ai["attestations"],
                 "fixture_archive_used":False,"canonical_ledger":True,"prior_reviews":prior,"recurrences":recurrences,
+                "poll_receipts":poll_receipts,
                 "reuse_contexts":sum(bool(c["review"]["learned_context"]["references"]) for c in recurrences),
                 "reuse_model_reviews":sum(len(v) for c in recurrences for v in c["review"]["learned_context"]["model_reviews"].values()),
                 "negative_cases":negative_cases,"negative_escalated":len(negative_cases),
