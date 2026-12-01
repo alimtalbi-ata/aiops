@@ -89,18 +89,24 @@ def main(mode,report_path,*,orchestrated=False,real_ai=False):
     else:
         archive=json.loads(Path(report_path).read_text())
         assert archive["source_sha"]==os.environ["GITHUB_SHA"]
-    cases=[];negative_cases=[]
+    cases=[];negative_cases=[];recurrences=[]
     if real_ai:
         from capacity_real_ai import review_live,make_proposal,prepare_runtime,observation_record
         # GAMMA already owns the canonical EnterpriseClock under V3_ROOT.
         # Action receipts stay in the separately mounted owner directory.
         ai=prepare_runtime(Path(os.environ["V3_ROOT"]))
         assert not (root/"enterprise-e2").exists()
-    scenarios=[(kind,False) for kind in CAPACITY_SCOPES]
-    if real_ai:scenarios.extend((kind,True) for kind in CAPACITY_SCOPES)
-    for kind,negative in scenarios:
+    scenarios=[(kind,False,False) for kind in CAPACITY_SCOPES]
+    if real_ai:
+        scenarios.extend((kind,True,False) for kind in CAPACITY_SCOPES)
+        scenarios.extend((kind,False,True) for kind in CAPACITY_SCOPES)
+    for kind,negative,recurrence in scenarios:
         with CapacityFixture(kind,orchestrated=orchestrated,model_review=real_ai) as target:
             prior_support=None
+            if recurrence or negative:
+                import time
+                # Ensure a new second-precision observation strictly follows Learn.
+                time.sleep(1.05)
             if negative:
                 from capacity_real_ai import measured_support
                 import time
@@ -117,6 +123,26 @@ def main(mode,report_path,*,orchestrated=False,real_ai=False):
                 original=observation_record(kind,target,rid,iid,fault)
                 history,review_result=review_live(ai,kind,target,rid,fault,cp,token,ep,tp,load,prior_support=prior_support)
                 review=review_result["review_id"]
+                if recurrence or negative:
+                    prior_case=next(c for c in cases if c["incident_type"]==kind)
+                    learned=review_result["learned_context"]
+                    if prior_case["status"]=="RECOVERED":
+                        assert len(learned["references"])==1
+                        ref=learned["references"][0]
+                        assert ref["reference_id"]==prior_case["learn"]["case_id"] and ref["sha256"]==prior_case["learn"]["case_sha256"]
+                        assert ref["run_id"]==prior_case["original_run_id"] and ref["observed_evidence"] is False
+                        assert ref["run_id"] not in review_result["run_ids"]
+                        assert ref["citation_id"] not in {e["evidence_id"] for e in review_result["handoff"]["decision"]["observed_evidence"]}
+                    else:assert learned["references"]==[]
+                if recurrence:
+                    from capacity_real_ai import assert_no_workflow
+                    from autonomous_resolution_memory import catalog_for_run
+                    assert target.attempts==0 and target.probe()==fault["m"]
+                    assert assert_no_workflow(rid)=="NOT_FOUND"
+                    assert catalog_for_run(ai["runtime"].ledger.clock,rid)["cases"]==[]
+                    recurrences.append({"incident_type":kind,"original_run_id":rid,"status":"ADVISORY_ONLY",
+                        "review":review_result,"worker_submissions":0,"action_attempts":0,"workflow_readback":"NOT_FOUND"})
+                    continue
                 # Expired process or a changed fault is an escalation, never an action.
                 if target.probe()!=fault["m"]:
                     if negative:raise ValueError("negative scenario fault expired before decision")
@@ -212,16 +238,20 @@ def main(mode,report_path,*,orchestrated=False,real_ai=False):
     if real_ai:
         assert len(cases)==3 and {c["incident_type"] for c in cases}==set(CAPACITY_SCOPES)
         assert len(negative_cases)==3 and {c["incident_type"] for c in negative_cases}==set(CAPACITY_SCOPES)
-        assert all(c["review"]["invocations"]>=1 for c in cases+negative_cases)
+        assert len(recurrences)==3 and {c["incident_type"] for c in recurrences}==set(CAPACITY_SCOPES)
+        assert all(c["review"]["invocations"]>=1 for c in cases+negative_cases+recurrences)
         from capacity_real_ai import ledger_snapshot
         after=ledger_snapshot(ai["runtime"].ledger)
         prior=ai["prior_reviews"]
         assert all(after.get(ident)==value for ident,value in prior.items())
-        new={c["review"]["review_id"] for c in cases+negative_cases}
-        assert len(new)==6 and set(after)==set(prior)|new and not set(prior)&new
+        new={c["review"]["review_id"] for c in cases+negative_cases+recurrences}
+        assert len(new)==9 and set(after)==set(prior)|new and not set(prior)&new
         return {"classification":"V3_CAPACITY_REAL_AI_CAMPAIGN","source_sha":os.environ["GITHUB_SHA"],
                 "result":"PASS_CONDITIONAL_CAMPAIGN","cases":cases,"model_attestations":ai["attestations"],
-                "fixture_archive_used":False,"canonical_ledger":True,"prior_reviews":prior,"negative_cases":negative_cases,"negative_escalated":len(negative_cases),
+                "fixture_archive_used":False,"canonical_ledger":True,"prior_reviews":prior,"recurrences":recurrences,
+                "reuse_contexts":sum(bool(c["review"]["learned_context"]["references"]) for c in recurrences),
+                "reuse_model_reviews":sum(len(v) for c in recurrences for v in c["review"]["learned_context"]["model_reviews"].values()),
+                "negative_cases":negative_cases,"negative_escalated":len(negative_cases),
                 "recovered":sum(c["status"]=="RECOVERED" for c in cases),"escalated":sum(c["status"]=="ESCALATED" for c in cases),
                 "worker":"TEMPORAL","learn":"RECOVERED_ONLY","learned":sum("learn" in c for c in cases),"production_authorized":False}
     ids={c[k] for c in cases for k in ("original_run_id","comparison_run_id")}

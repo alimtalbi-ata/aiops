@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - v3-spike/po-capacity-kit-20261201
+      - v3-spike/po-next-convergence-20261201
   pull_request:
     paths:
       - 'v3-spike/kit/**'

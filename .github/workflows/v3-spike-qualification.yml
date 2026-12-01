@@ -512,7 +512,7 @@ jobs:
           set -eu
           docker compose version
           # The fixture remains canonical; specialized LAB/integration overlays coexist.
-          expected=$(printf '%s\n' compose.e17-autonomous-ci.yml compose.e17-browser-ci.yml compose.e17-product-ci.yml compose.gamma-ci.yml compose.poc-source.yml docker-compose.yml glpi-native.compose.yml mattermost-native.compose.yml | LC_ALL=C sort)
+          expected=$(printf '%s\n' compose.capacity-lab.yml compose.e17-autonomous-ci.yml compose.e17-browser-ci.yml compose.e17-product-ci.yml compose.gamma-ci.yml compose.poc-source.yml docker-compose.yml glpi-native.compose.yml mattermost-native.compose.yml | LC_ALL=C sort)
           actual=$(find . -maxdepth 1 \( -name '*compose*.yml' -o -name '*compose*.yaml' \) -printf '%f\n' | LC_ALL=C sort)
           if [ "$actual" != "$expected" ]; then
             printf 'Expected Compose inventory:\n%s\nActual Compose inventory:\n%s\n' "$expected" "$actual"

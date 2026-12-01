@@ -51,3 +51,7 @@ jobs:
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_gamma_ai_telemetry.py -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_real_rag_fixture.py -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_ai_runtime.py -v
+      - name: Validate multidomain adapter and explicit no-action advice
+        run: |
+          python3 -m unittest discover -s v3-spike/qa -p test_incident_adapter_contract.py -v
+          python3 -m unittest discover -s v3-spike/vertical -p test_advisory_diagnosis_contract.py -v

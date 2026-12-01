@@ -5,6 +5,10 @@ on:
       - v3-spike/po-capacity-campaign-20261130
       - v3-spike/po-ai-decision-readback-20261130
       - v3-spike/po-component-verify-20261130
+      - v3-spike/po-learn-rag-reuse-20261130
+      - v3-spike/po-capacity-gamma-progress-20261201
+      - v3-spike/po-semantic-audit-20261201
+      - v3-spike/po-next-convergence-20261201
       - v3-spike/po-capacity-kit-20261201
   pull_request:
     branches: [v3-spike/central-integration]
@@ -18,6 +22,8 @@ on:
       - 'v3-spike/kit/compose.capacity-lab.yml'
       - 'v3-spike/kit/capacity_profile_contract.py'
       - 'v3-spike/kit/test_capacity_profile_contract.py'
+      - 'v3-spike/kit/pocctl.py'
+      - 'v3-spike/kit/test_pocctl.py'
       - 'v3-spike/qa/capacity_real_ai.py'
       - 'v3-spike/qa/capacity_real_ai_readback.py'
       - 'v3-spike/qa/capacity_learn_browser.py'
@@ -31,6 +37,15 @@ on:
       - 'v3-spike/vertical/recovery_verify.py'
       - 'v3-spike/vertical/incident_resolution_plan.py'
       - 'v3-spike/vertical/autonomous_resolution_memory.py'
+      - 'v3-spike/vertical/autonomous_dispatch.py'
+      - 'v3-spike/vertical/test_autonomous_dispatch.py'
+      - 'v3-spike/vertical/test_rag_model_advisory.py'
+      - 'v3-spike/qa/audit_capacity_semantics.py'
+      - 'v3-spike/qa/audit_learn_recurrence.py'
+      - 'v3-spike/qa/test_audit_learn_recurrence.py'
+      - 'v3-spike/vertical/learned_rag_references.py'
+      - 'v3-spike/vertical/test_learned_rag_references.py'
+      - 'v3-spike/vertical/rag_model_advisory.py'
       - 'v3-spike/vertical/test_autonomous_resolution_memory.py'
       - 'v3-spike/vertical/test_capacity_resolution_plan.py'
       - 'app/worker/v3_autonomous_contract.py'
@@ -73,9 +88,12 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python -m pip install --disable-pip-version-check temporalio==1.17.0
-          PYTHONPATH=app:v3-spike/vertical python -m unittest worker.test_v3_autonomous_contract policy.test_capacity_admission worker.test_v3_capacity_activity policy.test_capacity_authority test_capacity_target_owner test_capacity_resolution_plan test_autonomous_resolution_memory -v
+          PYTHONPATH=app:v3-spike/vertical python -m unittest worker.test_v3_autonomous_contract policy.test_capacity_admission worker.test_v3_capacity_activity policy.test_capacity_authority test_capacity_target_owner test_capacity_resolution_plan test_autonomous_resolution_memory test_autonomous_dispatch -v
+          python -m unittest test_learned_rag_references test_rag_model_advisory test_audit_learn_recurrence -v
           python -m unittest discover -s v3-spike/kit -p test_capacity_profile_contract.py -v
           python -m unittest discover -s v3-spike/kit -p test_pocctl.py -v
+          python -m unittest discover -s v3-spike/kit -p test_capacity_client_advisory.py -v
+          python -m unittest discover -s v3-spike/kit -p test_poc_capacity_check_smoke.py -v
           python -m unittest discover -s v3-spike/vertical -p test_gamma_ai_telemetry.py -v
           python -m unittest discover -s v3-spike/qa -p test_multidomain_capacity_campaign.py -v 2>&1 | tee "$RUNNER_TEMP/capacity-tests.log"
           python v3-spike/qa/multidomain_capacity_campaign.py > "$RUNNER_TEMP/capacity-campaign.json"
@@ -262,8 +280,29 @@ jobs:
             done
             test "$ready" = 1
           done
-          timeout 420s docker exec v3-capacity-ai-a ollama pull qwen2.5:0.5b-instruct
-          timeout 420s docker exec v3-capacity-ai-c ollama pull qwen2.5:7b-instruct
+          # Retry only bounded transient upstream failures, not model identity,
+          # configuration or authentication errors. Attestation remains mandatory.
+          pull_model() {
+            local container="$1" model="$2" attempt rc log
+            log=$(mktemp "$RUNNER_TEMP/model-pull.XXXXXX")
+            for attempt in 1 2 3; do
+              if timeout 420s docker exec "$container" ollama pull "$model" >"$log" 2>&1; then
+                rm -f "$log"
+                return 0
+              else
+                rc=$?
+              fi
+              if [[ "$attempt" == 3 ]] || ! grep -Eqi '(^|[^0-9])(502|503|504)([^0-9]|$)|connection timeout|connection reset|unexpected EOF' "$log"; then
+                tail -c 2000 "$log" >&2
+                rm -f "$log"
+                return "$rc"
+              fi
+              echo "Transient model registry error for $container; retry $attempt/2"
+              sleep "$((attempt * 15))"
+            done
+          }
+          pull_model v3-capacity-ai-a qwen2.5:0.5b-instruct
+          pull_model v3-capacity-ai-c qwen2.5:7b-instruct
       - name: Review archived cross-domain evidence with actual pinned models
         env:
           CAPACITY_BROWSER_DIR: ${{ runner.temp }}/capacity-browser
@@ -295,12 +334,23 @@ jobs:
             -v "$V3_ROOT/capacity-real-ai:$V3_ROOT/capacity-real-ai" \
             -v "$V3_ROOT/enterprise-e2:$V3_ROOT/enterprise-e2" \
             "$image" > "$RUNNER_TEMP/capacity-real-ai.json"
-          python - "$RUNNER_TEMP/capacity-real-ai.json" <<'PY'
+          python - "$RUNNER_TEMP/capacity-real-ai.json" "$RUNNER_TEMP/capacity-ai.json" <<'PY'
           import json,sys
           r=json.load(open(sys.argv[1]))
+          archive=json.load(open(sys.argv[2]))
           assert r["result"]=="PASS_CONDITIONAL_CAMPAIGN" and r["recovered"]+r["escalated"]==3
           assert r["learned"]==r["recovered"] and r["fixture_archive_used"] is False
-          assert r["canonical_ledger"] is True and len(r["prior_reviews"])==3
+          assert len(r["recurrences"])==3 and r["reuse_contexts"]==r["learned"]
+          for c in r["recurrences"]:
+              assert c["status"]=="ADVISORY_ONLY" and c["worker_submissions"]==c["action_attempts"]==0
+          assert archive["source_sha"]==r["source_sha"]
+          reviews=archive["reviews"]
+          assert len(reviews)==4 and {v["pattern"] for v in reviews}=={0,7,"same_resource_negative","live_overlapping_faults"}
+          expected={v["review_id"]:{"receipt_sha256":v["receipt"]["receipt_sha256"],"decision_sha256":v["handoff"]["decision_sha256"]} for v in reviews}
+          assert len(expected)==4 and r["canonical_ledger"] is True and r["prior_reviews"]==expected
+          live=archive["live_overlap"]
+          assert live["review_id"] in expected and live["faults_still_present"] is True
+          assert live["action_attempts"]==live["worker_submissions"]==0 and live["owner_endpoint_attached"] is False
           assert r["negative_escalated"]==len(r["negative_cases"])==3
           assert {c["incident_type"] for c in r["negative_cases"]}=={c["incident_type"] for c in r["cases"]}
           for c in r["negative_cases"]:
@@ -313,6 +363,15 @@ jobs:
               if c["status"]=="ESCALATED":assert c["worker_submissions"]==c["action_attempts"]==0 and "learn" not in c
               else:assert c["worker_submissions"]==c["action_attempts"]==c["temporal"]["attempt"]==1 and c["verification"]["status"]=="RECOVERED"
           PY
+      - name: Audit raw semantic judgement and learned-reference reuse separately
+        run: |
+          set -euo pipefail
+          python - "$RUNNER_TEMP/capacity-real-ai.json" > "$RUNNER_TEMP/capacity-semantic.json" <<'PY'
+          import json,os,sys
+          from audit_capacity_semantics import audit
+          print(json.dumps(audit(json.load(open(sys.argv[1])),os.environ["GITHUB_SHA"]),sort_keys=True))
+          PY
+          python v3-spike/qa/audit_learn_recurrence.py "$RUNNER_TEMP/capacity-real-ai.json" --source-sha "$GITHUB_SHA" > "$RUNNER_TEMP/capacity-learn-recurrence.json"
       - name: Stop models and restart existing complete product orchestration stack
         run: |
           set -euo pipefail
@@ -359,6 +418,7 @@ jobs:
           assert b["result"]=="PASS" and b["source_sha"]==a["source_sha"]
           assert b["recovered"]==a["recovered"] and b["learned"]==a["learned"]
           assert b["negative_escalated"]==a["negative_escalated"]==3
+          assert b["reuse_contexts"]==a["reuse_contexts"] and b["reuse_model_reviews"]==a["reuse_model_reviews"]
           assert b["inference_performed"] is False and b["workflow_submissions"]==0
           assert b["canonical_ledger"] is True and b["prior_reviews_preserved"]==len(a["prior_reviews"])
           PY
@@ -384,6 +444,8 @@ jobs:
             ${{ runner.temp }}/capacity-ai.json
             ${{ runner.temp }}/capacity-real-ai.json
             ${{ runner.temp }}/capacity-real-ai-readback.json
+            ${{ runner.temp }}/capacity-semantic.json
+            ${{ runner.temp }}/capacity-learn-recurrence.json
             ${{ runner.temp }}/capacity-restart-before.txt
             ${{ runner.temp }}/capacity-restart-after.txt
             ${{ runner.temp }}/capacity-learn-browser.json

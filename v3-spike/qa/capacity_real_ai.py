@@ -79,16 +79,22 @@ def review_live(ai,kind,target,rid,fault,cp,token,ep,tp,load,*,prior_support=Non
     from historical_analyst_critic import assess
     expected="DEPENDENT_OBSERVED_FIRST" if prior_support is not None else "DEPENDENCY_OBSERVED_FIRST"
     assert [x["temporal_order"] for x in assess(history)["analyst"]["hypotheses"]]==[expected]
+    from rag_model_advisory import prepare
+    context=prepare(history,ai["runtime"].ledger.clock)
+    learned=[ref for candidate in context["candidates"] for ref in candidate["reference_context"] if ref["reference_id"].startswith("LEARN-")]
     response=ai["runtime"].execute(history_loader)
     ledger=ai["runtime"].ledger
     saved=ledger.read(response["review_id"]);handoff=ledger.read_decision(response["review_id"])
     assert saved["receipt_sha256"]==response["receipt_sha256"] and saved["record"]["correlation_sha256"]==digest(history)
+    assert saved["record"]["context_sha256"]==digest(context)
+    learned_reviews={role:{k:v for k,v in decisions.items() if k in {ref["citation_id"] for ref in learned}} for role,decisions in response["assessment"]["reference_reviews"].items()}
     assert handoff["decision"]["production_authorized"] is False
     assert handoff["decision"]["action_authorized"] is False
     assert saved["record"]["invocations"] and saved["record"]["invocations"][0]["role"]=="ANALYST"
     return history,{"review_id":response["review_id"],"receipt":saved,"handoff":handoff,
         "run_ids":response["run_ids"],"invocations":len(saved["record"]["invocations"]),
-        "state":response["assessment"]["state"],"support_run_id":support}
+        "state":response["assessment"]["state"],"support_run_id":support,
+        "learned_context":{"references":learned,"context_sha256":digest(context),"model_reviews":learned_reviews}}
 
 def make_proposal(ai,review,history,load,original,refresh):
     # Re-open persisted review on each Policy request; no model replay.
