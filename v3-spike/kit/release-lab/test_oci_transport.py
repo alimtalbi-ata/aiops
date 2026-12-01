@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
-from oci_transport import SERVICES, digest, export, verify
+from oci_transport import SERVICES, CAPACITY_SERVICES, digest, export, verify, read_bom
 
 
 def encoded(x):
@@ -64,6 +64,28 @@ class TransportTests(unittest.TestCase):
         r = self.run_export()
         self.assertEqual((r['images'], r['blobs'], len(self.requests)), (10, 3, 3))
         self.assertEqual(self.verify_bundle(), r)
+
+    def test_capacity_roundtrip(self):
+        self.bom['classification'] = 'DISPOSABLE_POC_E17_CAPACITY_IMAGE_BOM'
+        self.bom['images']['capacity-client'] = dict(self.bom['images']['worker'],
+            reference='127.0.0.1:15080/aiops-v3/capacity-client@'+self.md)
+        self.bom_path.write_bytes(encoded(self.bom))
+        r = self.run_export()
+        self.assertEqual((r['images'], r['blobs'], len(self.requests)), (11, 3, 3))
+        self.assertEqual(self.verify_bundle(), r)
+        self.assertEqual(set(read_bom(self.bom_path.read_bytes())['images']), CAPACITY_SERVICES)
+
+    def test_capacity_profile_is_exact_and_cannot_downgrade(self):
+        self.bom['classification'] = 'DISPOSABLE_POC_E17_CAPACITY_IMAGE_BOM'
+        with self.assertRaises(ValueError): read_bom(encoded(self.bom))
+        self.bom['images']['capacity-client'] = dict(self.bom['images']['worker'],
+            reference='127.0.0.1:15080/aiops-v3/capacity-client@'+self.md)
+        read_bom(encoded(self.bom))
+        self.bom['classification'] = 'DISPOSABLE_POC_E17_IMAGE_BOM'
+        with self.assertRaises(ValueError): read_bom(encoded(self.bom))
+        self.bom['classification'] = 'DISPOSABLE_POC_E17_CAPACITY_IMAGE_BOM'
+        self.bom['images']['foreign'] = self.bom['images'].pop('capacity-client')
+        with self.assertRaises(ValueError): read_bom(encoded(self.bom))
 
     def test_corrupted_download(self):
         self.store[self.ld] = b'wrong-content-bytes!!'
