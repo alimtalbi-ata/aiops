@@ -18,6 +18,10 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Verify GAMMA E32 historical readback
+        run: |
+          python3 -m unittest discover -s v3-spike/vertical -p test_gamma_preaction_readback.py -v
+          python3 -O -m unittest discover -s v3-spike/vertical -p test_gamma_preaction_readback.py -v
       - name: Record exact tested revision
         run: git rev-parse HEAD && python3 --version
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_http_demo.py -v
