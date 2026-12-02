@@ -1836,7 +1836,7 @@ $("overview-component-read").addEventListener("click",async()=>{
   title.textContent=view.kind+" · "+view.verdict;body.textContent="Successful probes: "+view.counts.map(n=>n+"/5").join(" → ");
   note.textContent=view.classification+" · archive only · Worker not verified · Learn not eligible";
   summary.textContent="Bound Evidence and measurements";pre.textContent=JSON.stringify({run_id:d.run_id,incident_id:d.incident_id,receipt_sha256:d.receipt_sha256,evidence:d.evidence,measurements:d.measurements},null,2);
-  details.append(summary,pre);card.append(title,body,note,details);result.append(card);result.hidden=false;state.textContent="Verified component archive / DENY";dependencyProof=d;$("overview-dependency-ai").disabled=false;
+  details.append(summary,pre);card.append(title,body,note,details);result.append(card);result.hidden=false;state.textContent="Verified component archive / DENY";dependencyProof=d;$("overview-dependency-ai").disabled=false;$("overview-dependency-replay").disabled=false;
  }catch(_){if(current()){result.replaceChildren();result.hidden=true;state.textContent="UNKNOWN / DENY — component archive unavailable or unverified";}}
  finally{if(current())button.disabled=false;}
 });
@@ -1866,16 +1866,16 @@ async function requestDependencyReview(replay){
  const scope=componentScope,proof=dependencyProof,previous=dependencyReview,generation=++dependencyGeneration;
  const state=$("overview-dependency-state"),result=$("overview-dependency-result"),execute=$("overview-dependency-ai"),read=$("overview-dependency-replay");
  result.replaceChildren();result.hidden=true;dependencyReview=null;read.disabled=true;
- if(!scope||!proof||(replay&&!previous)||scope.run!==selectedDynamicRun||scope.incident!==overviewIncident||$("overview-content").hidden)return;
+ if(!scope||!proof||scope.run!==selectedDynamicRun||scope.incident!==overviewIncident||$("overview-content").hidden)return;
  const current=()=>generation===dependencyGeneration&&scope===componentScope&&proof===dependencyProof&&scope.run===selectedDynamicRun&&scope.incident===overviewIncident&&!$("overview-content").hidden;
  execute.disabled=true;state.textContent=replay?"Reading persisted review…":"Requesting advisory review…";
  try{
-  const payload=replay?{run_id:scope.run,review_id:previous.review_id}:{run_id:scope.run};
+  const payload=replay&&previous?{run_id:scope.run,review_id:previous.review_id}:{run_id:scope.run};
   const response=await fetch("/api/v1/dependency/"+(replay?"ai-readback":"ai-review"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),cache:"no-store"});
   if(!response.ok)throw Error("unavailable");
   const d=await response.json();if(!current())return;
-  const a=dependencyReviewView(d,proof,replay?previous.review_id:null);
-  if(replay&&d.receipt_sha256!==previous.receipt_sha256)throw Error("changed persisted review");
+  const a=dependencyReviewView(d,proof,replay&&previous?previous.review_id:null);
+  if(replay&&previous&&d.receipt_sha256!==previous.receipt_sha256)throw Error("changed persisted review");
   const card=document.createElement("div"),title=document.createElement("strong"),note=document.createElement("p"),ident=document.createElement("p");
   title.textContent=a.state+" · advisory only";note.textContent="Root cause UNKNOWN · Worker not verified · Learn not eligible · DENY";ident.textContent=d.review_id;
   card.append(title,note,ident);
@@ -1888,7 +1888,7 @@ async function requestDependencyReview(replay){
   summary.textContent="Review receipt and bound Evidence";pre.textContent=JSON.stringify(d,null,2);details.append(summary,pre);card.append(details);
   result.append(card);result.hidden=false;dependencyReview=d;read.disabled=false;state.textContent="Persisted advisory review / DENY";
  }catch(_){if(current()){result.replaceChildren();result.hidden=true;state.textContent="UNKNOWN / DENY — AI review unavailable or unverified";}}
- finally{if(current())execute.disabled=false;}
+ finally{if(current()){execute.disabled=false;read.disabled=false;}}
 }
 $("overview-dependency-ai").addEventListener("click",()=>requestDependencyReview(false));
 $("overview-dependency-replay").addEventListener("click",()=>requestDependencyReview(true));

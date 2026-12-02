@@ -99,7 +99,7 @@ class Handler(BaseHTTPRequestHandler):
                 execute_review=self.path.endswith("/ai-review")
                 if (self.headers.get("Host")!="127.0.0.1:%d"%self.server.server_port
                     or self.headers.get("Transfer-Encoding") is not None
-                    or not isinstance(data,dict) or set(data)!=({"run_id"} if execute_review else {"run_id","review_id"})
+                    or not isinstance(data,dict) or (set(data)!={"run_id"} if execute_review else set(data) not in ({"run_id"},{"run_id","review_id"}))
                     or not isinstance(data["run_id"],str) or not re.fullmatch(r"RUN-[A-F0-9]{16}",data["run_id"])
                     or self.server.ai_runtime is None):
                     raise ValueError("explicit verified dependency review required")
@@ -108,8 +108,12 @@ class Handler(BaseHTTPRequestHandler):
                 def load(rid):
                     return dynamic_context(port,token,rid,twin,evidence,node,include_signals=True,multiasset=True)
                 runtime=self.server.ai_runtime
-                result=(runtime.execute_dependency(load,data["run_id"]) if execute_review else
-                        runtime.ledger.read_dependency(data["review_id"],load,data["run_id"]))
+                if execute_review:
+                    result=runtime.execute_dependency(load,data["run_id"])
+                elif "review_id" in data:
+                    result=runtime.ledger.read_dependency(data["review_id"],load,data["run_id"])
+                else:
+                    result=runtime.ledger.find_dependency(load,data["run_id"],*runtime.providers)
                 self.reply(200,json.dumps(result).encode())
                 return
             if self.path=="/api/v1/ai-decision":

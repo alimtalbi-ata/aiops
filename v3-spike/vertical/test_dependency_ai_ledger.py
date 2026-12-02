@@ -31,6 +31,21 @@ class DependencyLedgerTests(unittest.TestCase):
             copy=InvocationLedger(restored)
             with closing(reopened.clock.connect()) as src,closing(copy.clock.connect()) as dest:src.backup(dest)
             self.assertEqual(copy.read_dependency(out["review_id"],self.load,RID),out)
+    def test_readonly_lookup_after_reopen_and_pair_change(self):
+        with patch("dependency_ai_review.call",side_effect=fake) as calls:
+            with self.assertRaises(KeyError):
+                self.ledger.find_dependency(self.load,RID,A,C)
+            calls.assert_not_called()
+            saved=self.ledger.execute_dependency(self.load,RID,A,C)
+            self.assertEqual(calls.call_count,2)
+            reopened=InvocationLedger(self.root.name)
+            self.assertEqual(reopened.find_dependency(self.load,RID,A,C),saved)
+            with self.assertRaises(KeyError):
+                reopened.find_dependency(self.load,RID,{**A,"model":"other-a"},C)
+            self.c=context(campaign("CACHE_CONNECTION_FAILURE",restore=False))
+            with self.assertRaises(KeyError):
+                reopened.find_dependency(self.load,RID,A,C)
+            self.assertEqual(calls.call_count,2)
     def test_corruption_and_wrong_context(self):
         with patch("dependency_ai_review.call",side_effect=fake):
             out=self.ledger.execute_dependency(self.load,RID,A,C)

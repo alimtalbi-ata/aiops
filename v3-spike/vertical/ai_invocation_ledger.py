@@ -262,6 +262,18 @@ class InvocationLedger:
             return result
         finally:os.close(fd)
 
+    def find_dependency(self,read_context,run_id,analyst_provider,critic_provider):
+        """Read only the exact configured pair and verified archive, never infer."""
+        from recovery_verify import verify_component_archive
+        from ai_runtime import provider_pair
+        a,c=provider_pair({"analyst":analyst_provider,"critic":critic_provider})
+        proof=verify_component_archive(read_context,run_id)
+        key=digest([digest(proof),digest([a,c]),"E31_V1"])
+        with closing(self.clock.connect()) as db:
+            row=db.execute("SELECT review_id,review_key,run_id,payload,payload_hash FROM ai_dependency_reviews WHERE review_key=? AND run_id=?",(key,run_id)).fetchone()
+        if row is None:raise KeyError("dependency review unavailable")
+        return self._dependency_row(row,read_context,run_id)
+
     def read_dependency(self,review_id,read_context,run_id):
         if not isinstance(review_id,str) or not re.fullmatch(r"DAI-[a-f0-9]{32}",review_id):
             raise ValueError("invalid dependency review id")
