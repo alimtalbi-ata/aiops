@@ -507,6 +507,25 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200,json.dumps(result).encode())
             except Exception:
                 self.reply(503,b'{"error":"ENTERPRISE_CONTEXT_UNVERIFIED","policy":"DENY"}')
+        elif self.path.startswith("/api/v1/dns/recovery?"):
+            try:
+                from urllib.parse import parse_qs,urlsplit
+                from dns_measurement import compare_persisted
+                origin="http://127.0.0.1:%d" % self.server.server_port
+                if self.headers.get("Host")!=origin.removeprefix("http://") or self.headers.get("Origin",origin)!=origin:
+                    raise ValueError("foreign origin")
+                params=parse_qs(urlsplit(self.path).query,strict_parsing=True,max_num_fields=2)
+                if set(params)!={"original_run_id","comparison_run_id"} or any(len(v)!=1 for v in params.values()):
+                    raise ValueError("two selected Run IDs required")
+                port,token,_=self.server.core_config
+                twin,evidence,node,_=self.server.context_config
+                def load(rid):
+                    return dynamic_context(port,token,rid,twin,evidence,node,include_signals=True,multiasset=True)
+                result=compare_persisted(load,Graph(get(twin,"/api/twin/graph")),
+                    original_run_id=params["original_run_id"][0],comparison_run_id=params["comparison_run_id"][0])
+                self.reply(200,json.dumps(result).encode())
+            except Exception:
+                self.reply(503,b'{"error":"DNS_COMPARISON_UNVERIFIED","policy":"DENY","production_authorized":false}')
         elif self.path.startswith("/api/v1/e17/recovery?"):
             try:
                 from urllib.parse import parse_qs,urlsplit
