@@ -204,7 +204,7 @@ class InvocationLedger:
                 "binding":binding,"receipt_persisted":True,"live_freshness_attested":False,
                 "action_authorized":False,"operational_decision":"DENY","production_authorized":False}
 
-    def execute_preaction(self,owner,receipt,publish,read_context,analyst_provider,critic_provider,*,timeout_seconds=50):
+    def execute_preaction(self,owner,receipt,publish,read_context,analyst_provider,critic_provider,*,timeout_seconds=50,publication_guard=None):
         """Internal owner-driven orchestration; never accept an external review bundle.
 
         Publication can succeed before ledger commit. An incomplete episode is
@@ -216,6 +216,9 @@ class InvocationLedger:
         from dependency_component_archive import require
         import fcntl,os,stat
         require(type(owner) is PreactionOwner and callable(publish) and callable(read_context),"invalid preaction boundary")
+        if publication_guard is not None:
+            from dependency_guarded_publication import GuardedReviewPublisher
+            require(type(publication_guard) is GuardedReviewPublisher,"invalid publication guard")
         target=receipt["observation"]["target_id"]
         fd=os.open(self.clock.path.parent/"preaction-review.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW|os.O_NONBLOCK,0o600)
         try:
@@ -239,9 +242,16 @@ class InvocationLedger:
                 db.execute("INSERT INTO ai_preaction_attempts VALUES(?,?)",(target,receipt["observation_sha256"]))
             bundle=review_with_observations(owner,receipt,analyst_provider,critic_provider,timeout_seconds=timeout_seconds)
             stamp=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-            rows=owner_review_rows(owner,receipt,bundle,stamp)
-            run_id=publish(rows)
+            guarded_binding=None
+            if publication_guard is None:
+                rows=owner_review_rows(owner,receipt,bundle,stamp)
+                run_id=publish(rows)
+            else:
+                run_id,guarded_binding=publication_guard.publish(
+                    owner,receipt,bundle,stamp,publish,read_context)
             binding=bind_readback(read_context,run_id,bundle)
+            if publication_guard is not None:
+                require(binding==guarded_binding,"guarded readback changed before ledger commit")
             owner.read_for_review(receipt)
             rid="PAI-"+digest([run_id,binding["review_sha256"]])[:32]
             record={"classification":"SYNTHETIC_E32_PREACTION_LEDGER","review_id":rid,
