@@ -676,6 +676,23 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#dynamic-hitl-request")).to_be_enabled()
                         if width >= 1360:
                             expect(page.locator("#overview-content")).to_be_visible()
+                            queue = page.locator("#queue-view")
+                            expect(queue.locator("tbody tr")).to_have_count(2)
+                            filters = page.locator(".gamma-queue-filter-panel")
+                            self.assertFalse(filters.evaluate("(el) => el.open"))
+                            page.locator("#operator-overview").evaluate("(el) => el.scrollIntoView({block:'start'})")
+                            row = queue.locator("tbody tr").first.bounding_box()
+                            self.assertIsNotNone(row)
+                            self.assertGreaterEqual(row["y"], 0)
+                            self.assertLessEqual(row["y"] + row["height"], height)
+                            filters.locator("summary").click()
+                            page.locator("#queue-query").fill(a)
+                            expect(queue.locator("tbody tr")).to_have_count(1)
+                            expect(queue.locator("tbody tr")).to_contain_text(a)
+                            expect(page.locator("#overview-identity")).to_contain_text(ib)
+                            page.locator("#queue-query").fill("")
+                            expect(queue.locator("tbody tr")).to_have_count(2)
+                            filters.locator("summary").click()
                             panes = page.evaluate("""() => {
                                 const box = s => {
                                     const r = document.querySelector(s).getBoundingClientRect();
