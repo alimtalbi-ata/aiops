@@ -1,19 +1,24 @@
 import copy,json,unittest
 from pathlib import Path
 import yaml
-from verify_product_topology_candidate import validate
+from verify_product_topology_candidate import validate,read_template
 ROOT=Path(__file__).resolve().parents[1]
 
 class ProductTopologyCandidateTests(unittest.TestCase):
     def setUp(self):
         self.contract=json.loads((ROOT/"product/topology-v2.candidate.json").read_text())
-        self.template=yaml.safe_load((ROOT/"kit/release-lab/compose.template.yml").read_text())
+        self.raw=(ROOT/"kit/release-lab/compose.template.yml").read_text()
+        self.template=read_template(self.raw)
     def test_actual_lab_template(self):
         r=validate(self.contract,self.template)
         self.assertEqual(len(r["services"]),9)
         self.assertEqual(r["hitl_owner"],"gamma")
         self.assertEqual(r["product_bom"],"NOT_QUALIFIED")
         self.assertFalse(r["release_authorized"])
+    def test_reject_missing_duplicate_or_unknown_image_markers(self):
+        for name in ("@IMAGE_fake@","@IMAGE_gamma@","registry.invalid/core:latest"):
+            with self.subTest(name=name),self.assertRaises(ValueError):
+                read_template(self.raw.replace("@IMAGE_core@",name))
     def test_authority_and_migration_gates(self):
         for key,value in (("production_authorized",True),("release_authorized",True),
                           ("legacy_contract","REMOVED"),("required_release_evidence",[])):

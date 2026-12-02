@@ -1,7 +1,7 @@
 """Static compatibility check of the V2 POC topology decision against the real LAB template.
 Never a replacement for product_preflight, registry attestation or runtime qualification.
 """
-import argparse,json
+import argparse,json,re
 from pathlib import Path
 import yaml
 
@@ -21,6 +21,17 @@ SQL={"./sql/001_schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro",
 
 def require(ok,reason):
     if not ok:raise ValueError(reason)
+
+def read_template(raw):
+    """Quote only the expected full-line image markers for static YAML parsing."""
+    markers=[]
+    def quote(match):
+        name=match.group(2)
+        markers.append(name)
+        return match.group(1)+'"@IMAGE_'+name+'@"'
+    normalized=re.sub(r"(?m)^([ \t]+image:[ \t]*)@IMAGE_([a-z][a-z-]*)@[ \t]*$",quote,raw)
+    require(set(markers)==SERVICES and len(markers)==len(SERVICES),"unexpected image marker inventory")
+    return yaml.safe_load(normalized)
 
 def validate(contract,template):
     require(contract["classification"]=="V3_PRODUCT_TOPOLOGY_V2_CANDIDATE"
@@ -76,5 +87,5 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("contract",type=Path);p.add_argument("template",type=Path)
     a=p.parse_args()
-    print(json.dumps(validate(json.loads(a.contract.read_text()),yaml.safe_load(a.template.read_text())),sort_keys=True))
+    print(json.dumps(validate(json.loads(a.contract.read_text()),read_template(a.template.read_text())),sort_keys=True))
 if __name__=="__main__":main()
