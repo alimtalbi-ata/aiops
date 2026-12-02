@@ -425,8 +425,31 @@ class ParametricTest(unittest.TestCase):
                         self.assertEqual(result["projection_sha256"],clock.parametric_correlation(g,through_tick=tick)["projection_sha256"])
                         self.assertEqual((len(ar),len(cr)),(1,1))
                         self.assertEqual(len(calls),before)
-                        with closing(clock.connect()) as db:
+                        self.assertTrue(result["receipt_persisted"])
+                        self.assertEqual(post(query),(200,result))
+                        self.assertEqual((len(ar),len(cr)),(1,1))
+                        from ai_invocation_ledger import InvocationLedger
+                        ledger=InvocationLedger(root)
+                        def load(**window):return EnterpriseClock(root).parametric_correlation(g,**window)
+                        self.assertEqual(ledger.read_modeled(result["review_id"],load),result)
+                        def read_receipt(review_id,headers=None):
+                            conn=HTTPConnection("127.0.0.1",http.server_port,timeout=5)
+                            try:
+                                conn.request("GET",path+"?review_id="+review_id,headers=headers or {})
+                                resp=conn.getresponse();return resp.status,json.loads(resp.read())
+                            finally:conn.close()
+                        self.assertEqual(read_receipt(result["review_id"]),(200,result))
+                        self.assertEqual(read_receipt(result["review_id"],{"Host":"foreign.invalid"})[0],503)
+                        self.assertEqual(read_receipt("MAI-"+"0"*32)[0],503)
+                        with self.assertRaises(ValueError):ledger.read_decision(result["review_id"])
+                        with closing(clock.connect()) as db,db:
                             self.assertEqual(db.execute("SELECT COUNT(*) FROM ai_invocation_reviews").fetchone()[0],0)
+                            self.assertEqual(db.execute("SELECT COUNT(*) FROM ai_decision_handoffs").fetchone()[0],0)
+                            self.assertEqual(db.execute("SELECT COUNT(*) FROM ai_modeled_reviews").fetchone()[0],1)
+                            db.execute("UPDATE ai_modeled_reviews SET payload_hash=?",("0"*64,))
+                        self.assertEqual(read_receipt(result["review_id"])[0],503)
+                        self.assertEqual(post(query)[0],503)
+                        self.assertEqual((len(ar),len(cr)),(1,1))
                     finally:http.shutdown();thread.join(5)
 
     def test_seed_bounds_and_population(self):

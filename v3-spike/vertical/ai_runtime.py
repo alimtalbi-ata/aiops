@@ -51,8 +51,7 @@ class AdvisoryRuntime:
 
     def execute_modeled(self,projection_loader):
         """Share the existing advisory lock and providers; no fabricated ledger Run."""
-        from enterprise_observation_correlation import review_modeled_projection
         if not self.lock.acquire(blocking=False):raise ValueError("advisory runtime busy")
         try:
-            return review_modeled_projection(projection_loader(),*self.providers,timeout_seconds=120)
+            return self.ledger.execute_modeled(projection_loader(),*self.providers,timeout_seconds=120)
         finally:self.lock.release()

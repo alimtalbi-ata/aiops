@@ -107,12 +107,78 @@ def decision_projection(record, assessment, hypotheses):
     result["observed_evidence"]=sorted(refs.values(),key=lambda x:(x["run_id"],x["evidence_id"]))
     return result
 
+
+def validate_modeled_record(record,projection):
+    """Separate namespace from persisted Run/Evidence decisions; never a Policy handoff."""
+    from enterprise_observation_correlation import modeled_review_context
+    if not isinstance(record,dict) or set(record)!={"classification","review_id","recorded_at","provider_pair_sha256","assessment"}:
+        raise ValueError("invalid modeled receipt")
+    if (record["classification"]!="SYNTHETIC_MODELED_AI_LEDGER"
+            or not re.fullmatch(r"MAI-[a-f0-9]{32}",record["review_id"])
+            or not re.fullmatch(r"[a-f0-9]{64}",record["provider_pair_sha256"])
+            or datetime.fromisoformat(record["recorded_at"]).utcoffset()!=timezone.utc.utcoffset(None)):
+        raise ValueError("invalid modeled receipt binding")
+    context,candidates,aliases=modeled_review_context(projection)
+    out=record["assessment"]
+    if not isinstance(out,dict) or set(out)!={"classification","state","reason","projection_sha256","context_sha256",
+        "through_tick","analyst","critic","invocations","root_cause","confidence","observed_evidence",
+        "causality_established","action_authorized","production_authorized","operational_decision",
+        "receipt_persisted","tenant_acl_qualified","model_independence_attested"}:
+        raise ValueError("invalid modeled assessment")
+    if (out["classification"]!="SYNTHETIC_MODELED_AI_ADVISORY" or out["projection_sha256"]!=projection["projection_sha256"]
+            or out["context_sha256"]!=digest(context) or out["through_tick"]!=projection["through_tick"]
+            or out["root_cause"]!="UNKNOWN" or out["confidence"] is not None or out["observed_evidence"]!=[]
+            or out["operational_decision"]!="DENY" or out["receipt_persisted"] is not True
+            or any(out[k] is not False for k in ("causality_established","action_authorized","production_authorized","tenant_acl_qualified","model_independence_attested"))):
+        raise ValueError("unbound modeled assessment")
+    if not isinstance(out["invocations"],list) or len(out["invocations"])>2:raise ValueError("invalid modeled invocations")
+    calls=[validate_receipt(r) for r in out["invocations"]]
+    if [r["role"] for r in calls] not in ([],["ANALYST"],["ANALYST","CRITIC"]) or any(r["prompt_version"]!="E30_V1" for r in calls):
+        raise ValueError("invalid modeled role sequence")
+    if len(calls)==2 and (calls[0]["status"]!="VALIDATED" or calls[0]["model"]==calls[1]["model"]):
+        raise ValueError("invalid modeled critic invocation")
+    if not candidates or len(candidates)>24 or len(aliases)>64:
+        if calls:raise ValueError("unexpected modeled invocation")
+    elif not calls:raise ValueError("missing modeled invocation")
+    selected=None
+    for i,role in enumerate(("analyst","critic")):
+        v=out[role]
+        valid=i<len(calls) and calls[i]["status"]=="VALIDATED"
+        if not valid:
+            if v is not None:raise ValueError("unvalidated modeled output")
+            continue
+        if not isinstance(v,dict) or set(v)!={"verdict","candidate_id","resource","metric","observation_refs"}:
+            raise ValueError("invalid modeled output")
+        if v["verdict"]=="ABSTAIN":
+            if v!={"verdict":"ABSTAIN","candidate_id":None,"resource":None,"metric":None,"observation_refs":[]} or len(calls)!=i+1:
+                raise ValueError("invalid modeled abstention")
+            continue
+        cid=v["candidate_id"]
+        chosen=candidates.get(cid)
+        if (chosen is None or v["resource"]!=chosen["resource"] or v["metric"]!=chosen["metric"]
+                or v["observation_refs"]!=[aliases[x] for x in chosen["evidence_ids"]]
+                or (role=="analyst" and v["verdict"]!="SELECT_CANDIDATE")
+                or (role=="critic" and (cid!=selected or v["verdict"] not in ("AGREE_CANDIDATE","CHALLENGE_CANDIDATE")))):
+            raise ValueError("unbound modeled output")
+        if role=="analyst":selected=cid
+    if len(calls)==2 and selected is None:raise ValueError("critic without selected candidate")
+    if not candidates:state,reason="UNKNOWN","NO_CURRENT_ALERT"
+    elif len(candidates)>24 or len(aliases)>64:state,reason="UNKNOWN","CONTEXT_LIMIT"
+    elif any(out[r] is not None and out[r]["verdict"]=="ABSTAIN" for r in ("analyst","critic")):
+        state,reason="UNKNOWN","MODEL_ABSTAINED"
+    elif out["critic"] is None:state,reason="UNKNOWN","MODEL_REVIEW_INCOMPLETE"
+    elif out["critic"]["verdict"]=="CHALLENGE_CANDIDATE":state,reason="DISPUTED","MODEL_CHALLENGE"
+    else:state,reason="MODELED_ALERT_REVIEWED","THRESHOLD_COMPATIBILITY_ONLY"
+    if (out["state"],out["reason"])!=(state,reason):raise ValueError("invalid modeled state")
+    return record
+
 class InvocationLedger:
     def __init__(self,root):
         self.clock=EnterpriseClock(root)
         with closing(self.clock.connect()) as db,db:
             db.execute("CREATE TABLE IF NOT EXISTS ai_invocation_reviews(review_id TEXT PRIMARY KEY,payload TEXT NOT NULL,payload_hash TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS ai_decision_handoffs(review_id TEXT PRIMARY KEY,payload TEXT NOT NULL,payload_hash TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS ai_modeled_reviews(review_id TEXT PRIMARY KEY,review_key TEXT UNIQUE NOT NULL,through_tick INTEGER NOT NULL,lookback_ticks INTEGER NOT NULL,payload TEXT NOT NULL,payload_hash TEXT NOT NULL)")
     def _store(self,record,decision=None):
         validate_record(record)
         raw=json.dumps(record,sort_keys=True,separators=(",",":"),allow_nan=False)
@@ -174,6 +240,51 @@ class InvocationLedger:
             raise ValueError("corrupt decision handoff")
         validate_learned_projection(decision)
         return {"decision":decision,"decision_sha256":row[1]}
+
+
+    def _modeled_row(self,row,projection):
+        review_id,key,tick,lookback,raw,sha=row
+        record=json.loads(raw)
+        if (digest(record)!=sha or record["review_id"]!=review_id
+                or key!=digest([projection["projection_sha256"],record["provider_pair_sha256"],"E30_V1"])
+                or (tick,lookback)!=(projection["through_tick"],projection["lookback_ticks"])):
+            raise ValueError("corrupt modeled receipt")
+        validate_modeled_record(record,projection)
+        return {**record["assessment"],"review_id":review_id,"receipt_sha256":sha}
+
+    def execute_modeled(self,projection,analyst_provider,critic_provider,*,timeout_seconds=10):
+        from enterprise_observation_correlation import review_modeled_projection,modeled_review_context
+        from ai_runtime import provider_pair
+        a,c=provider_pair({"analyst":analyst_provider,"critic":critic_provider})
+        modeled_review_context(projection)
+        pair_hash=digest([a,c])
+        key=digest([projection["projection_sha256"],pair_hash,"E30_V1"])
+        # Serialize admission and completed receipt persistence across processes.
+        # Crash before commit may still repeat inference; no exactly-once claim.
+        with closing(self.clock.connect()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            row=db.execute("SELECT review_id,review_key,through_tick,lookback_ticks,payload,payload_hash FROM ai_modeled_reviews WHERE review_key=?",(key,)).fetchone()
+            if row is not None:return self._modeled_row(row,projection)
+            if db.execute("SELECT COUNT(*) FROM ai_modeled_reviews").fetchone()[0]>=MAX_RECORDS:
+                raise ValueError("modeled ledger capacity reached")
+            out=review_modeled_projection(projection,a,c,timeout_seconds=timeout_seconds)
+            out["receipt_persisted"]=True
+            record={"classification":"SYNTHETIC_MODELED_AI_LEDGER","review_id":"MAI-"+uuid.uuid4().hex,
+                "recorded_at":datetime.now(timezone.utc).isoformat(),"provider_pair_sha256":pair_hash,"assessment":out}
+            validate_modeled_record(record,projection)
+            raw=json.dumps(record,sort_keys=True,separators=(",",":"),allow_nan=False)
+            sha=digest(record)
+            db.execute("INSERT INTO ai_modeled_reviews VALUES(?,?,?,?,?,?)",(record["review_id"],key,projection["through_tick"],projection["lookback_ticks"],raw,sha))
+            row=db.execute("SELECT review_id,review_key,through_tick,lookback_ticks,payload,payload_hash FROM ai_modeled_reviews WHERE review_id=?",(record["review_id"],)).fetchone()
+            return self._modeled_row(row,projection)
+
+    def read_modeled(self,review_id,projection_loader):
+        if not isinstance(review_id,str) or not re.fullmatch(r"MAI-[a-f0-9]{32}",review_id):
+            raise ValueError("invalid modeled review id")
+        with closing(self.clock.connect()) as db:
+            row=db.execute("SELECT review_id,review_key,through_tick,lookback_ticks,payload,payload_hash FROM ai_modeled_reviews WHERE review_id=?",(review_id,)).fetchone()
+        if row is None:raise KeyError("modeled review unavailable")
+        return self._modeled_row(row,projection_loader(through_tick=row[2],lookback_ticks=row[3]))
 
     def summary(self,review_ids):
         if not isinstance(review_ids,list) or not 1<=len(review_ids)<=100 or len(set(review_ids))!=len(review_ids):

@@ -156,19 +156,8 @@ def correlate_observations(rows,graph,*,through_tick,lookback_ticks=4):
     return {**output,"projection_sha256":digest(output)}
 
 
-def review_modeled_projection(projection,analyst_provider,critic_provider,*,timeout_seconds=10):
-    """Server-owned projection only. Reuse transport and strict citation validation.
-
-    No persistent Run or Evidence identity is fabricated. Wire aliases are
-    local to this review and translated back into modeled observation refs.
-    """
-    from dual_model_advisory import call,config,_validate,AdvisoryRejection
-    from ai_invocation_ledger import validate_receipt
-    if type(timeout_seconds) is not int or not 1<=timeout_seconds<=120:
-        raise ValueError("invalid review timeout")
-    a,c=config(analyst_provider),config(critic_provider)
-    if a["model"]==c["model"] or a["endpoint"]==c["endpoint"]:
-        raise ValueError("distinct providers required")
+def modeled_review_context(projection):
+    """Reconstruct the exact bounded wire context without model calls."""
     if (projection.get("classification")!="SYNTHETIC_MODELED_OBSERVATION_CORRELATION"
         or projection.get("production_authorized") is not False
         or projection.get("action_authorized") is not False
@@ -204,6 +193,23 @@ def review_modeled_projection(projection,analyst_provider,critic_provider,*,time
             "tick":assessment["latest_tick"]}
     context={"classification":"MODEL_GENERATED_OBSERVATION_REVIEW_ONLY",
              "candidates":list(candidates.values()),"projection_sha256":projection["projection_sha256"]}
+    return context,candidates,alias_map
+
+
+def review_modeled_projection(projection,analyst_provider,critic_provider,*,timeout_seconds=10):
+    """Server-owned projection only. Reuse transport and strict citation validation.
+
+    No persistent Run or Evidence identity is fabricated. Wire aliases are
+    local to this review and translated back into modeled observation refs.
+    """
+    from dual_model_advisory import call,config,_validate,AdvisoryRejection
+    from ai_invocation_ledger import validate_receipt
+    if type(timeout_seconds) is not int or not 1<=timeout_seconds<=120:
+        raise ValueError("invalid review timeout")
+    a,c=config(analyst_provider),config(critic_provider)
+    if a["model"]==c["model"] or a["endpoint"]==c["endpoint"]:
+        raise ValueError("distinct providers required")
+    context,candidates,alias_map=modeled_review_context(projection)
     result={"classification":"SYNTHETIC_MODELED_AI_ADVISORY","state":"UNKNOWN",
             "reason":"NO_CURRENT_ALERT" if not candidates else "MODEL_REVIEW_INCOMPLETE",
             "projection_sha256":projection["projection_sha256"],"context_sha256":digest(context),

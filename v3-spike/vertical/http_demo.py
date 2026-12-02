@@ -420,6 +420,22 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200,json.dumps({"classification":"SYNTHETIC_SCENARIO_CATALOG","campaign":VERSION,"scenarios":rows,"production_authorized":False,"operational_decision":"DENY"}).encode())
             except Exception:
                 self.reply(503,b'{"error":"SCENARIOS_UNVERIFIED","policy":"DENY"}')
+        elif self.path.split("?",1)[0]=="/api/v1/enterprise-parametric/ai-review":
+            try:
+                origin="http://127.0.0.1:%d"%self.server.server_port
+                if (self.headers.get("Host")!=origin.removeprefix("http://") or self.headers.get("Origin",origin)!=origin
+                    or self.headers.get("Content-Length","0")!="0" or self.headers.get("Transfer-Encoding") is not None):
+                    raise ValueError("foreign modeled review read")
+                match=re.fullmatch(r"/api/v1/enterprise-parametric/ai-review\?review_id=(MAI-[a-f0-9]{32})",self.path)
+                if match is None or self.server.ai_runtime is None:raise ValueError("modeled runtime unavailable")
+                twin,_,_,_=self.server.context_config
+                graph=Graph(get(twin,"/api/twin/graph"))
+                def load_projection(**window):
+                    return self.server.enterprise_clock.parametric_correlation(graph,**window)
+                result=self.server.ai_runtime.ledger.read_modeled(match.group(1),load_projection)
+                self.reply(200,json.dumps(result).encode())
+            except Exception:
+                self.reply(503,b'{"error":"MODELED_REVIEW_UNVERIFIED","operational_decision":"DENY","production_authorized":false}')
         elif self.path.split("?",1)[0]=="/api/v1/enterprise-parametric/correlation":
             # Historical modeled observations only, never caller-supplied events or plans.
             try:
