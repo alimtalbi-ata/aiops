@@ -128,6 +128,19 @@ class ParametricTest(unittest.TestCase):
                 self.assertEqual(data["detection_review"]["root_cause"],"UNKNOWN")
                 self.assertEqual(data["detection_review"]["operational_decision"],"DENY")
                 self.assertEqual(sum(data["detection_review"]["counts"].values()),data["detection_review"]["series_count"])
+                legacy_query=query.replace("/correlation?","/legacy-review?")
+                status,legacy=read(legacy_query)
+                self.assertEqual(status,200)
+                self.assertEqual(legacy["canonical_projection_sha256"],data["projection_sha256"])
+                self.assertEqual(legacy["unsupported_occurrences"],len(data["unsupported"]))
+                self.assertEqual(legacy["review"]["occurrences"],len(data["unsupported"]))
+                self.assertEqual(legacy["readback_sha256"],digest({k:v for k,v in legacy.items() if k!="readback_sha256"}))
+                self.assertFalse(legacy["action_authorized"])
+                self.assertFalse(legacy["review"]["canonical_ingestion_qualified"])
+                self.assertEqual(legacy["review"]["exposure"],"UNKNOWN")
+                for bad in (legacy_query+"&records=[]",legacy_query.replace("16&","17&"),
+                            legacy_query.replace("lookback_ticks=4","lookback_ticks=9")):
+                    self.assertEqual(read(bad)[0],503)
                 for invalid in (base,base+"?through_tick=17&lookback_ticks=4",
                                 base+"?through_tick=16&lookback_ticks=9",
                                 query+"&tenant=other",query+"&through_tick=15",
@@ -140,19 +153,23 @@ class ParametricTest(unittest.TestCase):
                 for headers in ({"Origin":"https://foreign.invalid"},{"Host":"foreign.invalid"},
                                 {"Content-Length":"1"},{"Transfer-Encoding":"chunked"}):
                     self.assertEqual(read(headers=headers)[0],503)
+                    self.assertEqual(read(legacy_query,headers=headers)[0],503)
                 http.enterprise_clock=EnterpriseClock(root)
                 self.assertEqual(read(),(200,data))
+                self.assertEqual(read(legacy_query),(200,legacy))
                 self.assertEqual(clock.parametric_observations(),snapshot)
                 self.assertEqual(len(calls),before)
                 # Graph and journal failures must not return partial candidate data.
                 saved=raw["nodes"][:]
                 raw["nodes"].clear()
                 self.assertEqual(read()[0],503)
+                self.assertEqual(read(legacy_query)[0],503)
                 raw["nodes"][:]=saved
                 self.assertEqual(read(),(200,data))
                 with closing(clock.connect()) as db,db:
                     db.execute("UPDATE parametric_ticks SET payload='[]' WHERE tick=1")
                 self.assertEqual(read()[0],503)
+                self.assertEqual(read(legacy_query)[0],503)
                 self.assertEqual(len(calls),before)
             finally:
                 for s in (http,twin):s.shutdown();s.server_close()

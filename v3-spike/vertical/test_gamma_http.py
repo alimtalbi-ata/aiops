@@ -83,13 +83,80 @@ class GammaHttpTests(unittest.TestCase):
                                 if target:
                                     Path(target).mkdir(parents=True,exist_ok=True)
                                     page.locator("#modeled-ops").screenshot(path=str(Path(target)/"modeled-review-desktop.png"))
+                                legacy_tick=next(i for i in range(1,17) if clock.parametric_correlation(g,through_tick=i,legacy_review=True)["review"]["series"])
+                                page.locator("#modeled-tick").fill(str(legacy_tick))
+                                page.locator("#modeled-read").click()
+                                expect(page.locator("#legacy-cmdb-read")).to_be_enabled()
+                                page.locator("#legacy-cmdb-read").click()
+                                expect(page.locator("#legacy-cmdb-state")).to_contain_text("CMDB references only / UNKNOWN / DENY")
+                                expect(page.locator("#legacy-cmdb-rows details").first).to_be_visible()
+                                page.locator("#legacy-cmdb-rows summary").first.click()
+                                expect(page.locator("#legacy-cmdb-rows")).to_contain_text("observed subject UNKNOWN")
+                                if target:
+                                    page.locator("#legacy-cmdb").screenshot(path=str(Path(target)/"legacy-cmdb-desktop.png"))
+                                bad=clock.parametric_correlation(g,through_tick=legacy_tick,legacy_review=True)
+                                bad["canonical_projection_sha256"]="0"*64
+                                page.route("**/api/v1/enterprise-parametric/legacy-review?*",lambda route:route.fulfill(json=bad))
+                                page.locator("#legacy-cmdb-read").click()
+                                expect(page.locator("#legacy-cmdb-state")).to_contain_text("unavailable or unverified")
+                                expect(page.locator("#legacy-cmdb-rows")).to_be_empty()
+                                page.unroute("**/api/v1/enterprise-parametric/legacy-review?*")
                                 page.locator("#modeled-lookback").fill("3")
+                                expect(page.locator("#legacy-cmdb-read")).to_be_disabled()
+                                expect(page.locator("#legacy-cmdb-rows")).to_be_empty()
                                 expect(page.locator("#modeled-ai")).to_be_empty()
                                 expect(page.locator("#modeled-review")).to_be_disabled()
                                 expect(page.locator("#modeled-replay")).to_be_disabled()
                                 expect(page.locator("#modeled-state")).to_contain_text("window changed")
                             finally:browser.close()
                     finally:http.shutdown();thread.join(5)
+
+    def test_modeled_coverage_partial_and_invalid_readback(self):
+        from playwright.sync_api import sync_playwright,expect
+        projection={"classification":"SYNTHETIC_MODELED_OBSERVATION_CORRELATION",
+            "production_authorized":False,"action_authorized":False,"operational_decision":"DENY",
+            "causality_established":False,"incidents_created":False,"through_tick":4,"lookback_ticks":4,
+            "projection_sha256":"a"*64,"signals":[],
+            "unsupported":[{"resource":"NODE-CI-ENT-PC-FIN-01","metric":"device_error_count","tick":4},
+                           {"resource":"NODE-CI-ROOT","metric":"http_error_rate","tick":4},
+                           {"resource":"NODE-CI-ROOT","metric":"http_error_rate","tick":3}],
+            "detection_review":{"production_authorized":False,"action_authorized":False,
+                "root_cause":"UNKNOWN","through_tick":4,"series_count":0,"assessments":[],
+                "counts":dict.fromkeys(("UNCORROBORATED_ALERT","BELOW_REVIEW_THRESHOLD",
+                    "WITHIN_REVIEW_RANGE","CONFLICTING_SAMPLES","NO_CURRENT_SAMPLE"),0)}}
+        with server() as http:
+            thread=threading.Thread(target=http.serve_forever,daemon=True);thread.start()
+            try:
+                with sync_playwright() as pw:
+                    browser=pw.chromium.launch(headless=True)
+                    try:
+                        page=browser.new_page(viewport={"width":1440,"height":900})
+                        page.route("**/api/v1/enterprise-parametric/correlation?*",lambda r:r.fulfill(json=projection))
+                        page.goto("http://127.0.0.1:%d/"%http.server_port)
+                        page.locator("#modeled-tick").fill("4")
+                        page.locator("#modeled-read").click()
+                        expect(page.locator("#modeled-coverage-state")).to_contain_text("PARTIAL COVERAGE / UNKNOWN")
+                        expect(page.locator("#modeled-coverage-state")).to_contain_text("No global recovery established")
+                        expect(page.locator("#modeled-unsupported-metrics")).to_contain_text("http_error_rate — 2")
+                        expect(page.locator("#modeled-kpis")).to_contain_text("Unsupported observations")
+                        expect(page.locator("#modeled-review")).to_be_disabled()
+                        expect(page.locator("#modeled-replay")).to_be_disabled()
+                        page.locator("#modeled-lookback").fill("3")
+                        expect(page.locator("#modeled-coverage")).to_be_hidden()
+                        expect(page.locator("#modeled-unsupported-metrics")).to_be_empty()
+                        page.locator("#modeled-lookback").fill("4")
+                        projection["unsupported"][0]["tick"]=5
+                        page.locator("#modeled-read").click()
+                        expect(page.locator("#modeled-state")).to_contain_text("unavailable or unverified")
+                        expect(page.locator("#modeled-coverage")).to_be_hidden()
+                        expect(page.locator("#modeled-review")).to_be_disabled()
+                        projection["unsupported"]=[]
+                        page.locator("#modeled-read").click()
+                        expect(page.locator("#modeled-coverage-state")).to_contain_text("No unsupported observations reported")
+                        expect(page.locator("#modeled-coverage-state")).to_contain_text("No global recovery established")
+                        expect(page.locator("#modeled-review")).to_be_disabled()
+                    finally:browser.close()
+            finally:http.shutdown();thread.join(5)
 
     def test_walkthrough_keyboard_focus(self):
         from playwright.sync_api import sync_playwright, expect
@@ -103,9 +170,9 @@ class GammaHttpTests(unittest.TestCase):
                 with sync_playwright() as pw:
                     browser = pw.chromium.launch(headless=True)
                     try:
-                        for width in (390, 1280):
-                            with self.subTest(width=width):
-                                page = browser.new_page(viewport={"width": width, "height": 800})
+                        for width,height in ((390,800),(1280,800),(1440,900),(1920,1080)):
+                            with self.subTest(width=width,height=height):
+                                page = browser.new_page(viewport={"width": width, "height": height})
                                 try:
                                     page.goto("http://127.0.0.1:%d/" % http.server_port)
                                     links = page.get_by_role("navigation", name="Mono-incident demonstration").get_by_role("link")
@@ -374,6 +441,19 @@ class GammaHttpTests(unittest.TestCase):
                 worker.join(5)
 
     def test_verify_chart_clears_and_rejects_mismatched_comparison(self):
+        self._verify_chart(390,800)
+
+    def test_desktop_verify_chart(self):
+        for width,height in ((1440,900),(1920,1080)):
+            with self.subTest(width=width,height=height):
+                self._verify_chart(width,height)
+
+    def _verify_chart(self,width,height):
+        import os
+        from pathlib import Path
+        from gamma_browser_evidence import BrowserEvidence
+        directory=os.environ.get("GAMMA_DESKTOP_COMMAND_CAPTURES") if width!=390 else None
+        captures=BrowserEvidence(Path(directory)/f"verify-{width}x{height}",os.environ["GAMMA_CAPTURE_SHA"],"FIXTURE_BROWSER_VERIFY_NOT_REAL_RECOVERY") if directory else None
         from playwright.sync_api import sync_playwright, expect
         original, comparison = "RUN-"+"A"*16, "RUN-"+"B"*16
         receipt_id = "ACT-"+"a"*32
@@ -406,7 +486,7 @@ class GammaHttpTests(unittest.TestCase):
                 with sync_playwright() as pw:
                     browser=pw.chromium.launch(headless=True)
                     try:
-                        page=browser.new_page(viewport={"width":390,"height":800})
+                        page=browser.new_page(viewport={"width":width,"height":height})
                         page.route("**/api/v1/e17/recovery?*",lambda route:route.fulfill(json=payload))
                         page.goto("http://127.0.0.1:%d/" % http.server_port)
                         expect(page.locator("#e17-chart")).to_be_hidden()
@@ -430,6 +510,7 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#e17-delta")).to_contain_text("-155.000 ms")
                         self.assertEqual(page.locator("#e17-bars [aria-hidden=true] > div").evaluate_all(
                             "(bars) => bars.map(b => b.style.width)"),["20%","100%","22.5%"])
+                        if captures:captures.capture(page,"01-recovered","#e17-recovery",run_id=original,verdict="RECOVERED")
                         # A failed catalogue refresh must invalidate an old verified graph.
                         page.unroute("**/api/v1/incident-catalog")
                         page.route("**/api/v1/incident-catalog",lambda route:route.fulfill(status=503,body="unavailable"))
@@ -446,6 +527,9 @@ class GammaHttpTests(unittest.TestCase):
                         page.locator("#e17-read").click()
                         expect(page.locator("#e17-state")).to_have_text("UNKNOWN / DENY — recovery not verified")
                         expect(page.locator("#e17-chart")).to_be_hidden()
+                        if captures:
+                            captures.capture(page,"02-mismatch-denied","#e17-recovery",run_id=original,verdict="UNKNOWN")
+                            captures.complete()
                     finally:
                         browser.close()
             finally:
@@ -492,11 +576,21 @@ class GammaHttpTests(unittest.TestCase):
                 worker.join(5)
 
     def test_e17_operator_explicit_controls_and_selection_fence(self):
+        self._e17_operator_controls(390,800)
+
+    def test_desktop_e17_operator_controls(self):
+        for width,height in ((1440,900),(1920,1080)):
+            with self.subTest(width=width,height=height):
+                self._e17_operator_controls(width,height)
+
+    def _e17_operator_controls(self,width,height):
         from playwright.sync_api import sync_playwright, expect
         from copilot_context import answer
         import os
         from gamma_browser_evidence import BrowserEvidence
-        directory=os.environ.get('GAMMA_FIXTURE_CAPTURES')
+        from pathlib import Path
+        directory=os.environ.get('GAMMA_FIXTURE_CAPTURES') if width==390 else os.environ.get('GAMMA_DESKTOP_COMMAND_CAPTURES')
+        if directory and width!=390:directory=Path(directory)/f'commands-{width}x{height}'
         captures=BrowserEvidence(directory,os.environ['GAMMA_CAPTURE_SHA'],'FIXTURE_BROWSER_COMMANDS_NOT_REAL_WORKER') if directory else None
         def shot(page,name,selector='#e17-operator-panel',run_id=None):
             if captures is not None:captures.capture(page,name,selector,run_id=run_id)
@@ -529,7 +623,7 @@ class GammaHttpTests(unittest.TestCase):
                 with sync_playwright() as pw:
                     browser=pw.chromium.launch(headless=True)
                     try:
-                        page=browser.new_page(viewport={"width":390,"height":800})
+                        page=browser.new_page(viewport={"width":width,"height":height})
                         page.route("**/api/v1/incident-catalog",lambda r:r.fulfill(json=catalog))
                         page.route("**/api/v1/incident-context/dynamic?*",lambda r:r.fulfill(json=context(a,ia) if a in r.request.url else context(b,ib)))
                         def commands(route):
@@ -602,6 +696,14 @@ class GammaHttpTests(unittest.TestCase):
                 worker.join(5)
 
     def test_persisted_catalog_invalidates_stale_context_and_checks_incident(self):
+        self._persisted_catalog_selection_fence(390, 800)
+
+    def test_operations_studio_desktop_catalog_and_selection_fence(self):
+        for width, height in ((1440, 900), (1920, 1080)):
+            with self.subTest(width=width, height=height):
+                self._persisted_catalog_selection_fence(width, height)
+
+    def _persisted_catalog_selection_fence(self, width, height):
         from playwright.sync_api import sync_playwright, expect
         from copilot_context import answer
         a,b="RUN-"+"A"*16,"RUN-"+"B"*16
@@ -634,7 +736,7 @@ class GammaHttpTests(unittest.TestCase):
                 with sync_playwright() as pw:
                     browser=pw.chromium.launch(headless=True)
                     try:
-                        page=browser.new_page(viewport={"width":390,"height":800})
+                        page=browser.new_page(viewport={"width":width,"height":height})
                         def catalog_route(route):
                             if unavailable[0]:
                                 route.fulfill(status=503,body="unavailable")
@@ -644,6 +746,8 @@ class GammaHttpTests(unittest.TestCase):
                         page.route("**/api/v1/incident-context/dynamic?*",
                                    lambda route:route.fulfill(json=mismatch if bad_identity[0] else payload_b))
                         page.goto("http://127.0.0.1:%d/" % http.server_port)
+                        expect(page.locator("#overview-content")).to_be_hidden()
+                        expect(page.locator("#e17-op-submit")).to_be_disabled()
                         page.locator("#overview-persisted-refresh").click()
                         expect(page.locator("#overview-persisted-status")).to_contain_text("2 persisted DEMO runs")
                         page.evaluate("""rid => {
@@ -664,6 +768,58 @@ class GammaHttpTests(unittest.TestCase):
                         page.locator("#overview-persisted-open").click()
                         expect(page.locator("#overview-identity")).to_contain_text(ib)
                         expect(page.locator("#dynamic-hitl-request")).to_be_enabled()
+                        if width >= 1360:
+                            expect(page.locator("#overview-content")).to_be_visible()
+                            queue = page.locator("#queue-view")
+                            expect(queue.locator("tbody tr")).to_have_count(2)
+                            filters = page.locator(".gamma-queue-filter-panel")
+                            self.assertFalse(filters.evaluate("(el) => el.open"))
+                            page.locator("#operator-overview").evaluate("(el) => el.scrollIntoView({block:'start'})")
+                            row = queue.locator("tbody tr").first.bounding_box()
+                            self.assertIsNotNone(row)
+                            self.assertGreaterEqual(row["y"], 0)
+                            self.assertLessEqual(row["y"] + row["height"], height)
+                            self.assertTrue(page.evaluate("""() => {
+                                const queue=document.querySelector(".gamma-queue");
+                                const secondary=document.querySelector(".gamma-secondary");
+                                return Boolean(queue.compareDocumentPosition(secondary) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+                                    queue.getBoundingClientRect().top < secondary.getBoundingClientRect().top;
+                            }"""))
+                            filters.locator("summary").click()
+                            page.locator("#queue-query").fill(a)
+                            expect(queue.locator("tbody tr")).to_have_count(1)
+                            expect(queue.locator("tbody tr")).to_contain_text(a)
+                            expect(page.locator("#overview-identity")).to_contain_text(ib)
+                            page.locator("#queue-query").fill("")
+                            expect(queue.locator("tbody tr")).to_have_count(2)
+                            filters.locator("summary").click()
+                            panes = page.evaluate("""() => {
+                                const box = s => {
+                                    const r = document.querySelector(s).getBoundingClientRect();
+                                    return {left:r.left, right:r.right, width:r.width};
+                                };
+                                return {queue:box(".gamma-catalogue"),
+                                        context:box(".gamma-studio-context"),
+                                        intervention:box(".gamma-studio-intervention"),
+                                        main:box("#operator-overview"),
+                                        mode:getComputedStyle(document.querySelector("#overview-content")).display};
+                            }""")
+                            self.assertEqual(panes["mode"], "grid")
+                            self.assertLessEqual(panes["queue"]["right"], panes["context"]["left"] + 1)
+                            self.assertLessEqual(panes["context"]["right"], panes["intervention"]["left"] + 1)
+                            self.assertGreaterEqual(panes["queue"]["left"], panes["main"]["left"] - 1)
+                            self.assertLessEqual(panes["intervention"]["right"], panes["main"]["right"] + 1)
+                            for key in ("queue", "context", "intervention"):
+                                self.assertGreater(panes[key]["width"], 200)
+                            # Optional evidence capture; synthetic API fixtures, not runtime proof.
+                            import os
+                            from pathlib import Path
+                            output = os.environ.get("GAMMA_DESKTOP_SCREENSHOTS")
+                            if output:
+                                folder = Path(output)
+                                folder.mkdir(parents=True, exist_ok=True)
+                                page.locator("#operator-overview").scroll_into_view_if_needed()
+                                page.screenshot(path=str(folder / f"gamma-{width}x{height}-catalog-context.png"))
                         page.evaluate("""async payload=>{
                             window.__releaseCatalogueContext({ok:true,json:async()=>payload});
                             await Promise.resolve();
