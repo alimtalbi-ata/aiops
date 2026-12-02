@@ -37,7 +37,7 @@ class LiveOperatorBrowser:
         from playwright.sync_api import sync_playwright,expect
         self.pw=sync_playwright().start()
         self.browser=self.pw.chromium.launch(headless=True)
-        self.page=self.browser.new_page(viewport={'width':1440,'height':1000})
+        self.page=self.browser.new_page(viewport={'width':1440,'height':900})
         p=self.page
         p.on('pageerror',lambda error:self.errors.append(type(error).__name__))
         def record(req):
@@ -70,7 +70,11 @@ class LiveOperatorBrowser:
         p=self.page
         url=self.origin+'/api/v1/e17/operator/'+action
         with p.expect_response(lambda r:r.url==url and r.request.method=='POST',timeout=45000) as event:
-            p.locator(selector).click()
+            command=p.locator(selector)
+            expect(command).to_be_enabled()
+            command.focus()
+            expect(command).to_be_focused()
+            command.press('Enter')
         response=event.value
         assert response.ok and response.request.post_data_json==body
         assert 'authorization' not in response.request.headers

@@ -11,7 +11,7 @@ import zipfile
 STAGES = ("01-catalogue","02-context-evidence","03-timeline","04-policy",
           "05-hitl-request","06-hitl-approved","07-worker-submitted","08-verify-audit")
 
-VIEWPORTS=((1440,1000),(1920,1080))
+VIEWPORTS=((1440,900),(1920,1080))
 ANCHORS=('#queue-view','#overview-content','#enterprise-timeline','#overview-policy',
          '#e17-operator-panel','#e17-operator-panel','#e17-operator-panel','#e17-state')
 
