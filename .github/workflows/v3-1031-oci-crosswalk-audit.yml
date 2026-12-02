@@ -1,0 +1,90 @@
+name: V3 audit preserved 1031 OCI LAB signature and topology
+on:
+  push:
+    branches: [v3-spike/po-bom-v2-static-contract-20261202]
+    paths: ['.github/workflows/v3-1031-oci-crosswalk-audit.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify exact event and checkout parents
+        run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Verify retained original archive and signed LAB distribution
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: v3-spike/kit/release-lab
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+          umask 077
+          mkdir -p "$RUNNER_TEMP/1031-crosswalk"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15661886215/zip" > "$RUNNER_TEMP/1031-crosswalk/retained.zip"
+          printf '%s  %s\n' 4366d26f96929e05c2e0fae2299b41eda936c574e59078961a7ec63b85a7bd36 "$RUNNER_TEMP/1031-crosswalk/retained.zip" | sha256sum -c -
+          test "$(git hash-object v3-spike/kit/release-lab/distribution_manifest.py)" = 62f2276be17e63249246d45a080ed46163469021
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,zipfile
+          from contextlib import ExitStack
+          from product_topology_candidate import audit,require,read
+          from distribution_manifest import verify
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"1031-crosswalk"
+          source="331b142a0e86ce9158c8c9bde3bbf12e7c1420b1"
+          key="sha256:cb22eaa7eb101eb59d438f8d6944ac7700cacdd9d8cd1530d2285f57a5559aa5"
+          daemon="f02459ec-0f83-4117-b70e-b0e0e696bc3b"
+          expected=[
+              ("15660389245-v3-e17-target-bom.zip",3457581,"3f23765fb7a9610626999f3e9e56a539b13020f211da5b2be98aec91b00bf40b"),
+              ("15660639001-v3-e17-signed-distribution.zip",2925625,"13caeb1b6038637667a593513c2c82aa1b03a1da2c8b876bd0fef6b619b43b64"),
+              ("15661755466-v3-e17-cold-runner.zip",6937038,"05aaa436b4b72f5239d8d33041a0ebcbb6dc7c4d51c4e2398a8a8b94653e7fca"),
+          ]
+          report={"classification":"OFFLINE_1031_LAB_SIGNATURE_AND_TOPOLOGY_AUDIT",
+                  "source_sha":source,"audit_sha":os.environ["GITHUB_SHA"],"result":"INCOMPLETE",
+                  "key_anchor":"EXACT_CI_COLD_INSTALL_JOB_143825890699",
+                  "external_trust_attested":False,"qualification_transferred":False,
+                  "production_authorized":False,"product_bom":"NOT_QUALIFIED"}
+          def save():
+              (root/"audit.json").write_text(json.dumps(report,indent=2,sort_keys=True)+"\n")
+          save()
+          with ExitStack() as stack:
+              outer=stack.enter_context(zipfile.ZipFile(root/"retained.zip"))
+              archives=[]
+              for name,size,sha in expected:
+                  items=[i for i in outer.infolist() if i.filename==name]
+                  require(len(items)==1 and items[0].file_size==size,"retained member size mismatch")
+                  raw=outer.read(items[0])
+                  require(hashlib.sha256(raw).hexdigest()==sha,"retained member digest mismatch")
+                  p=root/name;p.write_bytes(raw)
+                  z=stack.enter_context(zipfile.ZipFile(p))
+                  require(z.testzip() is None,"original CRC mismatch")
+                  archives.append(z)
+              producer,signed,cold=archives
+              crosswalk=audit(producer,signed,cold,source)
+              for member in ("manifest.json","manifest.sig","public.der"):
+                  raw=read(signed,"auth/"+member)
+                  require(raw==read(cold,"distribution-proof/auth/"+member),"cold signature material differs")
+                  (root/member).write_bytes(raw)
+              result=verify(root/"manifest.json",root/"manifest.sig",root/"public.der",key,source,daemon)
+              require(result["statement"]["bom_sha256"]==crosswalk["bom_sha256"]
+                      and result["statement"]["sbom_index_sha256"]==crosswalk["sbom_index_sha256"],
+                      "signature not bound to topology")
+              sig=(root/"manifest.sig").read_bytes()
+              (root/"tampered.sig").write_bytes(bytes([sig[0]^1])+sig[1:])
+              try:verify(root/"manifest.json",root/"tampered.sig",root/"public.der",key,source,daemon)
+              except ValueError:pass
+              else:raise ValueError("tampered signature accepted")
+              report.update(topology=crosswalk,signature=result,lab_signature_reverified=True,
+                            tampered_signature_rejected=True,result="PASS_LAB_AUDIT_ONLY")
+              save()
+          PY
+      - name: Preserve audit report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-1031-crosswalk-audit-${{ github.run_id }}
+          path: ${{ runner.temp }}/1031-crosswalk/audit.json
+          if-no-files-found: warn
