@@ -685,6 +685,12 @@ class GammaHttpTests(unittest.TestCase):
                             self.assertIsNotNone(row)
                             self.assertGreaterEqual(row["y"], 0)
                             self.assertLessEqual(row["y"] + row["height"], height)
+                            self.assertTrue(page.evaluate("""() => {
+                                const queue=document.querySelector(".gamma-queue");
+                                const secondary=document.querySelector(".gamma-secondary");
+                                return Boolean(queue.compareDocumentPosition(secondary) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+                                    queue.getBoundingClientRect().top < secondary.getBoundingClientRect().top;
+                            }"""))
                             filters.locator("summary").click()
                             page.locator("#queue-query").fill(a)
                             expect(queue.locator("tbody tr")).to_have_count(1)
