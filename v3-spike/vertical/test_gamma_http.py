@@ -41,6 +41,48 @@ class VerifyReceiptComparisonTests(unittest.TestCase):
 
 
 class GammaHttpTests(unittest.TestCase):
+    def test_enterprise_discovery_versioned_scenario_links(self):
+        import os
+        from pathlib import Path
+        from copy import deepcopy
+        from playwright.sync_api import sync_playwright,expect
+        with server() as http:
+            thread=threading.Thread(target=http.serve_forever,daemon=True);thread.start()
+            try:
+                with sync_playwright() as pw:
+                    browser=pw.chromium.launch(headless=True)
+                    try:
+                        page=browser.new_page(viewport={"width":1440,"height":900})
+                        base="http://127.0.0.1:%d"%http.server_port
+                        response=page.request.get(base+"/api/v1/enterprise-discovery")
+                        self.assertEqual(response.status,200)
+                        data=response.json()
+                        self.assertEqual(len(data["items"]),72)
+                        page.goto(base+"/")
+                        page.locator("#discovery-load").click()
+                        expect(page.locator("#discovery-status")).to_contain_text("72 reference types")
+                        expect(page.locator("#discovery-coverage")).to_contain_text("24/24 modeled scenario links")
+                        expect(page.locator("#discovery-rows tr")).to_have_count(72)
+                        page.locator("#discovery-domain").select_option("cache")
+                        expect(page.locator("#discovery-rows tr")).to_have_count(2)
+                        expect(page.locator("#discovery-rows")).to_contain_text("ENTERPRISE_EXPANDED_V2 / CACHE_EVICTION")
+                        page.locator("#discovery-domain").select_option("virtualization")
+                        expect(page.locator("#discovery-rows")).to_contain_text("ENTERPRISE_DATACENTER_V3 / ESXI_HOST_DOWN")
+                        target=os.environ.get("GAMMA_MODELED_SCREENSHOTS")
+                        if target:
+                            Path(target).mkdir(parents=True,exist_ok=True)
+                            page.locator("#enterprise-discovery").screenshot(path=str(Path(target)/"discovery-datacenter-desktop.png"))
+                        bad=deepcopy(data)
+                        bad["scenario_links_by_campaign"]["ENTERPRISE_DATACENTER_V3"][0]["action_authorized"]=True
+                        page.route("**/api/v1/enterprise-discovery",lambda route:route.fulfill(json=bad))
+                        page.locator("#discovery-load").click()
+                        expect(page.locator("#discovery-status")).to_contain_text("UNKNOWN / DENY")
+                        expect(page.locator("#discovery-rows")).to_be_empty()
+                        expect(page.locator("#discovery-domain")).to_be_disabled()
+                        expect(page.locator("#discovery-coverage")).to_contain_text("No verified scenario links")
+                    finally:browser.close()
+            finally:http.shutdown();thread.join(5)
+
     def test_modeled_twin_observation_review_desktop(self):
         import os,tempfile
         from pathlib import Path
