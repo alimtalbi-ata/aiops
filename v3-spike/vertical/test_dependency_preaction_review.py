@@ -68,4 +68,29 @@ class PreactionReviewTests(unittest.TestCase):
                     with self.assertRaises(ValueError):review(owner,obs,A,C)
                 calls.assert_not_called()
 
+
+    def test_remaining_freshness_caps_second_model_socket_timeout(self):
+        for kind in KINDS:
+            for elapsed in (47_000_000_000,59_500_000_000):
+                with self.subTest(kind=kind,elapsed=elapsed),DependencyFixture(kind) as target:
+                    owner=PreactionOwner(target);target.inject();obs=owner.observe()
+                    with patch("dependency_preaction.time") as clock:
+                        clock.monotonic_ns.return_value=owner._fault_ns
+                        def response(*args,**kw):
+                            result=fake(*args,**kw)
+                            if args[0]=="ANALYST":
+                                clock.monotonic_ns.return_value=owner._fault_ns+elapsed
+                            return result
+                        with patch("dependency_preaction_review.call",side_effect=response) as calls:
+                            if elapsed>59_000_000_000:
+                                with self.assertRaisesRegex(ValueError,"insufficient freshness budget"):
+                                    review(owner,obs,A,C)
+                                self.assertEqual(calls.call_count,1)
+                            else:
+                                result=review(owner,obs,A,C)
+                                self.assertEqual(result["state"],"OBSERVATION_SUPPORTED")
+                                self.assertEqual([c.args[3] for c in calls.call_args_list],[50,13])
+                                self.assertIs(result["action_authorized"],False)
+                        self.assertEqual(target.attempts,0)
+
 if __name__=="__main__":unittest.main()

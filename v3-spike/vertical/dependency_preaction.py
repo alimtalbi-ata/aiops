@@ -66,3 +66,23 @@ class PreactionOwner:
                     "incident_type":self._kind,"resource":ROOTS[self._kind],"target_id":self._target_id,
                     "observation_sha256":self._receipt["observation_sha256"],"fresh_probe":fault,
                     "action_authorized":False,"production_authorized":False,"operational_decision":"DENY"}
+
+    def review_timeout(self,receipt,requested_seconds):
+        """Cap the transport timeout to whole seconds remaining on this owner.
+
+        This is a socket timeout, not a hard end-to-end deadline. The caller
+        must still remeasure immediately after each model invocation.
+        """
+        with self._lock:
+            require(type(requested_seconds) is int and 1<=requested_seconds<=60,
+                    "invalid requested timeout")
+            require(type(receipt) is dict and self._receipt is not None
+                    and receipt==self._receipt and digest(receipt["observation"])==receipt["observation_sha256"],
+                    "foreign or altered observation")
+            self._live()
+            now=time.monotonic_ns()
+            require(self._fault_ns is not None and 0<=now-self._fault_ns<=MAX_AGE_NS,
+                    "expired observation")
+            remaining=(MAX_AGE_NS-(now-self._fault_ns))//1_000_000_000
+            require(remaining>=1,"insufficient freshness budget")
+            return min(requested_seconds,remaining)

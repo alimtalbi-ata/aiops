@@ -22,6 +22,12 @@ jobs:
         run: |
           python3 -m unittest discover -s v3-spike/vertical -p test_gamma_preaction_readback.py -v
           python3 -O -m unittest discover -s v3-spike/vertical -p test_gamma_preaction_readback.py -v
+      - name: Verify measured DNS before/after and learning boundaries
+        run: |
+          python3 -m unittest discover -s v3-spike/vertical -p test_dns_verify_binding.py -v
+          python3 -O -m unittest discover -s v3-spike/vertical -p test_dns_verify_binding.py -v
+          python3 -m unittest discover -s v3-spike/vertical -p test_dns_learn_candidate.py -v
+          python3 -O -m unittest discover -s v3-spike/vertical -p test_dns_learn_candidate.py -v
       - name: Record exact tested revision
         run: git rev-parse HEAD && python3 --version
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_http_demo.py -v
