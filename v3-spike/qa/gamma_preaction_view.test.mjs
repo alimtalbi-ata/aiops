@@ -57,3 +57,80 @@ test('product panel has only historical lookup and resets on selection',()=>{
  assert.ok(handler.includes('body:JSON.stringify({run_id:scope.run})'));
  assert.ok(handler.includes('HISTORICAL / DENY'));
 });
+
+ 
+// Exercise the actual E31 handler together with its actual response validator.
+// The DOM and transport are synthetic test doubles, not a browser qualification.
+function e31Harness(){
+ const start=html.indexOf("function dependencyReviewView(d,proof,expectedId){");
+ const end=html.indexOf('$("overview-dependency-ai").addEventListener',start);
+ assert.ok(start>=0&&end>start);
+ const evidence31=[1,2,3].map(i=>({evidence_id:"EVD-"+String(i).padStart(16,"0"),payload_hash:sha}));
+ const proof={run_id:run,incident_id:incident,incident_type:"CACHE_CONNECTION_FAILURE",receipt_sha256:sha,component_verdict:"RECOVERED",evidence:evidence31};
+ const answer=(verdict)=>({verdict,candidate_id:"C001",evidence_ids:evidence31.map(x=>x.evidence_id)});
+ const call=(role,model)=>({role,model,prompt_version:"E31_V1",status:"VALIDATED",latency_ms:10,request_count:1,retry_count:0});
+ const saved={review_id:"DAI-"+"d".repeat(32),receipt_sha256:sha,receipt_persisted:true,operational_decision:"DENY",production_authorized:false,
+  assessment:{classification:"SYNTHETIC_DEPENDENCY_ARCHIVE_MODEL_REVIEW",...proof,archive_sha256:sha,review_sha256:sha,root_cause:"UNKNOWN",confidence:null,operational_decision:"DENY",...denied,causality_established:false,model_independence_attested:false,
+  analyst:answer("SELECT_CANDIDATE"),critic:answer("AGREE_CANDIDATE"),invocations:[call("ANALYST","a"),call("CRITIC","c")],state:"OBSERVATION_SUPPORTED"}};
+ function el(){return {disabled:false,hidden:false,textContent:"",children:[],append(...args){this.children.push(...args);},replaceChildren(...args){this.children=args;}};}
+ const nodes=new Map();
+ const requests=[];
+ const context={componentScope:{run,incident},dependencyProof:proof,dependencyReview:null,dependencyGeneration:0,selectedDynamicRun:run,overviewIncident:incident,
+  $:id=>{if(!nodes.has(id))nodes.set(id,el());return nodes.get(id);},document:{createElement:el},
+  fetch:async(url,options)=>{requests.push({url,body:JSON.parse(options.body)});return {ok:true,json:async()=>saved};}};
+ const execute=runInNewContext(html.slice(start,end)+"\nrequestDependencyReview",context);
+ return {context,execute,requests,saved};
+}
+test("E31 first historical lookup by verified Run needs no cached receipt",async()=>{
+ const h=e31Harness();await h.execute(true);
+ assert.equal(h.requests.length,1);
+ assert.equal(h.requests[0].url,"/api/v1/dependency/ai-readback");
+ assert.equal(h.requests[0].body.run_id,run);
+ assert.equal(Object.keys(h.requests[0].body).length,1);
+ assert.equal(h.context.dependencyReview.review_id,h.saved.review_id);
+ await h.execute(true);
+ assert.equal(h.requests.length,2);
+ assert.equal(h.requests[1].url,"/api/v1/dependency/ai-readback");
+ assert.equal(h.requests[1].body.review_id,h.saved.review_id);
+ assert.equal(h.context.$("overview-dependency-state").textContent,"Persisted advisory review / DENY");
+});
+test("E31 invalid scope is rejected before mutation or transport",async()=>{
+ for(const bad of ["no-scope","no-proof","wrong-run","wrong-incident","hidden","foreign-proof"]){
+  const h=e31Harness(),c=h.context;
+  c.dependencyReview=h.saved;c.dependencyGeneration=7;
+  if(bad==="no-scope")c.componentScope=null;
+  if(bad==="no-proof")c.dependencyProof=null;
+  if(bad==="wrong-run")c.selectedDynamicRun="foreign";
+  if(bad==="wrong-incident")c.overviewIncident="foreign";
+  if(bad==="hidden")c.$("overview-content").hidden=true;
+  if(bad==="foreign-proof")c.dependencyProof={...c.dependencyProof,run_id:"foreign"};
+  c.$("overview-dependency-result").append("retained");
+  await h.execute(true);
+  assert.equal(h.requests.length,0,bad);
+  assert.equal(c.dependencyGeneration,7,bad);
+  assert.equal(c.dependencyReview,h.saved,bad);
+  assert.deepEqual(c.$("overview-dependency-result").children,["retained"]);
+ }
+});
+test("E31 unavailable readback is DENY and never falls back to inference",async()=>{
+ const h=e31Harness();
+ h.context.fetch=async(url,options)=>{h.requests.push({url,body:JSON.parse(options.body)});return {ok:false};};
+ await h.execute(true);
+ assert.equal(h.requests.length,1);
+ assert.equal(h.requests[0].url,"/api/v1/dependency/ai-readback");
+ assert.equal(h.context.dependencyReview,null);
+ assert.equal(h.context.$("overview-dependency-result").hidden,true);
+ assert.match(h.context.$("overview-dependency-state").textContent,/UNKNOWN \/ DENY/);
+ assert.equal(h.context.$("overview-dependency-replay").disabled,false);
+});
+test("E31 delayed response cannot repopulate another incident",async()=>{
+ const h=e31Harness();
+ let resolve;
+ h.context.fetch=()=>new Promise(r=>{resolve=r;});
+ const task=h.execute(true);
+ h.context.componentScope={run:"foreign",incident};h.context.dependencyGeneration++;
+ resolve({ok:true,json:async()=>h.saved});
+ await task;
+ assert.equal(h.context.dependencyReview,null);
+ assert.equal(h.context.$("overview-dependency-result").hidden,true);
+});
