@@ -184,6 +184,7 @@ class InvocationLedger:
             db.execute("CREATE TABLE IF NOT EXISTS ai_modeled_reviews(review_id TEXT PRIMARY KEY,review_key TEXT UNIQUE NOT NULL,through_tick INTEGER NOT NULL,lookback_ticks INTEGER NOT NULL,payload TEXT NOT NULL,payload_hash TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS ai_dependency_reviews(review_id TEXT PRIMARY KEY,review_key TEXT UNIQUE NOT NULL,run_id TEXT NOT NULL,payload TEXT NOT NULL,payload_hash TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS ai_preaction_reviews(review_id TEXT PRIMARY KEY, run_id TEXT UNIQUE NOT NULL, target_id TEXT UNIQUE NOT NULL, payload TEXT NOT NULL, payload_hash TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS ai_preaction_attempts(target_id TEXT PRIMARY KEY, observation_sha256 TEXT NOT NULL)")
     def _preaction_row(self,row,read_context,run_id):
         from dependency_preaction_review_binding import bind_readback
         rid,stored_run,target,raw,sha=row
@@ -226,8 +227,15 @@ class InvocationLedger:
                 if row is not None:
                     # Replay is explicit via read_preaction, never a new live review.
                     raise ValueError("target already reviewed; use historical readback")
-                require(db.execute("SELECT COUNT(*) FROM ai_preaction_reviews").fetchone()[0]<MAX_RECORDS,"preaction ledger full")
+                require(db.execute("SELECT COUNT(*) FROM ai_preaction_attempts").fetchone()[0]<MAX_RECORDS,"preaction attempt ledger full")
+                require(db.execute("SELECT 1 FROM ai_preaction_attempts WHERE target_id=?",(target,)).fetchone() is None,
+                        "previous attempt requires reconciliation; no automatic retry")
             owner.read_for_review(receipt)
+            # Durable reservation before inference: crash/outage must not permit
+            # an implicit second review of the same target.
+            with closing(self.clock.connect()) as db,db:
+                db.execute("BEGIN IMMEDIATE")
+                db.execute("INSERT INTO ai_preaction_attempts VALUES(?,?)",(target,receipt["observation_sha256"]))
             bundle=review_with_observations(owner,receipt,analyst_provider,critic_provider,timeout_seconds=timeout_seconds)
             stamp=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             rows=owner_review_rows(owner,receipt,bundle,stamp)
