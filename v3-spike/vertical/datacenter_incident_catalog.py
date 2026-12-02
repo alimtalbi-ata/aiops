@@ -236,7 +236,16 @@ ROWS = [
   ["WINDOWS_SERVICE_DOWN","system","WINDOWS_SERVICE","service_health"],
   ["LINUX_SERVICE_DOWN","system","LINUX_SERVICE","service_health"],
   ["K8S_NODE_NOT_READY","kubernetes","K8S_NODE","node_ready"],
-  ["K8S_UNSCHEDULABLE","kubernetes","DEPLOYMENT","unschedulable_pods"]
+  ["K8S_UNSCHEDULABLE","kubernetes","DEPLOYMENT","unschedulable_pods"],
+  # Discovery-only types matching existing modeled telemetry; no action mapping.
+  ["REGISTRY_PULL_FAILURE","kubernetes","REGISTRY","pull_error_rate"],
+  ["TLS_EXPIRY","security","CERTIFICATE","remaining_validity_days"],
+  ["CACHE_EVICTION","cache","CACHE","eviction_rate"],
+  ["BACKUP_FAILURE","data_protection","BACKUP_SERVICE","failed_backup_jobs"],
+  ["CACHE_CONNECTION_FAILURE","cache","CACHE","connection_failure_rate"],
+  ["BROKER_CONSUMER_FAILURE","messaging","MESSAGE_BROKER","active_consumers"],
+  ["DNS_HIGH_LATENCY","network","DNS_SERVICE","resolution_latency_ms"],
+  ["POD_MEMORY_PRESSURE","kubernetes","CONTAINER","memory_utilization"]
 ]
 
 def list_datacenter_incidents():

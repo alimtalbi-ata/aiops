@@ -31,6 +31,19 @@ class CrosswalkTests(unittest.TestCase):
         all_rows[DC_VERSION][0]["action_authorized"]=True
         self.assertFalse(campaign_crosswalk()[DC_VERSION][0]["action_authorized"])
 
+    def test_new_modeled_types_have_no_action_mapping(self):
+        from incident_adapter_contract import INCIDENT_TYPES,KNOWN_LAB_CANDIDATES
+        expected=["REGISTRY_PULL_FAILURE","TLS_EXPIRY","CACHE_EVICTION","BACKUP_FAILURE","CACHE_CONNECTION_FAILURE","BROKER_CONSUMER_FAILURE","DNS_HIGH_LATENCY","POD_MEMORY_PRESSURE"]
+        for ident in expected:
+            row=get_enterprise_incident(ident)
+            self.assertEqual(LINKS[ident],ident)
+            self.assertEqual(row["signal"],BY_ID[ident][3])
+            self.assertEqual(row["maturity"],"PLANNED")
+            self.assertIsNone(row["candidate"])
+            self.assertIn(ident,INCIDENT_TYPES)
+            self.assertNotIn(ident,KNOWN_LAB_CANDIDATES)
+        self.assertEqual(set(LINKS),set(BY_ID))
+
     def test_authority(self):
         for r in scenario_crosswalk():
             self.assertFalse(r["action_authorized"])

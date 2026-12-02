@@ -5,7 +5,7 @@ class CatalogContractTests(unittest.TestCase):
     def test_schema(self):
         p=catalog_projection()
         self.assertEqual(p["schema"],"enterprise-discovery/v1")
-        self.assertEqual(len(p["items"]),64)
+        self.assertEqual(len(p["items"]),72)
         self.assertFalse(p["inventory_authority"])
         self.assertEqual(p["asset_types"],sorted({r["asset_type"] for r in p["items"]}))
         keys=set(p["items"][0])
@@ -24,6 +24,7 @@ class CatalogContractTests(unittest.TestCase):
         self.assertEqual(links[V2],scenario_crosswalk())
         self.assertEqual(len(links[V2]),16)
         self.assertEqual(len(links[V3]),8)
+        self.assertTrue(all(row["incident_type"] is not None for rows in links.values() for row in rows))
         ids={r["incident_type"] for r in p["items"]}
         for rows in links.values():
             for row in rows:
