@@ -70,10 +70,10 @@ def correlate_observations(rows,graph,*,through_tick,lookback_ticks=4):
     if len(selected)>100:raise ValueError("observation batch exceeds canonical ingestion bound")
     # Same ingestion and topology engine as historical correlation. No private
     # episode ID enters the event identity; identical samples deduplicate.
-    result=preview(selected,graph,120) if selected else None
+    result=preview(selected,graph,120,allow_modeled_observation=True) if selected else None
     signals=[]
     if selected:
-        normalized=ingest(selected)
+        normalized=ingest(selected,allow_modeled_observation=True)
         for incident in normalized["incidents"]:
             for event in incident["evidence"]:
                 signals.append({"resource":incident["resource"],**event})

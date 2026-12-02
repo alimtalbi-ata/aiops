@@ -169,6 +169,17 @@ class EnterpriseClock:
             db.execute("BEGIN")
             return parametric.public_observations(db,self.decode)
 
+    def parametric_correlation(self,graph,*,through_tick,lookback_ticks=4):
+        """Read-only correlation of a historical observation window, never publish."""
+        from enterprise_observation_correlation import correlate_observations
+        with closing(self.connect()) as db:
+            db.execute("BEGIN")
+            current=db.execute("SELECT COALESCE(MAX(tick),0) FROM journal").fetchone()[0]
+            if type(through_tick) is not int or not 1<=through_tick<=current:
+                raise ValueError("unmaterialized observation window")
+            rows=[r for r in parametric.public_observations(db,self.decode) if r["tick"]<=through_tick]
+            return correlate_observations(rows,graph,through_tick=through_tick,lookback_ticks=lookback_ticks)
+
     def triage_timeline(self):
         with closing(self.connect()) as db:
             db.execute("BEGIN")

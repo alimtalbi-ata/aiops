@@ -35,10 +35,10 @@ def compatible(a,b):
     # Explicitly disjoint app/group/user contexts must not be joined.
     return all(not(a.get(k) and b.get(k) and a[k]!=b[k]) for k in ("application_id","group_id","user_id"))
 
-def preview(records,graph,window_seconds=120):
+def preview(records,graph,window_seconds=120,*,allow_modeled_observation=False):
     if type(window_seconds) is not int or not 1<=window_seconds<=3600:
         raise ValueError("invalid bounded window")
-    normalized=ingest(records)
+    normalized=ingest(records,allow_modeled_observation=allow_modeled_observation)
     partitions=defaultdict(list)
     undated=[]
     for incident in normalized["incidents"]:

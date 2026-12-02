@@ -40,6 +40,13 @@ class ParametricTest(unittest.TestCase):
                 self.assertFalse(row["production_authorized"])
                 self.assertEqual(row["classification"],"MODEL_GENERATED_OBSERVATION")
             self.assertEqual(public,EnterpriseClock(root).parametric_observations())
+            from enterprise_observation_correlation import correlate_observations
+            for tick in (8,16,24,32):
+                expected=correlate_observations([r for r in public if r["tick"]<=tick],graph(),through_tick=tick)
+                self.assertEqual(clock.parametric_correlation(graph(),through_tick=tick),expected)
+                self.assertEqual(EnterpriseClock(root).parametric_correlation(graph(),through_tick=tick),expected)
+            with self.assertRaises(ValueError):clock.parametric_correlation(graph(),through_tick=33)
+            self.assertEqual(len(calls),before)
             http=ThreadingHTTPServer(("127.0.0.1",0),Handler)
             http.enterprise_clock=clock
             thread=threading.Thread(target=http.serve_forever,daemon=True);thread.start()
@@ -73,7 +80,9 @@ class ParametricTest(unittest.TestCase):
         from enterprise_observation_correlation import correlate_observations
         from enterprise_parametric import materialize,PUBLIC_OBSERVATION_FIELDS
         from enterprise_context import digest
-        from enterprise_historical_correlation import reconstruct
+        from ingestion_demo import ingest
+        from core_ingest import create_and_persist
+        from ingestion_store import persist
         rows=plan(CFG)
         private=[r for tick in range(1,33)
                  for r in materialize({"plan":rows},{"tick":tick,"simulated_at":f"2026-01-01T00:{tick:02d}:00Z"})]
@@ -94,7 +103,13 @@ class ParametricTest(unittest.TestCase):
                 self.assertEqual(set(row["enterprise"]),{"occurred_at","asset_id","modeled_observation"})
                 total.add(g.nodes[row["resource"]]["type"])
                 stored={k:v for k,v in row.items() if k!="resource"}
-                self.assertEqual(reconstruct(stored,row["resource"])["severity"],"warning")
+                raw={"id":row["event_id"],"source":"enterprise-parametric-observation","kind":"metric",
+                    "resource":row["resource"],"tenant":"synthetic-demo","synthetic":True,"severity":"warning",
+                    "enterprise":row["enterprise"]}
+                self.assertEqual(ingest([raw],allow_modeled_observation=True)["incidents"][0]["evidence"][0],stored)
+                with self.assertRaises(ValueError):ingest([raw])
+                with self.assertRaises(ValueError):create_and_persist([raw],0,"unused",0)
+                with self.assertRaises(ValueError):persist([raw],0,"RUN-CI-TEST")
             if result["correlation"]:
                 self.assertEqual(result["unique"],result["correlation"]["unique"])
                 self.assertFalse(result["correlation"]["causality_established"])
