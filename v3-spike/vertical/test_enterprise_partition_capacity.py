@@ -54,4 +54,29 @@ class PartitionTests(unittest.TestCase):
         for mutation in (dict(rows[0],production_authorized=True),dict(rows[0],unit="bad"),
                          dict(rows[0],tick=5),dict(rows[0],value=-1)):
             with self.assertRaises(ValueError):review_legacy([mutation],g,through_tick=4)
+    def test_legacy_public_contract_independent_of_private_catalog(self):
+        from unittest.mock import patch
+        from enterprise_legacy_observation_review import PAIRS,review_legacy
+        expected={
+            ("NODE-CI-ENT-ASSET-LYO","http_error_rate"):"application",
+            ("NODE-CI-ROOT","request_timeout_rate"):"application",
+            ("NODE-CI-ROOT","http_error_rate"):"application",
+            ("NODE-CI-ENT-PC-FIN-01","device_error_count"):"endpoint",
+            ("NODE-CI-ENT-PC-SALES-01","device_error_count"):"endpoint",
+            ("NODE-CI-ENT-PC-HR-01","device_error_count"):"endpoint",
+        }
+        self.assertEqual(PAIRS,expected)
+        g=graph()
+        row={"resource":"NODE-CI-ENT-PC-FIN-01","metric":"device_error_count",
+             "unit":"count","tick":4,"occurred_at":"2026-01-01T09:04:00Z",
+             "value":12,"classification":"MODEL_GENERATED_OBSERVATION",
+             "production_authorized":False}
+        with patch("enterprise_scenarios.CATALOG",()):
+            self.assertEqual(review_legacy([row],g,through_tick=4)["occurrences"],1)
+            result=measure([("PART-0000",g,[row])],through_tick=4,allow_legacy_unsupported=True)
+            self.assertEqual(result["unsupported_observations"],1)
+            self.assertFalse(result["action_authorized"])
+            with self.assertRaises(ValueError):
+                measure([("PART-0000",g,[dict(row,metric="unknown_metric")])],
+                        through_tick=4,allow_legacy_unsupported=True)
 if __name__=="__main__":unittest.main()

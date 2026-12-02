@@ -9,7 +9,7 @@ import re
 import time
 from enterprise_context import digest
 from enterprise_observation_correlation import correlate_observations,modeled_review_context
-from enterprise_legacy_observation_review import review_legacy,STATES as LEGACY_STATES
+from enterprise_legacy_observation_review import review_legacy,STATES as LEGACY_STATES,PAIRS as LEGACY_PAIRS
 
 PROFILES={"ENTERPRISE":10,"LARGE":50,"GLOBAL":200}
 STATES=("UNCORROBORATED_ALERT","BELOW_REVIEW_THRESHOLD","CONFLICTING_SAMPLES","NO_CURRENT_SAMPLE","WITHIN_REVIEW_RANGE")
@@ -21,9 +21,7 @@ def require(ok,message):
 def measure(partitions,*,through_tick,lookback_ticks=4,allow_legacy_unsupported=False):
     """Stream bounded partitions; only keep scoped summary rows, not merged graph."""
     require(type(allow_legacy_unsupported) is bool,"invalid unsupported policy")
-    from enterprise_scenarios import CATALOG,root_of
-    from enterprise_observation_correlation import METRICS,OBSERVATION_ROOTS
-    known_unsupported={(root_of(row),row[6]) for row in CATALOG if row[6] not in METRICS or root_of(row) not in OBSERVATION_ROOTS}
+    known_unsupported=LEGACY_PAIRS
     unsupported_counts=Counter()
     legacy_counts=Counter({k:0 for k in LEGACY_STATES})
     legacy_totals=Counter()

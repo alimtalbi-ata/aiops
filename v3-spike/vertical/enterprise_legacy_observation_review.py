@@ -7,12 +7,20 @@ from collections import Counter,defaultdict
 from datetime import datetime
 import math
 from enterprise_context import digest
-from enterprise_scenarios import CATALOG,root_of
 
 LIMITS={"http_error_rate":("percent",100,10),
         "request_timeout_rate":("percent",100,10),
         "device_error_count":("count",10**6,5)}
-PAIRS={(root_of(r),r[6]):r[1] for r in CATALOG if r[1] in ("application","endpoint") and r[6] in LIMITS}
+# Public, bounded legacy observation contract. No scenario identity, subject,
+# truth label or expected outcome is imported from the private generator.
+PAIRS={
+    ("NODE-CI-ENT-ASSET-LYO","http_error_rate"):"application",
+    ("NODE-CI-ROOT","request_timeout_rate"):"application",
+    ("NODE-CI-ROOT","http_error_rate"):"application",
+    ("NODE-CI-ENT-PC-FIN-01","device_error_count"):"endpoint",
+    ("NODE-CI-ENT-PC-SALES-01","device_error_count"):"endpoint",
+    ("NODE-CI-ENT-PC-HR-01","device_error_count"):"endpoint",
+}
 STATES=("UNCORROBORATED_MODELED_ALERT","WITHIN_MODELED_RANGE","CONFLICTING_SAMPLES","NO_CURRENT_SAMPLE")
 FIELDS={"resource","metric","unit","tick","occurred_at","value","classification","production_authorized"}
 
