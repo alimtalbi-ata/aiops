@@ -1154,6 +1154,9 @@ function renderOverviewContextSummary(c, a, k, root) {
   root.textContent = 'Verified context: ' + c.evidence.length + ' Evidence references · ' + c.affected.length + ' potentially affected nodes. ' +
     'Rule-based hypothesis: ' + String(a.hypothesis) + '. Evidence support: ' + (k.evidence_supported ? 'SUPPORTED' : 'UNSUPPORTED') +
     '. Root cause UNKNOWN; topology does not establish an outage. Operational DENY.';
+  const scope = document.createElement('p');
+  scope.textContent = 'Proof scope: verified references and potential topology impact only. Real AI, Worker execution, independent Verify and durable Learn require their own linked receipts; none is established by this summary.';
+  root.appendChild(scope);
 }
 // Only an exact canonical readback of the selected Core Run may populate this
 // optional summary. It never influences simulation, approval or execution.
