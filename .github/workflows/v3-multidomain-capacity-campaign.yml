@@ -18,6 +18,7 @@ on:
       - v3-spike/po-dispatch-readback-contract-20261201
       - v3-spike/po-legacy-coverage-20261202
       - v3-spike/po-dependency-components-20261202
+      - v3-spike/po-dependency-ai-review-20261202
   pull_request:
     branches: [v3-spike/central-integration]
     paths:
@@ -417,7 +418,7 @@ jobs:
           services=(postgres core twin evidence policy temporal-postgres temporal worker)
           docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
           for role in a c; do
-            docker rm -f "v3-capacity-ai-$role"
+            docker stop "v3-capacity-ai-$role"
           done
           : > "$RUNNER_TEMP/capacity-restart-before.txt"
           for service in "${services[@]}"; do
@@ -477,6 +478,17 @@ jobs:
           compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.capacity-lab.yml -f "$CAPACITY_COMPOSE_OVERRIDE")
           "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed-expanded.sql
           python v3-spike/qa/dependency_archive_persistence.py publish > "$RUNNER_TEMP/dependency-persisted.json"
+          for role in a c; do
+            docker start "v3-capacity-ai-$role"
+            ready=0
+            for i in $(seq 1 60); do
+              if docker exec "v3-capacity-ai-$role" ollama list >/dev/null 2>&1; then ready=1; break; fi
+              sleep 1
+            done
+            test "$ready" = 1
+          done
+          timeout --kill-after=10s 1100s python v3-spike/qa/dependency_real_ai.py review "$RUNNER_TEMP/dependency-persisted.json" > "$RUNNER_TEMP/dependency-real-ai.json"
+          docker stop v3-capacity-ai-a v3-capacity-ai-c
           services=(core twin evidence policy postgres temporal temporal-postgres worker)
           before=$("${compose[@]}" ps -q "${services[@]}" | sort)
           "${compose[@]}" stop --timeout 20 worker temporal core twin evidence policy
@@ -485,6 +497,9 @@ jobs:
           test "$before" = "$("${compose[@]}" ps -q "${services[@]}" | sort)"
           python v3-spike/qa/dependency_archive_persistence.py readback "$RUNNER_TEMP/dependency-persisted.json" > "$RUNNER_TEMP/dependency-readback.json"
           cmp "$RUNNER_TEMP/dependency-persisted.json" "$RUNNER_TEMP/dependency-readback.json"
+          python v3-spike/qa/dependency_real_ai.py readback "$RUNNER_TEMP/dependency-readback.json" "$RUNNER_TEMP/dependency-real-ai.json" > "$RUNNER_TEMP/dependency-real-ai-readback.json"
+          cmp "$RUNNER_TEMP/dependency-real-ai.json" "$RUNNER_TEMP/dependency-real-ai-readback.json"
+          python -c 'import json,sys; r=json.load(open(sys.argv[1])); sys.exit(0 if r["result"]=="PASS_ADVISORY_ONLY" else 1)' "$RUNNER_TEMP/dependency-real-ai.json"
       - name: Collect bounded Worker submission diagnostics on failure
         if: failure()
         run: |
@@ -499,6 +514,8 @@ jobs:
           path: |
             ${{ runner.temp }}/dependency-persisted.json
             ${{ runner.temp }}/dependency-readback.json
+            ${{ runner.temp }}/dependency-real-ai.json
+            ${{ runner.temp }}/dependency-real-ai-readback.json
             ${{ runner.temp }}/capacity-tests.log
             ${{ runner.temp }}/capacity-worker-diagnostics.log
             ${{ runner.temp }}/capacity-campaign.json
