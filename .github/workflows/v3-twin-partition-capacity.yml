@@ -5,6 +5,15 @@ on:
     paths:
       - 'v3-spike/vertical/**'
       - '.github/workflows/v3-twin-partition-capacity.yml'
+  pull_request:
+    branches: [v3-spike/central-integration]
+    paths:
+      - 'v3-spike/vertical/enterprise_partition_capacity.py'
+      - 'v3-spike/vertical/poc_partition_capacity.py'
+      - 'v3-spike/vertical/poc_partition_clock_capacity.py'
+      - 'v3-spike/vertical/test_enterprise_partition_capacity.py'
+      - 'v3-spike/vertical/test_partition_clock_capacity.py'
+      - '.github/workflows/v3-twin-partition-capacity.yml'
 permissions:
   contents: read
 jobs:
