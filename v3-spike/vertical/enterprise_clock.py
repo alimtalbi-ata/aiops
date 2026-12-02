@@ -163,6 +163,12 @@ class EnterpriseClock:
             db.execute("BEGIN")
             return parametric.timeline(db,self.decode)
 
+    def parametric_observations(self):
+        """Read only the historical public projection in one database snapshot."""
+        with closing(self.connect()) as db:
+            db.execute("BEGIN")
+            return parametric.public_observations(db,self.decode)
+
     def triage_timeline(self):
         with closing(self.connect()) as db:
             db.execute("BEGIN")

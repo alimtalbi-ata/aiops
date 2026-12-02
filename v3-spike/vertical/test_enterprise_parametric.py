@@ -1,13 +1,74 @@
 import tempfile
+import http.client
+import json
+import threading
+from http.server import ThreadingHTTPServer
+from http_demo import Handler
 import unittest
 from contextlib import closing
 from enterprise_clock import EnterpriseClock
-from enterprise_parametric import plan,validate_graph
+from enterprise_parametric import plan,validate_graph,PUBLIC_OBSERVATION_FIELDS
 from test_enterprise_context import graph
 
 CFG={"seed":42,"horizon":32,"frequency_pct":100,"min_duration":1,"max_duration":5,"max_users":5}
 
 class ParametricTest(unittest.TestCase):
+    def test_public_observations_real_clock_and_http(self):
+        with tempfile.TemporaryDirectory() as root:
+            clock=EnterpriseClock(root)
+            cfg=dict(CFG,horizon=32)
+            clock.configure_parametric(cfg,graph())
+            calls=[]
+            def publish(rows):
+                calls.append(rows)
+                n=format(len(calls),"x").upper()
+                return {"production_authorized":False,"core":{"run":{"mode":"DEMO","run_id":"RUN-"+n*16,"incident_id":"INC-CI-INGEST-"+n.lower()*32}},
+                        "stored_evidence":[{"evidence_id":f"E{n}-{i}","payload_hash":str(i)*64} for i in range(4)]}
+            self.assertEqual(clock.parametric_observations(),[])
+            for tick in range(1,33):
+                clock.advance(tick,publish)
+            before=len(calls)
+            private=clock.parametric_timeline()["records"]
+            public=clock.parametric_observations()
+            self.assertGreaterEqual(len({r["family"] for r in private}),3)
+            self.assertGreater(len(private),len({r["episode_id"] for r in private}))
+            self.assertGreater(len({r["resource"] for r in public}),2)
+            self.assertEqual(len(private),len(public))
+            for original,row in zip(private,public):
+                self.assertEqual(set(row),set(PUBLIC_OBSERVATION_FIELDS))
+                self.assertEqual(row,{k:original[k] for k in PUBLIC_OBSERVATION_FIELDS})
+                self.assertFalse(row["production_authorized"])
+                self.assertEqual(row["classification"],"MODEL_GENERATED_OBSERVATION")
+            self.assertEqual(public,EnterpriseClock(root).parametric_observations())
+            http=ThreadingHTTPServer(("127.0.0.1",0),Handler)
+            http.enterprise_clock=clock
+            thread=threading.Thread(target=http.serve_forever,daemon=True);thread.start()
+            def read(headers=None):
+                conn=http.client.HTTPConnection("127.0.0.1",http.server_port,timeout=5)
+                try:
+                    conn.request("GET","/api/v1/enterprise-parametric/observations",headers=headers or {})
+                    resp=conn.getresponse();return resp.status,json.loads(resp.read())
+                finally:conn.close()
+            try:
+                status,data=read()
+                self.assertEqual(status,200)
+                self.assertEqual(data["records"],public)
+                self.assertEqual(set(data),{"classification","records","observed_outage_established","observed_recovery_established","production_authorized","operational_decision"})
+                self.assertFalse(data["observed_outage_established"])
+                self.assertFalse(data["observed_recovery_established"])
+                self.assertEqual(data["operational_decision"],"DENY")
+                self.assertEqual(read(),(200,data))
+                for headers in ({"Origin":"https://foreign.invalid"},{"Host":"foreign.invalid"}):
+                    status,error=read(headers)
+                    self.assertEqual(status,503)
+                    self.assertNotIn("records",error)
+                with closing(clock.connect()) as db,db:
+                    db.execute("UPDATE parametric_ticks SET payload='[]' WHERE tick=1")
+                self.assertEqual(read()[0],503)
+                with self.assertRaises(ValueError):clock.parametric_observations()
+                self.assertEqual(len(calls),before)
+            finally:http.shutdown();http.server_close();thread.join(5)
+
     def test_seed_bounds_and_population(self):
         rows=plan(CFG)
         self.assertEqual(rows,plan(dict(CFG)))

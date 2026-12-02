@@ -406,6 +406,19 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200,json.dumps({"classification":"SYNTHETIC_SCENARIO_CATALOG","campaign":VERSION,"scenarios":rows,"production_authorized":False,"operational_decision":"DENY"}).encode())
             except Exception:
                 self.reply(503,b'{"error":"SCENARIOS_UNVERIFIED","policy":"DENY"}')
+        elif self.path=="/api/v1/enterprise-parametric/observations":
+            try:
+                origin="http://127.0.0.1:%d" % self.server.server_port
+                if self.headers.get("Host")!=origin.removeprefix("http://") or self.headers.get("Origin",origin)!=origin:
+                    raise ValueError("foreign observation origin")
+                if self.server.enterprise_clock is None:
+                    raise ValueError("clock not configured")
+                rows=self.server.enterprise_clock.parametric_observations()
+                self.reply(200,json.dumps({"classification":"SYNTHETIC_PARAMETRIC_OBSERVATIONS",
+                    "records":rows,"observed_outage_established":False,"observed_recovery_established":False,
+                    "production_authorized":False,"operational_decision":"DENY"}).encode())
+            except Exception:
+                self.reply(503,b'{"error":"PARAMETRIC_OBSERVATIONS_UNVERIFIED","operational_decision":"DENY","production_authorized":false}')
         elif self.path=="/api/v1/enterprise-parametric":
             try:
                 from enterprise_parametric import validate_graph
