@@ -910,7 +910,7 @@ class GammaHttpTests(unittest.TestCase):
                             panes = page.evaluate("""() => {
                                 const box = s => {
                                     const r = document.querySelector(s).getBoundingClientRect();
-                                    return {left:r.left, right:r.right, width:r.width};
+                                    return {left:r.left, right:r.right, top:r.top, bottom:r.bottom, width:r.width};
                                 };
                                 return {queue:box(".gamma-catalogue"),
                                         context:box(".gamma-studio-context"),
@@ -919,12 +919,16 @@ class GammaHttpTests(unittest.TestCase):
                                         mode:getComputedStyle(document.querySelector("#overview-content")).display};
                             }""")
                             self.assertEqual(panes["mode"], "grid")
-                            self.assertLessEqual(panes["queue"]["right"], panes["context"]["left"] + 1)
+                            self.assertLessEqual(panes["queue"]["bottom"], panes["context"]["top"] + 1)
+                            self.assertLessEqual(panes["queue"]["bottom"], panes["intervention"]["top"] + 1)
+                            self.assertGreaterEqual(panes["queue"]["width"], panes["context"]["width"] + panes["intervention"]["width"])
+                            self.assertGreaterEqual(panes["context"]["left"], panes["main"]["left"] - 1)
                             self.assertLessEqual(panes["context"]["right"], panes["intervention"]["left"] + 1)
                             self.assertGreaterEqual(panes["queue"]["left"], panes["main"]["left"] - 1)
                             self.assertLessEqual(panes["intervention"]["right"], panes["main"]["right"] + 1)
                             for key in ("queue", "context", "intervention"):
-                                self.assertGreater(panes[key]["width"], 200)
+                                self.assertGreater(panes[key]["width"], 300)
+                            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"))
                             # Optional evidence capture; synthetic API fixtures, not runtime proof.
                             import os
                             from pathlib import Path
