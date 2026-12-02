@@ -17,6 +17,7 @@ on:
       - v3-spike/po-multiowner-20261201
       - v3-spike/po-dispatch-readback-contract-20261201
       - v3-spike/po-legacy-coverage-20261202
+      - v3-spike/po-dependency-components-20261202
   pull_request:
     branches: [v3-spike/central-integration]
     paths:
@@ -470,6 +471,20 @@ jobs:
         run: |
           set -euo pipefail
           PYTHONPATH=app:v3-spike/vertical:v3-spike/qa python v3-spike/qa/capacity_learn_browser.py "$RUNNER_TEMP/capacity-real-ai.json" > "$RUNNER_TEMP/capacity-learn-browser.json"
+      - name: Publish measured dependency archives and verify after real service restart
+        run: |
+          set -euo pipefail
+          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.capacity-lab.yml -f "$CAPACITY_COMPOSE_OVERRIDE")
+          "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed-expanded.sql
+          python v3-spike/qa/dependency_archive_persistence.py publish > "$RUNNER_TEMP/dependency-persisted.json"
+          services=(core twin evidence policy postgres temporal temporal-postgres worker)
+          before=$("${compose[@]}" ps -q "${services[@]}" | sort)
+          "${compose[@]}" stop --timeout 20 worker temporal core twin evidence policy
+          "${compose[@]}" stop --timeout 20 postgres temporal-postgres
+          "${compose[@]}" up -d --no-build --no-recreate --wait --wait-timeout 300 "${services[@]}"
+          test "$before" = "$("${compose[@]}" ps -q "${services[@]}" | sort)"
+          python v3-spike/qa/dependency_archive_persistence.py readback "$RUNNER_TEMP/dependency-persisted.json" > "$RUNNER_TEMP/dependency-readback.json"
+          cmp "$RUNNER_TEMP/dependency-persisted.json" "$RUNNER_TEMP/dependency-readback.json"
       - name: Collect bounded Worker submission diagnostics on failure
         if: failure()
         run: |
@@ -482,6 +497,8 @@ jobs:
         with:
           name: v3-capacity-component-campaign-${{ github.run_id }}
           path: |
+            ${{ runner.temp }}/dependency-persisted.json
+            ${{ runner.temp }}/dependency-readback.json
             ${{ runner.temp }}/capacity-tests.log
             ${{ runner.temp }}/capacity-worker-diagnostics.log
             ${{ runner.temp }}/capacity-campaign.json
