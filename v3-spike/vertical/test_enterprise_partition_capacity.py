@@ -79,4 +79,39 @@ class PartitionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 measure([("PART-0000",g,[dict(row,metric="unknown_metric")])],
                         through_tick=4,allow_legacy_unsupported=True)
+    def test_legacy_topology_references_without_subject_claim(self):
+        from enterprise_context import Graph,digest
+        from enterprise_legacy_observation_review import review_legacy,topology_reference
+        g=graph()
+        root="NODE-CI-ROOT"
+        endpoint="NODE-CI-ENT-PC-FIN-01"
+        pay="NODE-CI-ENT-APP-PAY"
+        crm="NODE-CI-ENT-APP-CRM"
+        user="NODE-CI-ENT-USER-FIN-01"
+        ref=topology_reference(g,root,"application")
+        self.assertEqual(ref["associated_application_ids"],sorted([pay,crm]))
+        self.assertEqual(ref["associated_user_ids"],[])
+        device=topology_reference(g,endpoint,"endpoint")
+        self.assertEqual(device["associated_user_ids"],[user])
+        self.assertIn(pay,device["associated_application_ids"])
+        self.assertNotIn(crm,device["associated_application_ids"])
+        self.assertIn({"source_id":user,"target_id":endpoint,"relation_type":"uses_device"},device["relations"])
+        for item in (ref,device):
+            self.assertEqual(item["reference_sha256"],digest({k:v for k,v in item.items() if k!="reference_sha256"}))
+            self.assertEqual(item["subject_binding"],"UNAVAILABLE")
+            self.assertFalse(item["observed_outage_established"])
+            self.assertFalse(item["action_authorized"])
+        row={"resource":root,"metric":"http_error_rate","unit":"percent","tick":4,
+             "occurred_at":"2026-01-01T09:04:00Z","value":12,
+             "classification":"MODEL_GENERATED_OBSERVATION","production_authorized":False}
+        reviewed=review_legacy([row],g,through_tick=4)["assessments"][0]
+        self.assertEqual(reviewed["topology_reference"],ref)
+        self.assertIsNone(reviewed["application_id"])
+        self.assertIsNone(reviewed["user_id"])
+        raw={"nodes":list(g.nodes.values()),"edges":[{"source_id":a,"target_id":b,"relation_type":rel}
+            for a,b,rel in g.edges if (a,b,rel)!=(crm,root,"depends_on")]}
+        changed=topology_reference(Graph(raw),root,"application")
+        self.assertEqual(changed["associated_application_ids"],[pay])
+        self.assertNotEqual(changed["reference_sha256"],ref["reference_sha256"])
+        with self.assertRaises(ValueError):topology_reference(g,endpoint,"application")
 if __name__=="__main__":unittest.main()

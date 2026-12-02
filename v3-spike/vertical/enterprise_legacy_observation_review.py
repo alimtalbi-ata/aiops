@@ -27,6 +27,43 @@ FIELDS={"resource","metric","unit","tick","occurred_at","value","classification"
 def require(ok,reason):
     if not ok:raise ValueError(reason)
 
+def topology_reference(graph,resource,family):
+    """CMDB associations only; a relationship is not an observed subject."""
+    kind=graph.nodes[resource]["type"]
+    require((family=="endpoint" and kind=="endpoint") or
+            (family=="application" and kind in ("asset","service")),
+            "legacy resource type mismatch")
+    links=set()
+    users=set()
+    apps=set()
+    def link(a,b,relation):
+        links.add((a,b,relation))
+    if family=="endpoint":
+        users=graph.reverse({resource},"uses_device")
+        for user in users:
+            link(user,resource,"uses_device")
+            for app in graph.forward({user},"uses"):
+                apps.add(app);link(user,app,"uses")
+            for group in graph.forward({user},"member_of"):
+                for app in graph.forward({group},"uses"):
+                    apps.add(app);link(user,group,"member_of");link(group,app,"uses")
+    else:
+        services=graph.forward({resource},"hosts") if kind=="asset" else set()
+        for service in services:link(resource,service,"hosts")
+        for dependency in {resource}|services:
+            for app in graph.reverse({dependency},"depends_on"):
+                apps.add(app);link(app,dependency,"depends_on")
+    result={"classification":"SYNTHETIC_CMDB_REFERENCE_ONLY",
+            "resource":resource,"resource_type":kind,
+            "associated_application_ids":sorted(apps),
+            "associated_user_ids":sorted(users),
+            "relations":[{"source_id":a,"target_id":b,"relation_type":rel}
+                         for a,b,rel in sorted(links)],
+            "subject_binding":"UNAVAILABLE","exposure":"UNKNOWN",
+            "observed_outage_established":False,"action_authorized":False,
+            "production_authorized":False}
+    return {**result,"reference_sha256":digest(result)}
+
 def review_legacy(rows,graph,*,through_tick,lookback_ticks=4):
     require(type(through_tick) is int and 1<=through_tick<=120 and type(lookback_ticks) is int
         and 1<=lookback_ticks<=8 and isinstance(rows,list) and len(rows)<=1080,"invalid bounded window")
@@ -60,7 +97,8 @@ def review_legacy(rows,graph,*,through_tick,lookback_ticks=4):
         assessments.append({"resource":resource,"metric":metric,"family":PAIRS[(resource,metric)],
             "unit":LIMITS[metric][0],"latest_tick":latest,"sample_values":values,"threshold_gte":threshold,
             "disposition":state,"sample_sha256":[h for h,_ in recent],
-            "application_id":None,"user_id":None,"exposure":"UNKNOWN"})
+            "application_id":None,"user_id":None,"exposure":"UNKNOWN",
+            "topology_reference":topology_reference(graph,resource,PAIRS[(resource,metric)])})
     counts=Counter(a["disposition"] for a in assessments)
     result={"classification":"LEGACY_MODELED_METRIC_REVIEW_ONLY_V1","through_tick":through_tick,
         "lookback_ticks":lookback_ticks,"occurrences":occurrences,"unique":sum(len(v) for v in buckets.values()),
