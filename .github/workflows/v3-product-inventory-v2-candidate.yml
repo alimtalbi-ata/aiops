@@ -4,6 +4,7 @@ on:
     branches: [v3-spike/po-bom-v2-static-contract-20261202]
 permissions:
   contents: read
+  actions: read
 jobs:
   contract:
     runs-on: ubuntu-24.04
@@ -19,5 +20,24 @@ jobs:
           set -euo pipefail
           python3 -m unittest discover -s v3-spike/kit/release-lab -p test_product_inventory_v2_candidate.py -v
           python3 -O -m unittest discover -s v3-spike/kit/release-lab -p test_product_inventory_v2_candidate.py -v
+      - name: Fetch and verify original historical crosswalk inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/v3-crosswalk"
+          for entry in "15647834394 producer cd0bf8c18bc7381f5a0d6bb228f27a65ca7cfcef60e1dc6c02358c832fc3369b" "15647894022 signed d776eb8fdfcf20c28d785405f017b837063291c5e73f5cbd678d44f9c43646d4" "15650646831 cold d71669f62d62c391029c3f4a1928fb7522bae5110fe35452a74f761a3eae13ff"; do
+            read -r id name digest <<< "$entry"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/v3-crosswalk/$name.zip"
+            printf '%s  %s\n' "$digest" "$RUNNER_TEMP/v3-crosswalk/$name.zip" | sha256sum -c -
+          done
+      - name: Crosswalk original #1030 LAB evidence (not this checkout)
+        env:
+          V3_EXPECTED_SOURCE: 73b729ddf1b59763ff17c64af9d9ce37cc3897fa
+          V3_PRODUCER_ZIP: ${{ runner.temp }}/v3-crosswalk/producer.zip
+          V3_SIGNED_ZIP: ${{ runner.temp }}/v3-crosswalk/signed.zip
+          V3_COLD_ZIP: ${{ runner.temp }}/v3-crosswalk/cold.zip
+        run: |
+          set -euo pipefail
           python3 -m unittest discover -s v3-spike/kit/release-lab -p test_product_topology_candidate.py -v
           python3 -O -m unittest discover -s v3-spike/kit/release-lab -p test_product_topology_candidate.py -v
