@@ -104,7 +104,19 @@ class PartitionTests(unittest.TestCase):
         row={"resource":root,"metric":"http_error_rate","unit":"percent","tick":4,
              "occurred_at":"2026-01-01T09:04:00Z","value":12,
              "classification":"MODEL_GENERATED_OBSERVATION","production_authorized":False}
-        reviewed=review_legacy([row],g,through_tick=4)["assessments"][0]
+        projection=review_legacy([row],g,through_tick=4)
+        self.assertEqual(len(projection["assessments"]),6)
+        self.assertEqual(projection["counts"]["NO_CURRENT_SAMPLE"],5)
+        matches=[a for a in projection["assessments"]
+                 if (a["resource"],a["metric"])==(root,"http_error_rate")]
+        self.assertEqual(len(matches),1)
+        reviewed=matches[0]
+        self.assertEqual(reviewed["sample_status"],"CURRENT")
+        self.assertEqual(reviewed["sample_values"],[12])
+        self.assertEqual(reviewed["disposition"],"UNCORROBORATED_MODELED_ALERT")
+        self.assertTrue(all(a["sample_status"]=="ABSENT_IN_WINDOW" and
+                            a["sample_values"]==[] and a["latest_tick"] is None
+                            for a in projection["assessments"] if a is not reviewed))
         self.assertEqual(reviewed["topology_reference"],ref)
         self.assertIsNone(reviewed["application_id"])
         self.assertIsNone(reviewed["user_id"])

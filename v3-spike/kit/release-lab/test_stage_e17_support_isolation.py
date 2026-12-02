@@ -102,6 +102,22 @@ class SupportIsolation(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('enterprise_legacy_observation_review', result.stderr)
 
+    def test_dependency_archive_transitive_imports_are_staged(self):
+        for name in ('dependency_component_archive', 'lab_service_dependency_fixtures'):
+            self.assertIn(name, stage.VERTICAL)
+        (self.src / 'vertical' / 'recovery_verify.py').write_text(
+            'from dependency_component_archive import marker\n')
+        (self.src / 'vertical' / 'dependency_component_archive.py').write_text(
+            'from lab_service_dependency_fixtures import marker\n')
+        (self.src / 'vertical' / 'lab_service_dependency_fixtures.py').write_text('marker = 1\n')
+        self.build()
+        result = self.probe('recovery_verify')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (self.out / 'vertical' / 'lab_service_dependency_fixtures.py').unlink()
+        result = self.probe('recovery_verify')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('lab_service_dependency_fixtures', result.stderr)
+
     def test_missing_staged_dependency_cannot_use_source_checkout(self):
         self.build()
         (self.out / 'vertical' / 'e17_readback.py').unlink()
