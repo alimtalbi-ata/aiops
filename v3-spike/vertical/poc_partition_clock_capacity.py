@@ -56,12 +56,13 @@ def measure_worlds(root,count):
                         and db.execute("SELECT COUNT(*) FROM parametric_ticks").fetchone()[0]==16,"incomplete clock")
                 public=clock.parametric_observations()
                 yield namespace(i),g,[r for r in public if r["tick"]<=tick]
-        result=measure(rows(),through_tick=tick)
+        result=measure(rows(),through_tick=tick,allow_legacy_unsupported=True)
         require(result["totals"]["partitions"]==count,"partition count mismatch")
         performance=result.pop("performance")
         receipts.append({"through_tick":tick,"content_sha256":digest(result),
             "totals":result["totals"],"review_counts":result["review_counts"],"duplicates":result["duplicates"],
-            "scope_sha256":result["scope_sha256"],"performance":performance})
+            "scope_sha256":result["scope_sha256"],"unsupported_observations":result["unsupported_observations"],
+            "unsupported_by_metric":result["unsupported_by_metric"],"performance":performance})
     return receipts
 
 def stable(receipts):

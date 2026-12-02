@@ -20,6 +20,21 @@ class PartitionClockTests(unittest.TestCase):
                 db.execute("UPDATE parametric_ticks SET payload_hash=? WHERE tick=4",("0"*64,))
             with self.assertRaises(ValueError):measure_worlds(backup,2)
             self.assertEqual(initial,stable(measure_worlds(world,2)))
+    def test_legacy_unsupported_visible_and_unexpected_rejected(self):
+        from enterprise_partition_capacity import measure
+        from test_enterprise_datacenter_scenarios import graph
+        from enterprise_context import P
+        row={"resource":P+"PC-FIN-01","metric":"device_error_count","unit":"count","tick":4,
+             "occurred_at":"2026-01-01T09:04:00Z","value":12,
+             "classification":"MODEL_GENERATED_OBSERVATION","production_authorized":False}
+        g=graph()
+        with self.assertRaises(ValueError):measure([("PART-0000",g,[row])],through_tick=4)
+        result=measure([("PART-0000",g,[row])],through_tick=4,allow_legacy_unsupported=True)
+        self.assertEqual(result["unsupported_by_metric"],{"device_error_count":1})
+        self.assertEqual(result["totals"]["unique"],0)
+        self.assertEqual(result["review_counts"]["UNCORROBORATED_ALERT"],0)
+        with self.assertRaises(ValueError):measure([("PART-0000",g,[dict(row,metric="unknown_metric")])],
+            through_tick=4,allow_legacy_unsupported=True)
     def test_missing_world_fails_closed(self):
         with tempfile.TemporaryDirectory() as root:
             world=Path(root)/"worlds"

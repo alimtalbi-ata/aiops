@@ -17,8 +17,13 @@ MAX_PARTITIONS=max(PROFILES.values())
 def require(ok,message):
     if not ok:raise ValueError(message)
 
-def measure(partitions,*,through_tick,lookback_ticks=4):
+def measure(partitions,*,through_tick,lookback_ticks=4,allow_legacy_unsupported=False):
     """Stream bounded partitions; only keep scoped summary rows, not merged graph."""
+    require(type(allow_legacy_unsupported) is bool,"invalid unsupported policy")
+    from enterprise_scenarios import CATALOG,root_of
+    from enterprise_observation_correlation import METRICS,OBSERVATION_ROOTS
+    known_unsupported={(root_of(row),row[6]) for row in CATALOG if row[6] not in METRICS or root_of(row) not in OBSERVATION_ROOTS}
+    unsupported_counts=Counter()
     started=time.perf_counter_ns()
     totals=Counter()
     counts=Counter({k:0 for k in STATES})
@@ -36,7 +41,10 @@ def measure(partitions,*,through_tick,lookback_ticks=4):
         review=projection["detection_review"]
         require(projection["production_authorized"] is False and projection["action_authorized"] is False
             and projection["incidents_created"] is False and projection["operational_decision"]=="DENY"
-            and review["root_cause"]=="UNKNOWN" and not projection["unsupported"],"unsafe or unsupported projection")
+            and review["root_cause"]=="UNKNOWN","unsafe projection")
+        unsupported=projection["unsupported"]
+        require(not unsupported or (allow_legacy_unsupported and all((u["resource"],u["metric"]) in known_unsupported for u in unsupported)),"unsupported projection")
+        unsupported_counts.update(u["metric"] for u in unsupported)
         refs={(partition,s["event_id"]) for s in projection["signals"]}
         require(len(refs)==projection["unique"] and not scoped_refs.intersection(refs),"ambiguous scoped observation")
         scoped_refs.update(refs)
@@ -54,6 +62,7 @@ def measure(partitions,*,through_tick,lookback_ticks=4):
         counts.update(review["counts"])
         summaries.append({"partition":partition,"projection_sha256":projection["projection_sha256"],
             "received":projection["received"],"unique":projection["unique"],
+            "unsupported_observations":len(unsupported),
             "current_alerts":len(candidates),"potentially_exposed_users":len(exposed),
             "potentially_exposed_applications":len(apps)})
         durations.append((time.perf_counter_ns()-before)/1e6)
@@ -63,6 +72,7 @@ def measure(partitions,*,through_tick,lookback_ticks=4):
     ordered=sorted(durations)
     return {"classification":"SYNTHETIC_PARTITION_CAPACITY_BENCHMARK_V1",
         "totals":dict(totals),"review_counts":dict(counts),"duplicates":totals["received"]-totals["unique"],
+        "unsupported_observations":sum(unsupported_counts.values()),"unsupported_by_metric":dict(unsupported_counts),
         "partition_summary":sorted(summaries,key=lambda x:x["partition"]),
         "scope_sha256":digest(sorted(scoped_refs)),
         "performance":{"elapsed_seconds":elapsed,"observations_per_second":totals["received"]/max(elapsed,1e-9),
