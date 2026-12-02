@@ -259,14 +259,20 @@ class InvocationLedger:
         modeled_review_context(projection)
         pair_hash=digest([a,c])
         key=digest([projection["projection_sha256"],pair_hash,"E30_V1"])
-        # Serialize admission and completed receipt persistence across processes.
-        # Crash before commit may still repeat inference; no exactly-once claim.
-        with closing(self.clock.connect()) as db,db:
-            db.execute("BEGIN IMMEDIATE")
-            row=db.execute("SELECT review_id,review_key,through_tick,lookback_ticks,payload,payload_hash FROM ai_modeled_reviews WHERE review_key=?",(key,)).fetchone()
-            if row is not None:return self._modeled_row(row,projection)
-            if db.execute("SELECT COUNT(*) FROM ai_modeled_reviews").fetchone()[0]>=MAX_RECORDS:
-                raise ValueError("modeled ledger capacity reached")
+        # Dedicated nonblocking process lock, not a long SQLite transaction.
+        # A process crash before receipt commit may repeat inference on explicit retry.
+        import fcntl,os,stat
+        fd=os.open(self.clock.path.parent/"modeled-review.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW|os.O_NONBLOCK,0o600)
+        try:
+            info=os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode&0o077 or info.st_nlink!=1:
+                raise ValueError("unsafe modeled review lock")
+            fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            with closing(self.clock.connect()) as db:
+                row=db.execute("SELECT review_id,review_key,through_tick,lookback_ticks,payload,payload_hash FROM ai_modeled_reviews WHERE review_key=?",(key,)).fetchone()
+                if row is not None:return self._modeled_row(row,projection)
+                if db.execute("SELECT COUNT(*) FROM ai_modeled_reviews").fetchone()[0]>=MAX_RECORDS:
+                    raise ValueError("modeled ledger capacity reached")
             out=review_modeled_projection(projection,a,c,timeout_seconds=timeout_seconds)
             out["receipt_persisted"]=True
             record={"classification":"SYNTHETIC_MODELED_AI_LEDGER","review_id":"MAI-"+uuid.uuid4().hex,
@@ -274,9 +280,14 @@ class InvocationLedger:
             validate_modeled_record(record,projection)
             raw=json.dumps(record,sort_keys=True,separators=(",",":"),allow_nan=False)
             sha=digest(record)
-            db.execute("INSERT INTO ai_modeled_reviews VALUES(?,?,?,?,?,?)",(record["review_id"],key,projection["through_tick"],projection["lookback_ticks"],raw,sha))
-            row=db.execute("SELECT review_id,review_key,through_tick,lookback_ticks,payload,payload_hash FROM ai_modeled_reviews WHERE review_id=?",(record["review_id"],)).fetchone()
-            return self._modeled_row(row,projection)
+            with closing(self.clock.connect()) as db,db:
+                db.execute("BEGIN IMMEDIATE")
+                if db.execute("SELECT COUNT(*) FROM ai_modeled_reviews").fetchone()[0]>=MAX_RECORDS:
+                    raise ValueError("modeled ledger capacity reached")
+                db.execute("INSERT INTO ai_modeled_reviews VALUES(?,?,?,?,?,?)",(record["review_id"],key,projection["through_tick"],projection["lookback_ticks"],raw,sha))
+                row=db.execute("SELECT review_id,review_key,through_tick,lookback_ticks,payload,payload_hash FROM ai_modeled_reviews WHERE review_id=?",(record["review_id"],)).fetchone()
+                return self._modeled_row(row,projection)
+        finally:os.close(fd)
 
     def read_modeled(self,review_id,projection_loader):
         if not isinstance(review_id,str) or not re.fullmatch(r"MAI-[a-f0-9]{32}",review_id):

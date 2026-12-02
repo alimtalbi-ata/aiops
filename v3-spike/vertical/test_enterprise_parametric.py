@@ -452,6 +452,35 @@ class ParametricTest(unittest.TestCase):
                         self.assertEqual((len(ar),len(cr)),(1,1))
                     finally:http.shutdown();thread.join(5)
 
+    def test_modeled_ledger_admission_does_not_lock_clock_database(self):
+        from ai_invocation_ledger import InvocationLedger
+        from enterprise_observation_correlation import correlate_observations,review_modeled_projection
+        from test_dual_model_advisory import provider
+        from enterprise_context import P
+        from unittest.mock import patch
+        import sqlite3
+        row={"resource":P+"WAN","metric":"packet_loss","unit":"percent","tick":1,
+             "occurred_at":"2026-01-01T09:01:00Z","value":35,
+             "classification":"MODEL_GENERATED_OBSERVATION","production_authorized":False}
+        projection=correlate_observations([row],graph(),through_tick=1)
+        with tempfile.TemporaryDirectory() as root:
+            ledger=InvocationLedger(root)
+            other=InvocationLedger(root)
+            with provider("fixture-a","ANALYST") as (a,ar),provider("fixture-c","CRITIC") as (c,cr):
+                def checked(*args,**kwargs):
+                    with self.assertRaises(BlockingIOError):other.execute_modeled(projection,a,c)
+                    with closing(sqlite3.connect(ledger.clock.path,timeout=0.1)) as db,db:
+                        db.execute("BEGIN IMMEDIATE")
+                        db.execute("CREATE TABLE IF NOT EXISTS test_concurrent_clock_write(id INTEGER)")
+                        db.execute("INSERT INTO test_concurrent_clock_write VALUES(1)")
+                    return review_modeled_projection(*args,**kwargs)
+                with patch("enterprise_observation_correlation.review_modeled_projection",side_effect=checked):
+                    receipt=ledger.execute_modeled(projection,a,c)
+                self.assertEqual(other.execute_modeled(projection,a,c),receipt)
+                self.assertEqual((len(ar),len(cr)),(1,1))
+                with closing(ledger.clock.connect()) as db:
+                    self.assertEqual(db.execute("SELECT COUNT(*) FROM test_concurrent_clock_write").fetchone()[0],1)
+
     def test_seed_bounds_and_population(self):
         rows=plan(CFG)
         self.assertEqual(rows,plan(dict(CFG)))
