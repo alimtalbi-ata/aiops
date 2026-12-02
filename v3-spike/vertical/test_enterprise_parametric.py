@@ -69,6 +69,49 @@ class ParametricTest(unittest.TestCase):
                 self.assertEqual(len(calls),before)
             finally:http.shutdown();http.server_close();thread.join(5)
 
+    def test_canonical_modeled_observation_correlation(self):
+        from enterprise_observation_correlation import correlate_observations
+        from enterprise_parametric import materialize,PUBLIC_OBSERVATION_FIELDS
+        from enterprise_context import digest
+        from enterprise_historical_correlation import reconstruct
+        rows=plan(CFG)
+        private=[r for tick in range(1,33)
+                 for r in materialize({"plan":rows},{"tick":tick,"simulated_at":f"2026-01-01T00:{tick:02d}:00Z"})]
+        public=[{k:r[k] for k in PUBLIC_OBSERVATION_FIELDS} for r in private]
+        g=graph()
+        total=set();unsupported=0;counts=0
+        for tick in range(4,33,4):
+            observed=[r for r in public if r["tick"]<=tick]
+            result=correlate_observations(observed,g,through_tick=tick)
+            self.assertEqual(result,correlate_observations(observed,g,through_tick=tick))
+            self.assertEqual(result["projection_sha256"],digest({k:v for k,v in result.items() if k!="projection_sha256"}))
+            self.assertFalse(result["action_authorized"])
+            self.assertFalse(result["incidents_created"])
+            self.assertFalse(result["inference_performed"])
+            unsupported+=len(result["unsupported"])
+            counts+=result["unique"]
+            for row in result["signals"]:
+                self.assertEqual(set(row["enterprise"]),{"occurred_at","asset_id","modeled_observation"})
+                total.add(g.nodes[row["resource"]]["type"])
+                stored={k:v for k,v in row.items() if k!="resource"}
+                self.assertEqual(reconstruct(stored,row["resource"])["severity"],"warning")
+            if result["correlation"]:
+                self.assertEqual(result["unique"],result["correlation"]["unique"])
+                self.assertFalse(result["correlation"]["causality_established"])
+        self.assertGreaterEqual(len(total),3)
+        self.assertGreater(counts,0)
+        self.assertGreater(unsupported,0)
+        known=next(r for r in public if r["metric"]=="cpu_utilization")
+        duplicate=correlate_observations([known,known],g,through_tick=known["tick"])
+        self.assertEqual((duplicate["received"],duplicate["unique"]),(2,1))
+        for bad in (dict(known,scenario_id="CPU_SATURATION"),dict(known,production_authorized=True),
+                    dict(known,classification="MEASURED_ISOLATED_WORKLOAD"),dict(known,value=True),
+                    dict(known,resource="NODE-CI-ENT-WAN"),dict(known,unit="ms")):
+            with self.assertRaises(ValueError):
+                correlate_observations([bad],g,through_tick=known["tick"])
+        with self.assertRaises(ValueError):
+            correlate_observations([dict(known,tick=known["tick"]+1)],g,through_tick=known["tick"])
+
     def test_seed_bounds_and_population(self):
         rows=plan(CFG)
         self.assertEqual(rows,plan(dict(CFG)))

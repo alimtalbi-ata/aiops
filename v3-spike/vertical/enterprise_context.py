@@ -72,7 +72,7 @@ def validate_telemetry(item):
     return dict(item)
 
 def normalize(raw, kind):
-    if not isinstance(raw,dict) or not {"occurred_at","asset_id"} <= set(raw) or set(raw)-{"occurred_at","asset_id","application_id","group_id","user_id","message","measurement","telemetry","scenario","dns_measurement"}:
+    if not isinstance(raw,dict) or not {"occurred_at","asset_id"} <= set(raw) or set(raw)-{"occurred_at","asset_id","application_id","group_id","user_id","message","measurement","telemetry","scenario","dns_measurement","modeled_observation"}:
         raise ValueError("invalid enterprise signal scope")
     timestamp=raw["occurred_at"]
     if not isinstance(timestamp,str) or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ",timestamp):
@@ -81,6 +81,11 @@ def normalize(raw, kind):
     for k,v in raw.items():
         if k.endswith("_id") and (not isinstance(v,str) or not re.fullmatch(r"NODE-CI-ENT-[A-Z0-9-]{1,80}",v)):
             raise ValueError("invalid enterprise identity")
+    if "modeled_observation" in raw:
+        from enterprise_observation_correlation import validate_metadata
+        if kind!="metric" or set(raw)!={"occurred_at","asset_id","modeled_observation"}:
+            raise ValueError("modeled observation must be separate from measured evidence")
+        validate_metadata(raw["modeled_observation"])
     if "dns_measurement" in raw:
         from dns_measurement import ROOT as DNS_ROOT,validate
         if kind!="metric" or raw["asset_id"]!=DNS_ROOT or set(raw)-{"occurred_at","asset_id","dns_measurement"}:
@@ -236,6 +241,11 @@ class Graph:
             from dns_measurement import ROOT as DNS_ROOT,validate
             if root!=DNS_ROOT or asset!=DNS_ROOT or self.nodes[root]["type"]!="dns":raise ValueError("DNS scope mismatch")
             validate(scope["dns_measurement"])
+        if "modeled_observation" in scope:
+            from enterprise_observation_correlation import validate_metadata,METRICS
+            item=validate_metadata(scope["modeled_observation"])
+            if root not in TECH_ROOTS or root!=asset or self.nodes[root]["type"]!=METRICS[item["metric"]][1]:
+                raise ValueError("modeled observation incompatible with asset")
         if "telemetry" in scope:
             item=validate_telemetry(scope["telemetry"])
             if root!=asset or self.nodes[root]["type"]!=TELEMETRY[item["metric"]][2]:

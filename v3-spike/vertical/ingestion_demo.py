@@ -25,6 +25,10 @@ def ingest(records):
         if "enterprise" in row:
             from enterprise_context import normalize
             event["enterprise"]=normalize(row["enterprise"],kind)
+            if "modeled_observation" in event["enterprise"]:
+                from enterprise_observation_correlation import SOURCE
+                if row["resource"]!=event["enterprise"]["asset_id"] or row["source"]!=SOURCE or "observation" in event or row["severity"]!="warning":
+                    raise ValueError("invalid modeled observation ingestion")
             if "dns_measurement" in event["enterprise"]:
                 from dns_measurement import ROOT as DNS_ROOT
                 if row["resource"]!=DNS_ROOT or row["source"]!="lab-dns-probe" or "observation" in event:
