@@ -1,5 +1,5 @@
 import tempfile
-import http.client
+from http.client import HTTPConnection
 import json
 import threading
 from http.server import ThreadingHTTPServer
@@ -44,7 +44,7 @@ class ParametricTest(unittest.TestCase):
             http.enterprise_clock=clock
             thread=threading.Thread(target=http.serve_forever,daemon=True);thread.start()
             def read(headers=None):
-                conn=http.client.HTTPConnection("127.0.0.1",http.server_port,timeout=5)
+                conn=HTTPConnection("127.0.0.1",http.server_port,timeout=5)
                 try:
                     conn.request("GET","/api/v1/enterprise-parametric/observations",headers=headers or {})
                     resp=conn.getresponse();return resp.status,json.loads(resp.read())
