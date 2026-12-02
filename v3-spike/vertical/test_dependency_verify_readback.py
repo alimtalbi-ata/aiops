@@ -40,6 +40,18 @@ class DependencyVerifyTests(unittest.TestCase):
             for key in ("fresh_post_action_observation","worker_action_verified","learn_eligible","causality_established","action_authorized","production_authorized"):
                 self.assertIs(result[key],False)
             self.assertEqual(result["operational_decision"],"DENY")
+    def test_measured_outcome_does_not_attest_controller_causality(self):
+        for receipt in self.receipts:
+            changed=deepcopy(receipt)
+            changed["controller_restorations"]=1-changed["controller_restorations"]
+            c=context(changed)
+            result=verify_component_archive(lambda _:deepcopy(c),RID)
+            self.assertEqual(result["component_verdict"],receipt["verdict"])
+            self.assertEqual(result["receipt_sha256"],digest(changed))
+            self.assertFalse(result["causality_established"])
+            self.assertFalse(result["worker_action_verified"])
+            self.assertFalse(result["learn_eligible"])
+            self.assertFalse(result["action_authorized"])
     def test_scope_and_reference_rejection(self):
         for receipt in self.receipts:
             for mutate in (

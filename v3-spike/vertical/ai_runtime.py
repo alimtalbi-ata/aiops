@@ -55,3 +55,8 @@ class AdvisoryRuntime:
         try:
             return self.ledger.execute_modeled(projection_loader(),*self.providers,timeout_seconds=120)
         finally:self.lock.release()
+
+    def execute_dependency(self,read_context,run_id):
+        if not self.lock.acquire(blocking=False):raise ValueError("advisory runtime busy")
+        try:return self.ledger.execute_dependency(read_context,run_id,*self.providers,timeout_seconds=120)
+        finally:self.lock.release()

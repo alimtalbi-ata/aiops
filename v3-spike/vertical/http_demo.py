@@ -83,7 +83,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 self.reply(403,b'{"error":"CHATOPS_UNVERIFIED","policy":"DENY"}')
             return
-        if self.path not in ("/api/v1/hitl/dynamic/request","/api/v1/hitl/dynamic/decide","/api/v1/hitl/request","/api/v1/hitl/decide","/api/v1/ingest","/api/v1/ingest/persist","/api/v1/ingest/create","/api/v1/ingest/admit","/api/v1/glpi/preview","/api/v1/enterprise-clock/advance","/api/v1/enterprise-clock/capture","/api/v1/enterprise-clock/capture-technical","/api/v1/enterprise-clock/capture-scenarios","/api/v1/enterprise-search","/api/v1/enterprise-parametric/configure","/api/v1/enterprise-parametric/ai-review","/api/v1/enterprise-correlation/preview","/api/v1/enterprise-correlation/historical","/api/v1/enterprise-correlation/assessment","/api/v1/enterprise-correlation/rag-context","/api/v1/ai-telemetry","/api/v1/ai-decision","/api/v1/enterprise-correlation/ai-review"):
+        if self.path not in ("/api/v1/hitl/dynamic/request","/api/v1/hitl/dynamic/decide","/api/v1/hitl/request","/api/v1/hitl/decide","/api/v1/ingest","/api/v1/ingest/persist","/api/v1/ingest/create","/api/v1/ingest/admit","/api/v1/glpi/preview","/api/v1/enterprise-clock/advance","/api/v1/enterprise-clock/capture","/api/v1/enterprise-clock/capture-technical","/api/v1/enterprise-clock/capture-scenarios","/api/v1/enterprise-search","/api/v1/enterprise-parametric/configure","/api/v1/enterprise-parametric/ai-review","/api/v1/enterprise-correlation/preview","/api/v1/enterprise-correlation/historical","/api/v1/enterprise-correlation/assessment","/api/v1/enterprise-correlation/rag-context","/api/v1/ai-telemetry","/api/v1/ai-decision","/api/v1/enterprise-correlation/ai-review","/api/v1/dependency/ai-review","/api/v1/dependency/ai-readback"):
             self.reply(404,b'{"error":"NOT_FOUND"}')
             return
         try:
@@ -95,6 +95,27 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= 4096:
                 raise ValueError("Invalid length")
             data=json.loads(self.rfile.read(length))
+            if self.path in ("/api/v1/dependency/ai-review","/api/v1/dependency/ai-readback"):
+                execute_review=self.path.endswith("/ai-review")
+                if (self.headers.get("Host")!="127.0.0.1:%d"%self.server.server_port
+                    or self.headers.get("Transfer-Encoding") is not None
+                    or not isinstance(data,dict) or (set(data)!={"run_id"} if execute_review else set(data) not in ({"run_id"},{"run_id","review_id"}))
+                    or not isinstance(data["run_id"],str) or not re.fullmatch(r"RUN-[A-F0-9]{16}",data["run_id"])
+                    or self.server.ai_runtime is None):
+                    raise ValueError("explicit verified dependency review required")
+                port,token,_=self.server.core_config
+                twin,evidence,node,_=self.server.context_config
+                def load(rid):
+                    return dynamic_context(port,token,rid,twin,evidence,node,include_signals=True,multiasset=True)
+                runtime=self.server.ai_runtime
+                if execute_review:
+                    result=runtime.execute_dependency(load,data["run_id"])
+                elif "review_id" in data:
+                    result=runtime.ledger.read_dependency(data["review_id"],load,data["run_id"])
+                else:
+                    result=runtime.ledger.find_dependency(load,data["run_id"],*runtime.providers)
+                self.reply(200,json.dumps(result).encode())
+                return
             if self.path=="/api/v1/ai-decision":
                 from gamma_ai_telemetry import decision_snapshot
                 if not isinstance(data,dict) or set(data)!={"review_id","run_ids"} or self.server.enterprise_clock is None:raise ValueError("invalid decision request")

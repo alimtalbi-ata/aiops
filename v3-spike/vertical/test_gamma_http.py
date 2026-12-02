@@ -54,6 +54,13 @@ class GammaHttpTests(unittest.TestCase):
         a=core["run"]["run_id"];ia=core["run"]["incident_id"]
         b="RUN-"+"B"*16;ib="INC-CI-INGEST-"+"b"*32
         proof=verify_component_archive(lambda _:deepcopy((core,details)),a)
+        from ai_invocation_ledger import InvocationLedger
+        from test_dependency_ai_review import A,C,fake
+        from unittest.mock import patch
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            with patch("dependency_ai_review.call",side_effect=fake):
+                ai=InvocationLedger(root).execute_dependency(lambda _:deepcopy((core,details)),a,A,C)
         def context(rid,iid):
             c={"classification":"SYNTHETIC_CANONICAL_RUN","production_authorized":False,
                "tenant_acl_qualified":False,"policy":"DENY","rca":"UNKNOWN",
@@ -76,6 +83,11 @@ class GammaHttpTests(unittest.TestCase):
                         page.route("**/api/v1/incident-catalog",lambda r:r.fulfill(json=catalog))
                         page.route("**/api/v1/incident-context/dynamic?*",lambda r:r.fulfill(json=context(a,ia) if a in r.request.url else context(b,ib)))
                         page.route("**/api/v1/component-verification?*",lambda r:r.fulfill(json=proof))
+                        requests=[]
+                        def ai_route(r):
+                            requests.append((r.request.url,r.request.post_data_json))
+                            r.fulfill(json=ai)
+                        page.route("**/api/v1/dependency/ai-*",ai_route)
                         page.goto("http://127.0.0.1:%d/"%http.server_port)
                         page.locator("#overview-persisted-refresh").click()
                         expect(page.locator("#overview-persisted-status")).to_contain_text("2 persisted DEMO runs")
@@ -88,12 +100,30 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#overview-component-state")).to_contain_text("Verified component archive / DENY")
                         expect(page.locator("#overview-component-result")).to_contain_text("5/5 → 0/5 → 5/5")
                         expect(page.locator("#overview-component-result")).to_contain_text("Worker not verified")
+                        expect(page.locator("#overview-dependency-ai")).to_be_enabled()
+                        expect(page.locator("#overview-dependency-replay")).to_be_enabled()
+                        self.assertEqual(requests,[])
+                        page.locator("#overview-dependency-replay").click()
+                        expect(page.locator("#overview-dependency-state")).to_contain_text("Persisted advisory review / DENY")
+                        self.assertTrue(requests[-1][0].endswith("/ai-readback"))
+                        self.assertEqual(requests[-1][1],{"run_id":a})
+                        page.locator("#overview-dependency-ai").click()
+                        expect(page.locator("#overview-dependency-state")).to_contain_text("Persisted advisory review / DENY")
+                        expect(page.locator("#overview-dependency-result")).to_contain_text("OBSERVATION_SUPPORTED")
+                        expect(page.locator("#overview-dependency-result")).to_contain_text("Root cause UNKNOWN")
+                        self.assertEqual(requests[-1][1],{"run_id":a})
+                        page.locator("#overview-dependency-replay").click()
+                        expect(page.locator("#overview-dependency-state")).to_contain_text("Persisted advisory review / DENY")
+                        self.assertEqual(requests[-1][1],{"run_id":a,"review_id":ai["review_id"]})
                         target=os.environ.get("GAMMA_MODELED_SCREENSHOTS")
                         if target:
                             Path(target).mkdir(parents=True,exist_ok=True)
                             page.locator("#overview-component-panel").screenshot(path=str(Path(target)/"dependency-archive-desktop.png"))
                         page.locator("#overview-persisted").select_option(b)
                         expect(page.locator("#overview-component-result")).to_be_empty()
+                        expect(page.locator("#overview-dependency-result")).to_be_empty()
+                        expect(page.locator("#overview-dependency-ai")).to_be_disabled()
+                        expect(page.locator("#overview-dependency-replay")).to_be_disabled()
                         expect(page.locator("#overview-component-read")).to_be_disabled()
                         page.locator("#overview-persisted-open").click()
                         expect(page.locator("#overview-component-read")).to_be_enabled()
@@ -101,6 +131,11 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#overview-component-state")).to_contain_text("UNKNOWN / DENY")
                         expect(page.locator("#overview-component-result")).to_be_empty()
                         select(a)
+                        page.locator("#overview-component-read").click()
+                        expect(page.locator("#overview-dependency-replay")).to_be_enabled()
+                        page.locator("#overview-dependency-replay").click()
+                        expect(page.locator("#overview-dependency-state")).to_contain_text("Persisted advisory review / DENY")
+                        self.assertEqual(requests[-1][1],{"run_id":a})
                         for field,value in (("worker_action_verified",True),("learn_eligible",True),("component_verdict","NOT_RECOVERED")):
                             bad=deepcopy(proof);bad[field]=value
                             page.unroute("**/api/v1/component-verification?*")
@@ -910,7 +945,7 @@ class GammaHttpTests(unittest.TestCase):
                             panes = page.evaluate("""() => {
                                 const box = s => {
                                     const r = document.querySelector(s).getBoundingClientRect();
-                                    return {left:r.left, right:r.right, width:r.width};
+                                    return {left:r.left, right:r.right, top:r.top, bottom:r.bottom, width:r.width};
                                 };
                                 return {queue:box(".gamma-catalogue"),
                                         context:box(".gamma-studio-context"),
@@ -919,12 +954,16 @@ class GammaHttpTests(unittest.TestCase):
                                         mode:getComputedStyle(document.querySelector("#overview-content")).display};
                             }""")
                             self.assertEqual(panes["mode"], "grid")
-                            self.assertLessEqual(panes["queue"]["right"], panes["context"]["left"] + 1)
+                            self.assertLessEqual(panes["queue"]["bottom"], panes["context"]["top"] + 1)
+                            self.assertLessEqual(panes["queue"]["bottom"], panes["intervention"]["top"] + 1)
+                            self.assertGreaterEqual(panes["queue"]["width"], panes["context"]["width"] + panes["intervention"]["width"])
+                            self.assertGreaterEqual(panes["context"]["left"], panes["main"]["left"] - 1)
                             self.assertLessEqual(panes["context"]["right"], panes["intervention"]["left"] + 1)
                             self.assertGreaterEqual(panes["queue"]["left"], panes["main"]["left"] - 1)
                             self.assertLessEqual(panes["intervention"]["right"], panes["main"]["right"] + 1)
                             for key in ("queue", "context", "intervention"):
-                                self.assertGreater(panes[key]["width"], 200)
+                                self.assertGreater(panes[key]["width"], 300)
+                            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"))
                             # Optional evidence capture; synthetic API fixtures, not runtime proof.
                             import os
                             from pathlib import Path
