@@ -4,10 +4,16 @@ on:
     branches: [v3-spike/po-twin-scale-20261202, v3-spike/po-twin-durable-proof-20261202]
     paths:
       - 'v3-spike/vertical/**'
+      - 'v3-spike/kit/release-lab/stage-e17-target.py'
+      - 'v3-spike/kit/release-lab/test_stage_e17_support_isolation.py'
       - '.github/workflows/v3-twin-partition-capacity.yml'
   pull_request:
     branches: [v3-spike/central-integration]
     paths:
+      - 'v3-spike/vertical/enterprise_legacy_observation_review.py'
+      - 'v3-spike/vertical/enterprise_clock.py'
+      - 'v3-spike/kit/release-lab/stage-e17-target.py'
+      - 'v3-spike/kit/release-lab/test_stage_e17_support_isolation.py'
       - 'v3-spike/vertical/enterprise_partition_capacity.py'
       - 'v3-spike/vertical/poc_partition_capacity.py'
       - 'v3-spike/vertical/poc_partition_clock_capacity.py'
@@ -28,6 +34,7 @@ jobs:
           persist-credentials: false
       - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - run: python3 -m unittest -v test_enterprise_partition_capacity test_partition_clock_capacity
+      - run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_stage_e17_support_isolation.py -v
       - run: python3 v3-spike/vertical/poc_partition_capacity.py --out "$RUNNER_TEMP/twin-capacity"
       - name: Materialize 200 independent persisted LAB worlds
         run: python3 v3-spike/vertical/poc_partition_clock_capacity.py prepare --root "$RUNNER_TEMP/clock-worlds" --report "$RUNNER_TEMP/twin-capacity/clock-baseline.json"
