@@ -1,0 +1,118 @@
+name: V3 audit exact Worker and GAMMA archives
+on:
+  push:
+    branches: [v3-spike/po-1030-evidence-retention-20261202]
+    paths: ['.github/workflows/v3-worker-gamma-evidence-audit.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Audit original evidence bytes and bounded reports
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+          umask 077
+          mkdir -p "$RUNNER_TEMP/worker-gamma-audit"
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,re,struct,subprocess,zipfile
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"worker-gamma-audit"
+          repo=os.environ["GITHUB_REPOSITORY"]
+          def check(ok,msg):
+              if not ok:raise ValueError(msg)
+          def digest(raw):return hashlib.sha256(raw).hexdigest()
+          def api(path):return json.loads(subprocess.check_output(["gh","api",path]))
+          def unique(pairs):
+              out={}
+              for k,v in pairs:
+                  check(k not in out,"duplicate JSON key")
+                  out[k]=v
+              return out
+          def document(raw):return json.loads(raw,object_pairs_hook=unique)
+          def archive(ident,run,source,size,expected,name):
+              meta=api(f"repos/{repo}/actions/artifacts/{ident}")
+              workflow=api(f"repos/{repo}/actions/runs/{run}")
+              check(workflow["id"]==run and workflow["head_sha"]==source and workflow["conclusion"]=="success","unexpected run")
+              check(meta["id"]==ident and meta["workflow_run"]["id"]==run and not meta["expired"]
+                    and meta["size_in_bytes"]==size and meta["digest"]=="sha256:"+expected,"unexpected artifact")
+              raw=subprocess.check_output(["gh","api",f"repos/{repo}/actions/artifacts/{ident}/zip"])
+              check(len(raw)==size and digest(raw)==expected,"archive digest mismatch")
+              path=root/(name+".zip");path.write_bytes(raw)
+              z=zipfile.ZipFile(path)
+              check(z.testzip() is None,"archive CRC mismatch")
+              return z
+          def member(z,name):
+              matches=[i for i in z.infolist() if pathlib.PurePosixPath(i.filename).name==name]
+              check(len(matches)==1 and 0<matches[0].file_size<=16*1024**2,"missing/duplicate/oversize "+name)
+              return z.read(matches[0])
+          worker_sha="bd73d743f168b86f946beb53ddcc7fa7779dbbcd"
+          desktop_sha="7d4a51ab95800c8555568b073ceddc34c0623fbf"
+          report={"classification":"OFFLINE_HISTORICAL_EVIDENCE_AUDIT_ONLY","audit_sha":os.environ["GITHUB_SHA"],
+                  "worker_source":worker_sha,"desktop_source":desktop_sha,"result":"INCOMPLETE",
+                  "qualification_transferred":False,"production_authorized":False}
+          def save():
+              (root/"audit.json").write_text(json.dumps(report,indent=2,sort_keys=True)+"\n")
+          save()
+          with archive(15663280414,46985154428,worker_sha,42881,
+                       "fd3c533addc2b5d114bdbcdb1725986e39bb9ae5dd1def68c0b31f1f0fc73cad","worker") as z:
+              prior=member(z,"capacity-persisted.json")
+              temporal=document(member(z,"capacity-temporal.json"))
+              check(temporal["result"]=="PASS_TEMPORAL_FIXTURE_PLAN" and len(temporal["cases"])==3,"wrong temporal proof")
+              check(all(c["verification"]["status"]=="RECOVERED" and c["temporal"]["attempt"]==1 for c in temporal["cases"]),"wrong temporal outcomes")
+              cycles=[]
+              for i in range(1,4):
+                  before=member(z,f"{i}-before.txt")
+                  after=member(z,f"{i}-after.txt")
+                  ids=before.decode().splitlines()
+                  check(before==after and len(ids)==len(set(ids))==8 and all(re.fullmatch("[a-f0-9]{64}",v) for v in ids),"container identity mismatch")
+                  health=document(member(z,f"{i}-health.json"))
+                  check(health["readiness_workflow_verified"] is True and health["readiness_activity_verified"] is True and health["production_authorized"] is False,"readiness mismatch")
+                  check(member(z,f"{i}-readback.json")==prior,"persistent readback mismatch")
+                  cycles.append({"cycle":i,"containers":8,"health":health,"readback_sha256":digest(prior)})
+              report["worker"]={"archive_sha256":"fd3c533addc2b5d114bdbcdb1725986e39bb9ae5dd1def68c0b31f1f0fc73cad","cycles":cycles,
+                                "temporal_recovered":3,"cause_root_established":False}
+              save()
+          with archive(15658494442,46982948617,desktop_sha,957180,
+                       "ffd2525ece4a3c7cf9329c1d3bac28add538940d248b1c9a536a317b9fa2afeb","desktop") as z:
+              browser=document(member(z,"browser-report.json"))
+              pub=member(z,"e32-persisted.json")
+              check(pub==member(z,"e32-readback.json"),"desktop readback differs")
+              saved=document(pub)
+              check(browser["source_sha"]==saved["source_sha"]==desktop_sha and browser["result"]=="PASS_ACTUAL_DESKTOP_READBACK_ONLY"
+                    and browser["lookup_count"]==4 and browser["ledger_unchanged"] is True and browser["inference_performed"] is False
+                    and browser["model_runtime_configured"] is False and browser["production_authorized"] is False
+                    and browser["action_authorized"] is False and browser["blocked_requests"]==[],"invalid desktop scope")
+              records={c["record"]["binding"]["run_id"]:c["record"] for c in saved["cases"]}
+              views=browser["views"]
+              check(len(records)==len(views)==len({v["run_id"] for v in views})==4,"duplicate desktop identity")
+              def canonical(d):return json.dumps(d,sort_keys=True,separators=(",",":"),ensure_ascii=True).encode()
+              captures=[]
+              for v in views:
+                  r=records[v["run_id"]]
+                  expected={"classification":"SYNTHETIC_GAMMA_E32_READBACK","inference_performed":False,"historical_only":True,**r}
+                  check(v["review_id"]==r["review_id"] and v["state"]==r["assessment"]["state"] and v["response_sha256"]==digest(canonical(expected)),"review binding mismatch")
+              for view in [browser["catalogue"],*views]:
+                  name=view["screenshot"]
+                  check(re.fullmatch(r"e32-(catalogue|RUN-[A-F0-9]{16})[.]png",name) is not None,"unexpected capture name")
+                  raw=member(z,name)
+                  check(raw[:8]==b"\x89PNG\r\n\x1a\n" and raw[12:16]==b"IHDR" and struct.unpack(">II",raw[16:24])==(1600,1000)
+                        and digest(raw)==view["screenshot_sha256"],"capture bytes or dimensions mismatch")
+                  captures.append({"name":name,"sha256":digest(raw),"width":1600,"height":1000})
+              check(len({c["sha256"] for c in captures})==5,"duplicate captures")
+              report["desktop"]={"archive_sha256":"ffd2525ece4a3c7cf9329c1d3bac28add538940d248b1c9a536a317b9fa2afeb",
+                                 "captures":captures,"reviews":4,"visual_quality_inspected":False}
+              save()
+          report["result"]="PASS_OFFLINE_EVIDENCE_AUDIT_ONLY";save()
+          PY
+      - name: Preserve verification report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-worker-gamma-audit-${{ github.run_id }}
+          path: ${{ runner.temp }}/worker-gamma-audit/audit.json
+          if-no-files-found: warn
