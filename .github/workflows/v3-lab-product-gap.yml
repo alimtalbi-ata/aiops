@@ -9,6 +9,10 @@ on:
       - 'v3-spike/kit/test_lab_release_handoff.py'
       - 'v3-spike/kit/lab_signature_audit.py'
       - 'v3-spike/kit/test_lab_signature_audit.py'
+      - 'v3-spike/kit/verify_product_topology_candidate.py'
+      - 'v3-spike/kit/test_product_topology_candidate.py'
+      - 'v3-spike/product/topology-v2.candidate.json'
+      - 'v3-spike/kit/release-lab/compose.template.yml'
       - '.github/workflows/v3-lab-product-gap.yml'
   pull_request:
     branches: [v3-spike/central-integration]
@@ -17,6 +21,10 @@ on:
       - 'v3-spike/kit/lab_release_handoff.py'
       - 'v3-spike/kit/test_lab_*.py'
       - 'v3-spike/kit/product_preflight.py'
+      - 'v3-spike/kit/verify_product_topology_candidate.py'
+      - 'v3-spike/kit/test_product_topology_candidate.py'
+      - 'v3-spike/product/topology-v2.candidate.json'
+      - 'v3-spike/kit/release-lab/compose.template.yml'
       - '.github/workflows/v3-lab-product-gap.yml'
 permissions:
   contents: read
@@ -30,3 +38,6 @@ jobs:
           persist-credentials: false
       - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - run: PYTHONPATH=v3-spike/kit python3 -m unittest -v test_lab_product_gap_audit test_lab_release_handoff test_lab_signature_audit
+      - run: python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
+      - run: PYTHONPATH=v3-spike/kit python3 -m unittest -v test_product_topology_candidate
+      - run: PYTHONPATH=v3-spike/kit python3 v3-spike/kit/verify_product_topology_candidate.py v3-spike/product/topology-v2.candidate.json v3-spike/kit/release-lab/compose.template.yml

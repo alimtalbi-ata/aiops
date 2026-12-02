@@ -1,0 +1,54 @@
+{
+  "classification": "V3_PRODUCT_TOPOLOGY_V2_CANDIDATE",
+  "schema_version": 2,
+  "scope": "BOUNDED_POC_ONLY",
+  "release_authorized": false,
+  "production_authorized": false,
+  "legacy_contract": "UNCHANGED_UNTIL_V2_QUALIFIED",
+  "services": [
+    "core",
+    "evidence",
+    "gamma",
+    "policy",
+    "postgres",
+    "temporal",
+    "temporal-postgres",
+    "twin",
+    "worker"
+  ],
+  "capabilities": {
+    "hitl": {
+      "owner": "gamma",
+      "store": "gamma-audit",
+      "path": "/audit",
+      "mode": "ISOLATED_SQLITE",
+      "tenant_acl_qualified": false
+    }
+  },
+  "state_owners": {
+    "postgres-data": "postgres",
+    "temporal-data": "temporal-postgres",
+    "gamma-audit": "gamma"
+  },
+  "bootstrap": {
+    "application": "POSTGRES_INIT_SQL_LAB",
+    "temporal": "TEMPORAL_AUTO_SETUP_LAB",
+    "gamma": "EMBEDDED_SQLITE_LAB",
+    "upgrade_migration_qualified": false,
+    "atomic_multistore_recovery": false
+  },
+  "demo_targets": [
+    "capacity-client",
+    "e17-target"
+  ],
+  "required_release_evidence": [
+    "VERSIONED_UPGRADE_MIGRATION",
+    "DURABLE_REGISTRY_PROVENANCE",
+    "LICENSE_AND_SBOM",
+    "TRUSTED_RELEASE_SIGNATURE",
+    "INDEPENDENT_VULNERABILITY_SCAN",
+    "EXTERNAL_SECRET_REFERENCES",
+    "CLEAN_INSTALL_AND_RESTORE",
+    "INDEPENDENT_EXACT_SHA_GO"
+  ]
+}
