@@ -18,6 +18,8 @@ jobs:
         env:
           GAMMA_MODELED_SCREENSHOTS: ${{ runner.temp }}/gamma-modeled
           GAMMA_DESKTOP_SCREENSHOTS: ${{ runner.temp }}/gamma-studio
+          GAMMA_DESKTOP_COMMAND_CAPTURES: ${{ runner.temp }}/gamma-desktop-commands
+          GAMMA_CAPTURE_SHA: ${{ github.sha }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
@@ -29,4 +31,11 @@ jobs:
         with:
           name: gamma-operations-studio-desktop-${{ github.run_id }}
           path: ${{ runner.temp }}/gamma-studio/*.png
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: success()
+        with:
+          name: gamma-desktop-fixture-commands-${{ github.run_id }}
+          path: ${{ runner.temp }}/gamma-desktop-commands/
           if-no-files-found: error

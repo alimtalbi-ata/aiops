@@ -150,9 +150,9 @@ class GammaHttpTests(unittest.TestCase):
                 with sync_playwright() as pw:
                     browser = pw.chromium.launch(headless=True)
                     try:
-                        for width in (390, 1280):
-                            with self.subTest(width=width):
-                                page = browser.new_page(viewport={"width": width, "height": 800})
+                        for width,height in ((390,800),(1280,800),(1440,900),(1920,1080)):
+                            with self.subTest(width=width,height=height):
+                                page = browser.new_page(viewport={"width": width, "height": height})
                                 try:
                                     page.goto("http://127.0.0.1:%d/" % http.server_port)
                                     links = page.get_by_role("navigation", name="Mono-incident demonstration").get_by_role("link")
@@ -421,6 +421,19 @@ class GammaHttpTests(unittest.TestCase):
                 worker.join(5)
 
     def test_verify_chart_clears_and_rejects_mismatched_comparison(self):
+        self._verify_chart(390,800)
+
+    def test_desktop_verify_chart(self):
+        for width,height in ((1440,900),(1920,1080)):
+            with self.subTest(width=width,height=height):
+                self._verify_chart(width,height)
+
+    def _verify_chart(self,width,height):
+        import os
+        from pathlib import Path
+        from gamma_browser_evidence import BrowserEvidence
+        directory=os.environ.get("GAMMA_DESKTOP_COMMAND_CAPTURES") if width!=390 else None
+        captures=BrowserEvidence(Path(directory)/f"verify-{width}x{height}",os.environ["GAMMA_CAPTURE_SHA"],"FIXTURE_BROWSER_VERIFY_NOT_REAL_RECOVERY") if directory else None
         from playwright.sync_api import sync_playwright, expect
         original, comparison = "RUN-"+"A"*16, "RUN-"+"B"*16
         receipt_id = "ACT-"+"a"*32
@@ -453,7 +466,7 @@ class GammaHttpTests(unittest.TestCase):
                 with sync_playwright() as pw:
                     browser=pw.chromium.launch(headless=True)
                     try:
-                        page=browser.new_page(viewport={"width":390,"height":800})
+                        page=browser.new_page(viewport={"width":width,"height":height})
                         page.route("**/api/v1/e17/recovery?*",lambda route:route.fulfill(json=payload))
                         page.goto("http://127.0.0.1:%d/" % http.server_port)
                         expect(page.locator("#e17-chart")).to_be_hidden()
@@ -477,6 +490,7 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#e17-delta")).to_contain_text("-155.000 ms")
                         self.assertEqual(page.locator("#e17-bars [aria-hidden=true] > div").evaluate_all(
                             "(bars) => bars.map(b => b.style.width)"),["20%","100%","22.5%"])
+                        if captures:captures.capture(page,"01-recovered","#e17-recovery",run_id=original,verdict="RECOVERED")
                         # A failed catalogue refresh must invalidate an old verified graph.
                         page.unroute("**/api/v1/incident-catalog")
                         page.route("**/api/v1/incident-catalog",lambda route:route.fulfill(status=503,body="unavailable"))
@@ -493,6 +507,9 @@ class GammaHttpTests(unittest.TestCase):
                         page.locator("#e17-read").click()
                         expect(page.locator("#e17-state")).to_have_text("UNKNOWN / DENY — recovery not verified")
                         expect(page.locator("#e17-chart")).to_be_hidden()
+                        if captures:
+                            captures.capture(page,"02-mismatch-denied","#e17-recovery",run_id=original,verdict="UNKNOWN")
+                            captures.complete()
                     finally:
                         browser.close()
             finally:
@@ -539,11 +556,21 @@ class GammaHttpTests(unittest.TestCase):
                 worker.join(5)
 
     def test_e17_operator_explicit_controls_and_selection_fence(self):
+        self._e17_operator_controls(390,800)
+
+    def test_desktop_e17_operator_controls(self):
+        for width,height in ((1440,900),(1920,1080)):
+            with self.subTest(width=width,height=height):
+                self._e17_operator_controls(width,height)
+
+    def _e17_operator_controls(self,width,height):
         from playwright.sync_api import sync_playwright, expect
         from copilot_context import answer
         import os
         from gamma_browser_evidence import BrowserEvidence
-        directory=os.environ.get('GAMMA_FIXTURE_CAPTURES')
+        from pathlib import Path
+        directory=os.environ.get('GAMMA_FIXTURE_CAPTURES') if width==390 else os.environ.get('GAMMA_DESKTOP_COMMAND_CAPTURES')
+        if directory and width!=390:directory=Path(directory)/f'commands-{width}x{height}'
         captures=BrowserEvidence(directory,os.environ['GAMMA_CAPTURE_SHA'],'FIXTURE_BROWSER_COMMANDS_NOT_REAL_WORKER') if directory else None
         def shot(page,name,selector='#e17-operator-panel',run_id=None):
             if captures is not None:captures.capture(page,name,selector,run_id=run_id)
@@ -576,7 +603,7 @@ class GammaHttpTests(unittest.TestCase):
                 with sync_playwright() as pw:
                     browser=pw.chromium.launch(headless=True)
                     try:
-                        page=browser.new_page(viewport={"width":390,"height":800})
+                        page=browser.new_page(viewport={"width":width,"height":height})
                         page.route("**/api/v1/incident-catalog",lambda r:r.fulfill(json=catalog))
                         page.route("**/api/v1/incident-context/dynamic?*",lambda r:r.fulfill(json=context(a,ia) if a in r.request.url else context(b,ib)))
                         def commands(route):
