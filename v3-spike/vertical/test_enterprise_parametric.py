@@ -125,6 +125,9 @@ class ParametricTest(unittest.TestCase):
                 self.assertFalse(data["inference_performed"])
                 self.assertFalse(data["causality_established"])
                 self.assertGreater(data["unique"],0)
+                self.assertEqual(data["detection_review"]["root_cause"],"UNKNOWN")
+                self.assertEqual(data["detection_review"]["operational_decision"],"DENY")
+                self.assertEqual(sum(data["detection_review"]["counts"].values()),data["detection_review"]["series_count"])
                 for invalid in (base,base+"?through_tick=17&lookback_ticks=4",
                                 base+"?through_tick=16&lookback_ticks=9",
                                 query+"&tenant=other",query+"&through_tick=15",
@@ -205,6 +208,61 @@ class ParametricTest(unittest.TestCase):
                 correlate_observations([bad],g,through_tick=known["tick"])
         with self.assertRaises(ValueError):
             correlate_observations([dict(known,tick=known["tick"]+1)],g,through_tick=known["tick"])
+
+    def test_threshold_review_multidomain_and_abstention(self):
+        from enterprise_observation_correlation import correlate_observations
+        from enterprise_context import P,digest
+        cases=[
+            ("WAN","packet_loss","percent",5),
+            ("STORAGE-PAR","capacity_used","percent",90),
+            ("IDENTITY","auth_failure_rate","percent",10),
+            ("DB-PAY","lock_wait_ms","ms",500),
+            ("LINUX-PAR","cpu_utilization","percent",90),
+            ("WIN-LYO","memory_utilization","percent",90),
+            ("STORAGE-LYO","io_wait_ms","ms",100),
+            ("DB-CRM","connection_pool_used","percent",90),
+            ("DB-HR","replication_lag_s","seconds",60),
+        ]
+        def row(case,value,tick=4):
+            resource,metric,unit,_=case
+            return {"resource":P+resource,"metric":metric,"unit":unit,"tick":tick,
+                    "occurred_at":f"2026-01-01T09:0{tick}:00Z","value":value,
+                    "classification":"MODEL_GENERATED_OBSERVATION","production_authorized":False}
+        g=graph()
+        def project(rows):
+            return correlate_observations(rows,g,through_tick=4)
+        alerts=[row(c,c[3]) for c in cases]
+        normal=[row(c,c[3]-1) for c in cases]
+        result=project(alerts)
+        review=result["detection_review"]
+        self.assertEqual(review["series_count"],9)
+        self.assertEqual(review["counts"]["UNCORROBORATED_ALERT"],9)
+        self.assertEqual(review["alert_correlation"]["unique"],9)
+        self.assertEqual(len({a["domain"] for a in review["assessments"]}),5)
+        self.assertEqual(project(normal)["detection_review"]["counts"]["BELOW_REVIEW_THRESHOLD"],9)
+        self.assertIsNone(project(normal)["detection_review"]["alert_correlation"])
+        self.assertEqual(project(alerts+alerts)["detection_review"],review)
+        self.assertEqual(project(list(reversed(alerts)))["detection_review"],review)
+        self.assertEqual(project(alerts+normal)["detection_review"]["counts"]["CONFLICTING_SAMPLES"],9)
+        self.assertIsNone(project(alerts+normal)["detection_review"]["alert_correlation"])
+        old=[row(c,c[3],3) for c in cases]
+        self.assertEqual(project(old)["detection_review"]["counts"]["NO_CURRENT_SAMPLE"],9)
+        self.assertEqual(project(old+normal)["detection_review"]["counts"]["BELOW_REVIEW_THRESHOLD"],9)
+        mixed=project([alerts[0],normal[1],alerts[2],normal[2],old[3]])
+        mr=mixed["detection_review"]
+        self.assertEqual(list(mr["counts"].values()),[1,1,1,1])
+        self.assertEqual(mr["alert_correlation"]["unique"],1)
+        self.assertEqual(project([])["detection_review"]["series_count"],0)
+        refs={s["event_id"]:s["sha256"] for s in result["signals"]}
+        for a in review["assessments"]:
+            self.assertEqual(a["root_cause"],"UNKNOWN")
+            self.assertFalse(a["independent_sources_verified"])
+            for r in a["signal_refs"]:self.assertEqual(refs[r["event_id"]],r["sha256"])
+        for flag in ("observed_outage_established","observed_recovery_established",
+                     "action_authorized","production_authorized","thresholds_calibrated"):
+            self.assertFalse(review[flag])
+        self.assertEqual(result["projection_sha256"],digest({k:v for k,v in result.items() if k!="projection_sha256"}))
+        self.assertEqual(review["operational_decision"],"DENY")
 
     def test_seed_bounds_and_population(self):
         rows=plan(CFG)

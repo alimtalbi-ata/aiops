@@ -35,6 +35,53 @@ def validate_metadata(value):
         raise ValueError("invalid modeled metric")
     return dict(value)
 
+# Illustrative review thresholds, not calibrated SLOs or scenario truth.
+# A threshold crossing is only a single-source modeled alert.
+REVIEW_PROFILE="MODELED_METRIC_REVIEW_V1"
+REVIEW_LIMITS={
+    "packet_loss":5, "capacity_used":90, "auth_failure_rate":10,
+    "lock_wait_ms":500, "cpu_utilization":90, "memory_utilization":90,
+    "io_wait_ms":100, "connection_pool_used":90, "replication_lag_s":60,
+}
+
+def review_window(signals,through_tick):
+    from collections import Counter,defaultdict
+    buckets=defaultdict(list)
+    for signal in signals:
+        item=signal["enterprise"]["modeled_observation"]
+        buckets[(signal["resource"],item["metric"])].append(signal)
+    assessments=[]
+    active=set()
+    for (resource,metric),samples in sorted(buckets.items()):
+        latest=max(s["enterprise"]["modeled_observation"]["tick"] for s in samples)
+        recent=[s for s in samples if s["enterprise"]["modeled_observation"]["tick"]==latest]
+        recent.sort(key=lambda s:s["event_id"])
+        values=[s["enterprise"]["modeled_observation"]["value"] for s in recent]
+        threshold=REVIEW_LIMITS[metric]
+        if latest!=through_tick:
+            state="NO_CURRENT_SAMPLE"
+        elif len(set(values))!=1:
+            state="CONFLICTING_SAMPLES"
+        elif values[0]>=threshold:
+            state="UNCORROBORATED_ALERT"
+            active.update(s["event_id"] for s in recent)
+        else:
+            state="BELOW_REVIEW_THRESHOLD"
+        assessments.append({"resource":resource,"metric":metric,"unit":METRICS[metric][0],
+            "domain":METRICS[metric][1],"latest_tick":latest,"threshold_gte":threshold,
+            "disposition":state,"sample_values":sorted(set(values)),
+            "signal_refs":[{"event_id":s["event_id"],"sha256":s["sha256"]} for s in recent],
+            "root_cause":"UNKNOWN","independent_sources_verified":False})
+    counts=Counter(a["disposition"] for a in assessments)
+    return {"classification":"SYNTHETIC_THRESHOLD_REVIEW","profile":REVIEW_PROFILE,
+        "thresholds_calibrated":False,"through_tick":through_tick,
+        "assessments":assessments,"series_count":len(assessments),
+        "counts":{k:counts[k] for k in ("UNCORROBORATED_ALERT","BELOW_REVIEW_THRESHOLD",
+            "CONFLICTING_SAMPLES","NO_CURRENT_SAMPLE")},
+        "root_cause":"UNKNOWN","observed_outage_established":False,
+        "observed_recovery_established":False,"independent_sources_verified":False,
+        "action_authorized":False,"production_authorized":False,"operational_decision":"DENY"},active
+
 def correlate_observations(rows,graph,*,through_tick,lookback_ticks=4):
     from enterprise_correlation import preview
     from ingestion_demo import ingest
@@ -78,10 +125,15 @@ def correlate_observations(rows,graph,*,through_tick,lookback_ticks=4):
             for event in incident["evidence"]:
                 signals.append({"resource":incident["resource"],**event})
         if result["unique"]!=len(signals):raise ValueError("correlation count mismatch")
+    review,active=review_window(signals,through_tick)
+    # The anomaly-only projection excludes stale, conflicting and below-threshold series.
+    alert_records=[row for row in selected if row["id"] in active]
+    alert_correlation=preview(alert_records,graph,120,allow_modeled_observation=True) if alert_records else None
+    review["alert_correlation"]=alert_correlation
     output={"classification":"SYNTHETIC_MODELED_OBSERVATION_CORRELATION",
         "through_tick":through_tick,"lookback_ticks":lookback_ticks,"received":len(selected),
         "unique":len(signals),"unsupported":sorted(unsupported,key=lambda x:(x["tick"],x["resource"],x["metric"])),
-        "signals":signals,"correlation":result,"observed_outage_established":False,
+        "signals":signals,"correlation":result,"detection_review":review,"observed_outage_established":False,
         "causality_established":False,"incidents_created":False,"inference_performed":False,
         "action_authorized":False,"production_authorized":False,"operational_decision":"DENY"}
     return {**output,"projection_sha256":digest(output)}
