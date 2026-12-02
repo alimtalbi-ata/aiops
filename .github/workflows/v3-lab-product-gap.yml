@@ -1,0 +1,20 @@
+name: V3 LAB product readiness evidence contract
+on:
+  push:
+    branches: [v3-spike/po-product-readiness-20261202]
+    paths:
+      - 'v3-spike/kit/lab_product_gap_audit.py'
+      - 'v3-spike/kit/test_lab_product_gap_audit.py'
+      - '.github/workflows/v3-lab-product-gap.yml'
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - run: PYTHONPATH=v3-spike/kit python3 -m unittest -v test_lab_product_gap_audit
