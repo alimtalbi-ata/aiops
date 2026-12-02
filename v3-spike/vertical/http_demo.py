@@ -83,7 +83,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 self.reply(403,b'{"error":"CHATOPS_UNVERIFIED","policy":"DENY"}')
             return
-        if self.path not in ("/api/v1/hitl/dynamic/request","/api/v1/hitl/dynamic/decide","/api/v1/hitl/request","/api/v1/hitl/decide","/api/v1/ingest","/api/v1/ingest/persist","/api/v1/ingest/create","/api/v1/ingest/admit","/api/v1/glpi/preview","/api/v1/enterprise-clock/advance","/api/v1/enterprise-clock/capture","/api/v1/enterprise-clock/capture-technical","/api/v1/enterprise-clock/capture-scenarios","/api/v1/enterprise-search","/api/v1/enterprise-parametric/configure","/api/v1/enterprise-correlation/preview","/api/v1/enterprise-correlation/historical","/api/v1/enterprise-correlation/assessment","/api/v1/enterprise-correlation/rag-context","/api/v1/ai-telemetry","/api/v1/ai-decision","/api/v1/enterprise-correlation/ai-review"):
+        if self.path not in ("/api/v1/hitl/dynamic/request","/api/v1/hitl/dynamic/decide","/api/v1/hitl/request","/api/v1/hitl/decide","/api/v1/ingest","/api/v1/ingest/persist","/api/v1/ingest/create","/api/v1/ingest/admit","/api/v1/glpi/preview","/api/v1/enterprise-clock/advance","/api/v1/enterprise-clock/capture","/api/v1/enterprise-clock/capture-technical","/api/v1/enterprise-clock/capture-scenarios","/api/v1/enterprise-search","/api/v1/enterprise-parametric/configure","/api/v1/enterprise-parametric/ai-review","/api/v1/enterprise-correlation/preview","/api/v1/enterprise-correlation/historical","/api/v1/enterprise-correlation/assessment","/api/v1/enterprise-correlation/rag-context","/api/v1/ai-telemetry","/api/v1/ai-decision","/api/v1/enterprise-correlation/ai-review"):
             self.reply(404,b'{"error":"NOT_FOUND"}')
             return
         try:
@@ -140,6 +140,20 @@ class Handler(BaseHTTPRequestHandler):
                 graph=Graph(get(twin,"/api/twin/graph"))
                 result=preview(data["records"],graph,data["window_seconds"])
                 self.reply(200,json.dumps(result).encode())
+                return
+            if self.path=="/api/v1/enterprise-parametric/ai-review":
+                if (self.headers.get("Host")!="127.0.0.1:%d"%self.server.server_port
+                    or self.headers.get("Transfer-Encoding") is not None
+                    or not isinstance(data,dict) or set(data)!={"through_tick","lookback_ticks"}
+                    or type(data["through_tick"]) is not int or not 1<=data["through_tick"]<=120
+                    or type(data["lookback_ticks"]) is not int or not 1<=data["lookback_ticks"]<=8
+                    or self.server.ai_runtime is None or self.server.enterprise_clock is None):
+                    raise ValueError("explicit bounded modeled advisory required")
+                def load_projection():
+                    twin,_,_,_=self.server.context_config
+                    graph=Graph(get(twin,"/api/twin/graph"))
+                    return self.server.enterprise_clock.parametric_correlation(graph,**data)
+                self.reply(200,json.dumps(self.server.ai_runtime.execute_modeled(load_projection)).encode())
                 return
             if self.path=="/api/v1/enterprise-parametric/configure":
                 if self.server.enterprise_clock is None:

@@ -326,6 +326,109 @@ class ParametricTest(unittest.TestCase):
             self.assertEqual(len(calls),before)
             self.assertEqual(EnterpriseClock(root).parametric_observations(),public)
 
+    def test_modeled_dual_model_transport_and_abstention(self):
+        from enterprise_observation_correlation import correlate_observations,review_modeled_projection
+        from enterprise_context import P,digest
+        from test_dual_model_advisory import provider,change
+        from test_enterprise_datacenter_scenarios import graph as dc_graph
+        from enterprise_datacenter_scenarios import SCENARIOS
+        g=dc_graph()
+        def obs(s,value):
+            return {"resource":P+s[1],"metric":s[3],"unit":s[4],"tick":1,
+                    "occurred_at":"2026-01-01T09:01:00Z","value":value,
+                    "classification":"MODEL_GENERATED_OBSERVATION","production_authorized":False}
+        alerts=[obs(s,s[6]) for s in SCENARIOS]
+        normal=[obs(s,s[5]) for s in SCENARIOS]
+        def run(rows,am=None,cm=None):
+            p=correlate_observations(rows,g,through_tick=1)
+            with provider("fixture-a","ANALYST",am) as (a,ar),provider("fixture-c","CRITIC",cm) as (c,cr):
+                result=review_modeled_projection(p,a,c)
+                return p,result,ar,cr
+        p,r,ar,cr=run(alerts)
+        self.assertEqual(r["state"],"MODELED_ALERT_REVIEWED")
+        self.assertEqual([x["status"] for x in r["invocations"]],["VALIDATED","VALIDATED"])
+        self.assertEqual([x["total_tokens"] for x in r["invocations"]],[15,15])
+        self.assertEqual((len(ar),len(cr)),(1,1))
+        wire=json.loads(ar[0]["messages"][1]["content"])
+        self.assertEqual(len(wire["candidates"]),8)
+        self.assertEqual(set(wire["candidates"][0]),{"candidate_id","evidence_ids","resource","metric","unit","sample_values","threshold","alert_if","tick"})
+        refs={s["event_id"]:s["sha256"] for s in p["signals"]}
+        for role in ("analyst","critic"):
+            for ref in r[role]["observation_refs"]:self.assertEqual(refs[ref["event_id"]],ref["sha256"])
+        self.assertEqual(r["observed_evidence"],[])
+        self.assertEqual(r["root_cause"],"UNKNOWN")
+        self.assertFalse(r["receipt_persisted"])
+        self.assertFalse(r["action_authorized"])
+        self.assertEqual(r["operational_decision"],"DENY")
+        for rows in (normal,alerts+normal,[]):
+            _,result,ar,cr=run(rows)
+            self.assertEqual(result["state"],"UNKNOWN")
+            self.assertEqual((ar,cr),([],[]))
+        _,result,ar,cr=run(alerts,am=lambda p,r:change(p,r,evidence_ids=["invented"]))
+        self.assertEqual(result["invocations"][0]["status"],"REJECTED")
+        self.assertEqual(cr,[])
+        _,result,ar,cr=run(alerts,am=lambda p,r:change(p,r,candidate_id=None,evidence_ids=[],verdict="ABSTAIN"))
+        self.assertEqual(result["reason"],"MODEL_ABSTAINED")
+        self.assertEqual(cr,[])
+        _,result,ar,cr=run(alerts,cm=lambda p,r:change(p,r,verdict="CHALLENGE_CANDIDATE"))
+        self.assertEqual(result["state"],"DISPUTED")
+        with provider("fixture-a","ANALYST") as (a,ar),provider("fixture-c","CRITIC") as (c,cr):
+            p["projection_sha256"]="0"*64
+            with self.assertRaises(ValueError):review_modeled_projection(p,a,c)
+            self.assertEqual((ar,cr),([],[]))
+
+    def test_modeled_ai_http_uses_server_clock_and_shared_runtime(self):
+        from http_demo import server
+        from unittest.mock import patch
+        from test_dual_model_advisory import provider
+        from test_enterprise_datacenter_scenarios import graph as dc_graph
+        from enterprise_parametric import DATACENTER_PROFILE
+        g=dc_graph()
+        raw={"nodes":list(g.nodes.values()),"edges":[{"source_id":a,"target_id":b,"relation_type":r} for a,b,r in g.edges]}
+        with tempfile.TemporaryDirectory() as root:
+            clock=EnterpriseClock(root)
+            clock.configure_parametric(dict(CFG,catalog_profile=DATACENTER_PROFILE),g)
+            calls=[]
+            def publish(records):
+                calls.append(records)
+                n=format(len(calls),"x").upper()
+                return {"production_authorized":False,"core":{"run":{"mode":"DEMO","run_id":"RUN-"+n*16,"incident_id":"INC-CI-INGEST-"+n.lower()*32}},
+                        "stored_evidence":[{"evidence_id":f"E{n}-{i}","payload_hash":str(i)*64} for i in range(4)]}
+            for tick in range(1,17):clock.advance(tick,publish)
+            tick=next(i for i in range(1,17) if clock.parametric_correlation(g,through_tick=i)["detection_review"]["counts"]["UNCORROBORATED_ALERT"])
+            before=len(calls)
+            with provider("fixture-a","ANALYST") as (a,ar),provider("fixture-c","CRITIC") as (c,cr):
+                with server(core_config=(18001,"unused","unused"),context_config=(18101,18102,"NODE-CI-ROOT","unused"),
+                            enterprise_clock=clock,ai_providers={"analyst":a,"critic":c}) as http,patch("http_demo.get",return_value=raw):
+                    thread=threading.Thread(target=http.serve_forever,daemon=True);thread.start()
+                    origin="http://127.0.0.1:%d"%http.server_port
+                    path="/api/v1/enterprise-parametric/ai-review"
+                    def post(data,extra=None):
+                        conn=HTTPConnection("127.0.0.1",http.server_port,timeout=10)
+                        try:
+                            conn.request("POST",path,body=json.dumps(data),headers={"Origin":origin,"Content-Type":"application/json",**(extra or {})})
+                            resp=conn.getresponse();return resp.status,json.loads(resp.read())
+                        finally:conn.close()
+                    query={"through_tick":tick,"lookback_ticks":4}
+                    try:
+                        for bad in (dict(query,records=[]),dict(query,providers={}),dict(query,through_tick=17),dict(query,through_tick=True)):
+                            self.assertEqual(post(bad)[0],503)
+                        self.assertEqual(post(query,{"Origin":"https://foreign.invalid"})[0],503)
+                        self.assertEqual(post(query,{"Host":"foreign.invalid"})[0],503)
+                        http.ai_runtime.lock.acquire()
+                        try:self.assertEqual(post(query)[0],503)
+                        finally:http.ai_runtime.lock.release()
+                        self.assertEqual((ar,cr),([],[]))
+                        status,result=post(query)
+                        self.assertEqual(status,200)
+                        self.assertEqual(result["state"],"MODELED_ALERT_REVIEWED")
+                        self.assertEqual(result["projection_sha256"],clock.parametric_correlation(g,through_tick=tick)["projection_sha256"])
+                        self.assertEqual((len(ar),len(cr)),(1,1))
+                        self.assertEqual(len(calls),before)
+                        with closing(clock.connect()) as db:
+                            self.assertEqual(db.execute("SELECT COUNT(*) FROM ai_invocation_reviews").fetchone()[0],0)
+                    finally:http.shutdown();thread.join(5)
+
     def test_seed_bounds_and_population(self):
         rows=plan(CFG)
         self.assertEqual(rows,plan(dict(CFG)))

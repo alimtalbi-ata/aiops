@@ -154,3 +154,90 @@ def correlate_observations(rows,graph,*,through_tick,lookback_ticks=4):
         "causality_established":False,"incidents_created":False,"inference_performed":False,
         "action_authorized":False,"production_authorized":False,"operational_decision":"DENY"}
     return {**output,"projection_sha256":digest(output)}
+
+
+def review_modeled_projection(projection,analyst_provider,critic_provider,*,timeout_seconds=10):
+    """Server-owned projection only. Reuse transport and strict citation validation.
+
+    No persistent Run or Evidence identity is fabricated. Wire aliases are
+    local to this review and translated back into modeled observation refs.
+    """
+    from dual_model_advisory import call,config,_validate,AdvisoryRejection
+    from ai_invocation_ledger import validate_receipt
+    if type(timeout_seconds) is not int or not 1<=timeout_seconds<=120:
+        raise ValueError("invalid review timeout")
+    a,c=config(analyst_provider),config(critic_provider)
+    if a["model"]==c["model"] or a["endpoint"]==c["endpoint"]:
+        raise ValueError("distinct providers required")
+    if (projection.get("classification")!="SYNTHETIC_MODELED_OBSERVATION_CORRELATION"
+        or projection.get("production_authorized") is not False
+        or projection.get("action_authorized") is not False
+        or projection.get("incidents_created") is not False
+        or projection.get("operational_decision")!="DENY"
+        or projection.get("projection_sha256")!=digest({k:v for k,v in projection.items() if k!="projection_sha256"})):
+        raise ValueError("invalid modeled projection")
+    review,active=review_window(projection["signals"],projection["through_tick"])
+    reported=projection["detection_review"]
+    if review!={k:v for k,v in reported.items() if k!="alert_correlation"}:
+        raise ValueError("inconsistent modeled threshold review")
+    signals={s["event_id"]:s for s in projection["signals"]}
+    if len(signals)!=len(projection["signals"]):raise ValueError("ambiguous observation")
+    candidates={}
+    alias_map={}
+    for assessment in review["assessments"]:
+        if assessment["disposition"]!="UNCORROBORATED_ALERT":continue
+        refs=assessment["signal_refs"]
+        aliases=[]
+        for ref in refs:
+            signal=signals[ref["event_id"]]
+            if ref["event_id"] not in active or signal["sha256"]!=ref["sha256"]:
+                raise ValueError("unbound modeled observation")
+            alias="O%03d"%(len(alias_map)+1)
+            alias_map[alias]=ref
+            aliases.append(alias)
+        cid="C%03d"%(len(candidates)+1)
+        candidates[cid]={"candidate_id":cid,"evidence_ids":sorted(aliases),
+            "resource":assessment["resource"],"metric":assessment["metric"],"unit":assessment["unit"],
+            "sample_values":assessment["sample_values"],
+            "threshold":assessment.get("threshold_lte",assessment.get("threshold_gte")),
+            "alert_if":"LTE" if "threshold_lte" in assessment else "GTE",
+            "tick":assessment["latest_tick"]}
+    context={"classification":"MODEL_GENERATED_OBSERVATION_REVIEW_ONLY",
+             "candidates":list(candidates.values()),"projection_sha256":projection["projection_sha256"]}
+    result={"classification":"SYNTHETIC_MODELED_AI_ADVISORY","state":"UNKNOWN",
+            "reason":"NO_CURRENT_ALERT" if not candidates else "MODEL_REVIEW_INCOMPLETE",
+            "projection_sha256":projection["projection_sha256"],"context_sha256":digest(context),
+            "through_tick":projection["through_tick"],"analyst":None,"critic":None,
+            "invocations":[],"root_cause":"UNKNOWN","confidence":None,
+            "observed_evidence":[],"causality_established":False,"action_authorized":False,
+            "production_authorized":False,"operational_decision":"DENY",
+            "receipt_persisted":False,"tenant_acl_qualified":False,"model_independence_attested":False}
+    if not candidates:return result
+    if len(candidates)>24 or len(alias_map)>64:
+        result["reason"]="CONTEXT_LIMIT"
+        return result
+    selection=None
+    for role,provider in (("ANALYST",a),("CRITIC",c)):
+        payload=context if role=="ANALYST" else {**context,"candidates":[candidates[selection["candidate_id"]]],
+            "analyst_selection":{k:selection[k] for k in ("candidate_id","evidence_ids")}}
+        raw,receipt=call(role,provider,payload,timeout_seconds,domain="MODELED_OBSERVATION_V1")
+        try:
+            checked=_validate(raw,candidates,role,selection["candidate_id"] if role=="CRITIC" else None)
+        except AdvisoryRejection as exc:
+            if receipt["status"]=="RECEIVED":
+                receipt.update(status="REJECTED",rejection_code=str(exc))
+            result["invocations"].append(validate_receipt(receipt))
+            return result
+        receipt["status"]="VALIDATED"
+        result["invocations"].append(validate_receipt(receipt))
+        chosen=candidates.get(checked["candidate_id"])
+        result[role.lower()]={"verdict":checked["verdict"],"candidate_id":checked["candidate_id"],
+            "resource":chosen["resource"] if chosen else None,"metric":chosen["metric"] if chosen else None,
+            "observation_refs":[alias_map[x] for x in checked["evidence_ids"]]}
+        if checked["verdict"]=="ABSTAIN":
+            result["reason"]="MODEL_ABSTAINED"
+            return result
+        if role=="ANALYST":selection=checked
+    result["state"]="DISPUTED" if result["critic"]["verdict"]=="CHALLENGE_CANDIDATE" else "MODELED_ALERT_REVIEWED"
+    result["reason"]="MODEL_CHALLENGE" if result["state"]=="DISPUTED" else "THRESHOLD_COMPATIBILITY_ONLY"
+    return result
