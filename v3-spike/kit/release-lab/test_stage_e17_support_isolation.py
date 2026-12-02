@@ -88,6 +88,20 @@ class SupportIsolation(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('learned_decision_projection', result.stderr)
 
+    def test_legacy_observation_review_is_staged_with_clock(self):
+        module = self.src / 'vertical' / 'enterprise_legacy_observation_review.py'
+        self.assertIn('enterprise_legacy_observation_review', stage.VERTICAL)
+        module.write_text('marker = 1\n')
+        (self.src / 'vertical' / 'enterprise_clock.py').write_text(
+            'from enterprise_legacy_observation_review import marker\n')
+        self.build()
+        result = self.probe('enterprise_clock')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (self.out / 'vertical' / module.name).unlink()
+        result = self.probe('enterprise_clock')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('enterprise_legacy_observation_review', result.stderr)
+
     def test_missing_staged_dependency_cannot_use_source_checkout(self):
         self.build()
         (self.out / 'vertical' / 'e17_readback.py').unlink()

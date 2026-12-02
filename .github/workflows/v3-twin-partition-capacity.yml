@@ -1,0 +1,48 @@
+name: V3 partitioned enterprise Twin benchmark
+on:
+  push:
+    branches: [v3-spike/po-twin-scale-20261202, v3-spike/po-twin-durable-proof-20261202, v3-spike/po-studio-queue-first-20261202]
+    paths:
+      - 'v3-spike/vertical/**'
+      - 'v3-spike/kit/release-lab/stage-e17-target.py'
+      - 'v3-spike/kit/release-lab/test_stage_e17_support_isolation.py'
+      - '.github/workflows/v3-twin-partition-capacity.yml'
+  pull_request:
+    branches: [v3-spike/central-integration]
+    paths:
+      - 'v3-spike/vertical/enterprise_legacy_observation_review.py'
+      - 'v3-spike/vertical/enterprise_clock.py'
+      - 'v3-spike/kit/release-lab/stage-e17-target.py'
+      - 'v3-spike/kit/release-lab/test_stage_e17_support_isolation.py'
+      - 'v3-spike/vertical/enterprise_partition_capacity.py'
+      - 'v3-spike/vertical/poc_partition_capacity.py'
+      - 'v3-spike/vertical/poc_partition_clock_capacity.py'
+      - 'v3-spike/vertical/test_enterprise_partition_capacity.py'
+      - 'v3-spike/vertical/test_partition_clock_capacity.py'
+      - '.github/workflows/v3-twin-partition-capacity.yml'
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PYTHONPATH: v3-spike/vertical
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - run: python3 -m unittest -v test_enterprise_partition_capacity test_partition_clock_capacity
+      - run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_stage_e17_support_isolation.py -v
+      - run: python3 v3-spike/vertical/poc_partition_capacity.py --out "$RUNNER_TEMP/twin-capacity"
+      - name: Materialize 200 independent persisted LAB worlds
+        run: python3 v3-spike/vertical/poc_partition_clock_capacity.py prepare --root "$RUNNER_TEMP/clock-worlds" --report "$RUNNER_TEMP/twin-capacity/clock-baseline.json"
+      - name: Reopen in separate process and restore each SQLite world
+        run: python3 v3-spike/vertical/poc_partition_clock_capacity.py replay --root "$RUNNER_TEMP/clock-worlds" --restore "$RUNNER_TEMP/clock-restored" --baseline "$RUNNER_TEMP/twin-capacity/clock-baseline.json" --report "$RUNNER_TEMP/twin-capacity/clock-replay.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-twin-partition-capacity
+          path: ${{ runner.temp }}/twin-capacity/*.json
+          if-no-files-found: error
+          retention-days: 14
