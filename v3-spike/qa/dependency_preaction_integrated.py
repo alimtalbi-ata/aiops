@@ -198,7 +198,7 @@ def qualify(args):
                     except ValueError:pass
                     else:raise ValueError("preaction admitted as recovery archive")
                     require(ledger.read_preaction(record["review_id"],read_context,rid)==record,"immediate ledger mismatch")
-                    decision=preflight(ledger,owner,receipt,record["review_id"],rid,read_context)
+                    decision=preflight(ledger,owner,receipt,record["review_id"],rid,read_context,publication_guard=guard)
                     case["policy_preflight"]=decision
                     expected=("PREFLIGHT_PASSED" if record["assessment"]["state"]=="OBSERVATION_SUPPORTED" else "ESCALATE")
                     require(decision["decision"]==expected and decision["max_attempts"]==0

@@ -65,3 +65,51 @@ class GuardedReviewPublisher:
             "state": "COMMITTED", "run_id": verified["run_id"],
             "receipt_sha256": digest(verified)}, "guarded receipt mismatch")
         return committed["run_id"], verified
+
+    def verify_committed(self, record, read_context):
+        """Read only: refuse missing, stale, BUSY or foreign publication.
+
+        A validated historical receipt is not a fresh action grant. The
+        caller must independently check the live owner after this read.
+        """
+        from authority_guard_operations_candidate import lookup_receipt
+        from enterprise_historical_correlation import reconstruct
+        from evidence_retrieval import index_references
+        b = record["binding"]
+        require(record["receipt_persisted"] is True
+                and record["action_authorized"] is False
+                and record["production_authorized"] is False
+                and record["operational_decision"] == "DENY"
+                and b["binding_sha256"] == digest({k:v for k,v in b.items() if k!="binding_sha256"}),
+                "unverified publication record")
+        scope_key(self.scope)
+        require(type(self.graph) is Graph and self.scope[:2] ==
+                ("synthetic-demo", record["assessment"]["resource"]),
+                "foreign publication scope")
+        core, ctx = deepcopy(read_context(b["run_id"]))
+        require(ctx["root"] == self.scope[1] and ctx["run_id"] == b["run_id"]
+                and core["run"]["run_id"] == b["run_id"]
+                and core["run"]["incident_id"] == b["incident_id"]
+                and core["run"]["mode"] == "DEMO"
+                and core["production_authorized"] is False
+                and ctx["classification"] == "SYNTHETIC_LAB_CONTEXT"
+                and ctx["policy"] == "DENY" and ctx["production_authorized"] is False,
+                "foreign publication context")
+        refs = index_references(list(b["bindings"].values()))
+        items = ctx["verified_signals"]
+        require(len(refs) == len(items) == 3 and
+                index_references(ctx["evidence"]) == index_references(items) == refs,
+                "publication Evidence mismatch")
+        rows = [reconstruct(item["signal"], ctx["root"]) for item in items]
+        for row in rows:
+            self.graph.validate_signal(ctx["root"], normalize(row["enterprise"], "event"))
+        incident, = ingest(rows)["incidents"]
+        batch = digest(incident)
+        require(b["incident_id"] == "INC-CI-INGEST-" + batch[:32],
+                "publication incident mismatch")
+        identity = AdmissionIdentity(self.scope,self.token,self.generation,b["target_id"],batch)
+        stored = lookup_receipt(self.authority,self.witness,identity)
+        require(stored == {"state":"COMMITTED","run_id":b["run_id"],
+                           "receipt_sha256":digest(b)}, "publication receipt mismatch")
+        require(deepcopy(read_context(b["run_id"])) == (core,ctx), "publication context changed")
+        return stored
