@@ -243,10 +243,10 @@ class Graph:
             if root!=DNS_ROOT or asset!=DNS_ROOT or self.nodes[root]["type"]!="dns":raise ValueError("DNS scope mismatch")
             validate(scope["dns_measurement"])
         if "modeled_observation" in scope:
-            from enterprise_observation_correlation import validate_metadata,METRICS,OBSERVATION_ROOTS
+            from enterprise_observation_correlation import validate_metadata,metric_asset_compatible,OBSERVATION_ROOTS
             item=validate_metadata(scope["modeled_observation"])
             roots=OBSERVATION_ROOTS if allow_modeled_observation is True else TECH_ROOTS
-            if root not in roots or root!=asset or self.nodes[root]["type"]!=METRICS[item["metric"]][1]:
+            if root not in roots or root!=asset or not metric_asset_compatible(item["metric"],self.nodes[root]["type"]):
                 raise ValueError("modeled observation incompatible with asset")
         if "telemetry" in scope:
             item=validate_telemetry(scope["telemetry"])

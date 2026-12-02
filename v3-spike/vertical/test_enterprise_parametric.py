@@ -514,6 +514,64 @@ class ParametricTest(unittest.TestCase):
                 self.assertEqual(new["root_cause"],"UNKNOWN")
                 self.assertFalse(new["action_authorized"])
 
+    def test_expanded_profile_all_sixteen_catalog_observations(self):
+        from enterprise_parametric import EXPANDED_PROFILE,DATACENTER_PROFILE
+        from enterprise_catalog_v2 import SCENARIOS
+        from enterprise_datacenter_scenarios import SCENARIOS as DC
+        from enterprise_observation_correlation import correlate_observations
+        from test_enterprise_datacenter_scenarios import graph as dc_graph
+        from enterprise_context import P,normalize
+        from ingestion_demo import ingest
+        g=dc_graph()
+        cfg=dict(CFG,catalog_profile=EXPANDED_PROFILE,horizon=120)
+        ids=set()
+        for seed in (42,43,44):
+            rows=plan(dict(cfg,seed=seed))
+            self.assertEqual(rows,plan(dict(cfg,seed=seed)))
+            validate_graph(rows,g)
+            ids.update(r["scenario_id"] for r in rows)
+            self.assertTrue(all(not r["modeled_exposed_user_ids"] and r["application_id"] is None
+                for r in rows if r["scenario_id"] in {s[0] for s in SCENARIOS}))
+        self.assertTrue({r[0] for r in SCENARIOS+DC}<=ids)
+        def obs(s,value):
+            return {"resource":P+s[1],"metric":s[3],"unit":s[4],"tick":1,
+                    "occurred_at":"2026-01-01T09:01:00Z","value":value,
+                    "classification":"MODEL_GENERATED_OBSERVATION","production_authorized":False}
+        alerts=[obs(s,s[6]) for s in SCENARIOS]
+        normal=[obs(s,s[5]) for s in SCENARIOS]
+        result=correlate_observations(alerts,g,through_tick=1)
+        review=result["detection_review"]
+        self.assertEqual(review["profile"],"MODELED_METRIC_REVIEW_V3")
+        self.assertEqual(review["counts"]["UNCORROBORATED_ALERT"],16)
+        self.assertEqual(review["alert_correlation"]["unique"],16)
+        self.assertEqual(sum("threshold_lte" in a for a in review["assessments"]),4)
+        self.assertEqual(len(result["unsupported"]),0)
+        self.assertEqual(correlate_observations(normal,g,through_tick=1)["detection_review"]["counts"]["UNCORROBORATED_ALERT"],0)
+        self.assertEqual(correlate_observations(alerts+normal,g,through_tick=1)["detection_review"]["counts"]["CONFLICTING_SAMPLES"],16)
+        self.assertEqual(correlate_observations([obs(DC[0],DC[0][6])],g,through_tick=1)["detection_review"]["profile"],"MODELED_METRIC_REVIEW_V2")
+        with self.assertRaises(ValueError):correlate_observations([dict(alerts[0],resource=P+"DNS-PAR")],g,through_tick=1)
+        for sig in result["signals"]:
+            with self.assertRaises(ValueError):g.validate_signal(sig["resource"],normalize(sig["enterprise"],"metric"))
+        with tempfile.TemporaryDirectory() as root:
+            clock=EnterpriseClock(root)
+            clock.configure_parametric(dict(cfg,horizon=32),g)
+            calls=[]
+            def publish(records):
+                calls.append(records)
+                n=format(len(calls),"x").upper()
+                return {"production_authorized":False,"core":{"run":{"mode":"DEMO","run_id":"RUN-"+n*16,"incident_id":"INC-CI-INGEST-"+n.lower()*32}},
+                        "stored_evidence":[{"evidence_id":f"E{n}-{i}","payload_hash":str(i)*64} for i in range(4)]}
+            for tick in range(1,33):clock.advance(tick,publish)
+            before=len(calls)
+            seen=set()
+            for tick in range(1,33):
+                expected=clock.parametric_correlation(g,through_tick=tick)
+                self.assertEqual(EnterpriseClock(root).parametric_correlation(g,through_tick=tick),expected)
+                seen.update(a["metric"] for a in expected["detection_review"]["assessments"])
+                self.assertFalse(expected["action_authorized"])
+            self.assertGreaterEqual(len(seen&{r[3] for r in SCENARIOS}),3)
+            self.assertEqual(len(calls),before)
+
     def test_seed_bounds_and_population(self):
         rows=plan(CFG)
         self.assertEqual(rows,plan(dict(CFG)))

@@ -26,7 +26,30 @@ METRICS={
     "usable_bytes":("bytes","object_pool",2**60),
     "active_connections":("count","load_balancer",10**9),
     "session_utilization_pct":("percent","firewall",100),
+    "unschedulable_pods":("count","container_platform",10**6),
+    "restart_count_delta":("count","container",10**6),
+    "pull_error_rate":("percent","registry",100),
+    "dns_failure_rate":("percent","dns",100),
+    "healthy_backends":("count","load_balancer",10**6),
+    "blocked_request_rate":("percent","firewall",100),
+    "remaining_validity_days":("days","certificate",36500),
+    "eviction_rate":("count_per_minute","cache",10**9),
+    "consumer_lag":("messages","message_broker",10**9),
+    "failed_backup_jobs":("count","backup",10**6),
+    "request_error_rate":("percent","object_storage",100),
+    "tunnel_availability":("percent","vpn",100),
+    "connection_failure_rate":("percent","cache",100),
+    "active_consumers":("count","message_broker",10**6),
+    "resolution_latency_ms":("ms","dns",10**6),
 }
+# A metric can have more than one explicit asset type, never arbitrary types.
+def metric_asset_compatible(metric,asset_type):
+    return asset_type==METRICS[metric][1] or (metric=="memory_utilization" and asset_type=="container")
+
+EXPANDED_METRICS=frozenset(("unschedulable_pods","restart_count_delta","pull_error_rate","dns_failure_rate",
+    "healthy_backends","blocked_request_rate","remaining_validity_days","eviction_rate","consumer_lag",
+    "failed_backup_jobs","request_error_rate","tunnel_availability","connection_failure_rate",
+    "active_consumers","resolution_latency_ms"))
 FIELDS={"resource","metric","unit","tick","occurred_at","value","classification","production_authorized"}
 SOURCE="enterprise-parametric-observation"
 
@@ -42,7 +65,7 @@ def validate_metadata(value):
         or type(value["value"]) not in (int,float) or not math.isfinite(value["value"])
         or not 0<=value["value"]<=maximum):
         raise ValueError("invalid modeled metric")
-    if unit in ("binary","count","bytes") and type(value["value"]) is not int:
+    if unit in ("binary","count","bytes","messages") and type(value["value"]) is not int:
         raise ValueError("integer modeled metric required")
     return dict(value)
 
@@ -56,8 +79,13 @@ REVIEW_LIMITS={
     "host_health":0, "service_health":0, "probe_loss_pct":5,
     "active_paths":1, "quota_free_bytes":0, "usable_bytes":0,
     "active_connections":5000, "session_utilization_pct":90,
+    "unschedulable_pods":1,"restart_count_delta":5,"pull_error_rate":10,"dns_failure_rate":10,
+    "healthy_backends":1,"blocked_request_rate":25,"remaining_validity_days":7,"eviction_rate":100,
+    "consumer_lag":1000,"failed_backup_jobs":1,"request_error_rate":10,"tunnel_availability":50,
+    "connection_failure_rate":10,"active_consumers":1,"resolution_latency_ms":100,
 }
-LOW_IS_ALERT=frozenset(("host_health","service_health","active_paths","quota_free_bytes","usable_bytes"))
+LOW_IS_ALERT=frozenset(("host_health","service_health","active_paths","quota_free_bytes","usable_bytes",
+    "healthy_backends","remaining_validity_days","tunnel_availability","active_consumers"))
 
 def review_window(signals,through_tick):
     from collections import Counter,defaultdict
@@ -83,13 +111,14 @@ def review_window(signals,through_tick):
         else:
             state="WITHIN_REVIEW_RANGE" if metric in LOW_IS_ALERT else "BELOW_REVIEW_THRESHOLD"
         assessments.append({"resource":resource,"metric":metric,"unit":METRICS[metric][0],
-            "domain":METRICS[metric][1],"latest_tick":latest,
+            "domain":("container" if metric=="memory_utilization" and resource.endswith("-POD-PAY") else METRICS[metric][1]),"latest_tick":latest,
             ("threshold_lte" if metric in LOW_IS_ALERT else "threshold_gte"):threshold,
             "disposition":state,"sample_values":sorted(set(values)),
             "signal_refs":[{"event_id":s["event_id"],"sha256":s["sha256"]} for s in recent],
             "root_cause":"UNKNOWN","independent_sources_verified":False})
     counts=Counter(a["disposition"] for a in assessments)
-    return {"classification":"SYNTHETIC_THRESHOLD_REVIEW","profile":REVIEW_PROFILE,
+    expanded=any(a["metric"] in EXPANDED_METRICS or a["domain"]=="container" for a in assessments)
+    return {"classification":"SYNTHETIC_THRESHOLD_REVIEW","profile":"MODELED_METRIC_REVIEW_V3" if expanded else REVIEW_PROFILE,
         "thresholds_calibrated":False,"through_tick":through_tick,
         "assessments":assessments,"series_count":len(assessments),
         "counts":{k:counts[k] for k in ("UNCORROBORATED_ALERT","BELOW_REVIEW_THRESHOLD",
@@ -125,7 +154,7 @@ def correlate_observations(rows,graph,*,through_tick,lookback_ticks=4):
             unsupported.append({"resource":row["resource"],"metric":row["metric"],"tick":row["tick"]})
             continue
         item=validate_metadata({k:row[k] for k in ("classification","metric","unit","tick","value")})
-        if graph.nodes[row["resource"]]["type"]!=METRICS[item["metric"]][1]:
+        if not metric_asset_compatible(item["metric"],graph.nodes[row["resource"]]["type"]):
             raise ValueError("modeled observation asset type mismatch")
         selected.append({"id":"model-observation-"+digest(row)[:32],"kind":"metric","source":SOURCE,
             "resource":row["resource"],"tenant":"synthetic-demo","synthetic":True,"severity":"warning",
