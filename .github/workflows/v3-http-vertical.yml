@@ -84,6 +84,8 @@ jobs:
           python3 -O -m unittest discover -s v3-spike/vertical -p test_dependency_preaction_review.py -v
           python3 -m unittest discover -s v3-spike/vertical -p test_dependency_preaction_evidence.py -v
           python3 -O -m unittest discover -s v3-spike/vertical -p test_dependency_preaction_evidence.py -v
+          python3 -m unittest discover -s v3-spike/vertical -p test_dependency_preaction_review_binding.py -v
+          python3 -O -m unittest discover -s v3-spike/vertical -p test_dependency_preaction_review_binding.py -v
           python3 v3-spike/vertical/lab_service_dependency_fixtures.py > "$RUNNER_TEMP/dependency-components.json"
       - name: Preserve measured dependency component evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
