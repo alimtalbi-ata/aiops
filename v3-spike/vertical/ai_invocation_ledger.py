@@ -185,7 +185,8 @@ class InvocationLedger:
             db.execute("CREATE TABLE IF NOT EXISTS ai_dependency_reviews(review_id TEXT PRIMARY KEY,review_key TEXT UNIQUE NOT NULL,run_id TEXT NOT NULL,payload TEXT NOT NULL,payload_hash TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS ai_preaction_reviews(review_id TEXT PRIMARY KEY, run_id TEXT UNIQUE NOT NULL, target_id TEXT UNIQUE NOT NULL, payload TEXT NOT NULL, payload_hash TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS ai_preaction_attempts(target_id TEXT PRIMARY KEY, observation_sha256 TEXT NOT NULL)")
-    def _preaction_row(self,row,read_context,run_id):
+    @staticmethod
+    def _preaction_row(row,read_context,run_id):
         from dependency_preaction_review_binding import bind_readback
         rid,stored_run,target,raw,sha=row
         record=json.loads(raw)
@@ -263,6 +264,29 @@ class InvocationLedger:
             row=db.execute("SELECT review_id,run_id,target_id,payload,payload_hash FROM ai_preaction_reviews WHERE review_id=?",(review_id,)).fetchone()
         if row is None:raise KeyError("preaction review unavailable")
         return self._preaction_row(row,read_context,run_id)
+
+    @staticmethod
+    def preaction_snapshot(clock,read_context,run_id,review_id=None):
+        """Read an existing E32 review by exact Run, without configuring providers.
+
+        Do not initialize a ledger, create missing tables, or infer again.
+        Only a deployment-owned EnterpriseClock and context reader may be used.
+        """
+        if (type(clock) is not EnterpriseClock or not callable(read_context)
+                or not isinstance(run_id,str) or not re.fullmatch(r"RUN-[A-F0-9]{16}",run_id)
+                or (review_id is not None and (not isinstance(review_id,str)
+                    or not re.fullmatch(r"PAI-[a-f0-9]{32}",review_id)))):
+            raise ValueError("invalid preaction readback scope")
+        with closing(clock.connect()) as db:
+            db.execute("PRAGMA query_only=ON")
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ai_preaction_reviews'").fetchone() is None:
+                raise KeyError("preaction review unavailable")
+            row=db.execute("SELECT review_id,run_id,target_id,payload,payload_hash FROM ai_preaction_reviews WHERE run_id=?",(run_id,)).fetchone()
+        if row is None or (review_id is not None and row[0]!=review_id):
+            raise KeyError("preaction review unavailable")
+        result=InvocationLedger._preaction_row(row,read_context,run_id)
+        return {"classification":"SYNTHETIC_GAMMA_E32_READBACK",
+                "inference_performed":False,"historical_only":True,**result}
 
     def _dependency_row(self,row,read_context,run_id):
         from recovery_verify import verify_component_archive
