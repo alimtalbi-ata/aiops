@@ -8,6 +8,7 @@ on:
       - v3-spike/po-oci-capacity-transport-20261201
       - v3-spike/po-multiowner-20261201
       - v3-spike/po-oci-datacenter-payload-20261202
+      - v3-spike/c-oci-datacenter-order-20261202
     paths:
       - 'app/**'
       - 'db/migrations/**'
@@ -86,7 +87,7 @@ jobs:
         run: python3 .github/scripts/verify_v3_ci_checkout.py
       - name: Qualify transport against isolated HTTP registry fixture
         working-directory: v3-spike/kit/release-lab
-        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_oci_transport.TransportTests test_oci_import.RestoreTests test_oci_envelope.EnvelopeTests test_runtime_payload.RuntimePayloadTests test_distribution_manifest.DistributionTests test_sbom_contract.SBOMTests test_e17_temporal_restore.TemporalRestoreSchemaTests test_e17_history_reader.HistoryReaderTests
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_oci_transport.TransportTests test_oci_import.RestoreTests test_oci_envelope.EnvelopeTests test_runtime_payload.RuntimePayloadTests test_distribution_manifest.DistributionTests test_sbom_contract.SBOMTests test_e17_temporal_restore.TemporalRestoreSchemaTests test_e17_history_reader.HistoryReaderTests test_e17_datacenter_order.DatacenterOrderTests
       - name: Verify source and OCI capacity role contract
         working-directory: v3-spike/kit
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_capacity_profile_contract
