@@ -28,6 +28,9 @@ def bind_verification(receipt, before, after, *, now):
     start, end = stamp(receipt.get("started_at")), stamp(receipt.get("completed_at"))
     pre, post = stamp(before.get("observed_at")), stamp(after.get("observed_at"))
     require(pre < start <= end < post <= now, "invalid observation order")
+    # Apply the existing five-minute LAB freshness bound on both sides
+    # of the action. An old pre-action sample must not prove recovery.
+    require((start-pre).total_seconds() <= 300, "stale pre-action observation")
     require((post-end).total_seconds() <= 300 and
             (now-post).total_seconds() <= 300, "stale verification")
     result = verify_dns(before["measurement"], after["measurement"],
