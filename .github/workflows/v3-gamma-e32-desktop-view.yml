@@ -1,0 +1,22 @@
+name: V3 GAMMA E32 desktop view contract
+on:
+  push:
+    branches: [v3-spike/po-e32-gamma-desktop-20261202]
+permissions:
+  contents: read
+jobs:
+  view:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify exact event and checkout parents
+        run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Exercise product HTML view with synthetic receipts
+        run: |
+          set -euo pipefail
+          node --version
+          node -e 'if(Number(process.versions.node.split(".")[0])<22)process.exit(1)'
+          node --test v3-spike/qa/gamma_preaction_view.test.mjs
