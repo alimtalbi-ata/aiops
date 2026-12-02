@@ -180,3 +180,87 @@ def evaluate_capacity_admission(review_id,load_verified,*,enabled=False,now=None
         if not enabled:return dict(result,decision="HITL_REQUIRED",reason="LAB_RULE_DISABLED")
         return dict(result,decision="LAB_ELIGIBLE",reason="FIXED_CAPACITY_LAB_RULE_MATCH",max_attempts=1)
     except Exception:return result
+
+# E32 intentionally does not reuse the capacity admission rule: a single
+# dependency Run has a different observation contract and no Worker authority.
+DEPENDENCY_PREFLIGHT_SCOPES={
+    "CACHE_CONNECTION_FAILURE": "NODE-CI-ENT-CACHE-PAY",
+    "BROKER_CONSUMER_FAILURE": "NODE-CI-ENT-QUEUE-CRM",
+}
+
+def evaluate_dependency_preflight(review_id,load_verified):
+    """Pure read-only check of a deployment-owned current observation.
+
+    This is not an admission endpoint or a Policy grant. The trusted loader
+    must independently verify Core/Evidence/ledger and the live owner using
+    its monotonic clock. No caller-supplied commands, endpoints or probes.
+    """
+    result={"classification":"LAB_DEPENDENCY_POLICY_PREFLIGHT_E32","review_id":review_id,
+            "decision":"ESCALATE","reason":"UNVERIFIED_INPUT","max_attempts":0,
+            "action_authorized":False,"production_authorized":False,"operational_decision":"DENY"}
+    if not matches(review_id,r"PAI-[a-f0-9]{32}") or not callable(load_verified):return result
+    try:
+        snapshot=load_verified(review_id)
+        if type(snapshot) is not dict or set(snapshot)!={"record","live"}:return result
+        r=snapshot["record"]; b=r["binding"]; a=r["assessment"]; live=snapshot["live"]
+        if (r["review_id"]!=review_id or r["receipt_persisted"] is not True
+            or not matches(r["receipt_sha256"],r"[a-f0-9]{64}")
+            or r["operational_decision"]!="DENY"
+            or any(r[k] is not False for k in ("live_freshness_attested","action_authorized","production_authorized"))
+            or b["classification"]!="SYNTHETIC_E32_REVIEW_EVIDENCE_BINDING"
+            or b["binding_sha256"]!=digest({k:v for k,v in b.items() if k!="binding_sha256"})
+            or b["review_sha256"]!=a["review_sha256"]
+            or a["review_sha256"]!=digest({k:v for k,v in a.items() if k!="review_sha256"})
+            or a["classification"]!="SYNTHETIC_DEPENDENCY_PREACTION_MODEL_REVIEW"
+            or b["observation_sha256"]!=a["observation_sha256"]
+            or not matches(b["observation_sha256"],r"[a-f0-9]{64}")
+            or not matches(b["run_id"],r"RUN-[A-F0-9]{16}")
+            or not matches(b["incident_id"],r"INC-CI-INGEST-[a-f0-9]{32}")
+            or review_id!="PAI-"+digest([b["run_id"],b["review_sha256"]])[:32]
+            or b["root_cause"]!="UNKNOWN" or a["root_cause"]!="UNKNOWN" or a["confidence"] is not None
+            or b["operational_decision"]!="DENY" or a["operational_decision"]!="DENY"
+            or any(b[k] is not False for k in ("review_persisted","live_freshness_attested","action_authorized",
+                  "production_authorized","worker_action_verified","learn_eligible"))
+            or any(a[k] is not False for k in ("persisted_evidence","causality_established","model_independence_attested",
+                  "worker_action_verified","learn_eligible","action_authorized","production_authorized"))):
+            return result
+        kind=a["incident_type"];resource=DEPENDENCY_PREFLIGHT_SCOPES[kind]
+        if (a["resource"]!=resource or not matches(a["target_id"],r"[a-f0-9]{32}")
+            or a["target_id"]!=b["target_id"] or b["state"]!=a["state"]):return result
+        refs=b["bindings"]
+        aliases=["O001","O002","O003"]
+        if (type(refs) is not dict or set(refs)!=set(aliases)
+            or any(type(v) is not dict or set(v)!={"evidence_id","payload_hash"}
+                   or not matches(v["evidence_id"],r"EVD-[A-F0-9]{16}")
+                   or not matches(v["payload_hash"],r"[a-f0-9]{64}") for v in refs.values())
+            or len({v["evidence_id"] for v in refs.values()})!=3
+            or set(a["observation_aliases"])!=set(aliases)
+            or any(not matches(v,r"[a-f0-9]{64}") for v in a["observation_aliases"].values())):return result
+        if (type(live) is not dict or set(live)!={"classification","incident_type","resource","target_id",
+                "observation_sha256","fresh_probe","action_authorized","production_authorized","operational_decision"}
+            or live["classification"]!="SYNTHETIC_DEPENDENCY_REVIEW_INPUT_ONLY"
+            or any(live[k]!=a[k] for k in ("incident_type","resource","target_id","observation_sha256"))
+            or live["action_authorized"] is not False or live["production_authorized"] is not False
+            or live["operational_decision"]!="DENY"):return result
+        probe=live["fresh_probe"]
+        if (type(probe) is not dict or set(probe)!={"samples","successes","failures"}
+            or type(probe["successes"]) is not int or probe["successes"]!=0
+            or type(probe["failures"]) is not int or probe["failures"]!=5
+            or type(probe["samples"]) is not list or len(probe["samples"])!=5
+            or any(type(s) is not dict or set(s)!={"status","elapsed_ns"} or s["status"]!="UNAVAILABLE"
+                   or type(s["elapsed_ns"]) is not int or not 0<s["elapsed_ns"]<=60_000_000_000 for s in probe["samples"])):
+            return dict(result,reason="NO_CURRENT_FAULT")
+        if a["state"]!="OBSERVATION_SUPPORTED":return dict(result,reason="ADVISORY_NOT_SUPPORTED")
+        calls=a["invocations"]
+        if (type(calls) is not list or len(calls)!=2
+            or [c["role"] for c in calls]!=["ANALYST","CRITIC"]
+            or any(c["status"]!="VALIDATED" or c["prompt_version"]!="E32_V1"
+                   or type(c["request_count"]) is not int or c["request_count"]!=1
+                   or type(c["retry_count"]) is not int or c["retry_count"]!=0 for c in calls)
+            or calls[0]["model"]==calls[1]["model"]
+            or a["analyst"]!={"candidate_id":"C001","observation_aliases":aliases,"verdict":"SELECT_CANDIDATE"}
+            or a["critic"]!={"candidate_id":"C001","observation_aliases":aliases,"verdict":"AGREE_CANDIDATE"}):return result
+        return dict(result,decision="PREFLIGHT_PASSED",reason="CURRENT_OWNED_FAULT_AND_BOUND_REVIEW",
+                    run_id=b["run_id"],incident_id=b["incident_id"],target_id=b["target_id"],
+                    binding_sha256=b["binding_sha256"],receipt_sha256=r["receipt_sha256"])
+    except Exception:return result
