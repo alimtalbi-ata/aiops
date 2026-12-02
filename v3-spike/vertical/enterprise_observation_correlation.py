@@ -127,7 +127,8 @@ def correlate_observations(rows,graph,*,through_tick,lookback_ticks=4):
         if result["unique"]!=len(signals):raise ValueError("correlation count mismatch")
     review,active=review_window(signals,through_tick)
     # The anomaly-only projection excludes stale, conflicting and below-threshold series.
-    alert_records=[row for row in selected if row["id"] in active]
+    active_rows={row["id"]:row for row in selected if row["id"] in active}
+    alert_records=[active_rows[key] for key in sorted(active_rows)]
     alert_correlation=preview(alert_records,graph,120,allow_modeled_observation=True) if alert_records else None
     review["alert_correlation"]=alert_correlation
     output={"classification":"SYNTHETIC_MODELED_OBSERVATION_CORRELATION",
