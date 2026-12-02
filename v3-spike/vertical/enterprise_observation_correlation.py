@@ -5,7 +5,8 @@ action candidate, or measurement receipt is accepted by this consumer.
 """
 import math
 from datetime import datetime
-from enterprise_context import TECH_ROOTS,digest
+from enterprise_context import TECH_ROOTS,DATACENTER_ROOTS,EXPANDED_ROOTS,digest
+OBSERVATION_ROOTS=TECH_ROOTS|DATACENTER_ROOTS|EXPANDED_ROOTS
 
 METRICS={
     "packet_loss":("percent","network",100),
@@ -17,6 +18,14 @@ METRICS={
     "io_wait_ms":("ms","storage",1e6),
     "connection_pool_used":("percent","database",100),
     "replication_lag_s":("seconds","database",1e6),
+    "host_health":("binary","esxi_host",1),
+    "service_health":("binary","nova_compute",1),
+    "probe_loss_pct":("percent","virtual_network",100),
+    "active_paths":("count","san_path",1024),
+    "quota_free_bytes":("bytes","nas_share",2**60),
+    "usable_bytes":("bytes","object_pool",2**60),
+    "active_connections":("count","load_balancer",10**9),
+    "session_utilization_pct":("percent","firewall",100),
 }
 FIELDS={"resource","metric","unit","tick","occurred_at","value","classification","production_authorized"}
 SOURCE="enterprise-parametric-observation"
@@ -33,16 +42,22 @@ def validate_metadata(value):
         or type(value["value"]) not in (int,float) or not math.isfinite(value["value"])
         or not 0<=value["value"]<=maximum):
         raise ValueError("invalid modeled metric")
+    if unit in ("binary","count","bytes") and type(value["value"]) is not int:
+        raise ValueError("integer modeled metric required")
     return dict(value)
 
 # Illustrative review thresholds, not calibrated SLOs or scenario truth.
 # A threshold crossing is only a single-source modeled alert.
-REVIEW_PROFILE="MODELED_METRIC_REVIEW_V1"
+REVIEW_PROFILE="MODELED_METRIC_REVIEW_V2"
 REVIEW_LIMITS={
     "packet_loss":5, "capacity_used":90, "auth_failure_rate":10,
     "lock_wait_ms":500, "cpu_utilization":90, "memory_utilization":90,
     "io_wait_ms":100, "connection_pool_used":90, "replication_lag_s":60,
+    "host_health":0, "service_health":0, "probe_loss_pct":5,
+    "active_paths":1, "quota_free_bytes":0, "usable_bytes":0,
+    "active_connections":5000, "session_utilization_pct":90,
 }
+LOW_IS_ALERT=frozenset(("host_health","service_health","active_paths","quota_free_bytes","usable_bytes"))
 
 def review_window(signals,through_tick):
     from collections import Counter,defaultdict
@@ -62,13 +77,14 @@ def review_window(signals,through_tick):
             state="NO_CURRENT_SAMPLE"
         elif len(set(values))!=1:
             state="CONFLICTING_SAMPLES"
-        elif values[0]>=threshold:
+        elif (values[0]<=threshold if metric in LOW_IS_ALERT else values[0]>=threshold):
             state="UNCORROBORATED_ALERT"
             active.update(s["event_id"] for s in recent)
         else:
-            state="BELOW_REVIEW_THRESHOLD"
+            state="WITHIN_REVIEW_RANGE" if metric in LOW_IS_ALERT else "BELOW_REVIEW_THRESHOLD"
         assessments.append({"resource":resource,"metric":metric,"unit":METRICS[metric][0],
-            "domain":METRICS[metric][1],"latest_tick":latest,"threshold_gte":threshold,
+            "domain":METRICS[metric][1],"latest_tick":latest,
+            ("threshold_lte" if metric in LOW_IS_ALERT else "threshold_gte"):threshold,
             "disposition":state,"sample_values":sorted(set(values)),
             "signal_refs":[{"event_id":s["event_id"],"sha256":s["sha256"]} for s in recent],
             "root_cause":"UNKNOWN","independent_sources_verified":False})
@@ -77,7 +93,7 @@ def review_window(signals,through_tick):
         "thresholds_calibrated":False,"through_tick":through_tick,
         "assessments":assessments,"series_count":len(assessments),
         "counts":{k:counts[k] for k in ("UNCORROBORATED_ALERT","BELOW_REVIEW_THRESHOLD",
-            "CONFLICTING_SAMPLES","NO_CURRENT_SAMPLE")},
+            "CONFLICTING_SAMPLES","NO_CURRENT_SAMPLE","WITHIN_REVIEW_RANGE")},
         "root_cause":"UNKNOWN","observed_outage_established":False,
         "observed_recovery_established":False,"independent_sources_verified":False,
         "action_authorized":False,"production_authorized":False,"operational_decision":"DENY"},active
@@ -105,7 +121,7 @@ def correlate_observations(rows,graph,*,through_tick,lookback_ticks=4):
             raise ValueError("invalid observation timestamp")
         if row["tick"]<max(1,through_tick-lookback_ticks+1):
             continue
-        if row["metric"] not in METRICS or row["resource"] not in TECH_ROOTS:
+        if row["metric"] not in METRICS or row["resource"] not in OBSERVATION_ROOTS:
             unsupported.append({"resource":row["resource"],"metric":row["metric"],"tick":row["tick"]})
             continue
         item=validate_metadata({k:row[k] for k in ("classification","metric","unit","tick","value")})

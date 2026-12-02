@@ -250,7 +250,7 @@ class ParametricTest(unittest.TestCase):
         self.assertEqual(project(old+normal)["detection_review"]["counts"]["BELOW_REVIEW_THRESHOLD"],9)
         mixed=project([alerts[0],normal[1],alerts[2],normal[2],old[3]])
         mr=mixed["detection_review"]
-        self.assertEqual(list(mr["counts"].values()),[1,1,1,1])
+        self.assertEqual(list(mr["counts"].values()),[1,1,1,1,0])
         self.assertEqual(mr["alert_correlation"]["unique"],1)
         self.assertEqual(project([])["detection_review"]["series_count"],0)
         refs={s["event_id"]:s["sha256"] for s in result["signals"]}
@@ -263,6 +263,68 @@ class ParametricTest(unittest.TestCase):
             self.assertFalse(review[flag])
         self.assertEqual(result["projection_sha256"],digest({k:v for k,v in result.items() if k!="projection_sha256"}))
         self.assertEqual(review["operational_decision"],"DENY")
+
+    def test_datacenter_profile_directional_alerts_and_persistence(self):
+        from enterprise_parametric import DATACENTER_PROFILE,PUBLIC_OBSERVATION_FIELDS
+        from enterprise_datacenter_scenarios import SCENARIOS
+        from test_enterprise_datacenter_scenarios import graph as dc_graph
+        from enterprise_observation_correlation import correlate_observations
+        from enterprise_context import P,normalize
+        from ingestion_demo import ingest
+        g=dc_graph()
+        cfg=dict(CFG,catalog_profile=DATACENTER_PROFILE,horizon=120)
+        rows=plan(cfg)
+        self.assertEqual(rows,plan(cfg))
+        self.assertTrue({r[0] for r in SCENARIOS}<={r["scenario_id"] for r in rows})
+        validate_graph(rows,g)
+        with self.assertRaises((ValueError,KeyError)):validate_graph(rows,graph())
+        def row(s,value):
+            return {"resource":P+s[1],"metric":s[3],"unit":s[4],"tick":1,
+                    "occurred_at":"2026-01-01T09:01:00Z","value":value,
+                    "classification":"MODEL_GENERATED_OBSERVATION","production_authorized":False}
+        alerts=[row(s,s[6]) for s in SCENARIOS]
+        normal=[row(s,s[5]) for s in SCENARIOS]
+        result=correlate_observations(alerts,g,through_tick=1)
+        review=result["detection_review"]
+        self.assertEqual(review["counts"]["UNCORROBORATED_ALERT"],8)
+        self.assertEqual(review["alert_correlation"]["unique"],8)
+        self.assertEqual(sum("threshold_lte" in a for a in review["assessments"]),5)
+        nominal=correlate_observations(normal,g,through_tick=1)["detection_review"]
+        self.assertEqual(nominal["counts"]["WITHIN_REVIEW_RANGE"],5)
+        self.assertEqual(nominal["counts"]["BELOW_REVIEW_THRESHOLD"],3)
+        self.assertIsNone(nominal["alert_correlation"])
+        self.assertEqual(correlate_observations(alerts+normal,g,through_tick=1)["detection_review"]["counts"]["CONFLICTING_SAMPLES"],8)
+        for signal in result["signals"]:
+            raw={"id":signal["event_id"],"kind":"metric","source":"enterprise-parametric-observation",
+                 "resource":signal["resource"],"tenant":"synthetic-demo","synthetic":True,"severity":"warning","enterprise":signal["enterprise"]}
+            with self.assertRaises(ValueError):ingest([raw])
+            with self.assertRaises(ValueError):g.validate_signal(signal["resource"],normalize(signal["enterprise"],"metric"))
+        for bad in (dict(alerts[0],value=0.5),dict(alerts[0],resource=P+"NOVA-LYO"),dict(alerts[0],scenario_id="ESXI_HOST_DOWN")):
+            with self.assertRaises(ValueError):correlate_observations([bad],g,through_tick=1)
+        with tempfile.TemporaryDirectory() as root:
+            clock=EnterpriseClock(root)
+            cfg=dict(cfg,horizon=32)
+            clock.configure_parametric(cfg,g)
+            calls=[]
+            def publish(records):
+                calls.append(records)
+                n=format(len(calls),"x").upper()
+                return {"production_authorized":False,"core":{"run":{"mode":"DEMO","run_id":"RUN-"+n*16,"incident_id":"INC-CI-INGEST-"+n.lower()*32}},
+                        "stored_evidence":[{"evidence_id":f"E{n}-{i}","payload_hash":str(i)*64} for i in range(4)]}
+            for tick in range(1,33):clock.advance(tick,publish)
+            before=len(calls)
+            public=clock.parametric_observations()
+            self.assertTrue(all(set(r)==set(PUBLIC_OBSERVATION_FIELDS) for r in public))
+            self.assertTrue(any(r["metric"]=="host_health" or r["metric"]=="service_health" for r in public))
+            seen=set()
+            for tick in range(1,33):
+                expected=clock.parametric_correlation(g,through_tick=tick)
+                self.assertEqual(EnterpriseClock(root).parametric_correlation(g,through_tick=tick),expected)
+                seen.update(a["metric"] for a in expected["detection_review"]["assessments"])
+                self.assertFalse(expected["action_authorized"])
+            self.assertGreaterEqual(len(seen&{r[3] for r in SCENARIOS}),3)
+            self.assertEqual(len(calls),before)
+            self.assertEqual(EnterpriseClock(root).parametric_observations(),public)
 
     def test_seed_bounds_and_population(self):
         rows=plan(CFG)

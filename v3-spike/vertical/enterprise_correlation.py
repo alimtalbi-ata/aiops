@@ -51,7 +51,10 @@ def preview(records,graph,window_seconds=120,*,allow_modeled_observation=False):
                                 "state":"TIMESTAMP_UNAVAILABLE"})
                 continue
             kind=event["source"].split(":",1)[0]
-            graph.validate_signal(root,normalize(scope,kind))
+            if allow_modeled_observation is True:
+                graph.validate_signal(root,normalize(scope,kind),allow_modeled_observation=True)
+            else:
+                graph.validate_signal(root,normalize(scope,kind))
             key=(root,*(scope.get(k,"") for k in ("asset_id","application_id","group_id","user_id")))
             partitions[key].append(event)
     groups=[]

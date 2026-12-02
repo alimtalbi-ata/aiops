@@ -213,10 +213,11 @@ class Graph:
         infra=self.reverse(assets|tech|app_hosts,"contains")
         sites=self.reverse(infra,"contains")
         return {"assets":assets,"applications":apps,"groups":groups,"users":users,"infrastructure":infra,"sites":sites,"technical":tech,"application_hosts":app_hosts}
-    def validate_signal(self, root, scope):
+    def validate_signal(self, root, scope, *, allow_modeled_observation=False):
         allowed=self.scope(root)
         asset=scope["asset_id"]
-        if root in DATACENTER_ROOTS and scope.get("scenario",{}).get("campaign")!="ENTERPRISE_DATACENTER_V3":
+        if (root in DATACENTER_ROOTS and scope.get("scenario",{}).get("campaign")!="ENTERPRISE_DATACENTER_V3"
+                and not (allow_modeled_observation is True and "modeled_observation" in scope)):
             raise ValueError("datacenter root requires modeled scenario")
         if root in APPLICATION_PROBE_ROOTS:
             # Admit only a scoped HTTP measurement, not a modeled incident,
@@ -242,9 +243,10 @@ class Graph:
             if root!=DNS_ROOT or asset!=DNS_ROOT or self.nodes[root]["type"]!="dns":raise ValueError("DNS scope mismatch")
             validate(scope["dns_measurement"])
         if "modeled_observation" in scope:
-            from enterprise_observation_correlation import validate_metadata,METRICS
+            from enterprise_observation_correlation import validate_metadata,METRICS,OBSERVATION_ROOTS
             item=validate_metadata(scope["modeled_observation"])
-            if root not in TECH_ROOTS or root!=asset or self.nodes[root]["type"]!=METRICS[item["metric"]][1]:
+            roots=OBSERVATION_ROOTS if allow_modeled_observation is True else TECH_ROOTS
+            if root not in roots or root!=asset or self.nodes[root]["type"]!=METRICS[item["metric"]][1]:
                 raise ValueError("modeled observation incompatible with asset")
         if "telemetry" in scope:
             item=validate_telemetry(scope["telemetry"])
