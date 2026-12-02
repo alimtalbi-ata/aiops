@@ -8,11 +8,11 @@ cat > "$root/bin/docker" <<'DOCKER'
 #!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "$*" >> "$CALLS"
-count() { grep -c 'up -d --no-deps temporal-ui$' "$CALLS" || true; }
-if [[ "$*" == *" rm -sf temporal-ui" ]]; then
+count() { grep -Ec 'up -d --no-deps (temporal-ui|.*policy)$' "$CALLS" || true; }
+if [[ "$*" == *" rm -sf temporal-ui" || "$*" == *" rm -sf policy" ]]; then
   exit 0
 fi
-if [[ "$*" == *" up -d --no-deps temporal-ui" ]]; then
+if [[ "$*" == *" up -d --no-deps temporal-ui" || "$*" == *" up -d --no-deps --force-recreate --no-build --pull never --wait --wait-timeout 300 policy" ]]; then
   case "$FAKE_MODE" in
     transient)
       if [[ "$(count)" == 1 ]]; then
@@ -76,4 +76,17 @@ CALLS="$calls" FAKE_MODE=success bash .github/scripts/retry-rootless-compose-por
 [[ "$(count 'up -d --no-deps temporal-ui$' "$calls")" == 1 ]]
 [[ "$(count 'rm -sf temporal-ui$' "$calls")" == 0 ]]
 
-echo "Rootless Temporal UI port retry contract PASS (transient, non-port, exhausted, success)"
+for mode in transient nonport exhausted success; do
+  calls="$root/policy-$mode.calls"
+  status=0
+  CALLS="$calls" FAKE_MODE="$mode" bash .github/scripts/retry-rootless-compose-port.sh "$root" policy --recreate docker compose --project-name fixture || status=$?
+  case "$mode" in
+    transient) [[ "$status" == 0 && "$(count 'up .*policy$' "$calls")" == 2 && "$(count 'rm -sf policy$' "$calls")" == 1 ]];;
+    nonport) [[ "$status" == 42 && "$(count 'up .*policy$' "$calls")" == 1 && "$(count 'rm -sf policy$' "$calls")" == 0 ]];;
+    exhausted) [[ "$status" == 1 && "$(count 'up .*policy$' "$calls")" == 3 && "$(count 'rm -sf policy$' "$calls")" == 2 ]];;
+    success) [[ "$status" == 0 && "$(count 'up .*policy$' "$calls")" == 1 && "$(count 'rm -sf policy$' "$calls")" == 0 ]];;
+  esac
+  # Only pinned Policy recreation; no Worker, volume removal or action retry.
+  if grep -Ev '^compose --project-name fixture (up -d --no-deps --force-recreate --no-build --pull never --wait --wait-timeout 300 policy|rm -sf policy)$' "$calls"; then exit 1; fi
+done
+echo "Rootless port retry contract PASS (Temporal UI and Policy recreate; transient, non-port, exhausted, success)"

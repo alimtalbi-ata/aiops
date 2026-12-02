@@ -1665,12 +1665,13 @@ jobs:
           trap cleanup EXIT
           docker run --rm --network none --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --mount "type=volume,source=$V3_LAB_POLICY_VOLUME,target=/audit" --entrypoint python aiops-v3-e17-worker-ci:local -c 'import os; assert not os.listdir("/audit"); os.chmod("/audit",0o700)'
           docker run --rm --network none --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --mount "type=volume,source=$V3_AUTONOMOUS_AUDIT_VOLUME,target=/audit" --entrypoint python aiops-v3-e17-worker-ci:local -c 'import os; assert not os.listdir("/audit"); os.chmod("/audit",0o700); os.chown("/audit",1000,1000)'
-          "${auto[@]}" up --no-deps --force-recreate --no-build --pull never --wait --wait-timeout 300 policy worker
+          bash .github/scripts/retry-rootless-compose-port.sh "$V3_ROOT" policy --recreate "${auto[@]}"
+          "${auto[@]}" up --no-deps --force-recreate --no-build --pull never --wait --wait-timeout 300 worker
           timeout --kill-after=10s 420s "${auto[@]}" run --rm --no-deps --use-aliases -T e17-target autonomous-campaign > "$RUNNER_TEMP/e28/autonomous-campaign.json"
           python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["classification"]=="V3_E17_AUTONOMOUS_CAMPAIGN" and d["result"]=="PASS" and d["worker_submissions"]==1 and d["hitl_receipts"]==0 and d["verification"]["status"]=="RECOVERED" and d["review"]["plan"]["state"]=="PROPOSED" and d["production_authorized"] is False' "$RUNNER_TEMP/e28/autonomous-campaign.json"
           old_policy=$("${auto[@]}" ps -q policy)
           test -n "$old_policy"
-          "${auto[@]}" up --no-deps --force-recreate --no-build --pull never --wait --wait-timeout 300 policy
+          bash .github/scripts/retry-rootless-compose-port.sh "$V3_ROOT" policy --recreate "${auto[@]}"
           test "$old_policy" != "$("${auto[@]}" ps -q policy)"
           "${auto[@]}" exec -T policy python -m policy.lab_admission_audit < "$RUNNER_TEMP/e28/autonomous-campaign.json" > "$RUNNER_TEMP/e28/autonomous-policy-readback.json"
           python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["result"]=="PASS" and d["admission_count"]==1 and d["production_authorized"] is False' "$RUNNER_TEMP/e28/autonomous-policy-readback.json"
@@ -1681,7 +1682,7 @@ jobs:
           timeout --kill-after=10s 420s "${auto[@]}" run --rm --no-deps --use-aliases -T e17-target autonomous-campaign-2 > "$RUNNER_TEMP/e28/autonomous-campaign-2.json"
           python3 -c 'import json,sys; print(json.dumps([json.load(open(p)) for p in sys.argv[1:]]))' "$RUNNER_TEMP/e28/autonomous-campaign.json" "$RUNNER_TEMP/e28/autonomous-campaign-2.json" > "$RUNNER_TEMP/e28/autonomous-pair.json"
           old_policy=$("${auto[@]}" ps -q policy)
-          "${auto[@]}" up --no-deps --force-recreate --no-build --pull never --wait --wait-timeout 300 policy
+          bash .github/scripts/retry-rootless-compose-port.sh "$V3_ROOT" policy --recreate "${auto[@]}"
           test "$old_policy" != "$("${auto[@]}" ps -q policy)"
           "${auto[@]}" exec -T policy python -m policy.lab_admission_audit < "$RUNNER_TEMP/e28/autonomous-pair.json" > "$RUNNER_TEMP/e28/autonomous-pair-readback.json"
           python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["result"]=="PASS" and d["admission_count"]==2 and d["distinct_runs"]==6 and d["distinct_evidence"]==22; assert d["episodes"][0]==json.load(open(sys.argv[2])); print(json.dumps({"report":json.load(open(sys.argv[3])),"policy":d["episodes"][1]}))' "$RUNNER_TEMP/e28/autonomous-pair-readback.json" "$RUNNER_TEMP/e28/autonomous-policy-readback.json" "$RUNNER_TEMP/e28/autonomous-campaign-2.json" | timeout --kill-after=10s 120s "${auto[@]}" run --rm --no-deps --use-aliases -T e17-target autonomous-learn-2 > "$RUNNER_TEMP/e28/autonomous-learn-2.json"
