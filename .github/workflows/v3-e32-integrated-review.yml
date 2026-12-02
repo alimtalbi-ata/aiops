@@ -1,7 +1,7 @@
 name: V3 E32 integrated real model and evidence ledger
 on:
   push:
-    branches: [v3-spike/po-e32-gamma-desktop-20261202]
+    branches: [v3-spike/po-e32-gamma-desktop-20261202, v3-spike/po-e32-pr-qualification-20261203]
   pull_request:
     branches: [v3-spike/central-integration]
     paths:
