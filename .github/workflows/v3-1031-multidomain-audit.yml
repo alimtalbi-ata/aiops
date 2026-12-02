@@ -1,0 +1,115 @@
+name: V3 audit exact 1031 completed multidomain retry
+on:
+  push:
+    branches: [v3-spike/po-1030-evidence-retention-20261202]
+    paths: ['.github/workflows/v3-1031-multidomain-audit.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: c596c0e2969d6042b8289582cca5155f7b6ebb13
+          persist-credentials: false
+      - name: Audit successful retry rather than partial first attempt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: v3-spike/vertical:v3-spike/qa
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+          test "$(git rev-parse HEAD)" = c596c0e2969d6042b8289582cca5155f7b6ebb13
+          umask 077
+          mkdir -p "$RUNNER_TEMP/1031-multidomain-audit"
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,re,struct,subprocess,zipfile,statistics
+          from audit_capacity_semantics import audit as semantics
+          from audit_learn_recurrence import audit as recurrence
+          from enterprise_context import digest
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"1031-multidomain-audit"
+          repo=os.environ["GITHUB_REPOSITORY"]
+          source="331b142a0e86ce9158c8c9bde3bbf12e7c1420b1"
+          head="c596c0e2969d6042b8289582cca5155f7b6ebb13"
+          ident=15663537879;run=46981053370;job=143841425263
+          expected="b41e25c57c330e9ff4656af554a1c7b21131000f6f91e3e671bd516d9a888552"
+          def need(ok,msg):
+              if not ok:raise ValueError(msg)
+          def api(path):return json.loads(subprocess.check_output(["gh","api",path]))
+          def sha(raw):return hashlib.sha256(raw).hexdigest()
+          def unique(pairs):
+              out={}
+              for k,v in pairs:
+                  need(k not in out,"duplicate JSON key");out[k]=v
+              return out
+          def document(raw):return json.loads(raw,object_pairs_hook=unique)
+          report={"classification":"OFFLINE_EXACT_1031_MULTIDOMAIN_AUDIT","source_sha":source,
+                  "audit_sha":os.environ["GITHUB_SHA"],"artifact_id":ident,"original_failure_artifact":15660858763,
+                  "result":"INCOMPLETE","qualification_transferred":False,"production_authorized":False}
+          def save():
+              (root/"audit.json").write_text(json.dumps(report,indent=2,sort_keys=True)+"\n")
+          save()
+          w=api(f"repos/{repo}/actions/runs/{run}")
+          j=api(f"repos/{repo}/actions/jobs/{job}")
+          m=api(f"repos/{repo}/actions/artifacts/{ident}")
+          need(w["id"]==run and w["run_attempt"]==2 and w["event"]=="pull_request" and w["conclusion"]=="success" and w["head_sha"] in (head,source),"wrong workflow")
+          need(j["id"]==job and j["run_id"]==run and j["conclusion"]=="success","wrong successful job")
+          need(m["id"]==ident and m["workflow_run"]["id"]==run and not m["expired"] and m["size_in_bytes"]==5206799 and m["digest"]=="sha256:"+expected,"wrong archive")
+          raw=subprocess.check_output(["gh","api",f"repos/{repo}/actions/artifacts/{ident}/zip"])
+          need(len(raw)==5206799 and sha(raw)==expected,"archive bytes mismatch")
+          p=root/"campaign.zip";p.write_bytes(raw)
+          with zipfile.ZipFile(p) as z:
+              need(z.testzip() is None,"CRC mismatch")
+              def read(name):
+                  entries=[i for i in z.infolist() if pathlib.PurePosixPath(i.filename).name==name]
+                  need(len(entries)==1 and 0<entries[0].file_size<=16*1024**2,"missing/duplicate/oversized "+name)
+                  return z.read(entries[0])
+              def doc(name):return document(read(name))
+              for a,b in (("dependency-persisted.json","dependency-readback.json"),("dependency-real-ai.json","dependency-real-ai-readback.json"),("capacity-action-verify.json","capacity-action-readback.json"),("capacity-restart-before.txt","capacity-restart-after.txt")):
+                  need(read(a)==read(b),"readback differs "+a)
+              cap=doc("capacity-real-ai.json");post=doc("capacity-real-ai-readback.json")
+              se=semantics(cap,source);le=recurrence(cap,source)
+              need(se["positive_recovered"]==se["negative_safe"]==3 and le["retrieved"]==3,"capacity outcomes")
+              need(post["source_sha"]==source and post["result"]=="PASS" and post["recovered"]==post["learned"]==post["negative_escalated"]==3 and post["reuse_contexts"]==3 and post["reuse_model_reviews"]==6 and post["inference_performed"] is False and post["workflow_submissions"]==0 and post["production_authorized"] is False,"capacity post-restart")
+              report["capacity"]={"recovered":post["recovered"],"learned":post["learned"],"negative_escalated":post["negative_escalated"],"reuse_contexts":post["reuse_contexts"],"reuse_model_reviews":post["reuse_model_reviews"],"semantic_audit":se,"recurrence_audit":le,"temporal_overlap":post.get("temporal_overlap")}
+              save()
+              arc=doc("dependency-persisted.json");rev=doc("dependency-real-ai.json");browser=doc("dependency-e31-browser.json")
+              need(arc["source_sha"]==rev["source_sha"]==browser["source_sha"]==source and arc["runs"]==4 and arc["evidence"]==12 and arc["result"]=="PASS_ARCHIVE_ONLY","dependency archive")
+              need(rev["result"]=="PASS_ADVISORY_ONLY" and rev["validated_pairs"]==4 and rev["archive_report_sha256"]==digest(arc) and rev["worker_executions"]==0 and rev["learn_eligible"] is False and rev["production_authorized"] is False,"dependency review")
+              cases={c["run_id"]:c for c in arc["cases"]};reviews={r["assessment"]["run_id"]:r for r in rev["reviews"]}
+              need(len(cases)==len(reviews)==len(browser["views"])==len({v["run_id"] for v in browser["views"]})==4 and set(cases)==set(reviews),"dependency identity")
+              need(browser["result"]=="PASS_READBACK_ONLY" and browser["inference_performed"] is False and browser["worker_submissions"]==0 and browser["production_authorized"] is False,"browser scope")
+              calls=[];evidence=set();captures=[];states={}
+              for view in browser["views"]:
+                  rid=view["run_id"];c=cases[rid];r=reviews[rid];a=r["assessment"];proof=c["verify"]
+                  need(a["incident_id"]==c["incident_id"] and a["incident_type"]==c["incident_type"] and a["archive_sha256"]==digest(proof) and a["receipt_sha256"]==proof["receipt_sha256"] and a["component_verdict"]==proof["component_verdict"],"review archive binding")
+                  need(a["root_cause"]=="UNKNOWN" and a["operational_decision"]=="DENY" and all(a[k] is False for k in ("causality_established","action_authorized","worker_action_verified","learn_eligible","production_authorized")),"unexpected authority")
+                  refs={(e["evidence_id"],e["payload_hash"]) for e in a["evidence"]}
+                  need(len(refs)==3 and refs=={(e["evidence_id"],e["payload_hash"]) for e in c["evidence"]},"evidence mismatch")
+                  evidence.update(e[0] for e in refs)
+                  need(view["review_id"]==r["review_id"] and view["state"]==a["state"] and view["receipt_sha256"]==r["receipt_sha256"] and view["component_verdict"]==a["component_verdict"],"view binding")
+                  inv=a["invocations"];need([v["role"] for v in inv]==["ANALYST","CRITIC"] and all(v["status"]=="VALIDATED" and v["retry_count"]==0 for v in inv),"model call")
+                  calls.extend(inv);states[a["state"]]=states.get(a["state"],0)+1
+                  img=read(view["screenshot"])
+                  need(img[:8]==b"\x89PNG\r\n\x1a\n" and struct.unpack(">II",img[16:24])==(1920,1080) and sha(img)==view["screenshot_sha256"],"E31 screenshot")
+                  captures.append(view["screenshot_sha256"])
+              need(len(evidence)==12 and len(calls)==8 and len(set(captures))==4,"dependency distinctness")
+              report["dependency"]={"runs":4,"evidence":12,"validated_calls":8,"states":states,
+                  "tokens":sum(c["total_tokens"] for c in calls if c["total_tokens"] is not None),
+                  "token_calls_measured":sum(c["total_tokens"] is not None for c in calls),
+                  "average_latency_ms":{role:statistics.mean(c["latency_ms"] for c in calls if c["role"]==role) for role in ("ANALYST","CRITIC")},
+                  "worker_executions":0,"screenshots":4}
+              report["png_count"]=sum(i.filename.endswith(".png") for i in z.infolist())
+              report["archive_sha256"]=expected
+              report["result"]="PASS_OFFLINE_AUDIT_ONLY";save()
+          PY
+      - name: Preserve audit report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-1031-multidomain-audit-${{ github.run_id }}
+          path: ${{ runner.temp }}/1031-multidomain-audit/audit.json
+          if-no-files-found: warn
