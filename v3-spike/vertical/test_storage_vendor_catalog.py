@@ -18,8 +18,14 @@ class StorageCatalogTests(unittest.TestCase):
         rows={r["incident_type"]:r for r in storage_catalog()["incidents"]}
         self.assertEqual(rows["SAN_PATH_LOSS"]["canonical_incident_type"],"SAN_MULTIPATH_DEGRADED")
         self.assertEqual(rows["SAN_CAPACITY"]["relationship"],"RELATED_NOT_EQUIVALENT")
-        self.assertIsNone(rows["NAS_LATENCY"]["canonical_incident_type"])
-        self.assertEqual(sum(r["canonical_incident_type"] is not None for r in rows.values()),4)
+        self.assertEqual(rows["NAS_LATENCY"]["canonical_incident_type"],"NAS_LATENCY")
+        self.assertEqual(sum(r["canonical_incident_type"] is not None for r in rows.values()),16)
+        from enterprise_incident_portfolio import get_enterprise_incident
+        for row in rows.values():
+            target=get_enterprise_incident(row["canonical_incident_type"])
+            self.assertEqual(target["domain"],"storage")
+            self.assertEqual(row["relationship"],"RELATED_NOT_EQUIVALENT")
+            self.assertIs(target["action_authorized"],False)
     def test_fresh_projection(self):
         c=storage_catalog()
         c["incidents"].clear()

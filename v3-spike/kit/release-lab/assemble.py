@@ -34,7 +34,7 @@ def main(bom_path,out):
     (out/"image-bom.json").write_text(json.dumps(bom,sort_keys=True,indent=2)+"\n")
     for name in ("001_schema.sql","004_operational_model.sql","008_event_idempotency.sql"):
         shutil.copyfile(REPO/"db"/"migrations"/name,out/"sql"/name)
-    for name in ("poc-execution-receipts.sql","poc-seed.sql"):
+    for name in ("poc-execution-receipts.sql","poc-seed.sql","poc-seed-expanded.sql","poc-seed-datacenter.sql"):
         shutil.copyfile(KIT/name,out/"sql"/name)
     # Public synthetic init SQL must remain readable after PostgreSQL drops privileges.
     for name in ("001_schema.sql","004_operational_model.sql","008_event_idempotency.sql","poc-execution-receipts.sql"):

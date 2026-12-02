@@ -6,6 +6,8 @@ Integrity and consistency, not independent proof of runtime execution or signatu
 import argparse, copy, hashlib, json, re, statistics, struct, zipfile
 from datetime import datetime
 from pathlib import Path
+from audit_worker_history import audit as audit_worker_history
+from capacity_navigation_contract import validate_navigation
 
 FAMILIES = {'CPU_SATURATION', 'DISK_CAPACITY', 'DB_CONNECTION_SATURATION'}
 
@@ -29,9 +31,10 @@ def read_archive(path):
                 files[base]=json.loads(z.read(name)) if name.endswith('.json') else z.read(name)
         return files
 
-def audit(files, sha):
+def audit(files, sha, *, require_worker_history=False, require_detection=False, require_navigation=False):
     check(re.fullmatch('[a-f0-9]{40}',sha) is not None, 'source SHA syntax')
     p,s,r,b=(files[n] for n in ('capacity-preparation-proof.json','capacity-start-proof.json','capacity-real-ai.json','capacity-real-ai-readback.json'))
+    worker_proof=audit_worker_history(r,b,sha,strict=require_worker_history,strict_detection=require_detection)
     a=s['autonomy']; g=s['gamma_advisory']
     check(all(v['source_sha']==sha and v['production_authorized'] is False for v in (p,s,r,b,a,g)), 'source or authority')
     check(all(v['result']=='PASS' for v in (p,s,b,a,g)) and r['result']=='PASS_CONDITIONAL_CAMPAIGN', 'verdict')
@@ -56,6 +59,14 @@ def audit(files, sha):
             check(record['review_id']==decision['review_id']==ident and record['run_ids']==decision['run_ids']==review['run_ids'] and rid in review['run_ids'], 'review identity')
             check(decision['receipt_sha256']==rec['receipt_sha256'] and decision['production_authorized'] is decision['action_authorized'] is False and record['production_authorized'] is False, 'review authority')
             rb=rows[rid]; check(rb['incident_type']==kind and rb['review_id']==ident and rb['status']==c['status'], 'readback identity')
+            if 'detection' in c or 'detection_sha256' in rb:
+                detection=c['detection']
+                check(digest(detection)==rb['detection_sha256'] and detection['incident_type']==kind
+                    and detection['classification']=='SYNTHETIC_LAB_PERIODIC_CAPACITY_DETECTION'
+                    and detection['state']=='DETECTED' and detection['observation_count']==4
+                    and len(detection['baseline_windows'])==len(detection['fault_windows'])==2
+                    and detection['action_authorized'] is detection['production_authorized'] is False
+                    and detection['operational_decision']=='DENY','periodic detection binding')
             check(len(record['invocations'])==review['invocations'] and all(v['status']=='VALIDATED' for v in record['invocations']), 'invocations')
             calls+=record['invocations']
             if i==0:
@@ -70,6 +81,9 @@ def audit(files, sha):
                 check(all(m[k] is False for k in ('production_authorized','action_authorized','observed_evidence','causality_established')) and m['operational_decision']=='DENY', 'Learn authority')
                 check(m['measurements']==v['measurements'] and v['fresh_post_action_observation'] is True, 'measurement binding')
                 measurements=m['measurements']; times=[datetime.fromisoformat(measurements[k]['at']) for k in ('baseline','fault','after')]
+                if 'detection' in c:
+                    check(c['detection']['baseline_windows'][-1]==measurements['baseline']
+                        and c['detection']['fault_windows'][-1]==measurements['fault'],'detection/Verify measurement link')
                 check(times[0]<=times[1]<times[2] and measurements['after']['a']==c['receipt_sha256'], 'measurement ordering')
                 before,fault,after=(measurements[k]['m'] for k in ('baseline','fault','after'))
                 if kind=='CPU_SATURATION': check([x['load_process_active'] for x in (before,fault,after)]==[False,True,False], 'CPU recovery')
@@ -97,6 +111,8 @@ def audit(files, sha):
     check(len(runs)==len(reviews)==9 and set(rows)==runs,'campaign coverage')
     actual={v['run_id']:v['learned'] for v in a['gamma_views']};check(len(a['gamma_views'])==len(actual)==len(views)==15 and actual==views,'GAMMA views')
     browser=files.get('capacity-client-browser.json'); png_count=0
+    navigation={'strict_pass':False,'transitions':0}
+    check(browser is not None or not require_navigation,'navigation browser receipt required')
     check((browser is not None)==('desktop_browser' in a),'browser receipt presence')
     if browser is not None:
         check(browser['source_sha']==sha and browser['result']=='PASS' and browser['inference_performed'] is False and browser['positive_views']==6 and browser['negative_views']==9,'browser receipt')
@@ -106,23 +122,44 @@ def audit(files, sha):
         for v in browser['views']:
             name=v['screenshot'];raw=files[name];h=hashlib.sha256(raw).hexdigest()
             check(h==v['screenshot_sha256'] and h not in shots and raw[:8]==b'\x89PNG\r\n\x1a\n' and struct.unpack('>II',raw[16:24])==(1600,1000),'PNG hash/dimensions');shots.add(h)
+        # New receipts include independent UI readback of prior Learn references.
+        # Old campaign archives remain auditable without implying this coverage.
+        if 'recurrence_views' in browser:
+            recurrences={c['original_run_id']:c for c in r['recurrences']}
+            rr=browser['recurrence_views']
+            check(len(rr)==3 and {v['run_id'] for v in rr}==set(recurrences),'recurrence browser inventory')
+            for v in rr:
+                review=recurrences[v['run_id']]['review']
+                ref=review['learned_context']['references'][0]
+                check(v['review_id']==review['review_id'] and v['learn_reference']==ref['reference_id']
+                      and v['historical_run_id']==ref['run_id'] and v['model_reviews']=={
+                          role:values[ref['citation_id']] for role,values in review['learned_context']['model_reviews'].items()},
+                      'recurrence browser binding')
+                raw=files[v['screenshot']];h=hashlib.sha256(raw).hexdigest()
+                check(h==v['screenshot_sha256'] and h not in shots and raw[:8]==b'\x89PNG\r\n\x1a\n'
+                      and struct.unpack('>II',raw[16:24])==(1600,1000),'recurrence PNG hash/dimensions')
+                shots.add(h)
         png_count=len(shots)
+        navigation=validate_navigation(r,browser,strict=require_navigation)
     reopened=a.get('post_action_stack_restart')
     if reopened is not None: check(reopened['result']=='PASS' and reopened['containers_preserved']==reopened['services_healthy']==9 and reopened['actions_submitted']==0,'post-action restart')
-    return {'integrity_pass':True,'source_sha':sha,'recovered':3,'escalated':3,'recurrences':3,'validated_calls':len(calls),'tokens':sum(v['total_tokens'] for v in calls),'median_fault_to_after_s':statistics.median(timings),'gamma_views':15,'reuse_verdicts':{v:reuse_verdicts.count(v) for v in sorted(set(reuse_verdicts))},'desktop_png':png_count,'post_action_restart_receipt_present':reopened is not None,'runtime_independently_executed':False,'l4_ready':False}
+    return {'integrity_pass':True,'worker_history':worker_proof,'source_sha':sha,'recovered':3,'escalated':3,'recurrences':3,'validated_calls':len(calls),'tokens':sum(v['total_tokens'] for v in calls),'median_fault_to_after_s':statistics.median(timings),'gamma_views':15,'reuse_verdicts':{v:reuse_verdicts.count(v) for v in sorted(set(reuse_verdicts))},'desktop_png':png_count,'navigation':navigation,'post_action_restart_receipt_present':reopened is not None,'runtime_independently_executed':False,'l4_ready':False}
 
-def self_test(files,sha):
+def self_test(files,sha,*,require_worker_history=False,require_detection=False,require_navigation=False):
     r='capacity-real-ai.json';s='capacity-start-proof.json';b='capacity-real-ai-readback.json'
     mutations=[('wrong source',lambda f:f[r].update(source_sha='0'*40)),('alter review',lambda f:f[r]['cases'][0]['review']['receipt']['record'].update(state='FORGED')),('replay action',lambda f:f[r]['negative_cases'][0].update(action_attempts=1)),('alter Learn',lambda f:f[r]['cases'][0]['learn']['record'].update(observed_evidence=True)),('swap recurrence',lambda f:f[r]['recurrences'][0]['review']['learned_context']['references'][0].update(run_id='RUN-0000000000000000')),('duplicate Run',lambda f:f[r]['cases'][1].update(original_run_id=f[r]['cases'][0]['original_run_id'])),('wrong Policy digest',lambda f:f[r]['cases'][0]['verification'].update(policy_readback_sha256='0'*64)),('readback inference',lambda f:f[b].update(inference_performed=True)),('wrong UI identity',lambda f:f[s]['autonomy']['gamma_views'][0].update(learned=False)),('missing container',lambda f:f[s]['autonomy'].update(installed_containers_preserved=8))]
+    if require_detection:
+        mutations.extend([('all detections missing',lambda f:[c.pop('detection') for g in ('cases','negative_cases','recurrences') for c in f[r][g]]),
+            ('missing readback detection',lambda f:f[b]['cases'][0].pop('detection_sha256'))])
     for label,mutate in mutations:
         changed=copy.deepcopy(files);mutate(changed)
-        try: audit(changed,sha)
+        try: audit(changed,sha,require_worker_history=require_worker_history,require_detection=require_detection,require_navigation=require_navigation)
         except (ValueError,KeyError,TypeError): continue
         raise ValueError('mutation accepted: '+label)
     return len(mutations)
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('archive');p.add_argument('source_sha');p.add_argument('--self-test',action='store_true');args=p.parse_args()
-    files=read_archive(args.archive);result=audit(files,args.source_sha)
-    if args.self_test:result['mutations_rejected']=self_test(files,args.source_sha)
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('archive');p.add_argument('source_sha');p.add_argument('--self-test',action='store_true');p.add_argument('--require-worker-history',action='store_true');p.add_argument('--require-detection',action='store_true');p.add_argument('--require-navigation',action='store_true');args=p.parse_args()
+    files=read_archive(args.archive);result=audit(files,args.source_sha,require_worker_history=args.require_worker_history,require_detection=args.require_detection,require_navigation=args.require_navigation)
+    if args.self_test:result['mutations_rejected']=self_test(files,args.source_sha,require_worker_history=args.require_worker_history,require_detection=args.require_detection,require_navigation=args.require_navigation)
     result['archive_sha256']=hashlib.sha256(Path(args.archive).read_bytes()).hexdigest();print(json.dumps(result,indent=2,sort_keys=True))

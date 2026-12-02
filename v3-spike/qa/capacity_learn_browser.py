@@ -1,14 +1,21 @@
 """Chromium readback of actual learned references, without provider calls."""
 import hashlib,json,os,sys
 from pathlib import Path
-from playwright.sync_api import sync_playwright
-from autonomous_resolution_memory import catalog_for_run
-from urllib.request import build_opener,ProxyHandler
-from dual_model_advisory import NoRedirect
-from enterprise_context import digest
+from urllib.request import build_opener,ProxyHandler,HTTPRedirectHandler
+from capacity_navigation_contract import navigation_plan,validate_navigation
 
-def readback_views(report,clock,call,origin,out):
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self,*args,**kwargs):return None
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+
+def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_network=False):
     """Reuse the actual desktop journey against either qualified launcher."""
+    from playwright.sync_api import sync_playwright
+    if catalog_reader is None:
+        from autonomous_resolution_memory import catalog_for_run
+        catalog_reader=lambda rid:catalog_for_run(clock,rid)
     out=Path(out)
     out.mkdir(parents=True,exist_ok=True)
     records=[]
@@ -21,7 +28,17 @@ def readback_views(report,clock,call,origin,out):
         assert decision["inference_performed"] is False
     with sync_playwright() as pw:
         browser=pw.chromium.launch()
-        page=browser.new_page(viewport={"width":1600,"height":1000})
+        page=browser.new_page(viewport={"width":1600,"height":1000},service_workers="block")
+        blocked=[]
+        if read_only_network:
+            def fence(route):
+                request=route.request
+                allowed=request.url.startswith(origin+"/") and (
+                    request.method=="GET" or (request.method=="POST" and request.url in
+                    (origin+"/api/v1/ai-decision",origin+"/api/v1/ai-telemetry")))
+                if allowed:route.continue_()
+                else:blocked.append((request.method,request.url));route.abort()
+            page.route("**/*",fence)
         page.goto(origin+"/")
         page.locator("#overview-persisted-refresh").click()
         page.wait_for_function("document.querySelector('#overview-persisted-status').textContent.includes('persisted DEMO runs')")
@@ -31,7 +48,7 @@ def readback_views(report,clock,call,origin,out):
             if case["status"]=="RECOVERED":runs.append(case["comparison_run_id"])
             if "fresh_observation" in case:runs.append(case["fresh_observation"]["run_id"])
             for rid in runs:
-                expected=catalog_for_run(clock,rid)
+                expected=catalog_reader(rid)
                 with build_opener(ProxyHandler({}),NoRedirect()).open(origin+"/api/v1/resolution-memory?run_id="+rid,timeout=10) as res:
                     assert json.load(res)==expected
                 positive=case["status"]=="RECOVERED" and rid in (case["original_run_id"],case["comparison_run_id"])
@@ -44,7 +61,13 @@ def readback_views(report,clock,call,origin,out):
                 page.wait_for_function("(rid)=>!document.querySelector('#overview-content').hidden && document.querySelector('#overview-identity').textContent.includes(rid)",arg=rid)
                 page.locator("#overview-autonomy-read").click()
                 progress_state=page.locator("#overview-autonomy-state")
-                progress_target="Historical RECOVERED" if positive else "No local autonomous dispatch"
+                journal=case.get("dispatch_journal") if rid==case["original_run_id"] else None
+                progress_target="Persisted capacity RECOVERED" if journal else "Historical RECOVERED" if positive else "No local autonomous dispatch"
+                if journal:
+                    with build_opener(ProxyHandler({}),NoRedirect()).open(origin+"/api/v1/autonomous-progress?run_id="+rid,timeout=10) as res:
+                        projected=json.load(res)
+                    assert projected["journal"]==journal and projected["journal_sha256"]==digest(journal)
+                    assert projected["retry_authorized"] is False and projected["reconciliation_required"] is False
                 page.wait_for_function("(t)=>document.querySelector('#overview-autonomy-state').textContent.includes(t)",arg=progress_target)
                 if positive:
                     assert rid in progress_state.inner_text() and "not live execution" in progress_state.inner_text()
@@ -69,12 +92,71 @@ def readback_views(report,clock,call,origin,out):
                 page.screenshot(path=str(shot),animations="disabled")
                 records.append({"run_id":rid,"incident_type":case["incident_type"],"learned_reference_present":positive,
                     "state":state.inner_text(),"autonomous_progress":progress_state.inner_text(),"screenshot":shot.name,"screenshot_sha256":hashlib.sha256(shot.read_bytes()).hexdigest()})
+        # Revisit both recovered and refused Runs, then return to the first.
+        navigation_views=[]
+        for record in navigation_plan(report):
+            rid=record["run_id"]
+            selected.select_option(rid)
+            page.locator("#overview-persisted-open").click()
+            page.wait_for_function("(rid)=>!document.querySelector('#overview-content').hidden && document.querySelector('#overview-identity').textContent.includes(rid)",arg=rid)
+            page.locator("#overview-memory-read").click()
+            state=page.locator("#overview-memory-state")
+            target="local historical reference(s)" if record["learned_reference_present"] else "No local measured resolution reference"
+            page.wait_for_function("([rid,t])=>{const s=document.querySelector('#overview-memory-state').textContent;return s.includes(rid)&&s.includes(t)}",arg=[rid,target])
+            cards=page.locator("#overview-memory-cases")
+            with build_opener(ProxyHandler({}),NoRedirect()).open(origin+"/api/v1/resolution-memory?run_id="+rid,timeout=10) as res:
+                observed=json.load(res)
+            assert observed==catalog_reader(rid) and digest(observed)==record["catalog_sha256"]
+            case_id=None
+            if record["learned_reference_present"]:
+                assert len(observed["cases"])==1
+                assert rid in cards.locator(".gamma-memory-selected").inner_text()
+                summary=cards.locator("summary")
+                if not summary.evaluate("(e)=>e.parentElement.open"):
+                    summary.click()
+                case_id=observed["cases"][0]["case"]["case_id"]
+                assert case_id in cards.inner_text()
+            else:
+                assert observed["cases"]==[] and cards.locator("div").count()==0
+            navigation_views.append({"run_id":rid,"incident_type":record["incident_type"],
+                "learned_reference_present":bool(observed["cases"]),"case_id":case_id,"catalog_sha256":digest(observed)})
+        assert navigation_views[0]==navigation_views[-1],"return to initial Run changed catalog"
+        recurrence_views=[]
+        for case in report.get("recurrences",[]):
+            review=case["review"]
+            expected=review["learned_context"]
+            response=call("/api/v1/ai-decision",{"review_id":review["review_id"],"run_ids":review["run_ids"]})
+            assert response["decision_sha256"]==review["handoff"]["decision_sha256"]
+            assert response["inference_performed"] is False and response["action_authorized"] is False
+            refs=response["decision"]["learned_references"]
+            assert len(refs)==len(expected["references"])==1
+            ref=refs[0];prior=expected["references"][0]
+            assert all(ref[k]==prior[k] for k in ("citation_id","reference_id","run_id","sha256","resource","version","observed_evidence"))
+            assert ref["model_reviews"]=={role:v[ref["citation_id"]] for role,v in expected["model_reviews"].items()}
+            assert case["worker_submissions"]==case["action_attempts"]==0 and case["workflow_readback"]=="NOT_FOUND"
+            page.locator("#ai-telemetry-runs").fill("\n".join(review["run_ids"]))
+            page.locator("#ai-telemetry-read").click()
+            page.get_by_role("button",name="Read decision "+review["review_id"],exact=True).click()
+            page.wait_for_function("document.querySelector('#ai-decision-state').textContent.includes('Persisted decision verified')")
+            shown=page.locator("#ai-decision-result").inner_text()
+            assert ref["reference_id"] in shown and ref["run_id"] in shown and "Historical Learn (not Evidence)" in shown
+            assert all(role+" Learn: "+verdict in shown for role,verdict in ref["model_reviews"].items())
+            page.locator("#ai-telemetry").scroll_into_view_if_needed()
+            shot=out/("recurrence-"+case["incident_type"]+"-"+case["original_run_id"]+".png")
+            page.screenshot(path=str(shot),animations="disabled")
+            recurrence_views.append({"run_id":case["original_run_id"],"review_id":review["review_id"],
+                "learn_reference":ref["reference_id"],"historical_run_id":ref["run_id"],"model_reviews":ref["model_reviews"],
+                "screenshot":shot.name,"screenshot_sha256":hashlib.sha256(shot.read_bytes()).hexdigest()})
+        assert len(recurrence_views)==len(report.get("recurrences",[]))
+        assert not blocked,"unexpected browser request outside read-only journey"
         browser.close()
     assert len({r["screenshot_sha256"] for r in records})==len(records),"duplicate Run screenshots"
-    return {"classification":"V3_CAPACITY_LEARN_BROWSER_READBACK","source_sha":report["source_sha"],
+    result={"classification":"V3_CAPACITY_LEARN_BROWSER_READBACK","source_sha":report["source_sha"],
             "result":"PASS","positive_views":sum(r["learned_reference_present"] for r in records),
             "negative_views":sum(not r["learned_reference_present"] for r in records),"views":records,
-            "inference_performed":False,"production_authorized":False}
+            "recurrence_views":recurrence_views,"navigation_views":navigation_views,"inference_performed":False,"production_authorized":False}
+    validate_navigation(report,result,strict=True)
+    return result
 
 
 def main(path):

@@ -44,3 +44,56 @@ def assess(rows):
         raise ValueError("unverified DNS incident")
     return {"classification":"MEASURED_DNS_COMPARISON","target":target,"state":"RECOVERED" if a[0]["window"]["successes"]==5 else "NOT_RECOVERED",
         "evidence_ids":[b[2],i[2],a[2]],"causality_established":False,"production_authorized":False,"operational_decision":"DENY"}
+
+def compare_persisted(read_context, graph, *, original_run_id, comparison_run_id):
+    """Read-only DNS component comparison; no action receipt or causal attribution."""
+    from evidence_retrieval import index_references
+    from enterprise_historical_correlation import reconstruct
+    from enterprise_context import normalize,digest
+    if (not all(isinstance(r,str) and re.fullmatch(r"RUN-[A-F0-9]{16}",r)
+                for r in (original_run_id,comparison_run_id)) or original_run_id==comparison_run_id):
+        raise ValueError("distinct selected DNS Runs required")
+    sets=[];combined=[];phases={};incidents=[]
+    for rid,expected in ((original_run_id,{"baseline","incident"}),(comparison_run_id,{"recovery"})):
+        core,context=read_context(rid)
+        run=core["run"];iid=run["incident_id"]
+        if (core.get("production_authorized") is not False or run["run_id"]!=rid
+            or run["mode"]!="DEMO" or not re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}",iid)
+            or context.get("classification")!="SYNTHETIC_LAB_CONTEXT"
+            or context.get("run_id")!=rid or context.get("root")!=ROOT
+            or context.get("production_authorized") is not False or context.get("policy")!="DENY"):
+            raise ValueError("foreign DNS context")
+        refs=index_references(context["evidence"]);rows=context["verified_signals"]
+        if len(rows)!=len(expected) or index_references(rows)!=refs:
+            raise ValueError("incomplete DNS Evidence set")
+        local=set()
+        for row in rows:
+            sig=row["signal"]
+            if sig["source"]!="metric:lab-dns-probe" or "observation" in sig:
+                raise ValueError("foreign DNS signal")
+            scope=normalize(sig["enterprise"],"metric")
+            graph.validate_signal(ROOT,scope)
+            measurement=validate(scope["dns_measurement"]);phase=measurement["phase"]
+            if phase not in expected or phase in local or sig["event_id"]!="dns-"+measurement["target"]+"-"+phase:
+                raise ValueError("invalid DNS phase binding")
+            original=reconstruct(sig,ROOT)
+            if original["tenant"]!="synthetic-demo" or original["synthetic"] is not True:
+                raise ValueError("foreign DNS tenant")
+            local.add(phase);phases[phase]=measurement
+            combined.append(row)
+        if local!=expected:raise ValueError("missing DNS phase")
+        sets.append([refs[k] for k in sorted(refs)]);incidents.append(iid)
+    if incidents[0]==incidents[1]:raise ValueError("distinct DNS incidents required")
+    verdict=assess(combined)
+    if any(s["status"]!="SERVFAIL" for s in phases["incident"]["window"]["samples"]):
+        raise ValueError("SERVFAIL degradation not established")
+    result={"classification":"SYNTHETIC_GAMMA_DNS_COMPONENT_READBACK",
+            "original_run_id":original_run_id,"comparison_run_id":comparison_run_id,
+            "original_incident_id":incidents[0],"comparison_incident_id":incidents[1],
+            "original_evidence":sets[0],"comparison_evidence":sets[1],
+            "target_id":verdict["target"],"state":verdict["state"],
+            "windows":{p:phases[p]["window"] for p in ("baseline","incident","recovery")},
+            "worker_execution_attested":False,"action_receipt_verified":False,
+            "causality_established":False,"tenant_acl_qualified":False,
+            "production_authorized":False,"operational_decision":"DENY"}
+    return {**result,"comparison_sha256":digest(result)}

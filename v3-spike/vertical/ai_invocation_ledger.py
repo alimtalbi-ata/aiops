@@ -12,6 +12,7 @@ from enterprise_clock import EnterpriseClock
 from enterprise_context import digest
 from historical_analyst_critic import assess
 from dual_model_advisory import review
+from learned_decision_projection import project_learned_references,validate_learned_projection
 
 MAX_RECORDS=10000
 FIELDS={"role","model","prompt_version","request_bytes","request_count","retry_count","cost","ttft_ms",
@@ -127,8 +128,9 @@ class InvocationLedger:
         return self._execute(history,lambda:review(history,analyst_provider,critic_provider,timeout_seconds=timeout_seconds))
     def execute_rag(self,history,analyst_provider,critic_provider,*,timeout_seconds=10):
         from rag_model_advisory import review_with_rag
-        return self._execute(history,lambda:review_with_rag(history,self.clock,analyst_provider,critic_provider,timeout_seconds=timeout_seconds))
-    def _execute(self,history,perform):
+        captured=[]
+        return self._execute(history,lambda:review_with_rag(history,self.clock,analyst_provider,critic_provider,timeout_seconds=timeout_seconds,context_sink=captured.append),rag_context=captured)
+    def _execute(self,history,perform,*,rag_context=None):
         baseline=assess(history)
         # No model call if the ledger is already full. Concurrent saturation
         # can still cause a post-call persistence failure: return no success.
@@ -142,6 +144,9 @@ class InvocationLedger:
                 "correlation_sha256":baseline["analyst"]["correlation_sha256"],"context_sha256":out["context_sha256"],
                 "state":out["state"],"invocations":out["invocations"],"production_authorized":False,"operational_decision":"DENY"}
         decision=decision_projection(record,out,baseline["analyst"]["hypotheses"])
+        if rag_context is not None:
+            if len(rag_context)!=1:raise ValueError("missing exact RAG context")
+            decision['learned_references']=project_learned_references(record,out,rag_context[0],decision)
         self._store(record,decision)
         return {"review_id":record["review_id"],"receipt_sha256":digest(record),"assessment":out}
     def read(self,review_id):
@@ -167,6 +172,7 @@ class InvocationLedger:
                 or decision.get("state")!=record["state"] or decision.get("action_authorized") is not False
                 or decision.get("production_authorized") is not False or decision.get("operational_decision")!="DENY"):
             raise ValueError("corrupt decision handoff")
+        validate_learned_projection(decision)
         return {"decision":decision,"decision_sha256":row[1]}
 
     def summary(self,review_ids):

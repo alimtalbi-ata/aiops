@@ -119,8 +119,8 @@ def catalog_for_run(clock, run_id):
             "production_authorized":False,"operational_decision":"DENY"}
 
 
-def remember_capacity(clock,case,*,read_receipt,read_policy,read_context,read_review,read_decision,read_workflow):
-    """Persist only independently re-read completed, recovered model-led LAB actions.
+def validate_capacity_reference(case,*,read_receipt,read_policy,read_context,read_review,read_decision,read_workflow):
+    """Validate independently re-read completed, recovered model-led LAB actions.
 
     This is structured reference memory, not training, causal proof or action
     authority. Readers are deployment-owned; no public mutation endpoint.
@@ -167,9 +167,11 @@ def remember_capacity(clock,case,*,read_receipt,read_policy,read_context,read_re
         or history["attempt"]!=1 or history["receipt_sha256"]!=ah):
         raise ValueError("unverified Temporal execution")
     verified=verify_capacity_action(read_context=read_context,read_receipt=read_receipt,read_policy=read_policy,
-        original_run_id=rid,comparison_run_id=cid,receipt_id=receipt["receipt_id"],receipt_sha256=ah)
+        original_run_id=rid,comparison_run_id=cid,receipt_id=receipt["receipt_id"],receipt_sha256=ah,read_workflow=read_workflow)
     if (verified!=case["verification"] or verified["status"]!="RECOVERED"
-        or verified["fresh_post_action_observation"] is not True or verified["policy_readback_sha256"]!=digest(policy)):
+        or verified["fresh_post_action_observation"] is not True or verified["policy_readback_sha256"]!=digest(policy)
+        or verified["worker_action_verified"] is not True or verified["learn_eligible"] is not True
+        or verified["worker_history_sha256"]!=digest(history) or verified["worker_identity_attested"] is not False):
         raise ValueError("unverified post-action measurement")
     fresh=a["fresh_observation"]
     if digest(fresh)!=p["fresh_observation_sha256"] or fresh!=case["fresh_observation"]:
@@ -206,4 +208,25 @@ def remember_capacity(clock,case,*,read_receipt,read_policy,read_context,read_re
     if (deepcopy(read_receipt(receipt["receipt_id"]))!=receipt or deepcopy(read_policy(receipt["admission_id"]))!=policy
         or deepcopy(read_review(review))!=saved or deepcopy(read_decision(review))!=handoff):
         raise ValueError("Learn inputs changed")
+    return content
+
+
+def remember_capacity(clock,case,*,read_receipt,read_policy,read_context,read_review,read_decision,read_workflow):
+    content=validate_capacity_reference(case,read_receipt=read_receipt,read_policy=read_policy,
+        read_context=read_context,read_review=read_review,read_decision=read_decision,read_workflow=read_workflow)
     return _remember_reference(clock,content)
+
+
+def verify_existing_capacity_reference(clock,case,**readers):
+    """No insert or repair: the canonical Learn row must already exist."""
+    content=validate_capacity_reference(case,**readers)
+    ident="LEARN-"+digest(content)
+    saved=load(clock,ident)
+    if {k:v for k,v in saved.items() if k not in ("case_id","learned_at")}!=content:
+        raise ValueError("existing Learn reference differs from verified recovery")
+    if case["learn"]["record"]!=saved or case["learn"]["case_sha256"]!=digest(saved):
+        raise ValueError("recovery Learn receipt differs")
+    if catalog_for_run(clock,case["original_run_id"])["cases"]!=[{"case":saved,"case_sha256":digest(saved)}]:
+        raise ValueError("unexpected source Learn inventory")
+    return saved
+

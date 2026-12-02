@@ -108,6 +108,41 @@ class LedgerTest(unittest.TestCase):
             with closing(self.ledger.clock.connect()) as src,closing(copy.clock.connect()) as dst:src.backup(dst)
             self.assertEqual(copy.read_decision(out["review_id"]),saved)
 
+    def test_learn_reference_projection_survives_reopen(self):
+        from enterprise_context import digest
+        from learned_decision_projection import project_learned_references,validate_learned_projection
+        from gamma_ai_telemetry import decision_snapshot
+        import copy
+        out,_,_=self.execute()
+        record=self.ledger.read(out["review_id"])["record"]
+        decision=self.ledger.read_decision(out["review_id"])["decision"]
+        ident="LEARN-"+"a"*64;sha="b"*64;resource="NODE-CI-ENT-LINUX-PAR"
+        cid="REF-"+digest({"learned_case":ident,"sha256":sha,"resource":resource})
+        prior=next("RUN-"+x*16 for x in "ABCDEF" if "RUN-"+x*16 not in decision["run_ids"])
+        ref={"citation_id":cid,"reference_id":ident,"run_id":prior,"resource":resource,
+             "version":1,"sha256":sha,"observed_evidence":False,"excerpt":"fixture only"}
+        ctx={"production_authorized":False,"candidates":[{"candidate_id":decision["analyst"]["candidate_id"],"reference_context":[ref]}]}
+        record["context_sha256"]=decision["context_sha256"]=digest(ctx)
+        decision["analyst"]["reference_ids"]=[cid]
+        assessment={"context_sha256":digest(ctx),"reference_reviews":{"ANALYST":{cid:"APPLICABLE_CHECK"},"CRITIC":{cid:"UNCERTAIN"}}}
+        projected=project_learned_references(record,assessment,ctx,decision)
+        self.assertEqual(projected[0]["model_reviews"],{"ANALYST":"APPLICABLE_CHECK","CRITIC":"UNCERTAIN"})
+        self.assertNotIn("excerpt",projected[0])
+        decision["learned_references"]=projected
+        record["review_id"]=decision["review_id"]="AI-"+"f"*32
+        decision["receipt_sha256"]=digest(record)
+        self.ledger._store(record,decision)
+        reopened=InvocationLedger(self.root.name)
+        self.assertEqual(reopened.read_decision(record["review_id"])["decision"],decision)
+        self.assertEqual(decision_snapshot(reopened.clock,record["review_id"],record["run_ids"])["decision"],decision)
+        for mutate in (lambda x:x[0].update(run_id=decision["run_ids"][0]),
+                       lambda x:x[0].update(observed_evidence=True),
+                       lambda x:x[0]["model_reviews"].update(CRITIC="APPLICABLE_CHECK"),
+                       lambda x:x[0].update(sha256="0"*64)):
+            altered=copy.deepcopy(projected);mutate(altered)
+            with self.assertRaises(ValueError):validate_learned_projection({**decision,"learned_references":altered})
+        self.assertNotIn("learned_references",reopened.read_decision(out["review_id"])["decision"])
+
     def test_rejected_review_has_no_action_authority(self):
         out,_,_=self.execute(am=lambda p,r:change(p,r,evidence_ids=["invented"]))
         decision=self.ledger.read_decision(out["review_id"])["decision"]

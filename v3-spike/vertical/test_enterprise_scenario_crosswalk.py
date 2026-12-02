@@ -20,3 +20,41 @@ class CrosswalkTests(unittest.TestCase):
                 self.assertEqual(r["relationship"],"RELATED_NOT_EQUIVALENT")
             else:
                 self.assertEqual(r["relationship"],"UNMAPPED")
+
+
+    def test_persisted_modeled_windows(self):
+        from copy import deepcopy
+        from enterprise_catalog_v2 import batch
+        from enterprise_scenario_crosswalk import bind_modeled_timeline
+        from enterprise_context import digest
+        def timeline(ident,tick):
+            records=batch(ident,tick,"2026-01-01T10:00:00Z")
+            return [{"source":r["kind"]+":"+r["source"],"resource":r["resource"],
+                     "event_id":r["id"],"evidence_id":"E-"+r["id"],"payload_hash":digest(r),
+                     **r["enterprise"]} for r in records]
+        for ident in BY_ID:
+            rows=timeline(ident,1)
+            fn=lambda x:bind_modeled_timeline(x,run_id="RUN-TEST",incident_id="INC-TEST",root=rows[0]["resource"])
+            full=fn(rows)[0]
+            self.assertEqual(full["state"],"COMPLETE_MODELED_WINDOW")
+            self.assertEqual(full["related_incident_type"],LINKS.get(ident))
+            self.assertEqual(full["binding_sha256"],digest({k:v for k,v in full.items() if k!="binding_sha256"}))
+            self.assertEqual(fn(list(reversed(rows))),[full])
+            self.assertEqual(len(full["phases"]),4)
+            self.assertIs(full["measurement_performed"],False)
+            self.assertIs(full["action_authorized"],False)
+            self.assertIsNone(full["worker_submission"])
+            partial=fn(rows[1:])[0]
+            self.assertEqual(partial["state"],"INCOMPLETE")
+            self.assertEqual(partial["missing_phases"],["baseline"])
+            self.assertNotIn("baseline",[p["phase"] for p in partial["phases"]])
+            self.assertEqual(len(fn(rows+timeline(ident,2))),2)
+            for mutation in (lambda r:r[0].update(source="metric:foreign"),
+                             lambda r:r[0].update(occurred_at="2026-01-01T09:00:00Z"),
+                             lambda r:r[0].update(asset_id="NODE-CI-ENT-FOREIGN"),
+                             lambda r:r[0].update(measurement={}),
+                             lambda r:r[0]["scenario"].update(value=True)):
+                bad=deepcopy(rows);mutation(bad)
+                with self.assertRaises(ValueError):fn(bad)
+            with self.assertRaises(ValueError):fn(rows+[deepcopy(rows[0])])
+        self.assertEqual(bind_modeled_timeline([],run_id="R",incident_id="I",root="ROOT"),[])

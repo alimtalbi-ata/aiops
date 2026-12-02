@@ -127,4 +127,209 @@ class DispatchTest(unittest.TestCase):
                     self.assertEqual(json.load(response)["state"],"NO_LOCAL_REFERENCE")
             finally:
                 http.shutdown();thread.join(5)
+
+class CapacityDispatchTests(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup)
+        self.db=Path(tmp.name)/"db"
+        from autonomous_dispatch import CapacityDispatch,CAPACITY_HISTORY_SCOPES
+        self.d=CapacityDispatch(self)
+        self.rows=[]
+        self.proposals=[]
+        with self.connect() as db:
+            db.execute("CREATE TABLE capacity_dispatch (run_id TEXT PRIMARY KEY, target_id TEXT UNIQUE NOT NULL, witness_run_id TEXT UNIQUE NOT NULL, payload TEXT NOT NULL, payload_hash TEXT NOT NULL)")
+            import json
+            for i,(kind,(action,resource,_)) in enumerate(CAPACITY_HISTORY_SCOPES.items(),1):
+                rid="RUN-"+str(i)*16;target=str(i)*32;review="AI-"+str(i)*32
+                record={"run_id":rid,"target_id":target,"witness_run_id":"RUN-"+str(i+3)*16,
+                    "incident_id":"INC-"+str(i),"incident_type":kind,"context_sha256":"a"*64,
+                    "state":"REVIEWED","review_id":review,"review_sha256":"b"*64,"decision_sha256":"c"*64,
+                    "production_authorized":False,"action_authorized":False,"operational_decision":"DENY"}
+                db.execute("INSERT INTO capacity_dispatch VALUES(?,?,?,?,?)",(rid,target,record["witness_run_id"],json.dumps(record),digest(record)))
+                p={"classification":"SYNTHETIC_LAB_CAPACITY_RESOLUTION_PROPOSAL","run_id":rid,"incident_id":record["incident_id"],
+                    "incident_type":kind,"review_id":review,"review_receipt_sha256":record["review_sha256"],
+                    "decision_sha256":record["decision_sha256"],"target_context_sha256":record["context_sha256"],"state":"PROPOSED","max_attempts":1,
+                    "lab_action":{"action":action,"resource":resource,"target_id":target}}
+                self.rows.append(record)
+                self.proposals.append({"review_id":review,"plan":p,"plan_sha256":digest(p),
+                    "production_authorized":False,"action_authorized":False,"operational_decision":"DENY"})
+    def connect(self):return sqlite3.connect(self.db)
+    def test_batch_rejects_rehashed_foreign_review_and_decision(self):
+        for key in ("review_receipt_sha256","decision_sha256"):
+            bad=deepcopy(self.proposals)
+            bad[-1]["plan"][key]="f"*64
+            bad[-1]["plan_sha256"]=digest(bad[-1]["plan"])
+            with self.assertRaises(ValueError):self.d.submitting(bad)
+            self.assertEqual([self.d.read(r["run_id"]) for r in self.rows],self.rows)
+
+    def test_review_binds_persisted_inventory_and_excludes_witness(self):
+        from unittest.mock import Mock
+        r=deepcopy(self.rows[0])
+        r.update(state="REVIEWING",review_id=None,review_sha256=None,decision_sha256=None)
+        rid=r["run_id"]
+        with self.connect() as db:self.d._save(db,r)
+        ident="AI-"+"1"*32
+        def envelope(ids):
+            rec={"review_id":ident,"run_ids":ids,"context_sha256":"d"*64,"state":"CANDIDATE_ONLY"}
+            receipt={"record":rec,"receipt_sha256":digest(rec)}
+            hand={**rec,"receipt_sha256":receipt["receipt_sha256"],"production_authorized":False,
+                  "action_authorized":False,"operational_decision":"DENY"}
+            decision={"decision":hand,"decision_sha256":digest(hand)}
+            ledger=Mock();ledger.read.return_value=receipt;ledger.read_decision.return_value=decision
+            return {"review_id":ident,"receipt":receipt,"handoff":decision,"run_ids":ids},ledger
+        for ids in ([self.rows[1]["run_id"]],[rid,r["witness_run_id"]],[rid,rid]):
+            view,ledger=envelope(ids)
+            view["run_ids"]=[rid] if rid not in ids else ids
+            with self.assertRaises(ValueError):self.d.reviewed(rid,view,ledger)
+            self.assertEqual(self.d.read(rid),r)
+        view,ledger=envelope([rid])
+        result=self.d.reviewed(rid,view,ledger)
+        self.assertEqual(result["review_sha256"],view["receipt"]["receipt_sha256"])
+        self.assertEqual(result["decision_sha256"],view["handoff"]["decision_sha256"])
+        self.assertEqual(result["state"],"REVIEWED")
+
+    def test_single_ready_plan_does_not_claim_other_runs(self):
+        from autonomous_dispatch import CapacityDispatch
+        with self.assertRaises(ValueError):self.d.submitting([self.proposals[0]])
+        bad=deepcopy(self.proposals[0])
+        bad["plan"]["decision_sha256"]="f"*64
+        bad["plan_sha256"]=digest(bad["plan"])
+        with self.assertRaises(ValueError):self.d.submitting_one(bad)
+        self.assertEqual([self.d.read(r["run_id"]) for r in self.rows],self.rows)
+        one=self.d.submitting_one(self.proposals[0])
+        self.assertEqual(one["state"],"SUBMITTING")
+        self.assertEqual(one["plan_sha256"],self.proposals[0]["plan_sha256"])
+        reopened=CapacityDispatch(self)
+        self.assertEqual(reopened.read(self.rows[0]["run_id"]),one)
+        self.assertEqual([reopened.read(r["run_id"]) for r in self.rows[1:]],self.rows[1:])
+        with self.assertRaises(ValueError):reopened.submitting_one(self.proposals[0])
+        with self.assertRaises(ValueError):reopened.submitting(self.proposals)
+        self.assertEqual([reopened.read(r["run_id"]) for r in self.rows[1:]],self.rows[1:])
+        rest=reopened.submitting(self.proposals[1:])
+        self.assertTrue(all(r["state"]=="SUBMITTING" for r in rest))
+
+    def test_concurrent_single_claim_has_one_winner(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from autonomous_dispatch import CapacityDispatch
+        barrier=Barrier(2)
+        def claim():
+            barrier.wait(timeout=5)
+            try:return CapacityDispatch(self).submitting_one(self.proposals[0])["state"]
+            except ValueError:return "REFUSED"
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes=list(pool.map(lambda _:claim(),range(2)))
+        self.assertCountEqual(outcomes,["SUBMITTING","REFUSED"])
+        self.assertEqual([self.d.read(r["run_id"]) for r in self.rows[1:]],self.rows[1:])
+
+    def test_batch_is_atomic_and_restart_does_not_retry(self):
+        from autonomous_dispatch import CapacityDispatch
+        bad=deepcopy(self.proposals);bad[-1]["plan"]["lab_action"]["target_id"]="f"*32
+        bad[-1]["plan_sha256"]=digest(bad[-1]["plan"])
+        with self.assertRaises(ValueError):self.d.submitting(bad)
+        self.assertEqual([self.d.read(r["run_id"]) for r in self.rows],self.rows)
+        with self.assertRaises(ValueError):self.d.submitting([self.proposals[0]]*2)
+        result=self.d.submitting(self.proposals)
+        self.assertTrue(all(r["state"]=="SUBMITTING" for r in result))
+        reopened=CapacityDispatch(self)
+        self.assertEqual([reopened.read(r["run_id"]) for r in self.rows],result)
+        with self.assertRaises(ValueError):reopened.submitting(self.proposals)
+    def test_reconciliation_missing_reference_keeps_submission_ambiguous(self):
+        from unittest.mock import patch
+        self.d.submitting(self.proposals)
+        rid=self.rows[0]["run_id"]
+        before=self.d.read(rid)
+        case={"original_run_id":rid,"plan_sha256":before["plan_sha256"]}
+        with patch("autonomous_resolution_memory.verify_existing_capacity_reference",side_effect=KeyError("missing")):
+            with self.assertRaises(KeyError):self.d.reconcile_recovered(case)
+        self.assertEqual(self.d.read(rid),before)
+        with patch("autonomous_resolution_memory.verify_existing_capacity_reference",return_value={
+                "review_id":"AI-"+"f"*32}):
+            with self.assertRaises(ValueError):self.d.reconcile_recovered(case)
+        self.assertEqual(self.d.read(rid),before)
+        with self.assertRaises(ValueError):self.d.submitting(self.proposals)
+
+    def test_recovery_checkpoint_rejects_missing_or_changed_reference(self):
+        import json
+        from unittest.mock import patch
+        from autonomous_dispatch import CapacityDispatch
+        self.d.submitting(self.proposals)
+        rid=self.rows[0]["run_id"]
+        r=self.d.read(rid)
+        r.update(resource=self.proposals[0]["plan"]["lab_action"]["resource"],
+                 review_sha256="b"*64,decision_sha256="c"*64,
+                 receipt_sha256=None,history_sha256=None,verification_sha256=None,learn_sha256=None)
+        with self.connect() as db:self.d._save(db,r)
+        case={k:None for k in CapacityDispatch.CHECKPOINT_FIELDS}
+        case.update(original_run_id=rid,review={"review_id":r["review_id"]},plan_sha256=r["plan_sha256"])
+        content={"source_run_id":rid,"incident_id":r["incident_id"],"incident_type":r["incident_type"],
+                 "scope":r["resource"],"plan_sha256":r["plan_sha256"],"review_id":r["review_id"],
+                 "review_receipt_sha256":r["review_sha256"],"decision_sha256":r["decision_sha256"]}
+        with patch("autonomous_resolution_memory.validate_capacity_reference",return_value=content):
+            checkpoint=self.d.checkpoint_recovery(case)
+            self.assertEqual(self.d.checkpoint_recovery(case),checkpoint)
+        reopened=CapacityDispatch(self)
+        self.assertEqual(reopened.read_checkpoint(rid),checkpoint)
+        self.assertEqual(reopened.read(rid),r)
+        with patch("autonomous_resolution_memory.validate_capacity_reference",side_effect=ValueError("missing receipt")):
+            with self.assertRaises(ValueError):reopened.reconcile_checkpoint(rid)
+        with patch("autonomous_resolution_memory.validate_capacity_reference",return_value={**content,"plan_sha256":"0"*64}):
+            with self.assertRaises(ValueError):reopened.reconcile_checkpoint(rid)
+        with self.connect() as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM sqlite_master WHERE name='measured_resolution_memory'").fetchone())
+            db.execute("UPDATE capacity_recovery_checkpoint SET payload_hash=?",("0"*64,))
+        with self.assertRaises(ValueError):reopened.read_checkpoint(rid)
+        self.assertEqual(reopened.read(rid),r)
+        with self.assertRaises(ValueError):reopened.submitting(self.proposals)
+
+    def test_capacity_progress_pending_and_recovery(self):
+        import json
+        from autonomous_dispatch import progress_for_run,CAPACITY_HISTORY_SCOPES
+        from autonomous_resolution_memory import _remember_reference
+        r=deepcopy(self.rows[0])
+        r.update(classification="SYNTHETIC_LAB_CAPACITY_DISPATCH",resource=CAPACITY_HISTORY_SCOPES[r["incident_type"]][1],
+                 detection_sha256="b"*64,witness_sha256="c"*64,review_sha256="d"*64,decision_sha256="e"*64,
+                 plan_sha256=None,receipt_sha256=None,history_sha256=None,verification_sha256=None,learn_sha256=None)
+        rid=r["run_id"]
+        with self.connect() as db:self.d._save(db,r)
+        progress=progress_for_run(self,rid)
+        self.assertEqual(progress["state"],"REVIEWED")
+        self.assertFalse(progress["retry_authorized"])
+        self.assertFalse(progress["live_execution_verified"])
+        self.assertIsNone(progress["learn"])
+        r.update(state="SUBMITTING",plan_sha256="f"*64)
+        with self.connect() as db:self.d._save(db,r)
+        progress=progress_for_run(self,rid)
+        self.assertTrue(progress["reconciliation_required"])
+        self.assertFalse(progress["retry_authorized"])
+        action,resource,measurement=CAPACITY_HISTORY_SCOPES[r["incident_type"]]
+        content={"classification":"SYNTHETIC_MEASURED_RESOLUTION_REFERENCE","source_run_id":rid,
+            "comparison_run_id":"RUN-"+"A"*16,"refresh_run_id":"RUN-"+"B"*16,
+            "incident_type":r["incident_type"],"action":action,"scope":resource,"measurement_classification":measurement,
+            "root_cause":"UNKNOWN","outcome":"RECOVERED","production_authorized":False,"action_authorized":False,
+            "observed_evidence":False,"causality_established":False,"operational_decision":"DENY",
+            "review_id":r["review_id"],"plan_sha256":r["plan_sha256"],"review_receipt_sha256":r["review_sha256"],
+            "decision_sha256":r["decision_sha256"],"action_receipt_sha256":"1"*64,"verification_sha256":"2"*64,
+            "temporal_history_sha256":"3"*64,"policy_readback_sha256":"4"*64}
+        case=_remember_reference(self,content)
+        self.assertIsNone(progress_for_run(self,rid)["learn"])
+        self.assertTrue(progress_for_run(self,rid)["reconciliation_required"])
+        r.update(state="RECOVERED",receipt_sha256=content["action_receipt_sha256"],
+                 history_sha256=content["temporal_history_sha256"],verification_sha256=content["verification_sha256"],
+                 learn_sha256=digest(case))
+        with self.connect() as db:self.d._save(db,r)
+        progress=progress_for_run(self,rid)
+        self.assertEqual(progress["state"],"RECOVERED")
+        self.assertEqual(progress["learn"]["case"],case)
+        self.assertFalse(progress["reconciliation_required"])
+        self.assertEqual(progress_for_run(self,content["comparison_run_id"])["state"],"HISTORICAL_RECOVERY")
+        r["history_sha256"]="0"*64
+        with self.connect() as db:self.d._save(db,r)
+        with self.assertRaises(ValueError):progress_for_run(self,rid)
+
+    def test_corruption_blocks_entire_batch(self):
+        with self.connect() as db:db.execute("UPDATE capacity_dispatch SET payload_hash=? WHERE run_id=?",("0"*64,self.rows[-1]["run_id"]))
+        with self.assertRaises(ValueError):self.d.submitting(self.proposals)
+        self.assertEqual(self.d.read(self.rows[0]["run_id"]),self.rows[0])
+
 if __name__=="__main__":unittest.main()

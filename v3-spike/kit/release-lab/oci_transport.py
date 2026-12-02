@@ -7,6 +7,9 @@ import re
 import sys
 
 SERVICES = set('postgres core twin evidence policy temporal-postgres temporal worker gamma e17-target'.split())
+CAPACITY_SERVICES = SERVICES | {'capacity-client'}
+PROFILES = {'DISPOSABLE_POC_E17_IMAGE_BOM': SERVICES,
+            'DISPOSABLE_POC_E17_CAPACITY_IMAGE_BOM': CAPACITY_SERVICES}
 MANIFESTS = {'application/vnd.oci.image.manifest.v1+json', 'application/vnd.docker.distribution.manifest.v2+json'}
 CONFIGS = {'application/vnd.oci.image.config.v1+json', 'application/vnd.docker.container.image.v1+json'}
 LAYERS = {'application/vnd.oci.image.layer.v1.tar+gzip', 'application/vnd.docker.image.rootfs.diff.tar.gzip', 'application/vnd.oci.image.layer.v1.tar', 'application/vnd.oci.image.layer.v1.tar+zstd'}
@@ -40,8 +43,8 @@ def parse(raw):
 def read_bom(raw):
     require(len(raw) <= 1024**2, 'oversize BOM')
     bom = parse(raw)
-    require(bom['schema_version'] == 1 and bom['classification'] == 'DISPOSABLE_POC_E17_IMAGE_BOM' and bom['production_authorized'] is False, 'wrong LAB BOM')
-    require(re.fullmatch(r'[a-f0-9]{40}', bom['source_sha']) and set(bom['images']) == SERVICES, 'wrong source or services')
+    require(type(bom['schema_version']) is int and bom['schema_version'] == 1 and bom['classification'] in PROFILES and bom['production_authorized'] is False, 'wrong LAB BOM')
+    require(re.fullmatch(r'[a-f0-9]{40}', bom['source_sha']) and set(bom['images']) == PROFILES[bom['classification']], 'wrong source or services')
     for service, row in bom['images'].items():
         require(all(valid_digest(row[k]) for k in ('manifest_digest', 'config_digest', 'engine_image_id')), 'invalid digest')
         require(row['reference'] == '127.0.0.1:15080/aiops-v3/' + service + '@' + row['manifest_digest'] and (row['os'], row['architecture']) == ('linux', 'amd64'), 'wrong registry or platform')
@@ -100,7 +103,7 @@ def verify(root, expected_bom_sha):
         return (path.read_bytes() if kind != 'blobs' else None), length
     seen = walk(bom, get)
     require(set(p.name for p in store.iterdir()) == {d[7:] for d in seen}, 'unexpected blob inventory')
-    return {'classification': 'V3_E17_CONTENT_EXPORT', 'result': 'PASS', 'source_sha': bom['source_sha'], 'bom_sha256': expected_bom_sha, 'images': len(SERVICES), 'blobs': len(seen), 'bytes': sum(seen.values()), 'production_authorized': False}
+    return {'classification': 'V3_E17_CONTENT_EXPORT', 'result': 'PASS', 'source_sha': bom['source_sha'], 'bom_sha256': expected_bom_sha, 'images': len(bom['images']), 'blobs': len(seen), 'bytes': sum(seen.values()), 'production_authorized': False}
 
 
 def export(bom_path, root, port=15080):

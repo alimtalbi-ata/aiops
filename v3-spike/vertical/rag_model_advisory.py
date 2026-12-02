@@ -180,11 +180,13 @@ def invoke(provider,role,context,candidates,timeout_seconds):
     receipt["latency_ms"]=round((time.monotonic_ns()-start)/1e6,3)
     return result,receipt
 
-def review_with_rag(history,clock,analyst_provider,critic_provider,*,timeout_seconds=10):
+def review_with_rag(history,clock,analyst_provider,critic_provider,*,timeout_seconds=10,context_sink=None):
     if type(timeout_seconds) is not int or not 1<=timeout_seconds<=120:raise ValueError("invalid socket timeout")
     a,c=config(analyst_provider),config(critic_provider)
     if a["model"]==c["model"] or a["endpoint"]==c["endpoint"]:raise ValueError("distinct providers required")
     context=prepare(history,clock)
+    # Private ledger callback; no context or excerpts returned to callers.
+    if context_sink is not None:context_sink(context)
     result={"classification":"SYNTHETIC_RAG_ADVISORY_E24","context_sha256":digest(context),
         "rag_sha256":context["rag_sha256"],"state":"UNKNOWN","analyst":None,"critic":None,"invocations":[],
         "reference_reviews":{},

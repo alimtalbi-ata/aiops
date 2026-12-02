@@ -1,7 +1,7 @@
 """Publish measured DNS component observations into real LAB Core/Evidence.
 Controller restoration only: no Worker, LLM or autonomous Policy admission.
 """
-import json,os,sys,subprocess,time
+import json,os,sys,subprocess,time,threading,http.client
 from pathlib import Path
 from datetime import datetime,timezone
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"vertical"))
@@ -16,6 +16,48 @@ from runpy import run_path
 port=run_path(str(Path(__file__).with_name("poc-expanded-cmdb-smoke.py")))["port"]
 
 def stamp():return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+def readback(report):
+    """No fixture or mutation: compare canonical service reads through GAMMA."""
+    from http_demo import server
+    sha=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+    if (report["source_sha"]!=sha or report["result"]!="PASS" or len(report["episodes"])!=2
+        or report["production_authorized"] is not False):
+        raise ValueError("foreign DNS report")
+    cp,tp,ep=port("core",810),port("twin",811),port("evidence",812)
+    token=os.environ["V3_LAB_TOKEN"]
+    comparisons=[]
+    with server(core_config=(cp,token,"unused"),context_config=(tp,ep,ROOT,"INC-CI-CONTEXT")) as gamma:
+        thread=threading.Thread(target=gamma.serve_forever,daemon=True);thread.start()
+        def fetch(original,comparison,expected=200):
+            conn=http.client.HTTPConnection("127.0.0.1",gamma.server_port,timeout=10)
+            try:
+                conn.request("GET","/api/v1/dns/recovery?original_run_id="+original+"&comparison_run_id="+comparison)
+                response=conn.getresponse();raw=response.read(65537)
+                if response.status!=expected or len(raw)>65536:raise ValueError("unexpected comparison response")
+                return json.loads(raw)
+            finally:conn.close()
+        try:
+            for e in report["episodes"]:
+                o,a=e["original"],e["comparison"]
+                rid,cid=o["run"]["run_id"],a["run"]["run_id"]
+                v=fetch(rid,cid)
+                assert v["state"]==e["verification"]["state"]
+                assert v["original_incident_id"]==o["run"]["incident_id"] and v["comparison_incident_id"]==a["run"]["incident_id"]
+                assert index_references(v["original_evidence"])==index_references(o["evidence"])
+                assert index_references(v["comparison_evidence"])==index_references(a["evidence"])
+                assert v["target_id"]==e["verification"]["target"]
+                assert v["windows"]=={m["phase"]:m["window"] for m in e["measurements"]}
+                assert v["comparison_sha256"]==digest({k:x for k,x in v.items() if k!="comparison_sha256"})
+                assert v["action_receipt_verified"] is False and v["worker_execution_attested"] is False and v["production_authorized"] is False
+                for other in (rid,report["episodes"][1-len(comparisons)]["comparison"]["run"]["run_id"]):
+                    assert fetch(rid,other,503)["error"]=="DNS_COMPARISON_UNVERIFIED"
+                assert fetch(cid,rid,503)["error"]=="DNS_COMPARISON_UNVERIFIED"
+                comparisons.append(v)
+        finally:gamma.shutdown();thread.join(5)
+    result={"classification":"V3_DNS_COMPONENT_GAMMA_READBACK","source_sha":sha,"result":"PASS",
+            "comparisons":comparisons,"rejected_pairs":6,"worker_executions":0,"production_authorized":False}
+    return result
 
 def main():
     assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted"
@@ -68,4 +110,10 @@ def main():
     return {"classification":"MEASURED_DNS_COMPONENT_PERSISTENCE","result":"PASS",
             "source_sha":subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip(),
             "episodes":episodes,"distinct_runs":4,"distinct_evidence":6,"production_authorized":False}
-if __name__=="__main__":print(json.dumps(main(),sort_keys=True))
+if __name__=="__main__":
+    if os.environ.get("GITHUB_ACTIONS")!="true" or os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted" or os.environ.get("V3_ROOT")!="/tmp/aiops-v3-ci":
+        raise ValueError("disposable CI required")
+    if sys.argv[1:]==[]:result=main()
+    elif sys.argv[1:]==["readback"]:result=readback(json.load(sys.stdin))
+    else:raise ValueError("invalid DNS campaign mode")
+    print(json.dumps(result,sort_keys=True))

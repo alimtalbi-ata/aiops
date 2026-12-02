@@ -12,16 +12,21 @@ KIT = 'v3-spike/kit/'
 LAB = KIT + 'release-lab/'
 FILES = frozenset([
     *('db/migrations/' + n for n in ('001_schema.sql', '004_operational_model.sql', '008_event_idempotency.sql')),
-    *(KIT + n for n in ('poc-execution-receipts.sql', 'poc-seed.sql',
+    *(KIT + n for n in ('poc-execution-receipts.sql', 'poc-seed.sql', 'poc-seed-expanded.sql', 'poc-seed-datacenter.sql',
                         'poc-temporal-boundary-smoke.py', 'poc-gamma-container-smoke.py',
                         'poc-image-bom.py', 'poc-e17-gamma-readback.py',
                         'poc-temporal-e17-worker-readback.py', 'poc-e17-core-change.py',
-                        'poc_restore_verified_change.py')),
+                        'poc_restore_verified_change.py', 'capacity_profile_contract.py', 'compose.capacity-lab.yml')),
     *(LAB + n for n in ('assemble.py', 'compose.template.yml', 'install-ci.py', 'README.md',
-                        'e17-runtime-ci.py', 'e17-history-evidence.py',
+                        'e17-runtime-ci.py', 'e17-history-evidence.py', 'e17_history_reader.py',
                         'oci_transport.py', 'oci_import.py', 'oci_envelope.py',
-                        'runtime_payload.py', 'distribution_manifest.py', 'sbom_contract.py', 'e17_pg_restore.py', 'e17_temporal_restore.py')),
+                        'runtime_payload.py', 'distribution_manifest.py', 'sbom_contract.py', 'e17_pg_restore.py', 'e17_temporal_restore.py', 'capacity_oci_probe.py', 'capacity_oci_idle.py', 'capacity_oci_campaign.py')),
     'v3-spike/vertical/tests/gamma_oci_e17_readback.py',
+    'v3-spike/qa/audit_worker_history.py',
+    'v3-spike/vertical/periodic_incident_detector.py',
+    'v3-spike/qa/capacity_learn_browser.py',
+    'v3-spike/qa/capacity_navigation_contract.py',
+    'v3-spike/qa/capacity_oci_browser.py',
 ])
 MANIFEST = 'runtime-manifest.json'
 MAX_FILE = 8 * 1024**2

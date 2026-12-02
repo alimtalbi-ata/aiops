@@ -27,12 +27,18 @@ class DiscoveryHTTPTests(unittest.TestCase):
         status,p=self.read()
         self.assertEqual(status,200)
         self.assertEqual(p["schema"],"enterprise-discovery/v1")
-        self.assertEqual(len(p["items"]),44)
+        self.assertEqual(len(p["items"]),64)
         self.assertEqual(len(p["scenario_links"]),16)
         self.assertFalse(p["inventory_authority"])
         for row in p["items"]+p["scenario_links"]:
             self.assertFalse(row["action_authorized"])
             self.assertFalse(row["production_authorized"])
+        inventory={r["incident_type"]:r for r in p["items"]}
+        for row in p["storage_reference"]["incidents"]:
+            self.assertEqual(inventory[row["canonical_incident_type"]]["domain"],"storage")
+        for kind in ("DHCP_POOL_EXHAUSTION","VLAN_CONFIGURATION_MISMATCH","WINDOWS_SERVICE_DOWN","K8S_NODE_NOT_READY"):
+            self.assertEqual(inventory[kind]["maturity"],"PLANNED")
+            self.assertIsNone(inventory[kind]["candidate"])
         self.assertEqual(self.read(),(200,p))
     def test_foreign_origin(self):
         status,p=self.read({"Origin":"https://foreign.invalid"})

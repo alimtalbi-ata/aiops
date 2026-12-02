@@ -50,10 +50,43 @@ class SupportIsolation(unittest.TestCase):
                                str(self.out / 'vertical'), *names],
                               cwd=self.root, capture_output=True, text=True, timeout=10)
 
+    def test_report_is_bound_to_allowlist_not_count(self):
+        import copy
+        with contextlib.redirect_stdout(io.StringIO()):
+            report = stage.stage(self.src, self.out, REF)
+        self.assertEqual(stage.validate_report(report), report)
+        path = 'vertical/learned_decision_projection.py'
+        for mutate in (
+            lambda f: f.pop(path),
+            lambda f: f.update({'vertical/foreign.py': '0' * 64}),
+            lambda f: f.update({path: 'invalid'}),
+            lambda f: f.update({'vertical/foreign.py': f.pop(path)}),
+        ):
+            changed = copy.deepcopy(report)
+            mutate(changed['files'])
+            with self.assertRaises(ValueError):
+                stage.validate_report(changed)
+
     def test_import_only_staged_modules(self):
         self.build()
         result = self.probe('collector_archived_rearm', 'e17_readback')
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_learn_projection_is_staged_with_ledger_and_telemetry(self):
+        module = self.src / 'vertical' / 'learned_decision_projection.py'
+        self.assertIn('learned_decision_projection', stage.VERTICAL)
+        module.write_text('marker = 1\n')
+        for name in ('ai_invocation_ledger', 'gamma_ai_telemetry'):
+            (self.src / 'vertical' / (name + '.py')).write_text(
+                'from learned_decision_projection import marker\n')
+        self.build()
+        self.assertTrue((self.out / 'vertical' / module.name).is_file())
+        result = self.probe('ai_invocation_ledger', 'gamma_ai_telemetry')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (self.out / 'vertical' / module.name).unlink()
+        result = self.probe('ai_invocation_ledger', 'gamma_ai_telemetry')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('learned_decision_projection', result.stderr)
 
     def test_missing_staged_dependency_cannot_use_source_checkout(self):
         self.build()

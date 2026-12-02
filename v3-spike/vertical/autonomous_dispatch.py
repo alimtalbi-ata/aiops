@@ -143,11 +143,17 @@ def progress_for_run(clock,run_id):
     result={"classification":"SYNTHETIC_AUTONOMOUS_PROGRESS","run_id":run_id,
             "state":"NO_LOCAL_DISPATCH","journal":None,"learn":None,
             "production_authorized":False,"action_authorized":False,"operational_decision":"DENY"}
-    record=None
+    record=None;capacity=None
     with closing(clock.connect()) as db:
+        if (db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='capacity_dispatch'").fetchone()
+            and db.execute("SELECT 1 FROM capacity_dispatch WHERE run_id=?",(run_id,)).fetchone()):
+            capacity=CapacityDispatch._read(db,run_id)
         if (db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='autonomous_dispatch'").fetchone()
             and db.execute("SELECT 1 FROM autonomous_dispatch WHERE run_id=?",(run_id,)).fetchone()):
             record=Dispatch._read(db,run_id)
+    require(capacity is None or record is None)
+    if capacity is not None:
+        return capacity_progress(clock,result,capacity)
     if record is None:
         # Capacity outcomes have a verified historical Learn receipt, not
         # an E17 dispatch journal. Never invent live lifecycle transitions.
@@ -189,4 +195,314 @@ def progress_for_run(clock,run_id):
             and case["incident_id"]==trigger["incident_id"]
             and digest(case)==entry["case_sha256"])
         result["learn"]=entry
+    return result
+
+
+class CapacityDispatch:
+    """Durable positive LAB episode journal; not admission or execution authority.
+
+    Once SUBMITTING is committed, no transition permits another submission.
+    A process interruption stays ambiguous until independent reconciliation.
+    No polling arbitrary Core runs, no automatic retry or rearming.
+    """
+    def __init__(self,clock):
+        self.clock=clock
+
+    @staticmethod
+    def _read(db,rid):
+        row=db.execute("SELECT target_id,witness_run_id,payload,payload_hash FROM capacity_dispatch WHERE run_id=?",(rid,)).fetchone()
+        if row is None:raise KeyError("unknown capacity dispatch")
+        record=json.loads(row[2])
+        require(digest(record)==row[3] and record["run_id"]==rid
+                and record["target_id"]==row[0] and record["witness_run_id"]==row[1]
+                and record["state"] in ("REVIEWING","REVIEWED","SUBMITTING","RECOVERED")
+                and record["production_authorized"] is False and record["action_authorized"] is False
+                and record["operational_decision"]=="DENY")
+        return record
+
+    @staticmethod
+    def _save(db,record):
+        db.execute("UPDATE capacity_dispatch SET payload=?,payload_hash=? WHERE run_id=?",
+            (json.dumps(record,sort_keys=True),digest(record),record["run_id"]))
+
+    def read(self,rid):
+        with closing(self.clock.connect()) as db:return self._read(db,rid)
+
+    def claim(self,read_context,rid,detection,witness):
+        from periodic_incident_detector import validate_capacity_detection,verify_capacity_detection_witness
+        kind=detection["incident_type"]
+        _,resource,_=CAPACITY_HISTORY_SCOPES[kind]
+        require(re.fullmatch(r"RUN-[A-F0-9]{16}",rid))
+        core,ctx=read_context(rid);run=core["run"]
+        require(run["run_id"]==rid and run["mode"]=="DEMO" and run["status"]=="CREATED"
+                and core["production_authorized"] is False and ctx["production_authorized"] is False
+                and ctx["run_id"]==rid and ctx["root"]==resource and ctx["policy"]=="DENY")
+        refs=index_references(ctx["evidence"]);rows=ctx["verified_signals"]
+        require(len(refs)==len(rows)==2 and index_references(rows)==refs)
+        phases={}
+        for row in rows:
+            sig=row["signal"]
+            require(sig["source"]=="event:lab-capacity-live-probe" and sig["enterprise"]["asset_id"]==resource)
+            value=json.loads(sig["enterprise"]["message"])
+            require(value["p"] not in phases)
+            phases[value["p"]]=value
+        require(set(phases)=={"baseline","fault"})
+        validate_capacity_detection(detection,phases["baseline"],phases["fault"])
+        verify_capacity_detection_witness(detection,witness,read_context,rid,resource)
+        require(not set(refs)&set(index_references(witness["evidence"])))
+        record={"classification":"SYNTHETIC_LAB_CAPACITY_DISPATCH","run_id":rid,
+                "incident_id":run["incident_id"],"incident_type":kind,"target_id":detection["target_id"],
+                "resource":resource,"witness_run_id":witness["run_id"],"detection_sha256":digest(detection),
+                "witness_sha256":digest(witness),"context_sha256":digest([run["incident_id"],rid,sorted(refs.values(),key=lambda x:x["evidence_id"])]),
+                "state":"REVIEWING","review_id":None,"review_sha256":None,"decision_sha256":None,
+                "plan_sha256":None,"receipt_sha256":None,"history_sha256":None,"verification_sha256":None,"learn_sha256":None,
+                "production_authorized":False,"action_authorized":False,"operational_decision":"DENY"}
+        with closing(self.clock.connect()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("CREATE TABLE IF NOT EXISTS capacity_dispatch (run_id TEXT PRIMARY KEY, target_id TEXT UNIQUE NOT NULL, witness_run_id TEXT UNIQUE NOT NULL, payload TEXT NOT NULL, payload_hash TEXT NOT NULL)")
+            require(db.execute("SELECT COUNT(*) FROM capacity_dispatch").fetchone()[0]<10000)
+            db.execute("INSERT INTO capacity_dispatch VALUES(?,?,?,?,?)",(rid,record["target_id"],record["witness_run_id"],json.dumps(record,sort_keys=True),digest(record)))
+        return record
+
+    def reviewed(self,rid,review,ledger):
+        ident=review["review_id"]
+        saved=ledger.read(ident);decision=ledger.read_decision(ident)
+        rec=saved["record"];hand=decision["decision"]
+        require(saved==review["receipt"] and decision==review["handoff"]
+                and digest(rec)==saved["receipt_sha256"] and digest(hand)==decision["decision_sha256"]
+                and rec["review_id"]==hand["review_id"]==ident
+                and hand["receipt_sha256"]==saved["receipt_sha256"]
+                and rec["context_sha256"]==hand["context_sha256"] and rec["state"]==hand["state"]
+                and type(rec["run_ids"]) is list and len(rec["run_ids"])==len(set(rec["run_ids"]))
+                and rec["run_ids"]==hand["run_ids"]==review["run_ids"] and rid in rec["run_ids"]
+                and hand["production_authorized"] is False and hand["action_authorized"] is False
+                and hand["operational_decision"]=="DENY")
+        with closing(self.clock.connect()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            record=self._read(db,rid)
+            require(record["state"]=="REVIEWING" and record["witness_run_id"] not in rec["run_ids"])
+            record.update(state="REVIEWED",review_id=ident,review_sha256=saved["receipt_sha256"],decision_sha256=decision["decision_sha256"])
+            self._save(db,record)
+        return record
+
+    def submitting(self,proposals):
+        """One atomic journal barrier for the complete positive batch."""
+        require(type(proposals) is list and 2<=len(proposals)<=8)
+        return self._submitting(proposals)
+
+    def submitting_one(self,proposal):
+        """Commit the same durable barrier for one ready plan.
+
+        This does not grant Policy authority or submit a Worker. A failed
+        or ambiguous subsequent transport must never rearm the incarnation.
+        """
+        require(type(proposal) is dict)
+        return self._submitting([proposal])[0]
+
+    def _submitting(self,proposals):
+        ids=[a["plan"]["run_id"] for a in proposals]
+        require(len(set(ids))==len(ids))
+        with closing(self.clock.connect()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            records=[]
+            for a in proposals:
+                p=a["plan"];record=self._read(db,p["run_id"])
+                action,resource,_=CAPACITY_HISTORY_SCOPES[record["incident_type"]]
+                require(record["state"]=="REVIEWED" and p["state"]=="PROPOSED"
+                        and p["classification"]=="SYNTHETIC_LAB_CAPACITY_RESOLUTION_PROPOSAL"
+                        and a["review_id"]==p["review_id"]==record["review_id"]
+                        and p["review_receipt_sha256"]==record["review_sha256"]
+                        and p["decision_sha256"]==record["decision_sha256"]
+                        and re.fullmatch(r"[a-f0-9]{64}",record["review_sha256"])
+                        and re.fullmatch(r"[a-f0-9]{64}",record["decision_sha256"])
+                        and p["incident_id"]==record["incident_id"] and p["incident_type"]==record["incident_type"]
+                        and p["target_context_sha256"]==record["context_sha256"]
+                        and p["lab_action"]=={"action":action,"resource":resource,"target_id":record["target_id"]}
+                        and type(p["max_attempts"]) is int and p["max_attempts"]==1
+                        and a["plan_sha256"]==digest(p) and a["production_authorized"] is False
+                        and a["action_authorized"] is False and a["operational_decision"]=="DENY")
+                record.update(state="SUBMITTING",plan_sha256=a["plan_sha256"])
+                records.append(record)
+            for record in records:self._save(db,record)
+        return records
+
+    CHECKPOINT_FIELDS=("incident_type","original_run_id","comparison_run_id","receipt_id",
+        "receipt_sha256","verification","temporal","fresh_observation","plan_sha256",
+        "status","plan","worker_submissions","action_attempts")
+
+    @classmethod
+    def recovery_case(cls,case):
+        from copy import deepcopy
+        return {**{k:deepcopy(case[k]) for k in cls.CHECKPOINT_FIELDS},
+                "review":{"review_id":case["review"]["review_id"]}}
+
+    @staticmethod
+    def _bind_reference(record,content):
+        require(record["run_id"]==content["source_run_id"] and record["incident_id"]==content["incident_id"]
+                and record["incident_type"]==content["incident_type"] and record["resource"]==content["scope"]
+                and record["plan_sha256"]==content["plan_sha256"] and record["review_id"]==content["review_id"]
+                and record["review_sha256"]==content["review_receipt_sha256"]
+                and record["decision_sha256"]==content["decision_sha256"])
+
+    @staticmethod
+    def _checkpoint_read(db,rid):
+        row=db.execute("SELECT payload,payload_hash FROM capacity_recovery_checkpoint WHERE run_id=?",(rid,)).fetchone()
+        if row is None:raise KeyError("missing verified recovery checkpoint")
+        payload=json.loads(row[0])
+        require(digest(payload)==row[1] and payload["case"]["original_run_id"]==rid
+                and payload["classification"]=="SYNTHETIC_LAB_VERIFIED_RECOVERY_CHECKPOINT"
+                and payload["production_authorized"] is False
+                and payload["action_authorized"] is False and payload["operational_decision"]=="DENY")
+        return payload
+
+    def read_checkpoint(self,rid):
+        with closing(self.clock.connect()) as db:return self._checkpoint_read(db,rid)
+
+    def checkpoint_recovery(self,case,**readers):
+        """Persist the exact post-Verify recovery inputs before writing Learn."""
+        from autonomous_resolution_memory import validate_capacity_reference
+        case=self.recovery_case(case)
+        rid=case["original_run_id"]
+        before=self.read(rid)
+        require(before["state"]=="SUBMITTING" and case["review"]["review_id"]==before["review_id"])
+        content=validate_capacity_reference(case,**readers)
+        self._bind_reference(before,content)
+        payload={"classification":"SYNTHETIC_LAB_VERIFIED_RECOVERY_CHECKPOINT",
+            "case":case,"reference_content_sha256":digest(content),"prior_journal_sha256":digest(before),
+            "production_authorized":False,"action_authorized":False,"operational_decision":"DENY"}
+        raw=json.dumps(payload,sort_keys=True,allow_nan=False)
+        require(len(raw.encode())<=262144)
+        with closing(self.clock.connect()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            require(self._read(db,rid)==before)
+            db.execute("CREATE TABLE IF NOT EXISTS capacity_recovery_checkpoint (run_id TEXT PRIMARY KEY, payload TEXT NOT NULL, payload_hash TEXT NOT NULL)")
+            if db.execute("SELECT 1 FROM capacity_recovery_checkpoint WHERE run_id=?",(rid,)).fetchone():
+                require(self._checkpoint_read(db,rid)==payload)
+            else:
+                require(db.execute("SELECT COUNT(*) FROM capacity_recovery_checkpoint").fetchone()[0]<10000)
+                db.execute("INSERT INTO capacity_recovery_checkpoint VALUES(?,?,?)",(rid,raw,digest(payload)))
+        return payload
+
+    def reconcile_checkpoint(self,rid,**readers):
+        """Reopen exact checkpoint and complete Learn/journal; no action replay.
+
+        Only the existing immutable reference insertion is permitted. A crash
+        after it leaves a matching Learn row that the next invocation reuses.
+        Missing or inconsistent receipts cannot produce a recovery.
+        """
+        from autonomous_resolution_memory import validate_capacity_reference,_remember_reference
+        from copy import deepcopy
+        before=self.read(rid)
+        require(before["state"] in ("SUBMITTING","RECOVERED"))
+        checkpoint=self.read_checkpoint(rid)
+        prior={**before,"state":"SUBMITTING",**{k:None for k in
+            ("receipt_sha256","history_sha256","verification_sha256","learn_sha256")}}
+        require(checkpoint["prior_journal_sha256"]==digest(prior))
+        case=deepcopy(checkpoint["case"])
+        require(case==self.recovery_case(case) and case["review"]["review_id"]==before["review_id"])
+        content=validate_capacity_reference(case,**readers)
+        self._bind_reference(before,content)
+        require(digest(content)==checkpoint["reference_content_sha256"])
+        require(self.read_checkpoint(rid)==checkpoint and self.read(rid)==before)
+        if before["state"]=="RECOVERED":
+            # Never repair a missing Learn row for an already finalized journal.
+            from autonomous_resolution_memory import load
+            learned=load(self.clock,"LEARN-"+digest(content))
+            require({k:v for k,v in learned.items() if k not in ("case_id","learned_at")}==content)
+        else:
+            learned=_remember_reference(self.clock,content)
+        case["learn"]={"case_id":learned["case_id"],"case_sha256":digest(learned),"record":learned,
+            "reopen":"PASS","idempotent_replay":"PASS","observed_evidence":False,"production_authorized":False}
+        final=self.reconcile_recovered(case,**readers)
+        return {"journal":final,"learn":case["learn"],"checkpoint_sha256":digest(checkpoint)}
+
+    def reconcile_recovered(self,case,**readers):
+        """Finish a verified existing recovery; never submit or create Learn.
+
+        The caller supplies trusted, read-only deployment readers and the
+        original exact case. No public endpoint or arbitrary Core scan.
+        An absent or inconsistent receipt leaves SUBMITTING unchanged.
+        """
+        from autonomous_resolution_memory import verify_existing_capacity_reference
+        rid=case["original_run_id"]
+        before=self.read(rid)
+        require(before["state"] in ("SUBMITTING","RECOVERED") and before["plan_sha256"]==case["plan_sha256"])
+        saved=verify_existing_capacity_reference(self.clock,case,**readers)
+        require(saved["review_id"]==before["review_id"] and saved["review_receipt_sha256"]==before["review_sha256"]
+            and saved["decision_sha256"]==before["decision_sha256"] and saved["incident_id"]==before["incident_id"])
+        return self.recovered(case,expected=before)
+
+    def recovered(self,case,*,expected=None):
+        """Record only a recovery already verified by product Verify and Learn."""
+        rid=case["original_run_id"];v=case["verification"];h=case["temporal"];learn=case["learn"]
+        with closing(self.clock.connect()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            record=self._read(db,rid)
+            require(record["state"] in ("SUBMITTING","RECOVERED") and record["plan_sha256"]==case["plan_sha256"]
+                    and case["incident_type"]==record["incident_type"] and case["review"]["review_id"]==record["review_id"]
+                    and case["status"]==v["status"]=="RECOVERED" and v["original_run_id"]==h["workflow_id"]==rid
+                    and v["comparison_run_id"]==case["comparison_run_id"]!=rid
+                    and v["receipt_sha256"]==h["receipt_sha256"]==case["receipt_sha256"]
+                    and v["worker_action_verified"] is True and v["learn_eligible"] is True
+                    and v["worker_history_sha256"]==digest(h) and v["production_authorized"] is False
+                    and v["causality_established"] is False and h["attempt"]==1
+                    and digest(learn["record"])==learn["case_sha256"]
+                    and learn["record"]["source_run_id"]==rid
+                    and learn["record"]["plan_sha256"]==record["plan_sha256"]
+                    and learn["record"]["verification_sha256"]==digest(v)
+                    and learn["record"]["temporal_history_sha256"]==digest(h))
+            final={**record,"state":"RECOVERED","receipt_sha256":case["receipt_sha256"],"history_sha256":digest(h),
+                "verification_sha256":digest(v),"learn_sha256":learn["case_sha256"]}
+            if record["state"]=="RECOVERED":
+                require(record==final)
+                return record
+            require(expected is None or record==expected)
+            self._save(db,final)
+            record=final
+        return record
+
+
+def capacity_progress(clock,result,record):
+    """Project a stored source journal, not a live health probe or a retry grant."""
+    from autonomous_resolution_memory import catalog_for_run
+    rid=result["run_id"];state=record["state"]
+    require(record["classification"]=="SYNTHETIC_LAB_CAPACITY_DISPATCH"
+            and record["incident_type"] in CAPACITY_HISTORY_SCOPES
+            and record["resource"]==CAPACITY_HISTORY_SCOPES[record["incident_type"]][1]
+            and re.fullmatch(r"[a-f0-9]{32}",record["target_id"])
+            and re.fullmatch(r"RUN-[A-F0-9]{16}",record["witness_run_id"])
+            and record["witness_run_id"]!=rid
+            and all(re.fullmatch(r"[a-f0-9]{64}",record[k]) for k in
+                ("context_sha256","detection_sha256","witness_sha256")))
+    review_keys=("review_sha256","decision_sha256")
+    final_keys=("receipt_sha256","history_sha256","verification_sha256","learn_sha256")
+    if state=="REVIEWING":
+        require(record["review_id"] is None and all(record[k] is None for k in review_keys))
+    else:
+        require(re.fullmatch(r"AI-[a-f0-9]{32}",record["review_id"])
+                and all(re.fullmatch(r"[a-f0-9]{64}",record[k]) for k in review_keys))
+    if state in ("REVIEWING","REVIEWED"):require(record["plan_sha256"] is None)
+    else:require(re.fullmatch(r"[a-f0-9]{64}",record["plan_sha256"]))
+    if state=="RECOVERED":require(all(re.fullmatch(r"[a-f0-9]{64}",record[k]) for k in final_keys))
+    else:require(all(record[k] is None for k in final_keys))
+    entries=catalog_for_run(clock,rid)["cases"]
+    require(len(entries)<=1)
+    if entries:
+        entry=entries[0];case=entry["case"]
+        require(state in ("SUBMITTING","RECOVERED") and case["source_run_id"]==rid
+                and case["incident_type"]==record["incident_type"] and case["scope"]==record["resource"]
+                and case["review_id"]==record["review_id"] and case["plan_sha256"]==record["plan_sha256"]
+                and case["review_receipt_sha256"]==record["review_sha256"]
+                and case["decision_sha256"]==record["decision_sha256"])
+    if state=="RECOVERED":
+        require(len(entries)==1 and entry["case_sha256"]==record["learn_sha256"]
+                and case["action_receipt_sha256"]==record["receipt_sha256"]
+                and case["verification_sha256"]==record["verification_sha256"]
+                and case["temporal_history_sha256"]==record["history_sha256"])
+        result["learn"]=entry
+    # A crash between Learn and journal finalization is still SUBMITTING.
+    # Do not silently promote it or resubmit, even if a Learn record exists.
+    result.update(state=state,journal=record,journal_sha256=digest(record),
+        journal_kind="CAPACITY",selected_role="source",live_execution_verified=False,
+        reconciliation_required=state=="SUBMITTING",retry_authorized=False)
     return result

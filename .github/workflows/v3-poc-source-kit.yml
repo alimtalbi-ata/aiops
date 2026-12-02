@@ -4,14 +4,22 @@ on:
     branches:
       - v3-spike/po-capacity-kit-20261201
       - v3-spike/po-next-convergence-20261201
+      - v3-spike/po-learn-recurrence-20261201
+      - v3-spike/po-worker-verify-20261201
+      - v3-spike/po-oci-capacity-transport-20261201
+      - v3-spike/po-enterprise-coverage-20261201
+      - v3-spike/po-dns-live-integration-20261201
+      - v3-spike/po-multiowner-20261201
   pull_request:
     paths:
       - 'v3-spike/kit/**'
       - 'v3-spike/vertical/**'
+      - 'v3-spike/qa/**'
       - '.github/workflows/v3-poc-source-kit.yml'
       - '.github/scripts/**'
 jobs:
   config:
+    if: github.ref != 'refs/heads/v3-spike/po-dns-live-integration-20261201' && github.ref != 'refs/heads/v3-spike/po-multiowner-20261201'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -94,6 +102,7 @@ jobs:
           V3_DB_PASSWORD: synthetic-ci-only
           V3_LAB_TOKEN: synthetic-ci-only-not-real-credential-0000
   real-services:
+    if: github.ref != 'refs/heads/v3-spike/po-dns-live-integration-20261201' && github.ref != 'refs/heads/v3-spike/po-multiowner-20261201'
     runs-on: ubuntu-24.04
     env:
       V3_ROOT: /tmp/aiops-v3-ci
@@ -404,6 +413,7 @@ jobs:
       - if: always()
         run: docker compose -f v3-spike/kit/compose.poc-source.yml down
   rootless:
+    if: github.ref != 'refs/heads/v3-spike/po-dns-live-integration-20261201' && github.ref != 'refs/heads/v3-spike/po-multiowner-20261201'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -1155,6 +1165,7 @@ jobs:
             docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml --profile orchestration down
           fi
   capacity-preparation:
+    if: github.ref != 'refs/heads/v3-spike/po-dns-live-integration-20261201' && github.ref != 'refs/heads/v3-spike/po-multiowner-20261201'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -1239,18 +1250,24 @@ jobs:
           proof=Path(os.environ["V3_ROOT"])/"capacity-client-proof"
           files=[temp/"capacity-preparation-proof.json",temp/"capacity-start-proof.json",
                  *sorted(proof.glob("*.json")),*sorted((proof/"browser").glob("*.png"))]
-          assert len(files)==20 and len({p.name for p in files})==20
+          assert len(files)==23 and len({p.name for p in files})==23
           with zipfile.ZipFile(temp/"capacity-client-audit-input.zip","x",compression=zipfile.ZIP_DEFLATED) as z:
               for path in files:
                   assert path.is_file() and not path.is_symlink()
                   z.write(path,path.name)
           PY
-          python3 v3-spike/qa/audit_client_autonomy.py "$RUNNER_TEMP/capacity-client-audit-input.zip" "$GITHUB_SHA" --self-test > "$RUNNER_TEMP/capacity-client-audit.json"
+          python3 v3-spike/qa/audit_client_autonomy.py "$RUNNER_TEMP/capacity-client-audit-input.zip" "$GITHUB_SHA" --self-test --require-worker-history --require-detection --require-navigation > "$RUNNER_TEMP/capacity-client-audit.json"
           python3 - "$RUNNER_TEMP/capacity-client-audit.json" <<'PY'
           import json,sys
           r=json.load(open(sys.argv[1]))
           assert r["integrity_pass"] is True and r["post_action_restart_receipt_present"] is True
-          assert r["desktop_png"]==15 and r["mutations_rejected"]==10
+          assert r["desktop_png"]==18 and r["mutations_rejected"]==12
+          worker=r["worker_history"]
+          assert worker["strict_pass"] is True and worker["worker_history_bound"]==3
+          detection=worker["periodic_detection"]
+          assert detection["strict_pass"] is True and detection["verified_episodes"]==9
+          assert detection["legacy_episodes"]==0 and detection["independent_first_windows"] is False
+          assert r["navigation"]=={"strict_pass":True,"transitions":7}
           assert r["runtime_independently_executed"] is False and r["l4_ready"] is False
           PY
       - name: Preserve redacted preparation receipt
@@ -1440,23 +1457,27 @@ jobs:
           fi
   e28-real-model:
     name: E28 actual Core Evidence LLM GAMMA experiment
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'v3-spike/full-ai-gamma-qualification-d-20261126' || github.event.pull_request.head.ref == 'v3-spike/prep-837-e28-convergence-20261128' || github.event.pull_request.head.ref == 'v3-spike/qa-l4-business-e28-20261128' || github.event.pull_request.head.ref == 'v3-spike/qa-l4-gamma-measured-browser-20261128' || github.event.pull_request.head.ref == 'v3-spike/prep-l4-verified-synthetic-changes-20261128' || github.event.pull_request.head.ref == 'v3-spike/gamma-catalog-overview-convergence-20261129' || github.event.pull_request.head.ref == 'v3-spike/prep-gamma-catalog-fix-20261129' || github.event.pull_request.head.ref == 'v3-spike/prep-e17-gamma-submission-20261129' || github.event.pull_request.head.ref == 'v3-spike/prep-e17-chromium-journey-20261129' || github.event.pull_request.head.ref == 'v3-spike/po-twin-index-20261130')
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/v3-spike/po-dns-live-integration-20261201' || github.ref == 'refs/heads/v3-spike/po-multiowner-20261201')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'v3-spike/full-ai-gamma-qualification-d-20261126' || github.event.pull_request.head.ref == 'v3-spike/prep-837-e28-convergence-20261128' || github.event.pull_request.head.ref == 'v3-spike/qa-l4-business-e28-20261128' || github.event.pull_request.head.ref == 'v3-spike/qa-l4-gamma-measured-browser-20261128' || github.event.pull_request.head.ref == 'v3-spike/prep-l4-verified-synthetic-changes-20261128' || github.event.pull_request.head.ref == 'v3-spike/gamma-catalog-overview-convergence-20261129' || github.event.pull_request.head.ref == 'v3-spike/prep-gamma-catalog-fix-20261129' || github.event.pull_request.head.ref == 'v3-spike/prep-e17-gamma-submission-20261129' || github.event.pull_request.head.ref == 'v3-spike/prep-e17-chromium-journey-20261129' || github.event.pull_request.head.ref == 'v3-spike/po-twin-index-20261130'))
     permissions:
       contents: read
     concurrency:
-      group: v3-e28-${{ github.event.pull_request.number }}
+      group: v3-e28-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: true
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       V3_ROOT: /tmp/aiops-v3-e28-ci
-      E28_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+      E28_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Verify live DNS adapter contracts before runtime
+        run: |
+          set -euo pipefail
+          PYTHONPATH=app:v3-spike/vertical:v3-spike/qa python3 -m unittest discover -s v3-spike/qa -p 'test_dns_incident_readback.py' -v
       - name: Record exact source and prepare receipt directory
         run: |
           set -euo pipefail
@@ -1677,7 +1698,20 @@ jobs:
           compose=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml --profile orchestration -f v3-spike/kit/compose.e17-product-ci.yml)
           "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed-expanded.sql
           timeout --kill-after=10s 300s "${compose[@]}" run --rm --no-deps --use-aliases -T e17-target dns-model-review > "$RUNNER_TEMP/e28/dns-model-review.json"
-          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["result"]=="PASS" and d["review"]["state"]=="CANDIDATE_ONLY" and len(d["review"]["invocations"])==2 and d["worker_executions"]==0 and d["production_authorized"] is False' "$RUNNER_TEMP/e28/dns-model-review.json"
+          python3 - "$RUNNER_TEMP/e28/dns-model-review.json" <<'PY'
+          import json,sys
+          d=json.load(open(sys.argv[1]))
+          assert d["result"]=="PASS" and d["review"]["state"]=="CANDIDATE_ONLY" and len(d["review"]["invocations"])==2
+          assert d["worker_executions"]==0 and d["controller_restorations"]==0 and d["production_authorized"] is False
+          b=d["adapter_bridge"]; h=b["handoff"]; o=b["observation"]
+          assert h["run_id"]==o["run_id"]==d["review"]["run_id"]==d["diagnostic"]["run_id"]
+          assert h["incident_id"]==o["incident_id"]==d["review"]["incident_id"]
+          assert h["observation_sha256"]==o["observation_sha256"] and h["advice_sha256"]==b["advice_sha256"]
+          assert h["incident_type"]=="DNS_SERVFAIL" and h["state"]=="CANDIDATE_ONLY"
+          assert h["resolution_candidate"]=="RESET_LAB_DNS_FIXTURE" and h["worker_submission"] is None
+          assert h["action_authorized"] is False and h["production_authorized"] is False and h["operational_decision"]=="DENY"
+          assert b["review_persistence_attested"] is False
+          PY
       - name: Preserve experiment evidence including failures
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

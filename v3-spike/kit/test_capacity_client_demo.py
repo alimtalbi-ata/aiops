@@ -8,6 +8,19 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'qa'))
 from capacity_client_runner import binding
 
 class DemoTests(unittest.TestCase):
+    def test_oci_binding_is_explicit_and_bom_bound(self):
+        marker={'classification':'OCI_CLIENT_DEMO_ATTEMPTED','source_sha':'a'*40,
+                'project':'v3-capacity-oci-idle-ci','worker_image_id':'sha256:'+'c'*64,
+                'runner_image_id':'sha256:'+'d'*64,'bom_sha256':'sha256:'+'e'*64}
+        env={'V3_ROOT':'/lab-state','V3_CLIENT_SOURCE_SHA':'a'*40,'V3_LAB_TOKEN':'b'*64,
+             'AIOPS_INTERNAL_TOKEN':'b'*64,'AIOPS_LAB_AUTONOMY_PROFILE':'CAPACITY_DISPOSABLE_LAB_V1',
+             'V3_CLIENT_BOM_SHA256':marker['bom_sha256']}
+        self.assertEqual(binding(env,marker,'a'*40,'publish'),Path('/lab-state'))
+        for changed in ({'V3_CLIENT_BOM_SHA256':'sha256:'+'f'*64},{'GITHUB_ACTIONS':'true'}):
+            with self.assertRaises(ValueError):binding({**env,**changed},marker,'a'*40,'publish')
+        for change in ({'project':'aiops-v3-poc-'+'a'*12},{'source_sha':'f'*40}):
+            with self.assertRaises(ValueError):binding(env,{**marker,**change},'a'*40,'readback')
+
     def test_client_binding_rejects_ci_flags_wrong_source_and_root(self):
         env={'V3_ROOT':'/lab-state','V3_CLIENT_SOURCE_SHA':'a'*40,'V3_LAB_TOKEN':'b'*64,
              'AIOPS_INTERNAL_TOKEN':'b'*64,'AIOPS_LAB_AUTONOMY_PROFILE':'CAPACITY_DISPOSABLE_LAB_V1'}
@@ -18,6 +31,48 @@ class DemoTests(unittest.TestCase):
                       {'GITHUB_SHA':'a'*40},{'V3_ROOT':'/tmp/other'},{'V3_CLIENT_SOURCE_SHA':'b'*40}):
             with self.assertRaises(ValueError):binding({**env,**extra},marker,'a'*40,'publish')
         with self.assertRaises(ValueError):binding(env,marker,'a'*40,'arbitrary')
+    def test_concurrent_source_and_oci_publish_readback_has_no_dispatch(self):
+        from capacity_client_runner import campaign_options
+        fn=Mock()
+        env={"scope":"fixture"}
+        options=campaign_options("publish",False,fn,env)
+        options["batch_action"]([],Path("/fixture"))
+        fn.assert_called_once_with([],Path("/fixture"),env=env)
+        self.assertEqual(campaign_options("readback",False,fn,env),{})
+        campaign_options("publish",True,fn,env)["batch_action"]([],Path("/fixture"))
+        self.assertEqual(fn.call_count,2)
+        self.assertEqual(campaign_options("readback",True,fn,env),{})
+
+    def test_client_overlap_receipt(self):
+        from copy import deepcopy
+        from hashlib import sha256
+        from capacity_client_demo import verify_concurrent_report
+        # The host helper imports the existing vertical canonical digest.
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"vertical"))
+        from enterprise_context import digest
+        names=("workflow_started","activity_scheduled","activity_started","activity_completed","workflow_completed")
+        cases=[];rows=[]
+        for i in range(3):
+            rid="RUN-"+str(i+1)*16
+            case={"original_run_id":rid,"receipt_sha256":str(i+1)*64,"temporal":{"workflow_id":rid}}
+            cases.append(case)
+            rows.append({"run_id":rid,"receipt_sha256":case["receipt_sha256"],"history_sha256":digest(case["temporal"]),
+                "event_time_ns":dict(zip(names,[str(1700000000000000000+x+i) for x in (0,10,20,60,90)]))})
+        overlap={"classification":"TEMPORAL_SERVER_HISTORY_INTERVALS","runs":rows,"production_authorized":False,"worker_identity_attested":False,
+                 "workflow":{"all_overlap_ns":88,"overlapping_pairs":3,"possible_pairs":3},
+                 "activity":{"all_overlap_ns":38,"overlapping_pairs":3,"possible_pairs":3}}
+        report={"dispatch_mode":"SHARED_OWNER_CONCURRENT_REAL_AI_PLANS","simultaneously_faulted_targets":3,
+                "model_reviews_concurrent":False,"temporal_history_overlap_attested":True,"cases":cases,"temporal_overlap":overlap}
+        self.assertEqual(verify_concurrent_report(report,{"temporal_overlap":overlap})["workflow_overlap_ns"],88)
+        for mutate in (lambda r:r["temporal_overlap"]["workflow"].update(all_overlap_ns=99),
+                       lambda r:r["temporal_overlap"]["runs"][0].update(history_sha256="f"*64),
+                       lambda r:r.update(temporal_history_overlap_attested=False),
+                       lambda r:r["temporal_overlap"]["runs"][1].update(run_id=rows[0]["run_id"])):
+            bad=deepcopy(report);mutate(bad)
+            with self.assertRaises(ValueError):verify_concurrent_report(bad)
+        bad=deepcopy(overlap);bad["activity"]["all_overlap_ns"]=0
+        with self.assertRaises(ValueError):verify_concurrent_report(report,{"temporal_overlap":bad})
+
     def test_client_source_archive_from_kit_workdir(self):
         import tarfile
         from capacity_client_demo import archive_client_source

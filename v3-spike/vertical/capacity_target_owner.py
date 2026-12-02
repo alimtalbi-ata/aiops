@@ -1,6 +1,6 @@
 """Dedicated internal capacity target adapter, not a public provisioning API.
 
-The deployment owns one fixture, a verified proposal loader, and canonical Core
+The deployment owns a bounded inventory of fixtures, verified proposal loaders, and canonical Core
 reader. HTTP callers may only request that existing proposal or submit the exact
 scheduled admission. No caller-supplied command, path, host or fixture creation.
 """
@@ -118,6 +118,39 @@ class CapacityOwner:
         require(json.loads(path.read_text())==result)
         return result
 
+class CapacityOwnerSet:
+    """Static deployment-owned routes, never caller-provisioned targets."""
+    def __init__(self, owners):
+        require(type(owners) in (tuple,list) and 1<=len(owners)<=8
+                and all(isinstance(o,CapacityOwner) for o in owners))
+        owners=tuple(owners)
+        for key in ("review_id","run_id"):
+            require(len({getattr(o,key) for o in owners})==len(owners))
+        require(len({o.target.target_id for o in owners})==len(owners)
+                and all(o.target.state=="FAULT" for o in owners))
+        first=owners[0]
+        require(all((o.context_token,o.activity_token,o.consumer_token,o.root)==
+                    (first.context_token,first.activity_token,first.consumer_token,first.root) for o in owners))
+        self.context_token=first.context_token
+        self.activity_token=first.activity_token
+        self._by_review={o.review_id:o for o in owners}
+        self._by_run={o.run_id:o for o in owners}
+
+    def input(self,args):
+        require(type(args) is dict and set(args)=={"review_id"}
+                and match(args["review_id"],r"AI-[a-f0-9]{32}"))
+        owner=self._by_review.get(args["review_id"])
+        require(owner is not None)
+        return owner.input(args["review_id"])
+
+    def restore(self,args):
+        require(type(args) is dict and match(args.get("workflow_id"),r"RUN-[A-F0-9]{16}")
+                and match(args.get("review_id"),r"AI-[a-f0-9]{32}"))
+        owner=self._by_run.get(args["workflow_id"])
+        require(owner is not None and owner is self._by_review.get(args["review_id"]))
+        return owner.restore(args)
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args):pass
     def reply(self,status,data):
@@ -145,8 +178,7 @@ class Handler(BaseHTTPRequestHandler):
                 return data
             args=json.loads(self.rfile.read(length),object_pairs_hook=pairs)
             if self.path==INPUT:
-                require(type(args) is dict and set(args)=={"review_id"})
-                result=owner.input(args["review_id"])
+                result=owner.input(args)
             else:result=owner.restore(args)
             self.reply(200,result)
         except Exception:self.reply(409,deny)
@@ -154,8 +186,10 @@ class Handler(BaseHTTPRequestHandler):
 @contextmanager
 def serve_capacity(owner,address=("0.0.0.0",817)):
     """Internal service; only deployment code calls this context manager."""
+    routes=CapacityOwnerSet((owner,)) if isinstance(owner,CapacityOwner) else owner
+    require(isinstance(routes,CapacityOwnerSet))
     with ThreadingHTTPServer(address,Handler) as server:
-        server.owner=owner
+        server.owner=routes
         thread=threading.Thread(target=server.serve_forever)
         thread.start()
         try:yield server

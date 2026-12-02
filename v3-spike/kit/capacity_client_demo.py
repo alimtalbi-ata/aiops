@@ -45,6 +45,15 @@ def prior_reviews(root):
     return {ident:{'receipt_sha256':ledger.read(ident)['receipt_sha256'],
                    'decision_sha256':ledger.read_decision(ident)['decision_sha256']} for ident in ids}
 
+def verify_concurrent_report(report,reread=None):
+    # Shared offline auditor is also part of the signed OCI support payload.
+    sys_path=str(REPO/"v3-spike"/"qa")
+    import sys
+    if sys_path not in sys.path:sys.path.insert(0,sys_path)
+    from audit_worker_history import verify_concurrent_report as verify
+    return verify(report,reread)
+
+
 def run_demo(ctl):
     phase=['PRECHECK']
     try:
@@ -210,6 +219,7 @@ def _run_demo(ctl,phase):
             raise ValueError('owned network cleanup failed')
     phase[0]='VERIFY'
     ctl._capacity_network(ctl._capacity_inventory('running'))
+    verify_concurrent_report(report)
     require(report['source_sha']==sha and report['result']=='PASS_CONDITIONAL_CAMPAIGN'
             and report['production_authorized'] is False
             and report['recovered']==report['learned']==3 and report['negative_escalated']==3
@@ -241,6 +251,7 @@ def _run_demo(ctl,phase):
     require(reread['result']=='PASS' and reread['recovered']==reread['learned']==3
             and reread['prior_reviews_preserved']==len(prior) and reread['inference_performed'] is False
             and reread['workflow_submissions']==0,'readback mismatch')
+    concurrency=verify_concurrent_report(report,reread)
     phase[0]='FINAL'
     after=ctl._capacity_inventory('running');ctl._capacity_network(after)
     require(ctl._capacity_binding(after)==before,'installed runtime identity changed')
@@ -250,6 +261,7 @@ def _run_demo(ctl,phase):
         'prior_reviews_preserved':len(prior),'recovered':3,'learned':3,'negative_escalated':3,
         'readback_without_inference_or_submission':True,'post_action_stack_restart':reopened,
         'owner_removed':True,'source_bound_runner':True,'ci_execution_flags_used':False,
+        'concurrency':concurrency,
         'production_authorized':False,'oci_distribution_qualified':False}
     ctl._capacity_write_once('capacity-client-autonomy.verified.json',result)
     return result

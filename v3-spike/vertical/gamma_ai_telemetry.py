@@ -3,6 +3,7 @@ from contextlib import closing
 import json,re,sqlite3
 from enterprise_context import digest
 from ai_invocation_ledger import validate_record
+from learned_decision_projection import validate_learned_projection
 
 def snapshot(clock,run_ids):
     if (not isinstance(run_ids,list) or not 1<=len(run_ids)<=5 or any(not isinstance(x,str) or not re.fullmatch(r"RUN-[A-F0-9]{16}",x) for x in run_ids)
@@ -104,6 +105,7 @@ def decision_snapshot(clock,review_id,run_ids):
             or decision.get("state")!=record["state"] or decision.get("action_authorized") is not False
             or decision.get("production_authorized") is not False or decision.get("operational_decision")!="DENY"):
         raise ValueError("unverified decision or scope")
+    validate_learned_projection(decision)
     return {"classification":"SYNTHETIC_GAMMA_AI_DECISION_READBACK","review_id":review_id,
             "run_ids":ids,"decision":decision,"decision_sha256":row[3],
             "receipt_sha256":row[1],"inference_performed":False,"tenant_acl_qualified":False,
