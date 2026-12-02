@@ -41,6 +41,56 @@ class VerifyReceiptComparisonTests(unittest.TestCase):
 
 
 class GammaHttpTests(unittest.TestCase):
+    def test_modeled_twin_observation_review_desktop(self):
+        import os,tempfile
+        from pathlib import Path
+        from enterprise_clock import EnterpriseClock
+        from enterprise_parametric import EXPANDED_PROFILE
+        from test_enterprise_datacenter_scenarios import graph
+        from test_dual_model_advisory import provider
+        from poc_real_modeled_twin import publish_fixture
+        from playwright.sync_api import sync_playwright,expect
+        g=graph()
+        raw={"nodes":list(g.nodes.values()),"edges":[{"source_id":a,"target_id":b,"relation_type":r} for a,b,r in g.edges]}
+        with tempfile.TemporaryDirectory() as root:
+            clock=EnterpriseClock(root)
+            clock.configure_parametric({"seed":42,"horizon":32,"frequency_pct":100,"min_duration":1,"max_duration":5,"max_users":5,"catalog_profile":EXPANDED_PROFILE},g)
+            for tick in range(1,17):clock.advance(tick,publish_fixture)
+            tick=next(i for i in range(1,17) if clock.parametric_correlation(g,through_tick=i)["detection_review"]["counts"]["UNCORROBORATED_ALERT"])
+            with provider("fixture-a","ANALYST") as (a,ar),provider("fixture-c","CRITIC") as (c,cr):
+                with server(core_config=(18001,"unused","unused"),context_config=(18101,18102,"NODE-CI-ROOT","unused"),enterprise_clock=clock,ai_providers={"analyst":a,"critic":c}) as http,patch("http_demo.get",return_value=raw):
+                    thread=threading.Thread(target=http.serve_forever,daemon=True);thread.start()
+                    try:
+                        with sync_playwright() as pw:
+                            browser=pw.chromium.launch(headless=True)
+                            try:
+                                page=browser.new_page(viewport={"width":1440,"height":1000})
+                                page.goto("http://127.0.0.1:%d/"%http.server_port)
+                                expect(page.locator("#modeled-review")).to_be_disabled()
+                                page.locator("#modeled-tick").fill(str(tick))
+                                page.locator("#modeled-read").click()
+                                expect(page.locator("#modeled-state")).to_contain_text("observations loaded")
+                                expect(page.locator("#modeled-review")).to_be_enabled()
+                                expect(page.locator("#modeled-rows")).to_contain_text("UNCORROBORATED_ALERT")
+                                page.locator("#modeled-review").click()
+                                expect(page.locator("#modeled-state")).to_contain_text("MODELED_ALERT_REVIEWED / persisted receipt verified")
+                                expect(page.locator("#modeled-ai")).to_contain_text("fixture-a")
+                                expect(page.locator("#modeled-ai")).to_contain_text("fixture-c")
+                                page.locator("#modeled-replay").click()
+                                expect(page.locator("#modeled-state")).to_contain_text("persisted receipt verified")
+                                self.assertEqual((len(ar),len(cr)),(1,1))
+                                target=os.environ.get("GAMMA_MODELED_SCREENSHOTS")
+                                if target:
+                                    Path(target).mkdir(parents=True,exist_ok=True)
+                                    page.locator("#modeled-ops").screenshot(path=str(Path(target)/"modeled-review-desktop.png"))
+                                page.locator("#modeled-lookback").fill("3")
+                                expect(page.locator("#modeled-ai")).to_be_empty()
+                                expect(page.locator("#modeled-review")).to_be_disabled()
+                                expect(page.locator("#modeled-replay")).to_be_disabled()
+                                expect(page.locator("#modeled-state")).to_contain_text("window changed")
+                            finally:browser.close()
+                    finally:http.shutdown();thread.join(5)
+
     def test_walkthrough_keyboard_focus(self):
         from playwright.sync_api import sync_playwright, expect
         targets = ["dynamic-ingestion", "enterprise-workbench",
