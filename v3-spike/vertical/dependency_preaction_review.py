@@ -6,6 +6,12 @@ from dual_model_advisory import config, call, _validate, AdvisoryRejection
 from ai_invocation_ledger import validate_receipt
 
 def review(owner, receipt, analyst_provider, critic_provider, *, timeout_seconds=50):
+    """Preserve the existing advisory API and receipt shape."""
+    return review_with_observations(owner, receipt, analyst_provider, critic_provider,
+                                    timeout_seconds=timeout_seconds)["review"]
+
+def review_with_observations(owner, receipt, analyst_provider, critic_provider, *, timeout_seconds=50):
+    """Retain the exact O003 probe shown to the models, not a later substitute."""
     require(type(owner) is PreactionOwner and type(timeout_seconds) is int and 1<=timeout_seconds<=60,
             "deployment owner and bounded timeout required")
     a,c=config(analyst_provider),config(critic_provider)
@@ -49,4 +55,4 @@ def review(owner, receipt, analyst_provider, critic_provider, *, timeout_seconds
     if critic is not None:
         out["state"]={"AGREE_CANDIDATE":"OBSERVATION_SUPPORTED","CHALLENGE_CANDIDATE":"DISPUTED"}.get(critic["verdict"],"UNKNOWN")
     owner.read_for_review(receipt)
-    return {**out,"review_sha256":digest(out)}
+    return {"review":{**out,"review_sha256":digest(out)}, "fresh_probe":deepcopy(initial["fresh_probe"])}
