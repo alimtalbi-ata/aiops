@@ -1,0 +1,135 @@
+name: V3 E32 live dependency model qualification
+on:
+  push:
+    branches: [v3-spike/po-dependency-preaction-20261202]
+    paths:
+      - 'v3-spike/vertical/dependency_preaction*.py'
+      - 'v3-spike/vertical/dual_model_advisory.py'
+      - 'v3-spike/qa/dependency_preaction_real_ai.py'
+      - '.github/workflows/v3-e32-live-dependency-ai.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: v3-e32-live-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
+      V3_ROOT: /tmp/aiops-v3-ci
+      PYTHONPATH: v3-spike/vertical:v3-spike/qa
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify exact event and checkout parents
+        run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.14'
+      - name: Start isolated rootless daemon
+        run: |
+          set -euo pipefail
+          sudo install -m 0755 -d /etc/apt/keyrings
+          sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker-rootless-ci.list
+          sudo apt-get update
+          sudo apt-get install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Prepare isolated model evidence directory
+        run: install -m 0700 -d "$RUNNER_TEMP/capacity-models"
+      - name: Pull exact CPU runtime and start two local model services
+        run: |
+          set -euo pipefail
+          docker info --format '{{json .SecurityOptions}}' | tee "$RUNNER_TEMP/capacity-models/docker-security.json" | grep -q name=rootless
+          timeout 420s docker pull --platform linux/amd64 "$OLLAMA_IMAGE"
+          docker image inspect --format '{{json .RepoDigests}}' "$OLLAMA_IMAGE" > "$RUNNER_TEMP/capacity-models/runtime-digests.json"
+          python3 -c 'import json,os,sys; assert os.environ["OLLAMA_IMAGE"] in json.load(open(sys.argv[1]))' "$RUNNER_TEMP/capacity-models/runtime-digests.json"
+          # Dedicated CI loopback ports outside Linux's ephemeral allocation range.
+          # RootlessKit can otherwise select a stale ephemeral binding after restart.
+          python - <<'PY'
+          import os,socket
+          low,high=map(int,open("/proc/sys/net/ipv4/ip_local_port_range").read().split())
+          product=set()
+          sockets=[]
+          try:
+              for port in (18134,18135):
+                  if low<=port<=high or port in product:
+                      raise ValueError("model port overlaps ephemeral or product allocation")
+                  sock=socket.socket()
+                  sockets.append(sock)
+                  sock.bind(("127.0.0.1",port))
+          finally:
+              for sock in sockets:sock.close()
+          PY
+          for role in a c; do
+            if [[ "$role" == a ]]; then port=18134; else port=18135; fi
+            docker run -d --name "v3-capacity-ai-$role" --pull never --cap-drop ALL --security-opt no-new-privileges -e OLLAMA_NUM_PARALLEL=1 -e OLLAMA_MAX_LOADED_MODELS=1 -e OLLAMA_CONTEXT_LENGTH=4096 -p "127.0.0.1:$port:11434" "$OLLAMA_IMAGE"
+            test "$(docker port "v3-capacity-ai-$role" 11434/tcp)" = "127.0.0.1:$port"
+            ready=0
+            for i in $(seq 1 60); do
+              if docker exec "v3-capacity-ai-$role" ollama list >/dev/null 2>&1; then ready=1; break; fi
+              sleep 1
+            done
+            test "$ready" = 1
+          done
+          # Retry only bounded transient upstream failures, not model identity,
+          # configuration or authentication errors. Attestation remains mandatory.
+          pull_model() {
+            local container="$1" model="$2" attempt rc log
+            log=$(mktemp "$RUNNER_TEMP/model-pull.XXXXXX")
+            for attempt in 1 2 3; do
+              if timeout 420s docker exec "$container" ollama pull "$model" >"$log" 2>&1; then
+                rm -f "$log"
+                return 0
+              else
+                rc=$?
+              fi
+              if [[ "$attempt" == 3 ]] || ! grep -Eqi '(^|[^0-9])(502|503|504)([^0-9]|$)|connection timeout|connection reset|unexpected EOF' "$log"; then
+                tail -c 2000 "$log" >&2
+                rm -f "$log"
+                return "$rc"
+              fi
+              echo "Transient model registry error for $container; retry $attempt/2"
+              sleep "$((attempt * 15))"
+            done
+          }
+          pull_model v3-capacity-ai-a qwen2.5:0.5b-instruct
+          pull_model v3-capacity-ai-c qwen2.5:7b-instruct
+      - name: Measure live dependency review with pinned models
+        run: |
+          set -euo pipefail
+          timeout --kill-after=10s 240s python v3-spike/qa/dependency_preaction_real_ai.py > "$RUNNER_TEMP/e32-live.json"
+      - name: Require complete validated review of both families
+        run: |
+          python -c 'import json,sys; r=json.load(open(sys.argv[1])); sys.exit(0 if r["result"]=="PASS_OBSERVATION_ONLY" else 1)' "$RUNNER_TEMP/e32-live.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: v3-e32-live-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/e32-live.json
+            ${{ runner.temp }}/capacity-models/runtime-digests.json
+            ${{ runner.temp }}/capacity-models/docker-security.json
+          if-no-files-found: error
+      - name: Stop only isolated rootless model containers
+        if: always()
+        run: |
+          if [[ -n "${DOCKER_HOST:-}" ]] && docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless && [[ "$(docker info --format '{{.DockerRootDir}}')" == "$V3_ROOT/docker-data" ]]; then
+            docker rm -f v3-capacity-ai-a v3-capacity-ai-c || true
+          fi
