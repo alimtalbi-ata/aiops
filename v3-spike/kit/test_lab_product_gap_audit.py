@@ -21,7 +21,7 @@ def fixture():
         "public_key_sha256":"sha256:"+"a"*64,"statement_sha256":"sha256:"+"b"*64,
         "statement":{"classification":"V3_E17_LAB_DISTRIBUTION","production_authorized":False,"source_sha":SHA,
             "bom_sha256":common["bom_sha256"],"platform":"linux/amd64","schema_version":3,
-            "sbom_index_sha256":digest(raw(sbom)),"archive_sha256":"sha256:"+"c"*64}}
+            "sbom_index_sha256":digest((json.dumps(sbom,sort_keys=True,indent=2)+"\n").encode()),"archive_sha256":"sha256:"+"c"*64}}
     content={**common,"classification":"V3_E17_CONTENT_EXPORT","images":11,"blobs":75,"bytes":42}
     return {BOM:bom,"sbom-scan.json":sbom,"sbom-verify.json":copy.deepcopy(sbom),"distribution-signature-verify.json":sig,"e17-content-verify.json":content}
 

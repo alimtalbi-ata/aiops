@@ -44,12 +44,14 @@ def audit(path,source_sha):
     require(scan==verified and set(scan["images"])==SERVICES and scan["vulnerability_scan"]=="NOT_RUN","unexpected SBOM scope")
     require(content["images"]==len(SERVICES) and type(content["blobs"]) is int and content["blobs"]>0
         and type(content["bytes"]) is int and content["bytes"]>0,"invalid content receipt")
+    # CLI stdout is compact JSON; sbom_contract.py writes the signed index
+    # using sorted keys, indent=2 and a final newline. Reconstruct that form.
     st=signature["statement"]
     require(signature["classification"]==st["classification"]=="V3_E17_LAB_DISTRIBUTION"
         and signature["result"]=="PASS" and signature["production_authorized"] is False
         and st["production_authorized"] is False and st["source_sha"]==source_sha and st["bom_sha256"]==bom_hash
         and st["platform"]=="linux/amd64" and st["schema_version"]==3
-        and st["sbom_index_sha256"]==digest(raw["sbom-scan.json"])
+        and st["sbom_index_sha256"]==digest((json.dumps(scan,sort_keys=True,indent=2)+"\n").encode())
         and all(isinstance(x,str) and DIGEST.fullmatch(x) for x in (signature["public_key_sha256"],signature["statement_sha256"],st["archive_sha256"])),"unbound signature receipt")
     rows={}
     for name in sorted(SERVICES):
