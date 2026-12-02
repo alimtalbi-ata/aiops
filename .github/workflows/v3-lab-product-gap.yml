@@ -10,6 +10,14 @@ on:
       - 'v3-spike/kit/lab_signature_audit.py'
       - 'v3-spike/kit/test_lab_signature_audit.py'
       - '.github/workflows/v3-lab-product-gap.yml'
+  pull_request:
+    branches: [v3-spike/central-integration]
+    paths:
+      - 'v3-spike/kit/lab_*audit.py'
+      - 'v3-spike/kit/lab_release_handoff.py'
+      - 'v3-spike/kit/test_lab_*.py'
+      - 'v3-spike/kit/product_preflight.py'
+      - '.github/workflows/v3-lab-product-gap.yml'
 permissions:
   contents: read
 jobs:
