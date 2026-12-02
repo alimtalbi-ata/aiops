@@ -199,6 +199,19 @@ def verify_component_archive(read_context, run_id):
     rows=ctx["verified_signals"]
     if len(refs)!=3 or index_references(rows)!=refs:
         raise ValueError("exact three archived phases required")
+    from dependency_component_archive import SOURCE as DEP_SOURCE, read_archive
+    if any(row["signal"].get("source")=="event:"+DEP_SOURCE for row in rows):
+        receipt,archived_at,receipt_hash=read_archive([row["signal"] for row in rows],ctx["root"])
+        if deepcopy(read_context(run_id))!=(core,ctx):raise ValueError("archive changed during verification")
+        return {"classification":"SYNTHETIC_COMPONENT_ARCHIVE_VERIFY","run_id":run_id,
+                "incident_id":run["incident_id"],"incident_type":receipt["incident_type"],
+                "measurement_classification":receipt["classification"],"archive_stamp":archived_at,
+                "receipt_sha256":receipt_hash,"component_verdict":receipt["verdict"],
+                "evidence":[refs[k] for k in sorted(refs)],
+                "measurements":{p:receipt[p] for p in ("baseline","incident","after")},
+                "fresh_post_action_observation":False,"worker_action_verified":False,"learn_eligible":False,
+                "causality_established":False,"action_authorized":False,"production_authorized":False,
+                "operational_decision":"DENY"}
     specs={
         "CPU_SATURATION":(P+"LINUX-PAR","LAB_BOUNDED_PROCESS_PROXY"),
         "DISK_CAPACITY":(P+"STORAGE-PAR","LAB_LOGICAL_QUOTA"),
