@@ -96,7 +96,17 @@ def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_
         navigation_views=[]
         for record in navigation_plan(report):
             rid=record["run_id"]
+            previous=selected.input_value()
             selected.select_option(rid)
+            if previous!=rid:
+                # Selection invalidation is synchronous, before opening the next Run.
+                assert page.locator("#overview-content").is_hidden()
+                for selector in ("#overview-ai-cards","#overview-autonomy-cards","#overview-memory-cases"):
+                    assert page.locator(selector).evaluate("(e)=>e.childElementCount===0 && e.hidden"),selector
+                for selector in ("#overview-context-summary","#overview-ai-result","#ai-runtime-result","#e17-op-receipt"):
+                    assert page.locator(selector).text_content()=="",selector
+                for selector in ("#e17-op-request","#e17-op-approve","#e17-op-deny","#e17-op-submit"):
+                    assert page.locator(selector).is_disabled(),selector
             page.locator("#overview-persisted-open").click()
             page.wait_for_function("(rid)=>!document.querySelector('#overview-content').hidden && document.querySelector('#overview-identity').textContent.includes(rid)",arg=rid)
             page.locator("#overview-memory-read").click()

@@ -16,6 +16,7 @@ on:
       - v3-spike/po-adapter-handoff-20261201
       - v3-spike/po-multiowner-20261201
       - v3-spike/po-dispatch-readback-contract-20261201
+      - v3-spike/po-legacy-coverage-20261202
   pull_request:
     branches: [v3-spike/central-integration]
     paths:
