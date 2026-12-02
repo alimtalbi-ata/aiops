@@ -83,7 +83,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 self.reply(403,b'{"error":"CHATOPS_UNVERIFIED","policy":"DENY"}')
             return
-        if self.path not in ("/api/v1/hitl/dynamic/request","/api/v1/hitl/dynamic/decide","/api/v1/hitl/request","/api/v1/hitl/decide","/api/v1/ingest","/api/v1/ingest/persist","/api/v1/ingest/create","/api/v1/ingest/admit","/api/v1/glpi/preview","/api/v1/enterprise-clock/advance","/api/v1/enterprise-clock/capture","/api/v1/enterprise-clock/capture-technical","/api/v1/enterprise-clock/capture-scenarios","/api/v1/enterprise-search","/api/v1/enterprise-parametric/configure","/api/v1/enterprise-correlation/preview","/api/v1/enterprise-correlation/historical","/api/v1/enterprise-correlation/assessment","/api/v1/enterprise-correlation/rag-context","/api/v1/ai-telemetry","/api/v1/ai-decision","/api/v1/enterprise-correlation/ai-review"):
+        if self.path not in ("/api/v1/hitl/dynamic/request","/api/v1/hitl/dynamic/decide","/api/v1/hitl/request","/api/v1/hitl/decide","/api/v1/ingest","/api/v1/ingest/persist","/api/v1/ingest/create","/api/v1/ingest/admit","/api/v1/glpi/preview","/api/v1/enterprise-clock/advance","/api/v1/enterprise-clock/capture","/api/v1/enterprise-clock/capture-technical","/api/v1/enterprise-clock/capture-scenarios","/api/v1/enterprise-search","/api/v1/enterprise-parametric/configure","/api/v1/enterprise-parametric/ai-review","/api/v1/enterprise-correlation/preview","/api/v1/enterprise-correlation/historical","/api/v1/enterprise-correlation/assessment","/api/v1/enterprise-correlation/rag-context","/api/v1/ai-telemetry","/api/v1/ai-decision","/api/v1/enterprise-correlation/ai-review"):
             self.reply(404,b'{"error":"NOT_FOUND"}')
             return
         try:
@@ -140,6 +140,20 @@ class Handler(BaseHTTPRequestHandler):
                 graph=Graph(get(twin,"/api/twin/graph"))
                 result=preview(data["records"],graph,data["window_seconds"])
                 self.reply(200,json.dumps(result).encode())
+                return
+            if self.path=="/api/v1/enterprise-parametric/ai-review":
+                if (self.headers.get("Host")!="127.0.0.1:%d"%self.server.server_port
+                    or self.headers.get("Transfer-Encoding") is not None
+                    or not isinstance(data,dict) or set(data)!={"through_tick","lookback_ticks"}
+                    or type(data["through_tick"]) is not int or not 1<=data["through_tick"]<=120
+                    or type(data["lookback_ticks"]) is not int or not 1<=data["lookback_ticks"]<=8
+                    or self.server.ai_runtime is None or self.server.enterprise_clock is None):
+                    raise ValueError("explicit bounded modeled advisory required")
+                def load_projection():
+                    twin,_,_,_=self.server.context_config
+                    graph=Graph(get(twin,"/api/twin/graph"))
+                    return self.server.enterprise_clock.parametric_correlation(graph,**data)
+                self.reply(200,json.dumps(self.server.ai_runtime.execute_modeled(load_projection)).encode())
                 return
             if self.path=="/api/v1/enterprise-parametric/configure":
                 if self.server.enterprise_clock is None:
@@ -406,6 +420,55 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200,json.dumps({"classification":"SYNTHETIC_SCENARIO_CATALOG","campaign":VERSION,"scenarios":rows,"production_authorized":False,"operational_decision":"DENY"}).encode())
             except Exception:
                 self.reply(503,b'{"error":"SCENARIOS_UNVERIFIED","policy":"DENY"}')
+        elif self.path.split("?",1)[0]=="/api/v1/enterprise-parametric/ai-review":
+            try:
+                origin="http://127.0.0.1:%d"%self.server.server_port
+                if (self.headers.get("Host")!=origin.removeprefix("http://") or self.headers.get("Origin",origin)!=origin
+                    or self.headers.get("Content-Length","0")!="0" or self.headers.get("Transfer-Encoding") is not None):
+                    raise ValueError("foreign modeled review read")
+                match=re.fullmatch(r"/api/v1/enterprise-parametric/ai-review\?review_id=(MAI-[a-f0-9]{32})",self.path)
+                if match is None or self.server.ai_runtime is None:raise ValueError("modeled runtime unavailable")
+                twin,_,_,_=self.server.context_config
+                graph=Graph(get(twin,"/api/twin/graph"))
+                def load_projection(**window):
+                    return self.server.enterprise_clock.parametric_correlation(graph,**window)
+                result=self.server.ai_runtime.ledger.read_modeled(match.group(1),load_projection)
+                self.reply(200,json.dumps(result).encode())
+            except Exception:
+                self.reply(503,b'{"error":"MODELED_REVIEW_UNVERIFIED","operational_decision":"DENY","production_authorized":false}')
+        elif self.path.split("?",1)[0]=="/api/v1/enterprise-parametric/correlation":
+            # Historical modeled observations only, never caller-supplied events or plans.
+            try:
+                origin="http://127.0.0.1:%d" % self.server.server_port
+                if self.headers.get("Host")!=origin.removeprefix("http://") or self.headers.get("Origin",origin)!=origin:
+                    raise ValueError("foreign correlation origin")
+                if self.headers.get("Content-Length","0")!="0" or self.headers.get("Transfer-Encoding") is not None:
+                    raise ValueError("read-only request must not carry a body")
+                match=re.fullmatch(r"/api/v1/enterprise-parametric/correlation\?through_tick=([1-9][0-9]{0,2})&lookback_ticks=([1-8])",self.path)
+                if match is None or self.server.enterprise_clock is None:
+                    raise ValueError("bounded historical observation window required")
+                through,lookback=map(int,match.groups())
+                if through>120:
+                    raise ValueError("invalid tick")
+                twin,_,_,_=self.server.context_config
+                graph=Graph(get(twin,"/api/twin/graph"))
+                result=self.server.enterprise_clock.parametric_correlation(graph,through_tick=through,lookback_ticks=lookback)
+                self.reply(200,json.dumps(result).encode())
+            except Exception:
+                self.reply(503,b'{"error":"PARAMETRIC_CORRELATION_UNVERIFIED","operational_decision":"DENY","production_authorized":false}')
+        elif self.path=="/api/v1/enterprise-parametric/observations":
+            try:
+                origin="http://127.0.0.1:%d" % self.server.server_port
+                if self.headers.get("Host")!=origin.removeprefix("http://") or self.headers.get("Origin",origin)!=origin:
+                    raise ValueError("foreign observation origin")
+                if self.server.enterprise_clock is None:
+                    raise ValueError("clock not configured")
+                rows=self.server.enterprise_clock.parametric_observations()
+                self.reply(200,json.dumps({"classification":"SYNTHETIC_PARAMETRIC_OBSERVATIONS",
+                    "records":rows,"observed_outage_established":False,"observed_recovery_established":False,
+                    "production_authorized":False,"operational_decision":"DENY"}).encode())
+            except Exception:
+                self.reply(503,b'{"error":"PARAMETRIC_OBSERVATIONS_UNVERIFIED","operational_decision":"DENY","production_authorized":false}')
         elif self.path=="/api/v1/enterprise-parametric":
             try:
                 from enterprise_parametric import validate_graph

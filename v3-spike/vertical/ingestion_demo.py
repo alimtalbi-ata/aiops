@@ -2,7 +2,9 @@
 import math
 from correlation_demo import correlate
 
-def ingest(records):
+def ingest(records,*,allow_modeled_observation=False):
+    if type(allow_modeled_observation) is not bool:
+        raise ValueError('invalid modeled preview mode')
     if not isinstance(records,list) or not 1<=len(records)<=100:
         raise ValueError("Invalid batch size")
     events=[]
@@ -25,6 +27,11 @@ def ingest(records):
         if "enterprise" in row:
             from enterprise_context import normalize
             event["enterprise"]=normalize(row["enterprise"],kind)
+            if "modeled_observation" in event["enterprise"]:
+                from enterprise_observation_correlation import SOURCE
+                if (not allow_modeled_observation or row["resource"]!=event["enterprise"]["asset_id"]
+                    or row["source"]!=SOURCE or "observation" in event or row["severity"]!="warning"):
+                    raise ValueError("invalid modeled observation ingestion")
             if "dns_measurement" in event["enterprise"]:
                 from dns_measurement import ROOT as DNS_ROOT
                 if row["resource"]!=DNS_ROOT or row["source"]!="lab-dns-probe" or "observation" in event:
