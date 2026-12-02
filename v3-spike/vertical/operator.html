@@ -866,14 +866,32 @@ function legacyCheckReadback(d,p,q){
  const ids=v=>Array.isArray(v)&&v.length<=100&&v.every(id)&&new Set(v).size===v.length;
  if(!denied(d)||d.classification!=="V3_LEGACY_MODELED_WINDOW_READBACK"||d.operational_decision!=="DENY"||d.observed_recovery_established!==false||d.inference_performed!==false||d.incidents_created!==false||d.through_tick!==q.through_tick||d.lookback_ticks!==q.lookback_ticks||d.canonical_projection_sha256!==p.projection_sha256||!modeledHash(d.readback_sha256)||!Array.isArray(p.unsupported)||d.unsupported_occurrences!==p.unsupported.length)throw Error("legacy binding");
  const r=d.review,states=["UNCORROBORATED_MODELED_ALERT","WITHIN_MODELED_RANGE","CONFLICTING_SAMPLES","NO_CURRENT_SAMPLE"];
- if(!denied(r)||r.classification!=="LEGACY_MODELED_METRIC_REVIEW_ONLY_V1"||r.operational_decision!=="DENY"||r.exposure!=="UNKNOWN"||r.subject_binding!=="UNAVAILABLE"||r.root_cause!=="UNKNOWN"||r.observed_recovery_established!==false||r.observed_outage_established!==false||r.canonical_ingestion_qualified!==false||r.inference_performed!==false||r.incidents_created!==false||r.through_tick!==q.through_tick||r.lookback_ticks!==q.lookback_ticks||r.occurrences!==d.unsupported_occurrences||!modeledHash(r.projection_sha256)||!Array.isArray(r.assessments)||r.assessments.length>6||r.series!==r.assessments.length||!states.every(k=>r.counts?.[k]===r.assessments.filter(a=>a.disposition===k).length))throw Error("legacy review");
+ if(!denied(r)||r.classification!=="LEGACY_MODELED_METRIC_REVIEW_ONLY_V2"||r.operational_decision!=="DENY"||r.exposure!=="UNKNOWN"||r.subject_binding!=="UNAVAILABLE"||r.root_cause!=="UNKNOWN"||r.observed_recovery_established!==false||r.observed_outage_established!==false||r.canonical_ingestion_qualified!==false||r.inference_performed!==false||r.incidents_created!==false||r.through_tick!==q.through_tick||r.lookback_ticks!==q.lookback_ticks||r.occurrences!==d.unsupported_occurrences||!modeledHash(r.projection_sha256)||!Array.isArray(r.assessments)||r.assessments.length!==6||r.series!==r.assessments.length||!states.every(k=>r.counts?.[k]===r.assessments.filter(a=>a.disposition===k).length))throw Error("legacy review");
+ const expected=new Map([
+  ["NODE-CI-ENT-ASSET-LYO/http_error_rate","application"],
+  ["NODE-CI-ROOT/request_timeout_rate","application"],
+  ["NODE-CI-ROOT/http_error_rate","application"],
+  ...["FIN","SALES","HR"].map(x=>["NODE-CI-ENT-PC-"+x+"-01/device_error_count","endpoint"])
+ ]);
  const pairs=new Set();
  for(const a of r.assessments){
   const key=a.resource+"/"+a.metric,t=a.topology_reference;
-  if(pairs.has(key)||!id(a.resource)||!["http_error_rate","request_timeout_rate","device_error_count"].includes(a.metric)||!["application","endpoint"].includes(a.family)||a.application_id!==null||a.user_id!==null||a.exposure!=="UNKNOWN"||!states.includes(a.disposition)||!Array.isArray(a.sample_values)||!a.sample_values.length||!a.sample_values.every(Number.isFinite)||!p.unsupported.some(u=>u.resource===a.resource&&u.metric===a.metric))throw Error("legacy assessment");
+  if(pairs.has(key)||!id(a.resource)||expected.get(key)!==a.family||a.application_id!==null||a.user_id!==null||a.exposure!=="UNKNOWN"||!states.includes(a.disposition)||!Array.isArray(a.sample_values)||!a.sample_values.every(Number.isFinite)||!Array.isArray(a.sample_sha256)||!a.sample_sha256.every(modeledHash)||new Set(a.sample_sha256).size!==a.sample_sha256.length)throw Error("legacy assessment");
+  const samples=p.unsupported.filter(u=>u.resource===a.resource&&u.metric===a.metric);
+  const latest=samples.length?Math.max(...samples.map(u=>u.tick)):null;
+  const count= a.metric==="device_error_count",maximum=count?1000000:100,threshold=count?5:10;
+  if(a.unit!==(count?"count":"percent")||a.threshold_gte!==threshold||a.latest_tick!==latest||!a.sample_values.every(v=>v>=0&&v<=maximum&&(!count||Number.isInteger(v)))||new Set(a.sample_values).size!==a.sample_values.length)throw Error("legacy sample");
+  if(latest===null){
+   if(a.sample_status!=="ABSENT_IN_WINDOW"||a.disposition!=="NO_CURRENT_SAMPLE"||a.sample_values.length||a.sample_sha256.length)throw Error("legacy missing sample");
+  }else{
+   if(!Number.isInteger(latest)||latest<Math.max(1,q.through_tick-q.lookback_ticks+1)||latest>q.through_tick||!a.sample_values.length||a.sample_sha256.length<a.sample_values.length||a.sample_sha256.length>samples.filter(u=>u.tick===latest).length)throw Error("legacy present sample");
+   const disposition=latest!==q.through_tick?"NO_CURRENT_SAMPLE":a.sample_values.length!==1?"CONFLICTING_SAMPLES":a.sample_values[0]>=threshold?"UNCORROBORATED_MODELED_ALERT":"WITHIN_MODELED_RANGE";
+   if(a.sample_status!==(latest===q.through_tick?"CURRENT":"STALE")||a.disposition!==disposition)throw Error("legacy disposition");
+  }
   pairs.add(key);
   if(!denied(t)||t.classification!=="SYNTHETIC_CMDB_REFERENCE_ONLY"||t.resource!==a.resource||t.subject_binding!=="UNAVAILABLE"||t.exposure!=="UNKNOWN"||t.observed_outage_established!==false||!modeledHash(t.reference_sha256)||!ids(t.associated_application_ids)||!ids(t.associated_user_ids)||!Array.isArray(t.relations)||t.relations.length>200||!t.relations.every(e=>id(e.source_id)&&id(e.target_id)&&["depends_on","hosts","uses_device","uses","member_of"].includes(e.relation_type))||(a.family==="endpoint"?t.resource_type!=="endpoint":!["asset","service"].includes(t.resource_type)||t.associated_user_ids.length))throw Error("CMDB reference");
  }
+ if(p.unsupported.some(u=>!expected.has(u.resource+"/"+u.metric)))throw Error("legacy coverage");
  return r;
 }
 $("legacy-cmdb-read").addEventListener("click",async()=>{
@@ -888,8 +906,8 @@ $("legacy-cmdb-read").addEventListener("click",async()=>{
   if(generation!==modeledGeneration||p!==modeledProjection)return;
   for(const a of r.assessments){
    const t=a.topology_reference,details=document.createElement("details"),summary=document.createElement("summary"),body=document.createElement("p"),links=document.createElement("ul");
-   summary.textContent=a.resource+" / "+a.metric+" — "+a.disposition;
-   body.textContent="Associated applications: "+(t.associated_application_ids.join(", ")||"none recorded")+"; associated users: "+(t.associated_user_ids.join(", ")||"none recorded")+"; observed subject UNKNOWN";
+   summary.textContent=a.resource+" / "+a.metric+" — "+a.disposition+" · "+a.sample_status;
+   body.textContent=(a.latest_tick===null?"No observation in this window; no recovery inferred. ":a.sample_status==="STALE"?"Last observation at tick "+a.latest_tick+"; current state unknown. ":"Current modeled observation only. ")+"Associated applications: "+(t.associated_application_ids.join(", ")||"none recorded")+"; associated users: "+(t.associated_user_ids.join(", ")||"none recorded")+"; observed subject UNKNOWN";
    for(const e of t.relations){const li=document.createElement("li");li.textContent=e.source_id+" — "+e.relation_type+" → "+e.target_id;links.append(li);}
    details.append(summary,body,links);$("legacy-cmdb-rows").append(details);
   }

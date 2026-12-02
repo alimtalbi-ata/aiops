@@ -13,6 +13,26 @@ from test_enterprise_context import graph
 CFG={"seed":42,"horizon":32,"frequency_pct":100,"min_duration":1,"max_duration":5,"max_users":5}
 
 class ParametricTest(unittest.TestCase):
+    def test_legacy_empty_window_real_seed_topology(self):
+        from enterprise_legacy_observation_review import review_legacy,PAIRS
+        from enterprise_context import digest
+        g=graph()
+        report=review_legacy([],g,through_tick=5,lookback_ticks=3)
+        self.assertEqual(report["series"],6)
+        self.assertEqual(report["counts"]["NO_CURRENT_SAMPLE"],6)
+        self.assertEqual(report["occurrences"],0)
+        self.assertEqual({(a["resource"],a["metric"]) for a in report["assessments"]},set(PAIRS))
+        for a in report["assessments"]:
+            self.assertIsNone(a["latest_tick"])
+            self.assertIsNone(a["application_id"])
+            self.assertIsNone(a["user_id"])
+            self.assertEqual(a["sample_values"],[])
+            self.assertEqual(a["sample_sha256"],[])
+            self.assertEqual(a["sample_status"],"ABSENT_IN_WINDOW")
+        self.assertFalse(report["observed_recovery_established"])
+        self.assertFalse(report["action_authorized"])
+        self.assertEqual(report["projection_sha256"],digest({k:v for k,v in report.items() if k!="projection_sha256"}))
+
     def test_public_observations_real_clock_and_http(self):
         with tempfile.TemporaryDirectory() as root:
             clock=EnterpriseClock(root)
@@ -134,6 +154,16 @@ class ParametricTest(unittest.TestCase):
                 self.assertEqual(legacy["canonical_projection_sha256"],data["projection_sha256"])
                 self.assertEqual(legacy["unsupported_occurrences"],len(data["unsupported"]))
                 self.assertEqual(legacy["review"]["occurrences"],len(data["unsupported"]))
+                self.assertEqual(legacy["review"]["series"],6)
+                self.assertEqual(legacy["review"]["classification"],"LEGACY_MODELED_METRIC_REVIEW_ONLY_V2")
+                for assessment in legacy["review"]["assessments"]:
+                    samples=[u for u in data["unsupported"] if u["resource"]==assessment["resource"] and u["metric"]==assessment["metric"]]
+                    self.assertEqual(assessment["latest_tick"],max((u["tick"] for u in samples),default=None))
+                    if not samples:
+                        self.assertEqual(assessment["sample_status"],"ABSENT_IN_WINDOW")
+                        self.assertEqual(assessment["disposition"],"NO_CURRENT_SAMPLE")
+                        self.assertEqual(assessment["sample_values"],[])
+                        self.assertEqual(assessment["sample_sha256"],[])
                 self.assertEqual(legacy["readback_sha256"],digest({k:v for k,v in legacy.items() if k!="readback_sha256"}))
                 self.assertFalse(legacy["action_authorized"])
                 self.assertFalse(legacy["review"]["canonical_ingestion_qualified"])
