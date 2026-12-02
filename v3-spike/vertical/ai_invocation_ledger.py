@@ -182,6 +182,94 @@ class InvocationLedger:
             db.execute("CREATE TABLE IF NOT EXISTS ai_invocation_reviews(review_id TEXT PRIMARY KEY,payload TEXT NOT NULL,payload_hash TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS ai_decision_handoffs(review_id TEXT PRIMARY KEY,payload TEXT NOT NULL,payload_hash TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS ai_modeled_reviews(review_id TEXT PRIMARY KEY,review_key TEXT UNIQUE NOT NULL,through_tick INTEGER NOT NULL,lookback_ticks INTEGER NOT NULL,payload TEXT NOT NULL,payload_hash TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS ai_dependency_reviews(review_id TEXT PRIMARY KEY,review_key TEXT UNIQUE NOT NULL,run_id TEXT NOT NULL,payload TEXT NOT NULL,payload_hash TEXT NOT NULL)")
+    def _dependency_row(self,row,read_context,run_id):
+        from recovery_verify import verify_component_archive
+        from evidence_retrieval import index_references
+        from dependency_component_archive import ROOTS
+        rid,key,stored_run,raw,sha=row
+        record=json.loads(raw)
+        out=record["assessment"]
+        proof=verify_component_archive(read_context,run_id)
+        if (set(record)!={"classification","review_id","provider_pair_sha256","prompt_version","assessment"}
+                or record["classification"]!="SYNTHETIC_DEPENDENCY_AI_LEDGER" or record["review_id"]!=rid
+                or stored_run!=run_id or digest(record)!=sha or record["prompt_version"]!="E31_V1"
+                or not re.fullmatch(r"[a-f0-9]{64}",record["provider_pair_sha256"])
+                or key!=digest([digest(proof),record["provider_pair_sha256"],"E31_V1"])
+                or out["classification"]!="SYNTHETIC_DEPENDENCY_ARCHIVE_MODEL_REVIEW"
+                or out["run_id"]!=run_id or out["incident_id"]!=proof["incident_id"]
+                or out["incident_type"]!=proof["incident_type"] or out["incident_type"] not in ROOTS
+                or out["receipt_sha256"]!=proof["receipt_sha256"] or out["archive_sha256"]!=digest(proof)
+                or out["component_verdict"]!=proof["component_verdict"]
+                or index_references(out["evidence"])!=index_references(proof["evidence"])
+                or digest({k:v for k,v in out.items() if k!="review_sha256"})!=out["review_sha256"]
+                or out["root_cause"]!="UNKNOWN" or out["confidence"] is not None
+                or out["operational_decision"]!="DENY"
+                or any(out[k] is not False for k in ("causality_established","model_independence_attested","worker_action_verified","learn_eligible","action_authorized","production_authorized"))):
+            raise ValueError("unverified dependency review")
+        calls=out["invocations"]
+        if not isinstance(calls,list) or [c["role"] for c in calls] not in (["ANALYST"],["ANALYST","CRITIC"]):
+            raise ValueError("invalid review sequence")
+        expected=sorted(index_references(proof["evidence"]))
+        for index,role in enumerate(("ANALYST","CRITIC")):
+            answer=out[role.lower()]
+            call=calls[index] if index<len(calls) else None
+            if call is not None and (validate_receipt(call)!=call or call["prompt_version"]!="E31_V1"):
+                raise ValueError("invalid dependency invocation")
+            if call is None or call["status"]!="VALIDATED":
+                if answer is not None:raise ValueError("unvalidated dependency answer")
+            elif answer!={"candidate_id":None,"evidence_ids":[],"verdict":"ABSTAIN"}:
+                if (not isinstance(answer,dict) or set(answer)!={"candidate_id","evidence_ids","verdict"}
+                    or answer["candidate_id"]!="C001" or answer["evidence_ids"]!=expected
+                    or answer["verdict"] not in (("SELECT_CANDIDATE",) if index==0 else ("AGREE_CANDIDATE","CHALLENGE_CANDIDATE"))):
+                    raise ValueError("invalid dependency citations")
+        analyst=out["analyst"];critic=out["critic"]
+        if len(calls)==2 and (analyst is None or analyst["verdict"]!="SELECT_CANDIDATE"):
+            raise ValueError("critic without selected candidate")
+        state={"AGREE_CANDIDATE":"OBSERVATION_SUPPORTED","CHALLENGE_CANDIDATE":"DISPUTED"}.get(critic["verdict"] if critic else None,"UNKNOWN")
+        if out["state"]!=state:raise ValueError("invalid dependency state")
+        return {"review_id":rid,"receipt_sha256":sha,"assessment":out,"receipt_persisted":True,
+                "operational_decision":"DENY","production_authorized":False}
+
+    def execute_dependency(self,read_context,run_id,analyst_provider,critic_provider,*,timeout_seconds=120):
+        from dependency_ai_review import review
+        from recovery_verify import verify_component_archive
+        from ai_runtime import provider_pair
+        import fcntl,os,stat
+        a,c=provider_pair({"analyst":analyst_provider,"critic":critic_provider})
+        proof=verify_component_archive(read_context,run_id)
+        pair=digest([a,c]);key=digest([digest(proof),pair,"E31_V1"])
+        fd=os.open(self.clock.path.parent/"dependency-review.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW|os.O_NONBLOCK,0o600)
+        try:
+            info=os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode&0o077 or info.st_nlink!=1:
+                raise ValueError("unsafe dependency review lock")
+            fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            with closing(self.clock.connect()) as db:
+                row=db.execute("SELECT review_id,review_key,run_id,payload,payload_hash FROM ai_dependency_reviews WHERE review_key=?",(key,)).fetchone()
+                if row is not None:return self._dependency_row(row,read_context,run_id)
+                if db.execute("SELECT COUNT(*) FROM ai_dependency_reviews").fetchone()[0]>=MAX_RECORDS:raise ValueError("dependency ledger capacity reached")
+            out=review(read_context,run_id,a,c,timeout_seconds=timeout_seconds)
+            if out["archive_sha256"]!=digest(proof):raise ValueError("dependency archive changed before inference")
+            record={"classification":"SYNTHETIC_DEPENDENCY_AI_LEDGER","review_id":"DAI-"+uuid.uuid4().hex,
+                    "provider_pair_sha256":pair,"prompt_version":"E31_V1","assessment":out}
+            row=(record["review_id"],key,run_id,json.dumps(record,sort_keys=True,separators=(",",":"),allow_nan=False),digest(record))
+            result=self._dependency_row(row,read_context,run_id)
+            with closing(self.clock.connect()) as db,db:
+                db.execute("BEGIN IMMEDIATE")
+                if db.execute("SELECT COUNT(*) FROM ai_dependency_reviews").fetchone()[0]>=MAX_RECORDS:raise ValueError("dependency ledger capacity reached")
+                db.execute("INSERT INTO ai_dependency_reviews VALUES(?,?,?,?,?)",row)
+            return result
+        finally:os.close(fd)
+
+    def read_dependency(self,review_id,read_context,run_id):
+        if not isinstance(review_id,str) or not re.fullmatch(r"DAI-[a-f0-9]{32}",review_id):
+            raise ValueError("invalid dependency review id")
+        with closing(self.clock.connect()) as db:
+            row=db.execute("SELECT review_id,review_key,run_id,payload,payload_hash FROM ai_dependency_reviews WHERE review_id=?",(review_id,)).fetchone()
+        if row is None:raise KeyError("dependency review unavailable")
+        return self._dependency_row(row,read_context,run_id)
+
     def _store(self,record,decision=None):
         validate_record(record)
         raw=json.dumps(record,sort_keys=True,separators=(",",":"),allow_nan=False)
