@@ -20,8 +20,32 @@ def catalog_projection():
             "production_authorized":False,
             "operational_decision":"DENY",
         })
+    links=campaign_crosswalk()
+    # Discovery coverage is derived from the canonical crosswalk, not a
+    # claim about deployment inventory, incident observations or execution.
+    coverage={}
+    for row in items:
+        d=coverage.setdefault(row["domain"],{"documented_types":0,"modeled_types":0,"modeled_scenarios":0})
+        d["documented_types"]+=1
+    domains={r["incident_type"]:r["domain"] for r in items}
+    modeled=set()
+    for campaign,scenario_rows in links.items():
+        for link in scenario_rows:
+            ident=link["incident_type"]
+            if ident is not None:
+                coverage[domains[ident]]["modeled_scenarios"]+=1
+                modeled.add(ident)
+    for ident in modeled:
+        coverage[domains[ident]]["modeled_types"]+=1
+    summary=[{"domain":domain,**counts,
+              "types_without_modeled_link":counts["documented_types"]-counts["modeled_types"]}
+             for domain,counts in sorted(coverage.items())]
     return {"schema":"enterprise-discovery/v1","items":items,
             "asset_types":sorted({r["asset_type"] for r in items}),
             "inventory_authority":False,
             "storage_reference":storage_catalog(),"datacenter_scenarios":definitions(),
-            "scenario_links_by_campaign":campaign_crosswalk()}
+            "scenario_links_by_campaign":links,
+            "coverage":{"classification":"DOCUMENTATION_AND_MODELED_LINKS_ONLY",
+                        "runtime_qualification_attested":False,"inventory_authority":False,
+                        "action_authorized":False,"production_authorized":False,
+                        "operational_decision":"DENY","by_domain":summary}}

@@ -54,4 +54,31 @@ class CatalogContractTests(unittest.TestCase):
             self.assertEqual(canonical[target]["domain"],"storage")
         storage["incidents"][0]["action_authorized"]=True
         self.assertIs(catalog_projection()["storage_reference"]["incidents"][0]["action_authorized"],False)
+
+    def test_domain_coverage_derived_from_canonical_links(self):
+        p=catalog_projection()
+        coverage=p["coverage"]
+        self.assertEqual(coverage["classification"],"DOCUMENTATION_AND_MODELED_LINKS_ONLY")
+        self.assertIs(coverage["runtime_qualification_attested"],False)
+        self.assertIs(coverage["inventory_authority"],False)
+        self.assertIs(coverage["action_authorized"],False)
+        self.assertIs(coverage["production_authorized"],False)
+        self.assertEqual(coverage["operational_decision"],"DENY")
+        rows=coverage["by_domain"]
+        self.assertEqual([r["domain"] for r in rows],sorted({r["domain"] for r in p["items"]}))
+        links=[link for batch in p["scenario_links_by_campaign"].values() for link in batch if link["incident_type"] is not None]
+        for row in rows:
+            ids={r["incident_type"] for r in p["items"] if r["domain"]==row["domain"]}
+            linked=[r for r in links if r["incident_type"] in ids]
+            self.assertEqual(row["documented_types"],len(ids))
+            self.assertEqual(row["modeled_types"],len({r["incident_type"] for r in linked}))
+            self.assertEqual(row["modeled_scenarios"],len(linked))
+            self.assertEqual(row["types_without_modeled_link"],len(ids)-row["modeled_types"])
+        self.assertEqual(sum(r["documented_types"] for r in rows),72)
+        self.assertEqual(sum(r["modeled_scenarios"] for r in rows),24)
+        self.assertEqual(sum(r["modeled_types"] for r in rows),len({r["incident_type"] for r in links}))
+        self.assertEqual(p,catalog_projection())
+        rows.clear()
+        self.assertTrue(catalog_projection()["coverage"]["by_domain"])
+
 if __name__=="__main__": unittest.main()
