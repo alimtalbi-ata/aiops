@@ -3,7 +3,7 @@
 Plan and model hashes are explicitly contract fixtures. No Temporal submission,
 real AI admission, tenant ACL, Learn, or production qualification is claimed.
 """
-import json,os,sqlite3,sys,uuid
+import json,os,re,sqlite3,sys,uuid
 from pathlib import Path
 from datetime import datetime,timezone
 from copy import deepcopy
@@ -19,13 +19,41 @@ from policy.test_capacity_admission import input_for,rehash
 from multidomain_capacity_persistence import port
 
 def main(mode,report_path,*,orchestrated=False,real_ai=False):
-    assert os.environ["GITHUB_ACTIONS"]=="true" and os.environ["RUNNER_ENVIRONMENT"]=="github-hosted"
-    root=Path(os.environ["V3_ROOT"]);assert str(root)=="/tmp/aiops-v3-ci"
+    """Existing guarded CI entrypoint. No client entrypoint is exposed here."""
+    if (os.environ.get("GITHUB_ACTIONS")!="true" or os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted"
+            or os.environ.get("V3_ROOT")!="/tmp/aiops-v3-ci"):
+        raise ValueError("CI LAB scope required")
+    transport=None
     if orchestrated:
-        from capacity_temporal_ci import run_action,policy_readback
+        from capacity_temporal_ci import run_action,policy_readback,prove_policy_denial
+        transport=(run_action,policy_readback,prove_policy_denial)
+    return _campaign(mode,report_path,clock_root=Path(os.environ["V3_ROOT"]),
+        source_sha=os.environ["GITHUB_SHA"],token=os.environ["V3_LAB_TOKEN"],
+        orchestrated=orchestrated,real_ai=real_ai,transport=transport)
+
+def _campaign(mode,report_path,*,clock_root,source_sha,token,orchestrated,real_ai,transport):
+    """Internal bounded campaign engine with explicit deployment inputs.
+
+    This is not a launch authority. The deployment entrypoint must attest the
+    isolated runtime, image, target and credentials before invoking this engine.
+    The existing CI-only entrypoint above retains its original scope restriction.
+    """
+    if (mode not in ("publish","readback") or type(orchestrated) is not bool
+            or type(real_ai) is not bool or not isinstance(clock_root,Path)
+            or not clock_root.is_absolute() or clock_root.resolve()!=clock_root
+            or not isinstance(source_sha,str) or not re.fullmatch(r"[a-f0-9]{40}",source_sha)
+            or not isinstance(token,str) or not re.fullmatch(r"[a-f0-9]{64}",token)
+            or (real_ai and not orchestrated)):
+        raise ValueError("invalid bounded campaign binding")
+    root=clock_root
+    if orchestrated:
+        if type(transport) is not tuple or len(transport)!=3 or not all(callable(fn) for fn in transport):
+            raise ValueError("explicit bounded transport required")
+        run_action,policy_readback,prove_policy_denial=transport
         root=root/("capacity-real-ai" if real_ai else "capacity-temporal")
-        assert root.is_dir()
-    token=os.environ["V3_LAB_TOKEN"]
+        if not root.is_dir() or root.resolve()!=root:raise ValueError("invalid receipt directory")
+    elif transport is not None:
+        raise ValueError("unexpected local transport")
     cp,tp,ep=(18110,18111,18112) if orchestrated else (port("core",810),port("twin",811),port("evidence",812))
     def load(rid):
         from bounded_http_transport import get_json
@@ -73,10 +101,10 @@ def main(mode,report_path,*,orchestrated=False,real_ai=False):
                     receipt_id=case["receipt_id"],receipt_sha256=case["receipt_sha256"])
     if mode=="readback" and real_ai:
         from capacity_real_ai_readback import readback
-        return readback(root,report_path,load,read_policy,verify)
+        return readback(root,report_path,load,read_policy,verify,clock_root=clock_root,source_sha=source_sha)
     if mode=="readback":
         report=json.loads(Path(report_path).read_text())
-        assert report["source_sha"]==os.environ["GITHUB_SHA"]
+        assert report["source_sha"]==source_sha
         for case in report["cases"]:assert verify(case)==case["verification"]
         return report
     assert mode=="publish"
@@ -88,13 +116,13 @@ def main(mode,report_path,*,orchestrated=False,real_ai=False):
             raise ValueError("real AI campaign must be independent of fixture archives")
     else:
         archive=json.loads(Path(report_path).read_text())
-        assert archive["source_sha"]==os.environ["GITHUB_SHA"]
+        assert archive["source_sha"]==source_sha
     cases=[];negative_cases=[];recurrences=[]
     if real_ai:
         from capacity_real_ai import review_live,make_proposal,prepare_runtime,observation_record
         # GAMMA already owns the canonical EnterpriseClock under V3_ROOT.
         # Action receipts stay in the separately mounted owner directory.
-        ai=prepare_runtime(Path(os.environ["V3_ROOT"]))
+        ai=prepare_runtime(clock_root)
         assert not (root/"enterprise-e2").exists()
     scenarios=[(kind,False,False) for kind in CAPACITY_SCOPES]
     if real_ai:
@@ -193,7 +221,6 @@ def main(mode,report_path,*,orchestrated=False,real_ai=False):
                         assert a["decision"]=="ESCALATE" and a["action_authorized"] is False
                         assert evaluate_capacity_admission(review,lambda _:a,enabled=True)["decision"]=="ESCALATE"
                         assert target.attempts==0 and target.probe()==fault["m"]
-                        from capacity_temporal_ci import prove_policy_denial
                         denied=prove_policy_denial(target,a,lambda:load(rid)[0]["run"],root,load_verified=loader)
                         missing=assert_no_workflow(rid)
                         for run_id in (rid,prior_support,fr["run_id"]):
@@ -246,7 +273,7 @@ def main(mode,report_path,*,orchestrated=False,real_ai=False):
         assert all(after.get(ident)==value for ident,value in prior.items())
         new={c["review"]["review_id"] for c in cases+negative_cases+recurrences}
         assert len(new)==9 and set(after)==set(prior)|new and not set(prior)&new
-        return {"classification":"V3_CAPACITY_REAL_AI_CAMPAIGN","source_sha":os.environ["GITHUB_SHA"],
+        return {"classification":"V3_CAPACITY_REAL_AI_CAMPAIGN","source_sha":source_sha,
                 "result":"PASS_CONDITIONAL_CAMPAIGN","cases":cases,"model_attestations":ai["attestations"],
                 "fixture_archive_used":False,"canonical_ledger":True,"prior_reviews":prior,"recurrences":recurrences,
                 "reuse_contexts":sum(bool(c["review"]["learned_context"]["references"]) for c in recurrences),
@@ -259,7 +286,7 @@ def main(mode,report_path,*,orchestrated=False,real_ai=False):
     if orchestrated:
         ids.update(c["fresh_observation"]["run_id"] for c in cases)
         assert len(ids)==9
-    return {"classification":"V3_CAPACITY_TEMPORAL_CONTRACT_FIXTURE" if orchestrated else "V3_CAPACITY_POLICY_LOCAL_ACTION_FRESH_EVIDENCE","source_sha":os.environ["GITHUB_SHA"],
+    return {"classification":"V3_CAPACITY_TEMPORAL_CONTRACT_FIXTURE" if orchestrated else "V3_CAPACITY_POLICY_LOCAL_ACTION_FRESH_EVIDENCE","source_sha":source_sha,
             "result":"PASS_TEMPORAL_FIXTURE_PLAN" if orchestrated else "PASS_LOCAL_ACTION_VERIFY_ONLY","cases":cases,"runs":9 if orchestrated else 6,"evidence":12 if orchestrated else 9,
             "policy":"PRODUCT_AUTHORITY" if orchestrated else "LOCAL_REAL_JOURNAL","advisory_plan":"CONTRACT_FIXTURE_NOT_MODEL",
             "worker":"TEMPORAL" if orchestrated else "NOT_RUN","learn":"NOT_RUN","production_authorized":False}

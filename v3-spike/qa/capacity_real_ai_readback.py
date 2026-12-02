@@ -8,18 +8,17 @@ from pathlib import Path
 from contextlib import closing
 from ai_invocation_ledger import InvocationLedger
 from autonomous_resolution_memory import catalog_for_run,load
-from capacity_temporal_ci import collect
+from capacity_product_transport import collect
 from enterprise_context import digest
 from worker.v3_autonomous_contract import FIELDS,validate_capacity_result
 
-def readback(root,path,read_context,read_policy,verify):
+def readback(root,path,read_context,read_policy,verify,*,clock_root,source_sha):
     report=json.loads(Path(path).read_text())
-    assert report["source_sha"]==os.environ["GITHUB_SHA"] and report["classification"]=="V3_CAPACITY_REAL_AI_CAMPAIGN"
+    assert report["source_sha"]==source_sha and report["classification"]=="V3_CAPACITY_REAL_AI_CAMPAIGN"
     assert report["result"]=="PASS_CONDITIONAL_CAMPAIGN" and report["learned"]==report["recovered"]
     assert len(report["cases"])==3 and len(report["negative_cases"])==3 and report["negative_escalated"]==3
     # The ledger and its tables must already exist. Never let a missing store
     # appear successful by initializing an empty database during readback.
-    clock_root=Path(os.environ["V3_ROOT"])
     assert report["canonical_ledger"] is True and not (root/"enterprise-e2").exists()
     db=clock_root/"enterprise-e2"/"world.sqlite3"
     assert db.is_file()

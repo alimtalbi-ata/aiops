@@ -242,6 +242,22 @@ class LifecycleTests(unittest.TestCase):
             lifecycle.return_value.capacity_resume.assert_called_once_with()
             self.assertEqual(json.loads(out.getvalue())['actions_submitted'],0)
 
+    def test_capacity_reopen_requires_first_verified_resume(self):
+        self.seed();self.ctl.orchestration=True
+        for name in ('capacity.env','capacity-activation.pending','capacity-activation.verified.json'):
+            path=self.root/name;path.write_text('{}');path.chmod(0o600)
+        (self.root/'policy-capacity').mkdir(mode=0o700)
+        with self.assertRaises(OSError):self.ctl.capacity_reopen()
+        self.assertEqual(self.calls,[])
+        (self.root/'capacity-reopen.pending').write_text('{}')
+        with self.assertRaises(ValueError):self.ctl.capacity_reopen()
+        self.assertEqual(self.calls,[])
+        with patch('pocctl.Lifecycle',autospec=True) as lifecycle, redirect_stdout(io.StringIO()) as out:
+            lifecycle.return_value.capacity_reopen.return_value={'result':'PASS','actions_submitted':0}
+            self.assertEqual(main(['capacity-reopen','--orchestration','--root',str(self.root)]),0)
+            lifecycle.return_value.capacity_reopen.assert_called_once_with()
+            self.assertEqual(json.loads(out.getvalue())['actions_submitted'],0)
+
     def test_capacity_start_cli_dispatch_and_replay_guard(self):
         with patch('pocctl.Lifecycle',autospec=True) as lifecycle, redirect_stdout(io.StringIO()) as out:
             lifecycle.return_value.capacity_start.return_value={'result':'PASS','actions_submitted':0}

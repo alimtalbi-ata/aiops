@@ -105,7 +105,7 @@ def remember_recovery(ai,case,root,load_context,policy_readback):
     """Independent post-completion readback and replay of the same durable case."""
     import asyncio
     from autonomous_resolution_memory import remember_capacity,load,catalog_for_run
-    from capacity_temporal_ci import collect
+    from capacity_product_transport import collect
     ledger=ai["runtime"].ledger
     def receipt(ident):
         import re
