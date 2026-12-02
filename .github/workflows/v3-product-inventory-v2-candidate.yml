@@ -26,11 +26,34 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/v3-crosswalk"
-          for entry in "15647834394 producer cd0bf8c18bc7381f5a0d6bb228f27a65ca7cfcef60e1dc6c02358c832fc3369b" "15647894022 signed d776eb8fdfcf20c28d785405f017b837063291c5e73f5cbd678d44f9c43646d4" "15650646831 cold d71669f62d62c391029c3f4a1928fb7522bae5110fe35452a74f761a3eae13ff"; do
+          for entry in "15647834394 producer cd0bf8c18bc7381f5a0d6bb228f27a65ca7cfcef60e1dc6c02358c832fc3369b" "15650646831 cold d71669f62d62c391029c3f4a1928fb7522bae5110fe35452a74f761a3eae13ff"; do
             read -r id name digest <<< "$entry"
             gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/v3-crosswalk/$name.zip"
             printf '%s  %s\n' "$digest" "$RUNNER_TEMP/v3-crosswalk/$name.zip" | sha256sum -c -
           done
+      - name: Recover signed original from retained byte-identical archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/1030-retained.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15658172712/zip" > "$archive"
+          printf '%s  %s\n' 683c6fcbb4a7f507233c92470d9dac74b6bc5e2a55fdb6887971a5e16cc535e5 "$archive" | sha256sum -c -
+          python3 - "$archive" "$RUNNER_TEMP/v3-crosswalk/signed.zip" <<'PY'
+          import hashlib,sys,zipfile,pathlib
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              members=[i for i in z.infolist() if i.filename=="15647894022-v3-e17-signed-distribution.zip"]
+              if len(members)!=1 or members[0].file_size!=2925691:
+                  raise ValueError("unexpected retained original")
+              raw=z.read(members[0])
+              if hashlib.sha256(raw).hexdigest()!="d776eb8fdfcf20c28d785405f017b837063291c5e73f5cbd678d44f9c43646d4":
+                  raise ValueError("retained original digest mismatch")
+              pathlib.Path(sys.argv[2]).write_bytes(raw)
+          with zipfile.ZipFile(sys.argv[2]) as z:
+              if z.testzip() is not None:
+                  raise ValueError("retained original CRC mismatch")
+          PY
+          rm "$archive"
       - name: Crosswalk original #1030 LAB evidence (not this checkout)
         env:
           V3_EXPECTED_SOURCE: 73b729ddf1b59763ff17c64af9d9ce37cc3897fa
