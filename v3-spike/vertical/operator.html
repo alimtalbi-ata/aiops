@@ -1865,10 +1865,13 @@ function dependencyReviewView(d,proof,expectedId){
  return a;
 }
 async function requestDependencyReview(replay){
- const scope=componentScope,proof=dependencyProof,previous=dependencyReview,generation=++dependencyGeneration;
+ const scope=componentScope,proof=dependencyProof,previous=dependencyReview;
+ // Historical lookup by Run is valid after verified archive read, even without a cached review.
+ // Reject missing/foreign selection before clearing state or issuing any request.
+ if(!scope||!proof||scope.run!==selectedDynamicRun||scope.incident!==overviewIncident||proof.run_id!==scope.run||proof.incident_id!==scope.incident||$("overview-content").hidden)return;
+ const generation=++dependencyGeneration;
  const state=$("overview-dependency-state"),result=$("overview-dependency-result"),execute=$("overview-dependency-ai"),read=$("overview-dependency-replay");
  result.replaceChildren();result.hidden=true;dependencyReview=null;read.disabled=true;
- if(!scope||!proof||scope.run!==selectedDynamicRun||scope.incident!==overviewIncident||$("overview-content").hidden)return;
  const current=()=>generation===dependencyGeneration&&scope===componentScope&&proof===dependencyProof&&scope.run===selectedDynamicRun&&scope.incident===overviewIncident&&!$("overview-content").hidden;
  execute.disabled=true;state.textContent=replay?"Reading persisted review…":"Requesting advisory review…";
  try{
