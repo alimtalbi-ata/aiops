@@ -53,6 +53,10 @@ jobs:
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_ai_runtime.py -v
       - name: Validate parametric Twin observation boundary without ground truth
         run: python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_parametric.py -v
+      - name: Validate versioned enterprise discovery links
+        run: |
+          python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_scenario_crosswalk.py -v
+          python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_catalog_contract.py -v
       - name: Validate optional datacenter Twin scenario binding
         run: python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_datacenter_scenarios.py -v
       - name: Validate multidomain adapter and explicit no-action advice
