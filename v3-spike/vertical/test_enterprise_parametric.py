@@ -481,6 +481,39 @@ class ParametricTest(unittest.TestCase):
                 with closing(ledger.clock.connect()) as db:
                     self.assertEqual(db.execute("SELECT COUNT(*) FROM test_concurrent_clock_write").fetchone()[0],1)
 
+    def test_modeled_prompt_version_preserves_old_receipts_and_explicit_requalification(self):
+        from ai_invocation_ledger import InvocationLedger
+        from enterprise_observation_correlation import correlate_observations
+        from enterprise_context import P,digest
+        from test_dual_model_advisory import provider
+        from test_enterprise_datacenter_scenarios import graph as dc_graph
+        from unittest.mock import patch
+        row={"resource":P+"NAS-LYO","metric":"quota_free_bytes","unit":"bytes","tick":1,
+             "occurred_at":"2026-01-01T09:01:00Z","value":0,
+             "classification":"MODEL_GENERATED_OBSERVATION","production_authorized":False}
+        projection=correlate_observations([row],dc_graph(),through_tick=1)
+        with tempfile.TemporaryDirectory() as root:
+            ledger=InvocationLedger(root)
+            with provider("fixture-a","ANALYST") as (a,ar),provider("fixture-c","CRITIC") as (c,cr):
+                with patch("ai_invocation_ledger.MODELED_PROMPT_VERSION","E30_V1"),patch("dual_model_advisory.MODELED_PROMPT_VERSION","E30_V1"):
+                    old=ledger.execute_modeled(projection,a,c)
+                # Reconstruct the original record shape, before explicit prompt field.
+                with closing(ledger.clock.connect()) as db,db:
+                    raw=db.execute("SELECT payload FROM ai_modeled_reviews WHERE review_id=?",(old["review_id"],)).fetchone()[0]
+                    record=json.loads(raw);record.pop("prompt_version")
+                    db.execute("UPDATE ai_modeled_reviews SET payload=?,payload_hash=? WHERE review_id=?",(json.dumps(record),digest(record),old["review_id"]))
+                reopened=InvocationLedger(root)
+                read=reopened.read_modeled(old["review_id"],lambda **kwargs:projection)
+                self.assertEqual(read["invocations"][0]["prompt_version"],"E30_V1")
+                new=reopened.execute_modeled(projection,a,c)
+                self.assertNotEqual(new["review_id"],old["review_id"])
+                self.assertEqual(new["invocations"][0]["prompt_version"],"E30_V2")
+                self.assertEqual(reopened.execute_modeled(projection,a,c),new)
+                self.assertEqual((len(ar),len(cr)),(2,2))
+                self.assertIn("zero equals zero",cr[-1]["messages"][0]["content"])
+                self.assertEqual(new["root_cause"],"UNKNOWN")
+                self.assertFalse(new["action_authorized"])
+
     def test_seed_bounds_and_population(self):
         rows=plan(CFG)
         self.assertEqual(rows,plan(dict(CFG)))

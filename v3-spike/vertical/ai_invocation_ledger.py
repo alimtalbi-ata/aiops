@@ -11,7 +11,7 @@ import uuid
 from enterprise_clock import EnterpriseClock
 from enterprise_context import digest
 from historical_analyst_critic import assess
-from dual_model_advisory import review
+from dual_model_advisory import review,MODELED_PROMPT_VERSION
 from learned_decision_projection import project_learned_references,validate_learned_projection
 
 MAX_RECORDS=10000
@@ -111,13 +111,16 @@ def decision_projection(record, assessment, hypotheses):
 def validate_modeled_record(record,projection):
     """Separate namespace from persisted Run/Evidence decisions; never a Policy handoff."""
     from enterprise_observation_correlation import modeled_review_context
-    if not isinstance(record,dict) or set(record)!={"classification","review_id","recorded_at","provider_pair_sha256","assessment"}:
+    if not isinstance(record,dict) or set(record) not in ({"classification","review_id","recorded_at","provider_pair_sha256","assessment"},
+                                     {"classification","review_id","recorded_at","provider_pair_sha256","assessment","prompt_version"}):
         raise ValueError("invalid modeled receipt")
     if (record["classification"]!="SYNTHETIC_MODELED_AI_LEDGER"
             or not re.fullmatch(r"MAI-[a-f0-9]{32}",record["review_id"])
             or not re.fullmatch(r"[a-f0-9]{64}",record["provider_pair_sha256"])
             or datetime.fromisoformat(record["recorded_at"]).utcoffset()!=timezone.utc.utcoffset(None)):
         raise ValueError("invalid modeled receipt binding")
+    prompt=record.get("prompt_version","E30_V1")
+    if prompt not in ("E30_V1","E30_V2"):raise ValueError("invalid modeled prompt version")
     context,candidates,aliases=modeled_review_context(projection)
     out=record["assessment"]
     if not isinstance(out,dict) or set(out)!={"classification","state","reason","projection_sha256","context_sha256",
@@ -133,7 +136,7 @@ def validate_modeled_record(record,projection):
         raise ValueError("unbound modeled assessment")
     if not isinstance(out["invocations"],list) or len(out["invocations"])>2:raise ValueError("invalid modeled invocations")
     calls=[validate_receipt(r) for r in out["invocations"]]
-    if [r["role"] for r in calls] not in ([],["ANALYST"],["ANALYST","CRITIC"]) or any(r["prompt_version"]!="E30_V1" for r in calls):
+    if [r["role"] for r in calls] not in ([],["ANALYST"],["ANALYST","CRITIC"]) or any(r["prompt_version"]!=prompt for r in calls):
         raise ValueError("invalid modeled role sequence")
     if len(calls)==2 and (calls[0]["status"]!="VALIDATED" or calls[0]["model"]==calls[1]["model"]):
         raise ValueError("invalid modeled critic invocation")
@@ -246,7 +249,7 @@ class InvocationLedger:
         review_id,key,tick,lookback,raw,sha=row
         record=json.loads(raw)
         if (digest(record)!=sha or record["review_id"]!=review_id
-                or key!=digest([projection["projection_sha256"],record["provider_pair_sha256"],"E30_V1"])
+                or key!=digest([projection["projection_sha256"],record["provider_pair_sha256"],record.get("prompt_version","E30_V1")])
                 or (tick,lookback)!=(projection["through_tick"],projection["lookback_ticks"])):
             raise ValueError("corrupt modeled receipt")
         validate_modeled_record(record,projection)
@@ -258,7 +261,7 @@ class InvocationLedger:
         a,c=provider_pair({"analyst":analyst_provider,"critic":critic_provider})
         modeled_review_context(projection)
         pair_hash=digest([a,c])
-        key=digest([projection["projection_sha256"],pair_hash,"E30_V1"])
+        key=digest([projection["projection_sha256"],pair_hash,MODELED_PROMPT_VERSION])
         # Dedicated nonblocking process lock, not a long SQLite transaction.
         # A process crash before receipt commit may repeat inference on explicit retry.
         import fcntl,os,stat
@@ -276,7 +279,7 @@ class InvocationLedger:
             out=review_modeled_projection(projection,a,c,timeout_seconds=timeout_seconds)
             out["receipt_persisted"]=True
             record={"classification":"SYNTHETIC_MODELED_AI_LEDGER","review_id":"MAI-"+uuid.uuid4().hex,
-                "recorded_at":datetime.now(timezone.utc).isoformat(),"provider_pair_sha256":pair_hash,"assessment":out}
+                "recorded_at":datetime.now(timezone.utc).isoformat(),"provider_pair_sha256":pair_hash,"prompt_version":MODELED_PROMPT_VERSION,"assessment":out}
             validate_modeled_record(record,projection)
             raw=json.dumps(record,sort_keys=True,separators=(",",":"),allow_nan=False)
             sha=digest(record)
