@@ -38,7 +38,8 @@ def review_with_observations(owner, receipt, analyst_provider, critic_provider, 
         owner.read_for_review(receipt)
         payload=deepcopy(wire)
         if role=="CRITIC":payload["analyst_selection"]=deepcopy(selected)
-        answer,inv=call(role,provider,payload,timeout_seconds,domain="DEPENDENCY_PREACTION_V1")
+        budget=owner.review_timeout(receipt,timeout_seconds)
+        answer,inv=call(role,provider,payload,budget,domain="DEPENDENCY_PREACTION_V1")
         owner.read_for_review(receipt)
         require(inv["role"]==role and inv["model"]==provider["model"] and inv["prompt_version"]=="E32_V1",
                 "invocation identity mismatch")
