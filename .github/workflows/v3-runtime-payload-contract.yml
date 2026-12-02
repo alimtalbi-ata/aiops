@@ -73,13 +73,30 @@ jobs:
           manifest=json.loads((root/"manifest.json").read_text())
           assert manifest["source_sha"]==os.environ["GITHUB_SHA"] and manifest["production_authorized"] is False
           files={p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
-          assert files==set(manifest["files"])|{"manifest.json"} and len(manifest["files"])==12
+          expected_paths={
+              "compose.yml",
+              "image-bom.json",
+              "sql/001_schema.sql",
+              "sql/004_operational_model.sql",
+              "sql/008_event_idempotency.sql",
+              "sql/poc-execution-receipts.sql",
+              "sql/poc-seed.sql",
+              "sql/poc-seed-expanded.sql",
+              "sql/poc-seed-datacenter.sql",
+              "poc-temporal-boundary-smoke.py",
+              "poc-gamma-container-smoke.py",
+              "poc-image-bom.py",
+              "install-ci.py",
+              "README.md",
+          }
+          assert set(manifest["files"])==expected_paths
+          assert files==expected_paths|{"manifest.json"}
           for name,expected in manifest["files"].items():
               assert hashlib.sha256((root/name).read_bytes()).hexdigest()==expected
           assert "build:" not in (root/"compose.yml").read_text()
           for name in ("001_schema.sql","004_operational_model.sql","008_event_idempotency.sql","poc-execution-receipts.sql"):
               assert (root/"sql"/name).stat().st_mode & 0o777==0o644
-          print("PASS standalone support assembly: 12 files, syntax-only BOM, no containers")
+          print("PASS standalone support assembly: 14 files, syntax-only BOM, no containers")
           PY
           python3 -I -B "$RUNNER_TEMP/e17-support/v3-spike/kit/release-lab/runtime_payload.py" verify "$RUNNER_TEMP/e17-support" "$RUNTIME_MANIFEST_SHA" "$GITHUB_SHA" > "$RUNNER_TEMP/runtime-support-after.json"
           cmp "$RUNNER_TEMP/runtime-support.json" "$RUNNER_TEMP/runtime-support-after.json"
