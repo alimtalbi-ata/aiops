@@ -1,7 +1,7 @@
 name: V3 partitioned enterprise Twin benchmark
 on:
   push:
-    branches: [v3-spike/po-twin-scale-20261202, v3-spike/po-twin-durable-proof-20261202, v3-spike/po-studio-queue-first-20261202]
+    branches: [v3-spike/po-twin-scale-20261202, v3-spike/po-twin-durable-proof-20261202, v3-spike/po-studio-queue-first-20261202, v3-spike/po-1029-regression-fix-20261202]
     paths:
       - 'v3-spike/vertical/**'
       - 'v3-spike/kit/release-lab/stage-e17-target.py'

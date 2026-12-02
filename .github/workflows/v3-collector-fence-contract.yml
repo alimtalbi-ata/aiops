@@ -1,5 +1,7 @@
 name: V3 collector authority contract (synthetic)
 on:
+  push:
+    branches: [v3-spike/po-1029-regression-fix-20261202]
   pull_request:
     branches:
       - v3-spike/central-integration

@@ -4,8 +4,8 @@ from enterprise_incident_portfolio import list_enterprise_incidents,get_enterpri
 class EnterprisePortfolioTests(unittest.TestCase):
     def test_inventory(self):
         rows=list_enterprise_incidents()
-        self.assertEqual(len(rows),64)
-        self.assertEqual(len({r["incident_type"] for r in rows}),64)
+        self.assertEqual(len(rows),72)
+        self.assertEqual(len({r["incident_type"] for r in rows}),72)
         for row in rows:
             self.assertIs(row["action_authorized"],False)
             self.assertIs(row["production_authorized"],False)

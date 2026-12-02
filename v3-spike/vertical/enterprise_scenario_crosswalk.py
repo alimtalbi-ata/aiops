@@ -1,5 +1,5 @@
 """Explicit semantic links; never equate modeled scenarios with observed incidents."""
-from enterprise_catalog_v2 import BY_ID
+from enterprise_catalog_v2 import BY_ID, VERSION
 from enterprise_incident_portfolio import get_enterprise_incident
 
 LINKS={
@@ -11,21 +11,49 @@ LINKS={
     "VPN_TUNNEL_LOSS":"VPN_TUNNEL_DOWN",
     "K8S_CAPACITY":"K8S_UNSCHEDULABLE",
     "OBJECT_STORAGE_ERRORS":"OBJECT_API_ERRORS",
+    "REGISTRY_PULL_FAILURE":"REGISTRY_PULL_FAILURE",
+    "TLS_EXPIRY":"TLS_EXPIRY",
+    "CACHE_EVICTION":"CACHE_EVICTION",
+    "BACKUP_FAILURE":"BACKUP_FAILURE",
+    "CACHE_CONNECTION_FAILURE":"CACHE_CONNECTION_FAILURE",
+    "BROKER_CONSUMER_FAILURE":"BROKER_CONSUMER_FAILURE",
+    "DNS_HIGH_LATENCY":"DNS_HIGH_LATENCY",
+    "POD_MEMORY_PRESSURE":"POD_MEMORY_PRESSURE",
 }
 
-def scenario_crosswalk():
+def _campaign_contract(campaign):
+    if campaign==VERSION:
+        return BY_ID,LINKS
+    from enterprise_datacenter_scenarios import VERSION as DC_VERSION,BY_ID as DC_BY_ID,definitions
+    if campaign!=DC_VERSION:
+        raise ValueError("unknown scenario campaign")
+    # definitions validates the metric against the canonical discovery portfolio.
+    links={r["scenario_id"]:r["related_incident_type"] for r in definitions()["items"]}
+    if set(links)!=set(DC_BY_ID):
+        raise ValueError("incomplete datacenter scenario mapping")
+    return DC_BY_ID,links
+
+
+def scenario_crosswalk(campaign=VERSION):
+    """Retain the V2 default wire contract; V3 is explicitly requested."""
+    catalog,links=_campaign_contract(campaign)
+    if not set(links)<=set(catalog):
+        raise ValueError("unknown scenario link")
     result=[]
-    for scenario_id in sorted(BY_ID):
-        incident_type=LINKS.get(scenario_id)
+    for scenario_id in sorted(catalog):
+        incident_type=links.get(scenario_id)
         if incident_type is not None:
             get_enterprise_incident(incident_type)
         result.append(dict(scenario_id=scenario_id,incident_type=incident_type,
                            relationship="RELATED_NOT_EQUIVALENT" if incident_type else "UNMAPPED",
                            classification="MODEL_GENERATED",action_authorized=False,
                            production_authorized=False,operational_decision="DENY"))
-    if not set(LINKS)<=set(BY_ID):
-        raise ValueError("unknown scenario link")
     return result
+
+
+def campaign_crosswalk():
+    from enterprise_datacenter_scenarios import VERSION as DC_VERSION
+    return {campaign:scenario_crosswalk(campaign) for campaign in (VERSION,DC_VERSION)}
 
 
 def bind_modeled_timeline(timeline, *, run_id, incident_id, root):
@@ -38,7 +66,7 @@ def bind_modeled_timeline(timeline, *, run_id, incident_id, root):
     import enterprise_catalog_v2 as v2
     import enterprise_datacenter_scenarios as v3
     return (_bind(timeline,run_id,incident_id,root,v2,LINKS,"expanded-enterprise-v2","expanded-v2")
-            + _bind(timeline,run_id,incident_id,root,v3,{i:i for i in v3.BY_ID},v3.SOURCE,v3.PREFIX))
+            + _bind(timeline,run_id,incident_id,root,v3,_campaign_contract(v3.VERSION)[1],v3.SOURCE,v3.PREFIX))
 
 
 def _bind(timeline,run_id,incident_id,root,catalog,links,source,prefix):

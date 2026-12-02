@@ -87,8 +87,10 @@ def review_legacy(rows,graph,*,through_tick,lookback_ticks=4):
         occurrences+=1
         buckets[pair][digest(row)]=row
     assessments=[]
-    for (resource,metric),samples in sorted(buckets.items()):
-        latest=max(r["tick"] for r in samples.values())
+    for resource,metric in sorted(PAIRS):
+        require(resource in graph.nodes,"missing expected legacy topology resource")
+        samples=buckets.get((resource,metric),{})
+        latest=max((r["tick"] for r in samples.values()),default=None)
         recent=sorted((h,r["value"]) for h,r in samples.items() if r["tick"]==latest)
         values=sorted({v for _,v in recent})
         threshold=LIMITS[metric][2]
@@ -96,11 +98,12 @@ def review_legacy(rows,graph,*,through_tick,lookback_ticks=4):
             else "UNCORROBORATED_MODELED_ALERT" if values[0]>=threshold else "WITHIN_MODELED_RANGE")
         assessments.append({"resource":resource,"metric":metric,"family":PAIRS[(resource,metric)],
             "unit":LIMITS[metric][0],"latest_tick":latest,"sample_values":values,"threshold_gte":threshold,
+            "sample_status":"ABSENT_IN_WINDOW" if latest is None else "STALE" if latest!=through_tick else "CURRENT",
             "disposition":state,"sample_sha256":[h for h,_ in recent],
             "application_id":None,"user_id":None,"exposure":"UNKNOWN",
             "topology_reference":topology_reference(graph,resource,PAIRS[(resource,metric)])})
     counts=Counter(a["disposition"] for a in assessments)
-    result={"classification":"LEGACY_MODELED_METRIC_REVIEW_ONLY_V1","through_tick":through_tick,
+    result={"classification":"LEGACY_MODELED_METRIC_REVIEW_ONLY_V2","through_tick":through_tick,
         "lookback_ticks":lookback_ticks,"occurrences":occurrences,"unique":sum(len(v) for v in buckets.values()),
         "series":len(assessments),"counts":{k:counts[k] for k in STATES},"assessments":assessments,
         "thresholds_calibrated":False,"subject_binding":"UNAVAILABLE","exposure":"UNKNOWN","root_cause":"UNKNOWN",

@@ -41,6 +41,118 @@ class VerifyReceiptComparisonTests(unittest.TestCase):
 
 
 class GammaHttpTests(unittest.TestCase):
+    def test_dependency_archive_desktop_readback_and_selection_fence(self):
+        from copy import deepcopy
+        from playwright.sync_api import sync_playwright,expect
+        from copilot_context import answer
+        from lab_service_dependency_fixtures import campaign
+        from test_dependency_verify_readback import context as archive_context
+        from recovery_verify import verify_component_archive
+        import os
+        from pathlib import Path
+        core,details=archive_context(campaign("CACHE_CONNECTION_FAILURE"))
+        a=core["run"]["run_id"];ia=core["run"]["incident_id"]
+        b="RUN-"+"B"*16;ib="INC-CI-INGEST-"+"b"*32
+        proof=verify_component_archive(lambda _:deepcopy((core,details)),a)
+        def context(rid,iid):
+            c={"classification":"SYNTHETIC_CANONICAL_RUN","production_authorized":False,
+               "tenant_acl_qualified":False,"policy":"DENY","rca":"UNKNOWN",
+               "run":{"run_id":rid,"incident_id":iid,"mode":"DEMO","status":"CREATED"}}
+            d={"classification":"SYNTHETIC_LAB_CONTEXT","run_id":rid,"production_authorized":False,
+               "tenant_acl_qualified":False,"policy":"DENY","rca":"UNKNOWN",
+               "affected":[{"node_id":"NODE-CI-ROOT","depth":0}],"evidence":details["evidence"]}
+            return {"core":c,"context":d,"copilot":answer(c,d),"binding":"VERIFIED_DYNAMIC_LAB_NODE","production_authorized":False}
+        catalog={"production_authorized":False,"operational_decision":"DENY","classification":"SYNTHETIC_GAMMA_INCIDENT_CATALOG",
+                 "tenant_acl_qualified":False,"bounded":True,"limit":50,"truncated":False,
+                 "items":[{"run_id":rid,"incident_id":iid,"mode":"DEMO","status":"CREATED","severity":"P2",
+                           "created_at":"2026-01-01T10:00:00Z"} for rid,iid in ((a,ia),(b,ib))]}
+        with server() as http:
+            thread=threading.Thread(target=http.serve_forever,daemon=True);thread.start()
+            try:
+                with sync_playwright() as pw:
+                    browser=pw.chromium.launch(headless=True)
+                    try:
+                        page=browser.new_page(viewport={"width":1600,"height":1000})
+                        page.route("**/api/v1/incident-catalog",lambda r:r.fulfill(json=catalog))
+                        page.route("**/api/v1/incident-context/dynamic?*",lambda r:r.fulfill(json=context(a,ia) if a in r.request.url else context(b,ib)))
+                        page.route("**/api/v1/component-verification?*",lambda r:r.fulfill(json=proof))
+                        page.goto("http://127.0.0.1:%d/"%http.server_port)
+                        page.locator("#overview-persisted-refresh").click()
+                        expect(page.locator("#overview-persisted-status")).to_contain_text("2 persisted DEMO runs")
+                        def select(rid):
+                            page.locator("#overview-persisted").select_option(rid)
+                            page.locator("#overview-persisted-open").click()
+                            expect(page.locator("#overview-component-read")).to_be_enabled()
+                        select(a)
+                        page.locator("#overview-component-read").click()
+                        expect(page.locator("#overview-component-state")).to_contain_text("Verified component archive / DENY")
+                        expect(page.locator("#overview-component-result")).to_contain_text("5/5 → 0/5 → 5/5")
+                        expect(page.locator("#overview-component-result")).to_contain_text("Worker not verified")
+                        target=os.environ.get("GAMMA_MODELED_SCREENSHOTS")
+                        if target:
+                            Path(target).mkdir(parents=True,exist_ok=True)
+                            page.locator("#overview-component-panel").screenshot(path=str(Path(target)/"dependency-archive-desktop.png"))
+                        page.locator("#overview-persisted").select_option(b)
+                        expect(page.locator("#overview-component-result")).to_be_empty()
+                        expect(page.locator("#overview-component-read")).to_be_disabled()
+                        page.locator("#overview-persisted-open").click()
+                        expect(page.locator("#overview-component-read")).to_be_enabled()
+                        page.locator("#overview-component-read").click()
+                        expect(page.locator("#overview-component-state")).to_contain_text("UNKNOWN / DENY")
+                        expect(page.locator("#overview-component-result")).to_be_empty()
+                        select(a)
+                        for field,value in (("worker_action_verified",True),("learn_eligible",True),("component_verdict","NOT_RECOVERED")):
+                            bad=deepcopy(proof);bad[field]=value
+                            page.unroute("**/api/v1/component-verification?*")
+                            page.route("**/api/v1/component-verification?*",lambda r:r.fulfill(json=bad))
+                            page.locator("#overview-component-read").click()
+                            expect(page.locator("#overview-component-state")).to_contain_text("UNKNOWN / DENY")
+                            expect(page.locator("#overview-component-result")).to_be_empty()
+                    finally:browser.close()
+            finally:http.shutdown();thread.join(5)
+
+    def test_enterprise_discovery_versioned_scenario_links(self):
+        import os
+        from pathlib import Path
+        from copy import deepcopy
+        from playwright.sync_api import sync_playwright,expect
+        with server() as http:
+            thread=threading.Thread(target=http.serve_forever,daemon=True);thread.start()
+            try:
+                with sync_playwright() as pw:
+                    browser=pw.chromium.launch(headless=True)
+                    try:
+                        page=browser.new_page(viewport={"width":1440,"height":900})
+                        base="http://127.0.0.1:%d"%http.server_port
+                        response=page.request.get(base+"/api/v1/enterprise-discovery")
+                        self.assertEqual(response.status,200)
+                        data=response.json()
+                        self.assertEqual(len(data["items"]),72)
+                        page.goto(base+"/")
+                        page.locator("#discovery-load").click()
+                        expect(page.locator("#discovery-status")).to_contain_text("72 reference types")
+                        expect(page.locator("#discovery-coverage")).to_contain_text("24/24 modeled scenario links")
+                        expect(page.locator("#discovery-rows tr")).to_have_count(72)
+                        page.locator("#discovery-domain").select_option("cache")
+                        expect(page.locator("#discovery-rows tr")).to_have_count(2)
+                        expect(page.locator("#discovery-rows")).to_contain_text("ENTERPRISE_EXPANDED_V2 / CACHE_EVICTION")
+                        page.locator("#discovery-domain").select_option("virtualization")
+                        expect(page.locator("#discovery-rows")).to_contain_text("ENTERPRISE_DATACENTER_V3 / ESXI_HOST_DOWN")
+                        target=os.environ.get("GAMMA_MODELED_SCREENSHOTS")
+                        if target:
+                            Path(target).mkdir(parents=True,exist_ok=True)
+                            page.locator("#enterprise-discovery").screenshot(path=str(Path(target)/"discovery-datacenter-desktop.png"))
+                        bad=deepcopy(data)
+                        bad["scenario_links_by_campaign"]["ENTERPRISE_DATACENTER_V3"][0]["action_authorized"]=True
+                        page.route("**/api/v1/enterprise-discovery",lambda route:route.fulfill(json=bad))
+                        page.locator("#discovery-load").click()
+                        expect(page.locator("#discovery-status")).to_contain_text("UNKNOWN / DENY")
+                        expect(page.locator("#discovery-rows")).to_be_empty()
+                        expect(page.locator("#discovery-domain")).to_be_disabled()
+                        expect(page.locator("#discovery-coverage")).to_contain_text("No verified scenario links")
+                    finally:browser.close()
+            finally:http.shutdown();thread.join(5)
+
     def test_modeled_twin_observation_review_desktop(self):
         import os,tempfile
         from pathlib import Path
@@ -83,12 +195,14 @@ class GammaHttpTests(unittest.TestCase):
                                 if target:
                                     Path(target).mkdir(parents=True,exist_ok=True)
                                     page.locator("#modeled-ops").screenshot(path=str(Path(target)/"modeled-review-desktop.png"))
-                                legacy_tick=next(i for i in range(1,17) if clock.parametric_correlation(g,through_tick=i,legacy_review=True)["review"]["series"])
+                                legacy_tick=next(i for i in range(1,17) if any(a["sample_status"]=="ABSENT_IN_WINDOW" for a in clock.parametric_correlation(g,through_tick=i,legacy_review=True)["review"]["assessments"]))
                                 page.locator("#modeled-tick").fill(str(legacy_tick))
                                 page.locator("#modeled-read").click()
                                 expect(page.locator("#legacy-cmdb-read")).to_be_enabled()
                                 page.locator("#legacy-cmdb-read").click()
                                 expect(page.locator("#legacy-cmdb-state")).to_contain_text("CMDB references only / UNKNOWN / DENY")
+                                expect(page.locator("#legacy-cmdb-rows details")).to_have_count(6)
+                                expect(page.locator("#legacy-cmdb-rows summary").filter(has_text="ABSENT_IN_WINDOW").first).to_be_visible()
                                 expect(page.locator("#legacy-cmdb-rows details").first).to_be_visible()
                                 page.locator("#legacy-cmdb-rows summary").first.click()
                                 expect(page.locator("#legacy-cmdb-rows")).to_contain_text("observed subject UNKNOWN")
