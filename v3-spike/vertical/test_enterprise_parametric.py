@@ -76,6 +76,85 @@ class ParametricTest(unittest.TestCase):
                 self.assertEqual(len(calls),before)
             finally:http.shutdown();http.server_close();thread.join(5)
 
+    def test_http_correlation_read_only_and_graph_bound(self):
+        from http.server import BaseHTTPRequestHandler
+        from enterprise_context import digest
+        g=graph()
+        raw={"nodes":list(g.nodes.values()),"edges":[{"source_id":a,"target_id":b,"relation_type":r} for a,b,r in g.edges]}
+        class Twin(BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path!="/api/twin/graph":
+                    self.send_error(404);return
+                payload=json.dumps(raw).encode()
+                self.send_response(200);self.send_header("Content-Length",str(len(payload)))
+                self.end_headers();self.wfile.write(payload)
+        with tempfile.TemporaryDirectory() as root:
+            clock=EnterpriseClock(root)
+            clock.configure_parametric(CFG,g)
+            calls=[]
+            def publish(rows):
+                calls.append(rows)
+                n=format(len(calls),"x").upper()
+                return {"production_authorized":False,"core":{"run":{"mode":"DEMO","run_id":"RUN-"+n*16,"incident_id":"INC-CI-INGEST-"+n.lower()*32}},
+                        "stored_evidence":[{"evidence_id":f"E{n}-{i}","payload_hash":str(i)*64} for i in range(4)]}
+            for tick in range(1,17):clock.advance(tick,publish)
+            before=len(calls)
+            snapshot=clock.parametric_observations()
+            twin=ThreadingHTTPServer(("127.0.0.1",0),Twin)
+            http=ThreadingHTTPServer(("127.0.0.1",0),Handler)
+            http.enterprise_clock=clock
+            http.context_config=(twin.server_port,None,None,None)
+            threads=[threading.Thread(target=s.serve_forever,daemon=True) for s in (twin,http)]
+            for thread in threads:thread.start()
+            base="/api/v1/enterprise-parametric/correlation"
+            query=base+"?through_tick=16&lookback_ticks=4"
+            def read(path=query,headers=None):
+                conn=HTTPConnection("127.0.0.1",http.server_port,timeout=5)
+                try:
+                    conn.request("GET",path,headers=headers or {})
+                    resp=conn.getresponse();return resp.status,json.loads(resp.read())
+                finally:conn.close()
+            try:
+                status,data=read()
+                self.assertEqual(status,200)
+                self.assertEqual(data,clock.parametric_correlation(g,through_tick=16))
+                self.assertEqual(data["projection_sha256"],digest({k:v for k,v in data.items() if k!="projection_sha256"}))
+                self.assertFalse(data["production_authorized"])
+                self.assertFalse(data["action_authorized"])
+                self.assertFalse(data["incidents_created"])
+                self.assertFalse(data["inference_performed"])
+                self.assertFalse(data["causality_established"])
+                self.assertGreater(data["unique"],0)
+                for invalid in (base,base+"?through_tick=17&lookback_ticks=4",
+                                base+"?through_tick=16&lookback_ticks=9",
+                                query+"&tenant=other",query+"&through_tick=15",
+                                query+"&scenario=CPU_SATURATION",query+"&records=[]",
+                                base+"?through_tick=121&lookback_ticks=4"):
+                    status,error=read(invalid)
+                    self.assertEqual(status,503)
+                    self.assertEqual(error["operational_decision"],"DENY")
+                    self.assertNotIn("signals",error)
+                for headers in ({"Origin":"https://foreign.invalid"},{"Host":"foreign.invalid"},
+                                {"Content-Length":"1"},{"Transfer-Encoding":"chunked"}):
+                    self.assertEqual(read(headers=headers)[0],503)
+                http.enterprise_clock=EnterpriseClock(root)
+                self.assertEqual(read(),(200,data))
+                self.assertEqual(clock.parametric_observations(),snapshot)
+                self.assertEqual(len(calls),before)
+                # Graph and journal failures must not return partial candidate data.
+                saved=raw["nodes"][:]
+                raw["nodes"].clear()
+                self.assertEqual(read()[0],503)
+                raw["nodes"][:]=saved
+                self.assertEqual(read(),(200,data))
+                with closing(clock.connect()) as db,db:
+                    db.execute("UPDATE parametric_ticks SET payload='[]' WHERE tick=1")
+                self.assertEqual(read()[0],503)
+                self.assertEqual(len(calls),before)
+            finally:
+                for s in (http,twin):s.shutdown();s.server_close()
+                for thread in threads:thread.join(5)
+
     def test_canonical_modeled_observation_correlation(self):
         from enterprise_observation_correlation import correlate_observations
         from enterprise_parametric import materialize,PUBLIC_OBSERVATION_FIELDS

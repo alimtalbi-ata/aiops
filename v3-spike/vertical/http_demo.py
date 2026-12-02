@@ -406,6 +406,26 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200,json.dumps({"classification":"SYNTHETIC_SCENARIO_CATALOG","campaign":VERSION,"scenarios":rows,"production_authorized":False,"operational_decision":"DENY"}).encode())
             except Exception:
                 self.reply(503,b'{"error":"SCENARIOS_UNVERIFIED","policy":"DENY"}')
+        elif self.path.split("?",1)[0]=="/api/v1/enterprise-parametric/correlation":
+            # Historical modeled observations only, never caller-supplied events or plans.
+            try:
+                origin="http://127.0.0.1:%d" % self.server.server_port
+                if self.headers.get("Host")!=origin.removeprefix("http://") or self.headers.get("Origin",origin)!=origin:
+                    raise ValueError("foreign correlation origin")
+                if self.headers.get("Content-Length","0")!="0" or self.headers.get("Transfer-Encoding") is not None:
+                    raise ValueError("read-only request must not carry a body")
+                match=re.fullmatch(r"/api/v1/enterprise-parametric/correlation\?through_tick=([1-9][0-9]{0,2})&lookback_ticks=([1-8])",self.path)
+                if match is None or self.server.enterprise_clock is None:
+                    raise ValueError("bounded historical observation window required")
+                through,lookback=map(int,match.groups())
+                if through>120:
+                    raise ValueError("invalid tick")
+                twin,_,_,_=self.server.context_config
+                graph=Graph(get(twin,"/api/twin/graph"))
+                result=self.server.enterprise_clock.parametric_correlation(graph,through_tick=through,lookback_ticks=lookback)
+                self.reply(200,json.dumps(result).encode())
+            except Exception:
+                self.reply(503,b'{"error":"PARAMETRIC_CORRELATION_UNVERIFIED","operational_decision":"DENY","production_authorized":false}')
         elif self.path=="/api/v1/enterprise-parametric/observations":
             try:
                 origin="http://127.0.0.1:%d" % self.server.server_port
