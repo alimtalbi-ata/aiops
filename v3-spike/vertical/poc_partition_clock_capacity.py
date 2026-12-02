@@ -63,7 +63,7 @@ def measure_worlds(root,count):
         receipts.append({"through_tick":tick,"content_sha256":digest(result),
             "totals":result["totals"],"review_counts":result["review_counts"],"duplicates":result["duplicates"],
             "scope_sha256":result["scope_sha256"],"unsupported_observations":result["unsupported_observations"],
-            "unsupported_by_metric":result["unsupported_by_metric"],"performance":performance})
+            "unsupported_by_metric":result["unsupported_by_metric"],"legacy_review":result["legacy_review"],"performance":performance})
     return receipts
 
 def snapshot_worlds(root,count):

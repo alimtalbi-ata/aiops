@@ -9,6 +9,7 @@ import re
 import time
 from enterprise_context import digest
 from enterprise_observation_correlation import correlate_observations,modeled_review_context
+from enterprise_legacy_observation_review import review_legacy,STATES as LEGACY_STATES
 
 PROFILES={"ENTERPRISE":10,"LARGE":50,"GLOBAL":200}
 STATES=("UNCORROBORATED_ALERT","BELOW_REVIEW_THRESHOLD","CONFLICTING_SAMPLES","NO_CURRENT_SAMPLE","WITHIN_REVIEW_RANGE")
@@ -24,6 +25,9 @@ def measure(partitions,*,through_tick,lookback_ticks=4,allow_legacy_unsupported=
     from enterprise_observation_correlation import METRICS,OBSERVATION_ROOTS
     known_unsupported={(root_of(row),row[6]) for row in CATALOG if row[6] not in METRICS or root_of(row) not in OBSERVATION_ROOTS}
     unsupported_counts=Counter()
+    legacy_counts=Counter({k:0 for k in LEGACY_STATES})
+    legacy_totals=Counter()
+    legacy_hashes=[]
     started=time.perf_counter_ns()
     totals=Counter()
     counts=Counter({k:0 for k in STATES})
@@ -45,6 +49,11 @@ def measure(partitions,*,through_tick,lookback_ticks=4,allow_legacy_unsupported=
         unsupported=projection["unsupported"]
         require(not unsupported or (allow_legacy_unsupported and all((u["resource"],u["metric"]) in known_unsupported for u in unsupported)),"unsupported projection")
         unsupported_counts.update(u["metric"] for u in unsupported)
+        legacy=review_legacy(rows,graph,through_tick=through_tick,lookback_ticks=lookback_ticks)
+        require(legacy["occurrences"]==len(unsupported),"legacy occurrence count mismatch")
+        legacy_counts.update(legacy["counts"])
+        legacy_totals.update(occurrences=legacy["occurrences"],unique=legacy["unique"],series=legacy["series"])
+        legacy_hashes.append((partition,legacy["projection_sha256"]))
         refs={(partition,s["event_id"]) for s in projection["signals"]}
         require(len(refs)==projection["unique"] and not scoped_refs.intersection(refs),"ambiguous scoped observation")
         scoped_refs.update(refs)
@@ -73,6 +82,10 @@ def measure(partitions,*,through_tick,lookback_ticks=4,allow_legacy_unsupported=
     return {"classification":"SYNTHETIC_PARTITION_CAPACITY_BENCHMARK_V1",
         "totals":dict(totals),"review_counts":dict(counts),"duplicates":totals["received"]-totals["unique"],
         "unsupported_observations":sum(unsupported_counts.values()),"unsupported_by_metric":dict(unsupported_counts),
+        "legacy_review":{"classification":"LEGACY_MODELED_METRIC_REVIEW_ONLY_V1",
+            "totals":dict(legacy_totals),"counts":dict(legacy_counts),"scope_sha256":digest(sorted(legacy_hashes)),
+            "subject_binding":"UNAVAILABLE","exposure":"UNKNOWN","canonical_ingestion_qualified":False,
+            "observed_recovery_established":False,"inference_performed":False,"action_authorized":False},
         "partition_summary":sorted(summaries,key=lambda x:x["partition"]),
         "scope_sha256":digest(sorted(scoped_refs)),
         "performance":{"elapsed_seconds":elapsed,"observations_per_second":totals["received"]/max(elapsed,1e-9),

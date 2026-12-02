@@ -27,4 +27,31 @@ class PartitionTests(unittest.TestCase):
         with self.assertRaises(ValueError):measure([("PART-0000",graph(),rows)],through_tick=4)
     def test_empty_denied(self):
         with self.assertRaises(ValueError):measure([],through_tick=4)
+    def test_legacy_six_scenarios_numeric_only(self):
+        from enterprise_legacy_observation_review import review_legacy,PAIRS,LIMITS
+        g=graph()
+        self.assertEqual(len(PAIRS),6)
+        rows=[{"resource":resource,"metric":metric,"unit":LIMITS[metric][0],"tick":4,
+            "occurred_at":"2026-01-01T09:04:00Z","value":LIMITS[metric][2]+1,
+            "classification":"MODEL_GENERATED_OBSERVATION","production_authorized":False}
+            for resource,metric in sorted(PAIRS)]
+        out=review_legacy(rows,g,through_tick=4)
+        self.assertEqual(out["counts"]["UNCORROBORATED_MODELED_ALERT"],6)
+        self.assertTrue(all(a["user_id"] is None and a["application_id"] is None
+            and a["exposure"]=="UNKNOWN" for a in out["assessments"]))
+        self.assertFalse(out["canonical_ingestion_qualified"])
+        self.assertFalse(out["action_authorized"])
+        self.assertEqual(out,review_legacy(list(reversed(rows)),g,through_tick=4))
+        aggregate=measure([("PART-0000",g,rows)],through_tick=4,allow_legacy_unsupported=True)
+        self.assertEqual(aggregate["unsupported_observations"],6)
+        self.assertEqual(aggregate["legacy_review"]["counts"]["UNCORROBORATED_MODELED_ALERT"],6)
+        self.assertEqual(aggregate["totals"]["unique"],0)
+        changed=rows+[dict(rows[0],value=0),rows[1]]
+        conflict=review_legacy(changed,g,through_tick=4)
+        self.assertEqual(conflict["counts"]["CONFLICTING_SAMPLES"],1)
+        self.assertEqual(conflict["occurrences"]-conflict["unique"],1)
+        self.assertEqual(review_legacy(rows,g,through_tick=5)["counts"]["NO_CURRENT_SAMPLE"],6)
+        for mutation in (dict(rows[0],production_authorized=True),dict(rows[0],unit="bad"),
+                         dict(rows[0],tick=5),dict(rows[0],value=-1)):
+            with self.assertRaises(ValueError):review_legacy([mutation],g,through_tick=4)
 if __name__=="__main__":unittest.main()

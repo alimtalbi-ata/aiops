@@ -1,0 +1,64 @@
+"""Read-only threshold review of historical application/endpoint model observations.
+
+The public clock projection lacks subject binding. Never fabricate application,
+user, observed Evidence, or a candidate for canonical ingestion/AI/Worker.
+"""
+from collections import Counter,defaultdict
+from datetime import datetime
+import math
+from enterprise_context import digest
+from enterprise_scenarios import CATALOG,root_of
+
+LIMITS={"http_error_rate":("percent",100,10),
+        "request_timeout_rate":("percent",100,10),
+        "device_error_count":("count",10**6,5)}
+PAIRS={(root_of(r),r[6]):r[1] for r in CATALOG if r[1] in ("application","endpoint") and r[6] in LIMITS}
+STATES=("UNCORROBORATED_MODELED_ALERT","WITHIN_MODELED_RANGE","CONFLICTING_SAMPLES","NO_CURRENT_SAMPLE")
+FIELDS={"resource","metric","unit","tick","occurred_at","value","classification","production_authorized"}
+
+def require(ok,reason):
+    if not ok:raise ValueError(reason)
+
+def review_legacy(rows,graph,*,through_tick,lookback_ticks=4):
+    require(type(through_tick) is int and 1<=through_tick<=120 and type(lookback_ticks) is int
+        and 1<=lookback_ticks<=8 and isinstance(rows,list) and len(rows)<=1080,"invalid bounded window")
+    buckets=defaultdict(dict)
+    occurrences=0
+    for row in rows:
+        require(isinstance(row,dict) and set(row)==FIELDS and isinstance(row["resource"],str)
+            and isinstance(row["metric"],str) and type(row["tick"]) is int and 1<=row["tick"]<=through_tick,
+            "invalid observation")
+        pair=(row["resource"],row["metric"])
+        if pair not in PAIRS or row["tick"]<max(1,through_tick-lookback_ticks+1):continue
+        unit,maximum,threshold=LIMITS[row["metric"]]
+        value=row["value"]
+        require(row["resource"] in graph.nodes and row["classification"]=="MODEL_GENERATED_OBSERVATION"
+            and row["production_authorized"] is False and row["unit"]==unit
+            and type(value) in (int,float) and math.isfinite(value) and 0<=value<=maximum
+            and (unit!="count" or type(value) is int),"invalid legacy metric")
+        at=row["occurred_at"]
+        require(isinstance(at,str) and datetime.strptime(at,"%Y-%m-%dT%H:%M:%SZ").strftime("%Y-%m-%dT%H:%M:%SZ")==at,
+            "invalid legacy timestamp")
+        occurrences+=1
+        buckets[pair][digest(row)]=row
+    assessments=[]
+    for (resource,metric),samples in sorted(buckets.items()):
+        latest=max(r["tick"] for r in samples.values())
+        recent=sorted((h,r["value"]) for h,r in samples.items() if r["tick"]==latest)
+        values=sorted({v for _,v in recent})
+        threshold=LIMITS[metric][2]
+        state=("NO_CURRENT_SAMPLE" if latest!=through_tick else "CONFLICTING_SAMPLES" if len(values)!=1
+            else "UNCORROBORATED_MODELED_ALERT" if values[0]>=threshold else "WITHIN_MODELED_RANGE")
+        assessments.append({"resource":resource,"metric":metric,"family":PAIRS[(resource,metric)],
+            "unit":LIMITS[metric][0],"latest_tick":latest,"sample_values":values,"threshold_gte":threshold,
+            "disposition":state,"sample_sha256":[h for h,_ in recent],
+            "application_id":None,"user_id":None,"exposure":"UNKNOWN"})
+    counts=Counter(a["disposition"] for a in assessments)
+    result={"classification":"LEGACY_MODELED_METRIC_REVIEW_ONLY_V1","through_tick":through_tick,
+        "lookback_ticks":lookback_ticks,"occurrences":occurrences,"unique":sum(len(v) for v in buckets.values()),
+        "series":len(assessments),"counts":{k:counts[k] for k in STATES},"assessments":assessments,
+        "thresholds_calibrated":False,"subject_binding":"UNAVAILABLE","exposure":"UNKNOWN","root_cause":"UNKNOWN",
+        "observed_recovery_established":False,"observed_outage_established":False,"canonical_ingestion_qualified":False,
+        "inference_performed":False,"incidents_created":False,"action_authorized":False,
+        "production_authorized":False,"operational_decision":"DENY"}
+    return {**result,"projection_sha256":digest(result)}
