@@ -183,6 +183,79 @@ class InvocationLedger:
             db.execute("CREATE TABLE IF NOT EXISTS ai_decision_handoffs(review_id TEXT PRIMARY KEY,payload TEXT NOT NULL,payload_hash TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS ai_modeled_reviews(review_id TEXT PRIMARY KEY,review_key TEXT UNIQUE NOT NULL,through_tick INTEGER NOT NULL,lookback_ticks INTEGER NOT NULL,payload TEXT NOT NULL,payload_hash TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS ai_dependency_reviews(review_id TEXT PRIMARY KEY,review_key TEXT UNIQUE NOT NULL,run_id TEXT NOT NULL,payload TEXT NOT NULL,payload_hash TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS ai_preaction_reviews(review_id TEXT PRIMARY KEY, run_id TEXT UNIQUE NOT NULL, target_id TEXT UNIQUE NOT NULL, payload TEXT NOT NULL, payload_hash TEXT NOT NULL)")
+    def _preaction_row(self,row,read_context,run_id):
+        from dependency_preaction_review_binding import bind_readback
+        rid,stored_run,target,raw,sha=row
+        record=json.loads(raw)
+        if (type(record) is not dict or set(record)!={"classification","review_id","run_id","bundle","binding"}
+                or record["classification"]!="SYNTHETIC_E32_PREACTION_LEDGER"
+                or record["review_id"]!=rid or not re.fullmatch(r"PAI-[a-f0-9]{32}",rid)
+                or stored_run!=run_id or record["run_id"]!=run_id
+                or digest(record)!=sha):
+            raise ValueError("invalid preaction ledger record")
+        binding=bind_readback(read_context,run_id,record["bundle"])
+        if (binding!=record["binding"] or binding["target_id"]!=target
+                or rid!="PAI-"+digest([run_id,binding["review_sha256"]])[:32]):
+            raise ValueError("preaction ledger binding mismatch")
+        return {"review_id":rid,"receipt_sha256":sha,"assessment":record["bundle"]["review"],
+                "binding":binding,"receipt_persisted":True,"live_freshness_attested":False,
+                "action_authorized":False,"operational_decision":"DENY","production_authorized":False}
+
+    def execute_preaction(self,owner,receipt,publish,read_context,analyst_provider,critic_provider,*,timeout_seconds=50):
+        """Internal owner-driven orchestration; never accept an external review bundle.
+
+        Publication can succeed before ledger commit. An incomplete episode is
+        not an admission and is never automatically retried or marked complete.
+        """
+        from dependency_preaction import PreactionOwner
+        from dependency_preaction_review import review_with_observations
+        from dependency_preaction_review_binding import owner_review_rows,bind_readback
+        from dependency_component_archive import require
+        import fcntl,os,stat
+        require(type(owner) is PreactionOwner and callable(publish) and callable(read_context),"invalid preaction boundary")
+        target=receipt["observation"]["target_id"]
+        fd=os.open(self.clock.path.parent/"preaction-review.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW|os.O_NONBLOCK,0o600)
+        try:
+            info=os.fstat(fd)
+            require(stat.S_ISREG(info.st_mode) and info.st_uid==os.getuid()
+                    and not info.st_mode&0o077 and info.st_nlink==1,"unsafe preaction lock")
+            fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            with closing(self.clock.connect()) as db:
+                row=db.execute("SELECT review_id,run_id,target_id,payload,payload_hash FROM ai_preaction_reviews WHERE target_id=?",(target,)).fetchone()
+                if row is not None:
+                    # Replay is explicit via read_preaction, never a new live review.
+                    raise ValueError("target already reviewed; use historical readback")
+                require(db.execute("SELECT COUNT(*) FROM ai_preaction_reviews").fetchone()[0]<MAX_RECORDS,"preaction ledger full")
+            owner.read_for_review(receipt)
+            bundle=review_with_observations(owner,receipt,analyst_provider,critic_provider,timeout_seconds=timeout_seconds)
+            stamp=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            rows=owner_review_rows(owner,receipt,bundle,stamp)
+            run_id=publish(rows)
+            binding=bind_readback(read_context,run_id,bundle)
+            owner.read_for_review(receipt)
+            rid="PAI-"+digest([run_id,binding["review_sha256"]])[:32]
+            record={"classification":"SYNTHETIC_E32_PREACTION_LEDGER","review_id":rid,
+                    "run_id":run_id,"bundle":bundle,"binding":binding}
+            row=(rid,run_id,target,json.dumps(record,sort_keys=True,separators=(",",":"),allow_nan=False),digest(record))
+            result=self._preaction_row(row,read_context,run_id)
+            owner.read_for_review(receipt)
+            with closing(self.clock.connect()) as db,db:
+                db.execute("BEGIN IMMEDIATE")
+                require(db.execute("SELECT COUNT(*) FROM ai_preaction_reviews").fetchone()[0]<MAX_RECORDS,"preaction ledger full")
+                db.execute("INSERT INTO ai_preaction_reviews VALUES(?,?,?,?,?)",row)
+            return result
+        finally:os.close(fd)
+
+    def read_preaction(self,review_id,read_context,run_id):
+        """Read only; no models, target reconstruction, freshness or action."""
+        if not isinstance(review_id,str) or not re.fullmatch(r"PAI-[a-f0-9]{32}",review_id):
+            raise ValueError("invalid preaction review ID")
+        with closing(self.clock.connect()) as db:
+            row=db.execute("SELECT review_id,run_id,target_id,payload,payload_hash FROM ai_preaction_reviews WHERE review_id=?",(review_id,)).fetchone()
+        if row is None:raise KeyError("preaction review unavailable")
+        return self._preaction_row(row,read_context,run_id)
+
     def _dependency_row(self,row,read_context,run_id):
         from recovery_verify import verify_component_archive
         from evidence_retrieval import index_references
