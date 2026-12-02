@@ -82,5 +82,48 @@ class PreactionLedgerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ledger.read_preaction(rid,read,RID)
 
+
+    def test_expiry_during_each_inference_or_publication_is_not_rearmed(self):
+        # Only the owner's clock is virtualized. Fixture probes still use
+        # actual loopback/consumer measurements and their real monotonic clock.
+        from dependency_preaction import MAX_AGE_NS
+        for kind in KINDS:
+            for stage in ("ANALYST", "CRITIC", "PUBLICATION"):
+                with self.subTest(kind=kind,stage=stage), tempfile.TemporaryDirectory() as root, DependencyFixture(kind) as target:
+                    ledger=InvocationLedger(root)
+                    owner=PreactionOwner(target)
+                    target.inject()
+                    receipt=owner.observe()
+                    store={}
+                    with patch("dependency_preaction.time") as clock:
+                        clock.monotonic_ns.return_value=owner._fault_ns
+                        def expire():
+                            clock.monotonic_ns.return_value=owner._fault_ns+MAX_AGE_NS+1
+                        def response(*args,**kwargs):
+                            result=fake(*args,**kwargs)
+                            if args[0]==stage:expire()
+                            return result
+                        def publish(rows):
+                            store["context"]=context(rows)
+                            if stage=="PUBLICATION":expire()
+                            return RID
+                        def read(_):
+                            return deepcopy(store["context"])
+                        with patch("dependency_preaction_review.call",side_effect=response) as calls:
+                            with self.assertRaisesRegex(ValueError,"expired observation"):
+                                ledger.execute_preaction(owner,receipt,publish,read,A,C)
+                            self.assertEqual(calls.call_count,1 if stage=="ANALYST" else 2)
+                            self.assertEqual(bool(store),stage=="PUBLICATION")
+                            self.assertEqual(target.attempts,0)
+                            # Durable reservation survives a restart. No implicit
+                            # model retry or repeat publication is allowed.
+                            with self.assertRaisesRegex(ValueError,"previous attempt requires reconciliation"):
+                                InvocationLedger(root).execute_preaction(owner,receipt,publish,read,A,C)
+                            self.assertEqual(calls.call_count,1 if stage=="ANALYST" else 2)
+                            self.assertEqual(target.attempts,0)
+                        with closing(ledger.clock.connect()) as db:
+                            self.assertEqual(db.execute("SELECT COUNT(*) FROM ai_preaction_attempts").fetchone()[0],1)
+                            self.assertEqual(db.execute("SELECT COUNT(*) FROM ai_preaction_reviews").fetchone()[0],0)
+
 if __name__=="__main__":
     unittest.main()
