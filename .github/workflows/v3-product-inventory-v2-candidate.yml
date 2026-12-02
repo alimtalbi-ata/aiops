@@ -1,0 +1,23 @@
+name: V3 product inventory V2 static candidate
+on:
+  push:
+    branches: [v3-spike/po-bom-v2-static-contract-20261202]
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify exact event and checkout parents
+        run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Validate proposed schema without changing product gate
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s v3-spike/kit/release-lab -p test_product_inventory_v2_candidate.py -v
+          python3 -O -m unittest discover -s v3-spike/kit/release-lab -p test_product_inventory_v2_candidate.py -v
+          python3 -m unittest discover -s v3-spike/kit/release-lab -p test_product_topology_candidate.py -v
+          python3 -O -m unittest discover -s v3-spike/kit/release-lab -p test_product_topology_candidate.py -v
