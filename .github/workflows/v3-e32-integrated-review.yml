@@ -2,6 +2,15 @@ name: V3 E32 integrated real model and evidence ledger
 on:
   push:
     branches: [v3-spike/po-e32-gamma-desktop-20261202]
+  pull_request:
+    branches: [v3-spike/central-integration]
+    paths:
+      - 'v3-spike/vertical/**'
+      - 'v3-spike/qa/**'
+      - 'app/**'
+      - 'v3-spike/kit/**'
+      - '.github/scripts/verify_v3_ci_checkout.py'
+      - '.github/workflows/v3-e32-integrated-review.yml'
 permissions:
   contents: read
 concurrency:
@@ -9,6 +18,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   persistence:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
