@@ -169,16 +169,31 @@ class EnterpriseClock:
             db.execute("BEGIN")
             return parametric.public_observations(db,self.decode)
 
-    def parametric_correlation(self,graph,*,through_tick,lookback_ticks=4):
+    def parametric_correlation(self,graph,*,through_tick,lookback_ticks=4,legacy_review=False):
         """Read-only correlation of a historical observation window, never publish."""
         from enterprise_observation_correlation import correlate_observations
+        if type(legacy_review) is not bool:
+            raise ValueError("invalid legacy review flag")
         with closing(self.connect()) as db:
             db.execute("BEGIN")
             current=db.execute("SELECT COALESCE(MAX(tick),0) FROM journal").fetchone()[0]
             if type(through_tick) is not int or not 1<=through_tick<=current:
                 raise ValueError("unmaterialized observation window")
             rows=[r for r in parametric.public_observations(db,self.decode) if r["tick"]<=through_tick]
-            return correlate_observations(rows,graph,through_tick=through_tick,lookback_ticks=lookback_ticks)
+            projection=correlate_observations(rows,graph,through_tick=through_tick,lookback_ticks=lookback_ticks)
+            if not legacy_review:return projection
+            from enterprise_legacy_observation_review import review_legacy
+            from enterprise_context import digest
+            review=review_legacy(rows,graph,through_tick=through_tick,lookback_ticks=lookback_ticks)
+            if review["occurrences"]!=len(projection["unsupported"]):
+                raise ValueError("legacy coverage mismatch")
+            result={"classification":"V3_LEGACY_MODELED_WINDOW_READBACK",
+                "through_tick":through_tick,"lookback_ticks":lookback_ticks,
+                "canonical_projection_sha256":projection["projection_sha256"],
+                "unsupported_occurrences":len(projection["unsupported"]),"review":review,
+                "production_authorized":False,"action_authorized":False,"operational_decision":"DENY",
+                "observed_recovery_established":False,"inference_performed":False,"incidents_created":False}
+            return {**result,"readback_sha256":digest(result)}
 
     def triage_timeline(self):
         with closing(self.connect()) as db:
