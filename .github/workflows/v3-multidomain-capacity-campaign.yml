@@ -9,7 +9,13 @@ on:
       - v3-spike/po-capacity-gamma-progress-20261201
       - v3-spike/po-semantic-audit-20261201
       - v3-spike/po-next-convergence-20261201
+      - v3-spike/po-learn-recurrence-20261201
+      - v3-spike/po-worker-verify-20261201
+      - v3-spike/po-oci-capacity-transport-20261201
       - v3-spike/po-capacity-kit-20261201
+      - v3-spike/po-adapter-handoff-20261201
+      - v3-spike/po-multiowner-20261201
+      - v3-spike/po-dispatch-readback-contract-20261201
   pull_request:
     branches: [v3-spike/central-integration]
     paths:
@@ -17,7 +23,14 @@ on:
       - 'v3-spike/qa/multidomain_capacity_persistence.py'
       - 'v3-spike/qa/multidomain_capacity_ai.py'
       - 'v3-spike/qa/multidomain_capacity_action_verify.py'
+      - 'v3-spike/qa/test_capacity_campaign_binding.py'
+      - 'v3-spike/qa/capacity_navigation_contract.py'
+      - 'v3-spike/qa/test_capacity_navigation_contract.py'
+      - 'v3-spike/vertical/periodic_incident_detector.py'
+      - 'v3-spike/vertical/test_capacity_detector.py'
       - 'v3-spike/qa/capacity_temporal_ci.py'
+      - 'v3-spike/vertical/capacity_product_transport.py'
+      - 'v3-spike/vertical/test_capacity_product_transport.py'
       - 'v3-spike/kit/capacity-lab.Dockerfile'
       - 'v3-spike/kit/compose.capacity-lab.yml'
       - 'v3-spike/kit/capacity_profile_contract.py'
@@ -72,15 +85,23 @@ jobs:
       OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
       V3_ROOT: /tmp/aiops-v3-ci
       V3_DB_PASSWORD: synthetic-ci-only
-      V3_LAB_TOKEN: synthetic-ci-only-not-real-credential-0000
       PYTHONPATH: v3-spike/vertical:v3-spike/qa
+      CAPACITY_CAMPAIGN_STRATEGY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/v3-spike/po-dispatch-readback-contract-20261201' && 'ready' || 'batch' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Verify exact event and checkout parents
+        run: python3 .github/scripts/verify_v3_ci_checkout.py
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.14'
+      - name: Generate isolated campaign internal identity
+        run: |
+          set -euo pipefail
+          token=$(python -c 'import secrets; print(secrets.token_hex(32))')
+          echo "::add-mask::$token"
+          printf 'V3_LAB_TOKEN=%s\n' "$token" >> "$GITHUB_ENV"
       - name: Run existing bounded fixtures together and validate mixed outcomes
         env:
           PYTHONPATH: v3-spike/vertical:v3-spike/qa
@@ -88,7 +109,8 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python -m pip install --disable-pip-version-check temporalio==1.17.0
-          PYTHONPATH=app:v3-spike/vertical python -m unittest worker.test_v3_autonomous_contract policy.test_capacity_admission worker.test_v3_capacity_activity policy.test_capacity_authority test_capacity_target_owner test_capacity_resolution_plan test_autonomous_resolution_memory test_autonomous_dispatch -v
+          PYTHONPATH=app:v3-spike/vertical:v3-spike/qa python -m unittest test_capacity_campaign_binding test_capacity_detector test_capacity_navigation_contract -v
+          PYTHONPATH=app:v3-spike/vertical python -m unittest worker.test_v3_autonomous_contract policy.test_capacity_admission worker.test_v3_capacity_activity policy.test_capacity_authority test_capacity_target_owner test_capacity_product_transport test_capacity_resolution_plan test_autonomous_resolution_memory test_autonomous_dispatch -v
           python -m unittest test_learned_rag_references test_rag_model_advisory test_audit_learn_recurrence -v
           python -m unittest discover -s v3-spike/kit -p test_capacity_profile_contract.py -v
           python -m unittest discover -s v3-spike/kit -p test_pocctl.py -v
@@ -190,7 +212,7 @@ jobs:
           cmp "$RUNNER_TEMP/capacity-persisted.json" "$RUNNER_TEMP/capacity-readback.json"
           PYTHONPATH=app:v3-spike/vertical:v3-spike/qa python v3-spike/qa/multidomain_capacity_action_verify.py readback "$RUNNER_TEMP/capacity-action-verify.json" > "$RUNNER_TEMP/capacity-action-readback.json"
           cmp "$RUNNER_TEMP/capacity-action-verify.json" "$RUNNER_TEMP/capacity-action-readback.json"
-      - name: Execute three real Temporal capacity workflows with product Worker and Policy
+      - name: Execute three concurrently submitted real Temporal capacity workflows on shared owner
         run: |
           set -euo pipefail
           compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.capacity-lab.yml -f "$CAPACITY_COMPOSE_OVERRIDE")
@@ -231,6 +253,7 @@ jobs:
           r=json.load(open(sys.argv[1]))
           assert r["result"]=="PASS_TEMPORAL_FIXTURE_PLAN" and r["worker"]=="TEMPORAL"
           assert len(r["cases"])==3 and all(c["verification"]["status"]=="RECOVERED" and c["temporal"]["attempt"]==1 for c in r["cases"])
+          assert r["dispatch_mode"]=="SHARED_OWNER_CONCURRENT_SUBMISSIONS" and r["simultaneously_faulted_targets"]==3
           PY
       - name: Capture loopback product service bindings from the shared rootless daemon
         run: |
@@ -326,6 +349,11 @@ jobs:
             docker network connect --alias "v3-capacity-ai-$role" "$network" "v3-capacity-ai-$role"
           done
           trap 'docker network disconnect "$network" v3-capacity-ai-a || true; docker network disconnect "$network" v3-capacity-ai-c || true' EXIT
+          case "$CAPACITY_CAMPAIGN_STRATEGY" in
+            batch) strategy_args=() ;;
+            ready) strategy_args=(ready) ;;
+            *) exit 2 ;;
+          esac
           timeout --kill-after=10s 1000s docker run --rm --name capacity-target --network "$network" --network-alias capacity-target \
             --cap-drop ALL --security-opt no-new-privileges \
             -e GITHUB_ACTIONS -e RUNNER_ENVIRONMENT -e GITHUB_SHA -e V3_ROOT -e V3_LAB_TOKEN \
@@ -333,11 +361,19 @@ jobs:
             -e V3_CAPACITY_ISSUER_TOKEN -e V3_CAPACITY_CONSUMER_TOKEN -e V3_CAPACITY_CONTEXT_TOKEN -e V3_CAPACITY_READBACK_TOKEN -e V3_CAPACITY_ACTIVITY_TOKEN \
             -v "$V3_ROOT/capacity-real-ai:$V3_ROOT/capacity-real-ai" \
             -v "$V3_ROOT/enterprise-e2:$V3_ROOT/enterprise-e2" \
-            "$image" > "$RUNNER_TEMP/capacity-real-ai.json"
+            "$image" "${strategy_args[@]}" > "$RUNNER_TEMP/capacity-real-ai.json"
           python - "$RUNNER_TEMP/capacity-real-ai.json" "$RUNNER_TEMP/capacity-ai.json" <<'PY'
-          import json,sys
+          import json,os,sys
           r=json.load(open(sys.argv[1]))
           archive=json.load(open(sys.argv[2]))
+          assert r["source_sha"]==os.environ["GITHUB_SHA"]
+          if os.environ["CAPACITY_CAMPAIGN_STRATEGY"]=="ready":
+              assert r["dispatch_mode"]=="SEQUENTIAL_READY_REAL_AI_PLANS"
+              assert r["simultaneous_faults_attested"] is False and r["temporal_history_overlap_attested"] is False
+              assert r["model_reviews_concurrent"] is False and "temporal_overlap" not in r
+              assert r["recovered"]==r["learned"]==3 and r["escalated"]==0
+          else:
+              assert r["dispatch_mode"]=="SHARED_OWNER_CONCURRENT_REAL_AI_PLANS"
           assert r["result"]=="PASS_CONDITIONAL_CAMPAIGN" and r["recovered"]+r["escalated"]==3
           assert r["learned"]==r["recovered"] and r["fixture_archive_used"] is False
           assert len(r["recurrences"])==3 and r["reuse_contexts"]==r["learned"]
@@ -413,9 +449,14 @@ jobs:
             -v "$RUNNER_TEMP/capacity-real-ai.json:/proof/capacity-real-ai.json:ro" \
             "$image" readback > "$RUNNER_TEMP/capacity-real-ai-readback.json"
           python - "$RUNNER_TEMP/capacity-real-ai.json" "$RUNNER_TEMP/capacity-real-ai-readback.json" <<'PY'
-          import json,sys
+          import json,os,sys
           a,b=(json.load(open(p)) for p in sys.argv[1:])
-          assert b["result"]=="PASS" and b["source_sha"]==a["source_sha"]
+          assert b["result"]=="PASS" and b["source_sha"]==a["source_sha"]==os.environ["GITHUB_SHA"]
+          if os.environ["CAPACITY_CAMPAIGN_STRATEGY"]=="ready":
+              from audit_worker_history import audit_dispatch_checkpoints
+              assert b["recovered"]==b["learned"]==3 and "temporal_overlap" not in b
+              assert len(b["poll_receipts"])==9 and b["poll_receipts"]==a["poll_receipts"]
+              assert audit_dispatch_checkpoints(a,b)["verified_checkpoints"]==3
           assert b["recovered"]==a["recovered"] and b["learned"]==a["learned"]
           assert b["negative_escalated"]==a["negative_escalated"]==3
           assert b["reuse_contexts"]==a["reuse_contexts"] and b["reuse_model_reviews"]==a["reuse_model_reviews"]
@@ -428,12 +469,20 @@ jobs:
         run: |
           set -euo pipefail
           PYTHONPATH=app:v3-spike/vertical:v3-spike/qa python v3-spike/qa/capacity_learn_browser.py "$RUNNER_TEMP/capacity-real-ai.json" > "$RUNNER_TEMP/capacity-learn-browser.json"
+      - name: Collect bounded Worker submission diagnostics on failure
+        if: failure()
+        run: |
+          set -euo pipefail
+          if [[ -n "${DOCKER_HOST:-}" && -n "${CAPACITY_COMPOSE_OVERRIDE:-}" && -f "$CAPACITY_COMPOSE_OVERRIDE" ]] && docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless; then
+            docker compose -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.capacity-lab.yml -f "$CAPACITY_COMPOSE_OVERRIDE" logs --no-color --tail=200 worker 2>&1 | grep -Eo 'V3 capacity submission rejected stage=(admission_validation|core_run_validation|temporal_readiness|duplicate_workflow|temporal_start)$' > "$RUNNER_TEMP/capacity-worker-diagnostics.log" || true
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: v3-capacity-component-campaign-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/capacity-tests.log
+            ${{ runner.temp }}/capacity-worker-diagnostics.log
             ${{ runner.temp }}/capacity-campaign.json
             ${{ runner.temp }}/capacity-persisted.json
             ${{ runner.temp }}/capacity-readback.json

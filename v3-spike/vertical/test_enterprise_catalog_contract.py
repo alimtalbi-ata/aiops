@@ -5,7 +5,7 @@ class CatalogContractTests(unittest.TestCase):
     def test_schema(self):
         p=catalog_projection()
         self.assertEqual(p["schema"],"enterprise-discovery/v1")
-        self.assertEqual(len(p["items"]),44)
+        self.assertEqual(len(p["items"]),64)
         self.assertFalse(p["inventory_authority"])
         self.assertEqual(p["asset_types"],sorted({r["asset_type"] for r in p["items"]}))
         keys=set(p["items"][0])
@@ -32,8 +32,8 @@ class CatalogContractTests(unittest.TestCase):
             self.assertIs(row["production_authorized"],False)
             self.assertEqual(row["operational_decision"],"DENY")
             target=row["canonical_incident_type"]
-            if target is not None:
-                self.assertEqual(canonical[target]["domain"],"storage")
+            self.assertIsNotNone(target)
+            self.assertEqual(canonical[target]["domain"],"storage")
         storage["incidents"][0]["action_authorized"]=True
         self.assertIs(catalog_projection()["storage_reference"]["incidents"][0]["action_authorized"],False)
 if __name__=="__main__": unittest.main()

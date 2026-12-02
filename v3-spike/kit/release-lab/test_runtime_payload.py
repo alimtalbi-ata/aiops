@@ -35,6 +35,16 @@ class RuntimePayloadTests(unittest.TestCase):
         other = stage(self.source, self.root/'second', SOURCE_SHA)
         self.assertEqual(r, other)
 
+    def test_optional_datacenter_sql_is_in_verified_support(self):
+        names={"v3-spike/kit/poc-seed-expanded.sql","v3-spike/kit/poc-seed-datacenter.sql"}
+        self.assertTrue(names <= FILES)
+        receipt=self.staged()
+        for name in names:
+            self.assertEqual((self.dest/name).read_bytes(),(self.source/name).read_bytes())
+        (self.dest/sorted(names)[0]).write_text("tampered optional SQL")
+        with self.assertRaises(ValueError):
+            verify(self.dest,receipt["manifest_sha256"],SOURCE_SHA)
+
     def test_bad_expected_manifest(self):
         self.staged()
         with self.assertRaises(ValueError):

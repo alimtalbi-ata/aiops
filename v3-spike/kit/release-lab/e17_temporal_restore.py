@@ -10,6 +10,7 @@ import re
 import secrets
 import sys
 import time
+import subprocess
 
 DATABASES = ("temporal", "temporal_visibility")
 ROOT = Path("/tmp/aiops-v3-rootless-ci")
@@ -256,28 +257,56 @@ def prove(docker, compose, root, bom, project, report, history_probe, history):
         )
         require(probe.count(connect)==1,"unexpected Temporal SDK probe")
         probe=probe.replace(connect,retry)
-        # Create separately: a timed-out attached CLI does not guarantee that its
-        # container has stopped. Register the exact ID before starting it.
-        reader=docker("create","-i","--pull","never","--name",names["reader"],"--label",label,
-                      "--network",names["net"],"--cap-drop","ALL","--security-opt","no-new-privileges",
-                      "--env","AIOPS_V3_BOUNDARY=1","--env","TEMPORAL_ADDRESS=temporal:7233",
-                      "--entrypoint","python",reader_ref,"-c",probe).decode().strip()
-        require(re.fullmatch(r"[a-f0-9]{64}",reader),"invalid history reader identity")
-        created.append(reader)
-        info=json.loads(docker("inspect","--type","container",reader))[0]
-        require(info["Image"]==bom["images"]["worker"]["engine_image_id"] and
-                not info["HostConfig"]["PortBindings"] and
-                set(info["NetworkSettings"]["Networks"])=={names["net"]},"wrong history reader isolation")
-        try:
-            recovered=docker("start","-a","-i",reader,data=report,timeout=HISTORY_READER_TIMEOUT)
-        except Exception:
-            # Bounded diagnostic, no raw Temporal or container logs.
-            print(json.dumps({"classification":"V3_E17_TEMPORAL_HISTORY_READER_FAILURE",
-                              "result":"FAIL","ready_budget_seconds":HISTORY_READY_SECONDS,
-                              "reader_timeout_seconds":HISTORY_READER_TIMEOUT},sort_keys=True),flush=True)
-            raise
-        state=json.loads(docker("inspect","--type","container",reader))[0]["State"]
-        require(state["Running"] is False and state["ExitCode"]==0,"history reader did not exit successfully")
+        # A transport timeout is ambiguous only for this read-only reader.
+        # Never retry restore, start a Worker, or retry a semantic mismatch.
+        # Remove the timed-out reader before creating the one allowed replacement.
+        attempts=0
+        for attempt in (1,2):
+            attempts=attempt
+            reader=docker("create","-i","--pull","never","--name",names["reader"],"--label",label,
+                          "--network",names["net"],"--cap-drop","ALL","--security-opt","no-new-privileges",
+                          "--env","AIOPS_V3_BOUNDARY=1","--env","TEMPORAL_ADDRESS=temporal:7233",
+                          "--entrypoint","python",reader_ref,"-c",probe).decode().strip()
+            require(re.fullmatch(r"[a-f0-9]{64}",reader),"invalid history reader identity")
+            created.append(reader)
+            info=json.loads(docker("inspect","--type","container",reader))[0]
+            require(info["Image"]==bom["images"]["worker"]["engine_image_id"] and
+                    not info["HostConfig"]["PortBindings"] and
+                    set(info["NetworkSettings"]["Networks"])=={names["net"]},"wrong history reader isolation")
+            try:
+                recovered=docker("start","-a","-i",reader,data=report,timeout=HISTORY_READER_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                print(json.dumps({"classification":"V3_E17_TEMPORAL_HISTORY_READER_FAILURE",
+                                  "result":"FAIL","attempt":attempt,"reason":"ATTACH_TIMEOUT",
+                                  "ready_budget_seconds":HISTORY_READY_SECONDS,
+                                  "reader_timeout_seconds":HISTORY_READER_TIMEOUT},sort_keys=True),flush=True)
+                if attempt==2:raise
+                # A failed cleanup or stopped server is terminal. Do not mask
+                # a lost reader with another container using the same name.
+                try:
+                    docker("rm","-f",reader,timeout=30)
+                except Exception:
+                    # Keep it in the finally inventory. Abort without retry.
+                    print(json.dumps({"classification":"V3_E17_TEMPORAL_READER_RETRY_CLEANUP_FAILURE",
+                                      "result":"FAIL"},sort_keys=True),flush=True)
+                    raise
+                created.remove(reader)
+                existing=set(docker("container","ls","-a","--format","{{.Names}}").decode().splitlines())
+                require(names["reader"] not in existing,"timed-out history reader remains")
+                current=json.loads(docker("inspect","--type","container",server))[0]
+                require(current["State"]["Running"] is True and current["Image"]==bom["images"]["temporal"]["engine_image_id"]
+                        and set(current["NetworkSettings"]["Networks"])=={names["net"]},
+                        "restored Temporal server no longer available")
+                continue
+            except Exception:
+                print(json.dumps({"classification":"V3_E17_TEMPORAL_HISTORY_READER_FAILURE",
+                                  "result":"FAIL","attempt":attempt,"reason":"READER_ERROR",
+                                  "ready_budget_seconds":HISTORY_READY_SECONDS,
+                                  "reader_timeout_seconds":HISTORY_READER_TIMEOUT},sort_keys=True),flush=True)
+                raise
+            state=json.loads(docker("inspect","--type","container",reader))[0]["State"]
+            require(state["Running"] is False and state["ExitCode"]==0,"history reader did not exit successfully")
+            break
         require(recovered==history,"restored history projection changed")
         receipt={"classification":"V3_E17_TEMPORAL_PERSISTENCE_RESTORE","result":"PASS",
                  "source_sha":bom["source_sha"],"workflow_id":parsed["workflow_id"],
@@ -292,6 +321,7 @@ def prove(docker, compose, root, bom, project, report, history_probe, history):
                                   "snapshot_sha256":sha(json.dumps(after[db],sort_keys=True).encode())} for db in DATABASES},
                  "source_stopped":True,"fresh_volume":True,"same_daemon":True,"worker_started":False,
                  "wrong_digest_refused":True,"overwrite_refused":True,"history_projection_identical":True,
+                 "history_reader_attempts":attempts,"history_reader_read_only_retry":attempts==2,
                  "raw_history_exported":False,"atomic_multistore_recovery":False,
                  "collector_authority_restore":"NOT_RUN","production_authorized":False}
     finally:

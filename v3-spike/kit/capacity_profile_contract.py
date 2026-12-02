@@ -10,11 +10,12 @@ ROLES=("ISSUER","CONSUMER","CONTEXT","READBACK","ACTIVITY")
 def require(ok, reason):
     if not ok: raise ValueError(reason)
 
-def validate(graph, root):
+def validate(graph, root, *, oci=False):
     root=Path(root)
     require(root.is_absolute() and root!=Path("/") and root.resolve()==root,"canonical root required")
     s=graph["services"]
-    require(set(s)=={"postgres","core","twin","evidence","policy","temporal-postgres","temporal","worker","temporal-ui"},"unexpected service set")
+    require(type(oci) is bool,"explicit profile type required")
+    require(set(s)=={"postgres","core","twin","evidence","policy","temporal-postgres","temporal","worker",("gamma" if oci else "temporal-ui")},"unexpected service set")
     policy=s["policy"]; worker=s["worker"]; pe=policy["environment"]; we=worker["environment"]
     require(pe.get("AIOPS_LAB_AUTONOMY_PROFILE")==we.get("AIOPS_LAB_AUTONOMY_PROFILE")==PROFILE,"capacity profile missing")
     require(we.get("AIOPS_V3_CAPACITY_TARGET")=="http://capacity-target:817","target route mismatch")
@@ -38,7 +39,7 @@ def validate(graph, root):
         require(not service.get("privileged") and not service.get("network_mode") and "ALL" in service.get("cap_drop",[]) and "no-new-privileges:true" in service.get("security_opt",[]),"container isolation mismatch")
     for name in set(s)-{"policy","worker"}:
         require(not any(k.startswith("V3_CAPACITY_") for k in s[name].get("environment",{})),"foreign role credentials")
-    return {"classification":"SOURCE_CAPACITY_PROFILE_CONTRACT","result":"PASS","production_authorized":False,"runtime_qualified":False}
+    return {"classification":"OCI_CAPACITY_PROFILE_CONTRACT" if oci else "SOURCE_CAPACITY_PROFILE_CONTRACT","result":"PASS","production_authorized":False,"runtime_qualified":False}
 
 if __name__=="__main__":
     try:

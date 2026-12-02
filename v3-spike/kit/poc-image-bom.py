@@ -15,7 +15,9 @@ ORCHESTRATION_SERVICES = SERVICES + ("temporal-postgres", "temporal", "worker")
 GAMMA_SERVICES = ORCHESTRATION_SERVICES + ("gamma",)
 E17_SERVICES = GAMMA_SERVICES + ("e17-target",)
 E17_TARGET_ONLY = ("e17-target",)
-PLATFORM_SERVICE_SETS = (ORCHESTRATION_SERVICES, GAMMA_SERVICES, E17_TARGET_ONLY)
+CAPACITY_TARGET_ONLY = ("capacity-client",)
+CAPACITY_SERVICES = E17_SERVICES + CAPACITY_TARGET_ONLY
+PLATFORM_SERVICE_SETS = (ORCHESTRATION_SERVICES, GAMMA_SERVICES, E17_TARGET_ONLY, CAPACITY_TARGET_ONLY)
 REGISTRY = "127.0.0.1:15080"
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -70,7 +72,7 @@ def platform_config(ref, out):
 
 def registry_manifest(service, expected_config):
     """Read the actual published single-platform manifest, not local RepoDigests."""
-    if service not in E17_SERVICES or not DIGEST.fullmatch(expected_config):
+    if service not in CAPACITY_SERVICES or not DIGEST.fullmatch(expected_config):
         raise ValueError("invalid registry manifest request")
     media=("application/vnd.oci.image.manifest.v1+json",
            "application/vnd.docker.distribution.manifest.v2+json")
@@ -178,6 +180,40 @@ def extend_e17(base_dir, target_dir, out, source_sha):
         service:{"image":row["reference"]} for service,row in images.items()}})
     print("E17 ten-image BOM generated for", source_sha)
 
+def extend_capacity(e17_dir, runner_dir, out, source_sha):
+    """Versioned eleven-image LAB transport; keep ten-image E17 runtime intact."""
+    if not SHA.fullmatch(source_sha) or out.exists():
+        raise ValueError("invalid capacity distribution destination or source")
+    images = {}
+    for directory, classification, services in (
+        (e17_dir, "DISPOSABLE_POC_E17_IMAGE_BOM", E17_SERVICES),
+        (runner_dir, "DISPOSABLE_POC_IMAGE_BOM", CAPACITY_TARGET_ONLY),
+    ):
+        bom = json.loads((directory / "image-bom.json").read_text())
+        if (bom.get("schema_version") != 1 or bom.get("classification") != classification
+                or bom.get("source_sha") != source_sha or bom.get("production_authorized") is not False
+                or set(bom["images"]) != set(services)):
+            raise ValueError("invalid capacity distribution input")
+        for service, row in bom["images"].items():
+            if (not all(DIGEST.fullmatch(row[k]) for k in ("manifest_digest", "config_digest", "engine_image_id"))
+                    or row["reference"] != REGISTRY+"/aiops-v3/"+service+"@"+row["manifest_digest"]
+                    or (row["os"], row["architecture"]) != ("linux", "amd64")):
+                raise ValueError("invalid capacity image identity")
+            info = image_info(row["reference"])
+            if (info["Id"] != row["engine_image_id"] or (info["Os"], info["Architecture"]) != ("linux", "amd64")
+                    or platform_config(row["reference"], directory) != row["config_digest"]
+                    or registry_manifest(service, row["config_digest"]) != row["reference"]):
+                raise ValueError("capacity image identity changed")
+            images[service] = row
+    if set(images) != set(CAPACITY_SERVICES):
+        raise ValueError("incomplete capacity distribution")
+    out.mkdir(mode=0o700)
+    write_json(out / "image-bom.json", {"schema_version": 1,
+        "classification": "DISPOSABLE_POC_E17_CAPACITY_IMAGE_BOM",
+        "source_sha": source_sha, "production_authorized": False, "images": images})
+    print("Eleven-image LAB transport BOM generated for", source_sha)
+
+
 def verify(out, container_ids, services=SERVICES):
     bom = json.loads((out / "image-bom.json").read_text())
     if set(bom["images"]) != set(services) or len(container_ids) != len(services):
@@ -236,6 +272,10 @@ if __name__ == "__main__":
         create(Path(sys.argv[2]),sys.argv[3],GAMMA_SERVICES)
     elif len(sys.argv)==4 and sys.argv[1]=="create-e17-target":
         create(Path(sys.argv[2]),sys.argv[3],E17_TARGET_ONLY)
+    elif len(sys.argv)==4 and sys.argv[1]=="create-capacity-client":
+        create(Path(sys.argv[2]),sys.argv[3],CAPACITY_TARGET_ONLY)
+    elif len(sys.argv)==6 and sys.argv[1]=="extend-capacity":
+        extend_capacity(Path(sys.argv[2]),Path(sys.argv[3]),Path(sys.argv[4]),sys.argv[5])
     elif len(sys.argv)==6 and sys.argv[1]=="extend-e17":
         extend_e17(Path(sys.argv[2]),Path(sys.argv[3]),Path(sys.argv[4]),sys.argv[5])
     elif len(sys.argv)==3+len(GAMMA_SERVICES) and sys.argv[1]=="verify-gamma":

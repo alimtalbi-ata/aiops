@@ -9,6 +9,8 @@ from enterprise_context import P, digest
 from enterprise_scenarios import CATALOG, root_of
 
 VERSION="E14_SEEDED_WORKLOAD_V1"
+DATACENTER_PROFILE="DATACENTER_MIX_V1"
+EXPANDED_PROFILE="ENTERPRISE_MIX_V1"
 PAY=("USER-FIN-01","USER-FIN-02","USER-DIRECT-01")
 CRM=("USER-SALES-01",)
 HR=("USER-HR-01",)
@@ -20,7 +22,9 @@ POOLS={"WAN":ALL,"IDENTITY":ALL,"STORAGE-PAR":PAR,"LINUX-PAR":PAR,
 
 def config(value):
     keys={"seed","horizon","frequency_pct","min_duration","max_duration","max_users"}
-    if not isinstance(value,dict) or set(value)!=keys or any(type(value[k]) is not int for k in keys):
+    if (not isinstance(value,dict) or set(value) not in (keys,keys|{"catalog_profile"})
+        or any(type(value[k]) is not int for k in keys)
+        or ("catalog_profile" in value and value["catalog_profile"] not in (DATACENTER_PROFILE,EXPANDED_PROFILE))):
         raise ValueError("invalid campaign configuration")
     if not (0<=value["seed"]<=2147483647 and 8<=value["horizon"]<=120
             and 0<=value["frequency_pct"]<=100
@@ -35,15 +39,33 @@ def draw(seed,tick,label,modulus):
 def plan(value):
     cfg=config(value)
     seed=cfg["seed"]
+    catalog=CATALOG
+    if cfg.get("catalog_profile") in (DATACENTER_PROFILE,EXPANDED_PROFILE):
+        from enterprise_datacenter_scenarios import SCENARIOS,ASSET_TYPES
+        # Generation only: private fixture definitions never enter the consumer.
+        paris={"ESXI-PAR","SAN-PAR","LB-PAR","FW-PAR"}
+        catalog=tuple(CATALOG)+tuple(
+            (ident,ASSET_TYPES[P+asset],asset,"APP-PAY" if asset in paris else "APP-HR",None,None,
+             metric,unit,nominal,abnormal,"","")
+            for ident,asset,_,metric,unit,nominal,abnormal,_,_,_ in SCENARIOS)
+    expanded_ids=set()
+    if cfg.get("catalog_profile")==EXPANDED_PROFILE:
+        from enterprise_catalog_v2 import SCENARIOS as EXPANDED,ASSET_TYPES as EXPANDED_TYPES
+        expanded_ids={row[0] for row in EXPANDED}
+        # Technical observations only; no fabricated user/application exposure,
+        # particularly for infrastructure-only backup and object services.
+        catalog=tuple(catalog)+tuple(
+            (ident,EXPANDED_TYPES[P+asset],asset,None,None,None,metric,unit,nominal,abnormal,"","")
+            for ident,asset,_,metric,unit,nominal,abnormal,_,_,_ in EXPANDED)
     rows=[]
     for tick in range(1,cfg["horizon"]-cfg["min_duration"]+1):
         if draw(seed,tick,"start",100)>=cfg["frequency_pct"]: continue
-        row=CATALOG[draw(seed,tick,"scenario",len(CATALOG))]
+        row=catalog[draw(seed,tick,"scenario",len(catalog))]
         ident,family,resource,app,group,user,metric,unit,nominal,abnormal,_,_=row
         duration=cfg["min_duration"]+draw(seed,tick,"duration",min(cfg["max_duration"],cfg["horizon"]-tick)-cfg["min_duration"]+1)
-        pool=(user,) if user else POOLS[app or resource]
+        pool=() if ident in expanded_ids else (user,) if user else POOLS[app or resource]
         selected=sorted(pool,key=lambda u:(draw(seed,tick,"user:"+u,2**32),u))
-        count=1+draw(seed,tick,"population",min(len(selected),cfg["max_users"]))
+        count=1+draw(seed,tick,"population",min(len(selected),cfg["max_users"])) if selected else 0
         users=sorted(P+u for u in selected[:count])
         severity="critical" if draw(seed,tick,"severity",3)==0 else "warning"
         rows.append({"episode_id":f"E14-{seed}-{tick:03d}-{ident}","scenario_id":ident,"family":family,
@@ -124,3 +146,15 @@ def timeline(db,decode):
             raise ValueError("corrupt campaign observation")
         output["records"].extend(records)
     return output
+
+# Public observation boundary: do not expose the private campaign plan, seed,
+# scenario-bearing episode IDs, predicted recovery, or expected metric values.
+# Keep the persisted journal and its integrity checks unchanged.
+PUBLIC_OBSERVATION_FIELDS = ("resource", "metric", "unit", "tick", "occurred_at",
+                             "value", "classification", "production_authorized")
+
+def public_observations(db, decode):
+    """Return only measured-in-model signals, never campaign truth or forecasts."""
+    private = timeline(db, decode)
+    return [{key: row[key] for key in PUBLIC_OBSERVATION_FIELDS}
+            for row in private["records"]]

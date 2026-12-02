@@ -48,3 +48,10 @@ class AdvisoryRuntime:
                 "assessment":result["assessment"],"operational_decision":"DENY","production_authorized":False,
                 "tenant_acl_qualified":False}
         finally:self.lock.release()
+
+    def execute_modeled(self,projection_loader):
+        """Share the existing advisory lock and providers; no fabricated ledger Run."""
+        if not self.lock.acquire(blocking=False):raise ValueError("advisory runtime busy")
+        try:
+            return self.ledger.execute_modeled(projection_loader(),*self.providers,timeout_seconds=120)
+        finally:self.lock.release()

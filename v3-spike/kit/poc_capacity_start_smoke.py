@@ -4,6 +4,28 @@ from pathlib import Path
 from pocctl import Lifecycle
 from poc_capacity_prepare_smoke import cli,inventory,check
 
+def preserve_pre_action(path,source,activation,resume,advisory):
+    """Exclusive redacted checkpoint: never claim completion of autonomy."""
+    import re
+    check(re.fullmatch(r'[a-f0-9]{40}',source) is not None,'CHECKPOINT_SOURCE')
+    check(activation['result']==resume['result']=='PASS'
+          and activation['services_healthy']==resume['services_healthy']==9
+          and activation['actions_submitted']==resume['actions_submitted']==0
+          and resume['containers_preserved']==9,'CHECKPOINT_RUNTIME')
+    check(advisory['source_sha']==source and advisory['result']=='PASS'
+          and advisory['action_attempts']==advisory['worker_submissions']==0
+          and advisory['launcher_reopen_verified'] is True,'CHECKPOINT_ADVISORY')
+    record={'classification':'CI_CLIENT_PRE_ACTION_CHECKPOINT','source_sha':source,
+            'result':'PASS_PRE_ACTION_ONLY','services_healthy':9,'containers_preserved':9,
+            'review_id':advisory['review_id'],'review_sha256':advisory['review_sha256'],
+            'decision_sha256':advisory['decision_sha256'],'run_ids':advisory['run_ids'],
+            'evidence_count':advisory['evidence_count'],'actions_submitted':0,
+            'autonomy_qualified':False,'production_authorized':False}
+    fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+    with os.fdopen(fd,'w') as stream:
+        json.dump(record,stream,sort_keys=True);stream.write('\n');stream.flush();os.fsync(stream.fileno())
+    return record
+
 def main():
     ctl=Lifecycle(os.environ['V3_ROOT'],True);ctl.installed()
     before=inventory(ctl)
@@ -28,12 +50,24 @@ def main():
     if '--gamma-proof' in sys.argv[1:]:
         from poc_capacity_gamma_smoke import qualify
         advisory=qualify(ctl)
+    autonomy=None
+    if '--autonomy-proof' in sys.argv[1:]:
+        check(advisory is not None,'ADVISORY_REQUIRED')
+        # Separate proof survives a later failing demo without being mistaken
+        # for the complete capacity-start-proof.
+        check(os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted',
+              'CHECKPOINT_CI_SCOPE')
+        temp=Path(os.environ['RUNNER_TEMP'])
+        check(temp.is_absolute() and temp.resolve()==temp and temp.is_dir(),'CHECKPOINT_DIR')
+        preserve_pre_action(temp/'capacity-client-pre-action.json',os.environ['GITHUB_SHA'],receipt,resumed,advisory)
+        from poc_capacity_autonomy_smoke import qualify_autonomy
+        autonomy=qualify_autonomy(ctl,advisory)
     ctl.stop()
     check(after==inventory(ctl),'RESUME_CONTAINER_CHANGED')
     check((ctl.root/'capacity.env').read_bytes()==creds,'RESUME_CREDENTIAL_MUTATION')
     return {**receipt,'source_sha':os.environ['GITHUB_SHA'],'stopped_after_activation':len(after),
             'activation_replay_refused':True,'credentials_preserved':True,'resume':resumed,
-            'resume_replay_refused':True,'stopped_after_resume':len(after),'gamma_advisory':advisory}
+            'resume_replay_refused':True,'stopped_after_resume':len(after),'gamma_advisory':advisory,'autonomy':autonomy}
 
 if __name__=='__main__':
     try:print(json.dumps(main(),sort_keys=True))

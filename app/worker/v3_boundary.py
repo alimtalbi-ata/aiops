@@ -300,14 +300,27 @@ async def capacity_start(run_id:str,args:dict,authorization:str|None=Header(defa
         raise HTTPException(401,"Invalid internal token")
     try:
         validate_admission(args)
+    except Exception:
+        logger.warning("V3 capacity submission rejected stage=admission_validation")
+        raise HTTPException(422,"Unsupported capacity LAB submission")
+    try:
         await asyncio.to_thread(capacity_run,run_id)
     except Exception:
+        logger.warning("V3 capacity submission rejected stage=core_run_validation")
         raise HTTPException(422,"Unsupported capacity LAB submission")
-    c=await ready()
+    try:
+        c=await ready()
+    except HTTPException:
+        logger.warning("V3 capacity submission rejected stage=temporal_readiness")
+        raise
     try:
         h=await c.start_workflow(CapacityAutonomousRecoveryWorkflow.run,args,id=run_id,task_queue=QUEUE,
             id_reuse_policy=WorkflowIDReusePolicy.REJECT_DUPLICATE,execution_timeout=timedelta(seconds=60))
         return {"workflow_id":h.id,"run_id":run_id,"executor":"temporal",
                 "classification":"V3_CAPACITY_AUTONOMOUS_WORKER_SUBMITTED","production_authorized":False}
     except WorkflowAlreadyStartedError:
+        logger.warning("V3 capacity submission rejected stage=duplicate_workflow")
         raise HTTPException(409,"Workflow identity already consumed")
+    except Exception:
+        logger.warning("V3 capacity submission rejected stage=temporal_start")
+        raise

@@ -40,4 +40,34 @@ class CapacityTransportTest(unittest.TestCase):
             with self.assertRaises(ValueError):a.restore_capacity(R["run_id"],A)
             self.assertEqual(call.call_count,3)
 
+class LabHTTPResponseTest(unittest.TestCase):
+    def test_refusals_expose_status_only_and_never_retry(self):
+        from worker.v3_e17_activity import read_json,LabHTTPResponseError
+        for status in (401,404,409,422,503,500):
+            with self.subTest(status=status),patch("worker.v3_e17_activity.http.client.HTTPConnection") as factory:
+                conn=factory.return_value
+                response=conn.getresponse.return_value
+                response.status=status
+                response.read.return_value=b'{"detail":"PRIVATE_RESPONSE"}'
+                with self.assertRaises(LabHTTPResponseError) as error:
+                    read_json("worker",815,"POST","/PRIVATE_PATH","PRIVATE_TOKEN",{"private":"PRIVATE_BODY"})
+                self.assertEqual(error.exception.status,status)
+                self.assertEqual(str(error.exception),"LAB HTTP response rejected: status=%d"%status)
+                conn.request.assert_called_once()
+                response.read.assert_called_once_with(65537)
+                conn.close.assert_called_once()
+
+    def test_success_and_oversize_still_fail_closed(self):
+        from worker.v3_e17_activity import read_json
+        with patch("worker.v3_e17_activity.http.client.HTTPConnection") as factory:
+            conn=factory.return_value
+            response=conn.getresponse.return_value
+            response.status=200
+            response.read.return_value=b'{"ok":true}'
+            self.assertEqual(read_json("worker",815,"GET","/health","private"),{"ok":True})
+            response.read.return_value=b"x"*65537
+            with self.assertRaises(ValueError):read_json("worker",815,"GET","/health","private")
+            self.assertEqual(conn.request.call_count,2)
+            self.assertEqual(conn.close.call_count,2)
+
 if __name__=="__main__":unittest.main()

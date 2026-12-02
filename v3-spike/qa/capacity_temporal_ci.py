@@ -5,12 +5,6 @@ No direct host ports or arbitrary relay destinations.
 import asyncio,contextlib,hmac,http.client,json,os,re,sys,threading
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
-from temporalio.api.enums.v1 import EventType
-from temporalio.client import Client
-from worker.v3_e17_activity import read_json
-from worker.v3_autonomous_contract import CAPACITY_WORKFLOW,CAPACITY_ACTIVITY,validate_capacity_result
-from capacity_target_owner import CapacityOwner,serve_capacity
-from enterprise_context import digest
 
 TOKEN=os.environ["AIOPS_INTERNAL_TOKEN"]
 PORTS={
@@ -68,74 +62,25 @@ def relays():
         finally:
             for server,thread in threads:server.shutdown();thread.join(5)
 
-def policy_readback(ident):
-    return read_json("policy",813,"GET","/internal/capacity/admissions/"+ident,os.environ["V3_CAPACITY_READBACK_TOKEN"])
+# The CI wrapper preserves the existing fixture-only fallback. The product
+# transport requires explicit owned proposal and credential readers.
+from capacity_product_transport import collect
+from capacity_product_transport import (run_action as product_action,
+    policy_readback as product_readback,prove_policy_denial as product_denial)
 
-async def collect(rid,args):
-    client=await asyncio.wait_for(Client.connect("temporal:7233"),timeout=5)
-    handle=client.get_workflow_handle(rid)
-    receipt=await asyncio.wait_for(handle.result(),timeout=50)
-    history=await asyncio.wait_for(handle.fetch_history(),timeout=5)
-    starts=[e.workflow_execution_started_event_attributes for e in history.events if e.event_type==EventType.EVENT_TYPE_WORKFLOW_EXECUTION_STARTED]
-    scheduled=[e.activity_task_scheduled_event_attributes for e in history.events if e.event_type==EventType.EVENT_TYPE_ACTIVITY_TASK_SCHEDULED]
-    started=[e.activity_task_started_event_attributes for e in history.events if e.event_type==EventType.EVENT_TYPE_ACTIVITY_TASK_STARTED]
-    completed=[e.activity_task_completed_event_attributes for e in history.events if e.event_type==EventType.EVENT_TYPE_ACTIVITY_TASK_COMPLETED]
-    terminal=[e.workflow_execution_completed_event_attributes for e in history.events if e.event_type==EventType.EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED]
-    assert history.workflow_id==rid and len(starts)==len(scheduled)==len(started)==len(completed)==len(terminal)==1
-    assert starts[0].workflow_type.name==CAPACITY_WORKFLOW and scheduled[0].activity_type.name==CAPACITY_ACTIVITY
-    assert scheduled[0].retry_policy.maximum_attempts==started[0].attempt==1
-    assert await client.data_converter.decode(starts[0].input.payloads)==[args]
-    assert await client.data_converter.decode(scheduled[0].input.payloads)==[args]
-    assert await client.data_converter.decode(completed[0].result.payloads)==[receipt]
-    assert await client.data_converter.decode(terminal[0].result.payloads)==[receipt]
-    return receipt,{"workflow_id":rid,"workflow_type":CAPACITY_WORKFLOW,"activity_type":CAPACITY_ACTIVITY,
-        "attempt":1,"history_events":len(history.events),"receipt_sha256":digest(receipt)}
+def policy_readback(ident):
+    return product_readback(ident,env=os.environ)
 
 def run_action(target,a,read_run,root,*,load_verified=None):
-    p=a["plan"];rid=p["run_id"];review=p["review_id"]
-    owner=CapacityOwner(target=target,review_id=review,run_id=rid,context_sha256=p["target_context_sha256"],
-        load_verified=load_verified if load_verified is not None else lambda _:a,read_run=read_run,receipt_root=root)
-    with serve_capacity(owner):
-        grant=read_json("policy",813,"POST","/internal/capacity/issue",os.environ["V3_CAPACITY_ISSUER_TOKEN"],{"review_id":review})
-        args={**grant,"review_id":review,"plan_sha256":a["plan_sha256"]}
-        submitted=read_json("worker",815,"POST","/api/v3/lab/capacity/autonomous-start/"+rid,TOKEN,args)
-        assert submitted["workflow_id"]==rid and submitted["executor"]=="temporal" and submitted["production_authorized"] is False
-        receipt,proof=asyncio.run(collect(rid,args))
-        validate_capacity_result(receipt,read_run(),args,policy_readback(args["admission_id"]))
-        assert json.loads((root/(receipt["receipt_id"]+".json")).read_text())==receipt
-        return receipt,proof
+    return product_action(target,a,read_run,root,
+        load_verified=load_verified if load_verified is not None else lambda _:a,env=os.environ)
+
+def run_actions(items,root):
+    from capacity_product_transport import run_actions as product_batch
+    return product_batch(items,root,env=os.environ)
 
 def prove_policy_denial(target,a,read_run,root,*,load_verified):
-    """Actual authenticated product refusal, not just local evaluation.
-
-    Require successful context delivery of the exact negative proposal:
-    a disconnected owner or malformed response cannot count as this test.
-    """
-    p=a["plan"];review=p["review_id"];rid=p["run_id"];served=[]
-    assert p["state"]=="ESCALATE" and p["lab_action"] is None
-    class ObservedOwner(CapacityOwner):
-        def input(self,ident):
-            result=super().input(ident)
-            served.append(digest(result))
-            return result
-    owner=ObservedOwner(target=target,review_id=review,run_id=rid,context_sha256=p["target_context_sha256"],
-        load_verified=load_verified,read_run=read_run,receipt_root=root)
-    before=sorted(p.name for p in root.glob("ACT-*.json"))
-    with serve_capacity(owner):
-        conn=http.client.HTTPConnection("policy",813,timeout=10)
-        try:
-            conn.request("POST","/internal/capacity/issue",body=json.dumps({"review_id":review}),
-                headers={"Authorization":"Bearer "+os.environ["V3_CAPACITY_ISSUER_TOKEN"],"Content-Type":"application/json"})
-            res=conn.getresponse();raw=res.read(4097)
-            assert len(raw)<=4096
-            body=json.loads(raw)
-            assert res.status==409 and body=={"operational_decision":"DENY","production_authorized":False}
-        finally:conn.close()
-    assert served==[digest(a)]
-    assert target.attempts==0 and before==sorted(p.name for p in root.glob("ACT-*.json"))
-    return {"http_status":409,"response":body,"verified_context_sha256":served[0],"admission_granted":False,
-        "action_receipts_unchanged":True,"production_authorized":False}
-
+    return product_denial(target,a,read_run,root,load_verified=load_verified,env=os.environ)
 
 def main():
     assert os.environ["GITHUB_ACTIONS"]=="true" and os.environ["RUNNER_ENVIRONMENT"]=="github-hosted"
@@ -145,14 +90,16 @@ def main():
         assert real_ai
         with relays():report=campaign("readback","/proof/capacity-real-ai.json",orchestrated=True,real_ai=True)
         print(json.dumps(report,sort_keys=True));return
-    assert len(sys.argv)==1
+    if sys.argv[1:] not in ([],["ready"]) or (sys.argv[1:]==["ready"] and not real_ai):
+        raise ValueError("invalid bounded campaign command")
+    dispatch_strategy="ready" if sys.argv[1:]==["ready"] else "batch"
     if real_ai:
         PORTS.update({18114:("v3-capacity-ai-a",11434,{"GET":r"/api/(?:tags|version)","POST":r"/v1/chat/completions"}),
                       18115:("v3-capacity-ai-c",11434,{"GET":r"/api/(?:tags|version)","POST":r"/v1/chat/completions"})})
     report_path=None if real_ai else "/proof/capacity-persisted.json"
     if real_ai and os.path.exists("/proof/capacity-persisted.json"):
         raise ValueError("unexpected archive mounted in real-model campaign")
-    with relays():report=campaign("publish",report_path,orchestrated=True,real_ai=real_ai)
+    with relays():report=campaign("publish",report_path,orchestrated=True,real_ai=real_ai,dispatch_strategy=dispatch_strategy)
     assert report["worker"]=="TEMPORAL" and len(report["cases"])==3
     for case in report["cases"]:
         if case.get("status")=="ESCALATED":

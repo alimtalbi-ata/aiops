@@ -10,10 +10,14 @@ SIGNALS = {
     "OBJECT": {"API_ERRORS":"http_5xx_rate","CAPACITY":"usable_bytes","REDUNDANCY_LOSS":"replica_health","REPLICATION_LAG":"replication_lag_seconds","AUTH_FAILURE":"http_403_rate"}
 }
 # Existing enterprise IDs are reused as references, never duplicated in a registry.
-CANONICAL_LINKS = {"SAN_PATH_LOSS":"SAN_MULTIPATH_DEGRADED","SAN_LATENCY":"SAN_LATENCY","SAN_CAPACITY":"SAN_CAPACITY","SAN_CONTROLLER_FAILURE":"SAN_CONTROLLER_DOWN"}
+CANONICAL_LINKS = {"SAN_PATH_LOSS":"SAN_MULTIPATH_DEGRADED","SAN_LATENCY":"SAN_LATENCY","SAN_CAPACITY":"SAN_CAPACITY","SAN_CONTROLLER_FAILURE":"SAN_CONTROLLER_DOWN",
+                   **{f+"_"+i:f+"_"+i for f,incidents in SIGNALS.items() for i in incidents
+                      if f!="SAN" or i in ("REPLICATION_LAG","FABRIC_FAULT")}}
 
 def storage_catalog():
     from enterprise_incident_portfolio import get_enterprise_incident
+    if set(CANONICAL_LINKS)!={f+"_"+i for f,incidents in SIGNALS.items() for i in incidents}:
+        raise ValueError("incomplete storage crosswalk")
     for target in CANONICAL_LINKS.values():
         if get_enterprise_incident(target)["domain"] != "storage":
             raise ValueError("invalid storage crosswalk")

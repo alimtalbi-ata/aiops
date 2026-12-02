@@ -208,8 +208,37 @@ def validate_advice(raw: Mapping[str, Any], observation: Observation) -> Advice:
 
 def candidate_for_policy(observation: Observation, advice: Advice) -> dict[str, Any]:
     """Return non-executable handoff; C must independently resolve and authorize."""
+    _require(type(observation) is Observation and type(advice) is Advice,
+             "validated adapter records required")
+    _require(type(observation.evidence) is tuple and
+             all(type(e) is EvidenceRef for e in observation.evidence),
+             "invalid evidence projection")
+    # Frozen dataclasses are constructible and replaceable, not attestations.
+    # Reconstruct the original canonical records before handing off. This is
+    # an integrity and abstention check, NOT a new trusted freshness check.
+    scope = {"tenant_id": observation.tenant_id, "asset_id": observation.asset_id,
+             "run_id": observation.run_id}
+    denied = {"production_authorized": False, "action_authorized": False,
+              "operational_decision": "DENY"}
+    raw_observation = {"schema": SCHEMA, "classification": LAB_CLASSIFICATION,
+                       **scope, "incident_id": observation.incident_id,
+                       "incident_type": observation.incident_type, "mode": "DEMO",
+                       "window_start": observation.window_start, "window_end": observation.window_end,
+                       "evidence": [{"ref_id": e.ref_id, "sha256": e.sha256,
+                                     "observed_at": e.observed_at, **scope}
+                                    for e in observation.evidence], **denied}
+    _require(observation.incident_type in INCIDENT_TYPES and
+             _digest(raw_observation) == observation.observation_sha256,
+             "observation projection digest mismatch")
     _require(advice.observation_sha256 == observation.observation_sha256,
              "cross-run candidate")
+    raw_advice = {"schema": SCHEMA, "classification": ADVICE_CLASSIFICATION,
+                  "observation_sha256": advice.observation_sha256, "state": advice.state,
+                  "hypothesis": advice.hypothesis, "resolution_candidate": advice.resolution_candidate,
+                  "evidence_refs": sorted(e.ref_id for e in observation.evidence),
+                  "advice_sha256": advice.advice_sha256, **denied}
+    _require(validate_advice(raw_advice, observation) == advice,
+             "advice projection mismatch")
     return {"schema": SCHEMA, "tenant_id": observation.tenant_id,
             "asset_id": observation.asset_id, "run_id": observation.run_id,
             "incident_id": observation.incident_id,

@@ -20,6 +20,15 @@ class ContractTest(unittest.TestCase):
     def test_exact_profile(self):
         self.assertEqual(validate(graph(),"/tmp/aiops-capacity-contract")["result"],"PASS")
 
+    def test_explicit_oci_profile_is_not_source_profile(self):
+        g=graph()
+        g["services"]["gamma"]=g["services"].pop("temporal-ui")
+        self.assertEqual(validate(g,"/tmp/aiops-capacity-contract",oci=True)["classification"],"OCI_CAPACITY_PROFILE_CONTRACT")
+        with self.assertRaises(ValueError):validate(g,"/tmp/aiops-capacity-contract")
+        g["services"]["gamma"]["environment"]["V3_CAPACITY_ISSUER_TOKEN"]="a"*64
+        with self.assertRaises(ValueError):validate(g,"/tmp/aiops-capacity-contract",oci=True)
+        with self.assertRaises(ValueError):validate(graph(),"/tmp/aiops-capacity-contract",oci=True)
+
     def test_reject_unsafe_mutations(self):
         for mutation in (
             lambda g:g["services"]["worker"].update(ports=[{"published":"815"}]),

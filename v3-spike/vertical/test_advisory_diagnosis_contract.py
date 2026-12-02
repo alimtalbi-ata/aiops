@@ -2,18 +2,28 @@
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from datetime import datetime, timezone
 from incident_adapter_contract import (
-    ADVICE_CLASSIFICATION, SCHEMA, INCIDENT_TYPES, UNKNOWN_INCIDENT,
-    KNOWN_LAB_CANDIDATES, ContractError, EvidenceRef, Observation,
-    validate_advice, candidate_for_policy, _digest,
+    ADVICE_CLASSIFICATION, LAB_CLASSIFICATION, SCHEMA, INCIDENT_TYPES, UNKNOWN_INCIDENT,
+    KNOWN_LAB_CANDIDATES, ContractError,
+    validate_advice, validate_observation, candidate_for_policy, _digest,
 )
 
 
 class AdvisoryDiagnosisTests(unittest.TestCase):
-    def observation(self, kind, digest="a" * 64):
-        return Observation("tenant", "asset", "run", "incident", kind,
-                           "2026-12-01T00:00:00Z", "2026-12-01T00:00:01Z",
-                           (EvidenceRef("ev", "b" * 64, "2026-12-01T00:00:00Z"),), digest)
+    def observation(self, kind, index=None):
+        suffix = "" if index is None else "-" + str(index)
+        scope = dict(tenant_id="tenant", asset_id="asset"+suffix, run_id="run"+suffix)
+        raw = dict(schema=SCHEMA, classification=LAB_CLASSIFICATION, **scope,
+                   incident_id="incident"+suffix, incident_type=kind, mode="DEMO",
+                   window_start="2026-12-01T00:00:00Z", window_end="2026-12-01T00:00:01Z",
+                   evidence=[dict(ref_id="ev"+suffix,
+                                  sha256="b"*64 if index is None else format(index+100, "064x"),
+                                  observed_at="2026-12-01T00:00:00Z", **scope)],
+                   production_authorized=False, action_authorized=False,
+                   operational_decision="DENY")
+        return validate_observation(dict(raw, observation_sha256=_digest(raw)), **scope,
+                                    now=datetime(2026, 12, 1, 0, 0, 2, tzinfo=timezone.utc))
 
     def raw(self, obs, **changes):
         data = dict(schema=SCHEMA, classification=ADVICE_CLASSIFICATION,
@@ -62,11 +72,7 @@ class AdvisoryDiagnosisTests(unittest.TestCase):
         self.assertGreaterEqual(len(kinds),3)
         observations=[]
         for i,kind in enumerate(kinds+[UNKNOWN_INCIDENT]):
-            obs=self.observation(kind,digest=format(i+1,'064x'))
-            obs=replace(obs,asset_id='asset-'+str(i),run_id='run-'+str(i),
-                        incident_id='incident-'+str(i),
-                        evidence=(EvidenceRef('ev-'+str(i),format(i+100,'064x'),
-                                              '2026-12-01T00:00:00Z'),))
+            obs=self.observation(kind,index=i)
             observations.append(obs)
         def review(obs):
             fields={'evidence_refs':[obs.evidence[0].ref_id]}
@@ -87,6 +93,15 @@ class AdvisoryDiagnosisTests(unittest.TestCase):
             self.assertEqual(handoff['operational_decision'],'DENY')
             with self.assertRaises(ContractError):
                 validate_advice(raw,observations[(i+1)%len(observations)])
+
+    def test_handoff_rejects_placeholder_digest_and_scope_mutation(self):
+        obs = self.observation("DNS_SERVFAIL")
+        advice = validate_advice(self.raw(obs), obs)
+        for changed in (replace(obs, observation_sha256="a"*64),
+                        replace(obs, run_id="different-run")):
+            with self.assertRaises(ContractError):
+                candidate_for_policy(changed, advice)
+        self.assertIsNone(candidate_for_policy(obs, advice)["worker_submission"])
 
     def test_scope_and_authority(self):
         obs = self.observation("DNS_SERVFAIL")

@@ -31,6 +31,26 @@ class ExpandedTest(unittest.TestCase):
             self.assertEqual(len(result["incidents"]),1)
             self.assertEqual(result["incidents"][0]["alert_count"],4)
             self.assertTrue(all("observation" not in e for e in result["incidents"][0]["evidence"]))
+    def test_all_scenarios_bind_to_run_and_verified_evidence(self):
+        from enterprise_context import digest
+        from enterprise_scenario_crosswalk import LINKS
+        g=expanded_graph()
+        for row in SCENARIOS:
+            records=batch(row[0],1,"2026-01-01T10:00:00Z")
+            signals=ingest(records)["incidents"][0]["evidence"]
+            evidence=[{"evidence_id":"E-"+str(i),"payload_hash":digest(sig)} for i,sig in enumerate(signals)]
+            details={"root":records[0]["resource"],"run_id":"RUN-CI-V2","policy":"DENY",
+                     "production_authorized":False,"evidence":evidence,
+                     "verified_signals":[{**e,"signal":s} for e,s in zip(evidence,signals)]}
+            run={"run_id":"RUN-CI-V2","incident_id":"INC-CI-V2"}
+            binding=g.project(details,run)["scenario_bindings"][0]
+            self.assertEqual(binding["run_id"],run["run_id"])
+            self.assertEqual(binding["incident_id"],run["incident_id"])
+            self.assertEqual(binding["related_incident_type"],LINKS.get(row[0]))
+            self.assertEqual({(p["evidence_id"],p["payload_hash"]) for p in binding["phases"]},
+                             {(e["evidence_id"],e["payload_hash"]) for e in evidence})
+            self.assertEqual(binding["state"],"COMPLETE_MODELED_WINDOW")
+            self.assertIs(binding["observed_outage_established"],False)
     def test_missing_and_foreign(self):
         g=expanded_graph()
         rows=batch("DNS_FAILURE",1,"2026-01-01T10:00:00Z")

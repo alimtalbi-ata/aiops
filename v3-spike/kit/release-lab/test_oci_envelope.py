@@ -70,6 +70,19 @@ class EnvelopeTests(unittest.TestCase):
         self.assertEqual(verify(self.destination,self.expected)['blobs'],3)
         self.assertEqual(stat.S_IMODE(self.archive.stat().st_mode),0o600)
         self.assertEqual(stat.S_IMODE((self.destination/'image-bom.json').stat().st_mode),0o600)
+    def test_capacity_roundtrip(self):
+        bom = json.loads(self.bom)
+        bom['classification'] = 'DISPOSABLE_POC_E17_CAPACITY_IMAGE_BOM'
+        row = dict(bom['images']['worker'])
+        row['reference'] = '127.0.0.1:15080/aiops-v3/capacity-client@'+row['manifest_digest']
+        bom['images']['capacity-client'] = row
+        self.bom = raw(bom)
+        (self.root/'image-bom.json').write_bytes(self.bom)
+        self.expected = digest(self.bom)
+        result = pack(self.root,self.archive,self.expected)
+        self.assertEqual(result['images'], 11)
+        self.assertEqual(self.unpack(),result)
+
     def test_wrong_archive_hash(self):
         pack(self.root,self.archive,self.expected)
         with self.assertRaises(ValueError): self.unpack('sha256:'+'0'*64)

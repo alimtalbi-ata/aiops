@@ -216,6 +216,27 @@ ROWS = [
     "VXLAN_TUNNEL",
     "tunnel_state"
   ]
+,
+  ["SAN_REPLICATION_LAG","storage","SAN_VOLUME","replication_lag_seconds"],
+  ["SAN_FABRIC_FAULT","storage","SAN_FABRIC","fc_link_errors"],
+  ["NAS_PROTOCOL_UNAVAILABLE","storage","NAS_SHARE","client_probe_ok"],
+  ["NAS_QUOTA_EXHAUSTION","storage","NAS_SHARE","quota_free_bytes"],
+  ["NAS_NODE_FAILURE","storage","NAS_NODE","node_health"],
+  ["NAS_LATENCY","storage","NAS_SHARE","protocol_latency_ms"],
+  ["NAS_SNAPSHOT_FAILURE","storage","NAS_VOLUME","snapshot_job_state"],
+  ["OBJECT_API_ERRORS","storage","OBJECT_ENDPOINT","http_5xx_rate"],
+  ["OBJECT_CAPACITY","storage","OBJECT_POOL","usable_bytes"],
+  ["OBJECT_REDUNDANCY_LOSS","storage","OBJECT_POOL","replica_health"],
+  ["OBJECT_REPLICATION_LAG","storage","OBJECT_BUCKET","replication_lag_seconds"],
+  ["OBJECT_AUTH_FAILURE","storage","OBJECT_ENDPOINT","http_403_rate"],
+  ["DHCP_POOL_EXHAUSTION","network","DHCP_POOL","free_leases"],
+  ["DHCP_SERVICE_DOWN","network","DHCP_SERVICE","service_health"],
+  ["WAN_LATENCY","network","WAN_LINK","rtt_ms"],
+  ["VLAN_CONFIGURATION_MISMATCH","network","VLAN","vlan_mismatch_count"],
+  ["WINDOWS_SERVICE_DOWN","system","WINDOWS_SERVICE","service_health"],
+  ["LINUX_SERVICE_DOWN","system","LINUX_SERVICE","service_health"],
+  ["K8S_NODE_NOT_READY","kubernetes","K8S_NODE","node_ready"],
+  ["K8S_UNSCHEDULABLE","kubernetes","DEPLOYMENT","unschedulable_pods"]
 ]
 
 def list_datacenter_incidents():

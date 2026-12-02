@@ -11,11 +11,13 @@ CHILD = "NODE-CI-CHILD"
 LYON = P+"ASSET-LYO"
 CAPTURE_ROOTS = frozenset((ROOT,LYON))
 EXPANDED_TYPES={'container_platform','container','registry','dns','load_balancer','firewall','certificate','cache','message_broker','backup','object_storage','vpn'}
-TECH_TYPES = {"network","compute","database","storage","identity","endpoint"} | EXPANDED_TYPES
+DATACENTER_TYPES={"esxi_host","nova_compute","virtual_network","san_path","nas_share","object_pool"}
+DATACENTER_ROOTS=frozenset(P+x for x in ("ESXI-PAR","NOVA-LYO","NEUTRON-LYO","SAN-PAR","NAS-LYO","OBJPOOL-LYO"))
+TECH_TYPES = {"network","compute","database","storage","identity","endpoint"} | EXPANDED_TYPES | DATACENTER_TYPES
 TECH_ROOTS = frozenset(P+x for x in ("NET-PAR","NET-LYO","WAN","LINUX-PAR","WIN-LYO","DB-PAY","DB-CRM","DB-HR","STORAGE-PAR","STORAGE-LYO","IDENTITY","PC-FIN-01","PC-HR-01","PC-SALES-01"))
 EXPANDED_ROOTS=frozenset(P+x for x in ('K8S-PAR','POD-PAY','REGISTRY-PAR','DNS-PAR','LB-PAR','FW-PAR','TLS-PAY','CACHE-PAY','QUEUE-CRM','BACKUP-LYO','OBJECT-LYO','VPN-LYO'))
 APPLICATION_PROBE_ROOTS = frozenset((P+"APP-PAY",))
-ENTERPRISE_ROOTS = CAPTURE_ROOTS | TECH_ROOTS | APPLICATION_PROBE_ROOTS | EXPANDED_ROOTS
+ENTERPRISE_ROOTS = CAPTURE_ROOTS | TECH_ROOTS | APPLICATION_PROBE_ROOTS | EXPANDED_ROOTS | DATACENTER_ROOTS
 TYPES = {"enterprise","site","infrastructure","asset","application","user_group","user"} | TECH_TYPES
 REL = {
     "contains": {("enterprise","site"),("site","infrastructure"),("infrastructure","asset")} | {("infrastructure",t) for t in TECH_TYPES},
@@ -24,7 +26,7 @@ REL = {
     "uses": {("user_group","application"),("user","application")},
     "member_of": {("user","user_group")},
     "depends": {("service","service")},
-    "requires": {("asset","compute"),("compute","network"),("network","network"),("application","database"),("database","storage"),("application","identity")} | {("application",t) for t in EXPANDED_TYPES} | {("container","container_platform"),("container","registry"),("load_balancer","dns"),("load_balancer","firewall"),("firewall","network"),("message_broker","compute"),("vpn","network"),("backup","object_storage"),("object_storage","storage")},
+    "requires": {("asset","compute"),("compute","network"),("network","network"),("application","database"),("database","storage"),("application","identity")} | {("application",t) for t in EXPANDED_TYPES | DATACENTER_TYPES} | {("container","container_platform"),("container","registry"),("load_balancer","dns"),("load_balancer","firewall"),("firewall","network"),("message_broker","compute"),("vpn","network"),("backup","object_storage"),("object_storage","storage")},
     "uses_device": {("user","endpoint")},
 }
 DOCUMENTS = (
@@ -70,7 +72,7 @@ def validate_telemetry(item):
     return dict(item)
 
 def normalize(raw, kind):
-    if not isinstance(raw,dict) or not {"occurred_at","asset_id"} <= set(raw) or set(raw)-{"occurred_at","asset_id","application_id","group_id","user_id","message","measurement","telemetry","scenario","dns_measurement"}:
+    if not isinstance(raw,dict) or not {"occurred_at","asset_id"} <= set(raw) or set(raw)-{"occurred_at","asset_id","application_id","group_id","user_id","message","measurement","telemetry","scenario","dns_measurement","modeled_observation"}:
         raise ValueError("invalid enterprise signal scope")
     timestamp=raw["occurred_at"]
     if not isinstance(timestamp,str) or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ",timestamp):
@@ -79,6 +81,11 @@ def normalize(raw, kind):
     for k,v in raw.items():
         if k.endswith("_id") and (not isinstance(v,str) or not re.fullmatch(r"NODE-CI-ENT-[A-Z0-9-]{1,80}",v)):
             raise ValueError("invalid enterprise identity")
+    if "modeled_observation" in raw:
+        from enterprise_observation_correlation import validate_metadata
+        if kind!="metric" or set(raw)!={"occurred_at","asset_id","modeled_observation"}:
+            raise ValueError("modeled observation must be separate from measured evidence")
+        validate_metadata(raw["modeled_observation"])
     if "dns_measurement" in raw:
         from dns_measurement import ROOT as DNS_ROOT,validate
         if kind!="metric" or raw["asset_id"]!=DNS_ROOT or set(raw)-{"occurred_at","asset_id","dns_measurement"}:
@@ -87,6 +94,8 @@ def normalize(raw, kind):
     if "scenario" in raw:
         if raw["scenario"].get("campaign")=="ENTERPRISE_EXPANDED_V2":
             from enterprise_catalog_v2 import validate_metadata
+        elif raw["scenario"].get("campaign")=="ENTERPRISE_DATACENTER_V3":
+            from enterprise_datacenter_scenarios import validate_metadata
         else:
             from enterprise_scenarios import validate_metadata
         if "measurement" in raw or "telemetry" in raw:
@@ -204,9 +213,12 @@ class Graph:
         infra=self.reverse(assets|tech|app_hosts,"contains")
         sites=self.reverse(infra,"contains")
         return {"assets":assets,"applications":apps,"groups":groups,"users":users,"infrastructure":infra,"sites":sites,"technical":tech,"application_hosts":app_hosts}
-    def validate_signal(self, root, scope):
+    def validate_signal(self, root, scope, *, allow_modeled_observation=False):
         allowed=self.scope(root)
         asset=scope["asset_id"]
+        if (root in DATACENTER_ROOTS and scope.get("scenario",{}).get("campaign")!="ENTERPRISE_DATACENTER_V3"
+                and not (allow_modeled_observation is True and "modeled_observation" in scope)):
+            raise ValueError("datacenter root requires modeled scenario")
         if root in APPLICATION_PROBE_ROOTS:
             # Admit only a scoped HTTP measurement, not a modeled incident,
             # arbitrary application, or user-wide outage assertion.
@@ -218,6 +230,9 @@ class Graph:
             if scope["scenario"].get("campaign")=="ENTERPRISE_EXPANDED_V2":
                 from enterprise_catalog_v2 import BY_ID
                 expected_root=P+BY_ID[scope["scenario"]["scenario_id"]][1]
+            elif scope["scenario"].get("campaign")=="ENTERPRISE_DATACENTER_V3":
+                from enterprise_datacenter_scenarios import BY_ID
+                expected_root=P+BY_ID[scope["scenario"]["scenario_id"]][1]
             else:
                 from enterprise_scenarios import BY_ID, root_of
                 expected_root=root_of(BY_ID[scope["scenario"]["scenario_id"]])
@@ -227,6 +242,12 @@ class Graph:
             from dns_measurement import ROOT as DNS_ROOT,validate
             if root!=DNS_ROOT or asset!=DNS_ROOT or self.nodes[root]["type"]!="dns":raise ValueError("DNS scope mismatch")
             validate(scope["dns_measurement"])
+        if "modeled_observation" in scope:
+            from enterprise_observation_correlation import validate_metadata,metric_asset_compatible,OBSERVATION_ROOTS
+            item=validate_metadata(scope["modeled_observation"])
+            roots=OBSERVATION_ROOTS if allow_modeled_observation is True else TECH_ROOTS
+            if root not in roots or root!=asset or not metric_asset_compatible(item["metric"],self.nodes[root]["type"]):
+                raise ValueError("modeled observation incompatible with asset")
         if "telemetry" in scope:
             item=validate_telemetry(scope["telemetry"])
             if root!=asset or self.nodes[root]["type"]!=TELEMETRY[item["metric"]][2]:
@@ -276,6 +297,8 @@ class Graph:
                 scoped.update(v for k,v in scope.items() if k.endswith("_id"))
             timeline.append(entry)
         timeline.sort(key=lambda e:(e.get("occurred_at",""),e["event_id"]))
+        from enterprise_scenario_crosswalk import bind_modeled_timeline
+        scenario_bindings=bind_modeled_timeline(timeline,run_id=run["run_id"],incident_id=run["incident_id"],root=root)
         # Topological exposure is not an observed outage; even a single user report
         # must not silently become proof of a group-wide incident.
         exposed=set().union(*allowed.values())
@@ -290,5 +313,6 @@ class Graph:
                 "exposure_semantics":"INDIVIDUAL_ACCESS_ONLY" if self.nodes[root]["type"]=="endpoint" else "TOPOLOGICAL_POTENTIAL_ONLY",
                 "potential_exposure":{k:[self.nodes[n] for n in sorted(v)] for k,v in allowed.items()},
                 "reported_user_ids":sorted(subjects),"timeline":timeline,"document_references":citations,
+                **({"scenario_bindings":scenario_bindings} if scenario_bindings else {}),
                 "observed_outage_established":False,"causality_established":False,
                 "tenant_acl_qualified":False,"operational_decision":"DENY","production_authorized":False}
