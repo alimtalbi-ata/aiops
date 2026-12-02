@@ -91,6 +91,53 @@ class GammaHttpTests(unittest.TestCase):
                             finally:browser.close()
                     finally:http.shutdown();thread.join(5)
 
+    def test_modeled_coverage_partial_and_invalid_readback(self):
+        from playwright.sync_api import sync_playwright,expect
+        projection={"classification":"SYNTHETIC_MODELED_OBSERVATION_CORRELATION",
+            "production_authorized":False,"action_authorized":False,"operational_decision":"DENY",
+            "causality_established":False,"incidents_created":False,"through_tick":4,"lookback_ticks":4,
+            "projection_sha256":"a"*64,"signals":[],
+            "unsupported":[{"resource":"NODE-CI-ENT-PC-FIN-01","metric":"device_error_count","tick":4},
+                           {"resource":"NODE-CI-ROOT","metric":"http_error_rate","tick":4},
+                           {"resource":"NODE-CI-ROOT","metric":"http_error_rate","tick":3}],
+            "detection_review":{"production_authorized":False,"action_authorized":False,
+                "root_cause":"UNKNOWN","through_tick":4,"series_count":0,"assessments":[],
+                "counts":dict.fromkeys(("UNCORROBORATED_ALERT","BELOW_REVIEW_THRESHOLD",
+                    "WITHIN_REVIEW_RANGE","CONFLICTING_SAMPLES","NO_CURRENT_SAMPLE"),0)}}
+        with server() as http:
+            thread=threading.Thread(target=http.serve_forever,daemon=True);thread.start()
+            try:
+                with sync_playwright() as pw:
+                    browser=pw.chromium.launch(headless=True)
+                    try:
+                        page=browser.new_page(viewport={"width":1440,"height":900})
+                        page.route("**/api/v1/enterprise-parametric/correlation?*",lambda r:r.fulfill(json=projection))
+                        page.goto("http://127.0.0.1:%d/"%http.server_port)
+                        page.locator("#modeled-tick").fill("4")
+                        page.locator("#modeled-read").click()
+                        expect(page.locator("#modeled-coverage-state")).to_contain_text("PARTIAL COVERAGE / UNKNOWN")
+                        expect(page.locator("#modeled-coverage-state")).to_contain_text("No global recovery established")
+                        expect(page.locator("#modeled-unsupported-metrics")).to_contain_text("http_error_rate — 2")
+                        expect(page.locator("#modeled-kpis")).to_contain_text("Unsupported observations")
+                        expect(page.locator("#modeled-review")).to_be_disabled()
+                        expect(page.locator("#modeled-replay")).to_be_disabled()
+                        page.locator("#modeled-lookback").fill("3")
+                        expect(page.locator("#modeled-coverage")).to_be_hidden()
+                        expect(page.locator("#modeled-unsupported-metrics")).to_be_empty()
+                        page.locator("#modeled-lookback").fill("4")
+                        projection["unsupported"][0]["tick"]=5
+                        page.locator("#modeled-read").click()
+                        expect(page.locator("#modeled-state")).to_contain_text("unavailable or unverified")
+                        expect(page.locator("#modeled-coverage")).to_be_hidden()
+                        expect(page.locator("#modeled-review")).to_be_disabled()
+                        projection["unsupported"]=[]
+                        page.locator("#modeled-read").click()
+                        expect(page.locator("#modeled-coverage-state")).to_contain_text("No unsupported observations reported")
+                        expect(page.locator("#modeled-coverage-state")).to_contain_text("No global recovery established")
+                        expect(page.locator("#modeled-review")).to_be_disabled()
+                    finally:browser.close()
+            finally:http.shutdown();thread.join(5)
+
     def test_walkthrough_keyboard_focus(self):
         from playwright.sync_api import sync_playwright, expect
         targets = ["dynamic-ingestion", "enterprise-workbench",
