@@ -19,6 +19,7 @@ on:
       - v3-spike/po-legacy-coverage-20261202
       - v3-spike/po-dependency-components-20261202
       - v3-spike/po-dependency-ai-review-20261202
+      - v3-spike/po-e31-gamma-readback-20261202
   pull_request:
     branches: [v3-spike/central-integration]
     paths:
@@ -499,6 +500,7 @@ jobs:
           cmp "$RUNNER_TEMP/dependency-persisted.json" "$RUNNER_TEMP/dependency-readback.json"
           python v3-spike/qa/dependency_real_ai.py readback "$RUNNER_TEMP/dependency-readback.json" "$RUNNER_TEMP/dependency-real-ai.json" > "$RUNNER_TEMP/dependency-real-ai-readback.json"
           cmp "$RUNNER_TEMP/dependency-real-ai.json" "$RUNNER_TEMP/dependency-real-ai-readback.json"
+          python v3-spike/qa/dependency_e31_browser.py "$RUNNER_TEMP/dependency-readback.json" "$RUNNER_TEMP/dependency-real-ai-readback.json" "$RUNNER_TEMP/capacity-browser" > "$RUNNER_TEMP/dependency-e31-browser.json"
           python -c 'import json,sys; r=json.load(open(sys.argv[1])); sys.exit(0 if r["result"]=="PASS_ADVISORY_ONLY" else 1)' "$RUNNER_TEMP/dependency-real-ai.json"
       - name: Collect bounded Worker submission diagnostics on failure
         if: failure()
@@ -516,6 +518,7 @@ jobs:
             ${{ runner.temp }}/dependency-readback.json
             ${{ runner.temp }}/dependency-real-ai.json
             ${{ runner.temp }}/dependency-real-ai-readback.json
+            ${{ runner.temp }}/dependency-e31-browser.json
             ${{ runner.temp }}/capacity-tests.log
             ${{ runner.temp }}/capacity-worker-diagnostics.log
             ${{ runner.temp }}/capacity-campaign.json
