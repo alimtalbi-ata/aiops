@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from enterprise_clock import EnterpriseClock
-from poc_partition_clock_capacity import prepare,measure_worlds,restore_worlds,stable
+from poc_partition_clock_capacity import prepare,measure_worlds,restore_worlds,stable,snapshot_worlds
 
 class PartitionClockTests(unittest.TestCase):
     def test_persist_reopen_restore_and_corruption(self):
@@ -35,6 +35,25 @@ class PartitionClockTests(unittest.TestCase):
         self.assertEqual(result["review_counts"]["UNCORROBORATED_ALERT"],0)
         with self.assertRaises(ValueError):measure([("PART-0000",g,[dict(row,metric="unknown_metric")])],
             through_tick=4,allow_legacy_unsupported=True)
+    def test_full_state_snapshot_and_publication_count(self):
+        with tempfile.TemporaryDirectory() as root:
+            world=Path(root)/"worlds";backup=Path(root)/"backup"
+            p=prepare(world,2)
+            before=snapshot_worlds(world,2)
+            self.assertEqual(before["journal_publications"],p["fixture_publications"])
+            self.assertEqual(before["journal_publications"],8)
+            measure_worlds(world,2)
+            self.assertEqual(before,snapshot_worlds(world,2))
+            restore_worlds(world,backup,2)
+            self.assertEqual(before,snapshot_worlds(backup,2))
+            clock=EnterpriseClock(backup/"PART-0001")
+            with closing(clock.connect()) as db,db:
+                db.execute("UPDATE activity SET payload_hash=? WHERE tick=4",("0"*64,))
+            self.assertNotEqual(before,snapshot_worlds(backup,2))
+            self.assertEqual(before,snapshot_worlds(world,2))
+            with closing(clock.connect()) as db,db:
+                db.execute("UPDATE journal SET receipt=NULL WHERE tick=3")
+            with self.assertRaises(ValueError):snapshot_worlds(backup,2)
     def test_missing_world_fails_closed(self):
         with tempfile.TemporaryDirectory() as root:
             world=Path(root)/"worlds"

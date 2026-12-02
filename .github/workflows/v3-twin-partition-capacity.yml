@@ -1,7 +1,7 @@
 name: V3 partitioned enterprise Twin benchmark
 on:
   push:
-    branches: [v3-spike/po-twin-scale-20261202]
+    branches: [v3-spike/po-twin-scale-20261202, v3-spike/po-twin-durable-proof-20261202]
     paths:
       - 'v3-spike/vertical/**'
       - '.github/workflows/v3-twin-partition-capacity.yml'

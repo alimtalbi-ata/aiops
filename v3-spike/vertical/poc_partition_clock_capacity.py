@@ -7,6 +7,7 @@ import argparse
 from contextlib import closing
 import json
 import os
+import sqlite3
 from pathlib import Path
 import time
 from enterprise_clock import EnterpriseClock
@@ -65,6 +66,32 @@ def measure_worlds(root,count):
             "unsupported_by_metric":result["unsupported_by_metric"],"performance":performance})
     return receipts
 
+def snapshot_worlds(root,count):
+    """Fingerprint all persisted SQL rows and schema, independently of projections.
+    Only logical content is compared (not file layout or SQLite page metadata).
+    """
+    require(root.is_dir() and {p.name for p in root.iterdir()}=={namespace(i) for i in range(count)},"world inventory mismatch")
+    fingerprints=[]
+    publications=0
+    for i in range(count):
+        name=namespace(i)
+        path=root/name/"enterprise-e2"/"world.sqlite3"
+        require(path.is_file() and path.resolve()==path and not path.is_symlink(),"missing or unsafe world")
+        with closing(sqlite3.connect(path.as_uri()+"?mode=ro",uri=True)) as db:
+            db.execute("PRAGMA query_only=ON")
+            db.execute("BEGIN")
+            rows=db.execute("SELECT tick,step,step_hash,receipt FROM journal ORDER BY tick").fetchall()
+            require([r[0] for r in rows]==list(range(1,17)),"journal ticks mismatch")
+            for row in rows:
+                step=EnterpriseClock.decode(row)
+                receipt=step["publication"]
+                expected="PUBLISHED" if step["phase"]=="DEGRADED" else "MODEL_ONLY"
+                require(isinstance(receipt,dict) and receipt.get("state")==expected,"journal publication mismatch")
+                publications+=int(expected=="PUBLISHED")
+            fingerprints.append([name,digest(sorted(db.iterdump()))])
+    return {"world_state_sha256":digest(fingerprints),"journal_publications":publications,
+            "worlds":count,"snapshot_kind":"READ_ONLY_LOGICAL_SQLITE_CONTENT"}
+
 def stable(receipts):
     return [{k:v for k,v in row.items() if k!="performance"} for row in receipts]
 
@@ -104,20 +131,33 @@ def main():
         "atomic_multistore_recovery":False,"result":"FAIL"}
     if a.mode=="prepare":
         report.update(prepare(a.root,count))
+        before=snapshot_worlds(a.root,count)
+        require(before["journal_publications"]==report["fixture_publications"],"fixture/journal count mismatch")
         report["windows"]=measure_worlds(a.root,count)
+        require(snapshot_worlds(a.root,count)==before,"prepare measurement mutated world")
+        report["state_snapshot"]=before
     else:
         require(a.baseline is not None and a.restore is not None,"baseline and restore required")
         base=json.loads(a.baseline.read_text())
         require(base["source_sha"]==report["source_sha"] and base["profile"]==a.profile
             and base["result"]=="PASS" and base["production_authorized"] is False,"wrong baseline")
+        before=snapshot_worlds(a.root,count)
+        require(before==base["state_snapshot"],"reopened full state mismatch")
         report["windows"]=measure_worlds(a.root,count)
         require(stable(report["windows"])==stable(base["windows"]),"reopen mismatch")
+        require(snapshot_worlds(a.root,count)==before,"reopen measurement mutated world")
         report["restore_seconds"]=restore_worlds(a.root,a.restore,count)
         restored=measure_worlds(a.restore,count)
         require(stable(restored)==stable(base["windows"]),"restored projection mismatch")
+        source_after=snapshot_worlds(a.root,count)
+        restored_after=snapshot_worlds(a.restore,count)
+        require(source_after==restored_after==before,"full state changed during restore/replay")
         report["restored_windows"]=restored
         report.update(reopened_worlds=count,restored_worlds=count,verified_windows=count*len(WINDOWS),
-                      replay_new_publications=0,restored_integrity="PASS")
+                      replay_new_publications=source_after["journal_publications"]-before["journal_publications"],
+                      replay_counter_kind="PERSISTED_JOURNAL_DELTA_NOT_REMOTE_CALLS",
+                      state_snapshot_before=before,state_snapshot_after=source_after,
+                      restored_state_snapshot=restored_after,restored_integrity="PASS")
     report["result"]="PASS"
     write(a.report,report)
     print(json.dumps(report,sort_keys=True))
