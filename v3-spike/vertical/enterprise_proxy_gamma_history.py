@@ -1,0 +1,88 @@
+"""Read-only GAMMA projection for a deployment-owned historical enterprise LAB.
+
+Only the original Run is accepted; no request-supplied filesystem paths,
+credentials, target, action or publication callback. No model or Worker calls.
+"""
+from contextlib import closing
+from pathlib import Path
+import hashlib,hmac,re,sqlite3
+from enterprise_clock import EnterpriseClock
+from enterprise_context import Graph
+from enterprise_proxy_archive import ROOTS
+from enterprise_proxy_admission_journal import EnterpriseProxyHistoryReader
+from enterprise_proxy_guarded_publication import GuardedEnterpriseProxyPublisher
+from enterprise_proxy_verify_evidence import read_persisted_comparison
+from authority_restore_guard_candidate import open_existing
+from ai_invocation_ledger import InvocationLedger
+from dual_model_advisory import strict_json
+from lab_enterprise_component_proxies import digest,require,count
+
+
+class EnterpriseProxyHistoryCatalog:
+    def __init__(self,root,*,source_sha,token,read_context,read_graph):
+        require(type(source_sha) is str and re.fullmatch(r"[a-f0-9]{40}",source_sha)
+                and type(token) is str and re.fullmatch(r"[a-f0-9]{64}",token)
+                and callable(read_context) and callable(read_graph),"explicit deployment scope")
+        self._root=Path(root)
+        self._clock=EnterpriseClock.open_historical(self._root)
+        self._sha=source_sha
+        self._token=token
+        self._read_context=read_context
+        self._read_graph=read_graph
+
+    def _file(self,path):
+        require(path.is_file() and not path.is_symlink() and path.resolve()==path
+                and path.stat().st_nlink==1,"existing private journal required")
+        return path
+
+    def snapshot(self,run_id):
+        require(type(run_id) is str and re.fullmatch(r"RUN-[A-F0-9]{16}",run_id),"original Run required")
+        with closing(self._clock.connect()) as db:
+            row=db.execute("SELECT review_id,target_id,payload,payload_hash FROM ai_enterprise_preaction_reviews WHERE run_id=?",(run_id,)).fetchone()
+        require(row is not None,"historical review unavailable")
+        review_id,target,raw,sha=row
+        record=strict_json(raw)
+        require(digest(record)==sha and record["review_id"]==review_id and record["run_id"]==run_id
+                and re.fullmatch(r"[a-f0-9]{32}",target) and record["binding"]["target_id"]==target,"invalid ledger identity")
+        kind=record["bundle"]["review"]["incident_type"]
+        require(kind in ROOTS,"unknown proxy family")
+        directory=self._root/target
+        def read(rid):return self._read_context(kind,rid)
+        def connect():return sqlite3.connect(self._file(directory/"admission.db").as_uri()+"?mode=ro",uri=True)
+        with closing(connect()) as db:
+            row=db.execute("SELECT admission_id FROM lab_admissions WHERE run_id=? AND review_id=? AND target_id=?",(run_id,review_id,target)).fetchone()
+        require(row is not None,"historical admission unavailable")
+        aid=row[0]
+        key=hmac.new(bytes.fromhex(self._token),f"enterprise-proxy:{self._sha}:{target}".encode(),hashlib.sha256).hexdigest()
+        graph=self._read_graph()
+        require(type(graph) is Graph,"verified graph required")
+        with closing(open_existing(self._file(directory/"authority.db"))) as authority, closing(open_existing(self._file(directory/"witness.db"))) as witness:
+            guard=GuardedEnterpriseProxyPublisher(authority,witness,("synthetic-demo",ROOTS[kind],"COLLECTOR-enterprise-proxy"),key,0,graph)
+            history=EnterpriseProxyHistoryReader(connect,clock=self._clock,review_id=review_id,run_id=run_id,read_context=read,publication_guard=guard)
+            review=InvocationLedger.enterprise_preaction_snapshot(self._clock,read,run_id,review_id)
+            admission=history.read(aid)
+            action=history.read_fixture_action(aid)
+            verified=history.read_fixture_verify(aid)
+            comparison=read_persisted_comparison(history,aid,read)
+            require(review["receipt_sha256"]==sha and comparison["original_run_id"]==run_id
+                    and comparison["action_receipt_sha256"]==digest(action)
+                    and comparison["verify_record_sha256"]==verified["receipt_sha256"],"inconsistent historical dossier")
+            v=verified["record"]["verification"]
+            require(v["component_verdict"]==comparison["component_verdict"],"inconsistent verdict")
+            measures={k:{"observed_at":p["observed_at"],"successes":count(p),"total":len(p["samples"]),
+                         "samples":p["samples"]} for k,p in v["measurements"].items()}
+            result={"classification":"SYNTHETIC_GAMMA_ENTERPRISE_PROXY_HISTORY","run_id":run_id,
+                    "comparison_run_id":comparison["comparison_run_id"],"incident_id":v["incident_id"],
+                    "incident_type":kind,"target_id":target,"review_id":review_id,"admission_id":aid,
+                    "diagnostic":{"state":review["assessment"]["state"],"root_cause":review["assessment"]["root_cause"],
+                                  "invocations":review["assessment"]["invocations"]},
+                    "admission":{"consumed_at":admission["consumed_at"],"sha256":admission["admission_sha256"]},
+                    "intervention":{"action":action["binding"]["lab_action"]["action"],"status":action["status"],
+                                    "completed_at":action["completed_at"],"sha256":digest(action)},
+                    "verify":{"verdict":v["component_verdict"],"measurements":measures,"sha256":verified["receipt_sha256"]},
+                    "original_evidence":comparison["original_evidence"],"comparison_evidence":comparison["comparison_evidence"],
+                    "comparison_sha256":comparison["comparison_sha256"],"historical_only":True,
+                    "inference_performed":False,"live_freshness_attested":False,"worker_action_verified":False,
+                    "learn_eligible":False,"causality_established":False,"action_authorized":False,
+                    "production_authorized":False,"operational_decision":"DENY"}
+            return {**result,"dossier_sha256":digest(result)}
