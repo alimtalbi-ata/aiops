@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/v3-enterprise-proxy-fresh-product.yml'
       - 'v3-spike/qa/enterprise_proxy_fresh_product_campaign.py'
+      - 'v3-spike/qa/enterprise_proxy_fresh_ledger_campaign.py'
 permissions:
   contents: read
 concurrency:
@@ -98,11 +99,11 @@ jobs:
             [[ "$binding" =~ ^127\.0\.0\.1:[0-9]+$ ]]
             printf 'V3_MODEL_%s_PORT=%s\n' "${role^^}" "${binding##*:}" >> "$GITHUB_ENV"
           done
-      - name: Publish fresh owned reviews with real models and product stores
+      - name: Publish fresh owned reviews with real models and durable ledger
         run: |
           set -euo pipefail
           umask 077
-          python -B v3-spike/qa/enterprise_proxy_fresh_product_campaign.py publish "$RUNNER_TEMP/enterprise-publication.json" "$V3_CORE_PORT" "$V3_TWIN_PORT" "$V3_EVIDENCE_PORT" --analyst "$V3_MODEL_A_PORT" --critic "$V3_MODEL_C_PORT"
+          python -B v3-spike/qa/enterprise_proxy_fresh_ledger_campaign.py publish "$RUNNER_TEMP/enterprise-publication.json" "$V3_ROOT/fresh-ledger" "$V3_CORE_PORT" "$V3_TWIN_PORT" "$V3_EVIDENCE_PORT" --analyst "$V3_MODEL_A_PORT" --critic "$V3_MODEL_C_PORT"
       - name: Restart same stores and services and verify read-only replay
         run: |
           set -euo pipefail
@@ -134,7 +135,7 @@ jobs:
             [[ "$binding" =~ ^127\.0\.0\.1:[0-9]+$ ]]
             export "V3_${svc^^}_PORT=${binding##*:}"
           done
-          python -B v3-spike/qa/enterprise_proxy_fresh_product_campaign.py readback "$RUNNER_TEMP/enterprise-publication.json" "$V3_CORE_PORT" "$V3_TWIN_PORT" "$V3_EVIDENCE_PORT" > "$RUNNER_TEMP/enterprise-restart.json"
+          python -B v3-spike/qa/enterprise_proxy_fresh_ledger_campaign.py readback "$RUNNER_TEMP/enterprise-publication.json" "$V3_ROOT/fresh-ledger" "$V3_CORE_PORT" "$V3_TWIN_PORT" "$V3_EVIDENCE_PORT" > "$RUNNER_TEMP/enterprise-restart.json"
           python - "$RUNNER_TEMP" <<'PY'
           import json,sys,pathlib
           p=pathlib.Path(sys.argv[1])
@@ -149,11 +150,12 @@ jobs:
               raise ValueError("store restart identity")
           f=p/"enterprise-restart.json"
           report=json.loads(f.read_text())
-          if report["result"]!="PASS_FRESH_SOURCE_REPLAY" or report["runs"]!=3 or report["evidence"]!=12:
+          if report["result"]!="PASS_FRESH_LEDGER_REPLAY" or report["runs"]!=3 or report["evidence"]!=12:
               raise ValueError("readback result")
           report["services"]={"before":before,"stopped":stopped,"after":after}
           report["orchestration_not_started"]=True
           report["model_containers_stopped"]=True
+          report["ledger_reopened_in_separate_process"]=True
           f.write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
           if report["full_dual_model_review"] is not True:raise ValueError("publication replay passed but dual model incomplete")
           PY
@@ -168,6 +170,7 @@ jobs:
             ${{ runner.temp }}/proxy-before.txt
             ${{ runner.temp }}/proxy-stopped.txt
             ${{ runner.temp }}/proxy-after.txt
+            ${{ env.V3_ROOT }}/fresh-ledger/enterprise-e2/world.sqlite3
           if-no-files-found: warn
       - name: Stop disposable LAB
         if: always()
