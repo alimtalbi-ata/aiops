@@ -52,7 +52,7 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                     with patch("http_demo.dynamic_context",side_effect=lambda *args,**kwargs:reader(args[2])),patch("enterprise_proxy_ai_review.call") as calls,sync_playwright() as pw:
                         browser=pw.chromium.launch(headless=True)
                         try:
-                            for width,height in ((1440,900),(1600,1000),(1920,1080)):
+                            for width,height in ((1366,768),(1440,900),(1600,1000),(1920,1080)):
                                 page=browser.new_page(viewport={"width":width,"height":height})
                                 page.route("**/api/v1/incident-catalog",lambda r:r.fulfill(json=catalog))
                                 page.route("**/api/v1/incident-context/dynamic?*",lambda r:r.fulfill(json=browser_context(a,ia) if a in r.request.url else browser_context(b,ib)))
@@ -108,6 +108,72 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                                 expect(button).to_be_disabled()
                                 expect(result).to_be_empty()
                                 self.assertTrue(all(url.endswith("/ai-readback") for url,_ in requests))
+                                # Separate UI contract fixture for the new historical dossier.
+                                # The API's real SQLite reconstruction is covered by admission QA.
+                                page.unroute(endpoint)
+                                select(a)
+                                def probe(stamp,ok):
+                                    return {"observed_at":stamp,"successes":5 if ok else 0,"total":5,
+                                            "samples":[{"status":"SUCCESS" if ok else "UNAVAILABLE","elapsed_ns":1000000} for _ in range(5)]}
+                                dossier={"classification":"SYNTHETIC_GAMMA_ENTERPRISE_PROXY_HISTORY","run_id":a,"incident_id":ia,
+                                    "comparison_run_id":"RUN-"+"C"*16,"incident_type":"NETWORK_PACKET_LOSS",
+                                    "target_id":"a"*32,"review_id":"EPAI-"+"b"*32,"admission_id":"LAB-"+"c"*32,
+                                    "diagnostic":{"state":"OBSERVATION_SUPPORTED","root_cause":"UNKNOWN",
+                                        "invocations":[{"role":role,"model":model,"prompt_version":"E33_V2","status":"VALIDATED",
+                                            "latency_ms":2500,"request_count":1,"retry_count":0,"total_tokens":15}
+                                            for role,model in (("ANALYST","qwen2.5:0.5b-instruct"),("CRITIC","qwen2.5:7b-instruct"))]},
+                                    "admission":{"consumed_at":"2026-01-01T10:00:02Z","sha256":"d"*64},
+                                    "intervention":{"action":"RESTORE_LAB_UDP_ECHO_PROXY","status":"FIXTURE_ACTION_COMPLETED",
+                                        "completed_at":"2026-01-01T10:00:03Z","sha256":"e"*64},
+                                    "verify":{"verdict":"RECOVERED","sha256":"f"*64,"measurements":{
+                                        "baseline":probe("2026-01-01T10:00:00Z",True),"incident":probe("2026-01-01T10:00:01Z",False),
+                                        "after":probe("2026-01-01T10:00:04Z",True)}},
+                                    "original_evidence":ctx[1]["evidence"],
+                                    "comparison_evidence":[{"evidence_id":"EVD-"+format(i+900,"016X"),"payload_hash":"a"*64} for i in range(3)],
+                                    "comparison_sha256":"b"*64,"dossier_sha256":"c"*64,"historical_only":True,
+                                    "operational_decision":"DENY",**{k:False for k in ("inference_performed","live_freshness_attested",
+                                        "worker_action_verified","learn_eligible","causality_established","action_authorized","production_authorized")}}
+                                history_endpoint="**/api/v1/enterprise-proxy/history"
+                                history_button=page.locator("#overview-enterprise-history-read")
+                                history_state=page.locator("#overview-enterprise-history-state")
+                                history_result=page.locator("#overview-enterprise-history-result")
+                                expect(history_button).to_be_enabled()
+                                for recovered in (True,False):
+                                    body=deepcopy(dossier)
+                                    if not recovered:
+                                        body["verify"]["verdict"]="NOT_RECOVERED"
+                                        body["verify"]["measurements"]["after"]=probe("2026-01-01T10:00:04Z",False)
+                                    page.route(history_endpoint,lambda route:route.fulfill(json=body))
+                                    history_button.click()
+                                    expect(history_state).to_contain_text("Verified historical dossier / DENY")
+                                    expect(history_result).to_contain_text(body["verify"]["verdict"])
+                                    expect(history_result).to_contain_text("4 original + 3 comparison Evidence")
+                                    expect(history_result.locator(".gamma-history-probe")).to_have_count(15)
+                                    expect(history_result.locator('.gamma-history-probe[data-success="true"]')).to_have_count(10 if recovered else 5)
+                                    self.assertEqual(requests[-1][1],{"run_id":a})
+                                    if target:
+                                        page.locator("#overview-enterprise-history-panel").screenshot(path=str(Path(target)/f"enterprise-dossier-{'recovered' if recovered else 'not-recovered'}-{width}x{height}.png"))
+                                    page.unroute(history_endpoint)
+                                for field,value in (("run_id",b),("action_authorized",True),("learn_eligible",True),("comparison_run_id",a)):
+                                    bad=deepcopy(dossier);bad[field]=value
+                                    page.route(history_endpoint,lambda route:route.fulfill(json=bad))
+                                    history_button.click()
+                                    expect(history_state).to_contain_text("UNKNOWN / DENY")
+                                    expect(history_result).to_be_empty()
+                                    page.unroute(history_endpoint)
+                                bad=deepcopy(dossier);bad["verify"]["verdict"]="NOT_RECOVERED"
+                                page.route(history_endpoint,lambda route:route.fulfill(json=bad))
+                                history_button.click()
+                                expect(history_state).to_contain_text("UNKNOWN / DENY")
+                                expect(history_result).to_be_empty()
+                                page.unroute(history_endpoint)
+                                def late_history(route):
+                                    page.locator("#overview-persisted").select_option(b)
+                                    route.fulfill(json=dossier)
+                                page.route(history_endpoint,late_history)
+                                history_button.click()
+                                expect(history_button).to_be_disabled()
+                                expect(history_result).to_be_empty()
                                 page.close()
                         finally:browser.close()
                         calls.assert_not_called()
