@@ -1,0 +1,78 @@
+name: V3 reproduce archived 1034 LAB KPI
+on:
+  push:
+    branches: [v3-spike/po-1034-evidence-retention-20261203]
+    paths:
+      - '.github/workflows/v3-1034-kpi-reproduction.yml'
+      - 'v3-spike/qa/receipts/capacity_1034_kpi.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: v3-1034-kpi-reproduction
+  cancel-in-progress: false
+jobs:
+  reproduce:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Recover immutable original evidence from retained archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          umask 077
+          mkdir -p "$RUNNER_TEMP/1034-kpi"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15727232740/zip" > "$RUNNER_TEMP/1034-kpi/retained.zip"
+          printf '%s  %s\n' 3a72db0c770cf1f0f60be2232441bab3b53881247f132b32d66bdf3c9bc9e8ff "$RUNNER_TEMP/1034-kpi/retained.zip" | sha256sum -c -
+          python3 - <<'PY'
+          import hashlib,os,pathlib,zipfile
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"1034-kpi"
+          with zipfile.ZipFile(root/"retained.zip") as z:
+              members=[x for x in z.infolist() if x.filename=="15719004228-v3-e17-cold-runner.zip"]
+              if len(members)!=1 or members[0].file_size!=9137837:
+                  raise ValueError("unexpected cold evidence member")
+              raw=z.read(members[0])
+              if hashlib.sha256(raw).hexdigest()!="c626df97c895e810db8b2783c13150dbad925c49880694b6a4bb203364a7d974":
+                  raise ValueError("foreign cold evidence")
+              (root/"cold.zip").write_bytes(raw)
+          PY
+      - name: Reproduce KPI and reject invalid evidence in both Python modes
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/1034-kpi"
+          script=v3-spike/qa/receipts/capacity_1034_kpi.py
+          test "$(git hash-object "$script")" = cb245c87aecda01189d77d739a390108081b7b51
+          python3 -B "$script" "$root/cold.zip" > "$root/kpi.json"
+          python3 -B -O "$script" "$root/cold.zip" > "$root/kpi-optimized.json"
+          cmp "$root/kpi.json" "$root/kpi-optimized.json"
+          printf '%s  %s\n' 1a996178974377707431a439733a40b9ce1f9363b16286ec7db7f2eeaca6958b "$root/kpi.json" | sha256sum -c -
+          python3 - <<'PY'
+          import json,os,pathlib
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"1034-kpi"
+          r=json.loads((root/"kpi.json").read_text())
+          if (r["classification"]!="ARCHIVED_LAB_KPI_ONLY" or r["source_sha"]!="09627e9e7962d47f56ca4f5b185196c1f2262e77"
+              or r["negative_tests_rejected"]!=8 or r["totals"]["episodes"]!=9 or r["totals"]["tokens"]!=8137
+              or r["mttd"]!="NOT_MEASURED" or r["mttr"]!="NOT_MEASURED" or r["production_authorized"] is not False):
+              raise ValueError("unexpected KPI scope")
+          out={"classification":"OFFLINE_KPI_REPRODUCTION_ONLY","result":"PASS_ARCHIVED_KPI_REPRODUCTION",
+               "audit_sha":os.environ["GITHUB_SHA"],"source_sha":r["source_sha"],"source_artifact":15719004228,
+               "retained_artifact":15727232740,"kpi_sha256":"1a996178974377707431a439733a40b9ce1f9363b16286ec7db7f2eeaca6958b",
+               "python_modes":["normal","optimized"],"negative_tests_rejected_per_mode":8,
+               "runtime_reexecuted":False,"qualification_transferred":False,"production_authorized":False}
+          (root/"receipt.json").write_text(json.dumps(out,indent=2,sort_keys=True)+"\n")
+          PY
+      - name: Publish reproduced KPI and receipt only
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-1034-kpi-reproduction-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/1034-kpi/kpi.json
+            ${{ runner.temp }}/1034-kpi/receipt.json
+          retention-days: 90
+          if-no-files-found: error
