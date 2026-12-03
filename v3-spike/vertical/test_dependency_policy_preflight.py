@@ -191,6 +191,30 @@ class PolicyPreflightTests(unittest.TestCase):
                                 validate_dependency_result(altered,run,args,consumed,candidate,kind)
                         with self.assertRaises(ValueError):
                             validate_dependency_result(persisted,run,args,dict(consumed,consumed_at="2000-01-01T00:00:00+00:00"),candidate,kind)
+                        from recovery_verify import verify_dependency_fixture
+                        verified=verify_dependency_fixture(journal=j,args=args,prepared=candidate)
+                        self.assertEqual(verified["component_verdict"],"RECOVERED")
+                        self.assertEqual(verified["action_receipt_sha256"],digest(persisted))
+                        self.assertEqual(verified["measurements"]["after"]["successes"],5)
+                        self.assertIs(verified["fresh_post_action_observation"],True)
+                        for flag in ("worker_action_verified","learn_eligible","causality_established",
+                                     "production_authorized","action_authorized"):
+                            self.assertIs(verified[flag],False)
+                        # A controller claiming RESTORED is not proof of recovery.
+                        if target.server is not None:
+                            with target.server.state_lock:target.server.failed=True
+                        else:target.consumer_paused.set()
+                        failed=verify_dependency_fixture(journal=j,args=args,prepared=candidate)
+                        self.assertEqual(failed["component_verdict"],"NOT_RECOVERED")
+                        self.assertEqual(failed["measurements"]["after"]["successes"],0)
+                        self.assertIs(failed["learn_eligible"],False)
+                        with self.assertRaises(ValueError):
+                            verify_dependency_fixture(journal=j,args=args,prepared=dict(candidate,target_id="0"*32))
+                        with self.assertRaises(ValueError):
+                            verify_dependency_fixture(journal=j,args=dict(args,admission_sha256="0"*64),prepared=candidate)
+                        with patch.object(j,"read_fixture_action",side_effect=[persisted,dict(persisted,status="RECOVERED")]):
+                            with self.assertRaises(ValueError):
+                                verify_dependency_fixture(journal=j,args=args,prepared=candidate)
                         self.assertEqual(target.attempts,1)
                         continue
                     def reject_physical_recovery_at_begin(operation):

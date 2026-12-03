@@ -146,3 +146,21 @@ class DependencyAdmissionJournal(AdmissionJournal):
                 require(row is not None and json.loads(row[0])==receipt and row[1]==digest(receipt),
                         "fixture receipt persistence failed")
             return receipt
+
+
+    def read_fixture_action(self,admission_id):
+        """Read a persisted local completion only; never consume or restore."""
+        from contextlib import closing
+        import json
+        require(matches(admission_id,r"LAB-[a-f0-9]{32}"),"invalid admission identifier")
+        with closing(self._connect()) as db:
+            exists=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='dependency_fixture_actions'").fetchone()
+            require(exists is not None,"no completed dependency action")
+            row=db.execute("SELECT payload,payload_hash FROM dependency_fixture_actions WHERE admission_id=?",
+                           (admission_id,)).fetchone()
+        require(row is not None,"no completed dependency action")
+        payload=json.loads(row[0])
+        require(type(payload) is dict and payload.get("admission_id")==admission_id
+                and payload.get("review_id")==self._review_id and digest(payload)==row[1],
+                "corrupt or foreign fixture receipt")
+        return payload
