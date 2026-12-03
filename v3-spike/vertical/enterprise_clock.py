@@ -86,7 +86,31 @@ class EnterpriseClock:
             db.execute("CREATE TABLE IF NOT EXISTS triage(tick INTEGER PRIMARY KEY REFERENCES journal(tick), payload TEXT NOT NULL, payload_hash TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS parametric_profile(id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL, payload_hash TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS parametric_ticks(tick INTEGER PRIMARY KEY REFERENCES journal(tick), payload TEXT NOT NULL, payload_hash TEXT NOT NULL)")
+    @classmethod
+    def open_historical(cls,root):
+        """Existing private database only: no mkdir, schema initialization or writes."""
+        root=Path(root)
+        if not root.is_absolute() or root==Path('/') or root.resolve()!=root or not root.is_dir() or root.stat().st_uid!=os.getuid():
+            raise ValueError('private dedicated root required')
+        folder=root/'enterprise-e2'
+        info=folder.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode & 0o077:
+            raise ValueError('unsafe clock directory')
+        path=folder/'world.sqlite3'
+        info=path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode & 0o077 or info.st_nlink!=1:
+            raise ValueError('unsafe clock database')
+        obj=cls.__new__(cls)
+        obj.path=path
+        obj._historical_read_only=True
+        return obj
+
     def connect(self):
+        if getattr(self,'_historical_read_only',False):
+            db=sqlite3.connect(self.path.as_uri()+'?mode=ro',uri=True,timeout=30)
+            db.execute('PRAGMA query_only=ON')
+            db.execute('PRAGMA foreign_keys=ON')
+            return db
         db=sqlite3.connect(self.path,timeout=30)
         db.execute("PRAGMA synchronous=FULL")
         db.execute("PRAGMA foreign_keys=ON")
