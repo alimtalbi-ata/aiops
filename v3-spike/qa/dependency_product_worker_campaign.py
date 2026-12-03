@@ -43,22 +43,24 @@ def local_relays(real_models=False):
         endpoints=(("core",18110,810),("twin",18111,811),("evidence",18112,812))
         if real_models:
             endpoints+=(("v3-e32-a",18114,11434),("v3-e32-c",18115,11434))
+        # Model calls may be silent during CPU inference; owner and HTTP client
+        # still enforce the original freshness and request deadlines.
         for host,local,remote in endpoints:
-            def handler(destination,port):
+            def handler(destination,port,idle_timeout):
                 class Relay(socketserver.BaseRequestHandler):
                     def handle(self):
                         with socket.create_connection((destination,port),timeout=5) as upstream:
                             self.request.settimeout(5)
                             upstream.settimeout(5)
                             while True:
-                                readable,_,_=select.select([self.request,upstream],[],[],8)
+                                readable,_,_=select.select([self.request,upstream],[],[],idle_timeout)
                                 if not readable:return
                                 for source in readable:
                                     raw=source.recv(65536)
                                     if not raw:return
                                     (upstream if source is self.request else self.request).sendall(raw)
                 return Relay
-            server=stack.enter_context(socketserver.ThreadingTCPServer(("127.0.0.1",local),handler(host,remote)))
+            server=stack.enter_context(socketserver.ThreadingTCPServer(("127.0.0.1",local),handler(host,remote,55 if host in ("v3-e32-a","v3-e32-c") else 8)))
             server.daemon_threads=True
             thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
             stack.callback(server.shutdown)
