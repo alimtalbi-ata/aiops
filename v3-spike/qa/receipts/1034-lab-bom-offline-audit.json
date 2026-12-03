@@ -1,0 +1,45 @@
+{
+  "classification": "PO_OFFLINE_LAB_ARCHIVE_AUDIT_ONLY",
+  "source_sha": "09627e9e7962d47f56ca4f5b185196c1f2262e77",
+  "source_pr": 1034,
+  "source_run": 47105452196,
+  "source_artifact": 15720800769,
+  "archive_sha256": "bc4e901da9faf0931e70e3578704d61fc6c6200c5f522188e86c93234103288a",
+  "bom_sha256": "sha256:cfcf5df4921c81c79c60e9ff2297f9f816e2d10b4172b1c29e9ccbe107f696eb",
+  "result": "PASS_LAB_ARCHIVE_CONSISTENCY_ONLY",
+  "runtime_services": [
+    "core",
+    "evidence",
+    "gamma",
+    "policy",
+    "postgres",
+    "temporal",
+    "temporal-postgres",
+    "twin",
+    "worker"
+  ],
+  "qualification_images": [
+    "capacity-client",
+    "e17-target"
+  ],
+  "image_entries": 11,
+  "package_entries_reported": 1796,
+  "mutations_rejected": 16,
+  "python_modes": [
+    "normal",
+    "optimized"
+  ],
+  "archive_crc_ok": true,
+  "vulnerability_scan": "NOT_RUN",
+  "durable_bom": "NOT_QUALIFIED",
+  "registry_attested": false,
+  "signature_reverified": false,
+  "production_authorized": false,
+  "qualification_transferred": false,
+  "central_gate": {
+    "run": 47090104987,
+    "job": 144196477680,
+    "reason": "FAIL: product BOM absent; synthetic fixtures cannot qualify product",
+    "legacy_schema_requires_separate_hitl": true
+  }
+}
