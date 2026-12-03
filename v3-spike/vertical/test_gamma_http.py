@@ -848,7 +848,7 @@ class GammaHttpTests(unittest.TestCase):
         self._persisted_catalog_selection_fence(390, 800)
 
     def test_operations_studio_desktop_catalog_and_selection_fence(self):
-        for width, height in ((1440, 900), (1920, 1080)):
+        for width, height in ((1440, 900), (1600, 1000), (1920, 1080)):
             with self.subTest(width=width, height=height):
                 self._persisted_catalog_selection_fence(width, height)
 
@@ -980,6 +980,39 @@ class GammaHttpTests(unittest.TestCase):
                         }""",payload_a)
                         expect(page.locator("#overview-identity")).to_contain_text(ib)
                         expect(page.locator("#context-result")).not_to_contain_text(ia)
+                        # One action, two existing read-only endpoints, no action/AI POST.
+                        from urllib.parse import urlparse, parse_qs
+                        calls=[]
+                        def journey_route(route):
+                            request=route.request
+                            url=urlparse(request.url)
+                            rid=parse_qs(url.query).get("run_id",[""])[0]
+                            calls.append((request.method,url.path,rid))
+                            if url.path.endswith("autonomous-progress"):
+                                route.fulfill(json={**fence,"classification":"SYNTHETIC_AUTONOMOUS_PROGRESS",
+                                    "run_id":rid,"state":"NO_LOCAL_DISPATCH","journal":None,"learn":None,
+                                    "action_authorized":False})
+                            else:
+                                route.fulfill(json={**fence,"classification":"SYNTHETIC_MEASURED_RESOLUTION_CATALOG",
+                                    "run_id":rid,"state":"NO_LOCAL_REFERENCE","cases":[],"observed_evidence":False})
+                        page.route("**/api/v1/autonomous-progress?*",journey_route)
+                        page.route("**/api/v1/resolution-memory?*",journey_route)
+                        posts=[]
+                        def observe(request):
+                            if request.method!="GET":posts.append(request.method)
+                        page.on("request",observe)
+                        page.locator("#overview-journey-read").click()
+                        expect(page.locator("#overview-autonomy-state")).to_contain_text("No local autonomous dispatch")
+                        expect(page.locator("#overview-memory-state")).to_contain_text("No local measured resolution reference")
+                        self.assertCountEqual(calls,[("GET","/api/v1/autonomous-progress",b),
+                            ("GET","/api/v1/resolution-memory",b)])
+                        self.assertEqual(posts,[])
+                        page.remove_listener("request",observe)
+                        page.locator("#overview-persisted").select_option(a)
+                        expect(page.locator("#overview-content")).to_be_hidden()
+                        expect(page.locator("#overview-autonomy-cards")).to_be_hidden()
+                        expect(page.locator("#overview-memory-cases")).to_be_hidden()
+                        expect(page.locator("#overview-memory-state")).to_have_text("No memory read for this selection.")
                         unavailable[0]=True
                         page.locator("#overview-persisted-refresh").click()
                         expect(page.locator("#overview-persisted-status")).to_contain_text("unavailable or unverified")
