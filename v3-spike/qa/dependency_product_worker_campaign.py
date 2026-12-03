@@ -95,6 +95,12 @@ async def worker_action(rid,args,token):
     proof={"classification":"E32_TEMPORAL_SERVER_HISTORY","workflow_id":rid,
            "event_ids":{k:e.event_id for k,e in events.items()},
            "activity_attempt":aa.attempt,"receipt_sha256":digest(result),
+           "activity_links":{"scheduled_event_id":aa.scheduled_event_id,
+               "completed_scheduled_event_id":ca.scheduled_event_id,
+               "completed_started_event_id":ca.started_event_id,
+               "maximum_attempts":sa.retry_policy.maximum_attempts,
+               "workflow_type":start.workflow_execution_started_event_attributes.workflow_type.name,
+               "activity_type":sa.activity_type.name},
            "production_authorized":False,"worker_identity_attested":False}
     return result,proof
 
@@ -139,6 +145,41 @@ def qualify(report_path,model_ports=None):
         for row in rows:
             graph.validate_signal(row["resource"],normalize(row["enterprise"],"event"))
         return create_and_persist(rows,cp,token,ep)["core"]["run"]["run_id"]
+    def historical_proof(j,case):
+        # Read only; never refresh a live grant, run inference or submit a Worker.
+        admission_id=case["admission_id"]
+        comparison=case["comparison"]
+        action=j.read_fixture_action(admission_id)
+        verify=j.read_fixture_verify(admission_id)
+        require(digest(action)==case["action_sha256"]==comparison["action_receipt_sha256"]
+                and verify==case["verification"],"historical action or Verify changed")
+        require(bind_comparison(j,admission_id,comparison["comparison_run_id"],read_context)==comparison,
+                "historical comparison changed")
+        review=ledger.read_preaction(case["review_id"],read_context,comparison["original_run_id"])
+        require(review["review_id"]==case["review_id"] and review["action_authorized"] is False
+                and review["production_authorized"] is False,"invalid historical review")
+        snapshots=[]
+        for phase in ("original","comparison"):
+            rid=comparison[phase+"_run_id"]
+            core,ctx=read_context(rid)
+            rows=get(ep,"/api/evidence?run_id="+rid+"&limit=20")["items"]
+            expected={r["evidence_id"]:r["payload_hash"] for r in ctx["verified_signals"]}
+            require(len(rows)==len(expected)==3,"historical Evidence inventory changed")
+            entries=[]
+            for row in rows:
+                payload=row["payload"]
+                require(row["evidence_id"] in expected
+                        and row["payload_hash"]==expected[row["evidence_id"]]==digest(payload)
+                        and payload["run_id"]==rid
+                        and payload["incident_id"]==core["run"]["incident_id"]
+                        and payload["resource"]==ctx["root"],"historical Evidence payload mismatch")
+                entries.append({k:row[k] for k in ("evidence_id","payload_hash","payload")})
+            require(len({x["evidence_id"] for x in entries})==3,"duplicate historical Evidence")
+            snapshots.append({"phase":phase,"run":core["run"],
+                              "evidence":sorted(entries,key=lambda x:x["evidence_id"])})
+        return {"classification":"SYNTHETIC_E32_HISTORICAL_PROOF_ONLY",
+                "action_receipt":action,"review":review,"snapshots":snapshots,
+                "action_authorized":False,"production_authorized":False,"learn_eligible":False}
     pending=[]
     with ExitStack() as stack:
         for kind,recover in ((k,r) for k in ROOTS for r in (True,False)):
@@ -209,9 +250,22 @@ def qualify(report_path,model_ports=None):
                       "durations_ns":{"review_and_publication":review_elapsed_ns,
                                       "local_action_with_admission":action_elapsed_ns,
                                       "verify_and_journal":verify_elapsed_ns}}
+                historical=historical_proof(j,case)
+                case["historical_proof"]=historical
+                case["historical_proof_sha256"]=digest(historical)
                 report["cases"].append(case)
                 pending.append((j,case))
                 save()
+        # All fixture contexts have exited, while durable journal/guard readers
+        # and product services remain available. This is not a service restart.
+        for j,case in pending:
+            repeated=historical_proof(j,case)
+            require(repeated==case["historical_proof"]
+                    and digest(repeated)==case["historical_proof_sha256"],
+                    "historical proof changed after target teardown")
+        report["historical_readback"]={"classification":"TARGET_TEARDOWN_READBACK_ONLY",
+                                      "cases":len(pending),"new_inferences":0,
+                                      "new_worker_submissions":0,"service_restart_qualified":False}
         runs={rid for _,c in pending for rid in (c["comparison"]["original_run_id"],c["comparison"]["comparison_run_id"])}
         evidence={r["evidence_id"] for _,c in pending for k in ("original_evidence","comparison_evidence") for r in c["comparison"][k]}
         require(len(runs)==8 and len(evidence)==24 and len({c["target_id"] for _,c in pending})==4,
