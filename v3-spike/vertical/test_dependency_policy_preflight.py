@@ -157,6 +157,40 @@ class PolicyPreflightTests(unittest.TestCase):
                             journal().execute_fixture_once(args,execution_enabled=lambda:True)
                         with closing(connect()) as db:
                             self.assertEqual(db.execute("SELECT COUNT(*) FROM dependency_fixture_actions").fetchone()[0],1)
+                        # Read both durable records independently of the effect's return value.
+                        import json
+                        from worker.v3_autonomous_contract import validate_dependency_result
+                        state_after=j.read(grant["admission_id"])
+                        consumed={"classification":"LAB_POLICY_ADMISSION_CONSUMED",
+                            **grant,"binding":state_after["record"]["binding"],
+                            "consumed_at":state_after["consumed_at"],"execution_status":"NOT_EXECUTED",
+                            "production_authorized":False,"operational_decision":"DENY","executed_on_host":False}
+                        with closing(connect()) as db:
+                            raw,sha=db.execute("SELECT payload,payload_hash FROM dependency_fixture_actions WHERE admission_id=?",
+                                (grant["admission_id"],)).fetchone()
+                        persisted=json.loads(raw)
+                        self.assertEqual(digest(persisted),sha)
+                        self.assertEqual(persisted,result)
+                        run=read(RID)[0]["run"]
+                        self.assertIsNone(validate_dependency_result(persisted,run,args,consumed,candidate,kind))
+                        for mutate in (
+                            lambda x:x.update(worker_action_verified=True),
+                            lambda x:x.update(learn_eligible=True),
+                            lambda x:x.update(production_authorized=True),
+                            lambda x:x.update(executed_on_host=True),
+                            lambda x:x.update(status="RECOVERED"),
+                            lambda x:x.update(policy_readback_sha256="0"*64),
+                            lambda x:x.update(completed_at="2000-01-01T00:00:00+00:00"),
+                            lambda x:x.update(completed_at="9999-01-01T00:00:00+00:00"),
+                            lambda x:x["binding"].update(run_id="RUN-0000000000000002"),
+                            lambda x:x["binding"].update(max_attempts=True),
+                            lambda x:x["binding"]["lab_action"].update(target_id="0"*32),
+                        ):
+                            altered=deepcopy(persisted);mutate(altered)
+                            with self.assertRaises(ValueError):
+                                validate_dependency_result(altered,run,args,consumed,candidate,kind)
+                        with self.assertRaises(ValueError):
+                            validate_dependency_result(persisted,run,args,dict(consumed,consumed_at="2000-01-01T00:00:00+00:00"),candidate,kind)
                         self.assertEqual(target.attempts,1)
                         continue
                     def reject_physical_recovery_at_begin(operation):

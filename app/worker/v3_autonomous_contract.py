@@ -176,3 +176,37 @@ def validate_dependency_consumption(run,args,consumed,prepared,kind):
     require(type(consumed["consumed_at"]) is str)
     used=datetime.fromisoformat(consumed["consumed_at"])
     require(used.utcoffset()==timezone.utc.utcoffset(None))
+
+
+def validate_dependency_result(receipt,run,args,consumed,prepared,kind):
+    """Validate a completed local E32 fixture receipt, not recovery.
+
+    The caller must independently read Policy consumption and the persisted
+    action receipt. Owner freshness is enforced before the action, not by
+    replaying a historical monotonic deadline here. This contract does not
+    qualify a Temporal activity, physical recovery, or Learn.
+    """
+    import hashlib,json
+    validate_dependency_consumption(run,args,consumed,prepared,kind)
+    require(type(receipt) is dict and set(receipt)==FIELDS|{
+        "classification","status","binding","policy_readback_sha256",
+        "consumed_at","completed_at","worker_action_verified","learn_eligible",
+        "production_authorized","executed_on_host","operational_decision"}
+        and all(receipt[k]==args[k] for k in FIELDS)
+        and receipt["classification"]=="SYNTHETIC_E32_LOCAL_FIXTURE_ACTION"
+        and receipt["status"]=="FIXTURE_ACTION_COMPLETED"
+        and receipt["binding"]==consumed["binding"]
+        and type(receipt["binding"]["max_attempts"]) is int
+        and type(receipt["binding"]["deadline_monotonic_ns"]) is int
+        and receipt["consumed_at"]==consumed["consumed_at"]
+        and receipt["worker_action_verified"] is False
+        and receipt["learn_eligible"] is False
+        and receipt["production_authorized"] is False
+        and receipt["executed_on_host"] is False
+        and receipt["operational_decision"]=="DENY")
+    digest=hashlib.sha256(json.dumps(consumed,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()
+    require(receipt["policy_readback_sha256"]==digest)
+    require(type(receipt["completed_at"]) is str)
+    used,done=(datetime.fromisoformat(receipt[k]) for k in ("consumed_at","completed_at"))
+    require(used.utcoffset()==done.utcoffset()==timezone.utc.utcoffset(None)
+            and 0<=(done-used).total_seconds()<=60)
