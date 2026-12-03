@@ -164,3 +164,102 @@ class DependencyAdmissionJournal(AdmissionJournal):
                 and payload.get("review_id")==self._review_id and digest(payload)==row[1],
                 "corrupt or foreign fixture receipt")
         return payload
+
+
+    def verify_and_record_fixture(self,args,*,prepared):
+        """One immutable local Verify per consumed admission; no replay action.
+
+        Only the existing measurement adapter can supply the verdict. The
+        transaction rechecks the persisted action and admission binding.
+        This is a local SQLite journal, not publication to Evidence service.
+        """
+        from contextlib import closing
+        from datetime import datetime,timezone
+        import json
+        from recovery_verify import verify_dependency_fixture
+        args,prepared=deepcopy(args),deepcopy(prepared)
+        require(type(args) is dict and set(args)=={
+            "admission_id","admission_sha256","review_id","plan_sha256"},
+            "invalid Verify arguments")
+        with closing(self._connect()) as db,db:
+            db.execute("CREATE TABLE IF NOT EXISTS dependency_fixture_verify (admission_id TEXT PRIMARY KEY, payload TEXT NOT NULL, payload_hash TEXT NOT NULL)")
+            require(db.execute("SELECT 1 FROM dependency_fixture_verify WHERE admission_id=?",
+                               (args["admission_id"],)).fetchone() is None,"Verify already recorded")
+        result=verify_dependency_fixture(journal=self,args=args,prepared=prepared)
+        record={"classification":"SYNTHETIC_E32_LOCAL_VERIFY_RECORD",
+                "verification":result,"recorded_at":datetime.now(timezone.utc).isoformat(),
+                "production_authorized":False,"learn_eligible":False}
+        # Never take the owner lock inside the database transaction.
+        with closing(self._connect()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            state=self._read(db,args["admission_id"])
+            row=db.execute("SELECT payload,payload_hash FROM dependency_fixture_actions WHERE admission_id=?",
+                           (args["admission_id"],)).fetchone()
+            require(row is not None and digest(json.loads(row[0]))==row[1]==result["action_receipt_sha256"]
+                    and state["consumed_at"] is not None and state["admission_sha256"]==args["admission_sha256"]
+                    and state["record"]["binding"]["plan_sha256"]==args["plan_sha256"]
+                    and state["record"]["binding"]["observation_sha256"]==result["observation_sha256"],
+                    "action or admission changed before Verify commit")
+            age=(datetime.now(timezone.utc)-datetime.fromisoformat(json.loads(row[0])["completed_at"])).total_seconds()
+            require(0<=age<=60,"Verify persistence window expired")
+            require(db.execute("INSERT OR IGNORE INTO dependency_fixture_verify VALUES(?,?,?)",
+                (args["admission_id"],json.dumps(record,sort_keys=True,separators=(",",":")),digest(record))).rowcount==1,
+                "Verify already recorded")
+        readback=self.read_fixture_verify(args["admission_id"])
+        require(readback["record"]==record,"Verify readback mismatch")
+        return readback
+
+    def read_fixture_verify(self,admission_id):
+        """Historical measurement only; does not probe or grant eligibility."""
+        from contextlib import closing
+        from datetime import datetime,timezone
+        import json
+        from lab_service_dependency_fixtures import verify_component,KINDS
+        require(matches(admission_id,r"LAB-[a-f0-9]{32}"),"invalid admission identifier")
+        with closing(self._connect()) as db:
+            db.execute("BEGIN")
+            exists=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='dependency_fixture_verify'").fetchone()
+            require(exists is not None,"no persisted Verify")
+            row=db.execute("SELECT payload,payload_hash FROM dependency_fixture_verify WHERE admission_id=?",(admission_id,)).fetchone()
+            require(row is not None,"no persisted Verify")
+            state=self._read(db,admission_id)
+            action_row=db.execute("SELECT payload,payload_hash FROM dependency_fixture_actions WHERE admission_id=?",(admission_id,)).fetchone()
+        require(action_row is not None,"missing action receipt")
+        action=json.loads(action_row[0])
+        record=json.loads(row[0])
+        require(type(record) is dict and set(record)=={"classification","verification","recorded_at","production_authorized","learn_eligible"}
+                and record["classification"]=="SYNTHETIC_E32_LOCAL_VERIFY_RECORD"
+                and record["production_authorized"] is False and record["learn_eligible"] is False
+                and digest(record)==row[1],"corrupt Verify record")
+        v=record["verification"]
+        b=state["record"]["binding"]
+        require(type(v) is dict and set(v)=={"classification","run_id","incident_id","incident_type","target_id",
+                "measurement_classification","review_id","admission_id","action_receipt_sha256","observation_sha256",
+                "component_verdict","measurements","fresh_post_action_observation","worker_action_verified",
+                "learn_eligible","causality_established","production_authorized","action_authorized","operational_decision"}
+                and v["classification"]=="SYNTHETIC_E32_LOCAL_FIXTURE_VERIFY"
+                and v["admission_id"]==admission_id and v["review_id"]==b["review_id"]==self._review_id
+                and v["run_id"]==b["run_id"]==self._run_id and v["incident_id"]==b["incident_id"]
+                and v["target_id"]==b["lab_action"]["target_id"] and v["incident_type"]==b["incident_type"]
+                and v["measurement_classification"]==KINDS[b["incident_type"]]
+                and v["observation_sha256"]==b["observation_sha256"]
+                and state["consumed_at"] is not None and action["consumed_at"]==state["consumed_at"]
+                and action["binding"]==b and action["admission_id"]==admission_id
+                and action["admission_sha256"]==state["admission_sha256"]
+                and digest(action)==action_row[1]==v["action_receipt_sha256"]
+                and v["fresh_post_action_observation"] is True
+                and all(v[k] is False for k in ("worker_action_verified","learn_eligible","causality_established","production_authorized","action_authorized"))
+                and v["operational_decision"]=="DENY","foreign Verify binding")
+        measurements=v["measurements"]
+        require(type(measurements) is dict and set(measurements)=={"baseline","incident","after"}
+                and verify_component(v["incident_type"],*(measurements[p] for p in ("baseline","incident","after")))==v["component_verdict"],
+                "inconsistent Verify measurements")
+        obs=self._receipt["observation"]
+        require(digest(obs)==v["observation_sha256"] and measurements["baseline"]==obs["baseline"]
+                and measurements["incident"]==obs["incident"],"foreign original observations")
+        recorded,completed=(datetime.fromisoformat(x) for x in (record["recorded_at"],action["completed_at"]))
+        require(recorded.utcoffset()==completed.utcoffset()==timezone.utc.utcoffset(None)
+                and 0<=(recorded-completed).total_seconds()<=60,"invalid Verify time")
+        return {"classification":"SYNTHETIC_E32_HISTORICAL_VERIFY_READBACK","record":record,
+                "record_sha256":row[1],"live_freshness_attested":False,
+                "worker_action_verified":False,"learn_eligible":False,"production_authorized":False}

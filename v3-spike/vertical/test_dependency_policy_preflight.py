@@ -200,6 +200,24 @@ class PolicyPreflightTests(unittest.TestCase):
                         for flag in ("worker_action_verified","learn_eligible","causality_established",
                                      "production_authorized","action_authorized"):
                             self.assertIs(verified[flag],False)
+                        saved=j.verify_and_record_fixture(args,prepared=candidate)
+                        self.assertEqual(saved["record"]["verification"]["component_verdict"],"RECOVERED")
+                        self.assertEqual(saved["record_sha256"],digest(saved["record"]))
+                        self.assertIs(saved["live_freshness_attested"],False)
+                        with patch.object(target,"probe",side_effect=AssertionError("historical read must not probe")):
+                            self.assertEqual(journal().read_fixture_verify(grant["admission_id"]),saved)
+                            with self.assertRaises(ValueError):
+                                journal().verify_and_record_fixture(args,prepared=candidate)
+                        with closing(connect()) as db,db:
+                            tampered=deepcopy(saved["record"])
+                            tampered["verification"]["learn_eligible"]=True
+                            db.execute("UPDATE dependency_fixture_verify SET payload=?,payload_hash=? WHERE admission_id=?",
+                                (json.dumps(tampered),digest(tampered),grant["admission_id"]))
+                        with self.assertRaises(ValueError):j.read_fixture_verify(grant["admission_id"])
+                        with closing(connect()) as db,db:
+                            db.execute("UPDATE dependency_fixture_verify SET payload=?,payload_hash=? WHERE admission_id=?",
+                                (json.dumps(saved["record"]),saved["record_sha256"],grant["admission_id"]))
+                        self.assertEqual(j.read_fixture_verify(grant["admission_id"]),saved)
                         # A controller claiming RESTORED is not proof of recovery.
                         if target.server is not None:
                             with target.server.state_lock:target.server.failed=True
