@@ -108,6 +108,39 @@ class AdmissionTests(unittest.TestCase):
                     self.assertEqual(journal().read_fixture_action(grant["admission_id"]),result)
                     with self.assertRaises(ValueError):journal().execute_fixture_once(args,execution_enabled=lambda:True)
                     effect.assert_called_once()
+                if mode.startswith("action_verify"):
+                    if mode=="action_verify_not_recovered":
+                        # Independent residual fault injected by the test controller,
+                        # after completion receipt, never by the Verify algorithm.
+                        if kind=="NAS_PROTOCOL_UNAVAILABLE":
+                            target.path.rename(target.path.with_suffix(".offline"))
+                        else:target.fault.set()
+                    if mode=="action_verify_expired":
+                        with patch("enterprise_proxy_admission_journal.time.monotonic_ns",return_value=j._live_completion[2]+60_000_000_001):
+                            with self.assertRaises(ValueError):j.verify_and_record_fixture(args)
+                        return
+                    with self.assertRaises(ValueError):journal().verify_and_record_fixture(args)
+                    with patch.object(target,"restore",side_effect=AssertionError("Verify must not restore")) as effect:
+                        verified=j.verify_and_record_fixture(args)
+                        effect.assert_not_called()
+                    v=verified["record"]["verification"]
+                    expected="NOT_RECOVERED" if mode=="action_verify_not_recovered" else "RECOVERED"
+                    self.assertEqual(v["component_verdict"],expected)
+                    self.assertEqual(len(v["measurements"]["after"]["samples"]),5)
+                    self.assertFalse(v["worker_action_verified"])
+                    self.assertFalse(v["learn_eligible"])
+                    self.assertFalse(v["causality_established"])
+                    with patch.object(target,"probe",side_effect=AssertionError("historical read must not probe")):
+                        self.assertEqual(journal().read_fixture_verify(grant["admission_id"]),verified)
+                    with self.assertRaises(ValueError):j.verify_and_record_fixture(args)
+                    if mode=="action_verify_tamper":
+                        import json
+                        with closing(connect()) as db,db:
+                            saved=deepcopy(verified["record"])
+                            saved["verification"]["component_verdict"]="NOT_RECOVERED"
+                            db.execute("UPDATE enterprise_proxy_verify SET payload=?,payload_hash=?",
+                                       (json.dumps(saved),digest(saved)))
+                        with self.assertRaises(ValueError):j.read_fixture_verify(grant["admission_id"])
                 if mode=="action_tamper":
                     import json
                     with closing(connect()) as db,db:
@@ -140,6 +173,14 @@ class AdmissionTests(unittest.TestCase):
     def test_three_local_actions_once(self):
         for kind in KINDS:
             with self.subTest(kind=kind):self.exercise(kind,"action")
+    def test_three_family_verify_recovered(self):
+        for kind in KINDS:
+            with self.subTest(kind=kind):self.exercise(kind,"action_verify")
+    def test_three_family_verify_not_recovered(self):
+        for kind in KINDS:
+            with self.subTest(kind=kind):self.exercise(kind,"action_verify_not_recovered")
+    def test_verify_expired(self):self.exercise("NAS_PROTOCOL_UNAVAILABLE","action_verify_expired")
+    def test_verify_tamper(self):self.exercise("VCENTER_API_DOWN","action_verify_tamper")
     def test_action_failure_terminal(self):self.exercise("NAS_PROTOCOL_UNAVAILABLE","action_failure")
     def test_action_tamper(self):self.exercise("VCENTER_API_DOWN","action_tamper")
     def test_expired_after_issue(self):self.exercise("NAS_PROTOCOL_UNAVAILABLE","expired")
