@@ -503,6 +503,25 @@ class InvocationLedger:
         if row is None:raise KeyError("proxy review unavailable")
         return self._enterprise_proxy_row(row,read_context,run_id)
 
+    @staticmethod
+    def enterprise_proxy_snapshot(clock,read_context,run_id,review_id=None):
+        """Read an existing review without initializing a ledger or configuring AI."""
+        if (type(clock) is not EnterpriseClock or not callable(read_context)
+                or not isinstance(run_id,str) or not re.fullmatch(r"RUN-[A-F0-9]{16}",run_id)
+                or (review_id is not None and (not isinstance(review_id,str)
+                    or not re.fullmatch(r"EAI-[a-f0-9]{32}",review_id)))):
+            raise ValueError("invalid proxy readback scope")
+        with closing(clock.connect()) as db:
+            db.execute("PRAGMA query_only=ON")
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ai_enterprise_proxy_reviews'").fetchone() is None:
+                raise KeyError("proxy review unavailable")
+            row=db.execute("SELECT review_id,review_key,run_id,payload,payload_hash FROM ai_enterprise_proxy_reviews WHERE run_id=?",(run_id,)).fetchone()
+        if row is None or (review_id is not None and row[0]!=review_id):
+            raise KeyError("proxy review unavailable")
+        result=InvocationLedger._enterprise_proxy_row(row,read_context,run_id)
+        return {"classification":"SYNTHETIC_GAMMA_ENTERPRISE_PROXY_READBACK",
+                "inference_performed":False,"historical_only":True,**result}
+
     def _store(self,record,decision=None):
         validate_record(record)
         raw=json.dumps(record,sort_keys=True,separators=(",",":"),allow_nan=False)
