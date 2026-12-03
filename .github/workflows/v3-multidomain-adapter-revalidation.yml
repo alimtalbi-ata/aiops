@@ -5,6 +5,9 @@ on:
     paths:
       - 'v3-spike/vertical/incident_adapter_contract.py'
       - 'v3-spike/qa/test_incident_adapter_contract.py'
+      - 'v3-spike/vertical/enterprise_catalog_v2.py'
+      - 'v3-spike/vertical/enterprise_context.py'
+      - 'v3-spike/qa/test_modeled_scenario_input_contract.py'
       - '.github/workflows/v3-multidomain-adapter-revalidation.yml'
 permissions:
   contents: read
@@ -24,3 +27,8 @@ jobs:
           python3 -m unittest discover -s v3-spike/qa -p test_incident_adapter_contract.py -v
           python3 -O -m unittest discover -s v3-spike/qa -p test_incident_adapter_contract.py -v
           python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_incident_portfolio.py -v
+          python3 -m unittest discover -s v3-spike/qa -p test_modeled_scenario_input_contract.py -v
+          python3 -O -m unittest discover -s v3-spike/qa -p test_modeled_scenario_input_contract.py -v
+          python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_catalog_v2.py -v
+          python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_datacenter_scenarios.py -v
+          python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_scenario_crosswalk.py -v
