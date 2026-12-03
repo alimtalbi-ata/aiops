@@ -1,0 +1,102 @@
+name: V3 preserve exact Enterprise OCI evidence
+on:
+  push:
+    branches: [v3-spike/po-1035-evidence-retention-20261203]
+    paths: ['.github/workflows/v3-enterprise-evidence-retention.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: v3-enterprise-evidence-retention
+  cancel-in-progress: false
+jobs:
+  preserve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Fetch and verify exact original ZIP bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test "$REPO" = alimtalbi-ata/aiops
+          umask 077
+          mkdir -p "$RUNNER_TEMP/enterprise-originals"
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,subprocess,zipfile
+          from datetime import datetime,timezone
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"enterprise-originals"
+          repo=os.environ["REPO"]
+          run=47217456329
+          producer=144650606778
+          source_sha="da6a2f48d9cfa4e5a9eb9a8b220f04cf1b1c4d0b"
+          expected=[
+              (15780199687,"v3-enterprise-content-payload",1516011678,"3ec6721cedec4c53b4733419acbc750f4737a0ca64a0d6583e930a12b0ad96df"),
+              (15780556061,"v3-e17-runtime-support",112493,"ad2cc641b4b4c70430ea7d2172823436bfd00b7b5106340165b04fc2414ddddf"),
+              (15781106658,"v3-enterprise-signed-distribution",5016329,"3d55c3d635fd227fe5f9b96a84394f6f74aa49753e872422cfc11ebd7af134bc"),
+          ]
+          def require(ok,message):
+              if not ok: raise ValueError(message)
+          def api(path):
+              return json.loads(subprocess.check_output(["gh","api",path]))
+          source=api(f"repos/{repo}/actions/runs/{run}")
+          require(source["id"]==run and source["head_sha"]==source_sha and source["event"]=="push"
+                  and source["head_branch"]=="v3-spike/po-enterprise-worker-diagnostics-20261203",
+                  "unexpected source workflow identity")
+          jobs=api(f"repos/{repo}/actions/runs/{run}/jobs?per_page=100")["jobs"]
+          selected=[j for j in jobs if j["id"]==producer]
+          require(len(selected)==1 and selected[0]["name"]=="target-bom"
+                  and selected[0]["status"]=="completed" and selected[0]["conclusion"]=="success",
+                  "exact producer job not successful")
+          report={"classification":"ORIGINAL_ENTERPRISE_CI_EVIDENCE_RETENTION_ONLY",
+                  "source_run":run,"source_sha":source_sha,"source_producer_job":producer,
+                  "source_run_status_at_retention":source["status"],"source_run_conclusion_at_retention":source["conclusion"],
+                  "preservation_run":os.environ["GITHUB_RUN_ID"],"preservation_sha":os.environ["GITHUB_SHA"],
+                  "recorded_at":datetime.now(timezone.utc).isoformat(),
+                  "archives":[],"qualification_transferred":False,"runtime_qualified":False,
+                  "production_authorized":False,"result":"INCOMPLETE"}
+          def save():
+              (root/"retention-report.json").write_text(json.dumps(report,indent=2,sort_keys=True)+"\n")
+          save()
+          for ident,name,size,sha in expected:
+              meta=api(f"repos/{repo}/actions/artifacts/{ident}")
+              require(meta["id"]==ident and meta["name"]==name and meta["expired"] is False
+                  and meta["size_in_bytes"]==size and meta["digest"]=="sha256:"+sha
+                  and meta.get("workflow_run",{}).get("id")==run
+                  and meta.get("workflow_run",{}).get("head_sha")==source_sha,
+                  "source artifact metadata mismatch")
+              target=root/(str(ident)+"-"+name+".zip")
+              with target.open("xb") as f:
+                  subprocess.run(["gh","api",f"repos/{repo}/actions/artifacts/{ident}/zip"],stdout=f,check=True)
+              with target.open("rb") as f:
+                  actual=hashlib.file_digest(f,"sha256").hexdigest()
+              require(target.stat().st_size==size and actual==sha,"original ZIP size or SHA256 mismatch")
+              with zipfile.ZipFile(target) as z:
+                  require(z.testzip() is None,"original ZIP CRC mismatch")
+                  names=z.namelist()
+                  require(len(names)==len(set(names)),"duplicate ZIP member")
+                  members=len(names)
+              report["archives"].append({"artifact_id":ident,"name":name,"size_bytes":size,
+                  "sha256":actual,"crc_ok":True,"members":members,
+                  "original_expiration":meta["expires_at"],"file":target.name})
+              save()
+          report["result"]="PASS_ORIGINAL_BYTES_VERIFIED"
+          save()
+          PY
+      - name: Retain original byte-identical ZIPs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-enterprise-original-oci-evidence-${{ github.run_id }}
+          path: ${{ runner.temp }}/enterprise-originals/
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+      - name: Preserve partial verification report on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-enterprise-retention-incomplete-${{ github.run_id }}
+          path: ${{ runner.temp }}/enterprise-originals/retention-report.json
+          retention-days: 30
+          if-no-files-found: warn
