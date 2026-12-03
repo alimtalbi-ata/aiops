@@ -1,0 +1,45 @@
+{
+  "archive_sha256": "8310a09886525450d37ec0822635f799882aed7afd31510e2e41ede7d7608344",
+  "archived_capacity_evidence": 72,
+  "archived_capacity_runs": 24,
+  "causality_attested": false,
+  "classification": "PASS_OFFLINE_MULTIDOMAIN_ARCHIVE_AUDIT",
+  "component_domains": {
+    "CPU_SATURATION": 8,
+    "DB_CONNECTION_SATURATION": 8,
+    "DISK_CAPACITY": 8
+  },
+  "component_outcomes": {
+    "NOT_RECOVERED": 12,
+    "RECOVERED": 12
+  },
+  "dependency_archive_evidence": 12,
+  "dependency_archive_runs": 4,
+  "escalated": 3,
+  "learn_applicable": 5,
+  "learn_not_applicable": 1,
+  "learned": 3,
+  "median_latency_ms": {
+    "ANALYST": 2707.3554999999997,
+    "CRITIC": 38231.325
+  },
+  "mttd": "NOT_MEASURED",
+  "mttr": "NOT_MEASURED",
+  "mutations_rejected": 6,
+  "overlap_ns": {
+    "activity": 2234611545,
+    "workflow": 2359267369
+  },
+  "png_decoded": 26,
+  "png_hash_bound": 19,
+  "production_authorized": false,
+  "real_ai_cases": 9,
+  "recomputed_hashes": 44,
+  "recovered": 3,
+  "recurrences_advisory_only": 3,
+  "restart_archive_pairs": 4,
+  "semantic_calls": 12,
+  "semantic_tokens": 5279,
+  "source_sha": "6085c7ba70943596dfc3e366085d16ea8e0ff006",
+  "worker_identity_attested": false
+}
