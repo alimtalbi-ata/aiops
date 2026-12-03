@@ -31,6 +31,7 @@ class EnterprisePreactionOwner:
         self._fault_ns=None
         self._receipt=None
         self._attempted=False
+        self._review_started=False
 
     def _live(self):
         require(self._target.target_id==self._target_id and self._target.kind==self._kind
@@ -71,6 +72,14 @@ class EnterprisePreactionOwner:
         require(type(receipt) is dict and self._receipt is not None
                 and receipt==self._receipt and digest(receipt["observation"])==receipt["observation_sha256"],
                 "foreign, historical or modified observation")
+
+    def begin_review(self,receipt):
+        """One review attempt per process-local owner, including failed attempts."""
+        with self._lock:
+            self._check(receipt)
+            require(not self._review_started,"review already attempted")
+            self._review_started=True
+            return self.read_for_review(receipt)
 
     def read_for_review(self,receipt):
         with self._lock:
