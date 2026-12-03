@@ -1,0 +1,106 @@
+"""Real SQLite journal/guard and local probes; model/product transport fixtures."""
+from contextlib import closing,ExitStack
+from copy import deepcopy
+from pathlib import Path
+import sqlite3
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"vertical"))
+from enterprise_proxy_guarded_publication import GuardedEnterpriseProxyPublisher
+from enterprise_proxy_preaction import EnterprisePreactionOwner
+from enterprise_proxy_archive import ROOTS
+from enterprise_proxy_policy_preflight import prepare,SCOPES
+from enterprise_proxy_admission_journal import EnterpriseProxyAdmissionJournal
+from collector_admission_fence import initialize,provision
+from authority_restore_guard_candidate import provision_witness
+from ai_invocation_ledger import InvocationLedger
+from lab_enterprise_component_proxies import EnterpriseProxy,KINDS,digest
+from ingestion_demo import ingest
+from test_enterprise_proxy_guarded_publication import graph
+from test_enterprise_proxy_preaction_binding import context
+from test_enterprise_proxy_preaction_review import answer
+from test_enterprise_proxy_ai_review import A,C,RID
+
+
+class AdmissionTests(unittest.TestCase):
+    def exercise(self,kind,mode):
+        with tempfile.TemporaryDirectory() as root,ExitStack() as stack:
+            authority=stack.enter_context(closing(sqlite3.connect(Path(root)/"authority.db")))
+            witness=stack.enter_context(closing(sqlite3.connect(Path(root)/"witness.db")))
+            scope=("synthetic-demo",ROOTS[kind],"COLLECTOR-enterprise-proxy")
+            key="a"*64
+            initialize(authority);provision(authority,scope,key);provision_witness(authority,witness)
+            guard=GuardedEnterpriseProxyPublisher(authority,witness,scope,key,0,graph())
+            ledger=InvocationLedger(root)
+            target=stack.enter_context(EnterpriseProxy(kind))
+            owner=EnterprisePreactionOwner(target);target.inject();observation=owner.observe()
+            ctx=None
+            def load(rid):
+                if rid!=RID or ctx is None:raise ValueError("unavailable")
+                return deepcopy(ctx)
+            def write(rows,*args):
+                nonlocal ctx
+                ctx=context(rows)
+                ctx[0]["run"].update(incident_id="INC-CI-INGEST-"+digest(ingest(rows)["incidents"][0])[:32],scenario_id="CI-INGEST",status="CREATED")
+                return {"core":ctx[0],"production_authorized":False,"stored_evidence":ctx[1]["evidence"]}
+            def respond(*args,**kwargs):
+                o,v=answer(*args,**kwargs)
+                if mode=="dispute" and args[0]=="CRITIC":o["verdict"]="CHALLENGE_CANDIDATE"
+                return o,v
+            with patch("enterprise_proxy_preaction_review.call",side_effect=respond),patch("core_ingest.create_and_persist",side_effect=write):
+                record=ledger.execute_enterprise_preaction(owner,observation,18110,"fixture",18112,load,A,C,
+                    publication_guard=None if mode=="unguarded" else guard)
+            enabled=True
+            def connect():return sqlite3.connect(Path(root)/"admission.db")
+            def journal():
+                return EnterpriseProxyAdmissionJournal(connect,ledger=ledger,owner=owner,receipt=observation,
+                    review_id=record["review_id"],run_id=RID,read_context=load,publication_guard=guard,enabled=lambda:enabled)
+            j=journal()
+            if mode in ("dispute","unguarded"):
+                with self.assertRaises((ValueError,KeyError)):j.issue(record["review_id"])
+                return
+            if mode=="witness":
+                witness.execute("UPDATE guard SET digest=?",("0"*64,));witness.commit()
+                with self.assertRaises(ValueError):j.issue(record["review_id"])
+                return
+            with self.assertRaises(ValueError):
+                prepare(ledger,owner,observation,record["review_id"],RID,load,publication_guard=guard)
+            prepared=prepare(ledger,owner,observation,record["review_id"],RID,load,publication_guard=guard,enabled=True)
+            self.assertEqual(prepared["max_attempts"],0)
+            self.assertFalse(prepared["action_authorized"])
+            self.assertEqual(prepared["deadline_monotonic_ns"],owner.admission_deadline(observation))
+            with self.assertRaises(ValueError):j.issue("EPAI-"+"f"*32)
+            grant=j.issue(record["review_id"])
+            with self.assertRaises(ValueError):journal().issue(record["review_id"])
+            if mode=="expired":
+                with patch("enterprise_proxy_preaction.time.monotonic_ns",return_value=prepared["deadline_monotonic_ns"]):
+                    with self.assertRaises(ValueError):j.consume(grant["admission_id"],grant["admission_sha256"],RID)
+                self.assertIsNone(j.read(grant["admission_id"])["consumed_at"])
+                return
+            if mode=="disabled":
+                enabled=False
+                with self.assertRaises(ValueError):j.consume(grant["admission_id"],grant["admission_sha256"],RID)
+                self.assertIsNone(j.read(grant["admission_id"])["consumed_at"])
+                return
+            used=j.consume(grant["admission_id"],grant["admission_sha256"],RID)
+            self.assertEqual(used["execution_status"],"NOT_EXECUTED")
+            self.assertEqual(used["binding"]["lab_action"]["action"],SCOPES[kind][0])
+            self.assertEqual(used["binding"]["deadline_monotonic_ns"],prepared["deadline_monotonic_ns"])
+            self.assertFalse(used["production_authorized"])
+            self.assertEqual(target.state,"FAULT")
+            with self.assertRaises(ValueError):journal().consume(grant["admission_id"],grant["admission_sha256"],RID)
+
+    def test_three_fixed_admissions_once(self):
+        for kind in KINDS:
+            with self.subTest(kind=kind):self.exercise(kind,"normal")
+    def test_expired_after_issue(self):self.exercise("NAS_PROTOCOL_UNAVAILABLE","expired")
+    def test_disabled_after_issue(self):self.exercise("VCENTER_API_DOWN","disabled")
+    def test_dispute_denied(self):self.exercise("NAS_PROTOCOL_UNAVAILABLE","dispute")
+    def test_unguarded_denied(self):self.exercise("VCENTER_API_DOWN","unguarded")
+    def test_witness_tamper_denied(self):self.exercise("NETWORK_PACKET_LOSS","witness")
+
+
+if __name__=="__main__":
+    unittest.main()
