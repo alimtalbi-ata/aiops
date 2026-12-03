@@ -1,0 +1,9 @@
+# Explicit disposable enterprise proxy LAB. No new published ports.
+# Owner is provisioned separately on the internal backend network.
+services:
+  worker:
+    environment:
+      AIOPS_LAB_AUTONOMY_PROFILE: ENTERPRISE_DISPOSABLE_PROXY_LAB_V1
+      AIOPS_V3_ENTERPRISE_PROXY_TARGET: http://enterprise-proxy-target:818
+      V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN: ${V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN:?required}
+      V3_ENTERPRISE_PROXY_READBACK_TOKEN: ${V3_ENTERPRISE_PROXY_READBACK_TOKEN:?required}
