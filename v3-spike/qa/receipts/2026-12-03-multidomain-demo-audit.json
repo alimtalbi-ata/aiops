@@ -1,0 +1,78 @@
+{
+  "classification": "OFFLINE_MULTIDOMAIN_DEMO_AUDIT_ONLY",
+  "date": "2026-12-03",
+  "candidate": {
+    "base": "ef8dc21b052416f2e1fdc9e5dba449b464505fe4",
+    "head": "4a2386612e308a734980e552fe27de1b11e00afd",
+    "merge": "bd9c4bd59e762a65184ebc07844cdc13efe40d1f",
+    "pr": 1035
+  },
+  "capacity": {
+    "run": 47154713031,
+    "artifact": 15752107796,
+    "sha256": "ca57ea6d2aa51eb8b9a10af057e273791edaf4eafb992b8507c94f06d9eb9ae0",
+    "zip_sha_crc": "PASS",
+    "families": [
+      "CPU_SATURATION",
+      "DISK_CAPACITY",
+      "DB_CONNECTION_SATURATION"
+    ],
+    "recovered": 3,
+    "escalated": 3,
+    "recurrences_advisory": 3,
+    "learn_records": 3,
+    "learn_views_positive": 6,
+    "learn_views_negative": 9,
+    "recurrence_views": 3,
+    "e31_advisory_views": 4,
+    "screenshot_hashes_and_decode": 22,
+    "dimensions": {
+      "1600x1000": 18,
+      "1920x1080": 4
+    },
+    "restart_identical_file_pairs": 3,
+    "mutations_rejected_normal": 6,
+    "mutations_rejected_optimized": 6,
+    "script_git_blob_local": "4ec646094fbfde2800148c7b1a574032dc13a525",
+    "negative_worker_submissions": 0,
+    "recurrence_worker_submissions": 0,
+    "readback_inference": false,
+    "operator_views": 0,
+    "recurrence_readback_review_hash": "NOT_EXPORTED; source hash recalculated, context and review id compared"
+  },
+  "worker_monotonic": {
+    "source_sha": "5c8541497de3da5adf5c34b598050d1195954957",
+    "parent": "001a6a82f180ff205301e06c58a486abbd930352",
+    "run": 47161244115,
+    "http_run": 47161244211,
+    "artifact": 15752469367,
+    "sha256": "d48094ce9771fbe7490e87794e19da326632d958998064acef60e8a12dc7bce4",
+    "zip_sha_crc": "PASS",
+    "historical_link_audit_cases": 4,
+    "comparison_events": 12,
+    "mutations_rejected_normal": 24,
+    "mutations_rejected_optimized": 24,
+    "max_recording_delay_utc_s": 1.166852,
+    "worker_executions": 4,
+    "real_model_invocations": 8,
+    "recovered": 2,
+    "not_recovered": 2,
+    "restart_runs": 8,
+    "restart_evidence": 24,
+    "new_inferences": 0,
+    "new_worker_submissions": 0,
+    "learn_eligible": false,
+    "live_freshness_attested": false
+  },
+  "limitations": [
+    "Offline archive audit, not a new service or browser run",
+    "No transfer of qualification between source SHAs",
+    "PNG integrity and dimensions do not attest UX quality or multi-viewport coverage",
+    "No independent Temporal identity or causal attestation",
+    "No GO D, no merge authorization, no L4 qualification",
+    "MTTD/MTTR NOT_MEASURED"
+  ],
+  "production_authorized": false,
+  "causality_established": false,
+  "l4_ready": false
+}
