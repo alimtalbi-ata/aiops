@@ -40,7 +40,10 @@ def validate_metadata(meta,kind,scope,*,version=VERSION,by_id=BY_ID):
         or meta["classification"]!="MODEL_GENERATED" or meta["campaign"]!=version
         or type(meta["tick"]) is not int or not 1<=meta["tick"]<=10000):
         raise ValueError("invalid expanded scenario")
-    row=by_id[meta["scenario_id"]]
+    ident=meta["scenario_id"]
+    if type(ident) is not str or ident not in by_id:
+        raise ValueError("unknown expanded scenario")
+    row=by_id[ident]
     if (scope["asset_id"]!=P+row[1] or any(k in scope for k in ("application_id","group_id","user_id"))
             or meta["metric"]!=row[3] or meta["unit"]!=row[4]):
         raise ValueError("expanded scope mismatch")
@@ -52,6 +55,10 @@ def validate_metadata(meta,kind,scope,*,version=VERSION,by_id=BY_ID):
     return row
 
 def batch(scenario_id,tick,at,*,version=VERSION,by_id=BY_ID,source="expanded-enterprise-v2",prefix="expanded-v2"):
+    if type(scenario_id) is not str or scenario_id not in by_id:
+        raise ValueError("unknown expanded scenario")
+    if type(tick) is not int or not 1<=tick<=10000:
+        raise ValueError("invalid expanded tick")
     row=by_id[scenario_id]
     ident,asset,category,metric,unit,nominal,abnormal,action,diagnostic,verify=row
     stamp=datetime.strptime(at,"%Y-%m-%dT%H:%M:%SZ")
