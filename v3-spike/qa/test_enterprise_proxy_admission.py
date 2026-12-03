@@ -12,11 +12,11 @@ from enterprise_proxy_guarded_publication import GuardedEnterpriseProxyPublisher
 from enterprise_proxy_preaction import EnterprisePreactionOwner
 from enterprise_proxy_archive import ROOTS
 from enterprise_proxy_policy_preflight import prepare,SCOPES
-from enterprise_proxy_admission_journal import EnterpriseProxyAdmissionJournal
+from enterprise_proxy_admission_journal import EnterpriseProxyAdmissionJournal,EnterpriseProxyHistoryReader
 from worker.v3_autonomous_contract import validate_enterprise_proxy_consumption
 from worker.v3_enterprise_proxy_transport import execute_enterprise_proxy_transport
 from enterprise_proxy_owner_http import enterprise_proxy_owner_server
-from enterprise_proxy_verify_evidence import comparison_rows,bind_comparison,publish_comparison
+from enterprise_proxy_verify_evidence import comparison_rows,bind_comparison,publish_comparison,persist_comparison,read_persisted_comparison
 from collector_admission_fence import initialize,provision
 from authority_restore_guard_candidate import provision_witness
 from ai_invocation_ledger import InvocationLedger
@@ -168,6 +168,13 @@ class AdmissionTests(unittest.TestCase):
                     with patch.object(target,"probe",side_effect=AssertionError("historical read must not probe")):
                         self.assertEqual(journal().read_fixture_verify(grant["admission_id"]),verified)
                     with self.assertRaises(ValueError):j.verify_and_record_fixture(args)
+                    if mode=="action_verify_compare_failure":
+                        with patch("enterprise_proxy_verify_evidence.publish_comparison",side_effect=ValueError("partial product publication")) as write:
+                            with self.assertRaises(ValueError):persist_comparison(j,grant["admission_id"],lambda rows:None,load)
+                            with self.assertRaises(ValueError):persist_comparison(j,grant["admission_id"],lambda rows:None,load)
+                            write.assert_called_once()
+                        with self.assertRaises(ValueError):read_persisted_comparison(j,grant["admission_id"],load)
+                        return
                     if mode in ("action_verify_publish","action_verify_not_recovered"):
                         compare_id="RUN-"+"B"*16
                         # Distinct synthetic product readbacks, same trusted original.
@@ -186,8 +193,21 @@ class AdmissionTests(unittest.TestCase):
                             if rid==compare_id and comparison is not None:return deepcopy(comparison)
                             raise ValueError("foreign run")
                         with patch.object(target,"probe",side_effect=AssertionError("historical comparison must not probe")),patch.object(target,"restore",side_effect=AssertionError("historical comparison must not restore")):
-                            first=publish_comparison(j,grant["admission_id"],publish_rows,reader)
-                            self.assertEqual(first,publish_comparison(j,grant["admission_id"],publish_rows,reader))
+                            first=persist_comparison(j,grant["admission_id"],publish_rows,reader)
+                            with patch("enterprise_proxy_verify_evidence.publish_comparison",side_effect=AssertionError("completed comparison must not publish")) as write:
+                                self.assertEqual(first,persist_comparison(j,grant["admission_id"],publish_rows,reader))
+                                write.assert_not_called()
+                            def readonly():return sqlite3.connect((Path(root)/"admission.db").as_uri()+"?mode=ro",uri=True)
+                            history=EnterpriseProxyHistoryReader(readonly,clock=ledger.clock,review_id=record["review_id"],
+                                    run_id=RID,read_context=reader,publication_guard=guard)
+                            self.assertFalse(hasattr(history,"_owner"))
+                            for name in ("issue","consume","execute_fixture_once","verify_and_record_fixture"):
+                                self.assertFalse(hasattr(history,name))
+                            self.assertEqual(history.read_fixture_action(grant["admission_id"]),result)
+                            self.assertEqual(history.read_fixture_verify(grant["admission_id"]),verified)
+                            self.assertEqual(read_persisted_comparison(history,grant["admission_id"],reader),first)
+                            with self.assertRaises(ValueError):persist_comparison(history,grant["admission_id"],publish_rows,reader)
+                            with self.assertRaises(ValueError):publish_comparison(history,grant["admission_id"],publish_rows,reader)
                             self.assertEqual(first,bind_comparison(j,grant["admission_id"],compare_id,reader))
                             self.assertEqual(first["component_verdict"],expected)
                             self.assertEqual(len(first["original_evidence"]),4)
@@ -204,6 +224,12 @@ class AdmissionTests(unittest.TestCase):
                                 else:comparison[1]["production_authorized"]=True
                                 with self.assertRaises(ValueError):bind_comparison(j,grant["admission_id"],compare_id,reader)
                                 comparison=saved
+                            import json
+                            with closing(connect()) as db,db:
+                                forged=deepcopy(first);forged["worker_action_verified"]=True
+                                db.execute("UPDATE enterprise_proxy_comparisons SET payload=?,payload_hash=?",
+                                           (json.dumps(forged),digest(forged)))
+                            with self.assertRaises(ValueError):read_persisted_comparison(history,grant["admission_id"],reader)
                     if mode=="action_verify_tamper":
                         import json
                         with closing(connect()) as db,db:
@@ -256,6 +282,8 @@ class AdmissionTests(unittest.TestCase):
     def test_three_family_verify_publication(self):
         for kind in KINDS:
             with self.subTest(kind=kind):self.exercise(kind,"action_verify_publish")
+    def test_comparison_partial_failure_never_retries(self):
+        self.exercise("NAS_PROTOCOL_UNAVAILABLE","action_verify_compare_failure")
     def test_verify_expired(self):self.exercise("NAS_PROTOCOL_UNAVAILABLE","action_verify_expired")
     def test_verify_tamper(self):self.exercise("VCENTER_API_DOWN","action_verify_tamper")
     def test_action_failure_terminal(self):self.exercise("NAS_PROTOCOL_UNAVAILABLE","action_failure")
