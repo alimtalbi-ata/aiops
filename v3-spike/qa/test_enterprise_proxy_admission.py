@@ -211,6 +211,51 @@ class AdmissionTests(unittest.TestCase):
                             with self.assertRaises(ValueError):publish_comparison(history,grant["admission_id"],publish_rows,reader)
                             self.assertEqual(first,bind_comparison(j,grant["admission_id"],compare_id,reader))
                             self.assertEqual(first["component_verdict"],expected)
+                            # A trusted Temporal reader is a fixture here; the action
+                            # and all SQLite/Verify records above are actual local ones.
+                            from enterprise_proxy_resolution_memory import (
+                                remember_enterprise_proxy,verify_existing_enterprise_proxy_reference)
+                            from autonomous_resolution_memory import catalog_for_run
+                            from enterprise_clock import EnterpriseClock
+                            proof={"classification":"ENTERPRISE_PROXY_TEMPORAL_SERVER_HISTORY",
+                                   "workflow_id":RID,"history_event_count":10,"history_sha256":"a"*64,
+                                   "event_ids":{"workflow_execution_started":1,"activity_task_scheduled":4,
+                                                "activity_task_started":5,"activity_task_completed":6,
+                                                "workflow_execution_completed":10},
+                                   "activity_attempt":1,"receipt_sha256":digest(result),
+                                   "activity_links":{"scheduled_event_id":4,"completed_scheduled_event_id":4,
+                                       "completed_started_event_id":5,"maximum_attempts":1,
+                                       "workflow_type":"EnterpriseProxyAutonomousRecoveryWorkflow",
+                                       "activity_type":"v3_enterprise_proxy_autonomous_restore"},
+                                   "production_authorized":False,"worker_identity_attested":False}
+                            def temporal(rid):
+                                self.assertEqual(rid,RID)
+                                return deepcopy((result,proof))
+                            if expected=="NOT_RECOVERED":
+                                with self.assertRaises(ValueError):
+                                    remember_enterprise_proxy(ledger.clock,history,grant["admission_id"],read_workflow=temporal)
+                                self.assertEqual(catalog_for_run(ledger.clock,RID)["cases"],[])
+                            else:
+                                for field,value in (("activity_attempt",2),("receipt_sha256","b"*64),
+                                                    ("worker_identity_attested",True),("workflow_id",compare_id)):
+                                    invalid=deepcopy(proof);invalid[field]=value
+                                    with self.assertRaises(ValueError):
+                                        remember_enterprise_proxy(ledger.clock,history,grant["admission_id"],
+                                            read_workflow=lambda _:deepcopy((result,invalid)))
+                                self.assertEqual(catalog_for_run(ledger.clock,RID)["cases"],[])
+                                reference=remember_enterprise_proxy(ledger.clock,history,grant["admission_id"],read_workflow=temporal)
+                                self.assertEqual(reference["outcome"],"RECOVERED")
+                                self.assertTrue(reference["recurrence_advice_only"])
+                                self.assertFalse(reference["action_authorized"])
+                                self.assertFalse(reference["causality_established"])
+                                self.assertFalse(reference["worker_identity_attested"])
+                                self.assertEqual(remember_enterprise_proxy(ledger.clock,history,grant["admission_id"],read_workflow=temporal),reference)
+                                self.assertEqual(verify_existing_enterprise_proxy_reference(history,grant["admission_id"],read_workflow=temporal),reference)
+                                self.assertEqual(history.read_fixture_verify(grant["admission_id"]),verified)
+                                roclock=EnterpriseClock.open_historical(Path(root))
+                                with self.assertRaises(ValueError):
+                                    remember_enterprise_proxy(roclock,history,grant["admission_id"],read_workflow=temporal)
+
                             self.assertEqual(len(first["original_evidence"]),4)
                             self.assertEqual(len(first["comparison_evidence"]),3)
                             self.assertFalse(first["learn_eligible"])
