@@ -171,11 +171,11 @@ jobs:
           PY
           test "$status" = 0
           python - "$RUNNER_TEMP/e32-worker-report.json" <<'PY'
-          import json,sys
+          import json,sys,os
           r=json.load(open(sys.argv[1]))
           assert r["result"] in ("PASS_SOURCE_PRODUCT_WORKER_FIXTURE_MODELS","PASS_SOURCE_PRODUCT_WORKER_REAL_MODELS")
-          if os.environ.get("GITHUB_REF_NAME") == "v3-spike/po-e32-gamma-consolidated-20261203":
-              assert r["result"] == "PASS_SOURCE_PRODUCT_WORKER_REAL_MODELS"
+          if os.environ.get("GITHUB_REF_NAME") == "v3-spike/po-e32-gamma-consolidated-20261203" and r["result"] != "PASS_SOURCE_PRODUCT_WORKER_REAL_MODELS":
+              raise ValueError("consolidated candidate requires real models")
           PY
       - name: Restart product stores and verify historical readback without Worker or models
         if: github.ref_name == 'v3-spike/po-e32-product-worker-real-ai-20261203' || github.ref_name == 'v3-spike/po-e32-gamma-consolidated-20261203'
