@@ -1,0 +1,100 @@
+name: V3 product topology V2 offline evidence qualification
+on:
+  push:
+    branches: [v3-spike/po-product-topology-v2-evidence-20261202]
+    paths: ['.github/workflows/v3-product-topology-v2-offline.yml', 'v3-spike/kit/release-lab/product_topology_*.py', 'v3-spike/kit/release-lab/test_product_topology_*.py']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: v3-product-topology-v2-offline
+  cancel-in-progress: false
+jobs:
+  offline-crosswalk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      V3_EXPECTED_SOURCE: e8bb5e2943e08d8bb3658c1ea3d7591bd84dfe51
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch exact original evidence and verify provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+          umask 077
+          mkdir -p "$RUNNER_TEMP/v2-input" "$RUNNER_TEMP/v2-result"
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,subprocess,zipfile
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])
+          repo=os.environ['GITHUB_REPOSITORY']
+          run=47049838694
+          head='61c0ed09a4e6035bca1788fafd2a3b007a0ebcc9'
+          base='df08b614d2c5aa5c5139dd5689c7716551e74e6f'
+          merge=os.environ['V3_EXPECTED_SOURCE']
+          def api(path):
+              return json.loads(subprocess.check_output(['gh','api',path]))
+          source=api(f'repos/{repo}/actions/runs/{run}')
+          prs=source.get('pull_requests',[])
+          if (source['id']!=run or source['event']!='pull_request' or source['conclusion']!='success'
+              or source['head_sha']!=head or len(prs)!=1 or prs[0]['number']!=1032
+              or prs[0]['head']['sha']!=head or prs[0]['base']['sha']!=base):
+              raise ValueError('foreign source workflow')
+          git=api(f'repos/{repo}/git/commits/{merge}')
+          if [p['sha'] for p in git['parents']]!=[base,head] or git['tree']['sha']!='672d5c8508e043937fe08dbefe6ad3cec5897d09':
+              raise ValueError('foreign merge tuple')
+          rows=[
+              ('PRODUCER',15691947989,'v3-e17-target-bom',3542416,'b729bda9691eb4aa4b7efb87fbfe3831c048517b60ff088e6286b22ab1a972f6'),
+              ('SIGNED',15692816964,'v3-e17-signed-distribution',2925419,'72df64391b61c2e3ed36519bb22c218f1e2437e28ad67fa9688c1e66b96395f0'),
+              ('COLD',15693765662,'v3-e17-cold-runner',7014986,'ec718305fd381602636cb79892a7b1f59631cc2bd308246df645438aa245180d'),
+              ('SUPPORT',15691339919,'v3-e17-runtime-support',103759,'c52b617c27ca6aadd1e83c752db277145662383fdf9d76a53ab98c616105dc67'),
+          ]
+          receipts=[]
+          for key,ident,name,size,digest in rows:
+              meta=api(f'repos/{repo}/actions/artifacts/{ident}')
+              if (meta['id']!=ident or meta['name']!=name or meta['expired'] or meta['size_in_bytes']!=size
+                  or meta['digest']!='sha256:'+digest or meta.get('workflow_run',{}).get('id')!=run):
+                  raise ValueError('foreign artifact metadata')
+              path=root/'v2-input'/(key+'.zip')
+              with path.open('xb') as f:
+                  subprocess.run(['gh','api',f'repos/{repo}/actions/artifacts/{ident}/zip'],stdout=f,check=True)
+              raw=path.read_bytes()
+              if len(raw)!=size or hashlib.sha256(raw).hexdigest()!=digest:
+                  raise ValueError('artifact bytes mismatch')
+              with zipfile.ZipFile(path) as z:
+                  if z.testzip() is not None or len(z.namelist())!=len(set(z.namelist())):
+                      raise ValueError('invalid ZIP')
+              receipts.append(dict(artifact_id=ident,sha256=digest,size=size))
+              with open(os.environ['GITHUB_ENV'],'a') as f:
+                  f.write(f'V3_{key}_ZIP={path}\n')
+          (root/'v2-result'/'source-receipt.json').write_text(json.dumps(dict(source_run=run,source_sha=merge,verifier_sha=os.environ['GITHUB_SHA'],archives=receipts,production_authorized=False),indent=2))
+          PY
+      - name: Install distribution PyYAML if missing
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 -c 'import yaml' || { sudo apt-get update && sudo apt-get install -y python3-yaml; }
+          /usr/bin/python3 -c 'import yaml; print(yaml.__version__)'
+      - name: Run exact crosswalk and adversarial tests in both Python modes
+        run: |
+          set -euo pipefail
+          cd v3-spike/kit/release-lab
+          for mode in normal optimized; do
+            flags=()
+            if [[ "$mode" == optimized ]]; then flags=(-O); fi
+            /usr/bin/python3 "${flags[@]}" -m unittest -v test_product_topology_candidate test_product_topology_compose test_product_topology_reviewed_template 2>&1 | tee "$RUNNER_TEMP/v2-result/tests-$mode.log"
+            /usr/bin/python3 "${flags[@]}" product_topology_candidate.py "$V3_PRODUCER_ZIP" "$V3_SIGNED_ZIP" "$V3_COLD_ZIP" --source "$V3_EXPECTED_SOURCE" > "$RUNNER_TEMP/v2-result/crosswalk-$mode.json"
+            /usr/bin/python3 "${flags[@]}" product_topology_compose.py "$V3_PRODUCER_ZIP" "$V3_SIGNED_ZIP" "$V3_COLD_ZIP" "$V3_SUPPORT_ZIP" --source "$V3_EXPECTED_SOURCE" > "$RUNNER_TEMP/v2-result/compose-$mode.json"
+          done
+          cmp "$RUNNER_TEMP/v2-result/crosswalk-normal.json" "$RUNNER_TEMP/v2-result/crosswalk-optimized.json"
+          cmp "$RUNNER_TEMP/v2-result/compose-normal.json" "$RUNNER_TEMP/v2-result/compose-optimized.json"
+      - name: Preserve offline qualification reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-topology-v2-offline-${{ github.run_id }}
+          path: ${{ runner.temp }}/v2-result/
+          retention-days: 30
+          if-no-files-found: warn
