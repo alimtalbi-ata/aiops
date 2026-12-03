@@ -66,6 +66,14 @@ def local_relays(real_models=False):
             stack.callback(server.shutdown)
         yield
 
+def history_digest(history):
+    # Complete ordered event bytes, without exporting potentially sensitive arguments.
+    events=history.events
+    require(0<len(events)<=100,"unexpected history size")
+    encoded=[event.SerializeToString(deterministic=True).hex() for event in events]
+    require(sum(map(len,encoded))<=4_194_304,"history exceeds archive bound")
+    return digest(encoded)
+
 async def worker_action(rid,args,token):
     submitted=await asyncio.to_thread(read_json,"worker",815,"POST",
         "/api/v3/lab/dependency/autonomous-start/"+rid,token,args,5)
@@ -93,6 +101,8 @@ async def worker_action(rid,args,token):
             and ca.scheduled_event_id==scheduled.event_id and ca.started_event_id==started.event_id,
             "foreign Temporal activity")
     proof={"classification":"E32_TEMPORAL_SERVER_HISTORY","workflow_id":rid,
+           "history_event_count":len(history.events),
+           "history_sha256":history_digest(history),
            "event_ids":{k:e.event_id for k,e in events.items()},
            "activity_attempt":aa.attempt,"receipt_sha256":digest(result),
            "activity_links":{"scheduled_event_id":aa.scheduled_event_id,
