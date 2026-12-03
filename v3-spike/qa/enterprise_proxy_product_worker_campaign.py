@@ -20,6 +20,8 @@ from enterprise_proxy_preaction import EnterprisePreactionOwner
 from enterprise_proxy_guarded_publication import GuardedEnterpriseProxyPublisher
 from enterprise_proxy_admission_journal import EnterpriseProxyAdmissionJournal,EnterpriseProxyHistoryReader
 from enterprise_proxy_verify_evidence import persist_comparison,read_persisted_comparison
+from enterprise_proxy_resolution_memory import remember_enterprise_proxy,verify_existing_enterprise_proxy_reference
+from autonomous_resolution_memory import catalog_for_run
 from core_ingest import create_and_persist
 from enterprise_proxy_owner_http import enterprise_proxy_owner_server
 from enterprise_proxy_policy_preflight import prepare
@@ -123,7 +125,7 @@ def qualify(path):
             "source_sha":sha,"result":"INCOMPLETE","cases":[],"production_authorized":False,
             "learn_eligible":False,"l4_ready":False,"independent_policy_service":False,
             "independent_restore_domain_attested":False,"service_restart_qualified":False,
-            "owner_free_readback_qualified":False}
+            "owner_free_readback_qualified":False,"learn_reference_count":0,"learn_negative_reference_count":0}
     def save():
         tmp=path.with_suffix(".tmp")
         tmp.write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
@@ -225,6 +227,21 @@ def qualify(path):
             j=EnterpriseProxyHistoryReader(readonly,clock=ledger.clock,review_id=case["review_id"],
                     run_id=case["run_id"],read_context=reader(case["incident_type"]),publication_guard=guard)
             require(historical(j,case)==case["historical"],"owner-free post-teardown historical mismatch")
+            case["phase"]="LEARN";save()
+            def temporal(rid):
+                result,proof=asyncio.run(read_completed_workflow(rid))
+                require(rid==case["run_id"] and result==case["action"] and proof==case["temporal_history"],"Temporal reference changed")
+                return result,proof
+            aid=case["admission_id"]
+            if case["comparison"]["component_verdict"]=="RECOVERED":
+                learned=remember_enterprise_proxy(ledger.clock,j,aid,read_workflow=temporal)
+                require(verify_existing_enterprise_proxy_reference(j,aid,read_workflow=temporal)==learned,"Learn reference changed")
+                case["learn"]={"state":"REFERENCES_ONLY","record":learned,"case_sha256":digest(learned)}
+            else:
+                for rid in (case["run_id"],case["comparison"]["comparison_run_id"]):
+                    require(catalog_for_run(ledger.clock,rid)["cases"]==[],"negative outcome has resolution reference")
+                case["learn"]={"state":"NO_LOCAL_REFERENCE"}
+            case["phase"]="HISTORICAL";save()
         cases=report["cases"];completed=[c for c in cases if c["result"]=="PASS"]
         ids=[r["evidence_id"] for c in completed for r in c["comparison"]["original_evidence"]+c["comparison"]["comparison_evidence"]]
         runs={rid for c in completed for rid in (c["run_id"],c["comparison"]["comparison_run_id"])}
@@ -233,6 +250,8 @@ def qualify(path):
         require(runs<={i["run_id"] for i in catalog["items"]},"catalogue scope")
         report.update(completed=len(completed),runs=len(runs),evidence=len(ids),
                       owner_free_readback_qualified=len(pending)==6,
+                      learn_reference_count=sum(c.get("learn",{}).get("state")=="REFERENCES_ONLY" for c in completed),
+                      learn_negative_reference_count=sum(c.get("learn",{}).get("state")=="NO_LOCAL_REFERENCE" for c in completed),
                       recovered=sum(c["expected"]=="RECOVERED" for c in completed),
                       not_recovered=sum(c["expected"]=="NOT_RECOVERED" for c in completed),
                       worker_receipts=sum("action" in c for c in cases),temporal_histories=sum("temporal_history" in c for c in cases),
@@ -241,7 +260,8 @@ def qualify(path):
                       result="PASS_SOURCE_ENTERPRISE_PROXY_WORKER_COMPARISON" if len(completed)==6 else "INCOMPLETE_SOURCE_ENTERPRISE_PROXY_WORKER_VERIFY")
         save()
     print(json.dumps({k:v for k,v in report.items() if k!="cases"},sort_keys=True))
-    require(report["result"]=="PASS_SOURCE_ENTERPRISE_PROXY_WORKER_COMPARISON","incomplete real integrated campaign")
+    require(report["result"]=="PASS_SOURCE_ENTERPRISE_PROXY_WORKER_COMPARISON"
+            and report["learn_reference_count"]==3 and report["learn_negative_reference_count"]==3,"incomplete real integrated campaign")
 
 if __name__=="__main__":
     require(len(sys.argv)==2,"report path required")
