@@ -4,7 +4,7 @@ from copy import deepcopy
 from unittest.mock import patch
 from ai_invocation_ledger import InvocationLedger
 from dependency_preaction import PreactionOwner,MAX_AGE_NS
-from dependency_policy_preflight import preflight
+from dependency_policy_preflight import preflight,prepare_admission_input
 from policy.lab_autonomy import evaluate_dependency_preflight
 from lab_service_dependency_fixtures import DependencyFixture,KINDS
 from test_dependency_preaction_review import A,C,fake
@@ -116,12 +116,34 @@ class PolicyPreflightTests(unittest.TestCase):
                         self.assertEqual(result["max_attempts"],0)
                         return result["decision"]
                     self.assertEqual(check(guard),"PREFLIGHT_PASSED")
+                    def prepare(g,enabled=True,run=RID):
+                        return prepare_admission_input(ledger,owner,receipt,rid,run,read,
+                                                       publication_guard=g,enabled=enabled)
+                    candidate=prepare(guard)
+                    self.assertEqual(candidate["classification"],"E32_PRIVATE_ADMISSION_INPUT_ONLY")
+                    self.assertEqual(candidate["deadline_monotonic_ns"],owner._fault_ns+MAX_AGE_NS)
+                    self.assertEqual(candidate["binding_sha256"],record["binding"]["binding_sha256"])
+                    self.assertEqual(candidate["receipt_sha256"],record["receipt_sha256"])
+                    self.assertEqual(candidate["observation_sha256"],receipt["observation_sha256"])
+                    self.assertEqual(candidate["max_attempts"],0)
+                    self.assertIs(candidate["action_authorized"],False)
+                    self.assertEqual(prepare(guard),candidate)
+                    for bad in (None,object()):
+                        with self.assertRaises(ValueError):prepare(bad)
+                    for disabled in (False,1,"true"):
+                        with self.assertRaises(ValueError):prepare(guard,disabled)
+                    with self.assertRaises(ValueError):prepare(guard,run="RUN-0000000000000002")
+                    with patch("dependency_preaction.time.monotonic_ns",return_value=owner._fault_ns+MAX_AGE_NS+1):
+                        with self.assertRaises(ValueError):prepare(guard)
+
                     wrong=GuardedReviewPublisher(authority,witness,scope,"b"*64,0,expanded_graph())
                     self.assertEqual(check(wrong),"ESCALATE")
+                    with self.assertRaises(ValueError):prepare(wrong)
                     self.assertEqual(check(object()),"ESCALATE")
                     with witness:
                         witness.execute("UPDATE guard SET state='BUSY',lease=?",("b"*64,))
                     self.assertEqual(check(guard),"ESCALATE")
+                    with self.assertRaises(ValueError):prepare(guard)
                     self.assertEqual(witness.execute("SELECT state FROM guard").fetchone()[0],"BUSY")
                     self.assertEqual(authority.execute("SELECT state FROM collector_fence").fetchone()[0],"COMMITTED")
                     self.assertEqual(target.attempts,0)
