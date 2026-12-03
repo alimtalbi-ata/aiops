@@ -1,0 +1,9 @@
+# Enterprise autonomous LAB — read-only host preflight
+
+Candidate reference da6a2f48d9cfa4e5a9eb9a8b220f04cf1b1c4d0b; this is a separate support prototype, not a change to that candidate.
+
+Requires a separately provisioned, disposable Linux amd64 rootless daemon with a private canonical directory named aiops-v3-enterprise-lab, owned by the non-root operator. The directory must contain private docker-data, a private Unix socket docker.sock and an empty private docker-client directory. The daemon must have no containers, images, volumes or extra networks. Docker and Compose must already be installed. No provisioning instructions are implied by this gate. Do not chmod, delete or reconfigure an existing daemon merely to pass this check.
+
+Run python3 -B enterprise_host_preflight.py /absolute/path/aiops-v3-enterprise-lab as its non-root owner. This gate performs read-only commands through the explicitly selected socket, with a restricted environment. PASS_READ_ONLY is not installation permission or runtime qualification. Inventory is a snapshot, not an exclusive lock; all isolation and identity checks must be repeated at the mutation boundary in a future installer.
+
+Local tests: python3 -B test_enterprise_host_preflight.py and python3 -B -O test_enterprise_host_preflight.py: 13/13 each. Fixture and mock tests, not a real Docker daemon test. Actual local process (UID 0, Docker CLI absent) exited 1 with ROOT_USER_REFUSED before filesystem or daemon checks. No positive host preflight, container startup or customer installation has been performed. Next: independent non-root host recipe, exclusive ownership, verification of signed OCI payload and fresh registry, exact local image identity before startup, safe rollback limited to owned disposable resources. Keep existing CI guards unchanged. L4 HOLD / production DENY.
