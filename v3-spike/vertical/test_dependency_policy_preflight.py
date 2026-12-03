@@ -184,6 +184,34 @@ class PolicyPreflightTests(unittest.TestCase):
                     self.assertEqual(used["binding"]["deadline_monotonic_ns"],candidate["deadline_monotonic_ns"])
                     self.assertEqual(used["execution_status"],"NOT_EXECUTED")
                     self.assertIs(used["production_authorized"],False)
+                    # Worker contract only; real journal receipt plus independent
+                    # owner preparation and explicit synthetic Core run state.
+                    from worker.v3_autonomous_contract import validate_dependency_consumption
+                    run=dict(read(RID)[0]["run"],scenario_id="CI-INGEST",status="CREATED")
+                    args={**grant,"review_id":rid,"plan_sha256":digest(candidate)}
+                    self.assertIsNone(validate_dependency_consumption(run,args,used,candidate,kind))
+                    for mutate in (
+                        lambda x:x.update(execution_status="EXECUTED"),
+                        lambda x:x.update(production_authorized=True),
+                        lambda x:x.update(admission_sha256="0"*64),
+                        lambda x:x["binding"].update(workflow_id="RUN-0000000000000002"),
+                        lambda x:x["binding"].update(review_receipt_sha256="0"*64),
+                        lambda x:x["binding"].update(observation_sha256="0"*64),
+                        lambda x:x["binding"].update(deadline_monotonic_ns=candidate["deadline_monotonic_ns"]+1),
+                        lambda x:x["binding"].update(max_attempts=True),
+                        lambda x:x["binding"]["lab_action"].update(action="FOREIGN"),
+                        lambda x:x["binding"]["lab_action"].update(target_id="0"*32),
+                        lambda x:x["binding"].update(profile="CAPACITY_DISPOSABLE_LAB_V1"),
+                    ):
+                        changed=deepcopy(used);mutate(changed)
+                        with self.assertRaises(ValueError):
+                            validate_dependency_consumption(run,args,changed,candidate,kind)
+                    with self.assertRaises(ValueError):
+                        validate_dependency_consumption(dict(run,mode="LIVE"),args,used,candidate,kind)
+                    with self.assertRaises(ValueError):
+                        validate_dependency_consumption(run,args,used,dict(candidate,action_authorized=True),kind)
+                    with self.assertRaises(ValueError):
+                        validate_dependency_consumption(run,args,used,candidate,"CPU_SATURATION")
                     self.assertEqual(target.attempts,0)
                     with self.assertRaises(ValueError):journal().consume(grant["admission_id"],grant["admission_sha256"],RID)
 
