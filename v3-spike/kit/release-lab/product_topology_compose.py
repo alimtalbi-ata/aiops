@@ -64,9 +64,16 @@ def validate(text, images):
     return {'runtime_services': sorted(services), 'loopback_ports': gamma['ports'], 'state_volumes': sorted(doc['volumes']), 'hitl_host': 'gamma'}
 
 
+def verify_reviewed_template(template):
+    # The reviewed checkout is the trust anchor, not the evidence archive.
+    reviewed = Path(__file__).with_name('compose.template.yml').read_bytes()
+    require(template == reviewed, 'support template differs from reviewed checkout')
+
+
 def qualify(producer, signed, cold, support, source):
     crosswalk = audit(producer, signed, cold, source)
     template = read(support,'v3-spike/kit/release-lab/compose.template.yml')
+    verify_reviewed_template(template)
     pinned = document(read(producer,'e17-bom/compose.pinned.json'))
     expected = {name:{'image': crosswalk['images'][name]['reference']} for name in RUNTIME | {'e17-target'}}
     require(pinned == {'services':expected}, 'qualification pin overlay differs from verified BOM')
