@@ -6,6 +6,9 @@ on:
       - 'v3-spike/kit/poc-image-bom.py'
       - 'v3-spike/kit/release-lab/oci_transport.py'
       - 'v3-spike/kit/release-lab/test_oci_transport.py'
+      - 'v3-spike/kit/release-lab/oci_envelope.py'
+      - 'v3-spike/kit/release-lab/test_oci_envelope.py'
+      - '.github/scripts/test_enterprise_cold_contract.py'
       - '.github/workflows/v3-oci-envelope-contract.yml'
   pull_request:
     branches: [v3-spike/central-integration]
@@ -35,5 +38,6 @@ jobs:
           python3 --version
           python3 -m py_compile ../poc-image-bom.py
           python3 -m unittest -v test_oci_envelope test_oci_transport test_oci_import test_sbom_contract test_distribution_manifest
-          python3 -O -m unittest -v test_oci_transport
+          python3 -O -m unittest -v test_oci_transport test_oci_envelope
+          python3 ../../../.github/scripts/test_enterprise_cold_contract.py -v
           echo "qualification=synthetic_disk_archive real_oci_payload=NOT_RUN production_authorized=false"

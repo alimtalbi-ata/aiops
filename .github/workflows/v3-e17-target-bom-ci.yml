@@ -101,6 +101,9 @@ jobs:
       - name: Qualify transport against isolated HTTP registry fixture
         working-directory: v3-spike/kit/release-lab
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_oci_transport.TransportTests test_oci_import.RestoreTests test_oci_envelope.EnvelopeTests test_runtime_payload.RuntimePayloadTests test_distribution_manifest.DistributionTests test_sbom_contract.SBOMTests test_e17_temporal_restore.TemporalRestoreSchemaTests test_e17_history_reader.HistoryReaderTests test_e17_datacenter_order.DatacenterOrderTests
+      - name: Preflight Enterprise cold campaign without Docker
+        if: github.ref == 'refs/heads/v3-spike/po-enterprise-worker-diagnostics-20261203'
+        run: PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test_enterprise_cold_contract.py -v
       - name: Verify source and OCI capacity role contract
         working-directory: v3-spike/kit
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_capacity_profile_contract
@@ -1299,7 +1302,15 @@ jobs:
             /tmp/aiops-v3-rootless-ci/enterprise-browser-cold-probe.json
             /tmp/aiops-v3-rootless-ci/enterprise-cold-distribution-status.json
             /tmp/aiops-v3-rootless-ci/cold-support-after-runtime.json
-            /tmp/aiops-v3-rootless-ci/enterprise-runtime/
+            /tmp/aiops-v3-rootless-ci/enterprise-runtime/enterprise-worker-report.json
+            /tmp/aiops-v3-rootless-ci/enterprise-runtime/enterprise-restart-report.json
+            /tmp/aiops-v3-rootless-ci/enterprise-runtime/enterprise-replay-*.json
+            /tmp/aiops-v3-rootless-ci/enterprise-runtime/enterprise-services-*.txt
+            /tmp/aiops-v3-rootless-ci/enterprise-runtime/enterprise-owner-mounts.json
+            /tmp/aiops-v3-rootless-ci/enterprise-runtime/enterprise-browser-mounts.json
+            /tmp/aiops-v3-rootless-ci/enterprise-runtime/enterprise-browser-image.json
+            /tmp/aiops-v3-rootless-ci/enterprise-runtime/enterprise-cold-runtime-status.json
+            /tmp/aiops-v3-rootless-ci/enterprise-runtime/enterprise-gamma-captures/
           if-no-files-found: warn
           retention-days: 14
       - name: Remove cold disposable registry only
