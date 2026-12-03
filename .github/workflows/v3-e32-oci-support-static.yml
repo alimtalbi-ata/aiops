@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - v3-spike/po-e32-oci-transitive-context-20261203
+      - v3-spike/po-e32-gamma-consolidated-20261203
     paths:
       - 'app/policy/**'
       - 'v3-spike/vertical/**'

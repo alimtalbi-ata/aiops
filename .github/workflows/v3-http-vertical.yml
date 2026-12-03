@@ -6,6 +6,8 @@ on:
       - 'v3-spike/vertical/**'
       - '.github/workflows/v3-http-vertical.yml'
       - '.github/workflows/v3-e32-product-worker.yml'
+      - '.github/workflows/v3-e32-verify-service.yml'
+      - 'v3-spike/kit/release-lab/stage-e17-target.py'
   pull_request:
     branches: [v3-spike/central-integration]
 concurrency:
