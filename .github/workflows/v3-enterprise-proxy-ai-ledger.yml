@@ -13,6 +13,7 @@ on:
       - 'v3-spike/qa/test_enterprise_proxy_guarded_publication.py'
       - 'v3-spike/vertical/enterprise_proxy_policy_preflight.py'
       - 'v3-spike/vertical/enterprise_proxy_admission_journal.py'
+      - 'app/worker/v3_autonomous_contract.py'
       - 'v3-spike/qa/test_enterprise_proxy_admission.py'
       - '.github/workflows/v3-enterprise-proxy-ai-ledger.yml'
 permissions:
