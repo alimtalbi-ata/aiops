@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/v3-enterprise-proxy-product-worker.yml'
       - 'v3-spike/qa/enterprise_proxy_product_worker_campaign.py'
+      - 'v3-spike/qa/enterprise_proxy_campaign_diagnostics.py'
+      - 'v3-spike/qa/test_enterprise_proxy_campaign_diagnostics.py'
       - 'v3-spike/qa/enterprise_proxy_restart_replay.py'
       - 'v3-spike/vertical/enterprise_proxy_resolution_memory.py'
       - 'v3-spike/qa/enterprise_proxy_gamma_product_browser.py'
@@ -37,6 +39,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m py_compile v3-spike/vertical/enterprise_proxy_resolution_memory.py v3-spike/qa/enterprise_proxy_gamma_product_browser.py v3-spike/qa/enterprise_proxy_product_worker_campaign.py v3-spike/qa/enterprise_proxy_restart_replay.py v3-spike/vertical/enterprise_proxy_gamma_history.py v3-spike/vertical/enterprise_proxy_admission_journal.py v3-spike/vertical/enterprise_proxy_verify_evidence.py
+          python3 -B -m unittest discover -s v3-spike/qa -p test_enterprise_proxy_campaign_diagnostics.py -v
+          python3 -O -B -m unittest discover -s v3-spike/qa -p test_enterprise_proxy_campaign_diagnostics.py -v
       - name: Generate isolated campaign internal identity
         run: |
           set -euo pipefail
@@ -156,7 +160,7 @@ jobs:
           r=json.load(open(sys.argv[1]))
           assert r["source_sha"]==sys.argv[2] and r["production_authorized"] is False
           print(json.dumps({k:v for k,v in r.items() if k!="cases"},sort_keys=True))
-          print(json.dumps([{"incident_type":c["incident_type"],"phase":c["phase"],"result":c["result"],"error_type":c.get("error_type")} for c in r["cases"]]))
+          print(json.dumps([{"incident_type":c["incident_type"],"phase":c["phase"],"result":c["result"],"error_type":c.get("error_type"),"http_status":c.get("http_status")} for c in r["cases"]]))
           PY
           test "$status" = 0
           python - "$RUNNER_TEMP/enterprise-worker-report.json" <<'PY'

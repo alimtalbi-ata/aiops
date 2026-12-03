@@ -10,7 +10,8 @@ import hashlib,hmac,json,os,select,socket,socketserver,sqlite3,sys,threading
 from pathlib import Path
 from time import monotonic_ns
 from temporalio.client import Client
-from worker.v3_e17_activity import read_json
+from worker.v3_e17_activity import read_json,LabHTTPResponseError
+from enterprise_proxy_campaign_diagnostics import failure_details
 from ai_invocation_ledger import InvocationLedger
 from collector_admission_fence import initialize,provision
 from authority_restore_guard_candidate import provision_witness
@@ -67,11 +68,12 @@ def history_digest(history):
     require(sum(map(len,encoded))<=4_194_304,"history exceeds archive bound")
     return digest(encoded)
 
-async def worker_action(rid,args,token):
+async def worker_action(rid,args,token,on_submitted):
     submitted=await asyncio.to_thread(read_json,"worker",815,"POST",
         "/api/v3/lab/enterprise-proxy/autonomous-start/"+rid,token,args,5)
     require(submitted=={"workflow_id":rid,"run_id":rid,"executor":"temporal",
         "classification":"V3_ENTERPRISE_PROXY_WORKER_SUBMITTED","production_authorized":False},"unverified submission")
+    on_submitted()
     return await read_completed_workflow(rid)
 
 
@@ -191,10 +193,12 @@ def qualify(path):
                             review_id=review_id,run_id=rid,read_context=read,publication_guard=guard,enabled=lambda:True)
                         grant=j.issue(review_id);args={**grant,"review_id":review_id,"plan_sha256":digest(prepared)}
                         case.update(admission_id=grant["admission_id"],remaining_after_admission_ns=max(0,deadline-monotonic_ns()),
-                                    phase="TEMPORAL");save()
+                                    phase="WORKER_SUBMISSION");save()
+                        def mark_submitted():
+                            case["phase"]="TEMPORAL_READBACK";save()
                         with enterprise_proxy_owner_server(j,action_token=os.environ["V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN"],
                                 read_token=os.environ["V3_ENTERPRISE_PROXY_READBACK_TOKEN"],enabled=lambda:True,internal_lab=True):
-                            action,proof=asyncio.run(worker_action(rid,args,token))
+                            action,proof=asyncio.run(worker_action(rid,args,token,mark_submitted))
                         require(j.read_fixture_action(grant["admission_id"])==action,"Worker receipt mismatch")
                         case.update(action=action,temporal_history=proof,phase="VERIFY");save()
                         if not recover:
@@ -220,7 +224,7 @@ def qualify(path):
                         pending.append((directory,guard,case))
                 except Exception as exc:
                     # Do not retry any episode. Preserve phase and sanitized class.
-                    case.update(result="REFUSED_OR_FAILED",error_type=type(exc).__name__)
+                    case.update(failure_details(exc,LabHTTPResponseError))
                 save()
         for directory,guard,case in pending:
             def readonly(p=directory/"admission.db"):return sqlite3.connect(p.as_uri()+"?mode=ro",uri=True)
