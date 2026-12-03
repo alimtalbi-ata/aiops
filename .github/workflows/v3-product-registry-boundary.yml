@@ -1,0 +1,26 @@
+name: V3 product provenance boundary
+on:
+  push:
+    branches:
+      - v3-spike/po-product-provenance-boundary-20261203
+    paths:
+      - 'v3-spike/kit/**'
+      - '.github/workflows/v3-product-registry-boundary.yml'
+permissions:
+  contents: read
+jobs:
+  structural:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - run: python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
+      - name: Existing product contracts and new registry boundary tests
+        working-directory: v3-spike/kit
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest -v test_product_preflight test_product_alignment test_product_registry_boundary
+          python3 -O -B -m unittest -v test_product_preflight test_product_alignment test_product_registry_boundary
