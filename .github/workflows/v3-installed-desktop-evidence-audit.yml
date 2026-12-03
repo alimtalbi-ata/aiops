@@ -1,0 +1,27 @@
+name: V3 installed desktop evidence audit (synthetic mutations)
+on:
+  push:
+    branches:
+      - v3-spike/po-multidomain-demo-receipt-20261203
+    paths:
+      - 'v3-spike/qa/audit_installed_desktop.py'
+      - 'v3-spike/qa/test_audit_installed_desktop.py'
+      - '.github/workflows/v3-installed-desktop-evidence-audit.yml'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - run: python3 -m pip install --disable-pip-version-check Pillow==12.3.0
+      - name: Synthetic evidence mutations (not runtime qualification)
+        working-directory: v3-spike/qa
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest -v test_audit_installed_desktop
+          python3 -O -B -m unittest -v test_audit_installed_desktop
