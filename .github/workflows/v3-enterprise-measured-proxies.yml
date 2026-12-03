@@ -6,6 +6,8 @@ on:
     paths:
       - 'v3-spike/vertical/lab_enterprise_component_proxies.py'
       - 'v3-spike/qa/test_lab_enterprise_component_proxies.py'
+      - 'v3-spike/vertical/enterprise_proxy_archive.py'
+      - 'v3-spike/qa/test_enterprise_proxy_archive.py'
       - '.github/workflows/v3-enterprise-measured-proxies.yml'
 permissions:
   contents: read
@@ -24,6 +26,8 @@ jobs:
           git rev-parse HEAD
           python3 -B -m unittest discover -s v3-spike/qa -p test_lab_enterprise_component_proxies.py -v
           python3 -O -B -m unittest discover -s v3-spike/qa -p test_lab_enterprise_component_proxies.py -v
+          python3 -B -m unittest discover -s v3-spike/qa -p test_enterprise_proxy_archive.py -v
+          python3 -O -B -m unittest discover -s v3-spike/qa -p test_enterprise_proxy_archive.py -v
           python3 -B v3-spike/vertical/lab_enterprise_component_proxies.py > "$RUNNER_TEMP/enterprise-proxy-campaign.json"
       - name: Bind campaign to source identity
         env:
