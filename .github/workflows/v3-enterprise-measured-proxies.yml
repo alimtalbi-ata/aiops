@@ -1,0 +1,52 @@
+name: V3 enterprise measured component proxies
+on:
+  push:
+    branches:
+      - v3-spike/po-enterprise-measured-proxies-20261203
+    paths:
+      - 'v3-spike/vertical/lab_enterprise_component_proxies.py'
+      - 'v3-spike/qa/test_lab_enterprise_component_proxies.py'
+      - '.github/workflows/v3-enterprise-measured-proxies.yml'
+permissions:
+  contents: read
+jobs:
+  measured:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Exact source and measured proxy positive and negative tests
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git rev-parse HEAD
+          python3 -B -m unittest discover -s v3-spike/qa -p test_lab_enterprise_component_proxies.py -v
+          python3 -O -B -m unittest discover -s v3-spike/qa -p test_lab_enterprise_component_proxies.py -v
+          python3 -B v3-spike/vertical/lab_enterprise_component_proxies.py > "$RUNNER_TEMP/enterprise-proxy-campaign.json"
+      - name: Bind campaign to source identity
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import json,os,pathlib,hashlib
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])/"enterprise-proxy-campaign.json"
+          raw=p.read_bytes()
+          d=json.loads(raw)
+          cases=d["cases"]
+          if len(cases)!=6 or len({c["observation"]["run_id"] for c in cases})!=6:
+              raise ValueError("case inventory")
+          if sum(c["component_verdict"]=="RECOVERED" for c in cases)!=3 or sum(c["component_verdict"]=="NOT_RECOVERED" for c in cases)!=3:
+              raise ValueError("case outcomes")
+          if any(c["worker_executions"]!=0 or c["policy_admissions"]!=0 or c["ai_inference"] is not False or c["production_authorized"] is not False for c in cases):
+              raise ValueError("unexpected execution authority")
+          (p.parent/"enterprise-proxy-manifest.json").write_text(json.dumps({"source_sha":os.environ["SHA"],"campaign_sha256":hashlib.sha256(raw).hexdigest(),"cases":6,"classification":"MEASURED_PROXY_ONLY","production_authorized":False},sort_keys=True)+"\n")
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: enterprise-measured-proxies-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/enterprise-proxy-campaign.json
+            ${{ runner.temp }}/enterprise-proxy-manifest.json
+          if-no-files-found: error
