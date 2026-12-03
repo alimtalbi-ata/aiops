@@ -125,6 +125,11 @@ jobs:
           done
           cmp "$RUNNER_TEMP/v2-result/crosswalk-normal.json" "$RUNNER_TEMP/v2-result/crosswalk-optimized.json"
           cmp "$RUNNER_TEMP/v2-result/compose-normal.json" "$RUNNER_TEMP/v2-result/compose-optimized.json"
+      - name: Verify actual Docker Compose normalization without starting services
+        run: |
+          set -euo pipefail
+          cd v3-spike/kit/release-lab
+          /usr/bin/python3 product_topology_effective.py "$V3_PRODUCER_ZIP" "$V3_SIGNED_ZIP" "$V3_COLD_ZIP" "$V3_SUPPORT_ZIP" --source "$V3_EXPECTED_SOURCE" > "$RUNNER_TEMP/v2-result/effective-compose.json"
       - name: Preserve offline qualification reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
