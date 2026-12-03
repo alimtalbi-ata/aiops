@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - v3-spike/po-e32-oci-transitive-context-20261203
+      - v3-spike/po-e32-oci-image-import-fix-20261203
       - v3-spike/po-e32-gamma-consolidated-20261203
     paths:
       - 'app/policy/**'
@@ -24,5 +25,5 @@ jobs:
         working-directory: v3-spike/kit/release-lab
         run: |
           set -euo pipefail
-          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_stage_e17_support_isolation
-          PYTHONDONTWRITEBYTECODE=1 python3 -O -m unittest -v test_stage_e17_support_isolation
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_stage_e17_support_isolation test_e17_image_imports
+          PYTHONDONTWRITEBYTECODE=1 python3 -O -m unittest -v test_stage_e17_support_isolation test_e17_image_imports

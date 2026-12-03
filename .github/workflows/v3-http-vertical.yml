@@ -8,6 +8,7 @@ on:
       - '.github/workflows/v3-e32-product-worker.yml'
       - '.github/workflows/v3-e32-verify-service.yml'
       - 'v3-spike/kit/release-lab/stage-e17-target.py'
+      - 'v3-spike/kit/release-lab/verify-e17-image-imports.py'
   pull_request:
     branches: [v3-spike/central-integration]
 concurrency:

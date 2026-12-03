@@ -8,6 +8,7 @@ on:
       - 'v3-spike/vertical/**'
       - 'app/**'
       - 'v3-spike/kit/release-lab/stage-e17-target.py'
+      - 'v3-spike/kit/release-lab/verify-e17-image-imports.py'
       - 'v3-spike/kit/release-lab/test_stage_e17_support_isolation.py'
 permissions:
   contents: read
