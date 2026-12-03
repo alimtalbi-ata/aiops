@@ -21,7 +21,7 @@ root = Path(sys.argv[1]).resolve(strict=True)
 sys.path.insert(0, str(root))
 for name in sys.argv[2:]:
     module = importlib.import_module(name)
-    if Path(module.__file__).resolve(strict=True) != root / (name + '.py'):
+    if Path(module.__file__).resolve(strict=True) != root / (name.replace('.', '/') + '.py'):
         raise SystemExit('unexpected module origin: ' + name)
 """
 
@@ -37,6 +37,10 @@ class SupportIsolation(unittest.TestCase):
             (self.src / 'kit' / name).write_text('# fixture\n')
         for name in stage.VERTICAL:
             (self.src / 'vertical' / (name + '.py')).write_text('# fixture\n')
+        policy = self.src.parent / 'app' / 'policy'
+        policy.mkdir(parents=True)
+        for name in stage.POLICY:
+            (policy / (name + '.py')).write_text('# fixture\n')
         self.entry = self.src / 'vertical' / 'collector_archived_rearm.py'
         self.entry.write_text('from e17_readback import marker\n')
         (self.src / 'vertical' / 'e17_readback.py').write_text('marker = 1\n')
@@ -155,6 +159,36 @@ class SupportIsolation(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('dependency_guarded_publication', result.stderr)
 
+    def test_e32_verify_admission_policy_import_closure(self):
+        vertical = self.src / 'vertical'
+        policy = self.src.parent / 'app' / 'policy'
+        (vertical / 'recovery_verify.py').write_text('from dependency_admission_journal import marker\n')
+        (vertical / 'dependency_admission_journal.py').write_text(
+            'from dependency_policy_preflight import marker\nfrom policy.lab_admission_journal import marker\n')
+        (vertical / 'dependency_policy_preflight.py').write_text('from policy.lab_autonomy import marker\n')
+        (policy / 'lab_admission_journal.py').write_text('from .lab_autonomy import marker\n')
+        (policy / 'lab_autonomy.py').write_text('marker = 1\n')
+        self.build()
+        result = self.probe('recovery_verify', 'dependency_admission_journal', 'policy.lab_admission_journal', 'policy.lab_autonomy')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (self.out / 'vertical' / 'policy' / 'lab_autonomy.py').unlink()
+        result = self.probe('recovery_verify')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('policy.lab_autonomy', result.stderr)
+
+    def test_unreviewed_policy_module_refused(self):
+        self.entry.write_text('from policy.unreviewed import marker\n')
+        with self.assertRaisesRegex(ValueError, 'unreviewed local dependencies'):
+            self.build()
+        self.assertFalse(self.out.exists())
+
+    def test_unreviewed_relative_policy_module_refused(self):
+        (self.src.parent / 'app' / 'policy' / 'lab_admission_journal.py').write_text(
+            'from .unreviewed import marker\n')
+        with self.assertRaisesRegex(ValueError, 'unreviewed local dependencies'):
+            self.build()
+        self.assertFalse(self.out.exists())
+
     def test_missing_staged_dependency_cannot_use_source_checkout(self):
         self.build()
         (self.out / 'vertical' / 'e17_readback.py').unlink()
@@ -177,12 +211,13 @@ class RealSupportIsolation(unittest.TestCase):
             out = root / 'support'
             with contextlib.redirect_stdout(io.StringIO()):
                 report = stage.stage(source, out, REF)
-            self.assertEqual(len(report['files']), len(stage.KIT) + len(stage.VERTICAL) + 1)
+            self.assertEqual(len(report['files']), len(stage.KIT) + len(stage.VERTICAL) + len(stage.POLICY) + 1)
             self.assertEqual(set(p.stem for p in (out / 'vertical').glob('*.py')),
                              set(stage.VERTICAL))
             result = subprocess.run(
                 [sys.executable, '-I', '-S', '-B', '-c', PROBE,
-                 str(out / 'vertical'), *stage.VERTICAL],
+                 str(out / 'vertical'), *stage.VERTICAL,
+                 *('policy.' + name for name in stage.POLICY)],
                 cwd=root, capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stderr)
 

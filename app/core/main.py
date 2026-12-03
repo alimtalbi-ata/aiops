@@ -386,7 +386,7 @@ def noc_read_incident_catalog(authorization: str | None = Header(default=None)):
 
 
 @app.get("/api/noc/runs/{rid}")
-def noc_read_synthetic_run(rid: str, authorization: str | None = Header(default=None)):
+def noc_read_synthetic_run(rid: str, authorization: str | None = Header(default=None), include_ingestion_scenario: bool = False):
     """Bounded synthetic-only Run identity for portal NOC correlation."""
     denial = _noc_core_auth_failure(authorization)
     if denial is not None:
@@ -396,13 +396,13 @@ def noc_read_synthetic_run(rid: str, authorization: str | None = Header(default=
     try:
         with db() as c:
             row = c.execute(
-                "select r.run_id,r.incident_id,r.mode,r.status,i.synthetic,i.payload "
+                "select r.run_id,r.incident_id,r.mode,r.status,i.synthetic,i.payload,r.scenario_id "
                 "from aiops.runs r join aiops.incidents i "
                 "on i.incident_id=r.incident_id where r.run_id=%s", (rid,)
             ).fetchone()
         if not row:
             raise ValueError("missing canonical Run or incident")
-        run_id, incident_id, mode, status, synthetic, incident_payload = row
+        run_id, incident_id, mode, status, synthetic, incident_payload, scenario_id = row
         if (not isinstance(run_id, str) or _NOC_CORE_ID.fullmatch(run_id) is None
                 or not isinstance(incident_id, str)
                 or _NOC_CORE_ID.fullmatch(incident_id) is None
@@ -411,11 +411,15 @@ def noc_read_synthetic_run(rid: str, authorization: str | None = Header(default=
                 or synthetic is not True or not isinstance(incident_payload, dict)):
             raise ValueError("not a qualified synthetic Run")
         reject_unqualified_tenant_scope(incident_payload)
+        if include_ingestion_scenario is True and (mode != "DEMO" or scenario_id != "CI-INGEST"
+                or not re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}", incident_id)):
+            raise ValueError("not a canonical ingestion scenario")
     except Exception:
         return _noc_core_response({"detail": "noc_core_run_unavailable_or_unverified"}, 503)
     return _noc_core_response({
         "run": {"run_id": run_id, "incident_id": incident_id,
-                "mode": mode, "status": status},
+                "mode": mode, "status": status,
+                **({"scenario_id": scenario_id} if include_ingestion_scenario is True else {})},
         "data_classification": "SYNTHETIC_CANONICAL_RUN",
         "runtime_authenticated": False,
         "tenant_acl_qualified": False,

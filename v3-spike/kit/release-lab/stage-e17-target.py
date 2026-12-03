@@ -34,7 +34,8 @@ VERTICAL = ("core_ingest", "enterprise_clock", "hitl_demo", "lab_context",
             "incident_admission",
             "e17_readback", "continuous_collector",
             "ai_invocation_ledger", "dependency_preaction", "dependency_preaction_review",
-            "dependency_preaction_review_binding", "dependency_preaction_evidence", "dependency_guarded_publication", "learned_decision_projection", "historical_analyst_critic",
+            "dependency_preaction_review_binding", "dependency_preaction_evidence", "dependency_guarded_publication",
+            "dependency_admission_journal", "dependency_policy_preflight", "learned_decision_projection", "historical_analyst_critic",
             "dual_model_advisory", "rag_model_advisory", "learned_rag_references",
             "enterprise_correlation", "enterprise_observation_correlation", "enterprise_legacy_observation_review", "historical_rag_context",
             "autonomous_dispatch",
@@ -71,12 +72,17 @@ VERTICAL = ("core_ingest", "enterprise_clock", "hitl_demo", "lab_context",
             "storage_vendor_catalog",
             "incident_portfolio",
             "datacenter_incident_catalog")
+# Explicit source-owned Policy helpers only; no server or endpoint code.
+# Worker contracts remain supplied by the digest-pinned Worker base image.
+POLICY = ("lab_admission_journal", "lab_autonomy")
+
+
 def validate_report(report):
     """Check the build report against the reviewed source allowlist, not a stale count."""
     expected = {"kit/" + name for name in KIT} | {
         "vertical/" + name + ".py" for name in VERTICAL
-    } | {"Dockerfile"}
-    if (len(expected) != len(KIT) + len(VERTICAL) + 1
+    } | {"vertical/policy/" + name + ".py" for name in POLICY} | {"Dockerfile"}
+    if (len(expected) != len(KIT) + len(VERTICAL) + len(POLICY) + 1
             or type(report) is not dict
             or report.get("classification") != "V3_E17_TARGET_BUILD_CONTEXT"
             or report.get("production_authorized") is not False
@@ -95,12 +101,14 @@ def stage(source, out, worker):
     if out.exists() or out.is_symlink() or not out.parent.is_dir():
         raise ValueError("fresh build context required")
     paths = [Path("kit") / n for n in KIT] + [Path("vertical") / (n+".py") for n in VERTICAL]
+    policy_paths = {Path("vertical/policy") / (name + ".py"): source.parent / "app" / "policy" / (name + ".py") for name in POLICY}
+    paths += list(policy_paths)
     available = {p.stem for p in (source/"vertical").glob("*.py")}
     included = {p.stem for p in paths}
     files = {}
     unreviewed = set()
     for rel in paths:
-        p = source/rel
+        p = policy_paths.get(rel, source/rel)
         if not p.is_file() or p.resolve() != p.absolute():
             raise ValueError("missing or linked source: "+str(rel))
         raw = p.read_bytes()
@@ -110,6 +118,15 @@ def stage(source, out, worker):
             for name in names:
                 if name and name.split(".")[0] in available - included:
                     unreviewed.add((rel.as_posix(), name))
+                if name and name.startswith("policy.") and name.split(".")[1] not in POLICY:
+                    unreviewed.add((rel.as_posix(), name))
+                if name == "policy":
+                    for alias in node.names:
+                        if alias.name not in POLICY:
+                            unreviewed.add((rel.as_posix(), "policy." + alias.name))
+                if rel in policy_paths and isinstance(node, ast.ImportFrom) and node.level:
+                    if node.level != 1 or node.module not in POLICY:
+                        unreviewed.add((rel.as_posix(), "." * node.level + (node.module or "")))
         files[rel.as_posix()] = raw
     if unreviewed:
         raise ValueError("unreviewed local dependencies: " + "; ".join(
@@ -117,7 +134,7 @@ def stage(source, out, worker):
     out.mkdir(mode=0o700)
     for name, raw in files.items():
         dest = out/name
-        dest.parent.mkdir(exist_ok=True)
+        dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(raw)
     dockerfile = ("FROM "+worker+"\n"
                   "COPY --chown=1000:1000 kit/ /lab/kit/\n"

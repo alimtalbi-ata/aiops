@@ -1,0 +1,264 @@
+name: V3 E32 source product Worker campaign
+on:
+  push:
+    branches: [v3-spike/po-e32-product-worker-lab-20261203, v3-spike/po-e32-product-worker-real-ai-20261203, v3-spike/po-e32-gamma-consolidated-20261203]
+  pull_request:
+    branches: [v3-spike/central-integration]
+permissions:
+  contents: read
+concurrency:
+  group: v3-e32-product-worker-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  persistence:
+    if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'v3-spike/po-e32-central-convergence-20261203')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      V3_ROOT: /tmp/aiops-v3-ci
+      V3_DB_PASSWORD: synthetic-ci-only
+      OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify exact event and checkout parents
+        run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.14'
+      - name: Generate isolated campaign internal identity
+        run: |
+          set -euo pipefail
+          token=$(python -c 'import secrets; print(secrets.token_hex(32))')
+          echo "::add-mask::$token"
+          printf 'V3_LAB_TOKEN=%s\n' "$token" >> "$GITHUB_ENV"
+      - name: Start isolated rootless daemon
+        run: |
+          set -euo pipefail
+          sudo install -m 0755 -d /etc/apt/keyrings
+          sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker-rootless-ci.list
+          sudo apt-get update
+          sudo apt-get install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Start existing disposable product services
+        run: |
+          set -euo pipefail
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          mkdir -p "$V3_ROOT/data/postgres"
+          install -m 0700 -d "$V3_ROOT/policy-capacity" "$V3_ROOT/capacity-temporal"
+          for role in ISSUER CONSUMER CONTEXT READBACK ACTIVITY; do
+            value=$(python -c 'import secrets; print(secrets.token_hex(32))')
+            echo "::add-mask::$value"
+            printf 'V3_CAPACITY_%s_TOKEN=%s\n' "$role" "$value" >> "$GITHUB_ENV"
+            export "V3_CAPACITY_${role}_TOKEN=$value"
+          done
+          override="$RUNNER_TEMP/capacity-ports.yml"
+          python - "$override" <<'PY'
+          import pathlib,socket,sys
+          bindings={"core":(18110,810),"twin":(18111,811),"evidence":(18112,812),"policy":(18113,813)}
+          low,high=map(int,open("/proc/sys/net/ipv4/ip_local_port_range").read().split())
+          sockets=[]
+          try:
+              for port,_ in bindings.values():
+                  if low<=port<=high:raise ValueError("product port in ephemeral range")
+                  sock=socket.socket()
+                  sockets.append(sock)
+                  sock.bind(("127.0.0.1",port))
+          finally:
+              for sock in sockets:sock.close()
+          pathlib.Path(sys.argv[1]).write_text("services:\n"+"".join(
+              f'  {name}:\n    ports: !override ["127.0.0.1:{port}:{internal}"]\n' for name,(port,internal) in bindings.items() if name!="policy"))
+          PY
+          cat >> "$override" <<'YAML'
+            policy:
+              ports: !override ["127.0.0.1:18113:813"]
+          YAML
+          export CAPACITY_COMPOSE_OVERRIDE="$override"
+          echo "CAPACITY_COMPOSE_OVERRIDE=$override" >> "$GITHUB_ENV"
+          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.capacity-lab.yml -f "$override")
+          (umask 077; "${compose[@]}" config --format json > "$RUNNER_TEMP/capacity-compose.json")
+          python - "$RUNNER_TEMP/capacity-compose.json" <<'PY'
+          import json,sys
+          services=json.load(open(sys.argv[1]))["services"]
+          for name,external,internal in (("core",18110,810),("twin",18111,811),("evidence",18112,812),("policy",18113,813)):
+              ports=services[name]["ports"]
+              assert len(ports)==1 and ports[0]["host_ip"]=="127.0.0.1" and int(ports[0]["published"])==external and ports[0]["target"]==internal
+          PY
+          "${compose[@]}" --profile orchestration config --format json > "$RUNNER_TEMP/capacity-compose.json"
+          python v3-spike/kit/capacity_profile_contract.py "$RUNNER_TEMP/capacity-compose.json" "$V3_ROOT"
+          rm -f "$RUNNER_TEMP/capacity-compose.json"
+          "${compose[@]}" up --build --wait --wait-timeout 300
+          for role in ACTIVITY READBACK; do
+            value=$(python -c 'import secrets; print(secrets.token_hex(32))')
+            echo "::add-mask::$value"
+            printf 'V3_DEPENDENCY_%s_TOKEN=%s\n' "$role" "$value" >> "$GITHUB_ENV"
+          done
+          "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed.sql
+      - name: Activate dedicated E32 Worker profile and execute private owner
+        run: |
+          set -euo pipefail
+          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.capacity-lab.yml -f "$CAPACITY_COMPOSE_OVERRIDE" -f v3-spike/kit/compose.dependency-lab.yml)
+          "${compose[@]}" --profile orchestration up --build --wait --wait-timeout 300 worker
+          "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed-expanded.sql
+          worker=$("${compose[@]}" ps -q worker)
+          test -n "$worker"
+          image=$(docker inspect --format '{{.Image}}' "$worker")
+          network=aiops-v3-poc_backend
+          test "$(docker network inspect --format '{{.Internal}}' "$network")" = true
+          test "$(docker network inspect --format '{{index .Labels "com.docker.compose.project"}}' "$network")" = aiops-v3-poc
+          model_args=()
+          if [[ "$GITHUB_REF_NAME" == "v3-spike/po-e32-product-worker-real-ai-20261203" || "$GITHUB_REF_NAME" == "v3-spike/po-e32-gamma-consolidated-20261203" || ( "$GITHUB_EVENT_NAME" == "pull_request" && "${GITHUB_HEAD_REF:-}" == "v3-spike/po-e32-central-convergence-20261203" ) ]]; then
+            timeout 420s docker pull --platform linux/amd64 "$OLLAMA_IMAGE"
+            test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$OLLAMA_IMAGE")" = linux/amd64
+            docker image inspect --format '{{json .RepoDigests}}' "$OLLAMA_IMAGE" | python -c 'import json,os,sys; assert os.environ["OLLAMA_IMAGE"] in json.load(sys.stdin)'
+            for role in a c; do
+              name="v3-e32-$role"
+              docker run -d --name "$name" --network bridge --pull never --cap-drop ALL --security-opt no-new-privileges -e OLLAMA_NUM_PARALLEL=1 -e OLLAMA_MAX_LOADED_MODELS=1 -e OLLAMA_CONTEXT_LENGTH=4096 "$OLLAMA_IMAGE"
+              ready=0
+              for i in $(seq 1 60); do
+                if docker exec "$name" ollama list >/dev/null 2>&1; then ready=1; break; fi
+                sleep 1
+              done
+              test "$ready" = 1
+              if [[ "$role" == a ]]; then model=qwen2.5:0.5b-instruct; else model=qwen2.5:7b-instruct; fi
+              timeout 420s docker exec "$name" ollama pull "$model"
+              docker network connect --alias "$name" "$network" "$name"
+              docker network disconnect bridge "$name"
+              docker inspect "$name" | python -c 'import json,sys; r,=json.load(sys.stdin); assert set(r["NetworkSettings"]["Networks"])=={sys.argv[1]} and not r["HostConfig"]["PortBindings"] and not r["HostConfig"]["Privileged"]' "$network"
+            done
+            model_args=(18114 18115)
+          fi
+          export V3_CLIENT_SOURCE_SHA="$GITHUB_SHA"
+          docker volume create --label io.aiops.scope=e32-disposable-ci e32-worker-report
+          docker volume create --label io.aiops.scope=e32-disposable-ci e32-owner-state
+          docker run --rm --network none --pull never --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --read-only \
+            --mount type=volume,source=e32-worker-report,target=/report --mount type=volume,source=e32-owner-state,target=/state --entrypoint python "$image" \
+            -c 'import os; [(os.chmod(p,0o700),os.chown(p,1000,1000)) for p in ("/report","/state")]'
+          docker create --name dependency-target --hostname dependency-target --network "$network" --network-alias dependency-target --pull never \
+            --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
+            -e V3_CLIENT_SOURCE_SHA -e V3_LAB_TOKEN -e V3_DEPENDENCY_ACTIVITY_TOKEN -e V3_DEPENDENCY_READBACK_TOKEN \
+            -e E32_OWNER_INTERNAL_LAB=1 -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/src/app:/src/v3-spike/vertical:/src/v3-spike/qa \
+            -v "$GITHUB_WORKSPACE:/src:ro" --mount type=volume,source=e32-worker-report,target=/report --mount type=volume,source=e32-owner-state,target=/state --entrypoint python "$image" /src/v3-spike/qa/dependency_product_worker_campaign.py /report/e32-worker-report.json "${model_args[@]}"
+          set +e
+          timeout --kill-after=10s 760s docker start -a dependency-target
+          status=$?
+          set -e
+          docker run --rm --network none --pull never --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --read-only \
+            --mount type=volume,source=e32-worker-report,target=/report,readonly --entrypoint python "$image" \
+            -c 'import os,sys; fd=os.open("/report/e32-worker-report.json",os.O_RDONLY|os.O_NOFOLLOW); raw=os.read(fd,8388609); assert 0<len(raw)<=8388608; sys.stdout.buffer.write(raw)' \
+            > "$RUNNER_TEMP/e32-worker-report.json"
+          python - "$RUNNER_TEMP/e32-worker-report.json" "$GITHUB_SHA" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1]))
+          assert r["source_sha"]==sys.argv[2]
+          assert r["production_authorized"] is False
+          if r["result"].startswith("PASS_"):
+              assert r["worker_executions"]==r["temporal_executions"]==4 and len(r["cases"])==4
+          PY
+          test "$status" = 0
+          python - "$RUNNER_TEMP/e32-worker-report.json" <<'PY'
+          import json,sys,os
+          r=json.load(open(sys.argv[1]))
+          assert r["result"] in ("PASS_SOURCE_PRODUCT_WORKER_FIXTURE_MODELS","PASS_SOURCE_PRODUCT_WORKER_REAL_MODELS")
+          if (os.environ.get("GITHUB_REF_NAME") == "v3-spike/po-e32-gamma-consolidated-20261203" or (os.environ.get("GITHUB_EVENT_NAME") == "pull_request" and os.environ.get("GITHUB_HEAD_REF") == "v3-spike/po-e32-central-convergence-20261203")) and r["result"] != "PASS_SOURCE_PRODUCT_WORKER_REAL_MODELS":
+              raise ValueError("consolidated candidate requires real models")
+          PY
+      - name: Restart product stores and verify historical readback without Worker or models
+        if: github.ref_name == 'v3-spike/po-e32-product-worker-real-ai-20261203' || github.ref_name == 'v3-spike/po-e32-gamma-consolidated-20261203' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'v3-spike/po-e32-central-convergence-20261203')
+        run: |
+          set -euo pipefail
+          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.capacity-lab.yml -f "$CAPACITY_COMPOSE_OVERRIDE" -f v3-spike/kit/compose.dependency-lab.yml --profile orchestration)
+          services=(postgres temporal-postgres core twin evidence policy temporal)
+          worker=$("${compose[@]}" ps -q worker)
+          test -n "$worker"
+          image=$(docker inspect --format '{{.Image}}' "$worker")
+          network=aiops-v3-poc_backend
+          test "$(docker network inspect --format '{{.Internal}}' "$network")" = true
+          test "$(docker network inspect --format '{{index .Labels "com.docker.compose.project"}}' "$network")" = aiops-v3-poc
+          "${compose[@]}" stop worker
+          docker stop v3-e32-a v3-e32-c
+          for name in "$worker" v3-e32-a v3-e32-c dependency-target; do
+            test "$(docker inspect --format '{{.State.Running}}' "$name")" = false
+          done
+          snapshot() {
+            for svc in "${services[@]}"; do
+              id=$("${compose[@]}" ps -aq "$svc")
+              test -n "$id"
+              test "$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' "$id")" = aiops-v3-poc
+              printf '%s ' "$svc"
+              docker inspect --format '{{.Id}} {{.State.StartedAt}} {{.State.Running}}' "$id"
+            done
+          }
+          snapshot > "$RUNNER_TEMP/e32-before.txt"
+          "${compose[@]}" stop core twin evidence policy temporal
+          "${compose[@]}" stop postgres temporal-postgres
+          snapshot > "$RUNNER_TEMP/e32-stopped.txt"
+          "${compose[@]}" up -d --no-build --no-recreate --wait --wait-timeout 300 "${services[@]}"
+          snapshot > "$RUNNER_TEMP/e32-after.txt"
+          export V3_CLIENT_SOURCE_SHA="$GITHUB_SHA"
+          docker run --rm --network "$network" --pull never --user 1000:1000 \
+            --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=32m \
+            -e V3_CLIENT_SOURCE_SHA -e V3_LAB_TOKEN -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/src/app:/src/v3-spike/vertical:/src/v3-spike/qa \
+            -v "$GITHUB_WORKSPACE:/src:ro" --mount type=volume,source=e32-worker-report,target=/report,readonly --mount type=volume,source=e32-owner-state,target=/state,readonly \
+            --entrypoint python "$image" /src/v3-spike/qa/dependency_product_restart_readback.py /report/e32-worker-report.json \
+            > "$RUNNER_TEMP/e32-restart-readback.json"
+          for name in "$worker" v3-e32-a v3-e32-c dependency-target; do
+            test "$(docker inspect --format '{{.State.Running}}' "$name")" = false
+          done
+          python - "$RUNNER_TEMP" "$GITHUB_SHA" <<'PY'
+          import json,sys,pathlib
+          p=pathlib.Path(sys.argv[1])
+          def snapshot(name):
+              return {s:{"id":i,"started_at":t,"running":r=="true"}
+                      for s,i,t,r in (line.split() for line in (p/("e32-"+name+".txt")).read_text().splitlines())}
+          before,stopped,after=(snapshot(n) for n in ("before","stopped","after"))
+          assert set(before)==set(stopped)==set(after)=={"postgres","temporal-postgres","core","twin","evidence","policy","temporal"}
+          assert all(before[s]["id"]==stopped[s]["id"]==after[s]["id"] and before[s]["running"]
+                     and not stopped[s]["running"] and after[s]["running"]
+                     and before[s]["started_at"]!=after[s]["started_at"] for s in before)
+          path=p/"e32-restart-readback.json"
+          report=json.loads(path.read_text())
+          assert report["source_sha"]==sys.argv[2] and report["result"]=="PASS_PRODUCT_SERVICE_READBACK"
+          assert report["runs"]==8 and report["evidence"]==24 and len(report["histories"])==4
+          assert report["new_inferences"]==report["new_worker_submissions"]==0 and report["production_authorized"] is False
+          assert report["owner_journal_reopened"] is True and len(report["owner_readback"])==4
+          report["services"]={"before":before,"stopped":stopped,"after":after}
+          report["worker_models_owner_stopped"]=True
+          path.write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
+          print(json.dumps({k:v for k,v in report.items() if k not in ("histories","services")},sort_keys=True))
+          PY
+      - name: Preserve Worker campaign
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-e32-product-worker-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/e32-worker-report.json
+            ${{ runner.temp }}/e32-restart-readback.json
+          if-no-files-found: error
+      - name: Clean only isolated LAB
+        if: always()
+        run: |
+          if [[ -n "${DOCKER_HOST:-}" ]] && docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless; then
+            docker rm -f dependency-target v3-e32-a v3-e32-c || true
+            docker volume rm e32-worker-report e32-owner-state || true
+            if [[ -n "${CAPACITY_COMPOSE_OVERRIDE:-}" && -f "$CAPACITY_COMPOSE_OVERRIDE" ]]; then
+              docker compose -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.capacity-lab.yml -f "$CAPACITY_COMPOSE_OVERRIDE" --profile orchestration down
+            fi
+          fi

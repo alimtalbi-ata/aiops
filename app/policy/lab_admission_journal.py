@@ -40,6 +40,9 @@ class AdmissionJournal:
                 "context_sha256":p["target_context_sha256"],"lab_action":p["lab_action"],
                 "rule":RULE,"max_attempts":1}
 
+    def _check_commit_boundary(self,binding):
+        """Optional profile-specific check within the write transaction."""
+
     def issue(self,review_id):
         binding=self._eligible(review_id)
         record={"classification":"LAB_POLICY_ADMISSION","admission_id":"LAB-"+uuid.uuid4().hex,
@@ -50,6 +53,7 @@ class AdmissionJournal:
         try:
             with closing(self._connect()) as db,db:
                 db.execute("BEGIN IMMEDIATE")
+                self._check_commit_boundary(binding)
                 db.execute("INSERT INTO lab_admissions VALUES(?,?,?,?,?,?,NULL)",
                     (record["admission_id"],review_id,binding["run_id"],binding["lab_action"]["target_id"],
                      json.dumps(record,sort_keys=True,separators=(",",":")),sha))
@@ -94,6 +98,7 @@ class AdmissionJournal:
             age=(stamp-datetime.fromisoformat(record["issued_at"])).total_seconds()
             if current!=previous or not 0<=age<=TTL_SECONDS or self._enabled() is not True:
                 raise ValueError("admission expired, disabled or consumed")
+            self._check_commit_boundary(fresh)
             used_at=stamp.isoformat()
             if db.execute("UPDATE lab_admissions SET consumed_at=? WHERE admission_id=? AND consumed_at IS NULL",
                           (used_at,admission_id)).rowcount!=1:
