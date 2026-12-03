@@ -1,0 +1,30 @@
+{
+  "activity_overlap_ns": 2189609481,
+  "capacity_advisory_only": 3,
+  "capacity_episodes": 9,
+  "capacity_escalated": 3,
+  "capacity_families": [
+    "CPU_SATURATION",
+    "DB_CONNECTION_SATURATION",
+    "DISK_CAPACITY"
+  ],
+  "capacity_learn_references": 3,
+  "capacity_png_hashes_verified": 81,
+  "capacity_recovered": 3,
+  "capacity_zip_sha256": "8bc6a98d03b38dbb54eb8b15fa53cf8fe20f138d93fcbefeafcaedd02348e392",
+  "classification": "SAME_SHA_OCI_PROFILE_RECEIPT_CONVERGENCE",
+  "common_manifest_references": 11,
+  "e17_png_decode_only": 1,
+  "enterprise_manifest_references": 13,
+  "enterprise_zip_sha256": "53646089428157f039f83cfd40d49105bb7d9fb0ff1f3533e59b3433f27b6687",
+  "l4_ready": false,
+  "model_reviews_concurrent": false,
+  "production_authorized": false,
+  "raw_database_audited": false,
+  "raw_oci_blobs_audited": false,
+  "raw_temporal_history_audited": false,
+  "result": "PASS_RECEIPT_CONVERGENCE",
+  "source_sha": "da6a2f48d9cfa4e5a9eb9a8b220f04cf1b1c4d0b",
+  "support_receipts_equal": true,
+  "workflow_overlap_ns": 2261732054
+}
