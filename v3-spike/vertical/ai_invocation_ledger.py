@@ -185,6 +185,8 @@ class InvocationLedger:
             db.execute("CREATE TABLE IF NOT EXISTS ai_dependency_reviews(review_id TEXT PRIMARY KEY,review_key TEXT UNIQUE NOT NULL,run_id TEXT NOT NULL,payload TEXT NOT NULL,payload_hash TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS ai_preaction_reviews(review_id TEXT PRIMARY KEY, run_id TEXT UNIQUE NOT NULL, target_id TEXT UNIQUE NOT NULL, payload TEXT NOT NULL, payload_hash TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS ai_enterprise_proxy_reviews(review_id TEXT PRIMARY KEY,review_key TEXT UNIQUE NOT NULL,run_id TEXT UNIQUE NOT NULL,payload TEXT NOT NULL,payload_hash TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS ai_enterprise_preaction_reviews(review_id TEXT PRIMARY KEY,run_id TEXT UNIQUE NOT NULL,target_id TEXT UNIQUE NOT NULL,payload TEXT NOT NULL,payload_hash TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS ai_enterprise_preaction_attempts(target_id TEXT PRIMARY KEY,observation_sha256 TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS ai_preaction_attempts(target_id TEXT PRIMARY KEY, observation_sha256 TEXT NOT NULL)")
     @staticmethod
     def _preaction_row(row,read_context,run_id):
@@ -521,6 +523,85 @@ class InvocationLedger:
         result=InvocationLedger._enterprise_proxy_row(row,read_context,run_id)
         return {"classification":"SYNTHETIC_GAMMA_ENTERPRISE_PROXY_READBACK",
                 "inference_performed":False,"historical_only":True,**result}
+
+    @staticmethod
+    def _enterprise_preaction_row(row,read_context,run_id):
+        from enterprise_proxy_preaction_binding import bind_readback
+        from dual_model_advisory import strict_json
+        rid,stored_run,target,raw,sha=row
+        record=strict_json(raw)
+        if (type(record) is not dict or set(record)!={"classification","review_id","run_id","observation","bundle","binding"}
+                or record["classification"]!="SYNTHETIC_ENTERPRISE_PROXY_PREACTION_LEDGER"
+                or record["review_id"]!=rid or not re.fullmatch(r"EPAI-[a-f0-9]{32}",rid)
+                or stored_run!=run_id or record["run_id"]!=run_id or digest(record)!=sha):
+            raise ValueError("invalid enterprise preaction record")
+        binding=bind_readback(read_context,run_id,record["observation"],record["bundle"])
+        if (binding!=record["binding"] or binding["target_id"]!=target
+                or rid!="EPAI-"+digest([run_id,binding["review_sha256"]])[:32]):
+            raise ValueError("enterprise preaction binding mismatch")
+        return {"review_id":rid,"receipt_sha256":sha,"assessment":record["bundle"]["review"],
+                "binding":binding,"receipt_persisted":True,"historical_only":True,
+                "live_freshness_attested":False,"action_authorized":False,
+                "operational_decision":"DENY","production_authorized":False}
+
+    def execute_enterprise_preaction(self,owner,receipt,core_port,token,evidence_port,read_context,
+                                     analyst_provider,critic_provider,*,timeout_seconds=60):
+        """Reserve target durably before inference. No retry or grant on partial failure."""
+        from enterprise_proxy_preaction import EnterprisePreactionOwner
+        from enterprise_proxy_preaction_review import review
+        from enterprise_proxy_preaction_binding import publish,require
+        from ai_runtime import provider_pair
+        from copy import deepcopy
+        require(type(owner) is EnterprisePreactionOwner and callable(read_context),"deployment owner required")
+        require(type(timeout_seconds) is int and 1<=timeout_seconds<=60,"invalid timeout")
+        a,c=provider_pair({"analyst":analyst_provider,"critic":critic_provider},(core_port,evidence_port))
+        receipt=deepcopy(receipt)
+        owner.read_for_review(receipt)
+        target=receipt["observation"]["target_id"]
+        with closing(self.clock.connect()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            require(db.execute("SELECT COUNT(*) FROM ai_enterprise_preaction_attempts").fetchone()[0]<MAX_RECORDS,
+                    "enterprise preaction attempt ledger full")
+            require(db.execute("SELECT 1 FROM ai_enterprise_preaction_attempts WHERE target_id=?",(target,)).fetchone() is None,
+                    "previous attempt requires reconciliation")
+            db.execute("INSERT INTO ai_enterprise_preaction_attempts VALUES(?,?)",(target,receipt["observation_sha256"]))
+        bundle=review(owner,receipt,a,c,timeout_seconds=timeout_seconds)
+        binding=publish(owner,receipt,bundle,core_port,token,evidence_port,read_context)
+        run_id=binding["run_id"]
+        rid="EPAI-"+digest([run_id,binding["review_sha256"]])[:32]
+        record={"classification":"SYNTHETIC_ENTERPRISE_PROXY_PREACTION_LEDGER","review_id":rid,
+                "run_id":run_id,"observation":receipt,"bundle":bundle,"binding":binding}
+        row=(rid,run_id,target,json.dumps(record,sort_keys=True,separators=(",",":"),allow_nan=False),digest(record))
+        # Historical persistence may complete after the lease. It never renews it.
+        result=self._enterprise_preaction_row(row,read_context,run_id)
+        with closing(self.clock.connect()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            require(db.execute("SELECT COUNT(*) FROM ai_enterprise_preaction_reviews").fetchone()[0]<MAX_RECORDS,
+                    "enterprise preaction review ledger full")
+            db.execute("INSERT INTO ai_enterprise_preaction_reviews VALUES(?,?,?,?,?)",row)
+        return result
+
+    @staticmethod
+    def enterprise_preaction_snapshot(clock,read_context,run_id,review_id=None):
+        """Existing historical record only; no provider, owner, or database writes."""
+        if (type(clock) is not EnterpriseClock or not callable(read_context)
+                or not isinstance(run_id,str) or not re.fullmatch(r"RUN-[A-F0-9]{16}",run_id)
+                or (review_id is not None and (not isinstance(review_id,str)
+                    or not re.fullmatch(r"EPAI-[a-f0-9]{32}",review_id)))):
+            raise ValueError("invalid enterprise preaction scope")
+        with closing(clock.connect()) as db:
+            db.execute("PRAGMA query_only=ON")
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ai_enterprise_preaction_reviews'").fetchone() is None:
+                raise KeyError("enterprise preaction unavailable")
+            row=db.execute("SELECT review_id,run_id,target_id,payload,payload_hash FROM ai_enterprise_preaction_reviews WHERE run_id=?",(run_id,)).fetchone()
+            if row is None or (review_id is not None and row[0]!=review_id):
+                raise KeyError("enterprise preaction unavailable")
+            attempt=db.execute("SELECT observation_sha256 FROM ai_enterprise_preaction_attempts WHERE target_id=?",(row[2],)).fetchone()
+        result=InvocationLedger._enterprise_preaction_row(row,read_context,run_id)
+        if attempt is None or attempt[0]!=result["binding"]["observation_sha256"]:
+            raise ValueError("missing durable preaction attempt")
+        return {"classification":"SYNTHETIC_GAMMA_ENTERPRISE_PREACTION_READBACK",
+                "inference_performed":False,**result}
 
     def _store(self,record,decision=None):
         validate_record(record)
