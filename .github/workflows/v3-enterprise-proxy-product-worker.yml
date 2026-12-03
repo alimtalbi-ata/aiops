@@ -30,6 +30,10 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.14'
+      - name: Parse campaign and replay before provisioning
+        run: |
+          set -euo pipefail
+          python3 -m py_compile v3-spike/qa/enterprise_proxy_product_worker_campaign.py v3-spike/qa/enterprise_proxy_restart_replay.py v3-spike/vertical/enterprise_proxy_gamma_history.py v3-spike/vertical/enterprise_proxy_admission_journal.py v3-spike/vertical/enterprise_proxy_verify_evidence.py
       - name: Generate isolated campaign internal identity
         run: |
           set -euo pipefail

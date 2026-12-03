@@ -63,8 +63,8 @@ def replay(report_path):
         key=hmac.new(bytes.fromhex(token),f"enterprise-proxy:{sha}:{target}".encode(),hashlib.sha256).hexdigest()
         read=reader(kind)
         with ExitStack() as stack:
-            authority=stack.enter_context(closing(open_existing(checked_file(directory/"authority.db")))))
-            witness=stack.enter_context(closing(open_existing(checked_file(directory/"witness.db")))))
+            authority=stack.enter_context(closing(open_existing(checked_file(directory/"authority.db"))))
+            witness=stack.enter_context(closing(open_existing(checked_file(directory/"witness.db"))))
             guard=GuardedEnterpriseProxyPublisher(authority,witness,("synthetic-demo",ROOTS[kind],"COLLECTOR-enterprise-proxy"),key,0,graph)
             j=EnterpriseProxyHistoryReader(readonly,clock=clock,review_id=review_id,run_id=rid,read_context=read,publication_guard=guard)
             review=InvocationLedger.enterprise_preaction_snapshot(clock,read,rid,review_id)
