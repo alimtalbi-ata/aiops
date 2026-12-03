@@ -14,6 +14,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 8
       - name: Bind and download original OCI proof and delivered operator archive
         env:
           GH_TOKEN: ${{ github.token }}
@@ -47,6 +48,7 @@ jobs:
       - name: Regenerate reference from original bytes using existing audited generator
         run: |
           set -euo pipefail
+          git merge-base --is-ancestor 674a76382bfb531fd3ce0379ea8fe50d54b0d45b HEAD
           git diff --exit-code 674a76382bfb531fd3ce0379ea8fe50d54b0d45b HEAD -- v3-spike
           python3 -B v3-spike/qa/demo_operator_proof.py "$RUNNER_TEMP/cold.zip" "$RUNNER_TEMP/reference"
       - name: Audit exact delivery and reject corrupt or foreign members in both Python modes
