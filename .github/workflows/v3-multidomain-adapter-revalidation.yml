@@ -1,0 +1,26 @@
+name: V3 multidomain historical adapter revalidation
+on:
+  push:
+    branches: [v3-spike/po-multidomain-adapter-revalidation-20261203]
+    paths:
+      - 'v3-spike/vertical/incident_adapter_contract.py'
+      - 'v3-spike/qa/test_incident_adapter_contract.py'
+      - '.github/workflows/v3-multidomain-adapter-revalidation.yml'
+permissions:
+  contents: read
+jobs:
+  adapter:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact source and normal and optimized contract tests
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git rev-parse HEAD
+          python3 -m unittest discover -s v3-spike/qa -p test_incident_adapter_contract.py -v
+          python3 -O -m unittest discover -s v3-spike/qa -p test_incident_adapter_contract.py -v
+          python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_incident_portfolio.py -v
