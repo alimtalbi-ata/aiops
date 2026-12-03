@@ -32,6 +32,8 @@ class EnterprisePreactionOwner:
         self._receipt=None
         self._attempted=False
         self._review_started=False
+        self._review_bundle=None
+        self._publication_started=False
 
     def _live(self):
         require(self._target.target_id==self._target_id and self._target.kind==self._kind
@@ -79,6 +81,24 @@ class EnterprisePreactionOwner:
             self._check(receipt)
             require(not self._review_started,"review already attempted")
             self._review_started=True
+            return self.read_for_review(receipt)
+
+    def _record_review(self,receipt,bundle):
+        """Internal review completion only, not a public trust or authority API."""
+        with self._lock:
+            self._check(receipt)
+            require(self._review_started and self._review_bundle is None,"review completion mismatch")
+            self._remaining()
+            self._review_bundle=deepcopy(bundle)
+            return deepcopy(self._review_bundle)
+
+    def begin_publication(self,receipt,bundle):
+        """Consume one publication attempt for the exact completed live review."""
+        with self._lock:
+            self._check(receipt)
+            require(self._review_bundle is not None and bundle==self._review_bundle
+                    and not self._publication_started,"unowned review or repeated publication")
+            self._publication_started=True
             return self.read_for_review(receipt)
 
     def read_for_review(self,receipt):
