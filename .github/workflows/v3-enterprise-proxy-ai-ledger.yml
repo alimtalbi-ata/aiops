@@ -1,0 +1,27 @@
+name: V3 enterprise proxy AI ledger replay
+on:
+  push:
+    branches: [v3-spike/po-enterprise-measured-proxies-20261203]
+    paths:
+      - 'v3-spike/vertical/ai_invocation_ledger.py'
+      - 'v3-spike/qa/test_enterprise_proxy_ai_ledger.py'
+      - '.github/workflows/v3-enterprise-proxy-ai-ledger.yml'
+permissions:
+  contents: read
+jobs:
+  ledger:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify exact checkout and SQLite replay contracts
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git rev-parse HEAD
+          python3 -B -m unittest discover -s v3-spike/qa -p test_enterprise_proxy_ai_ledger.py -v
+          python3 -O -B -m unittest discover -s v3-spike/qa -p test_enterprise_proxy_ai_ledger.py -v
+          python3 -B -m unittest discover -s v3-spike/qa -p test_enterprise_proxy_ai_review.py -v
+          python3 -B -m unittest discover -s v3-spike/vertical -p test_dependency_ai_review.py -v
