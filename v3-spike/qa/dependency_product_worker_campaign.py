@@ -1,6 +1,6 @@
 """Source-built product Worker/Temporal plus separate private owner on LAB network.
 
-Deterministic model test doubles, not real inference, independent Policy,
+Explicit fixture or pinned real model pair; no independent Policy,
 causal recovery, Learn or L4. No service restart in this campaign.
 """
 import json
@@ -37,10 +37,13 @@ from time import monotonic_ns
 from test_dependency_preaction_review import A,C,fake
 
 @contextmanager
-def local_relays():
+def local_relays(real_models=False):
     # Fixed internal destinations only; no listening on container interface.
     with ExitStack() as stack:
-        for host,local,remote in (("core",18110,810),("twin",18111,811),("evidence",18112,812)):
+        endpoints=(("core",18110,810),("twin",18111,811),("evidence",18112,812))
+        if real_models:
+            endpoints+=(("v3-e32-a",18114,11434),("v3-e32-c",18115,11434))
+        for host,local,remote in endpoints:
             def handler(destination,port):
                 class Relay(socketserver.BaseRequestHandler):
                     def handle(self):
@@ -94,7 +97,7 @@ async def worker_action(rid,args,token):
     return result,proof
 
 def qualify(report_path,model_ports=None):
-    require(os.environ.get("E32_OWNER_INTERNAL_LAB")=="1" and model_ports is None,"private fixture campaign only")
+    require(os.environ.get("E32_OWNER_INTERNAL_LAB")=="1" and model_ports in (None,(18114,18115)),"private LAB campaign only")
     sha=os.environ["V3_CLIENT_SOURCE_SHA"]
     require(len(sha)==40 and all(c in "0123456789abcdef" for c in sha),"invalid source identity")
     cp,tp,ep=18110,18111,18112
@@ -105,7 +108,7 @@ def qualify(report_path,model_ports=None):
     guard_root.mkdir(mode=0o700,exist_ok=False)
     graph=Graph(get(tp,"/api/twin/graph"))
     ledger=InvocationLedger(str(root))
-    report={"classification":"V3_E32_ACTUAL_SERVICES_LOCAL_FIXTURE_VERIFY",
+    report={"classification":"V3_E32_SOURCE_PRODUCT_WORKER_VERIFY",
             "source_sha":sha,"result":"INCOMPLETE","model_mode":"DETERMINISTIC_TEST_DOUBLE",
             "real_model_invocations":0,"worker_executions":0,"temporal_executions":0,
             "production_authorized":False,"learn_eligible":False,"l4_ready":False,
@@ -212,7 +215,12 @@ def qualify(report_path,model_ports=None):
         require(len(runs)==8 and len(evidence)==24 and len({c["target_id"] for _,c in pending})==4,
                 "cross-case identity collision")
         require(report["worker_executions"]==report["temporal_executions"]==4,"incomplete Worker campaign")
-        report.update(result="PASS_SOURCE_PRODUCT_WORKER_FIXTURE_MODELS",runs=len(runs),evidence=len(evidence),
+        if model_ports is not None:
+            require(report["real_model_invocations"]==8,"incomplete real model pair inventory")
+            require([attest(p,*spec) for p,spec in zip(model_ports,SPECS)]==report["model_attestations"],
+                    "model identity changed during campaign")
+        report.update(result=("PASS_SOURCE_PRODUCT_WORKER_REAL_MODELS" if model_ports is not None
+                      else "PASS_SOURCE_PRODUCT_WORKER_FIXTURE_MODELS"),runs=len(runs),evidence=len(evidence),
                       recovered=sum(c["expected"]=="RECOVERED" for _,c in pending),
                       not_recovered=sum(c["expected"]=="NOT_RECOVERED" for _,c in pending),
                       service_restart_qualified=False,worker_identity_attested=False)
@@ -225,5 +233,5 @@ def qualify(report_path,model_ports=None):
 if __name__=="__main__":
     require(len(sys.argv) in (2,4),"report path and optional two model ports required")
     ports=tuple(map(int,sys.argv[2:])) if len(sys.argv)==4 else None
-    with local_relays():
+    with local_relays(ports is not None):
         raise SystemExit(0 if qualify(Path(sys.argv[1]),ports) else 1)

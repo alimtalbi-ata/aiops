@@ -1,7 +1,7 @@
 name: V3 E32 source product Worker campaign
 on:
   push:
-    branches: [v3-spike/po-e32-product-worker-lab-20261203]
+    branches: [v3-spike/po-e32-product-worker-lab-20261203, v3-spike/po-e32-product-worker-real-ai-20261203]
 permissions:
   contents: read
 concurrency:
@@ -15,6 +15,7 @@ jobs:
     env:
       V3_ROOT: /tmp/aiops-v3-ci
       V3_DB_PASSWORD: synthetic-ci-only
+      OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
       PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -119,14 +120,36 @@ jobs:
           network=aiops-v3-poc_backend
           test "$(docker network inspect --format '{{.Internal}}' "$network")" = true
           test "$(docker network inspect --format '{{index .Labels "com.docker.compose.project"}}' "$network")" = aiops-v3-poc
+          model_args=()
+          if [[ "$GITHUB_REF_NAME" == "v3-spike/po-e32-product-worker-real-ai-20261203" ]]; then
+            timeout 420s docker pull --platform linux/amd64 "$OLLAMA_IMAGE"
+            test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$OLLAMA_IMAGE")" = linux/amd64
+            docker image inspect --format '{{json .RepoDigests}}' "$OLLAMA_IMAGE" | python -c 'import json,os,sys; assert os.environ["OLLAMA_IMAGE"] in json.load(sys.stdin)'
+            for role in a c; do
+              name="v3-e32-$role"
+              docker run -d --name "$name" --network bridge --pull never --cap-drop ALL --security-opt no-new-privileges -e OLLAMA_NUM_PARALLEL=1 -e OLLAMA_MAX_LOADED_MODELS=1 -e OLLAMA_CONTEXT_LENGTH=4096 "$OLLAMA_IMAGE"
+              ready=0
+              for i in $(seq 1 60); do
+                if docker exec "$name" ollama list >/dev/null 2>&1; then ready=1; break; fi
+                sleep 1
+              done
+              test "$ready" = 1
+              if [[ "$role" == a ]]; then model=qwen2.5:0.5b-instruct; else model=qwen2.5:7b-instruct; fi
+              timeout 420s docker exec "$name" ollama pull "$model"
+              docker network connect --alias "$name" "$network" "$name"
+              docker network disconnect bridge "$name"
+              docker inspect "$name" | python -c 'import json,sys; r,=json.load(sys.stdin); assert set(r["NetworkSettings"]["Networks"])=={sys.argv[1]} and not r["HostConfig"]["PortBindings"] and not r["HostConfig"]["Privileged"]' "$network"
+            done
+            model_args=(18114 18115)
+          fi
           export V3_CLIENT_SOURCE_SHA="$GITHUB_SHA"
           docker create --name dependency-target --hostname dependency-target --network "$network" --network-alias dependency-target --pull never \
             --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
             -e V3_CLIENT_SOURCE_SHA -e V3_LAB_TOKEN -e V3_DEPENDENCY_ACTIVITY_TOKEN -e V3_DEPENDENCY_READBACK_TOKEN \
             -e E32_OWNER_INTERNAL_LAB=1 -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/src/app:/src/v3-spike/vertical:/src/v3-spike/qa \
-            -v "$GITHUB_WORKSPACE:/src:ro" --entrypoint python "$image" /src/v3-spike/qa/dependency_product_worker_campaign.py /tmp/e32-worker-report.json
+            -v "$GITHUB_WORKSPACE:/src:ro" --entrypoint python "$image" /src/v3-spike/qa/dependency_product_worker_campaign.py /tmp/e32-worker-report.json "${model_args[@]}"
           set +e
-          timeout --kill-after=10s 600s docker start -a dependency-target
+          timeout --kill-after=10s 760s docker start -a dependency-target
           status=$?
           set -e
           docker cp dependency-target:/tmp/e32-worker-report.json "$RUNNER_TEMP/e32-worker-report.json"
@@ -142,7 +165,7 @@ jobs:
         if: always()
         run: |
           if [[ -n "${DOCKER_HOST:-}" ]] && docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless; then
-            docker rm -f dependency-target || true
+            docker rm -f dependency-target v3-e32-a v3-e32-c || true
             if [[ -n "${CAPACITY_COMPOSE_OVERRIDE:-}" && -f "$CAPACITY_COMPOSE_OVERRIDE" ]]; then
               docker compose -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.capacity-lab.yml -f "$CAPACITY_COMPOSE_OVERRIDE" --profile orchestration down
             fi
