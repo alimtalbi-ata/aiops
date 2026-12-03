@@ -91,8 +91,8 @@ class PolicyPreflightTests(unittest.TestCase):
         from dependency_guarded_publication import GuardedReviewPublisher
         from ingestion_demo import ingest
         from test_enterprise_catalog_v2 import expanded_graph
-        for kind in KINDS:
-            with self.subTest(kind=kind),tempfile.TemporaryDirectory() as root,DependencyFixture(kind) as target:
+        for kind, execute in ((k,e) for k in KINDS for e in (False,True)):
+            with self.subTest(kind=kind,execute=execute),tempfile.TemporaryDirectory() as root,DependencyFixture(kind) as target:
                 owner=PreactionOwner(target);target.inject();receipt=owner.observe()
                 ledger=InvocationLedger(root)
                 scope=("synthetic-demo",receipt["observation"]["resource"],"COLLECTOR-e32")
@@ -101,6 +101,7 @@ class PolicyPreflightTests(unittest.TestCase):
                 def publish(rows):
                     core,ctx=context(rows)
                     core["run"]["incident_id"]="INC-CI-INGEST-"+digest(ingest(rows)["incidents"][0])[:32]
+                    if execute:core["run"].update(scenario_id="CI-INGEST",status="CREATED")
                     stored["context"]=(core,ctx)
                     return RID
                 def read(_):return deepcopy(stored["context"])
@@ -136,6 +137,28 @@ class PolicyPreflightTests(unittest.TestCase):
                             review_id=rid,run_id=RID,read_context=read,publication_guard=guard,
                             enabled=lambda:state["enabled"])
                     j=journal()
+                    if execute:
+                        grant=j.issue(rid)
+                        args={**grant,"review_id":rid,"plan_sha256":digest(candidate)}
+                        with self.assertRaises(ValueError):
+                            j.execute_fixture_once(args,execution_enabled=lambda:False)
+                        with self.assertRaises(ValueError):
+                            j.execute_fixture_once(dict(args,plan_sha256="0"*64),execution_enabled=lambda:True)
+                        self.assertIsNone(j.read(grant["admission_id"])["consumed_at"])
+                        self.assertEqual(target.attempts,0)
+                        result=j.execute_fixture_once(args,execution_enabled=lambda:True)
+                        self.assertEqual(result["status"],"FIXTURE_ACTION_COMPLETED")
+                        self.assertIs(result["worker_action_verified"],False)
+                        self.assertIs(result["learn_eligible"],False)
+                        self.assertEqual(target.attempts,1)
+                        self.assertEqual(target.probe()["successes"],5)
+                        self.assertIsNotNone(j.read(grant["admission_id"])["consumed_at"])
+                        with self.assertRaises(ValueError):
+                            journal().execute_fixture_once(args,execution_enabled=lambda:True)
+                        with closing(connect()) as db:
+                            self.assertEqual(db.execute("SELECT COUNT(*) FROM dependency_fixture_actions").fetchone()[0],1)
+                        self.assertEqual(target.attempts,1)
+                        continue
                     def reject_physical_recovery_at_begin(operation):
                         # A healthy physical probe while the controller still says FAULT.
                         # Trace BEGIN, after preflight but before the journal write.

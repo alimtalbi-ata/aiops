@@ -79,3 +79,70 @@ class DependencyAdmissionJournal(AdmissionJournal):
                 and self._owner.admission_deadline(self._receipt)==deadline
                 and self._enabled() is True
                 and time.monotonic_ns()<deadline,"dependency changed at write boundary")
+
+
+    def execute_fixture_once(self,args,*,execution_enabled):
+        """Private LAB adapter candidate, not a registered Worker activity.
+
+        Deployment code supplies a second opt-in. The journal consumes once
+        before the effect; an interruption after consumption is terminal, even
+        if no completion receipt exists. No recovery verdict or Learn here.
+        """
+        from contextlib import closing
+        from datetime import datetime,timezone
+        import json
+        from worker.v3_autonomous_contract import validate_dependency_consumption
+        require(callable(execution_enabled) and execution_enabled() is True
+                and self._enabled() is True,"fixture execution disabled")
+        require(type(args) is dict and set(args)=={
+            "admission_id","admission_sha256","review_id","plan_sha256"}
+            and args["review_id"]==self._review_id,"foreign action arguments")
+        previous=self.read(args["admission_id"])
+        require(previous["consumed_at"] is None
+                and previous["admission_sha256"]==args["admission_sha256"]
+                and previous["record"]["binding"]["plan_sha256"]==args["plan_sha256"]
+                and previous["record"]["binding"]["run_id"]==self._run_id,"foreign admission")
+        prepared=self._prepare(self._review_id)
+        core,_=self._read_context(self._run_id)
+        run=deepcopy(core["run"])
+        require(core["production_authorized"] is False
+                and run.get("mode")=="DEMO" and run.get("scenario_id")=="CI-INGEST"
+                and run.get("status")=="CREATED" and run.get("run_id")==self._run_id
+                and run.get("incident_id")==prepared["incident_id"],"foreign Core run")
+        require(execution_enabled() is True and self._enabled() is True,"fixture execution disabled")
+        # No owner lock across the journal write: the transaction's fresh probe
+        # takes that lock itself. A duplicate consumer can never reach the effect.
+        used=self.consume(args["admission_id"],args["admission_sha256"],self._run_id)
+        owner=self._owner
+        with owner._lock:
+            kind=self._receipt["observation"]["incident_type"]
+            validate_dependency_consumption(run,args,used,prepared,kind)
+            require(self._prepare(self._review_id)==prepared,"prepared scope changed")
+            current,_=self._read_context(self._run_id)
+            require(current["production_authorized"] is False and current["run"]==run,"Core run changed")
+            live=owner.read_for_review(self._receipt)
+            deadline=owner.admission_deadline(self._receipt)
+            require(live["target_id"]==prepared["target_id"]
+                    and live["observation_sha256"]==prepared["observation_sha256"]
+                    and deadline==prepared["deadline_monotonic_ns"]
+                    and execution_enabled() is True and self._enabled() is True
+                    and time.monotonic_ns()<deadline,"expired or changed fixture")
+            owner._target.restore(target_id=prepared["target_id"])
+            require(owner._target.attempts==1 and owner._target.state=="RESTORED","fixture action incomplete")
+            receipt={**args,"classification":"SYNTHETIC_E32_LOCAL_FIXTURE_ACTION",
+                     "status":"FIXTURE_ACTION_COMPLETED","binding":used["binding"],
+                     "policy_readback_sha256":digest(used),"consumed_at":used["consumed_at"],
+                     "completed_at":datetime.now(timezone.utc).isoformat(),
+                     "worker_action_verified":False,"learn_eligible":False,
+                     "production_authorized":False,"executed_on_host":False,"operational_decision":"DENY"}
+            with closing(self._connect()) as db,db:
+                db.execute("BEGIN IMMEDIATE")
+                db.execute("CREATE TABLE IF NOT EXISTS dependency_fixture_actions (admission_id TEXT PRIMARY KEY, payload TEXT NOT NULL, payload_hash TEXT NOT NULL)")
+                db.execute("INSERT INTO dependency_fixture_actions VALUES(?,?,?)",
+                    (args["admission_id"],json.dumps(receipt,sort_keys=True,separators=(",",":")),digest(receipt)))
+            with closing(self._connect()) as db:
+                row=db.execute("SELECT payload,payload_hash FROM dependency_fixture_actions WHERE admission_id=?",
+                    (args["admission_id"],)).fetchone()
+                require(row is not None and json.loads(row[0])==receipt and row[1]==digest(receipt),
+                        "fixture receipt persistence failed")
+            return receipt
