@@ -71,7 +71,16 @@ VERTICAL = ("core_ingest", "enterprise_clock", "hitl_demo", "lab_context",
             "enterprise_incident_portfolio",
             "storage_vendor_catalog",
             "incident_portfolio",
-            "datacenter_incident_catalog")
+            "datacenter_incident_catalog",
+            # Reviewed historical / measured proxy closure. Owner HTTP and
+            # campaign entrypoints are deliberately excluded from E17.
+            "lab_enterprise_component_proxies",
+            "enterprise_proxy_archive", "enterprise_proxy_ai_review",
+            "enterprise_proxy_preaction", "enterprise_proxy_preaction_review",
+            "enterprise_proxy_preaction_binding", "enterprise_proxy_guarded_publication",
+            "enterprise_proxy_policy_preflight", "enterprise_proxy_admission_journal",
+            "enterprise_proxy_verify_evidence", "enterprise_proxy_gamma_history",
+            "enterprise_proxy_resolution_memory")
 # Explicit source-owned Policy helpers only; no server or endpoint code.
 # Worker contracts remain supplied by the digest-pinned Worker base image.
 POLICY = ("lab_admission_journal", "lab_autonomy")
