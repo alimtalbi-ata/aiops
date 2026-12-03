@@ -848,7 +848,7 @@ class GammaHttpTests(unittest.TestCase):
         self._persisted_catalog_selection_fence(390, 800)
 
     def test_operations_studio_desktop_catalog_and_selection_fence(self):
-        for width, height in ((1440, 900), (1920, 1080)):
+        for width, height in ((1440, 900), (1600, 1000), (1920, 1080)):
             with self.subTest(width=width, height=height):
                 self._persisted_catalog_selection_fence(width, height)
 
@@ -964,15 +964,55 @@ class GammaHttpTests(unittest.TestCase):
                             for key in ("queue", "context", "intervention"):
                                 self.assertGreater(panes[key]["width"], 300)
                             self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"))
+                            # Measure actual computed layout on the selected incident, not CSS text.
+                            layout=page.evaluate("""() => {
+                                const q=document.querySelector('.gamma-queue-scroll');
+                                const catalogue=document.querySelector('.gamma-catalogue').getBoundingClientRect();
+                                const ctx=document.querySelector('.gamma-studio-context').getBoundingClientRect();
+                                const grids=Array.from(document.querySelectorAll(
+                                  '#operator-overview .gamma-studio-context .gamma-ai-cards, .gamma-studio-intervention .gamma-command-grid, .gamma-studio-intervention .gamma-ai-cards'
+                                )).filter(el=>el.getClientRects().length && el.children.length && el.getBoundingClientRect().width>0).map(el=>{
+                                    const css=getComputedStyle(el), r=el.getBoundingClientRect();
+                                    const cols=css.gridTemplateColumns.split(/ +/).map(parseFloat).filter(n=>Number.isFinite(n)&&n>1);
+                                    return {className:el.className,width:r.width,clientWidth:el.clientWidth,scrollWidth:el.scrollWidth,
+                                            gap:parseFloat(css.columnGap),columns:cols};
+                                });
+                                return {queueMaxHeight:parseFloat(getComputedStyle(q).maxHeight),
+                                        queueHeight:q.getBoundingClientRect().height,
+                                        contextOffset:ctx.top-catalogue.top,contextHeight:ctx.height,
+                                        documentWidth:document.documentElement.scrollWidth,
+                                        rem:parseFloat(getComputedStyle(document.documentElement).fontSize),grids};
+                            }""")
+                            self.assertLessEqual(layout["queueMaxHeight"],120)
+                            self.assertLessEqual(layout["queueHeight"],122)
+                            self.assertGreaterEqual(layout["contextOffset"],0)
+                            self.assertLess(layout["contextOffset"],height)
+                            self.assertLessEqual(layout["documentWidth"],width+1)
+                            self.assertTrue(layout["grids"],"no visible product grid measured")
+                            for grid in layout["grids"]:
+                                self.assertTrue(grid["columns"],grid)
+                                self.assertLessEqual(grid["scrollWidth"],grid["clientWidth"]+1,grid)
+                                if len(grid["columns"])>1:
+                                    self.assertGreaterEqual(min(grid["columns"]),18*layout["rem"]-1,grid)
                             # Optional evidence capture; synthetic API fixtures, not runtime proof.
-                            import os
+                            import os,hashlib,json,struct
                             from pathlib import Path
                             output = os.environ.get("GAMMA_DESKTOP_SCREENSHOTS")
                             if output:
                                 folder = Path(output)
                                 folder.mkdir(parents=True, exist_ok=True)
-                                page.locator("#operator-overview").scroll_into_view_if_needed()
-                                page.screenshot(path=str(folder / f"gamma-{width}x{height}-catalog-context.png"))
+                                page.locator(".gamma-catalogue").evaluate("(el) => el.scrollIntoView({block:'start'})")
+                                name=f"gamma-{width}x{height}-catalog-context.png"
+                                png=page.screenshot(path=str(folder/name),animations="disabled",scale="css")
+                                self.assertEqual(png[:8],b"\\x89PNG\\r\\n\\x1a\\n")
+                                self.assertEqual(struct.unpack(">II",png[16:24]),(width,height))
+                                source=os.environ["GAMMA_CAPTURE_SHA"]
+                                self.assertRegex(source,r"^[a-f0-9]{40}$")
+                                manifest={"classification":"SYNTHETIC_GAMMA_LAYOUT_FIXTURE_ONLY","source_sha":source,
+                                          "run_id":b,"incident_id":ib,"viewport":{"width":width,"height":height},
+                                          "screenshot":name,"sha256":hashlib.sha256(png).hexdigest(),
+                                          "bytes":len(png),"layout":layout,"production_authorized":False}
+                                (folder/f"gamma-{width}x{height}-layout.json").write_text(json.dumps(manifest,sort_keys=True,indent=2)+"\\n")
                         page.evaluate("""async payload=>{
                             window.__releaseCatalogueContext({ok:true,json:async()=>payload});
                             await Promise.resolve();

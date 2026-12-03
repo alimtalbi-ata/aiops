@@ -1,7 +1,7 @@
 name: V3 connected GAMMA synthetic browser
 on:
   push:
-    branches: [v3-spike/p0-gamma-incidents-20261125, v3-spike/central-integration, v3-spike/po-b-twin-expanded-20261202, v3-spike/po-studio-queue-first-20261202, v3-spike/po-twin-durable-proof-20261202, v3-spike/po-legacy-coverage-20261202, v3-spike/po-dependency-verify-adversarial-20261202, v3-spike/po-dependency-ai-review-20261202, v3-spike/po-e31-gamma-readback-20261202]
+    branches: [v3-spike/p0-gamma-incidents-20261125, v3-spike/central-integration, v3-spike/po-b-twin-expanded-20261202, v3-spike/po-studio-queue-first-20261202, v3-spike/po-twin-durable-proof-20261202, v3-spike/po-legacy-coverage-20261202, v3-spike/po-dependency-verify-adversarial-20261202, v3-spike/po-dependency-ai-review-20261202, v3-spike/po-e31-gamma-readback-20261202, v3-spike/po-gamma-panel-fit-qa-20261203]
   pull_request:
     branches: [v3-spike/central-integration]
 permissions:
@@ -30,7 +30,9 @@ jobs:
         if: success()
         with:
           name: gamma-operations-studio-desktop-${{ github.run_id }}
-          path: ${{ runner.temp }}/gamma-studio/*.png
+          path: |
+            ${{ runner.temp }}/gamma-studio/*.png
+            ${{ runner.temp }}/gamma-studio/*-layout.json
           if-no-files-found: error
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
