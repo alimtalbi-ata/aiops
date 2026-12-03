@@ -319,7 +319,7 @@ class GammaHttpTests(unittest.TestCase):
                 with sync_playwright() as pw:
                     browser = pw.chromium.launch(headless=True)
                     try:
-                        for width,height in ((390,800),(1280,800),(1440,900),(1920,1080)):
+                        for width,height in ((390,800),(1280,800),(1366,768),(1440,900),(1600,1000),(1920,1080)):
                             with self.subTest(width=width,height=height):
                                 page = browser.new_page(viewport={"width": width, "height": height})
                                 try:
@@ -593,7 +593,7 @@ class GammaHttpTests(unittest.TestCase):
         self._verify_chart(390,800)
 
     def test_desktop_verify_chart(self):
-        for width,height in ((1440,900),(1920,1080)):
+        for width,height in ((1366,768),(1440,900),(1600,1000),(1920,1080)):
             with self.subTest(width=width,height=height):
                 self._verify_chart(width,height)
 
@@ -728,7 +728,7 @@ class GammaHttpTests(unittest.TestCase):
         self._e17_operator_controls(390,800)
 
     def test_desktop_e17_operator_controls(self):
-        for width,height in ((1440,900),(1920,1080)):
+        for width,height in ((1366,768),(1440,900),(1600,1000),(1920,1080)):
             with self.subTest(width=width,height=height):
                 self._e17_operator_controls(width,height)
 
@@ -848,7 +848,7 @@ class GammaHttpTests(unittest.TestCase):
         self._persisted_catalog_selection_fence(390, 800)
 
     def test_operations_studio_desktop_catalog_and_selection_fence(self):
-        for width, height in ((1440, 900), (1600, 1000), (1920, 1080)):
+        for width, height in ((1366, 768), (1440, 900), (1600, 1000), (1920, 1080)):
             with self.subTest(width=width, height=height):
                 self._persisted_catalog_selection_fence(width, height)
 
