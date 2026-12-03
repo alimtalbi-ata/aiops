@@ -1,7 +1,7 @@
 name: V3 spike qualification
 on:
   push:
-    branches: [v3-spike/central-integration]
+    branches: [v3-spike/central-integration, v3-spike/po-e32-compose-inventory-fix-20261203]
     paths:
       - 'v3-spike/kit/**'
       - 'v3-spike/contracts/**'
@@ -489,7 +489,7 @@ jobs:
           retention-days: 14
 
   compose-static:
-    if: github.ref == 'refs/heads/v3-spike/central-integration' || github.event_name == 'pull_request'
+    if: github.ref == 'refs/heads/v3-spike/central-integration' || github.event_name == 'pull_request' || github.ref == 'refs/heads/v3-spike/po-e32-compose-inventory-fix-20261203'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -512,14 +512,42 @@ jobs:
           set -eu
           docker compose version
           # The fixture remains canonical; specialized LAB/integration overlays coexist.
-          expected=$(printf '%s\n' compose.capacity-lab.yml compose.e17-autonomous-ci.yml compose.e17-browser-ci.yml compose.e17-product-ci.yml compose.gamma-ci.yml compose.poc-source.yml docker-compose.yml glpi-native.compose.yml mattermost-native.compose.yml | LC_ALL=C sort)
+          expected=$(printf '%s\n' compose.capacity-lab.yml compose.dependency-lab.yml compose.e17-autonomous-ci.yml compose.e17-browser-ci.yml compose.e17-product-ci.yml compose.gamma-ci.yml compose.poc-source.yml docker-compose.yml glpi-native.compose.yml mattermost-native.compose.yml | LC_ALL=C sort)
           actual=$(find . -maxdepth 1 \( -name '*compose*.yml' -o -name '*compose*.yaml' \) -printf '%f\n' | LC_ALL=C sort)
           if [ "$actual" != "$expected" ]; then
             printf 'Expected Compose inventory:\n%s\nActual Compose inventory:\n%s\n' "$expected" "$actual"
             exit 1
           fi
           while IFS= read -r name; do test -f "$name" && test ! -L "$name"; done <<< "$expected"
-          echo "PASS canonical fixture and eight-file Compose inventory"
+          echo "PASS canonical fixture and ten-file Compose inventory"
+          # The E32 overlay changes only the disposable Worker's environment.
+          # Fail closed on new keys, services, ports, mounts or target changes.
+          python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
+          python3 -B - <<'PY'
+          import pathlib
+          import yaml
+          class UniqueLoader(yaml.SafeLoader):
+              pass
+          def mapping(loader, node):
+              result = {}
+              for key_node, value_node in node.value:
+                  key = loader.construct_object(key_node)
+                  if key in result:
+                      raise ValueError("duplicate E32 overlay key")
+                  result[key] = loader.construct_object(value_node)
+              return result
+          UniqueLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, mapping)
+          actual = yaml.load(pathlib.Path("compose.dependency-lab.yml").read_text(), Loader=UniqueLoader)
+          expected = {"services": {"worker": {"environment": {
+              "AIOPS_LAB_AUTONOMY_PROFILE": "E32_DISPOSABLE_DEPENDENCY_LAB_V1",
+              "AIOPS_V3_DEPENDENCY_TARGET": "http://dependency-target:818",
+              "V3_DEPENDENCY_ACTIVITY_TOKEN": "${V3_DEPENDENCY_ACTIVITY_TOKEN:?required}",
+              "V3_DEPENDENCY_READBACK_TOKEN": "${V3_DEPENDENCY_READBACK_TOKEN:?required}",
+          }}}}
+          if actual != expected:
+              raise ValueError("E32 LAB overlay differs from reviewed worker-only contract")
+          print("PASS E32 worker-only LAB overlay")
+          PY
           mkdir -p reports
           for profile in default demo; do
             if [ "$profile" = default ]; then
