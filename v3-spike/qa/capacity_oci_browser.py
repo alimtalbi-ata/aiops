@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import struct
 from urllib.request import Request, build_opener, ProxyHandler
 
 from audit_worker_history import audit, require, digest
@@ -39,7 +40,9 @@ def expected_catalogs(report, readback, source):
     return records
 
 
-def main(report_path, readback_path, source, out):
+def main(report_path, readback_path, source, out, width=1600, height=1000):
+    viewport=(int(width),int(height))
+    require(viewport in ((1366,768),(1600,1000),(1920,1080)),"unsupported installed desktop viewport")
     report=json.loads(Path(report_path).read_text())
     readback=json.loads(Path(readback_path).read_text())
     expected=expected_catalogs(report,readback,source)
@@ -51,8 +54,9 @@ def main(report_path, readback_path, source, out):
         with opener.open(req,timeout=20) as res:
             return json.load(res)
     result=readback_views(report,None,call,ORIGIN,out,
-        catalog_reader=expected.__getitem__,read_only_network=True)
+        catalog_reader=expected.__getitem__,read_only_network=True,viewport=viewport)
     require(result["source_sha"]==source and result["result"]=="PASS"
+        and result["viewport"]=={"width":viewport[0],"height":viewport[1]}
         and result["positive_views"]==6 and result["negative_views"]==9
         and len(result["views"])==15 and len(result["recurrence_views"])==3
         and result["inference_performed"] is False
@@ -71,7 +75,7 @@ def main(report_path, readback_path, source, out):
         require(Path(name).name==name and name.endswith(".png"),"invalid screenshot path")
         raw=(Path(out)/name).read_bytes()
         sha=hashlib.sha256(raw).hexdigest()
-        require(raw[:8]==b"\x89PNG\r\n\x1a\n" and raw[16:24]==bytes.fromhex("00000640000003e8")
+        require(raw[:8]==b"\x89PNG\r\n\x1a\n" and raw[16:24]==struct.pack(">II",*viewport)
             and sha==row["screenshot_sha256"] and sha not in hashes,"invalid screenshot")
         hashes.add(sha)
     require(set(expected)=={v["run_id"] for v in result["views"]},"browser run inventory")
@@ -82,5 +86,5 @@ def main(report_path, readback_path, source, out):
 
 
 if __name__=="__main__":
-    if len(sys.argv)!=5:raise SystemExit("capacity_oci_browser.py REPORT READBACK SOURCE OUT")
+    if len(sys.argv) not in (5,7):raise SystemExit("capacity_oci_browser.py REPORT READBACK SOURCE OUT [WIDTH HEIGHT]")
     print(json.dumps(main(*sys.argv[1:]),sort_keys=True))

@@ -12,6 +12,8 @@ on:
       - v3-spike/po-studio-queue-first-20261202
       - v3-spike/po-demo-installed-journey-20261203
       - v3-spike/po-e32-gamma-consolidated-20261203
+      - v3-spike/po-gamma-installed-desktop-20261203
+      - v3-spike/po-qualified-lots-convergence-20261203
     paths:
       - 'app/**'
       - 'db/migrations/**'
@@ -832,6 +834,16 @@ jobs:
               or capacity["l4_ready"] is not False or capacity["readback_inference_performed"] is not False
               or capacity["readback_workflow_submissions"]!=0):
               raise ValueError("unverified OCI capacity campaign")
+          desktop=capacity["gamma_desktop_viewports"]
+          expected_views={(1366,768),(1600,1000),(1920,1080)}
+          if (len(desktop)!=3 or {(v["viewport"]["width"],v["viewport"]["height"]) for v in desktop}!=expected_views
+              or any(v["screenshots"]!=27 or v["operator_views"]!=9 or v["same_semantic_projection"] is not True for v in desktop)):
+              raise ValueError("incomplete installed desktop proof")
+          for v in desktop:
+              size=v["viewport"]
+              suffix="" if size=={"width":1600,"height":1000} else "-"+str(size["width"])+"x"+str(size["height"])
+              if hashlib.sha256((root/("capacity-oci-browser"+suffix+".json")).read_bytes()).hexdigest()!=v["report_sha256"]:
+                  raise ValueError("desktop report hash mismatch")
           status={"classification":"V3_LAB_RELEASE_STATUS","source_sha":r["source_sha"],
                   "ci_run_id":os.environ["GITHUB_RUN_ID"],"ci_run_attempt":os.environ["GITHUB_RUN_ATTEMPT"],
                   "cold_receipt_sha256":hashlib.sha256(raw).hexdigest(),
@@ -840,7 +852,7 @@ jobs:
                   "lab_installation":"PASS","distribution_signature":r["distribution_signature"],
                   "capacity_runner_cold_imports":r["capacity_runner_cold_imports"],"capacity_autonomy_from_oci":"PASS_BOUNDED_LAB",
                   "capacity_campaign_sha256":hashlib.sha256(capacity_raw).hexdigest(),"capacity_concurrency":capacity["concurrency"],
-                  "capacity_dispatch_lifecycle":capacity["dispatch_lifecycle"],"model_artifacts_fetched_separately":True,
+                  "capacity_dispatch_lifecycle":capacity["dispatch_lifecycle"],"gamma_desktop_viewports":desktop,"model_artifacts_fetched_separately":True,
                   "hitl_topology":"EMBEDDED_IN_GAMMA","product_bom":"NOT_QUALIFIED",
                   "vulnerability_scan":"NOT_RUN","production_authorized":False}
           (root/"lab-release-status.json").write_text(json.dumps(status,sort_keys=True)+"\n")
@@ -883,6 +895,10 @@ jobs:
             /tmp/aiops-v3-rootless-ci/capacity-oci-real-ai-readback.json
             /tmp/aiops-v3-rootless-ci/capacity-oci-browser.json
             /tmp/aiops-v3-rootless-ci/capacity-oci-browser/*.png
+            /tmp/aiops-v3-rootless-ci/capacity-oci-browser-1366x768.json
+            /tmp/aiops-v3-rootless-ci/capacity-oci-browser-1366x768/*.png
+            /tmp/aiops-v3-rootless-ci/capacity-oci-browser-1920x1080.json
+            /tmp/aiops-v3-rootless-ci/capacity-oci-browser-1920x1080/*.png
             /tmp/aiops-v3-rootless-ci/e17-bom/image-bom.json
             /tmp/aiops-v3-rootless-ci/temporal-e17-product.json
             /tmp/aiops-v3-rootless-ci/temporal-e17-core-change.json
