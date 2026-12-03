@@ -102,9 +102,7 @@ def qualify(report_path,restart_path,output):
                             expect(button).to_be_enabled(timeout=60000)
                             expect(page.locator("#overview-identity")).to_contain_text(rid)
                             stem=f"{n+1:02d}-{case['incident_type'].lower()}-{verdict.lower()}-{width}x{height}"
-                            page.locator("#operator-overview").scroll_into_view_if_needed()
-                            overview=output/(stem+"-overview.png")
-                            page.screenshot(path=str(overview))
+                            expect(page.locator("#overview-measured-outcome")).to_have_text("NOT_READ")
                             with page.expect_response(lambda response:response.url==base+"/api/v1/enterprise-proxy/history",timeout=60000) as dossier:
                                 button.click()
                             actual=dossier.value
@@ -125,6 +123,8 @@ def qualify(report_path,restart_path,output):
                             expect(result.locator(".gamma-history-probe")).to_have_count(15)
                             expect(result.locator('.gamma-history-probe[data-success="true"]')).to_have_count(10 if verdict=="RECOVERED" else 5)
                             expect(result).to_contain_text("4 original + 3 comparison Evidence")
+                            expect(page.locator("#overview-measured-outcome")).to_have_text(verdict)
+                            expect(page.locator("#overview-core-status")).to_have_text(context.json()["core"]["run"]["status"])
                             with page.expect_response(lambda response:response.url==base+"/api/v1/resolution-memory?run_id="+rid,timeout=60000) as memory:
                                 page.locator("#overview-memory-read").click()
                             learned=memory.value
@@ -138,22 +138,31 @@ def qualify(report_path,restart_path,output):
                                 expect(page.locator("#overview-memory-cases")).to_be_empty()
                             panel=output/(stem+"-dossier.png")
                             page.locator("#overview-enterprise-history-panel").screenshot(path=str(panel))
+                            learn_capture=output/(stem+"-learn.png")
+                            page.locator("section[aria-label='Measured resolution memory']").screenshot(path=str(learn_capture))
+                            overview=output/(stem+"-overview.png")
+                            page.locator(".gamma-studio-context .overview-kpis").scroll_into_view_if_needed()
+                            page.screenshot(path=str(overview))
                             records.append({"run_id":rid,"comparison_run_id":body["comparison_run_id"],
                                 "dossier_sha256":body["dossier_sha256"],"verdict":verdict,"viewport":[width,height],
                                 "learn_case_sha256":expected_cases[0]["case_sha256"] if expected_cases else None,
-                                "captures":[{"file":p.name,"sha256":hashlib.sha256(p.read_bytes()).hexdigest()} for p in (overview,panel)]})
+                                "captures":[{"file":p.name,"sha256":hashlib.sha256(p.read_bytes()).hexdigest()} for p in (overview,panel,learn_capture)]})
                         require(not errors,"browser script errors")
                         posts=[(url,json.loads(data)) for method,url,data in requests if method=="POST"]
                         require(posts==[(base+"/api/v1/enterprise-proxy/history",{"run_id":c["run_id"]}) for c in cases],
                                 "unexpected browser mutation or request")
+                        memory_gets=[url for method,url,_ in requests if method=="GET" and "/api/v1/resolution-memory?" in url]
+                        require(memory_gets==[base+"/api/v1/resolution-memory?run_id="+c["run_id"] for c in cases],"unexpected Learn reads")
                         require(all(urlsplit(url).netloc==urlsplit(base).netloc for _,url,_ in requests if url.startswith(("http:","https:"))),"external browser request")
                         page.close()
                 finally:browser.close()
         finally:http.shutdown();thread.join(5)
-    require(len(records)==24 and len(list(output.glob("*.png")))==48,"capture inventory")
+    require(len(records)==24 and len(list(output.glob("*.png")))==72,"capture inventory")
     require(hashes(root,cases)==before and read_catalog(cp,token)==inventory,"historical browser changed persisted data")
     receipt={"classification":"SOURCE_ENTERPRISE_PROXY_GAMMA_POST_RESTART_BROWSER","source_sha":sha,"result":"PASS",
-             "cases":records,"runs":12,"evidence":42,"desktop_viewports":4,"captures":48,
+             "cases":records,"runs":12,"evidence":42,"desktop_viewports":4,"captures":72,
+             "learn_positive_reads":sum(r["learn_case_sha256"] is not None for r in records),
+             "learn_negative_reads":sum(r["learn_case_sha256"] is None for r in records),
              "database_sha256":before,"no_response_fixtures":True,"production_authorized":False,
              "new_inferences_by_browser":0,"new_submissions_by_browser":0,"new_actions_by_browser":0}
     (output/"receipt.json").write_text(json.dumps(receipt,sort_keys=True,indent=2)+"\n")

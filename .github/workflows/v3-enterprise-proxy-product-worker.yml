@@ -1,7 +1,7 @@
 name: V3 enterprise proxy product Worker and Verify
 on:
   push:
-    branches: [v3-spike/po-enterprise-measured-proxies-20261203]
+    branches: [v3-spike/po-enterprise-measured-proxies-20261203, v3-spike/po-enterprise-worker-diagnostics-20261203]
     paths:
       - '.github/workflows/v3-enterprise-proxy-product-worker.yml'
       - 'v3-spike/qa/enterprise_proxy_product_worker_campaign.py'
@@ -281,9 +281,16 @@ jobs:
           import json,sys,pathlib,hashlib
           p=pathlib.Path(sys.argv[1]);r=json.loads((p/"receipt.json").read_text())
           assert r["source_sha"]==sys.argv[2] and r["result"]=="PASS" and r["no_response_fixtures"] is True
-          assert r["captures"]==48 and r["desktop_viewports"]==4 and len(r["cases"])==24
+          assert r["captures"]==72 and r["desktop_viewports"]==4 and len(r["cases"])==24
+          assert r["learn_positive_reads"]==r["learn_negative_reads"]==12
+          assert r["new_inferences_by_browser"]==r["new_submissions_by_browser"]==r["new_actions_by_browser"]==0
+          assert len({(c["run_id"],tuple(c["viewport"])) for c in r["cases"]})==24
+          assert len({c["run_id"] for c in r["cases"]})==6
           names=set()
           for c in r["cases"]:
+              assert c["verdict"] in ("RECOVERED","NOT_RECOVERED")
+              assert (c["learn_case_sha256"] is not None)==(c["verdict"]=="RECOVERED")
+              assert len(c["captures"])==3 and {f["file"].rsplit("-",1)[-1] for f in c["captures"]}=={"overview.png","dossier.png","learn.png"}
               for f in c["captures"]:
                   assert pathlib.Path(f["file"]).name==f["file"] and f["file"].endswith(".png") and f["file"] not in names
                   raw=(p/f["file"]).read_bytes()
