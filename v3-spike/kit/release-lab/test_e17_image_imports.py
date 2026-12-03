@@ -13,6 +13,7 @@ verify = runpy.run_path(sys.argv[1])["verify"]
 if sys.argv[3] == "shadow":
     obj = types.ModuleType("policy.lab_autonomy")
     obj.__file__ = sys.argv[1]
+    obj.marker = 1
     sys.modules[obj.__name__] = obj
 print(verify(pathlib.Path(sys.argv[2]), json.load(sys.stdin)))
 """
@@ -37,7 +38,8 @@ class ImageImports(unittest.TestCase):
                                  for name in self.sources}}
 
     def probe(self, mode="normal"):
-        return subprocess.run([sys.executable, "-I", "-B", "-c", RUN, str(PROBE),
+        flags = ["-O"] if sys.flags.optimize else []
+        return subprocess.run([sys.executable, *flags, "-I", "-B", "-c", RUN, str(PROBE),
                                str(self.root), mode], input=json.dumps(self.report),
                               capture_output=True, text=True, timeout=10)
 

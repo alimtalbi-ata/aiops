@@ -36,6 +36,12 @@ def verify(root, report):
         require(bool(module) and module not in modules, "duplicate or empty module identity: " + name)
         modules[module] = files[name]
     require(bool(modules), "empty vertical module inventory")
+    # Reject an already loaded foreign module before importing any dependants.
+    for name, path in modules.items():
+        if name in sys.modules:
+            origin = getattr(sys.modules[name], "__file__", None)
+            require(origin is not None and Path(origin).resolve(strict=True) == path,
+                    "unexpected module origin: " + name)
     sys.path.insert(0, str(vertical))
     try:
         for name, path in modules.items():
