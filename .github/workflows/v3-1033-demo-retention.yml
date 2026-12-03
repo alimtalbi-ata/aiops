@@ -2,7 +2,7 @@ name: V3 preserve exact 1033-demo OCI evidence
 on:
   push:
     branches: [v3-spike/po-1033-demo-retention-20261203]
-    paths: ['.github/workflows/v3-1033-demo-evidence-retention.yml']
+    paths: ['.github/workflows/v3-1033-demo-retention.yml']
 permissions:
   contents: read
   actions: read
