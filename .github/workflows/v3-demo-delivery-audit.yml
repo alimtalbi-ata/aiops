@@ -1,0 +1,121 @@
+name: V3 installed demo delivery audit
+on:
+  push:
+    branches: [v3-spike/po-demo-delivery-audit-20261203]
+    paths: ['.github/workflows/v3-demo-delivery-audit.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Bind and download original OCI proof and delivered operator archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+          umask 077
+          python3 - <<'PY'
+          import hashlib,json,os,subprocess
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP'])
+          repo=os.environ['GITHUB_REPOSITORY']
+          def api(path):
+              return json.loads(subprocess.check_output(['gh','api',f'repos/{repo}/'+path]))
+          def require(condition):
+              if not condition: raise ValueError('artifact provenance mismatch')
+          for run_id,sha,artifact_id,name,size,digest,dest in [
+              (47092244104,'0064c1c18994c774fa27c459525135b81f362a89',15711859705,'v3-e17-cold-runner',9065537,'fa60c822fa4d71d2d4c6c9247d4f6e6a133748d308f7f9106a240a5a98284c3e','cold.zip'),
+              (47099400499,'674a76382bfb531fd3ce0379ea8fe50d54b0d45b',15715432156,'v3-demo-operator-itinerary-47099400499',5565954,'3130da1e94bed08a466df31a0990bfc56670034330f5f167d91012edc10d4db6','delivered.zip')]:
+              run=api(f'actions/runs/{run_id}')
+              require(run['id']==run_id and run['head_sha']==sha and run['event']=='push' and run['conclusion']=='success')
+              artifact=api(f'actions/artifacts/{artifact_id}')
+              require(artifact['id']==artifact_id and artifact['workflow_run']['id']==run_id and artifact['name']==name
+                      and artifact['expired'] is False and artifact['size_in_bytes']==size and artifact['digest']=='sha256:'+digest)
+              file=root/dest
+              with file.open('xb') as f:
+                  subprocess.run(['gh','api',f'repos/{repo}/actions/artifacts/{artifact_id}/zip'],stdout=f,check=True)
+              with file.open('rb') as f:
+                  require(file.stat().st_size==size and hashlib.file_digest(f,'sha256').hexdigest()==digest)
+          PY
+      - name: Regenerate reference from original bytes using existing audited generator
+        run: |
+          set -euo pipefail
+          git diff --exit-code 674a76382bfb531fd3ce0379ea8fe50d54b0d45b HEAD -- v3-spike
+          python3 -B v3-spike/qa/demo_operator_proof.py "$RUNNER_TEMP/cold.zip" "$RUNNER_TEMP/reference"
+      - name: Audit exact delivery and reject corrupt or foreign members in both Python modes
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/check-delivery.py" <<'PY'
+          import hashlib,io,json,os,warnings
+          from pathlib import Path
+          from zipfile import ZipFile,ZIP_DEFLATED
+          root=Path(os.environ['RUNNER_TEMP'])
+          def require(condition,message):
+              if not condition: raise ValueError(message)
+          ref=root/'reference'
+          expected={p.relative_to(ref).as_posix():p.read_bytes() for p in ref.rglob('*') if p.is_file()}
+          images={n for n in expected if n.startswith('capacity-oci-browser/') and n.endswith('.png')}
+          require(len(images)==27 and set(expected)==images|{'index.html','operator-itinerary.md','operator-itinerary.json'},'reference inventory')
+          def validate(z):
+              names=z.namelist()
+              require(len(names)==len(set(names))==30 and set(names)==set(expected),'delivery inventory')
+              require(z.testzip() is None,'delivery CRC')
+              for name in sorted(expected):
+                  require(z.read(name)==expected[name],'delivery bytes: '+name)
+          with ZipFile(root/'delivered.zip') as delivered:
+              validate(delivered)
+          with ZipFile(root/'cold.zip') as source:
+              for name in images:
+                  require(source.read(name)==expected[name],'original PNG mismatch')
+          proof=json.loads(expected['operator-itinerary.json'])
+          require(proof['source_sha']=='0064c1c18994c774fa27c459525135b81f362a89'
+                  and proof['result']=='PASS_ARCHIVED_PROOF_ONLY' and proof['screenshot_count']==27
+                  and all(proof[k] is False for k in ('runtime_executed','browser_triggered_action_qualified','production_authorized','l4_ready')),'scope mismatch')
+          # Every mutation has valid ZIP CRC; it must fail the semantic inventory or byte comparison.
+          image=sorted(images)[0]
+          cases={
+              'altered_png':[(n,b+b'X' if n==image else b) for n,b in expected.items()],
+              'altered_html':[(n,b+b'<script>throw 1</script>' if n=='index.html' else b) for n,b in expected.items()],
+              'altered_json':[(n,b+b' ' if n=='operator-itinerary.json' else b) for n,b in expected.items()],
+              'missing_png':[(n,b) for n,b in expected.items() if n!=image],
+              'duplicate_png':list(expected.items())+[(image,expected[image])],
+              'foreign_member':list(expected.items())+[('foreign.txt',b'x')],
+              'traversal_member':list(expected.items())+[('../index.html',b'x')],
+          }
+          for label,entries in cases.items():
+              memory=io.BytesIO()
+              with warnings.catch_warnings():
+                  warnings.simplefilter('ignore',UserWarning)
+                  with ZipFile(memory,'w',ZIP_DEFLATED) as z:
+                      for n,b in entries: z.writestr(n,b)
+              with ZipFile(memory) as z:
+                  require(z.testzip() is None,'mutation CRC: '+label)
+                  try: validate(z)
+                  except ValueError: pass
+                  else: raise ValueError('accepted mutation '+label)
+          receipt={'classification':'V3_DEMO_DELIVERY_ARCHIVED_PROOF_ONLY','result':'PASS_ARCHIVED_DELIVERY_ONLY',
+                   'source_sha':proof['source_sha'],'generator_sha':'674a76382bfb531fd3ce0379ea8fe50d54b0d45b',
+                   'original_artifact':15711859705,'delivered_artifact':15715432156,
+                   'files_exact':len(expected),'original_png_exact':len(images),'mutations_rejected':sorted(cases),
+                   'file_sha256':{n:hashlib.sha256(b).hexdigest() for n,b in sorted(expected.items())},
+                   'runtime_executed':False,'production_authorized':False,'l4_ready':False}
+          print(json.dumps(receipt,sort_keys=True,indent=2))
+          PY
+          python3 -B "$RUNNER_TEMP/check-delivery.py" > "$RUNNER_TEMP/delivery-normal.json"
+          python3 -B -O "$RUNNER_TEMP/check-delivery.py" > "$RUNNER_TEMP/delivery-optimized.json"
+          cmp "$RUNNER_TEMP/delivery-normal.json" "$RUNNER_TEMP/delivery-optimized.json"
+          cat "$RUNNER_TEMP/delivery-normal.json"
+      - name: Preserve delivery audit receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-demo-delivery-audit-${{ github.run_id }}
+          path: ${{ runner.temp }}/delivery-normal.json
+          if-no-files-found: error
+          retention-days: 30
