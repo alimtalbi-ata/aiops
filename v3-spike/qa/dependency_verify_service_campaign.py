@@ -21,6 +21,7 @@ from dependency_verify_evidence import publish_comparison,bind_comparison
 from lab_service_dependency_fixtures import DependencyFixture
 from ai_invocation_ledger import InvocationLedger
 from core_ingest import create_and_persist
+from core_read import read_run
 from lab_context import get,dynamic_context
 from enterprise_context import Graph,normalize
 from multidomain_capacity_persistence import port
@@ -51,7 +52,12 @@ def qualify(report_path):
         report_path.write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
     save()
     def read_context(rid):
-        return dynamic_context(cp,token,rid,tp,ep,"NODE-CI-ROOT",include_signals=True,multiasset=True)
+        core,ctx=dynamic_context(cp,token,rid,tp,ep,"NODE-CI-ROOT",include_signals=True,multiasset=True)
+        enriched=read_run(cp,token,rid,include_ingestion_scenario=True)
+        require({k:v for k,v in enriched["run"].items() if k!="scenario_id"}==core["run"]
+                and {k:v for k,v in enriched.items() if k!="run"}=={k:v for k,v in core.items() if k!="run"},
+                "Core projection changed during scenario read")
+        return enriched,ctx
     def publish(rows):
         for row in rows:
             graph.validate_signal(row["resource"],normalize(row["enterprise"],"event"))
