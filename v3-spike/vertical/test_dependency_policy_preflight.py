@@ -105,7 +105,7 @@ class PolicyPreflightTests(unittest.TestCase):
                     stored["context"]=(core,ctx)
                     return RID
                 def read(_):return deepcopy(stored["context"])
-                with closing(sqlite3.connect(Path(root)/"authority.db")) as authority, closing(sqlite3.connect(Path(root)/"witness.db")) as witness:
+                with closing(sqlite3.connect(Path(root)/"authority.db",check_same_thread=False)) as authority, closing(sqlite3.connect(Path(root)/"witness.db",check_same_thread=False)) as witness:
                     initialize(authority);provision(authority,scope,key);provision_witness(authority,witness)
                     guard=GuardedReviewPublisher(authority,witness,scope,key,0,expanded_graph())
                     with patch("dependency_preaction_review.call",side_effect=fake):
@@ -148,7 +148,6 @@ class PolicyPreflightTests(unittest.TestCase):
                         self.assertEqual(target.attempts,0)
                         from dependency_owner_http import dependency_owner_server
                         from worker.v3_dependency_transport import execute_dependency_transport
-                        from bounded_http_transport import get_json
                         from http.client import HTTPConnection
                         import json
                         action_token,read_token="b"*64,"c"*64
