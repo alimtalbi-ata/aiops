@@ -14,12 +14,131 @@ from enterprise_proxy_policy_preflight import prepare,PROFILE
 from lab_enterprise_component_proxies import require
 
 
-class EnterpriseProxyAdmissionJournal(AdmissionJournal):
+class _EnterpriseProxyHistoricalReads:
+    def read_fixture_action(self,admission_id):
+        """Historical completion only; never consume, restore or infer."""
+        from contextlib import closing
+        from worker.v3_autonomous_contract import match
+        import json
+        require(match(admission_id,r"LAB-[a-f0-9]{32}"),"invalid admission")
+        with closing(self._connect()) as db:
+            db.execute("PRAGMA query_only=ON")
+            require(db.execute("SELECT 1 FROM sqlite_master WHERE name='enterprise_proxy_actions' AND type='table'").fetchone() is not None,"no completed action")
+            row=db.execute("SELECT payload,payload_hash FROM enterprise_proxy_actions WHERE admission_id=?",(admission_id,)).fetchone()
+            require(row is not None,"no completed action")
+            state=self._read(db,admission_id)
+        receipt=json.loads(row[0]);binding=state["record"]["binding"]
+        require(digest(receipt)==row[1] and receipt["admission_id"]==admission_id
+                and receipt["review_id"]==self._review_id and receipt["binding"]==binding
+                and binding["run_id"]==self._run_id and state["consumed_at"] is not None
+                and receipt["consumed_at"]==state["consumed_at"]
+                and receipt["admission_sha256"]==state["admission_sha256"]
+                and receipt["plan_sha256"]==binding["plan_sha256"]
+                and receipt["classification"]=="SYNTHETIC_ENTERPRISE_PROXY_LOCAL_ACTION"
+                and receipt["status"]=="FIXTURE_ACTION_COMPLETED"
+                and all(receipt[k] is False for k in ("worker_action_verified","learn_eligible","production_authorized","executed_on_host"))
+                and receipt["operational_decision"]=="DENY","corrupt action receipt")
+        consumed={"classification":"LAB_POLICY_ADMISSION_CONSUMED","admission_id":admission_id,
+                  "admission_sha256":state["admission_sha256"],"binding":binding,"consumed_at":state["consumed_at"],
+                  "execution_status":"NOT_EXECUTED","production_authorized":False,"operational_decision":"DENY","executed_on_host":False}
+        require(receipt["policy_readback_sha256"]==digest(consumed),"consumption digest")
+        return receipt
+
+    def read_fixture_verify(self,admission_id):
+        """Historical measurement, never a new probe, action or Learn grant."""
+        from contextlib import closing
+        from datetime import datetime,timezone
+        from enterprise_proxy_archive import utc
+        from lab_enterprise_component_proxies import count,KINDS
+        import json
+        action=self.read_fixture_action(admission_id)
+        with closing(self._connect()) as db:
+            db.execute("PRAGMA query_only=ON")
+            require(db.execute("SELECT 1 FROM sqlite_master WHERE name='enterprise_proxy_verify' AND type='table'").fetchone() is not None,"no Verify")
+            row=db.execute("SELECT payload,payload_hash FROM enterprise_proxy_verify WHERE admission_id=?",(admission_id,)).fetchone()
+        require(row is not None,"no Verify")
+        record=json.loads(row[0]);v=record["verification"];b=action["binding"]
+        require(set(record)=={"classification","verification","recorded_at","production_authorized","learn_eligible"}
+                and record["classification"]=="SYNTHETIC_ENTERPRISE_PROXY_VERIFY_RECORD"
+                and record["production_authorized"] is False and record["learn_eligible"] is False
+                and digest(record)==row[1],"corrupt Verify record")
+        require(set(v)=={"classification","run_id","incident_id","incident_type","target_id","owner_id",
+                "measurement_classification","review_id","admission_id","action_receipt_sha256","observation_sha256",
+                "component_verdict","measurements","fresh_post_action_observation","worker_action_verified","learn_eligible",
+                "causality_established","production_authorized","action_authorized","operational_decision"}
+                and v["classification"]=="SYNTHETIC_ENTERPRISE_PROXY_LOCAL_VERIFY"
+                and all(v[k]==b[k] for k in ("run_id","incident_id","incident_type","owner_id","review_id","observation_sha256"))
+                and v["target_id"]==b["lab_action"]["target_id"] and v["admission_id"]==admission_id
+                and v["action_receipt_sha256"]==digest(action)
+                and v["measurement_classification"]==KINDS[v["incident_type"]]
+                and v["fresh_post_action_observation"] is True
+                and all(v[k] is False for k in ("worker_action_verified","learn_eligible","causality_established","production_authorized","action_authorized"))
+                and v["operational_decision"]=="DENY","foreign Verify")
+        m=v["measurements"]
+        require(set(m)=={"baseline","incident","after"},"measurement fields")
+        for p in m.values():
+            require(set(p)=={"samples","observed_at"} and all(s["elapsed_ns"]<=60_000_000_000 for s in p["samples"]),"probe fields")
+        count(m["baseline"],"SUCCESS");count(m["incident"],"UNAVAILABLE")
+        require(v["component_verdict"]==("RECOVERED" if count(m["after"])==5 else "NOT_RECOVERED"),"false verdict")
+        o=self._receipt["observation"]
+        require(self._receipt["observation_sha256"]==b["observation_sha256"]==digest(o)
+                and m["baseline"]==o["baseline"] and m["incident"]==o["incident"],"foreign baseline")
+        done=datetime.fromisoformat(action["completed_at"]);recorded=datetime.fromisoformat(record["recorded_at"])
+        require(done.utcoffset()==recorded.utcoffset()==timezone.utc.utcoffset(None)
+                and done<=utc(m["after"]["observed_at"])<=recorded
+                and (recorded-done).total_seconds()<=60,"Verify timing mismatch")
+        return {"record":record,"receipt_sha256":row[1]}
+
+
+class EnterpriseProxyHistoryReader(_EnterpriseProxyHistoricalReads):
+    """Owner-free historical view, with no admission, publication or action methods.
+
+    Deployment supplies the existing clock, scoped guard and journal connection.
+    No schema initialization, model inference, target creation or fresh probes.
+    """
+    _read=staticmethod(AdmissionJournal._read)
+
+    def __init__(self,connect,*,clock,review_id,run_id,read_context,publication_guard):
+        from contextlib import closing
+        from enterprise_clock import EnterpriseClock
+        from dual_model_advisory import strict_json
+        require(type(clock) is EnterpriseClock and callable(connect) and callable(read_context)
+                and type(publication_guard) is GuardedEnterpriseProxyPublisher,"historical deployment boundary")
+        snapshot=InvocationLedger.enterprise_preaction_snapshot(clock,read_context,run_id,review_id)
+        publication_guard.verify_committed(snapshot,read_context)
+        with closing(clock.connect()) as db:
+            db.execute("PRAGMA query_only=ON")
+            row=db.execute("SELECT payload,payload_hash FROM ai_enterprise_preaction_reviews WHERE review_id=? AND run_id=?",
+                           (review_id,run_id)).fetchone()
+        require(row is not None,"missing historical review")
+        record=strict_json(row[0])
+        require(digest(record)==row[1]==snapshot["receipt_sha256"] and record["binding"]==snapshot["binding"]
+                and record["bundle"]["review"]==snapshot["assessment"],"historical review changed")
+        self._receipt=deepcopy(record["observation"])
+        self._clock=clock
+        self._review_id=review_id
+        self._run_id=run_id
+        self._connect=connect
+        self._read_context=read_context
+        self._guard=publication_guard
+
+    def read(self,admission_id):
+        from contextlib import closing
+        with closing(self._connect()) as db:
+            db.execute("PRAGMA query_only=ON")
+            result=self._read(db,admission_id)
+        require(result["record"]["binding"]["review_id"]==self._review_id
+                and result["record"]["binding"]["run_id"]==self._run_id,"foreign historical admission")
+        return result
+
+
+class EnterpriseProxyAdmissionJournal(_EnterpriseProxyHistoricalReads,AdmissionJournal):
     def __init__(self,connect,*,ledger,owner,receipt,review_id,run_id,read_context,publication_guard,enabled):
         require(type(owner) is EnterprisePreactionOwner and type(ledger) is InvocationLedger
                 and type(publication_guard) is GuardedEnterpriseProxyPublisher and callable(read_context)
                 and callable(connect) and callable(enabled),"private deployment boundary")
         self._ledger=ledger
+        self._clock=ledger.clock
         self._owner=owner
         self._receipt=deepcopy(receipt)
         self._review_id=review_id
@@ -111,36 +230,6 @@ class EnterpriseProxyAdmissionJournal(AdmissionJournal):
             self._live_completion=(args["admission_id"],digest(receipt),completed_ns)
             return receipt
 
-    def read_fixture_action(self,admission_id):
-        """Historical completion only; never consume, restore or infer."""
-        from contextlib import closing
-        from worker.v3_autonomous_contract import match
-        import json
-        require(match(admission_id,r"LAB-[a-f0-9]{32}"),"invalid admission")
-        with closing(self._connect()) as db:
-            db.execute("PRAGMA query_only=ON")
-            require(db.execute("SELECT 1 FROM sqlite_master WHERE name='enterprise_proxy_actions' AND type='table'").fetchone() is not None,"no completed action")
-            row=db.execute("SELECT payload,payload_hash FROM enterprise_proxy_actions WHERE admission_id=?",(admission_id,)).fetchone()
-            require(row is not None,"no completed action")
-            state=self._read(db,admission_id)
-        receipt=json.loads(row[0]);binding=state["record"]["binding"]
-        require(digest(receipt)==row[1] and receipt["admission_id"]==admission_id
-                and receipt["review_id"]==self._review_id and receipt["binding"]==binding
-                and binding["run_id"]==self._run_id and state["consumed_at"] is not None
-                and receipt["consumed_at"]==state["consumed_at"]
-                and receipt["admission_sha256"]==state["admission_sha256"]
-                and receipt["plan_sha256"]==binding["plan_sha256"]
-                and receipt["classification"]=="SYNTHETIC_ENTERPRISE_PROXY_LOCAL_ACTION"
-                and receipt["status"]=="FIXTURE_ACTION_COMPLETED"
-                and all(receipt[k] is False for k in ("worker_action_verified","learn_eligible","production_authorized","executed_on_host"))
-                and receipt["operational_decision"]=="DENY","corrupt action receipt")
-        consumed={"classification":"LAB_POLICY_ADMISSION_CONSUMED","admission_id":admission_id,
-                  "admission_sha256":state["admission_sha256"],"binding":binding,"consumed_at":state["consumed_at"],
-                  "execution_status":"NOT_EXECUTED","production_authorized":False,"operational_decision":"DENY","executed_on_host":False}
-        require(receipt["policy_readback_sha256"]==digest(consumed),"consumption digest")
-        return receipt
-
-
     def require_live_fixture_window(self,admission_id,action_sha256):
         witness=self._live_completion
         require(witness is not None and witness[:2]==(admission_id,action_sha256)
@@ -174,47 +263,3 @@ class EnterpriseProxyAdmissionJournal(AdmissionJournal):
         require(saved["record"]==record,"Verify persistence mismatch")
         return saved
 
-    def read_fixture_verify(self,admission_id):
-        """Historical measurement, never a new probe, action or Learn grant."""
-        from contextlib import closing
-        from datetime import datetime,timezone
-        from enterprise_proxy_archive import utc
-        from lab_enterprise_component_proxies import count,KINDS
-        import json
-        action=self.read_fixture_action(admission_id)
-        with closing(self._connect()) as db:
-            db.execute("PRAGMA query_only=ON")
-            require(db.execute("SELECT 1 FROM sqlite_master WHERE name='enterprise_proxy_verify' AND type='table'").fetchone() is not None,"no Verify")
-            row=db.execute("SELECT payload,payload_hash FROM enterprise_proxy_verify WHERE admission_id=?",(admission_id,)).fetchone()
-        require(row is not None,"no Verify")
-        record=json.loads(row[0]);v=record["verification"];b=action["binding"]
-        require(set(record)=={"classification","verification","recorded_at","production_authorized","learn_eligible"}
-                and record["classification"]=="SYNTHETIC_ENTERPRISE_PROXY_VERIFY_RECORD"
-                and record["production_authorized"] is False and record["learn_eligible"] is False
-                and digest(record)==row[1],"corrupt Verify record")
-        require(set(v)=={"classification","run_id","incident_id","incident_type","target_id","owner_id",
-                "measurement_classification","review_id","admission_id","action_receipt_sha256","observation_sha256",
-                "component_verdict","measurements","fresh_post_action_observation","worker_action_verified","learn_eligible",
-                "causality_established","production_authorized","action_authorized","operational_decision"}
-                and v["classification"]=="SYNTHETIC_ENTERPRISE_PROXY_LOCAL_VERIFY"
-                and all(v[k]==b[k] for k in ("run_id","incident_id","incident_type","owner_id","review_id","observation_sha256"))
-                and v["target_id"]==b["lab_action"]["target_id"] and v["admission_id"]==admission_id
-                and v["action_receipt_sha256"]==digest(action)
-                and v["measurement_classification"]==KINDS[v["incident_type"]]
-                and v["fresh_post_action_observation"] is True
-                and all(v[k] is False for k in ("worker_action_verified","learn_eligible","causality_established","production_authorized","action_authorized"))
-                and v["operational_decision"]=="DENY","foreign Verify")
-        m=v["measurements"]
-        require(set(m)=={"baseline","incident","after"},"measurement fields")
-        for p in m.values():
-            require(set(p)=={"samples","observed_at"} and all(s["elapsed_ns"]<=60_000_000_000 for s in p["samples"]),"probe fields")
-        count(m["baseline"],"SUCCESS");count(m["incident"],"UNAVAILABLE")
-        require(v["component_verdict"]==("RECOVERED" if count(m["after"])==5 else "NOT_RECOVERED"),"false verdict")
-        o=self._receipt["observation"]
-        require(self._receipt["observation_sha256"]==b["observation_sha256"]==digest(o)
-                and m["baseline"]==o["baseline"] and m["incident"]==o["incident"],"foreign baseline")
-        done=datetime.fromisoformat(action["completed_at"]);recorded=datetime.fromisoformat(record["recorded_at"])
-        require(done.utcoffset()==recorded.utcoffset()==timezone.utc.utcoffset(None)
-                and done<=utc(m["after"]["observed_at"])<=recorded
-                and (recorded-done).total_seconds()<=60,"Verify timing mismatch")
-        return {"record":record,"receipt_sha256":row[1]}
