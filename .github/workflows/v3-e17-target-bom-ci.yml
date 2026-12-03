@@ -14,6 +14,7 @@ on:
       - v3-spike/po-e32-gamma-consolidated-20261203
       - v3-spike/po-gamma-installed-desktop-20261203
       - v3-spike/po-qualified-lots-convergence-20261203
+      - v3-spike/po-enterprise-measured-proxies-20261203
     paths:
       - 'app/**'
       - 'db/migrations/**'
