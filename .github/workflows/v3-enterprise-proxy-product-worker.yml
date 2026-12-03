@@ -1,0 +1,179 @@
+name: V3 enterprise proxy product Worker and Verify
+on:
+  push:
+    branches: [v3-spike/po-enterprise-measured-proxies-20261203]
+    paths:
+      - '.github/workflows/v3-enterprise-proxy-product-worker.yml'
+      - 'v3-spike/qa/enterprise_proxy_product_worker_campaign.py'
+      - 'v3-spike/kit/compose.enterprise-proxy-lab.yml'
+permissions:
+  contents: read
+concurrency:
+  group: v3-enterprise-proxy-product-worker-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  persistence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      V3_ROOT: /tmp/aiops-v3-ci
+      V3_DB_PASSWORD: synthetic-ci-only
+      OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify exact event and checkout parents
+        run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.14'
+      - name: Generate isolated campaign internal identity
+        run: |
+          set -euo pipefail
+          token=$(python -c 'import secrets; print(secrets.token_hex(32))')
+          echo "::add-mask::$token"
+          printf 'V3_LAB_TOKEN=%s\n' "$token" >> "$GITHUB_ENV"
+      - name: Start isolated rootless daemon
+        run: |
+          set -euo pipefail
+          sudo install -m 0755 -d /etc/apt/keyrings
+          sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker-rootless-ci.list
+          sudo apt-get update
+          sudo apt-get install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Start source product LAB without orchestration
+        run: |
+          set -euo pipefail
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          mkdir -p "$V3_ROOT/data/postgres"
+          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml)
+          "${compose[@]}" up --build --wait --wait-timeout 300 postgres core twin evidence policy
+          "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed.sql
+          "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed-expanded.sql
+          "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed-datacenter.sql
+          test "$(docker network inspect --format '{{.Internal}}' aiops-v3-poc_backend)" = true
+          test -z "$("${compose[@]}" ps -q worker temporal temporal-postgres)"
+          for pair in core:810 twin:811 evidence:812 policy:813; do
+            svc="${pair%:*}"; internal="${pair#*:}"
+            binding=$("${compose[@]}" port "$svc" "$internal")
+            [[ "$binding" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+            printf 'V3_%s_PORT=%s\n' "${svc^^}" "${binding##*:}" >> "$GITHUB_ENV"
+          done
+      - name: Provision dedicated Worker and Temporal profile
+        run: |
+          set -euo pipefail
+          for role in ACTIVITY READBACK; do
+            value=$(python -c 'import secrets; print(secrets.token_hex(32))')
+            echo "::add-mask::$value"
+            printf 'V3_ENTERPRISE_PROXY_%s_TOKEN=%s\n' "$role" "$value" >> "$GITHUB_ENV"
+            export "V3_ENTERPRISE_PROXY_${role}_TOKEN=$value"
+          done
+          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.enterprise-proxy-lab.yml)
+          "${compose[@]}" --profile orchestration up --build --wait --wait-timeout 300 worker
+          worker=$("${compose[@]}" ps -q worker)
+          test -n "$worker"
+          docker inspect "$worker" | python -c 'import json,sys; r,=json.load(sys.stdin); assert set(r["NetworkSettings"]["Networks"])=={"aiops-v3-poc_backend"} and not r["HostConfig"]["PortBindings"] and not r["HostConfig"]["Privileged"]'
+          test "$(docker network inspect --format '{{.Internal}}' aiops-v3-poc_backend)" = true
+      - name: Pull and warm pinned models, then isolate on backend
+        run: |
+          set -euo pipefail
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          network=aiops-v3-poc_backend
+          test "$(docker network inspect --format '{{.Internal}}' "$network")" = true
+          timeout 420s docker pull --platform linux/amd64 "$OLLAMA_IMAGE"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$OLLAMA_IMAGE")" = linux/amd64
+          docker image inspect --format '{{json .RepoDigests}}' "$OLLAMA_IMAGE" | python -c 'import json,os,sys; assert os.environ["OLLAMA_IMAGE"] in json.load(sys.stdin)'
+          for role in a c; do
+            name="v3-enterprise-$role"
+            if [[ "$role" == a ]]; then model=qwen2.5:0.5b-instruct; else model=qwen2.5:7b-instruct; fi
+            docker run -d --name "$name" --network bridge --pull never --cap-drop ALL --security-opt no-new-privileges -e OLLAMA_NUM_PARALLEL=1 -e OLLAMA_MAX_LOADED_MODELS=1 -e OLLAMA_CONTEXT_LENGTH=4096 -e OLLAMA_KEEP_ALIVE=10m "$OLLAMA_IMAGE"
+            ready=0
+            for i in $(seq 1 60); do
+              if docker exec "$name" ollama list >/dev/null 2>&1; then ready=1; break; fi
+              sleep 1
+            done
+            test "$ready" = 1
+            timeout 420s docker exec "$name" ollama pull "$model"
+            timeout 120s docker exec "$name" ollama run "$model" 'Reply with OK only.' >/dev/null
+            docker network connect --alias "$name" "$network" "$name"
+            docker network disconnect bridge "$name"
+            docker inspect "$name" | python -c 'import json,sys; r,=json.load(sys.stdin); assert set(r["NetworkSettings"]["Networks"])=={sys.argv[1]} and not r["HostConfig"]["PortBindings"] and not r["HostConfig"]["Privileged"]' "$network"
+          done
+      - name: Execute six independent owned LAB episodes
+        run: |
+          set -euo pipefail
+          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.enterprise-proxy-lab.yml)
+          worker=$("${compose[@]}" ps -q worker)
+          test -n "$worker"
+          image=$(docker inspect --format '{{.Image}}' "$worker")
+          network=aiops-v3-poc_backend
+          export V3_CLIENT_SOURCE_SHA="$GITHUB_SHA"
+          docker volume create --label io.aiops.scope=enterprise-proxy-disposable-ci enterprise-proxy-report
+          docker volume create --label io.aiops.scope=enterprise-proxy-disposable-ci enterprise-proxy-state
+          docker run --rm --network none --pull never --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --read-only \
+            --mount type=volume,source=enterprise-proxy-report,target=/report --mount type=volume,source=enterprise-proxy-state,target=/state --entrypoint python "$image" \
+            -c 'import os; [(os.chmod(p,0o700),os.chown(p,1000,1000)) for p in ("/report","/state")]'
+          docker create --name enterprise-proxy-target --hostname enterprise-proxy-target --network "$network" --network-alias enterprise-proxy-target --pull never \
+            --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
+            -e V3_CLIENT_SOURCE_SHA -e V3_LAB_TOKEN -e V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN -e V3_ENTERPRISE_PROXY_READBACK_TOKEN \
+            -e ENTERPRISE_PROXY_OWNER_INTERNAL_LAB=1 -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/src/app:/src/v3-spike/vertical:/src/v3-spike/qa \
+            -v "$GITHUB_WORKSPACE:/src:ro" --mount type=volume,source=enterprise-proxy-report,target=/report --mount type=volume,source=enterprise-proxy-state,target=/state --entrypoint python "$image" /src/v3-spike/qa/enterprise_proxy_product_worker_campaign.py /report/enterprise-worker-report.json
+          set +e
+          timeout --kill-after=10s 1000s docker start -a enterprise-proxy-target
+          status=$?
+          set -e
+          docker run --rm --network none --pull never --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --read-only \
+            --mount type=volume,source=enterprise-proxy-report,target=/report,readonly --entrypoint python "$image" \
+            -c 'import os,sys; fd=os.open("/report/enterprise-worker-report.json",os.O_RDONLY|os.O_NOFOLLOW); raw=os.read(fd,8388609); assert 0<len(raw)<=8388608; sys.stdout.buffer.write(raw)' \
+            > "$RUNNER_TEMP/enterprise-worker-report.json"
+          python - "$RUNNER_TEMP/enterprise-worker-report.json" "$GITHUB_SHA" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1]))
+          assert r["source_sha"]==sys.argv[2] and r["production_authorized"] is False
+          print(json.dumps({k:v for k,v in r.items() if k!="cases"},sort_keys=True))
+          print(json.dumps([{"incident_type":c["incident_type"],"phase":c["phase"],"result":c["result"],"error_type":c.get("error_type")} for c in r["cases"]]))
+          PY
+          test "$status" = 0
+          python - "$RUNNER_TEMP/enterprise-worker-report.json" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1]))
+          assert r["result"]=="PASS_SOURCE_ENTERPRISE_PROXY_WORKER_VERIFY"
+          assert r["completed"]==r["runs"]==r["worker_receipts"]==r["temporal_histories"]==6
+          assert r["evidence"]==24 and r["validated_model_calls"]==12
+          assert r["recovered"]==r["not_recovered"]==3 and r["historical_target_teardown_cases"]==6
+          PY
+      - name: Preserve complete or partial truthful receipt
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: enterprise-proxy-product-worker-${{ github.run_id }}
+          path: ${{ runner.temp }}/enterprise-worker-report.json
+          if-no-files-found: warn
+      - name: Clean only isolated LAB
+        if: always()
+        run: |
+          if [ -S "/run/user/$(id -u)/docker.sock" ]; then
+            export DOCKER_HOST="unix:///run/user/$(id -u)/docker.sock"
+            docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+            test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+            docker rm -f enterprise-proxy-target v3-enterprise-a v3-enterprise-c || true
+            docker volume rm enterprise-proxy-report enterprise-proxy-state || true
+            docker compose -f v3-spike/kit/compose.poc-source.yml --profile orchestration down --timeout 20
+          fi
