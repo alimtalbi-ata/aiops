@@ -16,6 +16,12 @@ DB = 'synthetic-v2-config-only'
 TOKEN = 'synthetic-v2-token-only'
 
 
+def require_known_keys(value, allowed, label):
+    require(type(value) is dict, 'invalid effective '+label)
+    unknown=set(value)-set(allowed)
+    require(not unknown, 'unexpected effective '+label+' keys: '+','.join(sorted(unknown)))
+
+
 def verify_effective(doc, expected, images, root):
     require(set(doc) <= {'name','services','networks','volumes'}, 'unexpected effective section')
     require(doc.get('name') == PROJECT, 'effective project identity')
@@ -27,19 +33,31 @@ def verify_effective(doc, expected, images, root):
     require(set(doc['volumes']) == {'postgres-data', 'temporal-data', 'gamma-audit'}, 'effective volume inventory')
     # Normalization must not redirect state into another project or host storage.
     for name, network in doc['networks'].items():
-        require(set(network) <= {'name','internal','driver'}, 'unexpected effective network option: '+name)
+        require_known_keys(network, {'name','internal','driver','ipam','external',
+            'attachable','enable_ipv4','enable_ipv6','driver_opts','labels'}, 'network '+name)
         require(network.get('name') == PROJECT+'_'+name and network.get('driver','bridge') == 'bridge',
                 'effective network identity: '+name)
+        require(network.get('external',False) is False and network.get('attachable',False) is False
+                and network.get('enable_ipv4',True) is True and network.get('enable_ipv6',False) is False,
+                'non-default effective network flags: '+name)
+        require(network.get('driver_opts') in (None,{}) and network.get('labels') in (None,{}),
+                'non-default effective network options: '+name)
+        ipam=network.get('ipam') or {}
+        require_known_keys(ipam, {'driver','config','options'}, 'IPAM '+name)
+        require(ipam.get('driver') in (None,'','default') and ipam.get('config') in (None,[])
+                and ipam.get('options') in (None,{}), 'non-default effective IPAM: '+name)
     for name, volume in doc['volumes'].items():
-        require(set(volume) <= {'name','driver'}, 'unexpected effective volume option: '+name)
+        require_known_keys(volume, {'name','driver','external','driver_opts','labels'}, 'volume '+name)
         require(volume.get('name') == PROJECT+'_'+name and volume.get('driver','local') == 'local',
                 'effective volume identity: '+name)
+        require(volume.get('external',False) is False and volume.get('driver_opts') in (None,{})
+                and volume.get('labels') in (None,{}), 'non-default effective volume options: '+name)
     for name, service in services.items():
         template = expected['services'][name]
         # Compose may normalize known fields, but must not introduce executable
         # overrides, foreign namespace links, secrets or host resource grants.
         allowed = set(template)
-        require(set(service) <= allowed, 'unexpected effective service option: '+name)
+        require_known_keys(service, allowed, 'service '+name)
         for network, options in service['networks'].items():
             require(options is None or options == {}, 'unexpected network attachment: '+name)
         require(service['image'] == images[name]['reference'], 'effective image: '+name)
@@ -95,6 +113,15 @@ def run(producer, signed, cold, support, source):
         output=subprocess.check_output(['docker','compose','--project-name',PROJECT,'--project-directory',str(root),'--env-file',str(root/'empty.env'),'-f',str(root/'compose.yml'),'config','--format','json'],env=env,cwd=root)
         effective=document(output)
         result=verify_effective(effective,expected,images,root)
+        # Explicit neutral defaults must be accepted without authorizing any
+        # custom IPAM, external resource, driver option or network flag.
+        normalized=copy.deepcopy(effective)
+        for network in normalized['networks'].values():
+            network.update(external=False,attachable=False,enable_ipv4=True,enable_ipv6=False,
+                           ipam={'driver':'default','config':[],'options':{}},driver_opts={},labels={})
+        for volume in normalized['volumes'].values():
+            volume.update(external=False,driver_opts={},labels={})
+        verify_effective(normalized,expected,images,root)
         mutations=(
             lambda d:d['services']['gamma']['ports'][0].update(host_ip='0.0.0.0'),
             lambda d:d['services']['worker'].update(privileged=True),
@@ -111,6 +138,12 @@ def run(producer, signed, cold, support, source):
             lambda d:d['networks']['backend'].update(external=True),
             lambda d:d['networks']['edge'].update(name='foreign_edge'),
             lambda d:d['networks']['edge'].update(driver='host'),
+            lambda d:d['networks']['backend'].update(ipam={'config':[{'subnet':'192.0.2.0/24'}]}),
+            lambda d:d['networks']['backend'].update(ipam={'driver':'foreign'}),
+            lambda d:d['networks']['backend'].update(enable_ipv6=True),
+            lambda d:d['networks']['edge'].update(attachable=True),
+            lambda d:d['networks']['backend'].update(driver_opts={'com.docker.network.bridge.name':'foreign'}),
+            lambda d:d['volumes']['gamma-audit'].update(driver='foreign'),
             lambda d:d['services']['worker'].update(entrypoint=['/bin/true']),
             lambda d:d['services']['core'].update(extra_hosts=['policy:192.0.2.1']),
             lambda d:d['services']['gamma'].update(userns_mode='host'),
@@ -128,6 +161,7 @@ def run(producer, signed, cold, support, source):
     return {'classification':'V3_PRODUCT_V2_EFFECTIVE_COMPOSE_LAB_ONLY','source_sha':source,
             'result':'PASS_CONFIG_ONLY',**result,'compose_version':version,'effective_config_sha256':sha(output),
             'static_rendered_sha256':static['rendered_sha256'],'mutations_rejected':len(mutations),
+            'neutral_normalization_defaults_verified':True,
             'docker_config_executed':True,'runtime_verified':False,'contract_migration_approved':False,
             'product_bom':'NOT_QUALIFIED','production_authorized':False}
 
