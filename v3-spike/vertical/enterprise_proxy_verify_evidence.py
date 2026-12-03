@@ -7,7 +7,9 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from enterprise_proxy_archive import ROOTS, STATUS, canonical, utc
 from lab_enterprise_component_proxies import digest, require
-from enterprise_proxy_admission_journal import EnterpriseProxyAdmissionJournal
+from enterprise_proxy_admission_journal import EnterpriseProxyAdmissionJournal,EnterpriseProxyHistoryReader
+from contextlib import closing
+import json
 from ai_invocation_ledger import InvocationLedger
 import re
 from evidence_retrieval import index_references
@@ -17,7 +19,7 @@ SOURCE="lab-enterprise-proxy-verify"
 
 def comparison_rows(journal,admission_id):
     """Derive a deterministic batch only from the verified durable journal."""
-    require(type(journal) is EnterpriseProxyAdmissionJournal and type(admission_id) is str
+    require(type(journal) in (EnterpriseProxyAdmissionJournal,EnterpriseProxyHistoryReader) and type(admission_id) is str
             and re.fullmatch(r"LAB-[a-f0-9]{32}",admission_id),"private historical journal required")
     readback=journal.read_fixture_verify(admission_id)
     record=readback["record"]
@@ -66,7 +68,7 @@ def bind_comparison(journal,admission_id,comparison_run_id,read_context):
             and index_references(old_ctx["verified_signals"])==old_refs
             and index_references(ctx["verified_signals"])==new_refs,"invalid Evidence references")
     # Bind the original review to the immutable persisted guarded publication.
-    source=InvocationLedger.enterprise_preaction_snapshot(journal._ledger.clock,read_context,original_run_id,v["review_id"])
+    source=InvocationLedger.enterprise_preaction_snapshot(journal._clock,read_context,original_run_id,v["review_id"])
     journal._guard.verify_committed(source,read_context)
     require(source["binding"]["observation_sha256"]==v["observation_sha256"]
             and source["binding"]["target_id"]==v["target_id"]
@@ -93,7 +95,58 @@ def bind_comparison(journal,admission_id,comparison_run_id,read_context):
 
 def publish_comparison(journal,admission_id,publish_records,read_context):
     """Use the existing idempotent Core/Evidence publisher supplied by deployment."""
-    require(callable(publish_records),"deployment publisher required")
-    _,rows=comparison_rows(journal,admission_id)
+    require(type(journal) is EnterpriseProxyAdmissionJournal and callable(publish_records),"deployment publisher required")
+    history,rows=comparison_rows(journal,admission_id)
+    v=history["record"]["verification"]
+    source=InvocationLedger.enterprise_preaction_snapshot(journal._clock,read_context,v["run_id"],v["review_id"])
+    journal._guard.verify_committed(source,read_context)
+    require(source["binding"]["observation_sha256"]==v["observation_sha256"]
+            and source["binding"]["target_id"]==v["target_id"],"source publication mismatch")
     rid=publish_records(deepcopy(rows))
     return bind_comparison(journal,admission_id,rid,read_context)
+
+
+def read_persisted_comparison(journal,admission_id,read_context):
+    """No mutation or inference. Rebind the stored comparison to both live read APIs."""
+    require(type(journal) in (EnterpriseProxyAdmissionJournal,EnterpriseProxyHistoryReader),"historical reader required")
+    with closing(journal._connect()) as db:
+        db.execute("PRAGMA query_only=ON")
+        require(db.execute("SELECT 1 FROM sqlite_master WHERE name='enterprise_proxy_comparisons' AND type='table'").fetchone() is not None,"no comparison")
+        row=db.execute("SELECT comparison_run_id,payload,payload_hash FROM enterprise_proxy_comparisons WHERE admission_id=?",(admission_id,)).fetchone()
+        attempt=db.execute("SELECT verify_sha256 FROM enterprise_proxy_comparison_attempts WHERE admission_id=?",(admission_id,)).fetchone()
+    require(row is not None,"no comparison")
+    stored=json.loads(row[1])
+    require(digest(stored)==row[2] and stored["comparison_run_id"]==row[0],"comparison receipt corrupted")
+    verified=bind_comparison(journal,admission_id,row[0],read_context)
+    require(verified==stored and attempt==(verified["verify_record_sha256"],),"comparison receipt mismatch")
+    return verified
+
+
+def persist_comparison(journal,admission_id,publish_records,read_context):
+    """Reserve a single publication attempt; retain partial failures for reconciliation.
+
+    Cross-store atomicity is not claimed. A failed reservation never triggers an
+    automatic second publication. Completed receipts are re-read idempotently.
+    """
+    require(type(journal) is EnterpriseProxyAdmissionJournal and callable(publish_records),"private deployment publisher required")
+    history,_=comparison_rows(journal,admission_id)
+    with closing(journal._connect()) as db,db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("CREATE TABLE IF NOT EXISTS enterprise_proxy_comparison_attempts (admission_id TEXT PRIMARY KEY,verify_sha256 TEXT NOT NULL)")
+        db.execute("CREATE TABLE IF NOT EXISTS enterprise_proxy_comparisons (admission_id TEXT PRIMARY KEY,comparison_run_id TEXT UNIQUE NOT NULL,payload TEXT NOT NULL,payload_hash TEXT NOT NULL)")
+        prior=db.execute("SELECT verify_sha256 FROM enterprise_proxy_comparison_attempts WHERE admission_id=?",(admission_id,)).fetchone()
+        complete=db.execute("SELECT 1 FROM enterprise_proxy_comparisons WHERE admission_id=?",(admission_id,)).fetchone()
+        if prior is not None:
+            require(prior[0]==history["receipt_sha256"] and complete is not None,"comparison attempt requires reconciliation")
+        else:
+            require(complete is None,"orphan comparison")
+            db.execute("INSERT INTO enterprise_proxy_comparison_attempts VALUES(?,?)",(admission_id,history["receipt_sha256"]))
+    if prior is not None:
+        return read_persisted_comparison(journal,admission_id,read_context)
+    verified=publish_comparison(journal,admission_id,publish_records,read_context)
+    with closing(journal._connect()) as db,db:
+        db.execute("BEGIN IMMEDIATE")
+        current=db.execute("SELECT payload_hash FROM enterprise_proxy_verify WHERE admission_id=?",(admission_id,)).fetchone()
+        require(current==(history["receipt_sha256"],) and verified["verify_record_sha256"]==history["receipt_sha256"],"Verify changed before comparison commit")
+        db.execute("INSERT INTO enterprise_proxy_comparisons VALUES(?,?,?,?)",(admission_id,verified["comparison_run_id"],canonical(verified),digest(verified)))
+    return read_persisted_comparison(journal,admission_id,read_context)
