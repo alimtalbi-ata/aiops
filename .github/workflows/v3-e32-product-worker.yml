@@ -120,29 +120,50 @@ jobs:
           test "$(docker network inspect --format '{{.Internal}}' "$network")" = true
           test "$(docker network inspect --format '{{index .Labels "com.docker.compose.project"}}' "$network")" = aiops-v3-poc
           export V3_CLIENT_SOURCE_SHA="$GITHUB_SHA"
+          docker volume create --label io.aiops.scope=e32-disposable-ci e32-worker-report
+          docker run --rm --network none --pull never --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --read-only \
+            --mount type=volume,source=e32-worker-report,target=/report --entrypoint python "$image" \
+            -c 'import os; os.chmod("/report",0o700); os.chown("/report",1000,1000)'
           docker create --name dependency-target --hostname dependency-target --network "$network" --network-alias dependency-target --pull never \
             --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
             -e V3_CLIENT_SOURCE_SHA -e V3_LAB_TOKEN -e V3_DEPENDENCY_ACTIVITY_TOKEN -e V3_DEPENDENCY_READBACK_TOKEN \
             -e E32_OWNER_INTERNAL_LAB=1 -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/src/app:/src/v3-spike/vertical:/src/v3-spike/qa \
-            -v "$GITHUB_WORKSPACE:/src:ro" --entrypoint python "$image" /src/v3-spike/qa/dependency_product_worker_campaign.py /tmp/e32-worker-report.json
+            -v "$GITHUB_WORKSPACE:/src:ro" --mount type=volume,source=e32-worker-report,target=/report --entrypoint python "$image" /src/v3-spike/qa/dependency_product_worker_campaign.py /report/e32-worker-report.json
           set +e
           timeout --kill-after=10s 600s docker start -a dependency-target
           status=$?
           set -e
-          docker cp dependency-target:/tmp/e32-worker-report.json "$RUNNER_TEMP/e32-worker-report.json"
+          docker run --rm --network none --pull never --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --read-only \
+            --mount type=volume,source=e32-worker-report,target=/report,readonly --entrypoint python "$image" \
+            -c 'import os,sys; fd=os.open("/report/e32-worker-report.json",os.O_RDONLY|os.O_NOFOLLOW); raw=os.read(fd,8388609); assert 0<len(raw)<=8388608; sys.stdout.buffer.write(raw)' \
+            > "$RUNNER_TEMP/e32-worker-report.json"
+          python - "$RUNNER_TEMP/e32-worker-report.json" "$GITHUB_SHA" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1]))
+          assert r["source_sha"]==sys.argv[2]
+          assert r["production_authorized"] is False
+          if r["result"].startswith("PASS_"):
+              assert r["worker_executions"]==r["temporal_executions"]==4 and len(r["cases"])==4
+          PY
           test "$status" = 0
+          python - "$RUNNER_TEMP/e32-worker-report.json" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1]))
+          assert r["result"] in ("PASS_SOURCE_PRODUCT_WORKER_FIXTURE_MODELS","PASS_SOURCE_PRODUCT_WORKER_REAL_MODELS")
+          PY
       - name: Preserve Worker campaign
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: v3-e32-product-worker-${{ github.run_id }}
           path: ${{ runner.temp }}/e32-worker-report.json
-          if-no-files-found: warn
+          if-no-files-found: error
       - name: Clean only isolated LAB
         if: always()
         run: |
           if [[ -n "${DOCKER_HOST:-}" ]] && docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless; then
             docker rm -f dependency-target || true
+            docker volume rm e32-worker-report || true
             if [[ -n "${CAPACITY_COMPOSE_OVERRIDE:-}" && -f "$CAPACITY_COMPOSE_OVERRIDE" ]]; then
               docker compose -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.capacity-lab.yml -f "$CAPACITY_COMPOSE_OVERRIDE" --profile orchestration down
             fi
