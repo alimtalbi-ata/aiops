@@ -118,6 +118,25 @@ class SupportIsolation(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('lab_service_dependency_fixtures', result.stderr)
 
+    def test_e32_ledger_transitive_imports_are_staged(self):
+        names = ('dependency_preaction', 'dependency_preaction_review',
+                 'dependency_preaction_review_binding', 'dependency_preaction_evidence')
+        for name in names:
+            self.assertIn(name, stage.VERTICAL)
+        vertical = self.src / 'vertical'
+        (vertical / 'ai_invocation_ledger.py').write_text(
+            'from dependency_preaction_review_binding import marker\n')
+        (vertical / 'dependency_preaction_review_binding.py').write_text(
+            'from dependency_preaction_evidence import marker\n')
+        (vertical / 'dependency_preaction_evidence.py').write_text('marker = 1\n')
+        self.build()
+        result = self.probe('ai_invocation_ledger')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (self.out / 'vertical' / 'dependency_preaction_evidence.py').unlink()
+        result = self.probe('ai_invocation_ledger')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('dependency_preaction_evidence', result.stderr)
+
     def test_missing_staged_dependency_cannot_use_source_checkout(self):
         self.build()
         (self.out / 'vertical' / 'e17_readback.py').unlink()
