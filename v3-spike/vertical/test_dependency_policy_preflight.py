@@ -218,6 +218,34 @@ class PolicyPreflightTests(unittest.TestCase):
                             db.execute("UPDATE dependency_fixture_verify SET payload=?,payload_hash=? WHERE admission_id=?",
                                 (json.dumps(saved["record"]),saved["record_sha256"],grant["admission_id"]))
                         self.assertEqual(j.read_fixture_verify(grant["admission_id"]),saved)
+                        from dependency_verify_evidence import comparison_rows,publish_comparison,bind_comparison
+                        cid="RUN-0000000000000002"
+                        comparison={}
+                        def publish_verify(rows):
+                            c,x=context(rows)
+                            c["run"].update(run_id=cid,incident_id="INC-CI-INGEST-"+digest(ingest(rows)["incidents"][0])[:32])
+                            x["run_id"]=cid
+                            for i,(ref,signal) in enumerate(zip(x["evidence"],x["verified_signals"]),10):
+                                ref["evidence_id"]=signal["evidence_id"]="EVD-"+format(i,"016X")
+                            comparison[cid]=(c,x)
+                            return cid
+                        def compare_reader(rid):
+                            return deepcopy(comparison[rid]) if rid in comparison else read(rid)
+                        history,rows=comparison_rows(j,grant["admission_id"])
+                        self.assertEqual(history,saved)
+                        self.assertEqual(len(rows),3)
+                        linked=publish_comparison(j,grant["admission_id"],publish_verify,compare_reader)
+                        self.assertEqual(linked["comparison_run_id"],cid)
+                        self.assertEqual(linked["original_run_id"],RID)
+                        self.assertEqual(linked["verify_record_sha256"],saved["record_sha256"])
+                        self.assertEqual(linked["component_verdict"],"RECOVERED")
+                        self.assertIs(linked["learn_eligible"],False)
+                        self.assertEqual(bind_comparison(j,grant["admission_id"],cid,compare_reader),linked)
+                        with self.assertRaises(ValueError):
+                            bind_comparison(j,grant["admission_id"],RID,compare_reader)
+                        comparison[cid][1]["verified_signals"][0]["signal"]["enterprise"]["message"]="altered"
+                        with self.assertRaises(ValueError):
+                            bind_comparison(j,grant["admission_id"],cid,compare_reader)
                         # A controller claiming RESTORED is not proof of recovery.
                         if target.server is not None:
                             with target.server.state_lock:target.server.failed=True
