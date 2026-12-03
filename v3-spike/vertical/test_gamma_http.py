@@ -1004,7 +1004,7 @@ class GammaHttpTests(unittest.TestCase):
                                 page.locator(".gamma-catalogue").evaluate("(el) => el.scrollIntoView({block:'start'})")
                                 name=f"gamma-{width}x{height}-catalog-context.png"
                                 png=page.screenshot(path=str(folder/name),animations="disabled",scale="css")
-                                self.assertEqual(png[:8],b"\\x89PNG\\r\\n\\x1a\\n")
+                                self.assertEqual(png[:8],b"\x89PNG\r\n\x1a\n")
                                 self.assertEqual(struct.unpack(">II",png[16:24]),(width,height))
                                 source=os.environ["GAMMA_CAPTURE_SHA"]
                                 self.assertRegex(source,r"^[a-f0-9]{40}$")
@@ -1012,7 +1012,7 @@ class GammaHttpTests(unittest.TestCase):
                                           "run_id":b,"incident_id":ib,"viewport":{"width":width,"height":height},
                                           "screenshot":name,"sha256":hashlib.sha256(png).hexdigest(),
                                           "bytes":len(png),"layout":layout,"production_authorized":False}
-                                (folder/f"gamma-{width}x{height}-layout.json").write_text(json.dumps(manifest,sort_keys=True,indent=2)+"\\n")
+                                (folder/f"gamma-{width}x{height}-layout.json").write_text(json.dumps(manifest,sort_keys=True,indent=2)+"\n")
                         page.evaluate("""async payload=>{
                             window.__releaseCatalogueContext({ok:true,json:async()=>payload});
                             await Promise.resolve();
