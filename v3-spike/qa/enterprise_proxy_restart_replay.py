@@ -10,6 +10,8 @@ from enterprise_proxy_archive import ROOTS
 from enterprise_proxy_guarded_publication import GuardedEnterpriseProxyPublisher
 from enterprise_proxy_admission_journal import EnterpriseProxyHistoryReader
 from enterprise_proxy_verify_evidence import read_persisted_comparison
+from enterprise_proxy_resolution_memory import verify_existing_enterprise_proxy_reference
+from autonomous_resolution_memory import catalog_for_run
 from authority_restore_guard_candidate import open_existing
 from lab_enterprise_component_proxies import digest,require
 from lab_context import get,dynamic_context
@@ -39,7 +41,8 @@ def replay(report_path):
     report=json.loads(report_path.read_text())
     require(report["source_sha"]==sha and report["result"]=="PASS_SOURCE_ENTERPRISE_PROXY_WORKER_COMPARISON"
             and report["runs"]==12 and report["evidence"]==42 and report["completed"]==6
-            and report["owner_free_readback_qualified"] is True and report["production_authorized"] is False,
+            and report["owner_free_readback_qualified"] is True and report["production_authorized"] is False
+            and report["learn_reference_count"]==3 and report["learn_negative_reference_count"]==3,
             "complete prior report required")
     cases=report["cases"];root=Path("/state/enterprise-proxy")
     require(len(cases)==6 and all(c["result"]=="PASS" for c in cases),"complete cases required")
@@ -78,15 +81,29 @@ def replay(report_path):
             require(historical==case["historical"],"historical binding changed")
             actual,history=asyncio.run(read_completed_workflow(rid))
             require(actual==action and history==case["temporal_history"],"Temporal history changed")
-            results.append({"run_id":rid,"comparison_run_id":comparison["comparison_run_id"],
+            def temporal(original):
+                require(original==rid,"foreign workflow")
+                fresh,proof=asyncio.run(read_completed_workflow(original))
+                require(fresh==actual and proof==history,"Temporal reference changed")
+                return fresh,proof
+            learned=None
+            if comparison["component_verdict"]=="RECOVERED":
+                learned=verify_existing_enterprise_proxy_reference(j,aid,read_workflow=temporal)
+                require(case["learn"]=={"state":"REFERENCES_ONLY","record":learned,"case_sha256":digest(learned)},"Learn replay changed")
+            else:
+                require(case["learn"]=={"state":"NO_LOCAL_REFERENCE"},"unexpected negative reference")
+                for run in (rid,comparison["comparison_run_id"]):
+                    require(catalog_for_run(clock,run)["cases"]==[],"negative outcome has learned success")
+            results.append({"learn_case_sha256":digest(learned) if learned else None,"run_id":rid,"comparison_run_id":comparison["comparison_run_id"],
                             "admission_id":aid,"verdict":comparison["component_verdict"],
                             "historical_sha256":digest(historical),"history_sha256":history["history_sha256"]})
     runs={x[k] for x in results for k in ("run_id","comparison_run_id")}
     require(len(runs)==12 and runs<={x["run_id"] for x in read_catalog(cp,token)["items"]},"catalogue scope")
+    require(sum(c["learn_case_sha256"] is not None for c in results)==3,"Learn inventory")
     require(hashes(root,cases)==before,"SQLite contents changed during historical replay")
     return {"classification":"SOURCE_ENTERPRISE_PROXY_REPLAY_ONLY","source_sha":sha,"result":"PASS",
             "publication_sha256":digest(report),"database_sha256":before,"cases":results,
-            "runs":12,"evidence":42,"temporal_histories":6,"new_submissions_by_reader":0,
+            "runs":12,"evidence":42,"temporal_histories":6,"learn_references":3,"negative_references":0,"new_submissions_by_reader":0,
             "new_inferences_by_reader":0,"new_actions_by_reader":0,"production_authorized":False}
 
 if __name__=="__main__":
