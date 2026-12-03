@@ -17,14 +17,31 @@ TOKEN = 'synthetic-v2-token-only'
 
 
 def verify_effective(doc, expected, images, root):
+    require(set(doc) <= {'name','services','networks','volumes'}, 'unexpected effective section')
+    require(doc.get('name') == PROJECT, 'effective project identity')
     services = doc['services']
     require(set(services) == RUNTIME, 'effective service inventory')
     require(set(doc['networks']) == {'backend', 'edge'}, 'effective networks')
     require(doc['networks']['backend'].get('internal') is True, 'backend must be internal')
     require(not doc['networks']['edge'].get('internal', False), 'edge network')
     require(set(doc['volumes']) == {'postgres-data', 'temporal-data', 'gamma-audit'}, 'effective volume inventory')
+    # Normalization must not redirect state into another project or host storage.
+    for name, network in doc['networks'].items():
+        require(set(network) <= {'name','internal','driver'}, 'unexpected effective network option: '+name)
+        require(network.get('name') == PROJECT+'_'+name and network.get('driver','bridge') == 'bridge',
+                'effective network identity: '+name)
+    for name, volume in doc['volumes'].items():
+        require(set(volume) <= {'name','driver'}, 'unexpected effective volume option: '+name)
+        require(volume.get('name') == PROJECT+'_'+name and volume.get('driver','local') == 'local',
+                'effective volume identity: '+name)
     for name, service in services.items():
         template = expected['services'][name]
+        # Compose may normalize known fields, but must not introduce executable
+        # overrides, foreign namespace links, secrets or host resource grants.
+        allowed = set(template)
+        require(set(service) <= allowed, 'unexpected effective service option: '+name)
+        for network, options in service['networks'].items():
+            require(options is None or options == {}, 'unexpected network attachment: '+name)
         require(service['image'] == images[name]['reference'], 'effective image: '+name)
         require(set(service['networks']) == set(template['networks']), 'effective membership: '+name)
         require(not service.get('privileged', False) and not service.get('build') and not service.get('network_mode'), 'unexpected privilege/build/network mode')
@@ -34,7 +51,12 @@ def verify_effective(doc, expected, images, root):
         require(service['healthcheck']['test'] == template['healthcheck']['test'], 'effective healthcheck: '+name)
         actual_deps = service.get('depends_on', {})
         deps = template.get('depends_on', {})
-        require(set(actual_deps) == set(deps) and all(actual_deps[k]['condition'] == v['condition'] for k,v in deps.items()), 'effective dependencies: '+name)
+        require(set(actual_deps) == set(deps) and all(
+            actual_deps[k]['condition'] == v['condition']
+            and actual_deps[k].get('required',True) is True
+            and actual_deps[k].get('restart',False) is False
+            and set(actual_deps[k]) <= {'condition','required','restart'}
+            for k,v in deps.items()), 'effective dependencies: '+name)
         require(service.get('cap_drop', []) == template.get('cap_drop', []), 'effective capabilities: '+name)
         require(service.get('security_opt', []) == template.get('security_opt', []), 'effective security: '+name)
         ports = service.get('ports', [])
@@ -82,6 +104,18 @@ def run(producer, signed, cold, support, source):
             lambda d:d['networks']['backend'].update(internal=False),
             lambda d:d['services']['core'].update(image=images['gamma']['reference']),
             lambda d:d['services']['postgres']['volumes'][0].update(source='temporal-data'),
+            lambda d:d.update(name='foreignproject'),
+            lambda d:d['volumes']['gamma-audit'].update(external=True),
+            lambda d:d['volumes']['postgres-data'].update(name='foreign_postgres'),
+            lambda d:d['volumes']['temporal-data'].update(driver_opts={'type':'none','o':'bind','device':'/tmp'}),
+            lambda d:d['networks']['backend'].update(external=True),
+            lambda d:d['networks']['edge'].update(name='foreign_edge'),
+            lambda d:d['networks']['edge'].update(driver='host'),
+            lambda d:d['services']['worker'].update(entrypoint=['/bin/true']),
+            lambda d:d['services']['core'].update(extra_hosts=['policy:192.0.2.1']),
+            lambda d:d['services']['gamma'].update(userns_mode='host'),
+            lambda d:d['services']['core']['networks'].update(backend={'aliases':['policy']}),
+            lambda d:d['services']['core']['depends_on']['postgres'].update(required=False),
         )
         for mutate in mutations:
             changed=copy.deepcopy(effective)
