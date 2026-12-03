@@ -6,6 +6,8 @@ on:
       - '.github/workflows/v3-enterprise-proxy-product-worker.yml'
       - 'v3-spike/qa/enterprise_proxy_product_worker_campaign.py'
       - 'v3-spike/qa/enterprise_proxy_restart_replay.py'
+      - 'v3-spike/qa/enterprise_proxy_gamma_product_browser.py'
+      - 'v3-spike/kit/Dockerfile.enterprise-proxy-browser'
       - 'v3-spike/kit/compose.enterprise-proxy-lab.yml'
 permissions:
   contents: read
@@ -15,7 +17,7 @@ concurrency:
 jobs:
   persistence:
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 75
     env:
       V3_ROOT: /tmp/aiops-v3-ci
       V3_DB_PASSWORD: synthetic-ci-only
@@ -33,7 +35,7 @@ jobs:
       - name: Parse campaign and replay before provisioning
         run: |
           set -euo pipefail
-          python3 -m py_compile v3-spike/qa/enterprise_proxy_product_worker_campaign.py v3-spike/qa/enterprise_proxy_restart_replay.py v3-spike/vertical/enterprise_proxy_gamma_history.py v3-spike/vertical/enterprise_proxy_admission_journal.py v3-spike/vertical/enterprise_proxy_verify_evidence.py
+          python3 -m py_compile v3-spike/qa/enterprise_proxy_gamma_product_browser.py v3-spike/qa/enterprise_proxy_product_worker_campaign.py v3-spike/qa/enterprise_proxy_restart_replay.py v3-spike/vertical/enterprise_proxy_gamma_history.py v3-spike/vertical/enterprise_proxy_admission_journal.py v3-spike/vertical/enterprise_proxy_verify_evidence.py
       - name: Generate isolated campaign internal identity
         run: |
           set -euo pipefail
@@ -226,6 +228,62 @@ jobs:
           (p/"enterprise-restart-report.json").write_text(json.dumps(out,sort_keys=True,indent=2)+"\n")
           print(json.dumps({"result":"PASS","restarted_services":8,"databases_unchanged":19,"runs":12,"evidence":42,"temporal_histories":6}))
           PY
+      - name: Capture actual GAMMA historical desktop after restart
+        run: |
+          set -euo pipefail
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          test "$(docker network inspect --format '{{.Internal}}' aiops-v3-poc_backend)" = true
+          for name in enterprise-proxy-target v3-enterprise-a v3-enterprise-c; do
+            test "$(docker inspect --format '{{.State.Running}}' "$name")" = false
+          done
+          base=mcr.microsoft.com/playwright/python:v1.51.0-noble
+          timeout 420s docker pull --platform linux/amd64 "$base"
+          digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$base")
+          [[ "$digest" =~ ^mcr\.microsoft\.com/playwright/python@sha256:[a-f0-9]{64}$ ]]
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$base")" = linux/amd64
+          docker build --pull=false --build-arg "BROWSER_BASE=$digest" -f v3-spike/kit/Dockerfile.enterprise-proxy-browser -t aiops-enterprise-browser:ci app
+          image=$(docker image inspect --format '{{.Id}}' aiops-enterprise-browser:ci)
+          python - "$digest" "$image" <<'PY'
+          import json,os,sys,pathlib
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])/"enterprise-browser-image.json"
+          p.write_text(json.dumps({"base_digest":sys.argv[1],"local_image_id":sys.argv[2],"playwright":"1.51.0"})+"\n")
+          PY
+          export V3_CLIENT_SOURCE_SHA="$GITHUB_SHA"
+          docker volume create --label io.aiops.scope=enterprise-proxy-disposable-ci enterprise-proxy-browser-captures
+          docker run --rm --network none --pull never --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --read-only \
+            --mount type=volume,source=enterprise-proxy-browser-captures,target=/captures --entrypoint python "$image" \
+            -c 'import os; os.chmod("/captures",0o700); os.chown("/captures",1000,1000)'
+          docker create --name enterprise-proxy-browser --network aiops-v3-poc_backend --pull never --user 1000:1000 \
+            --cap-drop ALL --security-opt no-new-privileges --read-only --shm-size=256m --tmpfs /tmp:rw,nosuid,nodev,size=512m \
+            -e HOME=/tmp -e V3_CLIENT_SOURCE_SHA -e V3_LAB_TOKEN -e ENTERPRISE_PROXY_REPLAY_ONLY=1 \
+            -e PYTHONPATH=/src/app:/src/v3-spike/vertical:/src/v3-spike/qa \
+            -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/enterprise-restart-report.json:/restart.json:ro" \
+            --mount type=volume,source=enterprise-proxy-report,target=/report,readonly \
+            --mount type=volume,source=enterprise-proxy-state,target=/state \
+            --mount type=volume,source=enterprise-proxy-browser-captures,target=/captures \
+            --entrypoint python "$image" /src/v3-spike/qa/enterprise_proxy_gamma_product_browser.py /report/enterprise-worker-report.json /restart.json /captures
+          docker inspect enterprise-proxy-browser | python -c 'import json,sys; r,=json.load(sys.stdin); assert set(r["NetworkSettings"]["Networks"])=={"aiops-v3-poc_backend"} and not r["HostConfig"]["PortBindings"] and not r["HostConfig"]["Privileged"]; assert not any(e.startswith(("V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN=","V3_ENTERPRISE_PROXY_READBACK_TOKEN=")) for e in r["Config"]["Env"])'
+          set +e
+          timeout --kill-after=10s 1200s docker start -a enterprise-proxy-browser
+          status=$?
+          set -e
+          mkdir -p "$RUNNER_TEMP/enterprise-gamma-captures"
+          docker cp enterprise-proxy-browser:/captures/. "$RUNNER_TEMP/enterprise-gamma-captures/"
+          test "$status" = 0
+          python - "$RUNNER_TEMP/enterprise-gamma-captures" "$GITHUB_SHA" <<'PY'
+          import json,sys,pathlib,hashlib
+          p=pathlib.Path(sys.argv[1]);r=json.loads((p/"receipt.json").read_text())
+          assert r["source_sha"]==sys.argv[2] and r["result"]=="PASS" and r["no_response_fixtures"] is True
+          assert r["captures"]==48 and r["desktop_viewports"]==4 and len(r["cases"])==24
+          names=set()
+          for c in r["cases"]:
+              for f in c["captures"]:
+                  assert pathlib.Path(f["file"]).name==f["file"] and f["file"].endswith(".png") and f["file"] not in names
+                  raw=(p/f["file"]).read_bytes()
+                  assert raw.startswith(b"\x89PNG\r\n\x1a\n") and hashlib.sha256(raw).hexdigest()==f["sha256"]
+                  names.add(f["file"])
+          assert names=={x.name for x in p.glob("*.png")}
+          PY
       - name: Preserve complete or partial truthful receipt
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -236,6 +294,8 @@ jobs:
             ${{ runner.temp }}/enterprise-restart-report.json
             ${{ runner.temp }}/enterprise-replay-*.json
             ${{ runner.temp }}/enterprise-services-*.txt
+            ${{ runner.temp }}/enterprise-browser-image.json
+            ${{ runner.temp }}/enterprise-gamma-captures/
           if-no-files-found: warn
       - name: Clean only isolated LAB
         if: always()
@@ -244,7 +304,7 @@ jobs:
             export DOCKER_HOST="unix:///run/user/$(id -u)/docker.sock"
             docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
             test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
-            docker rm -f enterprise-proxy-target v3-enterprise-a v3-enterprise-c || true
-            docker volume rm enterprise-proxy-report enterprise-proxy-state || true
+            docker rm -f enterprise-proxy-target v3-enterprise-a v3-enterprise-c enterprise-proxy-browser || true
+            docker volume rm enterprise-proxy-report enterprise-proxy-state enterprise-proxy-browser-captures || true
             docker compose -f v3-spike/kit/compose.poc-source.yml --profile orchestration down --timeout 20
           fi
