@@ -154,9 +154,10 @@ jobs:
           python - "$RUNNER_TEMP/enterprise-worker-report.json" <<'PY'
           import json,sys
           r=json.load(open(sys.argv[1]))
-          assert r["result"]=="PASS_SOURCE_ENTERPRISE_PROXY_WORKER_VERIFY"
-          assert r["completed"]==r["runs"]==r["worker_receipts"]==r["temporal_histories"]==6
-          assert r["evidence"]==24 and r["validated_model_calls"]==12
+          assert r["result"]=="PASS_SOURCE_ENTERPRISE_PROXY_WORKER_COMPARISON"
+          assert r["completed"]==r["worker_receipts"]==r["temporal_histories"]==6
+          assert r["runs"]==12 and r["owner_free_readback_qualified"] is True
+          assert r["evidence"]==42 and r["validated_model_calls"]==12
           assert r["recovered"]==r["not_recovered"]==3 and r["historical_target_teardown_cases"]==6
           PY
       - name: Preserve complete or partial truthful receipt
