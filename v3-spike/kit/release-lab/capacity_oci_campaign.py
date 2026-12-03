@@ -184,12 +184,41 @@ def campaign(*,docker,run,inventory,rows,bom,source,expected,project,roles,token
         and len(browser['views'])+len(browser['recurrence_views'])==18
         and len(browser['operator_views'])==9,'browser proof missing')
     (root/'capacity-oci-browser.json').write_bytes(p.stdout)
+    # Reuse the same restored runtime and persisted cases at additional desktop sizes.
+    # No Worker, model, owner or action is started by these read-only journeys.
+    import hashlib
+    def semantic(value):
+        if isinstance(value,dict):
+            return {k:semantic(v) for k,v in value.items() if k not in ('viewport','screenshot_sha256')}
+        if isinstance(value,list):
+            return [semantic(v) for v in value]
+        return value
+    def viewport_proof(report,raw):
+        return {'viewport':report['viewport'],'report_sha256':hashlib.sha256(raw).hexdigest(),
+                'screenshots':len(report['views'])+len(report['recurrence_views'])+len(report['operator_views']),
+                'operator_views':len(report['operator_views']),'same_semantic_projection':True}
+    desktop=[viewport_proof(browser,p.stdout)]
+    for width,height in ((1366,768),(1920,1080)):
+        label=f'{width}x{height}'
+        directory=root/f'capacity-oci-browser-{label}'
+        require(not directory.exists(),'additional browser output already exists')
+        extra=subprocess.run([str(root/'browser-venv/bin/python'),str(browser_script),
+            str(root/'capacity-oci-real-ai.json'),str(root/'capacity-oci-real-ai-readback.json'),
+            source,str(directory),str(width),str(height)],env=browser_env,cwd=root,
+            stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=240)
+        require(extra.returncode==0,'installed GAMMA desktop '+label+' failed')
+        view=json.loads(extra.stdout)
+        require(view['viewport']=={'width':width,'height':height} and semantic(view)==semantic(browser),
+                'desktop viewport changed persisted projection')
+        (root/f'capacity-oci-browser-{label}.json').write_bytes(extra.stdout)
+        desktop.append(viewport_proof(view,extra.stdout))
+        require(execute('readback')==reread,'additional browser changed persisted campaign')
     require(execute('readback')==reread,'browser changed persisted campaign')
     require(run('exec','-T','gamma','cat','/audit/client-binding.json')==marker_raw,'binding changed')
     network(owned)
     result={'classification':'V3_OCI_CAPACITY_BOUNDED_CAMPAIGN','result':'PASS',
         'source_sha':source,'bom_sha256':expected,'services_preserved':9,'recovered':3,'learned':3,
-        'worker_history':worker_proof,'concurrency':concurrency,'dispatch_lifecycle':lifecycle,'gamma_browser_views':18,'gamma_operator_views':9,'gamma_browser_readback':'PASS','gamma_navigation':navigation,
+        'worker_history':worker_proof,'concurrency':concurrency,'dispatch_lifecycle':lifecycle,'gamma_browser_views':18,'gamma_operator_views':9,'gamma_browser_readback':'PASS','gamma_navigation':navigation,'gamma_desktop_viewports':desktop,
         'negative_escalated':3,'recurrences':3,'model_artifacts_fetched_separately':True,
         'runner_ci_flags_used':False,'checkout_required':False,'product_build':False,
         'readback_inference_performed':False,'readback_workflow_submissions':0,
