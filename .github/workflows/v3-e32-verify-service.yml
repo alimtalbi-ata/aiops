@@ -1,12 +1,14 @@
 name: V3 E32 actual service Verify comparison
 on:
   push:
-    branches: [v3-spike/po-e32-verify-service-campaign-20261203, v3-spike/po-e32-real-verify-campaign-20261203]
+    branches: [v3-spike/po-e32-verify-service-campaign-20261203, v3-spike/po-e32-real-verify-campaign-20261203, v3-spike/po-e32-gamma-consolidated-20261203]
     paths:
       - '.github/workflows/v3-e32-verify-service.yml'
       - 'v3-spike/qa/dependency_verify_service_campaign.py'
       - 'v3-spike/vertical/**'
       - 'app/**'
+      - 'v3-spike/kit/release-lab/stage-e17-target.py'
+      - 'v3-spike/kit/release-lab/test_stage_e17_support_isolation.py'
 permissions:
   contents: read
 concurrency:
