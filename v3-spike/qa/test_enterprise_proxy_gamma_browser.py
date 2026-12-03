@@ -138,6 +138,9 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                                 history_state=page.locator("#overview-enterprise-history-state")
                                 history_result=page.locator("#overview-enterprise-history-result")
                                 expect(history_button).to_be_enabled()
+                                outcome=page.locator("#overview-measured-outcome")
+                                expect(outcome).to_have_text("NOT_READ")
+                                self.assertLessEqual(page.locator(".gamma-queue-scroll").evaluate("el => el.clientHeight"),132)
                                 for recovered in (True,False):
                                     body=deepcopy(dossier)
                                     if not recovered:
@@ -147,6 +150,8 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                                     history_button.click()
                                     expect(history_state).to_contain_text("Verified historical dossier / DENY")
                                     expect(history_result).to_contain_text(body["verify"]["verdict"])
+                                    expect(outcome).to_have_text(body["verify"]["verdict"])
+                                    expect(page.locator("#overview-core-status")).to_have_text("CREATED")
                                     expect(history_result).to_contain_text("4 original + 3 comparison Evidence")
                                     expect(history_result.locator(".gamma-history-probe")).to_have_count(15)
                                     expect(history_result.locator('.gamma-history-probe[data-success="true"]')).to_have_count(10 if recovered else 5)
@@ -160,6 +165,7 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                                     history_button.click()
                                     expect(history_state).to_contain_text("UNKNOWN / DENY")
                                     expect(history_result).to_be_empty()
+                                    expect(outcome).to_have_text("NOT_READ")
                                     page.unroute(history_endpoint)
                                 bad=deepcopy(dossier);bad["verify"]["verdict"]="NOT_RECOVERED"
                                 page.route(history_endpoint,lambda route:route.fulfill(json=bad))
@@ -174,6 +180,7 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                                 history_button.click()
                                 expect(history_button).to_be_disabled()
                                 expect(history_result).to_be_empty()
+                                expect(outcome).to_have_text("NOT_READ")
                                 page.close()
                         finally:browser.close()
                         calls.assert_not_called()

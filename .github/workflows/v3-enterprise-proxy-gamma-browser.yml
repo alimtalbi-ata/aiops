@@ -1,7 +1,7 @@
 name: V3 enterprise proxy GAMMA desktop
 on:
   push:
-    branches: [v3-spike/po-enterprise-measured-proxies-20261203]
+    branches: [v3-spike/po-enterprise-measured-proxies-20261203, v3-spike/po-enterprise-worker-diagnostics-20261203]
     paths:
       - 'v3-spike/qa/test_enterprise_proxy_gamma_browser.py'
       - 'v3-spike/vertical/operator.html'
