@@ -176,6 +176,33 @@ class SupportIsolation(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('policy.lab_autonomy', result.stderr)
 
+    def test_enterprise_proxy_history_closure_and_no_owner_endpoint(self):
+        names = ('lab_enterprise_component_proxies', 'enterprise_proxy_archive',
+                 'enterprise_proxy_ai_review', 'enterprise_proxy_preaction',
+                 'enterprise_proxy_preaction_review', 'enterprise_proxy_preaction_binding',
+                 'enterprise_proxy_guarded_publication', 'enterprise_proxy_policy_preflight',
+                 'enterprise_proxy_admission_journal', 'enterprise_proxy_verify_evidence',
+                 'enterprise_proxy_gamma_history', 'enterprise_proxy_resolution_memory')
+        for name in names:
+            self.assertIn(name, stage.VERTICAL)
+        self.assertNotIn('enterprise_proxy_owner_http', stage.VERTICAL)
+        vertical = self.src / 'vertical'
+        # Simulate the reviewed import closure in a checkout-independent probe.
+        for i, name in enumerate(names):
+            (vertical / (name + '.py')).write_text(
+                ('marker = 1\n' if i == 0 else
+                 'from ' + names[i-1] + ' import marker\n'))
+        (vertical / 'http_demo.py').write_text('from enterprise_proxy_gamma_history import marker\n')
+        (vertical / 'enterprise_proxy_owner_http.py').write_text('raise RuntimeError("owner must not be staged")\n')
+        self.build()
+        self.assertFalse((self.out / 'vertical' / 'enterprise_proxy_owner_http.py').exists())
+        result = self.probe('http_demo', 'enterprise_proxy_resolution_memory')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (self.out / 'vertical' / 'enterprise_proxy_archive.py').unlink()
+        result = self.probe('http_demo')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('enterprise_proxy_archive', result.stderr)
+
     def test_unreviewed_policy_module_refused(self):
         self.entry.write_text('from policy.unreviewed import marker\n')
         with self.assertRaisesRegex(ValueError, 'unreviewed local dependencies'):
