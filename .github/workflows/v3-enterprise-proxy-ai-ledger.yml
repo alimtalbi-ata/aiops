@@ -18,6 +18,7 @@ on:
       - 'v3-spike/vertical/enterprise_proxy_owner_http.py'
       - 'v3-spike/vertical/recovery_verify.py'
       - 'v3-spike/vertical/enterprise_proxy_verify_evidence.py'
+      - 'v3-spike/vertical/enterprise_proxy_gamma_history.py'
       - 'v3-spike/qa/test_enterprise_proxy_admission.py'
       - '.github/workflows/v3-enterprise-proxy-ai-ledger.yml'
 permissions:
@@ -25,7 +26,7 @@ permissions:
 jobs:
   ledger:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 12
     env:
       PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
     steps:
