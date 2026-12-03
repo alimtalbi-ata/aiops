@@ -15,7 +15,9 @@ permissions:
 jobs:
   smoke:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # Both Python modes and measured LAB probes now exceed five minutes in aggregate.
+    # This job budget is not an admission TTL or an action deadline.
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Verify GAMMA E32 historical readback
