@@ -18,7 +18,9 @@ from enterprise_context import Graph
 from enterprise_proxy_archive import ROOTS
 from enterprise_proxy_preaction import EnterprisePreactionOwner
 from enterprise_proxy_guarded_publication import GuardedEnterpriseProxyPublisher
-from enterprise_proxy_admission_journal import EnterpriseProxyAdmissionJournal
+from enterprise_proxy_admission_journal import EnterpriseProxyAdmissionJournal,EnterpriseProxyHistoryReader
+from enterprise_proxy_verify_evidence import persist_comparison,read_persisted_comparison
+from core_ingest import create_and_persist
 from enterprise_proxy_owner_http import enterprise_proxy_owner_server
 from enterprise_proxy_policy_preflight import prepare
 from lab_enterprise_component_proxies import EnterpriseProxy,KINDS,digest,require
@@ -115,7 +117,8 @@ def qualify(path):
     report={"classification":"SOURCE_ENTERPRISE_PROXY_PRODUCT_WORKER_VERIFY",
             "source_sha":sha,"result":"INCOMPLETE","cases":[],"production_authorized":False,
             "learn_eligible":False,"l4_ready":False,"independent_policy_service":False,
-            "independent_restore_domain_attested":False,"service_restart_qualified":False}
+            "independent_restore_domain_attested":False,"service_restart_qualified":False,
+            "owner_free_readback_qualified":False}
     def save():
         tmp=path.with_suffix(".tmp")
         tmp.write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
@@ -139,10 +142,13 @@ def qualify(path):
         action=j.read_fixture_action(aid);verified=j.read_fixture_verify(aid)
         review=InvocationLedger.enterprise_preaction_snapshot(ledger.clock,j._read_context,rid,case["review_id"])
         committed=j._guard.verify_committed(review,j._read_context)
+        comparison=read_persisted_comparison(j,aid,j._read_context)
+        require(comparison==case["comparison"],"changed comparison")
         require(action==case["action"] and verified==case["verify"]
                 and review["receipt_sha256"]==case["review"]["receipt_sha256"],"changed historical record")
         return {"action_sha256":digest(action),"verify_sha256":verified["receipt_sha256"],
-                "review_sha256":review["receipt_sha256"],"publication":committed,"admission":j.read(aid)}
+                "review_sha256":review["receipt_sha256"],"publication":committed,"admission":j.read(aid),
+                "comparison_sha256":comparison["comparison_sha256"]}
     pending=[]
     with ExitStack() as stack:
         # Keep the actual cases independent, and run the cheaper proxy types first
@@ -191,29 +197,46 @@ def qualify(path):
                         verify=j.verify_and_record_fixture(args)
                         case["verify"]=verify
                         require(verify["record"]["verification"]["component_verdict"]==case["expected"],"unexpected measured verdict")
-                        case.update(phase="HISTORICAL",result="PASS")
-                        case["historical"]=historical(j,case);pending.append((j,case))
+                        case["phase"]="COMPARISON";save()
+                        def publish_rows(rows):
+                            result=create_and_persist(rows,cp,token,ep)
+                            require(result["production_authorized"] is False and len(result["stored_evidence"])==3,"comparison publication scope")
+                            return result["core"]["run"]["run_id"]
+                        comparison=persist_comparison(j,grant["admission_id"],publish_rows,read)
+                        def forbidden(rows):raise ValueError("completed comparison must not republish")
+                        require(persist_comparison(j,grant["admission_id"],forbidden,read)==comparison,
+                                "comparison changed on replay")
+                        case["comparison"]=comparison
+                        case["phase"]="HISTORICAL"
+                        case["historical"]=historical(j,case)
+                        case["result"]="PASS"
+                        pending.append((directory,guard,case))
                 except Exception as exc:
                     # Do not retry any episode. Preserve phase and sanitized class.
                     case.update(result="REFUSED_OR_FAILED",error_type=type(exc).__name__)
                 save()
-        for j,case in pending:
-            require(historical(j,case)==case["historical"],"post-teardown historical mismatch")
+        for directory,guard,case in pending:
+            def readonly(p=directory/"admission.db"):return sqlite3.connect(p.as_uri()+"?mode=ro",uri=True)
+            j=EnterpriseProxyHistoryReader(readonly,clock=ledger.clock,review_id=case["review_id"],
+                    run_id=case["run_id"],read_context=reader(case["incident_type"]),publication_guard=guard)
+            require(historical(j,case)==case["historical"],"owner-free post-teardown historical mismatch")
         cases=report["cases"];completed=[c for c in cases if c["result"]=="PASS"]
-        ids=[r["evidence_id"] for c in completed for r in [c["review"]["binding"]["metadata"],*c["review"]["binding"]["bindings"].values()]]
-        require(len(set(ids))==len(ids) and len({c["run_id"] for c in completed})==len(completed),"cross-case identity")
+        ids=[r["evidence_id"] for c in completed for r in c["comparison"]["original_evidence"]+c["comparison"]["comparison_evidence"]]
+        runs={rid for c in completed for rid in (c["run_id"],c["comparison"]["comparison_run_id"])}
+        require(len(ids)==len(set(ids))==7*len(completed) and len(runs)==2*len(completed),"cross-case identity")
         catalog=read_catalog(cp,token)
-        require({c["run_id"] for c in completed}<={i["run_id"] for i in catalog["items"]},"catalogue scope")
-        report.update(completed=len(completed),runs=len(completed),evidence=len(ids),
+        require(runs<={i["run_id"] for i in catalog["items"]},"catalogue scope")
+        report.update(completed=len(completed),runs=len(runs),evidence=len(ids),
+                      owner_free_readback_qualified=len(pending)==6,
                       recovered=sum(c["expected"]=="RECOVERED" for c in completed),
                       not_recovered=sum(c["expected"]=="NOT_RECOVERED" for c in completed),
                       worker_receipts=sum("action" in c for c in cases),temporal_histories=sum("temporal_history" in c for c in cases),
                       validated_model_calls=sum(i["status"]=="VALIDATED" for c in cases if "review" in c for i in c["review"]["assessment"]["invocations"]),
                       historical_target_teardown_cases=len(pending),
-                      result="PASS_SOURCE_ENTERPRISE_PROXY_WORKER_VERIFY" if len(completed)==6 else "INCOMPLETE_SOURCE_ENTERPRISE_PROXY_WORKER_VERIFY")
+                      result="PASS_SOURCE_ENTERPRISE_PROXY_WORKER_COMPARISON" if len(completed)==6 else "INCOMPLETE_SOURCE_ENTERPRISE_PROXY_WORKER_VERIFY")
         save()
     print(json.dumps({k:v for k,v in report.items() if k!="cases"},sort_keys=True))
-    require(report["result"]=="PASS_SOURCE_ENTERPRISE_PROXY_WORKER_VERIFY","incomplete real integrated campaign")
+    require(report["result"]=="PASS_SOURCE_ENTERPRISE_PROXY_WORKER_COMPARISON","incomplete real integrated campaign")
 
 if __name__=="__main__":
     require(len(sys.argv)==2,"report path required")
