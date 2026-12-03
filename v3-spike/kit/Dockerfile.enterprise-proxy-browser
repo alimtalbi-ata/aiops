@@ -1,0 +1,8 @@
+# CI-only browser appliance; base digest resolved and recorded by workflow.
+ARG BROWSER_BASE
+FROM ${BROWSER_BASE}
+COPY requirements.txt /tmp/product-requirements.txt
+RUN python -m pip install --no-cache-dir -r /tmp/product-requirements.txt playwright==1.51.0
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright PYTHONDONTWRITEBYTECODE=1
+USER 1000:1000
+WORKDIR /tmp
