@@ -81,5 +81,50 @@ class PolicyPreflightTests(unittest.TestCase):
                 self.assertEqual(result["max_attempts"],0)
             self.assertEqual(evaluate_dependency_preflight(rid,lambda _:None)["decision"],"ESCALATE")
 
+
+    def test_guarded_preflight_rechecks_witness_and_never_grants_action(self):
+        import sqlite3
+        from pathlib import Path
+        from contextlib import closing
+        from authority_restore_guard_candidate import provision_witness
+        from collector_admission_fence import initialize, provision
+        from dependency_guarded_publication import GuardedReviewPublisher
+        from ingestion_demo import ingest
+        from test_enterprise_catalog_v2 import expanded_graph
+        for kind in KINDS:
+            with self.subTest(kind=kind),tempfile.TemporaryDirectory() as root,DependencyFixture(kind) as target:
+                owner=PreactionOwner(target);target.inject();receipt=owner.observe()
+                ledger=InvocationLedger(root)
+                scope=("synthetic-demo",receipt["observation"]["resource"],"COLLECTOR-e32")
+                key="a"*64
+                stored={}
+                def publish(rows):
+                    core,ctx=context(rows)
+                    core["run"]["incident_id"]="INC-CI-INGEST-"+digest(ingest(rows)["incidents"][0])[:32]
+                    stored["context"]=(core,ctx)
+                    return RID
+                def read(_):return deepcopy(stored["context"])
+                with closing(sqlite3.connect(Path(root)/"authority.db")) as authority, closing(sqlite3.connect(Path(root)/"witness.db")) as witness:
+                    initialize(authority);provision(authority,scope,key);provision_witness(authority,witness)
+                    guard=GuardedReviewPublisher(authority,witness,scope,key,0,expanded_graph())
+                    with patch("dependency_preaction_review.call",side_effect=fake):
+                        record=ledger.execute_preaction(owner,receipt,publish,read,A,C,publication_guard=guard)
+                    rid=record["review_id"]
+                    def check(g):
+                        result=preflight(ledger,owner,receipt,rid,RID,read,publication_guard=g)
+                        self.assertIs(result["action_authorized"],False)
+                        self.assertEqual(result["max_attempts"],0)
+                        return result["decision"]
+                    self.assertEqual(check(guard),"PREFLIGHT_PASSED")
+                    wrong=GuardedReviewPublisher(authority,witness,scope,"b"*64,0,expanded_graph())
+                    self.assertEqual(check(wrong),"ESCALATE")
+                    self.assertEqual(check(object()),"ESCALATE")
+                    with witness:
+                        witness.execute("UPDATE guard SET state='BUSY',lease=?",("b"*64,))
+                    self.assertEqual(check(guard),"ESCALATE")
+                    self.assertEqual(witness.execute("SELECT state FROM guard").fetchone()[0],"BUSY")
+                    self.assertEqual(authority.execute("SELECT state FROM collector_fence").fetchone()[0],"COMMITTED")
+                    self.assertEqual(target.attempts,0)
+
 if __name__=="__main__":
     unittest.main()

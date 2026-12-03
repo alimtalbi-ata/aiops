@@ -1,7 +1,16 @@
 name: V3 E32 integrated real model and evidence ledger
 on:
   push:
-    branches: [v3-spike/po-e32-consolidation-1030-20261202]
+    branches: [v3-spike/po-e32-gamma-desktop-20261202, v3-spike/po-e32-pr-qualification-20261203]
+  pull_request:
+    branches: [v3-spike/central-integration]
+    paths:
+      - 'v3-spike/vertical/**'
+      - 'v3-spike/qa/**'
+      - 'app/**'
+      - 'v3-spike/kit/**'
+      - '.github/scripts/verify_v3_ci_checkout.py'
+      - '.github/workflows/v3-e32-integrated-review.yml'
 permissions:
   contents: read
 concurrency:
@@ -9,6 +18,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   persistence:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -102,6 +112,10 @@ jobs:
           rm -f "$RUNNER_TEMP/capacity-compose.json"
           "${compose[@]}" up --build --wait --wait-timeout 300
           "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed.sql
+      - name: Install Chromium for actual persisted decision journey
+        run: |
+          python -m pip install --disable-pip-version-check playwright==1.51.0
+          python -m playwright install --with-deps chromium
       - name: Prepare isolated model evidence directory
         run: mkdir -p "$RUNNER_TEMP/e32"
       - name: Pull exact CPU runtime and start two local model services
@@ -149,6 +163,12 @@ jobs:
           test "$(docker inspect --format '{{.State.Running}}' v3-e32-c)" = false
           python v3-spike/qa/dependency_preaction_integrated.py readback --prior "$RUNNER_TEMP/e32-persisted.json" --report "$RUNNER_TEMP/e32-readback.json"
           cmp "$RUNNER_TEMP/e32-persisted.json" "$RUNNER_TEMP/e32-readback.json"
+      - name: Actual GAMMA desktop historical readback after model shutdown
+        run: |
+          set -euo pipefail
+          test "$(docker inspect --format '{{.State.Running}}' v3-e32-a)" = false
+          test "$(docker inspect --format '{{.State.Running}}' v3-e32-c)" = false
+          timeout 240s python v3-spike/qa/gamma_preaction_browser.py "$RUNNER_TEMP/e32-readback.json" "$RUNNER_TEMP/e32-browser"
       - name: Preserve exact qualification evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -157,6 +177,7 @@ jobs:
           path: |
             ${{ runner.temp }}/e32-persisted.json
             ${{ runner.temp }}/e32-readback.json
+            ${{ runner.temp }}/e32-browser/
             ${{ runner.temp }}/e32-restart-before.txt
             ${{ runner.temp }}/e32-restart-after.txt
             ${{ runner.temp }}/e32/

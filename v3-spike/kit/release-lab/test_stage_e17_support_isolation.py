@@ -137,6 +137,24 @@ class SupportIsolation(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('dependency_preaction_evidence', result.stderr)
 
+    def test_e32_guarded_publication_is_staged_with_ledger(self):
+        for name in ('dependency_guarded_publication', 'authority_guard_operations_candidate',
+                     'enterprise_historical_correlation'):
+            self.assertIn(name, stage.VERTICAL)
+        vertical = self.src / 'vertical'
+        (vertical / 'ai_invocation_ledger.py').write_text(
+            'from dependency_guarded_publication import marker\n')
+        (vertical / 'dependency_guarded_publication.py').write_text(
+            'from authority_guard_operations_candidate import marker\n')
+        (vertical / 'authority_guard_operations_candidate.py').write_text('marker = 1\n')
+        self.build()
+        result = self.probe('ai_invocation_ledger')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (self.out / 'vertical' / 'dependency_guarded_publication.py').unlink()
+        result = self.probe('ai_invocation_ledger')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('dependency_guarded_publication', result.stderr)
+
     def test_missing_staged_dependency_cannot_use_source_checkout(self):
         self.build()
         (self.out / 'vertical' / 'e17_readback.py').unlink()

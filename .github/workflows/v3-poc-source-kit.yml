@@ -11,6 +11,7 @@ on:
       - v3-spike/po-dns-live-integration-20261201
       - v3-spike/po-multiowner-20261201
       - v3-spike/po-studio-queue-first-20261202
+      - v3-spike/po-e32-oci-support-fix-20261203
   pull_request:
     paths:
       - 'v3-spike/kit/**'
@@ -40,6 +41,9 @@ jobs:
       - run: python3 -m unittest discover -s v3-spike/kit -p test_e17_application_probe.py -v
       - run: python3 -m unittest discover -s v3-spike/kit -p 'test_poc_restore*.py' -v
       - run: python3 -m py_compile app/worker/v3_boundary.py app/worker/v3_boundary_workflow.py v3-spike/kit/poc-temporal-boundary-smoke.py v3-spike/kit/poc-temporal-ui-smoke.py
+      - name: Verify isolated runtime support imports before service tests
+        working-directory: v3-spike/kit/release-lab
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_stage_e17_support_isolation
       - name: Validate Workbench JavaScript syntax before service tests
         run: |
           set -euo pipefail
