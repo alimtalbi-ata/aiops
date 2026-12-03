@@ -139,3 +139,82 @@ class EnterpriseProxyAdmissionJournal(AdmissionJournal):
                   "execution_status":"NOT_EXECUTED","production_authorized":False,"operational_decision":"DENY","executed_on_host":False}
         require(receipt["policy_readback_sha256"]==digest(consumed),"consumption digest")
         return receipt
+
+
+    def require_live_fixture_window(self,admission_id,action_sha256):
+        witness=self._live_completion
+        require(witness is not None and witness[:2]==(admission_id,action_sha256)
+                and 0<=time.monotonic_ns()-witness[2]<=60_000_000_000,
+                "missing or expired live completion witness")
+
+    def verify_and_record_fixture(self,args):
+        from contextlib import closing
+        from datetime import datetime,timezone
+        from recovery_verify import verify_enterprise_proxy_fixture
+        import json
+        args=deepcopy(args)
+        result=verify_enterprise_proxy_fixture(journal=self,args=args)
+        record={"classification":"SYNTHETIC_ENTERPRISE_PROXY_VERIFY_RECORD","verification":result,
+                "recorded_at":datetime.now(timezone.utc).isoformat(),"production_authorized":False,"learn_eligible":False}
+        with closing(self._connect()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            state=self._read(db,args["admission_id"])
+            row=db.execute("SELECT payload,payload_hash FROM enterprise_proxy_actions WHERE admission_id=?",(args["admission_id"],)).fetchone()
+            require(row is not None and digest(json.loads(row[0]))==row[1]==result["action_receipt_sha256"]
+                    and state["consumed_at"] is not None and state["admission_sha256"]==args["admission_sha256"]
+                    and state["record"]["binding"]["observation_sha256"]==result["observation_sha256"],
+                    "action changed before Verify commit")
+            self.require_live_fixture_window(args["admission_id"],result["action_receipt_sha256"])
+            db.execute("CREATE TABLE IF NOT EXISTS enterprise_proxy_verify (admission_id TEXT PRIMARY KEY,payload TEXT NOT NULL,payload_hash TEXT NOT NULL)")
+            require(db.execute("INSERT OR IGNORE INTO enterprise_proxy_verify VALUES(?,?,?)",
+                    (args["admission_id"],json.dumps(record,sort_keys=True,separators=(",",":")),digest(record))).rowcount==1,
+                    "Verify already recorded")
+            self.require_live_fixture_window(args["admission_id"],result["action_receipt_sha256"])
+        saved=self.read_fixture_verify(args["admission_id"])
+        require(saved["record"]==record,"Verify persistence mismatch")
+        return saved
+
+    def read_fixture_verify(self,admission_id):
+        """Historical measurement, never a new probe, action or Learn grant."""
+        from contextlib import closing
+        from datetime import datetime,timezone
+        from enterprise_proxy_archive import utc
+        from lab_enterprise_component_proxies import count,KINDS
+        import json
+        action=self.read_fixture_action(admission_id)
+        with closing(self._connect()) as db:
+            db.execute("PRAGMA query_only=ON")
+            require(db.execute("SELECT 1 FROM sqlite_master WHERE name='enterprise_proxy_verify' AND type='table'").fetchone() is not None,"no Verify")
+            row=db.execute("SELECT payload,payload_hash FROM enterprise_proxy_verify WHERE admission_id=?",(admission_id,)).fetchone()
+        require(row is not None,"no Verify")
+        record=json.loads(row[0]);v=record["verification"];b=action["binding"]
+        require(set(record)=={"classification","verification","recorded_at","production_authorized","learn_eligible"}
+                and record["classification"]=="SYNTHETIC_ENTERPRISE_PROXY_VERIFY_RECORD"
+                and record["production_authorized"] is False and record["learn_eligible"] is False
+                and digest(record)==row[1],"corrupt Verify record")
+        require(set(v)=={"classification","run_id","incident_id","incident_type","target_id","owner_id",
+                "measurement_classification","review_id","admission_id","action_receipt_sha256","observation_sha256",
+                "component_verdict","measurements","fresh_post_action_observation","worker_action_verified","learn_eligible",
+                "causality_established","production_authorized","action_authorized","operational_decision"}
+                and v["classification"]=="SYNTHETIC_ENTERPRISE_PROXY_LOCAL_VERIFY"
+                and all(v[k]==b[k] for k in ("run_id","incident_id","incident_type","owner_id","review_id","observation_sha256"))
+                and v["target_id"]==b["lab_action"]["target_id"] and v["admission_id"]==admission_id
+                and v["action_receipt_sha256"]==digest(action)
+                and v["measurement_classification"]==KINDS[v["incident_type"]]
+                and v["fresh_post_action_observation"] is True
+                and all(v[k] is False for k in ("worker_action_verified","learn_eligible","causality_established","production_authorized","action_authorized"))
+                and v["operational_decision"]=="DENY","foreign Verify")
+        m=v["measurements"]
+        require(set(m)=={"baseline","incident","after"},"measurement fields")
+        for p in m.values():
+            require(set(p)=={"samples","observed_at"} and all(s["elapsed_ns"]<=60_000_000_000 for s in p["samples"]),"probe fields")
+        count(m["baseline"],"SUCCESS");count(m["incident"],"UNAVAILABLE")
+        require(v["component_verdict"]==("RECOVERED" if count(m["after"])==5 else "NOT_RECOVERED"),"false verdict")
+        o=self._receipt["observation"]
+        require(self._receipt["observation_sha256"]==b["observation_sha256"]==digest(o)
+                and m["baseline"]==o["baseline"] and m["incident"]==o["incident"],"foreign baseline")
+        done=datetime.fromisoformat(action["completed_at"]);recorded=datetime.fromisoformat(record["recorded_at"])
+        require(done.utcoffset()==recorded.utcoffset()==timezone.utc.utcoffset(None)
+                and done<=utc(m["after"]["observed_at"])<=recorded
+                and (recorded-done).total_seconds()<=60,"Verify timing mismatch")
+        return {"record":record,"receipt_sha256":row[1]}
