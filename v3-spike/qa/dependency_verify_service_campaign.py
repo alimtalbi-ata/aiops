@@ -1,6 +1,6 @@
-"""Actual rootless Core/Twin/Evidence transport, with explicit model fixtures.
+"""Actual rootless Core/Twin/Evidence transport, with fixture or pinned real model pair.
 
-Not real inference, Worker/Temporal execution, causal recovery or L4 evidence.
+No Worker/Temporal execution, causal recovery or L4 evidence.
 The local owner process is retained for historical journal access; services
 are stopped and restarted with the same container identities.
 """
@@ -26,9 +26,10 @@ from lab_context import get,dynamic_context
 from enterprise_context import Graph,normalize
 from multidomain_capacity_persistence import port
 from dependency_policy_preflight import prepare_admission_input
+from model_attestation import SPECS,attest
 from test_dependency_preaction_review import A,C,fake
 
-def qualify(report_path):
+def qualify(report_path,model_ports=None):
     require(os.environ.get("GITHUB_ACTIONS")=="true"
             and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted"
             and os.environ.get("V3_ROOT")=="/tmp/aiops-v3-ci","disposable hosted LAB required")
@@ -51,6 +52,16 @@ def qualify(report_path):
     def save():
         report_path.write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
     save()
+    providers=(A,C)
+    if model_ports is not None:
+        require(type(model_ports) is tuple and len(model_ports)==2
+                and all(type(p) is int and 1024<=p<=65535 and p not in (7770,7777,7790) for p in model_ports)
+                and len(set(model_ports+(cp,tp,ep)))==5,"invalid model endpoints")
+        providers=tuple({"endpoint":f"http://127.0.0.1:{p}/v1/chat/completions","model":spec[0]}
+                        for p,spec in zip(model_ports,SPECS))
+        report["model_mode"]="PINNED_REAL_MODELS"
+        report["model_attestations"]=[attest(p,*spec) for p,spec in zip(model_ports,SPECS)]
+        save()
     def read_context(rid):
         core,ctx=dynamic_context(cp,token,rid,tp,ep,"NODE-CI-ROOT",include_signals=True,multiasset=True)
         enriched=read_run(cp,token,rid,include_ingestion_scenario=True)
@@ -73,9 +84,20 @@ def qualify(report_path):
                 owner=PreactionOwner(target)
                 target.inject()
                 receipt=owner.observe()
-                with patch("dependency_preaction_review.call",side_effect=fake) as calls:
-                    record=ledger.execute_preaction(owner,receipt,publish,read_context,A,C,publication_guard=guard)
-                    require(calls.call_count==2,"expected fixture model pair")
+                if model_ports is None:
+                    with patch("dependency_preaction_review.call",side_effect=fake) as calls:
+                        record=ledger.execute_preaction(owner,receipt,publish,read_context,*providers,publication_guard=guard)
+                        require(calls.call_count==2,"expected fixture model pair")
+                else:
+                    record=ledger.execute_preaction(owner,receipt,publish,read_context,*providers,publication_guard=guard)
+                    invocations=record["assessment"]["invocations"]
+                    report["real_model_invocations"]+=len(invocations)
+                    report.setdefault("review_attempts",[]).append({"incident_type":kind,"repetition":repetition,
+                        "review_id":record["review_id"],"state":record["assessment"]["state"],"invocations":invocations})
+                    save()
+                    require(len(invocations)==2 and all(c["status"]=="VALIDATED" and c["model"]==SPECS[i][0]
+                            for i,c in enumerate(invocations)),"unvalidated model pair; no intervention")
+                    require(record["assessment"]["state"]=="OBSERVATION_SUPPORTED","advisory abstention; no intervention")
                 rid=record["binding"]["run_id"]
                 review_id=record["review_id"]
                 prepared=prepare_admission_input(ledger,owner,receipt,review_id,rid,read_context,
@@ -135,7 +157,10 @@ def qualify(report_path):
                         "service readback changed")
             c["restart_readback"]="PASS"
             save()
-        report.update(result="PASS_ACTUAL_SERVICES_LOCAL_FIXTURE_ONLY",runs=len(runs),evidence=len(evidence),
+        if model_ports is not None:
+            require(report["real_model_invocations"]==8,"incomplete real model campaign")
+        report.update(result=("PASS_REAL_MODELS_ACTUAL_SERVICES_LOCAL_ACTION_ONLY" if model_ports is not None
+                      else "PASS_ACTUAL_SERVICES_LOCAL_FIXTURE_ONLY"),runs=len(runs),evidence=len(evidence),
                       recovered=sum(c["expected"]=="RECOVERED" for _,c in pending),
                       not_recovered=sum(c["expected"]=="NOT_RECOVERED" for _,c in pending),
                       restart_readbacks=len(pending),historical_probe_calls=0,historical_action_calls=0)
@@ -143,5 +168,6 @@ def qualify(report_path):
     return True
 
 if __name__=="__main__":
-    require(len(sys.argv)==2,"report path required")
-    raise SystemExit(0 if qualify(Path(sys.argv[1])) else 1)
+    require(len(sys.argv) in (2,4),"report path and optional two model ports required")
+    ports=tuple(map(int,sys.argv[2:])) if len(sys.argv)==4 else None
+    raise SystemExit(0 if qualify(Path(sys.argv[1]),ports) else 1)
