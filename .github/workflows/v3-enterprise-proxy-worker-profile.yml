@@ -1,0 +1,40 @@
+name: V3 enterprise proxy Worker profile
+on:
+  push:
+    branches: [v3-spike/po-enterprise-measured-proxies-20261203]
+    paths:
+      - 'app/worker/v3_enterprise_proxy_activity.py'
+      - 'app/worker/v3_enterprise_proxy_transport.py'
+      - 'app/worker/v3_boundary.py'
+      - 'app/worker/v3_boundary_workflow.py'
+      - 'app/worker/v3_autonomous_contract.py'
+      - 'app/requirements.txt'
+      - 'v3-spike/qa/test_enterprise_proxy_worker_profile.py'
+      - '.github/workflows/v3-enterprise-proxy-worker-profile.yml'
+permissions:
+  contents: read
+jobs:
+  profile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+      AIOPS_V3_BOUNDARY: '1'
+      CORE_URL: http://core:810
+      TEMPORAL_ADDRESS: temporal:7233
+      AIOPS_INTERNAL_TOKEN: synthetic-component-test-only-0000000000
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify source and install pinned product dependencies
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -m venv "$RUNNER_TEMP/worker-profile-env"
+          "$RUNNER_TEMP/worker-profile-env/bin/python" -m pip install -r app/requirements.txt
+      - name: Qualify profile and activity contract (no Temporal server)
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/worker-profile-env/bin/python" -B -m unittest discover -s v3-spike/qa -p test_enterprise_proxy_worker_profile.py -v
+          "$RUNNER_TEMP/worker-profile-env/bin/python" -O -B -m unittest discover -s v3-spike/qa -p test_enterprise_proxy_worker_profile.py -v
