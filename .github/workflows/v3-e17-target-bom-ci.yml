@@ -1020,7 +1020,7 @@ jobs:
     if: github.ref == 'refs/heads/v3-spike/po-enterprise-worker-diagnostics-20261203'
     needs: target-bom
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 100
     env:
       V3_ROOT: /tmp/aiops-v3-rootless-ci
       COMPOSE_PROJECT_NAME: v3-enterprise-cold-pull-ci
@@ -1276,6 +1276,12 @@ jobs:
           (root/"enterprise-cold-distribution-status.json").write_text(json.dumps(status,sort_keys=True)+"\n")
           print(json.dumps(status,sort_keys=True))
           PY
+      - name: Execute six Enterprise episodes and historical desktop from cold images
+        run: |
+          set -euo pipefail
+          bash "$V3_ROOT/runtime-support/v3-spike/kit/release-lab/enterprise_oci_campaign.sh"
+          python3 -I -B "$V3_ROOT/runtime-support/v3-spike/kit/release-lab/runtime_payload.py" verify "$V3_ROOT/runtime-support" "$EXPECTED_SUPPORT_MANIFEST" "$GITHUB_SHA" > "$V3_ROOT/cold-support-after-runtime.json"
+          cmp "$V3_ROOT/cold-support-verify.json" "$V3_ROOT/cold-support-after-runtime.json"
       - name: Preserve independent Enterprise cold proof
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -1292,6 +1298,8 @@ jobs:
             /tmp/aiops-v3-rootless-ci/enterprise-owner-cold-probe.json
             /tmp/aiops-v3-rootless-ci/enterprise-browser-cold-probe.json
             /tmp/aiops-v3-rootless-ci/enterprise-cold-distribution-status.json
+            /tmp/aiops-v3-rootless-ci/cold-support-after-runtime.json
+            /tmp/aiops-v3-rootless-ci/enterprise-runtime/
           if-no-files-found: warn
           retention-days: 14
       - name: Remove cold disposable registry only
