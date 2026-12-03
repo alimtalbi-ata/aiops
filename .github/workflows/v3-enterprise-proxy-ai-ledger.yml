@@ -5,6 +5,9 @@ on:
     paths:
       - 'v3-spike/vertical/ai_invocation_ledger.py'
       - 'v3-spike/qa/test_enterprise_proxy_ai_ledger.py'
+      - 'v3-spike/vertical/http_demo.py'
+      - 'v3-spike/vertical/operator.html'
+      - 'v3-spike/qa/test_enterprise_proxy_gamma.py'
       - '.github/workflows/v3-enterprise-proxy-ai-ledger.yml'
 permissions:
   contents: read
@@ -25,3 +28,16 @@ jobs:
           python3 -O -B -m unittest discover -s v3-spike/qa -p test_enterprise_proxy_ai_ledger.py -v
           python3 -B -m unittest discover -s v3-spike/qa -p test_enterprise_proxy_ai_review.py -v
           python3 -B -m unittest discover -s v3-spike/vertical -p test_dependency_ai_review.py -v
+          python3 -B -m unittest discover -s v3-spike/qa -p test_enterprise_proxy_gamma.py -v
+          python3 -O -B -m unittest discover -s v3-spike/qa -p test_enterprise_proxy_gamma.py -v
+          python3 - <<'PY'
+          from pathlib import Path
+          import re,subprocess,tempfile
+          html=Path("v3-spike/vertical/operator.html").read_text()
+          scripts=re.findall(r"<script(?:\s[^>]*)?>(.*?)</script>",html,re.S)
+          if not scripts:raise ValueError("missing scripts")
+          with tempfile.TemporaryDirectory() as d:
+              for i,script in enumerate(scripts):
+                  p=Path(d)/f"script-{i}.js";p.write_text(script)
+                  subprocess.run(["node","--check",str(p)],check=True)
+          PY
