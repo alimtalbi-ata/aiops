@@ -11,6 +11,9 @@ on:
       - 'v3-spike/qa/test_enterprise_proxy_preaction_ledger.py'
       - 'v3-spike/vertical/enterprise_proxy_guarded_publication.py'
       - 'v3-spike/qa/test_enterprise_proxy_guarded_publication.py'
+      - 'v3-spike/vertical/enterprise_proxy_policy_preflight.py'
+      - 'v3-spike/vertical/enterprise_proxy_admission_journal.py'
+      - 'v3-spike/qa/test_enterprise_proxy_admission.py'
       - '.github/workflows/v3-enterprise-proxy-ai-ledger.yml'
 permissions:
   contents: read
@@ -35,6 +38,8 @@ jobs:
           python3 -O -B -m unittest discover -s v3-spike/qa -p test_enterprise_proxy_preaction_ledger.py -v
           python3 -B -m unittest discover -s v3-spike/qa -p test_enterprise_proxy_guarded_publication.py -v
           python3 -O -B -m unittest discover -s v3-spike/qa -p test_enterprise_proxy_guarded_publication.py -v
+          python3 -B -m unittest discover -s v3-spike/qa -p test_enterprise_proxy_admission.py -v
+          python3 -O -B -m unittest discover -s v3-spike/qa -p test_enterprise_proxy_admission.py -v
           python3 -B -m unittest discover -s v3-spike/qa -p test_enterprise_proxy_gamma.py -v
           python3 -O -B -m unittest discover -s v3-spike/qa -p test_enterprise_proxy_gamma.py -v
           python3 - <<'PY'
