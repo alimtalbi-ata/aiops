@@ -1,0 +1,93 @@
+name: V3 enterprise proxy fresh real-model review
+on:
+  push:
+    branches: [v3-spike/po-enterprise-measured-proxies-20261203]
+    paths:
+      - '.github/workflows/v3-enterprise-proxy-fresh-ai.yml'
+      - 'v3-spike/qa/enterprise_proxy_fresh_ai_campaign.py'
+permissions:
+  contents: read
+jobs:
+  fresh:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      V3_ROOT: /tmp/aiops-v3-ci
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+      OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify exact event and checkout parents
+        run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.14'
+      - name: Start isolated rootless daemon
+        run: |
+          set -euo pipefail
+          sudo install -m 0755 -d /etc/apt/keyrings
+          sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker-rootless-ci.list
+          sudo apt-get update
+          sudo apt-get install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Prepare isolated models before starting the fault lease
+        run: |
+          set -euo pipefail
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          timeout 420s docker pull --platform linux/amd64 "$OLLAMA_IMAGE"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$OLLAMA_IMAGE")" = linux/amd64
+          docker image inspect --format '{{json .RepoDigests}}' "$OLLAMA_IMAGE" | python -c 'import json,os,sys; assert os.environ["OLLAMA_IMAGE"] in json.load(sys.stdin)'
+          for role in a c; do
+            name="v3-fresh-$role"
+            if [[ "$role" == a ]]; then model=qwen2.5:0.5b-instruct; else model=qwen2.5:7b-instruct; fi
+            docker run -d --name "$name" --network bridge --pull never --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1::11434 -e OLLAMA_NUM_PARALLEL=1 -e OLLAMA_MAX_LOADED_MODELS=1 -e OLLAMA_CONTEXT_LENGTH=4096 -e OLLAMA_KEEP_ALIVE=10m "$OLLAMA_IMAGE"
+            ready=0
+            for i in $(seq 1 60); do
+              if docker exec "$name" ollama list >/dev/null 2>&1; then ready=1; break; fi
+              sleep 1
+            done
+            test "$ready" = 1
+            timeout 420s docker exec "$name" ollama pull "$model"
+            timeout 120s docker exec "$name" ollama run "$model" 'Reply with OK only.' >/dev/null
+            binding=$(docker port "$name" 11434/tcp)
+            [[ "$binding" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+            printf 'V3_MODEL_%s_PORT=%s\n' "${role^^}" "${binding##*:}" >> "$GITHUB_ENV"
+          done
+      - name: Measure fresh dual-model review on all three proxy families
+        run: |
+          set -euo pipefail
+          python -B v3-spike/qa/enterprise_proxy_fresh_ai_campaign.py "$RUNNER_TEMP/enterprise-fresh-ai.json" "$V3_MODEL_A_PORT" "$V3_MODEL_C_PORT"
+      - name: Preserve complete or partial truthful receipt
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: enterprise-fresh-ai-${{ github.run_id }}
+          path: ${{ runner.temp }}/enterprise-fresh-ai.json
+          if-no-files-found: warn
+      - name: Stop disposable providers
+        if: always()
+        run: |
+          if [ -S "/run/user/$(id -u)/docker.sock" ]; then
+            export DOCKER_HOST="unix:///run/user/$(id -u)/docker.sock"
+            docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+            test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+            for name in v3-fresh-a v3-fresh-c; do
+              if docker inspect "$name" >/dev/null 2>&1; then docker rm -f "$name"; fi
+            done
+          fi
