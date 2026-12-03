@@ -1,0 +1,82 @@
+{
+  "canonical_hashes_recomputed": 12,
+  "cases": [
+    {
+      "durations_ns": {
+        "local_action_with_admission": 1604333153,
+        "review_and_publication": 41173947824,
+        "verify_and_journal": 112120505
+      },
+      "incident_type": "CACHE_CONNECTION_FAILURE",
+      "successful_probes": [
+        5,
+        0,
+        5
+      ],
+      "verdict": "RECOVERED"
+    },
+    {
+      "durations_ns": {
+        "local_action_with_admission": 1655428390,
+        "review_and_publication": 8088093898,
+        "verify_and_journal": 113022301
+      },
+      "incident_type": "CACHE_CONNECTION_FAILURE",
+      "successful_probes": [
+        5,
+        0,
+        0
+      ],
+      "verdict": "NOT_RECOVERED"
+    },
+    {
+      "durations_ns": {
+        "local_action_with_admission": 6583111375,
+        "review_and_publication": 20332688460,
+        "verify_and_journal": 112380697
+      },
+      "incident_type": "BROKER_CONSUMER_FAILURE",
+      "successful_probes": [
+        5,
+        0,
+        5
+      ],
+      "verdict": "RECOVERED"
+    },
+    {
+      "durations_ns": {
+        "local_action_with_admission": 6627709483,
+        "review_and_publication": 14259398402,
+        "verify_and_journal": 622705875
+      },
+      "incident_type": "BROKER_CONSUMER_FAILURE",
+      "successful_probes": [
+        5,
+        0,
+        0
+      ],
+      "verdict": "NOT_RECOVERED"
+    }
+  ],
+  "evidence": 24,
+  "latency_ms": {
+    "ANALYST": {
+      "max": 2846.211,
+      "mean": 1501.542
+    },
+    "CRITIC": {
+      "max": 37847.273,
+      "mean": 15998.267
+    }
+  },
+  "mttd": "NOT_MEASURED",
+  "mttr": "NOT_MEASURED",
+  "mutations_rejected": 8,
+  "production_authorized": false,
+  "result": "PASS_ARCHIVED_E32_LINK_AUDIT",
+  "runs": 8,
+  "services_restarted": 7,
+  "source_sha": "d7d95e283aa1d9ebb0170d66a088797746843ea7",
+  "tokens": 2376,
+  "validated_invocations": 8
+}
