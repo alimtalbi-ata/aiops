@@ -1,0 +1,118 @@
+name: V3 Enterprise independent host preflight
+on:
+  push:
+    branches: [v3-spike/po-1035-evidence-retention-20261203]
+    paths:
+      - '.github/workflows/v3-enterprise-host-preflight.yml'
+      - 'v3-spike/evidence/enterprise-cold-47217456329/host-preflight/**'
+permissions:
+  contents: read
+concurrency:
+  group: v3-enterprise-host-preflight
+  cancel-in-progress: false
+jobs:
+  host-preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Run exact host preflight unit contracts
+        working-directory: v3-spike/evidence/enterprise-cold-47217456329/host-preflight
+        run: |
+          set -euo pipefail
+          python3 -B test_enterprise_host_preflight.py
+          python3 -B -O test_enterprise_host_preflight.py
+      - name: Provision rootless tooling on disposable runner
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          if command -v dockerd-rootless.sh >/dev/null && command -v newuidmap >/dev/null; then
+            exit 0
+          fi
+          apt_sources=/etc/apt/v3-host-preflight-sources
+          apt_conf=/etc/apt/apt.conf.d/99v3-host-preflight-sources
+          test ! -e "$apt_sources"
+          test ! -e "$apt_conf"
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo install -m 0755 -d "$apt_sources" /etc/apt/keyrings
+          sudo install -m 0644 /etc/apt/sources.list.d/ubuntu.sources "$apt_sources/ubuntu.sources"
+          sudo curl -fsSL --connect-timeout 15 --max-time 60 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee "$apt_sources/docker.list"
+          printf 'Dir::Etc::sourcelist "/dev/null";\nDir::Etc::sourceparts "%s";\nAPT::Get::List-Cleanup "false";\n' "$apt_sources" | sudo tee "$apt_conf"
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 install -y uidmap dbus-user-session docker-ce-rootless-extras
+      - name: Exercise actual dedicated rootless daemon with positive and negative checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          root=/tmp/aiops-v3-enterprise-lab
+          test ! -e "$root"
+          install -m 0700 -d "$root" "$root/docker-data" "$root/docker-client" "$root/xdg"
+          report="$RUNNER_TEMP/enterprise-host-preflight"
+          install -m 0700 -d "$report"
+          script="$GITHUB_WORKSPACE/v3-spike/evidence/enterprise-cold-47217456329/host-preflight/enterprise_host_preflight.py"
+          export XDG_RUNTIME_DIR="$root/xdg"
+          unset DOCKER_HOST DOCKER_CONTEXT DOCKER_CONFIG DOCKER_TLS_VERIFY DOCKER_CERT_PATH
+          dockerd-rootless.sh --host "unix://$root/docker.sock" --data-root "$root/docker-data" --exec-root "$root/exec" --pidfile "$root/dockerd.pid" > "$root/daemon.log" 2>&1 &
+          daemon_pid=$!
+          trap 'kill "$daemon_pid" 2>/dev/null || true; wait "$daemon_pid" 2>/dev/null || true' EXIT
+          cli=(docker --config "$root/docker-client" --host "unix://$root/docker.sock")
+          for i in $(seq 1 60); do
+            if test -S "$root/docker.sock" && "${cli[@]}" info >/dev/null 2>&1; then break; fi
+            kill -0 "$daemon_pid"
+            sleep 2
+          done
+          test -S "$root/docker.sock"
+          "${cli[@]}" info >/dev/null
+          test "$(stat -c %u "$root/docker.sock")" = "$(id -u)"
+          test "$(stat -c %u "$root/docker-data")" = "$(id -u)"
+          chmod 0600 "$root/docker.sock"
+          chmod 0700 "$root/docker-data"
+          env -u GITHUB_ACTIONS -u RUNNER_ENVIRONMENT python3 -B "$script" "$root" > "$report/empty-normal.json"
+          env -u GITHUB_ACTIONS -u RUNNER_ENVIRONMENT python3 -B -O "$script" "$root" > "$report/empty-optimized.json"
+          cmp "$report/empty-normal.json" "$report/empty-optimized.json"
+          network=$("${cli[@]}" network create --label io.aiops.scope=HOST_PREFLIGHT_NEGATIVE_ONLY v3-host-preflight-negative)
+          [[ "$network" =~ ^[a-f0-9]{64}$ ]]
+          if env -u GITHUB_ACTIONS -u RUNNER_ENVIRONMENT python3 -B "$script" "$root" > "$report/extra-network-refusal.json"; then
+            echo "unsafe inventory accepted"; exit 1
+          fi
+          "${cli[@]}" network rm "$network" >/dev/null
+          env -u GITHUB_ACTIONS -u RUNNER_ENVIRONMENT python3 -B "$script" "$root" > "$report/empty-after.json"
+          cmp "$report/empty-normal.json" "$report/empty-after.json"
+          python3 -B - "$report" "$GITHUB_SHA" <<'PY'
+          import hashlib,json,pathlib,sys
+          root=pathlib.Path(sys.argv[1])
+          def require(ok,message):
+              if not ok: raise ValueError(message)
+          normal=json.loads((root/'empty-normal.json').read_text())
+          negative=json.loads((root/'extra-network-refusal.json').read_text())
+          require(normal['result']=='PASS_READ_ONLY' and normal['rootless'] is True and normal['empty_inventory_observed'] is True, 'positive contract failed')
+          require(negative['result']=='REFUSED' and negative['reason']=='DAEMON_NETWORKS_PRESENT', 'negative contract failed')
+          require(all(x['production_authorized'] is False and x['installation_performed'] is False and x['runtime_qualified'] is False for x in (normal,negative)), 'unsafe claim')
+          receipt={'classification':'ENTERPRISE_REAL_ROOTLESS_PREFLIGHT_TEST_ONLY','source_sha':sys.argv[2],
+                   'candidate_reference':'da6a2f48d9cfa4e5a9eb9a8b220f04cf1b1c4d0b',
+                   'result':'PASS_REAL_DAEMON_PREFLIGHT','positive_checks':3,'negative_checks':1,
+                   'same_daemon_before_after':True,'github_environment_flags_required':False,
+                   'images_pulled':0,'containers_started':0,'installation_performed':False,
+                   'runtime_qualified':False,'production_authorized':False,'l4_ready':False,
+                   'receipts':{p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(root.glob('*.json'))}}
+          (root/'qualification.json').write_text(json.dumps(receipt,sort_keys=True,indent=2)+'\n')
+          print(json.dumps(receipt,sort_keys=True))
+          PY
+      - name: Preserve bounded preflight receipts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-enterprise-real-host-preflight
+          path: ${{ runner.temp }}/enterprise-host-preflight/*.json
+          retention-days: 30
+          if-no-files-found: warn
