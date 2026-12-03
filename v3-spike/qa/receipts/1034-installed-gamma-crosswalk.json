@@ -1,0 +1,91 @@
+{
+  "classification": "PO_OFFLINE_INSTALLED_LAB_GAMMA_CROSSWALK",
+  "source_sha": "09627e9e7962d47f56ca4f5b185196c1f2262e77",
+  "source_pr": 1034,
+  "source_run": 47105452196,
+  "source_job": 144253252792,
+  "source_artifact": 15719004228,
+  "archive_sha256": "c626df97c895e810db8b2783c13150dbad925c49880694b6a4bb203364a7d974",
+  "result": "PASS_ARCHIVED_CROSSWALK_ONLY",
+  "episodes": [
+    {
+      "incident_type": "CPU_SATURATION",
+      "status": "RECOVERED",
+      "run_id": "RUN-509F07FD466B2EBF"
+    },
+    {
+      "incident_type": "DISK_CAPACITY",
+      "status": "RECOVERED",
+      "run_id": "RUN-F20802009FC3AADD"
+    },
+    {
+      "incident_type": "DB_CONNECTION_SATURATION",
+      "status": "RECOVERED",
+      "run_id": "RUN-535ECFEAF9AF4A3D"
+    },
+    {
+      "incident_type": "DISK_CAPACITY",
+      "status": "ESCALATED",
+      "run_id": "RUN-FC883737F7C0873A"
+    },
+    {
+      "incident_type": "DB_CONNECTION_SATURATION",
+      "status": "ESCALATED",
+      "run_id": "RUN-BABA893CFB225488"
+    },
+    {
+      "incident_type": "CPU_SATURATION",
+      "status": "ESCALATED",
+      "run_id": "RUN-5E9FCE9DD2B08E27"
+    },
+    {
+      "incident_type": "DISK_CAPACITY",
+      "status": "ADVISORY_ONLY",
+      "run_id": "RUN-98E7867C460BCBB6"
+    },
+    {
+      "incident_type": "DB_CONNECTION_SATURATION",
+      "status": "ADVISORY_ONLY",
+      "run_id": "RUN-6D2E9E1DF0F55D91"
+    },
+    {
+      "incident_type": "CPU_SATURATION",
+      "status": "ADVISORY_ONLY",
+      "run_id": "RUN-C7153A913442F561"
+    }
+  ],
+  "screenshots": {
+    "total": 27,
+    "learn_and_observation": 15,
+    "operator": 9,
+    "recurrence": 3,
+    "sha256_verified": 27,
+    "decoded": 27,
+    "viewport": [
+      1600,
+      1000
+    ]
+  },
+  "navigation_steps": 7,
+  "review_receipts_rehashed": 9,
+  "verification_history_learn_bindings": 3,
+  "negative_and_advisory_worker_submissions": 0,
+  "negative_tests_rejected": 16,
+  "python_modes": [
+    "normal",
+    "optimized"
+  ],
+  "local_deliverables": {
+    "audit_script_sha256": "59cf5bce6ca4a89d7a05efe30bb979cc1daf96247768ee7306b2b97d3fb5e71a",
+    "mutation_test_sha256": "7e9639b7cd74bda6008f5e7dd1d3c9164e4747b77046c41c0645e2c3a4175cab",
+    "index_sha256": "494c81cabf0826d81397d48a81cad8871ce2d0b677c8a5cd8229e256bfe6a635",
+    "gallery_sha256": "fa7591f533f95d0fe2d322e5b177e56ac1a4a866618ce228a306f4708c020258"
+  },
+  "new_browser_execution": false,
+  "worker_identity_attested": false,
+  "causality_established": false,
+  "other_installed_viewports": "NOT_QUALIFIED",
+  "qualification_transferred": false,
+  "l4_ready": false,
+  "production_authorized": false
+}
