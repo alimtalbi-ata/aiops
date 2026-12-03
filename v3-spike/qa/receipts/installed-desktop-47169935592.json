@@ -1,0 +1,31 @@
+{
+  "activity_overlap_ns": 2174281776,
+  "archive_entries": 122,
+  "archive_sha256": "17ba51982dc0957e1f518b6fd6169fe5d704e62bac048afcb982d13bf028ddf7",
+  "causality_established": false,
+  "classification": "OFFLINE_INSTALLED_DESKTOP_AUDIT_ONLY",
+  "dimensions": {
+    "1366x768": 27,
+    "1600x1000": 27,
+    "1920x1080": 27
+  },
+  "learned": 3,
+  "negative_runs": 3,
+  "operator_views": 27,
+  "positive_runs": 3,
+  "production_authorized": false,
+  "readback_inference_performed": false,
+  "readback_workflow_submissions": 0,
+  "recurrences": 3,
+  "screenshots": 81,
+  "source_sha": "ecc3bc1612611c8b5419103da34e3f794a9e0006",
+  "workflow_overlap_ns": 2231560429,
+  "artifact_id": 15758659235,
+  "workflow_run_id": 47169935592,
+  "job_id": 144484490709,
+  "normal_optimized_outputs_equal": true,
+  "audit_method": "Local independent implementation of prior published checks; not exact execution of published script",
+  "product_bom": "NOT_QUALIFIED",
+  "vulnerability_scan": "NOT_RUN",
+  "runtime_rerun": false
+}
