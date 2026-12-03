@@ -30,25 +30,19 @@ jobs:
               return json.loads(subprocess.check_output(['gh','api',f'repos/{repo}/'+path]))
           def require(ok):
               if not ok: raise ValueError('foreign source or artifact')
-          base='84f49498e25960051ce41241cdf83fd3febbc4fc'
-          head='da5ff0595dfffa59dbbca8a2dc82debbe43d0d94'
-          merge='869700a524c342e593a4e074d8c3a289fa20d5fc'
-          final='dbcf6bd4fb9bed1fedc9a2959bd5fdf92e5914b7'
-          tree='476cab361dc9ccca1a24b4d5a34d77f9f4cfb7f6'
-          run=api('actions/runs/47069002827')
-          require(run['id']==47069002827 and run['event']=='pull_request' and run['conclusion']=='success' and run['head_sha']==head)
-          pr=api('pulls/1033')
-          require(pr['merged'] is True and pr['head']['sha']==head and pr['base']['sha']==base and pr['merge_commit_sha']==final)
-          for sha in (merge,final):
-              commit=api('git/commits/'+sha)
-              require(commit['tree']['sha']==tree and [p['sha'] for p in commit['parents']]==[base,head])
-          artifact=api('actions/artifacts/15702820580')
-          require(artifact['id']==15702820580 and artifact['name']=='v3-e17-cold-runner'
-              and artifact['workflow_run']['id']==47069002827 and artifact['expired'] is False
-              and artifact['size_in_bytes']==6907429
-              and artifact['digest']=='sha256:d955090f119296e3dd4a3b252c39d1de075cfdb0f85356c50e4a527af398aeca')
+          source='0064c1c18994c774fa27c459525135b81f362a89'
+          run=api('actions/runs/47092244104')
+          require(run['id']==47092244104 and run['event']=='push' and run['conclusion']=='success'
+              and run['head_sha']==source and run['head_branch']=='v3-spike/po-demo-installed-journey-20261203')
+          commit=api('git/commits/'+source)
+          require([p['sha'] for p in commit['parents']]==['dbcf6bd4fb9bed1fedc9a2959bd5fdf92e5914b7'])
+          artifact=api('actions/artifacts/15711859705')
+          require(artifact['id']==15711859705 and artifact['name']=='v3-e17-cold-runner'
+              and artifact['workflow_run']['id']==47092244104 and artifact['expired'] is False
+              and artifact['size_in_bytes']==9065537
+              and artifact['digest']=='sha256:fa60c822fa4d71d2d4c6c9247d4f6e6a133748d308f7f9106a240a5a98284c3e')
           with (Path(os.environ['RUNNER_TEMP'])/'cold.zip').open('xb') as f:
-              subprocess.run(['gh','api',f'repos/{repo}/actions/artifacts/15702820580/zip'],stdout=f,check=True)
+              subprocess.run(['gh','api',f'repos/{repo}/actions/artifacts/15711859705/zip'],stdout=f,check=True)
           PY
       - name: Validate historical itinerary and original screenshot bytes in both Python modes
         run: |

@@ -13,9 +13,9 @@ from audit_worker_history import audit, audit_dispatch_checkpoints, verify_concu
 from capacity_navigation_contract import FAMILIES, validate_navigation
 from capacity_oci_browser import expected_catalogs
 
-SOURCE="869700a524c342e593a4e074d8c3a289fa20d5fc"
-ARCHIVE_SHA="d955090f119296e3dd4a3b252c39d1de075cfdb0f85356c50e4a527af398aeca"
-ARCHIVE_SIZE=6907429
+SOURCE="0064c1c18994c774fa27c459525135b81f362a89"
+ARCHIVE_SHA="fa60c822fa4d71d2d4c6c9247d4f6e6a133748d308f7f9106a240a5a98284c3e"
+ARCHIVE_SIZE=9065537
 
 def inspect_archive(path):
     require(path.stat().st_size==ARCHIVE_SIZE,"archive size mismatch")
@@ -23,7 +23,7 @@ def inspect_archive(path):
         require(hashlib.file_digest(stream,"sha256").hexdigest()==ARCHIVE_SHA,"archive identity mismatch")
     with ZipFile(path) as z:
         names=z.namelist()
-        require(len(names)==len(set(names))==57 and z.testzip() is None,"archive inventory or CRC")
+        require(len(names)==len(set(names))==66 and z.testzip() is None,"archive inventory or CRC")
         report=json.loads(z.read("capacity-oci-real-ai.json"))
         readback=json.loads(z.read("capacity-oci-real-ai-readback.json"))
         browser=json.loads(z.read("capacity-oci-browser.json"))
@@ -59,6 +59,24 @@ def inspect_archive(path):
         negative={c["incident_type"]:c for c in report["negative_cases"]}
         recurrence={c["incident_type"]:c for c in report["recurrences"]}
         require(set(positive)==set(negative)==set(recurrence)==set(FAMILIES),"family inventory")
+        operator={}
+        for row in browser["operator_views"]:
+            rid,stage=row["run_id"],row["stage"]
+            require(stage in ("context","worker-verify","ai-decision"),"unknown operator stage")
+            name=row["screenshot"]
+            require(re.fullmatch(r"[a-zA-Z0-9_-]+\.png",name) is not None,"invalid operator screenshot")
+            member="capacity-oci-browser/"+name
+            raw=z.read(member)
+            sha=hashlib.sha256(raw).hexdigest()
+            require(raw[:16]==b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+                    and struct.unpack(">II",raw[16:24])==(1600,1000)
+                    and sha==row["screenshot_sha256"] and sha not in hashes,"operator screenshot mismatch")
+            case=positive[row["incident_type"]]
+            require(rid==case["original_run_id"] and row["review_id"]==case["review"]["review_id"]
+                    and (rid,stage) not in operator,"operator Run/review mismatch")
+            operator[rid,stage]={"member":member,"sha256":sha}
+            hashes.add(sha)
+        require(len(operator)==9 and len(hashes)==27,"operator inventory")
         route=[]
         for kind in FAMILIES:
             good,bad,recur=positive[kind],negative[kind],recurrence[kind]
@@ -78,11 +96,11 @@ def inspect_archive(path):
                           "recurrence_run":recur["original_run_id"],"recurrence_review_id":recur["review"]["review_id"],
                           "screenshots":{label:screenshots[value] for label,value in (
                               ("source",rid),("comparison",compare),("refused",bad["original_run_id"]),
-                              ("recurrence",recur["original_run_id"]))}})
+                              ("recurrence",recur["original_run_id"]))} | {stage:operator[rid,stage] for stage in ("context","worker-verify","ai-decision")}})
         return {"classification":"V3_DEMO_OPERATOR_ARCHIVED_PROOF_ONLY","source_sha":SOURCE,
                 "archive_sha256":ARCHIVE_SHA,"result":"PASS_ARCHIVED_PROOF_ONLY","route":route,
                 "worker_history":proof,"concurrency":concurrency,"dispatch_lifecycle":lifecycle,
-                "navigation":navigation,"screenshot_count":len(hashes),"runtime_executed":False,
+                "navigation":navigation,"screenshot_count":len(hashes),"operator_screenshot_count":len(operator),"runtime_executed":False,
                 "browser_triggered_action_qualified":False,"production_authorized":False,"l4_ready":False}
 
 def markdown(report):
@@ -110,6 +128,47 @@ def markdown(report):
               "MTTD/MTTR non mesurés. Production DENY. L4 HOLD.",""]
     return "\n".join(lines)
 
+def html(report):
+    from html import escape
+    labels={"context":"1 · Contexte et Evidence","ai-decision":"2 · Décision IA",
+            "worker-verify":"3 · Worker et Verify","source":"4 · Learn (Run source)",
+            "comparison":"5 · Learn (comparaison)","refused":"6 · Escalade / refus",
+            "recurrence":"7 · Récidive"}
+    names={"CPU_SATURATION":"Saturation CPU","DISK_CAPACITY":"Saturation disque",
+           "DB_CONNECTION_SATURATION":"Saturation SQL"}
+    parts=['<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
+           '<title>AIOps V3 — carnet de démonstration LAB</title>',
+           '<style>body{font:16px system-ui;color:#162338;background:#f4f6fa;margin:0}main{max-width:1260px;margin:auto;padding:32px}header,section,figure{background:white;border:1px solid #dce3ee;border-radius:12px;padding:20px;margin:16px 0}nav a{display:inline-block;margin:8px 18px 8px 0;color:#17549a}img{width:100%;height:auto;border:1px solid #dce3ee}figcaption{font-weight:600;margin-bottom:12px}code{overflow-wrap:anywhere}small{color:#536479}h1,h2{margin-top:0}</style>',
+           '<main><header><small>GAMMA / AIOPS V3 · PREUVES HISTORIQUES LAB</small><h1>Parcours de démonstration opérateur</h1>',
+           '<p>3 familles · 27 captures vérifiées · 3 récupérations · 3 refus · 3 récidives. Les 21 vues sélectionnées ci-dessous forment le parcours narratif ; les six autres vues restent dans le dossier de preuves.</p>',
+           '<p><strong>Lecture historique uniquement. Aucune action, nouvelle inférence ou connexion au runtime.</strong> Production DENY · L4 HOLD · causalité non attestée · MTTD/MTTR non mesurés.</p>',
+           '<p>Source <code>'+escape(report["source_sha"])+'</code></p><nav>']
+    for row in report["route"]:
+        parts.append('<a href="#'+escape(row["incident_type"])+'">'+escape(names[row["incident_type"]])+'</a>')
+    parts.append('</nav></header>')
+    for row in report["route"]:
+        parts.append('<section id="'+escape(row["incident_type"])+'"><h2>'+escape(names[row["incident_type"]])+'</h2><p>Run source : <code>'+escape(row["recovered_run"])+'</code> · Revue : <code>'+escape(row["review_id"])+'</code></p>')
+        for key,label in labels.items():
+            item=row["screenshots"][key]
+            parts.append('<figure><figcaption>'+escape(label)+'</figcaption><a href="'+escape(item["member"],quote=True)+'"><img loading="lazy" src="'+escape(item["member"],quote=True)+'" alt="'+escape(label)+'"></a><p><small>SHA-256 <code>'+escape(item["sha256"])+'</code></small></p></figure>')
+        parts.append('</section>')
+    parts.append('</main></html>')
+    return "".join(parts)
+
+def copy_verified_images(archive,output,proof):
+    with ZipFile(archive) as z:
+        browser=json.loads(z.read("capacity-oci-browser.json"))
+        folder=output/"capacity-oci-browser"
+        folder.mkdir()
+        rows=browser["views"]+browser["recurrence_views"]+browser["operator_views"]
+        require(len(rows)==proof["screenshot_count"]==27,"copy inventory")
+        for row in rows:
+            name=row["screenshot"]
+            require(re.fullmatch(r"[a-zA-Z0-9_-]+[.]png",name) is not None,"unsafe copy path")
+            raw=z.read("capacity-oci-browser/"+name)
+            require(hashlib.sha256(raw).hexdigest()==row["screenshot_sha256"],"copy digest")
+            with (folder/name).open("xb") as f:f.write(raw)
+
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("archive",type=Path)
@@ -118,4 +177,6 @@ if __name__=="__main__":
     proof=inspect_archive(a.archive)
     a.output.mkdir(parents=True,exist_ok=False)
     (a.output/"operator-itinerary.json").write_text(json.dumps(proof,sort_keys=True,indent=2)+"\n")
-    (a.output/"operator-itinerary.md").write_text(markdown(proof))
+    (a.output/"operator-itinerary.md").write_text(markdown(proof),encoding="utf-8")
+    (a.output/"index.html").write_text(html(proof),encoding="utf-8")
+    copy_verified_images(a.archive,a.output,proof)
