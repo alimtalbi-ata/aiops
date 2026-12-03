@@ -34,11 +34,12 @@ class AdmissionTests(unittest.TestCase):
             authority=stack.enter_context(closing(sqlite3.connect(Path(root)/"authority.db",check_same_thread=False)))
             witness=stack.enter_context(closing(sqlite3.connect(Path(root)/"witness.db",check_same_thread=False)))
             scope=("synthetic-demo",ROOTS[kind],"COLLECTOR-enterprise-proxy")
-            key="a"*64
+            target=stack.enter_context(EnterpriseProxy(kind))
+            import hmac,hashlib
+            key=hmac.new(bytes.fromhex("a"*64),f"enterprise-proxy:{'b'*40}:{target.target_id}".encode(),hashlib.sha256).hexdigest()
             initialize(authority);provision(authority,scope,key);provision_witness(authority,witness)
             guard=GuardedEnterpriseProxyPublisher(authority,witness,scope,key,0,graph())
             ledger=InvocationLedger(root)
-            target=stack.enter_context(EnterpriseProxy(kind))
             owner=EnterprisePreactionOwner(target);target.inject();observation=owner.observe()
             ctx=None
             def load(rid):
@@ -175,7 +176,7 @@ class AdmissionTests(unittest.TestCase):
                             write.assert_called_once()
                         with self.assertRaises(ValueError):read_persisted_comparison(j,grant["admission_id"],load)
                         return
-                    if mode in ("action_verify_publish","action_verify_not_recovered"):
+                    if mode in ("action_verify_publish","action_verify_not_recovered","action_verify_gamma"):
                         compare_id="RUN-"+"B"*16
                         # Distinct synthetic product readbacks, same trusted original.
                         def publish_rows(rows):
@@ -224,6 +225,45 @@ class AdmissionTests(unittest.TestCase):
                                 else:comparison[1]["production_authorized"]=True
                                 with self.assertRaises(ValueError):bind_comparison(j,grant["admission_id"],compare_id,reader)
                                 comparison=saved
+                            if mode=="action_verify_gamma":
+                                from enterprise_proxy_gamma_history import EnterpriseProxyHistoryCatalog
+                                from http_demo import server
+                                from http.client import HTTPConnection
+                                import threading,json
+                                directory=Path(root)/target.target_id
+                                directory.mkdir(mode=0o700)
+                                for name,source in (("authority.db",authority),("witness.db",witness)):
+                                    with closing(sqlite3.connect(directory/name)) as dest:source.backup(dest)
+                                with closing(connect()) as source,closing(sqlite3.connect(directory/"admission.db")) as dest:source.backup(dest)
+                                catalog=EnterpriseProxyHistoryCatalog(root,source_sha="b"*40,token="a"*64,
+                                        read_context=lambda kind,rid:reader(rid),read_graph=graph)
+                                before={p.name:p.read_bytes() for p in directory.iterdir()}
+                                with server(enterprise_proxy_history=catalog) as http:
+                                    t=threading.Thread(target=http.serve_forever,daemon=True);t.start()
+                                    def post(payload,host=None,origin=None):
+                                        conn=HTTPConnection("127.0.0.1",http.server_port,timeout=10)
+                                        try:
+                                            headers={"Content-Type":"application/json","Origin":origin or f"http://127.0.0.1:{http.server_port}"}
+                                            if host:headers["Host"]=host
+                                            conn.request("POST","/api/v1/enterprise-proxy/history",json.dumps(payload),headers)
+                                            response=conn.getresponse();return response.status,json.loads(response.read())
+                                        finally:conn.close()
+                                    try:
+                                        code,body=post({"run_id":RID})
+                                        self.assertEqual(code,200)
+                                        self.assertEqual(body["comparison_run_id"],compare_id)
+                                        self.assertEqual(body["verify"]["verdict"],expected)
+                                        self.assertEqual([body["verify"]["measurements"][k]["successes"] for k in ("baseline","incident","after")],[5,0,5])
+                                        self.assertEqual(len(body["original_evidence"])+len(body["comparison_evidence"]),7)
+                                        self.assertEqual(body["dossier_sha256"],digest({k:x for k,x in body.items() if k!="dossier_sha256"}))
+                                        self.assertFalse(body["action_authorized"])
+                                        self.assertEqual(post({"run_id":RID}),(200,body))
+                                        for payload in ({"run_id":compare_id},{"run_id":RID,"command":"bad"},{"run_id":RID,"path":"/tmp"}):
+                                            self.assertEqual(post(payload)[0],503)
+                                        self.assertEqual(post({"run_id":RID},host="foreign.invalid")[0],503)
+                                        self.assertEqual(post({"run_id":RID},origin="http://foreign.invalid")[0],503)
+                                    finally:http.shutdown();t.join(2)
+                                self.assertEqual(before,{p.name:p.read_bytes() for p in directory.iterdir()})
                             import json
                             with closing(connect()) as db,db:
                                 forged=deepcopy(first);forged["worker_action_verified"]=True
@@ -284,6 +324,8 @@ class AdmissionTests(unittest.TestCase):
             with self.subTest(kind=kind):self.exercise(kind,"action_verify_publish")
     def test_comparison_partial_failure_never_retries(self):
         self.exercise("NAS_PROTOCOL_UNAVAILABLE","action_verify_compare_failure")
+    def test_gamma_history_http(self):
+        self.exercise("NAS_PROTOCOL_UNAVAILABLE","action_verify_gamma")
     def test_verify_expired(self):self.exercise("NAS_PROTOCOL_UNAVAILABLE","action_verify_expired")
     def test_verify_tamper(self):self.exercise("VCENTER_API_DOWN","action_verify_tamper")
     def test_action_failure_terminal(self):self.exercise("NAS_PROTOCOL_UNAVAILABLE","action_failure")
