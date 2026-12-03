@@ -17,6 +17,7 @@ on:
       - 'app/worker/v3_enterprise_proxy_transport.py'
       - 'v3-spike/vertical/enterprise_proxy_owner_http.py'
       - 'v3-spike/vertical/recovery_verify.py'
+      - 'v3-spike/vertical/enterprise_proxy_verify_evidence.py'
       - 'v3-spike/qa/test_enterprise_proxy_admission.py'
       - '.github/workflows/v3-enterprise-proxy-ai-ledger.yml'
 permissions:
