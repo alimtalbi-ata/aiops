@@ -1,0 +1,127 @@
+{
+  "source_sha": "7c0299590a5334a32ed6e7e997c0d015e8834d82",
+  "classification": "PASS_OFFLINE_DUAL_CAMPAIGN_AUDIT",
+  "archives": {
+    "service": {
+      "id": 15743514504,
+      "run": 47141661049,
+      "sha256": "1296ffe7fea49f803181627a327ca5ab0c9c04fc4ce317eb6bb2a87b9d863d18"
+    },
+    "worker": {
+      "id": 15744549829,
+      "run": 47141660637,
+      "sha256": "2011f1b7e01d68f17918986237853c104637f5bbdf60f2f1227bee9541a03cf0"
+    }
+  },
+  "distinct": {
+    "admissions": 8,
+    "evidence": 48,
+    "reviews": 8,
+    "runs": 16,
+    "targets": 8
+  },
+  "campaigns": {
+    "service": {
+      "invocations": 8,
+      "tokens": 2376,
+      "worker_executions": 0,
+      "latency_ms": {
+        "ANALYST": {
+          "max": 3769.74,
+          "mean": 1871.923
+        },
+        "CRITIC": {
+          "max": 45141.632,
+          "mean": 19080.425
+        }
+      },
+      "review_publication_ns": [
+        49720843007,
+        9962862181,
+        23693005068,
+        15117043961
+      ],
+      "action_admission_ns": [
+        1029343700,
+        1084953135,
+        4959428389,
+        5042654605
+      ],
+      "verify_journal_ns": [
+        162790941,
+        158208403,
+        147606517,
+        660439411
+      ]
+    },
+    "worker": {
+      "invocations": 8,
+      "tokens": 2376,
+      "worker_executions": 4,
+      "latency_ms": {
+        "ANALYST": {
+          "max": 3314.604,
+          "mean": 2059.173
+        },
+        "CRITIC": {
+          "max": 43417.632,
+          "mean": 22025.908
+        }
+      },
+      "review_publication_ns": [
+        47093267973,
+        14819724419,
+        27226159050,
+        20610450350
+      ],
+      "action_admission_ns": [
+        1305825364,
+        1280300468,
+        6305114663,
+        6308907326
+      ],
+      "verify_journal_ns": [
+        91568352,
+        114096447,
+        87405927,
+        590995744
+      ]
+    }
+  },
+  "case_order": [
+    "CACHE_CONNECTION_FAILURE/RECOVERED",
+    "CACHE_CONNECTION_FAILURE/NOT_RECOVERED",
+    "BROKER_CONSUMER_FAILURE/RECOVERED",
+    "BROKER_CONSUMER_FAILURE/NOT_RECOVERED"
+  ],
+  "successful_probes": [
+    [
+      5,
+      0,
+      5
+    ],
+    [
+      5,
+      0,
+      0
+    ],
+    [
+      5,
+      0,
+      5
+    ],
+    [
+      5,
+      0,
+      0
+    ]
+  ],
+  "mutations_rejected_per_mode": 8,
+  "normal_and_optimized_outputs_identical": true,
+  "independent_verify_worker_attested": false,
+  "causality_attested": false,
+  "learn_eligible": false,
+  "production_authorized": false,
+  "mttd": "NOT_MEASURED",
+  "mttr": "NOT_MEASURED"
+}
