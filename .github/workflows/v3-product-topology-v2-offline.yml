@@ -6,6 +6,7 @@ on:
 permissions:
   contents: read
   actions: read
+  pull-requests: read
 concurrency:
   group: v3-product-topology-v2-offline
   cancel-in-progress: false
@@ -40,9 +41,21 @@ jobs:
           source=api(f'repos/{repo}/actions/runs/{run}')
           prs=source.get('pull_requests',[])
           if (source['id']!=run or source['event']!='pull_request' or source['conclusion']!='success'
-              or source['head_sha']!=head or len(prs)!=1 or prs[0]['number']!=1032
-              or prs[0]['head']['sha']!=head or prs[0]['base']['sha']!=base):
+              or source['head_sha']!=head or source['head_branch']!='v3-spike/po-e32-policy-guard-20261203'):
               raise ValueError('foreign source workflow')
+          if prs:
+              if (len(prs)!=1 or prs[0]['number']!=1032 or prs[0]['head']['sha']!=head or prs[0]['base']['sha']!=base):
+                  raise ValueError('foreign PR association')
+          else:
+              # GitHub can omit run.pull_requests after merge; require exact immutable merge receipt.
+              pr=api(f'repos/{repo}/pulls/1032')
+              merged='84f49498e25960051ce41241cdf83fd3febbc4fc'
+              if (pr['number']!=1032 or pr['state']!='closed' or pr['merged'] is not True
+                  or pr['head']['sha']!=head or pr['base']['sha']!=base or pr['merge_commit_sha']!=merged):
+                  raise ValueError('missing exact merged PR receipt')
+              final=api(f'repos/{repo}/git/commits/{merged}')
+              if [p['sha'] for p in final['parents']]!=[base,head] or final['tree']['sha']!='672d5c8508e043937fe08dbefe6ad3cec5897d09':
+                  raise ValueError('foreign merged tree')
           git=api(f'repos/{repo}/git/commits/{merge}')
           if [p['sha'] for p in git['parents']]!=[base,head] or git['tree']['sha']!='672d5c8508e043937fe08dbefe6ad3cec5897d09':
               raise ValueError('foreign merge tuple')
