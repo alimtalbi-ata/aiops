@@ -146,7 +146,40 @@ class PolicyPreflightTests(unittest.TestCase):
                             j.execute_fixture_once(dict(args,plan_sha256="0"*64),execution_enabled=lambda:True)
                         self.assertIsNone(j.read(grant["admission_id"])["consumed_at"])
                         self.assertEqual(target.attempts,0)
-                        result=j.execute_fixture_once(args,execution_enabled=lambda:True)
+                        from dependency_owner_http import dependency_owner_server
+                        from worker.v3_dependency_transport import execute_dependency_transport
+                        from bounded_http_transport import get_json
+                        from http.client import HTTPConnection
+                        import json
+                        action_token,read_token="b"*64,"c"*64
+                        with dependency_owner_server(j,action_token=action_token,read_token=read_token,enabled=lambda:True) as port:
+                            calls=[]
+                            def transport(method,path,body,token=None):
+                                token=token or (action_token if method=="POST" else read_token)
+                                calls.append((method,path))
+                                c=HTTPConnection("127.0.0.1",port,timeout=5)
+                                try:
+                                    c.request(method,path,body=None if body is None else json.dumps(body),
+                                              headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"})
+                                    response=c.getresponse()
+                                    raw=response.read(65537)
+                                    if response.status!=200 or len(raw)>65536:raise ValueError("owner rejected")
+                                    return json.loads(raw)
+                                finally:c.close()
+                            with self.assertRaises(ValueError):
+                                transport("POST","/internal/dependency/restore",{"workflow_id":RID,**args},read_token)
+                            with self.assertRaises(ValueError):
+                                transport("GET","/internal/dependency/plan/"+grant["admission_id"],None,action_token)
+                            with self.assertRaises(ValueError):
+                                transport("POST","/internal/dependency/restore",{"workflow_id":"RUN-0000000000000002",**args})
+                            self.assertEqual(target.attempts,0)
+                            calls.clear()
+                            result=execute_dependency_transport(RID,args,lambda _:read(RID)[0]["run"],transport)
+                            self.assertEqual([method for method,path in calls],["GET","POST","GET","GET"])
+                            with self.assertRaises(ValueError):
+                                execute_dependency_transport(RID,args,lambda _:read(RID)[0]["run"],transport)
+                            self.assertEqual(sum(m=="POST" for m,p in calls),1)
+                            self.assertEqual(target.attempts,1)
                         self.assertEqual(result["status"],"FIXTURE_ACTION_COMPLETED")
                         self.assertIs(result["worker_action_verified"],False)
                         self.assertIs(result["learn_eligible"],False)
