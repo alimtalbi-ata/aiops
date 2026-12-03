@@ -15,6 +15,7 @@ on:
       - v3-spike/po-gamma-installed-desktop-20261203
       - v3-spike/po-qualified-lots-convergence-20261203
       - v3-spike/po-enterprise-measured-proxies-20261203
+      - v3-spike/po-enterprise-worker-diagnostics-20261203
     paths:
       - 'app/**'
       - 'db/migrations/**'
@@ -83,8 +84,11 @@ jobs:
       support_manifest: ${{ steps.runtime_support.outputs.manifest }}
       support_verifier: ${{ steps.runtime_support.outputs.verifier }}
       signing_key_sha: ${{ steps.sign_distribution.outputs.key_sha }}
+      enterprise_bom_sha: ${{ steps.enterprise_distribution.outputs.bom_sha }}
+      enterprise_archive_sha: ${{ steps.enterprise_distribution.outputs.archive_sha }}
+      enterprise_key_sha: ${{ steps.enterprise_distribution.outputs.key_sha }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: ${{ github.ref == 'refs/heads/v3-spike/po-enterprise-worker-diagnostics-20261203' && 90 || 60 }}
     env:
       V3_ROOT: /tmp/aiops-v3-rootless-ci
       COMPOSE_PROJECT_NAME: v3-e17-target-build-ci
@@ -347,6 +351,87 @@ jobs:
           python3 v3-spike/kit/release-lab/distribution_manifest.py verify "$auth/manifest.json" "$auth/manifest.sig" "$auth/public.der" "$key_sha" "$GITHUB_SHA" "$PRODUCER_DAEMON" > "$V3_ROOT/distribution-signature-verify.json"
           printf 'key_sha=%s\n' "$key_sha" >> "$GITHUB_OUTPUT"
           cat "$V3_ROOT/distribution-signature-verify.json"
+      - name: Produce and sign exact thirteen-image Enterprise LAB distribution
+        id: enterprise_distribution
+        if: github.ref == 'refs/heads/v3-spike/po-enterprise-worker-diagnostics-20261203'
+        env:
+          SUPPORT_SHA: ${{ steps.runtime_support.outputs.manifest }}
+          VERIFIER_SHA: ${{ steps.runtime_support.outputs.verifier }}
+          REGISTRY_REF: ${{ steps.transport_identity.outputs.registry_ref }}
+          PRODUCER_DAEMON: ${{ steps.transport_identity.outputs.daemon_id }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          test "$(docker info --format '{{.ID}}')" = "$PRODUCER_DAEMON"
+          proof="$V3_ROOT/enterprise-distribution-proof"
+          install -m 0700 -d "$proof" "$proof/auth" "$V3_ROOT/enterprise-appliance-bom"
+          worker=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["images"]["worker"]["reference"])' "$V3_ROOT/distribution-bom/image-bom.json")
+          git archive --format=tar "$GITHUB_SHA" -- app/policy v3-spike/vertical v3-spike/qa v3-spike/kit/enterprise-proxy-client-lab.Dockerfile |
+            docker build --network none --pull --platform linux/amd64 --build-arg "WORKER_BASE=$worker" --build-arg "SOURCE_SHA=$GITHUB_SHA" -f v3-spike/kit/enterprise-proxy-client-lab.Dockerfile -t 127.0.0.1:15080/aiops-v3/enterprise-owner:ci -
+          browser=mcr.microsoft.com/playwright/python:v1.51.0-noble
+          timeout 420s docker pull --platform linux/amd64 "$browser"
+          browser_digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$browser")
+          [[ "$browser_digest" =~ ^mcr\.microsoft\.com/playwright/python@sha256:[a-f0-9]{64}$ ]]
+          git archive --format=tar "$GITHUB_SHA" -- app/requirements.txt app/shared app/worker app/policy v3-spike/vertical v3-spike/qa v3-spike/kit/Dockerfile.enterprise-proxy-browser |
+            docker build --pull=false --platform linux/amd64 --build-arg "BROWSER_BASE=$browser_digest" --build-arg "SOURCE_SHA=$GITHUB_SHA" -f v3-spike/kit/Dockerfile.enterprise-proxy-browser -t 127.0.0.1:15080/aiops-v3/enterprise-browser:ci -
+          python3 v3-spike/kit/poc-image-bom.py create-enterprise-appliances "$V3_ROOT/enterprise-appliance-bom" "$GITHUB_SHA"
+          python3 v3-spike/kit/poc-image-bom.py extend-enterprise "$V3_ROOT/distribution-bom" "$V3_ROOT/enterprise-appliance-bom" "$V3_ROOT/enterprise-bom" "$GITHUB_SHA"
+          bom="$V3_ROOT/enterprise-bom/image-bom.json"
+          python3 - "$bom" "$V3_ROOT/distribution-bom/image-bom.json" "$GITHUB_SHA" <<'PY'
+          import json,sys
+          new,old=(json.load(open(p)) for p in sys.argv[1:3])
+          assert new["source_sha"]==old["source_sha"]==sys.argv[3]
+          assert len(new["images"])==13 and len(old["images"])==11
+          assert all(new["images"][k]==v for k,v in old["images"].items())
+          assert set(new["images"])-set(old["images"])=={"enterprise-owner","enterprise-browser"}
+          PY
+          for role in enterprise-owner enterprise-browser; do
+            ref=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["images"][sys.argv[2]]["reference"])' "$bom" "$role")
+            docker run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint python "$ref" -I -B /lab/qa/enterprise_proxy_appliance_probe.py "$GITHUB_SHA" > "$proof/$role-probe.json"
+          done
+          expected="sha256:$(sha256sum "$bom" | cut -d' ' -f1)"
+          python3 v3-spike/kit/release-lab/oci_transport.py export "$bom" "$V3_ROOT/enterprise-content" > "$proof/export.json"
+          python3 v3-spike/kit/release-lab/oci_transport.py verify "$V3_ROOT/enterprise-content" "$expected" > "$proof/verify.json"
+          cmp "$proof/export.json" "$proof/verify.json"
+          python3 v3-spike/kit/release-lab/oci_envelope.py pack "$V3_ROOT/enterprise-content" "$V3_ROOT/enterprise-content.tar" "$expected" > "$proof/envelope.json"
+          archive="sha256:$(sha256sum "$V3_ROOT/enterprise-content.tar" | cut -d' ' -f1)"
+          python3 v3-spike/kit/release-lab/sbom_contract.py scan "$bom" "$proof/sbom" "$RUNNER_TEMP/v3-syft/syft" > "$proof/sbom-scan.json"
+          python3 v3-spike/kit/release-lab/sbom_contract.py verify "$bom" "$proof/sbom" > "$proof/sbom-verify.json"
+          cmp "$proof/sbom-scan.json" "$proof/sbom-verify.json"
+          sbom="sha256:$(sha256sum "$proof/sbom/index.json" | cut -d' ' -f1)"
+          keydir=$(mktemp -d "$RUNNER_TEMP/v3-enterprise-lab-sign.XXXXXXXX")
+          trap 'rm -f "$keydir/private.pem"; rmdir "$keydir"' EXIT
+          python3 v3-spike/kit/release-lab/distribution_manifest.py create "$proof/auth/manifest.json" "$GITHUB_SHA" "$expected" "$archive" "$SUPPORT_SHA" "sha256:$VERIFIER_SHA" "$sbom" "$REGISTRY_REF" "$PRODUCER_DAEMON"
+          openssl genpkey -algorithm ED25519 -out "$keydir/private.pem"
+          openssl pkey -in "$keydir/private.pem" -pubout -outform DER -out "$proof/auth/public.der"
+          openssl pkeyutl -sign -rawin -inkey "$keydir/private.pem" -in "$proof/auth/manifest.json" -out "$proof/auth/manifest.sig"
+          key_sha="sha256:$(sha256sum "$proof/auth/public.der" | cut -d' ' -f1)"
+          python3 v3-spike/kit/release-lab/distribution_manifest.py verify "$proof/auth/manifest.json" "$proof/auth/manifest.sig" "$proof/auth/public.der" "$key_sha" "$GITHUB_SHA" "$PRODUCER_DAEMON" > "$proof/signature-verify.json"
+          cp "$bom" "$proof/image-bom.json"
+          printf 'bom_sha=%s\narchive_sha=%s\nkey_sha=%s\n' "$expected" "$archive" "$key_sha" >> "$GITHUB_OUTPUT"
+      - name: Transfer Enterprise signed statement and thirteen SPDX inventories
+        if: github.ref == 'refs/heads/v3-spike/po-enterprise-worker-diagnostics-20261203'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v3-enterprise-signed-distribution
+          path: /tmp/aiops-v3-rootless-ci/enterprise-distribution-proof/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Transfer Enterprise verified OCI content
+        if: github.ref == 'refs/heads/v3-spike/po-enterprise-worker-diagnostics-20261203'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v3-enterprise-content-payload
+          path: /tmp/aiops-v3-rootless-ci/enterprise-content.tar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
       - name: Transfer signed statement and bound SPDX reports only
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
