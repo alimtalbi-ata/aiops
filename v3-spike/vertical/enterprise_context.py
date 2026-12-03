@@ -92,6 +92,8 @@ def normalize(raw, kind):
             raise ValueError("DNS measurement scope mismatch")
         validate(raw["dns_measurement"])
     if "scenario" in raw:
+        if type(raw["scenario"]) is not dict:
+            raise ValueError("invalid scenario metadata")
         if raw["scenario"].get("campaign")=="ENTERPRISE_EXPANDED_V2":
             from enterprise_catalog_v2 import validate_metadata
         elif raw["scenario"].get("campaign")=="ENTERPRISE_DATACENTER_V3":
