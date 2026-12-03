@@ -86,3 +86,14 @@ class PreactionOwner:
             remaining=(MAX_AGE_NS-(now-self._fault_ns))//1_000_000_000
             require(remaining>=1,"insufficient freshness budget")
             return min(requested_seconds,remaining)
+
+    def admission_deadline(self,receipt):
+        """Return the original process-local deadline, never a renewed lease.
+
+        Internal admission preparation only. A restarted owner cannot reuse
+        another owner's receipt. The actual admission/Worker must independently
+        enforce this deadline and current target ownership.
+        """
+        with self._lock:
+            self.review_timeout(receipt,1)
+            return self._fault_ns+MAX_AGE_NS

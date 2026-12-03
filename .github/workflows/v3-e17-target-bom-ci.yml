@@ -11,6 +11,7 @@ on:
       - v3-spike/c-oci-datacenter-order-20261202
       - v3-spike/po-studio-queue-first-20261202
       - v3-spike/po-demo-installed-journey-20261203
+      - v3-spike/po-e32-gamma-consolidated-20261203
     paths:
       - 'app/**'
       - 'db/migrations/**'
