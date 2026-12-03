@@ -11,6 +11,8 @@ on:
       - 'v3-spike/vertical/enterprise_proxy_ai_review.py'
       - 'v3-spike/vertical/dual_model_advisory.py'
       - 'v3-spike/qa/test_enterprise_proxy_ai_review.py'
+      - 'v3-spike/vertical/enterprise_proxy_preaction.py'
+      - 'v3-spike/qa/test_enterprise_proxy_preaction.py'
       - '.github/workflows/v3-enterprise-measured-proxies.yml'
 permissions:
   contents: read
@@ -33,6 +35,8 @@ jobs:
           python3 -O -B -m unittest discover -s v3-spike/qa -p test_enterprise_proxy_archive.py -v
           python3 -B -m unittest discover -s v3-spike/qa -p test_enterprise_proxy_ai_review.py -v
           python3 -O -B -m unittest discover -s v3-spike/qa -p test_enterprise_proxy_ai_review.py -v
+          python3 -B -m unittest discover -s v3-spike/qa -p test_enterprise_proxy_preaction.py -v
+          python3 -O -B -m unittest discover -s v3-spike/qa -p test_enterprise_proxy_preaction.py -v
           python3 -B v3-spike/vertical/lab_enterprise_component_proxies.py > "$RUNNER_TEMP/enterprise-proxy-campaign.json"
       - name: Bind campaign to source identity
         env:
