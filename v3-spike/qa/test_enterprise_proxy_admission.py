@@ -235,10 +235,13 @@ class AdmissionTests(unittest.TestCase):
                                 for name,source in (("authority.db",authority),("witness.db",witness)):
                                     with closing(sqlite3.connect(directory/name)) as dest:source.backup(dest)
                                 with closing(connect()) as source,closing(sqlite3.connect(directory/"admission.db")) as dest:source.backup(dest)
+                                ctx[0].update(classification="SYNTHETIC_CANONICAL_RUN",tenant_acl_qualified=False,policy="DENY",rca="UNKNOWN")
+                                ctx[1].update(tenant_acl_qualified=False,rca="UNKNOWN",affected=[{"node_id":ctx[1]["root"],"depth":0}])
                                 catalog=EnterpriseProxyHistoryCatalog(root,source_sha="b"*40,token="a"*64,
                                         read_context=lambda kind,rid:reader(rid),read_graph=graph)
                                 before={p.name:p.read_bytes() for p in directory.iterdir()}
-                                with server(enterprise_proxy_history=catalog) as http:
+                                with server(enterprise_proxy_history=catalog,core_config=(18110,"a"*64,RID),
+                                            context_config=(18111,18112,ctx[1]["root"],ctx[0]["run"]["incident_id"])) as http:
                                     t=threading.Thread(target=http.serve_forever,daemon=True);t.start()
                                     def post(payload,host=None,origin=None):
                                         conn=HTTPConnection("127.0.0.1",http.server_port,timeout=10)
@@ -248,7 +251,22 @@ class AdmissionTests(unittest.TestCase):
                                             conn.request("POST","/api/v1/enterprise-proxy/history",json.dumps(payload),headers)
                                             response=conn.getresponse();return response.status,json.loads(response.read())
                                         finally:conn.close()
+                                    def get_context(simulate=False):
+                                        conn=HTTPConnection("127.0.0.1",http.server_port,timeout=10)
+                                        try:
+                                            conn.request("GET","/api/v1/incident-context/dynamic?run_id="+RID+("&decision=simulate" if simulate else ""))
+                                            response=conn.getresponse();return response.status,json.loads(response.read())
+                                        finally:conn.close()
                                     try:
+                                        with patch("http_demo.dynamic_context",side_effect=AssertionError("generic root validator must not be bypassed")),patch("http_demo.simulation_decision",side_effect=AssertionError("historical dossier must not simulate")) as simulate:
+                                            code,opened=get_context()
+                                            self.assertEqual(code,200)
+                                            self.assertIs(opened["historical_proxy_only"],True)
+                                            self.assertEqual(opened["core"]["run"]["run_id"],RID)
+                                            self.assertEqual(opened["context"]["evidence"],ctx[1]["evidence"])
+                                            self.assertNotIn("verified_signals",opened["context"])
+                                            self.assertEqual(get_context(True)[0],503)
+                                            simulate.assert_not_called()
                                         code,body=post({"run_id":RID})
                                         self.assertEqual(code,200)
                                         self.assertEqual(body["comparison_run_id"],compare_id)
