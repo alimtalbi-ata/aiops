@@ -86,3 +86,35 @@ class EnterpriseProxyHistoryCatalog:
                     "learn_eligible":False,"causality_established":False,"action_authorized":False,
                     "production_authorized":False,"operational_decision":"DENY"}
             return {**result,"dossier_sha256":digest(result)}
+
+
+    def original_context(self,run_id):
+        """Narrow read adapter for the existing incident selection route.
+
+        The generic graph validator must not be weakened for proxy events.
+        Only a complete, guarded original dossier can supply this context.
+        Return None only for a Run absent from the proxy ledger, never on a
+        corrupt or incomplete record.
+        """
+        require(type(run_id) is str and re.fullmatch(r"RUN-[A-F0-9]{16}",run_id),"original Run required")
+        with closing(self._clock.connect()) as db:
+            row=db.execute("SELECT review_id FROM ai_enterprise_preaction_reviews WHERE run_id=?",(run_id,)).fetchone()
+        if row is None:return None
+        dossier=self.snapshot(run_id)
+        core,ctx=self._read_context(dossier["incident_type"],run_id)
+        require(core["run"]["run_id"]==ctx["run_id"]==run_id
+                and core["run"]["incident_id"]==dossier["incident_id"]
+                and core["run"]["mode"]=="DEMO" and core["production_authorized"] is False
+                and ctx["root"]==ROOTS[dossier["incident_type"]]
+                and ctx["classification"]=="SYNTHETIC_LAB_CONTEXT"
+                and ctx["policy"]=="DENY" and ctx["production_authorized"] is False
+                and ctx["tenant_acl_qualified"] is False and ctx["rca"]=="UNKNOWN"
+                and len(ctx["evidence"])==4
+                and {(e["evidence_id"],e["payload_hash"]) for e in ctx["evidence"]}==
+                    {(e["evidence_id"],e["payload_hash"]) for e in dossier["original_evidence"]},
+                "historical context mismatch")
+        require(self.snapshot(run_id)==dossier,"historical dossier changed during context read")
+        from copy import deepcopy
+        details=deepcopy(ctx)
+        details.pop("verified_signals",None)
+        return deepcopy(core),details
