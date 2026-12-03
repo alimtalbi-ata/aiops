@@ -138,6 +138,43 @@ class AdapterContractTests(unittest.TestCase):
         self.assertEqual(candidate_for_policy(obs, advice)["resolution_candidate"],
                          "RESET_LAB_DNS_FIXTURE")
 
+    def test_handoff_rejects_rehashed_invalid_observation_all_domains(self):
+        # A digest is not a signature. Construct a new, internally consistent
+        # observation/advice pair without going through validate_observation.
+        for row in list_enterprise_incidents():
+            kind = row["incident_type"]
+            for mutation in ("empty", "duplicate", "bad_hash", "outside",
+                             "inverted", "unbounded", "bad_id"):
+                with self.subTest(kind=kind, mutation=mutation):
+                    raw = observed(kind)
+                    valid = self.check(raw)
+                    if mutation == "empty":
+                        raw["evidence"] = []
+                    elif mutation == "duplicate":
+                        raw["evidence"].append(copy.deepcopy(raw["evidence"][0]))
+                    elif mutation == "bad_hash":
+                        raw["evidence"][0]["sha256"] = "not-a-digest"
+                    elif mutation == "outside":
+                        raw["evidence"][0]["observed_at"] = "2026-11-29T20:01:00Z"
+                    elif mutation == "inverted":
+                        raw["window_start"] = "2026-11-29T20:01:00Z"
+                    elif mutation == "unbounded":
+                        raw["window_start"] = "2026-11-29T19:00:00Z"
+                    else:
+                        raw["incident_id"] = "invalid identifier"
+                    stamp(raw, "observation_sha256")
+                    fake = replace(valid, incident_id=raw["incident_id"],
+                        window_start=raw["window_start"], window_end=raw["window_end"],
+                        evidence=tuple(replace(valid.evidence[0], ref_id=e["ref_id"],
+                            sha256=e["sha256"], observed_at=e["observed_at"])
+                            for e in raw["evidence"]),
+                        observation_sha256=raw["observation_sha256"])
+                    proposal = advisory(fake, "UNKNOWN")
+                    proposal["evidence_refs"] = sorted(e.ref_id for e in fake.evidence)
+                    advice = validate_advice(stamp(proposal, "advice_sha256"), fake)
+                    with self.assertRaises(ContractError):
+                        candidate_for_policy(fake, advice)
+
     def test_denies_production_even_when_digest_is_valid(self):
         data = observed()
         data["production_authorized"] = True

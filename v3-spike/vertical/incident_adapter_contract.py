@@ -227,9 +227,15 @@ def candidate_for_policy(observation: Observation, advice: Advice) -> dict[str, 
                        "evidence": [{"ref_id": e.ref_id, "sha256": e.sha256,
                                      "observed_at": e.observed_at, **scope}
                                     for e in observation.evidence], **denied}
-    _require(observation.incident_type in INCIDENT_TYPES and
-             _digest(raw_observation) == observation.observation_sha256,
-             "observation projection digest mismatch")
+    # A directly constructed dataclass can have a valid recalculated digest
+    # while violating the observation contract. Revalidate its structure and
+    # bounded window, using the recorded end only as a historical reference.
+    # This is NOT a fresh observation, trusted identity, or admission grant.
+    raw_observation["observation_sha256"] = observation.observation_sha256
+    _require(validate_observation(
+        raw_observation, **scope,
+        now=_signed_utc(observation.window_end, "window_end"),
+    ) == observation, "observation projection mismatch")
     _require(advice.observation_sha256 == observation.observation_sha256,
              "cross-run candidate")
     raw_advice = {"schema": SCHEMA, "classification": ADVICE_CLASSIFICATION,
