@@ -1814,6 +1814,23 @@ function describeMeasuredMemory(c){
  const rid=x=>typeof x==="string"&&/^RUN-[A-F0-9]{16}$/.test(x);
  const refs=(x,n)=>Array.isArray(x)&&x.length===n&&x.every(e=>e&&/^EVD-[A-F0-9]{16}$/.test(e.evidence_id)&&sha(e.payload_hash))&&new Set(x.map(e=>e.evidence_id)).size===n;
  if(!m||typeof m!=="object")throw Error("missing measures");
+ if(c.reference_profile==="ENTERPRISE_PROXY_HISTORICAL_ONLY_V1"){
+  const specs={NETWORK_PACKET_LOSS:["RESTORE_LAB_UDP_ECHO_PROXY","NODE-CI-ENT-NET-PAR","LOOPBACK_UDP_ECHO_PROXY","Network UDP proxy"],
+   VCENTER_API_DOWN:["RESTORE_LAB_HTTP_MANAGEMENT_PROXY","NODE-CI-ENT-ESXI-PAR","LOOPBACK_HTTP_MANAGEMENT_PROXY","Virtual management HTTP proxy"],
+   NAS_PROTOCOL_UNAVAILABLE:["RESTORE_LAB_FILE_READ_PROXY","NODE-CI-ENT-NAS-LYO","TEMP_DIRECTORY_SHARE_READ_PROXY","NAS file-read proxy"]};
+  if(!Object.hasOwn(specs,c.incident_type))throw Error("unknown enterprise reference");
+  const [action,scope,classification,title]=specs[c.incident_type];
+  if(c.classification!=="SYNTHETIC_MEASURED_RESOLUTION_REFERENCE"||c.action!==action||c.scope!==scope||c.measurement_classification!==classification
+   ||!rid(c.source_run_id)||!rid(c.comparison_run_id)||c.source_run_id===c.comparison_run_id
+   ||c.historical_only!==true||c.recurrence_advice_only!==true||c.worker_identity_attested!==false||c.root_cause!=="UNKNOWN"
+   ||!/^EPAI-[a-f0-9]{32}$/.test(c.review_id||"")||!refs(c.original_evidence,4)||!refs(c.comparison_evidence,3)
+   ||new Set([...c.original_evidence,...c.comparison_evidence].map(e=>e.evidence_id)).size!==7
+   ||![c.plan_sha256,c.review_receipt_sha256,c.action_receipt_sha256,c.policy_readback_sha256,c.verification_sha256,c.comparison_sha256,c.temporal_history_sha256,c.temporal_proof_sha256].every(sha))throw Error("unverified enterprise reference");
+  const phases=["baseline","incident","after"],expected=["SUCCESS","UNAVAILABLE","SUCCESS"];
+  if(Object.keys(m).sort().join(",")!=="after,baseline,incident"||phases.some((p,i)=>!m[p]||typeof m[p].observed_at!=="string"||!Number.isFinite(Date.parse(m[p].observed_at))||!Array.isArray(m[p].samples)||m[p].samples.length!==5||m[p].samples.some(s=>s.status!==expected[i]||!Number.isSafeInteger(s.elapsed_ns)||s.elapsed_ns<=0||s.elapsed_ns>60000000000))
+   ||Date.parse(m.baseline.observed_at)>Date.parse(m.incident.observed_at)||Date.parse(m.incident.observed_at)>Date.parse(m.after.observed_at))throw Error("unverified enterprise measurements");
+  return {title:"RECOVERED · "+title+" · historical reference",metric:"Successful probes: 5/5 → 0/5 → 5/5 · advisory only",scope,review:c.review_id};
+ }
  if(c.action==="RESET_LAB_HTTP_DELAY"&&c.incident_type===undefined){
   if(m.within_baseline_tolerance!==true)throw Error("unverified HTTP recovery");
   return {title:"RECOVERED · measured HTTP LAB reference",metric:Number.isFinite(m.recovery_ms)?m.recovery_ms.toFixed(2)+" ms after action":"Within recorded baseline tolerance",scope:c.scope};

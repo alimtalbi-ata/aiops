@@ -159,6 +159,40 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                                     if target:
                                         page.locator("#overview-enterprise-history-panel").screenshot(path=str(Path(target)/f"enterprise-dossier-{'recovered' if recovered else 'not-recovered'}-{width}x{height}.png"))
                                     page.unroute(history_endpoint)
+                                memory_endpoint="**/api/v1/resolution-memory?*"
+                                memory_state=page.locator("#overview-memory-state")
+                                memory_result=page.locator("#overview-memory-cases")
+                                reference={"classification":"SYNTHETIC_MEASURED_RESOLUTION_REFERENCE",
+                                    "reference_profile":"ENTERPRISE_PROXY_HISTORICAL_ONLY_V1",
+                                    "case_id":"LEARN-"+"a"*64,"source_run_id":a,"comparison_run_id":dossier["comparison_run_id"],
+                                    "incident_type":dossier["incident_type"],"scope":"NODE-CI-ENT-NET-PAR",
+                                    "measurement_classification":"LOOPBACK_UDP_ECHO_PROXY","action":dossier["intervention"]["action"],
+                                    "review_id":dossier["review_id"],"root_cause":"UNKNOWN","outcome":"RECOVERED",
+                                    "historical_only":True,"recurrence_advice_only":True,
+                                    "operational_decision":"DENY","original_evidence":dossier["original_evidence"],
+                                    "comparison_evidence":dossier["comparison_evidence"],
+                                    "measurements":{p:{"observed_at":v["observed_at"],"samples":v["samples"]} for p,v in dossier["verify"]["measurements"].items()},
+                                    **{k:False for k in ("worker_identity_attested","observed_evidence","action_authorized","production_authorized","causality_established")},
+                                    **{k:"b"*64 for k in ("plan_sha256","review_receipt_sha256","action_receipt_sha256","policy_readback_sha256","verification_sha256","comparison_sha256","temporal_history_sha256","temporal_proof_sha256")}}
+                                def memory_response(entries):
+                                    return {"classification":"SYNTHETIC_MEASURED_RESOLUTION_CATALOG","run_id":a,
+                                            "production_authorized":False,"operational_decision":"DENY","observed_evidence":False,
+                                            "state":"REFERENCES_ONLY" if entries else "NO_LOCAL_REFERENCE",
+                                            "cases":[{"case":c,"case_sha256":"c"*64} for c in entries]}
+                                for entries in ([reference],[]):
+                                    page.route(memory_endpoint,lambda route:route.fulfill(json=memory_response(entries)))
+                                    page.locator("#overview-memory-read").click()
+                                    expect(memory_state).to_contain_text("1 local historical reference" if entries else "No local measured resolution reference")
+                                    if entries:expect(memory_result).to_contain_text("5/5 → 0/5 → 5/5")
+                                    else:expect(memory_result).to_be_empty()
+                                    page.unroute(memory_endpoint)
+                                for field,value in (("worker_identity_attested",True),("recurrence_advice_only",False),("scope","foreign"),("comparison_run_id",a)):
+                                    invalid=deepcopy(reference);invalid[field]=value
+                                    page.route(memory_endpoint,lambda route:route.fulfill(json=memory_response([invalid])))
+                                    page.locator("#overview-memory-read").click()
+                                    expect(memory_state).to_have_text("Memory unavailable / DENY")
+                                    expect(memory_result).to_be_empty()
+                                    page.unroute(memory_endpoint)
                                 for field,value in (("run_id",b),("action_authorized",True),("learn_eligible",True),("comparison_run_id",a)):
                                     bad=deepcopy(dossier);bad[field]=value
                                     page.route(history_endpoint,lambda route:route.fulfill(json=bad))

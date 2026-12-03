@@ -11,6 +11,7 @@ from playwright.sync_api import sync_playwright,expect
 from http_demo import server,Handler
 from enterprise_proxy_gamma_history import EnterpriseProxyHistoryCatalog
 from enterprise_context import Graph
+from enterprise_clock import EnterpriseClock
 from enterprise_proxy_archive import ROOTS
 from enterprise_proxy_product_worker_campaign import local_relays
 from enterprise_proxy_restart_replay import hashes
@@ -23,7 +24,7 @@ class HistoricalBrowserHandler(Handler):
     """Reuse real GET and historical POST handlers, deny all other routes."""
     def do_GET(self):
         if self.path not in ("/","/api/v1/incident-catalog") and not re.fullmatch(
-                r"/api/v1/incident-context/dynamic\?run_id=RUN-[A-F0-9]{16}",self.path):
+                r"/api/v1/(?:incident-context/dynamic|resolution-memory)\?run_id=RUN-[A-F0-9]{16}",self.path):
             self.reply(403,b'{"policy":"DENY","production_authorized":false}')
             return
         super().do_GET()
@@ -68,7 +69,7 @@ def qualify(report_path,restart_path,output):
     records=[];views=((1366,768),(1440,900),(1600,1000),(1920,1080))
     with server(core_config=(cp,token,cases[0]["run_id"]),
                 context_config=(tp,ep,ROOTS[cases[0]["incident_type"]],cases[0]["comparison"]["original_incident_id"]),
-                enterprise_proxy_history=catalog) as http:
+                enterprise_clock=EnterpriseClock.open_historical(root),enterprise_proxy_history=catalog) as http:
         http.RequestHandlerClass=HistoricalBrowserHandler
         thread=threading.Thread(target=http.serve_forever,daemon=True);thread.start()
         base=f"http://127.0.0.1:{http.server_port}"
@@ -124,10 +125,22 @@ def qualify(report_path,restart_path,output):
                             expect(result.locator(".gamma-history-probe")).to_have_count(15)
                             expect(result.locator('.gamma-history-probe[data-success="true"]')).to_have_count(10 if verdict=="RECOVERED" else 5)
                             expect(result).to_contain_text("4 original + 3 comparison Evidence")
+                            with page.expect_response(lambda response:response.url==base+"/api/v1/resolution-memory?run_id="+rid,timeout=60000) as memory:
+                                page.locator("#overview-memory-read").click()
+                            learned=memory.value
+                            require(learned.ok,"real historical Learn response")
+                            expected_cases=[{"case":case["learn"]["record"],"case_sha256":case["learn"]["case_sha256"]}] if verdict=="RECOVERED" else []
+                            require(learned.json()["cases"]==expected_cases,"historical Learn mismatch")
+                            expect(page.locator("#overview-memory-state")).to_contain_text("1 local historical reference" if expected_cases else "No local measured resolution reference")
+                            if expected_cases:
+                                expect(page.locator("#overview-memory-cases")).to_contain_text("5/5 → 0/5 → 5/5")
+                            else:
+                                expect(page.locator("#overview-memory-cases")).to_be_empty()
                             panel=output/(stem+"-dossier.png")
                             page.locator("#overview-enterprise-history-panel").screenshot(path=str(panel))
                             records.append({"run_id":rid,"comparison_run_id":body["comparison_run_id"],
                                 "dossier_sha256":body["dossier_sha256"],"verdict":verdict,"viewport":[width,height],
+                                "learn_case_sha256":expected_cases[0]["case_sha256"] if expected_cases else None,
                                 "captures":[{"file":p.name,"sha256":hashlib.sha256(p.read_bytes()).hexdigest()} for p in (overview,panel)]})
                         require(not errors,"browser script errors")
                         posts=[(url,json.loads(data)) for method,url,data in requests if method=="POST"]
