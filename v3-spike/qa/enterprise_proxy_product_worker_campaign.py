@@ -70,6 +70,11 @@ async def worker_action(rid,args,token):
         "/api/v3/lab/enterprise-proxy/autonomous-start/"+rid,token,args,5)
     require(submitted=={"workflow_id":rid,"run_id":rid,"executor":"temporal",
         "classification":"V3_ENTERPRISE_PROXY_WORKER_SUBMITTED","production_authorized":False},"unverified submission")
+    return await read_completed_workflow(rid)
+
+
+async def read_completed_workflow(rid):
+    """Read an existing completed workflow only. Never submit or signal."""
     client=await Client.connect("temporal:7233")
     handle=client.get_workflow_handle(rid)
     result=await asyncio.wait_for(handle.result(),timeout=50)
