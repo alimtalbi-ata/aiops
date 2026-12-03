@@ -32,7 +32,7 @@ from collector_admission_fence import initialize, provision
 from enterprise_historical_correlation import reconstruct
 
 @contextmanager
-def guard_databases(root, sha, repetition, kind, target_id, token, *, create):
+def guard_databases(root, sha, repetition, kind, target_id, token, *, create, exclusive_http_thread=False):
     """One explicit disposable authority/witness pair per LAB episode.
 
     Distinct files on the same hosted runner are not independent disaster
@@ -52,7 +52,7 @@ def guard_databases(root, sha, repetition, kind, target_id, token, *, create):
     witness_path = directory / "witness.db"
     if create:
         directory.mkdir(mode=0o700, exist_ok=False)
-        with closing(sqlite3.connect(authority_path)) as authority, closing(sqlite3.connect(witness_path)) as witness:
+        with closing(sqlite3.connect(authority_path,check_same_thread=not exclusive_http_thread)) as authority, closing(sqlite3.connect(witness_path,check_same_thread=not exclusive_http_thread)) as witness:
             authority_path.chmod(0o600); witness_path.chmod(0o600)
             initialize(authority); provision(authority, scope, key)
             provision_witness(authority, witness)

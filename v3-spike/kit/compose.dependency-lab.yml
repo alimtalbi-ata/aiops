@@ -1,0 +1,8 @@
+# Dedicated source LAB profile, never a production or default deployment.
+services:
+  worker:
+    environment:
+      AIOPS_LAB_AUTONOMY_PROFILE: E32_DISPOSABLE_DEPENDENCY_LAB_V1
+      AIOPS_V3_DEPENDENCY_TARGET: http://dependency-target:818
+      V3_DEPENDENCY_ACTIVITY_TOKEN: ${V3_DEPENDENCY_ACTIVITY_TOKEN:?required}
+      V3_DEPENDENCY_READBACK_TOKEN: ${V3_DEPENDENCY_READBACK_TOKEN:?required}

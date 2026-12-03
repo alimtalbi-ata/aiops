@@ -7,6 +7,9 @@ The journal and owner remain local, not an independent Policy service.
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler,HTTPServer
 import hmac
+import ipaddress
+import os
+import socket
 import json
 import re
 import sqlite3
@@ -16,7 +19,7 @@ from dependency_component_archive import digest,require
 from worker.v3_dependency_transport import validate_dependency_args
 
 @contextmanager
-def dependency_owner_server(journal,*,action_token,read_token,enabled):
+def dependency_owner_server(journal,*,action_token,read_token,enabled,internal_lab=False):
     require(type(journal) is DependencyAdmissionJournal and callable(enabled)
             and all(type(t) is str and re.fullmatch(r"[a-f0-9]{64}",t) for t in (action_token,read_token))
             and action_token!=read_token,"invalid private owner configuration")
@@ -89,7 +92,14 @@ def dependency_owner_server(journal,*,action_token,read_token,enabled):
     # Deployment must hand over exclusive use of thread-compatible guard DBs.
     # One server thread serializes all journal and guard operations. Do not
     # access those connections from the calling thread until shutdown.
-    with HTTPServer(("127.0.0.1",0),Handler) as server:
+    address=("127.0.0.1",0)
+    if internal_lab is True:
+        require(os.environ.get("E32_OWNER_INTERNAL_LAB")=="1","internal LAB not enabled")
+        ip=ipaddress.ip_address(socket.gethostbyname("dependency-target"))
+        require(ip.version==4 and ip.is_private and not ip.is_loopback and not ip.is_link_local
+                and str(ip)==socket.gethostbyname(socket.gethostname()),"owner network identity mismatch")
+        address=(str(ip),818)
+    with HTTPServer(address,Handler) as server:
         thread=threading.Thread(target=server.serve_forever,daemon=True)
         thread.start()
         try:yield server.server_address[1]
