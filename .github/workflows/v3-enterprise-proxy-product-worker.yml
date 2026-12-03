@@ -276,7 +276,8 @@ jobs:
           digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$base")
           [[ "$digest" =~ ^mcr\.microsoft\.com/playwright/python@sha256:[a-f0-9]{64}$ ]]
           test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$base")" = linux/amd64
-          docker build --pull=false --build-arg "BROWSER_BASE=$digest" -f v3-spike/kit/Dockerfile.enterprise-proxy-browser -t aiops-enterprise-browser:ci app
+          git archive --format=tar "$GITHUB_SHA" -- app/requirements.txt app/shared app/worker app/policy v3-spike/vertical v3-spike/qa v3-spike/kit/Dockerfile.enterprise-proxy-browser |
+            docker build --pull=false --build-arg "BROWSER_BASE=$digest" --build-arg "SOURCE_SHA=$GITHUB_SHA" -f v3-spike/kit/Dockerfile.enterprise-proxy-browser -t aiops-enterprise-browser:ci -
           image=$(docker image inspect --format '{{.Id}}' aiops-enterprise-browser:ci)
           python - "$digest" "$image" <<'PY'
           import json,os,sys,pathlib
@@ -291,13 +292,12 @@ jobs:
           docker create --name enterprise-proxy-browser --network aiops-v3-poc_backend --pull never --user 1000:1000 \
             --cap-drop ALL --security-opt no-new-privileges --read-only --shm-size=256m --tmpfs /tmp:rw,nosuid,nodev,size=512m \
             -e HOME=/tmp -e V3_CLIENT_SOURCE_SHA -e V3_LAB_TOKEN -e ENTERPRISE_PROXY_REPLAY_ONLY=1 \
-            -e PYTHONPATH=/src/app:/src/v3-spike/vertical:/src/v3-spike/qa \
-            -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/enterprise-restart-report.json:/restart.json:ro" \
+            -v "$RUNNER_TEMP/enterprise-restart-report.json:/restart.json:ro" \
             --mount type=volume,source=enterprise-proxy-report,target=/report,readonly \
             --mount type=volume,source=enterprise-proxy-state,target=/state \
             --mount type=volume,source=enterprise-proxy-browser-captures,target=/captures \
-            --entrypoint python "$image" /src/v3-spike/qa/enterprise_proxy_gamma_product_browser.py /report/enterprise-worker-report.json /restart.json /captures
-          docker inspect enterprise-proxy-browser | python -c 'import json,sys; r,=json.load(sys.stdin); assert set(r["NetworkSettings"]["Networks"])=={"aiops-v3-poc_backend"} and not r["HostConfig"]["PortBindings"] and not r["HostConfig"]["Privileged"]; assert not any(e.startswith(("V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN=","V3_ENTERPRISE_PROXY_READBACK_TOKEN=")) for e in r["Config"]["Env"])'
+            --entrypoint python "$image" /lab/qa/enterprise_proxy_gamma_product_browser.py /report/enterprise-worker-report.json /restart.json /captures
+          docker inspect enterprise-proxy-browser | python -c 'import json,sys; r,=json.load(sys.stdin); assert set(r["NetworkSettings"]["Networks"])=={"aiops-v3-poc_backend"} and not r["HostConfig"]["PortBindings"] and not r["HostConfig"]["Privileged"]; assert not any(e.startswith(("V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN=","V3_ENTERPRISE_PROXY_READBACK_TOKEN=")) for e in r["Config"]["Env"]); assert r["Image"]==sys.argv[1] and r["Config"]["Labels"]["org.opencontainers.image.revision"]==sys.argv[2] and r["HostConfig"]["ReadonlyRootfs"]; assert {(m["Type"],m["Destination"]) for m in r["Mounts"] if m["Type"]!="tmpfs"}=={("bind","/restart.json"),("volume","/report"),("volume","/state"),("volume","/captures")}; assert all(not m["RW"] for m in r["Mounts"] if m["Destination"] in ("/restart.json","/report")); print(json.dumps({"image_id":r["Image"],"source_mount":False,"mount_destinations":sorted(m["Destination"] for m in r["Mounts"]),"production_authorized":False}))' "$image" "$GITHUB_SHA" > "$RUNNER_TEMP/enterprise-browser-mounts.json"
           set +e
           timeout --kill-after=10s 1200s docker start -a enterprise-proxy-browser
           status=$?
@@ -339,6 +339,7 @@ jobs:
             ${{ runner.temp }}/enterprise-browser-image.json
             ${{ runner.temp }}/enterprise-owner-probe.json
             ${{ runner.temp }}/enterprise-owner-mounts.json
+            ${{ runner.temp }}/enterprise-browser-mounts.json
             ${{ runner.temp }}/enterprise-gamma-captures/
           if-no-files-found: warn
       - name: Clean only isolated LAB
