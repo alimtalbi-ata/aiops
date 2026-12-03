@@ -16,6 +16,7 @@ from enterprise_proxy_admission_journal import EnterpriseProxyAdmissionJournal
 from worker.v3_autonomous_contract import validate_enterprise_proxy_consumption
 from worker.v3_enterprise_proxy_transport import execute_enterprise_proxy_transport
 from enterprise_proxy_owner_http import enterprise_proxy_owner_server
+from enterprise_proxy_verify_evidence import comparison_rows,bind_comparison,publish_comparison
 from collector_admission_fence import initialize,provision
 from authority_restore_guard_candidate import provision_witness
 from ai_invocation_ledger import InvocationLedger
@@ -167,6 +168,42 @@ class AdmissionTests(unittest.TestCase):
                     with patch.object(target,"probe",side_effect=AssertionError("historical read must not probe")):
                         self.assertEqual(journal().read_fixture_verify(grant["admission_id"]),verified)
                     with self.assertRaises(ValueError):j.verify_and_record_fixture(args)
+                    if mode in ("action_verify_publish","action_verify_not_recovered"):
+                        compare_id="RUN-"+"B"*16
+                        # Distinct synthetic product readbacks, same trusted original.
+                        def publish_rows(rows):
+                            nonlocal comparison
+                            comparison=context(rows)
+                            comparison[0]["run"].update(run_id=compare_id,incident_id="INC-CI-INGEST-"+digest(ingest(rows)["incidents"][0])[:32])
+                            comparison[1]["run_id"]=compare_id
+                            for field in ("evidence","verified_signals"):
+                                for i,item in enumerate(comparison[1][field]):
+                                    item["evidence_id"]="EVD-"+format(i+101,"016X")
+                            return compare_id
+                        comparison=None
+                        def reader(rid):
+                            if rid==RID:return load(rid)
+                            if rid==compare_id and comparison is not None:return deepcopy(comparison)
+                            raise ValueError("foreign run")
+                        with patch.object(target,"probe",side_effect=AssertionError("historical comparison must not probe")),patch.object(target,"restore",side_effect=AssertionError("historical comparison must not restore")):
+                            first=publish_comparison(j,grant["admission_id"],publish_rows,reader)
+                            self.assertEqual(first,publish_comparison(j,grant["admission_id"],publish_rows,reader))
+                            self.assertEqual(first,bind_comparison(j,grant["admission_id"],compare_id,reader))
+                            self.assertEqual(first["component_verdict"],expected)
+                            self.assertEqual(len(first["original_evidence"]),4)
+                            self.assertEqual(len(first["comparison_evidence"]),3)
+                            self.assertFalse(first["learn_eligible"])
+                            self.assertEqual(first["comparison_sha256"],digest({k:x for k,x in first.items() if k!="comparison_sha256"}))
+                            with self.assertRaises(ValueError):bind_comparison(j,grant["admission_id"],RID,reader)
+                            for change in ("signal","reference","scope"):
+                                saved=deepcopy(comparison)
+                                if change=="signal":comparison[1]["verified_signals"][0]["signal"]["enterprise"]["message"]="{}"
+                                elif change=="reference":
+                                    for field in ("evidence","verified_signals"):
+                                        comparison[1][field][0]["evidence_id"]=ctx[1]["evidence"][0]["evidence_id"]
+                                else:comparison[1]["production_authorized"]=True
+                                with self.assertRaises(ValueError):bind_comparison(j,grant["admission_id"],compare_id,reader)
+                                comparison=saved
                     if mode=="action_verify_tamper":
                         import json
                         with closing(connect()) as db,db:
@@ -216,6 +253,9 @@ class AdmissionTests(unittest.TestCase):
     def test_three_family_verify_not_recovered(self):
         for kind in KINDS:
             with self.subTest(kind=kind):self.exercise(kind,"action_verify_not_recovered")
+    def test_three_family_verify_publication(self):
+        for kind in KINDS:
+            with self.subTest(kind=kind):self.exercise(kind,"action_verify_publish")
     def test_verify_expired(self):self.exercise("NAS_PROTOCOL_UNAVAILABLE","action_verify_expired")
     def test_verify_tamper(self):self.exercise("VCENTER_API_DOWN","action_verify_tamper")
     def test_action_failure_terminal(self):self.exercise("NAS_PROTOCOL_UNAVAILABLE","action_failure")
