@@ -6,6 +6,7 @@ on:
       - '.github/workflows/v3-enterprise-proxy-product-worker.yml'
       - 'v3-spike/qa/enterprise_proxy_product_worker_campaign.py'
       - 'v3-spike/qa/enterprise_proxy_restart_replay.py'
+      - 'v3-spike/vertical/enterprise_proxy_resolution_memory.py'
       - 'v3-spike/qa/enterprise_proxy_gamma_product_browser.py'
       - 'v3-spike/kit/Dockerfile.enterprise-proxy-browser'
       - 'v3-spike/kit/compose.enterprise-proxy-lab.yml'
@@ -35,7 +36,7 @@ jobs:
       - name: Parse campaign and replay before provisioning
         run: |
           set -euo pipefail
-          python3 -m py_compile v3-spike/qa/enterprise_proxy_gamma_product_browser.py v3-spike/qa/enterprise_proxy_product_worker_campaign.py v3-spike/qa/enterprise_proxy_restart_replay.py v3-spike/vertical/enterprise_proxy_gamma_history.py v3-spike/vertical/enterprise_proxy_admission_journal.py v3-spike/vertical/enterprise_proxy_verify_evidence.py
+          python3 -m py_compile v3-spike/vertical/enterprise_proxy_resolution_memory.py v3-spike/qa/enterprise_proxy_gamma_product_browser.py v3-spike/qa/enterprise_proxy_product_worker_campaign.py v3-spike/qa/enterprise_proxy_restart_replay.py v3-spike/vertical/enterprise_proxy_gamma_history.py v3-spike/vertical/enterprise_proxy_admission_journal.py v3-spike/vertical/enterprise_proxy_verify_evidence.py
       - name: Generate isolated campaign internal identity
         run: |
           set -euo pipefail
@@ -166,6 +167,7 @@ jobs:
           assert r["runs"]==12 and r["owner_free_readback_qualified"] is True
           assert r["evidence"]==42 and r["validated_model_calls"]==12
           assert r["recovered"]==r["not_recovered"]==3 and r["historical_target_teardown_cases"]==6
+          assert r["learn_reference_count"]==r["learn_negative_reference_count"]==3
           PY
       - name: Restart all eight source services and replay without owner or models
         run: |
@@ -221,6 +223,7 @@ jobs:
           a,b=(json.loads((p/("enterprise-replay-"+n+".json")).read_text()) for n in ("before","after"))
           assert a==b and b["result"]=="PASS" and b["runs"]==12 and b["evidence"]==42
           assert len(b["database_sha256"])==19 and b["temporal_histories"]==6
+          assert b["learn_references"]==3 and b["negative_references"]==0
           for k in ("new_submissions_by_reader","new_inferences_by_reader","new_actions_by_reader"):assert b[k]==0
           out={"classification":"SOURCE_ENTERPRISE_PROXY_SERVICE_RESTART","result":"PASS",
                "service_restart_qualified":True,"services":{"before":before,"stopped":stopped,"after":after},
