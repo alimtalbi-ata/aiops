@@ -21,7 +21,7 @@ from pathlib import Path
 from unittest.mock import patch
 from dependency_component_archive import ROOTS,digest,require
 from dependency_preaction import PreactionOwner
-from dependency_preaction_integrated import guard_databases
+from dependency_preaction_integrated import guard_databases,guard_proof
 from dependency_guarded_publication import GuardedReviewPublisher
 from dependency_admission_journal import DependencyAdmissionJournal
 from dependency_verify_evidence import publish_comparison,bind_comparison
@@ -120,7 +120,7 @@ def qualify(report_path,model_ports=None):
     require(len(sha)==40 and all(c in "0123456789abcdef" for c in sha),"invalid source identity")
     cp,tp,ep=18110,18111,18112
     token=os.environ["V3_LAB_TOKEN"]
-    root=Path("/tmp/e32-lab")
+    root=Path("/state/e32-lab")
     root.mkdir(mode=0o700,exist_ok=False)
     guard_root=root/"e32-verify-service"
     guard_root.mkdir(mode=0o700,exist_ok=False)
@@ -187,7 +187,9 @@ def qualify(report_path,model_ports=None):
             require(len({x["evidence_id"] for x in entries})==3,"duplicate historical Evidence")
             snapshots.append({"phase":phase,"run":core["run"],
                               "evidence":sorted(entries,key=lambda x:x["evidence_id"])})
+        publication=guard_proof(j._guard.authority,j._guard.witness,j._guard.scope,j._guard.token,review,read_context)
         return {"classification":"SYNTHETIC_E32_HISTORICAL_PROOF_ONLY",
+                "admission":j.read(admission_id),"publication":publication,
                 "action_receipt":action,"review":review,"snapshots":snapshots,
                 "action_authorized":False,"production_authorized":False,"learn_eligible":False}
     pending=[]
