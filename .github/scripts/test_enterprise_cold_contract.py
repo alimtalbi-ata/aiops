@@ -16,7 +16,7 @@ class ColdContract(unittest.TestCase):
 
     def test_embedded_python_syntax(self):
         source=SCRIPT.read_text()
-        snippets=re.findall(r"^python3? .*<<'PY'\n(.*?)^PY$",source,re.M|re.S)
+        snippets=re.findall(r"^python3? [^\n]*<<'PY'\n(.*?)^PY$",source,re.M|re.S)
         self.assertEqual(len(snippets),7)
         for snippet in snippets:
             ast.parse(snippet)
