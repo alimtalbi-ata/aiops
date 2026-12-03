@@ -181,14 +181,15 @@ def campaign(*,docker,run,inventory,rows,bom,source,expected,project,roles,token
     navigation=validate_navigation(report,browser,strict=True)
     require(browser['target']=='INSTALLED_OCI_GAMMA' and browser['source_sha']==source
         and browser['result']=='PASS' and browser['read_only_network'] is True
-        and len(browser['views'])+len(browser['recurrence_views'])==18,'browser proof missing')
+        and len(browser['views'])+len(browser['recurrence_views'])==18
+        and len(browser['operator_views'])==9,'browser proof missing')
     (root/'capacity-oci-browser.json').write_bytes(p.stdout)
     require(execute('readback')==reread,'browser changed persisted campaign')
     require(run('exec','-T','gamma','cat','/audit/client-binding.json')==marker_raw,'binding changed')
     network(owned)
     result={'classification':'V3_OCI_CAPACITY_BOUNDED_CAMPAIGN','result':'PASS',
         'source_sha':source,'bom_sha256':expected,'services_preserved':9,'recovered':3,'learned':3,
-        'worker_history':worker_proof,'concurrency':concurrency,'dispatch_lifecycle':lifecycle,'gamma_browser_views':18,'gamma_browser_readback':'PASS','gamma_navigation':navigation,
+        'worker_history':worker_proof,'concurrency':concurrency,'dispatch_lifecycle':lifecycle,'gamma_browser_views':18,'gamma_operator_views':9,'gamma_browser_readback':'PASS','gamma_navigation':navigation,
         'negative_escalated':3,'recurrences':3,'model_artifacts_fetched_separately':True,
         'runner_ci_flags_used':False,'checkout_required':False,'product_build':False,
         'readback_inference_performed':False,'readback_workflow_submissions':0,

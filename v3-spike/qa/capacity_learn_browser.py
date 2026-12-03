@@ -19,6 +19,7 @@ def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_
     out=Path(out)
     out.mkdir(parents=True,exist_ok=True)
     records=[]
+    operator_views=[]
     # Verify the same exact decision is visible in the default GAMMA store.
     for case in report["cases"]+report["negative_cases"]:
         review=case["review"]
@@ -74,6 +75,36 @@ def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_
                     progress_cards=page.locator("#overview-autonomy-cards")
                     assert learned["case_id"] in progress_cards.inner_text() and learned["review_id"] in progress_cards.inner_text()
                     assert progress_cards.locator("div").count()==5
+                if read_only_network and journal:
+                    # Same selected Run on installed GAMMA; never trigger inference or action.
+                    learned=case["learn"]["record"]
+                    identity=page.locator("#overview-identity").inner_text()
+                    evidence=page.locator("#overview-evidence").text_content()
+                    assert rid in identity
+                    assert int(page.locator("#overview-evidence-count").inner_text())==len(learned["original_evidence"])
+                    assert all(e["evidence_id"] in evidence and e["payload_hash"] in evidence
+                               for e in learned["original_evidence"])
+                    def operator_capture(stage,selector):
+                        page.locator(selector).evaluate("(e)=>e.scrollIntoView({block:'start'})")
+                        shot=out/("operator-"+stage+"-"+case["incident_type"]+"-"+rid+".png")
+                        page.screenshot(path=str(shot),animations="disabled",scale="css")
+                        operator_views.append({"run_id":rid,"incident_type":case["incident_type"],
+                            "review_id":case["review"]["review_id"],"stage":stage,"screenshot":shot.name,
+                            "screenshot_sha256":hashlib.sha256(shot.read_bytes()).hexdigest()})
+                    operator_capture("context","#overview-context-summary")
+                    progress=page.locator("#overview-autonomy-cards")
+                    assert all(v in progress.inner_text() for v in (case["review"]["review_id"],
+                        case["receipt_sha256"],case["comparison_run_id"],learned["case_id"]))
+                    operator_capture("worker-verify","#overview-autonomy-cards")
+                    review=case["review"]
+                    page.locator("#ai-telemetry-runs").fill("\n".join(review["run_ids"]))
+                    page.locator("#ai-telemetry-read").click()
+                    page.get_by_role("button",name="Read decision "+review["review_id"],exact=True).click()
+                    page.wait_for_function("document.querySelector('#ai-decision-state').textContent.includes('Persisted decision verified')")
+                    shown=page.locator("#ai-decision-result").inner_text()
+                    assert all(v in shown for v in (review["review_id"],rid,review["handoff"]["decision_sha256"]))
+                    operator_capture("ai-decision","#ai-decision-result")
+                    assert rid in page.locator("#overview-identity").inner_text()
                 page.locator("#overview-memory-read").click()
                 state=page.locator("#overview-memory-state")
                 target="local historical reference(s)" if positive else "No local measured resolution reference"
@@ -164,7 +195,7 @@ def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_
     result={"classification":"V3_CAPACITY_LEARN_BROWSER_READBACK","source_sha":report["source_sha"],
             "result":"PASS","positive_views":sum(r["learned_reference_present"] for r in records),
             "negative_views":sum(not r["learned_reference_present"] for r in records),"views":records,
-            "recurrence_views":recurrence_views,"navigation_views":navigation_views,"inference_performed":False,"production_authorized":False}
+            "recurrence_views":recurrence_views,"navigation_views":navigation_views,"operator_views":operator_views,"inference_performed":False,"production_authorized":False}
     validate_navigation(report,result,strict=True)
     return result
 
