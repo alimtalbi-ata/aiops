@@ -6,6 +6,9 @@ on:
       - 'v3-spike/qa/enterprise_proxy_product_campaign.py'
       - 'v3-spike/vertical/enterprise_proxy_archive.py'
       - 'v3-spike/vertical/lab_enterprise_component_proxies.py'
+      - 'v3-spike/vertical/enterprise_proxy_ai_review.py'
+      - 'v3-spike/vertical/dual_model_advisory.py'
+      - 'v3-spike/qa/enterprise_proxy_real_ai_campaign.py'
       - '.github/workflows/v3-enterprise-proxy-source-persistence.yml'
 permissions:
   contents: read
@@ -15,7 +18,7 @@ concurrency:
 jobs:
   persistence:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       V3_ROOT: /tmp/aiops-v3-ci
       V3_DB_PASSWORD: synthetic-ci-only
@@ -128,6 +131,40 @@ jobs:
           report["orchestration_not_started"]=True
           f.write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
           PY
+      - name: Start two pinned local model providers and review persisted archives
+        env:
+          OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
+        run: |
+          set -euo pipefail
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          timeout 420s docker pull --platform linux/amd64 "$OLLAMA_IMAGE"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$OLLAMA_IMAGE")" = linux/amd64
+          docker image inspect --format '{{json .RepoDigests}}' "$OLLAMA_IMAGE" | python -c 'import json,os,sys; assert os.environ["OLLAMA_IMAGE"] in json.load(sys.stdin)'
+          for role in a c; do
+            name="v3-proxy-$role"
+            if [[ "$role" == a ]]; then model=qwen2.5:0.5b-instruct; else model=qwen2.5:7b-instruct; fi
+            docker run -d --name "$name" --network bridge --pull never --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1::11434 -e OLLAMA_NUM_PARALLEL=1 -e OLLAMA_MAX_LOADED_MODELS=1 -e OLLAMA_CONTEXT_LENGTH=4096 -e OLLAMA_KEEP_ALIVE=0 "$OLLAMA_IMAGE"
+            ready=0
+            for i in $(seq 1 60); do
+              if docker exec "$name" ollama list >/dev/null 2>&1; then ready=1; break; fi
+              sleep 1
+            done
+            test "$ready" = 1
+            timeout 420s docker exec "$name" ollama pull "$model"
+            binding=$(docker port "$name" 11434/tcp)
+            [[ "$binding" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+            export "V3_MODEL_${role^^}_PORT=${binding##*:}"
+          done
+          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml)
+          test -z "$("${compose[@]}" ps -q worker temporal temporal-postgres)"
+          for pair in core:810 twin:811 evidence:812; do
+            svc="${pair%:*}"; internal="${pair#*:}"
+            binding=$("${compose[@]}" port "$svc" "$internal")
+            [[ "$binding" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+            export "V3_${svc^^}_PORT=${binding##*:}"
+          done
+          python -B v3-spike/qa/enterprise_proxy_real_ai_campaign.py "$RUNNER_TEMP/enterprise-publication.json" "$RUNNER_TEMP/enterprise-ai.json" "$V3_CORE_PORT" "$V3_TWIN_PORT" "$V3_EVIDENCE_PORT" "$V3_MODEL_A_PORT" "$V3_MODEL_C_PORT"
+          test -z "$("${compose[@]}" ps -q worker temporal temporal-postgres)"
       - name: Preserve source LAB receipts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -136,6 +173,7 @@ jobs:
           path: |
             ${{ runner.temp }}/enterprise-publication.json
             ${{ runner.temp }}/enterprise-restart.json
+            ${{ runner.temp }}/enterprise-ai.json
             ${{ runner.temp }}/proxy-before.txt
             ${{ runner.temp }}/proxy-stopped.txt
             ${{ runner.temp }}/proxy-after.txt
@@ -147,5 +185,8 @@ jobs:
             export DOCKER_HOST="unix:///run/user/$(id -u)/docker.sock"
             docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
             test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+            for name in v3-proxy-a v3-proxy-c; do
+              if docker inspect "$name" >/dev/null 2>&1; then docker rm -f "$name"; fi
+            done
             docker compose -f v3-spike/kit/compose.poc-source.yml down --timeout 20
           fi
