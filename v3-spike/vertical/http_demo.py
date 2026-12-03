@@ -83,7 +83,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 self.reply(403,b'{"error":"CHATOPS_UNVERIFIED","policy":"DENY"}')
             return
-        if self.path not in ("/api/v1/hitl/dynamic/request","/api/v1/hitl/dynamic/decide","/api/v1/hitl/request","/api/v1/hitl/decide","/api/v1/ingest","/api/v1/ingest/persist","/api/v1/ingest/create","/api/v1/ingest/admit","/api/v1/glpi/preview","/api/v1/enterprise-clock/advance","/api/v1/enterprise-clock/capture","/api/v1/enterprise-clock/capture-technical","/api/v1/enterprise-clock/capture-scenarios","/api/v1/enterprise-search","/api/v1/enterprise-parametric/configure","/api/v1/enterprise-parametric/ai-review","/api/v1/enterprise-correlation/preview","/api/v1/enterprise-correlation/historical","/api/v1/enterprise-correlation/assessment","/api/v1/enterprise-correlation/rag-context","/api/v1/ai-telemetry","/api/v1/ai-decision","/api/v1/enterprise-correlation/ai-review","/api/v1/dependency/ai-review","/api/v1/dependency/ai-readback","/api/v1/dependency/preaction-readback","/api/v1/enterprise-proxy/ai-readback"):
+        if self.path not in ("/api/v1/hitl/dynamic/request","/api/v1/hitl/dynamic/decide","/api/v1/hitl/request","/api/v1/hitl/decide","/api/v1/ingest","/api/v1/ingest/persist","/api/v1/ingest/create","/api/v1/ingest/admit","/api/v1/glpi/preview","/api/v1/enterprise-clock/advance","/api/v1/enterprise-clock/capture","/api/v1/enterprise-clock/capture-technical","/api/v1/enterprise-clock/capture-scenarios","/api/v1/enterprise-search","/api/v1/enterprise-parametric/configure","/api/v1/enterprise-parametric/ai-review","/api/v1/enterprise-correlation/preview","/api/v1/enterprise-correlation/historical","/api/v1/enterprise-correlation/assessment","/api/v1/enterprise-correlation/rag-context","/api/v1/ai-telemetry","/api/v1/ai-decision","/api/v1/enterprise-correlation/ai-review","/api/v1/dependency/ai-review","/api/v1/dependency/ai-readback","/api/v1/dependency/preaction-readback","/api/v1/enterprise-proxy/ai-readback","/api/v1/enterprise-proxy/history"):
             self.reply(404,b'{"error":"NOT_FOUND"}')
             return
         try:
@@ -95,6 +95,16 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= 4096:
                 raise ValueError("Invalid length")
             data=json.loads(self.rfile.read(length))
+            if self.path=="/api/v1/enterprise-proxy/history":
+                if (self.headers.get("Host")!="127.0.0.1:%d"%self.server.server_port
+                    or self.headers.get("Transfer-Encoding") is not None
+                    or type(data) is not dict or set(data)!={"run_id"}
+                    or not isinstance(data["run_id"],str) or not re.fullmatch(r"RUN-[A-F0-9]{16}",data["run_id"])
+                    or self.server.enterprise_proxy_history is None):
+                    raise ValueError("verified historical LAB scope required")
+                result=self.server.enterprise_proxy_history.snapshot(data["run_id"])
+                self.reply(200,json.dumps(result).encode())
+                return
             if self.path=="/api/v1/enterprise-proxy/ai-readback":
                 from ai_invocation_ledger import InvocationLedger
                 if (self.headers.get("Host")!="127.0.0.1:%d"%self.server.server_port
@@ -735,7 +745,11 @@ class ContainerLabHandler(Handler):
         else:
             super().do_POST()
 
-def server(port=0, core_config=None, context_config=None, policy_port=None, mattermost_config=None, enterprise_clock=None, enterprise_collector=None, technical_collector=None, ai_providers=None, *, container_lab=False, collector_guard=None, e17_operator=None):
+def server(port=0, core_config=None, context_config=None, policy_port=None, mattermost_config=None, enterprise_clock=None, enterprise_collector=None, technical_collector=None, ai_providers=None, *, container_lab=False, collector_guard=None, e17_operator=None, enterprise_proxy_history=None):
+    if enterprise_proxy_history is not None:
+        from enterprise_proxy_gamma_history import EnterpriseProxyHistoryCatalog
+        if type(enterprise_proxy_history) is not EnterpriseProxyHistoryCatalog or container_lab:
+            raise ValueError("explicit loopback historical LAB required")
     if e17_operator is not None:
         from e17_scoped_submission import ScopedSubmission
         if (type(e17_operator) is not ScopedSubmission or container_lab or collector_guard is not None
@@ -782,6 +796,7 @@ def server(port=0, core_config=None, context_config=None, policy_port=None, matt
     if guarded_config is not None and (http.server_port in ports or http.server_port in (7770, 7777, 7790)):
         http.server_close()
         raise ValueError('unverified collector listener port')
+    http.enterprise_proxy_history = enterprise_proxy_history
     http.e17_operator = e17_operator
     http.collector_guard = guarded_config
     http.core_config = core_config
