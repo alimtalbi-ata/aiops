@@ -1,0 +1,96 @@
+name: V3 preserve exact consolidated desktop OCI evidence
+on:
+  push:
+    branches: [v3-spike/po-1030-evidence-retention-20261202]
+    paths: ['.github/workflows/v3-consolidated-oci-evidence-retention.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: v3-consolidated-oci-evidence-retention
+  cancel-in-progress: false
+jobs:
+  preserve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fetch and verify exact original ZIP bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test "$REPO" = alimtalbi-ata/aiops
+          umask 077
+          mkdir -p "$RUNNER_TEMP/consolidated-oci-originals"
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,subprocess,zipfile
+          from datetime import datetime,timezone
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"consolidated-oci-originals"
+          repo=os.environ["REPO"]
+          run=47178178591
+          expected=[
+              (15760419234,"v3-e17-content-payload",490864784,"8fdcd2617fddadad3a4453f7995ea26a542016828c9fb3346308f85b22dde4c2"),
+              (15761547938,"v3-e17-runtime-support",105180,"19a146440d736796d4e439aab551f39511a12f141c5d482d06f760f9d4587cb2"),
+              (15762401604,"v3-e17-signed-distribution",2925573,"c9fea1788b5a5e7b51cad774216c452d16d135eb55714eb9b06611fba51848cc"),
+              (15762880186,"v3-e17-target-bom",3559055,"6c55cb777a6f07ccc3a88a2556c92c3ce88855806bd6a7846274d1bf112f6b09"),
+              (15765255413,"v3-e17-cold-runner",18900961,"edbb2c953378ea44b487607a52d62e364015a33f417b8ffe8e212d7428df4d52"),
+          ]
+          def api(path):
+              return json.loads(subprocess.check_output(["gh","api",path]))
+          source=api(f"repos/{repo}/actions/runs/{run}")
+          if source["id"]!=run or source["conclusion"]!="success" or source["event"]!="push":
+              raise ValueError("unexpected source workflow identity or outcome")
+          report={"classification":"ORIGINAL_CI_EVIDENCE_RETENTION_ONLY",
+                  "source_run":run,"source_workflow_head_sha":source["head_sha"],
+                  "expected_source_sha":"515d1413c2637f98db1d3c516ad58ac9ee977072",
+                  "preservation_run":os.environ["GITHUB_RUN_ID"],
+                  "preservation_sha":os.environ["GITHUB_SHA"],
+                  "recorded_at":datetime.now(timezone.utc).isoformat(),
+                  "archives":[],"qualification_transferred":False,
+                  "production_authorized":False,"result":"INCOMPLETE"}
+          if source["head_sha"]!=report["expected_source_sha"]:
+              raise ValueError("foreign source workflow SHA")
+          def save():
+              (root/"retention-report.json").write_text(json.dumps(report,indent=2,sort_keys=True)+"\n")
+          save()
+          for ident,name,size,sha in expected:
+              meta=api(f"repos/{repo}/actions/artifacts/{ident}")
+              if (meta["id"]!=ident or meta["name"]!=name or meta["expired"]
+                  or meta["size_in_bytes"]!=size or meta["digest"]!="sha256:"+sha
+                  or meta.get("workflow_run",{}).get("id")!=run):
+                  raise ValueError("source artifact metadata mismatch")
+              target=root/(str(ident)+"-"+name+".zip")
+              with target.open("xb") as f:
+                  subprocess.run(["gh","api",f"repos/{repo}/actions/artifacts/{ident}/zip"],stdout=f,check=True)
+              with target.open("rb") as f:
+                  actual=hashlib.file_digest(f,"sha256").hexdigest()
+              if target.stat().st_size!=size or actual!=sha:
+                  raise ValueError("original ZIP size or SHA256 mismatch")
+              with zipfile.ZipFile(target) as z:
+                  if z.testzip() is not None or len(z.namelist())!=len(set(z.namelist())):
+                      raise ValueError("original ZIP CRC mismatch")
+                  members=len(z.infolist())
+              report["archives"].append({"artifact_id":ident,"name":name,"size_bytes":size,
+                  "sha256":actual,"crc_ok":True,"members":members,
+                  "original_expiration":meta["expires_at"],"file":target.name})
+              save()
+          report["result"]="PASS_ORIGINAL_BYTES_VERIFIED"
+          save()
+          PY
+      - name: Retain original byte-identical ZIPs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-consolidated-original-oci-evidence-${{ github.run_id }}
+          path: ${{ runner.temp }}/consolidated-oci-originals/
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+      - name: Preserve partial verification report on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-consolidated-retention-incomplete-${{ github.run_id }}
+          path: ${{ runner.temp }}/consolidated-oci-originals/retention-report.json
+          retention-days: 30
+          if-no-files-found: warn
