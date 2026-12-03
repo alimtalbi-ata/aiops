@@ -8,8 +8,10 @@ import sys
 
 SERVICES = set('postgres core twin evidence policy temporal-postgres temporal worker gamma e17-target'.split())
 CAPACITY_SERVICES = SERVICES | {'capacity-client'}
+ENTERPRISE_SERVICES = CAPACITY_SERVICES | {'enterprise-owner', 'enterprise-browser'}
 PROFILES = {'DISPOSABLE_POC_E17_IMAGE_BOM': SERVICES,
-            'DISPOSABLE_POC_E17_CAPACITY_IMAGE_BOM': CAPACITY_SERVICES}
+            'DISPOSABLE_POC_E17_CAPACITY_IMAGE_BOM': CAPACITY_SERVICES,
+            'DISPOSABLE_POC_ENTERPRISE_IMAGE_BOM': ENTERPRISE_SERVICES}
 MANIFESTS = {'application/vnd.oci.image.manifest.v1+json', 'application/vnd.docker.distribution.manifest.v2+json'}
 CONFIGS = {'application/vnd.oci.image.config.v1+json', 'application/vnd.docker.container.image.v1+json'}
 LAYERS = {'application/vnd.oci.image.layer.v1.tar+gzip', 'application/vnd.docker.image.rootfs.diff.tar.gzip', 'application/vnd.oci.image.layer.v1.tar', 'application/vnd.oci.image.layer.v1.tar+zstd'}
