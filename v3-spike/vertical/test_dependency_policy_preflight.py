@@ -128,6 +128,32 @@ class PolicyPreflightTests(unittest.TestCase):
                     self.assertEqual(candidate["max_attempts"],0)
                     self.assertIs(candidate["action_authorized"],False)
                     self.assertEqual(prepare(guard),candidate)
+                    from dependency_admission_journal import DependencyAdmissionJournal,PROFILE
+                    def connect():return sqlite3.connect(Path(root)/"admission.db")
+                    state={"enabled":True}
+                    def journal(own=owner):
+                        return DependencyAdmissionJournal(connect,ledger=ledger,owner=own,receipt=receipt,
+                            review_id=rid,run_id=RID,read_context=read,publication_guard=guard,
+                            enabled=lambda:state["enabled"])
+                    j=journal()
+                    grant=j.issue(rid)
+                    with self.assertRaises(ValueError):j.issue(rid)
+                    with self.assertRaises(ValueError):j.consume(grant["admission_id"],"0"*64,RID)
+                    with self.assertRaises(ValueError):j.consume(grant["admission_id"],grant["admission_sha256"],"RUN-0000000000000002")
+                    state["enabled"]=False
+                    with self.assertRaises(ValueError):j.consume(grant["admission_id"],grant["admission_sha256"],RID)
+                    state["enabled"]=True
+                    with patch("dependency_preaction.time.monotonic_ns",return_value=owner._fault_ns+MAX_AGE_NS+1):
+                        with self.assertRaises(ValueError):j.consume(grant["admission_id"],grant["admission_sha256"],RID)
+                    self.assertIsNone(j.read(grant["admission_id"])["consumed_at"])
+                    used=j.consume(grant["admission_id"],grant["admission_sha256"],RID)
+                    self.assertEqual(used["binding"]["profile"],PROFILE)
+                    self.assertEqual(used["binding"]["deadline_monotonic_ns"],candidate["deadline_monotonic_ns"])
+                    self.assertEqual(used["execution_status"],"NOT_EXECUTED")
+                    self.assertIs(used["production_authorized"],False)
+                    self.assertEqual(target.attempts,0)
+                    with self.assertRaises(ValueError):journal().consume(grant["admission_id"],grant["admission_sha256"],RID)
+
                     for bad in (None,object()):
                         with self.assertRaises(ValueError):prepare(bad)
                     for disabled in (False,1,"true"):
