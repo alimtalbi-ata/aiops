@@ -679,6 +679,17 @@ class Handler(BaseHTTPRequestHandler):
                     run_id=run_id.removesuffix("&decision=simulate")
                 port,token,_=self.server.core_config
                 twin,evidence,node,_=self.server.context_config
+                historical=self.server.enterprise_proxy_history
+                owned=historical.original_context(run_id) if historical is not None else None
+                if owned is not None:
+                    if simulate:
+                        raise ValueError("historical proxy dossier is read-only")
+                    core,details=owned
+                    result={"core":core,"context":details,"copilot":answer(core,details),
+                            "binding":"VERIFIED_DYNAMIC_LAB_NODE","production_authorized":False,
+                            "historical_proxy_only":True}
+                    self.reply(200,json.dumps(result).encode())
+                    return
                 core,details=dynamic_context(port,token,run_id,twin,evidence,node,include_signals=True,multiasset=True)
                 scoped=any("enterprise" in row["signal"] for row in details.get("verified_signals",[]))
                 enterprise=enterprise_projection(Graph(get(twin,"/api/twin/graph")),details,core["run"],self.server.enterprise_clock) if scoped else None
