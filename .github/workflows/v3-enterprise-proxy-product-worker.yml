@@ -11,6 +11,8 @@ on:
       - 'v3-spike/vertical/enterprise_proxy_resolution_memory.py'
       - 'v3-spike/qa/enterprise_proxy_gamma_product_browser.py'
       - 'v3-spike/kit/Dockerfile.enterprise-proxy-browser'
+      - 'v3-spike/kit/enterprise-proxy-client-lab.Dockerfile'
+      - 'v3-spike/qa/enterprise_proxy_appliance_probe.py'
       - 'v3-spike/kit/compose.enterprise-proxy-lab.yml'
 permissions:
   contents: read
@@ -102,6 +104,29 @@ jobs:
           test -n "$worker"
           docker inspect "$worker" | python -c 'import json,sys; r,=json.load(sys.stdin); assert set(r["NetworkSettings"]["Networks"])=={"aiops-v3-poc_backend"} and not r["HostConfig"]["PortBindings"] and not r["HostConfig"]["Privileged"]'
           test "$(docker network inspect --format '{{.Internal}}' aiops-v3-poc_backend)" = true
+      - name: Package exact owner and replay appliance from product Worker
+        run: |
+          set -euo pipefail
+          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.enterprise-proxy-lab.yml)
+          worker=$("${compose[@]}" ps -q worker)
+          base=$(docker inspect --format '{{.Image}}' "$worker")
+          [[ "$base" =~ ^sha256:[a-f0-9]{64}$ ]]
+          docker tag "$base" aiops-enterprise-owner-base:ci
+          git archive --format=tar "$GITHUB_SHA" -- app/policy v3-spike/vertical v3-spike/qa v3-spike/kit/enterprise-proxy-client-lab.Dockerfile |
+            docker build --network none --platform linux/amd64 --build-arg WORKER_BASE=aiops-enterprise-owner-base:ci --build-arg "SOURCE_SHA=$GITHUB_SHA" -f v3-spike/kit/enterprise-proxy-client-lab.Dockerfile -t aiops-enterprise-owner:ci -
+          test "$base" = "$(docker image inspect --format '{{.Id}}' aiops-enterprise-owner-base:ci)"
+          image=$(docker image inspect --format '{{.Id}}' aiops-enterprise-owner:ci)
+          [[ "$image" =~ ^sha256:[a-f0-9]{64}$ ]]
+          docker run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint python "$image" -I -B /lab/qa/enterprise_proxy_appliance_probe.py "$GITHUB_SHA" > "$RUNNER_TEMP/enterprise-owner-probe.json"
+          python - "$RUNNER_TEMP/enterprise-owner-probe.json" "$GITHUB_SHA" "$image" "$base" <<'PY'
+          import json,sys,pathlib
+          p=pathlib.Path(sys.argv[1]);r=json.loads(p.read_text())
+          assert r["source_sha"]==sys.argv[2] and r["result"]=="PASS" and r["runtime_qualified"] is False
+          assert r["production_authorized"] is False and r["inferences"]==r["submissions"]==r["actions"]==0
+          r.update(image_id=sys.argv[3],worker_image_id=sys.argv[4],source_mount=False,network="none")
+          p.write_text(json.dumps(r,sort_keys=True)+"\n")
+          PY
+          echo "ENTERPRISE_OWNER_IMAGE=$image" >> "$GITHUB_ENV"
       - name: Pull and warm pinned models, then isolate on backend
         run: |
           set -euo pipefail
@@ -134,7 +159,8 @@ jobs:
           compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.enterprise-proxy-lab.yml)
           worker=$("${compose[@]}" ps -q worker)
           test -n "$worker"
-          image=$(docker inspect --format '{{.Image}}' "$worker")
+          image="$ENTERPRISE_OWNER_IMAGE"
+          test "$image" = "$(docker image inspect --format '{{.Id}}' aiops-enterprise-owner:ci)"
           network=aiops-v3-poc_backend
           export V3_CLIENT_SOURCE_SHA="$GITHUB_SHA"
           docker volume create --label io.aiops.scope=enterprise-proxy-disposable-ci enterprise-proxy-report
@@ -145,8 +171,9 @@ jobs:
           docker create --name enterprise-proxy-target --hostname enterprise-proxy-target --network "$network" --network-alias enterprise-proxy-target --pull never \
             --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
             -e V3_CLIENT_SOURCE_SHA -e V3_LAB_TOKEN -e V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN -e V3_ENTERPRISE_PROXY_READBACK_TOKEN \
-            -e ENTERPRISE_PROXY_OWNER_INTERNAL_LAB=1 -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/src/app:/src/v3-spike/vertical:/src/v3-spike/qa \
-            -v "$GITHUB_WORKSPACE:/src:ro" --mount type=volume,source=enterprise-proxy-report,target=/report --mount type=volume,source=enterprise-proxy-state,target=/state --entrypoint python "$image" /src/v3-spike/qa/enterprise_proxy_product_worker_campaign.py /report/enterprise-worker-report.json
+            -e ENTERPRISE_PROXY_OWNER_INTERNAL_LAB=1 -e PYTHONDONTWRITEBYTECODE=1 \
+            --mount type=volume,source=enterprise-proxy-report,target=/report --mount type=volume,source=enterprise-proxy-state,target=/state --entrypoint python "$image" /lab/qa/enterprise_proxy_product_worker_campaign.py /report/enterprise-worker-report.json
+          docker inspect enterprise-proxy-target | python -c 'import json,sys; r,=json.load(sys.stdin); assert r["Image"]==sys.argv[1] and r["HostConfig"]["ReadonlyRootfs"] and not r["HostConfig"]["Privileged"] and not r["HostConfig"]["PortBindings"]; assert set(r["NetworkSettings"]["Networks"])=={"aiops-v3-poc_backend"}; assert {(m["Type"],m["Destination"]) for m in r["Mounts"]}=={("volume","/report"),("volume","/state")}; print(json.dumps({"image_id":r["Image"],"source_mount":False,"mount_destinations":sorted(m["Destination"] for m in r["Mounts"]),"production_authorized":False}))' "$image" > "$RUNNER_TEMP/enterprise-owner-mounts.json"
           set +e
           timeout --kill-after=10s 1000s docker start -a enterprise-proxy-target
           status=$?
@@ -179,7 +206,8 @@ jobs:
           compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.enterprise-proxy-lab.yml --profile orchestration)
           services=(postgres core twin evidence policy temporal-postgres temporal worker)
           worker=$("${compose[@]}" ps -q worker)
-          image=$(docker inspect --format '{{.Image}}' "$worker")
+          image="$ENTERPRISE_OWNER_IMAGE"
+          test "$image" = "$(docker image inspect --format '{{.Id}}' aiops-enterprise-owner:ci)"
           export V3_CLIENT_SOURCE_SHA="$GITHUB_SHA"
           test "$(docker inspect --format '{{.State.Running}}' enterprise-proxy-target)" = false
           docker stop v3-enterprise-a v3-enterprise-c
@@ -188,9 +216,9 @@ jobs:
           done
           replay() {
             docker run --rm --network aiops-v3-poc_backend --pull never --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
-              -e V3_CLIENT_SOURCE_SHA -e V3_LAB_TOKEN -e ENTERPRISE_PROXY_REPLAY_ONLY=1 -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/src/app:/src/v3-spike/vertical:/src/v3-spike/qa \
-              -v "$GITHUB_WORKSPACE:/src:ro" --mount type=volume,source=enterprise-proxy-report,target=/report,readonly --mount type=volume,source=enterprise-proxy-state,target=/state --entrypoint python "$image" \
-              /src/v3-spike/qa/enterprise_proxy_restart_replay.py /report/enterprise-worker-report.json
+              -e V3_CLIENT_SOURCE_SHA -e V3_LAB_TOKEN -e ENTERPRISE_PROXY_REPLAY_ONLY=1 -e PYTHONDONTWRITEBYTECODE=1 \
+              --mount type=volume,source=enterprise-proxy-report,target=/report,readonly --mount type=volume,source=enterprise-proxy-state,target=/state --entrypoint python "$image" \
+              /lab/qa/enterprise_proxy_restart_replay.py /report/enterprise-worker-report.json
           }
           snapshot() {
             for svc in "${services[@]}"; do
@@ -309,6 +337,8 @@ jobs:
             ${{ runner.temp }}/enterprise-replay-*.json
             ${{ runner.temp }}/enterprise-services-*.txt
             ${{ runner.temp }}/enterprise-browser-image.json
+            ${{ runner.temp }}/enterprise-owner-probe.json
+            ${{ runner.temp }}/enterprise-owner-mounts.json
             ${{ runner.temp }}/enterprise-gamma-captures/
           if-no-files-found: warn
       - name: Clean only isolated LAB
