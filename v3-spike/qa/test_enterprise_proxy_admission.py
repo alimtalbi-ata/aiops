@@ -14,6 +14,8 @@ from enterprise_proxy_archive import ROOTS
 from enterprise_proxy_policy_preflight import prepare,SCOPES
 from enterprise_proxy_admission_journal import EnterpriseProxyAdmissionJournal
 from worker.v3_autonomous_contract import validate_enterprise_proxy_consumption
+from worker.v3_enterprise_proxy_transport import execute_enterprise_proxy_transport
+from enterprise_proxy_owner_http import enterprise_proxy_owner_server
 from collector_admission_fence import initialize,provision
 from authority_restore_guard_candidate import provision_witness
 from ai_invocation_ledger import InvocationLedger
@@ -28,8 +30,8 @@ from test_enterprise_proxy_ai_review import A,C,RID
 class AdmissionTests(unittest.TestCase):
     def exercise(self,kind,mode):
         with tempfile.TemporaryDirectory() as root,ExitStack() as stack:
-            authority=stack.enter_context(closing(sqlite3.connect(Path(root)/"authority.db")))
-            witness=stack.enter_context(closing(sqlite3.connect(Path(root)/"witness.db")))
+            authority=stack.enter_context(closing(sqlite3.connect(Path(root)/"authority.db",check_same_thread=False)))
+            witness=stack.enter_context(closing(sqlite3.connect(Path(root)/"witness.db",check_same_thread=False)))
             scope=("synthetic-demo",ROOTS[kind],"COLLECTOR-enterprise-proxy")
             key="a"*64
             initialize(authority);provision(authority,scope,key);provision_witness(authority,witness)
@@ -84,6 +86,38 @@ class AdmissionTests(unittest.TestCase):
                 enabled=False
                 with self.assertRaises(ValueError):j.consume(grant["admission_id"],grant["admission_sha256"],RID)
                 self.assertIsNone(j.read(grant["admission_id"])["consumed_at"])
+                return
+            if mode=="transport":
+                import json
+                from http.client import HTTPConnection
+                args={**grant,"review_id":record["review_id"],"plan_sha256":digest(prepared)}
+                calls=[]
+                with enterprise_proxy_owner_server(j,action_token="b"*64,read_token="c"*64,enabled=lambda:True) as port:
+                    def transport(method,path,body,token=None):
+                        calls.append((method,path))
+                        conn=HTTPConnection("127.0.0.1",port,timeout=25)
+                        try:
+                            auth=token or ("b"*64 if method=="POST" else "c"*64)
+                            conn.request(method,path,None if body is None else json.dumps(body),
+                                         {"Authorization":"Bearer "+auth,"Content-Type":"application/json"})
+                            res=conn.getresponse();data=json.loads(res.read())
+                            if res.status!=200:raise ValueError("private owner rejected request")
+                            return data
+                        finally:conn.close()
+                    with self.assertRaises(ValueError):
+                        transport("GET","/internal/enterprise-proxy/plan/"+grant["admission_id"],None,"b"*64)
+                    with self.assertRaises(ValueError):
+                        transport("POST","/internal/enterprise-proxy/restore",{"workflow_id":RID,**args},"c"*64)
+                    calls.clear()
+                    result=execute_enterprise_proxy_transport(RID,args,lambda _:deepcopy(ctx[0]["run"]),transport)
+                    self.assertEqual([x[0] for x in calls],["GET","POST","GET","GET"])
+                    self.assertEqual(result["status"],"FIXTURE_ACTION_COMPLETED")
+                    self.assertFalse(result["worker_action_verified"])
+                    with self.assertRaises(ValueError):
+                        execute_enterprise_proxy_transport(RID,args,lambda _:deepcopy(ctx[0]["run"]),transport)
+                    self.assertEqual(sum(m=="POST" for m,_ in calls),1)
+                self.assertEqual(target.state,"RESTORED")
+                self.assertEqual(j.read_fixture_action(grant["admission_id"]),result)
                 return
             if mode.startswith("action"):
                 args={**grant,"review_id":record["review_id"],"plan_sha256":digest(prepared)}
@@ -173,6 +207,9 @@ class AdmissionTests(unittest.TestCase):
     def test_three_local_actions_once(self):
         for kind in KINDS:
             with self.subTest(kind=kind):self.exercise(kind,"action")
+    def test_three_family_private_http_transport(self):
+        for kind in KINDS:
+            with self.subTest(kind=kind):self.exercise(kind,"transport")
     def test_three_family_verify_recovered(self):
         for kind in KINDS:
             with self.subTest(kind=kind):self.exercise(kind,"action_verify")
