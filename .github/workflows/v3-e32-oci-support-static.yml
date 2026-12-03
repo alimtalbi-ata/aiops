@@ -1,0 +1,32 @@
+name: V3 E32 OCI support closure static
+on:
+  push:
+    branches:
+      - v3-spike/po-e32-oci-transitive-context-20261203
+      - v3-spike/po-e32-oci-image-import-fix-20261203
+      - v3-spike/po-e32-gamma-consolidated-20261203
+    paths:
+      - 'app/policy/**'
+      - 'v3-spike/vertical/**'
+      - 'v3-spike/kit/release-lab/**'
+      - '.github/workflows/v3-e32-oci-support-static.yml'
+  pull_request:
+    branches: [v3-spike/central-integration]
+permissions:
+  contents: read
+jobs:
+  isolated:
+    if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'v3-spike/po-e32-central-convergence-20261203')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Real isolated support and negative tests
+        working-directory: v3-spike/kit/release-lab
+        run: |
+          set -euo pipefail
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_stage_e17_support_isolation test_e17_image_imports
+          PYTHONDONTWRITEBYTECODE=1 python3 -O -m unittest -v test_stage_e17_support_isolation test_e17_image_imports

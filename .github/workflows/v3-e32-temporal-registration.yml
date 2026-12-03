@@ -1,0 +1,26 @@
+name: V3 E32 Temporal registration contract
+on:
+  push:
+    branches: [v3-spike/po-e32-temporal-registration-20261203, v3-spike/po-e32-gamma-consolidated-20261203]
+  pull_request:
+    branches: [v3-spike/central-integration]
+permissions:
+  contents: read
+jobs:
+  temporal-contract:
+    if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'v3-spike/po-e32-central-convergence-20261203')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: app:v3-spike/qa
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+      - run: python -m pip install --disable-pip-version-check -r app/requirements.txt
+      - name: Real Temporal test server, mocked transport, one activity and no retry
+        run: timeout 360s python -m unittest discover -s v3-spike/qa -p test_dependency_temporal_registration.py -v
