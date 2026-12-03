@@ -13,6 +13,7 @@ from enterprise_proxy_preaction import EnterprisePreactionOwner
 from enterprise_proxy_archive import ROOTS
 from enterprise_proxy_policy_preflight import prepare,SCOPES
 from enterprise_proxy_admission_journal import EnterpriseProxyAdmissionJournal
+from worker.v3_autonomous_contract import validate_enterprise_proxy_consumption
 from collector_admission_fence import initialize,provision
 from authority_restore_guard_candidate import provision_witness
 from ai_invocation_ledger import InvocationLedger
@@ -85,6 +86,16 @@ class AdmissionTests(unittest.TestCase):
                 self.assertIsNone(j.read(grant["admission_id"])["consumed_at"])
                 return
             used=j.consume(grant["admission_id"],grant["admission_sha256"],RID)
+            args={**grant,"review_id":record["review_id"],"plan_sha256":used["binding"]["plan_sha256"]}
+            validate_enterprise_proxy_consumption(ctx[0]["run"],args,used,prepared)
+            for field,value in (("owner_id","f"*32),("deadline_monotonic_ns",prepared["deadline_monotonic_ns"]+1),
+                                ("profile","E17_DISPOSABLE_LAB_V1"),("max_attempts",True)):
+                altered=deepcopy(used);altered["binding"][field]=value
+                with self.assertRaises(ValueError):validate_enterprise_proxy_consumption(ctx[0]["run"],args,altered,prepared)
+            altered=deepcopy(used);altered["binding"]["lab_action"]["resource"]="NODE-CI-ROOT"
+            with self.assertRaises(ValueError):validate_enterprise_proxy_consumption(ctx[0]["run"],args,altered,prepared)
+            altered=deepcopy(args);altered["command"]="not permitted"
+            with self.assertRaises(ValueError):validate_enterprise_proxy_consumption(ctx[0]["run"],altered,used,prepared)
             self.assertEqual(used["execution_status"],"NOT_EXECUTED")
             self.assertEqual(used["binding"]["lab_action"]["action"],SCOPES[kind][0])
             self.assertEqual(used["binding"]["deadline_monotonic_ns"],prepared["deadline_monotonic_ns"])
