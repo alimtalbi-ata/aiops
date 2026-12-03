@@ -57,8 +57,16 @@ def main(report_path, readback_path, source, out):
         and len(result["views"])==15 and len(result["recurrence_views"])==3
         and result["inference_performed"] is False
         and result["production_authorized"] is False,"incomplete browser proof")
+    positive={c["original_run_id"]:c for c in report["cases"]}
+    operator=result["operator_views"]
+    require(len(operator)==9 and {(v["run_id"],v["stage"]) for v in operator}==
+            {(rid,stage) for rid in positive for stage in ("context","worker-verify","ai-decision")},
+            "incomplete same-Run operator journey")
+    require(all(v["review_id"]==positive[v["run_id"]]["review"]["review_id"]
+                and v["incident_type"]==positive[v["run_id"]]["incident_type"] for v in operator),
+            "foreign operator identity")
     hashes=set()
-    for row in result["views"]+result["recurrence_views"]:
+    for row in result["views"]+result["recurrence_views"]+operator:
         name=row["screenshot"]
         require(Path(name).name==name and name.endswith(".png"),"invalid screenshot path")
         raw=(Path(out)/name).read_bytes()
