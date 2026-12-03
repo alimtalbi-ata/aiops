@@ -466,3 +466,76 @@ def verify_dependency_fixture(*,journal,args,prepared):
                 "fresh_post_action_observation":True,"worker_action_verified":False,
                 "learn_eligible":False,"causality_established":False,"production_authorized":False,
                 "action_authorized":False,"operational_decision":"DENY"}
+
+
+def verify_enterprise_proxy_fixture(*,journal,args):
+    """Measure independently of the action return; never invoke restoration.
+    Same-process completion witness and exact immutable owner required.
+    """
+    import time
+    from datetime import datetime,timezone
+    from enterprise_proxy_admission_journal import EnterpriseProxyAdmissionJournal
+    from lab_enterprise_component_proxies import EnterpriseProxy,KINDS,count,digest,require
+    from enterprise_proxy_archive import utc
+    from worker.v3_autonomous_contract import FIELDS
+    require(type(journal) is EnterpriseProxyAdmissionJournal and type(args) is dict and set(args)==FIELDS,
+            "private Verify scope")
+    args=deepcopy(args)
+    owner=journal._owner
+    with owner._lock:
+        original=deepcopy(journal._receipt)
+        owner._check(original)
+        o=original["observation"];target=owner._target
+        def scope():
+            require(type(target) is EnterpriseProxy and target.target_id==owner._target_id==o["target_id"]
+                    and target.kind==owner._kind==o["incident_type"] and target.state=="RESTORED",
+                    "foreign or inactive Verify target")
+        def read():
+            state=journal.read(args["admission_id"])
+            action=journal.read_fixture_action(args["admission_id"])
+            require(all(action[k]==args[k] for k in FIELDS) and state["consumed_at"] is not None
+                    and action["binding"]["owner_id"]==o["owner_id"]
+                    and action["binding"]["lab_action"]["target_id"]==o["target_id"]
+                    and action["binding"]["observation_sha256"]==original["observation_sha256"],
+                    "foreign action receipt")
+            core,ctx=deepcopy(journal._read_context(journal._run_id))
+            require(core["production_authorized"] is False and core["run"]["run_id"]==journal._run_id
+                    and core["run"]["incident_id"]==action["binding"]["incident_id"]
+                    and ctx["root"]==o["resource"] and ctx["policy"]=="DENY"
+                    and ctx["production_authorized"] is False,"foreign Verify context")
+            record=journal._ledger.enterprise_preaction_snapshot(journal._ledger.clock,journal._read_context,
+                            journal._run_id,journal._review_id)
+            require(record["receipt_sha256"]==action["binding"]["review_receipt_sha256"]
+                    and record["binding"]["binding_sha256"]==action["binding"]["context_sha256"],
+                    "review binding changed")
+            journal._guard.verify_committed(record,journal._read_context)
+            return state,action,core,ctx,record
+        scope()
+        initial=read();action=initial[1]
+        def age():
+            journal.require_live_fixture_window(args["admission_id"],digest(action))
+            done=datetime.fromisoformat(action["completed_at"])
+            require(done.utcoffset()==timezone.utc.utcoffset(None)
+                    and 0<=(datetime.now(timezone.utc)-done).total_seconds()<=60,"Verify wall clock expired")
+        age()
+        after=target.probe()
+        scope();age()
+        require(type(after) is dict and set(after)=={"samples","observed_at"},"invalid measurement")
+        successes=count(after)
+        require(all(s["elapsed_ns"]<=60_000_000_000 for s in after["samples"])
+                and utc(after["observed_at"])>=datetime.fromisoformat(action["completed_at"]),
+                "invalid post-action probe window")
+        count(o["baseline"],"SUCCESS");count(o["incident"],"UNAVAILABLE")
+        require(read()==initial,"receipt or context changed during Verify")
+        scope();age()
+        return {"classification":"SYNTHETIC_ENTERPRISE_PROXY_LOCAL_VERIFY",
+                "run_id":journal._run_id,"incident_id":initial[2]["run"]["incident_id"],
+                "incident_type":o["incident_type"],"target_id":o["target_id"],"owner_id":o["owner_id"],
+                "measurement_classification":KINDS[o["incident_type"]],
+                "review_id":args["review_id"],"admission_id":args["admission_id"],
+                "action_receipt_sha256":digest(action),"observation_sha256":original["observation_sha256"],
+                "component_verdict":"RECOVERED" if successes==5 else "NOT_RECOVERED",
+                "measurements":{"baseline":o["baseline"],"incident":o["incident"],"after":after},
+                "fresh_post_action_observation":True,"worker_action_verified":False,
+                "learn_eligible":False,"causality_established":False,"production_authorized":False,
+                "action_authorized":False,"operational_decision":"DENY"}
