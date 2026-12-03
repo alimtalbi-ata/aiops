@@ -10,7 +10,7 @@ class NoRedirect(HTTPRedirectHandler):
 def digest(value):
     return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(",",":")).encode()).hexdigest()
 
-def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_network=False):
+def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_network=False,viewport=(1600,1000)):
     """Reuse the actual desktop journey against either qualified launcher."""
     from playwright.sync_api import sync_playwright
     if catalog_reader is None:
@@ -18,6 +18,9 @@ def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_
         catalog_reader=lambda rid:catalog_for_run(clock,rid)
     out=Path(out)
     out.mkdir(parents=True,exist_ok=True)
+    if tuple(viewport) not in ((1440,900),(1600,1000),(1920,1080)):
+        raise ValueError("unsupported desktop viewport")
+    width,height=viewport
     records=[]
     operator_views=[]
     # Verify the same exact decision is visible in the default GAMMA store.
@@ -29,7 +32,7 @@ def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_
         assert decision["inference_performed"] is False
     with sync_playwright() as pw:
         browser=pw.chromium.launch()
-        page=browser.new_page(viewport={"width":1600,"height":1000},service_workers="block")
+        page=browser.new_page(viewport={"width":width,"height":height},service_workers="block")
         blocked=[]
         if read_only_network:
             def fence(route):
@@ -193,7 +196,7 @@ def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_
         browser.close()
     assert len({r["screenshot_sha256"] for r in records})==len(records),"duplicate Run screenshots"
     result={"classification":"V3_CAPACITY_LEARN_BROWSER_READBACK","source_sha":report["source_sha"],
-            "result":"PASS","positive_views":sum(r["learned_reference_present"] for r in records),
+            "result":"PASS","viewport":{"width":width,"height":height},"positive_views":sum(r["learned_reference_present"] for r in records),
             "negative_views":sum(not r["learned_reference_present"] for r in records),"views":records,
             "recurrence_views":recurrence_views,"navigation_views":navigation_views,"operator_views":operator_views,"inference_performed":False,"production_authorized":False}
     validate_navigation(report,result,strict=True)
