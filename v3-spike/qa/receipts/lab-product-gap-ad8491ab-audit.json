@@ -1,0 +1,65 @@
+{
+  "bom_sha256": "sha256:baf94b2642cb38eed182abadef5ea8ab1280417932b59bcb589bcded769a98c7",
+  "classification": "PASS_OFFLINE_LAB_PRODUCT_GAP_AUDIT",
+  "cold_install_attested_by_this_audit": false,
+  "durable_registry_attested": false,
+  "external_trust_attested": false,
+  "lab_images": 11,
+  "lab_key_sha256": "sha256:06a3659f366ec00d0660f7cd141d233e40cf0d82aeb1750c724cc4b31fee6437",
+  "lab_only_or_additional_names": [
+    "capacity-client",
+    "e17-target",
+    "postgres",
+    "temporal-postgres",
+    "twin"
+  ],
+  "mutations_rejected_per_mode": 8,
+  "producer_archive_sha256": "sha256:5778173630fad4c0a2f6040d0f74c3f7dc56e5b25bca84b74bcf80390fc05821",
+  "producer_artifact": 15744449716,
+  "product_release_ready": false,
+  "product_required_images": [
+    "core",
+    "evidence",
+    "gamma",
+    "hitl",
+    "policy",
+    "temporal",
+    "worker"
+  ],
+  "production_authorized": false,
+  "required_names_missing": [
+    "hitl"
+  ],
+  "required_names_present": [
+    "core",
+    "evidence",
+    "gamma",
+    "policy",
+    "temporal",
+    "worker"
+  ],
+  "sbom_index_sha256": "sha256:9b0f6d0b755e50050350ffb7b1fc54c5f8ccaf2077f01d8f5e200ea342229d01",
+  "signed_archive_sha256": "sha256:f4e9bf9c717d94bc4efef34c3858234bda1700361a6ba6155db0955f92adbf18",
+  "signed_artifact": 15743974356,
+  "source_sha": "ad8491ab20451cc320a2fea3395caf3b89dfc8da",
+  "spdx_package_entries_by_image": {
+    "capacity-client": 124,
+    "core": 124,
+    "e17-target": 124,
+    "evidence": 124,
+    "gamma": 96,
+    "policy": 124,
+    "postgres": 51,
+    "temporal": 730,
+    "temporal-postgres": 51,
+    "twin": 124,
+    "worker": 124
+  },
+  "spdx_package_entries_total_not_unique": 1796,
+  "vulnerability_scan": "NOT_RUN",
+  "central_contract_sha": "ef8dc21b052416f2e1fdc9e5dba449b464505fe4",
+  "central_required_manifest_paths_absent": [
+    "v3-spike/kit/product-bom.json",
+    "v3-spike/product/oci-provenance.json"
+  ]
+}
