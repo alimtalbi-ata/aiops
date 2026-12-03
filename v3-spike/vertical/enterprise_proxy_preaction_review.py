@@ -54,4 +54,4 @@ def review(owner,receipt,analyst_provider,critic_provider,*,timeout_seconds=60):
         out["state"]={"AGREE_CANDIDATE":"OBSERVATION_SUPPORTED","CHALLENGE_CANDIDATE":"DISPUTED"}.get(critic["verdict"],"UNKNOWN")
     owner.read_for_review(receipt)
     # Returned bundle is diagnostic data, not a capability. Keep original O003.
-    return {"review":{**out,"review_sha256":digest(out)},"fresh_probe":fresh}
+    return owner._record_review(receipt,{"review":{**out,"review_sha256":digest(out)},"fresh_probe":fresh})
