@@ -4,13 +4,15 @@ on:
     branches: [v3-spike/po-enterprise-measured-proxies-20261203]
     paths:
       - 'v3-spike/qa/test_enterprise_proxy_gamma_browser.py'
+      - 'v3-spike/vertical/operator.html'
+      - 'v3-spike/vertical/enterprise_proxy_gamma_history.py'
       - '.github/workflows/v3-enterprise-proxy-gamma-browser.yml'
 permissions:
   contents: read
 jobs:
   browser:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
