@@ -35,6 +35,17 @@ class ColdContract(unittest.TestCase):
         self.assertIn("enterprise_oci_campaign.sh",PAYLOAD.read_text())
         self.assertIn("compose.enterprise-proxy-lab.yml",PAYLOAD.read_text())
 
+    def test_restart_receipt_stays_private_and_browser_has_no_host_bind(self):
+        script=SCRIPT.read_text()
+        self.assertIn("umask 077",script)
+        self.assertNotIn("enterprise-restart-report.json:/restart.json",script)
+        self.assertNotIn('("bind","/restart.json")',script)
+        self.assertIn("os.O_EXCL|os.O_NOFOLLOW,0o600",script)
+        self.assertIn("stat.S_IMODE(s.st_mode)==0o600",script)
+        self.assertIn("hashlib.sha256(p.read_bytes()).hexdigest()==sys.argv[1]",script)
+        self.assertIn("/report/enterprise-worker-report.json /report/enterprise-restart-report.json /captures",script)
+        self.assertIn('if m["Destination"]=="/report"',script)
+
     def test_cold_job_receipts_only(self):
         workflow=WORKFLOW.read_text().split("  enterprise-cold-pull:",1)[1]
         self.assertNotIn("actions/checkout",workflow)

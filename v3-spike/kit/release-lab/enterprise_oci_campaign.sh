@@ -229,15 +229,23 @@ docker volume create --label io.aiops.scope=enterprise-proxy-disposable-ci enter
 docker run --rm --network none --pull never --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --read-only \
   --mount type=volume,source=enterprise-proxy-browser-captures,target=/captures --entrypoint python "$image" \
   -c 'import os; os.chmod("/captures",0o700); os.chown("/captures",1000,1000)'
+# The host receipt is mode 0600 under umask 077. Publish only its bounded
+# bytes into the already owned report volume; no host file bind or chmod relaxation.
+restart_sha=$(sha256sum "$RUNNER_TEMP/enterprise-restart-report.json" | cut -d' ' -f1)
+docker run --rm -i --network none --pull never --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --read-only \
+  --mount type=volume,source=enterprise-proxy-report,target=/report --entrypoint python "$image" \
+  -I -B -c 'import hashlib,json,os,sys; raw=sys.stdin.buffer.read(8388609); assert 0<len(raw)<=8388608 and hashlib.sha256(raw).hexdigest()==sys.argv[1]; doc=json.loads(raw); assert doc["result"]=="PASS" and doc["production_authorized"] is False; fd=os.open("/report/enterprise-restart-report.json",os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600); f=os.fdopen(fd,"wb"); f.write(raw); f.flush(); os.fsync(f.fileno()); f.close()' "$restart_sha" < "$RUNNER_TEMP/enterprise-restart-report.json"
+docker run --rm --network none --pull never --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --read-only \
+  --mount type=volume,source=enterprise-proxy-report,target=/report,readonly --entrypoint python "$image" \
+  -I -B -c 'import hashlib,os,pathlib,stat,sys; p=pathlib.Path("/report/enterprise-restart-report.json"); s=p.lstat(); assert stat.S_ISREG(s.st_mode) and s.st_uid==1000 and stat.S_IMODE(s.st_mode)==0o600 and s.st_nlink==1; assert hashlib.sha256(p.read_bytes()).hexdigest()==sys.argv[1]' "$restart_sha"
 docker create --name enterprise-proxy-browser --network v3-enterprise-cold-runtime_backend --pull never --user 1000:1000 \
   --cap-drop ALL --security-opt no-new-privileges --read-only --shm-size=256m --tmpfs /tmp:rw,nosuid,nodev,size=512m \
   -e HOME=/tmp -e V3_CLIENT_SOURCE_SHA -e V3_LAB_TOKEN -e ENTERPRISE_PROXY_REPLAY_ONLY=1 \
-  -v "$RUNNER_TEMP/enterprise-restart-report.json:/restart.json:ro" \
   --mount type=volume,source=enterprise-proxy-report,target=/report,readonly \
   --mount type=volume,source=enterprise-proxy-state,target=/state \
   --mount type=volume,source=enterprise-proxy-browser-captures,target=/captures \
-  --entrypoint python "$image" /lab/qa/enterprise_proxy_gamma_product_browser.py /report/enterprise-worker-report.json /restart.json /captures
-docker inspect enterprise-proxy-browser | python -c 'import json,sys; r,=json.load(sys.stdin); assert set(r["NetworkSettings"]["Networks"])=={"v3-enterprise-cold-runtime_backend"} and not r["HostConfig"]["PortBindings"] and not r["HostConfig"]["Privileged"]; assert not any(e.startswith(("V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN=","V3_ENTERPRISE_PROXY_READBACK_TOKEN=")) for e in r["Config"]["Env"]); assert r["Image"]==sys.argv[1] and r["Config"]["Labels"]["org.opencontainers.image.revision"]==sys.argv[2] and r["HostConfig"]["ReadonlyRootfs"]; assert {(m["Type"],m["Destination"]) for m in r["Mounts"] if m["Type"]!="tmpfs"}=={("bind","/restart.json"),("volume","/report"),("volume","/state"),("volume","/captures")}; assert all(not m["RW"] for m in r["Mounts"] if m["Destination"] in ("/restart.json","/report")); print(json.dumps({"image_id":r["Image"],"source_mount":False,"mount_destinations":sorted(m["Destination"] for m in r["Mounts"]),"production_authorized":False}))' "$image" "$GITHUB_SHA" > "$RUNNER_TEMP/enterprise-browser-mounts.json"
+  --entrypoint python "$image" /lab/qa/enterprise_proxy_gamma_product_browser.py /report/enterprise-worker-report.json /report/enterprise-restart-report.json /captures
+docker inspect enterprise-proxy-browser | python -c 'import json,sys; r,=json.load(sys.stdin); assert set(r["NetworkSettings"]["Networks"])=={"v3-enterprise-cold-runtime_backend"} and not r["HostConfig"]["PortBindings"] and not r["HostConfig"]["Privileged"]; assert not any(e.startswith(("V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN=","V3_ENTERPRISE_PROXY_READBACK_TOKEN=")) for e in r["Config"]["Env"]); assert r["Image"]==sys.argv[1] and r["Config"]["Labels"]["org.opencontainers.image.revision"]==sys.argv[2] and r["HostConfig"]["ReadonlyRootfs"]; assert {(m["Type"],m["Destination"]) for m in r["Mounts"] if m["Type"]!="tmpfs"}=={("volume","/report"),("volume","/state"),("volume","/captures")}; assert all(not m["RW"] for m in r["Mounts"] if m["Destination"]=="/report"); print(json.dumps({"image_id":r["Image"],"source_mount":False,"mount_destinations":sorted(m["Destination"] for m in r["Mounts"]),"production_authorized":False}))' "$image" "$GITHUB_SHA" > "$RUNNER_TEMP/enterprise-browser-mounts.json"
 set +e
 timeout --kill-after=10s 1200s docker start -a enterprise-proxy-browser
 status=$?
