@@ -136,7 +136,40 @@ class PolicyPreflightTests(unittest.TestCase):
                             review_id=rid,run_id=RID,read_context=read,publication_guard=guard,
                             enabled=lambda:state["enabled"])
                     j=journal()
+                    def reject_physical_recovery_at_begin(operation):
+                        # A healthy physical probe while the controller still says FAULT.
+                        # Trace BEGIN, after preflight but before the journal write.
+                        observed=[]
+                        def recover_on_begin(sql):
+                            if sql=="BEGIN IMMEDIATE":
+                                observed.append(sql)
+                                if target.server is not None:
+                                    with target.server.state_lock:
+                                        target.server.failed=False
+                                else:
+                                    target.consumer_paused.clear()
+                        def traced_connect():
+                            db=connect()
+                            db.set_trace_callback(recover_on_begin)
+                            return db
+                        try:
+                            with patch.object(j,"_connect",side_effect=traced_connect):
+                                with self.assertRaises(ValueError):operation()
+                            self.assertEqual(observed,["BEGIN IMMEDIATE"])
+                            self.assertEqual(target.state,"FAULT")
+                            self.assertEqual(target.attempts,0)
+                        finally:
+                            if target.server is not None:
+                                with target.server.state_lock:
+                                    target.server.failed=True
+                            else:
+                                target.consumer_paused.set()
+                    reject_physical_recovery_at_begin(lambda:j.issue(rid))
+                    with closing(connect()) as db:
+                        self.assertEqual(db.execute("SELECT COUNT(*) FROM lab_admissions").fetchone()[0],0)
                     grant=j.issue(rid)
+                    reject_physical_recovery_at_begin(lambda:j.consume(grant["admission_id"],grant["admission_sha256"],RID))
+                    self.assertIsNone(j.read(grant["admission_id"])["consumed_at"])
                     with self.assertRaises(ValueError):j.issue(rid)
                     with self.assertRaises(ValueError):j.consume(grant["admission_id"],"0"*64,RID)
                     with self.assertRaises(ValueError):j.consume(grant["admission_id"],grant["admission_sha256"],"RUN-0000000000000002")

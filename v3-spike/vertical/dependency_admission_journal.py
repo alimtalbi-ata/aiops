@@ -63,7 +63,6 @@ class DependencyAdmissionJournal(AdmissionJournal):
                  "observation_sha256":a["observation_sha256"],"deadline_monotonic_ns":a["deadline_monotonic_ns"],
                  "lab_action":{"action":action,"resource":resource,"target_id":a["target_id"]},
                  "rule":PROFILE,"profile":PROFILE,"incident_type":kind,"max_attempts":1}
-        self._check_commit_boundary(binding)
         return binding
 
     def _check_commit_boundary(self,binding):
@@ -72,3 +71,11 @@ class DependencyAdmissionJournal(AdmissionJournal):
                 and type(binding["deadline_monotonic_ns"]) is int
                 and deadline==binding["deadline_monotonic_ns"]
                 and time.monotonic_ns()<deadline,"expired or disabled dependency admission")
+        # The database write lock may have waited since preflight. Observe the
+        # physical fault again inside the transaction, not just its state flag.
+        live=self._owner.read_for_review(self._receipt)
+        require(live["target_id"]==binding["lab_action"]["target_id"]
+                and live["observation_sha256"]==binding["observation_sha256"]
+                and self._owner.admission_deadline(self._receipt)==deadline
+                and self._enabled() is True
+                and time.monotonic_ns()<deadline,"dependency changed at write boundary")
