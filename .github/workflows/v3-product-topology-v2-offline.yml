@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Fetch exact original evidence and verify provenance
+      - name: Recover exact original bytes from verified retention archive
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -52,25 +52,60 @@ jobs:
               ('COLD',15693765662,'v3-e17-cold-runner',7014986,'ec718305fd381602636cb79892a7b1f59631cc2bd308246df645438aa245180d'),
               ('SUPPORT',15691339919,'v3-e17-runtime-support',103759,'c52b617c27ca6aadd1e83c752db277145662383fdf9d76a53ab98c616105dc67'),
           ]
+          retention_run=47053001742
+          retention_id=15692963768
+          retention_sha='ec69e2fe9762db29bc51ab6e64ce662903126fae'
+          outer_digest='193949287da2ee3b25bd2bdf73a3ddff5ba0e13150e1d021d712a2434376e204'
+          outer_size=504393302
+          saved=api(f'repos/{repo}/actions/runs/{retention_run}')
+          if (saved['id']!=retention_run or saved['head_sha']!=retention_sha
+              or saved['event']!='push' or saved['conclusion']!='success'
+              or saved['head_branch']!='v3-spike/po-1030-evidence-retention-20261202'):
+              raise ValueError('foreign preservation run')
+          meta=api(f'repos/{repo}/actions/artifacts/{retention_id}')
+          if (meta['id']!=retention_id or meta['name']!='v3-1032-candidate-original-oci-evidence-47053001742'
+              or meta['expired'] or meta['size_in_bytes']!=outer_size
+              or meta['digest']!='sha256:'+outer_digest or meta.get('workflow_run',{}).get('id')!=retention_run):
+              raise ValueError('foreign preservation artifact')
+          outer=root/'v2-input'/'retained.zip'
+          with outer.open('xb') as f:
+              subprocess.run(['gh','api',f'repos/{repo}/actions/artifacts/{retention_id}/zip'],stdout=f,check=True)
+          with outer.open('rb') as f:
+              actual=hashlib.file_digest(f,'sha256').hexdigest()
+          if outer.stat().st_size!=outer_size or actual!=outer_digest:
+              raise ValueError('retention ZIP bytes mismatch')
           receipts=[]
-          for key,ident,name,size,digest in rows:
-              meta=api(f'repos/{repo}/actions/artifacts/{ident}')
-              if (meta['id']!=ident or meta['name']!=name or meta['expired'] or meta['size_in_bytes']!=size
-                  or meta['digest']!='sha256:'+digest or meta.get('workflow_run',{}).get('id')!=run):
-                  raise ValueError('foreign artifact metadata')
-              path=root/'v2-input'/(key+'.zip')
-              with path.open('xb') as f:
-                  subprocess.run(['gh','api',f'repos/{repo}/actions/artifacts/{ident}/zip'],stdout=f,check=True)
-              raw=path.read_bytes()
-              if len(raw)!=size or hashlib.sha256(raw).hexdigest()!=digest:
-                  raise ValueError('artifact bytes mismatch')
-              with zipfile.ZipFile(path) as z:
-                  if z.testzip() is not None or len(z.namelist())!=len(set(z.namelist())):
-                      raise ValueError('invalid ZIP')
-              receipts.append(dict(artifact_id=ident,sha256=digest,size=size))
-              with open(os.environ['GITHUB_ENV'],'a') as f:
-                  f.write(f'V3_{key}_ZIP={path}\n')
-          (root/'v2-result'/'source-receipt.json').write_text(json.dumps(dict(source_run=run,source_sha=merge,verifier_sha=os.environ['GITHUB_SHA'],archives=receipts,production_authorized=False),indent=2))
+          with zipfile.ZipFile(outer) as preserved:
+              names=preserved.namelist()
+              expected={f'{ident}-{name}.zip' for _,ident,name,_,_ in rows}
+              expected.update({'retention-report.json','15693055478-v3-e17-content-payload.zip'})
+              if len(names)!=len(set(names)) or set(names)!=expected:
+                  raise ValueError('unexpected preserved inventory')
+              report=json.loads(preserved.read('retention-report.json'))
+              if (report['source_run']!=run or report['source_workflow_head_sha']!=head
+                  or report['expected_base']!=base or report['expected_merge']!=merge
+                  or str(report['preservation_run'])!=str(retention_run)
+                  or report['preservation_sha']!=retention_sha
+                  or report['result']!='PASS_ORIGINAL_BYTES_VERIFIED'
+                  or report['qualification_transferred'] is not False
+                  or report['production_authorized'] is not False):
+                  raise ValueError('invalid retention report')
+              for key,ident,name,size,digest in rows:
+                  member=f'{ident}-{name}.zip'
+                  if preserved.getinfo(member).file_size!=size:
+                      raise ValueError('wrong inner archive size')
+                  raw=preserved.read(member)
+                  if len(raw)!=size or hashlib.sha256(raw).hexdigest()!=digest:
+                      raise ValueError('inner archive bytes mismatch')
+                  path=root/'v2-input'/(key+'.zip')
+                  path.write_bytes(raw)
+                  with zipfile.ZipFile(path) as z:
+                      if z.testzip() is not None or len(z.namelist())!=len(set(z.namelist())):
+                          raise ValueError('invalid inner ZIP')
+                  receipts.append(dict(artifact_id=ident,sha256=digest,size=size))
+                  with open(os.environ['GITHUB_ENV'],'a') as f:
+                      f.write(f'V3_{key}_ZIP={path}\n')
+          (root/'v2-result'/'source-receipt.json').write_text(json.dumps(dict(source_run=run,source_sha=merge,verifier_sha=os.environ['GITHUB_SHA'],retention_run=retention_run,retention_artifact=retention_id,retention_sha256=outer_digest,archives=receipts,production_authorized=False),indent=2))
           PY
       - name: Install distribution PyYAML if missing
         run: |
