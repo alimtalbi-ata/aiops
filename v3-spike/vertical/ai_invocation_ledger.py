@@ -545,14 +545,16 @@ class InvocationLedger:
                 "operational_decision":"DENY","production_authorized":False}
 
     def execute_enterprise_preaction(self,owner,receipt,core_port,token,evidence_port,read_context,
-                                     analyst_provider,critic_provider,*,timeout_seconds=60):
+                                     analyst_provider,critic_provider,*,timeout_seconds=60,publication_guard=None):
         """Reserve target durably before inference. No retry or grant on partial failure."""
         from enterprise_proxy_preaction import EnterprisePreactionOwner
         from enterprise_proxy_preaction_review import review
         from enterprise_proxy_preaction_binding import publish,require
+        from enterprise_proxy_guarded_publication import GuardedEnterpriseProxyPublisher
         from ai_runtime import provider_pair
         from copy import deepcopy
         require(type(owner) is EnterprisePreactionOwner and callable(read_context),"deployment owner required")
+        require(publication_guard is None or type(publication_guard) is GuardedEnterpriseProxyPublisher,"invalid publication guard")
         require(type(timeout_seconds) is int and 1<=timeout_seconds<=60,"invalid timeout")
         a,c=provider_pair({"analyst":analyst_provider,"critic":critic_provider},(core_port,evidence_port))
         receipt=deepcopy(receipt)
@@ -566,7 +568,10 @@ class InvocationLedger:
                     "previous attempt requires reconciliation")
             db.execute("INSERT INTO ai_enterprise_preaction_attempts VALUES(?,?)",(target,receipt["observation_sha256"]))
         bundle=review(owner,receipt,a,c,timeout_seconds=timeout_seconds)
-        binding=publish(owner,receipt,bundle,core_port,token,evidence_port,read_context)
+        if publication_guard is None:
+            binding=publish(owner,receipt,bundle,core_port,token,evidence_port,read_context)
+        else:
+            binding=publication_guard.publish(owner,receipt,bundle,core_port,token,evidence_port,read_context)
         run_id=binding["run_id"]
         rid="EPAI-"+digest([run_id,binding["review_sha256"]])[:32]
         record={"classification":"SYNTHETIC_ENTERPRISE_PROXY_PREACTION_LEDGER","review_id":rid,
@@ -574,6 +579,8 @@ class InvocationLedger:
         row=(rid,run_id,target,json.dumps(record,sort_keys=True,separators=(",",":"),allow_nan=False),digest(record))
         # Historical persistence may complete after the lease. It never renews it.
         result=self._enterprise_preaction_row(row,read_context,run_id)
+        if publication_guard is not None:
+            publication_guard.verify_committed(result,read_context)
         with closing(self.clock.connect()) as db,db:
             db.execute("BEGIN IMMEDIATE")
             require(db.execute("SELECT COUNT(*) FROM ai_enterprise_preaction_reviews").fetchone()[0]<MAX_RECORDS,
