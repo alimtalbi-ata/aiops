@@ -9,6 +9,8 @@ from fastapi import HTTPException
 from worker import v3_enterprise_proxy_activity as a
 from worker.v3_boundary_workflow import EnterpriseProxyAutonomousRecoveryWorkflow
 from worker import v3_boundary as boundary
+from worker.v3_e17_activity import LabHTTPResponseError
+from enterprise_proxy_campaign_diagnostics import failure_details
 
 ENV={"AIOPS_LAB_AUTONOMY_PROFILE":"ENTERPRISE_DISPOSABLE_PROXY_LAB_V1",
      "AIOPS_V3_BOUNDARY":"1","CORE_URL":"http://core:810","TEMPORAL_ADDRESS":"temporal:7233",
@@ -81,6 +83,35 @@ class WorkerProfileTests(unittest.TestCase):
             self.assertEqual(start.call_args.kwargs["id"],RID)
             self.assertEqual(start.call_args.kwargs["id_reuse_policy"].name,"REJECT_DUPLICATE")
             self.assertEqual(start.call_args.kwargs["task_queue"],"aiops-v3-boundary")
+
+    def test_submission_rejections_are_distinct_and_never_resubmit(self):
+        with patch.dict(os.environ,ENV,clear=True),patch.object(boundary,"enterprise_proxy_run") as core,patch.object(boundary,"ready",new_callable=AsyncMock) as ready:
+            start=AsyncMock()
+            ready.return_value=SimpleNamespace(start_workflow=start)
+            auth="Bearer "+boundary.TOKEN
+            core.side_effect=ValueError("private Core failure")
+            with self.assertRaises(HTTPException) as e:
+                asyncio.run(boundary.enterprise_proxy_start(RID,ARGS,auth))
+            self.assertEqual(e.exception.status_code,422)
+            ready.assert_not_called();start.assert_not_called()
+            core.side_effect=None
+            ready.side_effect=HTTPException(503,"unavailable")
+            with self.assertRaises(HTTPException) as e:
+                asyncio.run(boundary.enterprise_proxy_start(RID,ARGS,auth))
+            self.assertEqual(e.exception.status_code,503)
+            start.assert_not_called()
+            ready.side_effect=None
+            start.side_effect=boundary.WorkflowAlreadyStartedError(RID,a.WORKFLOW)
+            with self.assertRaises(HTTPException) as e:
+                asyncio.run(boundary.enterprise_proxy_start(RID,ARGS,auth))
+            self.assertEqual(e.exception.status_code,409)
+            start.assert_awaited_once()
+
+    def test_real_transport_exception_status_is_preserved(self):
+        for status in (401,404,409,422,503):
+            with self.subTest(status=status):
+                self.assertEqual(failure_details(LabHTTPResponseError(status),LabHTTPResponseError),
+                                 {"result":"REFUSED_OR_FAILED","error_type":"LabHTTPResponseError","http_status":status})
 
 
 if __name__=="__main__":
