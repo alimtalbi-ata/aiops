@@ -85,6 +85,37 @@ class AdmissionTests(unittest.TestCase):
                 with self.assertRaises(ValueError):j.consume(grant["admission_id"],grant["admission_sha256"],RID)
                 self.assertIsNone(j.read(grant["admission_id"])["consumed_at"])
                 return
+            if mode.startswith("action"):
+                args={**grant,"review_id":record["review_id"],"plan_sha256":digest(prepared)}
+                with self.assertRaises(ValueError):j.execute_fixture_once(args,execution_enabled=lambda:False)
+                self.assertIsNone(j.read(grant["admission_id"])["consumed_at"])
+                if mode=="action_failure":
+                    with patch.object(target,"restore",side_effect=ValueError("uncertain effect")) as effect:
+                        with self.assertRaises(ValueError):j.execute_fixture_once(args,execution_enabled=lambda:True)
+                        effect.assert_called_once()
+                        self.assertIsNotNone(j.read(grant["admission_id"])["consumed_at"])
+                        with self.assertRaises(ValueError):journal().execute_fixture_once(args,execution_enabled=lambda:True)
+                        effect.assert_called_once()
+                    with self.assertRaises(ValueError):j.read_fixture_action(grant["admission_id"])
+                    return
+                with patch.object(target,"restore",wraps=target.restore) as effect:
+                    result=j.execute_fixture_once(args,execution_enabled=lambda:True)
+                    effect.assert_called_once_with(target_id=target.target_id)
+                    self.assertEqual(target.state,"RESTORED")
+                    self.assertEqual(result["status"],"FIXTURE_ACTION_COMPLETED")
+                    self.assertFalse(result["worker_action_verified"])
+                    self.assertFalse(result["learn_eligible"])
+                    self.assertEqual(journal().read_fixture_action(grant["admission_id"]),result)
+                    with self.assertRaises(ValueError):journal().execute_fixture_once(args,execution_enabled=lambda:True)
+                    effect.assert_called_once()
+                if mode=="action_tamper":
+                    import json
+                    with closing(connect()) as db,db:
+                        result["worker_action_verified"]=True
+                        db.execute("UPDATE enterprise_proxy_actions SET payload=?,payload_hash=?",
+                                   (json.dumps(result),digest(result)))
+                    with self.assertRaises(ValueError):journal().read_fixture_action(grant["admission_id"])
+                return
             used=j.consume(grant["admission_id"],grant["admission_sha256"],RID)
             args={**grant,"review_id":record["review_id"],"plan_sha256":used["binding"]["plan_sha256"]}
             validate_enterprise_proxy_consumption(ctx[0]["run"],args,used,prepared)
@@ -106,6 +137,11 @@ class AdmissionTests(unittest.TestCase):
     def test_three_fixed_admissions_once(self):
         for kind in KINDS:
             with self.subTest(kind=kind):self.exercise(kind,"normal")
+    def test_three_local_actions_once(self):
+        for kind in KINDS:
+            with self.subTest(kind=kind):self.exercise(kind,"action")
+    def test_action_failure_terminal(self):self.exercise("NAS_PROTOCOL_UNAVAILABLE","action_failure")
+    def test_action_tamper(self):self.exercise("VCENTER_API_DOWN","action_tamper")
     def test_expired_after_issue(self):self.exercise("NAS_PROTOCOL_UNAVAILABLE","expired")
     def test_disabled_after_issue(self):self.exercise("VCENTER_API_DOWN","disabled")
     def test_dispute_denied(self):self.exercise("NAS_PROTOCOL_UNAVAILABLE","dispute")
