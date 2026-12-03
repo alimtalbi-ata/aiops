@@ -9,6 +9,9 @@ on:
       - '.github/workflows/v3-enterprise-proxy-source-persistence.yml'
 permissions:
   contents: read
+concurrency:
+  group: v3-enterprise-proxy-source-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   persistence:
     runs-on: ubuntu-24.04
@@ -63,6 +66,7 @@ jobs:
           "${compose[@]}" up --build --wait --wait-timeout 300 postgres core twin evidence policy
           "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed.sql
           "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed-expanded.sql
+          "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed-datacenter.sql
           test "$(docker network inspect --format '{{.Internal}}' aiops-v3-poc_backend)" = true
           test -z "$("${compose[@]}" ps -q worker temporal temporal-postgres)"
           for pair in core:810 twin:811 evidence:812 policy:813; do
