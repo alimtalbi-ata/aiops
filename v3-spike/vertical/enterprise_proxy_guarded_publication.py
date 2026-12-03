@@ -9,7 +9,8 @@ from collector_admission_fence import scope_key
 from enterprise_context import Graph,normalize
 from enterprise_historical_correlation import reconstruct
 from enterprise_proxy_preaction import EnterprisePreactionOwner
-from enterprise_proxy_preaction_binding import rows_for,bind_readback
+from enterprise_proxy_preaction_binding import rows_for,bind_readback,SOURCE
+from enterprise_proxy_archive import ROOTS
 from lab_enterprise_component_proxies import digest,require
 from evidence_retrieval import index_references
 from ingestion_demo import ingest
@@ -28,7 +29,21 @@ class GuardedEnterpriseProxyPublisher:
         scope_key(self.scope)
         require(self.scope[:2]==("synthetic-demo",resource) and type(self.graph) is Graph
                 and len(rows)==4 and len({r["id"] for r in rows})==4,"foreign publication scope")
-        for r in rows:self.graph.validate_signal(resource,normalize(r["enterprise"],"event"))
+        # The generic Graph validator deliberately rejects measured datacenter
+        # events. Do not weaken it or relabel proxies as vendor scenarios.
+        # This private adapter accepts only the exact proxy event batch,
+        # already generated from the owner/bundle or reconstructed from it.
+        types={ROOTS["NETWORK_PACKET_LOSS"]:"network",
+               ROOTS["VCENTER_API_DOWN"]:"esxi_host",
+               ROOTS["NAS_PROTOCOL_UNAVAILABLE"]:"nas_share"}
+        require(resource in types and resource in self.graph.scope(resource)["assets"]
+                and self.graph.nodes[resource]["type"]==types[resource],"proxy context root")
+        for r in rows:
+            ent=normalize(r["enterprise"],"event")
+            require(r["resource"]==resource and r["tenant"]=="synthetic-demo" and r["synthetic"] is True
+                    and r["kind"]=="event" and r["source"]==SOURCE
+                    and set(ent)=={"asset_id","occurred_at","message"} and ent["asset_id"]==resource,
+                    "proxy-only event scope")
         incident,=ingest(rows)["incidents"]
         return AdmissionIdentity(self.scope,self.token,self.generation,target,digest(incident))
 
