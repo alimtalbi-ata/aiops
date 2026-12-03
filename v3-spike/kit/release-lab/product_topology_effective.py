@@ -56,8 +56,9 @@ def verify_effective(doc, expected, images, root):
         template = expected['services'][name]
         # Compose may normalize known fields, but must not introduce executable
         # overrides, foreign namespace links, secrets or host resource grants.
-        allowed = set(template)
+        allowed = set(template) | {'command','entrypoint'}
         require_known_keys(service, allowed, 'service '+name)
+        require(service.get('entrypoint') is None, 'effective entrypoint override: '+name)
         for network, options in service['networks'].items():
             require(options is None or options == {}, 'unexpected network attachment: '+name)
         require(service['image'] == images[name]['reference'], 'effective image: '+name)
@@ -66,7 +67,14 @@ def verify_effective(doc, expected, images, root):
         require(not service.get('devices') and not service.get('cap_add') and not service.get('pid') and not service.get('ipc'), 'unexpected host access')
         require(service.get('environment', {}) == {k:str(v) for k,v in template.get('environment', {}).items()}, 'effective environment: '+name)
         require(service.get('command') == template.get('command'), 'effective command: '+name)
-        require(service['healthcheck']['test'] == template['healthcheck']['test'], 'effective healthcheck: '+name)
+        health=service['healthcheck']
+        wanted_health=template['healthcheck']
+        require_known_keys(health, set(wanted_health)|{'disable','start_period','start_interval'}, 'healthcheck '+name)
+        require(all(health.get(k)==v for k,v in wanted_health.items()), 'effective healthcheck: '+name)
+        require(health.get('disable',False) is False, 'disabled healthcheck: '+name)
+        for k in ('start_period','start_interval'):
+            if k not in wanted_health:
+                require(health.get(k) in (None,'0s',0), 'unexpected healthcheck duration: '+name)
         actual_deps = service.get('depends_on', {})
         deps = template.get('depends_on', {})
         require(set(actual_deps) == set(deps) and all(
@@ -81,6 +89,8 @@ def verify_effective(doc, expected, images, root):
         if name == 'gamma':
             require(len(ports) == 1, 'effective GAMMA port count')
             p = ports[0]
+            require_known_keys(p, {'host_ip','published','target','protocol','mode'}, 'GAMMA port')
+            require(p.get('mode','ingress') == 'ingress', 'effective GAMMA port mode')
             require(p.get('host_ip') == '127.0.0.1' and str(p.get('published')) == '18080' and p.get('target') == 18080 and p.get('protocol', 'tcp') == 'tcp', 'effective GAMMA port')
             require(service.get('user') == '1000:1000' and service.get('read_only') is True and service.get('tmpfs') == ['/tmp:mode=1777'], 'effective GAMMA process boundary')
         else:
@@ -88,6 +98,19 @@ def verify_effective(doc, expected, images, root):
         mounts = []
         for v in service.get('volumes', []):
             require(v['type'] in ('bind','volume'), 'unexpected mount type')
+            require_known_keys(v, {'type','source','target','read_only',v['type']}, 'mount '+name)
+            options=v.get(v['type'])
+            if options is None:
+                options={}
+            if v['type']=='bind':
+                require_known_keys(options, {'create_host_path','propagation'}, 'bind '+name)
+                require(options.get('create_host_path',True) is True
+                        and options.get('propagation','rprivate') in ('','rprivate'),
+                        'unexpected bind options: '+name)
+            else:
+                require_known_keys(options, {'nocopy','subpath'}, 'volume mount '+name)
+                require(options.get('nocopy',False) is False and options.get('subpath') in (None,''),
+                        'unexpected volume mount options: '+name)
             mounts.append((v['type'],v['source'],v['target'],v.get('read_only',False)))
         wanted = []
         for v in template.get('volumes', []):
@@ -121,6 +144,10 @@ def run(producer, signed, cold, support, source):
                            ipam={'driver':'default','config':[],'options':{}},driver_opts={},labels={})
         for volume in normalized['volumes'].values():
             volume.update(external=False,driver_opts={},labels={})
+        for name, service in normalized['services'].items():
+            service['entrypoint']=None
+            if 'command' not in expected['services'][name]:
+                service['command']=None
         verify_effective(normalized,expected,images,root)
         mutations=(
             lambda d:d['services']['gamma']['ports'][0].update(host_ip='0.0.0.0'),
@@ -149,6 +176,16 @@ def run(producer, signed, cold, support, source):
             lambda d:d['services']['gamma'].update(userns_mode='host'),
             lambda d:d['services']['core']['networks'].update(backend={'aliases':['policy']}),
             lambda d:d['services']['core']['depends_on']['postgres'].update(required=False),
+            lambda d:d['services']['core'].update(command=[]),
+            lambda d:d['services']['core'].update(entrypoint=[]),
+            lambda d:d['services']['core']['healthcheck'].update(disable=True),
+            lambda d:d['services']['core']['healthcheck'].update(interval='1h'),
+            lambda d:d['services']['worker']['healthcheck'].update(retries=1),
+            lambda d:d['services']['gamma']['ports'][0].update(mode='host'),
+            lambda d:d['services']['gamma']['ports'][0].update(app_protocol='http'),
+            lambda d:d['services']['gamma']['volumes'][0].update(volume={'subpath':'foreign'}),
+            lambda d:d['services']['gamma']['volumes'][0].update(volume={'nocopy':True}),
+            lambda d:next(v for v in d['services']['postgres']['volumes'] if v['type']=='bind').update(bind={'propagation':'rshared'}),
         )
         for mutate in mutations:
             changed=copy.deepcopy(effective)
