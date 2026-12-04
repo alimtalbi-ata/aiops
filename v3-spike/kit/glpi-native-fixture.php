@@ -1,6 +1,6 @@
 <?php
 // CI-only disposable GLPI database fixture. Never run against a deployed instance.
-if (PHP_SAPI !== 'cli' || getenv('AIOPS_GLPI_DISPOSABLE') !== 'v3-glpi-ci'
+if (PHP_SAPI !== 'cli' || !in_array(getenv('AIOPS_GLPI_DISPOSABLE'), ['v3-glpi-ci','v3-glpi-startup-ci'], true)
     || getenv('GLPI_DB_HOST') !== 'db' || getenv('GLPI_DB_NAME') !== 'glpi'
     || getenv('GLPI_DB_USER') !== 'glpi') {
     throw new RuntimeException('Disposable CI database required');
@@ -59,8 +59,31 @@ try {
     }
     $title = $bound === false ? 'AIOPS-V3-CI-TICKET' : '[SYNTHETIC] '.$bound;
     $followup = $bound === false ? 'AIOPS-V3-CI-FOLLOWUP' : '@copilot incident';
-    $stmt = $db->prepare("INSERT INTO glpi_tickets (name,content,entities_id,status,date,date_creation,date_mod) VALUES (?,'Synthetic latency regression',0,1,NOW(),NOW(),NOW())");
-    $stmt->bind_param('s', $title);
+    $content = 'Synthetic latency regression';
+    if (getenv('AIOPS_GLPI_DISPOSABLE') === 'v3-glpi-startup-ci') {
+        $raw = getenv('AIOPS_GLPI_BOUND_EVIDENCE');
+        if (!is_string($bound) || !preg_match('/^RUN-[A-F0-9]{16}$/D', $bound) ||
+            !is_string($incident) || !preg_match('/^INC-CI-INGEST-[a-f0-9]{32}$/D', $incident) ||
+            !is_string($raw) || strlen($raw) > 256) {
+            throw new RuntimeException('Invalid installed incident binding');
+        }
+        $refs = json_decode($raw, true, 3, JSON_THROW_ON_ERROR);
+        if (!is_array($refs) || count($refs) !== 2) {
+            throw new RuntimeException('Two installed evidence references required');
+        }
+        ksort($refs, SORT_STRING);
+        $items = ['LAB SYNTHETIC INCIDENT', $bound, $incident];
+        foreach ($refs as $id => $hash) {
+            if (!is_string($id) || !preg_match('/^EVD-[A-F0-9]{16}$/D', $id) ||
+                !is_string($hash) || !preg_match('/^[a-f0-9]{64}$/D', $hash)) {
+                throw new RuntimeException('Invalid installed evidence reference');
+            }
+            $items[] = $id.'='.$hash;
+        }
+        $content = implode(' | ', $items);
+    }
+    $stmt = $db->prepare("INSERT INTO glpi_tickets (name,content,entities_id,status,date,date_creation,date_mod) VALUES (?,?,0,1,NOW(),NOW(),NOW())");
+    $stmt->bind_param('ss', $title, $content);
     $stmt->execute();
     $tid = $db->insert_id;
     $stmt = $db->prepare("INSERT INTO glpi_itilfollowups (itemtype,items_id,users_id,content,is_private,date,date_creation,date_mod) VALUES ('Ticket',?,?,?,1,NOW(),NOW(),NOW())");
