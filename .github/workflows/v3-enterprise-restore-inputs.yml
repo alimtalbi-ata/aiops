@@ -1,0 +1,58 @@
+name: V3 Enterprise independent restore input verification
+on:
+  push:
+    branches: [v3-spike/po-1035-evidence-retention-20261203]
+    paths:
+      - '.github/workflows/v3-enterprise-restore-inputs.yml'
+      - 'v3-spike/evidence/enterprise-cold-47217456329/restore-inputs/**'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: v3-enterprise-restore-inputs
+  cancel-in-progress: false
+jobs:
+  verify-original-payload:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch exact original artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          dest="$RUNNER_TEMP/enterprise-restore-inputs"
+          install -m 0700 -d "$dest"
+          for id in 15780556061 15781106658 15780199687; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$dest/github-actions-artifact-$id.zip"
+          done
+      - name: Run metadata refusals and verify full OCI bytes
+        run: |
+          set -euo pipefail
+          umask 077
+          dest="$RUNNER_TEMP/enterprise-restore-inputs"
+          src="$GITHUB_WORKSPACE/v3-spike/evidence/enterprise-cold-47217456329/restore-inputs"
+          cp "$src/enterprise_restore_inputs.py" "$src/test_enterprise_restore_inputs.py" "$dest/"
+          cd "$dest"
+          python3 -B test_enterprise_restore_inputs.py
+          python3 -B -O test_enterprise_restore_inputs.py
+          env -u GITHUB_ACTIONS -u RUNNER_ENVIRONMENT python3 -B enterprise_restore_inputs.py github-actions-artifact-15780556061.zip github-actions-artifact-15781106658.zip --payload github-actions-artifact-15780199687.zip > qualification.json
+          python3 -B - <<'PY'
+          import json
+          r=json.load(open('qualification.json'))
+          if not (r['result']=='PASS_FULL_PAYLOAD_INPUTS' and r['payload_verified'] is True and r['content_receipt']['blobs']==92 and r['content_receipt']['images']==13 and r['registry_written'] is False and r['docker_executed'] is False and r['production_authorized'] is False):
+              raise ValueError('full payload verification failed')
+          print(json.dumps(r,sort_keys=True))
+          PY
+      - name: Preserve verification receipt only
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-enterprise-restore-input-verification
+          path: ${{ runner.temp }}/enterprise-restore-inputs/qualification.json
+          retention-days: 30
+          if-no-files-found: warn
