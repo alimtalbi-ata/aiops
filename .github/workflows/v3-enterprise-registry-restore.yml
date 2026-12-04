@@ -96,7 +96,10 @@ jobs:
           chmod 0700 "$root/docker-data"
           dest="$RUNNER_TEMP/enterprise-registry-restore"
           cd "$dest"
-          env -u GITHUB_ACTIONS -u RUNNER_ENVIRONMENT python3 -E -s -B enterprise_registry_restore.py "$root" github-actions-artifact-15780556061.zip github-actions-artifact-15781106658.zip github-actions-artifact-15780199687.zip > qualification.json
+          if ! env -u GITHUB_ACTIONS -u RUNNER_ENVIRONMENT python3 -E -s -B enterprise_registry_restore.py "$root" github-actions-artifact-15780556061.zip github-actions-artifact-15781106658.zip github-actions-artifact-15780199687.zip > qualification.json; then
+            cat qualification.json
+            exit 1
+          fi
           python3 -B - <<'PY'
           import json
           r=json.load(open('qualification.json'))
