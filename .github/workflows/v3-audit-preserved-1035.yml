@@ -1,0 +1,38 @@
+name: V3 audit preserved 1035 original archives
+on:
+  push:
+    branches: ['v3-spike/po-e32-preflight-races-20261204']
+    paths:
+      - '.github/workflows/v3-audit-preserved-1035.yml'
+      - 'v3-spike/qa/audit_preserved_1035.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify preserved bytes without accessing expired originals
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+          umask 077
+          dest="$RUNNER_TEMP/1035-audit"
+          mkdir "$dest"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15753051653/zip" > "$dest/retained.zip"
+          python3 -B v3-spike/qa/audit_preserved_1035.py "$dest/retained.zip" > "$dest/normal.json"
+          python3 -B -O v3-spike/qa/audit_preserved_1035.py "$dest/retained.zip" > "$dest/optimized.json"
+          cmp "$dest/normal.json" "$dest/optimized.json"
+          cat "$dest/normal.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-1035-retained-bytes-audit
+          path: ${{ runner.temp }}/1035-audit/normal.json
+          if-no-files-found: error
+          retention-days: 30
