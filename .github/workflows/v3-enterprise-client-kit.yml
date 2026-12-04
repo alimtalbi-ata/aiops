@@ -1,0 +1,49 @@
+name: V3 Enterprise frozen LAB tools package
+on:
+  push:
+    branches: [v3-spike/po-1035-evidence-retention-20261203]
+    paths:
+      - '.github/workflows/v3-enterprise-client-kit.yml'
+      - 'v3-spike/evidence/enterprise-cold-47217456329/client-kit/**'
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test packaging and build exact pinned support tools twice
+        run: |
+          set -euo pipefail
+          umask 077
+          tools="$GITHUB_WORKSPACE/v3-spike/evidence/enterprise-cold-47217456329/client-kit"
+          cd "$tools"
+          python3 -B test_build_client_kit.py
+          python3 -B -O test_build_client_kit.py
+          dest="$RUNNER_TEMP/enterprise-client-kit"
+          install -m 0700 -d "$dest"
+          python3 -B build_client_kit.py build "$GITHUB_WORKSPACE" "$dest/enterprise-lab-tools-c3392266.zip" > "$dest/build-receipt.json"
+          python3 -B -O build_client_kit.py build "$GITHUB_WORKSPACE" "$dest/second.zip" > "$dest/second.json"
+          cmp "$dest/enterprise-lab-tools-c3392266.zip" "$dest/second.zip"
+          cmp "$dest/build-receipt.json" "$dest/second.json"
+          python3 -B -O build_client_kit.py verify "$dest/enterprise-lab-tools-c3392266.zip" > "$dest/verify-receipt.json"
+          cmp "$dest/build-receipt.json" "$dest/verify-receipt.json"
+          python3 -B - "$dest/verify-receipt.json" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1]))
+          if not (r['result']=='PASS_TOOLS_PACKAGE_ONLY' and r['files']==13 and r['production_authorized'] is False and r['runtime_qualified'] is False):
+              raise ValueError('package receipt mismatch')
+          print(json.dumps(r,sort_keys=True))
+          PY
+      - name: Preserve tools-only ZIP and verification receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-enterprise-lab-tools-c3392266
+          path: |
+            ${{ runner.temp }}/enterprise-client-kit/enterprise-lab-tools-c3392266.zip
+            ${{ runner.temp }}/enterprise-client-kit/verify-receipt.json
+          retention-days: 30
+          if-no-files-found: error
