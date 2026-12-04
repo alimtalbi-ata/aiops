@@ -7,12 +7,43 @@ import re
 import secrets
 import sys
 from urllib.parse import urlsplit
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Error as PlaywrightError, sync_playwright
 
 
 def require(ok,message):
     if not ok:
         raise RuntimeError(message)
+
+
+OWNER_EMAIL = "owner@example.com"
+
+
+def native_auth(request, origin, path, data, stage):
+    # Return only a stage and HTTP status; never surface headers or credentials.
+    try:
+        response = request.post(origin + path, data=data, timeout=30000, max_redirects=0)
+    except PlaywrightError:
+        raise RuntimeError(stage + " transport failure") from None
+    require(response.ok, stage + " HTTP " + str(response.status))
+
+
+def save_private_password(path, password):
+    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    with os.fdopen(fd, "w", encoding="ascii") as f:
+        f.write(password)
+
+
+def fresh_capture_session(request, origin, secret):
+    require(secret.is_file() and not secret.is_symlink()
+            and secret.stat().st_uid == os.getuid()
+            and not secret.stat().st_mode & 0o077, "private owner credential required")
+    try:
+        password = secret.read_text(encoding="ascii")
+        require(re.fullmatch(r"V3Lab![a-f0-9]{48}", password), "invalid private owner credential")
+        native_auth(request, origin, "/rest/login",
+                    {"emailOrLdapLoginId": OWNER_EMAIL, "password": password}, "native owner login")
+    finally:
+        secret.unlink()
 
 
 def main():
@@ -22,30 +53,28 @@ def main():
     private=Path(os.environ["RUNNER_TEMP"])/"n8n-private"
     require(private.is_dir() and not private.is_symlink() and private.stat().st_uid==os.getuid()
             and not private.stat().st_mode & 0o077,"private workspace")
-    state=private/"browser-state.json"
+    secret=private/"capture-owner-secret"
     port=int(os.environ["V3_N8N_UI_PORT"])
     require(1024<=port<=65535 and port not in (7770,7777,7790),"loopback only")
     origin=f"http://127.0.0.1:{port}"
     host=urlsplit(origin).netloc
     if sys.argv[1:]==["setup"]:
-        require(not state.exists(),"fresh private session")
+        require(not secret.exists() and not secret.is_symlink(),"fresh private owner credential")
         with sync_playwright() as pw:
             browser=pw.chromium.launch(headless=True)
             try:
                 ctx=browser.new_context(service_workers="block",accept_downloads=False)
                 settings=ctx.request.get(origin+"/rest/settings",timeout=10000,max_redirects=0)
                 require(settings.ok,"n8n settings HTTP "+str(settings.status))
-                response=ctx.request.post(origin+"/rest/owner/setup",data={
-                    "email":"owner@example.com","firstName":"AIOPS","lastName":"LAB",
-                    "password":"V3Lab!"+secrets.token_hex(24)},timeout=30000,max_redirects=0)
-                require(response.ok,"n8n owner setup HTTP "+str(response.status))
-                ctx.storage_state(path=str(state))
-                state.chmod(0o600)
+                password = "V3Lab!" + secrets.token_hex(24)
+                native_auth(ctx.request, origin, "/rest/owner/setup",
+                            {"email": OWNER_EMAIL, "firstName": "AIOPS", "lastName": "LAB",
+                             "password": password}, "native owner setup")
+                save_private_password(secret, password)
             finally:
                 browser.close()
         return
-    require(not sys.argv[1:] and state.is_file() and not state.is_symlink()
-            and state.stat().st_uid==os.getuid() and not state.stat().st_mode & 0o077,"private session required")
+    require(not sys.argv[1:], "unexpected capture arguments")
     receipt=json.loads((root/"receipt.json").read_text())
     require(receipt["classification"]=="V3_N8N_REAL_SOURCE_LAB_INTAKE_ONLY" and receipt["result"]=="PASS" and
             receipt["source_sha"]==os.environ["GITHUB_SHA"],"intake receipt")
@@ -60,8 +89,12 @@ def main():
     with sync_playwright() as pw:
         browser=pw.chromium.launch(headless=True)
         try:
-            ctx=browser.new_context(storage_state=str(state),viewport={"width":1920,"height":1080},device_scale_factor=1,
+            ctx=browser.new_context(viewport={"width":1920,"height":1080},device_scale_factor=1,
                                     locale="en-US",timezone_id="UTC",service_workers="block",accept_downloads=False)
+            # The UI service was stopped for the CLI imports. Establish a new
+            # authenticated session using the native owner sign-in; do not
+            # assume the setup cookie survived the service lifecycle.
+            fresh_capture_session(ctx.request, origin, secret)
             phase="view"
             def fence(route):
                 nonlocal forwarded
