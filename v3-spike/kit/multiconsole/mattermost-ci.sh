@@ -28,7 +28,8 @@ with socket.socket() as s:
 PY
 )"
 case "$MM_LAB_PORT" in 7770|7777|7790) exit 1 ;; esac
-python3 v3-spike/kit/pocctl.py install
+source v3-spike/kit/multiconsole/shared-base.sh
+v3_install_or_reuse
 project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
 kit=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml)
 for pair in core:810 twin:811 evidence:812 policy:813; do
@@ -44,6 +45,13 @@ mm=(docker compose --project-name v3-mm-ci -f v3-spike/kit/mattermost-native.com
 test -z "$(docker ps -aq --filter label=com.docker.compose.project=v3-mm-ci)"
 relay_pid=""
 cleanup() {
+  local status=$?
+  if [[ "${V3_SHARED_BASE:-0}" == 1 && "$status" == 0 && -n "$relay_pid" ]]; then
+    printf "%s\n" "$relay_pid" > "$V3_SHARED_ROOT/mattermost-relay.pid"
+    printf "%s\n" "$MM_LAB_BINDING_DIR" > "$V3_SHARED_ROOT/mattermost-binding.path"
+    rm -f "$MM_LAB_BROWSER_LOGIN_FILE" "$MM_LAB_PROOF_FILE"
+    return
+  fi
   if [[ -n "$relay_pid" ]]; then kill "$relay_pid" 2>/dev/null || true; wait "$relay_pid" 2>/dev/null || true; fi
   "${mm[@]}" stop callback mattermost db >/dev/null 2>&1 || true
   rm -f "$MM_LAB_BINDING_FILE" "$MM_LAB_BINDING_DIR/expected.json" "$MM_LAB_BINDING_DIR/gamma.sock" "$MM_LAB_PROOF_FILE" "$MM_LAB_BROWSER_LOGIN_FILE"
@@ -81,9 +89,21 @@ snapshot() {
 snapshot > "$RUNNER_TEMP/mm-before.txt"
 MM_LAB_EXECUTE=1 python3 v3-spike/kit/mattermost-native-smoke.py
 capture_status=0
-python3 v3-spike/kit/multiconsole/mattermost-capture.py || capture_status=$?
+if [[ "${V3_SHARED_BASE:-0}" != 1 ]]; then
+  python3 v3-spike/kit/multiconsole/mattermost-capture.py || capture_status=$?
+fi
 snapshot > "$RUNNER_TEMP/mm-after.txt"
 cmp "$RUNNER_TEMP/mm-before.txt" "$RUNNER_TEMP/mm-after.txt"
+if [[ "${V3_SHARED_BASE:-0}" == 1 ]]; then
+  python3 - "$MM_LAB_PROOF_FILE" <<'PY'
+import json,pathlib,sys
+p=pathlib.Path(sys.argv[1]);r=json.loads(p.read_text())
+r.update(canonical_tables_unchanged=6,backend_unavailable_denied=False,browser_qualified=False,enterprise_runtime_qualified=False,shared_runtime=True)
+p.write_text(json.dumps(r,sort_keys=True,indent=2)+"\n")
+PY
+  mv "$MM_LAB_PROOF_FILE" "$root/receipt.json"
+  exit 0
+fi
 kill "$relay_pid"
 wait "$relay_pid" || true
 relay_pid=""

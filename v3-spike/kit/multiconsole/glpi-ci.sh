@@ -11,7 +11,8 @@ test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
 test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 root="$RUNNER_TEMP/glpi-proof"
 install -m 0700 -d "$root"
-python3 v3-spike/kit/pocctl.py install
+source v3-spike/kit/multiconsole/shared-base.sh
+v3_install_or_reuse
 project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
 base=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml)
 port() {
@@ -44,7 +45,7 @@ case "$GLPI_LAB_PORT" in 7770|7777|7790) exit 1 ;; esac
 g=(docker compose --project-name v3-glpi-ci -f v3-spike/kit/glpi-native.compose.yml)
 # Fresh project only. Never attach GLPI to the V3 backend or mount existing GLPI data.
 test -z "$(docker ps -aq --filter label=com.docker.compose.project=v3-glpi-ci)"
-cleanup() { "${g[@]}" stop glpi db >/dev/null 2>&1 || true; }
+cleanup() { local status=$?; if [[ "${V3_SHARED_BASE:-0}" != 1 || "$status" != 0 ]]; then "${g[@]}" stop glpi db >/dev/null 2>&1 || true; fi; }
 trap cleanup EXIT
 "${g[@]}" config --quiet
 "${g[@]}" pull

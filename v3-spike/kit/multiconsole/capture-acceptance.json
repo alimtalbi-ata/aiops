@@ -96,7 +96,7 @@
         "id": "alertmanager",
         "application": "Alertmanager",
         "screen": "active alert, labels, grouping, routing result",
-        "state": "NATIVE_SOURCE_GATE_PENDING"
+        "state": "NATIVE_ALERT_CAPTURE_PASS_DISTINCT_LAB"
       },
       {
         "id": "glpi",
@@ -242,6 +242,15 @@
       "source_sha": "fdc487b284ae27fc5fce3ce4df25eb7a747b3825",
       "result": "PASS",
       "browser_qualified": false
+    },
+    "alertmanager_proof": {
+      "run": 47407830116,
+      "artifact": 15880521388,
+      "source_sha": "e77d5f02e76203b6ec981b2a782faf36760d2323",
+      "capture_sha256": "6d8b9782579c2ddf7a09da3e396dcdcfa6c7ef83562a8f68d8d075569f2c91bd",
+      "result": "PASS",
+      "notification_delivery_qualified": false,
+      "incident_ingestion_qualified": false
     }
   },
   "video_acceptance": {
