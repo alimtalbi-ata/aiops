@@ -23,6 +23,7 @@ on:
       - 'v3-spike/kit/**'
       - 'v3-spike/vertical/**'
       - 'v3-spike/qa/**'
+      - '.github/scripts/test_enterprise_cold_contract.py'
       - '.github/workflows/v3-e17-target-bom-ci.yml'
       - '.github/workflows/v3-e32-product-worker.yml'
   pull_request:

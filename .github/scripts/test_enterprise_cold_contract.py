@@ -17,7 +17,8 @@ class ColdContract(unittest.TestCase):
     def test_embedded_python_syntax(self):
         source=SCRIPT.read_text()
         snippets=re.findall(r"^python3? [^\n]*<<'PY'\n(.*?)^PY$",source,re.M|re.S)
-        self.assertEqual(len(snippets),7)
+        # Seven original blocks plus installed GAMMA readback and database integrity.
+        self.assertEqual(len(snippets),9)
         for snippet in snippets:
             ast.parse(snippet)
 
