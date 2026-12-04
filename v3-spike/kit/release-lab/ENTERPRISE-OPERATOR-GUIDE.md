@@ -169,3 +169,19 @@ Version française V1 : MP4 H.264 1920x1080, 182 secondes, 22 séquences, 18 cap
 | 02:51–03:02 | Verdict et limites |
 
 La version complète suivante nécessite des captures authentiques supplémentaires des consoles et un parcours interactif qualifié ; ne pas inventer d'écrans ni relancer la campagne déjà réussie pour le seul montage. L4 HOLD, production DENY.
+
+## 9. Extension multiconsole : preuves récupérées et capture Temporal ciblée
+
+Lot distinct `39265404f8097224e9c5250c7755408a150c0c63`, [run 47350445525](https://github.com/alimtalbi-ata/aiops/actions/runs/47350445525), quatre jobs PASS. Archive [15850214381](https://github.com/alimtalbi-ata/aiops/actions/runs/47350445525/artifacts/15850214381) téléchargée : SHA256 31811ffb9bd41f6ee6d0ef7a779b3e48fd29136e55ccf556cfb0288c539d4dc8 conforme, CRC OK, 48 membres dont 13 PNG GAMMA/L4. Aucun PNG de la console Temporal elle-même. Reçus temporal-ui.json et temporal-ui-replay.json identiques en octets, SHA256 a3bd91c70fb6882bb693851465d0a53bac4d260cf248f77ca8b15195974e26c0, 17 événements et deux activités terminées, workflow transport COMPLETED / état métier BLOCKED. Image UI identifiée par digest 6cd528352cbb5cc298c8f308010f6e34dcd6fe3512c7ccab1d165133c9fc3de9. Aucune preuve transférée au candidat Enterprise.
+
+Nouvel outil [poc-temporal-ui-capture.py](../poc-temporal-ui-capture.py) : capture Full HD ciblée sur un workflow synthétique de frontière déjà terminé, à partir du reçu de lecture existant, historique vérifié avant et après. Réservé au runner GitHub-hosted nonroot avec URL loopback, contrôle des requêtes GET/HEAD de même origine, aucun nouveau workflow. Réutilise Playwright 1.51.0. Après obtention de temporal-ui-replay.json dans le LAB source existant et disponibilité de Chromium, créer un dossier de sortie vide et invoquer le script avec l'origine locale, le reçu et ce dossier. Conserver le PNG et le reçu uniquement après succès. Aucun déclencheur CI ajouté. Syntaxe Python et refus d'exécution locale contrôlés ; navigateur réel non exécuté dans ce cycle, route et sélecteur à valider au prochain LAB déjà démarré. Ne pas annoncer une capture Temporal avant cette validation.
+
+| Console | Périmètre existant | Écart V3 |
+|---|---|---|
+| Temporal UI | Profil orchestration source, image 2.56.4, actions UI désactivées | Absent du BOM Enterprise 13 images ; capture à obtenir sur profil existant |
+| PostgreSQL | Deux bases du runtime V3 | Pas de console graphique dans le BOM ; privilégier requêtes de lecture et preuve de même Run |
+| Prometheus | config/prometheus/prometheus.yml : cibles aiops2-* | Vérifier /metrics, identités et réseau V3 avant adaptation |
+| Grafana | Provisioning et dashboard ACME existants AIOPS2 | Adapter datasource et métriques V3, sans afficher de valeurs fictives |
+| n8n | integration/n8n/incident-to-run.json et README | Import contrôlé, credentials propres LAB, API canonique seulement, aucun accès direct aux tables métier |
+
+Pas de reprise aveugle du Compose racine AIOPS2 ni d'ajout de services au candidat qualifié. Les captures historiques restent distinctes par SHA, les consoles complémentaires ne sont pas déclarées intégrées. Aucun secret ni PNG brut republié.
