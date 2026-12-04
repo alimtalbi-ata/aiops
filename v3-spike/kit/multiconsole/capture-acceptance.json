@@ -236,5 +236,41 @@
       "fake dashboards"
     ],
     "common_lab_qualified": false
+  },
+  "video_acceptance": {
+    "classification": "FUNCTIONAL_DEMO_VIDEO_REQUIREMENTS",
+    "mandatory": "All useful qualified native consoles and business views must appear in functional video chapters, not merely the guide.",
+    "sequence": [
+      "Detection: Prometheus and qualified monitoring/Alertmanager",
+      "Ingestion: native n8n workflow and actual result",
+      "ITSM: GLPI ticket and context",
+      "Correlation: GAMMA NOC and Digital Twin/CMDB",
+      "Diagnosis: Analyst/Critic, Evidence, RAG and model telemetry",
+      "Decision: Policy/HITL, approvals and denials",
+      "Execution: Temporal history and Worker receipts",
+      "Verification: Grafana/Prometheus before/after, SQL readbacks",
+      "Learning: GAMMA Learn and Copilot; Mattermost if qualified"
+    ],
+    "provenance_required": true,
+    "real_capture_required": true,
+    "common_lab_not_yet_qualified": true,
+    "voice": "French narration preferred using Sillage or Live if available; current version has subtitles only",
+    "current_version": {
+      "version": 3,
+      "duration_s": 246,
+      "sequences": 27,
+      "original_capture_count": 22,
+      "sha256": "2a55a5fa510bbf62ba865a1333fe44610e042f7f2fa470f2c367fee26f284018",
+      "native_captures": [
+        "GAMMA",
+        "Grafana",
+        "Prometheus",
+        "GLPI",
+        "Temporal"
+      ],
+      "n8n": "receipt summary only, native capture pending",
+      "audio": false,
+      "interactive_recording": false
+    }
   }
 }
