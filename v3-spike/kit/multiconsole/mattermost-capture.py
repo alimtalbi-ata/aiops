@@ -34,6 +34,11 @@ def main():
     host=urlsplit(origin).netloc
     calls=0
     denied=0
+    checkpoint={"classification":"V3_NATIVE_MATTERMOST_BROWSER_DIAGNOSTIC",
+                "source_sha":proof["source_sha"],"production_authorized":False,"command_forwarded":0}
+    def save():
+        (root/"browser-diagnostic.json").write_text(json.dumps(checkpoint,sort_keys=True,indent=2)+"\n")
+    save()
     with sync_playwright() as pw:
         browser=pw.chromium.launch(headless=True)
         try:
@@ -41,9 +46,27 @@ def main():
                                     locale="en-US",timezone_id="UTC",service_workers="block",accept_downloads=False)
             response=ctx.request.post(origin+"/api/v4/users/login",data=login,timeout=30000,max_redirects=0)
             del login
+            checkpoint["login_http"]=response.status
+            save()
             require(response.ok,"native login HTTP "+str(response.status))
+            # Verify the actual browser cookie session, not merely the login response.
+            me=ctx.request.get(origin+"/api/v4/users/me",timeout=10000,max_redirects=0)
+            checkpoint["session_http"]=me.status
+            save()
+            require(me.ok,"native cookie session HTTP "+str(me.status))
+            require(me.json()["username"]=="laboperator","unexpected browser identity")
+            team=ctx.request.get(origin+"/api/v4/teams/"+binding["team_id"],timeout=10000,max_redirects=0)
+            channel=ctx.request.get(origin+"/api/v4/channels/"+binding["channel_id"],timeout=10000,max_redirects=0)
+            checkpoint.update(team_http=team.status,channel_http=channel.status)
+            save()
+            require(team.ok and channel.ok,"bound team/channel unavailable")
+            require(team.json()["name"]=="aiops-lab" and channel.json()["name"]=="incident-lab"
+                    and channel.json()["team_id"]==binding["team_id"],"bound channel identity")
+            checkpoint["identity_verified"]=True
+            save()
             # Native login session only. No cookie/token emitted into an artifact.
             phase="view"
+            blocked_local=[]
             def fence(route):
                 nonlocal calls,denied
                 q=route.request
@@ -61,9 +84,15 @@ def main():
                         ok=False
                     if ok:
                         calls+=1
+                        checkpoint["command_forwarded"]=calls
+                        save()
                         route.continue_()
                         return
                 denied+=1
+                if local and len(blocked_local)<40:
+                    # No URLs, query strings, bodies, headers or opaque path segments.
+                    family=u.path.split("/")[:4]
+                    blocked_local.append({"method":q.method,"api_family":family[3] if len(family)>3 and family[1:3]==["api","v4"] and family[3] in ("users","channels","teams","preferences","posts","commands","status","plugins") else "other"})
                 route.abort()
             ctx.route("**/*",fence)
             # Mattermost delivers ephemeral responses over its own websocket.
@@ -76,24 +105,50 @@ def main():
                     ws.close()
             ctx.route_web_socket("**/*",socket_fence)
             page=ctx.new_page()
-            page.goto(origin+"/aiops-lab/channels/incident-lab",wait_until="domcontentloaded")
-            page.wait_for_function("() => document.body.innerText.includes('Incident lab')",timeout=45000)
+            response=page.goto(origin+"/aiops-lab/channels/incident-lab",wait_until="domcontentloaded",timeout=30000)
+            checkpoint["navigation_http"]=response.status if response else None
+            save()
             box=page.locator("#post_textbox")
-            box.wait_for(state="visible",timeout=30000)
+            try:
+                box.wait_for(state="visible",timeout=45000)
+                require(urlsplit(page.url).netloc==host and urlsplit(page.url).path.rstrip("/")==
+                        "/aiops-lab/channels/incident-lab","wrong channel route")
+                # The actual channel identity was checked above; avoid a case-sensitive
+                # text wait on a localized or differently capitalized display name.
+                require(page.get_by_text("Incident lab",exact=True).count()>0 or
+                        "incident lab" in page.locator("body").inner_text().casefold(),"channel not rendered")
+                checkpoint["channel_rendered"]=True
+                channel_png=page.screenshot(animations="disabled")
+                require(channel_png.startswith(b"\x89PNG\r\n\x1a\n"),"channel PNG")
+                partial=root/"channel-checkpoint"
+                partial.mkdir(exist_ok=False)
+                (partial/"mattermost-channel.png").write_bytes(channel_png)
+                (partial/"receipt.json").write_text(json.dumps({
+                    "classification":"V3_NATIVE_MATTERMOST_CHANNEL_ONLY","source_sha":proof["source_sha"],
+                    "result":"PASS","capture_sha256":hashlib.sha256(channel_png).hexdigest(),
+                    "viewport":[1920,1080],"command_result_qualified":False,"production_authorized":False},sort_keys=True)+"\n")
+            finally:
+                checkpoint.update(blocked_http_requests=denied,blocked_local=blocked_local,
+                                  expected_channel_path=urlsplit(page.url).path.rstrip("/")=="/aiops-lab/channels/incident-lab")
+                save()
             phase="execute"
             box.fill("/aiops incident")
             with page.expect_response(lambda r:r.request.method=="POST" and
                  urlsplit(r.url).netloc==host and urlsplit(r.url).path=="/api/v4/commands/execute",timeout=30000) as pending:
                 box.press("Enter")
+            checkpoint["command_http"]=pending.value.status
+            save()
             require(pending.value.ok and calls==1,"native command response")
             phase="view"
             required=[expected["run_id"],expected["incident_id"],"UNKNOWN","DENY"]
-            required.extend(e["evidence_id"] for e in expected["sources"])
+            required.extend(x for e in expected["sources"] for x in (e["evidence_id"],e["payload_hash"]))
             page.wait_for_function("(items) => items.every(x => document.body.innerText.includes(x))",arg=required,timeout=45000)
             require("MOCK BACKEND" not in page.locator("body").inner_text(),"mock response rejected")
             png=page.screenshot(animations="disabled")
             require(png.startswith(b"\x89PNG\r\n\x1a\n"),"PNG")
         finally:
+            checkpoint.update(command_forwarded=calls,blocked_http_requests=denied)
+            save()
             browser.close()
     out=root/"capture"
     out.mkdir(exist_ok=False)
