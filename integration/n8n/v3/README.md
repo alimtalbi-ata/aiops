@@ -1,0 +1,9 @@
+# V3 synthetic n8n intake — candidate only
+
+The legacy AIOPS2 workflow is not suitable for V3. It includes a hard-coded authentication value and requests LIVE execution. Do not import it. Treat the exposed value as compromised if used; rotate/revoke at its issuing system and review historical usage. Removing it from a new branch does not erase Git history. Do not copy it into new configuration.
+
+The new workflow is inactive and manual only, no incoming webhook. Set a fresh n8n Header Auth credential (Authorization: Bearer <dedicated intake token>) in the HTTP node. The Core token is never shared with n8n. The gateway accepts only exact synthetic-demo input and three allowlisted families. It calls canonical Core incident and DEMO Run APIs, reads back the matching Run, never executes or writes the DB directly. It does not claim correlation, AI, remediation or recovery. New run status is CREATED, existing run status may differ. No automatic retry.
+
+Deployment not yet provided: put n8n on its own internal integration network, gateway on that network and the existing synthetic backend; do not attach n8n to the product backend or publish the gateway. Use nonroot, dedicated distinct random credentials, single gateway replica, no host socket. The gateway lock only serializes its own process. Core two-stage intake is not atomic; 503 means UNKNOWN_BLOCKED and requires canonical readback before operator retry. Core idempotency is not independently qualified here. No tenant RBAC or production authority.
+
+Run the included six targeted HTTP tests with python3 -m unittest discover -s integration/n8n/v3 -p 'test_*.py' -v. They use a stub Core, not real services. Import, credential configuration and live synthetic readback must be qualified on a disposable LAB. Do not replay the six Enterprise episodes. No change to existing qualified candidate or CENTRAL.
