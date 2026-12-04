@@ -1,4 +1,4 @@
-name: V3 technical console signed OCI producer
+name: V3 Enterprise console signed OCI producer
 on:
   push:
     branches: ['v3-spike/po-shared-runtime-20261204']
@@ -10,9 +10,10 @@ permissions:
 jobs:
   producer:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 65
     env:
       V3_ROOT: /tmp/aiops-v3-rootless-ci
+      V3_CONSOLE_PROFILE: enterprise
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -28,6 +29,7 @@ jobs:
       - name: Verify reused signature and transport contracts
         run: |
           bash -n v3-spike/kit/release-lab/console-release-ci.sh
+          bash -n v3-spike/kit/release-lab/enterprise-console-appliances.sh
           cd v3-spike/kit/release-lab
           python3 -m unittest -v test_distribution_manifest.DistributionTests test_oci_transport.TransportTests test_oci_envelope.EnvelopeTests test_sbom_contract.SBOMTests test_console_addon.Tests
       - name: Start isolated rootless daemon
@@ -72,7 +74,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: v3-console-release-signed-producer
+          name: v3-enterprise-console-release-signed-producer
           path: |
             /tmp/aiops-v3-rootless-ci/console-release/proof/
             /tmp/aiops-v3-rootless-ci/console-release/bundle/
@@ -82,7 +84,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: v3-console-release-oci-content
+          name: v3-enterprise-console-release-oci-content
           path: /tmp/aiops-v3-rootless-ci/console-release/content.tar
           if-no-files-found: error
           retention-days: 1
