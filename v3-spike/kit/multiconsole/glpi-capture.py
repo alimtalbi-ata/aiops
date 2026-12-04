@@ -3,8 +3,8 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 from urllib.parse import urlsplit
-from playwright.sync_api import sync_playwright
 
 
 def require(ok, message):
@@ -12,22 +12,51 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
-def main():
+def capture_targets(proof, sha, installed):
+    require(proof.get("result")=="PASS" and proof.get("production_authorized") is False,
+            "verified native receipt required")
+    tid=proof.get("ticket_id")
+    require(type(tid) is int and tid>0 and type(proof.get("followup_id")) is int
+            and proof["followup_id"]>0,"synthetic fixture ids")
+    if installed:
+        require(proof.get("classification")=="V3_INSTALLED_GLPI_SYNTHETIC_PROJECTION"
+                and proof.get("receiver_sha")==sha and re.fullmatch(r"[a-f0-9]{40}",sha)
+                and isinstance(proof.get("receiver_daemon"),str)
+                and re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",proof["receiver_daemon"])
+                and proof.get("rest_readback_unchanged") is True
+                and proof.get("execution_submitted") is False and proof.get("copilot_followup_posted") is False,
+                "installed GLPI readback required")
+        rid,iid=proof.get("run_id"),proof.get("incident_id")
+        refs=proof.get("evidence")
+        require(isinstance(rid,str) and re.fullmatch(r"RUN-[A-F0-9]{16}",rid)
+                and isinstance(iid,str) and re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}",iid)
+                and type(refs) is dict and len(refs)==2 and all(
+                    isinstance(k,str) and re.fullmatch(r"EVD-[A-F0-9]{16}",k)
+                    and isinstance(v,str) and re.fullmatch(r"[a-f0-9]{64}",v) for k,v in refs.items()),
+                "exact installed incident and evidence required")
+        return tid,[rid,iid,*(f"{key}={value}" for key,value in sorted(refs.items()))]
+    require(proof.get("classification")=="V3_NATIVE_GLPI_CANONICAL_PREVIEW_ONLY"
+            and proof.get("source_sha")==sha and proof.get("posted") is False
+            and proof.get("run_id")=="RUN-CI-CONTEXT","source GLPI preview required")
+    return tid,["RUN-CI-CONTEXT","@copilot incident"]
+
+
+def capture(proof,port,out,*,installed=False):
     require(os.environ.get("GITHUB_ACTIONS")=="true" and
             os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted" and os.getuid()!=0,
             "disposable nonroot CI required")
-    root=Path(os.environ["RUNNER_TEMP"])/"glpi-proof"
-    proof=json.loads((root/"receipt.json").read_text())
-    require(proof["classification"]=="V3_NATIVE_GLPI_CANONICAL_PREVIEW_ONLY" and proof["result"]=="PASS" and
-            proof["source_sha"]==os.environ["GITHUB_SHA"] and proof["posted"] is False,"native receipt")
-    tid=proof["ticket_id"]
-    require(type(tid) is int and tid>0 and proof["run_id"]=="RUN-CI-CONTEXT","synthetic fixture")
-    port=int(os.environ["GLPI_LAB_PORT"])
+    if installed:
+        require(os.environ.get("GITHUB_REF_NAME")=="v3-spike/po-business-oci-stage-20261204"
+                and out==Path("/tmp/aiops-v3-rootless-ci/receiver-captures/glpi"),
+                "installed GLPI capture must stay in the disposable receiver")
+    sha=os.environ["GITHUB_SHA"]
+    tid,markers=capture_targets(proof,sha,installed)
     require(1024<=port<=65535 and port not in (7770,7777,7790),"loopback port")
     origin=f"http://127.0.0.1:{port}"
     host=urlsplit(origin).netloc
     denied=[]
     phase="login"
+    from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
         browser=pw.chromium.launch(headless=True)
         try:
@@ -55,21 +84,40 @@ def main():
             phase="read"
             response=page.goto(origin+f"/front/ticket.form.php?id={tid}",wait_until="domcontentloaded")
             require(response is not None and response.ok and urlsplit(page.url).netloc==host,"ticket navigation")
-            page.wait_for_function("() => document.body.innerText.includes('RUN-CI-CONTEXT')",timeout=30000)
-            page.wait_for_function("() => document.body.innerText.includes('@copilot incident')",timeout=30000)
+            page.wait_for_function("""(markers) => {
+                const visibleValues = Array.from(document.querySelectorAll("textarea"))
+                  .filter(e => e.getClientRects().length && getComputedStyle(e).visibility === "visible")
+                  .map(e => e.value).join("\\n");
+                const text = document.body.innerText + "\\n" + visibleValues;
+                return markers.every(marker => text.includes(marker));
+            }""",arg=markers,timeout=30000)
+            require(page.locator('input[type="password"]:visible').count()==0,"login not dismissed")
             require(not any(x["local"] and x["method"] not in ("GET","HEAD") for x in denied),
                     "local write attempted")
             png=page.screenshot(animations="disabled")
             require(png.startswith(b"\x89PNG\r\n\x1a\n"),"invalid PNG")
         finally:
             browser.close()
-    out=root/"capture"
-    out.mkdir(exist_ok=False)
+    out.mkdir(parents=installed,exist_ok=False)
     (out/"glpi-ticket.png").write_bytes(png)
-    (out/"receipt.json").write_text(json.dumps({"classification":"V3_NATIVE_GLPI_TICKET_CAPTURE",
-       "result":"PASS","source_sha":proof["source_sha"],"run_id":proof["run_id"],"ticket_id":tid,
-       "followup_id":proof["followup_id"],"viewport":[1920,1080],"capture_sha256":hashlib.sha256(png).hexdigest(),
-       "blocked_requests":len(denied),"business_writes_forwarded":0,"production_authorized":False},sort_keys=True)+"\n")
+    receipt={"classification":"V3_NATIVE_GLPI_TICKET_CAPTURE",
+        "result":"PASS","source_sha":sha,"run_id":proof["run_id"],"ticket_id":tid,
+        "followup_id":proof["followup_id"],"viewport":[1920,1080],"capture_sha256":hashlib.sha256(png).hexdigest(),
+        "blocked_requests":len(denied),"business_writes_forwarded":0,"production_authorized":False}
+    if installed:
+        receipt.update(classification="V3_INSTALLED_GLPI_TICKET_CAPTURE",
+                       receiver_daemon=proof["receiver_daemon"],incident_id=proof["incident_id"],
+                       evidence=proof["evidence"])
+    (out/"receipt.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
+
+
+def main():
+    require(os.environ.get("GITHUB_ACTIONS")=="true" and
+            os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted" and os.getuid()!=0,
+            "disposable nonroot CI required")
+    root=Path(os.environ["RUNNER_TEMP"])/"glpi-proof"
+    proof=json.loads((root/"receipt.json").read_text())
+    capture(proof,int(os.environ["GLPI_LAB_PORT"]),root/"capture")
 
 
 if __name__=="__main__":
