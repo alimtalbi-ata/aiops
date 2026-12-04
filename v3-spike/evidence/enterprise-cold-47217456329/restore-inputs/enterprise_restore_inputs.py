@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Verify exact Enterprise restore inputs before any Docker or registry mutation."""
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -61,7 +62,8 @@ def extract(path, destination, expected, limit, exact=None):
                     out.write(chunk)
     require(sha(path) == expected, 'ZIP changed during extraction')
 
-def verify(support_zip, proof_zip, payload_zip=None):
+@contextmanager
+def verified_inputs(support_zip, proof_zip, payload_zip=None):
     # All temporary files are private; no code from archives executes before the bootstrap hash check.
     with tempfile.TemporaryDirectory(prefix='enterprise-restore-') as tmp:
         root = Path(tmp)
@@ -100,7 +102,14 @@ def verify(support_zip, proof_zip, payload_zip=None):
                 require(receipt['result']=='PASS' and receipt['source_sha']==SOURCE and receipt['production_authorized'] is False,'payload verification scope')
             blobs=content
         require(call('runtime_payload.py','verify',support,pref('support_manifest'),SOURCE)==sup,'support changed')
-        return {'classification':'ENTERPRISE_RESTORE_INPUT_VERIFICATION_ONLY','source_sha':SOURCE,'result':'PASS_FULL_PAYLOAD_INPUTS' if blobs else 'PASS_METADATA_ONLY', 'images':len(ROLES),'support_files':sup['files'],'spdx_package_entries':sum(x['packages'] for x in sbom['images'].values()),'payload_verified':blobs is not None,'content_receipt':blobs,'registry_written':False,'docker_executed':False,'installation_performed':False,'runtime_qualified':False,'production_authorized':False,'l4_ready':False,'signature_scope':'EPHEMERAL_LAB','vulnerability_scan':'NOT_RUN'}
+        report = {'classification':'ENTERPRISE_RESTORE_INPUT_VERIFICATION_ONLY','source_sha':SOURCE,'result':'PASS_FULL_PAYLOAD_INPUTS' if blobs else 'PASS_METADATA_ONLY', 'images':len(ROLES),'support_files':sup['files'],'spdx_package_entries':sum(x['packages'] for x in sbom['images'].values()),'payload_verified':blobs is not None,'content_receipt':blobs,'registry_written':False,'docker_executed':False,'installation_performed':False,'runtime_qualified':False,'production_authorized':False,'l4_ready':False,'signature_scope':'EPHEMERAL_LAB','vulnerability_scan':'NOT_RUN'}
+
+        yield root, report
+        require(call('runtime_payload.py','verify',support,pref('support_manifest'),SOURCE)==sup,'support changed after use')
+
+def verify(support_zip, proof_zip, payload_zip=None):
+    with verified_inputs(support_zip, proof_zip, payload_zip) as (_, report):
+        return report
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)

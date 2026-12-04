@@ -1,0 +1,114 @@
+name: V3 Enterprise guarded registry restoration
+on:
+  push:
+    branches: [v3-spike/po-1035-evidence-retention-20261203]
+    paths:
+      - '.github/workflows/v3-enterprise-registry-restore.yml'
+      - 'v3-spike/evidence/enterprise-cold-47217456329/restore-inputs/**'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: v3-enterprise-registry-restore
+  cancel-in-progress: false
+jobs:
+  registry-restore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch exact original artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          dest="$RUNNER_TEMP/enterprise-registry-restore"
+          install -m 0700 -d "$dest"
+          for id in 15780556061 15781106658 15780199687; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$dest/github-actions-artifact-$id.zip"
+          done
+      - name: Run exact local contracts
+        run: |
+          set -euo pipefail
+          dest="$RUNNER_TEMP/enterprise-registry-restore"
+          src="$GITHUB_WORKSPACE/v3-spike/evidence/enterprise-cold-47217456329"
+          cp "$src/restore-inputs/"*.py "$dest/"
+          for script in enterprise_host_preflight enterprise_install_lease enterprise_daemon_guard; do
+            cp "$src/host-preflight/$script.py" "$dest/"
+          done
+          cd "$dest"
+          python3 -B test_enterprise_restore_inputs.py
+          python3 -B -O test_enterprise_restore_inputs.py
+          python3 -B test_enterprise_registry_restore.py
+          python3 -B -O test_enterprise_registry_restore.py
+      - name: Provision rootless tooling on disposable runner
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          if command -v dockerd-rootless.sh >/dev/null && command -v newuidmap >/dev/null; then
+            exit 0
+          fi
+          apt_sources=/etc/apt/v3-host-preflight-sources
+          apt_conf=/etc/apt/apt.conf.d/99v3-host-preflight-sources
+          test ! -e "$apt_sources"
+          test ! -e "$apt_conf"
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo install -m 0755 -d "$apt_sources" /etc/apt/keyrings
+          sudo install -m 0644 /etc/apt/sources.list.d/ubuntu.sources "$apt_sources/ubuntu.sources"
+          sudo curl -fsSL --connect-timeout 15 --max-time 60 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee "$apt_sources/docker.list"
+          printf 'Dir::Etc::sourcelist "/dev/null";\nDir::Etc::sourceparts "%s";\nAPT::Get::List-Cleanup "false";\n' "$apt_sources" | sudo tee "$apt_conf"
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 install -y uidmap dbus-user-session docker-ce-rootless-extras
+      - name: Restore exact verified OCI data on guarded disposable daemon
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          root=/tmp/aiops-v3-enterprise-lab
+          test ! -e "$root"
+          install -m 0700 -d "$root" "$root/docker-data" "$root/docker-client" "$root/xdg"
+          export XDG_RUNTIME_DIR="$root/xdg"
+          unset DOCKER_HOST DOCKER_CONTEXT DOCKER_CONFIG DOCKER_TLS_VERIFY DOCKER_CERT_PATH
+          dockerd-rootless.sh --host "unix://$root/docker.sock" --data-root "$root/docker-data" --exec-root "$root/exec" --pidfile "$root/dockerd.pid" > "$root/daemon.log" 2>&1 &
+          daemon_pid=$!
+          trap 'kill "$daemon_pid" 2>/dev/null || true; wait "$daemon_pid" 2>/dev/null || true' EXIT
+          cli=(docker --config "$root/docker-client" --host "unix://$root/docker.sock")
+          for i in $(seq 1 60); do
+            if test -S "$root/docker.sock" && "${cli[@]}" info >/dev/null 2>&1; then break; fi
+            kill -0 "$daemon_pid"
+            sleep 2
+          done
+          test -S "$root/docker.sock"
+          "${cli[@]}" info >/dev/null
+          test "$(stat -c %u "$root/docker.sock")" = "$(id -u)"
+          test "$(stat -c %u "$root/docker-data")" = "$(id -u)"
+          chmod 0600 "$root/docker.sock"
+          chmod 0700 "$root/docker-data"
+          dest="$RUNNER_TEMP/enterprise-registry-restore"
+          cd "$dest"
+          env -u GITHUB_ACTIONS -u RUNNER_ENVIRONMENT python3 -E -s -B enterprise_registry_restore.py "$root" github-actions-artifact-15780556061.zip github-actions-artifact-15781106658.zip github-actions-artifact-15780199687.zip > qualification.json
+          python3 -B - <<'PY'
+          import json
+          r=json.load(open('qualification.json'))
+          if not (r['result']=='PASS_REGISTRY_RESTORE' and r['blobs']==92 and len(r['manifests'])==13 and r['owned_registry_removed'] is True and r['product_images_pulled']==r['product_containers_started']==0 and r['production_authorized'] is False):
+              raise ValueError('guarded registry restore failed')
+          print(json.dumps(r,sort_keys=True))
+          PY
+      - name: Preserve registry restoration receipt only
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-enterprise-guarded-registry-restore
+          path: ${{ runner.temp }}/enterprise-registry-restore/qualification.json
+          retention-days: 30
+          if-no-files-found: warn

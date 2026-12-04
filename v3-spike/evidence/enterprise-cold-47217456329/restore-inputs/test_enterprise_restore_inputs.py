@@ -18,6 +18,18 @@ class RestoreInputTests(unittest.TestCase):
         self.assertEqual((report['images'],report['support_files'],report['spdx_package_entries']),(13,42,2490))
         self.assertFalse(report['payload_verified'])
         self.assertFalse(report['registry_written'])
+    def test_verified_input_lifetime(self):
+        with gate.verified_inputs(SUPPORT,PROOF) as (root,report):
+            self.assertTrue(root.is_dir())
+            self.assertTrue((root/'proof/image-bom.json').is_file())
+            self.assertEqual(report['result'],'PASS_METADATA_ONLY')
+        self.assertFalse(root.exists())
+    def test_changed_support_during_use(self):
+        with self.assertRaises(subprocess.CalledProcessError):
+            with gate.verified_inputs(SUPPORT,PROOF) as (root,report):
+                path=root/'support/v3-spike/kit/release-lab/oci_import.py'
+                path.write_bytes(path.read_bytes()+b' ')
+        self.assertFalse(root.exists())
     def test_wrong_support(self):
         with self.assertRaisesRegex(ValueError,'ZIP trust digest mismatch'): gate.verify(PROOF,PROOF)
     def test_wrong_proof(self):
