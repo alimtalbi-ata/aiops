@@ -114,6 +114,12 @@ Dans V7, ce plan est isolé en fin de montage et porte la mention « LAB distinc
 
 La [recette 47447572668](https://github.com/alimtalbi-ata/aiops/actions/runs/47447572668), SHA `4419e895f03dd4d7bc2deb76303395645fdb01a4`, confirme la connexion native, l’ouverture du canal Incident lab et son champ de saisie. [Capture 1920 × 1080 et diagnostic](https://github.com/alimtalbi-ata/aiops/actions/runs/47447572668/artifacts/15900312267), SHA-256 du PNG `00251cd5ad66c3d5cb1db8a1da4d0954426389459ed1d77c6ed494208f3a5c79`. Aucune commande navigateur n’a été transmise sur ce plan. Le [reçu API distinct](https://github.com/alimtalbi-ata/aiops/actions/runs/47447572668/artifacts/15900851554) atteste une réponse éphémère, mais pas son affichage dans le canal. Ne pas monter ce canal vide comme une preuve de réponse ChatOps.
 
+### Réponse Mattermost native : capture qualifiée
+
+La [recette 47448150435](https://github.com/alimtalbi-ata/aiops/actions/runs/47448150435) sur `7682452939718866d43526314e27da71d3a85a6f` a soumis une seule commande navigateur dans le LAB source. [Capture 1920 × 1080](https://github.com/alimtalbi-ata/aiops/actions/runs/47448150435/artifacts/15900397664) : réponse éphémère visible pour l’opérateur, `RUN-CI-CONTEXT`, `INC-CI-CONTEXT`, deux preuves, cause `UNKNOWN` et décision `DENY`. SHA-256 du PNG : `01317bb5511f6135a9e341ea29bea02841a84a6c7857b8bd9cdc588faa1acf31`.
+
+Le [reçu API du même candidat](https://github.com/alimtalbi-ata/aiops/actions/runs/47448150435/artifacts/15900712202) et le reçu du PNG ont été comparés hors ligne. Cette capture est distincte du ticket GLPI du LAB installé. Elle démontre une consultation ChatOps, pas une remédiation. Dans V8, le carton démarre à 5:55, et la réponse native apparaît à 6:01.
+
 ## 3. Prochaine recette minimale : un incrément, un verdict
 
 - **Temporal est qualifié en relecture.** Ne rejouer ni ce contrôle ni le démarrage de référence à 19 conteneurs pour illustrer le chapitre. Pour une capture du même Run, vérifier visuellement Run, incident, deux paires ID/empreinte, décision Policy et absence de soumission d’action.
