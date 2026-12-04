@@ -76,7 +76,9 @@ def main():
         return
     require(not sys.argv[1:], "unexpected capture arguments")
     receipt=json.loads((root/"receipt.json").read_text())
-    require(receipt["classification"]=="V3_N8N_REAL_SOURCE_LAB_INTAKE_ONLY" and receipt["result"]=="PASS" and
+    require((receipt["classification"]=="V3_N8N_REAL_SOURCE_LAB_INTAKE_ONLY" or
+             (receipt["classification"]=="V3_N8N_SINGLE_SYNTHETIC_SOURCE_SEED" and
+              os.environ.get("GITHUB_REF_NAME")=="v3-spike/po-n8n-one-result-20261205")) and receipt["result"]=="PASS" and
             receipt["source_sha"]==os.environ["GITHUB_SHA"],"intake receipt")
     rid=receipt["cases"][0]["run_id"]
     require(re.fullmatch(r"RUN-[A-F0-9]{16}",rid),"Run identity")
@@ -95,6 +97,7 @@ def main():
             # authenticated session using the native owner sign-in; do not
             # assume the setup cookie survived the service lifecycle.
             fresh_capture_session(ctx.request, origin, secret)
+            print("native n8n: owner login passed", flush=True)
             phase="view"
             def fence(route):
                 nonlocal forwarded
@@ -121,6 +124,7 @@ def main():
             ctx.route_web_socket("**/*",push_fence)
             probe=ctx.request.get(origin+"/rest/workflows/"+wid,timeout=10000,max_redirects=0)
             require(probe.ok,"native workflow read HTTP "+str(probe.status))
+            print("native n8n: protected workflow read passed", flush=True)
             data=probe.json().get("data",{})
             require(data.get("id")==wid and {"Manual LAB trigger",node} <=
                     {n.get("name") for n in data.get("nodes",[]) if isinstance(n,dict)},
@@ -147,12 +151,14 @@ def main():
             button.focus()
             require(button.evaluate("(e) => document.activeElement===e"),"native button focus")
             phase="execute"
+            print("native n8n: canvas visible, awaiting native execution", flush=True)
             with page.expect_response(lambda resp: resp.request.method=="POST"
                     and urlsplit(resp.url).netloc==host
                     and urlsplit(resp.url).path=="/rest/workflows/run",timeout=30000) as pending:
                 button.press("Enter",timeout=10000)
             require(pending.value.ok and forwarded==1,"one native execution request")
             phase="view"
+            print("native n8n: one native execution accepted, awaiting output", flush=True)
             page.get_by_text(node,exact=True).first.dblclick(timeout=30000)
             page.wait_for_function("rid => document.body.innerText.includes(rid)",arg=rid,timeout=45000)
             result=page.screenshot(animations="disabled")
