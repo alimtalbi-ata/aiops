@@ -1,0 +1,2767 @@
+{
+  "classification": "STATIC_GIT_TREE_CONVERGENCE_ONLY",
+  "refs": {
+    "central": "ef8dc21b052416f2e1fdc9e5dba449b464505fe4",
+    "head1035": "4a2386612e308a734980e552fe27de1b11e00afd",
+    "merge1035": "bd9c4bd59e762a65184ebc07844cdc13efe40d1f",
+    "head1037": "5c8541497de3da5adf5c34b598050d1195954957",
+    "enterprise": "c1e4a4f4b371fcdf7b9ce409b401d99fc668e09d",
+    "guide": "b86132b90641318a1da131fbb876b82e692f398d"
+  },
+  "comparison": "Full non-tree entries; blob identity and mode; no semantic equivalence or merge certification",
+  "tree_entries": {
+    "central": 807,
+    "head1035": 823,
+    "merge1035": 823,
+    "head1037": 824,
+    "enterprise": 882,
+    "guide": 884
+  },
+  "counts_vs_merge1035": {
+    "CI": {
+      "ADD": 13,
+      "MODIFY": 10,
+      "DELETE": 0
+    },
+    "App": {
+      "ADD": 2,
+      "MODIFY": 3,
+      "DELETE": 0
+    },
+    "Kit": {
+      "ADD": 5,
+      "MODIFY": 17,
+      "DELETE": 0
+    },
+    "QA": {
+      "ADD": 26,
+      "MODIFY": 3,
+      "DELETE": 0
+    },
+    "Vertical": {
+      "ADD": 13,
+      "MODIFY": 13,
+      "DELETE": 0
+    }
+  },
+  "rows": [
+    {
+      "path": ".github/scripts/test_enterprise_cold_contract.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "e58f9fe3eb111d1153c48663ed4b62bd46f8bb43",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": ".github/workflows/v3-a-gamma-oci-browser.yml",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "30fb7a33c9d78721d29c5232e90b8387ee907c68",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "30fb7a33c9d78721d29c5232e90b8387ee907c68",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "30fb7a33c9d78721d29c5232e90b8387ee907c68",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "30fb7a33c9d78721d29c5232e90b8387ee907c68",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "26f653610b1d495338214fb53d11ce47828cf024",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": ".github/workflows/v3-e17-target-bom-ci.yml",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "4aef8ddf8ae05751c594b06846b8778507cf1161",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "d9648d26ab20cbb4d208b4718d73324c6340d3b6",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "d9648d26ab20cbb4d208b4718d73324c6340d3b6",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "d9648d26ab20cbb4d208b4718d73324c6340d3b6",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "ce52e0fd59118ef67d51d346e19865c0b8dc8f0c",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": ".github/workflows/v3-e32-local-verify-monotonic.yml",
+      "versus_merge1035": "ADD",
+      "route1037": "1037_DIFF_REVIEW",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": {
+        "sha": "da41d4bdc7cfa46ee1ef33dd95eccf1dd0d1ed7a",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "953a4cb3c8c47d32fb38656e5e2134e65265d745",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": ".github/workflows/v3-e32-oci-support-static.yml",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": {
+        "sha": "2c330561878b7eb940225a0747923c7ddd03f38d",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "2c330561878b7eb940225a0747923c7ddd03f38d",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "2c330561878b7eb940225a0747923c7ddd03f38d",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "55cc752f4c497fc2dc7424d437e85c23eb792780",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": ".github/workflows/v3-e32-product-worker.yml",
+      "versus_merge1035": "MODIFY",
+      "route1037": "1037_DIFF_REVIEW",
+      "central": null,
+      "head1035": {
+        "sha": "5326086829101c5bfc10fbed1e0a86df852c6d20",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "5326086829101c5bfc10fbed1e0a86df852c6d20",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "5a36f6eaa080dc0b5b6c41faaef4d35efb76b143",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "15f457e029741321de884ef7b46d4d7ec3a75660",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": ".github/workflows/v3-e32-temporal-registration.yml",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": {
+        "sha": "c9a6780fbabd38979dfa954889878374a1882f56",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "c9a6780fbabd38979dfa954889878374a1882f56",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "c9a6780fbabd38979dfa954889878374a1882f56",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "c0dfd0a31c1737b415edbf1741cb99526b2a153c",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": ".github/workflows/v3-e32-verify-service.yml",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": {
+        "sha": "2a05d24b9ec4a5eea86f627802ba721b52d6cf9b",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "2a05d24b9ec4a5eea86f627802ba721b52d6cf9b",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "2a05d24b9ec4a5eea86f627802ba721b52d6cf9b",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "986b9f28695cd061f3b431784e6ffc1df2659f0d",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": ".github/workflows/v3-enterprise-measured-proxies.yml",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "65608de73b6f7c72c37c00b9c816eab1d5efb4be",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": ".github/workflows/v3-enterprise-proxy-ai-ledger.yml",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "8250e2a63ce26828af8fce87c5271bef5ded80d2",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": ".github/workflows/v3-enterprise-proxy-appliance.yml",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "6e786c106bdb776d258fe832d6461a035b891e88",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": ".github/workflows/v3-enterprise-proxy-fresh-ai.yml",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "21910c8942e686e2380faf5ed81d0ff2cadfc47e",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": ".github/workflows/v3-enterprise-proxy-fresh-product.yml",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "ea0430fde4a6def4dc0c39f4507ceb1a0c6ef4ab",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": ".github/workflows/v3-enterprise-proxy-gamma-browser.yml",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "b7084fe1aecf07647cebe2ad015abd6aeb305677",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": ".github/workflows/v3-enterprise-proxy-ledger-runtime.yml",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "3b084ef33175e0a7c4791495ba4f868b5edb5004",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": ".github/workflows/v3-enterprise-proxy-product-worker.yml",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "c32d894544c43053bfac5aa629f9021c0b664dee",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": ".github/workflows/v3-enterprise-proxy-source-persistence.yml",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "8cb4c8fe6867d05cefc2ce5a7cd19e32b6f2a96e",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": ".github/workflows/v3-enterprise-proxy-worker-profile.yml",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "a1219058dbe142aeaa3b6cbbff7e89494fc18bf2",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": ".github/workflows/v3-gamma-http.yml",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "81b79841f627018642d8a2ca316d4d684d58e21e",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "5c1d1443ea5926a2d0fc1d5066e6c1c8c38afaf9",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "5c1d1443ea5926a2d0fc1d5066e6c1c8c38afaf9",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "5c1d1443ea5926a2d0fc1d5066e6c1c8c38afaf9",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "1ad2364ea18ab2a868160a3939be0409c9220b95",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": ".github/workflows/v3-http-vertical.yml",
+      "versus_merge1035": "SAME",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "622321e7367ba4e1ba3b0a956d3d6c9d0929a34f",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "2c42ea59088585d19052f19a4b00b17cc4c5f928",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "2c42ea59088585d19052f19a4b00b17cc4c5f928",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "2c42ea59088585d19052f19a4b00b17cc4c5f928",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "2c42ea59088585d19052f19a4b00b17cc4c5f928",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": ".github/workflows/v3-multidomain-adapter-revalidation.yml",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "87d9424cfcb0ef4fc01fbbd5c642be1039f672bc",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": ".github/workflows/v3-oci-envelope-contract.yml",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "d0cec7d994cdc8beb287cfa287f4959c53ab9bd0",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "d0cec7d994cdc8beb287cfa287f4959c53ab9bd0",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "d0cec7d994cdc8beb287cfa287f4959c53ab9bd0",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "d0cec7d994cdc8beb287cfa287f4959c53ab9bd0",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "47161a9d300231f6330330b241585bdec201551c",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": ".github/workflows/v3-poc-lab-kit-install.yml",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "69fe8b205c9830f36f658841a23f8a08aff1d61e",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "69fe8b205c9830f36f658841a23f8a08aff1d61e",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "69fe8b205c9830f36f658841a23f8a08aff1d61e",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "69fe8b205c9830f36f658841a23f8a08aff1d61e",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "49183bf183c4fa9aa6cfc074bedde651603943d9",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": ".github/workflows/v3-poc-source-kit.yml",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "7dad195960744277a3ea60750ab9ca52a400c646",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "7dad195960744277a3ea60750ab9ca52a400c646",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "7dad195960744277a3ea60750ab9ca52a400c646",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "7dad195960744277a3ea60750ab9ca52a400c646",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "c8246869fdabef363b9b8f90746eb2fefe7df40e",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": ".github/workflows/v3-spike-qualification.yml",
+      "versus_merge1035": "SAME",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "893db2d5dfd53b5a730bf72f6dc074083cad6679",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "ad66afe7a21ad18da1d65994604a22410187d6e2",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "ad66afe7a21ad18da1d65994604a22410187d6e2",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "ad66afe7a21ad18da1d65994604a22410187d6e2",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "ad66afe7a21ad18da1d65994604a22410187d6e2",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "app/core/main.py",
+      "versus_merge1035": "SAME",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "8b5cc2c6d4c2986dec05350fb5a8ef363eae0bc5",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "559c092b7a0d0bf832f67bdcd9bc5afd220172d9",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "559c092b7a0d0bf832f67bdcd9bc5afd220172d9",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "559c092b7a0d0bf832f67bdcd9bc5afd220172d9",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "559c092b7a0d0bf832f67bdcd9bc5afd220172d9",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "app/policy/lab_admission_journal.py",
+      "versus_merge1035": "SAME",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "3d042a101890de9c26520d49c8f2783bef406b83",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "9f736a36adf3afd9a08b476abc3ed36646780f16",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "9f736a36adf3afd9a08b476abc3ed36646780f16",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "9f736a36adf3afd9a08b476abc3ed36646780f16",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "9f736a36adf3afd9a08b476abc3ed36646780f16",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "app/worker/v3_autonomous_contract.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "1dc86c101327772ae24f7a332a3287e6d34aef56",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "1112cd329ff86b983449fcf2046a2a28ac789488",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "1112cd329ff86b983449fcf2046a2a28ac789488",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "1112cd329ff86b983449fcf2046a2a28ac789488",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "c09a13b7941c2a3a03b7e317b7cbe62ba350e88d",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "app/worker/v3_boundary.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "f0c4f1a31a3a5ddf6e8f5fb13d94ca0cac8a861a",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "fc296e971daf287e0f20dcd643505e426ac65556",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "fc296e971daf287e0f20dcd643505e426ac65556",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "fc296e971daf287e0f20dcd643505e426ac65556",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "183c78f56b23770168437d4b43ca1e7d4650e474",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "app/worker/v3_boundary_workflow.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "06c197600e702113f8554e03733f7a565cb2b3c9",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "35b12291571bf217ff0ad50629f2e39a5fb1e9bc",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "35b12291571bf217ff0ad50629f2e39a5fb1e9bc",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "35b12291571bf217ff0ad50629f2e39a5fb1e9bc",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "cca57e9ecee66bc6c99a17ef698c29f1ba537081",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "app/worker/v3_dependency_activity.py",
+      "versus_merge1035": "SAME",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": {
+        "sha": "55071fa4a743ec88acd13e447469a110ef224cc1",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "55071fa4a743ec88acd13e447469a110ef224cc1",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "55071fa4a743ec88acd13e447469a110ef224cc1",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "55071fa4a743ec88acd13e447469a110ef224cc1",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "app/worker/v3_dependency_transport.py",
+      "versus_merge1035": "SAME",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": {
+        "sha": "640a811019c3d8127a0bd6f7b88fef8a8de9cf06",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "640a811019c3d8127a0bd6f7b88fef8a8de9cf06",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "640a811019c3d8127a0bd6f7b88fef8a8de9cf06",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "640a811019c3d8127a0bd6f7b88fef8a8de9cf06",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "app/worker/v3_enterprise_proxy_activity.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "ddea7968216559ece0c8373f8df8c8a71d1a2b64",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "app/worker/v3_enterprise_proxy_transport.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "a48df6db4d39e700333184cce2f69976dd06b21a",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/kit/Dockerfile.enterprise-proxy-browser",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "760a159084dbf8ea111c85e0179d7d26aa927153",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/kit/capacity_client_demo.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "3ad909973fe380bc37034a923e11f06f4fb08f15",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "3ad909973fe380bc37034a923e11f06f4fb08f15",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "3ad909973fe380bc37034a923e11f06f4fb08f15",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "3ad909973fe380bc37034a923e11f06f4fb08f15",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "1ad8ee60b866c610a2dd382f284f7173cb604e6e",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/kit/compose.dependency-lab.yml",
+      "versus_merge1035": "SAME",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": {
+        "sha": "e2101c5294c7772b598f822e399e14c1e4ee8eb2",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "e2101c5294c7772b598f822e399e14c1e4ee8eb2",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "e2101c5294c7772b598f822e399e14c1e4ee8eb2",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "e2101c5294c7772b598f822e399e14c1e4ee8eb2",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/kit/compose.enterprise-proxy-lab.yml",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "1e4b466c258300edd012751185c0d64a13ac44e1",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/kit/compose.gamma-ci.yml",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "6e6004d2de16e796de68945ddf1aebda2c616333",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "6e6004d2de16e796de68945ddf1aebda2c616333",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "6e6004d2de16e796de68945ddf1aebda2c616333",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "6e6004d2de16e796de68945ddf1aebda2c616333",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "65a1f9cdc0f8312bcd7278bcb4b249074bac7a8d",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/kit/compose.gamma-history-lab.yml",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "63838eaa7bdedae83be0f3cad2d6d8cf6e0152f0",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/kit/enterprise-proxy-client-lab.Dockerfile",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "f64dae34c46dcd110642e94d55951e1114a794a1",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/kit/gamma-container.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "fa3e6bbb5fb0218a199c36cceafdeabe30e21b44",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "fa3e6bbb5fb0218a199c36cceafdeabe30e21b44",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "fa3e6bbb5fb0218a199c36cceafdeabe30e21b44",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "fa3e6bbb5fb0218a199c36cceafdeabe30e21b44",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "582bd605298391971d7fc847f91a2170f884c0a8",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/kit/gamma.Dockerfile",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "e98e8faf528d1af4b9d147c507e5e059681e9aba",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "e98e8faf528d1af4b9d147c507e5e059681e9aba",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "e98e8faf528d1af4b9d147c507e5e059681e9aba",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "e98e8faf528d1af4b9d147c507e5e059681e9aba",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "8d39f915c9d49dd1971eb19c85200ab33fac0326",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/kit/poc-image-bom.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "ad6a9241adf7ec1b7829371a4aa004b7fafb00ef",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "ad6a9241adf7ec1b7829371a4aa004b7fafb00ef",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "ad6a9241adf7ec1b7829371a4aa004b7fafb00ef",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "ad6a9241adf7ec1b7829371a4aa004b7fafb00ef",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "a333cb1db7512827cc6647846339ada351283fb5",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/kit/poc_capacity_autonomy_smoke.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "63dfad593fe23bdbd3e8a60390d5b75c4aa01d9f",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "63dfad593fe23bdbd3e8a60390d5b75c4aa01d9f",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "63dfad593fe23bdbd3e8a60390d5b75c4aa01d9f",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "63dfad593fe23bdbd3e8a60390d5b75c4aa01d9f",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "bf747e2debc7b37ab84c5eb568ecc03411223fd1",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/kit/release-lab/README.md",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "2399f529b40ff39c2f5364697c7a66abaf98d875",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "2399f529b40ff39c2f5364697c7a66abaf98d875",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "2399f529b40ff39c2f5364697c7a66abaf98d875",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "2399f529b40ff39c2f5364697c7a66abaf98d875",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "fe5aeca0bc66818b71c95c1a31cad33d9010bec3",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/kit/release-lab/capacity_oci_campaign.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "da639f661793ebaf28c0e0c3a4f5540fb38c96f5",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "da639f661793ebaf28c0e0c3a4f5540fb38c96f5",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "da639f661793ebaf28c0e0c3a4f5540fb38c96f5",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "da639f661793ebaf28c0e0c3a4f5540fb38c96f5",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "795ef14d53a6264be71c0de3ac4fc8f2abab3d02",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/kit/release-lab/enterprise_oci_campaign.sh",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "ca8040ffc829211a8bc5685a0f8ffab96c214c61",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/kit/release-lab/oci_envelope.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "ab08a315eef0c0151381ca85e02ac7ac53455ac0",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "ab08a315eef0c0151381ca85e02ac7ac53455ac0",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "ab08a315eef0c0151381ca85e02ac7ac53455ac0",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "ab08a315eef0c0151381ca85e02ac7ac53455ac0",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "ff1b05c45bd818821c86675e9b88d7b93ff118fb",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/kit/release-lab/oci_transport.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "aad0f70847d3f6909c24c869ab207d7bf8a1d2e3",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "aad0f70847d3f6909c24c869ab207d7bf8a1d2e3",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "aad0f70847d3f6909c24c869ab207d7bf8a1d2e3",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "aad0f70847d3f6909c24c869ab207d7bf8a1d2e3",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "175ba038552c3bc15523b329f8aa3372c9460c68",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/kit/release-lab/runtime_payload.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "92017f55c5a1c390a729bb0b468fbb935787ddf4",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "92017f55c5a1c390a729bb0b468fbb935787ddf4",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "92017f55c5a1c390a729bb0b468fbb935787ddf4",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "92017f55c5a1c390a729bb0b468fbb935787ddf4",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "b055973b6fe282dce68046f380892958146470ff",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/kit/release-lab/stage-e17-target.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "383f6b3dbed63839e616d39a4416bb0d9a0b869a",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "0bc2a92aa09eb3bd9d063c781704db3377335714",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "0bc2a92aa09eb3bd9d063c781704db3377335714",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "0bc2a92aa09eb3bd9d063c781704db3377335714",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "21a9d76d92972dab0c3dd3c48982eb9047f23544",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/kit/release-lab/test_e17_image_imports.py",
+      "versus_merge1035": "SAME",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": {
+        "sha": "8d6d3fafcee5b9a1847de62a2308cc9d65269796",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "8d6d3fafcee5b9a1847de62a2308cc9d65269796",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "8d6d3fafcee5b9a1847de62a2308cc9d65269796",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "8d6d3fafcee5b9a1847de62a2308cc9d65269796",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/kit/release-lab/test_oci_envelope.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "2c5fb0a28226edb1ca43547488974751d7b55270",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "2c5fb0a28226edb1ca43547488974751d7b55270",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "2c5fb0a28226edb1ca43547488974751d7b55270",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "2c5fb0a28226edb1ca43547488974751d7b55270",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "2cb1834259e480ae5fbd2d8a51a367ce1710ca54",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/kit/release-lab/test_oci_transport.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "6b61a7a65da2c51c57d04aaa73730c924ac7c5e6",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "6b61a7a65da2c51c57d04aaa73730c924ac7c5e6",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "6b61a7a65da2c51c57d04aaa73730c924ac7c5e6",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "6b61a7a65da2c51c57d04aaa73730c924ac7c5e6",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "14c6f07d88bddee7135b3e9beabcd2e9b8090b80",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/kit/release-lab/test_stage_e17_support_isolation.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "090cd1546b92d0d24e70f9af3dc079ea7a07d052",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "5f938ad14d2b32368e191ae658a708d9ceada192",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "5f938ad14d2b32368e191ae658a708d9ceada192",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "5f938ad14d2b32368e191ae658a708d9ceada192",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "0cb5fe6c6de3c28515b40515c3206bd0ee634e61",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/kit/release-lab/verify-e17-image-imports.py",
+      "versus_merge1035": "SAME",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": {
+        "sha": "9ca4c06a288d2f26aef9fbceb3023a529f47f646",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "9ca4c06a288d2f26aef9fbceb3023a529f47f646",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "9ca4c06a288d2f26aef9fbceb3023a529f47f646",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "9ca4c06a288d2f26aef9fbceb3023a529f47f646",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/kit/test_capacity_client_demo.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "acda59d64c3d34ea92e600769893b3599e707ac8",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "acda59d64c3d34ea92e600769893b3599e707ac8",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "acda59d64c3d34ea92e600769893b3599e707ac8",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "acda59d64c3d34ea92e600769893b3599e707ac8",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "462240b18316ba5d4aaac6f4d1e6b8969d0a63d3",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/kit/test_gamma_relay_policy.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "8f0cc10fdf6a4d698ec29542ecbd5cb6024e214e",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "8f0cc10fdf6a4d698ec29542ecbd5cb6024e214e",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "8f0cc10fdf6a4d698ec29542ecbd5cb6024e214e",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "8f0cc10fdf6a4d698ec29542ecbd5cb6024e214e",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "7c87c67bf3da0f36f952f80d7893ee120120c8c6",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/capacity_learn_browser.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "b12d57c22d49218ad24d121f44ffe7ae10543bdc",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "b12d57c22d49218ad24d121f44ffe7ae10543bdc",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "b12d57c22d49218ad24d121f44ffe7ae10543bdc",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "b12d57c22d49218ad24d121f44ffe7ae10543bdc",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "fe28b457ffd52234bbec78d219a23feb26b0981a",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/capacity_oci_browser.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "1993c1688e08283984923159c90d877d538420c6",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "1993c1688e08283984923159c90d877d538420c6",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "1993c1688e08283984923159c90d877d538420c6",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "1993c1688e08283984923159c90d877d538420c6",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "3b203aaf92f092cf47731d23ac707e47a5f28851",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/dependency_preaction_integrated.py",
+      "versus_merge1035": "SAME",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "63118b2cc09dea6232edeed7ebdc198e5188a8d3",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "422bc743070ea1a8a4db4ca66960b703ad697259",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "422bc743070ea1a8a4db4ca66960b703ad697259",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "422bc743070ea1a8a4db4ca66960b703ad697259",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "422bc743070ea1a8a4db4ca66960b703ad697259",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/dependency_product_restart_readback.py",
+      "versus_merge1035": "SAME",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": {
+        "sha": "2bfd890f8483ece929b5fa6fe584e02cc028f2c0",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "2bfd890f8483ece929b5fa6fe584e02cc028f2c0",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "2bfd890f8483ece929b5fa6fe584e02cc028f2c0",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "2bfd890f8483ece929b5fa6fe584e02cc028f2c0",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/dependency_product_worker_campaign.py",
+      "versus_merge1035": "SAME",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": {
+        "sha": "0ee44dc364167165f845c9a5da869d569e67ede5",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "0ee44dc364167165f845c9a5da869d569e67ede5",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "0ee44dc364167165f845c9a5da869d569e67ede5",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "0ee44dc364167165f845c9a5da869d569e67ede5",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/dependency_verify_service_campaign.py",
+      "versus_merge1035": "SAME",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": {
+        "sha": "70189616eba9d662a2c25f27c8d5f00996beeb04",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "70189616eba9d662a2c25f27c8d5f00996beeb04",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "70189616eba9d662a2c25f27c8d5f00996beeb04",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "70189616eba9d662a2c25f27c8d5f00996beeb04",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/enterprise_proxy_appliance_probe.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "32e60c982da2e4a6add3f41bbe876894969c048c",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/enterprise_proxy_campaign_diagnostics.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "887d726804187f290b040a632db2fc586d1e8579",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/enterprise_proxy_fresh_ai_campaign.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "b1cd66775441b13a93c03f35e8e7759d7e5078a1",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/enterprise_proxy_fresh_ledger_campaign.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "0b0f848d07fe849c846b9e84e2dc83c7ea0c46c7",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/enterprise_proxy_fresh_product_campaign.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "8980f6ccacf704078693a855a2c95b96c8d4c1a6",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/enterprise_proxy_gamma_product_browser.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "a10fc6833193311d3be62869a2797416493859ef",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/enterprise_proxy_ledger_runtime.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "1fce0c9157e9f304f83a33319ecaba4feb085912",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/enterprise_proxy_product_campaign.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "9fe1df5e5347459fe4f64a00d1fc6a6f26bd5690",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/enterprise_proxy_product_worker_campaign.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "0209f0c6c42925e52b8e3a90d11a16ffdca36035",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/enterprise_proxy_real_ai_campaign.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "7175ccf2c4ad6be82d0ea4cd44afd0304c50b8d3",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/enterprise_proxy_restart_replay.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "03eab1468cece118a141cadfb26fceadf6a4af5b",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/test_dependency_temporal_registration.py",
+      "versus_merge1035": "SAME",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": {
+        "sha": "82b9c1489e33d8cdc2bb3eae028a5b88c088bbd8",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "82b9c1489e33d8cdc2bb3eae028a5b88c088bbd8",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "82b9c1489e33d8cdc2bb3eae028a5b88c088bbd8",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "82b9c1489e33d8cdc2bb3eae028a5b88c088bbd8",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/test_enterprise_proxy_admission.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "f123f4e5df0928f470206b56e7a7f6b4caa314bc",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/test_enterprise_proxy_ai_ledger.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "00ab2a8dd8aba8f54be65739da27c69d0f36ab97",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/test_enterprise_proxy_ai_review.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "23470e82c258a5699d5557a35144e5bdefe8bb52",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/test_enterprise_proxy_archive.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "1c5764b6ea2d82d2e0bcf1db7ea152bbdeac6a31",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/test_enterprise_proxy_campaign_diagnostics.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "8f678a231872e3bdc4e6e3bb77af9088df5867b3",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/test_enterprise_proxy_gamma.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "b561d11247c277a7ede4ee454bc1343e3f716b8e",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/test_enterprise_proxy_gamma_browser.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "3997c702adc7588bc5e7ddbb85af33b6c5a49efd",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/test_enterprise_proxy_guarded_publication.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "6d480c329fdb3f29fce7b15b84eaa046b8a516b6",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/test_enterprise_proxy_preaction.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "877d44442b310af07cf8261ea12df2a853c3a067",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/test_enterprise_proxy_preaction_binding.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "feb5671b3dbc14ef195e6f69f4a1b653400840b0",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/test_enterprise_proxy_preaction_ledger.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "5c305660884d4513e33b2b4a545298b5f698e4c7",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/test_enterprise_proxy_preaction_review.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "d0caa0479d8013e26033a91c3cf8187fa0698f56",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/test_enterprise_proxy_worker_profile.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "1b277c3955a840b5e803bc31ad1730adc953b27b",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/test_incident_adapter_contract.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "70212c3431b67cac9797b14a52003ef3794ac92c",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "70212c3431b67cac9797b14a52003ef3794ac92c",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "70212c3431b67cac9797b14a52003ef3794ac92c",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "70212c3431b67cac9797b14a52003ef3794ac92c",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "f6d166fd157d8fd336ea8a1157919a41e7e876aa",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/test_lab_enterprise_component_proxies.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "0d53dd0a5dd2707f09445f9bc4fe36b15a809af5",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/qa/test_modeled_scenario_input_contract.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "2790929aef69c11be68750f118052fa7dffbb583",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/vertical/ai_invocation_ledger.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "fbe27a9de72d206c590e19ebc835ecfdb1c144bf",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "fbe27a9de72d206c590e19ebc835ecfdb1c144bf",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "fbe27a9de72d206c590e19ebc835ecfdb1c144bf",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "fbe27a9de72d206c590e19ebc835ecfdb1c144bf",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "915b3abcff46d0fd1eae94e8dc10373782da6534",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/vertical/core_read.py",
+      "versus_merge1035": "SAME",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "48e246e64b7e883ec2b8009bc4b51445ff1fda00",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "4758e39822bb244363ab8827351f32c5a4457f5b",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "4758e39822bb244363ab8827351f32c5a4457f5b",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "4758e39822bb244363ab8827351f32c5a4457f5b",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "4758e39822bb244363ab8827351f32c5a4457f5b",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/vertical/dependency_admission_journal.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "1037_EXACT_IN_ENTERPRISE",
+      "central": null,
+      "head1035": {
+        "sha": "1a0755a0571746208ddea9dd94d624306a1dff52",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "1a0755a0571746208ddea9dd94d624306a1dff52",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "060dfd8d50e1b893142374217bf4539952a8269a",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "060dfd8d50e1b893142374217bf4539952a8269a",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/vertical/dependency_owner_http.py",
+      "versus_merge1035": "SAME",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": {
+        "sha": "7e4c725fc42da49586f9a028cc01e15cd32f9269",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "7e4c725fc42da49586f9a028cc01e15cd32f9269",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "7e4c725fc42da49586f9a028cc01e15cd32f9269",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "7e4c725fc42da49586f9a028cc01e15cd32f9269",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/vertical/dependency_policy_preflight.py",
+      "versus_merge1035": "SAME",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "9165812acd39841994fe0daa29db674462d12e66",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "65e05139e72003f30bf8d3c6e2fae91b71b04a4c",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "65e05139e72003f30bf8d3c6e2fae91b71b04a4c",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "65e05139e72003f30bf8d3c6e2fae91b71b04a4c",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "65e05139e72003f30bf8d3c6e2fae91b71b04a4c",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/vertical/dependency_preaction.py",
+      "versus_merge1035": "SAME",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "c416b6a847ade07cab79b593bcfc05289307cdf8",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "8f289bb45040cf6ea53cc0b4734b5e5f3e4f5a38",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "8f289bb45040cf6ea53cc0b4734b5e5f3e4f5a38",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "8f289bb45040cf6ea53cc0b4734b5e5f3e4f5a38",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "8f289bb45040cf6ea53cc0b4734b5e5f3e4f5a38",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/vertical/dependency_verify_evidence.py",
+      "versus_merge1035": "SAME",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": {
+        "sha": "fdc90ded63e69ffaf7917aa6a499221325e2dee4",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "fdc90ded63e69ffaf7917aa6a499221325e2dee4",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "fdc90ded63e69ffaf7917aa6a499221325e2dee4",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "fdc90ded63e69ffaf7917aa6a499221325e2dee4",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/vertical/dual_model_advisory.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "190c09f40c75e0c65b2d31086f9b51635e7ceb85",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "190c09f40c75e0c65b2d31086f9b51635e7ceb85",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "190c09f40c75e0c65b2d31086f9b51635e7ceb85",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "190c09f40c75e0c65b2d31086f9b51635e7ceb85",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "978ad532711d607edba5d11a0ab1cc41f1e837d1",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/vertical/enterprise_catalog_v2.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "c06100f52c9746a31ad537156ae0f73e57337dd1",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "c06100f52c9746a31ad537156ae0f73e57337dd1",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "c06100f52c9746a31ad537156ae0f73e57337dd1",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "c06100f52c9746a31ad537156ae0f73e57337dd1",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "8d59d6cf10904dc541579826ea80f6f665cb3cf1",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/vertical/enterprise_clock.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "77f261116323ec9a0671c7569d66f9585448dfa1",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "77f261116323ec9a0671c7569d66f9585448dfa1",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "77f261116323ec9a0671c7569d66f9585448dfa1",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "77f261116323ec9a0671c7569d66f9585448dfa1",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "a3779c1a8f08540884ec6008dd8c31499b9fae56",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/vertical/enterprise_context.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "e9b51620d906826546f9c2d94412d2d28c560124",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "e9b51620d906826546f9c2d94412d2d28c560124",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "e9b51620d906826546f9c2d94412d2d28c560124",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "e9b51620d906826546f9c2d94412d2d28c560124",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "d3704240571ae09bfc723a9013b624b7f3e8efa2",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/vertical/enterprise_proxy_admission_journal.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "a8c6d443a0dc4c63c83ad0919d540dc0320f7f28",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/vertical/enterprise_proxy_ai_review.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "51ede6da7d8875d2940331aec3c944a3fe4e7ff5",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/vertical/enterprise_proxy_archive.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "5ad1dd42d095945a21f2e2391ffc0ab8fc837668",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/vertical/enterprise_proxy_gamma_history.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "2de52a93fdcda2f8066ceaf76f528e8f03cbb576",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/vertical/enterprise_proxy_guarded_publication.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "2533367518e083082a69d64a23fa1060f078529d",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/vertical/enterprise_proxy_owner_http.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "8aeccdd94d39bdf13d383593da88c3bfff7846f3",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/vertical/enterprise_proxy_policy_preflight.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "67529464e7dae1c891e8331cfff279d804f898fa",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/vertical/enterprise_proxy_preaction.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "fb52d846219505f8c8dd45ba05c344861f760bd7",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/vertical/enterprise_proxy_preaction_binding.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "eb0196f63f32d76ff4c77a6cec3c4e01b14b5c9d",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/vertical/enterprise_proxy_preaction_review.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "04802ec74a96e301ec2b007404d6caa823518292",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/vertical/enterprise_proxy_resolution_memory.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "1ff59fa5b6125bb1bd7e384b69e879d3fc71328a",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/vertical/enterprise_proxy_verify_evidence.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "64800e3b6f3975ae6645a53b0a9c7a5b13608502",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/vertical/http_demo.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "32cde2a702a0eb813d9507d8fa74e5a60563431b",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "32cde2a702a0eb813d9507d8fa74e5a60563431b",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "32cde2a702a0eb813d9507d8fa74e5a60563431b",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "32cde2a702a0eb813d9507d8fa74e5a60563431b",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "0e9f8c9cc89220f22d9b4f9f0e687409753d8378",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/vertical/incident_adapter_contract.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "30a769b9cd8b5dc12a3e3b379954ceb46ff13807",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "30a769b9cd8b5dc12a3e3b379954ceb46ff13807",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "30a769b9cd8b5dc12a3e3b379954ceb46ff13807",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "30a769b9cd8b5dc12a3e3b379954ceb46ff13807",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "2a74cdac634b493724926680b1d3e4a28183872d",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/vertical/lab_enterprise_component_proxies.py",
+      "versus_merge1035": "ADD",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": null,
+      "head1035": null,
+      "merge1035": null,
+      "head1037": null,
+      "enterprise": {
+        "sha": "a414d2577c091a3724a49b5247292a7e2451c714",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/vertical/operator.html",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "4c66d02f6ee8f6605cd06d8830bc531d2b8fcafa",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "4c66d02f6ee8f6605cd06d8830bc531d2b8fcafa",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "4c66d02f6ee8f6605cd06d8830bc531d2b8fcafa",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "4c66d02f6ee8f6605cd06d8830bc531d2b8fcafa",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "ac2a4feca5aac93685d64a748f98d83455c47986",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/vertical/recovery_verify.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "1037_DIFF_REVIEW",
+      "central": {
+        "sha": "13a54ac6ff7a3c06f6f1f179ee8bb83ef10f2f54",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "29002cebddf1f5b24213c6294faaf0731560385a",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "29002cebddf1f5b24213c6294faaf0731560385a",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "28e5960617a80c035fc406c88ad26f1f9215d0d0",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "c9440ec53ae5118697a1b17c6fb55361e67e35b7",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/vertical/test_dependency_policy_preflight.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "1037_EXACT_IN_ENTERPRISE",
+      "central": {
+        "sha": "12ea7b7a29dee1227e92a082fb07d6d52b3848f0",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "bbabe982fc791e8f02358a5b2bfd41222374a24b",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "bbabe982fc791e8f02358a5b2bfd41222374a24b",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "91c927ec5d6096b15dfd587f12c33f85cdef16e5",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "91c927ec5d6096b15dfd587f12c33f85cdef16e5",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/vertical/test_gamma_http.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "ebda48641294a060246c12b3e66de809983cd626",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "ebda48641294a060246c12b3e66de809983cd626",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "ebda48641294a060246c12b3e66de809983cd626",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "ebda48641294a060246c12b3e66de809983cd626",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "a2a9fe009e3006a56cf38275d21cf5d28cf119dc",
+        "mode": "100644",
+        "type": "blob"
+      }
+    },
+    {
+      "path": "v3-spike/vertical/tests/gamma_oci_browser.py",
+      "versus_merge1035": "MODIFY",
+      "route1037": "UNCHANGED_IN_1037",
+      "central": {
+        "sha": "071a2631e10b587dd1c19548975103dd2c766126",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1035": {
+        "sha": "071a2631e10b587dd1c19548975103dd2c766126",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "merge1035": {
+        "sha": "071a2631e10b587dd1c19548975103dd2c766126",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "head1037": {
+        "sha": "071a2631e10b587dd1c19548975103dd2c766126",
+        "mode": "100644",
+        "type": "blob"
+      },
+      "enterprise": {
+        "sha": "996e2225df9256b4f2d7fb36c3a895474a022fdd",
+        "mode": "100644",
+        "type": "blob"
+      }
+    }
+  ],
+  "production_authorized": false,
+  "l4_ready": false
+}
