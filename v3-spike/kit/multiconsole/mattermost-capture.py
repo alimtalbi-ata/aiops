@@ -104,7 +104,26 @@ def main():
                     ws.close()
             ctx.route_web_socket("**/*",socket_fence)
             page=ctx.new_page()
-            page.goto(origin+"/login",wait_until="domcontentloaded",timeout=30000)
+            # Diagnose actual initial navigation, not another speculative selector.
+            errors=[]
+            page.on("pageerror",lambda e: errors.append(type(e).__name__))
+            nav=page.goto(origin+"/login",wait_until="domcontentloaded",timeout=30000)
+            # Known routes only; never persist opaque URLs or arbitrary page text.
+            def navigation_state():
+                u=urlsplit(page.url)
+                path=u.path.rstrip("/") or "/"
+                known=("/", "/login", "/signup_user_complete", "/select_team", "/error",
+                       "/aiops-lab/channels/incident-lab")
+                checkpoint.update(navigation_http=nav.status if nav else None,
+                    navigation_same_origin=(u.scheme,u.netloc)==("http",host),
+                    navigation_route=path if path in known else "OTHER",
+                    page_errors=len(errors),
+                    script_count=page.locator("script[src]").count(),
+                    app_root_present=page.locator("#root").count()>0)
+                save()
+            navigation_state()
+            require(nav is not None and nav.ok and urlsplit(page.url).netloc==host,
+                    "native login navigation failed")
             login_field=page.locator('input#input_loginId, input[name="loginId"], input[name="login_id"], input[type="email"], input[autocomplete="username"]').first
             password_field=page.locator('input[type="password"]').first
             # Mattermost native login can use a plain text username input.
@@ -118,6 +137,7 @@ def main():
                     login_field=candidates.first
                 login_field.wait_for(state="visible",timeout=10000)
             finally:
+                navigation_state()
                 checkpoint.update(login_route=urlsplit(page.url).path=="/login",
                     visible_password_inputs=page.locator('input[type="password"]:visible').count(),
                     visible_text_inputs=page.locator('input[type="text"]:visible').count(),
