@@ -184,6 +184,25 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#inventory-root")).to_have_value("NODE-CI-ENT-ESXI-PAR")
                         expect(page.locator("#inventory-graph")).to_contain_text("Paris ESXi host")
                         expect(page.locator("#inventory-impact")).to_be_enabled()
+                        from enterprise_datacenter_scenarios import batch
+                        from enterprise_clock import model
+                        from ingestion_demo import ingest
+                        rid="RUN-"+"A"*16
+                        iid="INC-CI-INGEST-"+"a"*32
+                        records=batch("ESXI_HOST_DOWN",7,model(7)["simulated_at"])
+                        core={"classification":"SYNTHETIC_CANONICAL_RUN","production_authorized":False,"policy":"DENY","rca":"UNKNOWN","run":{"run_id":rid,"incident_id":iid,"mode":"DEMO","status":"CREATED"}}
+                        refs=[{"evidence_id":"EVD-"+format(i,"016X"),"payload_hash":"a"*64} for i in range(1,5)]
+                        with patch("http_demo.create_and_persist",return_value={"core":core,"stored_evidence":refs,"correlation":ingest(records),"production_authorized":False}) as publish:
+                            page.locator("#discovery-tick").fill("7")
+                            page.get_by_role("button",name="Create modeled incident ESXI_HOST_DOWN",exact=True).click()
+                            expect(page.locator("#dynamic-result")).to_contain_text(rid)
+                            expect(page.locator("#dynamic-result")).to_contain_text("MODEL_GENERATED")
+                            expect(page.locator("#load-enterprise")).to_be_enabled()
+                            self.assertEqual(publish.call_args.args[0],records)
+                            self.assertEqual(publish.call_count,1)
+                            response=page.request.post(base+"/api/v1/ingest/create",data={"campaign":"ENTERPRISE_DATACENTER_V3","scenario_id":"UNREGISTERED","tick":7},headers={"Origin":base,"Content-Type":"application/json"})
+                            self.assertFalse(response.ok)
+                            self.assertEqual(publish.call_count,1)
                         target=os.environ.get("GAMMA_MODELED_SCREENSHOTS")
                         if target:
                             Path(target).mkdir(parents=True,exist_ok=True)

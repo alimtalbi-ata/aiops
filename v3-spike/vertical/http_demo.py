@@ -258,6 +258,19 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=="/api/v1/ingest/create":
                 port,token,_=self.server.core_config
                 twin,evidence,node,_=self.server.context_config
+                # Explicit modeled catalogue selection, using the existing canonical
+                # generators and the same graph/ingestion checks as raw signals.
+                if type(data) is dict:
+                    from enterprise_clock import model
+                    import enterprise_catalog_v2 as v2
+                    import enterprise_datacenter_scenarios as v3
+                    if set(data)!={"campaign","scenario_id","tick"} or type(data["campaign"]) is not str or type(data["scenario_id"]) is not str:
+                        raise ValueError("invalid modeled scenario selection")
+                    library={v2.VERSION:v2,v3.VERSION:v3}.get(data["campaign"])
+                    if library is None or data["scenario_id"] not in library.BY_ID:
+                        raise ValueError("unknown modeled scenario")
+                    step=model(data["tick"])
+                    data=library.batch(data["scenario_id"],step["tick"],step["simulated_at"])
                 if isinstance(data,list) and any(isinstance(row,dict) and "enterprise" in row for row in data):
                     graph=Graph(get(twin,"/api/twin/graph"))
                     roots={row["resource"] for row in data}
