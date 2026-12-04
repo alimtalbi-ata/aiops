@@ -57,5 +57,184 @@
   ],
   "all_screens_qualified": false,
   "common_lab_qualified": false,
-  "production_authorized": false
+  "production_authorized": false,
+  "expanded_inventory": {
+    "policy": "Capture every useful deployed interface and every functional business view. Existing historical/optional adapters must be reviewed, not silently counted as deployed. No mockups as functional evidence.",
+    "registry_source": "app/portal/platform_registry.py",
+    "registry_components": [
+      {
+        "id": "noc",
+        "application": "GAMMA / NOC",
+        "screen": "incident queue, priorities, impact, chronological incident dossier",
+        "state": "GAMMA_VIEW_REQUIRED"
+      },
+      {
+        "id": "checkmk",
+        "application": "Checkmk",
+        "screen": "host and service checks, detected faults",
+        "state": "REGISTRY_ONLY_NATIVE_NOT_ESTABLISHED"
+      },
+      {
+        "id": "thruk",
+        "application": "Thruk",
+        "screen": "service state and alert acknowledgment readback",
+        "state": "REGISTRY_ONLY_NATIVE_NOT_ESTABLISHED"
+      },
+      {
+        "id": "grafana",
+        "application": "Grafana",
+        "screen": "native dashboard and before/after metrics",
+        "state": "NATIVE_REQUIRED"
+      },
+      {
+        "id": "prometheus",
+        "application": "Prometheus",
+        "screen": "targets, queries, rule state",
+        "state": "NATIVE_REQUIRED"
+      },
+      {
+        "id": "alertmanager",
+        "application": "Alertmanager",
+        "screen": "active alert, labels, grouping, routing result",
+        "state": "LEGACY_COMPOSE_V3_ADMISSION_PENDING"
+      },
+      {
+        "id": "glpi",
+        "application": "GLPI",
+        "screen": "ticket, private followup, CMDB relation if available",
+        "state": "NATIVE_REQUIRED"
+      },
+      {
+        "id": "n8n",
+        "application": "n8n",
+        "screen": "workflow and actual admission result",
+        "state": "NATIVE_REQUIRED"
+      },
+      {
+        "id": "core",
+        "application": "Core",
+        "screen": "canonical incident and Run state and identity",
+        "state": "GAMMA_VIEW_REQUIRED"
+      },
+      {
+        "id": "temporal",
+        "application": "Temporal UI",
+        "screen": "workflow history and activities",
+        "state": "NATIVE_REQUIRED"
+      },
+      {
+        "id": "worker",
+        "application": "Worker",
+        "screen": "receipt, action status and attempt count",
+        "state": "GAMMA_VIEW_REQUIRED"
+      },
+      {
+        "id": "intelligence",
+        "application": "Analyst / Critic",
+        "screen": "actual model identifiers, latency, verdicts and disagreement",
+        "state": "GAMMA_VIEW_REQUIRED"
+      },
+      {
+        "id": "policy",
+        "application": "Policy / HITL",
+        "screen": "approval, denial and action boundaries",
+        "state": "GAMMA_VIEW_REQUIRED"
+      },
+      {
+        "id": "evidence",
+        "application": "Evidence Center",
+        "screen": "verified evidence ID, source and digest",
+        "state": "GAMMA_VIEW_REQUIRED"
+      },
+      {
+        "id": "rag",
+        "application": "RAG / Learn",
+        "screen": "document references, prior lessons and eligibility",
+        "state": "GAMMA_VIEW_REQUIRED"
+      },
+      {
+        "id": "digital-twin",
+        "application": "Digital Twin / CMDB",
+        "screen": "topology, impact, dependencies, inventory",
+        "state": "GAMMA_VIEW_REQUIRED"
+      },
+      {
+        "id": "simulator",
+        "application": "Simulator / scenario catalog",
+        "screen": "synthetic scenario, injected fault and ground truth classification",
+        "state": "GAMMA_VIEW_REQUIRED"
+      },
+      {
+        "id": "copilot",
+        "application": "Operations Copilot",
+        "screen": "contextual response with evidence and action denial",
+        "state": "GAMMA_VIEW_REQUIRED"
+      },
+      {
+        "id": "mattermost",
+        "application": "Mattermost",
+        "screen": "native chatops slash command and response bound to Run",
+        "state": "EXISTING_NATIVE_LAB_REQUALIFICATION_PENDING"
+      },
+      {
+        "id": "pagerduty",
+        "application": "PagerDuty",
+        "screen": "escalation state if available; clearly mark mock",
+        "state": "OPTIONAL_MOCK_NO_NATIVE_CLAIM"
+      }
+    ],
+    "additional": [
+      {
+        "id": "postgresql",
+        "application": "PostgreSQL",
+        "screen": "read-only SQL query result showing canonical Run, evidence, receipts and before/after counts",
+        "state": "TECHNICAL_READBACK_CAPTURE_REQUIRED"
+      },
+      {
+        "id": "mariadb",
+        "application": "MariaDB GLPI",
+        "screen": "read-only ticket/followup identity and no unauthorized mutation",
+        "state": "TECHNICAL_READBACK_CAPTURE_REQUIRED"
+      },
+      {
+        "id": "models",
+        "application": "Ollama / model runtime",
+        "screen": "actual loaded model names, health and measured inference telemetry; use API or existing GAMMA panel, no invented native UI",
+        "state": "TECHNICAL_READBACK_CAPTURE_REQUIRED"
+      },
+      {
+        "id": "legacy-portal",
+        "application": "AIOPS2 portal",
+        "screen": "review useful existing navigation and read models for reuse; never present as deployed V3",
+        "state": "HISTORICAL_REUSE_REVIEW"
+      },
+      {
+        "id": "standalone-console",
+        "application": "Operations Studio HTML / UX",
+        "screen": "only if connected to real qualified APIs; static prototype not evidence",
+        "state": "HISTORICAL_REUSE_REVIEW"
+      }
+    ],
+    "minimum_desktop": [
+      1920,
+      1080
+    ],
+    "capture_provenance": [
+      "source_sha",
+      "workflow_run_id",
+      "artifact_id",
+      "image_sha256",
+      "lab_identity",
+      "data_classification"
+    ],
+    "prohibit": [
+      "credentials",
+      "tokens",
+      "production endpoints",
+      "unqualified claims",
+      "login-only captures",
+      "fake dashboards"
+    ],
+    "common_lab_qualified": false
+  }
 }

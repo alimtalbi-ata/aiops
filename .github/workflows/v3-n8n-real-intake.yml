@@ -48,7 +48,10 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/console-browser"
           "$RUNNER_TEMP/console-browser/bin/python" -m pip install playwright==1.55.0
-          "$RUNNER_TEMP/console-browser/bin/python" -m playwright install --with-deps chromium
+          # Hosted runner already provides Chromium runtime libraries; avoid
+          # unavailable optional font packages in apt. Prove actual launch.
+          "$RUNNER_TEMP/console-browser/bin/python" -m playwright install chromium
+          "$RUNNER_TEMP/console-browser/bin/python" -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); b=p.chromium.launch(headless=True); page=b.new_page(locale="en-US"); page.goto("about:blank"); b.close(); p.stop()'
       - name: Qualify actual n8n intake and optional native UI capture
         run: |
           if [[ "$GITHUB_REF_NAME" == v3-spike/po-multiconsole-source-20261204 ]]; then
