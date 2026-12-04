@@ -1,0 +1,19 @@
+# Isolated n8n handoff, no Core token or backend network in callback.
+services:
+  n8n-bound-intake:
+    profiles: [n8n-lab]
+    image: ${V3_N8N_GATEWAY_IMAGE:?verified digest required}
+    # Root inside the rootless user namespace maps to the unprivileged runner
+    # owning the private Unix socket, as in the existing Mattermost relay.
+    user: "0:0"
+    read_only: true
+    command: ["python", "-B", "/lab/handoff.py", "callback"]
+    environment:
+      AIOPS_V3_BOUND_N8N_LAB: "1"
+      V3_N8N_INTAKE_TOKEN: ${V3_N8N_INTAKE_TOKEN:?required}
+    volumes:
+      - ./multiconsole/n8n-bound-handoff.py:/lab/handoff.py:ro
+      - ${V3_BOUND_RELAY_DIR:?private socket directory required}:/binding:ro
+    networks: [n8n_integration]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

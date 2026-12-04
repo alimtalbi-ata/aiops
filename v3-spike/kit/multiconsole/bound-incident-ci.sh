@@ -41,28 +41,7 @@ for pair in core:810 twin:811 evidence:812 policy:813; do
 done
 export V3_LAB_TOKEN="$(sed -n 's/^V3_LAB_TOKEN=//p' "$V3_ROOT/poc.env")"
 echo "::add-mask::$V3_LAB_TOKEN"
-PYTHONPATH=v3-spike/vertical:v3-spike/kit/multiconsole python3 - <<'PY'
-import os,json,pathlib
-from importlib import import_module
-from core_ingest import create_and_persist
-from lab_context import dynamic_context
-api=import_module("incident-binding")
-# Synthetic fixture values, NOT physical measurements or causal proof.
-records=[dict(id="bound-demo-"+phase,kind="metric",source="synthetic-bound-demo",resource="NODE-CI-ROOT",
-              severity="critical",tenant="synthetic-demo",synthetic=True,
-              observation={"metric":"latency_ms","phase":phase,"value":value})
-         for phase,value in (("baseline",40),("incident",160))]
-port=int(os.environ["CORE_PORT"]); token=os.environ["V3_LAB_TOKEN"]
-r=create_and_persist(records,port,token,int(os.environ["EVIDENCE_PORT"]))
-run=r["core"]["run"]
-binding=api.validate({"classification":"V3_BOUND_INGESTION_DEMO","source_sha":os.environ["GITHUB_SHA"],
-    "run_id":run["run_id"],"incident_id":run["incident_id"],"root":"NODE-CI-ROOT","evidence":r["stored_evidence"],
-    "production_authorized":False},os.environ["GITHUB_SHA"])
-core,details=dynamic_context(port,token,run["run_id"],int(os.environ["TWIN_PORT"]),int(os.environ["EVIDENCE_PORT"]),binding["root"])
-api.verify_context(binding,core,details)
-p=pathlib.Path(os.environ["V3_SHARED_ROOT"])/"incident-binding.json"
-with p.open("x") as f: json.dump(binding,f,sort_keys=True)
-PY
+bash v3-spike/kit/multiconsole/n8n-bound-run.sh
 snapshot() {
   for table in runs run_events evidence gates command_receipts execution_receipts; do
     "${kit[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops -Atc "select count(*), md5(coalesce(string_agg(to_jsonb(t)::text, '|' order by to_jsonb(t)::text), '')) from aiops.$table t"
@@ -94,6 +73,10 @@ with urlopen(sys.argv[1]+"/api/v1/incident-context/dynamic?run_id="+b["run_id"],
     assert response.status==200 and len(raw)<=65536
     actual=json.loads(raw)
 api.verify_context(b,actual["core"],actual["context"])
+n=json.loads((p/"n8n-bound.json").read_text())
+assert n["source_sha"]==b["source_sha"] and n["run_id"]==b["run_id"] and n["incident_id"]==b["incident_id"]
+assert index_references(n["evidence"])==index_references(b["evidence"]) and n["native_cli_exit_success"] is True
+assert n["replay_denied"] is True and n["execution_submitted"] is False and n["production_authorized"] is False
 for name in ("glpi","mattermost"):
     r=json.loads((p/(name+".json")).read_text())
     assert r["source_sha"]==b["source_sha"] and r["result"]=="PASS" and r["run_id"]==b["run_id"] and r["incident_id"]==b["incident_id"]
@@ -110,7 +93,7 @@ kill -0 "$(cat "$V3_SHARED_ROOT/mattermost-relay.pid")"
 python3 - "$V3_SHARED_ROOT" <<'PY'
 import json,pathlib,sys
 p=pathlib.Path(sys.argv[1]);b=json.loads((p/"incident-binding.json").read_text())
-r={"classification":"V3_DYNAMIC_INGESTION_SHARED_ITSM_CHATOPS_READBACK","result":"PASS","source_sha":b["source_sha"],"run_id":b["run_id"],"incident_id":b["incident_id"],"evidence_count":len(b["evidence"]),"same_run_across":["GAMMA","GLPI","Mattermost"],"canonical_tables_unchanged":6,"synthetic_fixture_values":True,"n8n_bound":False,"temporal_bound":False,"model_inference_qualified":False,"execution_submitted":False,"production_authorized":False}
+r={"classification":"V3_N8N_DYNAMIC_INGESTION_SHARED_ITSM_CHATOPS","result":"PASS","source_sha":b["source_sha"],"run_id":b["run_id"],"incident_id":b["incident_id"],"evidence_count":len(b["evidence"]),"same_run_across":["n8n","GAMMA","GLPI","Mattermost"],"canonical_tables_unchanged":6,"synthetic_fixture_values":True,"n8n_bound":True,"temporal_bound":False,"model_inference_qualified":False,"execution_submitted":False,"production_authorized":False}
 (p/"receipt.json").write_text(json.dumps(r,sort_keys=True,indent=2)+"\n")
 print(json.dumps(r,sort_keys=True))
 PY

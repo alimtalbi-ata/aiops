@@ -321,5 +321,25 @@
     "single_incident_across_all_consoles": false,
     "enterprise_runtime_qualified": false,
     "production_authorized": false
+  },
+  "dynamic_incident_proof": {
+    "classification": "V3_DYNAMIC_INGESTION_SHARED_ITSM_CHATOPS_READBACK",
+    "result": "PASS",
+    "source_sha": "9c04a58983d1fb5ed283c522fb4d4fabe82cffe2",
+    "run": 47416839168,
+    "artifact": 15884681997,
+    "archive_sha256": "d182a13b4f6cc16aff8e5d345551777dcffd6cdff529bd9b85d1e269381188b6",
+    "same_run_across": [
+      "GAMMA",
+      "GLPI",
+      "Mattermost"
+    ],
+    "run_id": "RUN-C117EA78320ADEB8",
+    "incident_id": "INC-CI-INGEST-c157f2553a3e01e5c78a788632c1481c",
+    "evidence_count": 2,
+    "canonical_tables_unchanged": 6,
+    "n8n_bound": false,
+    "temporal_bound": false,
+    "production_authorized": false
   }
 }

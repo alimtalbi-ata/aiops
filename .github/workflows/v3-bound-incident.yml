@@ -5,6 +5,8 @@ on:
     paths:
       - 'v3-spike/kit/multiconsole/incident-binding.py'
       - 'v3-spike/kit/multiconsole/bound-incident-ci.sh'
+      - 'v3-spike/kit/multiconsole/n8n-bound-*'
+      - 'v3-spike/kit/multiconsole/n8n-bound.compose.yml'
       - '.github/workflows/v3-bound-incident.yml'
 permissions:
   contents: read
@@ -23,6 +25,8 @@ jobs:
         run: |
           bash -n v3-spike/kit/multiconsole/bound-incident-ci.sh
           bash -n v3-spike/kit/multiconsole/glpi-ci.sh
+          bash -n v3-spike/kit/multiconsole/n8n-bound-run.sh
+          python3 -m py_compile v3-spike/kit/multiconsole/n8n-bound-handoff.py
           python3 -m py_compile v3-spike/kit/multiconsole/incident-binding.py v3-spike/kit/multiconsole/glpi-readback.py v3-spike/kit/mattermost-native-relay.py
       - name: Start isolated rootless daemon
         run: |
@@ -43,7 +47,7 @@ jobs:
           dockerd-rootless-setuptool.sh install --force
           systemctl --user start docker
           echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
-      - name: Verify the same new ingestion Run in GAMMA GLPI and Mattermost
+      - name: Verify native n8n admission and the same Run in GAMMA GLPI and Mattermost
         run: bash v3-spike/kit/multiconsole/bound-incident-ci.sh
       - name: Preserve bounded proof
         if: success()
