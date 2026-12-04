@@ -272,11 +272,11 @@
     "common_lab_not_yet_qualified": false,
     "voice": "French narration preferred using Sillage or Live if available; current version has subtitles only",
     "current_version": {
-      "version": 4,
-      "duration_s": 276,
-      "sequences": 29,
+      "version": 5,
+      "duration_s": 304,
+      "sequences": 31,
       "original_capture_count": 23,
-      "sha256": "a5f4713eea7b70a9b4d1cb9439c64f855a8a0c879e0ddbd2e73bee24fa863747",
+      "sha256": "1b50e344d92a38b79e1dc05429986dfae88434d975b23d97ed71df52af355fcb",
       "native_captures": [
         "GAMMA",
         "Grafana",
@@ -285,11 +285,11 @@
         "Temporal",
         "Alertmanager"
       ],
-      "n8n": "receipt summary only, native capture pending",
-      "mattermost": "native API receipt only, browser capture pending",
+      "n8n": "native CLI proof; browser pending",
+      "mattermost": "native ChatOps receipt; browser pending",
       "audio": false,
       "interactive_recording": false,
-      "common_lab_scope": "shared source gate only; screenshots from distinct LABs",
+      "common_lab_scope": "source shared-runtime gate; five-app common incident admission/readback; native captures from distinct LABs",
       "single_incident_across_all_consoles": false
     }
   },
@@ -360,6 +360,37 @@
     "evidence_count": 2,
     "canonical_tables_unchanged": 6,
     "temporal_bound": false,
+    "production_authorized": false
+  },
+  "five_app_incident_proof": {
+    "classification": "V3_N8N_DYNAMIC_INGESTION_SHARED_ITSM_CHATOPS_TEMPORAL_READBACK",
+    "result": "PASS",
+    "source_sha": "7921789022c32557e5ae1ee140a427cb0092f060",
+    "run": 47419226703,
+    "artifact": 15886446307,
+    "archive_sha256": "0edba6981ababc154ba0ea2945a2fd4015604bd01a29e59da4eedec9b167616f",
+    "run_id": "RUN-5D9116094C10BB90",
+    "incident_id": "INC-CI-INGEST-58bec6232ad66e4a21dc8c4cc55b9615",
+    "temporal_workflow_id": "V3-READBACK-RUN-5D9116094C10BB90",
+    "temporal_run_id": "01a242c3-a6a9-728e-9ec3-92210cecebeb",
+    "history_events": 11,
+    "activity_completions": 1,
+    "same_run_across": [
+      "n8n",
+      "GAMMA",
+      "GLPI",
+      "Mattermost",
+      "Temporal readback"
+    ],
+    "evidence_count": 2,
+    "canonical_tables_unchanged": 6,
+    "offline_receipt_checks": 43,
+    "core_status": "CREATED",
+    "policy_gate": "SIMULATE",
+    "operational_decision": "DENY",
+    "temporal_business_execution": false,
+    "model_inference_qualified": false,
+    "execution_submitted": false,
     "production_authorized": false
   }
 }
