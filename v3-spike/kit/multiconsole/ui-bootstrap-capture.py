@@ -81,7 +81,17 @@ def main():
                     route.abort()
             ctx.set_default_timeout(15000)
             ctx.route("**/*",fence)
-            ctx.route_web_socket("**/*",lambda ws:ws.close())
+            # Native editor needs its local push channel; no browser-originated
+            # WebSocket messages may reach the server in this read-only preflight.
+            def push_fence(ws):
+                x=urlsplit(ws.url)
+                if (x.scheme,x.netloc,x.path)!=("ws",u.netloc,"/rest/push"):
+                    blocked.append("WS")
+                    ws.close()
+                    return
+                ws.on_message(lambda message: blocked.append("WS_MESSAGE"))
+                ws.connect_to_server()
+            ctx.route_web_socket("**/*",push_fence)
             # Read-only native API: distinguish authentication/ownership from canvas rendering.
             workflow_id="V3N8NBOOTSTRAP01"
             probe=ctx.request.get(origin+"/rest/workflows/"+workflow_id,timeout=10000,max_redirects=0)
