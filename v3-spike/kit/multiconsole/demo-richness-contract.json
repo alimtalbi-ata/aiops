@@ -1,0 +1,390 @@
+{
+  "classification": "V3_DEMO_RICHNESS_ACCEPTANCE_PLAN",
+  "status": "REQUIREMENTS_NOT_QUALIFIED",
+  "production_authorized": false,
+  "desktop": {
+    "primary": [
+      1920,
+      1080
+    ],
+    "also": [
+      [
+        1440,
+        900
+      ],
+      [
+        1600,
+        1000
+      ]
+    ]
+  },
+  "scenarios": [
+    {
+      "id": "VMWARE",
+      "existing_family": "VCENTER_API_DOWN",
+      "implementation_status": "TO_BIND_TO_EXISTING_CATALOG",
+      "business": "Paiement et ERP",
+      "topology": [
+        "vCenter",
+        "ESXi",
+        "cluster",
+        "VM",
+        "datastore"
+      ],
+      "desired_metrics": [
+        "availability",
+        "API latency",
+        "impacted VMs"
+      ],
+      "outcomes": [
+        "RECOVERED",
+        "NOT_RECOVERED"
+      ],
+      "required_actual_evidence": [
+        "baseline",
+        "fault",
+        "post_action_or_abstention",
+        "verification"
+      ],
+      "no_claim_without_receipt": true
+    },
+    {
+      "id": "NAS",
+      "existing_family": "NAS_PROTOCOL_UNAVAILABLE",
+      "implementation_status": "TO_BIND_TO_EXISTING_CATALOG",
+      "business": "Documents et traitements de fichiers",
+      "topology": [
+        "NAS",
+        "export",
+        "client",
+        "application"
+      ],
+      "desired_metrics": [
+        "protocol probe",
+        "I/O latency",
+        "error rate"
+      ],
+      "outcomes": [
+        "RECOVERED",
+        "NOT_RECOVERED"
+      ],
+      "required_actual_evidence": [
+        "baseline",
+        "fault",
+        "post_action_or_abstention",
+        "verification"
+      ],
+      "no_claim_without_receipt": true
+    },
+    {
+      "id": "NETWORK",
+      "existing_family": "NETWORK_PACKET_LOSS",
+      "implementation_status": "TO_BIND_TO_EXISTING_CATALOG",
+      "business": "Agences et transactions",
+      "topology": [
+        "WAN",
+        "routeur",
+        "switch",
+        "VLAN",
+        "application"
+      ],
+      "desired_metrics": [
+        "packet loss",
+        "RTT",
+        "retransmissions"
+      ],
+      "outcomes": [
+        "RECOVERED",
+        "NOT_RECOVERED"
+      ],
+      "required_actual_evidence": [
+        "baseline",
+        "fault",
+        "post_action_or_abstention",
+        "verification"
+      ],
+      "no_claim_without_receipt": true
+    },
+    {
+      "id": "KUBERNETES",
+      "existing_family": null,
+      "implementation_status": "TO_BIND_TO_EXISTING_CATALOG",
+      "business": "Portail client",
+      "topology": [
+        "nodes",
+        "pods",
+        "ingress",
+        "services"
+      ],
+      "desired_metrics": [
+        "ready replicas",
+        "HTTP errors",
+        "latency"
+      ],
+      "outcomes": [
+        "RECOVERED",
+        "NOT_RECOVERED"
+      ],
+      "required_actual_evidence": [
+        "baseline",
+        "fault",
+        "post_action_or_abstention",
+        "verification"
+      ],
+      "no_claim_without_receipt": true
+    },
+    {
+      "id": "SQL",
+      "existing_family": null,
+      "implementation_status": "TO_BIND_TO_EXISTING_CATALOG",
+      "business": "Transactions et reporting",
+      "topology": [
+        "database",
+        "replica",
+        "pool",
+        "application"
+      ],
+      "desired_metrics": [
+        "connection saturation",
+        "replication lag",
+        "query latency"
+      ],
+      "outcomes": [
+        "RECOVERED",
+        "NOT_RECOVERED"
+      ],
+      "required_actual_evidence": [
+        "baseline",
+        "fault",
+        "post_action_or_abstention",
+        "verification"
+      ],
+      "no_claim_without_receipt": true
+    },
+    {
+      "id": "MIDDLEWARE",
+      "existing_family": "BROKER_CONSUMER_FAILURE",
+      "implementation_status": "TO_BIND_TO_EXISTING_CATALOG",
+      "business": "Traitement des commandes",
+      "topology": [
+        "broker",
+        "queue",
+        "consumer",
+        "application"
+      ],
+      "desired_metrics": [
+        "queue depth",
+        "consumer health",
+        "message age"
+      ],
+      "outcomes": [
+        "RECOVERED",
+        "NOT_RECOVERED"
+      ],
+      "required_actual_evidence": [
+        "baseline",
+        "fault",
+        "post_action_or_abstention",
+        "verification"
+      ],
+      "no_claim_without_receipt": true
+    },
+    {
+      "id": "DNS",
+      "existing_family": null,
+      "implementation_status": "TO_BIND_TO_EXISTING_CATALOG",
+      "business": "Accès aux services internes",
+      "topology": [
+        "resolver",
+        "authoritative zone",
+        "application"
+      ],
+      "desired_metrics": [
+        "resolution errors",
+        "query latency",
+        "probe success"
+      ],
+      "outcomes": [
+        "RECOVERED",
+        "NOT_RECOVERED"
+      ],
+      "required_actual_evidence": [
+        "baseline",
+        "fault",
+        "post_action_or_abstention",
+        "verification"
+      ],
+      "no_claim_without_receipt": true
+    },
+    {
+      "id": "CACHE",
+      "existing_family": "CACHE_CONNECTION_FAILURE",
+      "implementation_status": "TO_BIND_TO_EXISTING_CATALOG",
+      "business": "Sessions et catalogue",
+      "topology": [
+        "cache",
+        "connection pool",
+        "application"
+      ],
+      "desired_metrics": [
+        "connection errors",
+        "hit rate",
+        "response latency"
+      ],
+      "outcomes": [
+        "RECOVERED",
+        "NOT_RECOVERED"
+      ],
+      "required_actual_evidence": [
+        "baseline",
+        "fault",
+        "post_action_or_abstention",
+        "verification"
+      ],
+      "no_claim_without_receipt": true
+    },
+    {
+      "id": "TLS",
+      "existing_family": null,
+      "implementation_status": "TO_BIND_TO_EXISTING_CATALOG",
+      "business": "API partenaires",
+      "topology": [
+        "certificate",
+        "gateway",
+        "service"
+      ],
+      "desired_metrics": [
+        "certificate expiry",
+        "TLS probe",
+        "HTTP failures"
+      ],
+      "outcomes": [
+        "RECOVERED",
+        "NOT_RECOVERED"
+      ],
+      "required_actual_evidence": [
+        "baseline",
+        "fault",
+        "post_action_or_abstention",
+        "verification"
+      ],
+      "no_claim_without_receipt": true
+    },
+    {
+      "id": "BACKUP",
+      "existing_family": null,
+      "implementation_status": "TO_BIND_TO_EXISTING_CATALOG",
+      "business": "Continuité d'activité",
+      "topology": [
+        "backup job",
+        "repository",
+        "restore target"
+      ],
+      "desired_metrics": [
+        "job state",
+        "age of last recovery point",
+        "restore verification"
+      ],
+      "outcomes": [
+        "RECOVERED",
+        "NOT_RECOVERED"
+      ],
+      "required_actual_evidence": [
+        "baseline",
+        "fault",
+        "post_action_or_abstention",
+        "verification"
+      ],
+      "no_claim_without_receipt": true
+    }
+  ],
+  "initial_campaign": [
+    "VMWARE",
+    "NAS",
+    "NETWORK"
+  ],
+  "required_per_episode": [
+    "canonical incident_id and run_id",
+    "shared lab identity",
+    "business impact and affected topology",
+    "distinct time-stamped baseline/fault/verification observations",
+    "actual evidence IDs and hashes",
+    "model verdict or explicit no-inference reason",
+    "policy decision and actual action receipt if executed",
+    "verified outcome and Learn eligibility"
+  ],
+  "views": {
+    "GAMMA": [
+      "NOC queue with severity and status diversity",
+      "selected incident chronology",
+      "topology and blast radius",
+      "Analyst/Critic and evidence",
+      "policy, Worker, Verify, Learn"
+    ],
+    "GLPI": [
+      "native ticket queue",
+      "selected ticket with Run reference",
+      "asset relations if actually present",
+      "private followup and lifecycle"
+    ],
+    "Grafana": [
+      "native multi-panel dashboard",
+      "before/during/after series with units",
+      "fault and recovery markers tied to actual observations"
+    ],
+    "Prometheus": [
+      "native active targets",
+      "actual domain query and graph",
+      "rule state when available"
+    ],
+    "Alertmanager": [
+      "actual grouped alerts",
+      "labels and current state",
+      "routing result only if verified"
+    ],
+    "n8n": [
+      "native workflow graph",
+      "actual node input/output or CLI receipt separately marked",
+      "canonical incident and Run",
+      "idempotent replay"
+    ],
+    "Temporal": [
+      "native workflow list",
+      "selected history",
+      "activity attempts and result where real"
+    ],
+    "Mattermost": [
+      "native incident conversation",
+      "actual contextual reply with Run and Evidence",
+      "no fabricated delivery"
+    ],
+    "SQL": [
+      "read-only canonical Run and receipts",
+      "counts before/after"
+    ],
+    "Model runtime": [
+      "actual model IDs and measured inference",
+      "explicit synthetic vs inference distinction"
+    ]
+  },
+  "acceptance": {
+    "reject": [
+      "login or health-only as functional proof",
+      "static generic dashboards",
+      "unrelated LABs presented as one incident",
+      "invented metrics, tickets, messages, or histories",
+      "mock presented as real inference or action",
+      "cropped unreadable identifiers",
+      "credentials or tokens"
+    ],
+    "require": [
+      "per-view source SHA, workflow run, artifact, PNG digest, lab identity, incident/run IDs when supported",
+      "native browser capture and corresponding machine-readable receipt",
+      "human visual review of legibility and information density",
+      "explicit unavailable fields and unsupported views",
+      "video chapters linked to same episode manifest"
+    ],
+    "existing_evidence_preserved": true,
+    "all_screens_qualified": false
+  }
+}
