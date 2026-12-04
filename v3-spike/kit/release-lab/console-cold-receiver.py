@@ -44,6 +44,20 @@ def get(origin,path,headers=None,parse=True):
         return json.loads(raw) if parse else raw
 
 def main():
+    # Keep the qualified historical tuple as the default. A successor must
+    # supply all independently reviewed identities together, never infer them
+    # from the archive that is about to be verified.
+    global SOURCE, PRODUCER, KEY, DAEMON, BOM, ARCHIVE
+    producer_run=47424226909
+    if len(sys.argv)!=1:
+        require(len(sys.argv)==9 and sys.argv[1]=="--expected-tuple","explicit receiver tuple required")
+        source,producer,key,daemon,bom_hash,archive_hash,run=sys.argv[2:]
+        require(all(re.fullmatch(r"[a-f0-9]{40}",v) for v in (source,producer)),"candidate identities")
+        require(all(re.fullmatch(r"sha256:[a-f0-9]{64}",v) for v in (key,bom_hash,archive_hash)),"candidate digests")
+        require(re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",daemon),"producer daemon identity")
+        require(re.fullmatch(r"[1-9][0-9]{0,19}",run),"producer run identity")
+        SOURCE,PRODUCER,KEY,DAEMON,BOM,ARCHIVE=source,producer,key,daemon,bom_hash,archive_hash
+        producer_run=int(run)
     require(os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted"
         and os.environ.get("GITHUB_REF_NAME")=="v3-spike/po-shared-runtime-20261204" and os.getuid()!=0
         and os.environ["DOCKER_HOST"]==f"unix:///run/user/{os.getuid()}/docker.sock","isolated CI only")
@@ -159,7 +173,7 @@ def main():
                 time.sleep(2)
         require(counts()==expected,"SQL changed on consultation")
         receipt={"classification":"V3_TECHNICAL_CONSOLE_COLD_RECEIVER","result":"PASS","source_sha":SOURCE,"producer_checkout_sha":PRODUCER,
-          "producer_run":47424226909,"producer_daemon":DAEMON,"receiver_daemon":cold,"images":len(images),"containers":len(ids),
+          "producer_run":producer_run,"producer_daemon":DAEMON,"receiver_daemon":cold,"images":len(images),"containers":len(ids),
           "bom_sha256":BOM,"archive_sha256":ARCHIVE,"scrape_targets":5,"metric_comparisons":8,"sql_counts":expected,
           "temporal_ui_http_only":True,"gamma_http_only":True,"alertmanager_baseline_only":True,"product_build":False,
           "product_source_checkout":False,"business_campaign_executed":False,"signature_scope":"EPHEMERAL_LAB",
