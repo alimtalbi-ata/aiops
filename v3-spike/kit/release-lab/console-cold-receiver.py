@@ -2,7 +2,7 @@
 import base64,hashlib,json,os,pathlib,re,secrets,subprocess,sys,time
 from urllib.parse import urlencode,urlsplit
 from urllib.request import build_opener,ProxyHandler,HTTPRedirectHandler,Request
-from distribution_manifest import verify,CONSOLE_CLASSIFICATION
+from distribution_manifest import verify,CONSOLE_CLASSIFICATION,ENTERPRISE_CONSOLE_CLASSIFICATION
 from oci_transport import read_bom
 from oci_envelope import unpack
 from oci_import import restore
@@ -48,6 +48,11 @@ def main():
     # supply all independently reviewed identities together, never infer them
     # from the archive that is about to be verified.
     global SOURCE, PRODUCER, KEY, DAEMON, BOM, ARCHIVE
+    enterprise = len(sys.argv)>1 and sys.argv[1]=='--enterprise'
+    if enterprise: sys.argv.pop(1)
+    require(not enterprise or len(sys.argv)==9,'enterprise requires explicit tuple')
+    appliances={'e17-target','capacity-client','enterprise-owner','enterprise-browser'} if enterprise else set()
+    expected_images=SERVICES | appliances
     producer_run=47424226909
     if len(sys.argv)!=1:
         require(len(sys.argv)==9 and sys.argv[1]=="--expected-tuple","explicit receiver tuple required")
@@ -70,10 +75,10 @@ def main():
     out=ROOT/"receiver-proof";out.mkdir(mode=0o700)
     require(all(not p.is_symlink() for p in inbox.rglob("*")),"no symlinks")
     auth=proof/"auth"
-    signed=verify(auth/"manifest.json",auth/"manifest.sig",auth/"public.der",KEY,SOURCE,DAEMON,classification=CONSOLE_CLASSIFICATION)
+    signed=verify(auth/"manifest.json",auth/"manifest.sig",auth/"public.der",KEY,SOURCE,DAEMON,classification=ENTERPRISE_CONSOLE_CLASSIFICATION if enterprise else CONSOLE_CLASSIFICATION)
     doc=signed["statement"]
     require(doc["bom_sha256"]==BOM and doc["archive_sha256"]==ARCHIVE,"exact tuple")
-    require(digest(proof/"image-bom.json")==BOM and digest(bundle/"console-distribution-bom.json")==BOM,"BOM binding")
+    require(digest(proof/"image-bom.json")==BOM and digest(bundle/("enterprise-console-bom.json" if enterprise else "console-distribution-bom.json"))==BOM,"BOM binding")
     require(digest(bundle/"console-distribution-manifest.json")==doc["support_manifest_sha256"]
             and digest(proof/"console-release-bind.py")==doc["support_verifier_sha256"]
             and digest(proof/"sbom/index.json")==doc["sbom_index_sha256"],"signed metadata")
@@ -82,7 +87,7 @@ def main():
     actual={p.relative_to(bundle).as_posix():digest(p)[7:] for p in bundle.rglob("*") if p.is_file() and p.name!="console-distribution-manifest.json"}
     require(actual==m["files"],"bundle closure")
     bom=read_bom((proof/"image-bom.json").read_bytes())
-    require(set(bom["images"])==SERVICES and bom["classification"]=="DISPOSABLE_POC_CONSOLE_IMAGE_BOM" and bom["source_sha"]==SOURCE,"profile")
+    require(set(bom["images"])==expected_images and bom["classification"]==("DISPOSABLE_POC_ENTERPRISE_CONSOLE_IMAGE_BOM" if enterprise else "DISPOSABLE_POC_CONSOLE_IMAGE_BOM") and bom["source_sha"]==SOURCE,"profile")
     write(out/"signature.json",signed)
     write(out/"sbom.json",verify_sbom(proof/"image-bom.json",proof/"sbom"))
     content=ROOT/"receiver-content"
@@ -172,8 +177,8 @@ def main():
                 if i==59: raise
                 time.sleep(2)
         require(counts()==expected,"SQL changed on consultation")
-        receipt={"classification":"V3_TECHNICAL_CONSOLE_COLD_RECEIVER","result":"PASS","source_sha":SOURCE,"producer_checkout_sha":PRODUCER,
-          "producer_run":producer_run,"producer_daemon":DAEMON,"receiver_daemon":cold,"images":len(images),"containers":len(ids),
+        receipt={"classification":"V3_ENTERPRISE_CONSOLE_COLD_RECEIVER" if enterprise else "V3_TECHNICAL_CONSOLE_COLD_RECEIVER","result":"PASS","source_sha":SOURCE,"producer_checkout_sha":PRODUCER,
+          "producer_run":producer_run,"producer_daemon":DAEMON,"receiver_daemon":cold,"images":len(images),"containers":len(ids),"appliance_images_verified":sorted(appliances),"appliance_campaign_executed":False,
           "bom_sha256":BOM,"archive_sha256":ARCHIVE,"scrape_targets":5,"metric_comparisons":8,"sql_counts":expected,
           "temporal_ui_http_only":True,"gamma_http_only":True,"alertmanager_baseline_only":True,"product_build":False,
           "product_source_checkout":False,"business_campaign_executed":False,"signature_scope":"EPHEMERAL_LAB",
