@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/v3-business-oci-startup.yml'
       - 'v3-spike/kit/release-lab/business-startup-ci.py'
+      - 'v3-spike/kit/release-lab/qualify_installed_n8n.py'
       - 'v3-spike/kit/release-lab/console-cold-receiver.py'
 permissions:
   contents: read
@@ -27,6 +28,7 @@ jobs:
             v3-spike/kit/mattermost-native-callback.py
             v3-spike/kit/mattermost-native-relay.py
             v3-spike/kit/n8n/compose.yml
+            v3-spike/kit/multiconsole/n8n-bound-handoff.py
             v3-spike/vertical/analyst_critic.py
             v3-spike/vertical/copilot_context.py
             v3-spike/vertical/document_retrieval.py
@@ -39,7 +41,9 @@ jobs:
         run: |
           test ! -d app
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          python3 -m py_compile v3-spike/kit/release-lab/{console-cold-receiver,business-startup-ci,stage-business-companions,assemble-glpi-companion,assemble-n8n-companion,assemble-mattermost-companion}.py
+          python3 -m py_compile v3-spike/kit/release-lab/{console-cold-receiver,business-startup-ci,stage-business-companions,assemble-glpi-companion,assemble-n8n-companion,assemble-mattermost-companion,qualify_installed_n8n,installed_n8n_socket,verify_installed_n8n_binding}.py
+          PYTHONPATH=v3-spike/vertical python3 -m unittest discover -s v3-spike/kit/release-lab -p "test_installed_n8n_one_shot.py"
+          PYTHONPATH=v3-spike/vertical python3 -m unittest discover -s v3-spike/kit/release-lab -p "test_verify_installed_n8n_binding.py"
       - name: Start isolated rootless daemon
         timeout-minutes: 12
         run: |
@@ -91,7 +95,7 @@ jobs:
           github-token: ${{ github.token }}
           path: /tmp/aiops-v3-rootless-ci/receiver-archive
       - name: Verify signed base and start seven additional LAB services
-        run: python3 v3-spike/kit/release-lab/business-startup-ci.py
+        run: PYTHONPATH=v3-spike/vertical python3 v3-spike/kit/release-lab/business-startup-ci.py
       - name: Preserve independent receiver receipts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
