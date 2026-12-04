@@ -1,0 +1,37 @@
+name: V3 updated Enterprise LAB tools
+on:
+  push:
+    branches: [v3-spike/po-demo-start-preflight-20261204]
+    paths:
+      - '.github/workflows/v3-updated-lab-tools.yml'
+      - 'v3-spike/evidence/enterprise-cold-47217456329/client-kit/**'
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test and build frozen support
+        run: |
+          set -euo pipefail
+          src="$GITHUB_WORKSPACE/v3-spike/evidence/enterprise-cold-47217456329/client-kit"
+          cd "$src"
+          python3 -B test_build_client_kit.py
+          python3 -B -O test_build_client_kit.py
+          mkdir -p "$RUNNER_TEMP/updated-kit"
+          out="$RUNNER_TEMP/updated-kit/enterprise-lab-tools-0d01599e.zip"
+          python3 -B build_client_kit.py build "$GITHUB_WORKSPACE" "$out" > "$RUNNER_TEMP/updated-kit/build.json"
+          python3 -B -O build_client_kit.py verify "$out" > "$RUNNER_TEMP/updated-kit/verify-receipt.json"
+          cmp "$RUNNER_TEMP/updated-kit/build.json" "$RUNNER_TEMP/updated-kit/verify-receipt.json"
+          rm "$RUNNER_TEMP/updated-kit/build.json"
+          cat "$RUNNER_TEMP/updated-kit/verify-receipt.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-enterprise-lab-tools-0d01599e
+          path: ${{ runner.temp }}/updated-kit/
+          if-no-files-found: error
+          retention-days: 30

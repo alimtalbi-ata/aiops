@@ -9,7 +9,7 @@ import stat
 import zipfile
 
 SOURCE = 'da6a2f48d9cfa4e5a9eb9a8b220f04cf1b1c4d0b'
-SUPPORT = 'c3392266a015e6b6fef2584f20ebc2c08876168d'
+SUPPORT = '0d01599e1cb98e9f9317eb8ca6809c7568d09de8'
 PREFIX = Path('v3-spike/evidence/enterprise-cold-47217456329')
 PINS = {
     'host-preflight/enterprise_host_preflight.py':'dedf17d60e96f11ed30e156fcbb450c4da888060',
@@ -22,7 +22,8 @@ PINS = {
     'restore-inputs/enterprise_functional_smoke.py':'f42e1c5b68ffa3e35a5fded1982c6ff79a6e2bc0',
     'restore-inputs/enterprise_capacity_start.py':'c0d1f2d441e23742e901bcc1d09ab7cc1d840c65',
     'demo-handoff/enterprise_demo_handoff.py':'78e59c6ba7fee3d9131bb50df6b473b6cd8d0a28',
-    'demo-handoff/enterprise_demo_runtime.py':'6c3fae347a32b780e408043be6181b3f3ee12459',
+    'demo-handoff/enterprise_demo_runtime.py':'7979b4b1f7d1060c3de515291f095b113988f65c',
+    'demo-handoff/enterprise_demo_start.py':'c77057d887fa54e9a76282e049ab2e5c56100e58',
     'retained-recovery/recover_originals.py':'1978bafed12acf8e42b93af81f66ca10df6f30b6',
 }
 INPUTS = {
@@ -33,8 +34,10 @@ INPUTS = {
 README = '''# AIOPS V3 Enterprise — LAB installer tools (candidate)
 
 This ZIP contains tools only: no OCI images, models, credentials, or running platform.
-Product source da6a2f48; frozen support c3392266. LAB only, production DENY, L4 HOLD.
-Persistent lifecycle at this support revision is pending actual CI qualification.
+Product source da6a2f48; frozen support 0d01599e. LAB only, production DENY, L4 HOLD.
+Parent runtime 8f327283 passed retained LAB STATUS/STOP/START in run 47328909081.
+This kit adds receipt pre-action checks tested with doubles in run 47331823772;
+no actual lifecycle qualification of this exact support revision is claimed.
 
 Prerequisites: dedicated Linux amd64 nonroot rootless Docker daemon, private canonical
 root named aiops-v3-enterprise-lab, cgroup v2 with systemd delegation, Compose,
