@@ -1,0 +1,62 @@
+name: V3 Enterprise recover original OCI inputs
+on:
+  push:
+    branches: [v3-spike/po-1035-evidence-retention-20261203]
+    paths:
+      - '.github/workflows/v3-enterprise-retained-recovery.yml'
+      - 'v3-spike/evidence/enterprise-cold-47217456329/retained-recovery/**'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: v3-enterprise-retained-recovery
+  cancel-in-progress: false
+jobs:
+  recover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test recovery contract
+        run: |
+          set -euo pipefail
+          cd v3-spike/evidence/enterprise-cold-47217456329/retained-recovery
+          python3 -B test_recover_originals.py
+          python3 -B -O test_recover_originals.py
+      - name: Recover actual preserved originals independently of expired artifact IDs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+          root="$RUNNER_TEMP/enterprise-retained-recovery"
+          install -m 0700 -d "$root"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15782400163" > "$root/metadata.json"
+          python3 -B - "$root/metadata.json" <<'PY'
+          import json,sys
+          m=json.load(open(sys.argv[1]))
+          if not (m['id']==15782400163 and m['name']=='v3-enterprise-original-oci-evidence-47219789084'
+                  and m['expired'] is False and m['size_in_bytes']==1521142906
+                  and m['digest']=='sha256:6c994bdf3bf07fa0c42059385a2b1f95d0ada0f5f6f76c1a610182c0879e5f4a'
+                  and m['workflow_run']['id']==47219789084
+                  and m['workflow_run']['head_sha']=='85a9e2133a83addacec0eedf0a2bee9b91e08113'):
+              raise ValueError('retention artifact identity mismatch')
+          PY
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15782400163/zip" > "$root/retained.zip"
+          python3 -B -O v3-spike/evidence/enterprise-cold-47217456329/retained-recovery/recover_originals.py "$root/retained.zip" "$root/originals"
+          python3 -B - "$root/originals/recovery-receipt.json" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1]))
+          if not (r['result']=='PASS_ORIGINAL_BYTES_RECOVERED' and len(r['archives'])==3 and r['production_authorized'] is False and r['runtime_qualified'] is False):
+              raise ValueError('recovery failed')
+          PY
+      - name: Preserve recovery receipt only
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-enterprise-original-recovery-receipt
+          path: ${{ runner.temp }}/enterprise-retained-recovery/originals/recovery-receipt.json
+          retention-days: 30
+          if-no-files-found: error
