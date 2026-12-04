@@ -19,7 +19,8 @@ CAPACITY_TARGET_ONLY = ("capacity-client",)
 CAPACITY_SERVICES = E17_SERVICES + CAPACITY_TARGET_ONLY
 ENTERPRISE_TARGET_ONLY = ("enterprise-owner", "enterprise-browser")
 ENTERPRISE_SERVICES = CAPACITY_SERVICES + ENTERPRISE_TARGET_ONLY
-PLATFORM_SERVICE_SETS = (ORCHESTRATION_SERVICES, GAMMA_SERVICES, E17_TARGET_ONLY, CAPACITY_TARGET_ONLY, ENTERPRISE_TARGET_ONLY)
+CONSOLE_TARGET_ONLY = ("temporal-ui", "prometheus", "grafana", "alertmanager")
+PLATFORM_SERVICE_SETS = (ORCHESTRATION_SERVICES, GAMMA_SERVICES, E17_TARGET_ONLY, CAPACITY_TARGET_ONLY, ENTERPRISE_TARGET_ONLY, CONSOLE_TARGET_ONLY)
 REGISTRY = "127.0.0.1:15080"
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -74,7 +75,7 @@ def platform_config(ref, out):
 
 def registry_manifest(service, expected_config):
     """Read the actual published single-platform manifest, not local RepoDigests."""
-    if service not in ENTERPRISE_SERVICES or not DIGEST.fullmatch(expected_config):
+    if service not in ENTERPRISE_SERVICES + CONSOLE_TARGET_ONLY or not DIGEST.fullmatch(expected_config):
         raise ValueError("invalid registry manifest request")
     media=("application/vnd.oci.image.manifest.v1+json",
            "application/vnd.docker.distribution.manifest.v2+json")
@@ -316,6 +317,8 @@ if __name__ == "__main__":
         create(Path(sys.argv[2]),sys.argv[3],E17_TARGET_ONLY)
     elif len(sys.argv)==4 and sys.argv[1]=="create-capacity-client":
         create(Path(sys.argv[2]),sys.argv[3],CAPACITY_TARGET_ONLY)
+    elif len(sys.argv)==4 and sys.argv[1]=="create-console-addon":
+        create(Path(sys.argv[2]),sys.argv[3],CONSOLE_TARGET_ONLY)
     elif len(sys.argv)==4 and sys.argv[1]=="create-enterprise-appliances":
         create(Path(sys.argv[2]),sys.argv[3],ENTERPRISE_TARGET_ONLY)
     elif len(sys.argv)==6 and sys.argv[1]=="extend-enterprise":
