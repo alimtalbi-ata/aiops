@@ -2,8 +2,8 @@
 services:
   gamma:
     build:
-      context: ..
-      dockerfile: kit/gamma.Dockerfile
+      context: ../..
+      dockerfile: v3-spike/kit/gamma.Dockerfile
     environment:
       AIOPS_V3_GAMMA_CONTAINER_LAB: "1"
       AIOPS_INTERNAL_TOKEN: ${V3_LAB_TOKEN:?required}

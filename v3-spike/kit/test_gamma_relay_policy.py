@@ -81,6 +81,19 @@ class GammaRelayPolicyTest(unittest.TestCase):
                 self.assertEqual(self.call(body=body),503)
         self.upstream.assert_not_called()
 
+    def test_historical_relay_only_exact_read_routes(self):
+        self.server.history_only=True
+        path="/api/noc/runs/"+RUN+"?include_ingestion_scenario=true"
+        self.assertEqual(self.call(path=path,method="GET"),200)
+        self.conn.request.assert_called_once()
+        self.assertEqual(self.conn.request.call_args.args,("GET",path))
+        self.upstream.reset_mock()
+        for bad,method in ((GATE,"POST"),(path+"&extra=true","GET"),
+                           ("/api/noc/runs/"+RUN+"?include_ingestion_scenario=false","GET"),
+                           ("/api/noc/runs/"+RUN+"/e17-receipt","GET")):
+            self.assertEqual(self.call(path=bad,method=method),503)
+        self.upstream.assert_not_called()
+
     def test_exact_authenticated_read_only_catalogue(self):
         path="/api/noc/incident-catalog"
         self.assertEqual(self.call(path=path,method="GET"),200)
