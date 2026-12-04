@@ -1,0 +1,19 @@
+32
+00:05:04,000 --> 00:05:14,000
+Après les parcours historiques, voici un autre test :
+le LAB installé, avec vingt services démarrés.
+
+33
+00:05:14,000 --> 00:05:25,000
+N8N crée un incident synthétique. GAMMA et PostgreSQL
+retrouvent la même exécution et les deux preuves.
+
+34
+00:05:25,000 --> 00:05:36,000
+Le ticket GLPI reprend ce même incident.
+Les deux empreintes concordent à la relecture.
+
+35
+00:05:36,000 --> 00:05:47,000
+Une seconde tentative est refusée.
+Aucune action de remédiation n’est soumise.
