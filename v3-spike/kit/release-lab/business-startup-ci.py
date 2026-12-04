@@ -9,6 +9,7 @@ import runpy
 import subprocess
 import time
 import qualify_installed_n8n as n8n_qualification
+from installed_sql_witness import witness as installed_sql_witness
 import qualify_installed_glpi as glpi_qualification
 from urllib.error import URLError
 
@@ -102,9 +103,11 @@ print(json.dumps({"run_id":rid,"incident_id":iid,"evidence":observed}))
     import re
     require(re.fullmatch(r"RUN-[A-F0-9]{16}",rid) and re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}",iid),
             "unverified SQL identity")
-    observed = sql("select incident_id || ':' || mode from aiops.runs where run_id='"+rid+"'")
-    require(observed==iid+":DEMO" and sql("select count(*) from aiops.execution_receipts")==before,
-            "SQL Run identity or execution count changed")
+    pg_witness = installed_sql_witness(run, cmd, env, result)
+    require(sql("select count(*) from aiops.execution_receipts") == before,
+            "global SQL execution count changed")
+    pg_witness.update(receiver_sha=os.environ["GITHUB_SHA"], receiver_daemon=daemon)
+    cold.write(root / "receiver-proof/installed-postgres-witness.json", pg_witness)
     result.update(classification="V3_INSTALLED_GAMMA_SYNTHETIC_READBACK",result="PASS",
                   receiver_sha=os.environ["GITHUB_SHA"],receiver_daemon=daemon,postgres_verified=True,
                   glpi_readback=False,mattermost_readback=False,
