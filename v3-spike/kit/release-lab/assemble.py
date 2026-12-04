@@ -13,7 +13,7 @@ REPO=KIT.parents[1]
 def sha(path): return hashlib.sha256(path.read_bytes()).hexdigest()
 def require(ok,msg):
     if not ok: raise ValueError(msg)
-def main(bom_path,out):
+def main(bom_path,out,validate_v2=False):
     require(not out.exists() and out.parent.is_dir(),"new bundle directory required")
     bom=json.loads(bom_path.read_text())
     require(bom["classification"]=="DISPOSABLE_POC_IMAGE_BOM" and bom["production_authorized"] is False
@@ -28,6 +28,13 @@ def main(bom_path,out):
         require(compose.count(marker)==1,"invalid template")
         compose=compose.replace(marker,row["reference"])
     require("@IMAGE_" not in compose and "build:" not in compose,"unresolved image")
+    # Candidate-only opt-in: reuse the existing V2 validator before writing
+    # any bundle files. The historical installer remains unchanged.
+    if validate_v2:
+        from product_topology_compose import validate
+        topology=validate(compose,bom["images"])
+        require(set(topology["runtime_services"])==set(SERVICES)
+                and topology["hitl_host"]=="gamma","V2 topology mismatch")
     out.mkdir(mode=0o700)
     (out/"sql").mkdir()
     (out/"compose.yml").write_text(compose)
@@ -53,5 +60,6 @@ def main(bom_path,out):
                       "production_authorized":False},sort_keys=True))
 
 if __name__=="__main__":
-    if len(sys.argv)!=3: raise SystemExit("assemble.py BOM NEW_BUNDLE")
-    main(Path(sys.argv[1]),Path(sys.argv[2]))
+    if len(sys.argv) not in (3,4) or (len(sys.argv)==4 and sys.argv[3]!="--validate-v2"):
+        raise SystemExit("assemble.py BOM NEW_BUNDLE [--validate-v2]")
+    main(Path(sys.argv[1]),Path(sys.argv[2]),validate_v2=len(sys.argv)==4)
