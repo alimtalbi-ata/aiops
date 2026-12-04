@@ -24,6 +24,10 @@ jobs:
           set -euo pipefail
           python3 -B test_enterprise_host_preflight.py
           python3 -B -O test_enterprise_host_preflight.py
+          python3 -B test_enterprise_install_lease.py
+          python3 -B -O test_enterprise_install_lease.py
+          python3 -B test_enterprise_daemon_guard.py
+          python3 -B -O test_enterprise_daemon_guard.py
       - name: Provision rootless tooling on disposable runner
         run: |
           set -euo pipefail
@@ -88,6 +92,29 @@ jobs:
           "${cli[@]}" network rm "$network" >/dev/null
           env -u GITHUB_ACTIONS -u RUNNER_ENVIRONMENT python3 -B "$script" "$root" > "$report/empty-after.json"
           cmp "$report/empty-normal.json" "$report/empty-after.json"
+          guard="$(dirname "$script")/enterprise_daemon_guard.py"
+          env -u GITHUB_ACTIONS -u RUNNER_ENVIRONMENT python3 -B "$guard" "$root" > "$report/guard-normal.json"
+          env -u GITHUB_ACTIONS -u RUNNER_ENVIRONMENT python3 -B -O "$guard" "$root" > "$report/guard-optimized.json"
+          cmp "$report/guard-normal.json" "$report/guard-optimized.json"
+          env -u GITHUB_ACTIONS -u RUNNER_ENVIRONMENT python3 -B - "$(dirname "$script")" "$root" "$report" <<'PY'
+          import json,pathlib,subprocess,sys
+          sys.path.insert(0,sys.argv[1])
+          from enterprise_daemon_guard import guarded_session
+          root=pathlib.Path(sys.argv[2])
+          report=pathlib.Path(sys.argv[3])
+          def require(ok,message):
+              if not ok: raise ValueError(message)
+          with guarded_session(root) as (observed, recheck):
+              recheck()
+              p=subprocess.run([sys.executable,'-B',str(pathlib.Path(sys.argv[1])/'enterprise_daemon_guard.py'),str(root)],capture_output=True,text=True,timeout=60)
+              refusal=json.loads(p.stdout)
+              require(p.returncode==1 and refusal['result']=='REFUSED' and refusal['reason']=='INSTALLER_BUSY','contender not refused')
+              (report/'guard-contender.json').write_text(json.dumps(refusal,sort_keys=True)+'\n')
+              recheck()
+          with guarded_session(root) as (again, recheck):
+              require(again['daemon_id']==observed['daemon_id'],'daemon changed on reacquisition')
+              recheck()
+          PY
           python3 -B - "$report" "$GITHUB_SHA" <<'PY'
           import hashlib,json,pathlib,sys
           root=pathlib.Path(sys.argv[1])
@@ -98,7 +125,13 @@ jobs:
           require(normal['result']=='PASS_READ_ONLY' and normal['rootless'] is True and normal['empty_inventory_observed'] is True, 'positive contract failed')
           require(negative['result']=='REFUSED' and negative['reason']=='DAEMON_NETWORKS_PRESENT', 'negative contract failed')
           require(all(x['production_authorized'] is False and x['installation_performed'] is False and x['runtime_qualified'] is False for x in (normal,negative)), 'unsafe claim')
+          guard=json.loads((root/'guard-normal.json').read_text())
+          contender=json.loads((root/'guard-contender.json').read_text())
+          require(guard['result']=='PASS_DAEMON_IDENTITY_GUARD' and guard['daemon_id']==normal['daemon_id'], 'guard failed')
+          require(contender['reason']=='INSTALLER_BUSY' and contender['result']=='REFUSED','guard contention failed')
+          require(all(x['production_authorized'] is False and x['installation_performed'] is False and x['runtime_qualified'] is False for x in (guard,contender)), 'unsafe guard claim')
           receipt={'classification':'ENTERPRISE_REAL_ROOTLESS_PREFLIGHT_TEST_ONLY','source_sha':sys.argv[2],
+                   'daemon_guard_result':'PASS_DAEMON_IDENTITY_GUARD','guard_contention_refused':True,'guard_reacquisition':True,
                    'candidate_reference':'da6a2f48d9cfa4e5a9eb9a8b220f04cf1b1c4d0b',
                    'result':'PASS_REAL_DAEMON_PREFLIGHT','positive_checks':3,'negative_checks':1,
                    'same_daemon_before_after':True,'github_environment_flags_required':False,
