@@ -1,0 +1,23 @@
+name: V3 Enterprise persistent demo handoff contract
+on:
+  push:
+    branches: [v3-spike/po-1035-evidence-retention-20261203]
+    paths:
+      - '.github/workflows/v3-enterprise-demo-handoff.yml'
+      - 'v3-spike/evidence/enterprise-cold-47217456329/demo-handoff/**'
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate persistent handoff and bounded lifecycle contract
+        run: |
+          set -euo pipefail
+          cd v3-spike/evidence/enterprise-cold-47217456329/demo-handoff/
+          python3 -B test_enterprise_demo_handoff.py
+          python3 -B -O test_enterprise_demo_handoff.py
