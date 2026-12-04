@@ -6,7 +6,9 @@
     "Grafana",
     "n8n",
     "Temporal",
-    "Prometheus"
+    "Prometheus",
+    "Alertmanager",
+    "Mattermost"
   ],
   "screens": [
     {
@@ -62,6 +64,25 @@
       "artifact": 15866536325,
       "file": "prometheus-targets.png",
       "state": "QUALIFIED_DISTINCT_LAB"
+    },
+    {
+      "application": "Alertmanager",
+      "required": "native active alert after real Worker scrape loss; baseline and recovery readback",
+      "run": 47407830116,
+      "artifact": 15880521388,
+      "state": "QUALIFIED_DISTINCT_LAB",
+      "source_sha": "e77d5f02e76203b6ec981b2a782faf36760d2323",
+      "artifact_sha256": "ec9894214d49344665d819ca66217a38adc5f86c0e7d10efbba695e47a0f7b0f",
+      "artifact_digest_verification": "GITHUB_API_AND_UPLOAD_LOG_DECLARED",
+      "capture_sha256": "6d8b9782579c2ddf7a09da3e396dcdcfa6c7ef83562a8f68d8d075569f2c91bd",
+      "viewport": [
+        1920,
+        1080
+      ],
+      "expires_at": "2026-12-18T19:26:18Z",
+      "canonical_tables_unchanged": 6,
+      "incident_ingestion_qualified": false,
+      "notification_delivery_qualified": false
     }
   ],
   "all_screens_qualified": false,
@@ -105,7 +126,7 @@
         "id": "alertmanager",
         "application": "Alertmanager",
         "screen": "active alert, labels, grouping, routing result",
-        "state": "NATIVE_SOURCE_GATE_PENDING"
+        "state": "QUALIFIED_DISTINCT_LAB"
       },
       {
         "id": "glpi",
