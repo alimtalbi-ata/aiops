@@ -56,7 +56,7 @@
     }
   ],
   "all_screens_qualified": false,
-  "common_lab_qualified": false,
+  "common_lab_qualified": true,
   "production_authorized": false,
   "expanded_inventory": {
     "policy": "Capture every useful deployed interface and every functional business view. Existing historical/optional adapters must be reviewed, not silently counted as deployed. No mockups as functional evidence.",
@@ -235,7 +235,7 @@
       "login-only captures",
       "fake dashboards"
     ],
-    "common_lab_qualified": false,
+    "common_lab_qualified": true,
     "mattermost_proof": {
       "run": 47406041559,
       "artifact": 15879592774,
@@ -269,24 +269,57 @@
     ],
     "provenance_required": true,
     "real_capture_required": true,
-    "common_lab_not_yet_qualified": true,
+    "common_lab_not_yet_qualified": false,
     "voice": "French narration preferred using Sillage or Live if available; current version has subtitles only",
     "current_version": {
-      "version": 3,
-      "duration_s": 246,
-      "sequences": 27,
-      "original_capture_count": 22,
-      "sha256": "2a55a5fa510bbf62ba865a1333fe44610e042f7f2fa470f2c367fee26f284018",
+      "version": 4,
+      "duration_s": 276,
+      "sequences": 29,
+      "original_capture_count": 23,
+      "sha256": "a5f4713eea7b70a9b4d1cb9439c64f855a8a0c879e0ddbd2e73bee24fa863747",
       "native_captures": [
         "GAMMA",
         "Grafana",
         "Prometheus",
         "GLPI",
-        "Temporal"
+        "Temporal",
+        "Alertmanager"
       ],
       "n8n": "receipt summary only, native capture pending",
+      "mattermost": "native API receipt only, browser capture pending",
       "audio": false,
-      "interactive_recording": false
+      "interactive_recording": false,
+      "common_lab_scope": "shared source gate only; screenshots from distinct LABs",
+      "single_incident_across_all_consoles": false
     }
+  },
+  "shared_runtime_proof": {
+    "classification": "V3_SHARED_SOURCE_MULTICONSOLE_GATE",
+    "result": "PASS",
+    "source_sha": "5d2c44a6fbf96bd6f5b4ebcd6042f69cd201c9a6",
+    "run": 47413316731,
+    "artifact": 15882702192,
+    "archive_sha256": "bddcb3e459247eae5866221d219cc9e38315b955a7d761aebd85a12bd8dc7db4",
+    "offline_audit_checks": 40,
+    "co_running_containers": 19,
+    "network_membership_matches": 19,
+    "scrape_targets": 5,
+    "metric_comparisons_reported": 8,
+    "distinct_runs": 3,
+    "core_counts": {
+      "total": 3,
+      "blocked": 1,
+      "running": 0,
+      "resolved": 0
+    },
+    "canonical_seed_run": "RUN-CI-CONTEXT",
+    "intake_run": "RUN-CEA1C5009A0DD891",
+    "temporal_boundary_run": "RUN-A60DDD810BAACBBC",
+    "n8n_ui_health_only": true,
+    "alertmanager_baseline_only": true,
+    "model_inference_qualified": false,
+    "single_incident_across_all_consoles": false,
+    "enterprise_runtime_qualified": false,
+    "production_authorized": false
   }
 }
