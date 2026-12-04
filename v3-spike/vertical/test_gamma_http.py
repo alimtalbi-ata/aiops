@@ -154,7 +154,7 @@ class GammaHttpTests(unittest.TestCase):
         from playwright.sync_api import sync_playwright,expect
         g=graph()
         raw={"nodes":list(g.nodes.values()),"edges":[{"source_id":a,"target_id":b,"relation_type":r} for a,b,r in g.edges]}
-        with server(context_config=(18101,18102,"NODE-CI-ROOT","unused")) as http,patch("http_demo.get",return_value=raw):
+        with server(core_config=(18001,"unused","unused"),context_config=(18101,18102,"NODE-CI-ROOT","unused")) as http,patch("http_demo.get",return_value=raw):
             thread=threading.Thread(target=http.serve_forever,daemon=True);thread.start()
             try:
                 with sync_playwright() as pw:
