@@ -92,11 +92,12 @@ def temporary_registry(docker, recheck, name, image_id, session):
             checked_mutation(recheck,lambda:docker('container','rm','-f','-v',cid))
 
 
-def restore(root, support, proof, payload, pull_images=False, start_base=False, functional=False, capacity=False):
+def restore(root, support, proof, payload, pull_images=False, start_base=False, functional=False, capacity=False, retain_demo=False):
     require(os.getuid()!=0,'ROOT_USER_REFUSED')
     require(not start_base or pull_images,'base startup requires local images')
     require(not functional or start_base,'functional smoke requires base startup')
     require(not capacity or functional,'capacity campaign requires functional smoke')
+    require(not retain_demo or capacity,'retained demo requires capacity campaign')
     with verified_inputs(support,proof,payload) as (inputs, verified):
         require(verified['payload_verified'] is True and verified['content_receipt']['blobs']==92
                 and verified['content_receipt']['images']==13, 'full payload required')
@@ -180,8 +181,8 @@ def restore(root, support, proof, payload, pull_images=False, start_base=False, 
                 with os.fdopen(fd,'w') as stream:
                     json.dump(result,stream,sort_keys=True,indent=2)
                 recheck()
-                result['capacity_campaign']=qualify_capacity(root,inputs,bom,images,recheck)
-                result.update(result='PASS_AUTONOMOUS_CAPACITY_CAMPAIGN',capacity_runtime_qualified=True)
+                result['capacity_campaign']=qualify_capacity(root,inputs,bom,images,recheck,retain_demo,observed['daemon_id'])
+                result.update(result='PASS_AUTONOMOUS_DEMO_RETAINED' if retain_demo else 'PASS_AUTONOMOUS_CAPACITY_CAMPAIGN',capacity_runtime_qualified=True)
             return result
 
 
@@ -192,9 +193,10 @@ def main():
     p.add_argument('--start-base',action='store_true')
     p.add_argument('--qualify-functional',action='store_true')
     p.add_argument('--qualify-capacity',action='store_true')
+    p.add_argument('--retain-demo',action='store_true')
     a=p.parse_args()
     try:
-        report=restore(a.root,a.support,a.proof,a.payload,a.pull_product_images,a.start_base,a.qualify_functional,a.qualify_capacity)
+        report=restore(a.root,a.support,a.proof,a.payload,a.pull_product_images,a.start_base,a.qualify_functional,a.qualify_capacity,a.retain_demo)
     except (OSError,ValueError,TypeError,KeyError,RuntimeError,subprocess.SubprocessError) as exc:
         report={'classification':'ENTERPRISE_GUARDED_REGISTRY_RESTORE_ONLY','source_sha':SOURCE,
                 'result':'REFUSED_OR_FAILED','installation_performed':False,'runtime_qualified':False,

@@ -70,15 +70,15 @@ def wait_for_port(port=18080,timeout=90,interval=1):
             time.sleep(min(interval,max(0,deadline-time.monotonic())))
 
 
-def qualify_capacity(root,inputs,bom,images,recheck):
+def qualify_capacity(root,inputs,bom,images,recheck,retain=False,daemon_id=None):
     stage=['prerequisites']
     try:
-        return _qualify_capacity(root,inputs,bom,images,recheck,stage)
+        return _qualify_capacity(root,inputs,bom,images,recheck,stage,retain,daemon_id) if retain else _qualify_capacity(root,inputs,bom,images,recheck,stage)
     except Exception as exc:
         raise CapacityFailure(stage[0],exc) from exc
 
 
-def _qualify_capacity(root,inputs,bom,images,recheck,stage):
+def _qualify_capacity(root,inputs,bom,images,recheck,stage,retain=False,daemon_id=None):
     # No fabricated CI environment or changes to the signed capacity campaign.
     recheck()
     root=Path(root); state=root/'capacity-oci-idle'
@@ -113,7 +113,13 @@ def _qualify_capacity(root,inputs,bom,images,recheck,stage):
     with os.fdopen(fd,'w') as f:
         f.write('V3_DB_PASSWORD='+secrets.token_hex(24)+'\nV3_LAB_TOKEN='+token+'\n')
         for k,v in roles.items():f.write(k+'='+v+'\n')
-    prefix=('compose','--project-name',PROJECT,'--project-directory',str(bundle),'--env-file',str(secret),'-f',str(bundle/'compose.yml'),'-f',str(kit/'compose.capacity-lab.yml'))
+    overlay=kit/'compose.capacity-lab.yml'
+    if retain:
+        persistent_overlay=state/'compose.capacity-lab.yml'
+        persistent_overlay.write_bytes(overlay.read_bytes());persistent_overlay.chmod(0o600)
+        overlay=persistent_overlay
+    kept=False;handoff=None
+    prefix=('compose','--project-name',PROJECT,'--project-directory',str(bundle),'--env-file',str(secret),'-f',str(bundle/'compose.yml'),'-f',str(overlay))
     def run(*args,**kw):return docker(*prefix,*args,**kw)
     def inventory():
         current,vols,nets=project_inventory(text,PROJECT,base)
@@ -146,14 +152,21 @@ def _qualify_capacity(root,inputs,bom,images,recheck,stage):
             stage[0]='campaign_receipt'
             verify_campaign(result)
             require({k:v['Id'] for k,v in inventory().items()}=={k:v['Id'] for k,v in rows.items()},'capacity service identities changed')
+            if retain:
+                stage[0]='private_demo_handoff'
+                from enterprise_demo_runtime import create_handoff
+                handoff=create_handoff(root,daemon_id,text,recheck,result)
+                kept=True
         finally:
             # Refuse broad cleanup if the original campaign left foreign or uncertain resources.
-            previous=stage[0]
-            stage[0]='owned_cleanup'
-            recheck();project_inventory(text,PROJECT,base);recheck()
-            run('down','--volumes',timeout=180)
-            require(project_inventory(text,PROJECT,base)==({},set(),set()),'capacity cleanup incomplete')
-            stage[0]=previous
+            if not kept:
+                previous=stage[0]
+                stage[0]='owned_cleanup'
+                recheck();project_inventory(text,PROJECT,base);recheck()
+                run('down','--volumes',timeout=180)
+                require(project_inventory(text,PROJECT,base)==({},set(),set()),'capacity cleanup incomplete')
+                stage[0]=previous
         return {'classification':'ENTERPRISE_AUTONOMOUS_CAPACITY_CAMPAIGN','result':'PASS_AUTONOMOUS_CAPACITY_CAMPAIGN',
-                'source_sha':SOURCE,'campaign':result,'owned_resources_removed':True,'production_authorized':False,'l4_ready':False}
-    finally:secret.unlink()
+                'source_sha':SOURCE,'campaign':result,'owned_resources_removed':not kept,'private_handoff':handoff,'production_authorized':False,'l4_ready':False}
+    finally:
+        if not kept:secret.unlink()
