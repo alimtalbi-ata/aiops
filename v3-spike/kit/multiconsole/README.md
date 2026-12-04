@@ -79,3 +79,7 @@ Run 47408258651 API PASS but browser failed at case-sensitive channel text wait 
 ## Mattermost session correction
 
 47421122200 authenticated API login returned HTTP 200 but cookie users/me returned HTTP 401; diagnostic ZIP 15887620275 SHA256 7216e06a384c421b0cf312b5461ed46b7ff4ebb88e219d48c62721d59670bad6 CRC OK, zero browser commands. New capture uses native web login form, permits one exact login POST, verifies native users/me and team/channel; if cookie session is absent, reuses only the actual fresh login response Token header on same-origin API reads and the exact allowed command. No invented token, no context-wide authorization, no credentials logged or uploaded. Native websocket behavior and final screenshot must still qualify; no business or Enterprise replay beyond this dedicated ChatOps fixture. Cause of cookie transport 401 not established. Prior API proof and five-app readback preserved.
+
+## n8n preflight timeout containment
+
+47418402397 cancelled at job limit after digest pull and two startup sequences; browser process still alive during runner cleanup, no archived phase. Exact blocking call unknown. New preflight emits bounded stage JSON and immediate stage logs, caps Playwright launch/navigation/waits/screenshot, applies OS-level timeout with kill-after to both phases and import, bounds cleanup and uses always/non-success diagnostic upload. No Core or business replay; same image and inactive workflow. Do not retry an actual incident. No PASS claimed until a new qualified receipt.

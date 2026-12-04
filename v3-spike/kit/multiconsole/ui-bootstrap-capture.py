@@ -35,16 +35,24 @@ def main():
     def record(name,row):
         row.update(source_sha=sha,production_authorized=False,execution_submitted=False)
         (out/name).write_text(json.dumps(row,sort_keys=True,indent=2)+"\n")
+    def progress(stage):
+        record("browser-phase-"+phase+".json",{"classification":"N8N_BOOTSTRAP_PHASE_ONLY","phase":phase,"stage":stage})
+        print("n8n browser "+phase+": "+stage,flush=True)
+    progress("before_browser_launch")
     with sync_playwright() as pw:
-        browser=pw.chromium.launch(headless=True)
+        browser=pw.chromium.launch(headless=True,timeout=20000)
+        progress("browser_launched")
         try:
             ctx=browser.new_context(viewport={"width":1920,"height":1080},device_scale_factor=1,
                                     locale="en-US",timezone_id="UTC",service_workers="block",accept_downloads=False)
+            ctx.set_default_timeout(15000)
             if phase=="setup":
+                progress("before_settings")
                 # Configure the owner BEFORE importing any CLI workflow into the new volume.
                 settings=ctx.request.get(origin+"/rest/settings",timeout=10000,max_redirects=0)
                 record("owner-checkpoint.json",{"classification":"N8N_BOOTSTRAP_STATUS_ONLY","settings_http":settings.status})
                 require(settings.ok,"settings unavailable")
+                progress("before_owner_setup")
                 response=ctx.request.post(origin+"/rest/owner/setup",data={
                     "email":"owner@example.com","firstName":"AIOPS","lastName":"LAB",
                     "password":"V3Lab!"+secrets.token_hex(24)},timeout=30000,max_redirects=0)
@@ -52,10 +60,13 @@ def main():
                 record("owner-checkpoint.json",{"classification":"N8N_BOOTSTRAP_STATUS_ONLY",
                     "settings_http":settings.status,"owner_setup_http":response.status,"owner_setup_ok":response.ok})
                 require(response.ok,"owner setup HTTP "+str(response.status))
+                progress("owner_setup_verified")
                 ctx.storage_state(path=str(private/"browser-state.json"))
+                progress("private_state_saved")
                 return
             state=private/"browser-state.json"
             require(state.stat().st_uid==os.getuid() and not state.stat().st_mode & 0o077,"private browser state")
+            progress("before_restore_session")
             ctx.close()
             ctx=browser.new_context(storage_state=str(state),viewport={"width":1920,"height":1080},
                                     device_scale_factor=1,locale="en-US",timezone_id="UTC",
@@ -68,23 +79,32 @@ def main():
                 else:
                     blocked.append(q.method)
                     route.abort()
+            ctx.set_default_timeout(15000)
             ctx.route("**/*",fence)
             ctx.route_web_socket("**/*",lambda ws:ws.close())
+            progress("before_navigation")
             page=ctx.new_page()
-            resp=page.goto(origin+"/workflow/V3N8NBOOTSTRAP01",wait_until="domcontentloaded")
+            resp=page.goto(origin+"/workflow/V3N8NBOOTSTRAP01",wait_until="domcontentloaded",timeout=20000)
+            progress("navigation_returned")
             require(resp is not None and resp.ok and urlsplit(page.url).netloc==u.netloc,"native navigation")
-            page.get_by_text("Manual LAB trigger",exact=True).first.wait_for(timeout=45000)
-            page.get_by_text("Create canonical DEMO incident and Run",exact=True).first.wait_for(timeout=30000)
+            page.get_by_text("Manual LAB trigger",exact=True).first.wait_for(timeout=20000)
+            progress("trigger_visible")
+            page.get_by_text("Create canonical DEMO incident and Run",exact=True).first.wait_for(timeout=20000)
+            progress("workflow_visible")
             require("/workflow/V3N8NBOOTSTRAP01" in page.url,"workflow identity")
-            png=page.screenshot(animations="disabled")
+            progress("before_capture")
+            png=page.screenshot(animations="disabled",timeout=20000)
             require(png.startswith(b"\x89PNG\r\n\x1a\n"),"PNG")
             (out/"n8n-workflow.png").write_bytes(png)
             record("receipt.json",{"classification":"V3_NATIVE_N8N_CANVAS_ONLY","result":"PASS",
                  "workflow_id":"V3N8NBOOTSTRAP01","capture_sha256":hashlib.sha256(png).hexdigest(),
                  "viewport":[1920,1080],"owner_before_import":True,"blocked_requests":len(blocked),
                  "business_runtime_present":False,"execution_result_qualified":False})
+            progress("capture_written")
         finally:
+            print("n8n browser "+phase+": closing",flush=True)
             browser.close()
+            print("n8n browser "+phase+": closed",flush=True)
 
 if __name__=="__main__":
     main()

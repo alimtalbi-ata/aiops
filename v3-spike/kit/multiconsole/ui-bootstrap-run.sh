@@ -22,9 +22,9 @@ network="$name-edge"
 docker volume create "$volume" >/dev/null
 docker network create "$network" >/dev/null
 cleanup() {
-  docker rm -f "$name" >/dev/null 2>&1 || true
-  docker network rm "$network" >/dev/null 2>&1 || true
-  docker volume rm "$volume" >/dev/null 2>&1 || true
+  timeout 20s docker rm -f "$name" >/dev/null 2>&1 || true
+  timeout 20s docker network rm "$network" >/dev/null 2>&1 || true
+  timeout 20s docker volume rm "$volume" >/dev/null 2>&1 || true
   rm -f "$root/browser-state.json" "$root/env" "$root/workflow.json" "$root/import.log"
 }
 trap cleanup EXIT
@@ -48,8 +48,10 @@ start() {
   return 1
 }
 start
-python3 v3-spike/kit/multiconsole/ui-bootstrap-capture.py setup
-docker rm -f "$name" >/dev/null
+echo "First native n8n server ready"
+timeout --kill-after=5s 90s python3 -u v3-spike/kit/multiconsole/ui-bootstrap-capture.py setup
+echo "Native owner setup process completed"
+timeout 30s docker rm -f "$name" >/dev/null
 # Native import of the existing workflow, unchanged except its explicit demo identity.
 # No credential is imported, and no workflow invocation is made.
 python3 - "$root/workflow.json" <<'PY'
@@ -59,6 +61,8 @@ assert w["active"] is False and len(w["nodes"])==2
 w["id"]="V3N8NBOOTSTRAP01"
 pathlib.Path(sys.argv[1]).write_text(json.dumps([w]))
 PY
-docker run --rm -i --network none "${common[@]}" --entrypoint sh "$image" -c 'umask 077; f=$(mktemp); trap "rm -f $f" EXIT; cat > "$f"; n8n import:workflow --input="$f"' < "$root/workflow.json" > "$root/import.log" 2>&1 || { echo "Native import failed (private logs suppressed)"; exit 1; }
+timeout --kill-after=5s 90s docker run --rm -i --network none "${common[@]}" --entrypoint sh "$image" -c 'umask 077; f=$(mktemp); trap "rm -f $f" EXIT; cat > "$f"; n8n import:workflow --input="$f"' < "$root/workflow.json" > "$root/import.log" 2>&1 || { echo "Native import failed (private logs suppressed)"; exit 1; }
+echo "Native inactive workflow import completed"
 start
-python3 v3-spike/kit/multiconsole/ui-bootstrap-capture.py canvas
+echo "Second native n8n server ready"
+timeout --kill-after=5s 100s python3 -u v3-spike/kit/multiconsole/ui-bootstrap-capture.py canvas
