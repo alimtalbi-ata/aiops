@@ -40,6 +40,25 @@ def readonly_role_lookup(url,method,origin,authenticated,body):
             and all(type(role) is str and role in LAB_ROLES for role in body))
 
 
+def prepare_native_submission(page,box):
+    """Update the genuine editor by key events; send only via its native button."""
+    command="/aiops incident"
+    box.click()
+    box.press("Control+a")
+    box.press("Backspace")
+    box.press_sequentially(command,delay=35)
+    page.wait_for_function("""(command) => {
+        const input = document.getElementById("post_textbox");
+        const button = document.querySelector('#post-create [data-testid="SendMessageButton"]');
+        return input && (input.value ?? input.innerText ?? "").trim() === command &&
+            button && button.getClientRects().length > 0 && !button.disabled &&
+            button.getAttribute("aria-disabled") !== "true";
+    }""",arg=command,timeout=10000)
+    button=page.locator('#post-create [data-testid="SendMessageButton"]')
+    require(button.count()==1 and button.is_enabled(),"single native Send Now required")
+    return button
+
+
 def main():
     from playwright.sync_api import sync_playwright
     require(os.environ.get("GITHUB_ACTIONS")=="true" and
@@ -81,8 +100,9 @@ def main():
             session_verified=False
             session_headers={}
             blocked_local=[]
+            command_requests=0
             def fence(route):
-                nonlocal calls,denied,login_calls,role_reads
+                nonlocal calls,denied,login_calls,role_reads,command_requests
                 q=route.request
                 u=urlsplit(q.url)
                 local=(u.scheme,u.netloc)==("http",host)
@@ -116,6 +136,10 @@ def main():
                         else:
                             route.continue_()
                         return
+                if local and q.method=="POST" and u.path=="/api/v4/commands/execute":
+                    command_requests+=1
+                    checkpoint["native_command_requests_seen"]=command_requests
+                    save()
                 if local and q.method=="POST" and u.path=="/api/v4/commands/execute" and phase=="execute" and calls==0:
                     try:
                         data=q.post_data_json
@@ -271,11 +295,13 @@ def main():
                                   composer_present=box.count()>0,readonly_role_reads=role_reads,
                                   expected_channel_path=urlsplit(page.url).path.rstrip("/")=="/aiops-lab/channels/incident-lab")
                 save()
+            send_button=prepare_native_submission(page,box)
+            checkpoint["native_send_button_ready"]=True
+            save()
             phase="execute"
-            box.fill("/aiops incident")
             with page.expect_response(lambda r:r.request.method=="POST" and
                  urlsplit(r.url).netloc==host and urlsplit(r.url).path=="/api/v4/commands/execute",timeout=30000) as pending:
-                box.press("Enter")
+                send_button.click(timeout=10000)
             checkpoint["command_http"]=pending.value.status
             save()
             require(pending.value.ok and calls==1,"native command response")
