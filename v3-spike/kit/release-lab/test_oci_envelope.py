@@ -100,7 +100,7 @@ class EnvelopeTests(unittest.TestCase):
 
     def test_member_bound_tracks_largest_exact_profile(self):
         self.assertEqual(MAX_MEMBERS, max(map(len, PROFILES.values())) * 258 + 1)
-        self.assertEqual(MAX_MEMBERS, 3355)
+        self.assertEqual(MAX_MEMBERS, 4387)
 
     def test_wrong_archive_hash(self):
         pack(self.root,self.archive,self.expected)

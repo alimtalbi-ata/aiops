@@ -4,6 +4,8 @@ on:
     branches: ['v3-spike/po-shared-runtime-20261204']
     paths:
       - 'v3-spike/kit/release-lab/console-release-*'
+      - 'v3-spike/kit/release-lab/test_oci_envelope.py'
+      - 'v3-spike/kit/release-lab/enterprise-console-appliances.sh'
       - '.github/workflows/v3-console-release.yml'
 permissions:
   contents: read
