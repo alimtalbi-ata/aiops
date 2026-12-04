@@ -1,0 +1,166 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "editable": false,
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Runs Total",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "expr": "aiops_runs_total{job=\"v3-core\"}",
+          "refId": "A",
+          "instant": true
+        }
+      ],
+      "id": 1,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "v3-lab-prometheus"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Runs Running",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 0
+      },
+      "targets": [
+        {
+          "expr": "aiops_runs_running{job=\"v3-core\"}",
+          "refId": "A",
+          "instant": true
+        }
+      ],
+      "id": 2,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "v3-lab-prometheus"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Blocked Runs",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 0
+      },
+      "targets": [
+        {
+          "expr": "aiops_runs_blocked{job=\"v3-core\"}",
+          "refId": "A",
+          "instant": true
+        }
+      ],
+      "id": 3,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "v3-lab-prometheus"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Resolved Runs",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 0
+      },
+      "targets": [
+        {
+          "expr": "aiops_runs_resolved{job=\"v3-core\"}",
+          "refId": "A",
+          "instant": true
+        }
+      ],
+      "id": 4,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "v3-lab-prometheus"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Twin Nodes",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 4
+      },
+      "targets": [
+        {
+          "expr": "aiops_twin_nodes{job=\"v3-twin\"}",
+          "refId": "A",
+          "instant": true
+        }
+      ],
+      "id": 5,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "v3-lab-prometheus"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Evidence",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 4
+      },
+      "targets": [
+        {
+          "expr": "aiops_evidence_total{job=\"v3-evidence\"}",
+          "refId": "A",
+          "instant": true
+        }
+      ],
+      "id": 6,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "v3-lab-prometheus"
+      }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Scrape availability (1=success, 0=failure)",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "v3-lab-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up{job=~\"v3-(core|twin|evidence|policy|worker)\"}",
+          "legendFormat": "{{job}}"
+        }
+      ]
+    }
+  ],
+  "schemaVersion": 39,
+  "title": "AIOPS V3 LAB — Command Center",
+  "version": 1,
+  "uid": "aiops-v3-lab"
+}

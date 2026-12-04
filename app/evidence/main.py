@@ -1,5 +1,6 @@
 import hashlib,json
 from fastapi import FastAPI,HTTPException
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel,Field
 from shared.db import db
 from shared.ids import new
@@ -27,3 +28,9 @@ def get(eid:str):
     with db() as c:r=c.execute('select evidence_id,source,external_id,observed_at,known_at,claim,confidence,provenance,payload_hash,payload from aiops.evidence where evidence_id=%s',(eid,)).fetchone()
     if not r:raise HTTPException(404,'evidence not found')
     k=['evidence_id','source','external_id','observed_at','known_at','claim','confidence','provenance','payload_hash','payload'];return dict(zip(k,r))
+
+@app.get('/metrics')
+def metrics():
+    with db() as c:
+        count=c.execute('select count(*) from aiops.evidence').fetchone()[0]
+    return PlainTextResponse(f'aiops_evidence_total {count}\n', media_type='text/plain; version=0.0.4')
