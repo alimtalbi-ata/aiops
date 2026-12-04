@@ -85,6 +85,19 @@ flowchart LR
 5. **Supervision** : [capture Alertmanager 15880521388](https://github.com/alimtalbi-ata/aiops/actions/runs/47407830116/artifacts/15880521388), `e77d5f02`, 1920 × 1080 : alerte active dans un LAB distinct ; la disparition est attestée par le reçu, pas par une seconde image. Grafana/Prometheus peuvent illustrer leurs métriques globales, mais un compteur global n’est pas la trace individuelle du Run.
 6. **Fin du chapitre** : « Sur le second Run, cinq applications partagent le même incident ; Temporal ne fait que relire, aucune action n’a été exécutée. » Ne pas juxtaposer un écran Worker ou Learn d’un autre incident sans une coupure et une légende explicites.
 
+### Raccord au montage V5 : chapitre installé de 43 secondes
+
+Le montage V5 dure 5 min 04 s et termine sur le reçu Temporal du LAB source. Ajouter à cette coupe les [sous-titres français 32 à 35](https://github.com/alimtalbi-ata/aiops/blob/ec749ed0fb78bc8ca54ae323f4327626097a232d/v3-spike/kit/multiconsole/demo-v5-suite-lab-installe.fr.srt) ; durée prévue 5 min 47 s. Ce fichier est une piste texte, pas une narration enregistrée ni un nouvel export vidéo.
+
+| Temps | Plan à monter |
+|---|---|
+| 05:04–05:14 | Carton « autre exécution : LAB installé », puis schéma des 13 + 7 services. |
+| 05:14–05:25 | Reçu natif n8n et relecture GAMMA/PostgreSQL du même Run. Carton « reçu » si aucune capture native équivalente. |
+| 05:25–05:36 | Capture GLPI entière seulement une fois qualifiée ; afficher le Run inscrit sur la capture. Sans PNG audité, utiliser le reçu GLPI légendé « preuve REST », jamais une image de substitution. |
+| 05:36–05:47 | Carton « rejeu refusé, aucune remédiation soumise ». |
+
+Pour un montage sur le Run réellement capturé, prendre toutes les preuves du même ZIP de recette, même si ce Run diffère du Run REST de référence. Narration française : Sillage ou Live uniquement après confirmation qu’un export est disponible. La piste texte peut être utilisée sans modifier la voix approuvée.
+
 ## 3. Prochaine recette minimale : un incrément, un verdict
 
 - **Temporal est qualifié en relecture.** Ne rejouer ni ce contrôle ni le démarrage de référence à 19 conteneurs pour illustrer le chapitre. Pour une capture du même Run, vérifier visuellement Run, incident, deux paires ID/empreinte, décision Policy et absence de soumission d’action.
