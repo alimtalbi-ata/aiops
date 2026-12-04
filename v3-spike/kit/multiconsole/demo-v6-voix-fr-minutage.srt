@@ -1,0 +1,139 @@
+1
+00:00:00,000 --> 00:00:08,000
+AIOps V3 Enterprise, en laboratoire. Trois familles d’incidents, six épisodes et treize images OCI.
+
+2
+00:00:08,000 --> 00:00:17,000
+Core, Twin et Evidence structurent le dossier. Policy encadre l’action. Verify contrôle le résultat ; Learn conserve l’historique.
+
+3
+00:00:17,000 --> 00:00:24,000
+L’interface de gestion vCenter est indisponible dans le proxy. Premier verdict : récupération.
+
+4
+00:00:24,000 --> 00:00:34,000
+Le dossier rassemble la revue des deux modèles, l’admission et la comparaison. Sept preuves relient les deux exécutions.
+
+5
+00:00:34,000 --> 00:00:41,000
+Learn conserve une référence pour ce cas récupéré. La relecture ne relance rien.
+
+6
+00:00:41,000 --> 00:00:48,000
+Même incident vCenter, autre épisode. Cette fois, la récupération n’est pas constatée.
+
+7
+00:00:48,000 --> 00:00:58,000
+Le reçu Worker confirme une tentative, pas un rétablissement. Les mesures de comparaison restent consultables.
+
+8
+00:00:58,000 --> 00:01:05,000
+Pas de référence positive dans Learn pour cet épisode. Le dossier reste consultable.
+
+9
+00:01:05,000 --> 00:01:12,000
+Le protocole du stockage NAS devient indisponible dans le proxy. Premier verdict : récupération.
+
+10
+00:01:12,000 --> 00:01:22,000
+Les preuves relient la revue, le reçu Worker et les mesures. Elles n’attestent pas une causalité indépendante.
+
+11
+00:01:22,000 --> 00:01:29,000
+Une référence de résolution est conservée. La consultation n’entraîne aucune nouvelle action.
+
+12
+00:01:29,000 --> 00:01:36,000
+Même panne de stockage, autre épisode. Les mesures indiquent cette fois une non-récupération.
+
+13
+00:01:36,000 --> 00:01:46,000
+Le dossier montre l’action et la comparaison. Le résultat mesuré reste distinct de l’avis des modèles.
+
+14
+00:01:46,000 --> 00:01:53,000
+Learn ne conserve pas de résolution positive. Les preuves de l’épisode restent disponibles.
+
+15
+00:01:53,000 --> 00:02:00,000
+Sur le proxy réseau, des paquets se perdent. La première mesure constate une récupération.
+
+16
+00:02:00,000 --> 00:02:10,000
+Le reçu Worker et les mesures permettent de relire la comparaison, sans en déduire une causalité indépendante.
+
+17
+00:02:10,000 --> 00:02:17,000
+Le dossier récupéré conserve sa référence Learn. Ce plan montre une consultation historique.
+
+18
+00:02:17,000 --> 00:02:24,000
+Deuxième épisode de perte de paquets. La mesure constate cette fois une non-récupération.
+
+19
+00:02:24,000 --> 00:02:34,000
+Le dossier conserve aussi les échecs. La décision et les preuves restent visibles, même sans rétablissement.
+
+20
+00:02:34,000 --> 00:02:41,000
+Aucune référence positive n’est créée. Relire le dossier ne soumet pas d’action.
+
+21
+00:02:41,000 --> 00:02:51,000
+Après redémarrage, huit services gardent leur identité. Les dix-neuf empreintes rapportées concordent ; les dossiers restent consultables.
+
+22
+00:02:51,000 --> 00:03:02,000
+Trois récupérations et trois non-récupérations. La recette LAB passe ; ce n’est ni un GO L4 ni une autorisation de production.
+
+23
+00:03:02,000 --> 00:03:14,000
+Autre LAB, consacré à la supervision. Prometheus collecte cinq services. Les cinq cibles répondent et les métriques concordent.
+
+24
+00:03:14,000 --> 00:03:26,000
+Grafana affiche les métriques collectées. Les compteurs PostgreSQL ne changent pas pendant la consultation. Ce ne sont pas les six épisodes précédents.
+
+25
+00:03:26,000 --> 00:03:38,000
+Sur un autre LAB, quatre workflows n8n créent trois exécutions. La répétition réutilise la même identité. Ceci est un reçu, pas une capture n8n.
+
+26
+00:03:38,000 --> 00:03:52,000
+GLPI présente le ticket synthétique et son suivi privé. Le pont retrouve deux preuves, sans publier de réponse ni modifier le ticket.
+
+27
+00:03:52,000 --> 00:04:06,000
+Temporal montre deux activités terminées. Le workflow est terminé, mais Core reste bloqué. La consultation ne modifie pas les données contrôlées.
+
+28
+00:04:06,000 --> 00:04:20,000
+Prometheus détecte la perte de disponibilité du Worker. Alertmanager affiche l’alerte, qui disparaît après redémarrage. Aucun envoi externe.
+
+29
+00:04:20,000 --> 00:04:36,000
+Le LAB source réunit maintenant dix-neuf conteneurs. Les mesures concordent. Les trois exécutions vérifiées ici ne constituent pas encore un incident commun.
+
+30
+00:04:36,000 --> 00:04:50,000
+Sur une exécution distincte, cinq applications partagent le même incident et les deux mêmes preuves. Ici, nous montrons le reçu.
+
+31
+00:04:50,000 --> 00:05:04,000
+Temporal ne fait que relire. Core reste à l’état créé et la décision de simulation n’autorise aucune action opérationnelle.
+
+32
+00:05:04,000 --> 00:05:14,000
+Passons à un autre test : le LAB installé. Vingt services démarrent, sans recompiler le socle technique signé.
+
+33
+00:05:14,000 --> 00:05:25,000
+Le workflow n8n crée l’incident synthétique. GAMMA et PostgreSQL confirment la même exécution et les deux preuves.
+
+34
+00:05:25,000 --> 00:05:36,000
+GLPI retrouve ce même incident dans un ticket. Les deux empreintes concordent à la relecture.
+
+35
+00:05:36,000 --> 00:05:47,000
+Une deuxième tentative est refusée. Aucune action de remédiation n’est soumise.
