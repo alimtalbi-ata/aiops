@@ -43,13 +43,31 @@ jobs:
           dockerd-rootless-setuptool.sh install --force
           systemctl --user start docker
           echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
-      - name: Qualify native GLPI and canonical Core preview
-        run: bash v3-spike/kit/multiconsole/glpi-ci.sh
+      - name: Prepare existing Chromium tooling
+        run: |
+          python3 -m venv "$RUNNER_TEMP/console-browser"
+          "$RUNNER_TEMP/console-browser/bin/python" -m pip install playwright==1.55.0
+          "$RUNNER_TEMP/console-browser/bin/python" -m playwright install --with-deps chromium
+      - name: Qualify native GLPI and capture the actual synthetic ticket
+        run: |
+          export PATH="$RUNNER_TEMP/console-browser/bin:$PATH"
+          export V3_CAPTURE_CONSOLES=1
+          bash v3-spike/kit/multiconsole/glpi-ci.sh
       - name: Preserve synthetic GLPI receipt
-        if: success()
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: v3-glpi-canonical-preview-proof
-          path: ${{ runner.temp }}/glpi-proof/
+          path: |
+            ${{ runner.temp }}/glpi-proof/receipt.json
+            ${{ runner.temp }}/glpi-proof/*-digests.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Preserve qualified GLPI browser capture
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-glpi-ticket-capture
+          path: ${{ runner.temp }}/glpi-proof/capture/
           if-no-files-found: error
           retention-days: 14

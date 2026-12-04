@@ -1,9 +1,10 @@
 name: V3 isolated real n8n intake source LAB
 on:
   push:
-    branches: ['v3-spike/po-v3-n8n-boundary-20261204']
+    branches: ['v3-spike/po-v3-n8n-boundary-20261204', 'v3-spike/po-multiconsole-source-20261204']
     paths:
       - 'v3-spike/kit/n8n/**'
+      - 'v3-spike/kit/multiconsole/n8n-*'
       - '.github/workflows/v3-n8n-real-intake.yml'
 permissions:
   contents: read
@@ -42,15 +43,26 @@ jobs:
           dockerd-rootless-setuptool.sh install --force
           systemctl --user start docker
           echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
-      - name: Qualify real n8n import, execution and Core readback
-        run: bash v3-spike/kit/n8n/run-ci.sh
+      - name: Prepare browser for consolidated candidate
+        if: github.ref_name == 'v3-spike/po-multiconsole-source-20261204'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/console-browser"
+          "$RUNNER_TEMP/console-browser/bin/python" -m pip install playwright==1.55.0
+          "$RUNNER_TEMP/console-browser/bin/python" -m playwright install --with-deps chromium
+      - name: Qualify actual n8n intake and optional native UI capture
+        run: |
+          if [[ "$GITHUB_REF_NAME" == v3-spike/po-multiconsole-source-20261204 ]]; then
+            export PATH="$RUNNER_TEMP/console-browser/bin:$PATH"
+            export V3_CAPTURE_CONSOLES=1
+          fi
+          bash v3-spike/kit/n8n/run-ci.sh
       - name: Preserve synthetic intake proof
-        if: success()
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: v3-n8n-real-intake-proof
           path: ${{ runner.temp }}/n8n-proof/receipt.json
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14
       - name: Preserve independently validated Core checkpoint
         if: always()
@@ -59,4 +71,12 @@ jobs:
           name: v3-n8n-core-checkpoint
           path: ${{ runner.temp }}/n8n-proof/core-checkpoint.json
           if-no-files-found: warn
+          retention-days: 14
+      - name: Preserve qualified n8n UI captures
+        if: success() && github.ref_name == 'v3-spike/po-multiconsole-source-20261204'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-n8n-functional-captures
+          path: ${{ runner.temp }}/n8n-proof/capture/
+          if-no-files-found: error
           retention-days: 14

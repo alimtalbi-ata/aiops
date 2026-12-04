@@ -74,3 +74,10 @@ test "$ready" = true
 PYTHONPATH=v3-spike/vertical python3 v3-spike/kit/multiconsole/glpi-readback.py > "$RUNNER_TEMP/glpi-receipt.json"
 mv "$RUNNER_TEMP/glpi-receipt.json" "$root/receipt.json"
 cat "$root/receipt.json"
+
+# Preserve REST proof independently, and compare it after the browser readback.
+if [[ "${V3_CAPTURE_CONSOLES:-0}" == 1 ]]; then
+  python3 v3-spike/kit/multiconsole/glpi-capture.py
+  PYTHONPATH=v3-spike/vertical python3 v3-spike/kit/multiconsole/glpi-readback.py > "$RUNNER_TEMP/glpi-after.json"
+  cmp "$root/receipt.json" "$RUNNER_TEMP/glpi-after.json"
+fi

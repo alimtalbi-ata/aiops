@@ -1,0 +1,61 @@
+{
+  "classification": "DEMO_CAPTURE_ACCEPTANCE_PLAN",
+  "required": [
+    "GAMMA",
+    "GLPI",
+    "Grafana",
+    "n8n",
+    "Temporal",
+    "Prometheus"
+  ],
+  "screens": [
+    {
+      "application": "GAMMA",
+      "required": "six incident dossiers and Learn",
+      "run": 47369546120,
+      "artifact": 15860346752,
+      "state": "QUALIFIED_DISTINCT_LAB"
+    },
+    {
+      "application": "GLPI",
+      "required": "native ticket title, bound Run and private followup",
+      "run": 47395468610,
+      "artifact": 15871838725,
+      "state": "API_PASS_CAPTURE_PENDING"
+    },
+    {
+      "application": "Grafana",
+      "required": "native dashboard showing canonical metrics",
+      "run": 47383900067,
+      "artifact": 15866536325,
+      "file": "grafana-command-center.png",
+      "state": "QUALIFIED_DISTINCT_LAB"
+    },
+    {
+      "application": "n8n",
+      "required": "native workflow nodes and actual repeated Run output",
+      "run": 47385062406,
+      "artifact": 15867701130,
+      "state": "INTAKE_PASS_CAPTURE_PENDING"
+    },
+    {
+      "application": "Temporal",
+      "required": "native workflow history",
+      "run": 47393474987,
+      "artifact": 15871162407,
+      "file": "temporal-history.png",
+      "state": "QUALIFIED_DISTINCT_LAB"
+    },
+    {
+      "application": "Prometheus",
+      "required": "five actual scrape targets",
+      "run": 47383900067,
+      "artifact": 15866536325,
+      "file": "prometheus-targets.png",
+      "state": "QUALIFIED_DISTINCT_LAB"
+    }
+  ],
+  "all_screens_qualified": false,
+  "common_lab_qualified": false,
+  "production_authorized": false
+}

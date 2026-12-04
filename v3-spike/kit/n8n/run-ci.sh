@@ -67,7 +67,8 @@ for name in 1 2 3 1-repeat; do
   done
   echo "n8n invocation $name returned 0; gateway receipt count $count"
 done
-"${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops -At <<'SQL' > "$root/core-rows.json"
+read_rows() {
+"${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops -At <<'SQL'
 select coalesce(json_agg(row_to_json(q)), '[]'::json) from (
  select r.run_id,r.incident_id,r.mode,r.status,r.scenario_id,i.synthetic,i.payload->>'tenant' as tenant,
  (select count(*) from aiops.execution_receipts e where e.run_id=r.run_id) as execution_receipts,
@@ -77,6 +78,8 @@ select coalesce(json_agg(row_to_json(q)), '[]'::json) from (
  where r.scenario_id='N8N-SYNTHETIC-INTAKE' order by r.run_id
 ) q;
 SQL
+}
+read_rows > "$root/core-rows.json"
 test "$("${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops -Atc "select count(*) from aiops.incidents where external_id like 'N8N-LAB-%'")" = 3
 python3 v3-spike/kit/n8n/prepare-audit.py checkpoint "$root" > "$root/checkpoint.json"
 mv "$root/checkpoint.json" "$RUNNER_TEMP/n8n-proof/core-checkpoint.json"
@@ -84,3 +87,37 @@ cat "$RUNNER_TEMP/n8n-proof/core-checkpoint.json"
 python3 v3-spike/kit/n8n/prepare-audit.py audit "$root" > "$root/final.json"
 mv "$root/final.json" "$RUNNER_TEMP/n8n-proof/receipt.json"
 cat "$RUNNER_TEMP/n8n-proof/receipt.json"
+
+if [[ "${V3_CAPTURE_CONSOLES:-0}" == 1 ]]; then
+  ui=("${n8[@]}" -f v3-spike/kit/multiconsole/n8n-ui.compose.yml)
+  "${ui[@]}" up -d --no-deps --no-build --pull never n8n
+  ui_cid=$("${ui[@]}" ps -q n8n)
+  trap '"${ui[@]}" stop n8n >/dev/null 2>&1 || true; cleanup' EXIT
+  docker inspect "$ui_cid" | python3 -c 'import json,sys;c,=json.load(sys.stdin);p=sys.argv[1];assert set(c["NetworkSettings"]["Networks"])=={p+"_n8n_integration",p+"_n8n_ui_edge"};assert not c["HostConfig"]["Privileged"];assert all(x["HostIp"]=="127.0.0.1" for v in c["HostConfig"]["PortBindings"].values() for x in v);assert not any(x.startswith(("V3_LAB_TOKEN=","V3_N8N_INTAKE_TOKEN=")) for x in c["Config"]["Env"])' "$project"
+  bind=$("${ui[@]}" port n8n 5678)
+  [[ "$bind" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+  export V3_N8N_UI_PORT="${bind##*:}"
+  case "$V3_N8N_UI_PORT" in 7770|7777|7790) exit 1 ;; esac
+  ready=false
+  for i in $(seq 1 60); do
+    if curl -fsS --max-time 3 "http://$bind/healthz" >/dev/null; then ready=true; break; fi
+    sleep 2
+  done
+  test "$ready" = true
+  python3 v3-spike/kit/multiconsole/n8n-capture.py
+  docker logs "$cid" > "$root/gateway-ui.log" 2> "$root/gateway-ui.stderr.log"
+  read_rows > "$root/core-after-ui.json"
+  python3 - "$root" "$RUNNER_TEMP/n8n-proof/capture/receipt.json" <<'PY'
+import json,pathlib,sys
+p=pathlib.Path(sys.argv[1])
+before=(p/"gateway-1-repeat.log").read_text().splitlines()
+after=(p/"gateway-ui.log").read_text().splitlines()
+assert len(before)==4 and len(after)==5 and after[:4]==before and after[4]==before[0]
+assert json.loads((p/"core-rows.json").read_text())==json.loads((p/"core-after-ui.json").read_text())
+r=pathlib.Path(sys.argv[2]); data=json.loads(r.read_text())
+assert data["run_id"]==json.loads(after[4].split(" ",1)[1])["run_id"]
+data["gateway_replay_verified"]=True
+data["canonical_rows_unchanged"]=True
+r.write_text(json.dumps(data,sort_keys=True)+"\n")
+PY
+fi
