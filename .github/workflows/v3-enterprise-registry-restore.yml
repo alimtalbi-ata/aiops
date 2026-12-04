@@ -20,17 +20,19 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Fetch exact original artifacts
+      - name: Recover exact original artifacts from retained distribution
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           umask 077
           dest="$RUNNER_TEMP/enterprise-registry-restore"
-          install -m 0700 -d "$dest"
-          for id in 15780556061 15781106658 15780199687; do
-            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$dest/github-actions-artifact-$id.zip"
-          done
+          test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+          test ! -e "$dest"
+          test ! -e "$dest.retained.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15782400163/zip" > "$dest.retained.zip"
+          python3 -B -O "$GITHUB_WORKSPACE/v3-spike/evidence/enterprise-cold-47217456329/retained-recovery/recover_originals.py" "$dest.retained.zip" "$dest"
+          rm -- "$dest.retained.zip"
       - name: Run exact local contracts
         run: |
           set -euo pipefail
@@ -115,6 +117,7 @@ jobs:
           name: v3-enterprise-guarded-registry-restore
           path: |
             ${{ runner.temp }}/enterprise-registry-restore/qualification.json
+            ${{ runner.temp }}/enterprise-registry-restore/recovery-receipt.json
             ${{ runner.temp }}/enterprise-registry-restore/daemon-provision.json
             /tmp/aiops-v3-enterprise-lab/autonomous-functional-checkpoint.json
             /tmp/aiops-v3-enterprise-lab/capacity-oci-real-ai.json

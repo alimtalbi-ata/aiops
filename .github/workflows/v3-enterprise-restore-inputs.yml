@@ -19,17 +19,19 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Fetch exact original artifacts
+      - name: Recover exact original artifacts from retained distribution
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           umask 077
           dest="$RUNNER_TEMP/enterprise-restore-inputs"
-          install -m 0700 -d "$dest"
-          for id in 15780556061 15781106658 15780199687; do
-            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$dest/github-actions-artifact-$id.zip"
-          done
+          test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+          test ! -e "$dest"
+          test ! -e "$dest.retained.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15782400163/zip" > "$dest.retained.zip"
+          python3 -B -O "$GITHUB_WORKSPACE/v3-spike/evidence/enterprise-cold-47217456329/retained-recovery/recover_originals.py" "$dest.retained.zip" "$dest"
+          rm -- "$dest.retained.zip"
       - name: Run metadata refusals and verify full OCI bytes
         run: |
           set -euo pipefail
@@ -53,6 +55,8 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: v3-enterprise-restore-input-verification
-          path: ${{ runner.temp }}/enterprise-restore-inputs/qualification.json
+          path: |
+            ${{ runner.temp }}/enterprise-restore-inputs/qualification.json
+            ${{ runner.temp }}/enterprise-restore-inputs/recovery-receipt.json
           retention-days: 30
           if-no-files-found: warn
