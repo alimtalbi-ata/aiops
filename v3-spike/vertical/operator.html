@@ -2288,7 +2288,7 @@ function discoveryScenarioIndex(d){
  const assets=new Map();
  for(const row of dc.items){
   const reference=d.items.find(x=>x.incident_type===row.related_incident_type);
-  if(!denied(row)||row.classification!=="MODEL_GENERATED"||row.relationship!=="RELATED_NOT_EQUIVALENT"||row.measurement_performed!==false||row.worker_submission!==null||!reference||reference.asset_type!==row.asset_type||reference.signal!==row.metric||!/^NODE-CI-[A-Z0-9-]{1,80}$/.test(row.asset_id)||!campaigns.ENTERPRISE_DATACENTER_V3.some(x=>x.scenario_id===row.scenario_id&&x.incident_type===row.related_incident_type)||assets.has(row.related_incident_type))throw Error("datacenter asset reference");
+  if(!denied(row)||row.classification!=="MODEL_GENERATED"||row.relationship!=="RELATED_NOT_EQUIVALENT"||row.measurement_performed!==false||row.worker_submission!==null||!reference||reference.asset_type.toLowerCase()!==row.asset_type||reference.signal!==row.metric||!/^NODE-CI-[A-Z0-9-]{1,80}$/.test(row.asset_id)||!campaigns.ENTERPRISE_DATACENTER_V3.some(x=>x.scenario_id===row.scenario_id&&x.incident_type===row.related_incident_type)||assets.has(row.related_incident_type))throw Error("datacenter asset reference");
   assets.set(row.related_incident_type,row);
  }
  return {byIncident,total,mapped,assets};
