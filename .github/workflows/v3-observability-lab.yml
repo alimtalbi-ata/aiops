@@ -60,3 +60,13 @@ jobs:
           path: ${{ runner.temp }}/v3-observability/proof/
           if-no-files-found: error
           retention-days: 14
+      - name: Preserve bounded API checkpoint and Prometheus diagnostic
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-observability-partial-proof
+          path: |
+            ${{ runner.temp }}/v3-observability/api-checkpoint.json
+            ${{ runner.temp }}/v3-observability/prometheus-ui-diagnostic.png
+          if-no-files-found: warn
+          retention-days: 14

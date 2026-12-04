@@ -69,6 +69,13 @@ def run(prom, grafana, expected, out):
                 raise
             time.sleep(2)
     require(out.is_dir() and not out.is_symlink() and not any(out.iterdir()), "fresh output")
+    # Keep successful API checks even if the UI subsequently fails.
+    checkpoint = {"classification":"V3_OBSERVABILITY_API_ONLY","result":"PASS",
+                  "source_sha":sha,"scrape_targets":5,"metrics":values,"grafana_metrics":graf,
+                  "browser_qualified":False,"canonical_counts_unchanged":False,
+                  "production_authorized":False,"enterprise_runtime_qualified":False}
+    (out.parent / "api-checkpoint.json").write_text(json.dumps(checkpoint,sort_keys=True,indent=2)+"\n")
+    print(json.dumps(checkpoint,sort_keys=True),flush=True)
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
         try:
@@ -78,9 +85,20 @@ def run(prom, grafana, expected, out):
             context.route("**/*", lambda route: route.continue_() if
                           urlsplit(route.request.url).netloc in allowed else route.abort())
             page = context.new_page()
-            page.goto(prom + "/targets", wait_until="domcontentloaded")
-            for job in sorted(jobs):
-                expect(page.get_by_text(job, exact=True).first).to_be_visible(timeout=30000)
+            response = page.goto(prom + "/targets", wait_until="domcontentloaded")
+            require(response is not None and response.ok and urlsplit(page.url).netloc == urlsplit(prom).netloc,
+                    "Prometheus navigation")
+            # Pool labels may include counts or other visible text in the current UI.
+            # Require all five pool names as distinct tokens, not a particular DOM label.
+            try:
+                for job in sorted(jobs):
+                    page.wait_for_function(
+                        "job => document.body.innerText.split(/[^A-Za-z0-9_-]+/).includes(job)",
+                        arg=job, timeout=30000)
+            except Exception:
+                # Preserve only the Prometheus page, never a Grafana login or credentials.
+                page.screenshot(path=str(out.parent / "prometheus-ui-diagnostic.png"), animations="disabled")
+                raise
             page.screenshot(path=str(out / "prometheus-targets.png"), animations="disabled")
             page.goto(grafana + "/login", wait_until="domcontentloaded")
             page.locator('input[name="user"]').fill("admin")
