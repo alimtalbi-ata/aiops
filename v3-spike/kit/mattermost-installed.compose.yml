@@ -1,0 +1,51 @@
+# Installed synthetic LAB only. Private binding and actual GAMMA relay required.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: mattermost
+      POSTGRES_USER: mm
+      POSTGRES_PASSWORD: ${MM_DB_PASSWORD:?required}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mm -d mattermost"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - v3-mattermost-db:/var/lib/postgresql/data
+    networks: [backend]
+  mattermost:
+    image: ${MM_LAB_IMAGE:?explicit tested image required}
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      MM_SQLSETTINGS_DRIVERNAME: postgres
+      MM_SQLSETTINGS_DATASOURCE: postgres://mm:${MM_DB_PASSWORD:?required}@db:5432/mattermost?sslmode=disable
+      MM_SERVICESETTINGS_ENABLECOMMANDS: "true"
+      MM_SERVICESETTINGS_ALLOWEDUNTRUSTEDINTERNALCONNECTIONS: callback
+      MM_TEAMSETTINGS_ENABLEUSERCREATION: "true"
+      MM_SERVICESETTINGS_SITEURL: http://127.0.0.1:${MM_LAB_PORT:?required}
+    ports:
+      - "127.0.0.1:${MM_LAB_PORT:?required}:8065"
+    networks: [backend, edge]
+  callback:
+    image: ${MM_LAB_CALLBACK_IMAGE:?verified callback image required}
+    entrypoint: ["python", "-B", "/lab/mattermost-native-callback.py"]
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:mode=1777"]
+    environment:
+      MM_LAB_BACKEND_MODE: real
+    volumes:
+      - ${MM_LAB_BINDING_DIR:?required}:/binding:ro
+    networks: [edge]
+networks:
+  backend:
+    internal: true
+  edge: {}
+
+volumes:
+  v3-mattermost-db: {}
