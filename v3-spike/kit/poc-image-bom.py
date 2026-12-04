@@ -20,7 +20,8 @@ CAPACITY_SERVICES = E17_SERVICES + CAPACITY_TARGET_ONLY
 ENTERPRISE_TARGET_ONLY = ("enterprise-owner", "enterprise-browser")
 ENTERPRISE_SERVICES = CAPACITY_SERVICES + ENTERPRISE_TARGET_ONLY
 CONSOLE_TARGET_ONLY = ("temporal-ui", "prometheus", "grafana", "alertmanager")
-PLATFORM_SERVICE_SETS = (ORCHESTRATION_SERVICES, GAMMA_SERVICES, E17_TARGET_ONLY, CAPACITY_TARGET_ONLY, ENTERPRISE_TARGET_ONLY, CONSOLE_TARGET_ONLY)
+BUSINESS_TARGET_ONLY = ("glpi", "glpi-db", "n8n", "n8n-intake", "mattermost", "mattermost-db", "mattermost-callback")
+PLATFORM_SERVICE_SETS = (BUSINESS_TARGET_ONLY, ORCHESTRATION_SERVICES, GAMMA_SERVICES, E17_TARGET_ONLY, CAPACITY_TARGET_ONLY, ENTERPRISE_TARGET_ONLY, CONSOLE_TARGET_ONLY)
 REGISTRY = "127.0.0.1:15080"
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -138,7 +139,7 @@ def create(out, source_sha, services=SERVICES):
             images[service] = {"reference": ref, "manifest_digest": ref.split("@")[1],
                                "config_digest": pinned["Id"], "os": pinned["Os"],
                                "architecture": pinned["Architecture"]}
-    bom = {"schema_version": 1, "classification": "DISPOSABLE_POC_IMAGE_BOM",
+    bom = {"schema_version": 1, "classification": ("DISPOSABLE_POC_BUSINESS_ADDON_IMAGE_BOM" if services == BUSINESS_TARGET_ONLY else "DISPOSABLE_POC_IMAGE_BOM"),
            "source_sha": source_sha, "production_authorized": False, "images": images}
     write_json(out / "image-bom.json", bom)
     # JSON is valid YAML; !reset is not required because up is always --no-build.
@@ -317,6 +318,8 @@ if __name__ == "__main__":
         create(Path(sys.argv[2]),sys.argv[3],E17_TARGET_ONLY)
     elif len(sys.argv)==4 and sys.argv[1]=="create-capacity-client":
         create(Path(sys.argv[2]),sys.argv[3],CAPACITY_TARGET_ONLY)
+    elif len(sys.argv)==4 and sys.argv[1]=="create-business-addon":
+        create(Path(sys.argv[2]),sys.argv[3],BUSINESS_TARGET_ONLY)
     elif len(sys.argv)==4 and sys.argv[1]=="create-console-addon":
         create(Path(sys.argv[2]),sys.argv[3],CONSOLE_TARGET_ONLY)
     elif len(sys.argv)==4 and sys.argv[1]=="create-enterprise-appliances":
