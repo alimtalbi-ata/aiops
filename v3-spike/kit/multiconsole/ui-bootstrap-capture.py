@@ -82,12 +82,36 @@ def main():
             ctx.set_default_timeout(15000)
             ctx.route("**/*",fence)
             ctx.route_web_socket("**/*",lambda ws:ws.close())
+            # Read-only native API: distinguish authentication/ownership from canvas rendering.
+            workflow_id="V3N8NBOOTSTRAP01"
+            probe=ctx.request.get(origin+"/rest/workflows/"+workflow_id,timeout=10000,max_redirects=0)
+            identity_ok=False
+            nodes_ok=False
+            if probe.ok:
+                try:
+                    data=probe.json().get("data",{})
+                    identity_ok=data.get("id")==workflow_id
+                    names={n.get("name") for n in data.get("nodes",[]) if isinstance(n,dict)}
+                    nodes_ok={"Manual LAB trigger","Create canonical DEMO incident and Run"} <= names
+                except (ValueError,TypeError,AttributeError):
+                    pass
+            record("canvas-access.json",{"classification":"N8N_NATIVE_READ_ACCESS_ONLY",
+                "workflow_http":probe.status,"workflow_identity_ok":identity_ok,
+                "expected_nodes_present":nodes_ok})
+            require(probe.ok and identity_ok and nodes_ok,
+                    "native workflow read access failed: HTTP "+str(probe.status))
             progress("before_navigation")
             page=ctx.new_page()
             resp=page.goto(origin+"/workflow/V3N8NBOOTSTRAP01",wait_until="domcontentloaded",timeout=20000)
             progress("navigation_returned")
             require(resp is not None and resp.ok and urlsplit(page.url).netloc==u.netloc,"native navigation")
-            page.get_by_text("Manual LAB trigger",exact=True).first.wait_for(timeout=20000)
+            try:
+                page.get_by_text("Manual LAB trigger",exact=True).first.wait_for(timeout=20000)
+            finally:
+                record("canvas-navigation.json",{"classification":"N8N_CANVAS_NAVIGATION_ONLY",
+                    "workflow_route":urlsplit(page.url).path=="/workflow/"+workflow_id,
+                    "signin_route":urlsplit(page.url).path.startswith("/signin"),
+                    "blocked_requests":len(blocked)})
             progress("trigger_visible")
             page.get_by_text("Create canonical DEMO incident and Run",exact=True).first.wait_for(timeout=20000)
             progress("workflow_visible")
