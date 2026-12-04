@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 from enterprise_restore_inputs import SOURCE, TRUST, ROLES, pref, require, verified_inputs
 from enterprise_daemon_guard import guarded_session
+from enterprise_cold_pull import cold_pull
 
 PORT = 15080
 SCOPE = 'ENTERPRISE_RESTORE_DISPOSABLE_LAB_ONLY'
@@ -89,7 +90,7 @@ def temporary_registry(docker, recheck, name, image_id, session):
             checked_mutation(recheck,lambda:docker('container','rm','-f','-v',cid))
 
 
-def restore(root, support, proof, payload):
+def restore(root, support, proof, payload, pull_images=False):
     require(os.getuid()!=0,'ROOT_USER_REFUSED')
     with verified_inputs(support,proof,payload) as (inputs, verified):
         require(verified['payload_verified'] is True and verified['content_receipt']['blobs']==92
@@ -148,6 +149,18 @@ def restore(root, support, proof, payload):
                         'bom_sha256':pref('bom'),'registry_container_id':cid,'registry_image_id':image['Id'],
                         'product_images_pulled':0,'product_containers_started':0,'installation_performed':False,
                         'runtime_qualified':False,'production_authorized':False,'l4_ready':False}
+                if pull_images:
+                    # Reuse the exact signed platform_config exporter with an explicitly bound Docker client.
+                    config_code='import runpy,sys; from pathlib import Path; print(runpy.run_path(sys.argv[1])["platform_config"](sys.argv[2],Path(sys.argv[3])))'
+                    config_env={**env,'DOCKER_HOST':'unix://'+str(root/'docker.sock'),'DOCKER_CONFIG':str(root/'docker-client')}
+                    def read_config(ref):
+                        return subprocess.check_output([sys.executable,'-E','-s','-B','-c',config_code,
+                            str(release.parent/'poc-image-bom.py'),ref,str(inputs)],cwd=release,env=config_env,
+                            stderr=subprocess.PIPE,timeout=600,text=True).strip()
+                    images=cold_pull(docker,owned,read_config,bom,image['Id'])
+                    result.update(result='PASS_REGISTRY_RESTORE_AND_COLD_PULL',product_images_pulled=len(images),
+                                  images_verified=images,product_references_present_before_pull=False,
+                                  product_build=False,local_images_retained=True)
             recheck()
             require(not docker('container','ls','--all','--quiet') and not docker('volume','ls','--quiet'), 'registry cleanup inventory mismatch')
             result['owned_registry_removed']=True
@@ -157,9 +170,10 @@ def restore(root, support, proof, payload):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     for arg in ('root','support','proof','payload'): p.add_argument(arg,type=Path)
+    p.add_argument('--pull-product-images',action='store_true')
     a=p.parse_args()
     try:
-        report=restore(a.root,a.support,a.proof,a.payload)
+        report=restore(a.root,a.support,a.proof,a.payload,a.pull_product_images)
     except (OSError,ValueError,TypeError,KeyError,RuntimeError,subprocess.SubprocessError) as exc:
         report={'classification':'ENTERPRISE_GUARDED_REGISTRY_RESTORE_ONLY','source_sha':SOURCE,
                 'result':'REFUSED_OR_FAILED','installation_performed':False,'runtime_qualified':False,
