@@ -1,7 +1,7 @@
 name: V3 E32 monotonic local Verify
 on:
   push:
-    branches: [v3-spike/po-qualified-lots-convergence-20261203]
+    branches: [v3-spike/po-qualified-lots-convergence-20261203, v3-spike/po-e32-local-verify-monotonic-20261203]
 permissions:
   contents: read
 jobs:
