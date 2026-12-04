@@ -11,6 +11,7 @@ import os
 import re
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Header, HTTPException
+from fastapi.responses import PlainTextResponse
 from temporalio import activity
 from temporalio.client import Client
 from temporalio.common import WorkflowIDReusePolicy
@@ -216,6 +217,11 @@ async def health():
     await ready()
     return {"status":"ok","component":"worker","executor":"temporal","task_queue":QUEUE,
             "readiness_workflow_verified":True,"readiness_activity_verified":True,"classification":"V3_ORCHESTRATION_BOUNDARY","business_stages_qualified":False,"production_authorized":False}
+
+@app.get("/metrics")
+async def metrics():
+    await ready()
+    return PlainTextResponse("aiops_worker_up 1\n", media_type="text/plain; version=0.0.4")
 
 @app.post("/api/execution/start")
 async def start(args:dict,authorization:str|None=Header(default=None)):

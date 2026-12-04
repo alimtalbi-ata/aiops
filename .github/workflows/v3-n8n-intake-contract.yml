@@ -1,0 +1,30 @@
+name: V3 n8n narrow synthetic intake contract
+on:
+  push:
+    branches: ['v3-spike/po-v3-n8n-boundary-20261204']
+    paths:
+      - 'integration/n8n/**'
+      - '.github/workflows/v3-n8n-intake-contract.yml'
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - run: python3 -m unittest discover -s integration/n8n/v3 -p 'test_*.py' -v
+      - run: python3 -O -m unittest discover -s integration/n8n/v3 -p 'test_*.py' -v
+      - run: |
+          python3 - <<'PY'
+          import json,pathlib
+          w=json.loads(pathlib.Path("integration/n8n/v3/incident-to-run.json").read_text())
+          if w["active"] or len(w["nodes"])!=2 or w["nodes"][0]["type"]!="n8n-nodes-base.manualTrigger":
+              raise SystemExit("not a manual inactive workflow")
+          p=w["nodes"][1]["parameters"]
+          if p["url"]!="http://n8n-intake:8188/v3/lab/incident" or p["genericAuthType"]!="httpHeaderAuth" or "credentials" in w["nodes"][1]:
+              raise SystemExit("credential or route mismatch")
+          PY

@@ -1,0 +1,165 @@
+{
+  "classification": "STATIC_EXACT_BLOB_UNION_ONLY",
+  "refs": {
+    "base": "c1e4a4f4b371fcdf7b9ce409b401d99fc668e09d",
+    "temporal": "58137de50f53f5357967c8044ce57862fa6bf206",
+    "obs": "15ae13b81afba4f9c8d942f2fdf37e68ada8d6f1",
+    "n8n": "d88f37272df4b1ce78294ac8dae19f80641034af"
+  },
+  "imports": [
+    {
+      "path": "app/core/main.py",
+      "source": "obs",
+      "sha": "1124eac174bc556cca8e1903471e46a7938c09b3",
+      "mode": "100644"
+    },
+    {
+      "path": "app/evidence/main.py",
+      "source": "obs",
+      "sha": "67f64d731027fc7cfb942b98651784b5f0710c1d",
+      "mode": "100644"
+    },
+    {
+      "path": "app/policy/main.py",
+      "source": "obs",
+      "sha": "326ff4f909ddd875ce7f4d1973784c7b2b3be86c",
+      "mode": "100644"
+    },
+    {
+      "path": "app/twin/main.py",
+      "source": "obs",
+      "sha": "c74a3a3e9a0c829d7c57e93657b3a1d6b0fc4d65",
+      "mode": "100644"
+    },
+    {
+      "path": "app/worker/v3_boundary.py",
+      "source": "obs",
+      "sha": "267ede23ac8933e0e5c220ccb9d09ae157cbb096",
+      "mode": "100644"
+    },
+    {
+      "path": ".github/workflows/v3-observability-lab.yml",
+      "source": "obs",
+      "sha": "9564b925c9969463043ec47d6de7ea871501a01a",
+      "mode": "100644"
+    },
+    {
+      "path": "v3-spike/kit/observability/README.md",
+      "source": "obs",
+      "sha": "ff443152cdad394bb709b1c3b87d6ea2085b42a5",
+      "mode": "100644"
+    },
+    {
+      "path": "v3-spike/kit/observability/compose.yml",
+      "source": "obs",
+      "sha": "952c7f8294c23529a0862969363b0f1d1e1b6b13",
+      "mode": "100644"
+    },
+    {
+      "path": "v3-spike/kit/observability/grafana-dashboard.json",
+      "source": "obs",
+      "sha": "171b8827d2c054f6fcc5dc12e7e41d25491dc822",
+      "mode": "100644"
+    },
+    {
+      "path": "v3-spike/kit/observability/grafana-datasource.yml",
+      "source": "obs",
+      "sha": "91b226523b1bf27f3f3f6b81fb487e5e92c95202",
+      "mode": "100644"
+    },
+    {
+      "path": "v3-spike/kit/observability/grafana-provider.yml",
+      "source": "obs",
+      "sha": "7122591eb1e00cb64d9efae0bbf39abba60a9180",
+      "mode": "100644"
+    },
+    {
+      "path": "v3-spike/kit/observability/probe.py",
+      "source": "obs",
+      "sha": "d5e0704be0f92eff3f44cb5fab2cf0117f588bea",
+      "mode": "100644"
+    },
+    {
+      "path": "v3-spike/kit/observability/prometheus.yml",
+      "source": "obs",
+      "sha": "8d12ec189a881e3a5085d03692fec567778e1c77",
+      "mode": "100644"
+    },
+    {
+      "path": "v3-spike/kit/observability/run-ci.sh",
+      "source": "obs",
+      "sha": "03395d1485ddde98e16fe5fbd2853a0a660312bb",
+      "mode": "100644"
+    },
+    {
+      "path": ".github/workflows/v3-n8n-intake-contract.yml",
+      "source": "n8n",
+      "sha": "40359c267498dc06654287516cc7e4f80ab1c974",
+      "mode": "100644"
+    },
+    {
+      "path": ".github/workflows/v3-n8n-real-intake.yml",
+      "source": "n8n",
+      "sha": "7726ec2685d754c976d631fbce425de72c19e91d",
+      "mode": "100644"
+    },
+    {
+      "path": "integration/n8n/v3/README.md",
+      "source": "n8n",
+      "sha": "069b33aff3b5bdd44ca458c0c2276c8918bf615e",
+      "mode": "100644"
+    },
+    {
+      "path": "integration/n8n/v3/gateway.py",
+      "source": "n8n",
+      "sha": "e96411a9821ce6605704f2e3eb4837e0603ebbf0",
+      "mode": "100644"
+    },
+    {
+      "path": "integration/n8n/v3/incident-to-run.json",
+      "source": "n8n",
+      "sha": "7e88a30b8c88b831bc8faa2d2e798c1831aa2543",
+      "mode": "100644"
+    },
+    {
+      "path": "integration/n8n/v3/test_gateway.py",
+      "source": "n8n",
+      "sha": "29517cb169a46074477d871fd9d58c0d2451de35",
+      "mode": "100644"
+    },
+    {
+      "path": "v3-spike/kit/n8n/README.md",
+      "source": "n8n",
+      "sha": "a9b5ab64d3f692875ea35fb85c1f2058da3911ee",
+      "mode": "100644"
+    },
+    {
+      "path": "v3-spike/kit/n8n/compose.yml",
+      "source": "n8n",
+      "sha": "7a02a5427d6e827edf1edb99f2b1a65f0d0764ba",
+      "mode": "100644"
+    },
+    {
+      "path": "v3-spike/kit/n8n/prepare-audit.py",
+      "source": "n8n",
+      "sha": "a9a5ec66188178fdf8091e3e843bce712ab58dd3",
+      "mode": "100644"
+    },
+    {
+      "path": "v3-spike/kit/n8n/run-ci.sh",
+      "source": "n8n",
+      "sha": "69009c6ac15780b5acee940606724ef10304886b",
+      "mode": "100644"
+    },
+    {
+      "path": "v3-spike/kit/n8n/test_audit.py",
+      "source": "n8n",
+      "sha": "014a551536f0fea875f6a398b4c64acc873bbd10",
+      "mode": "100644"
+    }
+  ],
+  "conflicts": 0,
+  "deleted": 0,
+  "runtime_qualified": false,
+  "production_authorized": false
+}

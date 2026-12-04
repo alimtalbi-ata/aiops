@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+test "$GITHUB_ACTIONS" = true
+test "$RUNNER_ENVIRONMENT" = github-hosted
+test "$(id -u)" != 0
+test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
+test "$DOCKER_HOST" = "unix:///run/user/$(id -u)/docker.sock"
+docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+root="$RUNNER_TEMP/n8n-private"
+install -m 0700 -d "$root" "$RUNNER_TEMP/n8n-proof"
+base=v3-spike/kit/compose.poc-source.yml
+project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
+python3 v3-spike/kit/pocctl.py install
+compose=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f "$base")
+# Use the repository's existing n8n tag and Python base; resolve actual digests.
+timeout 300s docker pull --platform linux/amd64 n8nio/n8n:2.40.6
+timeout 300s docker pull --platform linux/amd64 python:3.13-slim
+export V3_N8N_IMAGE="$(docker image inspect --format '{{index .RepoDigests 0}}' n8nio/n8n:2.40.6)"
+export V3_N8N_GATEWAY_IMAGE="$(docker image inspect --format '{{index .RepoDigests 0}}' python:3.13-slim)"
+[[ "$V3_N8N_IMAGE" =~ ^(docker.io/)?n8nio/n8n@sha256:[a-f0-9]{64}$ ]]
+[[ "$V3_N8N_GATEWAY_IMAGE" =~ ^(docker.io/)?(library/)?python@sha256:[a-f0-9]{64}$ ]]
+export V3_N8N_ENCRYPTION_KEY="$(openssl rand -hex 32)"
+export V3_N8N_INTAKE_TOKEN="$(openssl rand -hex 32)"
+echo "::add-mask::$V3_N8N_ENCRYPTION_KEY"
+echo "::add-mask::$V3_N8N_INTAKE_TOKEN"
+core_token=$(sed -n 's/^V3_LAB_TOKEN=//p' "$V3_ROOT/poc.env")
+[[ "$core_token" =~ ^[a-f0-9]{64}$ ]]
+echo "::add-mask::$core_token"
+test "$core_token" != "$V3_N8N_INTAKE_TOKEN"
+unset core_token
+n8=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f "$base" -f v3-spike/kit/n8n/compose.yml --profile n8n-lab)
+cleanup() {
+  "${n8[@]}" stop n8n-intake >/dev/null 2>&1 || true
+  rm -f "$root/credentials.json" "$root/"*.log "$root/"*.json
+}
+trap cleanup EXIT
+"${n8[@]}" config --quiet
+"${n8[@]}" up -d --no-deps --no-build --pull never n8n-intake
+test "$(docker network inspect --format '{{.Internal}}' "${project}_n8n_integration")" = true
+test "$(docker network inspect --format '{{.Internal}}' "${project}_backend")" = true
+cid=$("${n8[@]}" ps -q n8n-intake)
+docker inspect "$cid" | python3 -c 'import json,sys; c,=json.load(sys.stdin); p=sys.argv[1]; assert set(c["NetworkSettings"]["Networks"])=={p+"_backend",p+"_n8n_integration"}; assert not c["HostConfig"]["PortBindings"] and not c["HostConfig"]["Privileged"]; assert c["HostConfig"]["ReadonlyRootfs"] and c["Config"]["User"]=="1000:1000"' "$project"
+# Test actual n8n network namespace and credential separation before importing.
+"${n8[@]}" run --rm --no-deps -T --entrypoint node n8n -e 'const dns=require("node:dns").promises; (async()=>{if(process.getuid()!==1000||process.env.V3_LAB_TOKEN||process.env.V3_N8N_INTAKE_TOKEN)throw Error("isolation"); await dns.lookup("n8n-intake"); try{await dns.lookup("core");throw Error("backend reachable")}catch(e){if(!["ENOTFOUND","EAI_AGAIN"].includes(e.code))throw e;} const r=await fetch("http://n8n-intake:8188/health");if(!r.ok)throw Error("gateway");})().catch(e=>{console.error(e.message);process.exit(1)})'
+python3 v3-spike/kit/n8n/prepare-audit.py prepare "$root"
+# Pipe the ephemeral credential into the disposable n8n container, not its logs.
+"${n8[@]}" run --rm --no-deps -T --entrypoint sh n8n -c 'umask 077; f=$(mktemp); trap "rm -f $f" EXIT; cat > "$f"; n8n import:credentials --input="$f"' < "$root/credentials.json" > "$root/credential-import.log" 2>&1 || { echo "Credential import failed (private logs suppressed)"; exit 1; }
+rm "$root/credentials.json"
+"${n8[@]}" run --rm --no-deps -T --entrypoint sh n8n -c 'umask 077; f=$(mktemp); trap "rm -f $f" EXIT; cat > "$f"; n8n import:workflow --input="$f"' < "$root/workflows.json" > "$root/workflow-import.log" 2>&1 || { echo "Workflow import failed (private logs suppressed)"; exit 1; }
+echo "Actual n8n credential and workflow import PASS"
+docker logs "$cid" > "$root/gateway-0.log" 2> "$root/gateway-0.stderr.log"
+test ! -s "$root/gateway-0.log"
+count=0
+for name in 1 2 3 1-repeat; do
+  "${n8[@]}" run --rm --no-deps -T n8n execute --id="V3N8NWORKFLOW00${name:0:1}" --rawOutput > "$root/$name.json" 2> "$root/$name.log" || { echo "n8n execution $name failed (private logs suppressed)"; exit 1; }
+  count=$((count+1))
+  # No automatic execution retries: only wait for the already completed response log.
+  for attempt in 1 2 3 4 5; do
+    docker logs "$cid" > "$root/gateway-$name.log" 2> "$root/gateway-$name.stderr.log"
+    observed=$(grep -c '^V3_N8N_GATEWAY_RECEIPT ' "$root/gateway-$name.log" || true)
+    if [[ "$observed" = "$count" ]]; then break; fi
+    if (( observed > count || attempt == 5 )); then echo "Gateway receipt count mismatch"; exit 1; fi
+    sleep 1
+  done
+  echo "n8n invocation $name returned 0; gateway receipt count $count"
+done
+"${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops -At <<'SQL' > "$root/core-rows.json"
+select coalesce(json_agg(row_to_json(q)), '[]'::json) from (
+ select r.run_id,r.incident_id,r.mode,r.status,r.scenario_id,i.synthetic,i.payload->>'tenant' as tenant,
+ (select count(*) from aiops.execution_receipts e where e.run_id=r.run_id) as execution_receipts,
+ (select count(*) from aiops.run_stage_state s where s.run_id=r.run_id and s.state<>'PENDING') as nonpending_stages,
+ (select count(*) from aiops.gates g where g.run_id=r.run_id) as gates
+ from aiops.runs r join aiops.incidents i on i.incident_id=r.incident_id
+ where r.scenario_id='N8N-SYNTHETIC-INTAKE' order by r.run_id
+) q;
+SQL
+test "$("${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops -Atc "select count(*) from aiops.incidents where external_id like 'N8N-LAB-%'")" = 3
+python3 v3-spike/kit/n8n/prepare-audit.py checkpoint "$root" > "$root/checkpoint.json"
+mv "$root/checkpoint.json" "$RUNNER_TEMP/n8n-proof/core-checkpoint.json"
+cat "$RUNNER_TEMP/n8n-proof/core-checkpoint.json"
+python3 v3-spike/kit/n8n/prepare-audit.py audit "$root" > "$root/final.json"
+mv "$root/final.json" "$RUNNER_TEMP/n8n-proof/receipt.json"
+cat "$RUNNER_TEMP/n8n-proof/receipt.json"
