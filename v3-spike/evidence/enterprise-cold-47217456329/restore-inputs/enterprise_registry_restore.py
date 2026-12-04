@@ -91,9 +91,10 @@ def temporary_registry(docker, recheck, name, image_id, session):
             checked_mutation(recheck,lambda:docker('container','rm','-f','-v',cid))
 
 
-def restore(root, support, proof, payload, pull_images=False, start_base=False):
+def restore(root, support, proof, payload, pull_images=False, start_base=False, functional=False):
     require(os.getuid()!=0,'ROOT_USER_REFUSED')
     require(not start_base or pull_images,'base startup requires local images')
+    require(not functional or start_base,'functional smoke requires base startup')
     with verified_inputs(support,proof,payload) as (inputs, verified):
         require(verified['payload_verified'] is True and verified['content_receipt']['blobs']==92
                 and verified['content_receipt']['images']==13, 'full payload required')
@@ -102,12 +103,12 @@ def restore(root, support, proof, payload, pull_images=False, start_base=False):
             cli = next((p for p in (Path('/usr/bin/docker'),Path('/usr/local/bin/docker')) if p.is_file()),None)
             require(cli is not None,'Docker CLI missing')
             env={'PATH':'/usr/bin:/bin:/usr/local/bin','HOME':str(root),'LANG':'C','LC_ALL':'C'}
-            def docker(*args):
+            def docker(*args,input_text=None):
                 phase = '_'.join(args[:2]) if args[0] in ('container','image','volume') else args[0]
                 try:
                     return subprocess.check_output([str(cli),'--config',str(root/'docker-client'),
                         '--host','unix://'+str(root/'docker.sock'),*args],env=env,cwd=root,
-                        stdin=subprocess.DEVNULL,stderr=subprocess.PIPE,timeout=600,text=True).strip()
+                        **({'stdin':subprocess.DEVNULL} if input_text is None else {'input':input_text}),stderr=subprocess.PIPE,timeout=600,text=True).strip()
                 except subprocess.CalledProcessError as exc:
                     raise DockerFailure(phase,exc.returncode,exc.stderr) from None
             def mutate(*args):
@@ -167,8 +168,8 @@ def restore(root, support, proof, payload, pull_images=False, start_base=False):
             require(not docker('container','ls','--all','--quiet') and not docker('volume','ls','--quiet'), 'registry cleanup inventory mismatch')
             result['owned_registry_removed']=True
             if start_base:
-                startup=qualify_base(docker,recheck,inputs,bom,images)
-                result.update(result='PASS_AUTONOMOUS_BASE_STARTUP',base_startup=startup,product_containers_started=9,installation_performed=True)
+                startup=qualify_base(docker,recheck,inputs,bom,images,functional)
+                result.update(result='PASS_AUTONOMOUS_FUNCTIONAL_SMOKE' if functional else 'PASS_AUTONOMOUS_BASE_STARTUP',base_startup=startup,product_containers_started=9,installation_performed=True)
             return result
 
 
@@ -177,9 +178,10 @@ def main():
     for arg in ('root','support','proof','payload'): p.add_argument(arg,type=Path)
     p.add_argument('--pull-product-images',action='store_true')
     p.add_argument('--start-base',action='store_true')
+    p.add_argument('--qualify-functional',action='store_true')
     a=p.parse_args()
     try:
-        report=restore(a.root,a.support,a.proof,a.payload,a.pull_product_images,a.start_base)
+        report=restore(a.root,a.support,a.proof,a.payload,a.pull_product_images,a.start_base,a.qualify_functional)
     except (OSError,ValueError,TypeError,KeyError,RuntimeError,subprocess.SubprocessError) as exc:
         report={'classification':'ENTERPRISE_GUARDED_REGISTRY_RESTORE_ONLY','source_sha':SOURCE,
                 'result':'REFUSED_OR_FAILED','installation_performed':False,'runtime_qualified':False,

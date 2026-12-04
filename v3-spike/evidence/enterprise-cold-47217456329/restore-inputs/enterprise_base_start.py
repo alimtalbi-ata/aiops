@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.request import build_opener, ProxyHandler, HTTPRedirectHandler
 from enterprise_restore_inputs import SOURCE, require
 from enterprise_cold_pull import expected_images
+from enterprise_functional_smoke import qualify_functional
 
 SERVICES = set('postgres core twin evidence policy temporal-postgres temporal worker gamma'.split())
 VOLUMES = {'postgres-data','temporal-data','gamma-audit'}
@@ -93,7 +94,7 @@ def gamma_readback():
         require(response.status==200 and len(data)<=262144 and b'<html' in data.lower(),'GAMMA UI missing')
     return hashlib.sha256(data).hexdigest()
 
-def qualify_base(docker,recheck,inputs,bom,images):
+def qualify_base(docker,recheck,inputs,bom,images,functional=False):
     recheck(); bundle,base=assemble(inputs,bom,images)
     project='v3-autonomous-'+secrets.token_hex(12)
     require(project_inventory(docker,project,base)==({},set(),set()),'daemon not clean before startup')
@@ -102,7 +103,8 @@ def qualify_base(docker,recheck,inputs,bom,images):
     fd=os.open(secret,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
     with os.fdopen(fd,'w') as f: f.write('V3_DB_PASSWORD='+secrets.token_hex(24)+'\nV3_LAB_TOKEN='+secrets.token_hex(32)+'\n')
     prefix=('compose','--project-name',project,'--project-directory',str(bundle),'--env-file',str(secret),'-f',str(bundle/'compose.yml'))
-    def compose(*args): return docker(*prefix,*args)
+    def compose(*args,input_text=None):
+        return docker(*prefix,*args,input_text=input_text) if input_text is not None else docker(*prefix,*args)
     try:
         recheck(); verify_config(json.loads(compose('config','--format','json')),base,bundle,project);recheck()
         require(project_inventory(docker,project,base)==({},set(),set()),'resources appeared before startup')
@@ -115,6 +117,12 @@ def qualify_base(docker,recheck,inputs,bom,images):
             counts=compose('exec','-T','postgres','psql','-v','ON_ERROR_STOP=1','-U','aiops','-d','aiops','-Atc',"select count(*) from aiops.incidents")
             require(counts.isdigit(),'database readback failed');recheck()
             report={'classification':'ENTERPRISE_BASE_STARTUP_ONLY','result':'PASS_BASE_STARTUP','source_sha':SOURCE,'services':containers,'volumes':sorted(volumes),'networks':sorted(networks),'gamma_html_sha256':html_sha,'incident_count':int(counts),'bundle_manifest_sha256':sha(bundle/'manifest.json'),'product_build':False,'product_pull_during_startup':False,'business_campaign_executed':False,'production_authorized':False,'l4_ready':False}
+            if functional:
+                def healthy():
+                    current,vols,nets=project_inventory(docker,project,base)
+                    require(set(current)==SERVICES and vols==VOLUMES and nets==NETWORKS and all(v['healthy'] and v['running'] for v in current.values()),'functional service health mismatch')
+                    return current
+                report['functional_smoke']=qualify_functional(bundle,compose,recheck,healthy,containers)
         finally:
             recheck(); project_inventory(docker,project,base);recheck()
             compose('down','--volumes');recheck()
