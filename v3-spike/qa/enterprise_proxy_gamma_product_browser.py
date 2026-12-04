@@ -8,32 +8,14 @@ from copy import deepcopy
 import hashlib,json,os,re,sys,threading
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright,expect
-from http_demo import server,Handler
-from enterprise_proxy_gamma_history import EnterpriseProxyHistoryCatalog
-from enterprise_context import Graph
+from http_demo import server
+from enterprise_proxy_gamma_history import deployment_catalog
 from enterprise_clock import EnterpriseClock
 from enterprise_proxy_archive import ROOTS
 from enterprise_proxy_product_worker_campaign import local_relays
 from enterprise_proxy_restart_replay import hashes
-from lab_context import get,dynamic_context
-from core_read import read_run,read_catalog
+from core_read import read_catalog
 from lab_enterprise_component_proxies import digest,require
-
-
-class HistoricalBrowserHandler(Handler):
-    """Reuse real GET and historical POST handlers, deny all other routes."""
-    def do_GET(self):
-        if self.path not in ("/","/api/v1/incident-catalog") and not re.fullmatch(
-                r"/api/v1/(?:incident-context/dynamic|resolution-memory)\?run_id=RUN-[A-F0-9]{16}",self.path):
-            self.reply(403,b'{"policy":"DENY","production_authorized":false}')
-            return
-        super().do_GET()
-
-    def do_POST(self):
-        if self.path!="/api/v1/enterprise-proxy/history":
-            self.reply(403,b'{"policy":"DENY","production_authorized":false}')
-            return
-        super().do_POST()
 
 
 def qualify(report_path,restart_path,output):
@@ -54,14 +36,7 @@ def qualify(report_path,restart_path,output):
     before=hashes(root,cases)
     require(before==restart["replay"]["database_sha256"],"journal changed after restart")
     cp,tp,ep=18110,18111,18112
-    def read(kind,rid):
-        core,ctx=dynamic_context(cp,token,rid,tp,ep,ROOTS[kind],include_signals=True)
-        enriched=read_run(cp,token,rid,include_ingestion_scenario=True)
-        require({k:v for k,v in enriched["run"].items() if k!="scenario_id"}==core["run"]
-                and {k:v for k,v in enriched.items() if k!="run"}=={k:v for k,v in core.items() if k!="run"},"Core scope")
-        return enriched,ctx
-    catalog=EnterpriseProxyHistoryCatalog(root,source_sha=sha,token=token,read_context=read,
-                read_graph=lambda:Graph(get(tp,"/api/twin/graph")))
+    catalog=deployment_catalog(root,source_sha=sha,token=token)
     inventory=read_catalog(cp,token)
     expected_runs={r for c in cases for r in (c["run_id"],c["comparison"]["comparison_run_id"])}
     require(len(expected_runs)==12 and expected_runs<={x["run_id"] for x in inventory["items"]},"catalogue scope")
@@ -70,11 +45,19 @@ def qualify(report_path,restart_path,output):
     with server(core_config=(cp,token,cases[0]["run_id"]),
                 context_config=(tp,ep,ROOTS[cases[0]["incident_type"]],cases[0]["comparison"]["original_incident_id"]),
                 enterprise_clock=EnterpriseClock.open_historical(root),enterprise_proxy_history=catalog) as http:
-        http.RequestHandlerClass=HistoricalBrowserHandler
         thread=threading.Thread(target=http.serve_forever,daemon=True);thread.start()
         base=f"http://127.0.0.1:{http.server_port}"
         try:
             require(http.ai_runtime is None,"models unavailable")
+            from http.client import HTTPConnection
+            for method,path in (("GET","/api/v1/demo?simulate=1"),("POST","/api/v1/hitl/dynamic/request")):
+                conn=HTTPConnection("127.0.0.1",http.server_port,timeout=5)
+                try:
+                    conn.request(method,path)
+                    response=conn.getresponse()
+                    require(response.status==403 and json.loads(response.read())["production_authorized"] is False,
+                            "historical HTTP route fence")
+                finally:conn.close()
             with sync_playwright() as pw:
                 browser=pw.chromium.launch(headless=True)
                 try:

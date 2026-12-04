@@ -16,7 +16,7 @@ FILES = frozenset([
                         'poc-temporal-boundary-smoke.py', 'poc-gamma-container-smoke.py',
                         'poc-image-bom.py', 'poc-e17-gamma-readback.py',
                         'poc-temporal-e17-worker-readback.py', 'poc-e17-core-change.py',
-                        'poc_restore_verified_change.py', 'capacity_profile_contract.py', 'compose.capacity-lab.yml', 'compose.enterprise-proxy-lab.yml')),
+                        'poc_restore_verified_change.py', 'capacity_profile_contract.py', 'compose.capacity-lab.yml', 'compose.enterprise-proxy-lab.yml', 'compose.gamma-history-lab.yml')),
     *(LAB + n for n in ('assemble.py', 'compose.template.yml', 'install-ci.py', 'README.md',
                         'e17-runtime-ci.py', 'e17-history-evidence.py', 'e17_history_reader.py',
                         'oci_transport.py', 'oci_import.py', 'oci_envelope.py',

@@ -18,6 +18,22 @@ from dual_model_advisory import strict_json
 from lab_enterprise_component_proxies import digest,require,count
 
 
+def deployment_catalog(root, *, source_sha, token, core_port=18110, twin_port=18111, evidence_port=18112):
+    """Same verified original-Run reader for installed GAMMA and Chromium."""
+    from lab_context import get,dynamic_context
+    from core_read import read_run
+
+    def read(kind,rid):
+        core,ctx=dynamic_context(core_port,token,rid,twin_port,evidence_port,ROOTS[kind],include_signals=True)
+        enriched=read_run(core_port,token,rid,include_ingestion_scenario=True)
+        require({k:v for k,v in enriched["run"].items() if k!="scenario_id"}==core["run"]
+                and {k:v for k,v in enriched.items() if k!="run"}=={k:v for k,v in core.items() if k!="run"},"Core scope")
+        return enriched,ctx
+
+    return EnterpriseProxyHistoryCatalog(root,source_sha=source_sha,token=token,read_context=read,
+                read_graph=lambda:Graph(get(twin_port,"/api/twin/graph")))
+
+
 class EnterpriseProxyHistoryCatalog:
     def __init__(self,root,*,source_sha,token,read_context,read_graph):
         require(type(source_sha) is str and re.fullmatch(r"[a-f0-9]{40}",source_sha)

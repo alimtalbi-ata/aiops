@@ -769,11 +769,44 @@ class ContainerLabHandler(Handler):
         else:
             super().do_POST()
 
-def server(port=0, core_config=None, context_config=None, policy_port=None, mattermost_config=None, enterprise_clock=None, enterprise_collector=None, technical_collector=None, ai_providers=None, *, container_lab=False, collector_guard=None, e17_operator=None, enterprise_proxy_history=None):
+class HistoricalLabHandler(Handler):
+    """Fixed read-only HTTP surface for the deployment-owned historical LAB."""
+    def trusted_origin(self):
+        host="127.0.0.1:%d" % self.server.server_port
+        return self.headers.get("Host")==host and self.headers.get("Origin","http://"+host)=="http://"+host
+
+    def do_GET(self):
+        if not self.trusted_origin() or (self.path not in ("/","/api/v1/incident-catalog") and not re.fullmatch(
+                r"/api/v1/(?:incident-context/dynamic|resolution-memory)\?run_id=RUN-[A-F0-9]{16}",self.path)):
+            self.reply(403,b'{"policy":"DENY","production_authorized":false}')
+            return
+        super().do_GET()
+
+    def do_POST(self):
+        if not self.trusted_origin() or self.path!="/api/v1/enterprise-proxy/history":
+            self.reply(403,b'{"policy":"DENY","production_authorized":false}')
+            return
+        super().do_POST()
+
+
+def server(port=0, core_config=None, context_config=None, policy_port=None, mattermost_config=None, enterprise_clock=None, enterprise_collector=None, technical_collector=None, ai_providers=None, *, container_lab=False, collector_guard=None, e17_operator=None, enterprise_proxy_history=None, historical_container_lab=False):
+    if historical_container_lab and enterprise_proxy_history is None:
+        raise ValueError("explicit historical catalogue required")
     if enterprise_proxy_history is not None:
         from enterprise_proxy_gamma_history import EnterpriseProxyHistoryCatalog
-        if type(enterprise_proxy_history) is not EnterpriseProxyHistoryCatalog or container_lab:
-            raise ValueError("explicit loopback historical LAB required")
+        if (type(enterprise_proxy_history) is not EnterpriseProxyHistoryCatalog or container_lab
+                or core_config is None or context_config is None
+                or not getattr(enterprise_clock,"_historical_read_only",False)
+                or any(x is not None for x in (policy_port,mattermost_config,enterprise_collector,
+                        technical_collector,ai_providers,collector_guard,e17_operator))):
+            raise ValueError("explicit read-only historical LAB required")
+        if historical_container_lab:
+            if (os.getenv("AIOPS_V3_GAMMA_CONTAINER_LAB")!="1"
+                    or os.getenv("AIOPS_V3_GAMMA_HISTORY_LAB")!="1"
+                    or os.getuid()!=1000 or port!=18080
+                    or any(k in os.environ for k in ("V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN",
+                        "V3_ENTERPRISE_PROXY_READBACK_TOKEN","ENTERPRISE_PROXY_OWNER_INTERNAL_LAB"))):
+                raise ValueError("explicit nonroot historical container LAB required")
     if e17_operator is not None:
         from e17_scoped_submission import ScopedSubmission
         if (type(e17_operator) is not ScopedSubmission or container_lab or collector_guard is not None
@@ -815,6 +848,8 @@ def server(port=0, core_config=None, context_config=None, policy_port=None, matt
         if os.environ.get("AIOPS_V3_GAMMA_CONTAINER_LAB")!="1" or os.getuid()==0 or port!=18080 or enterprise_clock is None:
             raise ValueError("explicit nonroot synthetic container profile required")
         http=ThreadingHTTPServer(("0.0.0.0",port),ContainerLabHandler)
+    elif enterprise_proxy_history is not None:
+        http=ThreadingHTTPServer(("0.0.0.0" if historical_container_lab else "127.0.0.1",port),HistoricalLabHandler)
     else:
         http = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     if guarded_config is not None and (http.server_port in ports or http.server_port in (7770, 7777, 7790)):

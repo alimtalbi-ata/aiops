@@ -1,0 +1,13 @@
+# Optional existing, retained historical LAB only. Never combine with an active owner.
+# Reuses the signed base gamma image and loopback port, no additional listener.
+services:
+  gamma:
+    environment:
+      AIOPS_V3_GAMMA_HISTORY_LAB: "1"
+      V3_GAMMA_HISTORY_SOURCE_SHA: ${V3_GAMMA_HISTORY_SOURCE_SHA:?exact historical source SHA required}
+    volumes:
+      - gamma-history-state:/state
+volumes:
+  gamma-history-state:
+    external: true
+    name: ${V3_GAMMA_HISTORY_VOLUME:?existing private historical volume required}
