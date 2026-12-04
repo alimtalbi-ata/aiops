@@ -3,8 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
-from urllib.parse import urlsplit
-from playwright.sync_api import sync_playwright
+from urllib.parse import urljoin,urlsplit
 
 
 def require(ok, message):
@@ -12,7 +11,21 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
+def browser_login_target(current,href,origin):
+    """Recognize the official desktop interstitial and its browser login link."""
+    page=urlsplit(current)
+    root=urlsplit(origin)
+    require((page.scheme,page.netloc,page.path)==(root.scheme,root.netloc,"/landing")
+            and page.fragment=="/login" and not page.query,"unexpected native landing route")
+    require(isinstance(href,str) and not any(ord(ch)<32 for ch in href),"missing browser link")
+    target=urlsplit(urljoin(origin,href))
+    require((target.scheme,target.netloc,target.path)==(root.scheme,root.netloc,"/login")
+            and not target.query and not target.fragment,"foreign native browser login link")
+    return target.geturl()
+
+
 def main():
+    from playwright.sync_api import sync_playwright
     require(os.environ.get("GITHUB_ACTIONS")=="true" and
             os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted" and os.getuid()!=0 and
             os.environ.get("MM_LAB_BACKEND_MODE")=="real","disposable nonroot LAB only")
@@ -112,7 +125,7 @@ def main():
             def navigation_state():
                 u=urlsplit(page.url)
                 path=u.path.rstrip("/") or "/"
-                known=("/", "/login", "/signup_user_complete", "/select_team", "/error",
+                known=("/", "/login", "/landing", "/signup_user_complete", "/select_team", "/error",
                        "/aiops-lab/channels/incident-lab")
                 checkpoint.update(navigation_http=nav.status if nav else None,
                     navigation_same_origin=(u.scheme,u.netloc)==("http",host),
@@ -130,7 +143,19 @@ def main():
             # Select the unique visible, editable text field inside the password form.
             form=page.locator("form").filter(has=page.locator('input[type="password"]:visible'))
             try:
-                password_field.wait_for(state="visible",timeout=30000)
+                page.wait_for_function("""() => location.pathname === "/landing" ||
+                    Array.from(document.querySelectorAll('input[type="password"]'))
+                         .some(e => e.getClientRects().length > 0)""",timeout=30000)
+                if urlsplit(page.url).path=="/landing":
+                    button=page.get_by_role("link",name="View in Browser",exact=True)
+                    button.wait_for(state="visible",timeout=15000)
+                    target=browser_login_target(page.url,button.get_attribute("href"),origin)
+                    # Follow the supported native action, preserving app state and HTTP fences.
+                    button.click(timeout=10000)
+                    page.wait_for_url(target,timeout=15000)
+                    checkpoint["native_landing_browser_link"]=True
+                    save()
+                password_field.wait_for(state="visible",timeout=15000)
                 if login_field.count()==0 or not login_field.is_visible():
                     candidates=form.locator('input:visible:not([disabled]):not([readonly]):not([type]), input[type="text"]:visible:not([disabled]):not([readonly])')
                     require(candidates.count()==1,"ambiguous native login input")

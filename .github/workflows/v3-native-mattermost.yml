@@ -1,7 +1,7 @@
 name: V3 native Mattermost transport lab
 on:
   push:
-    branches: ['v3-spike/po-multiconsole-source-20261204', 'v3-spike/po-shared-runtime-20261204']
+    branches: ['v3-spike/po-multiconsole-source-20261204', 'v3-spike/po-shared-runtime-20261204', 'v3-spike/po-mattermost-browser-20261205']
     paths: ['v3-spike/kit/multiconsole/mattermost-*', 'v3-spike/kit/mattermost-native-smoke.py', '.github/workflows/v3-native-mattermost.yml']
   pull_request:
     branches: [v3-spike/central-integration]
@@ -114,6 +114,7 @@ jobs:
           bash -n v3-spike/kit/multiconsole/mattermost-ci.sh
           python3 -m py_compile v3-spike/kit/mattermost-native-smoke.py
           PYTHONPATH=v3-spike/vertical python3 -m unittest discover -s v3-spike/vertical -p test_mattermost_demo.py -v
+          python3 -m unittest discover -s v3-spike/kit/multiconsole -p test_mattermost_landing.py -v
       - name: Start isolated rootless daemon
         run: |
           sudo install -m 0755 -d /etc/apt/keyrings
