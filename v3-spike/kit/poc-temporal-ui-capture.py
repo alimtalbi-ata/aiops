@@ -69,7 +69,8 @@ def capture(origin, receipt_path, output):
         browser = pw.chromium.launch(headless=True)
         try:
             context = browser.new_context(viewport={"width": 1920, "height": 1080},
-                                          device_scale_factor=1, service_workers="block", accept_downloads=False)
+                                          device_scale_factor=1, service_workers="block", accept_downloads=False,
+                                          locale="en-US", timezone_id="UTC")
             def fence(route):
                 request = route.request
                 target = urlsplit(request.url)
@@ -79,7 +80,10 @@ def capture(origin, receipt_path, output):
                 else:
                     route.continue_()
             context.route("**/*", fence)
-            context.route_web_socket("**/*", lambda ws: ws.close())
+            def deny_socket(ws):
+                blocked.append("WEBSOCKET")
+                ws.close()
+            context.route_web_socket("**/*", deny_socket)
             page = context.new_page()
             path = f"/namespaces/default/workflows/{wid}/{rid}/history"
             response = page.goto(origin + path, wait_until="domcontentloaded", timeout=30000)
