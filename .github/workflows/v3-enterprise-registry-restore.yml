@@ -60,6 +60,8 @@ jobs:
           python3 -B -O test_enterprise_demo_handoff.py
           python3 -B test_enterprise_demo_runtime.py
           python3 -B -O test_enterprise_demo_runtime.py
+          python3 -B test_enterprise_demo_start.py
+          python3 -B -O test_enterprise_demo_start.py
       - name: Provision rootless tooling on disposable runner
         run: |
           set -euo pipefail

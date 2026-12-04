@@ -13,6 +13,7 @@ from enterprise_demo_handoff import (SOURCE, PROJECT, SERVICES, VOLUMES, NETWORK
     require, private_file, build_handoff, verify_handoff, campaign_ok, lifecycle)
 from enterprise_daemon_guard import capture
 from enterprise_install_lease import _lease
+from enterprise_demo_start import start_existing, StartFailure
 
 OVERLAY='9b349790b44d2e3acf8d4fed05107bbdb23b61cc49597f762d9cf01f23039e93'
 STATE='capacity-oci-idle'
@@ -153,7 +154,12 @@ def operate(root,operation):
             c,v,n=inventory(docker,state,base)
             verify_handoff(handoff,state,uid,identity,c,v,n)
             return c
-        result=lifecycle(operation,verify,lambda *a:docker(*prefix,*a),recheck,gamma_probe)
+        def command(*args):
+            if args[0]=='start':
+                start_existing(docker,verify,recheck)
+            else:
+                docker(*prefix,*args)
+        result=lifecycle(operation,verify,command,recheck,gamma_probe)
         if result['running']==9:
             recheck();detail=read_private(root/'capacity-oci-real-ai.json',uid)
             require(digest(detail)==handoff['detail_sha256'],'detail receipt changed')
@@ -164,6 +170,8 @@ def operate(root,operation):
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('root',type=Path);p.add_argument('operation',choices=('status','stop','start'));a=p.parse_args()
     try:report=operate(a.root,a.operation)
+    except StartFailure as exc:
+        print(json.dumps({'result':'REFUSED','operation':a.operation,'service':exc.service,'phase':exc.phase,'exit_code':exc.code,'categories':exc.categories,'production_authorized':False}));return 1
     except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError) as exc:
         print(json.dumps({'result':'REFUSED','error_type':type(exc).__name__,'production_authorized':False}));return 1
     print(json.dumps(report,sort_keys=True));return 0
