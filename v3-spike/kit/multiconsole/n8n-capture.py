@@ -30,6 +30,7 @@ def main():
     host=urlsplit(origin).netloc
     wid="V3N8NWORKFLOW001"
     node="Create canonical DEMO incident and Run"
+    run_path=f"/rest/workflows/{wid}/run"
     blocked=[]
     forwarded=0
     partial=root/"canvas-checkpoint"
@@ -66,7 +67,7 @@ def main():
                 nonlocal forwarded
                 q=route.request
                 u=urlsplit(q.url)
-                manual=phase=="execute" and forwarded==0 and q.method=="POST" and u.path=="/rest/workflows/run"
+                manual=phase=="execute" and forwarded==0 and q.method=="POST" and u.path==run_path
                 if (u.scheme,u.netloc)==("http",host) and (q.method in ("GET","HEAD") or manual):
                     if manual:
                         forwarded+=1
@@ -75,6 +76,14 @@ def main():
                     blocked.append({"method":q.method,"local":u.netloc==host,"path":u.path[:120] if u.netloc==host else None})
                     route.abort()
             ctx.route("**/*",fence)
+            # Native n8n requires its same-origin push connection for manual execution.
+            def socket_fence(ws):
+                u=urlsplit(ws.url)
+                if (u.scheme,u.netloc,u.path)==("ws",host,"/rest/push"):
+                    ws.connect_to_server()
+                else:
+                    ws.close()
+            ctx.route_web_socket("**/*",socket_fence)
             page=ctx.new_page()
             response=page.goto(origin+"/workflow/"+wid,wait_until="domcontentloaded")
             require(response is not None and response.ok and urlsplit(page.url).netloc==host,"workflow navigation")
@@ -89,18 +98,17 @@ def main():
                 "capture_sha256":hashlib.sha256(graph).hexdigest(),
                 "viewport":[1920,1080],"execution_result_qualified":False,
                 "production_authorized":False},sort_keys=True)+"\n")
-            # Pointer hit testing previously identified the Vue Flow selection pane
-            # as the interceptor. Use the actual visible button's keyboard activation,
-            # never a forced click or direct execution API call.
-            button=page.locator('[data-test-id="execute-workflow-button-Manual LAB trigger"]')
-            require(button.count()==1 and button.is_visible() and button.is_enabled(),"native execute button")
-            button.focus()
-            require(button.evaluate("(e) => document.activeElement===e"),"native button focus")
+            # Official native workflow shortcut, no forced click or direct API call.
+            # n8n 2.40.6 workflows.store.ts scopes POST to the exact workflow ID.
             phase="execute"
-            with page.expect_response(lambda resp: resp.request.method=="POST"
-                    and urlsplit(resp.url).netloc==host
-                    and urlsplit(resp.url).path=="/rest/workflows/run",timeout=30000) as pending:
-                button.press("Enter",timeout=10000)
+            try:
+                with page.expect_response(lambda resp: resp.request.method=="POST"
+                        and urlsplit(resp.url).netloc==host
+                        and urlsplit(resp.url).path==run_path,timeout=30000) as pending:
+                    page.keyboard.press("Control+Enter")
+            except Exception:
+                print(json.dumps({"forwarded":forwarded,"blocked":blocked[:30]},sort_keys=True),flush=True)
+                raise
             require(pending.value.ok and forwarded==1,"one native execution request")
             phase="view"
             page.get_by_text(node,exact=True).first.dblclick(timeout=30000)
