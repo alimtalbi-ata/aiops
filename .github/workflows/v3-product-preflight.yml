@@ -33,11 +33,117 @@ jobs:
   topology-v2-candidate:
     if: github.ref == 'refs/heads/v3-spike/po-shared-runtime-20261204'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    env:
+      V3_EXPECTED_SOURCE: e8bb5e2943e08d8bb3658c1ea3d7591bd84dfe51
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Recover exact original bytes from verified retention archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+          umask 077
+          mkdir -p "$RUNNER_TEMP/v2-input" "$RUNNER_TEMP/v2-result"
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,subprocess,zipfile
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])
+          repo=os.environ['GITHUB_REPOSITORY']
+          run=47049838694
+          head='61c0ed09a4e6035bca1788fafd2a3b007a0ebcc9'
+          base='df08b614d2c5aa5c5139dd5689c7716551e74e6f'
+          merge=os.environ['V3_EXPECTED_SOURCE']
+          def api(path):
+              return json.loads(subprocess.check_output(['gh','api',path]))
+          source=api(f'repos/{repo}/actions/runs/{run}')
+          prs=source.get('pull_requests',[])
+          if (source['id']!=run or source['event']!='pull_request' or source['conclusion']!='success'
+              or source['head_sha']!=head or source['head_branch']!='v3-spike/po-e32-policy-guard-20261203'):
+              raise ValueError('foreign source workflow')
+          if prs:
+              if (len(prs)!=1 or prs[0]['number']!=1032 or prs[0]['head']['sha']!=head or prs[0]['base']['sha']!=base):
+                  raise ValueError('foreign PR association')
+          else:
+              # GitHub can omit run.pull_requests after merge; require exact immutable merge receipt.
+              pr=api(f'repos/{repo}/pulls/1032')
+              merged='84f49498e25960051ce41241cdf83fd3febbc4fc'
+              if (pr['number']!=1032 or pr['state']!='closed' or pr['merged'] is not True
+                  or pr['head']['sha']!=head or pr['base']['sha']!=base or pr['merge_commit_sha']!=merged):
+                  raise ValueError('missing exact merged PR receipt')
+              final=api(f'repos/{repo}/git/commits/{merged}')
+              if [p['sha'] for p in final['parents']]!=[base,head] or final['tree']['sha']!='672d5c8508e043937fe08dbefe6ad3cec5897d09':
+                  raise ValueError('foreign merged tree')
+          git=api(f'repos/{repo}/git/commits/{merge}')
+          if [p['sha'] for p in git['parents']]!=[base,head] or git['tree']['sha']!='672d5c8508e043937fe08dbefe6ad3cec5897d09':
+              raise ValueError('foreign merge tuple')
+          rows=[
+              ('PRODUCER',15691947989,'v3-e17-target-bom',3542416,'b729bda9691eb4aa4b7efb87fbfe3831c048517b60ff088e6286b22ab1a972f6'),
+              ('SIGNED',15692816964,'v3-e17-signed-distribution',2925419,'72df64391b61c2e3ed36519bb22c218f1e2437e28ad67fa9688c1e66b96395f0'),
+              ('COLD',15693765662,'v3-e17-cold-runner',7014986,'ec718305fd381602636cb79892a7b1f59631cc2bd308246df645438aa245180d'),
+              ('SUPPORT',15691339919,'v3-e17-runtime-support',103759,'c52b617c27ca6aadd1e83c752db277145662383fdf9d76a53ab98c616105dc67'),
+          ]
+          retention_run=47053001742
+          retention_id=15692963768
+          retention_sha='ec69e2fe9762db29bc51ab6e64ce662903126fae'
+          outer_digest='193949287da2ee3b25bd2bdf73a3ddff5ba0e13150e1d021d712a2434376e204'
+          outer_size=504393302
+          saved=api(f'repos/{repo}/actions/runs/{retention_run}')
+          if (saved['id']!=retention_run or saved['head_sha']!=retention_sha
+              or saved['event']!='push' or saved['conclusion']!='success'
+              or saved['head_branch']!='v3-spike/po-1030-evidence-retention-20261202'):
+              raise ValueError('foreign preservation run')
+          meta=api(f'repos/{repo}/actions/artifacts/{retention_id}')
+          if (meta['id']!=retention_id or meta['name']!='v3-1032-candidate-original-oci-evidence-47053001742'
+              or meta['expired'] or meta['size_in_bytes']!=outer_size
+              or meta['digest']!='sha256:'+outer_digest or meta.get('workflow_run',{}).get('id')!=retention_run):
+              raise ValueError('foreign preservation artifact')
+          outer=root/'v2-input'/'retained.zip'
+          with outer.open('xb') as f:
+              subprocess.run(['gh','api',f'repos/{repo}/actions/artifacts/{retention_id}/zip'],stdout=f,check=True)
+          with outer.open('rb') as f:
+              actual=hashlib.file_digest(f,'sha256').hexdigest()
+          if outer.stat().st_size!=outer_size or actual!=outer_digest:
+              raise ValueError('retention ZIP bytes mismatch')
+          receipts=[]
+          with zipfile.ZipFile(outer) as preserved:
+              names=preserved.namelist()
+              expected={f'{ident}-{name}.zip' for _,ident,name,_,_ in rows}
+              expected.update({'retention-report.json','15693055478-v3-e17-content-payload.zip'})
+              if len(names)!=len(set(names)) or set(names)!=expected:
+                  raise ValueError('unexpected preserved inventory')
+              report=json.loads(preserved.read('retention-report.json'))
+              if (report['source_run']!=run or report['source_workflow_head_sha']!=head
+                  or report['expected_base']!=base or report['expected_merge']!=merge
+                  or str(report['preservation_run'])!=str(retention_run)
+                  or report['preservation_sha']!=retention_sha
+                  or report['result']!='PASS_ORIGINAL_BYTES_VERIFIED'
+                  or report['qualification_transferred'] is not False
+                  or report['production_authorized'] is not False):
+                  raise ValueError('invalid retention report')
+              for key,ident,name,size,digest in rows:
+                  member=f'{ident}-{name}.zip'
+                  if preserved.getinfo(member).file_size!=size:
+                      raise ValueError('wrong inner archive size')
+                  raw=preserved.read(member)
+                  if len(raw)!=size or hashlib.sha256(raw).hexdigest()!=digest:
+                      raise ValueError('inner archive bytes mismatch')
+                  path=root/'v2-input'/(key+'.zip')
+                  path.write_bytes(raw)
+                  with zipfile.ZipFile(path) as z:
+                      if z.testzip() is not None or len(z.namelist())!=len(set(z.namelist())):
+                          raise ValueError('invalid inner ZIP')
+                  receipts.append(dict(artifact_id=ident,sha256=digest,size=size))
+                  with open(os.environ['GITHUB_ENV'],'a') as f:
+                      f.write(f'V3_{key}_ZIP={path}\n')
+          (root/'v2-result'/'source-receipt.json').write_text(json.dumps(dict(source_run=run,source_sha=merge,verifier_sha=os.environ['GITHUB_SHA'],retention_run=retention_run,retention_artifact=retention_id,retention_sha256=outer_digest,archives=receipts,production_authorized=False),indent=2))
+          PY
       - name: Validate integrated V2 modules using existing tests
         run: |
           set -eu
@@ -45,7 +151,7 @@ jobs:
           python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
           cd v3-spike/kit/release-lab
           python3 -B -m unittest -v test_product_topology_candidate test_product_topology_compose test_product_topology_reviewed_template
-          echo "scope=V2_CANDIDATE_UNIT_ONLY sha=$GITHUB_SHA runtime=NOT_RUN product_bom=NOT_QUALIFIED production_authorized=false"
+          echo "scope=V2_CANDIDATE_HISTORICAL_EVIDENCE_TEST_ONLY sha=$GITHUB_SHA runtime=NOT_RUN product_bom=NOT_QUALIFIED production_authorized=false"
   synthetic-dev:
     if: github.ref == 'refs/heads/v3-spike/central-integration' || github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
