@@ -11,6 +11,8 @@ services:
       interval: 5s
       timeout: 3s
       retries: 30
+    volumes:
+      - v3-mattermost-db:/var/lib/postgresql/data
     networks: [backend]
   mattermost:
     image: ${MM_LAB_IMAGE:?explicit tested image required}
@@ -41,3 +43,6 @@ networks:
   backend:
     internal: true
   edge: {}
+
+volumes:
+  v3-mattermost-db: {}
