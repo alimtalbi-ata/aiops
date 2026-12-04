@@ -150,8 +150,11 @@ class GammaHttpTests(unittest.TestCase):
         import os
         from pathlib import Path
         from copy import deepcopy
+        from test_enterprise_datacenter_scenarios import graph
         from playwright.sync_api import sync_playwright,expect
-        with server() as http:
+        g=graph()
+        raw={"nodes":list(g.nodes.values()),"edges":[{"source_id":a,"target_id":b,"relation_type":r} for a,b,r in g.edges]}
+        with server(context_config=(18101,18102,"NODE-CI-ROOT","unused")) as http,patch("http_demo.get",return_value=raw):
             thread=threading.Thread(target=http.serve_forever,daemon=True);thread.start()
             try:
                 with sync_playwright() as pw:
@@ -173,6 +176,10 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#discovery-rows")).to_contain_text("ENTERPRISE_EXPANDED_V2 / CACHE_EVICTION")
                         page.locator("#discovery-domain").select_option("virtualization")
                         expect(page.locator("#discovery-rows")).to_contain_text("ENTERPRISE_DATACENTER_V3 / ESXI_HOST_DOWN")
+                        page.get_by_role("button",name="Open modeled Twin asset NODE-CI-ENT-ESXI-PAR",exact=True).click()
+                        expect(page.locator("#inventory-root")).to_have_value("NODE-CI-ENT-ESXI-PAR")
+                        expect(page.locator("#inventory-graph")).to_contain_text("Paris ESXi host")
+                        expect(page.locator("#inventory-impact")).to_be_enabled()
                         target=os.environ.get("GAMMA_MODELED_SCREENSHOTS")
                         if target:
                             Path(target).mkdir(parents=True,exist_ok=True)

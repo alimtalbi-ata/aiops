@@ -620,7 +620,7 @@ $("clock-open").addEventListener("click",()=>{
  loadEnterpriseContext("selection changed");
 });
 let inventoryGeneration=0,impactGeneration=0,inventoryGraph=null;
-$("inventory-load").addEventListener("click",async()=>{
+async function loadInventory(requestedRoot=null,requestedType=null){
  const generation=++inventoryGeneration;++impactGeneration;inventoryGraph=null;clearInventoryGraph("Loading Twin inventory…");
  $("inventory-impact").disabled=true;$("inventory-root").replaceChildren();$("inventory-result").textContent="Loading";$("inventory-impact-result").textContent="UNKNOWN / DENY";
  try{
@@ -635,9 +635,14 @@ $("inventory-load").addEventListener("click",async()=>{
    const option=document.createElement("option");option.value=root;option.textContent=byId.get(root).type+" · "+byId.get(root).name+" ("+root+")";$("inventory-root").appendChild(option);
   }
   $("inventory-result").textContent=[d.nodes.length+" nodes · "+d.edges.length+" typed relationships",...d.nodes.map(n=>n.type+" | "+n.name+" | "+n.node_id),...d.edges.map(e=>e.source_id+" — "+e.relation_type+" → "+e.target_id),"Policy DENY"].join("\n");
+  if(requestedRoot!==null){
+   if(!d.incident_roots.includes(requestedRoot)||byId.get(requestedRoot)?.type!==requestedType)throw Error("catalogue asset not present in Twin");
+   $("inventory-root").value=requestedRoot;
+  }
   inventoryGraph=validated;renderInventoryGraph();$("inventory-impact").disabled=!$("inventory-root").value;
  }catch(_err){if(generation===inventoryGeneration){$("inventory-root").replaceChildren();$("inventory-result").textContent="UNKNOWN / DENY";inventoryGraph=null;clearInventoryGraph("UNKNOWN / DENY — invalid or unavailable inventory");}}
-});
+}
+$("inventory-load").addEventListener("click",()=>loadInventory());
 $("inventory-root").addEventListener("change",()=>{++impactGeneration;$("inventory-impact-result").textContent="UNKNOWN / DENY";renderInventoryGraph();});
 $("inventory-impact").addEventListener("click",async()=>{
  const root=$("inventory-root").value,generation=++impactGeneration;
@@ -2278,7 +2283,15 @@ function discoveryScenarioIndex(d){
    labels.push(campaign+" / "+x.scenario_id);byIncident.set(x.incident_type,labels);mapped++;
   }
  }
- return {byIncident,total,mapped};
+ const dc=d.datacenter_scenarios;
+ if(!dc||dc.version!=="ENTERPRISE_DATACENTER_V3"||dc.inventory_authority!==false||!Array.isArray(dc.items)||dc.items.length!==expected.ENTERPRISE_DATACENTER_V3)throw Error("datacenter definitions");
+ const assets=new Map();
+ for(const row of dc.items){
+  const reference=d.items.find(x=>x.incident_type===row.related_incident_type);
+  if(!denied(row)||row.classification!=="MODEL_GENERATED"||row.relationship!=="RELATED_NOT_EQUIVALENT"||row.measurement_performed!==false||row.worker_submission!==null||!reference||reference.asset_type!==row.asset_type||reference.signal!==row.metric||!/^NODE-CI-[A-Z0-9-]{1,80}$/.test(row.asset_id)||!campaigns.ENTERPRISE_DATACENTER_V3.some(x=>x.scenario_id===row.scenario_id&&x.incident_type===row.related_incident_type)||assets.has(row.related_incident_type))throw Error("datacenter asset reference");
+  assets.set(row.related_incident_type,row);
+ }
+ return {byIncident,total,mapped,assets};
 }
 (()=>{
  const by=id=>document.getElementById(id);let items=[],index=null;
@@ -2289,7 +2302,18 @@ function discoveryScenarioIndex(d){
    const links=index?.byIncident.get(x.incident_type)||[];
    for(const v of [x.incident_type,x.asset_type,x.signal,x.maturity,x.candidate??"Not defined",links.join("; ")||"No mapped scenario"]){
     const td=document.createElement("td");td.textContent=v;tr.append(td);
-   }return tr;
+   }
+   const asset=index?.assets.get(x.incident_type);
+   if(asset){
+    const button=document.createElement("button");button.type="button";button.textContent="Open modeled Twin asset";
+    button.setAttribute("aria-label","Open modeled Twin asset "+asset.asset_id);
+    button.addEventListener("click",()=>{
+     by("enterprise-inventory").focus();by("enterprise-inventory").scrollIntoView({block:"start"});
+     loadInventory(asset.asset_id,asset.asset_type);
+    });
+    tr.lastElementChild.append(document.createElement("br"),button);
+   }
+   return tr;
   }));
   by("discovery-status").textContent=rows.length+" reference types — no execution authority";
  };
