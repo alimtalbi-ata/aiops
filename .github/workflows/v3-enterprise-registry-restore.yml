@@ -47,6 +47,8 @@ jobs:
           python3 -B -O test_enterprise_registry_restore.py
           python3 -B test_enterprise_cold_pull.py
           python3 -B -O test_enterprise_cold_pull.py
+          python3 -B test_enterprise_base_start.py
+          python3 -B -O test_enterprise_base_start.py
       - name: Provision rootless tooling on disposable runner
         run: |
           set -euo pipefail
@@ -88,14 +90,14 @@ jobs:
           printf '%s\n' '{"classification":"ROOTLESS_SYSTEMD_DELEGATION_PREFLIGHT_ONLY","result":"PASS","cgroup_driver":"systemd","cgroup_version":2,"delegated":true,"production_authorized":false,"runtime_qualified":false}' > "$dest/daemon-provision.json"
           dest="$RUNNER_TEMP/enterprise-registry-restore"
           cd "$dest"
-          if ! env -u GITHUB_ACTIONS -u RUNNER_ENVIRONMENT python3 -E -s -B enterprise_registry_restore.py "$root" github-actions-artifact-15780556061.zip github-actions-artifact-15781106658.zip github-actions-artifact-15780199687.zip --pull-product-images > qualification.json; then
+          if ! env -u GITHUB_ACTIONS -u RUNNER_ENVIRONMENT python3 -E -s -B enterprise_registry_restore.py "$root" github-actions-artifact-15780556061.zip github-actions-artifact-15781106658.zip github-actions-artifact-15780199687.zip --pull-product-images --start-base > qualification.json; then
             cat qualification.json
             exit 1
           fi
           python3 -B - <<'PY'
           import json
           r=json.load(open('qualification.json'))
-          if not (r['result']=='PASS_REGISTRY_RESTORE_AND_COLD_PULL' and r['blobs']==92 and len(r['manifests'])==len(r['images_verified'])==13 and r['owned_registry_removed'] is True and r['product_images_pulled']==13 and r['product_containers_started']==0 and r['local_images_retained'] is True and r['product_build'] is False and r['production_authorized'] is False):
+          if not (r['result']=='PASS_AUTONOMOUS_BASE_STARTUP' and r['base_startup']['result']=='PASS_BASE_STARTUP' and len(r['base_startup']['services'])==9 and r['base_startup']['owned_resources_removed'] is True and r['blobs']==92 and len(r['manifests'])==len(r['images_verified'])==13 and r['owned_registry_removed'] is True and r['product_images_pulled']==13 and r['product_containers_started']==9 and r['local_images_retained'] is True and r['product_build'] is False and r['production_authorized'] is False):
               raise ValueError('guarded registry restore failed')
           print(json.dumps(r,sort_keys=True))
           PY

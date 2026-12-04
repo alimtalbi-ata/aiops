@@ -15,6 +15,7 @@ from pathlib import Path
 from enterprise_restore_inputs import SOURCE, TRUST, ROLES, pref, require, verified_inputs
 from enterprise_daemon_guard import guarded_session
 from enterprise_cold_pull import cold_pull
+from enterprise_base_start import qualify_base
 
 PORT = 15080
 SCOPE = 'ENTERPRISE_RESTORE_DISPOSABLE_LAB_ONLY'
@@ -90,8 +91,9 @@ def temporary_registry(docker, recheck, name, image_id, session):
             checked_mutation(recheck,lambda:docker('container','rm','-f','-v',cid))
 
 
-def restore(root, support, proof, payload, pull_images=False):
+def restore(root, support, proof, payload, pull_images=False, start_base=False):
     require(os.getuid()!=0,'ROOT_USER_REFUSED')
+    require(not start_base or pull_images,'base startup requires local images')
     with verified_inputs(support,proof,payload) as (inputs, verified):
         require(verified['payload_verified'] is True and verified['content_receipt']['blobs']==92
                 and verified['content_receipt']['images']==13, 'full payload required')
@@ -164,6 +166,9 @@ def restore(root, support, proof, payload, pull_images=False):
             recheck()
             require(not docker('container','ls','--all','--quiet') and not docker('volume','ls','--quiet'), 'registry cleanup inventory mismatch')
             result['owned_registry_removed']=True
+            if start_base:
+                startup=qualify_base(docker,recheck,inputs,bom,images)
+                result.update(result='PASS_AUTONOMOUS_BASE_STARTUP',base_startup=startup,product_containers_started=9,installation_performed=True)
             return result
 
 
@@ -171,9 +176,10 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     for arg in ('root','support','proof','payload'): p.add_argument(arg,type=Path)
     p.add_argument('--pull-product-images',action='store_true')
+    p.add_argument('--start-base',action='store_true')
     a=p.parse_args()
     try:
-        report=restore(a.root,a.support,a.proof,a.payload,a.pull_product_images)
+        report=restore(a.root,a.support,a.proof,a.payload,a.pull_product_images,a.start_base)
     except (OSError,ValueError,TypeError,KeyError,RuntimeError,subprocess.SubprocessError) as exc:
         report={'classification':'ENTERPRISE_GUARDED_REGISTRY_RESTORE_ONLY','source_sha':SOURCE,
                 'result':'REFUSED_OR_FAILED','installation_performed':False,'runtime_qualified':False,
