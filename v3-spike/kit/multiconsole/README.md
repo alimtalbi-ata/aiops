@@ -35,3 +35,7 @@ Every useful qualified console and functional view must contribute directly to t
 ## Mattermost canonical source gate
 
 Existing native Mattermost 12.1.0 Compose, callback, private Unix-socket GAMMA relay and slash-command smoke are reused in a new branch-scoped rootless gate. No new business engine. Actual ephemeral response must bind the seeded Core Run and its evidence, six canonical table hashes must be unchanged, stopped relay must deny. Only synthetic receipt and image digests published; browser capture pending separate real UI qualification. Prior PR matrix unchanged. n8n run 47398472638 failed owner setup before canvas; preserve business proof and investigate bounded HTTP status before another UI retry, no blind execution retry.
+
+## Alertmanager — real monitoring event, no artificial alert injection
+
+Reuse the five V3 scrape targets, add the existing repository Alertmanager image tag and a synthetic-only rule for actual Worker scrape loss. Isolated rootless CI stops only the newly installed Worker, reads Prometheus up=0 and the Alertmanager active group, captures native UI, restarts the same container and verifies up=1 / no active alert. Receiver is intentionally observe-only; no external notification or automatic incident creation claim. Six canonical table digests must match. This new gate remains unqualified until CI succeeds. Mattermost native ChatOps transport PASS (47406041559, 15879592774), browser still pending.

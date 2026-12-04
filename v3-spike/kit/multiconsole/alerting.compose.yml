@@ -1,0 +1,19 @@
+# Disposable alerting overlay, only the existing V3 scrape targets.
+services:
+  prometheus:
+    volumes:
+      - ./multiconsole/alert-prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./multiconsole/alert-rules.yml:/etc/prometheus/v3-alert-rules.yml:ro
+  alertmanager:
+    profiles: [observability]
+    image: ${V3_ALERTMANAGER_IMAGE:?verified digest required}
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager"]
+    volumes:
+      - ./multiconsole/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - v3-alertmanager-data:/alertmanager
+    ports: ["127.0.0.1::9093"]
+    networks: [observability, observability_edge]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  v3-alertmanager-data: {}

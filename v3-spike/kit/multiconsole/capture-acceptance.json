@@ -96,7 +96,7 @@
         "id": "alertmanager",
         "application": "Alertmanager",
         "screen": "active alert, labels, grouping, routing result",
-        "state": "LEGACY_COMPOSE_V3_ADMISSION_PENDING"
+        "state": "NATIVE_SOURCE_GATE_PENDING"
       },
       {
         "id": "glpi",
@@ -174,7 +174,7 @@
         "id": "mattermost",
         "application": "Mattermost",
         "screen": "native chatops slash command and response bound to Run",
-        "state": "EXISTING_NATIVE_LAB_REQUALIFICATION_PENDING"
+        "state": "NATIVE_CHATOPS_PASS_CAPTURE_PENDING"
       },
       {
         "id": "pagerduty",
@@ -235,7 +235,14 @@
       "login-only captures",
       "fake dashboards"
     ],
-    "common_lab_qualified": false
+    "common_lab_qualified": false,
+    "mattermost_proof": {
+      "run": 47406041559,
+      "artifact": 15879592774,
+      "source_sha": "fdc487b284ae27fc5fce3ce4df25eb7a747b3825",
+      "result": "PASS",
+      "browser_qualified": false
+    }
   },
   "video_acceptance": {
     "classification": "FUNCTIONAL_DEMO_VIDEO_REQUIREMENTS",

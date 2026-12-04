@@ -1,0 +1,12 @@
+groups:
+  - name: v3-synthetic-lab
+    interval: 5s
+    rules:
+      - alert: V3WorkerScrapeUnavailable
+        expr: up{job="v3-worker"} == 0
+        for: 5s
+        labels:
+          severity: warning
+          lab: synthetic
+        annotations:
+          summary: "V3 Worker unavailable in isolated LAB"
