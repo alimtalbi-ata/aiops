@@ -33,6 +33,23 @@ class Tests(unittest.TestCase):
             self.assertIn("ALL",svc["cap_drop"])
         self.assertTrue(overlay["networks"]["observability"]["internal"])
         self.assertNotIn("backend",overlay["services"]["grafana"]["networks"])
+    def test_explicit_candidate(self):
+        source="c"*40
+        bom=json.loads(self.bom.read_text())
+        bom["source_sha"]=source
+        self.bom.write_text(json.dumps(bom))
+        candidate=self.root/"candidate"
+        assemble_base(self.bom,candidate,validate_v2=True)
+        with self.assertRaises(ValueError):
+            addon.assemble(candidate,self.out)
+        with self.assertRaises(ValueError):
+            addon.assemble(candidate,self.out,expected_source="d"*40)
+        receipt=addon.assemble(candidate,self.out,expected_source=source)
+        self.assertEqual(receipt["source_sha"],source)
+        self.assertEqual(receipt["provenance"],{})
+        self.assertFalse(receipt["runtime_qualified"])
+        self.assertFalse(receipt["production_authorized"])
+        self.assertFalse(receipt["signed_distribution_qualified"])
     def test_tamper(self):
         (self.base/"compose.yml").write_text("services: {}\n")
         with self.assertRaises(ValueError):addon.assemble(self.base,self.out)

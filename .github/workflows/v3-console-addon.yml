@@ -5,6 +5,8 @@ on:
     paths:
       - 'v3-spike/kit/release-lab/*console-addon*'
       - 'v3-spike/kit/release-lab/test_console_addon.py'
+      - 'v3-spike/kit/release-lab/console-release-bind.py'
+      - 'v3-spike/kit/release-lab/product_topology_*.py'
       - '.github/workflows/v3-console-addon.yml'
 permissions:
   contents: read
@@ -17,6 +19,8 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Install existing V2 validator dependency
+        run: python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
       - name: Static assembly and negative controls
         run: |
           cd v3-spike/kit/release-lab
