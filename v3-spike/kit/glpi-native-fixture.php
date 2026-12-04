@@ -49,10 +49,19 @@ try {
     $stmt = $db->prepare("INSERT INTO glpi_apiclients (name,is_active,app_token,app_token_date) VALUES ('AIOPS-V3-CI',1,?,NOW())");
     $stmt->bind_param('s', $encryptedApp);
     $stmt->execute();
-    $db->query("INSERT INTO glpi_tickets (name,content,entities_id,status,date,date_creation,date_mod) VALUES ('AIOPS-V3-CI-TICKET','Synthetic latency regression',0,1,NOW(),NOW(),NOW())");
+    // Optional explicit binding to the canonical source-kit seed only.
+    $bound = getenv('AIOPS_GLPI_BOUND_RUN');
+    if ($bound !== false && $bound !== 'RUN-CI-CONTEXT') {
+        throw new RuntimeException('Unexpected synthetic run binding');
+    }
+    $title = $bound === false ? 'AIOPS-V3-CI-TICKET' : '[SYNTHETIC] '.$bound;
+    $followup = $bound === false ? 'AIOPS-V3-CI-FOLLOWUP' : '@copilot incident';
+    $stmt = $db->prepare("INSERT INTO glpi_tickets (name,content,entities_id,status,date,date_creation,date_mod) VALUES (?,'Synthetic latency regression',0,1,NOW(),NOW(),NOW())");
+    $stmt->bind_param('s', $title);
+    $stmt->execute();
     $tid = $db->insert_id;
-    $stmt = $db->prepare("INSERT INTO glpi_itilfollowups (itemtype,items_id,users_id,content,is_private,date,date_creation,date_mod) VALUES ('Ticket',?,?,'AIOPS-V3-CI-FOLLOWUP',1,NOW(),NOW(),NOW())");
-    $stmt->bind_param('ii', $tid, $uid);
+    $stmt = $db->prepare("INSERT INTO glpi_itilfollowups (itemtype,items_id,users_id,content,is_private,date,date_creation,date_mod) VALUES ('Ticket',?,?,?,1,NOW(),NOW(),NOW())");
+    $stmt->bind_param('iis', $tid, $uid, $followup);
     $stmt->execute();
     $fid = $db->insert_id;
     if ($tid <= 0 || $fid <= 0) {

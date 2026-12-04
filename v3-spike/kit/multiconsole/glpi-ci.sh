@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+test "$GITHUB_ACTIONS" = true
+test "$RUNNER_ENVIRONMENT" = github-hosted
+test "$(id -u)" != 0
+test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
+test "$DOCKER_HOST" = "unix:///run/user/$(id -u)/docker.sock"
+docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+root="$RUNNER_TEMP/glpi-proof"
+install -m 0700 -d "$root"
+python3 v3-spike/kit/pocctl.py install
+project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
+base=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml)
+port() {
+  local bind
+  bind=$("${base[@]}" port "$1" "$2")
+  [[ "$bind" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+  case "${bind##*:}" in 7770|7777|7790) exit 1 ;; esac
+  printf '%s\n' "${bind##*:}"
+}
+export V3_GLPI_CORE_PORT="$(port core 810)"
+export V3_GLPI_TWIN_PORT="$(port twin 811)"
+export V3_GLPI_EVIDENCE_PORT="$(port evidence 812)"
+export V3_GLPI_CORE_READ_TOKEN="$(sed -n 's/^V3_LAB_TOKEN=//p' "$V3_ROOT/poc.env")"
+echo "::add-mask::$V3_GLPI_CORE_READ_TOKEN"
+export GLPI_LAB_IMAGE=glpi/glpi:12.0.2
+export GLPI_LAB_DB_PASSWORD="$(openssl rand -hex 24)"
+export GLPI_LAB_ROOT_PASSWORD="$(openssl rand -hex 24)"
+export AIOPS_GLPI_APP_TOKEN="$(openssl rand -hex 24)"
+export AIOPS_GLPI_USER_TOKEN="$(openssl rand -hex 24)"
+for k in GLPI_LAB_DB_PASSWORD GLPI_LAB_ROOT_PASSWORD AIOPS_GLPI_APP_TOKEN AIOPS_GLPI_USER_TOKEN; do echo "::add-mask::${!k}"; done
+export GLPI_LAB_PORT="$(python3 - <<'PY'
+import socket
+with socket.socket() as s:
+    s.bind(("127.0.0.1",0))
+    print(s.getsockname()[1])
+PY
+)"
+[[ "$GLPI_LAB_PORT" =~ ^[0-9]+$ ]]
+case "$GLPI_LAB_PORT" in 7770|7777|7790) exit 1 ;; esac
+g=(docker compose --project-name v3-glpi-ci -f v3-spike/kit/glpi-native.compose.yml)
+# Fresh project only. Never attach GLPI to the V3 backend or mount existing GLPI data.
+test -z "$(docker ps -aq --filter label=com.docker.compose.project=v3-glpi-ci)"
+cleanup() { "${g[@]}" stop glpi db >/dev/null 2>&1 || true; }
+trap cleanup EXIT
+"${g[@]}" config --quiet
+"${g[@]}" pull
+"${g[@]}" up -d
+test "$(docker network inspect --format '{{.Internal}}' v3-glpi-ci_backend)" = true
+for svc in glpi db; do
+  cid=$("${g[@]}" ps -q "$svc")
+  docker inspect "$cid" | python3 -c 'import json,sys;c,=json.load(sys.stdin); n=set(c["NetworkSettings"]["Networks"]); assert n==({"v3-glpi-ci_backend","v3-glpi-ci_edge"} if sys.argv[1]=="glpi" else {"v3-glpi-ci_backend"}); assert not c["HostConfig"]["Privileged"]; assert all(p["HostIp"]=="127.0.0.1" for v in (c["HostConfig"]["PortBindings"] or {}).values() for p in v); assert not any(m["Destination"]=="/var/run/docker.sock" for m in c["Mounts"])' "$svc"
+  docker image inspect --format '{{json .RepoDigests}}' "$(docker inspect --format '{{.Image}}' "$cid")" > "$root/$svc-digests.json"
+done
+ready=false
+for i in $(seq 1 120); do
+  if "${g[@]}" exec -T glpi test -f /var/glpi/config/config_db.php && curl -fsSL --max-time 5 "http://127.0.0.1:$GLPI_LAB_PORT/" -o "$RUNNER_TEMP/glpi-ready.html" && grep -qi GLPI "$RUNNER_TEMP/glpi-ready.html"; then ready=true; break; fi
+  sleep 3
+done
+test "$ready" = true
+export AIOPS_GLPI_DISPOSABLE=v3-glpi-ci
+export AIOPS_GLPI_BOUND_RUN=RUN-CI-CONTEXT
+export AIOPS_GLPI_FIXTURE="$("${g[@]}" exec -T -u www-data -e AIOPS_GLPI_DISPOSABLE -e AIOPS_GLPI_BOUND_RUN -e AIOPS_GLPI_APP_TOKEN -e AIOPS_GLPI_USER_TOKEN glpi php < v3-spike/kit/glpi-native-fixture.php)"
+"${g[@]}" restart glpi
+ready=false
+for i in $(seq 1 60); do
+  if curl -fsSL --max-time 5 "http://127.0.0.1:$GLPI_LAB_PORT/" -o /dev/null; then ready=true; break; fi
+  sleep 2
+done
+test "$ready" = true
+PYTHONPATH=v3-spike/vertical python3 v3-spike/kit/multiconsole/glpi-readback.py > "$RUNNER_TEMP/glpi-receipt.json"
+mv "$RUNNER_TEMP/glpi-receipt.json" "$root/receipt.json"
+cat "$root/receipt.json"
