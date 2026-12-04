@@ -46,7 +46,7 @@ jobs:
       - name: Prepare existing Chromium tooling
         run: |
           python3 -m venv "$RUNNER_TEMP/observability-browser"
-          "$RUNNER_TEMP/observability-browser/bin/python" -m pip install playwright==1.51.0
+          "$RUNNER_TEMP/observability-browser/bin/python" -m pip install playwright==1.55.0
           "$RUNNER_TEMP/observability-browser/bin/python" -m playwright install --with-deps chromium
       - name: Qualify real scrape and dashboards without incident campaign
         run: |
@@ -68,5 +68,14 @@ jobs:
           path: |
             ${{ runner.temp }}/v3-observability/api-checkpoint.json
             ${{ runner.temp }}/v3-observability/prometheus-ui-diagnostic.png
+            ${{ runner.temp }}/v3-observability/browser-diagnostics.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Preserve independently successful console captures on partial failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-observability-partial-captures
+          path: ${{ runner.temp }}/v3-observability/proof/
           if-no-files-found: warn
           retention-days: 14

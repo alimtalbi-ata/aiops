@@ -63,9 +63,11 @@ out={k:{"job":"v3-"+job,"value":v} for job,d in (("core",a),("twin",b),("evidenc
 (p/"expected.json").write_text(json.dumps(out))
 PY
 install -m 0700 -d "$root/proof"
-python3 v3-spike/kit/observability/probe.py "http://$prom" "http://$graf" "$root/expected.json" "$root/proof"
+probe_status=0
+python3 v3-spike/kit/observability/probe.py "http://$prom" "http://$graf" "$root/expected.json" "$root/proof" || probe_status=$?
 snapshot > "$root/expected-after.jsonl"
 cmp "$root/expected-before.jsonl" "$root/expected-after.jsonl"
+if [[ -f "$root/proof/receipt.json" ]]; then
 python3 - "$root/proof" <<'PY'
 import json,os,pathlib,sys
 p=pathlib.Path(sys.argv[1])/"receipt.json"
@@ -75,3 +77,5 @@ r["images"]={"prometheus":os.environ["V3_PROMETHEUS_IMAGE"],"grafana":os.environ
 p.write_text(json.dumps(r,sort_keys=True,indent=2)+"\n")
 PY
 cat "$root/proof/receipt.json"
+fi
+exit "$probe_status"

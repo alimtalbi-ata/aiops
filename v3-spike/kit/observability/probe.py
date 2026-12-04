@@ -76,50 +76,80 @@ def run(prom, grafana, expected, out):
                   "production_authorized":False,"enterprise_runtime_qualified":False}
     (out.parent / "api-checkpoint.json").write_text(json.dumps(checkpoint,sort_keys=True,indent=2)+"\n")
     print(json.dumps(checkpoint,sort_keys=True),flush=True)
+    # Each console is a separate acceptance boundary. Never skip Grafana
+    # because the Prometheus UI failed to render.
+    verdicts, diagnostics = {}, {}
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
         try:
-            context = browser.new_context(viewport={"width": 1920, "height": 1080},
-                                          device_scale_factor=1, service_workers="block")
-            allowed = {urlsplit(prom).netloc, urlsplit(grafana).netloc}
-            context.route("**/*", lambda route: route.continue_() if
-                          urlsplit(route.request.url).netloc in allowed else route.abort())
-            page = context.new_page()
-            response = page.goto(prom + "/targets", wait_until="domcontentloaded")
-            require(response is not None and response.ok and urlsplit(page.url).netloc == urlsplit(prom).netloc,
-                    "Prometheus navigation")
-            # Pool labels may include counts or other visible text in the current UI.
-            # Require all five pool names as distinct tokens, not a particular DOM label.
-            try:
-                for job in sorted(jobs):
-                    page.wait_for_function(
-                        "job => document.body.innerText.split(/[^A-Za-z0-9_-]+/).includes(job)",
-                        arg=job, timeout=30000)
-            except Exception:
-                # Preserve only the Prometheus page, never a Grafana login or credentials.
-                page.screenshot(path=str(out.parent / "prometheus-ui-diagnostic.png"), animations="disabled")
-                raise
-            page.screenshot(path=str(out / "prometheus-targets.png"), animations="disabled")
-            page.goto(grafana + "/login", wait_until="domcontentloaded")
-            page.locator('input[name="user"]').fill("admin")
-            page.locator('input[name="password"]').fill(password)
-            page.get_by_role("button", name=re.compile("log in|sign in", re.I)).click()
-            page.wait_for_url(lambda u: "/login" not in urlsplit(u).path, timeout=30000)
-            page.goto(grafana + "/d/aiops-v3-lab", wait_until="domcontentloaded")
-            for title in ("Runs Total", "Runs Running", "Blocked Runs", "Resolved Runs", "Twin Nodes", "Evidence"):
-                expect(page.get_by_text(title, exact=True).first).to_be_visible(timeout=30000)
-            page.wait_for_timeout(3000)
-            require("No data" not in page.locator("body").inner_text(), "dashboard missing data")
-            page.screenshot(path=str(out / "grafana-command-center.png"), animations="disabled")
+            for name, base in (("prometheus", prom), ("grafana", grafana)):
+                context = browser.new_context(viewport={"width": 1920, "height": 1080},
+                                              device_scale_factor=1, service_workers="block")
+                allowed = urlsplit(base).netloc
+                context.route("**/*", lambda route: route.continue_() if
+                              urlsplit(route.request.url).netloc == allowed else route.abort())
+                page = context.new_page()
+                failures, js_errors, bad_responses = [], [], []
+                # Only record path/status and bounded runtime errors; no headers,
+                # query strings, response bodies, or login page diagnostics.
+                def asset(url):
+                    u = urlsplit(url)
+                    return u.path[:200] if u.netloc == allowed else "OFF_ORIGIN"
+                def bounded(items, item):
+                    if len(items) < 30:
+                        items.append(item)
+                page.on("pageerror", lambda error: bounded(js_errors, str(error).replace(password, "[redacted]")[:240])
+                        if name == "prometheus" else None)
+                page.on("requestfailed", lambda request: bounded(failures, asset(request.url)))
+                page.on("response", lambda response: bounded(bad_responses,
+                        {"path":asset(response.url),"status":response.status}) if response.status >= 400 else None)
+                try:
+                    if name == "prometheus":
+                        response = page.goto(base + "/targets", wait_until="domcontentloaded")
+                        require(response is not None and response.ok and urlsplit(page.url).netloc == allowed,
+                                "Prometheus navigation")
+                        for job in sorted(jobs):
+                            page.wait_for_function(
+                                "job => document.body.innerText.split(/[^A-Za-z0-9_-]+/).includes(job)",
+                                arg=job, timeout=30000)
+                        page.screenshot(path=str(out / "prometheus-targets.png"), animations="disabled")
+                    else:
+                        page.goto(base + "/login", wait_until="domcontentloaded")
+                        page.locator('input[name="user"]').fill("admin")
+                        page.locator('input[name="password"]').fill(password)
+                        page.get_by_role("button", name=re.compile("log in|sign in", re.I)).click()
+                        page.wait_for_url(lambda u: "/login" not in urlsplit(u).path, timeout=30000)
+                        page.goto(base + "/d/aiops-v3-lab", wait_until="domcontentloaded")
+                        for title in ("Runs Total", "Runs Running", "Blocked Runs", "Resolved Runs", "Twin Nodes", "Evidence"):
+                            expect(page.get_by_text(title, exact=True).first).to_be_visible(timeout=30000)
+                        page.wait_for_timeout(3000)
+                        require("No data" not in page.locator("body").inner_text(), "dashboard missing data")
+                        page.screenshot(path=str(out / "grafana-command-center.png"), animations="disabled")
+                    verdicts[name] = "PASS"
+                except Exception as exc:
+                    verdicts[name] = "FAIL"
+                    if name == "prometheus":
+                        try:
+                            page.screenshot(path=str(out.parent / "prometheus-ui-diagnostic.png"), animations="disabled")
+                        except Exception:
+                            pass
+                    diagnostics[name] = {"exception":type(exc).__name__}
+                finally:
+                    diagnostics.setdefault(name, {}).update({"page_errors":js_errors, "failed_resources":failures,
+                                                            "http_errors":bad_responses})
+                    context.close()
+            diagnostics["chromium_version"] = browser.version
         finally:
             browser.close()
+    (out.parent / "browser-diagnostics.json").write_text(json.dumps(diagnostics,sort_keys=True,indent=2)+"\n")
     files = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in out.glob("*.png")}
-    require(len(files) == 2, "capture count")
-    receipt = {"classification":"V3_SOURCE_LAB_OBSERVABILITY_ONLY", "result":"PASS",
+    complete = verdicts == {"prometheus":"PASS","grafana":"PASS"} and len(files)==2
+    receipt = {"classification":"V3_SOURCE_LAB_OBSERVABILITY_ONLY", "result":"PASS" if complete else "PARTIAL",
                "source_sha":sha,"scrape_targets":5,"metrics":values,"grafana_metrics":graf,
-               "captures":files,"business_campaign_executed":False,"production_authorized":False,
-               "enterprise_runtime_qualified":False}
+               "browser_verdicts":verdicts,"captures":files,"business_campaign_executed":False,
+               "production_authorized":False,"enterprise_runtime_qualified":False}
     (out / "receipt.json").write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n")
+    require(complete, "one or more console captures failed")
 
 
 if __name__ == "__main__":
