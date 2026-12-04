@@ -44,37 +44,33 @@ def main():
         try:
             ctx=browser.new_context(viewport={"width":1920,"height":1080},device_scale_factor=1,
                                     locale="en-US",timezone_id="UTC",service_workers="block",accept_downloads=False)
-            response=ctx.request.post(origin+"/api/v4/users/login",data=login,timeout=30000,max_redirects=0)
-            del login
-            checkpoint["login_http"]=response.status
-            save()
-            require(response.ok,"native login HTTP "+str(response.status))
-            # Verify the actual browser cookie session, not merely the login response.
-            me=ctx.request.get(origin+"/api/v4/users/me",timeout=10000,max_redirects=0)
-            checkpoint["session_http"]=me.status
-            save()
-            require(me.ok,"native cookie session HTTP "+str(me.status))
-            require(me.json()["username"]=="laboperator","unexpected browser identity")
-            team=ctx.request.get(origin+"/api/v4/teams/"+binding["team_id"],timeout=10000,max_redirects=0)
-            channel=ctx.request.get(origin+"/api/v4/channels/"+binding["channel_id"],timeout=10000,max_redirects=0)
-            checkpoint.update(team_http=team.status,channel_http=channel.status)
-            save()
-            require(team.ok and channel.ok,"bound team/channel unavailable")
-            require(team.json()["name"]=="aiops-lab" and channel.json()["name"]=="incident-lab"
-                    and channel.json()["team_id"]==binding["team_id"],"bound channel identity")
-            checkpoint["identity_verified"]=True
-            save()
-            # Native login session only. No cookie/token emitted into an artifact.
-            phase="view"
+            # Native login must establish the web client's own session state.
+            # The prior API-only login returned 200 but users/me returned 401.
+            phase="login"
+            login_calls=0
+            session_headers={}
             blocked_local=[]
             def fence(route):
-                nonlocal calls,denied
+                nonlocal calls,denied,login_calls
                 q=route.request
                 u=urlsplit(q.url)
                 local=(u.scheme,u.netloc)==("http",host)
                 if local and q.method in ("GET","HEAD"):
-                    route.continue_()
+                    if session_headers and u.path.startswith("/api/v4/"):
+                        route.continue_(headers={**q.headers,"authorization":session_headers["Authorization"]})
+                    else:
+                        route.continue_()
                     return
+                if local and q.method=="POST" and u.path=="/api/v4/users/login" and phase=="login" and login_calls==0:
+                    try:
+                        data=q.post_data_json
+                        ok=(data["login_id"]==login["login_id"] and data["password"]==login["password"])
+                    except (KeyError,TypeError,ValueError):
+                        ok=False
+                    if ok:
+                        login_calls+=1
+                        route.continue_()
+                        return
                 if local and q.method=="POST" and u.path=="/api/v4/commands/execute" and phase=="execute" and calls==0:
                     try:
                         data=q.post_data_json
@@ -86,7 +82,10 @@ def main():
                         calls+=1
                         checkpoint["command_forwarded"]=calls
                         save()
-                        route.continue_()
+                        if session_headers:
+                            route.continue_(headers={**q.headers,"authorization":session_headers["Authorization"]})
+                        else:
+                            route.continue_()
                         return
                 denied+=1
                 if local and len(blocked_local)<40:
@@ -105,6 +104,53 @@ def main():
                     ws.close()
             ctx.route_web_socket("**/*",socket_fence)
             page=ctx.new_page()
+            page.goto(origin+"/login",wait_until="domcontentloaded",timeout=30000)
+            login_field=page.locator('input#input_loginId, input[name="loginId"], input[name="login_id"], input[type="email"], input[autocomplete="username"]').first
+            password_field=page.locator('input[type="password"]').first
+            login_field.wait_for(state="visible",timeout=30000)
+            password_field.wait_for(state="visible",timeout=30000)
+            login_field.fill(login["login_id"])
+            password_field.fill(login["password"])
+            # Press Enter on the actual native form, not a direct API login.
+            with page.expect_response(lambda r:r.request.method=="POST" and
+                    urlsplit(r.url).netloc==host and urlsplit(r.url).path=="/api/v4/users/login",timeout=30000) as pending_login:
+                password_field.press("Enter")
+            response=pending_login.value
+            checkpoint.update(login_http=response.status,login_requests_forwarded=login_calls)
+            save()
+            require(response.ok and login_calls==1,"native form login HTTP "+str(response.status))
+            phase="view"
+            # Retain no token values, only cookie presence and HTTP statuses.
+            checkpoint["session_cookie_present"]=any(x["name"]=="MMTOKEN" for x in ctx.cookies(origin))
+            me=ctx.request.get(origin+"/api/v4/users/me",timeout=10000,max_redirects=0)
+            checkpoint["session_http"]=me.status
+            save()
+            # Some HTTP-only LAB deployments expose the native login token as a
+            # response header instead of a usable cookie. Scope that *actual*
+            # server-issued credential to same-origin API requests only.
+            session_headers={}
+            if not me.ok:
+                token=response.headers.get("token")
+                require(isinstance(token,str) and 20<=len(token)<=256 and token.isascii()
+                        and all(33<=ord(ch)<=126 for ch in token),"native session token missing")
+                session_headers={"Authorization":"Bearer "+token}
+                me=ctx.request.get(origin+"/api/v4/users/me",headers=session_headers,timeout=10000,max_redirects=0)
+                checkpoint["header_session_http"]=me.status
+                checkpoint["session_transport"]="NATIVE_LOGIN_HEADER"
+            else:
+                checkpoint["session_transport"]="NATIVE_COOKIE"
+            save()
+            require(me.ok and me.json()["username"]=="laboperator","authenticated native identity")
+            team=ctx.request.get(origin+"/api/v4/teams/"+binding["team_id"],headers=session_headers,timeout=10000,max_redirects=0)
+            channel=ctx.request.get(origin+"/api/v4/channels/"+binding["channel_id"],headers=session_headers,timeout=10000,max_redirects=0)
+            checkpoint.update(team_http=team.status,channel_http=channel.status)
+            save()
+            require(team.ok and channel.ok,"bound team/channel unavailable")
+            require(team.json()["name"]=="aiops-lab" and channel.json()["name"]=="incident-lab"
+                    and channel.json()["team_id"]==binding["team_id"],"bound channel identity")
+            checkpoint["identity_verified"]=True
+            save()
+            del login
             response=page.goto(origin+"/aiops-lab/channels/incident-lab",wait_until="domcontentloaded",timeout=30000)
             checkpoint["navigation_http"]=response.status if response else None
             save()
