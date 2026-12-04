@@ -10,7 +10,7 @@ test "$DOCKER_HOST" = "unix:///run/user/$(id -u)/docker.sock"
 docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
 test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
 test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-source_sha=5d2c44a6fbf96bd6f5b4ebcd6042f69cd201c9a6
+source_sha="$GITHUB_SHA"
 test "$(git -C "$RUNNER_TEMP/console-source" rev-parse HEAD)" = "$source_sha"
 root="$V3_ROOT/console-release"
 install -m 0700 -d "$root" "$root/base-bom" "$root/addon-bom" "$root/combined" "$root/proof" "$root/proof/auth"
@@ -45,10 +45,10 @@ PY
  docker tag postgres:16-alpine 127.0.0.1:15080/aiops-v3/temporal-postgres:ci
  docker tag temporalio/auto-setup:1.29.7 127.0.0.1:15080/aiops-v3/temporal:ci
  python3 v3-spike/kit/poc-image-bom.py create-gamma "$root/base-bom" "$source_sha"
- python3 v3-spike/kit/release-lab/assemble.py "$root/base-bom/image-bom.json" "$root/base"
+ python3 v3-spike/kit/release-lab/assemble.py "$root/base-bom/image-bom.json" "$root/base" --validate-v2
 )
 kit=v3-spike/kit/release-lab
-python3 "$kit/assemble-console-addon.py" "$root/base" "$root/bundle"
+python3 "$kit/assemble-console-addon.py" "$root/base" "$root/bundle" --source "$source_sha"
 python3 - "$root/vendor-refs.txt" <<'PY'
 import json,sys,pathlib
 p=pathlib.Path(sys.argv[1])
@@ -62,7 +62,7 @@ while read -r name ref; do
   docker tag "$ref" "127.0.0.1:15080/aiops-v3/$name:ci"
 done < "$root/vendor-refs.txt"
 python3 v3-spike/kit/poc-image-bom.py create-console-addon "$root/addon-bom" "$source_sha"
-python3 "$kit/console-release-bind.py" "$root/base-bom/image-bom.json" "$root/addon-bom/image-bom.json" "$root/bundle" "$root/combined"
+python3 "$kit/console-release-bind.py" "$root/base-bom/image-bom.json" "$root/addon-bom/image-bom.json" "$root/bundle" "$root/combined" --source "$source_sha"
 bom="$root/combined/image-bom.json"
 expected="sha256:$(sha256sum "$bom" | cut -d' ' -f1)"
 python3 "$kit/oci_transport.py" export "$bom" "$root/content" > "$root/proof/export.json"
