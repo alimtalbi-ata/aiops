@@ -1,0 +1,71 @@
+name: V3 Enterprise LAB delivery archive
+on:
+  push:
+    branches: [v3-spike/po-1035-evidence-retention-20261203]
+    paths:
+      - '.github/workflows/v3-enterprise-lab-delivery.yml'
+      - 'v3-spike/evidence/enterprise-cold-47217456329/delivery/**'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test delivery contract
+        run: |
+          set -euo pipefail
+          cd v3-spike/evidence/enterprise-cold-47217456329/delivery
+          python3 -B test_build_delivery.py
+          python3 -B -O test_build_delivery.py
+      - name: Recover original bytes and frozen tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+          root="$RUNNER_TEMP/enterprise-delivery"
+          install -m 0700 -d "$root"
+          src="$GITHUB_WORKSPACE/v3-spike/evidence/enterprise-cold-47217456329"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15782400163/zip" > "$root/retained.zip"
+          python3 -B -O "$src/retained-recovery/recover_originals.py" "$root/retained.zip" "$root/inputs"
+          rm -- "$root/retained.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15837395204/zip" > "$root/tools-artifact.zip"
+          python3 -B - "$root" <<'PY'
+          import hashlib,json,sys,zipfile
+          from pathlib import Path
+          root=Path(sys.argv[1]);p=root/'tools-artifact.zip'
+          if p.stat().st_size!=36027 or hashlib.sha256(p.read_bytes()).hexdigest()!='f811979f7d95289528931cc34faa1be65a50abe9d1e58a7e1915cc98dc0e346f':
+              raise ValueError('tools artifact trust mismatch')
+          name='enterprise-lab-tools-c3392266.zip'
+          with zipfile.ZipFile(p) as z:
+              if len(z.namelist())!=2 or set(z.namelist())!={name,'verify-receipt.json'} or z.testzip() is not None:
+                  raise ValueError('tools artifact inventory')
+              with (root/'inputs'/name).open('xb') as f:f.write(z.read(name))
+          PY
+          python3 -B -O "$src/client-kit/build_client_kit.py" verify "$root/inputs/enterprise-lab-tools-c3392266.zip" > "$root/tools-verification.json"
+      - name: Assemble and verify exact delivery archive
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$RUNNER_TEMP/enterprise-delivery"
+          src="$GITHUB_WORKSPACE/v3-spike/evidence/enterprise-cold-47217456329/delivery"
+          python3 -B "$src/build_delivery.py" build "$root/inputs" "$root/enterprise-lab-distribution-c3392266.zip" > "$root/build-receipt.json"
+          python3 -B -O "$src/build_delivery.py" verify "$root/enterprise-lab-distribution-c3392266.zip" > "$root/verify-receipt.json"
+          cmp "$root/build-receipt.json" "$root/verify-receipt.json"
+          cat "$root/verify-receipt.json"
+      - name: Preserve complete LAB distribution and receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-enterprise-lab-distribution-c3392266
+          path: |
+            ${{ runner.temp }}/enterprise-delivery/enterprise-lab-distribution-c3392266.zip
+            ${{ runner.temp }}/enterprise-delivery/verify-receipt.json
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
