@@ -22,6 +22,7 @@ jobs:
         run: |
           bash -n v3-spike/kit/n8n/run-ci.sh
           python3 -m py_compile v3-spike/kit/n8n/prepare-audit.py
+          python3 -m unittest discover -s v3-spike/kit/n8n -p test_audit.py -v
       - name: Start isolated rootless daemon
         run: |
           sudo install -m 0755 -d /etc/apt/keyrings
@@ -50,4 +51,12 @@ jobs:
           name: v3-n8n-real-intake-proof
           path: ${{ runner.temp }}/n8n-proof/receipt.json
           if-no-files-found: error
+          retention-days: 14
+      - name: Preserve independently validated Core checkpoint
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-n8n-core-checkpoint
+          path: ${{ runner.temp }}/n8n-proof/core-checkpoint.json
+          if-no-files-found: warn
           retention-days: 14

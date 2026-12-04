@@ -65,5 +65,9 @@ select coalesce(json_agg(row_to_json(q)), '[]'::json) from (
 ) q;
 SQL
 test "$("${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops -Atc "select count(*) from aiops.incidents where external_id like 'N8N-LAB-%'")" = 3
-python3 v3-spike/kit/n8n/prepare-audit.py audit "$root" > "$RUNNER_TEMP/n8n-proof/receipt.json"
+python3 v3-spike/kit/n8n/prepare-audit.py checkpoint "$root" > "$root/checkpoint.json"
+mv "$root/checkpoint.json" "$RUNNER_TEMP/n8n-proof/core-checkpoint.json"
+cat "$RUNNER_TEMP/n8n-proof/core-checkpoint.json"
+python3 v3-spike/kit/n8n/prepare-audit.py audit "$root" > "$root/final.json"
+mv "$root/final.json" "$RUNNER_TEMP/n8n-proof/receipt.json"
 cat "$RUNNER_TEMP/n8n-proof/receipt.json"

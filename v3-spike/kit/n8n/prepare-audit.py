@@ -37,11 +37,48 @@ def prepare(root):
     (root/"workflows.json").write_text(json.dumps(workflows))
 
 
+def execution_document(path):
+    # n8n may emit startup notices around the raw JSON. Select exactly one
+    # complete execution envelope; do not mistake a log object for a receipt.
+    raw = path.read_bytes()
+    require(0 < len(raw) <= 4 * 1024 * 1024, "CLI output size")
+    content = re.sub(r"\x1b\[[0-9;]*m", "", raw.decode("utf-8-sig"))
+    decoder = json.JSONDecoder()
+    candidates = []
+    for m in re.finditer(r"(?m)^[ \t]*\{", content):
+        try:
+            obj, end = decoder.raw_decode(content, m.end()-1)
+        except ValueError:
+            continue
+        if type(obj) is dict and type(obj.get("data")) is dict and type(obj["data"].get("resultData")) is dict:
+            candidates.append(obj)
+    require(len(candidates)==1, "expected exactly one CLI execution envelope")
+    return candidates[0]
+
+
+def core_checkpoint(root, sha):
+    rows = json.loads((root/"core-rows.json").read_text())
+    expected = {"INC-N8N-LAB-"+family+"-DEMO1" for family in FAMILIES}
+    require(len(rows)==3 and {row["incident_id"] for row in rows}==expected
+            and len({row["run_id"] for row in rows})==3, "canonical set")
+    for row in rows:
+        require(re.fullmatch(r"RUN-[A-F0-9]{16}", row["run_id"]) and
+                row["mode"]=="DEMO" and row["status"]=="CREATED" and
+                row["scenario_id"]=="N8N-SYNTHETIC-INTAKE" and row["synthetic"] is True and
+                row["tenant"]=="synthetic-demo" and row["execution_receipts"]==0 and
+                row["nonpending_stages"]==0 and row["gates"]==0, "canonical readback")
+    print(json.dumps({"classification":"V3_N8N_CORE_SQL_ONLY","result":"PASS","source_sha":sha,
+                      "canonical_runs":3,"canonical_incidents":3,"execution_receipts":0,
+                      "cases":[{"incident_id":r["incident_id"],"run_id":r["run_id"]} for r in rows],
+                      "cli_receipts_verified":False,"duplicate_receipt_verified":False,
+                      "production_authorized":False},sort_keys=True,indent=2))
+
+
 def audit(root, sha, images):
     results = []
     for name in ("1", "2", "3", "1-repeat"):
         i = int(name[0])-1
-        doc = json.loads((root/(name+".json")).read_text())
+        doc = execution_document(root/(name+".json"))
         data = doc["data"]["resultData"]
         require(not data.get("error"), "workflow error")
         items = data["runData"][NODE][-1]["data"]["main"][0]
@@ -76,6 +113,8 @@ if __name__=="__main__":
     root=Path(sys.argv[2])
     if sys.argv[1]=="prepare":
         prepare(root)
+    elif sys.argv[1]=="checkpoint":
+        core_checkpoint(root, os.environ["GITHUB_SHA"])
     elif sys.argv[1]=="audit":
         audit(root, os.environ["GITHUB_SHA"],{"n8n":os.environ["V3_N8N_IMAGE"],"gateway":os.environ["V3_N8N_GATEWAY_IMAGE"]})
     else:
