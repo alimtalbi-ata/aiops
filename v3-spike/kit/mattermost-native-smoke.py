@@ -1,5 +1,6 @@
 """Native Mattermost smoke, fresh disposable server only."""
 import json
+import hashlib
 import os
 import re
 import secrets
@@ -37,6 +38,18 @@ if os.environ.get("MM_LAB_EXECUTE")=="1":
         assert expected["sources"] and all(e["evidence_id"] in result["text"] and e["payload_hash"] in result["text"] for e in expected["sources"])
     else:
         assert "MOCK BACKEND" in result["text"]
+    proof=os.environ.get("MM_LAB_PROOF_FILE")
+    if proof:
+        if os.environ.get("MM_LAB_BACKEND_MODE")!="real" or os.environ.get("GITHUB_ACTIONS")!="true" or os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted":
+            raise ValueError("real disposable proof only")
+        data={"classification":"V3_NATIVE_MATTERMOST_CANONICAL_CHATOPS","result":"PASS",
+              "source_sha":os.environ["GITHUB_SHA"],"run_id":expected["run_id"],
+              "incident_id":expected["incident_id"],"evidence_count":len(expected["sources"]),
+              "response_sha256":hashlib.sha256(result["text"].encode()).hexdigest(),
+              "response_type":"ephemeral","operational_decision":"DENY",
+              "production_authorized":False,"model_inference_qualified":False}
+        fd=os.open(proof,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+        with os.fdopen(fd,"w") as f: json.dump(data,f,sort_keys=True)
     print("Native slash command response verified")
     raise SystemExit(0)
 password=secrets.token_urlsafe(24)+"Aa1!"
