@@ -64,6 +64,33 @@ done < "$root/vendor-refs.txt"
 python3 v3-spike/kit/poc-image-bom.py create-console-addon "$root/addon-bom" "$source_sha"
 python3 "$kit/console-release-bind.py" "$root/base-bom/image-bom.json" "$root/addon-bom/image-bom.json" "$root/bundle" "$root/combined" --source "$source_sha"
 bom="$root/combined/image-bom.json"
+profile="${V3_CONSOLE_PROFILE:-technical}"
+case "$profile" in
+ technical) signature_suffix=console ;;
+ enterprise)
+   bash "$kit/enterprise-console-appliances.sh" "$root/base-bom" "$root/appliances"
+   python3 - "$root" "$kit" <<'PY'
+import json,pathlib,sys
+root=pathlib.Path(sys.argv[1])
+sys.path.insert(0,sys.argv[2])
+from oci_transport import merge_enterprise_console
+merged=merge_enterprise_console((root/"appliances/enterprise-bom/image-bom.json").read_bytes(),
+                                (root/"combined/image-bom.json").read_bytes())
+bundle=root/"bundle"
+with (bundle/"enterprise-console-bom.json").open("x") as f:
+    json.dump(merged,f,sort_keys=True,indent=2);f.write("\n")
+from importlib import import_module
+addon=import_module("assemble-console-addon")
+p=bundle/"console-distribution-manifest.json"
+m=json.loads(p.read_text())
+m["classification"]="V3_ENTERPRISE_CONSOLE_BUNDLE_CONTENT"
+m["files"]={k:v for k,v in addon.files(bundle).items() if k!=p.name}
+p.write_text(json.dumps(m,sort_keys=True,indent=2)+"\n")
+PY
+   bom="$root/bundle/enterprise-console-bom.json"
+   signature_suffix=enterprise-console ;;
+ *) exit 2 ;;
+esac
 expected="sha256:$(sha256sum "$bom" | cut -d' ' -f1)"
 python3 "$kit/oci_transport.py" export "$bom" "$root/content" > "$root/proof/export.json"
 python3 "$kit/oci_transport.py" verify "$root/content" "$expected" > "$root/proof/verify.json"
@@ -79,25 +106,25 @@ tar -xzf "$dir/syft.tar.gz" -C "$dir" syft
 # for its subprocess, distinct producer workflow SHA recorded in bundle manifest.
 GITHUB_SHA="$source_sha" python3 "$kit/sbom_contract.py" scan "$bom" "$root/proof/sbom" "$dir/syft" > "$root/proof/sbom-scan.json"
 python3 "$kit/sbom_contract.py" verify "$bom" "$root/proof/sbom" > "$root/proof/sbom-verify.json"
-docker compose -f "$root/bundle/compose.yml" -f "$root/bundle/compose.consoles.yml" config --format json | python3 -c 'import json,sys; c=json.load(sys.stdin);b=json.load(open(sys.argv[1]));assert set(c["services"])==set(b["images"]);assert c["networks"]["backend"]["internal"] and c["networks"]["observability"]["internal"];assert all(r["image"]==b["images"][k]["reference"] and "build" not in r and not r.get("privileged") and all(p.get("host_ip")=="127.0.0.1" for p in r.get("ports",[])) for k,r in c["services"].items())' "$bom"
+docker compose -f "$root/bundle/compose.yml" -f "$root/bundle/compose.consoles.yml" config --format json | python3 -c 'import json,sys; c=json.load(sys.stdin);b=json.load(open(sys.argv[1]));assert set(c["services"])==set(b["images"])-{"e17-target","capacity-client","enterprise-owner","enterprise-browser"};assert c["networks"]["backend"]["internal"] and c["networks"]["observability"]["internal"];assert all(r["image"]==b["images"][k]["reference"] and "build" not in r and not r.get("privileged") and all(p.get("host_ip")=="127.0.0.1" for p in r.get("ports",[])) for k,r in c["services"].items())' "$bom"
 support="sha256:$(sha256sum "$root/bundle/console-distribution-manifest.json" | cut -d' ' -f1)"
 verifier="sha256:$(sha256sum "$kit/console-release-bind.py" | cut -d' ' -f1)"
 sbom="sha256:$(sha256sum "$root/proof/sbom/index.json" | cut -d' ' -f1)"
 registry=$(docker image inspect registry:2 --format '{{json .RepoDigests}}' | python3 -c 'import json,re,sys; refs=[r for r in json.load(sys.stdin) if re.fullmatch(r"(?:docker.io/library/)?registry@sha256:[a-f0-9]{64}",r)];assert len(refs)==1; print("docker.io/library/registry@"+refs[0].split("@")[1])')
 daemon=$(docker info --format '{{.ID}}')
 auth="$root/proof/auth"
-python3 "$kit/distribution_manifest.py" create-console "$auth/manifest.json" "$source_sha" "$expected" "$archive" "$support" "$verifier" "$sbom" "$registry" "$daemon"
+python3 "$kit/distribution_manifest.py" "create-$signature_suffix" "$auth/manifest.json" "$source_sha" "$expected" "$archive" "$support" "$verifier" "$sbom" "$registry" "$daemon"
 openssl genpkey -algorithm ED25519 -out "$keydir/private.pem"
 openssl pkey -in "$keydir/private.pem" -pubout -outform DER -out "$auth/public.der"
 openssl pkeyutl -sign -rawin -inkey "$keydir/private.pem" -in "$auth/manifest.json" -out "$auth/manifest.sig"
 keysha="sha256:$(sha256sum "$auth/public.der" | cut -d' ' -f1)"
-python3 "$kit/distribution_manifest.py" verify-console "$auth/manifest.json" "$auth/manifest.sig" "$auth/public.der" "$keysha" "$source_sha" "$daemon" > "$root/proof/signature.json"
+python3 "$kit/distribution_manifest.py" "verify-$signature_suffix" "$auth/manifest.json" "$auth/manifest.sig" "$auth/public.der" "$keysha" "$source_sha" "$daemon" > "$root/proof/signature.json"
 if python3 "$kit/distribution_manifest.py" verify "$auth/manifest.json" "$auth/manifest.sig" "$auth/public.der" "$keysha" "$source_sha" "$daemon" >/dev/null 2>&1; then echo "Foreign profile accepted"; exit 1; fi
 cp "$bom" "$root/proof/image-bom.json"
 cp "$kit/console-release-bind.py" "$root/proof/"
 python3 - "$root" "$source_sha" "$expected" "$archive" "$keysha" <<'PY'
 import json,os,pathlib,sys
-p=pathlib.Path(sys.argv[1]);r={"classification":"V3_TECHNICAL_CONSOLE_SIGNED_PRODUCER_ONLY","source_sha":sys.argv[2],"producer_checkout_sha":os.environ["GITHUB_SHA"],"result":"PASS","images":13,"bom_sha256":sys.argv[3],"archive_sha256":sys.argv[4],"public_key_sha256":sys.argv[5],"foreign_signature_scope_rejected":True,"signature_scope":"EPHEMERAL_LAB","runtime_qualified":False,"cold_install_qualified":False,"vulnerability_scan":"NOT_RUN","production_authorized":False}
+p=pathlib.Path(sys.argv[1]);r={"classification":"V3_ENTERPRISE_CONSOLE_SIGNED_PRODUCER_ONLY" if (p/"bundle/enterprise-console-bom.json").exists() else "V3_TECHNICAL_CONSOLE_SIGNED_PRODUCER_ONLY","source_sha":sys.argv[2],"producer_checkout_sha":os.environ["GITHUB_SHA"],"result":"PASS","images":len(json.loads((p/"proof/image-bom.json").read_text())["images"]),"bom_sha256":sys.argv[3],"archive_sha256":sys.argv[4],"public_key_sha256":sys.argv[5],"foreign_signature_scope_rejected":True,"signature_scope":"EPHEMERAL_LAB","runtime_qualified":False,"cold_install_qualified":False,"vulnerability_scan":"NOT_RUN","production_authorized":False}
 (p/"proof"/"receipt.json").write_text(json.dumps(r,sort_keys=True,indent=2)+"\n")
 print(json.dumps(r,sort_keys=True))
 PY
