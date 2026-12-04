@@ -5,6 +5,7 @@ on:
     paths:
       - 'v3-spike/kit/multiconsole/incident-binding.py'
       - 'v3-spike/kit/multiconsole/bound-incident-ci.sh'
+      - 'v3-spike/kit/multiconsole/bound-temporal-*'
       - 'v3-spike/kit/multiconsole/n8n-bound-*'
       - 'v3-spike/kit/multiconsole/n8n-bound.compose.yml'
       - '.github/workflows/v3-bound-incident.yml'
@@ -13,7 +14,7 @@ permissions:
 jobs:
   bound:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       V3_ROOT: /tmp/aiops-v3-rootless-ci
     steps:
@@ -26,6 +27,8 @@ jobs:
           bash -n v3-spike/kit/multiconsole/bound-incident-ci.sh
           bash -n v3-spike/kit/multiconsole/glpi-ci.sh
           bash -n v3-spike/kit/multiconsole/n8n-bound-run.sh
+          bash -n v3-spike/kit/multiconsole/bound-temporal-ci.sh
+          python3 -m py_compile v3-spike/kit/multiconsole/bound-temporal-readback.py
           python3 -m py_compile v3-spike/kit/multiconsole/n8n-bound-handoff.py
           python3 -m py_compile v3-spike/kit/multiconsole/incident-binding.py v3-spike/kit/multiconsole/glpi-readback.py v3-spike/kit/mattermost-native-relay.py
       - name: Start isolated rootless daemon

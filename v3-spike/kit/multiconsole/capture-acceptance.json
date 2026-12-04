@@ -341,5 +341,25 @@
     "n8n_bound": false,
     "temporal_bound": false,
     "production_authorized": false
+  },
+  "four_app_incident_proof": {
+    "classification": "V3_N8N_DYNAMIC_INGESTION_SHARED_ITSM_CHATOPS",
+    "result": "PASS",
+    "source_sha": "0cf70ba8ddd7586bb88cc03c52da2fd4fe8c3fe3",
+    "run": 47417895008,
+    "artifact": 15885369669,
+    "archive_sha256": "edb0fb90c7889cf90be5f8c90a405164a4a382901701f37e971a38fd526dda79",
+    "run_id": "RUN-B4FFB90A5DDFFCCE",
+    "incident_id": "INC-CI-INGEST-58bec6232ad66e4a21dc8c4cc55b9615",
+    "same_run_across": [
+      "n8n",
+      "GAMMA",
+      "GLPI",
+      "Mattermost"
+    ],
+    "evidence_count": 2,
+    "canonical_tables_unchanged": 6,
+    "temporal_bound": false,
+    "production_authorized": false
   }
 }

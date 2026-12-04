@@ -86,6 +86,13 @@ assert actual["copilot"]["run_id"]==b["run_id"] and actual["copilot"]["operation
 assert index_references(actual["copilot"]["sources"])==index_references(b["evidence"])
 (p/"gamma.json").write_text(json.dumps({"run_id":b["run_id"],"incident_id":b["incident_id"],"evidence":b["evidence"],"policy":"DENY"},sort_keys=True)+"\n")
 PY
+# Preserve independent four-console proof if the new audit fails.
+python3 - "$V3_SHARED_ROOT" <<'PY'
+import json,pathlib,sys
+p=pathlib.Path(sys.argv[1]);b=json.loads((p/"incident-binding.json").read_text())
+(p/"four-app-checkpoint.json").write_text(json.dumps({"classification":"V3_FOUR_APP_IDENTITY_CHECKPOINT","source_sha":b["source_sha"],"run_id":b["run_id"],"incident_id":b["incident_id"],"evidence_count":2,"production_authorized":False},sort_keys=True)+"\n")
+PY
+bash v3-spike/kit/multiconsole/bound-temporal-ci.sh
 snapshot > "$RUNNER_TEMP/bound-after.txt"
 cmp "$RUNNER_TEMP/bound-before.txt" "$RUNNER_TEMP/bound-after.txt"
 v3_install_or_reuse
@@ -93,7 +100,7 @@ kill -0 "$(cat "$V3_SHARED_ROOT/mattermost-relay.pid")"
 python3 - "$V3_SHARED_ROOT" <<'PY'
 import json,pathlib,sys
 p=pathlib.Path(sys.argv[1]);b=json.loads((p/"incident-binding.json").read_text())
-r={"classification":"V3_N8N_DYNAMIC_INGESTION_SHARED_ITSM_CHATOPS","result":"PASS","source_sha":b["source_sha"],"run_id":b["run_id"],"incident_id":b["incident_id"],"evidence_count":len(b["evidence"]),"same_run_across":["n8n","GAMMA","GLPI","Mattermost"],"canonical_tables_unchanged":6,"synthetic_fixture_values":True,"n8n_bound":True,"temporal_bound":False,"model_inference_qualified":False,"execution_submitted":False,"production_authorized":False}
+r={"classification":"V3_N8N_DYNAMIC_INGESTION_SHARED_ITSM_CHATOPS_TEMPORAL_READBACK","result":"PASS","source_sha":b["source_sha"],"run_id":b["run_id"],"incident_id":b["incident_id"],"evidence_count":len(b["evidence"]),"same_run_across":["n8n","GAMMA","GLPI","Mattermost","Temporal readback"],"canonical_tables_unchanged":6,"synthetic_fixture_values":True,"n8n_bound":True,"temporal_bound":True,"temporal_business_execution":False,"model_inference_qualified":False,"execution_submitted":False,"production_authorized":False}
 (p/"receipt.json").write_text(json.dumps(r,sort_keys=True,indent=2)+"\n")
 print(json.dumps(r,sort_keys=True))
 PY
