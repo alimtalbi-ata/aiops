@@ -1,0 +1,110 @@
+name: V3 n8n native session only
+on:
+  push:
+    branches: ['v3-spike/po-n8n-native-session-20261205']
+    paths: ['.github/workflows/v3-n8n-native-session-only.yml']
+permissions:
+  contents: read
+jobs:
+  owner-read:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      V3_ROOT: /tmp/aiops-v3-rootless-ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Start isolated rootless daemon
+        run: |
+          sudo install -m 0755 -d /etc/apt/keyrings
+          sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker-rootless-ci.list
+          sudo apt-get update
+          sudo apt-get install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # Disposable runner only: provision dedicated daemon storage before starting Docker.
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Read one imported workflow after native owner login
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -m venv "$RUNNER_TEMP/n8n-session-browser"
+          export PATH="$RUNNER_TEMP/n8n-session-browser/bin:$PATH"
+          python -m pip install playwright==1.55.0
+          python -m playwright install chromium
+          python -m unittest discover -s v3-spike/kit/multiconsole -p test_n8n_native_session.py -v
+          export V3_N8N_UI_PORT=18098
+          export N8N_ENCRYPTION_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+          p="$RUNNER_TEMP/n8n-private"
+          install -m 0700 -d "$p"
+          trap 'docker rm -f n8n-native-auth >/dev/null 2>&1 || true; docker volume rm n8n-native-auth-data >/dev/null 2>&1 || true; rm -f "$p"/capture-owner-secret' EXIT
+          timeout 300s docker pull --platform linux/amd64 n8nio/n8n:2.40.6
+          image="$(docker image inspect --format '{{index .RepoDigests 0}}' n8nio/n8n:2.40.6)"
+          [[ "$image" =~ ^(docker.io/)?n8nio/n8n@sha256:[a-f0-9]{64}$ ]]
+          docker volume create n8n-native-auth-data >/dev/null
+          docker run -d --name n8n-native-auth --user 1000:1000 \
+            --cap-drop ALL --security-opt no-new-privileges \
+            -p 127.0.0.1:18098:5678 -v n8n-native-auth-data:/home/node/.n8n \
+            -e N8N_ENCRYPTION_KEY -e N8N_SECURE_COOKIE=false -e N8N_DIAGNOSTICS_ENABLED=false \
+            -e N8N_PERSONALIZATION_ENABLED=false -e N8N_VERSION_NOTIFICATIONS_ENABLED=false \
+            "$image" >/dev/null
+          wait_ui() {
+            for i in $(seq 1 50); do
+              if curl --silent --fail --max-time 2 http://127.0.0.1:18098/rest/settings >/dev/null; then return 0; fi
+              sleep 2
+            done
+            echo "n8n settings readiness timeout"; return 1
+          }
+          wait_ui
+          timeout 60s python v3-spike/kit/multiconsole/n8n-capture.py setup
+          docker stop n8n-native-auth >/dev/null
+          cat <<'JSON' | docker run --rm -i --network none --user 1000:1000 \
+            --cap-drop ALL --security-opt no-new-privileges \
+            -v n8n-native-auth-data:/home/node/.n8n -e N8N_ENCRYPTION_KEY \
+            --entrypoint sh "$image" -c 'umask 077; f=$(mktemp); trap "rm -f $f" EXIT; cat > "$f"; n8n import:workflow --input="$f" >/dev/null'
+          [{"id":"V3N8NWORKFLOW001","name":"Read-only owner canary","active":false,"nodes":[{"id":"c58440fc-c0f7-44f0-8d15-10a1677f34c7","name":"Manual LAB trigger","type":"n8n-nodes-base.manualTrigger","position":[0,0],"parameters":{},"typeVersion":1}],"connections":{},"settings":{}}]
+          JSON
+          docker start n8n-native-auth >/dev/null
+          wait_ui
+          timeout 60s python - <<'PY'
+          from importlib.util import module_from_spec, spec_from_file_location
+          import json, os
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+          spec = spec_from_file_location("capture", "v3-spike/kit/multiconsole/n8n-capture.py")
+          capture = module_from_spec(spec)
+          spec.loader.exec_module(capture)
+          origin = "http://127.0.0.1:18098"
+          secret = Path(os.environ["RUNNER_TEMP"]) / "n8n-private" / "capture-owner-secret"
+          with sync_playwright() as pw:
+              browser = pw.chromium.launch(headless=True)
+              try:
+                  ctx = browser.new_context(service_workers="block", accept_downloads=False)
+                  capture.fresh_capture_session(ctx.request, origin, secret)
+                  res = ctx.request.get(origin + "/rest/workflows/V3N8NWORKFLOW001",
+                                        timeout=10000, max_redirects=0)
+                  capture.require(res.ok, "post-restart workflow read HTTP " + str(res.status))
+                  data = res.json().get("data", {})
+                  capture.require(data.get("id") == "V3N8NWORKFLOW001" and
+                                  data.get("name") == "Read-only owner canary",
+                                  "canary workflow identity")
+                  capture.require(not secret.exists(), "ephemeral owner credential must be removed")
+                  print(json.dumps({"result": "PASS_NATIVE_LOGIN_READ_ONLY",
+                                    "source_sha": os.environ["GITHUB_SHA"],
+                                    "post_restart_workflow_http": res.status,
+                                    "business_execution": False, "production_authorized": False}))
+              finally:
+                  browser.close()
+          PY
