@@ -51,7 +51,10 @@ try {
     $stmt->execute();
     // Optional explicit binding to the canonical source-kit seed only.
     $bound = getenv('AIOPS_GLPI_BOUND_RUN');
-    if ($bound !== false && $bound !== 'RUN-CI-CONTEXT') {
+    $incident = getenv('AIOPS_GLPI_BOUND_INCIDENT');
+    if ($bound !== false && $bound !== 'RUN-CI-CONTEXT' &&
+        (!preg_match('/^RUN-[A-F0-9]{16}$/D', $bound) ||
+         !is_string($incident) || !preg_match('/^INC-CI-INGEST-[a-f0-9]{32}$/D', $incident))) {
         throw new RuntimeException('Unexpected synthetic run binding');
     }
     $title = $bound === false ? 'AIOPS-V3-CI-TICKET' : '[SYNTHETIC] '.$bound;

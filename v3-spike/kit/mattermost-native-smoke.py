@@ -47,7 +47,8 @@ if os.environ.get("MM_LAB_EXECUTE")=="1":
               "incident_id":expected["incident_id"],"evidence_count":len(expected["sources"]),
               "response_sha256":hashlib.sha256(result["text"].encode()).hexdigest(),
               "response_type":"ephemeral","operational_decision":"DENY",
-              "production_authorized":False,"model_inference_qualified":False}
+              "production_authorized":False,"model_inference_qualified":False,
+              **({"evidence_refs":expected["sources"],"dynamic_ingestion_bound":True} if os.environ.get("V3_SHARED_DYNAMIC_BINDING")=="1" else {})}
         fd=os.open(proof,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
         with os.fdopen(fd,"w") as f: json.dump(data,f,sort_keys=True)
     print("Native slash command response verified")

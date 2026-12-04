@@ -64,7 +64,12 @@ done
 test "$ready" = true
 export AIOPS_GLPI_DISPOSABLE=v3-glpi-ci
 export AIOPS_GLPI_BOUND_RUN=RUN-CI-CONTEXT
-export AIOPS_GLPI_FIXTURE="$("${g[@]}" exec -T -u www-data -e AIOPS_GLPI_DISPOSABLE -e AIOPS_GLPI_BOUND_RUN -e AIOPS_GLPI_APP_TOKEN -e AIOPS_GLPI_USER_TOKEN glpi php < v3-spike/kit/glpi-native-fixture.php)"
+if [[ "${V3_SHARED_DYNAMIC_BINDING:-0}" == 1 ]]; then
+  binding=$(PYTHONPATH=v3-spike/vertical python3 v3-spike/kit/multiconsole/incident-binding.py)
+  read -r AIOPS_GLPI_BOUND_RUN AIOPS_GLPI_BOUND_INCIDENT <<< "$binding"
+  export AIOPS_GLPI_BOUND_RUN AIOPS_GLPI_BOUND_INCIDENT
+fi
+export AIOPS_GLPI_FIXTURE="$("${g[@]}" exec -T -u www-data -e AIOPS_GLPI_DISPOSABLE -e AIOPS_GLPI_BOUND_RUN -e AIOPS_GLPI_BOUND_INCIDENT -e AIOPS_GLPI_APP_TOKEN -e AIOPS_GLPI_USER_TOKEN glpi php < v3-spike/kit/glpi-native-fixture.php)"
 "${g[@]}" restart glpi
 ready=false
 for i in $(seq 1 60); do

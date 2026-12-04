@@ -10,7 +10,9 @@ from urllib.error import HTTPError
 from core_read import read_run
 from glpi_bridge import preview_ticket
 from glpi_rest import LabGLPI
-from lab_context import context
+from lab_context import context, dynamic_context
+from importlib import import_module
+binding_api=import_module("incident-binding")
 
 
 def require(ok, message):
@@ -33,9 +35,14 @@ def main():
     port=int(os.environ["GLPI_LAB_PORT"])
     token=os.environ["AIOPS_GLPI_APP_TOKEN"]
     user=os.environ["AIOPS_GLPI_USER_TOKEN"]
-    rid="RUN-CI-CONTEXT"
+    binding=binding_api.load()
+    rid=binding["run_id"] if binding else "RUN-CI-CONTEXT"
     core_token=os.environ["V3_GLPI_CORE_READ_TOKEN"]
     def read_context():
+        if binding:
+            core,details=dynamic_context(int(os.environ["V3_GLPI_CORE_PORT"]),core_token,rid,
+                int(os.environ["V3_GLPI_TWIN_PORT"]),int(os.environ["V3_GLPI_EVIDENCE_PORT"]),binding["root"])
+            return binding_api.verify_context(binding,core,details)
         core=read_run(int(os.environ["V3_GLPI_CORE_PORT"]),core_token,rid)
         details=context(int(os.environ["V3_GLPI_TWIN_PORT"]),int(os.environ["V3_GLPI_EVIDENCE_PORT"]),rid,"NODE-CI-ROOT")
         require(core["run"]["mode"]=="DEMO" and core["run"]["status"]=="CREATED" and
@@ -73,7 +80,8 @@ def main():
             "evidence_count":len(details["evidence"]),"preview_sha256":digest(result),
             "glpi_readback_unchanged":True,"core_readback_unchanged":True,"negative_auth":True,
             "closed_session_denied":True,"posted":False,"production_authorized":False,
-            "enterprise_runtime_qualified":False,"model_inference_qualified":False}
+            "enterprise_runtime_qualified":False,"model_inference_qualified":False,
+            **({"evidence_refs":binding["evidence"],"dynamic_ingestion_bound":True} if binding else {})}
 
 
 if __name__=="__main__":

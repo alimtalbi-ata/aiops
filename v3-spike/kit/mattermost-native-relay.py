@@ -11,7 +11,10 @@ from http.server import BaseHTTPRequestHandler
 
 sys.path.insert(0,str(Path(__file__).resolve().parent.parent/"vertical"))
 from http_demo import server
-from mattermost_demo import authenticate
+from mattermost_demo import authenticate, command
+from importlib import import_module
+sys.path.insert(0,str(Path(__file__).resolve().parent/"multiconsole"))
+binding_api=import_module("incident-binding")
 
 def port(name):
     value=int(os.environ[name])
@@ -32,6 +35,7 @@ def main():
     channel=binding["channel_id"]
     if not re.fullmatch(r"[A-Za-z0-9_-]{26,128}",token) or not re.fullmatch(r"[a-z0-9]{26}",channel):
         raise ValueError("invalid command binding")
+    selected=binding_api.load()
     path=root/"gamma.sock"
     with server(core_config=(port("CORE_PORT"),os.environ["V3_LAB_TOKEN"],"RUN-CI-CONTEXT"),
                 context_config=(port("TWIN_PORT"),port("EVIDENCE_PORT"),"NODE-CI-ROOT","INC-CI-CONTEXT"),
@@ -39,17 +43,23 @@ def main():
         worker=threading.Thread(target=gamma.serve_forever,daemon=True)
         worker.start()
         try:
-            conn=http.client.HTTPConnection("127.0.0.1",gamma.server_port,timeout=20)
-            try:
-                conn.request("GET","/api/v1/incident-context")
-                response=conn.getresponse()
-                raw=response.read(65537)
-                if response.status!=200 or len(raw)>65536: raise ValueError("GAMMA context unavailable")
-                expected=json.loads(raw)
-            finally:
-                conn.close()
-            if expected["core"]["run"]["run_id"]!="RUN-CI-CONTEXT" or not expected["context"]["evidence"]:
-                raise ValueError("unverified expected context")
+            def read_context():
+                route="/api/v1/incident-context/dynamic?run_id="+selected["run_id"] if selected else "/api/v1/incident-context"
+                conn=http.client.HTTPConnection("127.0.0.1",gamma.server_port,timeout=20)
+                try:
+                    conn.request("GET",route)
+                    response=conn.getresponse()
+                    raw=response.read(65537)
+                    if response.status!=200 or len(raw)>65536: raise ValueError("GAMMA context unavailable")
+                    actual=json.loads(raw)
+                finally:
+                    conn.close()
+                if selected:
+                    binding_api.verify_context(selected,actual["core"],actual["context"])
+                elif actual["core"]["run"]["run_id"]!="RUN-CI-CONTEXT" or not actual["context"]["evidence"]:
+                    raise ValueError("unverified expected context")
+                return actual
+            expected=read_context()
             (root/"expected.json").write_text(json.dumps({"run_id":expected["core"]["run"]["run_id"],
                 "incident_id":expected["core"]["run"]["incident_id"],"sources":expected["context"]["evidence"]}))
             class Handler(BaseHTTPRequestHandler):
@@ -62,14 +72,19 @@ def main():
                             raise ValueError("invalid request")
                         body=self.rfile.read(size)
                         authenticate(body,token,channel)
-                        conn=http.client.HTTPConnection("127.0.0.1",gamma.server_port,timeout=20)
-                        try:
-                            conn.request("POST",self.path,body,{"Content-Type":"application/x-www-form-urlencoded"})
-                            response=conn.getresponse()
-                            raw=response.read(65537)
-                            if response.status!=200 or len(raw)>65536: raise ValueError("unverified backend")
-                        finally:
-                            conn.close()
+                        if selected:
+                            # Re-read the canonical dynamic GAMMA projection for every command.
+                            actual=read_context()
+                            raw=json.dumps(command(body,token,channel,actual["core"],actual["context"])).encode()
+                        else:
+                            conn=http.client.HTTPConnection("127.0.0.1",gamma.server_port,timeout=20)
+                            try:
+                                conn.request("POST",self.path,body,{"Content-Type":"application/x-www-form-urlencoded"})
+                                response=conn.getresponse()
+                                raw=response.read(65537)
+                                if response.status!=200 or len(raw)>65536: raise ValueError("unverified backend")
+                            finally:
+                                conn.close()
                         status=200
                     except Exception:
                         status=403
