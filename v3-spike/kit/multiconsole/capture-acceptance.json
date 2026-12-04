@@ -19,9 +19,16 @@
     {
       "application": "GLPI",
       "required": "native ticket title, bound Run and private followup",
-      "run": 47395468610,
-      "artifact": 15871838725,
-      "state": "API_PASS_CAPTURE_PENDING"
+      "run": 47396592662,
+      "artifact": 15875950367,
+      "state": "NATIVE_TICKET_CAPTURE_PASS_DISTINCT_LAB",
+      "previous_api_proof": {
+        "run": 47395468610,
+        "artifact": 15871838725
+      },
+      "source_sha": "662a6fcd6d1b48ce4d0299bb5452a95878c67b9c",
+      "artifact_digest": "sha256:ec0feea49c75809378272b93095c09be073c673be8088abc8878e65c6063ada5",
+      "archive_digest_recomputed": false
     },
     {
       "application": "Grafana",
@@ -36,7 +43,16 @@
       "required": "native workflow nodes and actual repeated Run output",
       "run": 47385062406,
       "artifact": 15867701130,
-      "state": "INTAKE_PASS_CAPTURE_PENDING"
+      "state": "INTAKE_AND_NATIVE_CANVAS_PASS_RESULT_PENDING",
+      "native_canvas_proof": {
+        "run": 47434890928,
+        "artifact": 15895431698,
+        "source_sha": "d486f5d878e854c9979b6eb586dcd90b7d3244a5",
+        "artifact_digest": "sha256:6c818757e0dfffc37d89e274715eb0134ad217e5e43b2aaf16852dca3c3b44c8",
+        "state": "NATIVE_CANVAS_ONLY_PASS",
+        "archive_digest_recomputed": false,
+        "execution_result_qualified": false
+      }
     },
     {
       "application": "Temporal",
