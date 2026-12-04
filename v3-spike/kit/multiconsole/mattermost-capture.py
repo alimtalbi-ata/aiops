@@ -42,6 +42,21 @@ def main():
             response=ctx.request.post(origin+"/api/v4/users/login",data=login,timeout=30000,max_redirects=0)
             del login
             require(response.ok,"native login HTTP "+str(response.status))
+            response.dispose()
+            # Prove the browser's own cookie session can read the bound channel.
+            # Do not inject a bearer token or bypass native authentication.
+            for endpoint in ("/api/v4/users/me","/api/v4/channels/"+binding["channel_id"]):
+                probe=ctx.request.get(origin+endpoint,timeout=10000,max_redirects=0)
+                status=probe.status
+                ok=probe.ok
+                if ok and endpoint.startswith("/api/v4/channels/"):
+                    channel=probe.json()
+                    ok=(channel.get("id")==binding["channel_id"] and
+                        channel.get("team_id")==binding["team_id"] and
+                        channel.get("name")=="incident-lab")
+                probe.dispose()
+                require(ok,"native session/channel probe HTTP "+str(status))
+            print("native session and bound channel readback PASS",flush=True)
             # Native login session only. No cookie/token emitted into an artifact.
             phase="view"
             def fence(route):
@@ -76,8 +91,28 @@ def main():
                     ws.close()
             ctx.route_web_socket("**/*",socket_fence)
             page=ctx.new_page()
-            page.goto(origin+"/aiops-lab/channels/incident-lab",wait_until="domcontentloaded")
-            page.wait_for_function("() => document.body.innerText.includes('Incident lab')",timeout=45000)
+            target="/aiops-lab/channels/incident-lab"
+            statuses={}
+            def observe(resp):
+                u=urlsplit(resp.url)
+                if u.netloc==host and resp.status>=400:
+                    kind="api" if u.path.startswith("/api/v4/") else "asset_or_page"
+                    key=kind+":"+str(resp.status)
+                    statuses[key]=statuses.get(key,0)+1
+            page.on("response",observe)
+            nav=page.goto(origin+target,wait_until="domcontentloaded")
+            require(nav is not None and nav.ok,"native channel navigation HTTP "+str(nav.status if nav else 0))
+            try:
+                page.wait_for_function("() => document.body.innerText.toLowerCase().includes('incident lab')",timeout=45000)
+                require(urlsplit(page.url).netloc==host and urlsplit(page.url).path.rstrip("/")==target,
+                        "native channel route mismatch")
+            except Exception:
+                u=urlsplit(page.url)
+                # Fixed labels and counts only: no URL, body, cookies or tokens.
+                state="channel" if u.path.rstrip("/")==target else ("login" if u.path.startswith("/login") else "other")
+                print(json.dumps({"navigation_state":state,"same_origin":u.netloc==host,
+                                  "http_errors":statuses,"blocked_requests":denied},sort_keys=True),flush=True)
+                raise
             box=page.locator("#post_textbox")
             box.wait_for(state="visible",timeout=30000)
             phase="execute"
