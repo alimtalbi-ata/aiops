@@ -1288,6 +1288,7 @@ jobs:
             ${{ runner.temp }}/capacity-models-proof.json
             ${{ runner.temp }}/capacity-models-status.json
             ${{ env.V3_ROOT }}/capacity-client-proof/*.json
+            ${{ env.V3_ROOT }}/capacity-client-proof/diagnostics/*.json
             ${{ env.V3_ROOT }}/capacity-client-proof/browser/*.png
           if-no-files-found: warn
       - name: Remove only disposable source containers

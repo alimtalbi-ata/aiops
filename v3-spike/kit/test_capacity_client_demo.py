@@ -116,6 +116,148 @@ class DemoTests(unittest.TestCase):
         with patch('capacity_client_demo._run_demo',side_effect=fail):
             with self.assertRaisesRegex(CapacityActivationError,'^CAPACITY_DEMO_PUBLISH$'):
                 run_demo(Mock())
+    def test_restart_failure_keeps_bounded_stage(self):
+        def fail(ctl,phase):
+            phase[0]='RESTART_REOPEN'
+            raise CapacityActivationError('CAPACITY_RESUME_CORE_TEMPORAL_TIMEOUT')
+        with patch('capacity_client_demo._run_demo',side_effect=fail):
+            with self.assertRaisesRegex(CapacityActivationError,'^CAPACITY_DEMO_RESUME_CORE_TEMPORAL_TIMEOUT
+        # Exercise the actual __main__ path, not only imported main().
+        # The daemon and helper are stubs; no real Docker or secrets involved.
+        code="""import runpy,sys,types
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+root=sys.argv[2]
+preflight=types.ModuleType('rootless_preflight')
+preflight.source_daemon_preflight=lambda *args,**kwargs:None
+preflight.validate_root=lambda value:Path(value)
+sys.modules['rootless_preflight']=preflight
+helper=types.ModuleType('capacity_client_demo')
+def run_demo(ctl):
+    from pocctl import CapacityActivationError
+    raise CapacityActivationError('CAPACITY_DEMO_PUBLISH_INSPECT')
+helper.run_demo=run_demo
+sys.modules['capacity_client_demo']=helper
+script=str(Path(sys.argv[1])/'pocctl.py')
+sys.argv=[script,'capacity-demo','--orchestration','--root',root]
+runpy.run_path(script,run_name='__main__')
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            result=subprocess.run([sys.executable,'-c',code,str(Path(__file__).resolve().parent),tmp],
+                                  capture_output=True,text=True,timeout=10)
+        self.assertEqual(result.returncode,2)
+        self.assertEqual(result.stderr,'POC command failed: CAPACITY_DEMO_PUBLISH_INSPECT\n')
+        self.assertEqual(result.stdout,'')
+
+    def test_client_phase_survives_compose_stderr(self):
+        from poc_capacity_autonomy_smoke import client_failure_code
+        code='CAPACITY_DEMO_RESTART'
+        final='POC command failed: '+code
+        self.assertEqual(client_failure_code(final+'\n'),code)
+        self.assertEqual(client_failure_code('Container postgres Stopping\nsecret diagnostic\n'+final+'\n'),code)
+        for raw in ('secret diagnostic',final+'\nextra',final+'\n'+final,
+                    'POC command failed: CAPACITY_DEMO_secret', 'POC command failed: CAPACITY_DEMO_X password'):
+            self.assertEqual(client_failure_code(raw),'CLIENT_DEMO_FAILED')
+
+    def test_checkpoint_retained_without_claiming_autonomy(self):
+        from poc_capacity_start_smoke import preserve_pre_action
+        source='a'*40
+        receipt={'result':'PASS','services_healthy':9,'containers_preserved':9,'actions_submitted':0}
+        advisory={'source_sha':source,'result':'PASS','action_attempts':0,'worker_submissions':0,
+                  'launcher_reopen_verified':True,'review_id':'AI-'+'b'*32,'review_sha256':'c'*64,
+                  'decision_sha256':'d'*64,'run_ids':['RUN-'+'A'*16],'evidence_count':6,
+                  'untrusted_extra':'not exported'}
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/'proof.json'
+            result=preserve_pre_action(p,source,receipt,receipt,advisory)
+            self.assertEqual(json.loads(p.read_text()),result)
+            self.assertEqual(p.stat().st_mode&0o777,0o600)
+            self.assertFalse(result['autonomy_qualified'])
+            self.assertNotIn('untrusted_extra',result)
+            with self.assertRaises(FileExistsError):preserve_pre_action(p,source,receipt,receipt,advisory)
+            with self.assertRaises(ValueError):
+                preserve_pre_action(Path(tmp)/'bad.json',source,receipt,receipt,{**advisory,'action_attempts':1})
+            self.assertFalse((Path(tmp)/'bad.json').exists())
+    def test_cli_dispatch(self):
+        with patch('pocctl.Lifecycle',autospec=True) as ctl,redirect_stdout(io.StringIO()):
+            ctl.return_value.capacity_demo.return_value={'result':'PASS'}
+            self.assertEqual(main(['capacity-demo','--orchestration','--root','/tmp/lab']),0)
+            ctl.return_value.capacity_demo.assert_called_once_with()
+
+if __name__=='__main__':unittest.main()
+):
+                run_demo(Mock())
+        def unknown(ctl,phase):
+            phase[0]='RESTART_REOPEN'
+            raise CapacityActivationError('CAPACITY_UNEXPECTED')
+        with patch('capacity_client_demo._run_demo',side_effect=unknown):
+            with self.assertRaisesRegex(CapacityActivationError,'^CAPACITY_DEMO_RESTART_REOPEN
+        # Exercise the actual __main__ path, not only imported main().
+        # The daemon and helper are stubs; no real Docker or secrets involved.
+        code="""import runpy,sys,types
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+root=sys.argv[2]
+preflight=types.ModuleType('rootless_preflight')
+preflight.source_daemon_preflight=lambda *args,**kwargs:None
+preflight.validate_root=lambda value:Path(value)
+sys.modules['rootless_preflight']=preflight
+helper=types.ModuleType('capacity_client_demo')
+def run_demo(ctl):
+    from pocctl import CapacityActivationError
+    raise CapacityActivationError('CAPACITY_DEMO_PUBLISH_INSPECT')
+helper.run_demo=run_demo
+sys.modules['capacity_client_demo']=helper
+script=str(Path(sys.argv[1])/'pocctl.py')
+sys.argv=[script,'capacity-demo','--orchestration','--root',root]
+runpy.run_path(script,run_name='__main__')
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            result=subprocess.run([sys.executable,'-c',code,str(Path(__file__).resolve().parent),tmp],
+                                  capture_output=True,text=True,timeout=10)
+        self.assertEqual(result.returncode,2)
+        self.assertEqual(result.stderr,'POC command failed: CAPACITY_DEMO_PUBLISH_INSPECT\n')
+        self.assertEqual(result.stdout,'')
+
+    def test_client_phase_survives_compose_stderr(self):
+        from poc_capacity_autonomy_smoke import client_failure_code
+        code='CAPACITY_DEMO_RESTART'
+        final='POC command failed: '+code
+        self.assertEqual(client_failure_code(final+'\n'),code)
+        self.assertEqual(client_failure_code('Container postgres Stopping\nsecret diagnostic\n'+final+'\n'),code)
+        for raw in ('secret diagnostic',final+'\nextra',final+'\n'+final,
+                    'POC command failed: CAPACITY_DEMO_secret', 'POC command failed: CAPACITY_DEMO_X password'):
+            self.assertEqual(client_failure_code(raw),'CLIENT_DEMO_FAILED')
+
+    def test_checkpoint_retained_without_claiming_autonomy(self):
+        from poc_capacity_start_smoke import preserve_pre_action
+        source='a'*40
+        receipt={'result':'PASS','services_healthy':9,'containers_preserved':9,'actions_submitted':0}
+        advisory={'source_sha':source,'result':'PASS','action_attempts':0,'worker_submissions':0,
+                  'launcher_reopen_verified':True,'review_id':'AI-'+'b'*32,'review_sha256':'c'*64,
+                  'decision_sha256':'d'*64,'run_ids':['RUN-'+'A'*16],'evidence_count':6,
+                  'untrusted_extra':'not exported'}
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/'proof.json'
+            result=preserve_pre_action(p,source,receipt,receipt,advisory)
+            self.assertEqual(json.loads(p.read_text()),result)
+            self.assertEqual(p.stat().st_mode&0o777,0o600)
+            self.assertFalse(result['autonomy_qualified'])
+            self.assertNotIn('untrusted_extra',result)
+            with self.assertRaises(FileExistsError):preserve_pre_action(p,source,receipt,receipt,advisory)
+            with self.assertRaises(ValueError):
+                preserve_pre_action(Path(tmp)/'bad.json',source,receipt,receipt,{**advisory,'action_attempts':1})
+            self.assertFalse((Path(tmp)/'bad.json').exists())
+    def test_cli_dispatch(self):
+        with patch('pocctl.Lifecycle',autospec=True) as ctl,redirect_stdout(io.StringIO()):
+            ctl.return_value.capacity_demo.return_value={'result':'PASS'}
+            self.assertEqual(main(['capacity-demo','--orchestration','--root','/tmp/lab']),0)
+            ctl.return_value.capacity_demo.assert_called_once_with()
+
+if __name__=='__main__':unittest.main()
+):
+                run_demo(Mock())
+
     def test_script_entrypoint_preserves_helper_error_identity(self):
         # Exercise the actual __main__ path, not only imported main().
         # The daemon and helper are stubs; no real Docker or secrets involved.

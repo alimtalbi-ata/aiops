@@ -4,7 +4,7 @@ This is not a continuous incident service, production permission, or OCI release
 All targets are existing bounded fixtures. No caller-supplied target, command,
 endpoint, image or source SHA is accepted. Failed attempts are not replayed.
 """
-import json,os,re,sqlite3,stat,subprocess,tempfile
+import hashlib,json,os,re,sqlite3,stat,subprocess,tempfile
 from contextlib import closing
 from pathlib import Path
 from pocctl import require,private,CapacityActivationError
@@ -58,6 +58,12 @@ def run_demo(ctl):
     phase=['PRECHECK']
     try:
         return _run_demo(ctl,phase)
+    except CapacityActivationError as exc:
+        # Keep the existing fixed restart-stage code, never raw Compose output.
+        if phase[0]=='RESTART_REOPEN' and re.fullmatch(
+                r'CAPACITY_RESUME_(DATABASES|CORE_TEMPORAL|CONSOLE|POLICY_WORKER)_(PORT_COLLISION|SERVICE_FAILED|TIMEOUT)',str(exc)):
+            raise CapacityActivationError('CAPACITY_DEMO_'+str(exc).removeprefix('CAPACITY_')) from None
+        raise CapacityActivationError('CAPACITY_DEMO_'+phase[0]) from None
     except (OSError,ValueError,KeyError,TypeError,RuntimeError,AssertionError,subprocess.SubprocessError):
         raise CapacityActivationError('CAPACITY_DEMO_'+phase[0]) from None
 
@@ -236,14 +242,33 @@ def _run_demo(ctl,phase):
             'unexpected action receipts')
     # The target and model network attachments are gone. Restart the entire
     # installed product, rather than only reopening the GAMMA process.
-    phase[0]='RESTART'
+    phase[0]='RESTART_STOP'
     ctl.stop()
+    phase[0]='RESTART_STOPPED_IDENTITY'
     stopped=ctl._capacity_inventory('exited')
     ctl._capacity_network(stopped)
     require(ctl._capacity_binding(stopped)==before,'post-action stopped identity mismatch')
+    # Preserve only the already verified phase, outside the strict success
+    # audit inventory. No credentials, raw inspect payload or extra operations.
+    diagnostic=proof_root/'diagnostics'
+    diagnostic.mkdir(mode=0o700,exist_ok=False)
+    private(diagnostic,directory=True)
+    identity={'source_sha':sha,'campaign_sha256':hashlib.sha256(
+        (proof_root/'capacity-real-ai.json').read_bytes()).hexdigest(),
+        'production_authorized':False,'new_actions_by_checkpoint':0,
+        'runtime_qualified':False}
+    write_private(diagnostic/'post-action-stopped.json',{
+        **identity,'classification':'SOURCE_CLIENT_POST_ACTION_STOPPED',
+        'result':'PASS_STOPPED_IDENTITY_ONLY','containers_preserved':len(stopped)})
+    phase[0]='RESTART_REOPEN'
     reopened=ctl.capacity_reopen()
+    phase[0]='RESTART_REOPEN_RECEIPT'
     require(reopened['result']=='PASS' and reopened['containers_preserved']==9
             and reopened['services_healthy']==9 and reopened['actions_submitted']==0,'post-action restart mismatch')
+    write_private(diagnostic/'post-action-reopened.json',{
+        **identity,'classification':'SOURCE_CLIENT_POST_ACTION_REOPENED',
+        'result':'PASS_REOPEN_ONLY','containers_preserved':reopened['containers_preserved'],
+        'services_healthy':reopened['services_healthy'],'actions_submitted':reopened['actions_submitted']})
     phase[0]='READBACK'
     reread=run_owned('capacity-client-readback',
         ['-v',str(proof_root/'capacity-real-ai.json')+':/proof/capacity-real-ai.json:ro'],['readback'])
