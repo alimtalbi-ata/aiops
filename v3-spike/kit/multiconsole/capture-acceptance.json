@@ -408,5 +408,32 @@
     "model_inference_qualified": false,
     "execution_submitted": false,
     "production_authorized": false
+  },
+  "current_technical_distribution": {
+    "classification": "V3_TECHNICAL_CONSOLE_COLD_RECEIVER",
+    "source_sha": "68e43af61f8271d8fab0f75b9c56bf0a4329d42e",
+    "producer_run": 47441953701,
+    "producer_proof_artifact": 15898958466,
+    "oci_artifact": 15897328497,
+    "receiver_run": 47442997688,
+    "receiver_artifact": 15897873050,
+    "result": "PASS",
+    "images": 13,
+    "containers": 13,
+    "scrape_targets": 5,
+    "metric_comparisons": 8,
+    "bom_sha256": "sha256:eda356c943867205d9171b50808dd301f60f58e7454f709f21623d9ac4241e7e",
+    "archive_sha256": "sha256:b8f4b82d007a6de243523215a8c590cc3f7852ebf5764410c3a665f345659034",
+    "product_build": false,
+    "product_source_checkout": false,
+    "business_campaign_executed": false,
+    "gamma_http_only": true,
+    "temporal_ui_http_only": true,
+    "alertmanager_baseline_only": true,
+    "native_capture_qualified": false,
+    "signature_scope": "EPHEMERAL_LAB",
+    "vulnerability_scan": "NOT_RUN",
+    "production_authorized": false,
+    "evidence_basis": "completed receiver job and logged receipt; artifact archive not independently rehashed in this cycle"
   }
 }
