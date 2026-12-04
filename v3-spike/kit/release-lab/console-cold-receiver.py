@@ -43,9 +43,9 @@ def get(origin,path,headers=None,parse=True):
         require(r.status==200 and len(raw)<=4194304,"bounded HTTP")
         return json.loads(raw) if parse else raw
 
-def main():
+def main(*, allowed_ref="v3-spike/po-shared-runtime-20261204", on_started=None):
     require(os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted"
-        and os.environ.get("GITHUB_REF_NAME")=="v3-spike/po-shared-runtime-20261204" and os.getuid()!=0
+        and os.environ.get("GITHUB_REF_NAME")==allowed_ref and os.getuid()!=0
         and os.environ["DOCKER_HOST"]==f"unix:///run/user/{os.getuid()}/docker.sock","isolated CI only")
     require(ROOT.resolve()==ROOT and ROOT.stat().st_uid==os.getuid() and not ROOT.stat().st_mode & 0o077,"private root")
     require("name=rootless" in docker("info","--format","{{json .SecurityOptions}}")
@@ -165,6 +165,8 @@ def main():
           "product_source_checkout":False,"business_campaign_executed":False,"signature_scope":"EPHEMERAL_LAB",
           "vulnerability_scan":"NOT_RUN","production_authorized":False}
         write(out/"receipt.json",receipt);print(json.dumps(receipt,sort_keys=True))
+        if on_started is not None:
+            on_started(bundle, env, cold)
     finally:
         try: run("stop",timeout=120)
         except Exception: pass
