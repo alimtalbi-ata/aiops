@@ -70,6 +70,12 @@ flowchart LR
 
 [Reçus 15897011346](https://github.com/alimtalbi-ata/aiops/actions/runs/47439819600/artifacts/15897011346), SHA-256 `ecc3d41ddcab5b26500f475e63262324180a401a3a86067491c612c15fd35181`. L’audit hors ligne vérifie le ZIP, les empreintes des deux preuves, le refus du rejeu et la cohérence des trois reçus. Ce dossier ne contient ni capture n8n de ce Run ni preuve GLPI, Mattermost ou Temporal sur ce même incident.
 
+### Extension installée vérifiée : ticket GLPI natif
+
+[Recette 47440870304](https://github.com/alimtalbi-ata/aiops/actions/runs/47440870304), SHA `9a3787937ab2f5f474c3cfc91bb63de130a590dd` : n8n crée `RUN-8AF976F8C0843DDC`, GAMMA et PostgreSQL confirment l’identité, puis le ticket GLPI LAB n° 1 expose le même incident et les deux empreintes `EVD-3DCB2220E00D0310` et `EVD-EE6A867AFB0CBCC4`. La relecture REST ne change pas le ticket. Le ticket et le suivi privé sont des données de démonstration ; aucun suivi Copilot n’est publié et aucune action de remédiation n’est soumise.
+
+[Reçus 15896927929](https://github.com/alimtalbi-ata/aiops/actions/runs/47440870304/artifacts/15896927929), SHA-256 `5c3f30e11740ad641f5c3dcf553af7549c64f3eb45b85ad46d5082ef21e4449b`. Ce chapitre atteste la lecture REST de GLPI, pas une capture du ticket dans le navigateur. Les captures doivent rester liées à leur propre Run et à leur propre reçu d’origine.
+
 ## 2. Mode opératoire : montrer le résultat sans rejouer la recette
 
 1. **Avant la présentation** : ouvrir le résumé CI et le reçu, vérifier le SHA et préparer le carton d’introduction « LAB source, données synthétiques ». Ne montrer aucun jeton, secret, accès ou identifiant de connexion.
