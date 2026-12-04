@@ -1,0 +1,62 @@
+name: V3 isolated observability source LAB
+on:
+  push:
+    branches: ['v3-spike/po-v3-observability-20261204']
+    paths:
+      - '.github/workflows/v3-observability-lab.yml'
+      - 'v3-spike/kit/observability/**'
+      - 'app/**'
+permissions:
+  contents: read
+jobs:
+  observe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      V3_ROOT: /tmp/aiops-v3-rootless-ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify exact event and checkout parents
+        run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Validate capture scripts
+        run: |
+          bash -n v3-spike/kit/observability/run-ci.sh
+          python3 -m py_compile v3-spike/kit/observability/probe.py
+      - name: Start isolated rootless daemon
+        run: |
+          sudo install -m 0755 -d /etc/apt/keyrings
+          sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker-rootless-ci.list
+          sudo apt-get update
+          sudo apt-get install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # Disposable runner only: provision dedicated daemon storage before starting Docker.
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Prepare existing Chromium tooling
+        run: |
+          python3 -m venv "$RUNNER_TEMP/observability-browser"
+          "$RUNNER_TEMP/observability-browser/bin/python" -m pip install playwright==1.51.0
+          "$RUNNER_TEMP/observability-browser/bin/python" -m playwright install --with-deps chromium
+      - name: Qualify real scrape and dashboards without incident campaign
+        run: |
+          export PATH="$RUNNER_TEMP/observability-browser/bin:$PATH"
+          bash v3-spike/kit/observability/run-ci.sh
+      - name: Preserve successful synthetic console proof
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-observability-console-proof
+          path: ${{ runner.temp }}/v3-observability/proof/
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,40 @@
+# Optional isolated source LAB; never part of the qualified Enterprise BOM.
+services:
+  prometheus:
+    profiles: [observability]
+    image: ${V3_PROMETHEUS_IMAGE:?verified digest required}
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=1d"]
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - v3-prometheus-data:/prometheus
+    ports: ["127.0.0.1::9090"]
+    networks: [backend, observability, observability_edge]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  grafana:
+    profiles: [observability]
+    image: ${V3_GRAFANA_IMAGE:?verified digest required}
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${V3_GRAFANA_PASSWORD:?private LAB password required}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+    volumes:
+      - ./observability/grafana-datasource.yml:/etc/grafana/provisioning/datasources/v3.yml:ro
+      - ./observability/grafana-provider.yml:/etc/grafana/provisioning/dashboards/v3.yml:ro
+      - ./observability/grafana-dashboard.json:/var/lib/grafana/dashboards/v3.json:ro
+      - v3-grafana-data:/var/lib/grafana
+    ports: ["127.0.0.1::3000"]
+    networks: [observability, observability_edge]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+networks:
+  observability:
+    internal: true
+  observability_edge: {}
+volumes:
+  v3-prometheus-data: {}
+  v3-grafana-data: {}

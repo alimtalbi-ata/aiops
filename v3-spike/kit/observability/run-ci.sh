@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+test "$GITHUB_ACTIONS" = true
+test "$RUNNER_ENVIRONMENT" = github-hosted
+test "$(id -u)" != 0
+test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
+test "$DOCKER_HOST" = "unix:///run/user/$(id -u)/docker.sock"
+docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+root="$RUNNER_TEMP/v3-observability"
+install -m 0700 -d "$root"
+base=v3-spike/kit/compose.poc-source.yml
+overlay=v3-spike/kit/observability/compose.yml
+project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
+# Reuse the guarded source-kit installer and its canonical synthetic seed.
+python3 v3-spike/kit/pocctl.py install
+compose=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f "$base" --profile orchestration)
+"$(which docker)" info >/dev/null
+"${compose[@]}" up --build --wait --wait-timeout 300 worker
+# Reuse repository GA tags; bind the actual pulled identities for this run.
+for tag in prom/prometheus:v3.14.0 grafana/grafana:13.2.2; do
+  timeout 300s docker pull --platform linux/amd64 "$tag"
+done
+export V3_PROMETHEUS_IMAGE="$(docker image inspect --format '{{index .RepoDigests 0}}' prom/prometheus:v3.14.0)"
+export V3_GRAFANA_IMAGE="$(docker image inspect --format '{{index .RepoDigests 0}}' grafana/grafana:13.2.2)"
+[[ "$V3_PROMETHEUS_IMAGE" =~ ^(docker.io/)?prom/prometheus@sha256:[a-f0-9]{64}$ ]]
+[[ "$V3_GRAFANA_IMAGE" =~ ^(docker.io/)?grafana/grafana@sha256:[a-f0-9]{64}$ ]]
+export V3_GRAFANA_PASSWORD="$(openssl rand -hex 32)"
+echo "::add-mask::$V3_GRAFANA_PASSWORD"
+obs=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f "$base" -f "$overlay" --profile orchestration --profile observability)
+cleanup() { "${obs[@]}" stop prometheus grafana >/dev/null 2>&1 || true; }
+trap cleanup EXIT
+"${obs[@]}" config --quiet
+docker run --rm --network none --pull never --cap-drop ALL --security-opt no-new-privileges --entrypoint /bin/promtool \
+  --mount "type=bind,source=$PWD/v3-spike/kit/observability/prometheus.yml,target=/etc/prometheus/prometheus.yml,readonly" \
+  "$V3_PROMETHEUS_IMAGE" check config /etc/prometheus/prometheus.yml
+# No dependencies or product rebuild on console startup.
+for service in prometheus grafana; do
+  bash .github/scripts/retry-rootless-compose-port.sh "$V3_ROOT" "$service" --recreate "${obs[@]}"
+done
+for service in prometheus grafana; do
+  cid=$("${obs[@]}" ps -q "$service")
+  docker inspect "$cid" | python3 -c 'import json,sys; c,=json.load(sys.stdin); s=sys.argv[1]; p=sys.argv[2]; n=set(c["NetworkSettings"]["Networks"]); assert n==({p+"_observability",p+"_observability_edge",p+"_backend"} if s=="prometheus" else {p+"_observability",p+"_observability_edge"}); assert not c["HostConfig"]["Privileged"]; assert all(x["HostIp"]=="127.0.0.1" and x["HostPort"] not in ("7770","7777","7790") for a in c["HostConfig"]["PortBindings"].values() for x in a); assert not any(m["Destination"]=="/var/run/docker.sock" for m in c["Mounts"])' "$service" "$project"
+done
+test "$(docker network inspect --format '{{.Internal}}' "${project}_backend")" = true
+test "$(docker network inspect --format '{{.Internal}}' "${project}_observability")" = true
+prom=$("${obs[@]}" port prometheus 9090)
+graf=$("${obs[@]}" port grafana 3000)
+# All comparisons use read-only SQL on the canonical synthetic store.
+snapshot() {
+  "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops -Atc "select json_build_object('aiops_runs_total',count(*),'aiops_runs_running',count(*) filter(where status='RUNNING'),'aiops_runs_blocked',count(*) filter(where status='BLOCKED'),'aiops_runs_resolved',count(*) filter(where status='RESOLVED')) from aiops.runs"
+  "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops -Atc "select json_build_object('aiops_twin_nodes',count(*),'aiops_twin_degraded',count(*) filter(where state='DEGRADED'),'aiops_twin_failed',count(*) filter(where state='FAILED')) from aiops.twin_nodes"
+  "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops -Atc "select json_build_object('aiops_evidence_total',count(*)) from aiops.evidence"
+}
+snapshot > "$root/expected-before.jsonl"
+python3 - "$root" <<'PY'
+import json,pathlib,sys
+p=pathlib.Path(sys.argv[1])
+a,b,c=[json.loads(x) for x in (p/"expected-before.jsonl").read_text().splitlines()]
+out={k:{"job":"v3-"+job,"value":v} for job,d in (("core",a),("twin",b),("evidence",c),("policy",{"aiops_policy_up":1}),("worker",{"aiops_worker_up":1})) for k,v in d.items()}
+(p/"expected.json").write_text(json.dumps(out))
+PY
+install -m 0700 -d "$root/proof"
+python3 v3-spike/kit/observability/probe.py "http://$prom" "http://$graf" "$root/expected.json" "$root/proof"
+snapshot > "$root/expected-after.jsonl"
+cmp "$root/expected-before.jsonl" "$root/expected-after.jsonl"
+python3 - "$root/proof" <<'PY'
+import json,os,pathlib,sys
+p=pathlib.Path(sys.argv[1])/"receipt.json"
+r=json.loads(p.read_text())
+r["canonical_counts_unchanged"]=True
+r["images"]={"prometheus":os.environ["V3_PROMETHEUS_IMAGE"],"grafana":os.environ["V3_GRAFANA_IMAGE"]}
+p.write_text(json.dumps(r,sort_keys=True,indent=2)+"\n")
+PY
+cat "$root/proof/receipt.json"
