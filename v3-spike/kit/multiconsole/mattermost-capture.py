@@ -39,34 +39,27 @@ def main():
         try:
             ctx=browser.new_context(viewport={"width":1920,"height":1080},device_scale_factor=1,
                                     locale="en-US",timezone_id="UTC",service_workers="block",accept_downloads=False)
-            response=ctx.request.post(origin+"/api/v4/users/login",data=login,timeout=30000,max_redirects=0)
-            del login
-            require(response.ok,"native login HTTP "+str(response.status))
-            response.dispose()
-            # Prove the browser's own cookie session can read the bound channel.
-            # Do not inject a bearer token or bypass native authentication.
-            for endpoint in ("/api/v4/users/me","/api/v4/channels/"+binding["channel_id"]):
-                probe=ctx.request.get(origin+endpoint,timeout=10000,max_redirects=0)
-                status=probe.status
-                ok=probe.ok
-                if ok and endpoint.startswith("/api/v4/channels/"):
-                    channel=probe.json()
-                    ok=(channel.get("id")==binding["channel_id"] and
-                        channel.get("team_id")==binding["team_id"] and
-                        channel.get("name")=="incident-lab")
-                probe.dispose()
-                require(ok,"native session/channel probe HTTP "+str(status))
-            print("native session and bound channel readback PASS",flush=True)
-            # Native login session only. No cookie/token emitted into an artifact.
-            phase="view"
+            # Use the actual browser login, not a separate API client's cookie jar.
+            phase="login"
+            login_calls=0
             def fence(route):
-                nonlocal calls,denied
+                nonlocal calls,denied,login_calls
                 q=route.request
                 u=urlsplit(q.url)
                 local=(u.scheme,u.netloc)==("http",host)
                 if local and q.method in ("GET","HEAD"):
                     route.continue_()
                     return
+                if local and q.method=="POST" and u.path=="/api/v4/users/login" and phase=="login" and login_calls==0:
+                    try:
+                        data=q.post_data_json
+                        ok=(data["login_id"]==login["login_id"] and data["password"]==login["password"])
+                    except (KeyError,TypeError,ValueError):
+                        ok=False
+                    if ok:
+                        login_calls+=1
+                        route.continue_()
+                        return
                 if local and q.method=="POST" and u.path=="/api/v4/commands/execute" and phase=="execute" and calls==0:
                     try:
                         data=q.post_data_json
@@ -91,6 +84,31 @@ def main():
                     ws.close()
             ctx.route_web_socket("**/*",socket_fence)
             page=ctx.new_page()
+            page.goto(origin+"/login",wait_until="domcontentloaded")
+            require(urlsplit(page.url).netloc==host,"native login origin")
+            identity=page.locator('input[autocomplete="username"], input#loginId, input#input_loginId').filter(visible=True)
+            password=page.locator('input[type="password"]').filter(visible=True)
+            identity.wait_for(timeout=30000)
+            password.wait_for(timeout=30000)
+            require(identity.count()==1 and password.count()==1,"unique native login fields")
+            identity.fill(login["login_id"])
+            password.fill(login["password"])
+            with page.expect_response(lambda r:r.request.method=="POST" and
+                 urlsplit(r.url).netloc==host and urlsplit(r.url).path=="/api/v4/users/login",timeout=30000) as pending:
+                password.press("Enter")
+            require(pending.value.ok and login_calls==1,"native browser login HTTP "+str(pending.value.status))
+            del login
+            phase="view"
+            # Check the browser session through an actual same-origin browser request.
+            channel_ok=page.evaluate("""async id => {
+                const r=await fetch('/api/v4/channels/'+id,{credentials:'same-origin'});
+                if(!r.ok) return {status:r.status};
+                const c=await r.json(); return {status:r.status,id:c.id,team_id:c.team_id,name:c.name};
+            }""",binding["channel_id"])
+            require(channel_ok.get("id")==binding["channel_id"] and
+                    channel_ok.get("team_id")==binding["team_id"] and channel_ok.get("name")=="incident-lab",
+                    "native browser channel HTTP "+str(channel_ok.get("status")))
+            print("native browser session and bound channel PASS",flush=True)
             target="/aiops-lab/channels/incident-lab"
             statuses={}
             def observe(resp):
