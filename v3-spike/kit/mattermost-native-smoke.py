@@ -69,4 +69,10 @@ path=os.environ["MM_LAB_BINDING_FILE"]
 fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
 with os.fdopen(fd,"w") as f:
     json.dump({"token":command["token"],"channel_id":channel["id"],"team_id":team["id"],"auth":token},f)
+login=os.environ.get("MM_LAB_BROWSER_LOGIN_FILE")
+if login:
+    if os.environ.get("MM_LAB_BACKEND_MODE")!="real" or os.environ.get("GITHUB_ACTIONS")!="true" or os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted":
+        raise ValueError("disposable browser login only")
+    fd=os.open(login,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+    with os.fdopen(fd,"w") as f: json.dump({"login_id":user["email"],"password":password},f)
 print("Native Mattermost user/team/channel/command created")

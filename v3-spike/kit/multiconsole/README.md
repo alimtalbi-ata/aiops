@@ -39,3 +39,7 @@ Existing native Mattermost 12.1.0 Compose, callback, private Unix-socket GAMMA r
 ## Alertmanager — real monitoring event, no artificial alert injection
 
 Reuse the five V3 scrape targets, add the existing repository Alertmanager image tag and a synthetic-only rule for actual Worker scrape loss. Isolated rootless CI stops only the newly installed Worker, reads Prometheus up=0 and the Alertmanager active group, captures native UI, restarts the same container and verifies up=1 / no active alert. Receiver is intentionally observe-only; no external notification or automatic incident creation claim. Six canonical table digests must match. This new gate remains unqualified until CI succeeds. Mattermost native ChatOps transport PASS (47406041559, 15879592774), browser still pending.
+
+## Native Mattermost capture
+
+Reuse the actual qualified ChatOps fixture and API receipt. Browser logs in with an ephemeral private account, opens the real synthetic channel, submits one exact `/aiops incident` command bound to the fixture team/channel, waits for canonical Run/incident and Evidence IDs plus UNKNOWN/DENY, then captures 1920x1080. Only same-origin HTTP reads and one exact command POST; same-origin native websocket allowed for ephemeral messages. The private login file is deleted after reading; no credential is published. Existing six-table equality and backend-unavailable negative remain mandatory. API receipt preserved separately if browser fails. Browser capture is not qualified until actual CI PASS. No model inference claim or production authorization.

@@ -18,7 +18,8 @@ export MM_LAB_BINDING_DIR="$(mktemp -d "$RUNNER_TEMP/mm-binding.XXXXXX")"
 export MM_LAB_BINDING_FILE="$MM_LAB_BINDING_DIR/binding.json"
 root="$RUNNER_TEMP/mm-proof"
 install -m 0700 -d "$root"
-export MM_LAB_PROOF_FILE="$root/receipt.json"
+export MM_LAB_PROOF_FILE="$MM_LAB_BINDING_DIR/receipt.json"
+export MM_LAB_BROWSER_LOGIN_FILE="$RUNNER_TEMP/mm-browser-login.json"
 export MM_LAB_PORT="$(python3 - <<'PY'
 import socket
 with socket.socket() as s:
@@ -45,7 +46,7 @@ relay_pid=""
 cleanup() {
   if [[ -n "$relay_pid" ]]; then kill "$relay_pid" 2>/dev/null || true; wait "$relay_pid" 2>/dev/null || true; fi
   "${mm[@]}" stop callback mattermost db >/dev/null 2>&1 || true
-  rm -f "$MM_LAB_BINDING_FILE" "$MM_LAB_BINDING_DIR/expected.json" "$MM_LAB_BINDING_DIR/gamma.sock"
+  rm -f "$MM_LAB_BINDING_FILE" "$MM_LAB_BINDING_DIR/expected.json" "$MM_LAB_BINDING_DIR/gamma.sock" "$MM_LAB_PROOF_FILE" "$MM_LAB_BROWSER_LOGIN_FILE"
 }
 trap cleanup EXIT
 "${mm[@]}" config --quiet
@@ -79,6 +80,8 @@ snapshot() {
 }
 snapshot > "$RUNNER_TEMP/mm-before.txt"
 MM_LAB_EXECUTE=1 python3 v3-spike/kit/mattermost-native-smoke.py
+capture_status=0
+python3 v3-spike/kit/multiconsole/mattermost-capture.py || capture_status=$?
 snapshot > "$RUNNER_TEMP/mm-after.txt"
 cmp "$RUNNER_TEMP/mm-before.txt" "$RUNNER_TEMP/mm-after.txt"
 kill "$relay_pid"
@@ -96,10 +99,12 @@ except urllib.error.HTTPError as exc:
 else:
     raise RuntimeError("unavailable real backend did not fail closed")
 PY
-python3 - "$MM_LAB_PROOF_FILE" <<'PY'
+python3 - "$MM_LAB_PROOF_FILE" "$capture_status" <<'PY'
 import json,pathlib,sys
 p=pathlib.Path(sys.argv[1]);r=json.loads(p.read_text())
-r.update(canonical_tables_unchanged=6,backend_unavailable_denied=True,browser_qualified=False,enterprise_runtime_qualified=False)
+r.update(canonical_tables_unchanged=6,backend_unavailable_denied=True,browser_qualified=sys.argv[2]=="0",enterprise_runtime_qualified=False)
 p.write_text(json.dumps(r,sort_keys=True,indent=2)+"\n")
 print(p.read_text())
 PY
+mv "$MM_LAB_PROOF_FILE" "$root/receipt.json"
+exit "$capture_status"
