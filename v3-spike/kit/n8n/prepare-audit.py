@@ -37,23 +37,19 @@ def prepare(root):
     (root/"workflows.json").write_text(json.dumps(workflows))
 
 
-def execution_document(path):
-    # n8n may emit startup notices around the raw JSON. Select exactly one
-    # complete execution envelope; do not mistake a log object for a receipt.
-    raw = path.read_bytes()
-    require(0 < len(raw) <= 4 * 1024 * 1024, "CLI output size")
-    content = re.sub(r"\x1b\[[0-9;]*m", "", raw.decode("utf-8-sig"))
-    decoder = json.JSONDecoder()
-    candidates = []
-    for m in re.finditer(r"(?m)^[ \t]*\{", content):
-        try:
-            obj, end = decoder.raw_decode(content, m.end()-1)
-        except ValueError:
-            continue
-        if type(obj) is dict and type(obj.get("data")) is dict and type(obj["data"].get("resultData")) is dict:
-            candidates.append(obj)
-    require(len(candidates)==1, "expected exactly one CLI execution envelope")
-    return candidates[0]
+def gateway_sequence(root):
+    prefix = "V3_N8N_GATEWAY_RECEIPT "
+    previous = []
+    for count, name in enumerate(("0", "1", "2", "3", "1-repeat")):
+        raw = (root/("gateway-"+name+".log")).read_bytes()
+        require(len(raw)<=65536, "gateway log bound")
+        lines = raw.decode("utf-8").splitlines()
+        require(all(line.startswith(prefix) for line in lines), "unexpected gateway stdout")
+        current = [json.loads(line[len(prefix):]) for line in lines]
+        require(len(current)==count and current[:count-1]==previous if count else current==[],
+                "gateway receipt sequence")
+        previous = current
+    return previous
 
 
 def core_checkpoint(root, sha):
@@ -76,14 +72,7 @@ def core_checkpoint(root, sha):
 
 def audit(root, sha, images):
     results = []
-    for name in ("1", "2", "3", "1-repeat"):
-        i = int(name[0])-1
-        doc = execution_document(root/(name+".json"))
-        data = doc["data"]["resultData"]
-        require(not data.get("error"), "workflow error")
-        items = data["runData"][NODE][-1]["data"]["main"][0]
-        require(len(items)==1, "unexpected item count")
-        item = items[0]["json"]
+    for i, item in zip((0,1,2,0), gateway_sequence(root), strict=True):
         external = "N8N-LAB-"+FAMILIES[i]+"-DEMO1"
         require(item["classification"]=="V3_N8N_SYNTHETIC_INTAKE_ONLY" and
                 item["incident_id"]=="INC-"+external and
@@ -104,6 +93,7 @@ def audit(root, sha, images):
                 "canonical readback")
     receipt={"classification":"V3_N8N_REAL_SOURCE_LAB_INTAKE_ONLY","result":"PASS","source_sha":sha,
              "images":images,"executions":4,"canonical_runs":3,"duplicate_reused":True,
+             "proof_method":"SEQUENTIAL_GATEWAY_RECEIPTS_AND_CANONICAL_SQL","cli_internal_receipts_verified":False,
              "cases":results[:3],"execution_receipts":0,"actions_authorized":False,
              "production_authorized":False,"enterprise_runtime_qualified":False}
     print(json.dumps(receipt,sort_keys=True,indent=2))

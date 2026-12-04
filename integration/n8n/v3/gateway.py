@@ -72,7 +72,7 @@ def admit(raw, call):
             "action_authorized": False, "production_authorized": False}
 
 
-def handler(intake_token, call):
+def handler(intake_token, call, audit=None):
     require(re.fullmatch(r"[a-f0-9]{64}", intake_token))
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -119,6 +119,8 @@ def handler(intake_token, call):
                 self.reply(503, {"state": "UNKNOWN_BLOCKED", "production_authorized": False})
                 return
             self.reply(200, result)
+            if audit is not None:
+                audit(result)
     return Handler
 
 
@@ -127,4 +129,7 @@ if __name__ == "__main__":
     intake = os.environ["V3_N8N_INTAKE_TOKEN"]
     core = os.environ["V3_LAB_TOKEN"]
     require(re.fullmatch(r"[a-f0-9]{64}", core) and core != intake)
-    ThreadingHTTPServer(("0.0.0.0", 8188), handler(intake, lambda *args: core_call(core, *args))).serve_forever()
+    def receipt(result):
+        # Only the bounded synthetic receipt, never headers, credentials, or raw inputs.
+        print("V3_N8N_GATEWAY_RECEIPT " + json.dumps(result, sort_keys=True), flush=True)
+    ThreadingHTTPServer(("0.0.0.0", 8188), handler(intake, lambda *args: core_call(core, *args), receipt)).serve_forever()

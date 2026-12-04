@@ -51,8 +51,21 @@ python3 v3-spike/kit/n8n/prepare-audit.py prepare "$root"
 rm "$root/credentials.json"
 "${n8[@]}" run --rm --no-deps -T --entrypoint sh n8n -c 'umask 077; f=$(mktemp); trap "rm -f $f" EXIT; cat > "$f"; n8n import:workflow --input="$f"' < "$root/workflows.json" > "$root/workflow-import.log" 2>&1 || { echo "Workflow import failed (private logs suppressed)"; exit 1; }
 echo "Actual n8n credential and workflow import PASS"
+docker logs "$cid" > "$root/gateway-0.log" 2> "$root/gateway-0.stderr.log"
+test ! -s "$root/gateway-0.log"
+count=0
 for name in 1 2 3 1-repeat; do
   "${n8[@]}" run --rm --no-deps -T n8n execute --id="V3N8NWORKFLOW00${name:0:1}" --rawOutput > "$root/$name.json" 2> "$root/$name.log" || { echo "n8n execution $name failed (private logs suppressed)"; exit 1; }
+  count=$((count+1))
+  # No automatic execution retries: only wait for the already completed response log.
+  for attempt in 1 2 3 4 5; do
+    docker logs "$cid" > "$root/gateway-$name.log" 2> "$root/gateway-$name.stderr.log"
+    observed=$(grep -c '^V3_N8N_GATEWAY_RECEIPT ' "$root/gateway-$name.log" || true)
+    if [[ "$observed" = "$count" ]]; then break; fi
+    if (( observed > count || attempt == 5 )); then echo "Gateway receipt count mismatch"; exit 1; fi
+    sleep 1
+  done
+  echo "n8n invocation $name returned 0; gateway receipt count $count"
 done
 "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops -At <<'SQL' > "$root/core-rows.json"
 select coalesce(json_agg(row_to_json(q)), '[]'::json) from (
