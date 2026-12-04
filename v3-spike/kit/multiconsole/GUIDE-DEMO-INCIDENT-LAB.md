@@ -76,6 +76,12 @@ flowchart LR
 
 [Reçus 15896927929](https://github.com/alimtalbi-ata/aiops/actions/runs/47440870304/artifacts/15896927929), SHA-256 `5c3f30e11740ad641f5c3dcf553af7549c64f3eb45b85ad46d5082ef21e4449b`. Ce chapitre atteste la lecture REST de GLPI, pas une capture du ticket dans le navigateur. Les captures doivent rester liées à leur propre Run et à leur propre reçu d’origine.
 
+### Capture installée GLPI : plan natif qualifié
+
+[Recette 47443072930](https://github.com/alimtalbi-ata/aiops/actions/runs/47443072930), commit `ed1ad76a04c0513e79df5359f92f74596e0d5d8e`. La [capture native 1920 × 1080](https://github.com/alimtalbi-ata/aiops/actions/runs/47443072930/artifacts/15899047128) montre le ticket synthétique n° 1 du Run `RUN-78770B43CDDD8FD5` et les deux empreintes `EVD-0308BFBE8AD5BC43` et `EVD-16F70917294704AB`. SHA-256 du PNG : `5b3a4c7da8742f7880c41887050c1178b31d9f92303f98438a4f58725b3972aa`.
+
+Les [reçus métier du même passage](https://github.com/alimtalbi-ata/aiops/actions/runs/47443072930/artifacts/15899081942) confirment l’identité partagée n8n, GAMMA, PostgreSQL et GLPI. Deux requêtes locales non autorisées ont été bloquées par le navigateur ; aucune écriture métier n’a été transmise, et la relecture REST après capture a confirmé le ticket inchangé. Ce Run est distinct des deux preuves REST précédentes. N’y associer ni une capture n8n d’un autre lot ni une exécution Temporal.
+
 ## 2. Mode opératoire : montrer le résultat sans rejouer la recette
 
 1. **Avant la présentation** : ouvrir le résumé CI et le reçu, vérifier le SHA et préparer le carton d’introduction « LAB source, données synthétiques ». Ne montrer aucun jeton, secret, accès ou identifiant de connexion.
