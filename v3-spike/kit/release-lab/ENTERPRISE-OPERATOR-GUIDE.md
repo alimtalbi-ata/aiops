@@ -1,10 +1,10 @@
 # AIOPS V3 Enterprise — Guide de recette et démonstration LAB
 
-**Statut : guide de préparation, pas un certificat de livraison. LAB synthétique isolé uniquement.**
+**Statut : recette intégrée LAB réussie sur le SHA indiqué. Pas un certificat de production ni un GO indépendant D.**
 
 Révision produit de référence : `c1e4a4f4b371fcdf7b9ce409b401d99fc668e09d`.
 [Qualification associée](https://github.com/alimtalbi-ata/aiops/actions/runs/47369546120).
-Le producteur et l'import indépendant des 13 images sont PASS au relevé du 04/12/2026 ; la campagne fonctionnelle est encore en cours. Les preuves attendues ci-dessous ne sont pas déclarées acquises.
+Le run 47369546120 est SUCCESS le 04/12/2026. Le reçu final atteste runtime_qualified=true et installed_gamma_historical_profile_qualified=true, l4_ready=false, production_authorized=false. Contrôle PO hors ligne de l'archive originale 15860346752 : SHA256 b67a1676ae4d2deb0aa899d40c1add80e5659b99ceffd38f7482a7b2a36415e5, 98 membres uniques, CRC correct, 89 contrôles PASS, dont 72 PNG décodés et empreintes exactes, 8 rapports liés au reçu final. Ce contrôle ne remplace pas D.
 
 ## 1. Architecture réellement conditionnée
 
@@ -80,7 +80,7 @@ flowchart TD
 
 ## 3. Parcours opérateur multidomaine
 
-La campagne exacte parcourt trois familles de proxies, chacune avec une récupération attendue et une non-récupération attendue. Ces cas synthétiques ne sont pas des interventions sur équipements fournisseurs réels.
+La campagne exacte parcourt trois familles de proxies, chacune avec une récupération attendue et une non-récupération attendue. Ces cas synthétiques ne sont pas des interventions sur équipements fournisseurs réels. Les six verdicts attendus sont confirmés : trois récupérations, trois non-récupérations. 6 reçus Worker, 6 historiques Temporal, 12 Runs distincts, 42 Evidence distinctes. Les rapports indiquent que la causalité indépendante et l'éligibilité Learn de production ne sont pas attestées.
 
 | Famille | Episode positif | Episode négatif |
 |---|---|---|
@@ -106,17 +106,17 @@ Les routes autorisées servent le catalogue, le contexte dynamique, le dossier h
 
 ## 5. Cahier de recette et supports de démonstration
 
-| Preuve prévue | Vérification | Statut initial |
+| Preuve prévue | Vérification | Verdict sur ce SHA |
 |---|---|---|
-| enterprise-worker-report.json | 6 épisodes terminaux, 12 Runs, reçus Worker et historiques Temporal | En cours |
-| enterprise-restart-report.json | Identité des services et readback après restart | A confirmer |
-| enterprise-gamma-captures/receipt.json | 72 PNG uniques, 6 dossiers x 4 viewports x 3 vues, empreintes et Learn | A confirmer |
-| enterprise-gamma-installed-image.json | Image du BOM, UID nonroot, réseau et montages | A confirmer |
-| enterprise-gamma-installed-readback.json | Catalogue 12 Runs, 6 dossiers, Learn positif/négatif, refus | A confirmer |
-| enterprise-gamma-installed-db-hashes.json | 19 empreintes identiques à la recette navigateur | A confirmer |
-| enterprise-cold-runtime-status.json | Verdict global lié aux preuves exactes | A confirmer |
+| enterprise-worker-report.json | 6 épisodes terminaux, 12 Runs, reçus Worker et historiques Temporal | PASS archive auditée |
+| enterprise-restart-report.json | Identité des services et readback après restart | PASS archive auditée |
+| enterprise-gamma-captures/receipt.json | 72 PNG uniques, 6 dossiers x 4 viewports x 3 vues, empreintes et Learn | PASS archive auditée |
+| enterprise-gamma-installed-image.json | Image du BOM, UID nonroot, réseau et montages | PASS archive auditée |
+| enterprise-gamma-installed-readback.json | Catalogue 12 Runs, 6 dossiers, Learn positif/négatif, refus | PASS archive auditée |
+| enterprise-gamma-installed-db-hashes.json | 19 empreintes identiques à la recette navigateur | PASS archive auditée |
+| enterprise-cold-runtime-status.json | Verdict global lié aux preuves exactes | PASS archive auditée |
 
-### Storyboard vidéo à constituer après disponibilité des vraies captures
+### Storyboard vidéo à réaliser à partir des captures authentiques
 
 | Séquence | Ecran / preuve | Narration |
 |---|---|---|
@@ -137,3 +137,16 @@ Conserver le kit original et les reçus liés au SHA dans un espace privé autor
 Le GO LAB, la qualification L4 et l'autorisation de production sont des décisions distinctes. Le guide ne remplace ni le verdict indépendant D ni la recette réelle. Aucun transfert de PASS à une autre révision.
 
 Sources code : [campagne OCI](enterprise_oci_campaign.sh), [assembleur](assemble.py), [campagne Worker](../../qa/enterprise_proxy_product_worker_campaign.py), [navigateur](../../qa/enterprise_proxy_gamma_product_browser.py), [contrat de convergence](../../qa/enterprise-unification-contract.md).
+
+## 7. KPI et index des preuves mesurées le 04/12/2026
+
+| Mesure | Analyst qwen2.5:0.5b-instruct | Critic qwen2.5:7b-instruct |
+|---|---:|---:|
+| Appels VALIDATED | 6 | 6 |
+| Tokens totaux rapportés | 1600 | 2020 |
+| Latence moyenne (ms) | 1322.29 | 15239.38 |
+| Min/max (ms) | 960.78 / 2142.33 | 9045.735 / 35034.657 |
+
+Total 3620 tokens, 12 appels. Mesures de cette seule campagne synthétique, pas SLA, pas MTTD/MTTR. Les métriques proviennent des invocations enregistrées et non d'un benchmark indépendant.
+
+[Archive originale des preuves](https://github.com/alimtalbi-ata/aiops/actions/runs/47369546120/artifacts/15860346752), expiration 18/12/2026. Quatre viewports 1366x768, 1440x900, 1600x1000, 1920x1080, 18 PNG par viewport (6 épisodes x overview/dossier/learn). Les overview sont des captures de viewport, les deux autres sont des captures d'éléments, pas des PNG plein écran. Les 72 SHA256 sont conformes et distincts. Six dossiers GAMMA concordent avec les quatre viewports, 3 entrées Learn positives et aucune négative, 3 routes refusées. Huit services redémarrés sans changement d'identité ; les 19 empreintes DB rapportées sont identiques et les deux documents replay sont identiques octet pour octet. Zéro nouvelle action, soumission ou inférence dans les rapports de relecture. Le ZIP n'inclut pas les 19 bases brutes : leurs empreintes sont recoupées entre reçus, pas recalculées depuis les bases elles-mêmes. L'audit PO ne rejoue aucune campagne, ne remplace pas D et ne transfère aucun PASS à CENTRAL. Les captures brutes ne sont pas republiées dans ce dépôt public.
