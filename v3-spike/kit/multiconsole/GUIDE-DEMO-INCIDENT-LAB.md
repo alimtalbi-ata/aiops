@@ -110,6 +110,10 @@ La [recette 47434890928](https://github.com/alimtalbi-ata/aiops/actions/runs/474
 
 Dans V7, ce plan est isolé en fin de montage et porte la mention « LAB distinct, affichage uniquement ». Il ne représente pas `RUN-78770B43CDDD8FD5`. La recette navigateur avec exécution [47436758033](https://github.com/alimtalbi-ata/aiops/actions/runs/47436758033) s’arrête encore sur HTTP 401 en lisant le workflow ; elle ne retire pas la preuve métier déjà acquise sur l’installation.
 
+### Plan Mattermost disponible : canal natif avant envoi
+
+La [recette 47447572668](https://github.com/alimtalbi-ata/aiops/actions/runs/47447572668), SHA `4419e895f03dd4d7bc2deb76303395645fdb01a4`, confirme la connexion native, l’ouverture du canal Incident lab et son champ de saisie. [Capture 1920 × 1080 et diagnostic](https://github.com/alimtalbi-ata/aiops/actions/runs/47447572668/artifacts/15900312267), SHA-256 du PNG `00251cd5ad66c3d5cb1db8a1da4d0954426389459ed1d77c6ed494208f3a5c79`. Aucune commande navigateur n’a été transmise sur ce plan. Le [reçu API distinct](https://github.com/alimtalbi-ata/aiops/actions/runs/47447572668/artifacts/15900851554) atteste une réponse éphémère, mais pas son affichage dans le canal. Ne pas monter ce canal vide comme une preuve de réponse ChatOps.
+
 ## 3. Prochaine recette minimale : un incrément, un verdict
 
 - **Temporal est qualifié en relecture.** Ne rejouer ni ce contrôle ni le démarrage de référence à 19 conteneurs pour illustrer le chapitre. Pour une capture du même Run, vérifier visuellement Run, incident, deux paires ID/empreinte, décision Policy et absence de soumission d’action.
