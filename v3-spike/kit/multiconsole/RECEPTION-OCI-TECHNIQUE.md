@@ -8,9 +8,11 @@
 - **[ZIP des images d’origine](https://github.com/alimtalbi-ata/aiops/actions/runs/47424226909/artifacts/15887939508)** : 1 139 428 016 octets, SHA-256 GitHub `146545ad1e9af4a1a08f758e9a962dfee403ba536f7f8b872fc9ad298af76cb7`, expiration 05/12/2026 22 h 04 Paris. Non téléchargé par cet audit. Le `content.tar` intérieur est un objet distinct, SHA-256 signé `41856b3f043e54d9318a4e21c030b1447a910d1166178052528fa62830c4e6c8`.
 - **Clé publique LAB** : SHA-256 `bb74b7533b36197fb3ee9560d4cbbe8b619755e964fac1198f089ce13ed8200d`. Le réceptionnaire doit obtenir l’empreinte par un canal indépendant de l’archive reçue. Aucune clé privée n’est nécessaire.
 
-## Blocage reproduit par inspection de l’artefact exact
+## Ancien lanceur : incompatible, récepteur dédié utilisé
 
 Le fichier embarqué `install-ci.py` est le lanceur du **socle neuf services**. Son manifeste historique ferme la liste des fichiers ; le bundle technique ajoute **douze fichiers hors de cette liste**. Sur un démon acceptable, le lanceur rejetterait le bundle intact avec `unexpected bundle content` avant Compose. Il ne charge d’ailleurs que `compose.yml` et compare le BOM de base à neuf entrées. Ne pas supprimer les fichiers du bundle pour obtenir un faux succès ; conserver le lanceur comme preuve et support du socle, et réutiliser les contrôles d’import et de démarrage dans un récepteur dédié.
+
+Le récepteur dédié [`2ddc2725`](https://github.com/alimtalbi-ata/aiops/commit/2ddc2725aff4c5c15754f1d41a737be111b40aa0) a été exécuté sur les octets du producteur, sans modifier ce paquet ni utiliser le lanceur historique.
 
 ## Recette minimale du récepteur
 
