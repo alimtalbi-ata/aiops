@@ -9,6 +9,8 @@ jobs:
   receipt-boundary:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    env:
+      PYTHONPATH: ${{ github.workspace }}/v3-spike/evidence/enterprise-cold-47217456329/host-preflight
     defaults:
       run:
         working-directory: v3-spike/evidence/enterprise-cold-47217456329/demo-handoff/
