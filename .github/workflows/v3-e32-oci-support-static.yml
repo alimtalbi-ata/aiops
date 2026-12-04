@@ -16,7 +16,7 @@ permissions:
   contents: read
 jobs:
   isolated:
-    if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'v3-spike/po-e32-central-convergence-20261203')
+    if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'v3-spike/po-e32-central-convergence-20261203' || github.head_ref == 'v3-spike/po-gamma-all-modeled-twin-links-20261204'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

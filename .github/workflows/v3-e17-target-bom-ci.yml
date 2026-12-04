@@ -88,7 +88,7 @@ jobs:
       enterprise_archive_sha: ${{ steps.enterprise_distribution.outputs.archive_sha }}
       enterprise_key_sha: ${{ steps.enterprise_distribution.outputs.key_sha }}
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ github.ref == 'refs/heads/v3-spike/po-enterprise-worker-diagnostics-20261203' && 90 || 60 }}
+    timeout-minutes: ${{ (github.ref == 'refs/heads/v3-spike/po-enterprise-worker-diagnostics-20261203' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'v3-spike/central-integration' && github.head_ref == 'v3-spike/po-gamma-all-modeled-twin-links-20261204')) && 90 || 60 }}
     env:
       V3_ROOT: /tmp/aiops-v3-rootless-ci
       COMPOSE_PROJECT_NAME: v3-e17-target-build-ci
@@ -102,7 +102,7 @@ jobs:
         working-directory: v3-spike/kit/release-lab
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_oci_transport.TransportTests test_oci_import.RestoreTests test_oci_envelope.EnvelopeTests test_runtime_payload.RuntimePayloadTests test_distribution_manifest.DistributionTests test_sbom_contract.SBOMTests test_e17_temporal_restore.TemporalRestoreSchemaTests test_e17_history_reader.HistoryReaderTests test_e17_datacenter_order.DatacenterOrderTests
       - name: Preflight Enterprise cold campaign without Docker
-        if: github.ref == 'refs/heads/v3-spike/po-enterprise-worker-diagnostics-20261203'
+        if: (github.ref == 'refs/heads/v3-spike/po-enterprise-worker-diagnostics-20261203' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'v3-spike/central-integration' && github.head_ref == 'v3-spike/po-gamma-all-modeled-twin-links-20261204'))
         run: PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test_enterprise_cold_contract.py -v
       - name: Verify source and OCI capacity role contract
         working-directory: v3-spike/kit
@@ -356,7 +356,7 @@ jobs:
           cat "$V3_ROOT/distribution-signature-verify.json"
       - name: Produce and sign exact thirteen-image Enterprise LAB distribution
         id: enterprise_distribution
-        if: github.ref == 'refs/heads/v3-spike/po-enterprise-worker-diagnostics-20261203'
+        if: (github.ref == 'refs/heads/v3-spike/po-enterprise-worker-diagnostics-20261203' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'v3-spike/central-integration' && github.head_ref == 'v3-spike/po-gamma-all-modeled-twin-links-20261204'))
         env:
           SUPPORT_SHA: ${{ steps.runtime_support.outputs.manifest }}
           VERIFIER_SHA: ${{ steps.runtime_support.outputs.verifier }}
@@ -419,7 +419,7 @@ jobs:
           cp "$bom" "$proof/image-bom.json"
           printf 'bom_sha=%s\narchive_sha=%s\nkey_sha=%s\n' "$expected" "$archive" "$key_sha" >> "$GITHUB_OUTPUT"
       - name: Transfer Enterprise signed statement and thirteen SPDX inventories
-        if: github.ref == 'refs/heads/v3-spike/po-enterprise-worker-diagnostics-20261203'
+        if: (github.ref == 'refs/heads/v3-spike/po-enterprise-worker-diagnostics-20261203' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'v3-spike/central-integration' && github.head_ref == 'v3-spike/po-gamma-all-modeled-twin-links-20261204'))
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: v3-enterprise-signed-distribution
@@ -427,7 +427,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - name: Transfer Enterprise verified OCI content
-        if: github.ref == 'refs/heads/v3-spike/po-enterprise-worker-diagnostics-20261203'
+        if: (github.ref == 'refs/heads/v3-spike/po-enterprise-worker-diagnostics-20261203' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'v3-spike/central-integration' && github.head_ref == 'v3-spike/po-gamma-all-modeled-twin-links-20261204'))
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: v3-enterprise-content-payload
@@ -1020,7 +1020,7 @@ jobs:
           if test -d /etc/apt/v3-e17-ci-sources; then sudo rmdir /etc/apt/v3-e17-ci-sources; fi
 
   enterprise-cold-pull:
-    if: github.ref == 'refs/heads/v3-spike/po-enterprise-worker-diagnostics-20261203'
+    if: (github.ref == 'refs/heads/v3-spike/po-enterprise-worker-diagnostics-20261203' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'v3-spike/central-integration' && github.head_ref == 'v3-spike/po-gamma-all-modeled-twin-links-20261204'))
     needs: target-bom
     runs-on: ubuntu-24.04
     timeout-minutes: 100

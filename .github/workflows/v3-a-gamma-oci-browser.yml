@@ -111,6 +111,8 @@ jobs:
           for service in "${services[@]}"; do ids+=("$("${pinned[@]}" ps -q "$service")"); done
           python3 v3-spike/kit/poc-image-bom.py verify-gamma "$out" "${ids[@]}"
           "${pinned[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed.sql
+          "${pinned[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed-expanded.sql
+          "${pinned[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed-datacenter.sql
           "${pinned[@]}" exec -T worker python - < v3-spike/kit/poc-temporal-boundary-smoke.py > "$out/boundary.json"
           cat "$out/boundary.json"
           run=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["run_id"])' "$out/boundary.json")
@@ -137,6 +139,20 @@ jobs:
           echo "Nine pinned images and persisted boundary restart PASS"
           export PLAYWRIGHT_BROWSERS_PATH="$V3_ROOT/browsers"
           "$V3_ROOT/browser-venv/bin/python" v3-spike/vertical/tests/gamma_oci_browser.py "$out/browser"
+          # Only the new modeled publication is verified after its own persistent restart.
+          stores=(postgres core twin evidence policy gamma)
+          before=()
+          for svc in "${stores[@]}"; do before+=("$( "${pinned[@]}" ps -q "$svc" )"); done
+          "${pinned[@]}" stop worker gamma core twin evidence policy
+          "${pinned[@]}" stop postgres
+          for id in "${before[@]}"; do test "$(docker inspect --format '{{.State.Running}}' "$id")" = false; done
+          "${pinned[@]}" up -d --no-deps --no-build --no-recreate --pull never --wait --wait-timeout 300 postgres
+          "${pinned[@]}" up -d --no-deps --no-build --no-recreate --pull never --wait --wait-timeout 300 core twin evidence policy
+          "${pinned[@]}" up -d --no-deps --no-build --no-recreate --pull never --wait --wait-timeout 300 gamma
+          after=()
+          for svc in "${stores[@]}"; do after+=("$( "${pinned[@]}" ps -q "$svc" )"); done
+          test "${before[*]}" = "${after[*]}"
+          "$V3_ROOT/browser-venv/bin/python" v3-spike/vertical/tests/gamma_oci_browser.py "$out/browser" replay "$out/browser/browser.json"
       - name: Preserve synthetic browser evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
