@@ -57,6 +57,20 @@ def read_bom(raw):
     return bom
 
 
+def merge_enterprise_console(enterprise_raw, console_raw):
+    """Combine exact same-source inventories; never resolve conflicting identities."""
+    enterprise, console = read_bom(enterprise_raw), read_bom(console_raw)
+    require(enterprise['classification'] == 'DISPOSABLE_POC_ENTERPRISE_IMAGE_BOM'
+            and console['classification'] == 'DISPOSABLE_POC_CONSOLE_IMAGE_BOM', 'wrong input profiles')
+    require(enterprise['source_sha'] == console['source_sha'], 'different candidate sources')
+    shared = set(enterprise['images']) & set(console['images'])
+    require(shared == SERVICES - {'e17-target'}, 'wrong shared runtime inventory')
+    require(all(enterprise['images'][k] == console['images'][k] for k in shared), 'shared image identity mismatch')
+    merged = dict(enterprise, classification='DISPOSABLE_POC_ENTERPRISE_CONSOLE_IMAGE_BOM',
+                  images={**enterprise['images'], **console['images']})
+    return read_bom(json.dumps(merged, sort_keys=True).encode())
+
+
 def descriptor(row, media, limit):
     require(set(row) <= {'mediaType', 'digest', 'size', 'annotations'} and row['mediaType'] in media and valid_digest(row['digest']), 'unsupported descriptor')
     require(type(row['size']) is int and 0 < row['size'] <= limit, 'invalid descriptor size')
