@@ -16,6 +16,16 @@ HERE=Path(__file__).resolve().parent
 REPO=HERE.parents[1]
 FAMILIES={'CPU_SATURATION','DISK_CAPACITY','DB_CONNECTION_SATURATION'}
 
+def client_failure_code(stderr):
+    """Return one bounded final CLI phase, never captured Docker/provider output."""
+    lines=stderr.splitlines()
+    matches=[m.group(1) for line in lines
+             if (m:=re.fullmatch(r'POC command failed: (CAPACITY_DEMO_[A-Z_]{1,60})',line))]
+    if len(matches)==1 and lines and lines[-1]=='POC command failed: '+matches[0]:
+        return matches[0]
+    return 'CLIENT_DEMO_FAILED'
+
+
 def qualify_autonomy(ctl,advisory):
     require(os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted'
         and str(ctl.root)=='/tmp/aiops-v3-ci','CI scope')
@@ -27,8 +37,7 @@ def qualify_autonomy(ctl,advisory):
         cwd=HERE,env=env,capture_output=True,text=True,timeout=2000)
     if proc.returncode!=0:
         # Allow only fixed phase codes, never captured subprocess output.
-        match=re.fullmatch(r'POC command failed: (CAPACITY_DEMO_[A-Z_]{1,40})\n?',proc.stderr)
-        raise ValueError(match.group(1) if match else 'CLIENT_DEMO_FAILED')
+        raise ValueError(client_failure_code(proc.stderr))
     demo=json.loads(proc.stdout)
     require(demo['result']=='PASS' and demo['source_sha']==sha and demo['ci_execution_flags_used'] is False
             and demo['prior_reviews_preserved']==1,'client demo receipt')

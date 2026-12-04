@@ -144,6 +144,16 @@ runpy.run_path(script,run_name='__main__')
         self.assertEqual(result.stderr,'POC command failed: CAPACITY_DEMO_PUBLISH_INSPECT\n')
         self.assertEqual(result.stdout,'')
 
+    def test_client_phase_survives_compose_stderr(self):
+        from poc_capacity_autonomy_smoke import client_failure_code
+        code='CAPACITY_DEMO_RESTART'
+        final='POC command failed: '+code
+        self.assertEqual(client_failure_code(final+'\n'),code)
+        self.assertEqual(client_failure_code('Container postgres Stopping\nsecret diagnostic\n'+final+'\n'),code)
+        for raw in ('secret diagnostic',final+'\nextra',final+'\n'+final,
+                    'POC command failed: CAPACITY_DEMO_secret', 'POC command failed: CAPACITY_DEMO_X password'):
+            self.assertEqual(client_failure_code(raw),'CLIENT_DEMO_FAILED')
+
     def test_checkpoint_retained_without_claiming_autonomy(self):
         from poc_capacity_start_smoke import preserve_pre_action
         source='a'*40
