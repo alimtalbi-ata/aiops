@@ -1620,8 +1620,9 @@ function renderOverview(data){
  }
  renderOverviewContextSummary(c,a,k,$("overview-context-summary"));
  clearComponentOverview();
- componentScope={run:r.run_id,incident:r.incident_id,evidence:c.evidence.map(e=>({evidence_id:e.evidence_id,payload_hash:e.payload_hash}))};
- $("overview-component-read").disabled=false;$("overview-preaction-read").disabled=false;$("overview-enterprise-proxy-read").disabled=componentScope.evidence.length!==4;$("overview-enterprise-history-read").disabled=componentScope.evidence.length!==4;
+ componentScope={run:r.run_id,incident:r.incident_id,historicalProxy:data.historical_proxy_only===true,evidence:c.evidence.map(e=>({evidence_id:e.evidence_id,payload_hash:e.payload_hash}))};
+ $("overview-component-read").disabled=false;$("overview-preaction-read").disabled=false;$("overview-enterprise-proxy-read").disabled=componentScope.evidence.length!==4;$("overview-enterprise-history-read").disabled=!componentScope.historicalProxy||componentScope.evidence.length!==4;
+ if(!componentScope.historicalProxy)$("overview-enterprise-history-state").textContent="Historical dossier not available for this run / DENY";
  $("overview-content").hidden=false;$("overview-status").textContent="Verified DEMO context / DENY";
  readModeledOverview(r,c);
  if(selectedCatalogueIncident===r.incident_id)refreshE17Operator(r.run_id,r.incident_id);
@@ -2013,7 +2014,7 @@ function enterpriseHistoryView(d,scope){
 }
 $("overview-enterprise-history-read").addEventListener("click",async()=>{
  const scope=componentScope,generation=++enterpriseHistoryGeneration,state=$("overview-enterprise-history-state"),result=$("overview-enterprise-history-result"),button=$("overview-enterprise-history-read");
- if(!scope||scope.evidence.length!==4||scope.run!==selectedDynamicRun||scope.incident!==overviewIncident||$("overview-content").hidden)return;
+ if(!scope||!scope.historicalProxy||scope.evidence.length!==4||scope.run!==selectedDynamicRun||scope.incident!==overviewIncident||$("overview-content").hidden)return;
  const current=()=>generation===enterpriseHistoryGeneration&&scope===componentScope&&scope.run===selectedDynamicRun&&scope.incident===overviewIncident&&!$("overview-content").hidden;
  button.disabled=true;resetMeasuredOutcome();result.replaceChildren();result.hidden=true;state.textContent="Reading persisted incident dossier…";
  try{

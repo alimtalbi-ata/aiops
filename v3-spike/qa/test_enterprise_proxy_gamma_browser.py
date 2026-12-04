@@ -26,6 +26,7 @@ class ProxyGammaBrowserTests(unittest.TestCase):
         def reader(rid):
             if rid!=a:raise ValueError("foreign fixture run")
             return deepcopy(ctx)
+        historical_fixture=False
         def browser_context(rid,iid):
             c={"classification":"SYNTHETIC_CANONICAL_RUN","production_authorized":False,
                "tenant_acl_qualified":False,"policy":"DENY","rca":"UNKNOWN",
@@ -33,7 +34,8 @@ class ProxyGammaBrowserTests(unittest.TestCase):
             d={"classification":"SYNTHETIC_LAB_CONTEXT","run_id":rid,"production_authorized":False,
                "tenant_acl_qualified":False,"policy":"DENY","rca":"UNKNOWN",
                "affected":[{"node_id":ctx[1]["root"],"depth":0}],"evidence":ctx[1]["evidence"]}
-            return {"core":c,"context":d,"copilot":answer(c,d),"binding":"VERIFIED_DYNAMIC_LAB_NODE","production_authorized":False}
+            return {"core":c,"context":d,"copilot":answer(c,d),"binding":"VERIFIED_DYNAMIC_LAB_NODE","production_authorized":False,
+                    **({"historical_proxy_only":True} if historical_fixture and rid==a else {})}
         catalog={"production_authorized":False,"operational_decision":"DENY",
                  "classification":"SYNTHETIC_GAMMA_INCIDENT_CATALOG","tenant_acl_qualified":False,
                  "bounded":True,"limit":50,"truncated":False,"items":[
@@ -53,6 +55,7 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                         browser=pw.chromium.launch(headless=True)
                         try:
                             for width,height in ((1366,768),(1440,900),(1600,1000),(1920,1080)):
+                                historical_fixture=False
                                 page=browser.new_page(viewport={"width":width,"height":height})
                                 page.route("**/api/v1/incident-catalog",lambda r:r.fulfill(json=catalog))
                                 page.route("**/api/v1/incident-context/dynamic?*",lambda r:r.fulfill(json=browser_context(a,ia) if a in r.request.url else browser_context(b,ib)))
@@ -69,6 +72,8 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                                     page.locator("#overview-persisted-open").click()
                                     expect(button).to_be_enabled()
                                 select(a)
+                                expect(page.locator("#overview-enterprise-history-read")).to_be_disabled()
+                                expect(page.locator("#overview-enterprise-history-state")).to_have_text("Historical dossier not available for this run / DENY")
                                 self.assertEqual(requests,[])
                                 button.click()
                                 expect(state).to_contain_text("Persisted Enterprise advisory / DENY")
@@ -111,6 +116,7 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                                 # Separate UI contract fixture for the new historical dossier.
                                 # The API's real SQLite reconstruction is covered by admission QA.
                                 page.unroute(endpoint)
+                                historical_fixture=True
                                 select(a)
                                 def probe(stamp,ok):
                                     return {"observed_at":stamp,"successes":5 if ok else 0,"total":5,
