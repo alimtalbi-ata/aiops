@@ -1,0 +1,49 @@
+name: V3 console addon static packaging
+on:
+  push:
+    branches: ['v3-spike/po-shared-runtime-20261204']
+    paths:
+      - 'v3-spike/kit/release-lab/*console-addon*'
+      - 'v3-spike/kit/release-lab/test_console_addon.py'
+      - '.github/workflows/v3-console-addon.yml'
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Static assembly and negative controls
+        run: |
+          cd v3-spike/kit/release-lab
+          python3 -m unittest discover -s . -p 'test_console_addon.py' -v
+      - name: Render build-free Compose without starting containers
+        run: |
+          cd v3-spike/kit/release-lab
+          python3 - <<'PY'
+          import importlib,os,pathlib,json,subprocess
+          from test_console_addon import Tests
+          t=Tests();t.setUp()
+          try:
+              a=importlib.import_module("assemble-console-addon")
+              a.assemble(t.base,t.out)
+              env=dict(os.environ,V3_DB_PASSWORD="static-fixture-only",V3_LAB_TOKEN="static-fixture-only",V3_GRAFANA_PASSWORD="static-fixture-only")
+              raw=subprocess.check_output(["docker","compose","-f",str(t.out/"compose.yml"),"-f",str(t.out/"compose.consoles.yml"),"config","--format","json"],env=env)
+              c=json.loads(raw);assert len(c["services"])==13 and set(c["services"])==set(a.SERVICES)|set(a.IMAGES)
+              for name,s in c["services"].items():
+                  assert "build" not in s and not s.get("privileged") and not s.get("devices") and not s.get("network_mode")
+                  assert all(p.get("host_ip")=="127.0.0.1" for p in s.get("ports",[]))
+                  assert not any(v.get("target")=="/var/run/docker.sock" for v in s.get("volumes",[]))
+                  for v in s.get("volumes",[]):
+                      if v["type"]=="bind":
+                          assert pathlib.Path(v["source"]).resolve().is_relative_to(t.out.resolve()) and v.get("read_only") is True
+              assert c["networks"]["backend"]["internal"] and c["networks"]["observability"]["internal"]
+              assert all(c["services"][n]["image"]==ref for n,ref in a.IMAGES.items())
+              print("13 service static Compose contract PASS; fabricated test BOM only; no runtime qualification")
+          finally:
+              t.tearDown()
+          PY
