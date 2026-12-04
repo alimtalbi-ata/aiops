@@ -43,6 +43,42 @@ def get(origin,path,headers=None,parse=True):
         require(r.status==200 and len(raw)<=4194304,"bounded HTTP")
         return json.loads(raw) if parse else raw
 
+def startup_diagnostics(out, run, error):
+    """Report only allow-listed state; never export Compose output or health logs."""
+    raw=(error.stderr or b"").lower()
+    signals={
+        "healthcheck_failed": (b"is unhealthy", b"dependency failed to start"),
+        "port_binding_failed": (b"address already in use", b"port is already allocated", b"failed to bind"),
+        "disk_space": (b"no space left on device",),
+        "network_setup_failed": (b"failed to create network", b"failed to set up container networking"),
+        "mount_failed": (b"invalid mount config", b"error while creating mount"),
+        "image_missing": (b"no such image",),
+    }
+    categories=sorted(kind for kind, patterns in signals.items() if any(p in raw for p in patterns))
+    services={}
+    for name in sorted(SERVICES):
+        try:
+            cid=run("ps","-a","-q",name,timeout=5).decode().strip()
+            if not cid:
+                services[name]={"state":"absent"}
+                continue
+            require(re.fullmatch(r"[a-f0-9]{64}",cid),"compose container id")
+            state=json.loads(
+                subprocess.check_output(["docker","inspect","--format","{{json .State}}",cid],
+                                        timeout=5,stderr=subprocess.PIPE))
+            status=state.get("Status")
+            health=state.get("Health",{}).get("Status")
+            services[name]={"state":status if status in {"created","running","restarting","removing","paused","exited","dead"} else "unknown",
+                            "health":health if health in {"healthy","unhealthy","starting"} else None,
+                            "exit_code":state["ExitCode"] if type(state.get("ExitCode")) is int else None,
+                            "oom_killed":state.get("OOMKilled") is True}
+        except (OSError,ValueError,TypeError,KeyError,AttributeError,RuntimeError,subprocess.SubprocessError):
+            services[name]={"state":"unavailable"}
+    result={"classification":"V3_COLD_STARTUP_DIAGNOSTICS","phase":"technical_compose_up",
+            "result":"FAIL","categories":categories or ["unclassified"],"services":services}
+    write(out/"cold-startup-failure.json",result)
+    print(json.dumps(result,sort_keys=True),flush=True)
+
 def main(*, allowed_ref="v3-spike/po-shared-runtime-20261204", on_started=None):
     require(os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted"
         and os.environ.get("GITHUB_REF_NAME")==allowed_ref and os.getuid()!=0
@@ -115,7 +151,11 @@ def main(*, allowed_ref="v3-spike/po-shared-runtime-20261204", on_started=None):
                 require(pathlib.Path(v["source"]).resolve().is_relative_to(bundle.resolve()) and v.get("read_only") is True,"bind fence")
             require(v["target"]!="/var/run/docker.sock","socket")
     try:
-        run("up","-d","--no-build","--pull","never","--wait","--wait-timeout","300")
+        try:
+            run("up","-d","--no-build","--pull","never","--wait","--wait-timeout","300")
+        except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as error:
+            startup_diagnostics(out,run,error)
+            raise
         ids={}
         for n in sorted(SERVICES):
             cid=run("ps","-q",n).decode().strip()

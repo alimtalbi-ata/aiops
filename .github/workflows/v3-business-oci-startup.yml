@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/v3-business-oci-startup.yml'
       - 'v3-spike/kit/release-lab/business-startup-ci.py'
+      - 'v3-spike/kit/release-lab/console-cold-receiver.py'
 permissions:
   contents: read
   actions: read
