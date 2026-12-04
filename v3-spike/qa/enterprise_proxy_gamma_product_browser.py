@@ -100,6 +100,15 @@ def qualify(report_path,restart_path,output):
                             require(context.ok and context.json()["historical_proxy_only"] is True
                                     and context.json()["core"]["run"]["run_id"]==rid,"real original context")
                             expect(button).to_be_enabled(timeout=60000)
+                            for control in ("overview-policy-request","overview-hitl-open","dynamic-hitl-request",
+                                            "dynamic-hitl-approve","dynamic-hitl-deny","simulate-dynamic-context",
+                                            "load-enterprise","overview-ai-add","overview-timeline-open",
+                                            "overview-verify-open","overview-journey-read","overview-autonomy-read",
+                                            "overview-component-read","overview-preaction-read","overview-enterprise-proxy-read",
+                                            "e17-op-submit"):
+                                expect(page.locator("#"+control)).to_be_disabled()
+                            expect(page.locator("#overview-memory-read")).to_be_enabled()
+                            expect(page.locator("#overview-policy")).to_have_text("Historical dossier — read only / DENY")
                             expect(page.locator("#overview-identity")).to_contain_text(rid)
                             stem=f"{n+1:02d}-{case['incident_type'].lower()}-{verdict.lower()}-{width}x{height}"
                             expect(page.locator("#overview-measured-outcome")).to_have_text("NOT_READ")
