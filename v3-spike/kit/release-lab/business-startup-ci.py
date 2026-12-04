@@ -50,6 +50,64 @@ def wait(check, label):
             time.sleep(2)
     raise RuntimeError(label + " did not become ready")
 
+def installed_incident(cmd, env, root):
+    # Reuse the installed GAMMA canonical ingestion route and the two
+    # explicitly synthetic signals from the qualified source handoff pattern.
+    # No n8n workflow is being imported: the old intake has no canonical Evidence.
+    program = r'''
+import json, re
+from urllib.request import build_opener, ProxyHandler, Request
+origin = "http://127.0.0.1:18080"
+opener = build_opener(ProxyHandler({}))
+def request(path, data=None):
+    raw = None if data is None else json.dumps(data).encode()
+    headers = {} if raw is None else {"Content-Type":"application/json","Origin":origin}
+    with opener.open(Request(origin + path, data=raw, headers=headers), timeout=35) as response:
+        payload = response.read(1048577)
+        if response.status != 200 or len(payload) > 1048576:
+            raise RuntimeError("unverified local response")
+        return json.loads(payload)
+rows = [dict(id="installed-demo-" + phase, kind="metric", source="synthetic-bound-n8n",
+             resource="NODE-CI-ROOT", severity="critical", tenant="synthetic-demo",
+             synthetic=True, observation={"metric":"latency_ms","phase":phase,"value":value})
+        for phase,value in (("baseline",40),("incident",160))]
+created = request("/api/v1/ingest/create", rows)
+run = created["core"]["run"]
+rid,iid = run["run_id"],run["incident_id"]
+if (not re.fullmatch(r"RUN-[A-F0-9]{16}",rid) or not re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}",iid)
+        or run["mode"] != "DEMO" or created["production_authorized"] is not False):
+    raise RuntimeError("unverified canonical admission")
+readback = request("/api/v1/incident-context/dynamic?run_id="+rid)
+def index(items):
+    return {row["evidence_id"]:row["payload_hash"] for row in items}
+observed = index(readback["context"]["evidence"])
+if (readback["core"]["run"]["run_id"]!=rid or readback["core"]["run"]["incident_id"]!=iid
+        or readback["production_authorized"] is not False
+        or len(observed)!=2 or observed!=index(created["stored_evidence"])):
+    raise RuntimeError("canonical evidence mismatch")
+print(json.dumps({"run_id":rid,"incident_id":iid,"evidence":observed}))
+'''
+    def sql(query):
+        return run(cmd, env, "exec", "-T", "postgres", "psql", "-v", "ON_ERROR_STOP=1",
+                   "-U", "aiops", "-d", "aiops", "-Atc", query)
+    before = sql("select count(*) from aiops.execution_receipts")
+    output = subprocess.run([*cmd, "exec", "-T", "gamma", "python3", "-"],
+                            input=program, text=True, env=env, capture_output=True, timeout=100)
+    require(output.returncode == 0, "installed GAMMA synthetic admission or readback failed")
+    result = json.loads(output.stdout)
+    rid,iid = result["run_id"],result["incident_id"]
+    import re
+    require(re.fullmatch(r"RUN-[A-F0-9]{16}",rid) and re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}",iid),
+            "unverified SQL identity")
+    observed = sql("select incident_id || ':' || mode from aiops.runs where run_id='"+rid+"'")
+    require(observed==iid+":DEMO" and sql("select count(*) from aiops.execution_receipts")==before,
+            "SQL Run identity or execution count changed")
+    result.update(classification="V3_INSTALLED_GAMMA_SYNTHETIC_READBACK",result="PASS",
+                  n8n_admission=False,glpi_readback=False,mattermost_readback=False,
+                  temporal_readback=False,execution_submitted=False,production_authorized=False)
+    cold.write(root / "receiver-proof/installed-incident.json", result)
+    print(json.dumps(result,sort_keys=True),flush=True)
+
 def on_started(bundle, base_env, daemon):
     root = cold.ROOT
     stage = root / "business-stage"
@@ -123,6 +181,7 @@ def on_started(bundle, base_env, daemon):
                    "workflow_imported":False,"execution_submitted":False,"production_authorized":False}
         cold.write(root / "receiver-proof/business-startup.json", receipt)
         print(json.dumps(receipt,sort_keys=True),flush=True)
+        installed_incident(commands["technical"], env, root)
     finally:
         for key, cmd in reversed(list(commands.items())):
             try: run(cmd, env, "stop", *targets[key], timeout=120)
