@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import sys
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 
@@ -18,15 +19,38 @@ def main():
     require(os.environ.get("GITHUB_ACTIONS")=="true" and
             os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted" and os.getuid()!=0,"disposable CI required")
     root=Path(os.environ["RUNNER_TEMP"])/"n8n-proof"
+    private=Path(os.environ["RUNNER_TEMP"])/"n8n-private"
+    require(private.is_dir() and not private.is_symlink() and private.stat().st_uid==os.getuid()
+            and not private.stat().st_mode & 0o077,"private workspace")
+    state=private/"browser-state.json"
+    port=int(os.environ["V3_N8N_UI_PORT"])
+    require(1024<=port<=65535 and port not in (7770,7777,7790),"loopback only")
+    origin=f"http://127.0.0.1:{port}"
+    host=urlsplit(origin).netloc
+    if sys.argv[1:]==["setup"]:
+        require(not state.exists(),"fresh private session")
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch(headless=True)
+            try:
+                ctx=browser.new_context(service_workers="block",accept_downloads=False)
+                settings=ctx.request.get(origin+"/rest/settings",timeout=10000,max_redirects=0)
+                require(settings.ok,"n8n settings HTTP "+str(settings.status))
+                response=ctx.request.post(origin+"/rest/owner/setup",data={
+                    "email":"owner@example.com","firstName":"AIOPS","lastName":"LAB",
+                    "password":"V3Lab!"+secrets.token_hex(24)},timeout=30000,max_redirects=0)
+                require(response.ok,"n8n owner setup HTTP "+str(response.status))
+                ctx.storage_state(path=str(state))
+                state.chmod(0o600)
+            finally:
+                browser.close()
+        return
+    require(not sys.argv[1:] and state.is_file() and not state.is_symlink()
+            and state.stat().st_uid==os.getuid() and not state.stat().st_mode & 0o077,"private session required")
     receipt=json.loads((root/"receipt.json").read_text())
     require(receipt["classification"]=="V3_N8N_REAL_SOURCE_LAB_INTAKE_ONLY" and receipt["result"]=="PASS" and
             receipt["source_sha"]==os.environ["GITHUB_SHA"],"intake receipt")
     rid=receipt["cases"][0]["run_id"]
     require(re.fullmatch(r"RUN-[A-F0-9]{16}",rid),"Run identity")
-    port=int(os.environ["V3_N8N_UI_PORT"])
-    require(1024<=port<=65535 and port not in (7770,7777,7790),"loopback only")
-    origin=f"http://127.0.0.1:{port}"
-    host=urlsplit(origin).netloc
     wid="V3N8NWORKFLOW001"
     node="Create canonical DEMO incident and Run"
     blocked=[]
@@ -36,14 +60,8 @@ def main():
     with sync_playwright() as pw:
         browser=pw.chromium.launch(headless=True)
         try:
-            ctx=browser.new_context(viewport={"width":1920,"height":1080},device_scale_factor=1,
+            ctx=browser.new_context(storage_state=str(state),viewport={"width":1920,"height":1080},device_scale_factor=1,
                                     locale="en-US",timezone_id="UTC",service_workers="block",accept_downloads=False)
-            # One ephemeral owner, created by native setup on this new private SQLite store.
-            pwd="V3Lab!"+secrets.token_hex(24)
-            response=ctx.request.post(origin+"/rest/owner/setup",data={"email":"owner@example.com",
-                "firstName":"AIOPS","lastName":"LAB","password":pwd},timeout=30000,max_redirects=0)
-            require(response.ok,"n8n owner setup HTTP "+str(response.status))
-            del pwd
             phase="view"
             def fence(route):
                 nonlocal forwarded
