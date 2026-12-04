@@ -37,14 +37,15 @@ def files(root):
         else: require(p.is_dir(),"special file")
     return result
 
-def validate_base(base):
+def validate_base(base,expected_source=SOURCE):
+    require(isinstance(expected_source,str) and re.fullmatch(r'[a-f0-9]{40}',expected_source),'exact candidate source required')
     actual=files(base)
     m=json.loads((base/"manifest.json").read_text())
-    require(m["classification"]=="V3_DISPOSABLE_LAB_KIT" and m["source_sha"]==SOURCE
+    require(m["classification"]=="V3_DISPOSABLE_LAB_KIT" and m["source_sha"]==expected_source
         and m["production_authorized"] is False,"exact shared-source base required")
     require(m["files"]=={k:v for k,v in actual.items() if k!="manifest.json"},"base manifest closure")
     bom=json.loads((base/"image-bom.json").read_text())
-    require(bom["classification"]=="DISPOSABLE_POC_IMAGE_BOM" and bom["source_sha"]==SOURCE
+    require(bom["classification"]=="DISPOSABLE_POC_IMAGE_BOM" and bom["source_sha"]==expected_source
         and bom["production_authorized"] is False and set(bom["images"])==set(SERVICES),"base BOM")
     compose=(base/"compose.yml").read_text()
     for service,row in bom["images"].items():
@@ -80,10 +81,13 @@ def overlay():
      "networks":{"observability":{"internal":True},"observability_edge":{}},
      "volumes":{k:{} for k in ("v3-prometheus-data","v3-grafana-data","v3-alertmanager-data")}}
 
-def assemble(base,out):
+def assemble(base,out,expected_source=SOURCE):
     base=base.absolute(); out=out.absolute()
     require(not out.exists() and not out.is_symlink() and out.parent.is_dir() and base not in out.parents,"new separate output")
-    original=validate_base(base)
+    original=validate_base(base,expected_source)
+    if expected_source!=SOURCE:
+        from product_topology_compose import validate
+        validate((base/'compose.yml').read_text(),json.loads((base/'image-bom.json').read_text())['images'])
     shutil.copytree(base,out)
     for name in ASSETS:
         p=out/name
@@ -98,15 +102,16 @@ def assemble(base,out):
         "Render with docker compose -f compose.yml -f compose.consoles.yml config --quiet using fresh private LAB secrets. "
         "No cold installation, runtime qualification, external notification or production authorization is claimed.\n")
     require(files(base)==original,"base modified")
-    manifest={"classification":"V3_TECHNICAL_CONSOLE_ADDON_ASSEMBLED_ONLY","source_sha":SOURCE,
-        "base_manifest_sha256":original["manifest.json"],"images":IMAGES,"provenance":PROOFS,
+    manifest={"classification":"V3_TECHNICAL_CONSOLE_ADDON_ASSEMBLED_ONLY","source_sha":expected_source,
+        "base_manifest_sha256":original["manifest.json"],"images":IMAGES,"provenance":PROOFS if expected_source==SOURCE else {},
         "files":files(out),"runtime_qualified":False,"cold_install_qualified":False,
         "signed_distribution_qualified":False,"production_authorized":False}
     (out/"console-addon.json").write_text(json.dumps(manifest,sort_keys=True,indent=2)+"\n")
     return manifest
 
 if __name__=="__main__":
-    if len(sys.argv)!=3: raise SystemExit("assemble-console-addon.py BASE_BUNDLE NEW_BUNDLE")
-    result=assemble(Path(sys.argv[1]),Path(sys.argv[2]))
+    if len(sys.argv) not in (3,5) or (len(sys.argv)==5 and sys.argv[3]!="--source"):
+        raise SystemExit("assemble-console-addon.py BASE_BUNDLE NEW_BUNDLE [--source SHA]")
+    result=assemble(Path(sys.argv[1]),Path(sys.argv[2]),sys.argv[4] if len(sys.argv)==5 else SOURCE)
     print(json.dumps({"result":"ASSEMBLED_ONLY","services":13,"addon_images":4,"files":len(result["files"]),
                       "production_authorized":False,"runtime_qualified":False},sort_keys=True))
