@@ -42,7 +42,7 @@ for name,row in bom["images"].items():
     if name in SERVICES:base[name]={**row,"engine_image_id":info["Id"]}
 (state/"base-bom.json").write_text(json.dumps({**bom,"classification":"DISPOSABLE_POC_IMAGE_BOM","images":base},sort_keys=True)+"\n")
 PY
-python3 v3-spike/kit/release-lab/assemble.py "$state/base-bom.json" "$state/bundle"
+/usr/bin/python3 -B v3-spike/kit/release-lab/assemble.py "$state/base-bom.json" "$state/bundle" --validate-v2
 export V3_DB_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
 export V3_LAB_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
 export V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
