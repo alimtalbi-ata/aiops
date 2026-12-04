@@ -64,6 +64,12 @@ flowchart LR
 
 **Pour la vidéo**, ouvrir ce chapitre par « LAB installé, admission GAMMA, relecture PostgreSQL ». Le distinguer du chapitre « LAB source, admission n8n et cinq applications ». N’incruster ni une capture d’un autre Run ni une image simulée comme si elle prouvait l’exécution installée. Les reçus sont des preuves techniques, pas des captures d’écran.
 
+### Extension installée vérifiée : n8n → GAMMA → PostgreSQL
+
+[Recette 47439819600](https://github.com/alimtalbi-ata/aiops/actions/runs/47439819600), commit `0fcfba42c953ac4d1cd6ae5be0f0d5ce563c5ace` : le workflow natif n8n initie un seul incident ; GAMMA relit les deux empreintes et PostgreSQL contient le même Run en mode DEMO. Une seconde tentative est refusée. Run `RUN-84A70426F5E258BF`, distinct de l’admission GAMMA documentée juste au-dessus.
+
+[Reçus 15897011346](https://github.com/alimtalbi-ata/aiops/actions/runs/47439819600/artifacts/15897011346), SHA-256 `ecc3d41ddcab5b26500f475e63262324180a401a3a86067491c612c15fd35181`. L’audit hors ligne vérifie le ZIP, les empreintes des deux preuves, le refus du rejeu et la cohérence des trois reçus. Ce dossier ne contient ni capture n8n de ce Run ni preuve GLPI, Mattermost ou Temporal sur ce même incident.
+
 ## 2. Mode opératoire : montrer le résultat sans rejouer la recette
 
 1. **Avant la présentation** : ouvrir le résumé CI et le reçu, vérifier le SHA et préparer le carton d’introduction « LAB source, données synthétiques ». Ne montrer aucun jeton, secret, accès ou identifiant de connexion.
