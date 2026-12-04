@@ -12,6 +12,8 @@ services:
       interval: 5s
       timeout: 5s
       retries: 30
+    volumes:
+      - v3-glpi-db:/var/lib/mysql
     networks: [backend]
   glpi:
     image: ${GLPI_LAB_IMAGE:?explicit tested image required}
@@ -31,3 +33,6 @@ networks:
   backend:
     internal: true
   edge: {}
+
+volumes:
+  v3-glpi-db: {}
