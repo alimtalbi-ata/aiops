@@ -65,6 +65,7 @@ for volume in enterprise-proxy-report enterprise-proxy-state enterprise-proxy-br
 done
 cleanup() {
   docker rm -fv enterprise-proxy-target enterprise-proxy-browser v3-enterprise-a v3-enterprise-c >/dev/null 2>&1 || true
+  "${compose[@]}" rm -sf gamma >/dev/null 2>&1 || true
   docker volume rm enterprise-proxy-report enterprise-proxy-state enterprise-proxy-browser-captures >/dev/null 2>&1 || true
   "${compose[@]}" down --volumes --remove-orphans --timeout 20 >/dev/null 2>&1 || true
 }
@@ -275,19 +276,93 @@ for c in r["cases"]:
 assert names=={x.name for x in p.glob("*.png")}
 PY
 
+# Qualify the actual packaged GAMMA profile against the same six dossiers.
+# No new incident, model call, Worker action or browser campaign.
+"${compose[@]}" stop worker
+for name in enterprise-proxy-target v3-enterprise-a v3-enterprise-c; do
+  test "$(docker inspect --format '{{.State.Running}}' "$name")" = false
+done
+test "$(docker inspect --format '{{.State.Running}}' "$worker")" = false
+export V3_GAMMA_HISTORY_VOLUME=enterprise-proxy-state
+export V3_GAMMA_HISTORY_SOURCE_SHA="$GITHUB_SHA"
+history=(docker compose --project-name "$project" --project-directory "$state/bundle" -f "$state/bundle/compose.yml" -f "$V3_ROOT/runtime-support/v3-spike/kit/compose.gamma-history-lab.yml")
+test -z "$("${history[@]}" ps -aq gamma)"
+"${history[@]}" config --format json | python3 -c 'import json,sys; c=json.load(sys.stdin); g=c["services"]["gamma"]; assert g["environment"]["AIOPS_V3_GAMMA_HISTORY_LAB"]=="1" and g["environment"]["V3_GAMMA_HISTORY_SOURCE_SHA"]==sys.argv[1]; assert c["volumes"]["gamma-history-state"]["external"] is True and c["volumes"]["gamma-history-state"]["name"]=="enterprise-proxy-state"; assert not any(k in g["environment"] for k in ("V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN","V3_ENTERPRISE_PROXY_READBACK_TOKEN")); assert g["read_only"] is True and g["user"]=="1000:1000" and "build" not in g' "$GITHUB_SHA"
+"${history[@]}" up -d --no-deps --no-build --pull never --wait --wait-timeout 300 gamma
+gamma=$("${history[@]}" ps -q gamma)
+test -n "$gamma"
+docker inspect "$gamma" | python3 -c 'import json,sys; g,=json.load(sys.stdin); expected=json.load(open(sys.argv[1]))["images"]["gamma"]; assert g["Image"]==expected["engine_image_id"] and g["Config"]["Image"]==expected["reference"] and g["Config"]["User"]=="1000:1000" and g["State"]["Health"]["Status"]=="healthy"; assert g["HostConfig"]["ReadonlyRootfs"] and not g["HostConfig"]["Privileged"]; assert g["HostConfig"]["PortBindings"]=={"18080/tcp":[{"HostIp":"127.0.0.1","HostPort":"18080"}]}; assert set(g["NetworkSettings"]["Networks"])=={"v3-enterprise-cold-runtime_backend","v3-enterprise-cold-runtime_edge"}; assert {(m["Type"],m["Destination"]) for m in g["Mounts"] if m["Type"]!="tmpfs"}=={("volume","/audit"),("volume","/state")}; assert any(m["Name"]=="enterprise-proxy-state" and m["Destination"]=="/state" for m in g["Mounts"]); assert not any(e.startswith(("V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN=","V3_ENTERPRISE_PROXY_READBACK_TOKEN=")) for e in g["Config"]["Env"]); print(json.dumps({"image_id":g["Image"],"container_id":g["Id"],"source_mount":False,"loopback_only":True,"production_authorized":False}))' "$state/base-bom.json" > "$state/enterprise-gamma-installed-image.json"
+python3 - "$state" "$GITHUB_SHA" <<'PY'
+import hashlib,json,pathlib,sys
+from http.client import HTTPConnection
+root=pathlib.Path(sys.argv[1])
+report=json.loads((root/"enterprise-worker-report.json").read_text())
+browser=json.loads((root/"enterprise-gamma-captures/receipt.json").read_text())
+def request(method,path,body=None,expected=200,host="127.0.0.1:18080"):
+    conn=HTTPConnection("127.0.0.1",18080,timeout=60)
+    try:
+        headers={"Host":host,"Origin":"http://127.0.0.1:18080","Content-Type":"application/json"}
+        conn.request(method,path,body=None if body is None else json.dumps(body),headers=headers)
+        response=conn.getresponse(); raw=response.read(8388609)
+        assert response.status==expected and len(raw)<=8388608,(method,path,response.status)
+        return json.loads(raw)
+    finally:conn.close()
+inventory=request("GET","/api/v1/incident-catalog")
+assert inventory["production_authorized"] is False
+by_run={x["run_id"]:x for x in inventory["items"]}
+assert len(by_run)==len(inventory["items"])
+expected_runs={r for c in report["cases"] for r in (c["run_id"],c["comparison"]["comparison_run_id"])}
+assert len(expected_runs)==12 and expected_runs<=by_run.keys()
+rows=[]
+for c in report["cases"]:
+    rid=c["run_id"]; verdict=c["comparison"]["component_verdict"]
+    context=request("GET","/api/v1/incident-context/dynamic?run_id="+rid)
+    assert context["historical_proxy_only"] is True and context["core"]["run"]["run_id"]==rid
+    dossier=request("POST","/api/v1/enterprise-proxy/history",{"run_id":rid})
+    expected=[x for x in browser["cases"] if x["run_id"]==rid]
+    assert len(expected)==4 and all(x["dossier_sha256"]==dossier["dossier_sha256"] and x["verdict"]==verdict for x in expected)
+    assert dossier["production_authorized"] is dossier["action_authorized"] is False
+    assert dossier["original_evidence"]==c["comparison"]["original_evidence"] and dossier["comparison_evidence"]==c["comparison"]["comparison_evidence"]
+    memory=request("GET","/api/v1/resolution-memory?run_id="+rid)
+    cases=[{"case":c["learn"]["record"],"case_sha256":c["learn"]["case_sha256"]}] if verdict=="RECOVERED" else []
+    assert memory["cases"]==cases and memory["production_authorized"] is False
+    rows.append({"run_id":rid,"dossier_sha256":dossier["dossier_sha256"],"verdict":verdict,"learn_count":len(cases)})
+for method,path,body,host in (
+    ("GET","/api/v1/demo?simulate=1",None,"127.0.0.1:18080"),
+    ("POST","/api/v1/hitl/dynamic/request",{"run_id":rows[0]["run_id"]},"127.0.0.1:18080"),
+    ("GET","/api/v1/incident-catalog",None,"foreign.invalid")):
+    assert request(method,path,body,403,host)["production_authorized"] is False
+assert len(rows)==6 and sum(x["learn_count"] for x in rows)==3
+out={"classification":"INSTALLED_GAMMA_HISTORICAL_PROFILE","source_sha":sys.argv[2],"result":"PASS","cases":rows,"catalog_runs":12,"denied_routes":3,"production_authorized":False}
+(root/"enterprise-gamma-installed-readback.json").write_text(json.dumps(out,sort_keys=True)+"\n")
+PY
+# Stop the reader before checking original database bytes. Reuse existing hash helper.
+"${history[@]}" stop gamma
+test "$(docker inspect --format '{{.State.Running}}' "$gamma")" = false
+docker run --rm --network none --pull never --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --read-only \
+  --mount type=volume,source=enterprise-proxy-report,target=/report,readonly --mount type=volume,source=enterprise-proxy-state,target=/state,readonly --entrypoint python "$ENTERPRISE_OWNER_IMAGE" \
+  -B -c 'import sys,json,pathlib; sys.path[:0]=["/lab/qa","/lab/vertical"]; from enterprise_proxy_restart_replay import hashes; r=json.load(open("/report/enterprise-worker-report.json")); print(json.dumps(hashes(pathlib.Path("/state/enterprise-proxy"),r["cases"]),sort_keys=True))' > "$state/enterprise-gamma-installed-db-hashes.json"
+python3 - "$state" <<'PY'
+import json,pathlib,sys
+p=pathlib.Path(sys.argv[1]); before=json.loads((p/"enterprise-gamma-captures/receipt.json").read_text())["database_sha256"]
+after=json.loads((p/"enterprise-gamma-installed-db-hashes.json").read_text())
+assert len(before)==19 and before==after
+PY
+
 python3 - "$state" <<'PY'
 import hashlib,json,os,pathlib,sys
 root=pathlib.Path(sys.argv[1])
-files=["enterprise-worker-report.json","enterprise-restart-report.json","enterprise-gamma-captures/receipt.json","enterprise-owner-mounts.json","enterprise-browser-mounts.json"]
+files=["enterprise-worker-report.json","enterprise-restart-report.json","enterprise-gamma-captures/receipt.json","enterprise-owner-mounts.json","enterprise-browser-mounts.json","enterprise-gamma-installed-image.json","enterprise-gamma-installed-readback.json","enterprise-gamma-installed-db-hashes.json"]
 data=[json.loads((root/f).read_text()) for f in files]
-report,restart,browser,owner,mount=data
+report,restart,browser,owner,mount,gamma,readback,db_hashes=data
+assert gamma["loopback_only"] is True and gamma["source_mount"] is False and readback["result"]=="PASS" and readback["source_sha"]==os.environ["GITHUB_SHA"] and db_hashes==browser["database_sha256"]
 assert report["source_sha"]==browser["source_sha"]==os.environ["GITHUB_SHA"]
 assert report["result"]=="PASS_SOURCE_ENTERPRISE_PROXY_WORKER_COMPARISON" and restart["result"]==browser["result"]=="PASS"
 assert restart["service_restart_qualified"] is True and browser["captures"]==72
 assert owner["source_mount"] is mount["source_mount"] is False
 out={"classification":"V3_ENTERPRISE_COLD_RUNTIME_LAB","result":"PASS","source_sha":os.environ["GITHUB_SHA"],
      "bom_sha256":os.environ["EXPECTED_BOM_SHA"],"proof_sha256":{f:hashlib.sha256((root/f).read_bytes()).hexdigest() for f in files},
-     "runtime_qualified":True,"model_artifacts_fetched_separately":True,"source_checkout":False,"product_build":False,
+     "runtime_qualified":True,"installed_gamma_historical_profile_qualified":True,"model_artifacts_fetched_separately":True,"source_checkout":False,"product_build":False,
      "production_authorized":False,"l4_ready":False}
 (root/"enterprise-cold-runtime-status.json").write_text(json.dumps(out,sort_keys=True)+"\n")
 PY
