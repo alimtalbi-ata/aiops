@@ -115,6 +115,7 @@ jobs:
           python3 -m py_compile v3-spike/kit/mattermost-native-smoke.py
           PYTHONPATH=v3-spike/vertical python3 -m unittest discover -s v3-spike/vertical -p test_mattermost_demo.py -v
           python3 -m unittest discover -s v3-spike/kit/multiconsole -p test_mattermost_landing.py -v
+          python3 -m unittest discover -s v3-spike/kit/multiconsole -p test_mattermost_role_lookup.py -v
       - name: Start isolated rootless daemon
         run: |
           sudo install -m 0755 -d /etc/apt/keyrings

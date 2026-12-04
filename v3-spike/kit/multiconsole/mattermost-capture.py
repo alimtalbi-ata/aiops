@@ -24,6 +24,22 @@ def browser_login_target(current,href,origin):
     return target.geturl()
 
 
+ROLE_QUERY="/api/v4/roles/names"
+LAB_ROLES=frozenset({"system_user","system_guest","system_admin",
+                     "team_user","team_guest","team_admin",
+                     "channel_user","channel_guest","channel_admin"})
+
+
+def readonly_role_lookup(url,method,origin,authenticated,body):
+    """Mattermost v12.1.0 uses POST for this read-only authenticated lookup."""
+    u=urlsplit(url)
+    expected=urlsplit(origin)
+    return (authenticated is True and method=="POST"
+            and (u.scheme,u.netloc,u.path)==(expected.scheme,expected.netloc,ROLE_QUERY)
+            and not u.query and not u.fragment and type(body) is list and 1<=len(body)<=12
+            and all(type(role) is str and role in LAB_ROLES for role in body))
+
+
 def main():
     from playwright.sync_api import sync_playwright
     require(os.environ.get("GITHUB_ACTIONS")=="true" and
@@ -61,10 +77,12 @@ def main():
             # The prior API-only login returned 200 but users/me returned 401.
             phase="login"
             login_calls=0
+            role_reads=0
+            session_verified=False
             session_headers={}
             blocked_local=[]
             def fence(route):
-                nonlocal calls,denied,login_calls
+                nonlocal calls,denied,login_calls,role_reads
                 q=route.request
                 u=urlsplit(q.url)
                 local=(u.scheme,u.netloc)==("http",host)
@@ -83,6 +101,20 @@ def main():
                     if ok:
                         login_calls+=1
                         route.continue_()
+                        return
+                if local and q.method=="POST" and u.path==ROLE_QUERY and phase=="view" and role_reads<8:
+                    try:
+                        role_body=q.post_data_json if len(q.post_data or "")<=1024 else None
+                    except (TypeError,ValueError):
+                        role_body=None
+                    if readonly_role_lookup(q.url,q.method,origin,session_verified,role_body):
+                        role_reads+=1
+                        checkpoint["readonly_role_reads"]=role_reads
+                        save()
+                        if session_headers:
+                            route.continue_(headers={**q.headers,"authorization":session_headers["Authorization"]})
+                        else:
+                            route.continue_()
                         return
                 if local and q.method=="POST" and u.path=="/api/v4/commands/execute" and phase=="execute" and calls==0:
                     try:
@@ -207,6 +239,7 @@ def main():
             require(team.ok and channel.ok,"bound team/channel unavailable")
             require(team.json()["name"]=="aiops-lab" and channel.json()["name"]=="incident-lab"
                     and channel.json()["team_id"]==binding["team_id"],"bound channel identity")
+            session_verified=True
             checkpoint["identity_verified"]=True
             save()
             del login
@@ -234,6 +267,8 @@ def main():
                     "viewport":[1920,1080],"command_result_qualified":False,"production_authorized":False},sort_keys=True)+"\n")
             finally:
                 checkpoint.update(blocked_http_requests=denied,blocked_local=blocked_local,
+                                  app_content_present=page.locator("#app-content").count()>0,
+                                  composer_present=box.count()>0,readonly_role_reads=role_reads,
                                   expected_channel_path=urlsplit(page.url).path.rstrip("/")=="/aiops-lab/channels/incident-lab")
                 save()
             phase="execute"
@@ -263,7 +298,7 @@ def main():
         "source_sha":proof["source_sha"],"run_id":expected["run_id"],"incident_id":expected["incident_id"],
         "evidence_count":len(expected["sources"]),"viewport":[1920,1080],
         "capture_sha256":hashlib.sha256(png).hexdigest(),"native_commands_forwarded":calls,
-        "blocked_http_requests":denied,"production_authorized":False},sort_keys=True)+"\n")
+        "blocked_http_requests":denied,"readonly_role_reads":role_reads,"production_authorized":False},sort_keys=True)+"\n")
 
 if __name__=="__main__":
     main()
