@@ -86,7 +86,7 @@ def main():
             page=ctx.new_page()
             page.goto(origin+"/login",wait_until="domcontentloaded")
             require(urlsplit(page.url).netloc==host,"native login origin")
-            identity=page.locator('input[autocomplete="username"], input#loginId, input#input_loginId').filter(visible=True)
+            identity=page.locator('input[data-testid="login-id-input"][name="loginId"]')
             password=page.locator('input[type="password"]').filter(visible=True)
             identity.wait_for(timeout=30000)
             password.wait_for(timeout=30000)
@@ -95,7 +95,7 @@ def main():
             password.fill(login["password"])
             with page.expect_response(lambda r:r.request.method=="POST" and
                  urlsplit(r.url).netloc==host and urlsplit(r.url).path=="/api/v4/users/login",timeout=30000) as pending:
-                password.press("Enter")
+                page.get_by_role("button",name="Log in",exact=True).click(timeout=10000)
             require(pending.value.ok and login_calls==1,"native browser login HTTP "+str(pending.value.status))
             del login
             phase="view"
