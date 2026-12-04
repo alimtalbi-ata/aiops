@@ -83,3 +83,13 @@ jobs:
           path: ${{ runner.temp }}/n8n-proof/capture/
           if-no-files-found: error
           retention-days: 14
+      - name: Preserve independent native canvas and postcheck
+        if: always() && github.ref_name == 'v3-spike/po-multiconsole-source-20261204'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-n8n-ui-checkpoints
+          path: |
+            ${{ runner.temp }}/n8n-proof/canvas-checkpoint/
+            ${{ runner.temp }}/n8n-proof/ui-postcheck.json
+          if-no-files-found: warn
+          retention-days: 14

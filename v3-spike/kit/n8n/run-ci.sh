@@ -104,20 +104,36 @@ if [[ "${V3_CAPTURE_CONSOLES:-0}" == 1 ]]; then
     sleep 2
   done
   test "$ready" = true
-  python3 v3-spike/kit/multiconsole/n8n-capture.py
+  status=0
+  python3 v3-spike/kit/multiconsole/n8n-capture.py || status=$?
   docker logs "$cid" > "$root/gateway-ui.log" 2> "$root/gateway-ui.stderr.log"
   read_rows > "$root/core-after-ui.json"
-  python3 - "$root" "$RUNNER_TEMP/n8n-proof/capture/receipt.json" <<'PY'
+  python3 - "$root" "$RUNNER_TEMP/n8n-proof" "$status" <<'PY'
 import json,pathlib,sys
 p=pathlib.Path(sys.argv[1])
 before=(p/"gateway-1-repeat.log").read_text().splitlines()
 after=(p/"gateway-ui.log").read_text().splitlines()
-assert len(before)==4 and len(after)==5 and after[:4]==before and after[4]==before[0]
+out=pathlib.Path(sys.argv[2])
+status=int(sys.argv[3])
+assert len(before)==4 and len(after) in (4,5) and after[:4]==before
+if len(after)==5:
+    assert after[4]==before[0]
 assert json.loads((p/"core-rows.json").read_text())==json.loads((p/"core-after-ui.json").read_text())
-r=pathlib.Path(sys.argv[2]); data=json.loads(r.read_text())
-assert data["run_id"]==json.loads(after[4].split(" ",1)[1])["run_id"]
-data["gateway_replay_verified"]=True
-data["canonical_rows_unchanged"]=True
-r.write_text(json.dumps(data,sort_keys=True)+"\n")
+checkpoint={"classification":"V3_N8N_UI_POSTCHECK","source_sha":__import__("os").environ["GITHUB_SHA"],
+            "gateway_receipts_before":4,"gateway_receipts_after":len(after),
+            "canonical_rows_unchanged":True,"browser_result_qualified":False,
+            "production_authorized":False}
+(out/"ui-postcheck.json").write_text(json.dumps(checkpoint,sort_keys=True)+"\n")
+if status==0:
+    assert len(after)==5
+    r=out/"capture"/"receipt.json"; data=json.loads(r.read_text())
+    assert data["run_id"]==json.loads(after[4].split(" ",1)[1])["run_id"]
+    assert data["execution_requests_forwarded"]==1
+    data["gateway_replay_verified"]=True
+    data["canonical_rows_unchanged"]=True
+    r.write_text(json.dumps(data,sort_keys=True)+"\n")
+    checkpoint["browser_result_qualified"]=True
+    (out/"ui-postcheck.json").write_text(json.dumps(checkpoint,sort_keys=True)+"\n")
 PY
+  exit "$status"
 fi

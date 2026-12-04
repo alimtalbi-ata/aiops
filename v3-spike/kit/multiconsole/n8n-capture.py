@@ -30,6 +30,9 @@ def main():
     wid="V3N8NWORKFLOW001"
     node="Create canonical DEMO incident and Run"
     blocked=[]
+    forwarded=0
+    partial=root/"canvas-checkpoint"
+    partial.mkdir(exist_ok=False)
     with sync_playwright() as pw:
         browser=pw.chromium.launch(headless=True)
         try:
@@ -43,10 +46,13 @@ def main():
             del pwd
             phase="view"
             def fence(route):
+                nonlocal forwarded
                 q=route.request
                 u=urlsplit(q.url)
-                manual=phase=="execute" and q.method=="POST" and u.path=="/rest/workflows/run"
+                manual=phase=="execute" and forwarded==0 and q.method=="POST" and u.path=="/rest/workflows/run"
                 if (u.scheme,u.netloc)==("http",host) and (q.method in ("GET","HEAD") or manual):
+                    if manual:
+                        forwarded+=1
                     route.continue_()
                 else:
                     blocked.append({"method":q.method,"local":u.netloc==host,"path":u.path[:120] if u.netloc==host else None})
@@ -58,10 +64,28 @@ def main():
             page.get_by_text("Manual LAB trigger",exact=True).first.wait_for(timeout=45000)
             page.get_by_text(node,exact=True).first.wait_for(timeout=30000)
             graph=page.screenshot(animations="disabled")
-            # Single UI invocation of the already admitted synthetic event. Gateway/SQL
-            # identity checked independently after this process, never auto-retry.
+            require(graph.startswith(b"\x89PNG\r\n\x1a\n"),"canvas PNG")
+            (partial/"n8n-workflow.png").write_bytes(graph)
+            (partial/"receipt.json").write_text(json.dumps({
+                "classification":"V3_NATIVE_N8N_CANVAS_ONLY","result":"PASS",
+                "source_sha":receipt["source_sha"],"workflow_id":wid,
+                "capture_sha256":hashlib.sha256(graph).hexdigest(),
+                "viewport":[1920,1080],"execution_result_qualified":False,
+                "production_authorized":False},sort_keys=True)+"\n")
+            # Pointer hit testing previously identified the Vue Flow selection pane
+            # as the interceptor. Use the actual visible button's keyboard activation,
+            # never a forced click or direct execution API call.
+            button=page.locator('[data-test-id="execute-workflow-button-Manual LAB trigger"]')
+            require(button.count()==1 and button.is_visible() and button.is_enabled(),"native execute button")
+            button.focus()
+            require(button.evaluate("(e) => document.activeElement===e"),"native button focus")
             phase="execute"
-            page.get_by_role("button",name=re.compile("execute workflow",re.I)).first.click(timeout=30000)
+            with page.expect_response(lambda resp: resp.request.method=="POST"
+                    and urlsplit(resp.url).netloc==host
+                    and urlsplit(resp.url).path=="/rest/workflows/run",timeout=30000) as pending:
+                button.press("Enter",timeout=10000)
+            require(pending.value.ok and forwarded==1,"one native execution request")
+            phase="view"
             page.get_by_text(node,exact=True).first.dblclick(timeout=30000)
             page.wait_for_function("rid => document.body.innerText.includes(rid)",arg=rid,timeout=45000)
             result=page.screenshot(animations="disabled")
@@ -76,7 +100,7 @@ def main():
         "result":"PASS","source_sha":receipt["source_sha"],"workflow_id":wid,"run_id":rid,
         "viewport":[1920,1080],"captures":{"n8n-workflow.png":hashlib.sha256(graph).hexdigest(),
         "n8n-result.png":hashlib.sha256(result).hexdigest()},"blocked_requests":len(blocked),
-        "production_authorized":False,"gateway_replay_verified":False},sort_keys=True)+"\n")
+        "production_authorized":False,"gateway_replay_verified":False,"execution_requests_forwarded":forwarded},sort_keys=True)+"\n")
 
 
 if __name__=="__main__":
