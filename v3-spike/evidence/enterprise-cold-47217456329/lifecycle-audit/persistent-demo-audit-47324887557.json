@@ -1,0 +1,31 @@
+{
+  "archive_entries": 94,
+  "archive_sha256": "eff7708341f976ad8e29388473e176ae00a129a5ac9b7c966de73ece0c4b6d32",
+  "artifact_id": 15838120932,
+  "capacity_episodes": 9,
+  "catalogs_after_start": "NOT_QUALIFIED",
+  "catalogs_before_stop": 15,
+  "causality_attested": false,
+  "classification": "OFFLINE_FAILED_LIFECYCLE_EVIDENCE_AUDIT_ONLY",
+  "installation_retained": "PASS",
+  "l4_ready": false,
+  "learn_references": 3,
+  "overlap_ns": {
+    "activity": 2325610512,
+    "workflow": 2429591409
+  },
+  "persistent_lifecycle_qualified": false,
+  "png_hashes_and_dimensions_verified": 81,
+  "production_authorized": false,
+  "raw_database_audited": false,
+  "raw_temporal_history_audited": false,
+  "result": "PASS_RECEIPT_AUDIT_ONLY",
+  "run_id": 47324887557,
+  "source_sha": "da6a2f48d9cfa4e5a9eb9a8b220f04cf1b1c4d0b",
+  "source_workflow_conclusion": "FAILURE",
+  "start": "FAIL",
+  "status_running": 9,
+  "stop_running": 0,
+  "support_sha": "c3392266a015e6b6fef2584f20ebc2c08876168d",
+  "worker_identity_attested": false
+}
