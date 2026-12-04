@@ -35,3 +35,16 @@ Différences #1037 par rapport à son parent logique #1035 head ; identité blob
 5. Conserver les archives OCI en espace privé autorisé ; pas de publication de données brutes dans le dépôt public.
 
 Aucun nouvel essai produit ; cet inventaire ne garantit ni une fusion sans conflit ni la qualification L4.
+
+## Revue des trois différences #1037 (comparaison Git directe)
+
+- `v3-e32-local-verify-monotonic.yml` : une seule différence de déclenchement, ajout de la branche po-qualified-lots-convergence-20261203 ; aucun changement de test.
+- `v3-e32-product-worker.yml` : quatre conditions étendues à la branche GAMMA all-modeled-twin-links, avec modèles réels et restart imposés. Pas de modification des commandes de recette dans ce diff.
+- `recovery_verify.py` : ajout de verify_enterprise_proxy_fixture (73 lignes ajoutées au diff), aucune suppression ni modification du code E32 préexistant. La fonction ajoutée lie owner, admission, reçu, contexte, revue et horloges ; Verify local ne déclare ni causalité indépendante, ni action autorisée, ni Learn éligible. Ne pas confondre avec la preuve L4.
+
+Conclusion statique : les trois écarts sont des extensions, pas des réimplémentations concurrentes d'E32. Préserver les cinq changements #1037 dans la convergence ; C vérifie les parents et le tuple réel, D décide de la qualification strictement nécessaire. Aucun merge effectué.
+
+## Extensions non bloquantes : preuves conservées
+
+- n8n source 8ba28838, run 47382859219, artefact 15866010468 : SHA256 13bf17614e90483288dc81ce0bb3903f930b9c9e335b5bedbab02cee564b035f, CRC PASS. Trois incidents et Runs distincts, SQL PASS, zéro reçu d'exécution. CLI non certifiée (sortie vide ou hors borne selon le contrôle, distinction non établie). Ne pas relancer uniquement pour obtenir un reçu CLI sans nouvelle stratégie de preuve.
+- Observabilité source d27a3140, run 47382332954, artefacts 15865272024 et 15865580954 : SHA256 et CRC PASS, 5 cibles, 10 métriques, comptages SQL inchangés. Aucun PNG valide. Diagnostic JS Prometheus : Invalid language tag: en-US@posix. Grafana timeout sans cause précise. Correctif 15ae13b8 locale en-US explicite et phase diagnostique, soumis à qualification distincte. Aucune preuve transférée à Enterprise.
