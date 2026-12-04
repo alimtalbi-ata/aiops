@@ -63,6 +63,8 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: v3-temporal-console-checkpoint
-          path: ${{ runner.temp }}/temporal-console/checkpoint.json
+          path: |
+            ${{ runner.temp }}/temporal-console/checkpoint.json
+            ${{ runner.temp }}/temporal-console/browser-fence.json
           if-no-files-found: warn
           retention-days: 14

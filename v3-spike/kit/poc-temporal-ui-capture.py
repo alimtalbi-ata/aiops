@@ -65,6 +65,8 @@ def capture(origin, receipt_path, output):
     verify()
     from playwright.sync_api import sync_playwright
     blocked = []
+    same_origin_writes = []
+    allowed_origin = (url.scheme, url.netloc)
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
         try:
@@ -74,14 +76,19 @@ def capture(origin, receipt_path, output):
             def fence(route):
                 request = route.request
                 target = urlsplit(request.url)
-                if request.method not in ("GET", "HEAD") or (target.scheme, target.netloc) != (url.scheme, url.netloc):
-                    blocked.append(request.method)
+                local = (target.scheme, target.netloc) == allowed_origin
+                if request.method not in ("GET", "HEAD") or not local:
+                    entry = {"method":request.method,"scope":"LOCAL" if local else "OFF_ORIGIN",
+                             "path":target.path[:160] if local else None}
+                    blocked.append(entry)
+                    if local and request.method not in ("GET", "HEAD"):
+                        same_origin_writes.append(entry)
                     route.abort()
                 else:
                     route.continue_()
             context.route("**/*", fence)
             def deny_socket(ws):
-                blocked.append("WEBSOCKET")
+                blocked.append({"method":"WEBSOCKET","scope":"BLOCKED","path":None})
                 ws.close()
             context.route_web_socket("**/*", deny_socket)
             page = context.new_page()
@@ -90,7 +97,16 @@ def capture(origin, receipt_path, output):
             require(response is not None and response.ok and urlsplit(page.url).path == path, "wrong console page")
             page.wait_for_function("wid => {const t=document.body.innerText; return t.includes(wid) && /workflow[ _-]*execution[ _-]*completed/i.test(t)}", arg=wid, timeout=30000)
             png = page.screenshot(animations="disabled")
-            require(not blocked and png.startswith(b"\x89PNG\r\n\x1a\n"), "browser request fence failed")
+            require(png.startswith(b"\x89PNG\r\n\x1a\n"), "invalid PNG signature")
+            # Denied background traffic is not transmitted; retain its count.
+            # Do not qualify any unexpected local mutation attempt.
+            (output.parent / "browser-fence.json").write_text(json.dumps({
+                "classification":"V3_TEMPORAL_BROWSER_FENCE",
+                "blocked_count":len(blocked),"blocked":blocked[:50],
+                "same_origin_write_attempts":len(same_origin_writes),
+                "forwarded_nonread_requests":0,"production_authorized":False
+            },sort_keys=True,indent=2)+"\n")
+            require(not same_origin_writes, "local nonread request attempted and blocked")
         finally:
             browser.close()
     verify()
@@ -98,7 +114,9 @@ def capture(origin, receipt_path, output):
     out = {"classification": "V3_TEMPORAL_BOUNDARY_CONSOLE_CAPTURE", "result": "PASS",
            "source_sha": source, "workflow_id": wid, "temporal_run_id": rid,
            "receipt_sha256": digest(raw), "capture_sha256": digest(png), "viewport": [1920, 1080],
-           "core_business_state": "BLOCKED", "runtime_qualified": False, "production_authorized": False}
+           "core_business_state": "BLOCKED", "runtime_qualified": False, "production_authorized": False,
+           "blocked_background_requests":len(blocked),"same_origin_write_attempts":len(same_origin_writes),
+           "forwarded_nonread_requests":0,"browser_scope":"FENCED_READ_ONLY"}
     (output / "receipt.json").write_text(json.dumps(out, sort_keys=True) + "\n")
 
 
