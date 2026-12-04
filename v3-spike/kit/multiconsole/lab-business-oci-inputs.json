@@ -1,0 +1,50 @@
+{
+  "classification": "V3_BUSINESS_CONSOLE_OBSERVED_OCI_INPUTS",
+  "schema_version": 1,
+  "usage": "Provenance inventory only, not a combined runtime BOM or approval. Both Python references identify interpreter images only; mounted gateway/callback/relay code and configs must be bound separately. Do not copy fixture credentials or resolve replacements from floating tags.",
+  "runtime_qualified": false,
+  "production_authorized": false,
+  "technical_base": {
+    "producer_run": 47424226909,
+    "receiver_run": 47427815921,
+    "receiver_sha": "2ddc2725aff4c5c15754f1d41a737be111b40aa0",
+    "artifact_id": 15891103854,
+    "images": 13
+  },
+  "groups": [
+    {
+      "app": "GLPI",
+      "source_sha": "662a6fcd6d1b48ce4d0299bb5452a95878c67b9c",
+      "run": 47396592662,
+      "artifact_id": 15876830340,
+      "artifact_sha256": "81118a1eacb2982985d99bdf0ae2d03b6b15e01646b9eeb15ad617c7d4d96fba",
+      "observed_images": [
+        "glpi/glpi@sha256:6bebc8758e2b8dbc1d9d197378ac8b89c2f312ca064f3b28df9d2b3842865900",
+        "mariadb@sha256:aed943ea1f5904cc600bc1459fb25fe09b1a4cf76b6c1ef9a65af57a8b9f1738"
+      ]
+    },
+    {
+      "app": "n8n",
+      "source_sha": "d88f37272df4b1ce78294ac8dae19f80641034af",
+      "run": 47385062406,
+      "artifact_id": 15867701130,
+      "artifact_sha256": "740c70d5a0bf4e18f833459269610615f31c26bc689c5a2fb26cfe728e9c6978",
+      "observed_images": [
+        "n8nio/n8n@sha256:9c7871d5cc4fc2565bb905e4df5bf7d6a5a4bf2f4313fb99a2b3fa380f331d7c",
+        "python@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7"
+      ]
+    },
+    {
+      "app": "Mattermost",
+      "source_sha": "fdc487b284ae27fc5fce3ce4df25eb7a747b3825",
+      "run": 47406041559,
+      "artifact_id": 15879592774,
+      "artifact_sha256": "9e21e3f1eceb1f9667ea4af82c815395a0c07e162cf735d74e857ef622d09a33",
+      "observed_images": [
+        "mattermost/mattermost-team-edition@sha256:35927b9c535a9eb74f0e45385d3fe5d8308b16e0464031f157a834da8af3ee73",
+        "python@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89",
+        "postgres@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d"
+      ]
+    }
+  ]
+}
