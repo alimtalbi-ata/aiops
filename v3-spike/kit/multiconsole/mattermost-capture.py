@@ -107,8 +107,22 @@ def main():
             page.goto(origin+"/login",wait_until="domcontentloaded",timeout=30000)
             login_field=page.locator('input#input_loginId, input[name="loginId"], input[name="login_id"], input[type="email"], input[autocomplete="username"]').first
             password_field=page.locator('input[type="password"]').first
-            login_field.wait_for(state="visible",timeout=30000)
-            password_field.wait_for(state="visible",timeout=30000)
+            # Mattermost native login can use a plain text username input.
+            # Select the unique visible, editable text field inside the password form.
+            form=page.locator("form").filter(has=page.locator('input[type="password"]:visible'))
+            try:
+                password_field.wait_for(state="visible",timeout=30000)
+                if login_field.count()==0 or not login_field.is_visible():
+                    candidates=form.locator('input:visible:not([disabled]):not([readonly]):not([type]), input[type="text"]:visible:not([disabled]):not([readonly])')
+                    require(candidates.count()==1,"ambiguous native login input")
+                    login_field=candidates.first
+                login_field.wait_for(state="visible",timeout=10000)
+            finally:
+                checkpoint.update(login_route=urlsplit(page.url).path=="/login",
+                    visible_password_inputs=page.locator('input[type="password"]:visible').count(),
+                    visible_text_inputs=page.locator('input[type="text"]:visible').count(),
+                    blocked_http_requests=denied,blocked_local=blocked_local)
+                save()
             login_field.fill(login["login_id"])
             password_field.fill(login["password"])
             # Press Enter on the actual native form, not a direct API login.
