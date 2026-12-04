@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import time
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 
@@ -38,12 +39,28 @@ def main():
         try:
             ctx=browser.new_context(viewport={"width":1920,"height":1080},device_scale_factor=1,
                                     locale="en-US",timezone_id="UTC",service_workers="block",accept_downloads=False)
+            # Liveness is not database readiness. Only retry the read-only probe.
+            # Do not retry owner creation: a failed response may follow a write.
+            deadline=time.monotonic()+60
+            while True:
+                ready=ctx.request.get(origin+"/healthz/readiness",timeout=3000,max_redirects=0)
+                status=ready.status
+                ready.dispose()
+                if status==200:
+                    break
+                require(time.monotonic()<deadline,"n8n readiness HTTP "+str(status))
+                time.sleep(2)
             # One ephemeral owner, created by native setup on this new private SQLite store.
             pwd="V3Lab!"+secrets.token_hex(24)
             response=ctx.request.post(origin+"/rest/owner/setup",data={"email":"owner@example.invalid",
                 "firstName":"AIOPS","lastName":"LAB","password":pwd},timeout=30000,max_redirects=0)
-            require(response.ok,"n8n owner setup failed")
             del pwd
+            # Never log or persist the body: setup may return session/user data.
+            setup_status=response.status
+            setup_ok=response.ok
+            response.dispose()
+            require(setup_ok,"n8n owner setup failed HTTP "+str(setup_status))
+            print("n8n owner setup HTTP "+str(setup_status),flush=True)
             phase="view"
             def fence(route):
                 nonlocal forwarded
