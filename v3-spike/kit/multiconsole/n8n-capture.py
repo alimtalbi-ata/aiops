@@ -40,9 +40,9 @@ def main():
                                     locale="en-US",timezone_id="UTC",service_workers="block",accept_downloads=False)
             # One ephemeral owner, created by native setup on this new private SQLite store.
             pwd="V3Lab!"+secrets.token_hex(24)
-            response=ctx.request.post(origin+"/rest/owner/setup",data={"email":"owner@example.invalid",
+            response=ctx.request.post(origin+"/rest/owner/setup",data={"email":"owner@example.com",
                 "firstName":"AIOPS","lastName":"LAB","password":pwd},timeout=30000,max_redirects=0)
-            require(response.ok,"n8n owner setup failed")
+            require(response.ok,"n8n owner setup HTTP "+str(response.status))
             del pwd
             phase="view"
             def fence(route):
@@ -58,6 +58,22 @@ def main():
                     blocked.append({"method":q.method,"local":u.netloc==host,"path":u.path[:120] if u.netloc==host else None})
                     route.abort()
             ctx.route("**/*",fence)
+            # Reuse the qualified native canvas push boundary (d486f5d8).
+            def push_fence(ws):
+                u=urlsplit(ws.url)
+                if (u.scheme,u.netloc,u.path)!=("ws",host,"/rest/push"):
+                    blocked.append({"method":"WS","local":u.netloc==host,"path":None})
+                    ws.close()
+                    return
+                ws.on_message(lambda message: blocked.append({"method":"WS_MESSAGE","local":True,"path":None}))
+                ws.connect_to_server()
+            ctx.route_web_socket("**/*",push_fence)
+            probe=ctx.request.get(origin+"/rest/workflows/"+wid,timeout=10000,max_redirects=0)
+            require(probe.ok,"native workflow read HTTP "+str(probe.status))
+            data=probe.json().get("data",{})
+            require(data.get("id")==wid and {"Manual LAB trigger",node} <=
+                    {n.get("name") for n in data.get("nodes",[]) if isinstance(n,dict)},
+                    "native workflow identity and nodes")
             page=ctx.new_page()
             response=page.goto(origin+"/workflow/"+wid,wait_until="domcontentloaded")
             require(response is not None and response.ok and urlsplit(page.url).netloc==host,"workflow navigation")
