@@ -150,3 +150,22 @@ Sources code : [campagne OCI](enterprise_oci_campaign.sh), [assembleur](assemble
 Total 3620 tokens, 12 appels. Mesures de cette seule campagne synthétique, pas SLA, pas MTTD/MTTR. Les métriques proviennent des invocations enregistrées et non d'un benchmark indépendant.
 
 [Archive originale des preuves](https://github.com/alimtalbi-ata/aiops/actions/runs/47369546120/artifacts/15860346752), expiration 18/12/2026. Quatre viewports 1366x768, 1440x900, 1600x1000, 1920x1080, 18 PNG par viewport (6 épisodes x overview/dossier/learn). Les overview sont des captures de viewport, les deux autres sont des captures d'éléments, pas des PNG plein écran. Les 72 SHA256 sont conformes et distincts. Six dossiers GAMMA concordent avec les quatre viewports, 3 entrées Learn positives et aucune négative, 3 routes refusées. Huit services redémarrés sans changement d'identité ; les 19 empreintes DB rapportées sont identiques et les deux documents replay sont identiques octet pour octet. Zéro nouvelle action, soumission ou inférence dans les rapports de relecture. Le ZIP n'inclut pas les 19 bases brutes : leurs empreintes sont recoupées entre reçus, pas recalculées depuis les bases elles-mêmes. L'audit PO ne rejoue aucune campagne, ne remplace pas D et ne transfère aucun PASS à CENTRAL. Les captures brutes ne sont pas republiées dans ce dépôt public.
+
+## 8. Montage de démonstration produit hors ligne
+
+Version française V1 : MP4 H.264 1920x1080, 182 secondes, 22 séquences, 18 captures originales du viewport 1920x1080 (6 épisodes x overview/dossier/learn), quatre écrans de présentation. Sous-titres français intégrés et fichier SRT séparé. Aucun audio, pas de voix Sillage/Live disponible pour ce montage. Pas de vidéo interactive ni de capture ajoutée de Temporal, Grafana, Prometheus, n8n ou DB. Source run 47369546120, artefact 15860346752, empreintes des 18 PNG contrôlées avant composition. SHA256 du MP4 livré localement : `1e64e91f004906db6068da0017ef1ccbcc0e60a9230a21ae8a8b3ed6b9f95155` (7 701 879 octets). Aucun binaire vidéo ni capture brute republié dans le dépôt public.
+
+| Temps | Séquence |
+|---|---|
+| 00:00–00:08 | Introduction |
+| 00:08–00:17 | Architecture logique |
+| 00:17–00:41 | vCenter récupéré |
+| 00:41–01:05 | vCenter non récupéré |
+| 01:05–01:29 | NAS récupéré |
+| 01:29–01:53 | NAS non récupéré |
+| 01:53–02:17 | Réseau récupéré |
+| 02:17–02:41 | Réseau non récupéré |
+| 02:41–02:51 | Persistance et reprise |
+| 02:51–03:02 | Verdict et limites |
+
+La version complète suivante nécessite des captures authentiques supplémentaires des consoles et un parcours interactif qualifié ; ne pas inventer d'écrans ni relancer la campagne déjà réussie pour le seul montage. L4 HOLD, production DENY.
