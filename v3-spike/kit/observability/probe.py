@@ -84,7 +84,7 @@ def run(prom, grafana, expected, out):
         try:
             for name, base in (("prometheus", prom), ("grafana", grafana)):
                 context = browser.new_context(viewport={"width": 1920, "height": 1080},
-                                              device_scale_factor=1, service_workers="block")
+                                              device_scale_factor=1, service_workers="block", locale="en-US", timezone_id="UTC")
                 allowed = urlsplit(base).netloc
                 context.route("**/*", lambda route: route.continue_() if
                               urlsplit(route.request.url).netloc == allowed else route.abort())
@@ -103,11 +103,13 @@ def run(prom, grafana, expected, out):
                 page.on("requestfailed", lambda request: bounded(failures, asset(request.url)))
                 page.on("response", lambda response: bounded(bad_responses,
                         {"path":asset(response.url),"status":response.status}) if response.status >= 400 else None)
+                phase = "navigation"
                 try:
                     if name == "prometheus":
                         response = page.goto(base + "/targets", wait_until="domcontentloaded")
                         require(response is not None and response.ok and urlsplit(page.url).netloc == allowed,
                                 "Prometheus navigation")
+                        phase = "prometheus-visible-targets"
                         for job in sorted(jobs):
                             page.wait_for_function(
                                 "job => document.body.innerText.split(/[^A-Za-z0-9_-]+/).includes(job)",
@@ -115,11 +117,14 @@ def run(prom, grafana, expected, out):
                         page.screenshot(path=str(out / "prometheus-targets.png"), animations="disabled")
                     else:
                         page.goto(base + "/login", wait_until="domcontentloaded")
+                        phase = "grafana-login-form"
                         page.locator('input[name="user"]').fill("admin")
                         page.locator('input[name="password"]').fill(password)
                         page.get_by_role("button", name=re.compile("log in|sign in", re.I)).click()
+                        phase = "grafana-login-completion"
                         page.wait_for_url(lambda u: "/login" not in urlsplit(u).path, timeout=30000)
                         page.goto(base + "/d/aiops-v3-lab", wait_until="domcontentloaded")
+                        phase = "grafana-dashboard-panels"
                         for title in ("Runs Total", "Runs Running", "Blocked Runs", "Resolved Runs", "Twin Nodes", "Evidence"):
                             expect(page.get_by_text(title, exact=True).first).to_be_visible(timeout=30000)
                         page.wait_for_timeout(3000)
@@ -133,7 +138,7 @@ def run(prom, grafana, expected, out):
                             page.screenshot(path=str(out.parent / "prometheus-ui-diagnostic.png"), animations="disabled")
                         except Exception:
                             pass
-                    diagnostics[name] = {"exception":type(exc).__name__}
+                    diagnostics[name] = {"exception":type(exc).__name__, "phase":phase}
                 finally:
                     diagnostics.setdefault(name, {}).update({"page_errors":js_errors, "failed_resources":failures,
                                                             "http_errors":bad_responses})
