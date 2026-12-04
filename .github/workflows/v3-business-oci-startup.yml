@@ -30,6 +30,7 @@ jobs:
             v3-spike/kit/mattermost-native-relay.py
             v3-spike/kit/n8n/compose.yml
             v3-spike/kit/multiconsole/n8n-bound-handoff.py
+            v3-spike/kit/multiconsole/glpi-capture.py
             v3-spike/vertical/analyst_critic.py
             v3-spike/vertical/copilot_context.py
             v3-spike/vertical/document_retrieval.py
@@ -84,6 +85,15 @@ jobs:
           dockerd-rootless-setuptool.sh install --force
           systemctl --user start docker
           echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Provision the existing desktop Playwright environment
+        id: glpi_browser
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/console-browser"
+          "$RUNNER_TEMP/console-browser/bin/python" -m pip install playwright==1.55.0
+          "$RUNNER_TEMP/console-browser/bin/python" -m playwright install --with-deps chromium
       - name: Receive exact successful producer proof
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
@@ -99,12 +109,30 @@ jobs:
           github-token: ${{ github.token }}
           path: /tmp/aiops-v3-rootless-ci/receiver-archive
       - name: Verify signed base and start seven additional LAB services
-        run: PYTHONPATH=v3-spike/vertical python3 v3-spike/kit/release-lab/business-startup-ci.py
+        env:
+          V3_CAPTURE_INSTALLED_GLPI: ${{ steps.glpi_browser.outcome == 'success' && '1' || '0' }}
+        run: |
+          set -euo pipefail
+          PY=python3
+          if [ "$V3_CAPTURE_INSTALLED_GLPI" = 1 ]; then PY="$RUNNER_TEMP/console-browser/bin/python"; fi
+          PYTHONPATH=v3-spike/vertical "$PY" v3-spike/kit/release-lab/business-startup-ci.py
+      - name: Require desktop GLPI capture
+        run: |
+          test -s "$V3_ROOT/receiver-captures/glpi/glpi-ticket.png"
+          test -s "$V3_ROOT/receiver-captures/glpi/receipt.json"
       - name: Preserve independent receiver receipts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: v3-business-startup-proof
           path: /tmp/aiops-v3-rootless-ci/receiver-proof/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Preserve desktop GLPI capture separately
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-installed-glpi-desktop-capture
+          path: /tmp/aiops-v3-rootless-ci/receiver-captures/glpi/
           if-no-files-found: warn
           retention-days: 14
