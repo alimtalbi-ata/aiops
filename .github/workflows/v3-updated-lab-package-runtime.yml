@@ -1,0 +1,209 @@
+name: V3 updated LAB distribution runtime qualification
+on:
+  push:
+    branches: [v3-spike/po-demo-start-preflight-20261204]
+    paths:
+      - '.github/workflows/v3-updated-lab-package-runtime.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: v3-updated-lab-package-runtime
+  cancel-in-progress: false
+jobs:
+  registry-restore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Authenticate and unpack actual delivered distribution
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+          dest="$RUNNER_TEMP/enterprise-registry-restore"
+          test ! -e "$dest"
+          install -m 0700 -d "$dest"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15841838853/zip" > "$dest.outer.zip"
+          python3 -B - "$dest" <<'PY'
+          import hashlib,json,sys,zipfile,shutil
+          from pathlib import Path
+          dest=Path(sys.argv[1]);outer=Path(str(dest)+'.outer.zip')
+          name='enterprise-lab-distribution-0d01599e.zip'
+          with outer.open('rb') as f:
+              if outer.stat().st_size!=1521181329 or hashlib.file_digest(f,'sha256').hexdigest()!='992d1d878a2d3df64996c60b1ef4ac5b714bba871c861a00ca9809ab5039ded5':
+                  raise ValueError('outer artifact identity mismatch')
+          with zipfile.ZipFile(outer) as z:
+              if len(z.infolist())!=2 or set(z.namelist())!={name,'verify-receipt.json'} or z.getinfo(name).file_size!=1521180655 or z.getinfo('verify-receipt.json').file_size>4096:
+                  raise ValueError('outer inventory mismatch')
+              with z.open(name) as a,(dest/name).open('xb') as b:shutil.copyfileobj(a,b,1024*1024)
+              (dest/'delivery-receipt.json').write_bytes(z.read('verify-receipt.json'))
+          outer.unlink()
+          PY
+          src="$GITHUB_WORKSPACE/v3-spike/evidence/enterprise-cold-47217456329/"
+          python3 -B -O "$src/delivery/build_delivery.py" verify "$dest/enterprise-lab-distribution-0d01599e.zip" > "$dest/verified-delivery.json"
+          cmp "$dest/delivery-receipt.json" "$dest/verified-delivery.json"
+          python3 -B - "$dest" <<'PY'
+          import hashlib,sys,zipfile,shutil
+          from pathlib import Path
+          dest=Path(sys.argv[1]);archive=dest/'enterprise-lab-distribution-0d01599e.zip'
+          with archive.open('rb') as f:
+              if hashlib.file_digest(f,'sha256').hexdigest()!='2d298eba0a6a99344af70386f071be422c66d5487aac9ee14462dc583f52b9e4':
+                  raise ValueError('distribution identity mismatch')
+          names=('enterprise-lab-tools-0d01599e.zip','github-actions-artifact-15780199687.zip','github-actions-artifact-15780556061.zip','github-actions-artifact-15781106658.zip')
+          with zipfile.ZipFile(archive) as z:
+              for name in names:
+                  with z.open(name) as a,(dest/name).open('xb') as b:shutil.copyfileobj(a,b,1024*1024)
+          archive.unlink()
+          PY
+          python3 -B -O "$src/client-kit/build_client_kit.py" verify "$dest/enterprise-lab-tools-0d01599e.zip" > "$dest/verified-tools.json"
+          python3 -B - "$dest" <<'PY'
+          import sys,zipfile
+          from pathlib import Path
+          dest=Path(sys.argv[1])
+          with zipfile.ZipFile(dest/'enterprise-lab-tools-0d01599e.zip') as z:
+              for name in z.namelist():
+                  if name.endswith('.py'):
+                      if Path(name).name!=name:raise ValueError('unsafe script name')
+                      with (dest/name).open('xb') as f:f.write(z.read(name))
+          PY
+      - name: Run exact local contracts
+        run: |
+          set -euo pipefail
+          dest="$RUNNER_TEMP/enterprise-registry-restore"
+          src="$GITHUB_WORKSPACE/v3-spike/evidence/enterprise-cold-47217456329"
+          # Only test harnesses come from checkout; runtime tools come from the delivered ZIP.
+          cp "$src/restore-inputs/"test_*.py "$dest/"
+          cp "$src/demo-handoff/"test_*.py "$dest/"
+          cd "$dest"
+          python3 -B test_enterprise_restore_inputs.py
+          python3 -B -O test_enterprise_restore_inputs.py
+          python3 -B test_enterprise_registry_restore.py
+          python3 -B -O test_enterprise_registry_restore.py
+          python3 -B test_enterprise_cold_pull.py
+          python3 -B -O test_enterprise_cold_pull.py
+          python3 -B test_enterprise_base_start.py
+          python3 -B -O test_enterprise_base_start.py
+          python3 -B test_enterprise_functional_smoke.py
+          python3 -B -O test_enterprise_functional_smoke.py
+          python3 -B test_enterprise_capacity_start.py
+          python3 -B -O test_enterprise_capacity_start.py
+          python3 -B test_enterprise_demo_handoff.py
+          python3 -B -O test_enterprise_demo_handoff.py
+          python3 -B test_enterprise_demo_runtime.py
+          python3 -B -O test_enterprise_demo_runtime.py
+          python3 -B test_enterprise_demo_start.py
+          python3 -B -O test_enterprise_demo_start.py
+      - name: Provision rootless tooling on disposable runner
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          if command -v dockerd-rootless.sh >/dev/null && command -v newuidmap >/dev/null; then
+            exit 0
+          fi
+          apt_sources=/etc/apt/v3-host-preflight-sources
+          apt_conf=/etc/apt/apt.conf.d/99v3-host-preflight-sources
+          test ! -e "$apt_sources"
+          test ! -e "$apt_conf"
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo install -m 0755 -d "$apt_sources" /etc/apt/keyrings
+          sudo install -m 0644 /etc/apt/sources.list.d/ubuntu.sources "$apt_sources/ubuntu.sources"
+          sudo curl -fsSL --connect-timeout 15 --max-time 60 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee "$apt_sources/docker.list"
+          printf 'Dir::Etc::sourcelist "/dev/null";\nDir::Etc::sourceparts "%s";\nAPT::Get::List-Cleanup "false";\n' "$apt_sources" | sudo tee "$apt_conf"
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 install -y uidmap dbus-user-session docker-ce-rootless-extras
+      - name: Restore exact verified OCI data on guarded disposable daemon
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          root=/tmp/aiops-v3-enterprise-lab
+          unit=aiops-v3-enterprise-lab.service
+          bash -n "$GITHUB_WORKSPACE/.github/scripts/start-enterprise-rootless-ci.sh"
+          bash "$GITHUB_WORKSPACE/.github/scripts/start-enterprise-rootless-ci.sh"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          trap 'systemctl --user stop "$unit" >/dev/null 2>&1 || true' EXIT
+          python3 -m venv "$root/browser-venv"
+          "$root/browser-venv/bin/python" -m pip install --no-cache-dir playwright==1.51.0
+          PLAYWRIGHT_BROWSERS_PATH="$root/chromium" "$root/browser-venv/bin/python" -m playwright install --with-deps chromium
+          dest="$RUNNER_TEMP/enterprise-registry-restore"
+          printf '%s\n' '{"classification":"ROOTLESS_SYSTEMD_DELEGATION_PREFLIGHT_ONLY","result":"PASS","cgroup_driver":"systemd","cgroup_version":2,"delegated":true,"production_authorized":false,"runtime_qualified":false}' > "$dest/daemon-provision.json"
+          dest="$RUNNER_TEMP/enterprise-registry-restore"
+          cd "$dest"
+          if ! env -u GITHUB_ACTIONS -u RUNNER_ENVIRONMENT python3 -E -s -B enterprise_registry_restore.py "$root" github-actions-artifact-15780556061.zip github-actions-artifact-15781106658.zip github-actions-artifact-15780199687.zip --pull-product-images --start-base --qualify-functional --qualify-capacity --retain-demo > qualification.json; then
+            cat qualification.json
+            exit 1
+          fi
+          python3 -B - <<'PY'
+          import json
+          r=json.load(open('qualification.json'))
+          if not (r['result']=='PASS_AUTONOMOUS_DEMO_RETAINED' and r['capacity_campaign']['private_handoff']['catalogs_verified']==15 and r['capacity_runtime_qualified'] is True and r['capacity_campaign']['result']=='PASS_AUTONOMOUS_CAPACITY_CAMPAIGN' and r['capacity_campaign']['owned_resources_removed'] is False and r['base_startup']['functional_smoke']['result']=='PASS_FUNCTIONAL_SMOKE_REPLAY' and r['base_startup']['functional_smoke']['twin_nodes']==52 and r['base_startup']['functional_smoke']['twin_edges']==90 and r['base_startup']['functional_smoke']['same_receipts_after_restart'] is True and r['base_startup']['functional_smoke']['same_service_ids'] is True and r['base_startup']['functional_smoke']['real_model_inference_qualified'] is False and r['base_startup']['result']=='PASS_BASE_STARTUP' and len(r['base_startup']['services'])==9 and r['base_startup']['owned_resources_removed'] is True and r['blobs']==92 and len(r['manifests'])==len(r['images_verified'])==13 and r['owned_registry_removed'] is True and r['product_images_pulled']==13 and r['product_containers_started']==9 and r['local_images_retained'] is True and r['product_build'] is False and r['production_authorized'] is False):
+              raise ValueError('guarded registry restore failed')
+          print(json.dumps(r,sort_keys=True))
+          PY
+          cp "$root/capacity-oci-real-ai.json" "$dest/capacity-oci-real-ai.json"
+          python3 -B test_enterprise_demo_runtime.py
+          python3 -B -O test_enterprise_demo_runtime.py
+          runtime() { env -u GITHUB_ACTIONS -u RUNNER_ENVIRONMENT python3 -E -s -B enterprise_demo_runtime.py "$root" "$1"; }
+          runtime status > status.json
+          runtime stop > stop.json
+          # Actual stopped LAB: a missing detailed receipt must not start any service.
+          detail="$root/capacity-oci-real-ai.json"
+          saved="$root/capacity-oci-real-ai.preflight-original"
+          test ! -e "$saved"
+          mv -- "$detail" "$saved"
+          restore_detail() { if test -f "$saved"; then mv -- "$saved" "$detail"; fi; }
+          trap 'restore_detail; systemctl --user stop "$unit" >/dev/null 2>&1 || true' EXIT
+          if runtime start > missing-detail.json; then echo 'missing receipt unexpectedly admitted'; exit 1; fi
+          runtime status > missing-detail-status.json
+          restore_detail
+          python3 -B - <<'PY'
+          import json
+          r=json.load(open('missing-detail.json'));s=json.load(open('missing-detail-status.json'))
+          if not (r['result']=='REFUSED' and r['production_authorized'] is False and s['running']==0 and s['services']==9):
+              raise ValueError('missing receipt refusal not established')
+          PY
+          runtime start > start.json
+          trap 'systemctl --user stop "$unit" >/dev/null 2>&1 || true' EXIT
+          python3 -B - <<'PY'
+          import json
+          s,t,u=[json.load(open(name+'.json')) for name in ('status','stop','start')]
+          if not (s['running']==u['running']==9 and t['running']==0 and s['catalogs_verified']==u['catalogs_verified']==15 and s['positive']==u['positive']==6 and s['negative']==u['negative']==9 and all(r['production_authorized'] is False for r in (s,t,u))):
+              raise ValueError('persistent lifecycle qualification failed')
+          print(json.dumps({'result':'PASS_DEMO_PERSISTENT_LIFECYCLE','status':s,'stop':t,'start':u},sort_keys=True))
+          PY
+      - name: Preserve bounded registry and daemon receipts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-updated-lab-delivered-runtime
+          path: |
+            ${{ runner.temp }}/enterprise-registry-restore/qualification.json
+            ${{ runner.temp }}/enterprise-registry-restore/verified-delivery.json
+            ${{ runner.temp }}/enterprise-registry-restore/verified-tools.json
+            ${{ runner.temp }}/enterprise-registry-restore/daemon-provision.json
+            ${{ runner.temp }}/enterprise-registry-restore/status.json
+            ${{ runner.temp }}/enterprise-registry-restore/stop.json
+            ${{ runner.temp }}/enterprise-registry-restore/start.json
+            ${{ runner.temp }}/enterprise-registry-restore/missing-detail.json
+            ${{ runner.temp }}/enterprise-registry-restore/missing-detail-status.json
+            /tmp/aiops-v3-enterprise-lab/autonomous-functional-checkpoint.json
+            /tmp/aiops-v3-enterprise-lab/capacity-oci-real-ai.json
+            /tmp/aiops-v3-enterprise-lab/capacity-oci-real-ai-readback.json
+            /tmp/aiops-v3-enterprise-lab/capacity-oci-campaign.json
+            /tmp/aiops-v3-enterprise-lab/capacity-oci-browser*.json
+            /tmp/aiops-v3-enterprise-lab/capacity-oci-browser*/**/*.png
+          retention-days: 30
+          if-no-files-found: warn
