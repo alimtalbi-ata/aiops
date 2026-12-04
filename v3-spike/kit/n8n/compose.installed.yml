@@ -1,0 +1,41 @@
+# Installed LAB profile; gateway code is embedded in its OCI image.
+services:
+  n8n-intake:
+    profiles: [n8n-lab]
+    image: ${V3_N8N_GATEWAY_IMAGE:?verified digest required}
+    user: "1000:1000"
+    entrypoint: ["python", "-B", "/lab/gateway.py"]
+    read_only: true
+    tmpfs: ["/tmp:mode=1777"]
+    environment:
+      AIOPS_V3_N8N_SYNTHETIC_LAB: "1"
+      V3_LAB_TOKEN: ${V3_LAB_TOKEN:?required}
+      V3_N8N_INTAKE_TOKEN: ${V3_N8N_INTAKE_TOKEN:?required}
+    networks: [backend, n8n_integration]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  n8n:
+    profiles: [n8n-lab]
+    image: ${V3_N8N_IMAGE:?verified digest required}
+    user: "1000:1000"
+    environment:
+      N8N_ENCRYPTION_KEY: ${V3_N8N_ENCRYPTION_KEY:?required}
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      N8N_TEMPLATES_ENABLED: "false"
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "true"
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+      N8N_LOG_LEVEL: error
+      EXECUTIONS_DATA_SAVE_ON_SUCCESS: none
+      EXECUTIONS_DATA_SAVE_ON_ERROR: none
+      EXECUTIONS_DATA_SAVE_MANUAL_EXECUTIONS: "false"
+    volumes:
+      - v3-n8n-data:/home/node/.n8n
+    networks: [n8n_integration]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+networks:
+  n8n_integration:
+    internal: true
+volumes:
+  v3-n8n-data: {}
