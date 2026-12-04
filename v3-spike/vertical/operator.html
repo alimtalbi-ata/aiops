@@ -620,10 +620,22 @@ $("clock-open").addEventListener("click",()=>{
  loadEnterpriseContext("selection changed");
 });
 let inventoryGeneration=0,impactGeneration=0,inventoryGraph=null;
-async function loadInventory(requestedRoot=null,requestedType=null){
+async function loadInventory(requestedRoot=null,requestedType=null,expandedScenario=null){
  const generation=++inventoryGeneration;++impactGeneration;inventoryGraph=null;clearInventoryGraph("Loading Twin inventory…");
  $("inventory-impact").disabled=true;$("inventory-root").replaceChildren();$("inventory-result").textContent="Loading";$("inventory-impact-result").textContent="UNKNOWN / DENY";
  try{
+  if(expandedScenario!==null){
+   const response=await fetch("/api/v1/enterprise-expanded-catalog",{cache:"no-store"});
+   if(!response.ok)throw Error("expanded catalogue unavailable");
+   const catalog=await response.json();
+   if(generation!==inventoryGeneration)return;
+   if(catalog.classification!=="SYNTHETIC_EXPANDED_ENTERPRISE_CATALOG"||catalog.version!=="ENTERPRISE_EXPANDED_V2"||catalog.production_authorized!==false||catalog.operational_decision!=="DENY"||!Array.isArray(catalog.scenarios)||catalog.scenarios.length!==16)throw Error("expanded catalogue");
+   const rows=catalog.scenarios.filter(row=>row.scenario_id===expandedScenario);
+   if(rows.length!==1)throw Error("expanded scenario identity");
+   const row=rows[0];
+   if(row.classification!=="MODEL_GENERATED"||row.resolution_status!=="DOCUMENTED_ONLY"||row.action_authorized!==false||row.production_authorized!==false||row.operational_decision!=="DENY"||typeof row.asset_type!=="string"||!/^NODE-CI-[A-Z0-9-]{1,80}$/.test(row.asset_id))throw Error("expanded asset reference");
+   requestedRoot=row.asset_id;requestedType=row.asset_type;
+  }
   const response=await fetch("/api/v1/enterprise-inventory",{cache:"no-store"});
   if(!response.ok)throw Error("inventory unavailable");
   const d=await response.json();
@@ -2269,7 +2281,7 @@ function discoveryScenarioIndex(d){
  }
  const campaigns=d.scenario_links_by_campaign,expected={"ENTERPRISE_EXPANDED_V2":16,"ENTERPRISE_DATACENTER_V3":8};
  if(!campaigns||typeof campaigns!=="object"||Object.keys(campaigns).length!==2)throw Error("campaigns");
- const byIncident=new Map(),seen=new Set();let total=0,mapped=0;
+ const byIncident=new Map(),expandedByIncident=new Map(),seen=new Set();let total=0,mapped=0;
  for(const [campaign,count] of Object.entries(expected)){
   const rows=campaigns[campaign];
   if(!Array.isArray(rows)||rows.length!==count)throw Error("campaign coverage");
@@ -2281,6 +2293,9 @@ function discoveryScenarioIndex(d){
    if(!ids.has(x.incident_type)||x.relationship!=="RELATED_NOT_EQUIVALENT")throw Error("scenario link");
    const labels=byIncident.get(x.incident_type)||[];
    labels.push(campaign+" / "+x.scenario_id);byIncident.set(x.incident_type,labels);mapped++;
+   if(campaign==="ENTERPRISE_EXPANDED_V2"){
+    const scenarios=expandedByIncident.get(x.incident_type)||[];scenarios.push(x.scenario_id);expandedByIncident.set(x.incident_type,scenarios);
+   }
   }
  }
  const dc=d.datacenter_scenarios;
@@ -2291,7 +2306,7 @@ function discoveryScenarioIndex(d){
   if(!denied(row)||row.classification!=="MODEL_GENERATED"||row.relationship!=="RELATED_NOT_EQUIVALENT"||row.measurement_performed!==false||row.worker_submission!==null||!reference||reference.asset_type.toLowerCase()!==row.asset_type||reference.signal!==row.metric||!/^NODE-CI-[A-Z0-9-]{1,80}$/.test(row.asset_id)||!campaigns.ENTERPRISE_DATACENTER_V3.some(x=>x.scenario_id===row.scenario_id&&x.incident_type===row.related_incident_type)||assets.has(row.related_incident_type))throw Error("datacenter asset reference");
   assets.set(row.related_incident_type,row);
  }
- return {byIncident,total,mapped,assets};
+ return {byIncident,total,mapped,assets,expandedByIncident};
 }
 (()=>{
  const by=id=>document.getElementById(id);let items=[],index=null;
@@ -2310,6 +2325,15 @@ function discoveryScenarioIndex(d){
     button.addEventListener("click",()=>{
      by("enterprise-inventory").focus();by("enterprise-inventory").scrollIntoView({block:"start"});
      loadInventory(asset.asset_id,asset.asset_type);
+    });
+    tr.lastElementChild.append(document.createElement("br"),button);
+   }
+   for(const scenario of index?.expandedByIncident.get(x.incident_type)||[]){
+    const button=document.createElement("button");button.type="button";button.textContent="Open modeled Twin asset";
+    button.setAttribute("aria-label","Open modeled Twin scenario "+scenario);
+    button.addEventListener("click",()=>{
+     by("enterprise-inventory").focus();by("enterprise-inventory").scrollIntoView({block:"start"});
+     loadInventory(null,null,scenario);
     });
     tr.lastElementChild.append(document.createElement("br"),button);
    }
