@@ -185,3 +185,11 @@ Nouvel outil [poc-temporal-ui-capture.py](../poc-temporal-ui-capture.py) : captu
 | n8n | integration/n8n/incident-to-run.json et README | Import contrôlé, credentials propres LAB, API canonique seulement, aucun accès direct aux tables métier |
 
 Pas de reprise aveugle du Compose racine AIOPS2 ni d'ajout de services au candidat qualifié. Les captures historiques restent distinctes par SHA, les consoles complémentaires ne sont pas déclarées intégrées. Aucun secret ni PNG brut republié.
+
+## 10. Observabilité source LAB — qualification réussie
+
+Source 15ae13b81afba4f9c8d942f2fdf37e68ada8d6f1, [run 47383900067](https://github.com/alimtalbi-ata/aiops/actions/runs/47383900067) SUCCESS, artefact [15866536325](https://github.com/alimtalbi-ata/aiops/actions/runs/47383900067/artifacts/15866536325) téléchargé et audité : SHA256 2f016240c95c6b62b8455fa3d487b8f4663b93240fd7638eb626fc1ca1f3871c, CRC OK, deux PNG 1920x1080 ouverts et hashés, reçu PASS. Prometheus 5/5 cibles UP ; Grafana et Prometheus 10 séries concordantes, comptages SQL inchangés avant/après. LAB source : 1 Run, 34 nœuds Twin, 2 Evidence ; ne pas assimiler ces valeurs aux six épisodes Enterprise du run 47369546120. Grafana capture montre les six indicateurs et le graphique de scrape (légende visible de quatre séries à l'instant de capture, contrôle API des cinq services séparé). Images effectivement utilisées : grafana/grafana@sha256:ac461fb352abc50da10a51c7d02462e9c05488f11f53f14b3ad79a8145f638a0 et prom/prometheus@sha256:5ce7540c3c00ef4ab0c9d2c995c6a5b9c421f44b4a115d97a2c7af3b1c21cbb0. Aucune campagne métier rejouée. Ce lot ne qualifie pas le BOM Enterprise, aucune autorisation production.
+
+Captures originales dans le ZIP : prometheus-targets.png (65ad6a6b9a4a9935bf4102a615f91355b81de7933781b9d0de90f8ded190d4de), grafana-command-center.png (9dfeeb1e5e5cac5e19631045f98375360cf77141baf2c85e1d8c413be386e419). Pour la vidéo, identifier ces écrans comme un LAB source distinct, pas un enregistrement synchronisé des six épisodes.
+
+n8n : preuve SQL déjà acquise ; commit d88f3727 propose une preuve de réception par quatre invocations CLI réelles et séquence cumulative de reçus de la passerelle, confrontée aux trois Runs PostgreSQL. Pas d'affirmation sur l'historique interne CLI ; qualification en cours. Aucun blocage pour le candidat Enterprise qualifié.
