@@ -204,13 +204,13 @@ def on_started(bundle, base_env, daemon):
         cold.write(root / "receiver-proof/installed-n8n.json", receipt)
         cold.write(root / "receiver-proof/installed-incident-binding.json", binding)
         print(json.dumps(binding,sort_keys=True),flush=True)
-        project_glpi = glpi_qualification.qualify(binding,env,commands["glpi"],run,wait,daemon)
+        project_glpi, glpi_recheck = glpi_qualification.qualify(binding,env,commands["glpi"],run,wait,daemon)
         cold.write(root / "receiver-proof/installed-glpi.json", project_glpi)
         print(json.dumps(project_glpi,sort_keys=True),flush=True)
         if os.environ.get("V3_CAPTURE_INSTALLED_GLPI") == "1":
             capture = Path(__file__).resolve().parents[1] / "multiconsole/glpi-capture.py"
             runpy.run_path(str(capture))["capture"](
-                project_glpi,int(glpi_port),root / "receiver-captures/glpi",installed=True)
+                project_glpi,int(glpi_port),root / "receiver-captures/glpi",installed=True,recheck=glpi_recheck)
     finally:
         for key, cmd in reversed(list(commands.items())):
             try: run(cmd, env, "stop", *targets[key], timeout=120)

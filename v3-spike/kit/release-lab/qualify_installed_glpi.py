@@ -71,9 +71,12 @@ def qualify(binding, env, cmd, run, wait, daemon):
     wait(ready,"GLPI REST readiness after bootstrap")
     ticket,followups=read()
     verify_ticket(ticket,followups,tid,fid,rid,expected)
-    require(read()==(ticket,followups),"GLPI readback changed")
+    def recheck():
+        require(read()==(ticket,followups),"GLPI readback changed")
+        return True
+    recheck()
     return {"classification":"V3_INSTALLED_GLPI_SYNTHETIC_PROJECTION","result":"PASS",
             "receiver_sha":sha,"receiver_daemon":daemon,"run_id":rid,"incident_id":iid,
             "evidence":refs,"ticket_id":tid,"followup_id":fid,
             "native_fixture_created":True,"rest_readback_unchanged":True,
-            "copilot_followup_posted":False,"execution_submitted":False,"production_authorized":False}
+            "copilot_followup_posted":False,"execution_submitted":False,"production_authorized":False}, recheck

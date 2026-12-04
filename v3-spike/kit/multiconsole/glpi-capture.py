@@ -41,13 +41,27 @@ def capture_targets(proof, sha, installed):
     return tid,["RUN-CI-CONTEXT","@copilot incident"]
 
 
-def capture(proof,port,out,*,installed=False):
+def route_policy(url,method,host,phase,installed,login_seen):
+    u=urlsplit(url)
+    local=(u.scheme,u.netloc)==("http",host)
+    if not local:
+        return "BLOCK_NONLOCAL"
+    if method in ("GET","HEAD"):
+        return "READ"
+    if phase=="login" and method=="POST" and u.path in ("/front/login.php","/index.php","/") and (
+            not installed or login_seen==0):
+        return "LOGIN"
+    return "BLOCK_LOCAL"
+
+
+def capture(proof,port,out,*,installed=False,recheck=None):
     require(os.environ.get("GITHUB_ACTIONS")=="true" and
             os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted" and os.getuid()!=0,
             "disposable nonroot CI required")
     if installed:
         require(os.environ.get("GITHUB_REF_NAME")=="v3-spike/po-business-oci-stage-20261204"
-                and out==Path("/tmp/aiops-v3-rootless-ci/receiver-captures/glpi"),
+                and out==Path("/tmp/aiops-v3-rootless-ci/receiver-captures/glpi")
+                and callable(recheck),
                 "installed GLPI capture must stay in the disposable receiver")
     sha=os.environ["GITHUB_SHA"]
     tid,markers=capture_targets(proof,sha,installed)
@@ -55,6 +69,7 @@ def capture(proof,port,out,*,installed=False):
     origin=f"http://127.0.0.1:{port}"
     host=urlsplit(origin).netloc
     denied=[]
+    login_seen=0
     phase="login"
     from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
@@ -63,13 +78,15 @@ def capture(proof,port,out,*,installed=False):
             ctx=browser.new_context(viewport={"width":1920,"height":1080},device_scale_factor=1,
                                     locale="en-US",timezone_id="UTC",service_workers="block",accept_downloads=False)
             def fence(route):
+                nonlocal login_seen
                 req=route.request
-                u=urlsplit(req.url)
-                login_post=(phase=="login" and req.method=="POST" and u.path in ("/front/login.php","/index.php","/"))
-                if (u.scheme,u.netloc)==("http",host) and (req.method in ("GET","HEAD") or login_post):
+                decision=route_policy(req.url,req.method,host,phase,installed,login_seen)
+                if decision in ("READ","LOGIN"):
+                    if decision=="LOGIN":
+                        login_seen+=1
                     route.continue_()
                 else:
-                    denied.append({"method":req.method,"local":u.netloc==host})
+                    denied.append(decision)
                     route.abort()
             ctx.route("**/*",fence)
             ctx.route_web_socket("**/*",lambda ws:ws.close())
@@ -92,12 +109,16 @@ def capture(proof,port,out,*,installed=False):
                 return markers.every(marker => text.includes(marker));
             }""",arg=markers,timeout=30000)
             require(page.locator('input[type="password"]:visible').count()==0,"login not dismissed")
-            require(not any(x["local"] and x["method"] not in ("GET","HEAD") for x in denied),
-                    "local write attempted")
+            if installed:
+                require(login_seen==1,"one LAB login required")
+            else:
+                require("BLOCK_LOCAL" not in denied,"local write attempted")
             png=page.screenshot(animations="disabled")
             require(png.startswith(b"\x89PNG\r\n\x1a\n"),"invalid PNG")
         finally:
             browser.close()
+    if installed:
+        require(recheck() is True,"unchanged GLPI ticket required after capture")
     out.mkdir(parents=installed,exist_ok=False)
     (out/"glpi-ticket.png").write_bytes(png)
     receipt={"classification":"V3_NATIVE_GLPI_TICKET_CAPTURE",
@@ -107,7 +128,8 @@ def capture(proof,port,out,*,installed=False):
     if installed:
         receipt.update(classification="V3_INSTALLED_GLPI_TICKET_CAPTURE",
                        receiver_daemon=proof["receiver_daemon"],incident_id=proof["incident_id"],
-                       evidence=proof["evidence"])
+                       evidence=proof["evidence"],readback_after_capture=True,
+                       blocked_local_writes=denied.count("BLOCK_LOCAL"))
     (out/"receipt.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
 
 

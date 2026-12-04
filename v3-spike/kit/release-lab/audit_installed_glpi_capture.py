@@ -31,7 +31,7 @@ def verify_capture(data, digest, business):
             and proof.get("result")=="PASS" and proof.get("source_sha")==business["receiver_sha"]
             and all(proof.get(key)==business[key] for key in
                     ("receiver_daemon","run_id","incident_id","ticket_id","evidence"))
-            and proof.get("viewport")==[1920,1080]
+            and proof.get("viewport")==[1920,1080] and proof.get("readback_after_capture") is True
             and type(proof.get("business_writes_forwarded")) is int and proof["business_writes_forwarded"]==0
             and proof.get("production_authorized") is False,"capture is not of the verified GLPI incident")
     require(len(png)>=33 and png[:16]==b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"

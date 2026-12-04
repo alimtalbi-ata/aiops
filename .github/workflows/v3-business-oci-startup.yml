@@ -49,6 +49,7 @@ jobs:
           PYTHONPATH=v3-spike/vertical python3 -m unittest discover -s v3-spike/kit/release-lab -p "test_verify_installed_n8n_binding.py"
           PYTHONPATH=v3-spike/vertical python3 -m unittest discover -s v3-spike/kit/release-lab -p "test_qualify_installed_glpi.py"
           PYTHONPATH=v3-spike/vertical python3 -m unittest discover -s v3-spike/kit/release-lab -p "test_audit_installed_incident_receipts.py"
+          PYTHONPATH=v3-spike/vertical python3 -m unittest discover -s v3-spike/kit/release-lab -p "test_glpi_readonly_capture.py"
       - name: Start isolated rootless daemon
         timeout-minutes: 12
         run: |
