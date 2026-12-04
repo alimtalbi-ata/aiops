@@ -40,6 +40,30 @@ Le diagramme montre les échanges métier prouvés en LAB source, pas les connex
 - [Reçu 15886446307](https://github.com/alimtalbi-ata/aiops/actions/runs/47419226703/artifacts/15886446307), SHA-256 déclaré par GitHub `0edba6981ababc154ba0ea2945a2fd4015604bd01a29e59da4eedec9b167616f`.
 - **Temporal : relecture seulement.** Aucune exécution métier ni soumission de remédiation. Les captures n8n et Mattermost ne sont pas incluses dans cette preuve.
 
+### Parcours sur le LAB installé : preuve distincte
+
+```mermaid
+flowchart LR
+    A["Archive OCI technique<br/>signature LAB vérifiée"] --> S["13 conteneurs techniques<br/>chargés sans compilation"]
+    E["7 images complémentaires<br/>épinglées par digest"] --> S2["n8n + passerelle, GLPI + MariaDB,<br/>Mattermost + PostgreSQL + callback"]
+    S --> G["GAMMA installé<br/>admission du scénario synthétique"]
+    G --> R[("Core / PostgreSQL<br/>même Run et même incident")]
+    G --> V["Evidence<br/>2 paires ID / empreinte vérifiées"]
+    S2 -. "co-démarrage prouvé ; aucun lien métier dans ce reçu" .-> G
+```
+
+[Recette installée 47438510584](https://github.com/alimtalbi-ata/aiops/actions/runs/47438510584), commit `d59aed4cf3535a3ca51a7d55d2d18e982b5c5734`. Elle prouve deux choses différentes : le démarrage de **13 + 7 services** sans recompilation du socle signé, puis une admission effectuée **dans GAMMA** et relue dans PostgreSQL avec deux preuves. Les sept images complémentaires sont vérifiées par digest ; cette preuve ne constitue pas un paquet signé unique couvrant les vingt services.
+
+| Élément à montrer | Reçu vérifié | Ne pas en déduire |
+|---|---|---|
+| Démarrage | `business-startup.json` : 13 identités d’origine inchangées, 7 compléments démarrés | Les workflows métier de tous les compléments sont testés. |
+| Admission et relecture | `installed-incident.json` : `RUN-41C3FF301655091F`, `INC-CI-INGEST-522e4cf9d8e3380740802d13873ec460` | L’incident est parti de n8n ou a été projeté dans GLPI, Mattermost ou Temporal. |
+| Preuves | `EVD-83B4E38D3B9BC9C2` et `EVD-BC99A48701BB4A4D` | L’incident a déclenché une action ou démontré un rétablissement. |
+
+[Archive de reçus 15897550261](https://github.com/alimtalbi-ata/aiops/actions/runs/47438510584/artifacts/15897550261), SHA-256 et intégrité ZIP vérifiés : `f6a9dc6b40dc9b372031b923779e08cf3d0ef54fd5c4f962181800268bd72e02`. Aucune action soumise, aucune autorisation de production.
+
+**Pour la vidéo**, ouvrir ce chapitre par « LAB installé, admission GAMMA, relecture PostgreSQL ». Le distinguer du chapitre « LAB source, admission n8n et cinq applications ». N’incruster ni une capture d’un autre Run ni une image simulée comme si elle prouvait l’exécution installée. Les reçus sont des preuves techniques, pas des captures d’écran.
+
 ## 2. Mode opératoire : montrer le résultat sans rejouer la recette
 
 1. **Avant la présentation** : ouvrir le résumé CI et le reçu, vérifier le SHA et préparer le carton d’introduction « LAB source, données synthétiques ». Ne montrer aucun jeton, secret, accès ou identifiant de connexion.
