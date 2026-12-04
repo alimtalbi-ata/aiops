@@ -1,7 +1,7 @@
 name: V3 connected GAMMA synthetic browser
 on:
   push:
-    branches: [v3-spike/p0-gamma-incidents-20261125, v3-spike/central-integration, v3-spike/po-b-twin-expanded-20261202, v3-spike/po-studio-queue-first-20261202, v3-spike/po-twin-durable-proof-20261202, v3-spike/po-legacy-coverage-20261202, v3-spike/po-dependency-verify-adversarial-20261202, v3-spike/po-dependency-ai-review-20261202, v3-spike/po-e31-gamma-readback-20261202, v3-spike/po-gamma-unified-readback-20261203, v3-spike/po-e32-gamma-consolidated-20261203]
+    branches: [v3-spike/p0-gamma-incidents-20261125, v3-spike/central-integration, v3-spike/po-b-twin-expanded-20261202, v3-spike/po-studio-queue-first-20261202, v3-spike/po-twin-durable-proof-20261202, v3-spike/po-legacy-coverage-20261202, v3-spike/po-dependency-verify-adversarial-20261202, v3-spike/po-dependency-ai-review-20261202, v3-spike/po-e31-gamma-readback-20261202, v3-spike/po-gamma-unified-readback-20261203, v3-spike/po-e32-gamma-consolidated-20261203, v3-spike/po-gamma-desktop-evidence-layout-20261203, v3-spike/po-gamma-catalog-twin-link-20261204, v3-spike/po-gamma-all-modeled-twin-links-20261204]
   pull_request:
     branches: [v3-spike/central-integration]
 permissions:
