@@ -16,7 +16,7 @@ from enterprise_restore_inputs import SOURCE, TRUST, ROLES, pref, require, verif
 from enterprise_daemon_guard import guarded_session
 from enterprise_cold_pull import cold_pull
 from enterprise_base_start import qualify_base
-from enterprise_capacity_start import qualify_capacity
+from enterprise_capacity_start import qualify_capacity, CapacityFailure
 
 PORT = 15080
 SCOPE = 'ENTERPRISE_RESTORE_DISPOSABLE_LAB_ONLY'
@@ -173,6 +173,13 @@ def restore(root, support, proof, payload, pull_images=False, start_base=False, 
                 startup=qualify_base(docker,recheck,inputs,bom,images,functional)
                 result.update(result='PASS_AUTONOMOUS_FUNCTIONAL_SMOKE' if functional else 'PASS_AUTONOMOUS_BASE_STARTUP',base_startup=startup,product_containers_started=9,installation_performed=True)
             if capacity:
+                # Preserve the completed preceding stage separately, never transfer its PASS.
+                path=root/'autonomous-functional-checkpoint.json'
+                recheck()
+                fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+                with os.fdopen(fd,'w') as stream:
+                    json.dump(result,stream,sort_keys=True,indent=2)
+                recheck()
                 result['capacity_campaign']=qualify_capacity(root,inputs,bom,images,recheck)
                 result.update(result='PASS_AUTONOMOUS_CAPACITY_CAMPAIGN',capacity_runtime_qualified=True)
             return result
@@ -198,6 +205,10 @@ def main():
             row={'type':type(exc).__name__}
             if isinstance(exc,DockerFailure):
                 row.update(phase=exc.phase,exit_code=exc.code,categories=exc.categories)
+            elif isinstance(exc,CapacityFailure):
+                row.update(phase=exc.phase,error_type=exc.error_type,errno=exc.errno)
+            elif isinstance(exc,OSError):
+                row.update(errno=exc.errno)
             elif isinstance(exc,subprocess.CalledProcessError):
                 row.update(phase='VERIFICATION_OR_IMPORT',exit_code=exc.returncode,categories=error_categories(exc.stderr))
             report['failure_chain'].append(row)

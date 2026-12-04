@@ -1,6 +1,7 @@
-import copy,json,runpy,tempfile,unittest,zipfile
+import copy,errno,json,runpy,socket,tempfile,threading,unittest,zipfile
+from unittest.mock import patch
 from pathlib import Path
-from enterprise_capacity_start import verify_graph,verify_roles,verify_campaign,PROJECT,ROLE_NAMES
+from enterprise_capacity_start import verify_graph,verify_roles,verify_campaign,PROJECT,ROLE_NAMES,wait_for_port,qualify_capacity,CapacityFailure
 from enterprise_restore_inputs import SOURCE,pref
 from test_enterprise_base_start import fixture_config,BASE,BUNDLE,SUP
 
@@ -55,4 +56,25 @@ class CapacityTests(unittest.TestCase):
     def test_missing_viewport(self):
         r=receipt();r['gamma_desktop_viewports'].pop()
         with self.assertRaisesRegex(ValueError,'desktop coverage'):verify_campaign(r)
+    def test_real_listener_refused(self):
+        with socket.socket() as listener:
+            listener.bind(('127.0.0.1',0));listener.listen()
+            with self.assertRaises(OSError) as exc:wait_for_port(listener.getsockname()[1],timeout=0)
+            self.assertEqual(exc.exception.errno,errno.EADDRINUSE)
+    def test_real_listener_released(self):
+        listener=socket.socket();listener.bind(('127.0.0.1',0));listener.listen();port=listener.getsockname()[1]
+        timer=threading.Timer(.05,listener.close);timer.start()
+        try:wait_for_port(port,timeout=2,interval=.01)
+        finally:timer.join();listener.close()
+    def test_non_address_error_not_retried(self):
+        with patch('enterprise_capacity_start.socket.socket',side_effect=OSError(errno.EACCES,'private')) as sock:
+            with self.assertRaises(OSError):wait_for_port(timeout=90)
+            self.assertEqual(sock.call_count,1)
+    def test_phase_and_errno_preserved_without_raw_message(self):
+        def fail(root,inputs,bom,images,recheck,stage):
+            stage[0]='gamma_port_handoff';raise OSError(errno.EADDRINUSE,'private detail')
+        with patch('enterprise_capacity_start._qualify_capacity',side_effect=fail):
+            with self.assertRaises(CapacityFailure) as exc:qualify_capacity(None,None,None,None,None)
+        self.assertEqual((exc.exception.phase,exc.exception.error_type,exc.exception.errno),('gamma_port_handoff','OSError',errno.EADDRINUSE))
+        self.assertNotIn('private',str(exc.exception))
 if __name__=='__main__':unittest.main(verbosity=2)

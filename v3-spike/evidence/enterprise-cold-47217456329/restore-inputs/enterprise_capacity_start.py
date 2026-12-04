@@ -1,5 +1,7 @@
 """Run the verified capacity campaign on a separate project of the guarded LAB daemon."""
 import copy
+import errno
+import time
 import json
 import os
 import re
@@ -46,7 +48,37 @@ def verify_campaign(report):
             and all(v['screenshots']==27 and v['same_semantic_projection'] is True for v in views),'desktop coverage')
     return report
 
+class CapacityFailure(RuntimeError):
+    def __init__(self,phase,error):
+        super().__init__('capacity qualification failed')
+        self.phase=phase
+        self.error_type=type(error).__name__
+        self.errno=error.errno if isinstance(error,OSError) else None
+
+
+def wait_for_port(port=18080,timeout=90,interval=1):
+    # No SO_REUSEADDR or SO_REUSEPORT: require the original exclusive bind.
+    deadline=time.monotonic()+timeout
+    while True:
+        try:
+            with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as probe:
+                probe.bind(('127.0.0.1',port))
+            return
+        except OSError as exc:
+            if exc.errno!=errno.EADDRINUSE or time.monotonic()>=deadline:
+                raise
+            time.sleep(min(interval,max(0,deadline-time.monotonic())))
+
+
 def qualify_capacity(root,inputs,bom,images,recheck):
+    stage=['prerequisites']
+    try:
+        return _qualify_capacity(root,inputs,bom,images,recheck,stage)
+    except Exception as exc:
+        raise CapacityFailure(stage[0],exc) from exc
+
+
+def _qualify_capacity(root,inputs,bom,images,recheck,stage):
     # No fabricated CI environment or changes to the signed capacity campaign.
     recheck()
     root=Path(root); state=root/'capacity-oci-idle'
@@ -65,7 +97,11 @@ def qualify_capacity(root,inputs,bom,images,recheck):
     def text(*args):return docker(*args).decode().strip()
     base=project_bom(bom,images)
     require(project_inventory(text,PROJECT,base)==({},set(),set()),'foreign resources before capacity campaign')
-    with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as probe:probe.bind(('127.0.0.1',18080))
+    stage[0]='gamma_port_handoff'
+    wait_for_port()
+    recheck()
+    require(project_inventory(text,PROJECT,base)==({},set(),set()),'foreign resources after port handoff')
+    stage[0]='assemble_capacity'
     kit=inputs/'support/v3-spike/kit';release=kit/'release-lab'
     state.mkdir(mode=0o700);(state/'policy-capacity').mkdir(mode=0o700)
     base_path=state/'base-bom.json';base_path.write_text(json.dumps(base,sort_keys=True)+'\n')
@@ -88,14 +124,17 @@ def qualify_capacity(root,inputs,bom,images,recheck):
             verify_roles(name,row,roles);rows[name]=row
         return rows
     try:
+        stage[0]='compose_contract'
         validator=runpy.run_path(str(kit/'capacity_profile_contract.py'))['validate']
         verify_graph(json.loads(run('config','--format','json')),base,bundle,state,validator)
         require(project_inventory(text,PROJECT,base)==({},set(),set()),'foreign resources appeared')
         try:
+            stage[0]='compose_start'
             run('up','-d','--no-build','--pull','never','--wait','--wait-timeout','300',*sorted(SERVICES),timeout=360)
             rows=inventory()
             # Original campaign uses exact project name and invokes Docker directly in a few
             # places. Its subprocess environment is bound to the same private socket/config.
+            stage[0]='signed_campaign'
             sys.path.insert(0,str(release))
             try:
                 from capacity_oci_campaign import campaign
@@ -104,13 +143,17 @@ def qualify_capacity(root,inputs,bom,images,recheck):
                                 expected=pref('bom'),project=PROJECT,roles=roles,token=token,env=env,root=root)
                 recheck()
             finally:sys.path.remove(str(release))
+            stage[0]='campaign_receipt'
             verify_campaign(result)
             require({k:v['Id'] for k,v in inventory().items()}=={k:v['Id'] for k,v in rows.items()},'capacity service identities changed')
         finally:
             # Refuse broad cleanup if the original campaign left foreign or uncertain resources.
+            previous=stage[0]
+            stage[0]='owned_cleanup'
             recheck();project_inventory(text,PROJECT,base);recheck()
             run('down','--volumes',timeout=180)
             require(project_inventory(text,PROJECT,base)==({},set(),set()),'capacity cleanup incomplete')
+            stage[0]=previous
         return {'classification':'ENTERPRISE_AUTONOMOUS_CAPACITY_CAMPAIGN','result':'PASS_AUTONOMOUS_CAPACITY_CAMPAIGN',
                 'source_sha':SOURCE,'campaign':result,'owned_resources_removed':True,'production_authorized':False,'l4_ready':False}
     finally:secret.unlink()

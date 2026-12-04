@@ -116,6 +116,7 @@ jobs:
           path: |
             ${{ runner.temp }}/enterprise-registry-restore/qualification.json
             ${{ runner.temp }}/enterprise-registry-restore/daemon-provision.json
+            /tmp/aiops-v3-enterprise-lab/autonomous-functional-checkpoint.json
             /tmp/aiops-v3-enterprise-lab/capacity-oci-real-ai.json
             /tmp/aiops-v3-enterprise-lab/capacity-oci-real-ai-readback.json
             /tmp/aiops-v3-enterprise-lab/capacity-oci-campaign.json
