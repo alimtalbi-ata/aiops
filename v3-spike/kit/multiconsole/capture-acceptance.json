@@ -19,9 +19,18 @@
     {
       "application": "GLPI",
       "required": "native ticket title, bound Run and private followup",
-      "run": 47395468610,
-      "artifact": 15871838725,
-      "state": "API_PASS_CAPTURE_PENDING"
+      "run": 47396592662,
+      "artifact": 15875950367,
+      "state": "QUALIFIED_DISTINCT_LAB",
+      "source_sha": "662a6fcd6d1b48ce4d0299bb5452a95878c67b9c",
+      "artifact_sha256": "ec0feea49c75809378272b93095c09be073c673be8088abc8878e65c6063ada5",
+      "artifact_digest_verification": "GITHUB_API_DECLARED",
+      "expires_at": "2026-12-18T18:22:41Z",
+      "api_proof": {
+        "run": 47395468610,
+        "artifact": 15871838725,
+        "state": "API_PASS_CAPTURE_PENDING"
+      }
     },
     {
       "application": "Grafana",
@@ -102,7 +111,7 @@
         "id": "glpi",
         "application": "GLPI",
         "screen": "ticket, private followup, CMDB relation if available",
-        "state": "NATIVE_REQUIRED"
+        "state": "QUALIFIED_DISTINCT_LAB"
       },
       {
         "id": "n8n",
