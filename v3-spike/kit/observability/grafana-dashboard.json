@@ -96,10 +96,10 @@
       "type": "stat",
       "title": "Twin Nodes",
       "gridPos": {
-        "h": 4,
-        "w": 6,
         "x": 0,
-        "y": 4
+        "y": 4,
+        "w": 6,
+        "h": 4
       },
       "targets": [
         {
@@ -118,10 +118,10 @@
       "type": "stat",
       "title": "Evidence",
       "gridPos": {
-        "h": 4,
-        "w": 6,
         "x": 6,
-        "y": 4
+        "y": 4,
+        "w": 6,
+        "h": 4
       },
       "targets": [
         {
@@ -141,10 +141,10 @@
       "type": "timeseries",
       "title": "Scrape availability (1=success, 0=failure)",
       "gridPos": {
-        "h": 8,
-        "w": 24,
-        "x": 0,
-        "y": 8
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 8
       },
       "datasource": {
         "type": "prometheus",
@@ -157,10 +157,188 @@
           "legendFormat": "{{job}}"
         }
       ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Run lifecycle — historical counts",
+      "description": "Actual scraped Core gauges; aggregate Run counts, not incident-specific recovery proof.",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "v3-lab-prometheus"
+      },
+      "targets": [
+        {
+          "expr": "aiops_runs_total{job=\"v3-core\"}",
+          "legendFormat": "Runs Total",
+          "refId": "A"
+        },
+        {
+          "expr": "aiops_runs_running{job=\"v3-core\"}",
+          "legendFormat": "Runs Running",
+          "refId": "B"
+        },
+        {
+          "expr": "aiops_runs_blocked{job=\"v3-core\"}",
+          "legendFormat": "Blocked Runs",
+          "refId": "C"
+        },
+        {
+          "expr": "aiops_runs_resolved{job=\"v3-core\"}",
+          "legendFormat": "Resolved Runs",
+          "refId": "D"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Twin inventory & Evidence growth",
+      "description": "Actual inventory and evidence counts; no synthetic time series injected.",
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "v3-lab-prometheus"
+      },
+      "targets": [
+        {
+          "expr": "aiops_twin_nodes{job=\"v3-twin\"}",
+          "legendFormat": "Twin nodes",
+          "refId": "A"
+        },
+        {
+          "expr": "aiops_evidence_total{job=\"v3-evidence\"}",
+          "legendFormat": "Evidence records",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Collection continuity — successful scrapes (%)",
+      "description": "Rolling five-minute scrape success; does not establish application availability.",
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "v3-lab-prometheus"
+      },
+      "targets": [
+        {
+          "expr": "100 * avg_over_time(up{job=~\"v3-(core|twin|evidence|policy|worker)\"}[5m])",
+          "legendFormat": "{{job}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "spanNulls": false
+          },
+          "max": 100,
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
     }
   ],
   "schemaVersion": 39,
   "title": "AIOPS V3 LAB — Command Center",
-  "version": 1,
-  "uid": "aiops-v3-lab"
+  "version": 2,
+  "uid": "aiops-v3-lab",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "refresh": "10s",
+  "description": "Synthetic LAB telemetry from actual Prometheus scrapes. Missing series remain missing; scrape health is not business recovery."
 }
