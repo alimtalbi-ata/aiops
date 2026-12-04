@@ -15,7 +15,7 @@ concurrency:
 jobs:
   registry-restore:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -51,6 +51,8 @@ jobs:
           python3 -B -O test_enterprise_base_start.py
           python3 -B test_enterprise_functional_smoke.py
           python3 -B -O test_enterprise_functional_smoke.py
+          python3 -B test_enterprise_capacity_start.py
+          python3 -B -O test_enterprise_capacity_start.py
       - name: Provision rootless tooling on disposable runner
         run: |
           set -euo pipefail
@@ -88,18 +90,21 @@ jobs:
           export XDG_RUNTIME_DIR="/run/user/$(id -u)"
           export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
           trap 'systemctl --user stop "$unit" >/dev/null 2>&1 || true' EXIT
+          python3 -m venv "$root/browser-venv"
+          "$root/browser-venv/bin/python" -m pip install --no-cache-dir playwright==1.51.0
+          PLAYWRIGHT_BROWSERS_PATH="$root/chromium" "$root/browser-venv/bin/python" -m playwright install --with-deps chromium
           dest="$RUNNER_TEMP/enterprise-registry-restore"
           printf '%s\n' '{"classification":"ROOTLESS_SYSTEMD_DELEGATION_PREFLIGHT_ONLY","result":"PASS","cgroup_driver":"systemd","cgroup_version":2,"delegated":true,"production_authorized":false,"runtime_qualified":false}' > "$dest/daemon-provision.json"
           dest="$RUNNER_TEMP/enterprise-registry-restore"
           cd "$dest"
-          if ! env -u GITHUB_ACTIONS -u RUNNER_ENVIRONMENT python3 -E -s -B enterprise_registry_restore.py "$root" github-actions-artifact-15780556061.zip github-actions-artifact-15781106658.zip github-actions-artifact-15780199687.zip --pull-product-images --start-base --qualify-functional > qualification.json; then
+          if ! env -u GITHUB_ACTIONS -u RUNNER_ENVIRONMENT python3 -E -s -B enterprise_registry_restore.py "$root" github-actions-artifact-15780556061.zip github-actions-artifact-15781106658.zip github-actions-artifact-15780199687.zip --pull-product-images --start-base --qualify-functional --qualify-capacity > qualification.json; then
             cat qualification.json
             exit 1
           fi
           python3 -B - <<'PY'
           import json
           r=json.load(open('qualification.json'))
-          if not (r['result']=='PASS_AUTONOMOUS_FUNCTIONAL_SMOKE' and r['base_startup']['functional_smoke']['result']=='PASS_FUNCTIONAL_SMOKE_REPLAY' and r['base_startup']['functional_smoke']['twin_nodes']==52 and r['base_startup']['functional_smoke']['twin_edges']==90 and r['base_startup']['functional_smoke']['same_receipts_after_restart'] is True and r['base_startup']['functional_smoke']['same_service_ids'] is True and r['base_startup']['functional_smoke']['real_model_inference_qualified'] is False and r['base_startup']['result']=='PASS_BASE_STARTUP' and len(r['base_startup']['services'])==9 and r['base_startup']['owned_resources_removed'] is True and r['blobs']==92 and len(r['manifests'])==len(r['images_verified'])==13 and r['owned_registry_removed'] is True and r['product_images_pulled']==13 and r['product_containers_started']==9 and r['local_images_retained'] is True and r['product_build'] is False and r['production_authorized'] is False):
+          if not (r['result']=='PASS_AUTONOMOUS_CAPACITY_CAMPAIGN' and r['capacity_runtime_qualified'] is True and r['capacity_campaign']['result']=='PASS_AUTONOMOUS_CAPACITY_CAMPAIGN' and r['capacity_campaign']['owned_resources_removed'] is True and r['base_startup']['functional_smoke']['result']=='PASS_FUNCTIONAL_SMOKE_REPLAY' and r['base_startup']['functional_smoke']['twin_nodes']==52 and r['base_startup']['functional_smoke']['twin_edges']==90 and r['base_startup']['functional_smoke']['same_receipts_after_restart'] is True and r['base_startup']['functional_smoke']['same_service_ids'] is True and r['base_startup']['functional_smoke']['real_model_inference_qualified'] is False and r['base_startup']['result']=='PASS_BASE_STARTUP' and len(r['base_startup']['services'])==9 and r['base_startup']['owned_resources_removed'] is True and r['blobs']==92 and len(r['manifests'])==len(r['images_verified'])==13 and r['owned_registry_removed'] is True and r['product_images_pulled']==13 and r['product_containers_started']==9 and r['local_images_retained'] is True and r['product_build'] is False and r['production_authorized'] is False):
               raise ValueError('guarded registry restore failed')
           print(json.dumps(r,sort_keys=True))
           PY
@@ -111,5 +116,10 @@ jobs:
           path: |
             ${{ runner.temp }}/enterprise-registry-restore/qualification.json
             ${{ runner.temp }}/enterprise-registry-restore/daemon-provision.json
+            /tmp/aiops-v3-enterprise-lab/capacity-oci-real-ai.json
+            /tmp/aiops-v3-enterprise-lab/capacity-oci-real-ai-readback.json
+            /tmp/aiops-v3-enterprise-lab/capacity-oci-campaign.json
+            /tmp/aiops-v3-enterprise-lab/capacity-oci-browser*.json
+            /tmp/aiops-v3-enterprise-lab/capacity-oci-browser*/**/*.png
           retention-days: 30
           if-no-files-found: warn
