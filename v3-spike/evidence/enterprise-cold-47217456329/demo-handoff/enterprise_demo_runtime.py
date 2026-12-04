@@ -153,6 +153,13 @@ def operate(root,operation):
             base=read_private(state/'base-bom.json',uid)
             c,v,n=inventory(docker,state,base)
             verify_handoff(handoff,state,uid,identity,c,v,n)
+            # START is a mutation: authenticate the detailed campaign and its
+            # catalog bindings before the first and each subsequent start.
+            # STOP remains available without the detailed historical receipt.
+            if operation=='start':
+                detail=read_private(root/'capacity-oci-real-ai.json',uid)
+                require(digest(detail)==handoff['detail_sha256'],'detail receipt changed')
+                expected_catalogs(detail)
             return c
         def command(*args):
             if args[0]=='start':

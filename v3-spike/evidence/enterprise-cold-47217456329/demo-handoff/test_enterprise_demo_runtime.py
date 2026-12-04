@@ -82,4 +82,78 @@ class RuntimeTests(unittest.TestCase):
         detail['cases'][0]['learn']['case_sha256']='0'*64
         with self.assertRaisesRegex(ValueError,'Learn binding mismatch'):expected_catalogs(detail)
 
+
+class StartReceiptBoundaryTests(unittest.TestCase):
+    """Exercise the real operate/lifecycle boundary; Docker is a test double."""
+    def exercise(self, operation, variant):
+        from contextlib import ExitStack
+        import enterprise_demo_runtime as runtime
+        root=Path('/private/aiops-v3-enterprise-lab')
+        detail={'source_sha':runtime.SOURCE,'result':'PASS_CONDITIONAL_CAMPAIGN',
+                'production_authorized':False,'fixture_archive_used':False,
+                'cases':[],'negative_cases':[]}
+        def rid(i):return 'RUN-'+format(i,'016X')
+        for i in range(3):
+            run,comparison,fresh=map(rid,range(1+i*3,4+i*3))
+            record={'source_run_id':run,'comparison_run_id':comparison}
+            detail['cases'].append({'status':'RECOVERED','original_run_id':run,
+                'comparison_run_id':comparison,'fresh_observation':{'run_id':fresh},
+                'learn':{'record':record,'case_sha256':runtime.digest(record)}})
+            detail['negative_cases'].append({'original_run_id':rid(10+i*2),
+                'fresh_observation':{'run_id':rid(11+i*2)}})
+        campaign={}
+        receipt=copy.deepcopy(detail)
+        if variant=='semantic':receipt['cases'][0]['learn']['case_sha256']='0'*64
+        handoff={'daemon_id':'fixture','campaign_sha256':runtime.digest(campaign),
+                 'detail_sha256':runtime.digest(receipt if variant=='semantic' else detail)}
+        if variant=='changed':receipt['result']='OTHER'
+        state={s:{'id':format(i+1,'064x'),'running':operation=='stop','healthy':operation=='stop'} for i,s in enumerate(sorted(SERVICES))}
+        def read(path,uid):
+            if path.name=='demo-handoff.json':return handoff
+            if path.name=='capacity-oci-campaign.json':return campaign
+            if path.name=='base-bom.json':return {}
+            if path.name=='capacity-oci-real-ai.json':
+                if variant=='missing':raise FileNotFoundError('detail')
+                return receipt
+            self.fail('unexpected private read')
+        def started(docker,verify,recheck):
+            verify()
+            for item in state.values():item.update(running=True,healthy=True)
+        def stopped(*args,**kwargs):
+            for item in state.values():item.update(running=False,healthy=False)
+            return ''
+        with ExitStack() as stack:
+            def mock(name,**kwargs):return stack.enter_context(patch('enterprise_demo_runtime.'+name,**kwargs))
+            mock('os.getuid',return_value=1000)
+            mock('_lease').return_value.__enter__.return_value=Mock()
+            mock('capture',return_value={})
+            mock('Path.is_file',return_value=True)
+            private=mock('read_private',side_effect=read)
+            mock('private_file',return_value=runtime.OVERLAY)
+            mock('campaign_ok')
+            mock('inventory',side_effect=lambda *a:(copy.deepcopy(state),{},{}))
+            mock('verify_handoff')
+            start=mock('start_existing',side_effect=started)
+            docker=mock('subprocess.check_output',side_effect=stopped)
+            mock('gamma_probe')
+            mock('fetch_catalog',side_effect=runtime.expected_catalogs(detail).__getitem__)
+            if operation=='start' and variant!='valid':
+                with self.assertRaises((ValueError,FileNotFoundError)):
+                    operate(root,operation)
+                start.assert_not_called();docker.assert_not_called()
+            else:
+                result=operate(root,operation)
+                if operation=='start':
+                    start.assert_called_once();docker.assert_not_called()
+                    self.assertEqual((result['running'],result['catalogs_verified']),(9,15))
+                else:
+                    docker.assert_called_once();start.assert_not_called()
+                    self.assertEqual(result['running'],0)
+                    self.assertFalse(any(c.args[0].name=='capacity-oci-real-ai.json' for c in private.call_args_list))
+    def test_missing_detail_refuses_before_start(self):self.exercise('start','missing')
+    def test_changed_detail_refuses_before_start(self):self.exercise('start','changed')
+    def test_hash_matching_invalid_bindings_refuse_before_start(self):self.exercise('start','semantic')
+    def test_valid_detail_permits_existing_start(self):self.exercise('start','valid')
+    def test_safety_stop_does_not_depend_on_detail(self):self.exercise('stop','missing')
+
 if __name__=='__main__':unittest.main(verbosity=2)

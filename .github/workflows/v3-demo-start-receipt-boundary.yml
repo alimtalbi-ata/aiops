@@ -1,0 +1,20 @@
+name: V3 retained LAB START receipt boundary
+on:
+  push:
+    branches:
+      - 'v3-spike/po-demo-start-preflight-20261204'
+permissions:
+  contents: read
+jobs:
+  receipt-boundary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: v3-spike/evidence/enterprise-cold-47217456329/demo-handoff/
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify new boundary tests and existing contracts
+        run: |
+          python3 -m unittest -v test_enterprise_demo_runtime test_enterprise_demo_start
+          python3 -O -m unittest -v test_enterprise_demo_runtime test_enterprise_demo_start
