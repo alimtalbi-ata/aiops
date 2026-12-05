@@ -48,7 +48,7 @@ snapshot() {
   done
 }
 snapshot > "$RUNNER_TEMP/bound-before.txt"
-V3_CAPTURE_CONSOLES=0 bash v3-spike/kit/multiconsole/glpi-ci.sh
+V3_CAPTURE_CONSOLES=1 bash v3-spike/kit/multiconsole/glpi-ci.sh
 bash v3-spike/kit/multiconsole/mattermost-ci.sh
 python3 v3-spike/kit/poc-gamma.py > "$RUNNER_TEMP/bound-gamma.log" 2>&1 &
 gamma_pid=$!

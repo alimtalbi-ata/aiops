@@ -59,8 +59,13 @@ try {
     }
     $title = $bound === false ? 'AIOPS-V3-CI-TICKET' : '[SYNTHETIC] '.$bound;
     $followup = $bound === false ? 'AIOPS-V3-CI-FOLLOWUP' : '@copilot incident';
-    $stmt = $db->prepare("INSERT INTO glpi_tickets (name,content,entities_id,status,date,date_creation,date_mod) VALUES (?,'Synthetic latency regression',0,1,NOW(),NOW(),NOW())");
-    $stmt->bind_param('s', $title);
+    // A real canonical identity, not a fictional diagnosis or remediation.
+    $content = 'Synthetic latency regression';
+    if ($bound !== false && $bound !== 'RUN-CI-CONTEXT') {
+        $content = "AIOPS V3 LAB — synthetic incident\nIncident: ".$incident."\nRun: ".$bound."\nSource: canonical n8n admission\nOperational decision: DENY\nDiagnosis and remediation: not established by this ticket.";
+    }
+    $stmt = $db->prepare("INSERT INTO glpi_tickets (name,content,entities_id,status,date,date_creation,date_mod) VALUES (?,?,0,1,NOW(),NOW(),NOW())");
+    $stmt->bind_param('ss', $title, $content);
     $stmt->execute();
     $tid = $db->insert_id;
     $stmt = $db->prepare("INSERT INTO glpi_itilfollowups (itemtype,items_id,users_id,content,is_private,date,date_creation,date_mod) VALUES ('Ticket',?,?,?,1,NOW(),NOW(),NOW())");

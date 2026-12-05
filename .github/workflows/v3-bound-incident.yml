@@ -4,6 +4,9 @@ on:
     branches: ['v3-spike/po-shared-runtime-20261204']
     paths:
       - 'v3-spike/kit/multiconsole/incident-binding.py'
+      - 'v3-spike/kit/multiconsole/glpi-capture.py'
+      - 'v3-spike/kit/multiconsole/glpi-readback.py'
+      - 'v3-spike/kit/glpi-native-fixture.php'
       - 'v3-spike/kit/multiconsole/bound-incident-ci.sh'
       - 'v3-spike/kit/multiconsole/bound-temporal-*'
       - 'v3-spike/kit/multiconsole/n8n-bound-*'
@@ -50,8 +53,23 @@ jobs:
           dockerd-rootless-setuptool.sh install --force
           systemctl --user start docker
           echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Prepare existing Chromium tooling
+        run: |
+          python3 -m venv "$RUNNER_TEMP/bound-browser"
+          "$RUNNER_TEMP/bound-browser/bin/python" -m pip install playwright==1.55.0
+          "$RUNNER_TEMP/bound-browser/bin/python" -m playwright install --with-deps chromium
       - name: Verify native n8n admission and the same Run in GAMMA GLPI and Mattermost
-        run: bash v3-spike/kit/multiconsole/bound-incident-ci.sh
+        run: |
+          export PATH="$RUNNER_TEMP/bound-browser/bin:$PATH"
+          bash v3-spike/kit/multiconsole/bound-incident-ci.sh
+      - name: Preserve native canonical GLPI capture
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-bound-glpi-native-capture
+          path: ${{ runner.temp }}/glpi-proof/capture/
+          if-no-files-found: warn
+          retention-days: 14
       - name: Preserve bounded proof
         if: success()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

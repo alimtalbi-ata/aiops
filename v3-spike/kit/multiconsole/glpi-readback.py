@@ -65,6 +65,9 @@ def main():
         ticket,followups=client.read_ticket(tid)
         require(ticket["name"]=="[SYNTHETIC] "+rid and len(followups)==1 and
                 followups[0]["id"]==fid and int(followups[0]["is_private"])==1,"native fixture")
+        if binding:
+            require(binding["incident_id"] in ticket["content"] and rid in ticket["content"]
+                    and "Operational decision: DENY" in ticket["content"],"canonical ticket context")
         result=preview_ticket(client,tid,fid,core,details,synthetic_ticket_id=tid,synthetic_run_id=rid)
         require(result["posted"] is False and result["input"]["is_private"]==1 and
                 result["production_authorized"] is False and result["operational_decision"]=="DENY",
