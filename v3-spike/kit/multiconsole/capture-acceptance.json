@@ -435,5 +435,97 @@
     "vulnerability_scan": "NOT_RUN",
     "production_authorized": false,
     "evidence_basis": "completed receiver job and logged receipt; artifact archive not independently rehashed in this cycle"
+  },
+  "measured_demo_verified_inventory": {
+    "classification": "V3_OFFLINE_MEASURED_DEMO_MEDIA_AUDIT",
+    "result": "PASS_WITH_EXPLICIT_SCOPE_LIMITS",
+    "production_authorized": false,
+    "all_screens_qualified": false,
+    "single_measured_campaign_across_all_consoles": false,
+    "archive_hashes_recomputed": true,
+    "png_hashes_verified": 80,
+    "distinct_png_hashes": 80,
+    "full_viewport_pngs": 32,
+    "element_capture_pngs": 48,
+    "visual_review": {
+      "sampled_full_viewport_images": 10,
+      "scope": "contact sheet: six current-campaign GAMMA overviews, two archived Grafana dashboards, two archived GLPI tickets",
+      "all_images_visually_reviewed": false,
+      "findings": [
+        "GAMMA overview is repetitive and measured dossier detail is in separate element captures; do not describe the 48 crops as full desktop screens.",
+        "Grafana separates recorded probe success and duration; duration units auto-scale.",
+        "GLPI native archived ticket body is text-dense; keep identifiers legible and avoid presenting the historical ticket as an active incident."
+      ]
+    },
+    "current_measured_campaign": {
+      "source_sha": "41c9143d8a5767046339e3b7d8be25c0284c2cc1",
+      "workflow_run": 47527751493,
+      "artifact": 15936790282,
+      "archive_sha256": "d9f02408e185faa7010c724667dd04ae2f0814459d9288fd45ea66f1d598537f",
+      "report_digest": "db6261feba723b1424f3a744dec7334d9ffcc852dd29148e92b11dd714430103",
+      "restart_digest": "55efd3e3d38a6c520b0b5747ffc4a04da6828a77e858357a52499b67947e622f",
+      "cases": 6,
+      "runs": 12,
+      "evidence": 42,
+      "unchanged_journal_databases": 19,
+      "gamma": {
+        "overview_full_viewport": 24,
+        "dossier_element": 24,
+        "learn_element": 24,
+        "viewports": [
+          [
+            1366,
+            768
+          ],
+          [
+            1440,
+            900
+          ],
+          [
+            1600,
+            1000
+          ],
+          [
+            1920,
+            1080
+          ]
+        ]
+      },
+      "runtime_still_running_attested": false
+    },
+    "archived_campaign": {
+      "historical_source_sha": "c1e4a4f4b371fcdf7b9ce409b401d99fc668e09d",
+      "historical_archive_sha256": "b67a1676ae4d2deb0aa899d40c1add80e5659b99ceffd38f7482a7b2a36415e5",
+      "same_run_ids_as_current_campaign": false,
+      "glpi_mattermost_exact_dossier_bytes_match": true,
+      "glpi_mattermost_case_identity_evidence_verdict_match": true,
+      "glpi": {
+        "source_sha": "62e12d08e96544586e4494a72fe05e72177f59b7",
+        "workflow_run": 47514164491,
+        "artifact": 15930002373,
+        "archive_sha256": "ecfe22324c2850f858a3d1badc2ffdeaffd6b95bb0f060a0589462afa7aa9afc",
+        "full_viewport_pngs": 6
+      },
+      "mattermost": {
+        "source_sha": "bee368d4e884fa5c62939384a2bc7b6b71e42523",
+        "workflow_run": 47517144682,
+        "artifact": 15931093878,
+        "archive_sha256": "ffdaf67815ca84314767cccd1ed99bccf677f66991e20ed0d5251fd0db88c395",
+        "api_qualified": true,
+        "browser_qualified": false,
+        "full_viewport_pngs": 0
+      },
+      "grafana_prometheus": {
+        "source_sha": "36bffe9350ba6433ab14b48d7e7f8bf50d6e19df",
+        "workflow_run": 47523268837,
+        "artifact": 15934435351,
+        "archive_sha256": "4697ebdc8473d12c0efe59779f74c3a8a81676a33764fc81bac1475e2960b2aa",
+        "full_viewport_pngs": 2,
+        "native_samples": 180,
+        "queries": 72,
+        "panels": 12
+      }
+    },
+    "video_usage": "Separate chapters by campaign provenance. No montage may imply the archived GLPI/Grafana/Mattermost views refer to the current campaign Runs. Element captures are detail inserts, not full desktop views. A unified measured campaign video remains unqualified."
   }
 }
