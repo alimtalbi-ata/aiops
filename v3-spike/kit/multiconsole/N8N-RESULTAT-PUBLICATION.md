@@ -8,3 +8,9 @@ Lot dédié : [47450746951](https://github.com/alimtalbi-ata/aiops/actions/runs/
 3. Vérifier les SHA-256 des deux PNG natifs : contexte (canvas) et résultat (panneau visible). Ouvrir le résultat à 100 % : le Run, le nœud et le résultat doivent être lisibles ; aucun secret, champ de connexion ni donnée étrangère ne doit être visible. Regarder aussi le frame exporté.
 4. Si conforme, présenter « le même Run revient après un rejeu, sans doublon ni remédiation » et non « le workflow n8n a réparé vCenter ». Placer ce plan près de la légende de LAB source, pas dans le bloc GLPI installé.
 5. Si échec, enregistrer le premier point observé : connexion, lecture du workflow, canvas, activation native ou panneau de résultat. Reprendre uniquement à ce point, sans relancer les lots réussis. L’éditeur seul reste une preuve distincte et ne remplace jamais le résultat.
+
+## Constat sur le premier essai
+
+La semence CLI PASS lie `RUN-0E55261F43330508` à `INC-N8N-LAB-VCENTER_API_DOWN-DEMO1` ([reçu](https://github.com/alimtalbi-ata/aiops/actions/runs/47450746951/artifacts/15901902660)). Le [postcheck](https://github.com/alimtalbi-ata/aiops/actions/runs/47450746951/artifacts/15902217458) confirme **1 → 1** reçu de passerelle et les lignes canoniques inchangées. Les deux ZIP correspondent aux empreintes publiées et passent le contrôle CRC. L’échec journalisé est `native owner login HTTP 401`, après recréation du conteneur et **avant le premier clic** ; aucun résultat n8n natif n’est publiable. Le test simple de redémarrage reste valide dans son propre périmètre.
+
+La reprise est [le diagnostic Compose autonome](https://github.com/alimtalbi-ata/aiops/actions/runs/47453618428), sans Core et sans rejouer un incident, destiné à distinguer import d’identifiants, import de workflow, exécution locale sans métier et recréation du conteneur. Aucun contournement de connexion.
