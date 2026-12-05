@@ -99,11 +99,35 @@ try {
             }
             $seen[$rid] = true;
             $name = '[SYNTHETIC] '.$case['scenario_id'].' — '.$rid;
-            $body = "MODELED LAB — ".$case['scenario_id']."\nIncident: ".$iid."\nRun: ".$rid.
+            if (!in_array($case['exposure_semantics'], ['INDIVIDUAL_ACCESS_ONLY','TOPOLOGICAL_POTENTIAL_ONLY'], true)
+                || $case['observed_outage_established'] !== false || $case['causality_established'] !== false
+                || !is_array($case['potential_exposure']) || !is_array($case['reported_user_ids'])) {
+                throw new RuntimeException('Unexpected modeled exposure scope');
+            }
+            $body = "MODELED LAB — ".$case['scenario_id']."\n".
+                "1. INCIDENT IDENTITY\nIncident: ".$iid."\nRun: ".$rid.
                 "\nDomain: ".$case['family']."\nResource: ".$case['resource']."\nLogical tick: ".$case['tick'].
-                "\nMetric: ".$case['metric']."\nBaseline: ".$case['baseline']." ".$case['unit'].
-                "\nFault: ".$case['incident']." ".$case['unit']."\nOperational decision: DENY".
-                "\nObserved recovery: UNKNOWN";
+                "\n\n2. MODELED TELEMETRY\nMetric: ".$case['metric']."\nBaseline: ".$case['baseline']." ".$case['unit'].
+                "\nFault: ".$case['incident']." ".$case['unit'];
+            foreach (['log','event'] as $phase) {
+                $signal = $case['signals'][$phase];
+                if (!is_string($signal['message']) || strlen($signal['message']) > 1024
+                    || !preg_match('/^EVD-[A-F0-9]{16}$/D', $signal['evidence_id'])) {
+                    throw new RuntimeException('Invalid canonical modeled signal');
+                }
+                $body .= "\n".ucfirst($phase).": ".$signal['message']." (".$signal['occurred_at'].")";
+            }
+            $body .= "\n\n3. POTENTIAL BUSINESS EXPOSURE\nScope: ".$case['exposure_semantics'];
+            foreach ($case['potential_exposure'] as $kind => $nodes) {
+                if (!preg_match('/^[a-z_]{1,48}$/D', $kind) || !is_array($nodes) || count($nodes)>200) {
+                    throw new RuntimeException('Invalid topology category');
+                }
+                $body .= "\nPotential ".$kind.": ".count($nodes);
+            }
+            $body .= "\nReported user references: ".count($case['reported_user_ids']).
+                "\nObserved outage: NOT ESTABLISHED\n\n4. DECISION AND VERIFICATION".
+                "\nRoot cause: UNKNOWN\nOperational decision: DENY\nObserved recovery: UNKNOWN".
+                "\n\n5. CANONICAL EVIDENCE (SHA-256)";
             foreach ($case['evidence'] as $e) {
                 if (!preg_match('/^EVD-[A-F0-9]{16}$/D', $e['evidence_id'])
                     || !preg_match('/^[a-f0-9]{64}$/D', $e['payload_hash'])) {

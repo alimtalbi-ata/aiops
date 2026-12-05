@@ -67,9 +67,20 @@ def run(gamma,prom,out):
                         and m["tick"]==tick for m in meta),"scenario identity")
             require({m["phase"]:m["value"] for m in meta if m["phase"] in ("baseline","incident")}==
                     {"baseline":spec["baseline"],"incident":spec["incident"]},"modeled values")
+            # Preserve the canonical modeled log/event and topology context, not a new RCA.
+            signals={e["scenario"]["phase"]:{"message":e["message"],"occurred_at":e["occurred_at"],
+                       "evidence_id":e["evidence_id"]} for e in ctx["timeline"] if e["scenario"]["phase"] in ("log","event")}
+            require(set(signals)=={"log","event"} and all(isinstance(s["message"],str) and 0<len(s["message"])<=512
+                    and isinstance(s["occurred_at"],str) for s in signals.values()),"modeled signal context")
+            exposure={k:sorted(n["node_id"] for n in nodes) for k,nodes in ctx["potential_exposure"].items()}
+            require(all(re.fullmatch(r"[a-z_]{1,48}",k) and len(nodes)<=200 and len(set(nodes))==len(nodes)
+                        for k,nodes in exposure.items()),"bounded topology scope")
+            require(ctx["exposure_semantics"] in ("INDIVIDUAL_ACCESS_ONLY","TOPOLOGICAL_POTENTIAL_ONLY"),"exposure scope")
             projected.append({"run_id":rid,"incident_id":item["incident_id"],"scenario_id":item["scenario_id"],
                 "resource":item["resource"],"family":spec["family"],"metric":spec["metric"],"unit":spec["unit"],
-                "baseline":spec["baseline"],"incident":spec["incident"],"tick":tick,"evidence":item["evidence"]})
+                "baseline":spec["baseline"],"incident":spec["incident"],"tick":tick,"evidence":item["evidence"],
+                "signals":signals,"potential_exposure":exposure,"exposure_semantics":ctx["exposure_semantics"],
+                "reported_user_ids":ctx["reported_user_ids"],"observed_outage_established":False,"causality_established":False})
         # Scrape interval is 10s; do not generate fake historical points.
         time.sleep(11)
     require(len({x["run_id"] for x in projected})==len({x["scenario_id"] for x in projected})==16,"distinct case inventory")

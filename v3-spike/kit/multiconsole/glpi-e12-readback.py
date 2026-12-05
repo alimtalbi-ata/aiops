@@ -26,6 +26,17 @@ def main(source,out):
             for value in (case["run_id"],case["incident_id"],case["scenario_id"],case["resource"],
                           case["family"],case["metric"],"Operational decision: DENY","Observed recovery: UNKNOWN"):
                 assert value in ticket["content"],"canonical ticket detail missing"
+            # Match the actual canonical values and modeled business scope, not merely identifiers.
+            for value in ("1. INCIDENT IDENTITY","2. MODELED TELEMETRY","3. POTENTIAL BUSINESS EXPOSURE",
+                          "4. DECISION AND VERIFICATION","5. CANONICAL EVIDENCE",
+                          f"Baseline: {case['baseline']:g} {case['unit']}",f"Fault: {case['incident']:g} {case['unit']}",
+                          "Scope: "+case["exposure_semantics"],"Observed outage: NOT ESTABLISHED","Root cause: UNKNOWN",
+                          f"Reported user references: {len(case['reported_user_ids'])}"):
+                assert value in ticket["content"],"canonical ticket context missing"
+            for phase in ("log","event"):
+                assert case["signals"][phase]["message"] in ticket["content"] and case["signals"][phase]["occurred_at"] in ticket["content"]
+            for kind,nodes in case["potential_exposure"].items():
+                assert f"Potential {kind}: {len(nodes)}" in ticket["content"]
             for e in case["evidence"]:
                 assert e["evidence_id"] in ticket["content"] and e["payload_hash"] in ticket["content"]
             verified.append({"ticket_id":tid,"run_id":case["run_id"],"incident_id":case["incident_id"],
