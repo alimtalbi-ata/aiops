@@ -527,5 +527,39 @@
       }
     },
     "video_usage": "Separate chapters by campaign provenance. No montage may imply the archived GLPI/Grafana/Mattermost views refer to the current campaign Runs. Element captures are detail inserts, not full desktop views. A unified measured campaign video remains unqualified."
+  },
+  "integrated_measured_demo_media": {
+    "classification": "V3_MEASURED_CAMPAIGN_DEMO_MEDIA_INDEX",
+    "result": "PASS",
+    "campaign_source_sha": "cd6e3dba6dd20b5295c1d80f69829d1dd7cad337",
+    "campaign_report_sha256": "4200906571ce0654dd9bce00120b31b08200b6faababce24cf3739d0acd3899e",
+    "campaign_binding_sha256": "3edf1dd7dfe63369fd857e4d7d2790cdbfaa7299a29031dcf4b4c3b5ed021615",
+    "supervision_source_sha": "a488673fcaff9662236f077bbffa119d8b865cca",
+    "campaign_run": 47531239748,
+    "supervision_run": 47533817526,
+    "archives": {
+      "15937889083": "d29de7dcd026e559444d59dd5388a5fcfbf91d1c7af3addf22701ad94f687aad",
+      "15938720925": "f8d105f957bfc4676d524607b61862b8f8f284f4051f23a176acf8f66b946a02"
+    },
+    "case_count": 6,
+    "evidence_count": 42,
+    "full_viewports": 38,
+    "element_details": 48,
+    "distinct_png_hashes": 86,
+    "run_ids": [
+      "RUN-69952BE5B244FC7E",
+      "RUN-7379BFFAFB26A443",
+      "RUN-85EDB463B9F9383A",
+      "RUN-8A6AF9FCA1915225",
+      "RUN-8C022C29CD4DAC7A",
+      "RUN-C8E424DE1D38BF1D"
+    ],
+    "verifier": "v3-spike/kit/multiconsole/verify-demo-media.py",
+    "mattermost_browser_qualified": false,
+    "n8n_same_campaign_qualified": false,
+    "prometheus_browser_qualified": false,
+    "historical_only": true,
+    "live_runtime_bound": false,
+    "production_authorized": false
   }
 }
