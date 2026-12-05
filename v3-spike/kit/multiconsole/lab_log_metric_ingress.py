@@ -12,6 +12,7 @@ from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 from pathlib import Path
+import re
 from statistics import median
 from threading import Thread
 from time import perf_counter_ns, sleep
@@ -38,9 +39,11 @@ def canonical_asset(repo_root):
     catalog = declared(vertical / "enterprise_catalog_v2.py", "SCENARIOS")
     if type(roots) is not dict or CATALOG_SCENARIO not in roots:
         raise ValueError("the E32 scenario is not present in the existing catalog")
+    seed = (repo_root / "v3-spike" / "kit" / "poc-seed-expanded.sql").read_text(encoding="utf-8")
+    nodes = set(re.findall(r"^\s*\('([A-Z0-9-]+)','[a-z_]+',", seed, flags=re.MULTILINE))
     for scenario_id, root in roots.items():
         rows = [row for row in catalog if row[0] == scenario_id]
-        if len(rows) != 1 or "NODE-CI-ENT-" + rows[0][1] != root:
+        if len(rows) != 1 or "NODE-CI-ENT-" + rows[0][1] != root or root not in nodes:
             raise ValueError(f"E32 and Twin disagree for {scenario_id}")
     return roots[CATALOG_SCENARIO]
 POLICY = {"mode": "DEMO", "action_authorized": False, "production_authorized": False}
