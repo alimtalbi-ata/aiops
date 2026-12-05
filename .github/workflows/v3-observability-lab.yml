@@ -7,6 +7,13 @@ on:
       - 'v3-spike/kit/observability/**'
       - 'app/**'
       - 'v3-spike/kit/multiconsole/bound-temporal-readback.py'
+      - 'v3-spike/kit/multiconsole/glpi-ci.sh'
+      - 'v3-spike/kit/multiconsole/glpi-capture.py'
+      - 'v3-spike/kit/multiconsole/glpi-e12-readback.py'
+      - 'v3-spike/kit/multiconsole/glpi-readback.py'
+      - 'v3-spike/kit/multiconsole/shared-base.sh'
+      - 'v3-spike/kit/glpi-native-fixture.php'
+      - 'v3-spike/kit/glpi-native.compose.yml'
 permissions:
   contents: read
 jobs:
@@ -25,6 +32,8 @@ jobs:
         run: |
           bash -n v3-spike/kit/observability/run-ci.sh
           python3 -m py_compile v3-spike/kit/observability/probe.py
+          bash -n v3-spike/kit/multiconsole/glpi-ci.sh
+          python3 -m py_compile v3-spike/kit/observability/seed-existing-episodes.py v3-spike/kit/observability/capture-persisted-episodes.py v3-spike/kit/multiconsole/glpi-capture.py v3-spike/kit/multiconsole/glpi-e12-readback.py v3-spike/kit/multiconsole/bound-temporal-readback.py
       - name: Start isolated rootless daemon
         run: |
           sudo install -m 0755 -d /etc/apt/keyrings
