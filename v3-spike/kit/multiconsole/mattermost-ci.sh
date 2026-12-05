@@ -28,8 +28,19 @@ with socket.socket() as s:
 PY
 )"
 case "$MM_LAB_PORT" in 7770|7777|7790) exit 1 ;; esac
-source v3-spike/kit/multiconsole/shared-base.sh
-v3_install_or_reuse
+historical="${V3_MM_MEASURED_HISTORY:-0}"
+if [[ "$historical" == 1 ]]; then
+  test "$GITHUB_REF_NAME" = v3-spike/po-shared-runtime-20261204
+  test "${V3_SHARED_BASE:-0}" = 0
+  test "${V3_SHARED_DYNAMIC_BINDING:-0}" = 0
+  test "${V3_MM_E12:-0}" = 0
+  test -z "${V3_LAB_TOKEN:-}"
+  archive="$RUNNER_TEMP/enterprise-historical.zip"
+  test -f "$archive" && test -O "$archive" && test ! -L "$archive"
+  python3 v3-spike/kit/multiconsole/measured-demo-dossiers.py "$archive" b67a1676ae4d2deb0aa899d40c1add80e5659b99ceffd38f7482a7b2a36415e5 "$root/historical-dossiers.json"
+else
+  source v3-spike/kit/multiconsole/shared-base.sh
+  v3_install_or_reuse
 project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
 kit=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml)
 for pair in core:810 twin:811 evidence:812 policy:813; do
@@ -41,6 +52,7 @@ for pair in core:810 twin:811 evidence:812 policy:813; do
 done
 export V3_LAB_TOKEN="$(sed -n 's/^V3_LAB_TOKEN=//p' "$V3_ROOT/poc.env")"
 echo "::add-mask::$V3_LAB_TOKEN"
+fi
 mm=(docker compose --project-name v3-mm-ci -f v3-spike/kit/mattermost-native.compose.yml)
 test -z "$(docker ps -aq --filter label=com.docker.compose.project=v3-mm-ci)"
 relay_pid=""
@@ -86,6 +98,40 @@ snapshot() {
     "${kit[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops -Atc "select count(*), md5(coalesce(string_agg(to_jsonb(t)::text, '|' order by to_jsonb(t)::text), '')) from aiops.$table t"
   done
 }
+if [[ "$historical" == 1 ]]; then
+  MM_LAB_EXECUTE=1 python3 v3-spike/kit/mattermost-native-smoke.py
+  # The existing callback must deny invalid command scopes and unavailable history.
+  "${mm[@]}" exec -T callback python - <<'PY'
+import json,urllib.parse,urllib.request,urllib.error
+b=json.load(open("/binding/binding.json"))
+for text in ("history RUN-0000000000000000","incident","remediate"):
+    body=urllib.parse.urlencode({"token":b["token"],"channel_id":b["channel_id"],"command":"/aiops","text":text}).encode()
+    try:
+        urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8080/api/v1/mattermost/command",data=body),timeout=10)
+    except urllib.error.HTTPError as e:
+        assert e.code==403 and json.load(e)["policy"]=="DENY"
+    else: raise ValueError("unexpected command accepted")
+PY
+  kill "$relay_pid"; wait "$relay_pid" || true; relay_pid=""
+  "${mm[@]}" exec -T callback python - <<'PY'
+import json,urllib.parse,urllib.request,urllib.error
+b=json.load(open("/binding/binding.json"));m=json.load(open("/binding/expected.json"))
+body=urllib.parse.urlencode({"token":b["token"],"channel_id":b["channel_id"],"command":"/aiops","text":"history "+m["cases"][0]["run_id"]}).encode()
+try:
+    urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8080/api/v1/mattermost/command",data=body),timeout=10)
+except urllib.error.HTTPError as e:
+    assert e.code==403 and json.load(e)["policy"]=="DENY"
+else: raise ValueError("missing backend accepted")
+PY
+  python3 - "$MM_LAB_PROOF_FILE" <<'PY'
+import json,pathlib,sys
+p=pathlib.Path(sys.argv[1]);r=json.loads(p.read_text())
+r.update(foreign_run_denied=True,action_command_denied=True,backend_unavailable_denied=True,core_runtime_started=False)
+p.write_text(json.dumps(r,sort_keys=True,indent=2)+"\n")
+PY
+  mv "$MM_LAB_PROOF_FILE" "$root/historical-receipt.json"
+  exit 0
+fi
 snapshot > "$RUNNER_TEMP/mm-before.txt"
 MM_LAB_EXECUTE=1 python3 v3-spike/kit/mattermost-native-smoke.py
 capture_status=0

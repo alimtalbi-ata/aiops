@@ -1,5 +1,6 @@
 """CI-only native Mattermost relay: private socket, loopback GAMMA, verified lab context."""
 import http.client
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -36,6 +37,65 @@ def main():
     channel=binding["channel_id"]
     if not re.fullmatch(r"[A-Za-z0-9_-]{26,128}",token) or not re.fullmatch(r"[a-z0-9]{26}",channel):
         raise ValueError("invalid command binding")
+    if os.environ.get("V3_MM_MEASURED_HISTORY")=="1":
+        # Separate historical-only listener: no Core token, live GAMMA, model or action route.
+        if (os.environ.get("GITHUB_ACTIONS")!="true" or os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted"
+            or os.environ.get("GITHUB_REF_NAME")!="v3-spike/po-shared-runtime-20261204" or os.getuid()==0
+            or os.environ.get("V3_SHARED_BASE","0")!="0" or os.environ.get("V3_MM_E12","0")!="0"
+            or os.environ.get("V3_SHARED_DYNAMIC_BINDING","0")!="0" or "V3_LAB_TOKEN" in os.environ):
+            raise ValueError("isolated history only")
+        manifest=Path(os.environ["RUNNER_TEMP"])/"mm-proof/historical-dossiers.json"
+        if not manifest.is_file() or manifest.is_symlink() or manifest.stat().st_uid!=os.getuid() or manifest.stat().st_size>131072:
+            raise ValueError("private historical manifest")
+        raw=manifest.read_bytes()
+        m=json.loads(raw)
+        if (m["classification"]!="V3_MEASURED_HISTORICAL_CONSOLE_DOSSIERS"
+            or m["source_sha"]!="c1e4a4f4b371fcdf7b9ce409b401d99fc668e09d"
+            or m["archive_sha256"]!="b67a1676ae4d2deb0aa899d40c1add80e5659b99ceffd38f7482a7b2a36415e5"
+            or m["historical_only"] is not True or m["live_runtime_bound"] is not False
+            or m["production_authorized"] is not False):
+            raise ValueError("historical provenance")
+        cases={c["run_id"]:c for c in m["cases"]}
+        if len(cases)!=len(m["cases"]) or len(cases)!=6:
+            raise ValueError("historical inventory")
+        for rid,c in cases.items():
+            reply=c["mattermost"]
+            if (not re.fullmatch(r"RUN-[A-F0-9]{16}",rid) or reply["response_type"]!="ephemeral"
+                or reply["text"]!=c["glpi"]["content"] or not reply["text"].startswith("HISTORICAL MEASURED LAB — NOT A LIVE INCIDENT")
+                or "Operational decision: DENY" not in reply["text"]
+                or hashlib.sha256(reply["text"].encode()).hexdigest()!=c["text_sha256"]
+                or len(c["evidence"])!=7):
+                raise ValueError("historical case")
+        (root/"expected.json").write_text(json.dumps(m))
+        class HistoricalHandler(BaseHTTPRequestHandler):
+            def log_message(self,*args): pass
+            def do_POST(self):
+                try:
+                    self.connection.settimeout(10)
+                    sizes=self.headers.get_all("Content-Length")
+                    if self.path!="/api/v1/mattermost/command" or not sizes or len(sizes)!=1 or not re.fullmatch(r"[1-9][0-9]{0,3}",sizes[0]) or int(sizes[0])>4096 or self.headers.get("Transfer-Encoding"):
+                        raise ValueError("request")
+                    body=self.rfile.read(int(sizes[0]))
+                    if len(body)!=int(sizes[0]): raise ValueError("request length")
+                    match=re.fullmatch(r"history (RUN-[A-F0-9]{16})",authenticate(body,token,channel))
+                    if not match or match.group(1) not in cases or manifest.read_bytes()!=raw:
+                        raise ValueError("unverified history")
+                    result=cases[match.group(1)]["mattermost"]
+                    status=200
+                except Exception:
+                    result={"error":"UNVERIFIED","policy":"DENY"}
+                    status=403
+                payload=json.dumps(result).encode()
+                self.send_response(status)
+                self.send_header("Content-Type","application/json")
+                self.send_header("Content-Length",str(len(payload)))
+                self.end_headers();self.wfile.write(payload)
+        path=root/"gamma.sock"
+        with socketserver.UnixStreamServer(str(path),HistoricalHandler) as relay:
+            path.chmod(0o600)
+            print("Private historical read-only relay ready",flush=True)
+            relay.serve_forever()
+        return
     selected=binding_api.load()
     e12=os.environ.get("V3_MM_E12","0")=="1"
     if e12:
