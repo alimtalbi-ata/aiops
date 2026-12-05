@@ -86,3 +86,15 @@ V12 : **9 min 24 s**, 1920 × 1080, 51 sous-titres français, sans piste audio. 
 | 00:58–01:12 | Synthèse des [reçus serveur Temporal](https://github.com/alimtalbi-ata/aiops/actions/runs/47369546120/artifacts/15860346752), explicitement **pas** une capture d'UI | Workflow terminé et 1 tentative dans chaque Run ; Verify ne rend pas le même verdict. Même historique retrouvé après redémarrage. |
 
 Le reste ne change pas de périmètre : n8n/GAMMA/GLPI sur leur propre admission, démonstration historique LAB séparée de la qualification du paquet unifié. Décodage vidéo complet réussi, sous-titres relus au décodage et trois plans comparés à leurs images sources.
+
+## Projection V13 : la sortie n8n native remplace l’ancien plan de rejeu
+
+**9 min 24 s**, 1920 × 1080, 53 sous-titres français, sans narration. SHA-256 `92e7cb77a9dbe2357c798f53bbd5b335ba10f5daf9d04631de13949a8f94ece3`. Remplacement strict de **08:00–08:24** de V12, sans rallonger la vidéo. Les autres séquences conservent leurs Runs et leur provenance.
+
+| Temps | Plan | Preuve |
+|---|---|---|
+| 08:00–08:07 | Gros plans du canevas et du bouton avant l’exécution | Capture native du nouveau LAB, sans prétendre filmer le clic. |
+| 08:07–08:16 | Gros plan de la vraie sortie n8n | `RUN-7BBA2865925A7F4D`, incident synthétique vCenter, statut Core `CREATED`. |
+| 08:16–08:24 | Synthèse explicitement étiquetée des reçus | 1 avant → 2 après ; mêmes lignes canoniques et aucune remédiation. Ce plan n’est pas une capture de console. |
+
+[Reçus, origine et empreintes des captures n8n](N8N-RESULTAT-PUBLICATION.md#résultat-natif-qualifié-sur-le-nouveau-run). Actions 47563737729, SHA `88b387844493ef264ce2c3c5f958c3e59cbf18a1`. LAB source distinct : pas de preuve du paquet unifié ni de rapprochement avec les Runs vCenter/NAS du chapitre de comparaison. Décodage complet (6 768 images), trois plans vérifiés sur le fichier rendu, sous-titres décodés et comparés. La narration Sillage/Live reste indisponible à l’export ; aucune voix substituée.
