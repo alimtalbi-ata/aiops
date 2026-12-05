@@ -710,7 +710,6 @@ $("inventory-impact").addEventListener("click",async()=>{
 let activitySnapshot=null,activityGeneration=0;
 function renderActivity(){
  const target=$("activity-result"),d=activitySnapshot;
- renderEpisodeVisual([]);
  if(!d){target.textContent="UNKNOWN / DENY";return;}
  const app=$("activity-filter").value;
  const rows=d.records.filter(r=>!app||r.scope.application_id===app);
@@ -827,6 +826,7 @@ function renderEpisodeVisual(rows){
 function renderEpisodes(){
  const d=episodeSnapshot,target=$("episodes-result"),runs=$("episode-run");
  runs.replaceChildren();$("episode-open").disabled=true;
+ renderEpisodeVisual([]);
  if(!d){target.textContent="UNKNOWN / DENY";return;}
  const rows=d.records.filter(r=>r.episode_id===$("episode-select").value);
  renderEpisodeVisual(rows);
