@@ -6,6 +6,8 @@ on:
       - '.github/workflows/v3-enterprise-proxy-product-worker.yml'
       - 'v3-spike/qa/enterprise_proxy_product_worker_campaign.py'
       - 'v3-spike/kit/multiconsole/same-runtime-measured-binding.py'
+      - 'v3-spike/kit/multiconsole/measured-temporal-readback.py'
+      - 'v3-spike/kit/poc-temporal-ui-capture.py'
       - 'v3-spike/qa/enterprise_proxy_campaign_diagnostics.py'
       - 'v3-spike/qa/test_enterprise_proxy_campaign_diagnostics.py'
       - 'v3-spike/qa/enterprise_proxy_restart_replay.py'
@@ -352,6 +354,50 @@ jobs:
                   names.add(f["file"])
           assert names=={x.name for x in p.glob("*.png")}
           PY
+      - name: Capture actual recovery workflows in the same restarted Temporal namespace
+        if: github.ref == 'refs/heads/v3-spike/po-shared-runtime-20261204'
+        run: |
+          set -euo pipefail
+          export V3_CLIENT_SOURCE_SHA="$GITHUB_SHA"
+          test "$(docker inspect --format '{{.State.Running}}' enterprise-proxy-target)" = false
+          for name in v3-enterprise-a v3-enterprise-c; do
+            test "$(docker inspect --format '{{.State.Running}}' "$name")" = false
+          done
+          docker run --rm -i --network aiops-v3-poc_backend --pull never --user 1000:1000 \
+            --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
+            -e V3_CLIENT_SOURCE_SHA -e ENTERPRISE_PROXY_REPLAY_ONLY=1 -e PYTHONDONTWRITEBYTECODE=1 \
+            -e PYTHONPATH=/lab/qa:/lab/vertical:/lab/app \
+            --mount type=volume,source=enterprise-proxy-report,target=/report,readonly \
+            --entrypoint python "$ENTERPRISE_OWNER_IMAGE" - \
+            < v3-spike/kit/multiconsole/measured-temporal-readback.py > "$RUNNER_TEMP/enterprise-temporal-readback.json"
+          python - "$RUNNER_TEMP" <<'PY'
+          import json,sys,pathlib
+          p=pathlib.Path(sys.argv[1]);b=json.loads((p/"enterprise-measured-binding.json").read_text());t=json.loads((p/"enterprise-temporal-readback.json").read_text())
+          assert b["source_sha"]==t["source_sha"] and b["report_sha256"]==t["report_sha256"]
+          assert {(x["run_id"],x["history_sha256"],x["verdict"]) for x in b["cases"]}=={(x["run_id"],x["history_sha256"],x["verdict"]) for x in t["workflows"]}
+          PY
+          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.enterprise-proxy-lab.yml --profile orchestration)
+          "${compose[@]}" up -d --no-deps temporal-ui
+          ui=$("${compose[@]}" port temporal-ui 8080)
+          [[ "$ui" =~ ^127[.]0[.]0[.]1:[0-9]+$ ]]
+          case "${ui##*:}" in 7770|7777|7790) exit 1 ;; esac
+          test "$("${compose[@]}" exec -T temporal-ui printenv TEMPORAL_DISABLE_WRITE_ACTIONS)" = true
+          ready=false
+          for i in $(seq 1 60); do
+            if curl -fsS --max-time 3 "http://$ui/" -o /dev/null; then ready=true; break; fi
+            sleep 2
+          done
+          test "$ready" = true
+          python -m venv "$RUNNER_TEMP/temporal-browser"
+          "$RUNNER_TEMP/temporal-browser/bin/python" -m pip install playwright==1.55.0
+          "$RUNNER_TEMP/temporal-browser/bin/python" -m playwright install chromium
+          mkdir -m 700 "$RUNNER_TEMP/enterprise-temporal-captures"
+          python -c 'import json,sys; print("\n".join(x["workflow_id"] for x in json.load(open(sys.argv[1]))["workflows"]))' "$RUNNER_TEMP/enterprise-temporal-readback.json" > "$RUNNER_TEMP/enterprise-temporal-selection.txt"
+          while read -r wid; do
+            [[ "$wid" =~ ^RUN-[A-F0-9]{16}$ ]]
+            mkdir -m 700 "$RUNNER_TEMP/enterprise-temporal-captures/$wid"
+            "$RUNNER_TEMP/temporal-browser/bin/python" v3-spike/kit/poc-temporal-ui-capture.py "http://$ui" "$RUNNER_TEMP/enterprise-temporal-readback.json" "$RUNNER_TEMP/enterprise-temporal-captures/$wid" --measured "$wid"
+          done < "$RUNNER_TEMP/enterprise-temporal-selection.txt"
       - name: Preserve complete or partial truthful receipt
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -361,6 +407,8 @@ jobs:
             ${{ runner.temp }}/enterprise-worker-report.json
             ${{ runner.temp }}/enterprise-restart-report.json
             ${{ runner.temp }}/enterprise-measured-binding.json
+            ${{ runner.temp }}/enterprise-temporal-readback.json
+            ${{ runner.temp }}/enterprise-temporal-captures/
             ${{ runner.temp }}/enterprise-replay-*.json
             ${{ runner.temp }}/enterprise-services-*.txt
             ${{ runner.temp }}/enterprise-worker-restart-health.json

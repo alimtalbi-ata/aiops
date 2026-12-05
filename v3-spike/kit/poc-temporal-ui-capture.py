@@ -18,7 +18,7 @@ def digest(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
-def capture(origin, receipt_path, output, *, e12=False, workflow_id=None):
+def capture(origin, receipt_path, output, *, e12=False, measured=False, workflow_id=None):
     require(os.environ.get("GITHUB_ACTIONS") == "true" and
             os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted" and os.getuid() != 0,
             "disposable nonroot CI only")
@@ -30,7 +30,22 @@ def capture(origin, receipt_path, output, *, e12=False, workflow_id=None):
     require(re.fullmatch(r"[a-f0-9]{40}", source), "source SHA required")
     raw = receipt_path.read_bytes()
     r = json.loads(raw)
-    if e12:
+    if measured:
+        require(not e12 and os.environ.get("GITHUB_REF_NAME") == "v3-spike/po-shared-runtime-20261204"
+                and r["classification"] == "V3_MEASURED_TEMPORAL_HISTORY_READBACK"
+                and r["source_sha"] == source and r["result"] == "PASS"
+                and r["production_authorized"] is False and len(r["workflows"]) == 6
+                and r["new_actions"] == r["new_workflows"] == 0, "measured campaign receipt")
+        matches = [item for item in r["workflows"] if item["workflow_id"] == workflow_id]
+        require(len(matches) == 1, "original measured workflow")
+        r = matches[0]
+        require(r["workflow_id"] == r["run_id"] and re.fullmatch(r"RUN-[A-F0-9]{16}", r["run_id"])
+                and r["verdict"] in ("RECOVERED", "NOT_RECOVERED")
+                and r["activity_attempt"] == 1 and r["activity_completions"] == 1
+                and r["production_authorized"] is False, "measured workflow scope")
+        workflow_type = "EnterpriseProxyAutonomousRecoveryWorkflow"
+        business_state = r["verdict"]
+    elif e12:
         require(os.environ.get("GITHUB_REF_NAME") == "v3-spike/po-shared-runtime-20261204"
                 and r["classification"] == "V3_E12_TEMPORAL_CANONICAL_READBACK_ONLY"
                 and r["result"] == "PASS" and r["source_sha"] == source
@@ -80,7 +95,7 @@ def capture(origin, receipt_path, output, *, e12=False, workflow_id=None):
         except ValueError:
             data = get(prefix + "/executions/" + rid + "/history")
         types = [e["eventType"] for e in data["history"]["events"]]
-        if e12:
+        if e12 or measured:
             # SDK uses enum names; the UI API may use protobuf JSON CamelCase aliases.
             types = [t if t.startswith("EVENT_TYPE_") else "EVENT_TYPE_" + re.sub(r"(?<!^)(?=[A-Z])", "_", t).upper() for t in types]
         require(not data.get("nextPageToken") and len(types) == r["history_events"] and
@@ -136,17 +151,19 @@ def capture(origin, receipt_path, output, *, e12=False, workflow_id=None):
             browser.close()
     verify()
     (output / "temporal-history.png").write_bytes(png)
-    out = {"classification": "V3_TEMPORAL_E12_CONSOLE_CAPTURE" if e12 else "V3_TEMPORAL_BOUNDARY_CONSOLE_CAPTURE", "result": "PASS",
+    out = {"classification": "V3_TEMPORAL_MEASURED_CONSOLE_CAPTURE" if measured else ("V3_TEMPORAL_E12_CONSOLE_CAPTURE" if e12 else "V3_TEMPORAL_BOUNDARY_CONSOLE_CAPTURE"), "result": "PASS",
            "source_sha": source, "workflow_id": wid, "temporal_run_id": rid,
            "receipt_sha256": digest(raw), "capture_sha256": digest(png), "viewport": [1920, 1080],
-           "core_business_state": business_state, "business_execution": False, "runtime_qualified": False, "production_authorized": False,
+           "core_business_state": business_state if not measured else None, "business_execution": False, "runtime_qualified": False, "production_authorized": False,
+           **({"recorded_business_execution": True, "component_verdict": business_state, "history_sha256": r["history_sha256"]} if measured else {}),
            "blocked_background_requests":len(blocked),"same_origin_write_attempts":len(same_origin_writes),
            "forwarded_nonread_requests":0,"browser_scope":"FENCED_READ_ONLY"}
     (output / "receipt.json").write_text(json.dumps(out, sort_keys=True) + "\n")
 
 
 if __name__ == "__main__":
-    require(len(sys.argv) in (4, 6), "origin receipt output [--e12 workflow-id]")
-    require(len(sys.argv) == 4 or sys.argv[4] == "--e12", "explicit E12 mode")
-    capture(sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]), e12=len(sys.argv)==6,
+    require(len(sys.argv) in (4, 6), "origin receipt output [--e12|--measured workflow-id]")
+    require(len(sys.argv) == 4 or sys.argv[4] in ("--e12", "--measured"), "explicit mode")
+    mode=sys.argv[4] if len(sys.argv)==6 else None
+    capture(sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]), e12=mode=="--e12", measured=mode=="--measured",
             workflow_id=sys.argv[5] if len(sys.argv)==6 else None)
