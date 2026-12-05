@@ -155,7 +155,9 @@ def main():
             digests[name]=hashlib.sha256(png).hexdigest()
         require(len(set(digests.values()))==len(digests)==6,"distinct historical captures")
         (out/"receipt.json").write_text(json.dumps({"classification":"V3_NATIVE_GLPI_MEASURED_HISTORY_CAPTURE",
-            "source_sha":proof["source_sha"],"historical_source_sha":proof["historical_source_sha"],"archive_sha256":proof["archive_sha256"],
+            "source_sha":proof["source_sha"],"historical_source_sha":proof["historical_source_sha"],
+            **({k:proof[k] for k in ("report_sha256","restart_sha256","binding_sha256","service_ids")} if proof.get("same_campaign_runtime_verified") else {"archive_sha256":proof["archive_sha256"]}),
+            "same_campaign_runtime_verified":proof.get("same_campaign_runtime_verified",False),
             "result":"CAPTURED_PENDING_READBACK","captures":digests,"viewport":[1920,1080],
             "historical_only":True,"live_runtime_bound":False,"business_writes_forwarded":0,"production_authorized":False},sort_keys=True)+"\n")
         return

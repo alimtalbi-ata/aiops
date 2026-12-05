@@ -1,0 +1,49 @@
+"""Produce native ticket content from verified current campaign, never from an archive alias."""
+import importlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+binding=importlib.import_module("same-runtime-measured-binding")
+renderer=importlib.import_module("measured-demo-dossiers")
+
+def main():
+    binding.require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
+                    and os.getenv("GITHUB_REF_NAME")=="v3-spike/po-shared-runtime-20261204" and os.getuid()!=0,"disposable CI")
+    root=Path(os.environ["RUNNER_TEMP"]); sha=os.environ["GITHUB_SHA"]
+    def read(name):
+        p=root/name
+        binding.require(p.is_file() and not p.is_symlink() and p.stat().st_uid==os.getuid() and p.stat().st_size<=8388608,"private campaign receipt")
+        return json.loads(p.read_text())
+    report=read("enterprise-worker-report.json"); restart=read("enterprise-restart-report.json")
+    b=binding.project(report,restart,sha)
+    binding.require(b==read("enterprise-measured-binding.json"),"same verified binding required")
+    for service,cid in b["service_ids"].items():
+        actual=json.loads(subprocess.check_output(["docker","inspect",cid],text=True))[0]
+        binding.require(actual["Id"]==cid and actual["State"]["Running"] is True
+                        and actual["State"]["Health"]["Status"]=="healthy"
+                        and actual["Config"]["Labels"]["com.docker.compose.project"]=="aiops-v3-poc"
+                        and actual["Config"]["Labels"]["com.docker.compose.service"]==service
+                        and actual["State"]["StartedAt"]==restart["services"]["after"][service]["started_at"],"runtime changed")
+    cases=[]
+    by_run={c["run_id"]:c for c in report["cases"]}
+    for c in b["cases"]:
+        original=by_run[c["run_id"]]
+        cases.append({"run_id":c["run_id"],"incident_id":c["incident_id"],"comparison_run_id":c["comparison_run_id"],
+                      "incident_type":c["incident_type"],"verdict":c["verdict"],"operational_decision":"DENY",
+                      "measurements":{k:{"success":sum(s["status"]=="SUCCESS" for s in v["samples"]),"total":len(v["samples"])}
+                                      for k,v in c["measurements"].items()},
+                      "model_receipts":[{k:m[k] for k in ("role","model","status","latency_ms","total_tokens")} for m in c["model_receipts"]],
+                      "action_status":c["worker_status"],"action_receipt_sha256":c["worker_action_sha256"],
+                      "workflow_id":c["workflow_id"],"history_events":original["temporal_history"]["history_event_count"],
+                      "history_sha256":c["history_sha256"],"learn_state":original["learn"]["state"],
+                      "original_evidence":c["original_evidence"],"comparison_evidence":c["comparison_evidence"]})
+    d=renderer.render_cases({"source_sha":sha,"cases":cases},provenance_label="Campaign report SHA-256",
+                           provenance_digest=b["report_sha256"],classification="V3_MEASURED_CAMPAIGN_CONSOLE_DOSSIERS",
+                           provenance={"report_sha256":b["report_sha256"],"restart_sha256":b["restart_sha256"],
+                                       "binding_sha256":binding.digest(b),"service_ids":b["service_ids"]})
+    d["same_campaign_runtime_verified_at_export"]=True
+    with Path(sys.argv[1]).open("x") as f: json.dump(d,f,sort_keys=True,indent=2)
+
+if __name__=="__main__": main()

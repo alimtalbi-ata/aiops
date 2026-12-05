@@ -7,6 +7,7 @@ on:
       - 'v3-spike/qa/enterprise_proxy_product_worker_campaign.py'
       - 'v3-spike/kit/multiconsole/same-runtime-measured-binding.py'
       - 'v3-spike/kit/multiconsole/measured-temporal-readback.py'
+      - 'v3-spike/kit/multiconsole/measured-campaign-dossiers.py'
       - 'v3-spike/kit/poc-temporal-ui-capture.py'
       - 'v3-spike/qa/enterprise_proxy_campaign_diagnostics.py'
       - 'v3-spike/qa/test_enterprise_proxy_campaign_diagnostics.py'
@@ -398,6 +399,12 @@ jobs:
             mkdir -m 700 "$RUNNER_TEMP/enterprise-temporal-captures/$wid"
             "$RUNNER_TEMP/temporal-browser/bin/python" v3-spike/kit/poc-temporal-ui-capture.py "http://$ui" "$RUNNER_TEMP/enterprise-temporal-readback.json" "$RUNNER_TEMP/enterprise-temporal-captures/$wid" --measured "$wid"
           done < "$RUNNER_TEMP/enterprise-temporal-selection.txt"
+      - name: Bind native GLPI tickets to this measured campaign before LAB teardown
+        if: github.ref == 'refs/heads/v3-spike/po-shared-runtime-20261204'
+        run: |
+          set -euo pipefail
+          export PATH="$RUNNER_TEMP/temporal-browser/bin:$PATH"
+          V3_GLPI_MEASURED_CAMPAIGN=1 bash v3-spike/kit/multiconsole/glpi-ci.sh
       - name: Preserve complete or partial truthful receipt
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -409,6 +416,9 @@ jobs:
             ${{ runner.temp }}/enterprise-measured-binding.json
             ${{ runner.temp }}/enterprise-temporal-readback.json
             ${{ runner.temp }}/enterprise-temporal-captures/
+            ${{ runner.temp }}/glpi-proof/historical-dossiers.json
+            ${{ runner.temp }}/glpi-proof/historical-receipt.json
+            ${{ runner.temp }}/glpi-proof/historical-capture/
             ${{ runner.temp }}/enterprise-replay-*.json
             ${{ runner.temp }}/enterprise-services-*.txt
             ${{ runner.temp }}/enterprise-worker-restart-health.json

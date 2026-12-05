@@ -17,6 +17,11 @@ def render(p):
             and p['historical_only'] is True and p['live_runtime_bound'] is False
             and p['production_authorized'] is False, 'historical scope')
     require(all(re.fullmatch(r'[a-f0-9]{%d}' % n,p[k]) for k,n in [('source_sha',40),('archive_sha256',64)]),'provenance')
+    return render_cases(p, provenance_label='Archive SHA-256', provenance_digest=p['archive_sha256'],
+                        classification='V3_MEASURED_HISTORICAL_CONSOLE_DOSSIERS', provenance={'archive_sha256':p['archive_sha256']})
+
+
+def render_cases(p, *, provenance_label, provenance_digest, classification, provenance):
     rows=[]
     for c in p['cases']:
         rid=c['run_id']; verdict=c['verdict']
@@ -33,7 +38,7 @@ def render(p):
                 and (c['learn_state']=='REFERENCES_ONLY')==(verdict=='RECOVERED'), 'action and Learn scope')
         lines=['HISTORICAL MEASURED LAB — NOT A LIVE INCIDENT',
                'Incident: '+c['incident_id'],'Run: '+rid,'Comparison Run: '+c['comparison_run_id'],
-               'Source SHA: '+p['source_sha'],'Archive SHA-256: '+p['archive_sha256'],
+               'Source SHA: '+p['source_sha'],provenance_label+': '+provenance_digest,
                '', '1. PHYSICAL LAB PROBES (SUCCESS / TOTAL)']
         for phase in ('baseline','incident','after'):
             q=c['measurements'][phase]; lines.append(f'{phase.upper()}: {q["success"]}/{q["total"]}')
@@ -59,8 +64,8 @@ def render(p):
     require(len(rows)==6 and len({r[k] for r in rows for k in ('run_id','comparison_run_id')})==12
             and len({e['evidence_id'] for r in rows for e in r['evidence']})==42,'complete inventory')
     require({(r['incident_type'],r['verdict']) for r in rows}=={(k,v) for k in ('VCENTER_API_DOWN','NAS_PROTOCOL_UNAVAILABLE','NETWORK_PACKET_LOSS') for v in ('RECOVERED','NOT_RECOVERED')},'paired outcomes')
-    return {'classification':'V3_MEASURED_HISTORICAL_CONSOLE_DOSSIERS','source_sha':p['source_sha'],
-            'archive_sha256':p['archive_sha256'],'historical_only':True,'live_runtime_bound':False,
+    return {'classification':classification,'source_sha':p['source_sha'],
+            **provenance,'historical_only':True,'live_runtime_bound':False,
             'production_authorized':False,'cases':rows}
 
 

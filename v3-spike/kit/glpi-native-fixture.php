@@ -150,9 +150,19 @@ try {
             throw new RuntimeException('Historical import must remain separate from active bindings');
         }
         $m = json_decode($historyRaw, true, 32, JSON_THROW_ON_ERROR);
-        if (($m['classification'] ?? '') !== 'V3_MEASURED_HISTORICAL_CONSOLE_DOSSIERS'
-            || ($m['source_sha'] ?? '') !== 'c1e4a4f4b371fcdf7b9ce409b401d99fc668e09d'
-            || ($m['archive_sha256'] ?? '') !== 'b67a1676ae4d2deb0aa899d40c1add80e5659b99ceffd38f7482a7b2a36415e5'
+        $campaign = getenv('AIOPS_GLPI_MEASURED_CAMPAIGN_SHA');
+        $archiveValid = ($m['classification'] ?? '') === 'V3_MEASURED_HISTORICAL_CONSOLE_DOSSIERS'
+            && ($m['source_sha'] ?? '') === 'c1e4a4f4b371fcdf7b9ce409b401d99fc668e09d'
+            && ($m['archive_sha256'] ?? '') === 'b67a1676ae4d2deb0aa899d40c1add80e5659b99ceffd38f7482a7b2a36415e5'
+            && ($campaign === false || $campaign === '');
+        $campaignValid = is_string($campaign) && preg_match('/^[a-f0-9]{40}$/D', $campaign)
+            && ($m['classification'] ?? '') === 'V3_MEASURED_CAMPAIGN_CONSOLE_DOSSIERS'
+            && ($m['source_sha'] ?? '') === $campaign
+            && ($m['same_campaign_runtime_verified_at_export'] ?? null) === true
+            && preg_match('/^[a-f0-9]{64}$/D', $m['report_sha256'] ?? '')
+            && preg_match('/^[a-f0-9]{64}$/D', $m['restart_sha256'] ?? '')
+            && preg_match('/^[a-f0-9]{64}$/D', $m['binding_sha256'] ?? '');
+        if ((!$archiveValid && !$campaignValid)
             || ($m['historical_only'] ?? null) !== true || ($m['live_runtime_bound'] ?? null) !== false
             || ($m['production_authorized'] ?? null) !== false || count($m['cases'] ?? []) !== 6) {
             throw new RuntimeException('Pinned historical scope required');

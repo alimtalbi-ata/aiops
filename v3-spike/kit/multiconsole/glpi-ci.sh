@@ -4,7 +4,14 @@ umask 077
 test "$GITHUB_ACTIONS" = true
 test "$RUNNER_ENVIRONMENT" = github-hosted
 test "$(id -u)" != 0
-test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
+campaign="${V3_GLPI_MEASURED_CAMPAIGN:-0}"
+if [[ "$campaign" == 1 ]]; then
+  test "$V3_ROOT" = /tmp/aiops-v3-ci
+  test "$GITHUB_REF_NAME" = v3-spike/po-shared-runtime-20261204
+else
+  test "$campaign" = 0
+  test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
+fi
 test "$DOCKER_HOST" = "unix:///run/user/$(id -u)/docker.sock"
 docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
 test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
@@ -12,7 +19,16 @@ test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 root="$RUNNER_TEMP/glpi-proof"
 install -m 0700 -d "$root"
 historical="${V3_GLPI_MEASURED_ARCHIVE:-}"
-if [[ -n "$historical" ]]; then
+if [[ "$campaign" == 1 ]]; then
+  test -z "$historical"
+  test "${V3_SHARED_BASE:-0}" = 0
+  test "${V3_SHARED_DYNAMIC_BINDING:-0}" = 0
+  test -z "${V3_GLPI_E12_MANIFEST:-}"
+  python3 v3-spike/kit/multiconsole/measured-campaign-dossiers.py "$root/historical-dossiers.json"
+  export AIOPS_GLPI_MEASURED_DOSSIERS="$(cat "$root/historical-dossiers.json")"
+  export AIOPS_GLPI_MEASURED_CAMPAIGN_SHA="$GITHUB_SHA"
+  historical=verified-current-campaign
+elif [[ -n "$historical" ]]; then
   test "$GITHUB_REF_NAME" = v3-spike/po-shared-runtime-20261204
   test "${V3_SHARED_BASE:-0}" = 0
   test "${V3_SHARED_DYNAMIC_BINDING:-0}" = 0
@@ -95,7 +111,7 @@ if [[ -n "${V3_GLPI_E12_MANIFEST:-}" ]]; then
   export AIOPS_GLPI_E12_CASES="$(cat "$V3_GLPI_E12_MANIFEST")"
   export AIOPS_GLPI_E12_SHA="$GITHUB_SHA"
 fi
-export AIOPS_GLPI_FIXTURE="$("${g[@]}" exec -T -u www-data -e AIOPS_GLPI_MEASURED_DOSSIERS -e AIOPS_GLPI_E12_CASES -e AIOPS_GLPI_E12_SHA -e AIOPS_GLPI_DISPOSABLE -e AIOPS_GLPI_BOUND_RUN -e AIOPS_GLPI_BOUND_INCIDENT -e AIOPS_GLPI_APP_TOKEN -e AIOPS_GLPI_USER_TOKEN glpi php < v3-spike/kit/glpi-native-fixture.php)"
+export AIOPS_GLPI_FIXTURE="$("${g[@]}" exec -T -u www-data -e AIOPS_GLPI_MEASURED_CAMPAIGN_SHA -e AIOPS_GLPI_MEASURED_DOSSIERS -e AIOPS_GLPI_E12_CASES -e AIOPS_GLPI_E12_SHA -e AIOPS_GLPI_DISPOSABLE -e AIOPS_GLPI_BOUND_RUN -e AIOPS_GLPI_BOUND_INCIDENT -e AIOPS_GLPI_APP_TOKEN -e AIOPS_GLPI_USER_TOKEN glpi php < v3-spike/kit/glpi-native-fixture.php)"
 "${g[@]}" restart glpi
 ready=false
 for i in $(seq 1 60); do
@@ -108,6 +124,10 @@ if [[ -n "$historical" ]]; then
   python3 v3-spike/kit/multiconsole/glpi-capture.py --historical
   PYTHONPATH=v3-spike/vertical python3 v3-spike/kit/multiconsole/glpi-measured-readback.py "$root/historical-dossiers.json" "$root/historical-after.json"
   cmp "$root/historical-receipt.json" "$root/historical-after.json"
+  if [[ "$campaign" == 1 ]]; then
+    python3 v3-spike/kit/multiconsole/measured-campaign-dossiers.py "$root/historical-after-dossiers.json"
+    cmp "$root/historical-dossiers.json" "$root/historical-after-dossiers.json"
+  fi
   python3 - "$root/historical-capture/receipt.json" <<'PY'
 import json,pathlib,sys
 p=pathlib.Path(sys.argv[1]);r=json.loads(p.read_text())

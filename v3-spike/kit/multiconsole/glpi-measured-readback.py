@@ -11,7 +11,14 @@ def main(source,out):
     assert os.getenv("GITHUB_REF_NAME")=="v3-spike/po-shared-runtime-20261204" and os.getuid()!=0
     assert source==Path(os.environ["RUNNER_TEMP"])/"glpi-proof/historical-dossiers.json"
     d=json.loads(source.read_text())
-    assert d["classification"]=="V3_MEASURED_HISTORICAL_CONSOLE_DOSSIERS" and d["historical_only"] is True
+    campaign=os.getenv("V3_GLPI_MEASURED_CAMPAIGN")=="1"
+    assert d["classification"]==("V3_MEASURED_CAMPAIGN_CONSOLE_DOSSIERS" if campaign else "V3_MEASURED_HISTORICAL_CONSOLE_DOSSIERS")
+    assert d["historical_only"] is True
+    if campaign:
+        assert d["source_sha"]==os.environ["GITHUB_SHA"] and d["same_campaign_runtime_verified_at_export"] is True
+        provenance={k:d[k] for k in ("report_sha256","restart_sha256","binding_sha256","service_ids")}
+    else:
+        provenance={"archive_sha256":d["archive_sha256"]}
     assert d["live_runtime_bound"] is False and d["production_authorized"] is False
     fixture=json.loads(os.environ["AIOPS_GLPI_FIXTURE"])
     mapping={r["run_id"]:r["ticket_id"] for r in fixture["historical_tickets"]}
@@ -29,7 +36,7 @@ def main(source,out):
                 "ticket_id":tid,"native_ticket_sha256":hashlib.sha256(json.dumps([ticket,followups],sort_keys=True,separators=(",",":")).encode()).hexdigest()})
     with out.open("x") as f:
         json.dump({"classification":"V3_GLPI_NATIVE_HISTORICAL_MEASURED_READBACK","result":"PASS","source_sha":os.environ["GITHUB_SHA"],
-                   "historical_source_sha":d["source_sha"],"archive_sha256":d["archive_sha256"],"tickets":verified,
+                   "historical_source_sha":d["source_sha"],**provenance,"same_campaign_runtime_verified":campaign,"tickets":verified,
                    "historical_only":True,"live_runtime_bound":False,"production_authorized":False},f,sort_keys=True,indent=2)
 
 if __name__=="__main__": main(Path(sys.argv[1]),Path(sys.argv[2]))
