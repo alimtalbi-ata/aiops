@@ -66,7 +66,11 @@ def run(prom, grafana, expected, out):
             # A range query can lag the first successful instant scrape.
             # Verify actual historical data through the same Grafana proxy.
             historical = {}
+            # Count raw scrapes, not repeated evaluation points.
+            scrape_samples = query(prom, "/api/v1/query", 'count_over_time(up{job=~"v3-(core|twin|evidence|policy|worker)"}[2m])')
+            require(len(scrape_samples)==5 and all(float(row["value"][1])>=7 for row in scrape_samples), "need seven actual scrapes per target")
             end = int(time.time()) - 1
+            capture_window = {"from_ms":(end-120)*1000,"to_ms":end*1000}
             for panel in dash["dashboard"]["panels"]:
                 if panel["type"] != "timeseries":
                     continue
@@ -76,7 +80,7 @@ def run(prom, grafana, expected, out):
                     doc = get(grafana, "/api/datasources/proxy/uid/v3-lab-prometheus/api/v1/query_range?" + args, {"Authorization":auth})
                     require(doc["status"]=="success" and doc["data"]["resultType"]=="matrix", "range query failed")
                     series = doc["data"]["result"]
-                    require(series and all(len(row["values"])>=2 for row in series), "range history not ready: "+panel["title"])
+                    require(series and all(len(row["values"])>=7 for row in series), "range history not ready: "+panel["title"])
                     historical[panel["title"]+" / "+target["refId"]] = {"series":len(series),"minimum_samples":min(len(row["values"]) for row in series)}
             break
         except (OSError, ValueError, KeyError, RuntimeError):
@@ -138,7 +142,7 @@ def run(prom, grafana, expected, out):
                         page.get_by_role("button", name=re.compile("log in|sign in", re.I)).click()
                         phase = "grafana-login-completion"
                         page.wait_for_url(lambda u: "/login" not in urlsplit(u).path, timeout=30000)
-                        page.goto(base + "/d/aiops-v3-lab", wait_until="domcontentloaded")
+                        page.goto(base + "/d/aiops-v3-lab?" + urlencode({"from":capture_window["from_ms"],"to":capture_window["to_ms"]}), wait_until="domcontentloaded")
                         phase = "grafana-dashboard-panels"
                         for title in ("Runs Total", "Runs Running", "Blocked Runs", "Resolved Runs", "Twin Nodes", "Evidence", "Twin Degraded", "Twin Failed", "Run lifecycle — historical counts", "Scrape availability (1=success, 0=failure)"):
                             expect(page.get_by_text(title, exact=True).first).to_be_visible(timeout=30000)
@@ -146,13 +150,14 @@ def run(prom, grafana, expected, out):
                         expect(page.get_by_text("No data", exact=True)).to_have_count(0, timeout=30000)
                         page.screenshot(path=str(out / "grafana-command-center.png"), animations="disabled")
                         phase = "grafana-historical-panels"
-                        for title in ("Twin state & Evidence history", "Collection continuity — successful scrapes (%)"):
-                            panel_title = page.get_by_text(title, exact=True).first
-                            panel_title.scroll_into_view_if_needed(timeout=30000)
-                            expect(panel_title).to_be_visible(timeout=30000)
-                        page.wait_for_timeout(2000)
+                        # Grafana native focused panel, not a second capture of the overview.
+                        page.goto(base + "/d/aiops-v3-lab?" + urlencode({"from":capture_window["from_ms"],"to":capture_window["to_ms"],"viewPanel":"panel-9"}), wait_until="domcontentloaded")
+                        expect(page.get_by_text("Twin state & Evidence history", exact=True).first).to_be_visible(timeout=30000)
+                        expect(page.get_by_text("Runs Total", exact=True)).not_to_be_visible(timeout=30000)
                         expect(page.get_by_text("No data", exact=True)).to_have_count(0, timeout=30000)
+                        page.wait_for_timeout(2000)
                         page.screenshot(path=str(out / "grafana-history.png"), animations="disabled")
+                        require((out/"grafana-history.png").read_bytes() != (out/"grafana-command-center.png").read_bytes(), "duplicate Grafana captures")
                     verdicts[name] = "PASS"
                 except Exception as exc:
                     verdicts[name] = "FAIL"
@@ -171,10 +176,11 @@ def run(prom, grafana, expected, out):
             browser.close()
     (out.parent / "browser-diagnostics.json").write_text(json.dumps(diagnostics,sort_keys=True,indent=2)+"\n")
     files = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in out.glob("*.png")}
-    complete = verdicts == {"prometheus":"PASS","grafana":"PASS"} and set(files)=={"prometheus-targets.png","grafana-command-center.png","grafana-history.png"}
+    complete = verdicts == {"prometheus":"PASS","grafana":"PASS"} and set(files)=={"prometheus-targets.png","grafana-command-center.png","grafana-history.png"} and len(set(files.values()))==3
     receipt = {"classification":"V3_SOURCE_LAB_OBSERVABILITY_ONLY", "result":"PASS" if complete else "PARTIAL",
                "source_sha":sha,"scrape_targets":5,"metrics":values,"grafana_metrics":graf,
-               "browser_verdicts":verdicts,"captures":files,"business_campaign_executed":False,
+               "browser_verdicts":verdicts,"captures":files,"historical_queries":historical,"capture_window":capture_window,
+               "distinct_capture_hashes":len(set(files.values())),"business_campaign_executed":False,
                "production_authorized":False,"enterprise_runtime_qualified":False}
     (out / "receipt.json").write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n")
     require(complete, "one or more console captures failed")
