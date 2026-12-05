@@ -35,3 +35,16 @@
 - Deux captures Grafana et trois captures Prometheus natives 1920 × 1080 vérifiées par empreinte. Le tableau Grafana de succès montre les familles, verdicts et valeurs, mais **pas les Run ID sur les cartes** ; le volet Prometheus par famille les rend visibles et fait la transition vers GAMMA puis Temporal. Afficher l’identifiant lisible dans le montage, pas dans une fausse capture. Chaque famille montre 5/5 → 0/5 → 5/5 et 5/5 → 0/5 → 0/5.
 - Six écrans Temporal natifs liés aux empreintes réelles d’historique des mêmes Runs, six captures natives GLPI vérifiées. Ces interfaces relisent la campagne ; elles ne démarrent pas de nouvelles actions. Mattermost : reçu de lecture, **navigateur non qualifié**. Pas de n8n natif de ce lot.
 - Cette rediffusion métrique ne mesure pas un flux direct et ne qualifie pas le paquet OCI unifié. Les deux Run ID de V12 et de la fiche vCenter/NAS restent inchangés : si le montage passe à ce lot, remplacer la séquence complète de preuves, pas deux écrans isolés.
+
+## Capsule NAS livrée · quatre consoles, un seul Run
+
+Clip français sans narration, 36 s, 1920 × 1080 : `AIOPS-V3-NAS-un-meme-incident-quatre-consoles.mp4`, SHA-256 `80c39427c2cfa124804165cb904e29ab9e74adf037f4de3a799807e779765765`. `RUN-C8E424DE1D38BF1D` reste visible à chaque plan. Les images sont les véritables captures issues des deux ZIP ci-dessus ; les recadrages et titres sont distincts des interfaces.
+
+| Temps | Écran | Fait à montrer |
+| --- | --- | --- |
+| 00:00 | GAMMA | Dossier natif : constat étayé, cause racine inconnue, intervention LAB enregistrée et Verify 0/5 après action. |
+| 00:09 | Temporal | Historique natif : `COMPLETED`, 11 événements, une tentative d'activité. Cela prouve l'exécution, pas le rétablissement. |
+| 00:18 | Prometheus | Même Run : 5/5 avant, 0/5 pendant, 0/5 après ; la variante NAS récupérée apparaît à 5/5 après. |
+| 00:27 | GLPI | Ticket historique n° 5 : statut administratif « Closed », verdict technique `NOT_RECOVERED`. |
+
+Ce clip réutilisable n'est pas une nouvelle V12 ni un test du paquet unifié ; pas de preuve attachée ici pour n8n ou PostgreSQL.
