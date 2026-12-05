@@ -62,7 +62,7 @@ def run(prom, grafana, expected, out):
             require(ds["url"] == "http://prometheus:9090" and ds["type"] == "prometheus", "wrong datasource")
             graf = collect(grafana, "/api/datasources/proxy/uid/v3-lab-prometheus/api/v1/query", {"Authorization": auth})
             dash = get(grafana, "/api/dashboards/uid/aiops-v3-lab", {"Authorization": auth})
-            require(len(dash["dashboard"]["panels"]) == 7, "dashboard panel count")
+            require({p["title"] for p in dash["dashboard"]["panels"]} == set(["Runs Total","Runs Running","Blocked Runs","Resolved Runs","Twin Nodes","Evidence","Scrape availability (1=success, 0=failure)","Run lifecycle — historical counts","Twin state & Evidence history","Collection continuity — successful scrapes (%)","Twin Degraded","Twin Failed"]), "dashboard panel inventory")
             break
         except (OSError, ValueError, KeyError, RuntimeError):
             if attempt == 59:
@@ -125,7 +125,7 @@ def run(prom, grafana, expected, out):
                         page.wait_for_url(lambda u: "/login" not in urlsplit(u).path, timeout=30000)
                         page.goto(base + "/d/aiops-v3-lab", wait_until="domcontentloaded")
                         phase = "grafana-dashboard-panels"
-                        for title in ("Runs Total", "Runs Running", "Blocked Runs", "Resolved Runs", "Twin Nodes", "Evidence"):
+                        for title in ("Runs Total", "Runs Running", "Blocked Runs", "Resolved Runs", "Twin Nodes", "Evidence", "Twin Degraded", "Twin Failed", "Run lifecycle — historical counts", "Scrape availability (1=success, 0=failure)"):
                             expect(page.get_by_text(title, exact=True).first).to_be_visible(timeout=30000)
                         page.wait_for_timeout(3000)
                         require("No data" not in page.locator("body").inner_text(), "dashboard missing data")
