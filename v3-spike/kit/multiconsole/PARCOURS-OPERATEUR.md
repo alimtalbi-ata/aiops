@@ -58,3 +58,13 @@ La vidéo de 8 min 48 s conserve le déroulé V10 et ajoute quatre plans. La nar
 | 08:28 | Cible remplacée | Schéma : ne pas réutiliser le reçu d’une autre cible ; aucune tentative. |
 
 [Reçus n8n et règle de publication](N8N-RESULTAT-PUBLICATION.md). Les trois schémas sont étayés par les six tests indiqués ci-dessus ; ils ne changent pas le verdict de convergence.
+
+
+## Grafana : montrer la décision du même Run, pas seulement la santé globale
+
+[Tableau Grafana importable : relecture de deux scénarios](./AIOPS-V3-Grafana-scenarios-LAB.json), généré par [ce script](./grafana_scenario_replay.py) à partir du [ZIP historique 15860346752](https://github.com/alimtalbi-ata/aiops/actions/runs/47369546120/artifacts/15860346752). Ce sont des comptes de succès issus des **reçus Verify**, vérifiés contre les Run et verdicts GAMMA, pas des valeurs Prometheus live. Aucun nouveau Run ni aucune nouvelle capture. Source historique `c1e4a4f4`, distincte du paquet unifié.
+
+- **vCenter indisponible** : référence 5/5, panne 0/5, après action de test 5/5. Mesure par proxy HTTP ; résultat récupéré et référence Learn historique.
+- **Partage NAS inaccessible** : référence 5/5, panne 0/5, après action de test 0/5. Mesure par lecture de partage simulée ; résultat non récupéré, aucune référence Learn. Ne pas confondre échec après action et refus avant action.
+
+Pour le plan final, ouvrir la relecture dans Grafana et le dossier GAMMA du même Run : vérifier visuellement Run, incident, trois phases horodatées et verdict avant de filmer. Montrer les deux verdicts, pas une page d'accueil ni une courbe d'une autre fenêtre. Si la vue est en relecture, son bandeau doit rester dans le cadre. Le dashboard santé et la collecte Prometheus n'autorisent ni l'attribution au Run ni la clôture d'un incident. Ne publier aucune capture si un panneau est vide, incohérent ou illisible. Le format importable utilise les [panneaux Markdown natifs](https://grafana.com/docs/grafana/latest/visualizations/panels-visualizations/visualizations/text/) et ne nécessite pas de nouvelle source de données.
