@@ -1,0 +1,90 @@
+name: V3 measured history native Prometheus import
+on:
+  push:
+    branches: [v3-spike/po-shared-runtime-20261204]
+    paths:
+      - v3-spike/kit/multiconsole/history-openmetrics.py
+      - v3-spike/kit/multiconsole/measured-demo-projection.py
+      - .github/workflows/v3-measured-history-prometheus.yml
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native-import:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Export pinned actual probe evidence without replay
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          curl --fail --silent --show-error --location --max-time 120 \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/artifacts/15860346752/zip" \
+            -o "$RUNNER_TEMP/enterprise-historical.zip"
+          python3 v3-spike/kit/multiconsole/history-openmetrics.py "$RUNNER_TEMP/enterprise-historical.zip" \
+            b67a1676ae4d2deb0aa899d40c1add80e5659b99ceffd38f7482a7b2a36415e5 "$RUNNER_TEMP/history-export"
+      - name: Native import and readback in a fresh offline TSDB
+        run: |
+          set -euo pipefail
+          umask 077
+          export image=prom/prometheus:v3.14.0
+          docker pull "$image"
+          export digest="$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")"
+          [[ "$digest" =~ ^prom/prometheus@sha256:[a-f0-9]{64}$ ]]
+          mkdir -m 700 "$RUNNER_TEMP/history-blocks"
+          native() {
+            docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+              --user "$(id -u):$(id -g)" -v "$RUNNER_TEMP/history-export:/input:ro" \
+              -v "$RUNNER_TEMP/history-blocks:/blocks:rw" --entrypoint /bin/promtool "$digest" "$@"
+          }
+          native tsdb create-blocks-from openmetrics /input/historical-probes.om /blocks
+          native tsdb dump-openmetrics /blocks > "$RUNNER_TEMP/history-export/native-readback.om"
+          python3 - <<'PY'
+          import json,os,pathlib,re,hashlib,decimal
+          from decimal import Decimal
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])/"history-export"
+          def series(path):
+              rows={}
+              for l in path.read_text().splitlines():
+                  if not l or l.startswith("#"): continue
+                  m=re.fullmatch(r'([a-z_]+)\{([^}]+)\}\s+(\S+)\s+(\S+)',l)
+                  assert m,l[:80]
+                  name,labels,value,stamp=m.groups()
+                  parsed=re.findall(r'([a-z_]+)="([A-Za-z0-9_-]+)"',labels)
+                  assert len(parsed)==7 and len(dict(parsed))==7
+                  key=(name,tuple(sorted(parsed)),Decimal(stamp))
+                  assert key not in rows
+                  rows[key]=Decimal(value)
+              return rows
+          a=series(p/"historical-probes.om");b=series(p/"native-readback.om")
+          assert len(a)==len(b)==180 and a.keys()==b.keys()
+          assert all(abs(a[k]-b[k])<=Decimal("0.000000000001") for k in a)
+          blocks=pathlib.Path(os.environ["RUNNER_TEMP"])/"history-blocks"
+          metas=[json.loads(f.read_text()) for f in blocks.glob("*/meta.json")]
+          assert metas and sum(m["stats"]["numSamples"] for m in metas)==180
+          r=json.loads((p/"receipt.json").read_text())
+          assert r["historical_only"] is True and r["production_authorized"] is False
+          receipt={"classification":"V3_NATIVE_PROMETHEUS_HISTORICAL_IMPORT","result":"PASS",
+                   "source_sha":os.environ["GITHUB_SHA"],"historical_source_sha":r["source_sha"],
+                   "archive_sha256":r["archive_sha256"],"native_image":os.environ["digest"],
+                   "openmetrics_sha256":r["openmetrics_sha256"],
+                   "readback_sha256":hashlib.sha256((p/"native-readback.om").read_bytes()).hexdigest(),
+                   "blocks":len(metas),"native_samples":len(b),"native_import_qualified":True,
+                   "historical_only":True,"live_runtime_bound":False,"production_authorized":False}
+          (p/"native-receipt.json").write_text(json.dumps(receipt,sort_keys=True,indent=2)+"\n")
+          PY
+      - name: Preserve historical export and native evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-measured-historical-prometheus
+          path: ${{ runner.temp }}/history-export/
+          if-no-files-found: warn
+          retention-days: 14
