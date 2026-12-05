@@ -20,3 +20,19 @@ Traiter les **cinq premières lignes ensemble** : préserver le contenu, les deu
 2. Pour confirmer chaque copie sur Windows, calculer `Get-FileHash -Algorithm SHA256 -LiteralPath 'C:\chemin\archive.zip'` dans PowerShell ; sur Linux, `sha256sum 'archive.zip'`. Comparer les 64 caractères et vérifier la taille. Si une valeur diffère, ne pas qualifier la copie. Si le téléchargement approche de l’échéance, le lancer sans attendre que le contrôle des petits ZIP soit fini.
 3. C enregistre côté projet un reçu donnant l’ID GitHub, la taille et l’empreinte constatées, l’heure et le périmètre privé du stockage, sans publier un lien d’accès ni le contenu.
 4. Si un original expire sans copie, marquer `ORIGINAL_NOT_PRESERVED` ; une nouvelle archive est un autre objet. Conserver les preuves indépendantes déjà acquises, sans prétendre qu’elles recréent l’original.
+
+## Continuité si un original expire sans copie confirmée
+
+Le premier lot est toujours accessible au contrôle du cycle 15 h 50 Paris. Si la copie n’est pas attestée après expiration, garder « preuve d’origine non préservée » pour l’objet concerné ; les petits dossiers ci-dessous ont **une rétention distincte**, vérifiée dans Actions. Ils restent exploitables pour la documentation, l’analyse et une démonstration **historique**, jamais pour réinstaller les octets du lot perdu ou transférer une qualification.
+
+| Preuve indépendante | Source | Rétention Paris | Portée conservée |
+| --- | --- | --- | --- |
+| [15860346752](https://github.com/alimtalbi-ata/aiops/actions/runs/47369546120/artifacts/15860346752) | `c1e4a4f4` | 18/12/2026 17:12 | Reçus des six épisodes froids historiques et vérifications ; **pas** le ZIP OCI. |
+| [15781277336](https://github.com/alimtalbi-ata/aiops/actions/runs/47217456329/artifacts/15781277336) | `da6a2f48` | 17/12/2026 23:46 | Autre campagne froide et captures natives ; Run ID distincts de la vidéo V12. |
+| [15322817487](https://github.com/alimtalbi-ata/aiops/actions/runs/46292204355/artifacts/15322817487) | `9b527e2d` | 27/02/2027 18:54 | Captures E17 et preuve historique HITL/standard ; pas de recette du paquet unifié. |
+| [15752469367](https://github.com/alimtalbi-ata/aiops/actions/runs/47161244115/artifacts/15752469367) | `5c854149` | 03/03/2027 18:20 | Reçus historiques cache/broker, action et Verify ; aucun verdict Policy indépendant attribuable au paquet unifié. |
+| [15899628709](https://github.com/alimtalbi-ata/aiops/actions/runs/47446807586/artifacts/15899628709) | `c4698a3d` | 19/12/2026 00:31 | Reçu d’import de 17 images et démarrage de 13 services ; aucun épisode métier exécuté. |
+| [15886446307](https://github.com/alimtalbi-ata/aiops/actions/runs/47419226703/artifacts/15886446307) | `79217890` | 18/12/2026 21:34 | Les cinq applications relisent le même incident ; aucune remédiation. |
+| [15923267565](https://github.com/alimtalbi-ata/aiops/actions/runs/47497971041/artifacts/15923267565) | `63c9ab28` | 19/12/2026 09:15 | Captures Grafana de relecture ; pas de télémétrie live. |
+
+**Ordre de reprise :** C vérifie d’abord une copie ou un reçu privé avec le même SHA-256. Sans ces octets, ne pas refaire le paquet en le présentant comme l’original. Poursuivre la régie historique depuis les preuves et vidéos déjà conservées. Pour le prochain essai installé, utiliser le paquet unifié **seulement** si sa propre copie originale est confirmée, puis identifier séparément son éventuel candidat de recette E17/E32. Sinon, proposer un nouveau tuple de qualification distinct au lieu de déclarer l’ancien rejouable. D garde le verdict indépendant.
