@@ -54,3 +54,9 @@ Le listing Actions associé à la tête #1035 donne **19 SUCCESS, 3 SKIPPED**. P
 - [Verify sur service E32](https://github.com/alimtalbi-ata/aiops/actions/runs/47154712860/job/144425449276).
 
 Ce rattachement répond au manque de parents/arbre relevé dans le [HOLD indépendant](https://github.com/alimtalbi-ata/aiops/pull/1035#issuecomment-7420654173). Il ne prouve ni disponibilité durable des originaux OCI ni parcours sur le paquet unifié. D conserve le verdict LAB/L4 et C seul peut fusionner après GO exact. Aucun workflow relancé.
+
+### Preuve de conservation distincte disponible pour D
+
+Le [job 144442014712](https://github.com/alimtalbi-ata/aiops/actions/runs/47159310904/job/144442014712) a terminé les étapes de vérification des octets originaux puis de conservation. Sa [sortie 15753051653](https://github.com/alimtalbi-ata/aiops/actions/runs/47159310904/artifacts/15753051653) était encore listée le 05/12 à 23 h 50 Paris, échéance **02/01/2027 18:10:47 Paris**. La taille et le SHA-256 du ZIP externe concordent entre l’API et le journal d’upload : **493 886 971 octets** et `bded466076a57e6af9afb94adffb4d912ae966c7302747c66869976fedd49246`. Aucun téléchargement de cette archive au présent contrôle.
+
+Le [workflow exact `40a4f2ba`](https://github.com/alimtalbi-ata/aiops/commit/40a4f2ba7a1546b10150d65ea1950e14e0fcb57e) est borné aux trois ZIP E17 **15751487393**, **15749259067** et **15751691767** du run **47154712981**. Ces IDs ne sont ni le lot historique du 05/12 ni le contenu OCI unifié **15900256320**. D peut s’appuyer sur ces originaux précis pour son audit E17, sans refaire un build ni transférer la qualification au paquet unifié. Le verdict #1035 reste HOLD jusqu’à décision de D ; aucune nouvelle CI.
