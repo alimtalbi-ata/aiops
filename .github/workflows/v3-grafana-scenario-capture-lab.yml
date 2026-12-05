@@ -1,0 +1,165 @@
+name: Grafana historical scenario capture LAB
+on:
+  push:
+    branches: ['v3-spike/po-grafana-scenario-capture-20261205']
+    paths: ['.github/workflows/v3-grafana-scenario-capture-lab.yml']
+permissions:
+  contents: read
+jobs:
+  capture:
+    if: github.repository == 'alimtalbi-ata/aiops'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      V3_ROOT: /tmp/aiops-v3-rootless-ci
+      GRAFANA_IMAGE: grafana/grafana@sha256:ac461fb352abc50da10a51c7d02462e9c05488f11f53f14b3ad79a8145f638a0
+      DASHBOARD_SHA256: e6fb431dbda737aec27291d802a894b7a0057205ba1f61e86366ce7957cb1315
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Bind exact dashboard and checkout
+        run: |
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 8a941acfdcf8d790582e23cd41d5adb76ed8cece
+          echo "$DASHBOARD_SHA256  v3-spike/kit/multiconsole/AIOPS-V3-Grafana-scenarios-LAB.json" | sha256sum -c
+      - name: Start isolated rootless daemon
+        run: |
+          sudo install -m 0755 -d /etc/apt/keyrings
+          sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker-rootless-ci.list
+          sudo apt-get update
+          sudo apt-get install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # Disposable runner only: provision dedicated daemon storage before starting Docker.
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Prepare existing Chromium tooling
+        run: |
+          python3 -m venv "$RUNNER_TEMP/observability-browser"
+          "$RUNNER_TEMP/observability-browser/bin/python" -m pip install playwright==1.55.0
+          "$RUNNER_TEMP/observability-browser/bin/python" -m playwright install --with-deps chromium
+      - name: Render and verify exact scenario panels in Grafana
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$DOCKER_HOST" = "unix:///run/user/$(id -u)/docker.sock"
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          test -z "$(docker ps -aq)"
+          root="$RUNNER_TEMP/scenario-capture"
+          install -m 0700 -d "$root" "$root/proof"
+          cp v3-spike/kit/multiconsole/AIOPS-V3-Grafana-scenarios-LAB.json "$root/dashboard.json"
+          cat > "$root/provider.yaml" <<'YAML'
+          apiVersion: 1
+          providers:
+            - name: verified-lab-replay
+              orgId: 1
+              type: file
+              disableDeletion: true
+              allowUiUpdates: false
+              options:
+                path: /etc/aiops-dashboards
+          YAML
+          chmod 0644 "$root/dashboard.json" "$root/provider.yaml"
+          export GF_SECURITY_ADMIN_PASSWORD="$(openssl rand -hex 32)"
+          echo "::add-mask::$GF_SECURITY_ADMIN_PASSWORD"
+          docker pull --platform linux/amd64 "$GRAFANA_IMAGE"
+          name=v3-scenario-grafana-proof
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          docker run -d --name "$name" --pull never --platform linux/amd64 \
+            -p 127.0.0.1::3000 --cap-drop ALL --security-opt=no-new-privileges \
+            -e GF_SECURITY_ADMIN_PASSWORD -e GF_AUTH_ANONYMOUS_ENABLED=false \
+            -e GF_USERS_ALLOW_SIGN_UP=false -e GF_ANALYTICS_REPORTING_ENABLED=false \
+            -e GF_ANALYTICS_CHECK_FOR_UPDATES=false -e GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES=false \
+            --mount "type=bind,source=$root/provider.yaml,target=/etc/grafana/provisioning/dashboards/aiops.yaml,readonly" \
+            --mount "type=bind,source=$root/dashboard.json,target=/etc/aiops-dashboards/scenarios.json,readonly" \
+            "$GRAFANA_IMAGE"
+          port="$(docker port "$name" 3000/tcp)"
+          [[ "$port" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+          export GRAFANA_ORIGIN="http://$port" CAPTURE_ROOT="$root/proof"
+          export GRAFANA_IMAGE_ID="$(docker inspect --format '{{.Image}}' "$name")"
+          for attempt in $(seq 1 36); do
+            if curl -fsS --noproxy '*' --max-time 2 "$GRAFANA_ORIGIN/api/health" >/dev/null; then break; fi
+            test "$attempt" -lt 36
+            sleep 2
+          done
+          "$RUNNER_TEMP/observability-browser/bin/python" - <<'PY'
+          import hashlib, json, os, re
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          from playwright.sync_api import expect, sync_playwright
+          origin = os.environ["GRAFANA_ORIGIN"]
+          allowed = urlsplit(origin)
+          out = Path(os.environ["CAPTURE_ROOT"])
+          images = {}
+          with sync_playwright() as pw:
+              browser = pw.chromium.launch(headless=True)
+              for width, height in ((1920,1080),(1440,900)):
+                  context = browser.new_context(viewport={"width":width,"height":height},
+                      device_scale_factor=1,locale="en-US",timezone_id="UTC",service_workers="block")
+                  try:
+                      context.route("**/*", lambda route: route.continue_() if
+                          (urlsplit(route.request.url).scheme,urlsplit(route.request.url).netloc)
+                          == (allowed.scheme,allowed.netloc) else route.abort())
+                      page = context.new_page()
+                      page.goto(origin+"/login",wait_until="domcontentloaded")
+                      page.locator('input[name="user"]').fill("admin")
+                      page.locator('input[name="password"]').fill(os.environ["GF_SECURITY_ADMIN_PASSWORD"])
+                      page.get_by_role("button",name=re.compile("log in|sign in",re.I)).click()
+                      page.wait_for_url(lambda u: "/login" not in urlsplit(u).path,timeout=30000)
+                      response = page.goto(origin+"/d/aiops-v3-scenarios-lab-replay",wait_until="domcontentloaded")
+                      if not response or not response.ok:
+                          raise RuntimeError("dashboard navigation")
+                      for label in ("LAB historique, pas de télémétrie live.", "vCenter indisponible",
+                                    "Partage NAS inaccessible", "RUN-F03281064118977D", "RUN-681C32A54C6ECEB4"):
+                          loc = page.get_by_text(label,exact=True)
+                          expect(loc).to_be_visible(timeout=30000)
+                          expect(loc).to_be_in_viewport()
+                      tables = page.get_by_role("table").filter(has_text="Succès")
+                      expect(tables).to_have_count(2)
+                      for i, ratios in enumerate((("5/5","0/5","5/5"),("5/5","0/5","0/5"))):
+                          rows = tables.nth(i).get_by_role("row")
+                          expect(rows).to_have_count(4)
+                          for j, ratio in enumerate(ratios,1):
+                              cell = rows.nth(j).get_by_role("cell").last
+                              expect(cell).to_have_text(ratio)
+                              expect(cell).to_be_in_viewport()
+                      path = out / f"grafana-scenarios-{width}x{height}.png"
+                      page.screenshot(path=str(path),animations="disabled")
+                      images[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
+                  finally:
+                      context.close()
+              chromium = browser.version
+              browser.close()
+          receipt = {"result":"PASS","profile":"HISTORICAL_LAB_REPLAY_ONLY",
+              "capture_commit":os.environ["GITHUB_SHA"],"capture_run_id":os.environ["GITHUB_RUN_ID"],
+              "dashboard_sha256":os.environ["DASHBOARD_SHA256"],"grafana_reference":os.environ["GRAFANA_IMAGE"],
+              "grafana_engine_image_id":os.environ["GRAFANA_IMAGE_ID"],"chromium_version":chromium,
+              "archive_id":"15860346752","source_commit":"c1e4a4f4b371fcdf7b9ce409b401d99fc668e09d",
+              "run_ids":["RUN-F03281064118977D","RUN-681C32A54C6ECEB4"],
+              "live_telemetry":False,"business_campaign_executed":False,"production_authorized":False,
+              "captures":images}
+          (out/"receipt.json").write_text(json.dumps(receipt,sort_keys=True,indent=2)+"\n")
+          PY
+      - name: Archive only verified scenario screens
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-grafana-historical-scenario-proof
+          path: ${{ runner.temp }}/scenario-capture/proof/
+          if-no-files-found: error
+          retention-days: 14
