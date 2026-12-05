@@ -10,6 +10,7 @@ services:
     command: ["python", "-B", "/lab/handoff.py", "callback"]
     environment:
       AIOPS_V3_BOUND_N8N_LAB: "1"
+      V3_N8N_BOUND_E12: ${V3_N8N_BOUND_E12:-0}
       V3_N8N_INTAKE_TOKEN: ${V3_N8N_INTAKE_TOKEN:?required}
     volumes:
       - ./multiconsole/n8n-bound-handoff.py:/lab/handoff.py:ro

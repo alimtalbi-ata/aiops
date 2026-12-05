@@ -1,5 +1,6 @@
 """One-shot synthetic demo handoff. No generic relay, measured admission or action route."""
 import hmac
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,12 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 ROUTE="/v3/lab/ingestion"
 EVENT={"event_id":"DEMO1","family":"SYNTHETIC_LATENCY_DEMO","synthetic":True,"tenant":"synthetic-demo"}
+E12_EVENT={"event_id":"E12CAMPAIGN1","family":"E12_MODELED_CAMPAIGN","synthetic":True,"tenant":"synthetic-demo"}
+
+def e12_mode():
+    value=os.environ.get("V3_N8N_BOUND_E12","0")
+    require(value in ("0","1"))
+    return value=="1"
 
 
 def require(ok):
@@ -35,7 +42,7 @@ class UnixConnection(HTTPConnection):
 
 
 def forward(raw, token):
-    conn=UnixConnection("localhost",timeout=75)
+    conn=UnixConnection("localhost",timeout=240 if e12_mode() else 75)
     try:
         conn.request("POST",ROUTE,raw,{"Content-Type":"application/json","Authorization":"Bearer "+token})
         response=conn.getresponse()
@@ -81,7 +88,7 @@ def handler(token, admit, callback=False):
                 require(size<=4096)
                 raw=self.rfile.read(size)
                 obj=json.loads(raw,object_pairs_hook=unique)
-                require(len(raw)==size and type(obj) is dict and obj==EVENT and obj["synthetic"] is True)
+                require(len(raw)==size and type(obj) is dict and obj==(E12_EVENT if e12_mode() else EVENT) and obj["synthetic"] is True)
             except Exception:
                 self.reply(400,{"production_authorized":False})
                 return
@@ -128,6 +135,28 @@ def host(token):
             f.write("PENDING\n")
             f.flush()
             os.fsync(f.fileno())
+        if e12_mode():
+            # The existing campaign owns the clock, the publication and the readback.
+            # No request-supplied URL, tick, resource or action is accepted.
+            seed=import_module("seed-existing-episodes")
+            target=Path(os.environ["RUNNER_TEMP"])/"v3-observability/e12-cases.json"
+            require(target.parent.is_dir() and not target.exists() and not target.is_symlink())
+            gamma=seed.endpoint(os.environ["V3_N8N_E12_GAMMA"])
+            prom=seed.endpoint(os.environ["V3_N8N_E12_PROM"])
+            require(gamma!=prom)
+            seed.run(gamma,prom,target)
+            raw=target.read_bytes()
+            require(len(raw)<=65536)
+            m=json.loads(raw)
+            require(m["classification"]=="V3_E12_CANONICAL_MODELED_CASE_PROJECTION"
+                    and m["source_sha"]==sha and m["production_authorized"] is False
+                    and m["operational_decision"]=="DENY" and len(m["cases"])==16)
+            refs=[e["evidence_id"] for c in m["cases"] for e in c["evidence"]]
+            require(len(refs)==len(set(refs))==64)
+            return 200,{"classification":"V3_N8N_E12_CANONICAL_CAMPAIGN_HANDOFF",
+                        "source_sha":sha,"manifest_sha256":hashlib.sha256(raw).hexdigest(),
+                        "run_ids":sorted(c["run_id"] for c in m["cases"]),"evidence_count":64,
+                        "model_generated":True,"execution_submitted":False,"production_authorized":False}
         records=[dict(id="bound-n8n-demo-"+phase,kind="metric",source="synthetic-bound-n8n",
             resource="NODE-CI-ROOT",severity="critical",tenant="synthetic-demo",synthetic=True,
             observation={"metric":"latency_ms","phase":phase,"value":value})

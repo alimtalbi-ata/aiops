@@ -13,6 +13,8 @@ test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 source v3-spike/kit/multiconsole/shared-base.sh
 v3_install_or_reuse
 export V3_BOUND_RELAY_DIR="$RUNNER_TEMP/bound-n8n-private"
+export V3_N8N_BOUND_E12="${V3_N8N_BOUND_E12:-0}"
+case "$V3_N8N_BOUND_E12" in 0|1) ;; *) exit 1 ;; esac
 mkdir -m 0700 "$V3_BOUND_RELAY_DIR"
 export V3_N8N_INTAKE_TOKEN="$(openssl rand -hex 32)"
 export V3_N8N_ENCRYPTION_KEY="$(openssl rand -hex 32)"
@@ -35,7 +37,7 @@ cleanup() {
 }
 trap cleanup EXIT
 "${n8[@]}" config --quiet
-PYTHONPATH=v3-spike/vertical python3 v3-spike/kit/multiconsole/n8n-bound-handoff.py host &
+PYTHONPATH=v3-spike/vertical:v3-spike/kit/observability python3 v3-spike/kit/multiconsole/n8n-bound-handoff.py host &
 pid=$!
 for i in $(seq 1 30); do
   [[ -S "$V3_BOUND_RELAY_DIR/ingestion.sock" ]] && break
@@ -55,12 +57,17 @@ p=pathlib.Path(sys.argv[1])
 cred={"id":"V3N8NBOUND000001","name":"V3 isolated bound intake","type":"httpHeaderAuth","data":{"name":"Authorization","value":"Bearer "+os.environ["V3_N8N_INTAKE_TOKEN"]}}
 w=json.loads(pathlib.Path("integration/n8n/v3/incident-to-run.json").read_text())
 assert w["active"] is False and len(w["nodes"])==2
-w["id"]="V3N8NBOUNDW00001";w["name"]="AIOPS V3 LAB — canonical ingestion handoff"
+e12=os.environ["V3_N8N_BOUND_E12"]=="1"
+w["id"]="V3N8NBOUNDW00001";w["name"]="AIOPS V3 LAB — E12 canonical campaign" if e12 else "AIOPS V3 LAB — canonical ingestion handoff"
 node=w["nodes"][1]
 node["credentials"]={"httpHeaderAuth":{"id":cred["id"],"name":cred["name"]}}
 node["parameters"]["url"]="http://n8n-bound-intake:8188/v3/lab/ingestion"
-node["parameters"]["jsonBody"]="={{ "+json.dumps({"event_id":"DEMO1","family":"SYNTHETIC_LATENCY_DEMO","synthetic":True,"tenant":"synthetic-demo"})+" }}"
-node["parameters"]["options"]["timeout"]=90000
+event={"event_id":"E12CAMPAIGN1" if e12 else "DEMO1","family":"E12_MODELED_CAMPAIGN" if e12 else "SYNTHETIC_LATENCY_DEMO","synthetic":True,"tenant":"synthetic-demo"}
+node["parameters"]["jsonBody"]="={{ "+json.dumps(event)+" }}"
+node["parameters"]["options"]["timeout"]=260000 if e12 else 90000
+if e12:
+    old=node["name"];node["name"]="Publish existing E12 canonical campaign"
+    w["connections"]["Manual LAB trigger"]["main"][0][0]["node"]=node["name"]
 (p/"credentials.json").write_text(json.dumps([cred]))
 (p/"workflows.json").write_text(json.dumps([w]))
 PY
@@ -75,6 +82,46 @@ for i in 1 2 3 4 5; do
   [[ "$(grep -c '^V3_BOUND_N8N_RECEIPT ' "$V3_BOUND_RELAY_DIR/gateway.log" || true)" == 1 ]] && break
   sleep 1
 done
+if [[ "$V3_N8N_BOUND_E12" == 1 ]]; then
+  python3 - <<'PY'
+import os,pathlib,json,hashlib,socket,http.client
+root=pathlib.Path(os.environ["V3_BOUND_RELAY_DIR"])
+out=pathlib.Path(os.environ["RUNNER_TEMP"])/"v3-observability"
+raw=(out/"e12-cases.json").read_bytes()
+m=json.loads(raw)
+lines=(root/"gateway.log").read_text().splitlines()
+line,=lines
+assert line.startswith("V3_BOUND_N8N_RECEIPT ")
+r=json.loads(line.split(" ",1)[1])
+assert r["classification"]=="V3_N8N_E12_CANONICAL_CAMPAIGN_HANDOFF" and r["source_sha"]==m["source_sha"]==os.environ["GITHUB_SHA"]
+assert r["manifest_sha256"]==hashlib.sha256(raw).hexdigest()
+assert r["run_ids"]==sorted(c["run_id"] for c in m["cases"]) and len(set(r["run_ids"]))==16
+assert r["evidence_count"]==64 and r["model_generated"] is True and r["execution_submitted"] is False and r["production_authorized"] is False
+class Conn(http.client.HTTPConnection):
+    def connect(self):
+        self.sock=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM);self.sock.settimeout(10)
+        self.sock.connect(str(root/"ingestion.sock"))
+def call(body,token):
+    c=Conn("localhost",timeout=10)
+    try:
+        c.request("POST","/v3/lab/ingestion",json.dumps(body),{"Authorization":"Bearer "+token,"Content-Type":"application/json"})
+        res=c.getresponse();data=json.loads(res.read(8193));assert data["production_authorized"] is False
+        return res.status,data
+    finally:c.close()
+event={"event_id":"E12CAMPAIGN1","family":"E12_MODELED_CAMPAIGN","synthetic":True,"tenant":"synthetic-demo"}
+token=os.environ["V3_N8N_INTAKE_TOKEN"]
+assert call(event,"0"*64)[0]==403
+assert call(dict(event,synthetic=False),token)[0]==400
+assert call(event,token)==(409,{"state":"ALREADY_ATTEMPTED","production_authorized":False})
+assert (out/"e12-cases.json").read_bytes()==raw
+r.update(result="PASS",native_cli_exit_success=True,replay_denied=True,foreign_auth_denied=True,
+         non_synthetic_denied=True,core_token_forwarded=False,n8n_image=os.environ["V3_N8N_IMAGE"],
+         callback_image=os.environ["V3_N8N_GATEWAY_IMAGE"])
+(out/"e12-n8n.json").write_text(json.dumps(r,sort_keys=True,indent=2)+"\n")
+print("Native n8n E12 canonical 16-case campaign handoff PASS")
+PY
+  exit 0
+fi
 PYTHONPATH=v3-spike/vertical:v3-spike/kit/multiconsole python3 - <<'PY'
 import os,pathlib,json,socket,http.client
 from importlib import import_module

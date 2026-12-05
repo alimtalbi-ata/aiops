@@ -86,7 +86,18 @@ if [[ "${V3_OBSERVABILITY_E12:-0}" == 1 ]]; then
   case "${gamma_url##*:}" in 7770|7777|7790) exit 1 ;; esac
   echo "E12 GAMMA dedicated loopback endpoint validated"
   echo "E12 materializing existing modeled incident campaign"
-  python3 v3-spike/kit/observability/seed-existing-episodes.py "$gamma_url" "http://$prom" "$root/e12-cases.json"
+  # Native n8n triggers the existing one-shot E12 publisher; no duplicate seed.
+  export V3_SHARED_ROOT="$RUNNER_TEMP/v3-shared-proof"
+  install -m 0700 -d "$V3_SHARED_ROOT"
+  printf '%s\n' "$GITHUB_SHA" > "$V3_SHARED_ROOT/source-sha"
+  for svc in postgres core twin evidence policy; do
+    "${compose[@]}" ps -q "$svc" > "$V3_SHARED_ROOT/$svc.id"
+  done
+  export V3_LAB_TOKEN="$(sed -n 's/^V3_LAB_TOKEN=//p' "$V3_ROOT/poc.env")"
+  echo "::add-mask::$V3_LAB_TOKEN"
+  V3_SHARED_BASE=1 V3_N8N_BOUND_E12=1 V3_N8N_E12_GAMMA="$gamma_url" V3_N8N_E12_PROM="http://$prom" \
+    bash v3-spike/kit/multiconsole/n8n-bound-run.sh
+  test -s "$root/e12-cases.json" && test -s "$root/e12-n8n.json"
   install -m 0700 -d "$root/episode-proof"
   echo "E12 persisted episode browser capture starting"
   python3 v3-spike/kit/observability/capture-persisted-episodes.py "$gamma_url" "$root/episode-proof"
