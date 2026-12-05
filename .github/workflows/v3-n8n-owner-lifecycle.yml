@@ -83,11 +83,23 @@ jobs:
           ui=("${base[@]}" -f "$p/ui.yml")
           trap '"${ui[@]}" down -v >/dev/null 2>&1 || true; rm -f "$p"/capture-owner-secret' EXIT
           wait_ui() {
+            local stable=0 host="http://127.0.0.1:18098"
             for i in $(seq 1 50); do
-              if curl --silent --fail --max-time 2 http://127.0.0.1:18098/rest/settings >/dev/null; then return 0; fi
+              if curl --noproxy '*' --silent --fail --max-time 2 "$host/healthz/readiness" >/dev/null &&
+                 curl --noproxy '*' --silent --fail --max-time 2 "$host/rest/settings" |
+                   python -c 'import json,sys; v=json.load(sys.stdin)["data"]; assert isinstance(v,dict) and bool(v)' 2>/dev/null; then
+                stable=$((stable+1))
+                if (( stable == 3 )); then echo "n8n ready: three consecutive JSON settings reads"; return 0; fi
+              else
+                stable=0
+              fi
               sleep 2
             done
             echo "n8n settings readiness timeout"; return 1
+          }
+          diagnostic_status() {
+            curl --noproxy '*' --silent -o /dev/null -w 'host settings HTTP %{http_code}\n' --max-time 4 http://127.0.0.1:18098/rest/settings || true
+            "${ui[@]}" exec -T n8n node -e 'fetch("http://127.0.0.1:5678/rest/settings").then(r=>console.log("container settings HTTP "+r.status)).catch(()=>console.log("container settings unavailable"))' || true
           }
           auth_check() {
             STAGE="$1" timeout 60s python - <<'PY'
@@ -115,7 +127,7 @@ jobs:
           }
           "${ui[@]}" up -d --no-deps --no-build --pull never n8n
           wait_ui
-          timeout 60s python v3-spike/kit/multiconsole/n8n-capture.py setup
+          timeout 60s python v3-spike/kit/multiconsole/n8n-capture.py setup || { diagnostic_status; exit 1; }
           auth_check setup
           "${ui[@]}" stop n8n
           cat <<'JSON' | "${base[@]}" run --rm --no-deps -T --entrypoint sh n8n -c 'umask 077; f=$(mktemp); trap "rm -f $f" EXIT; cat > "$f"; n8n import:credentials --input="$f" >/dev/null'
