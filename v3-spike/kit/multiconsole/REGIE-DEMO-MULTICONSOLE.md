@@ -21,3 +21,17 @@
 - [Captures Grafana natives](https://github.com/alimtalbi-ata/aiops/actions/runs/47497971041/artifacts/15923267565) et [admission n8n/GAMMA/GLPI](https://github.com/alimtalbi-ata/aiops/actions/runs/47443072930/artifacts/15899081942) vérifiées. Ces trois ensembles ne sont pas un même déploiement.
 - Prochain incrément : **une relecture Temporal native portant le Run NAS exact** si la session ou la sauvegarde autorisée permet de reprendre son historique original. C'est l'écran qui explique pourquoi « workflow terminé » ne suffit pas. Si l'historique original n'est pas accessible, garder les reçus à l'écran, et réserver la capture native au prochain Run qualifié ; ne pas recréer une chronologie plausible. **Pas de nouvelle campagne pour obtenir une image** tant que les preuves existantes suffisent.
 - Pour démontrer le tout sur le paquet unifié, appliquer séparément le [raccord au paquet signé](./RELAIS-OCI-UNIFIE.md) et attendre deux Runs nouveaux du même tuple avec preuves. La régie ne valide pas ce candidat et ne change pas le HOLD de #1035.
+
+## Nouvelle campagne historique à six épisodes · ne pas mélanger avec V12
+
+[Campagne originale 47531239748 / ZIP 15937889083](https://github.com/alimtalbi-ata/aiops/actions/runs/47531239748/artifacts/15937889083), source `cd6e3dba`, et [rendu natif 47535523062 / ZIP 15939287436](https://github.com/alimtalbi-ata/aiops/actions/runs/47535523062/artifacts/15939287436), source `369038f6`. Les deux originaux ont été lus, SHA et CRC vérifiés. [Audit reproductible](https://github.com/alimtalbi-ata/aiops/blob/d3d3f2ad54c7cda6499b72b9ccfd8247d39d3c6c/v3-spike/kit/multiconsole/check_native_metrics_same_run.py) : les 90 résultats de sondes Verify correspondent aux 180 valeurs (succès + durées) réimportées puis relues dans le vrai Prometheus. Les 18 phases affichées correspondent à ces six Runs :
+
+| Famille | Récupéré | Non récupéré |
+| --- | --- | --- |
+| vCenter | `RUN-8A6AF9FCA1915225` | `RUN-69952BE5B244FC7E` |
+| NAS | `RUN-8C022C29CD4DAC7A` | `RUN-C8E424DE1D38BF1D` |
+| Réseau | `RUN-7379BFFAFB26A443` | `RUN-85EDB463B9F9383A` |
+
+- Deux captures Grafana et trois captures Prometheus natives 1920 × 1080 vérifiées par empreinte. Le tableau Grafana de succès montre les familles, verdicts et valeurs, mais **pas les Run ID sur les cartes** ; le volet Prometheus par famille les rend visibles et fait la transition vers GAMMA puis Temporal. Afficher l’identifiant lisible dans le montage, pas dans une fausse capture. Chaque famille montre 5/5 → 0/5 → 5/5 et 5/5 → 0/5 → 0/5.
+- Six écrans Temporal natifs liés aux empreintes réelles d’historique des mêmes Runs, six captures natives GLPI vérifiées. Ces interfaces relisent la campagne ; elles ne démarrent pas de nouvelles actions. Mattermost : reçu de lecture, **navigateur non qualifié**. Pas de n8n natif de ce lot.
+- Cette rediffusion métrique ne mesure pas un flux direct et ne qualifie pas le paquet OCI unifié. Les deux Run ID de V12 et de la fiche vCenter/NAS restent inchangés : si le montage passe à ce lot, remplacer la séquence complète de preuves, pas deux écrans isolés.
