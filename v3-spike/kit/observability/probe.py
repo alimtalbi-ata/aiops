@@ -63,6 +63,21 @@ def run(prom, grafana, expected, out):
             graf = collect(grafana, "/api/datasources/proxy/uid/v3-lab-prometheus/api/v1/query", {"Authorization": auth})
             dash = get(grafana, "/api/dashboards/uid/aiops-v3-lab", {"Authorization": auth})
             require({p["title"] for p in dash["dashboard"]["panels"]} == set(["Runs Total","Runs Running","Blocked Runs","Resolved Runs","Twin Nodes","Evidence","Scrape availability (1=success, 0=failure)","Run lifecycle — historical counts","Twin state & Evidence history","Collection continuity — successful scrapes (%)","Twin Degraded","Twin Failed"]), "dashboard panel inventory")
+            # A range query can lag the first successful instant scrape.
+            # Verify actual historical data through the same Grafana proxy.
+            historical = {}
+            end = int(time.time()) - 1
+            for panel in dash["dashboard"]["panels"]:
+                if panel["type"] != "timeseries":
+                    continue
+                for target in panel["targets"]:
+                    expr = target["expr"]
+                    args = urlencode({"query":expr,"start":end-120,"end":end,"step":10})
+                    doc = get(grafana, "/api/datasources/proxy/uid/v3-lab-prometheus/api/v1/query_range?" + args, {"Authorization":auth})
+                    require(doc["status"]=="success" and doc["data"]["resultType"]=="matrix", "range query failed")
+                    series = doc["data"]["result"]
+                    require(series and all(len(row["values"])>=2 for row in series), "range history not ready: "+panel["title"])
+                    historical[panel["title"]+" / "+target["refId"]] = {"series":len(series),"minimum_samples":min(len(row["values"]) for row in series)}
             break
         except (OSError, ValueError, KeyError, RuntimeError):
             if attempt == 59:
@@ -71,7 +86,7 @@ def run(prom, grafana, expected, out):
     require(out.is_dir() and not out.is_symlink() and not any(out.iterdir()), "fresh output")
     # Keep successful API checks even if the UI subsequently fails.
     checkpoint = {"classification":"V3_OBSERVABILITY_API_ONLY","result":"PASS",
-                  "source_sha":sha,"scrape_targets":5,"metrics":values,"grafana_metrics":graf,
+                  "source_sha":sha,"scrape_targets":5,"metrics":values,"grafana_metrics":graf,"historical_queries":historical,
                   "browser_qualified":False,"canonical_counts_unchanged":False,
                   "production_authorized":False,"enterprise_runtime_qualified":False}
     (out.parent / "api-checkpoint.json").write_text(json.dumps(checkpoint,sort_keys=True,indent=2)+"\n")
@@ -128,7 +143,7 @@ def run(prom, grafana, expected, out):
                         for title in ("Runs Total", "Runs Running", "Blocked Runs", "Resolved Runs", "Twin Nodes", "Evidence", "Twin Degraded", "Twin Failed", "Run lifecycle — historical counts", "Scrape availability (1=success, 0=failure)"):
                             expect(page.get_by_text(title, exact=True).first).to_be_visible(timeout=30000)
                         page.wait_for_timeout(3000)
-                        require("No data" not in page.locator("body").inner_text(), "dashboard missing data")
+                        expect(page.get_by_text("No data", exact=True)).to_have_count(0, timeout=30000)
                         page.screenshot(path=str(out / "grafana-command-center.png"), animations="disabled")
                         phase = "grafana-historical-panels"
                         for title in ("Twin state & Evidence history", "Collection continuity — successful scrapes (%)"):
@@ -136,7 +151,7 @@ def run(prom, grafana, expected, out):
                             panel_title.scroll_into_view_if_needed(timeout=30000)
                             expect(panel_title).to_be_visible(timeout=30000)
                         page.wait_for_timeout(2000)
-                        require("No data" not in page.locator("body").inner_text(), "historical panels missing data")
+                        expect(page.get_by_text("No data", exact=True)).to_have_count(0, timeout=30000)
                         page.screenshot(path=str(out / "grafana-history.png"), animations="disabled")
                     verdicts[name] = "PASS"
                 except Exception as exc:
