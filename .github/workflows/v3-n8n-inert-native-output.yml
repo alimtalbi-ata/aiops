@@ -1,0 +1,241 @@
+name: V3 n8n inert native output panel
+on:
+  push:
+    branches: ['v3-spike/po-n8n-one-result-20261205']
+    paths: ['.github/workflows/v3-n8n-inert-native-output.yml']
+permissions:
+  contents: read
+jobs:
+  canvas-trigger:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      V3_ROOT: /tmp/aiops-v3-rootless-ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Start isolated rootless daemon
+        run: |
+          sudo install -m 0755 -d /etc/apt/keyrings
+          sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker-rootless-ci.list
+          sudo apt-get update
+          sudo apt-get install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # Disposable runner only: provision dedicated daemon storage before starting Docker.
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Read the native output of one local marker node
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -m venv "$RUNNER_TEMP/n8n-session-browser"
+          export PATH="$RUNNER_TEMP/n8n-session-browser/bin:$PATH"
+          python -m pip install playwright==1.55.0
+          python -m playwright install chromium
+          export V3_N8N_UI_PORT=18098
+          export N8N_ENCRYPTION_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+          p="$RUNNER_TEMP/n8n-private"
+          install -m 0700 -d "$p"
+          export DIAG_IMAGE="n8nio/n8n@sha256:9c7871d5cc4fc2565bb905e4df5bf7d6a5a4bf2f4313fb99a2b3fa380f331d7c"
+          timeout 300s docker pull --platform linux/amd64 "$DIAG_IMAGE"
+          cat > "$p/compose.yml" <<'YAML'
+          services:
+            n8n:
+              image: ${DIAG_IMAGE:?}
+              user: "1000:1000"
+              environment:
+                N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?}
+                N8N_SECURE_COOKIE: "false"
+                N8N_DIAGNOSTICS_ENABLED: "false"
+                N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+                N8N_TEMPLATES_ENABLED: "false"
+                N8N_BLOCK_ENV_ACCESS_IN_NODE: "true"
+                N8N_LOG_LEVEL: error
+                N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+                EXECUTIONS_DATA_SAVE_ON_SUCCESS: none
+                EXECUTIONS_DATA_SAVE_ON_ERROR: none
+                EXECUTIONS_DATA_SAVE_MANUAL_EXECUTIONS: "false"
+              volumes: [session-data:/home/node/.n8n]
+              cap_drop: [ALL]
+              security_opt: ["no-new-privileges:true"]
+          volumes: {session-data: {}}
+          YAML
+          cat > "$p/ui.yml" <<'YAML'
+          services:
+            n8n:
+              ports: ["127.0.0.1:18098:5678"]
+          YAML
+          base=(docker compose --project-name n8n-owner-diag -f "$p/compose.yml")
+          ui=("${base[@]}" -f "$p/ui.yml")
+          trap '"${ui[@]}" down -v >/dev/null 2>&1 || true; rm -f "$p"/capture-owner-secret' EXIT
+          wait_ui() {
+            local stable=0 host="http://127.0.0.1:18098"
+            for i in $(seq 1 50); do
+              if curl --noproxy '*' --silent --fail --max-time 2 "$host/healthz/readiness" >/dev/null &&
+                 curl --noproxy '*' --silent --fail --max-time 2 "$host/rest/settings" |
+                   python -c 'import json,sys; v=json.load(sys.stdin)["data"]; assert isinstance(v,dict) and bool(v)' 2>/dev/null; then
+                stable=$((stable+1))
+                if (( stable == 3 )); then echo "n8n ready: three consecutive JSON settings reads"; return 0; fi
+              else
+                stable=0
+              fi
+              sleep 2
+            done
+            echo "n8n settings readiness timeout"; return 1
+          }
+          diagnostic_status() {
+            curl --noproxy '*' --silent -o /dev/null -w 'host settings HTTP %{http_code}\n' --max-time 4 http://127.0.0.1:18098/rest/settings || true
+            "${ui[@]}" exec -T n8n node -e 'fetch("http://127.0.0.1:5678/rest/settings").then(r=>console.log("container settings HTTP "+r.status)).catch(()=>console.log("container settings unavailable"))' || true
+          }
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          "${ui[@]}" up -d --no-deps --no-build --pull never n8n
+          wait_ui
+          timeout 60s python v3-spike/kit/multiconsole/n8n-capture.py setup || { diagnostic_status; exit 1; }
+          "${ui[@]}" stop n8n
+          cat <<'JSON' | "${base[@]}" run --rm --no-deps -T --entrypoint sh n8n -c 'umask 077; f=$(mktemp); trap "rm -f $f" EXIT; cat > "$f"; n8n import:workflow --input="$f" >/dev/null'
+          [{"id":"V3N8NWORKFLOW001","name":"Inert native output canary","active":false,"nodes":[{"id":"c58440fc-c0f7-44f0-8d15-10a1677f34c7","name":"Manual LAB trigger","type":"n8n-nodes-base.manualTrigger","position":[0,0],"parameters":{},"typeVersion":1},{"id":"883ed996-8f00-40bf-8eca-59b055553a2c","name":"Local output canary","type":"n8n-nodes-base.set","position":[260,0],"parameters":{"mode":"manual","assignments":{"assignments":[{"id":"f4f12d7a-661d-437c-b498-c8bc330662a1","name":"lab_marker","value":"AIOPS-NATIVE-OUTPUT-CANARY","type":"string"}]},"options":{}},"typeVersion":3.4}],"connections":{"Manual LAB trigger":{"main":[[{"node":"Local output canary","type":"main","index":0}]]}},"settings":{"saveDataErrorExecution":"none","saveDataSuccessExecution":"none","saveManualExecutions":false}}]
+          JSON
+          "${ui[@]}" up -d --force-recreate --no-deps --no-build --pull never n8n
+          wait_ui
+          timeout --kill-after=5s 145s python - <<'PY'
+          from collections import Counter
+          from importlib.util import module_from_spec, spec_from_file_location
+          import json
+          import os
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          from playwright.sync_api import sync_playwright
+          
+          WID = "V3N8NWORKFLOW001"
+          ORIGIN = "http://127.0.0.1:18098"
+          HOST = urlsplit(ORIGIN).netloc
+          RUN_PATH = f"/rest/workflows/{WID}/run"
+          BUTTON = '[data-test-id="execute-workflow-button"]'
+          NODE_BUTTON = '[data-test-id="execute-workflow-button-Manual LAB trigger"]'
+          spec = spec_from_file_location("capture", "v3-spike/kit/multiconsole/n8n-capture.py")
+          capture = module_from_spec(spec)
+          spec.loader.exec_module(capture)
+          secret = Path(os.environ["RUNNER_TEMP"]) / "n8n-private" / "capture-owner-secret"
+          metrics = Counter()
+          status = None
+          visible_output = False
+          stage = "auth"
+          phase = "view"
+          with sync_playwright() as pw:
+              browser = pw.chromium.launch(headless=True)
+              try:
+                  ctx = browser.new_context(viewport={"width":1920,"height":1080}, locale="en-US",
+                                            service_workers="block", accept_downloads=False)
+                  capture.fresh_capture_session(ctx.request, ORIGIN, secret)
+                  stage = "workflow-read"
+                  probe = ctx.request.get(ORIGIN+"/rest/workflows/"+WID, timeout=10000, max_redirects=0)
+                  capture.require(probe.ok, "canary workflow read failed")
+                  workflow = probe.json()["data"]
+                  capture.require(workflow["id"] == WID and workflow["active"] is False
+                                  and len(workflow["nodes"]) == 2
+                                  and {node["type"] for node in workflow["nodes"]} == {
+                                      "n8n-nodes-base.manualTrigger", "n8n-nodes-base.set"}
+                                  and all(not node.get("credentials") for node in workflow["nodes"]),
+                                  "only local trigger and transformation allowed")
+                  stage = "canvas"
+                  def fence(route):
+                      request = route.request
+                      u = urlsplit(request.url)
+                      local = (u.scheme, u.netloc) == ("http", HOST)
+                      exact = local and u.path == RUN_PATH and request.method == "POST"
+                      if exact:
+                          metrics["native_post_observed"] += 1
+                      if exact and phase == "click" and not metrics["native_post_forwarded"] and request.redirected_from is None:
+                          metrics["native_post_forwarded"] += 1
+                          route.continue_()
+                      elif local and request.method in ("GET", "HEAD"):
+                          route.continue_()
+                      else:
+                          metrics["other_requests_blocked"] += 1
+                          route.abort()
+                  def push_fence(ws):
+                      u = urlsplit(ws.url)
+                      if (u.scheme, u.netloc, u.path) != ("ws", HOST, "/rest/push"):
+                          metrics["other_ws_closed"] += 1
+                          ws.close()
+                          return
+                      metrics["local_push_opened"] += 1
+                      def block(_):
+                          metrics["ws_client_messages_blocked"] += 1
+                      ws.on_message(block)
+                      ws.connect_to_server()
+                  ctx.route("**/*", fence)
+                  ctx.route_web_socket("**/*", push_fence)
+                  page = ctx.new_page()
+                  page.add_init_script("""(() => {
+                    window.__labNativeClick = 0;
+                    document.addEventListener('click', event => {
+                      if (event.isTrusted && event.target instanceof Element &&
+                          event.target.closest('[data-test-id="execute-workflow-button"]')) {
+                        window.__labNativeClick++;
+                      }
+                    }, true);
+                  })();""")
+                  try:
+                      page.goto(ORIGIN+"/workflow/"+WID, wait_until="domcontentloaded", timeout=25000)
+                      button = page.locator(BUTTON)
+                      button.wait_for(timeout=30000)
+                      capture.require(button.count()==1 and button.is_enabled(), "unique enabled native canvas button required")
+                      metrics["node_button_visible"] = int(page.locator(NODE_BUTTON).first.is_visible())
+                      stage = "pointer-hit-test"
+                      button.click(trial=True, timeout=7000)
+                      stage = "await-native-http"
+                      phase = "click"
+                      with page.expect_response(
+                          lambda response: urlsplit(response.url).netloc == HOST
+                          and urlsplit(response.url).path == RUN_PATH and response.request.method == "POST",
+                          timeout=20000,
+                      ) as response:
+                          button.click(timeout=7000)
+                      status = response.value.status
+                      capture.require(response.value.ok, "native canary HTTP rejected")
+                      phase = "view"
+                      stage = "node-root-hit-test"
+                      node = page.locator('[data-test-id="canvas-node"][data-node-name="Local output canary"]')
+                      node.wait_for(timeout=15000)
+                      capture.require(node.count() == 1, "unique native node root required")
+                      node.dblclick(trial=True, timeout=8000)
+                      stage = "native-output-panel"
+                      node.dblclick(timeout=8000)
+                      output = page.get_by_test_id("output-panel")
+                      output.wait_for(timeout=15000)
+                      stage = "native-local-marker"
+                      output.get_by_text("AIOPS-NATIVE-OUTPUT-CANARY", exact=True).first.wait_for(timeout=30000)
+                      visible_output = True
+                      stage = "native-output-pass"
+                  finally:
+                      metrics["trusted_canvas_click"] = int(page.evaluate("() => window.__labNativeClick ?? 0"))
+              finally:
+                  browser.close()
+                  print(json.dumps({
+                      "classification":"N8N_INERT_NATIVE_NODE_OUTPUT",
+                      "source_sha":os.environ["GITHUB_SHA"], "image":os.environ["DIAG_IMAGE"],
+                      "workflow_id":WID,"stage":stage,"http_status":status,"counts":dict(metrics),
+                      "business_execution":False,"local_marker_visible_in_output":visible_output,
+                      "production_authorized":False,
+                  }, sort_keys=True), flush=True)
+          capture.require(visible_output, "native output did not visibly show the local marker")
+          capture.require(metrics["trusted_canvas_click"] == metrics["native_post_forwarded"] == 1,
+                          "exactly one trusted canvas activation and forwarded native request required")
+          PY
