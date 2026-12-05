@@ -8,6 +8,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 
+PNG_SIGNATURE=bytes.fromhex("89504e470d0a1a0a")
+
 
 def require(ok, message):
     if not ok:
@@ -109,7 +111,7 @@ def main():
                 # the independent post-capture readback must still match exactly.
                 require(not forwarded_read_phase_writes,"read-phase write forwarding forbidden")
                 png=page.screenshot(animations="disabled")
-                require(png.startswith(b"\x89PNG\r\n\x1a\n"),"invalid PNG")
+                require(png.startswith(PNG_SIGNATURE),"invalid PNG")
         finally:
             browser.close()
     if e12:
@@ -117,7 +119,7 @@ def main():
         out.mkdir(exist_ok=False)
         digests={}
         for name,png in captures.items():
-            require(png.startswith(b"\\x89PNG\\r\\n\\x1a\\n"),"invalid PNG")
+            require(png.startswith(PNG_SIGNATURE),"invalid PNG")
             (out/name).write_bytes(png)
             digests[name]=hashlib.sha256(png).hexdigest()
         require(len(set(digests.values()))==len(digests)==8,"distinct native captures")
