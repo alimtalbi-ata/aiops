@@ -1,0 +1,30 @@
+{
+  "archive_count": 8,
+  "artifact_sha256": {
+    "15927722015": "8b882da6b510184d9f94926e142a26bdbb45e4a3cefbe1203366f4994e401920",
+    "15927736922": "0dd91a4354970e746542ae8c5015dd504d41fff217a65a425dc87cfff2464c41",
+    "15927746919": "ed4bf842de952475340cf2535c9e32c14ab2828c4b0c6361b48ec7d1c671751b",
+    "15927806434": "3872becbd28375febbe38477577a95870ce31fa1a914adda8a718826479655ce",
+    "15927846278": "69ecb8b8f4b3e2f9eb5584a82192d1efae053cc50ae29a433a4e703bed456140",
+    "15927905894": "2fc0aa0908fd4c79d9b7097a43741a0c47248eedff493a7ba840852aeda8f689",
+    "15928050355": "3f63ef454a21a08adf452dd1f49bba82dbf8ab8ce83ac76a4a1c0a21bc6ffa4f",
+    "15928120181": "a31eb0f6b845ff0bbf241ccb9e60baba582e04d78de47ad6ee8d2bf625971062"
+  },
+  "business_remediation_qualified": false,
+  "canonical_evidence": 64,
+  "canonical_incidents": 16,
+  "classification": "V3_E12_PINNED_OFFLINE_CONSOLIDATED_AUDIT",
+  "native_images_verified": 23,
+  "native_mattermost_browser_qualified": false,
+  "native_n8n_browser_execution_qualified": false,
+  "physical_worker_availability": [
+    1,
+    0,
+    1
+  ],
+  "production_authorized": false,
+  "result": "PASS",
+  "source_sha": "e202edcd32940e6fe9934136f18c35b4a0a6e9fa",
+  "visual_review_performed": false,
+  "workflow_run_id": "47507501853"
+}
