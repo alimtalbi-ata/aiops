@@ -1,7 +1,7 @@
 name: V3 isolated observability source LAB
 on:
   push:
-    branches: ['v3-spike/po-v3-observability-20261204']
+    branches: ['v3-spike/po-v3-observability-20261204', 'v3-spike/po-shared-runtime-20261204']
     paths:
       - '.github/workflows/v3-observability-lab.yml'
       - 'v3-spike/kit/observability/**'

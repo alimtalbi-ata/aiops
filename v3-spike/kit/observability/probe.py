@@ -130,6 +130,14 @@ def run(prom, grafana, expected, out):
                         page.wait_for_timeout(3000)
                         require("No data" not in page.locator("body").inner_text(), "dashboard missing data")
                         page.screenshot(path=str(out / "grafana-command-center.png"), animations="disabled")
+                        phase = "grafana-historical-panels"
+                        for title in ("Twin state & Evidence history", "Collection continuity — successful scrapes (%)"):
+                            panel_title = page.get_by_text(title, exact=True).first
+                            panel_title.scroll_into_view_if_needed(timeout=30000)
+                            expect(panel_title).to_be_visible(timeout=30000)
+                        page.wait_for_timeout(2000)
+                        require("No data" not in page.locator("body").inner_text(), "historical panels missing data")
+                        page.screenshot(path=str(out / "grafana-history.png"), animations="disabled")
                     verdicts[name] = "PASS"
                 except Exception as exc:
                     verdicts[name] = "FAIL"
@@ -148,7 +156,7 @@ def run(prom, grafana, expected, out):
             browser.close()
     (out.parent / "browser-diagnostics.json").write_text(json.dumps(diagnostics,sort_keys=True,indent=2)+"\n")
     files = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in out.glob("*.png")}
-    complete = verdicts == {"prometheus":"PASS","grafana":"PASS"} and len(files)==2
+    complete = verdicts == {"prometheus":"PASS","grafana":"PASS"} and set(files)=={"prometheus-targets.png","grafana-command-center.png","grafana-history.png"}
     receipt = {"classification":"V3_SOURCE_LAB_OBSERVABILITY_ONLY", "result":"PASS" if complete else "PARTIAL",
                "source_sha":sha,"scrape_targets":5,"metrics":values,"grafana_metrics":graf,
                "browser_verdicts":verdicts,"captures":files,"business_campaign_executed":False,
