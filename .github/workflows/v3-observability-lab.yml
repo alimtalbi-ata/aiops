@@ -95,6 +95,14 @@ jobs:
           path: ${{ runner.temp }}/v3-observability/alert-proof/
           if-no-files-found: warn
           retention-days: 14
+      - name: Preserve cross-console E12 demo capture index
+        if: always() && github.ref == 'refs/heads/v3-spike/po-shared-runtime-20261204'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-e12-demo-capture-index
+          path: ${{ runner.temp }}/v3-observability/demo-capture-index.json
+          if-no-files-found: warn
+          retention-days: 14
       - name: Preserve persisted E12 native captures
         if: always() && github.ref == 'refs/heads/v3-spike/po-shared-runtime-20261204'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

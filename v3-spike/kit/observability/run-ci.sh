@@ -194,6 +194,7 @@ assert len(receipts)==len({r["workflow_id"] for r in receipts})==len({r["capture
 PY
   snapshot > "$root/expected-after-temporal-ui.jsonl"
   cmp "$root/expected-before.jsonl" "$root/expected-after-temporal-ui.jsonl"
+  python3 v3-spike/kit/observability/demo-capture-index.py "$root" "$RUNNER_TEMP/glpi-proof" "$root/demo-capture-index.json"
   # Separate physical LAB availability event: not an E12 business incident.
   # Reuse the qualified real scrape alert on the same Prometheus time series.
   install -m 0700 -d "$root/alert-proof"
