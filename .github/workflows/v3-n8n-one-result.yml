@@ -49,7 +49,7 @@ jobs:
           # unavailable optional font packages in apt. Prove actual launch.
           "$RUNNER_TEMP/console-browser/bin/python" -m playwright install chromium
           "$RUNNER_TEMP/console-browser/bin/python" -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); b=p.chromium.launch(headless=True); page=b.new_page(locale="en-US"); page.goto("about:blank"); b.close(); p.stop()'
-      - name: Qualify one n8n intake through the witnessed native canvas click
+      - name: Qualify one n8n intake and read the exact Run in native output
         run: |
           export PATH="$RUNNER_TEMP/console-browser/bin:$PATH"
           export V3_CAPTURE_CONSOLES=1
