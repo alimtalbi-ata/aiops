@@ -1,7 +1,8 @@
-"""Verify the five original private OCI ZIPs after download; no network or writes.
+"""Verify original private OCI ZIPs after download; no network or writes.
 
 Pass one or more arguments ARTIFACT_ID=/path/to/original.zip. A partial input
 can check individual files while other downloads finish, but is not a lot PASS.
+Use --lot technique or --lot unifie for the corresponding content/signature pair.
 The report intentionally omits local paths and does not attest durable storage.
 """
 import argparse
@@ -31,6 +32,30 @@ EXPECTED = {
     "15859432749": {
         "bytes": 491008144,
         "sha256": "80d182c4328c324f52f066b9a8f222c9fbc8d8fb7481ec95ffd9ccf9f41c01cc"
+    }
+}
+
+LOTS = {
+    "historique": EXPECTED,
+    "technique": {
+        "15887939508": {
+            "bytes": 1139428016,
+            "sha256": "146545ad1e9af4a1a08f758e9a962dfee403ba536f7f8b872fc9ad298af76cb7"
+        },
+        "15888393921": {
+            "bytes": 2766273,
+            "sha256": "b20e0abed330e001712b8df01ccc0170b1de9b62eb0d171280410318a2a149f6"
+        }
+    },
+    "unifie": {
+        "15900256320": {
+            "bytes": 2158895780,
+            "sha256": "82d448b767cfdead0e61c2cf07c7d71276d902204062aa514450ba026dbc04a0"
+        },
+        "15900027506": {
+            "bytes": 5507518,
+            "sha256": "71982185849d7d041044cf556adb975e2d26ee4481480fe86a18a4882b9f8aac"
+        }
     }
 }
 
@@ -78,12 +103,15 @@ def check(args, expected=EXPECTED):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--lot", choices=tuple(LOTS), default="historique")
     parser.add_argument("copies",nargs="+",metavar="ID=PATH")
     a=parser.parse_args()
     try:
-        result=check(a.copies)
+        result=check(a.copies,LOTS[a.lot])
     except ValueError as exc:
         parser.error(str(exc))
+    if a.lot != "historique":
+        result["lot"] = a.lot
     print(json.dumps(result,sort_keys=True))
     return {"PASS_ALL_ORIGINAL_COPY_BYTES_MATCH":0,"PARTIAL_COPY_BYTES_MATCH":3}.get(result["result"],2)
 
