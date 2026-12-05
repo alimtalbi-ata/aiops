@@ -77,3 +77,18 @@ A : monter les nouveaux Runs seulement avec les écrans de leur campagne ; ne pa
 [Recette isolée 47550305128 / 15945771247](https://github.com/alimtalbi-ata/aiops/actions/runs/47550305128/artifacts/15945771247), source `b60af4181ac486997df0149fb01a24121f29617a`. ZIP `ee2144efbba322c389129d71ea325da6d67f4a1830f27591cdc1263d5bc9915b`, CRC et empreintes des deux PNG vérifiés. **Sous-étape Grafana PASS** : 12 panneaux, 180 points historiques, deux PNG 1920 × 1080. L'observation visuelle de la capture « succès » confirme les six Run ID complets à côté des mesures 5/5, 0/5 et 5/5 ou 0/5 selon le cas. Le contrat des 36 requêtes, les points exportés et leur relecture sont identiques octet pour octet au lot 15939287436.
 
 **Job global FAIL**, après les captures Grafana : la sonde navigateur Prometheus reste volontairement réservée à sa branche d'origine (erreur `disposable CI only`). Le lot **15939287436** demeure la référence pour les trois écrans Prometheus natifs ; le lot **15945771247** fournit les nouveaux écrans Grafana. Même source historique, aucun nouvel incident ni relance nécessaire pour ce montage. Aucun PASS de produit unifié ni télémétrie live.
+
+## Séquence comparative prête à intégrer au montage
+
+`AIOPS-V3-vCenter-NAS-execution-et-retablissement.mp4` : 54 s, 1920 × 1080, légendes françaises, sans narration, SHA-256 `189de9a5d3e37ebee51ae013dae46968ab5f5f711c2ff374c4713c7d65d99409`.
+
+| Temps | Plan natif | Run ou périmètre |
+| --- | --- | --- |
+| 00:00 | Grafana, repérage des mesures | Six Runs de 15945771247 ; deux choisis pour le récit. |
+| 00:09 | GAMMA Verify rétabli | vCenter `RUN-8A6AF9FCA1915225`. |
+| 00:18 | Temporal terminé | Même Run vCenter. |
+| 00:27 | Temporal terminé aussi | NAS `RUN-C8E424DE1D38BF1D`. |
+| 00:36 | GAMMA Verify non rétabli | Même Run NAS. |
+| 00:45 | Learn, deux constats | Référence historique vCenter ; aucune pour le NAS. |
+
+Recadrages étiquetés, PNG d'origine relus par empreinte. Les deux dossiers métier appartiennent à 15937889083. Cette séquence complète la capsule NAS quatre consoles sans remplacer V12. Elle ne contient pas de sortie n8n ou de console PostgreSQL ni de preuve du paquet unifié ; ne pas combler ces écarts avec des écrans d'autres Runs.
