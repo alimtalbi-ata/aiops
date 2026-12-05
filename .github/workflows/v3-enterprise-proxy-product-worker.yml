@@ -367,7 +367,6 @@ jobs:
           docker run --rm -i --network aiops-v3-poc_backend --pull never --user 1000:1000 \
             --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
             -e V3_CLIENT_SOURCE_SHA -e ENTERPRISE_PROXY_REPLAY_ONLY=1 -e PYTHONDONTWRITEBYTECODE=1 \
-            -e PYTHONPATH=/lab/qa:/lab/vertical:/lab/app \
             --mount type=volume,source=enterprise-proxy-report,target=/report,readonly \
             --entrypoint python "$ENTERPRISE_OWNER_IMAGE" - \
             < v3-spike/kit/multiconsole/measured-temporal-readback.py > "$RUNNER_TEMP/enterprise-temporal-readback.json"
