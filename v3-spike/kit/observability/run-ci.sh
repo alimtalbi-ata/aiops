@@ -97,6 +97,13 @@ import json,os,pathlib,sys
 p=pathlib.Path(sys.argv[1])/"receipt.json"
 r=json.loads(p.read_text())
 r["canonical_counts_unchanged"]=True
+r["modeled_episode_campaign_executed"]=os.environ.get("V3_OBSERVABILITY_E12")=="1"
+# Business execution and modeled ingestion remain distinct qualification scopes.
+if r["modeled_episode_campaign_executed"]:
+    e=json.loads((p.parent.parent/"episode-proof"/"receipt.json").read_text())
+    assert e["result"]=="PASS" and e["source_sha"]==r["source_sha"]
+    r["persisted_episode_capture_sha256"]=__import__("hashlib").sha256((p.parent.parent/"episode-proof"/"receipt.json").read_bytes()).hexdigest()
+    r["canonical_related_run_count"]=len(e["canonical_related_runs"])
 r["images"]={"prometheus":os.environ["V3_PROMETHEUS_IMAGE"],"grafana":os.environ["V3_GRAFANA_IMAGE"]}
 p.write_text(json.dumps(r,sort_keys=True,indent=2)+"\n")
 PY

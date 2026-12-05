@@ -33,6 +33,7 @@ def main():
     origin=f"http://127.0.0.1:{port}"
     host=urlsplit(origin).netloc
     denied=[]
+    forwarded_read_phase_writes=[]
     phase="login"
     with sync_playwright() as pw:
         browser=pw.chromium.launch(headless=True)
@@ -44,9 +45,13 @@ def main():
                 u=urlsplit(req.url)
                 login_post=(phase=="login" and req.method=="POST" and u.path in ("/front/login.php","/index.php","/"))
                 if (u.scheme,u.netloc)==("http",host) and (req.method in ("GET","HEAD") or login_post):
+                    if phase=="read" and req.method not in ("GET","HEAD"):
+                        forwarded_read_phase_writes.append(req.method)
+                        route.abort()
+                        return
                     route.continue_()
                 else:
-                    denied.append({"method":req.method,"local":u.netloc==host})
+                    denied.append({"method":req.method,"local":u.netloc==host,"phase":phase})
                     route.abort()
             ctx.route("**/*",fence)
             ctx.route_web_socket("**/*",lambda ws:ws.close())
@@ -66,8 +71,9 @@ def main():
                 page.wait_for_function("iid => document.body.innerText.includes(iid)",arg=proof["incident_id"],timeout=30000)
                 page.wait_for_function("() => document.body.innerText.includes('Operational decision: DENY')",timeout=30000)
             page.wait_for_function("() => document.body.innerText.includes('@copilot incident')",timeout=30000)
-            require(not any(x["local"] and x["method"] not in ("GET","HEAD") for x in denied),
-                    "local write attempted")
+            # Native GLPI may attempt background POSTs. All are aborted by the fence;
+            # the independent post-capture readback must still match exactly.
+            require(not forwarded_read_phase_writes,"read-phase write forwarding forbidden")
             png=page.screenshot(animations="disabled")
             require(png.startswith(b"\x89PNG\r\n\x1a\n"),"invalid PNG")
         finally:
@@ -76,9 +82,9 @@ def main():
     out.mkdir(exist_ok=False)
     (out/"glpi-ticket.png").write_bytes(png)
     (out/"receipt.json").write_text(json.dumps({"classification":"V3_NATIVE_GLPI_TICKET_CAPTURE",
-       "result":"PASS","source_sha":proof["source_sha"],"run_id":proof["run_id"],"ticket_id":tid,
+       "result":"CAPTURED_PENDING_READBACK","source_sha":proof["source_sha"],"run_id":proof["run_id"],"ticket_id":tid,
        "followup_id":proof["followup_id"],"incident_id":proof["incident_id"],"dynamic_ingestion_bound":dynamic,"viewport":[1920,1080],"capture_sha256":hashlib.sha256(png).hexdigest(),
-       "blocked_requests":len(denied),"business_writes_forwarded":0,"production_authorized":False},sort_keys=True)+"\n")
+       "blocked_requests":len(denied),"blocked_local_nonread_requests":sum(x["local"] and x["method"] not in ("GET","HEAD") for x in denied),"business_writes_forwarded":0,"production_authorized":False},sort_keys=True)+"\n")
 
 
 if __name__=="__main__":

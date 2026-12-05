@@ -86,4 +86,11 @@ if [[ "${V3_CAPTURE_CONSOLES:-0}" == 1 ]]; then
   python3 v3-spike/kit/multiconsole/glpi-capture.py
   PYTHONPATH=v3-spike/vertical python3 v3-spike/kit/multiconsole/glpi-readback.py > "$RUNNER_TEMP/glpi-after.json"
   cmp "$root/receipt.json" "$RUNNER_TEMP/glpi-after.json"
+  python3 - "$root/capture/receipt.json" <<'PY'
+import json,pathlib,sys
+p=pathlib.Path(sys.argv[1]);r=json.loads(p.read_text())
+assert r["result"]=="CAPTURED_PENDING_READBACK" and r["business_writes_forwarded"]==0
+r.update(result="PASS",canonical_readback_unchanged=True)
+p.write_text(json.dumps(r,sort_keys=True)+"\n")
+PY
 fi

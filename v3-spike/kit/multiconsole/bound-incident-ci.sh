@@ -61,6 +61,7 @@ gamma=$(sed -n 's/^POC GAMMA: //p' "$RUNNER_TEMP/bound-gamma.log")
 [[ "$gamma" =~ ^http://127\.0\.0\.1:[0-9]+$ ]]
 case "${gamma##*:}" in 7770|7777|7790) exit 1 ;; esac
 cp "$RUNNER_TEMP/glpi-proof/receipt.json" "$V3_SHARED_ROOT/glpi.json"
+cp "$RUNNER_TEMP/glpi-proof/capture/receipt.json" "$V3_SHARED_ROOT/glpi-capture.json"
 cp "$RUNNER_TEMP/mm-proof/receipt.json" "$V3_SHARED_ROOT/mattermost.json"
 PYTHONPATH=v3-spike/vertical:v3-spike/kit/multiconsole python3 - "$gamma" <<'PY'
 import json,os,pathlib,sys
