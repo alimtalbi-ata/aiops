@@ -48,3 +48,9 @@ Clip français sans narration, 36 s, 1920 × 1080 : `AIOPS-V3-NAS-un-meme-incide
 | 00:27 | GLPI | Ticket historique n° 5 : statut administratif « Closed », verdict technique `NOT_RECOVERED`. |
 
 Ce clip réutilisable n'est pas une nouvelle V12 ni un test du paquet unifié ; pas de preuve attachée ici pour n8n ou PostgreSQL.
+
+## NAS · la preuve de persistance et la limite PostgreSQL
+
+Le [contrôle hors ligne](https://github.com/alimtalbi-ata/aiops/blob/d3c42c47ff8f365fb4ecd529b472e94443928bf7/v3-spike/kit/multiconsole/check_nas_restart_readback.py) relit six reçus de l’archive originale du Run `RUN-C8E424DE1D38BF1D`. Les reçus « avant » et « après » sont identiques, `NOT_RECOVERED` et les sept références Evidence restent liées (quatre originales, trois de comparaison), l’historique Temporal garde onze événements et une tentative d’origine. Huit services ont été arrêtés puis redémarrés, dont les deux PostgreSQL. La relecture ne soumet ni inférence ni action nouvelle.
+
+Les **19 empreintes inchangées** appartiennent à SQLite et aux journaux locaux (dont les trois du NAS). Le reçu de redémarrage des PostgreSQL ne contient ni résultat SQL par Run ni capture de console PostgreSQL. Présenter cette séquence comme preuve de relecture après redémarrage, pas comme preuve d’une lecture SQL directe du NAS. Prochain delta : reçu SQL en lecture seule sur le même Run et la même installation, dans une recette autorisée qui possède encore le volume ; ne pas relancer l’incident pour une image et ne pas emprunter la capture d’un autre Run.
