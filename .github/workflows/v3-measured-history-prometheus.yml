@@ -7,6 +7,7 @@ on:
       - v3-spike/kit/multiconsole/history-grafana.py
       - v3-spike/kit/multiconsole/history-grafana-ci.sh
       - v3-spike/kit/multiconsole/measured-demo-projection.py
+      - v3-spike/kit/multiconsole/same-runtime-measured-binding.py
       - .github/workflows/v3-measured-history-prometheus.yml
 permissions:
   contents: read
@@ -28,10 +29,10 @@ jobs:
           umask 077
           curl --fail --silent --show-error --location --max-time 120 \
             -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/artifacts/15860346752/zip" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/artifacts/15937889083/zip" \
             -o "$RUNNER_TEMP/enterprise-historical.zip"
           python3 v3-spike/kit/multiconsole/history-openmetrics.py "$RUNNER_TEMP/enterprise-historical.zip" \
-            b67a1676ae4d2deb0aa899d40c1add80e5659b99ceffd38f7482a7b2a36415e5 "$RUNNER_TEMP/history-export"
+            d29de7dcd026e559444d59dd5388a5fcfbf91d1c7af3addf22701ad94f687aad "$RUNNER_TEMP/history-export"
       - name: Native import and readback in a fresh offline TSDB
         run: |
           set -euo pipefail

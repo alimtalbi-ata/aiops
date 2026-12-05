@@ -125,6 +125,8 @@ def verify(root,origin):
     receipt={"classification":"V3_NATIVE_GRAFANA_MEASURED_HISTORY","source_sha":os.environ["GITHUB_SHA"],
              "historical_source_sha":r["source_sha"],"archive_sha256":r["archive_sha256"],
              "query_count":len(checks)*2,"raw_samples_verified":180,"panels":12,"result":"API_PASS",
+             "run_ids":sorted({c["run_id"] for c in checks}),
+             **{k:r[k] for k in ("campaign_report_sha256","campaign_binding_sha256","same_recorded_runs_across_gamma_glpi_mattermost_temporal","campaign_workflow_run","campaign_artifact_id") if k in r},
              "historical_only":True,"live_runtime_bound":False,"production_authorized":False,"browser_qualified":False}
     p=root/"grafana-history-receipt.json"
     p.write_text(json.dumps(receipt,sort_keys=True,indent=2)+"\n")
