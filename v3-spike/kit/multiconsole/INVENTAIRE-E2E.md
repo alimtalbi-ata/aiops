@@ -76,3 +76,15 @@ Comparé au [contrat des dix familles](https://github.com/alimtalbi-ata/aiops/bl
 - [Réception unifiée stock](https://github.com/alimtalbi-ata/aiops/actions/runs/47446807586), `c4698a3d`, producteur `8a08bef1` ; [différences d’identité OCI](./RELAIS-OCI-UNIFIE.md).
 - [Admission n8n/GAMMA/GLPI installée 47443072930](https://github.com/alimtalbi-ata/aiops/actions/runs/47443072930), `ed1ad76a` ; [PostgreSQL dédié 47466212630](https://github.com/alimtalbi-ata/aiops/actions/runs/47466212630), `b7fa6e27`.
 - [Régie de la démo](./REGIE-DEMO-MULTICONSOLE.md), [conducteur V12](./PARCOURS-OPERATEUR.md), [configuration Playwright réutilisée](./REUTILISER-PLAYWRIGHT.md).
+
+
+### Complément : deux voies E17 déjà prouvées dans le même job source
+
+[Qualification 46292204355, job 141438097621](https://github.com/alimtalbi-ata/aiops/actions/runs/46292204355/job/141438097621), checkout `9b527e2d61c49a933ba1703621f54765321f276c`. [Archive d’origine 15322817487](https://github.com/alimtalbi-ata/aiops/actions/runs/46292204355/artifacts/15322817487), SHA-256 `0683264d87c8090d2137fbc04b432bbcb5b433801807a7899a24c841dd64900d`, CRC et manifestes desktop relus. C’est une campagne **source**, sur un profil Worker/Policy reconfiguré entre HITL et autonomie, pas le paquet unifié installé.
+
+| Voie E17 | Ce qui est réutilisable | Ce qui manque sur l’unifié |
+| --- | --- | --- |
+| **HITL GAMMA** | `RUN-DA25491C3336EEA1` et `RUN-F640F49F2FC9DD0B` : capture native `05-hitl-request`, états `HUMAN_APPROVAL / DENY`, soumission Worker grisée. Chaque suite Playwright a suivi trois commandes request → decide → submit, puis prouvé une activité et des verdicts Verify différents. Ancien reçu et rejeu rejetés en relecture. Le Run du panneau est dans le manifeste vérifié, pas lisible à l’intérieur de ce recadrage. | Ne pas recréer le panneau ni recapturer ce Run. Pour la preuve nouvelle, ajouter au scénario installé un témoin serveur du même Run au moment de l’attente (pas de workflow et pas de reçu d’exécution). L’écran historique seul ne prouve pas l’absence serveur sur le nouveau profil. |
+| **Changement standard E17** | `RUN-930D6468D61A5110` : un reçu d’admission Policy, une soumission Worker, **zéro reçu HITL**, 11 événements Temporal, Verify `RECOVERED`. Même empreinte du reçu dans le rapport et la relecture Policy après recréation. Le harnais possède déjà le mode `autonomous-campaign`; aucun nouvel orchestrateur requis pour cette référence. | E17 seul peut lever un doute sur le routage, mais ne prouve pas la couverture multidomaine. La recette de convergence conserve E32 cache/broker pour le standard et E17 pour HITL, afin de démontrer deux familles sur **le même** paquet, sans remplacer cette preuve par un Run E17 historique. |
+
+Le panneau d’attente original, `chromium-live/episode-0/05-hitl-request.png`, SHA `e087677b29d211e38848c2d0e546e1c751be55008fa1b8722f233dd4096301f0`, est le détail natif de Playwright (1110 × 373, viewport 1440 × 1000). La vue 1920 × 1080 existe également. Aucune CI relancée pour ce contrôle.
