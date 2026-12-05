@@ -1,0 +1,167 @@
+"""Provision and verify native historical Grafana views from the qualified TSDB export."""
+import base64
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import sys
+import time
+from urllib.parse import urlencode, urlsplit
+from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
+
+PHASES=("baseline","incident","after")
+DS={"type":"prometheus","uid":"v3-measured-history"}
+
+def require(ok,msg):
+    if not ok: raise ValueError(msg)
+
+def load(root):
+    r=json.loads((root/"receipt.json").read_text())
+    n=json.loads((root/"native-receipt.json").read_text())
+    require(n["result"]=="PASS" and n["source_sha"]==os.environ["GITHUB_SHA"]
+            and n["native_samples"]==r["metric_samples"]==180 and r["probe_samples"]==90
+            and n["historical_source_sha"]==r["source_sha"]
+            and n["archive_sha256"]==r["archive_sha256"]
+            and n["openmetrics_sha256"]==hashlib.sha256((root/"historical-probes.om").read_bytes()).hexdigest()
+            and n["historical_only"] is True and n["live_runtime_bound"] is False
+            and n["production_authorized"] is False,"qualified native historical data required")
+    groups={}
+    for row in r["rows"]:
+        require(re.fullmatch(r"RUN-[A-F0-9]{16}",row["run_id"]) and row["phase"] in PHASES
+                and row["incident_type"] in ("VCENTER_API_DOWN","NAS_PROTOCOL_UNAVAILABLE","NETWORK_PACKET_LOSS")
+                and row["verdict"] in ("RECOVERED","NOT_RECOVERED"),"row scope")
+        groups.setdefault((row["incident_type"],row["verdict"],row["run_id"]),[]).append(row)
+    require(len(groups)==6 and sum(map(len,groups.values()))==90,"six cases")
+    return r,groups
+
+def definitions(root):
+    r,groups=load(root)
+    dashboards=[]; checks=[]
+    for mode in ("success","duration"):
+        panels=[]
+        for i,((kind,verdict,rid),rows) in enumerate(sorted(groups.items()),1):
+            targets=[]
+            for phase in PHASES:
+                batch=[x for x in rows if x["phase"]==phase]
+                require(len(batch)==5 and len({x["observed_at_ms"] for x in batch})==1,"batch scope")
+                ms=batch[0]["observed_at_ms"]; sec,rem=divmod(ms,1000)
+                metric="aiops_history_probe_success" if mode=="success" else "aiops_history_probe_duration_seconds"
+                selector=metric+'{scope="historical_lab",run_id="'+rid+'",phase="'+phase+'",source_sha="'+r["source_sha"]+'"} @ '+f"{sec}.{rem:03d}"
+                # Separate phase selectors prevent the lookback window from mixing batches.
+                expr=("sum(" if mode=="success" else "avg(")+selector+")"
+                expected=sum(x["success"] for x in batch) if mode=="success" else sum(x["elapsed_ns"] for x in batch)/5e9
+                targets.append({"refId":chr(65+len(targets)),"expr":expr,"legendFormat":phase.upper(),"instant":True,"range":False,"datasource":DS})
+                checks.append({"run_id":rid,"phase":phase,"mode":mode,"selector":selector,"expr":expr,"expected":expected,
+                               "samples":{str(x["sample"]):x["success"] if mode=="success" else x["elapsed_ns"]/1e9 for x in batch}})
+            defaults={"unit":"none" if mode=="success" else "s","decimals":0 if mode=="success" else 4,"min":0}
+            if mode=="success":
+                defaults.update(max=5,thresholds={"mode":"absolute","steps":[{"color":"red","value":None},{"color":"green","value":5}]} )
+            else: defaults["color"]={"mode":"fixed","fixedColor":"blue"}
+            panels.append({"id":i,"title":kind+" / "+verdict,"description":"Historical LAB — "+rid+"; recorded batch timestamps, not live scrapes.",
+                           "type":"stat","datasource":DS,"gridPos":{"x":((i-1)%2)*12,"y":((i-1)//2)*6,"w":12,"h":6},
+                           "targets":targets,"fieldConfig":{"defaults":defaults,"overrides":[]},
+                           "options":{"reduceOptions":{"values":False,"calcs":["lastNotNull"],"fields":""},"orientation":"horizontal",
+                                      "textMode":"value_and_name","colorMode":"value","graphMode":"none","justifyMode":"auto"}})
+        dashboards.append({"uid":"v3-history-"+mode,"title":"AIOPS V3 | HISTORICAL LAB — "+("Successful probes / 5" if mode=="success" else "Mean probe duration (s)"),
+                           "schemaVersion":39,"version":1,"editable":False,"refresh":"","tags":["historical-lab","not-live"],
+                           "timezone":"utc","time":{"from":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime(r["first_observed_at_ms"]/1000-1)),
+                                                      "to":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime(r["last_observed_at_ms"]/1000+2))},
+                           "panels":panels})
+    return r,dashboards,checks
+
+def prepare(root,config):
+    r,dashboards,checks=definitions(root)
+    config.mkdir(exist_ok=False)
+    for d in dashboards:
+        (config/(d["uid"]+".json")).write_text(json.dumps(d,sort_keys=True,indent=2)+"\n")
+    (config/"datasource.yml").write_text("apiVersion: 1\ndatasources:\n  - name: Historical LAB only\n    uid: v3-measured-history\n    type: prometheus\n    access: proxy\n    url: http://history-prometheus:9090\n    editable: false\n    isDefault: true\n")
+    (config/"provider.yml").write_text("apiVersion: 1\nproviders:\n  - name: Historical LAB\n    type: file\n    disableDeletion: true\n    editable: false\n    options:\n      path: /etc/aiops-history\n")
+    (config/"prometheus.yml").write_text("global:\n  scrape_interval: 60s\nscrape_configs: []\n")
+    for p in config.iterdir(): p.chmod(0o644)
+    config.chmod(0o755)
+    (root/"grafana-query-contract.json").write_text(json.dumps(checks,sort_keys=True,indent=2)+"\n")
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self,*args,**kwargs): return None
+
+def verify(root,origin):
+    from playwright.sync_api import sync_playwright,expect
+    r,dashboards,checks=definitions(root)
+    u=urlsplit(origin)
+    require(origin==f"http://127.0.0.1:{u.port}" and u.port not in (None,7770,7777,7790),"loopback")
+    password=os.environ["HISTORY_GRAFANA_PASSWORD"]
+    auth="Basic "+base64.b64encode(("admin:"+password).encode()).decode()
+    opener=build_opener(ProxyHandler({}),NoRedirect())
+    def get(path):
+        with opener.open(Request(origin+path,headers={"Authorization":auth}),timeout=10) as response:
+            raw=response.read(4194305)
+            require(response.status==200 and len(raw)<=4194304,"Grafana response")
+            return json.loads(raw)
+    prefix="/api/datasources/proxy/uid/v3-measured-history/api/v1/query?"
+    for i in range(60):
+        try:
+            ds=get("/api/datasources/uid/v3-measured-history")
+            require(ds["url"]=="http://history-prometheus:9090" and ds["type"]=="prometheus","datasource")
+            for d in dashboards:
+                actual=get("/api/dashboards/uid/"+d["uid"])["dashboard"]
+                require([(p["title"],[t["expr"] for t in p["targets"]]) for p in actual["panels"]]==
+                        [(p["title"],[t["expr"] for t in p["targets"]]) for p in d["panels"]],"panel contract")
+            break
+        except (OSError,ValueError,KeyError):
+            if i==59: raise
+            time.sleep(2)
+    def query(expr):
+        result=get(prefix+urlencode({"query":expr}))
+        require(result["status"]=="success" and result["data"]["resultType"]=="vector","PromQL")
+        return result["data"]["result"]
+    for c in checks:
+        samples=query(c["selector"])
+        require(len(samples)==5 and len({s["metric"]["sample"] for s in samples})==5,"sample inventory")
+        require(all(math.isclose(float(s["value"][1]),c["samples"][s["metric"]["sample"]],rel_tol=0,abs_tol=1e-12) for s in samples),"raw sample")
+        values=query(c["expr"])
+        require(len(values)==1 and math.isclose(float(values[0]["value"][1]),c["expected"],rel_tol=0,abs_tol=1e-12),"panel value")
+    receipt={"classification":"V3_NATIVE_GRAFANA_MEASURED_HISTORY","source_sha":os.environ["GITHUB_SHA"],
+             "historical_source_sha":r["source_sha"],"archive_sha256":r["archive_sha256"],
+             "query_count":len(checks)*2,"raw_samples_verified":180,"panels":12,"result":"API_PASS",
+             "historical_only":True,"live_runtime_bound":False,"production_authorized":False,"browser_qualified":False}
+    p=root/"grafana-history-receipt.json"
+    p.write_text(json.dumps(receipt,sort_keys=True,indent=2)+"\n")
+    captures={}
+    with sync_playwright() as pw:
+        browser=pw.chromium.launch(headless=True)
+        try:
+            ctx=browser.new_context(viewport={"width":1920,"height":1080},device_scale_factor=1,locale="en-US",timezone_id="UTC",service_workers="block")
+            def fence(route):
+                q=route.request; x=urlsplit(q.url)
+                # Login and native datasource queries only; no dashboard modifications.
+                if (x.scheme,x.netloc)==("http",u.netloc) and (q.method in ("GET","HEAD") or (q.method=="POST" and x.path in ("/login","/api/ds/query"))):
+                    route.continue_()
+                else: route.abort()
+            ctx.route("**/*",fence)
+            page=ctx.new_page()
+            page.goto(origin+"/login",wait_until="domcontentloaded")
+            page.locator('input[name="user"]').fill("admin")
+            page.locator('input[name="password"]').fill(password)
+            page.get_by_role("button",name=re.compile("log in|sign in",re.I)).click()
+            page.wait_for_url(lambda url:"/login" not in urlsplit(url).path,timeout=30000)
+            for d in dashboards:
+                response=page.goto(origin+"/d/"+d["uid"],wait_until="domcontentloaded")
+                require(response is not None and response.ok and urlsplit(page.url).netloc==u.netloc,"dashboard navigation")
+                for panel in d["panels"]:
+                    expect(page.get_by_text(panel["title"],exact=True).first).to_be_visible(timeout=30000)
+                page.wait_for_timeout(3000)
+                expect(page.get_by_text("No data",exact=True)).to_have_count(0,timeout=30000)
+                raw=page.screenshot(animations="disabled")
+                require(raw.startswith(bytes.fromhex("89504e470d0a1a0a")),"PNG")
+                name=d["uid"]+".png";(root/name).write_bytes(raw);captures[name]=hashlib.sha256(raw).hexdigest()
+        finally: browser.close()
+    require(len(set(captures.values()))==2,"distinct views")
+    receipt.update(result="PASS",browser_qualified=True,captures=captures,viewport=[1920,1080])
+    p.write_text(json.dumps(receipt,sort_keys=True,indent=2)+"\n")
+
+if __name__=="__main__":
+    if sys.argv[1]=="prepare": prepare(Path(sys.argv[2]),Path(sys.argv[3]))
+    elif sys.argv[1]=="verify": verify(Path(sys.argv[2]),sys.argv[3])
+    else: raise ValueError("mode")
