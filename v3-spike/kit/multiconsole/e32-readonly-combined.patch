@@ -1,0 +1,374 @@
+--- a/app/evidence/main.py
++++ b/app/evidence/main.py
+@@ -1,6 +1,6 @@
+-import hashlib,json
+-from fastapi import FastAPI,HTTPException
+-from fastapi.responses import PlainTextResponse
++import hashlib,hmac,json,os,re
++from fastapi import FastAPI,Header,HTTPException
++from fastapi.responses import JSONResponse,PlainTextResponse
+ from pydantic import BaseModel,Field
+ from shared.db import db
+ from shared.ids import new
+@@ -29,6 +29,45 @@
+     if not r:raise HTTPException(404,'evidence not found')
+     k=['evidence_id','source','external_id','observed_at','known_at','claim','confidence','provenance','payload_hash','payload'];return dict(zip(k,r))
+ 
++@app.get("/internal/evidence/e32-cache/{rid}", include_in_schema=False)
++def read_e32_cache_evidence(rid:str, authorization:str|None=Header(default=None)):
++    """Fixed, read-only view over the three synthetic E32 cache signals."""
++    headers={"Cache-Control":"no-store"}
++    if os.getenv("AIOPS_V3_E32_POLICY_READBACK")!="1":
++        raise HTTPException(404,"e32_readback_unavailable",headers=headers)
++    secret=os.getenv("AIOPS_INTERNAL_TOKEN","")
++    if not 32<=len(secret)<=256 or not secret.isascii() or any(not 33<=ord(c)<=126 for c in secret):
++        raise HTTPException(503,"e32_readback_unavailable",headers=headers)
++    supplied=authorization or ""
++    if not supplied.isascii() or not hmac.compare_digest(supplied,"Bearer "+secret):
++        raise HTTPException(401,"e32_readback_unavailable",headers=headers)
++    if re.fullmatch(r"RUN-[A-F0-9]{16}",rid) is None:
++        raise HTTPException(422,"e32_readback_unavailable",headers=headers)
++    with db() as c:
++        rows=c.execute(
++            "select evidence_id,source,provenance,payload_hash,payload "
++            "from aiops.evidence where provenance->>'run_id'=%s order by evidence_id limit 4",
++            (rid,)).fetchall()
++    if len(rows)!=3:
++        raise HTTPException(409,"e32_readback_unavailable",headers=headers)
++    items=[]
++    for eid,source,provenance,payload_hash,payload in rows:
++        try:
++            sig=payload["signal"]
++            if (source!="v3-synthetic-ingestion" or provenance["synthetic"] is not True
++                    or provenance["run_id"]!=rid or payload["run_id"]!=rid
++                    or payload["resource"]!="NODE-CI-ENT-CACHE-PAY"
++                    or sig["enterprise"]["asset_id"]!="NODE-CI-ENT-CACHE-PAY"
++                    or sig["source"] not in ("event:lab-dependency-preaction","event:lab-dependency-preaction-review")):
++                raise ValueError("foreign readback")
++        except (KeyError,TypeError,ValueError):
++            raise HTTPException(409,"e32_readback_unavailable",headers=headers) from None
++        items.append({"evidence_id":eid,"source":source,
++                      "provenance":{"synthetic":True,"run_id":rid},
++                      "payload_hash":payload_hash,"payload":payload})
++    return JSONResponse({"items":items},headers=headers)
++
++
+ @app.get('/metrics')
+ def metrics():
+     with db() as c:
+--- a/app/policy/lab_authority.py
++++ b/app/policy/lab_authority.py
+@@ -62,6 +62,79 @@
+             if digest([inc,rid,binding])!=p["target_context_sha256"]:raise ValueError("target context mismatch")
+     return admission
+ 
++def checked_dependency_context(review, prepared, read_run, read_evidence):
++    """Policy-local, read-only canonical join for the fixed E32 cache case.
++
++    The caller must reload the verified review and prepared context from a
++    deployment-owned reader, then separately enforce the existing live
++    preflight and owner fence. This does not issue or consume an admission.
++    """
++    from .lab_autonomy import DEPENDENCY_PREFLIGHT_SCOPES
++
++    p=prepared
++    b=review["binding"]
++    a=review["assessment"]
++    kind="CACHE_CONNECTION_FAILURE"
++    resource=DEPENDENCY_PREFLIGHT_SCOPES[kind]
++    rid,inc=p["run_id"],p["incident_id"]
++    if (p["classification"]!="E32_PRIVATE_ADMISSION_INPUT_ONLY"
++            or p["action_authorized"] is not False or p["production_authorized"] is not False
++            or p["operational_decision"]!="DENY" or type(p["max_attempts"]) is not int or p["max_attempts"]!=0
++            or not matches(rid,r"RUN-[A-F0-9]{16}") or not matches(inc,r"INC-CI-INGEST-[a-f0-9]{32}")
++            or not matches(p["review_id"],r"PAI-[a-f0-9]{32}")
++            or not matches(p["target_id"],r"[a-f0-9]{32}")
++            or not all(matches(p[k],r"[a-f0-9]{64}") for k in ("receipt_sha256","binding_sha256","observation_sha256"))
++            or review["review_id"]!=p["review_id"] or review["receipt_sha256"]!=p["receipt_sha256"]
++            or review["receipt_persisted"] is not True or review["action_authorized"] is not False
++            or review["production_authorized"] is not False or review["operational_decision"]!="DENY"
++            or a["incident_type"]!=kind or a["resource"]!=resource
++            or a["target_id"]!=p["target_id"] or a["observation_sha256"]!=p["observation_sha256"]
++            or b["classification"]!="SYNTHETIC_E32_REVIEW_EVIDENCE_BINDING"
++            or b["run_id"]!=rid or b["incident_id"]!=inc or b["target_id"]!=p["target_id"]
++            or b["observation_sha256"]!=p["observation_sha256"] or b["binding_sha256"]!=p["binding_sha256"]
++            or b["binding_sha256"]!=digest({k:v for k,v in b.items() if k!="binding_sha256"})
++            or a["review_sha256"]!=digest({k:v for k,v in a.items() if k!="review_sha256"})
++            or a["review_sha256"]!=b["review_sha256"]):
++        raise ValueError("foreign E32 review or plan")
++    expected=b["bindings"]
++    if type(expected) is not dict or set(expected)!={"O001","O002","O003"}:
++        raise ValueError("invalid E32 evidence aliases")
++    refs={}
++    for e in expected.values():
++        if (type(e) is not dict or set(e)!={"evidence_id","payload_hash"}
++                or not matches(e["evidence_id"],r"EVD-[A-F0-9]{16}")
++                or not matches(e["payload_hash"],r"[a-f0-9]{64}") or e["evidence_id"] in refs):
++            raise ValueError("invalid E32 evidence reference")
++        refs[e["evidence_id"]]=e["payload_hash"]
++    first=dict(read_run(rid)["run"])
++    if (first["run_id"]!=rid or first["incident_id"]!=inc or first["mode"]!="DEMO"
++            or first["scenario_id"]!="CI-INGEST" or first["status"]!="CREATED"):
++        raise ValueError("foreign or inactive E32 Core run")
++    items=read_evidence(rid)["items"]
++    if type(items) is not list or len(items)!=3:
++        raise ValueError("incomplete or unexpected E32 Evidence")
++    observed={}
++    for e in items:
++        eid=e["evidence_id"]
++        payload=e["payload"]
++        sig=payload["signal"]
++        ent=sig["enterprise"]
++        if (eid not in refs or eid in observed or e["payload_hash"]!=refs[eid]
++                or digest(payload)!=refs[eid] or e["source"]!="v3-synthetic-ingestion"
++                or e["provenance"]["synthetic"] is not True or e["provenance"]["run_id"]!=rid
++                or payload["run_id"]!=rid or payload["incident_id"]!=inc or payload["resource"]!=resource
++                or ent["asset_id"]!=resource
++                or sig["source"] not in ("event:lab-dependency-preaction","event:lab-dependency-preaction-review")):
++            raise ValueError("foreign or corrupt E32 Evidence")
++        observed[eid]=e["payload_hash"]
++    if observed!=refs or read_run(rid)["run"]!=first:
++        raise ValueError("E32 canonical context changed during read")
++    return {"classification":"E32_POLICY_CANONICAL_READBACK_ONLY","run_id":rid,"incident_id":inc,
++            "resource":resource,"target_id":p["target_id"],"review_id":p["review_id"],
++            "plan_sha256":digest(p),"evidence_count":len(refs),"max_attempts":0,
++            "action_authorized":False,"production_authorized":False,"operational_decision":"DENY"}
++
++
+ def request_json(host,port,path,token,body=None):
+     conn=http.client.HTTPConnection(host,port,timeout=5)
+     try:
+@@ -73,6 +146,88 @@
+         return json.loads(raw)
+     finally:conn.close()
+ 
++def e32_cache_readers(*, env=None, transport=request_json):
++    """Fixed GET-only readers; configuration comes from the Policy deployment."""
++    env=os.environ if env is None else env
++    token=env.get("AIOPS_INTERNAL_TOKEN","")
++    if (env.get("AIOPS_V3_E32_POLICY_READBACK")!="1"
++            or not 32<=len(token)<=256 or not token.isascii()
++            or any(not 33<=ord(c)<=126 for c in token)):
++        raise ValueError("E32 canonical readers not enabled")
++
++    def selection(rid):
++        if not matches(rid,r"RUN-[A-F0-9]{16}"):
++            raise ValueError("foreign E32 Run")
++        return rid
++
++    def core(rid):
++        data=transport("core",810,"/api/noc/runs/"+selection(rid)+"?include_ingestion_scenario=true",token)
++        if (data.get("data_classification")!="SYNTHETIC_CANONICAL_RUN"
++                or data.get("live_remediation_authorized") is not False
++                or data.get("tenant_acl_qualified") is not False
++                or data.get("runtime_authenticated") is not False):
++            raise ValueError("unverified E32 Core read")
++        return data
++
++    def evidence(rid):
++        return transport("evidence",812,"/internal/evidence/e32-cache/"+selection(rid),token)
++
++    return core,evidence
++
++
++def e32_owner_preflight_reader(*, env=None, transport=request_json):
++    """Fixed authenticated reader for the deployment-owned E32 preflight."""
++    env=os.environ if env is None else env
++    token=env.get("V3_DEPENDENCY_POLICY_READBACK_TOKEN","")
++    protected=("AIOPS_INTERNAL_TOKEN","V3_DEPENDENCY_ACTIVITY_TOKEN","V3_DEPENDENCY_READBACK_TOKEN")
++    if (env.get("AIOPS_V3_E32_POLICY_READBACK")!="1" or not matches(token,r"[a-f0-9]{64}")
++            or token in {env.get(k) for k in protected}):
++        raise ValueError("distinct E32 owner readback credential required")
++    def load(review_id):
++        if not matches(review_id,r"PAI-[a-f0-9]{32}"):
++            raise ValueError("foreign E32 review")
++        return transport("dependency-target",818,"/internal/dependency/preflight/"+review_id,token)
++    return load
++
++
++def observed_dependency_readback(review_id, load_guarded_owner, *, readers=None):
++    """Join verified canonical reads to a second owner check; never issue a grant.
++
++    The loader is injected by the deployment, not by an HTTP client. The
++    owner's monotonic deadline is revalidated there and compared here only
++    for identity. Neither this observer nor its receipt authorizes a Worker.
++    """
++    from copy import deepcopy
++    from .lab_autonomy import evaluate_dependency_preflight
++
++    if not matches(review_id,r"PAI-[a-f0-9]{32}") or not callable(load_guarded_owner):
++        raise ValueError("unverified E32 owner or review")
++    read_run,read_evidence=readers if readers is not None else e32_cache_readers()
++
++    def reload_verified():
++        packet=deepcopy(load_guarded_owner(review_id))
++        if type(packet) is not dict or set(packet)!={"prepared","snapshot"}:
++            raise ValueError("unverified E32 owner response")
++        prepared,snapshot=packet["prepared"],packet["snapshot"]
++        out=evaluate_dependency_preflight(review_id,lambda ident:snapshot)
++        if (out["decision"]!="PREFLIGHT_PASSED" or out["max_attempts"]!=0
++                or out["action_authorized"] is not False or out["production_authorized"] is not False
++                or out["operational_decision"]!="DENY"
++                or any(out[k]!=prepared[k] for k in (
++                    "review_id","run_id","incident_id","target_id","binding_sha256","receipt_sha256"))
++                or snapshot["live"]["observation_sha256"]!=prepared["observation_sha256"]):
++            raise ValueError("guarded E32 preflight rejected")
++        return prepared,snapshot
++
++    p1,s1=reload_verified()
++    canonical=checked_dependency_context(s1["record"],p1,read_run,read_evidence)
++    p2,s2=reload_verified()
++    if p2!=p1 or s2["record"]!=s1["record"]:
++        raise ValueError("E32 owner or reviewed plan changed during read")
++    return dict(canonical,classification="E32_POLICY_READBACK_WITH_FRESHNESS_ONLY",
++                owner_rechecked_after_canonical_read=True)
++
++
+ def secrets_from(env):
+     names=("V3_LAB_POLICY_ISSUER_TOKEN","V3_LAB_POLICY_CONSUMER_TOKEN","V3_LAB_POLICY_CONTEXT_TOKEN")
+     values=tuple(env.get(n,"") for n in names)
+--- a/v3-spike/vertical/dependency_owner_http.py
++++ b/v3-spike/vertical/dependency_owner_http.py
+@@ -19,10 +19,18 @@
+ from worker.v3_dependency_transport import validate_dependency_args
+ 
+ @contextmanager
+-def dependency_owner_server(journal,*,action_token,read_token,enabled,internal_lab=False):
+-    require(type(journal) is DependencyAdmissionJournal and callable(enabled)
+-            and all(type(t) is str and re.fullmatch(r"[a-f0-9]{64}",t) for t in (action_token,read_token))
+-            and action_token!=read_token,"invalid private owner configuration")
++def dependency_owner_server(journal,*,action_token,read_token,enabled,internal_lab=False,
++                            preflight_loader=None,review_id=None):
++    read_only=preflight_loader is not None
++    token_ok=lambda t:type(t) is str and re.fullmatch(r"[a-f0-9]{64}",t) is not None
++    require(callable(enabled) and token_ok(read_token),"invalid private owner configuration")
++    if read_only:
++        require(journal is None and action_token is None and callable(preflight_loader)
++                and isinstance(review_id,str) and re.fullmatch(r"PAI-[a-f0-9]{32}",review_id) is not None,
++                "read-only owner requires exactly one review with no action path")
++    else:
++        require(type(journal) is DependencyAdmissionJournal and token_ok(action_token)
++                and action_token!=read_token and review_id is None,"invalid private owner configuration")
+     class Handler(BaseHTTPRequestHandler):
+         def setup(self):
+             super().setup()
+@@ -32,15 +40,32 @@
+             raw=json.dumps(result,sort_keys=True,separators=(",",":"),allow_nan=False).encode()
+             self.send_response(status)
+             self.send_header("Content-Type","application/json")
++            if read_only:self.send_header("Cache-Control","no-store")
+             self.send_header("Content-Length",str(len(raw)))
+             self.end_headers()
+             self.wfile.write(raw)
+         def allowed(self,token):
+             headers=self.headers.get_all("Authorization",[])
+-            return len(headers)==1 and hmac.compare_digest(headers[0],"Bearer "+token)
++            return len(headers)==1 and headers[0].isascii() and hmac.compare_digest(headers[0],"Bearer "+token)
+         def do_GET(self):
+             if not self.allowed(read_token):
+                 return self.respond(401,{"detail":"unauthorized"})
++            if read_only:
++                if self.path!="/internal/dependency/preflight/"+review_id:
++                    return self.respond(404,{"detail":"unsupported"})
++                try:
++                    require(enabled() is True,"owner readback disabled")
++                    packet=preflight_loader(review_id)
++                    require(type(packet) is dict and set(packet)=={"prepared","snapshot"},"unverified owner packet")
++                    p,s=packet["prepared"],packet["snapshot"]
++                    require(p["review_id"]==review_id and s["record"]["review_id"]==review_id
++                            and p["operational_decision"]=="DENY" and type(p["max_attempts"]) is int
++                            and p["max_attempts"]==0 and p["action_authorized"] is False
++                            and p["production_authorized"] is False and len(json.dumps(packet,allow_nan=False).encode())<=65536,
++                            "unverified owner scope")
++                except (ValueError,KeyError,TypeError,OSError,sqlite3.Error):
++                    return self.respond(409,{"detail":"unverified owner preflight"})
++                return self.respond(200,packet)
+             match=re.fullmatch(r"/internal/dependency/(plan|consumed|receipt)/(LAB-[a-f0-9]{32})",self.path)
+             if not match:return self.respond(404,{"detail":"unsupported"})
+             phase,aid=match.groups()
+@@ -65,6 +90,7 @@
+                 return self.respond(409,{"detail":"unverified owner readback"})
+             return self.respond(200,result)
+         def do_POST(self):
++            if read_only:return self.respond(405,{"detail":"read-only"})
+             if not self.allowed(action_token):
+                 return self.respond(401,{"detail":"unauthorized"})
+             if self.path!="/internal/dependency/restore":
+--- a/v3-spike/vertical/dependency_policy_preflight.py
++++ b/v3-spike/vertical/dependency_policy_preflight.py
+@@ -2,36 +2,44 @@
+ from dependency_preaction import PreactionOwner
+ from dependency_component_archive import require
+ 
++def _load_verified_preflight(ledger,owner,receipt,review_id,run_id,read_context,publication_guard):
++    owner.read_for_review(receipt)
++    record=ledger.read_preaction(review_id,read_context,run_id)
++    if publication_guard is not None:
++        from dependency_guarded_publication import GuardedReviewPublisher
++        require(type(publication_guard) is GuardedReviewPublisher,"invalid publication guard")
++        publication_guard.verify_committed(record,read_context)
++    return {"record":record,"live":owner.read_for_review(receipt)}
++
++
+ def preflight(ledger,owner,receipt,review_id,run_id,read_context,*,publication_guard=None):
+     from policy.lab_autonomy import evaluate_dependency_preflight
+     require(type(owner) is PreactionOwner and callable(read_context),"deployment owner required")
+     def load(ident):
+         require(ident==review_id,"foreign review")
+-        owner.read_for_review(receipt)
+-        record=ledger.read_preaction(ident,read_context,run_id)
+-        if publication_guard is not None:
+-            from dependency_guarded_publication import GuardedReviewPublisher
+-            require(type(publication_guard) is GuardedReviewPublisher,"invalid publication guard")
+-            publication_guard.verify_committed(record,read_context)
+-        # Re-measure after all persistent reads; no historical deadline renewal.
+-        live=owner.read_for_review(receipt)
+-        return {"record":record,"live":live}
++        return _load_verified_preflight(ledger,owner,receipt,ident,run_id,read_context,publication_guard)
+     return evaluate_dependency_preflight(review_id,load)
+ 
+ 
+ def prepare_admission_input(ledger,owner,receipt,review_id,run_id,read_context,*,publication_guard,enabled=False):
+-    """Private E32 prerequisite, deliberately not an admission or action.
++    """Private, non-authorizing prerequisite; keep the original caller contract."""
++    return guarded_readback_bundle(ledger,owner,receipt,review_id,run_id,read_context,
++        publication_guard=publication_guard,enabled=enabled)["prepared"]
+ 
+-    Preserve the existing read-only preflight, but admission preparation may
+-    never use its unguarded mode. Return only an exact identity binding and
+-    the owner's original monotonic deadline. A journal must still reserve
+-    and consume separately; a Worker must independently enforce freshness.
+-    """
++
++def guarded_readback_bundle(ledger,owner,receipt,review_id,run_id,read_context,*,publication_guard,enabled=False):
++    """Rebuild the owner snapshot without a new route or a renewed deadline."""
++    from policy.lab_autonomy import evaluate_dependency_preflight
+     from dependency_guarded_publication import GuardedReviewPublisher
+-    require(enabled is True,"deployment admission opt-in required")
++    require(enabled is True,"deployment readback opt-in required")
++    require(type(owner) is PreactionOwner and callable(read_context),"deployment owner required")
+     require(type(publication_guard) is GuardedReviewPublisher,"mandatory publication guard")
+-    result=preflight(ledger,owner,receipt,review_id,run_id,read_context,
+-                     publication_guard=publication_guard)
++    snapshot={}
++    def load(ident):
++        require(ident==review_id,"foreign review")
++        snapshot.update(_load_verified_preflight(ledger,owner,receipt,ident,run_id,read_context,publication_guard))
++        return snapshot
++    result=evaluate_dependency_preflight(review_id,load)
+     require(result["decision"]=="PREFLIGHT_PASSED"
+             and result["max_attempts"]==0 and result["action_authorized"] is False
+             and result["production_authorized"] is False
+@@ -39,10 +47,11 @@
+     require(result["run_id"]==run_id and result["target_id"]==receipt["observation"]["target_id"],
+             "foreign admission target")
+     deadline=owner.admission_deadline(receipt)
+-    return {"classification":"E32_PRIVATE_ADMISSION_INPUT_ONLY",
++    prepared={"classification":"E32_PRIVATE_ADMISSION_INPUT_ONLY",
+             "review_id":review_id,"run_id":run_id,"incident_id":result["incident_id"],
+             "target_id":result["target_id"],"binding_sha256":result["binding_sha256"],
+             "receipt_sha256":result["receipt_sha256"],
+             "observation_sha256":receipt["observation_sha256"],
+             "deadline_monotonic_ns":deadline,"max_attempts":0,
+             "action_authorized":False,"production_authorized":False,"operational_decision":"DENY"}
++    return {"prepared":prepared,"snapshot":snapshot}
