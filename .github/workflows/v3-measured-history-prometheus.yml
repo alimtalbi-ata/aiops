@@ -5,6 +5,7 @@ on:
     paths:
       - v3-spike/kit/multiconsole/history-openmetrics.py
       - v3-spike/kit/multiconsole/history-grafana.py
+      - v3-spike/kit/multiconsole/history-prometheus-capture.py
       - v3-spike/kit/multiconsole/history-grafana-ci.sh
       - v3-spike/kit/multiconsole/measured-demo-projection.py
       - v3-spike/kit/multiconsole/same-runtime-measured-binding.py
