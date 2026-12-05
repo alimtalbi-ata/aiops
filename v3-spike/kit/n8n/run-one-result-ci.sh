@@ -58,12 +58,21 @@ start_n8n_ui() {
   [[ "$bind" =~ ^127\.0\.0\.1:[0-9]+$ ]]
   export V3_N8N_UI_PORT="${bind##*:}"
   case "$V3_N8N_UI_PORT" in 7770|7777|7790) exit 1 ;; esac
-  ready=false
-  for i in $(seq 1 60); do
-    if curl -fsS --max-time 3 "http://$bind/rest/settings" >/dev/null; then ready=true; break; fi
+  local stable=0 host="http://$bind"
+  for i in $(seq 1 50); do
+    if curl --noproxy '*' --silent --fail --max-time 2 "$host/healthz/readiness" >/dev/null &&
+       curl --noproxy '*' --silent --fail --max-time 2 "$host/rest/settings" |
+         python3 -c 'import json,sys; v=json.load(sys.stdin)["data"]; assert isinstance(v,dict) and bool(v)' 2>/dev/null; then
+      stable=$((stable+1))
+      if (( stable == 3 )); then
+        echo "n8n ready: three consecutive JSON settings reads"; break
+      fi
+    else
+      stable=0
+    fi
     sleep 2
   done
-  test "$ready" = true
+  test "$stable" = 3
   export V3_N8N_FIXED_PORT="$V3_N8N_UI_PORT"
 }
 if [[ "${V3_CAPTURE_CONSOLES:-0}" == 1 ]]; then
