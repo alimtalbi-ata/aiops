@@ -20,4 +20,28 @@ Le 5/5 mesure le nombre de sondes réussies, **pas** un taux lié à un parc ré
 1. **Preuve périmée entre diagnostic et action.** Sur le chemin déjà instrumenté, utiliser uniquement les fixtures de fraîcheur et de relecture documentées. À démontrer : décision explicite et horodatée, aucune soumission Worker dans ce Run ; nouveau relevé requis. Montrer GAMMA, puis historique Temporal ou compteur PostgreSQL en lecture seule. Pas de PASS vidéo sans corrélation des identifiants.
 2. **Alerte rétablie mais parcours utilisateur toujours en panne.** Variante de dépendance synthétique. La cible de supervision redevient disponible mais la sonde utilisateur reste en échec : l’incident ne doit pas être clos et Learn ne publie aucune référence positive. À démontrer sur un seul Run : mêmes étiquettes et même fenêtre temporelle entre Prometheus/Grafana et GAMMA, et mesure de bout en bout persistée.
 
-Avant d’élargir la recette, priorité au résultat d’exécution n8n visible et à la preuve PostgreSQL/GAMMA du même Run. Si l’UI n8n reste en 401, traiter la session via le parcours de connexion normal du LAB, sans refaire les campagnes validées ni présenter le canvas comme une preuve d’exécution. Critère final : une capture réelle annotée par étape, contexte puis détail, sans secrets.
+Avant d’élargir la recette, priorité au résultat d’exécution n8n visible et à la preuve PostgreSQL/GAMMA du même Run. Le rejeu n8n est maintenant attesté, mais le panneau de sortie manque. Voir [le contrat et l’état du plan n8n](N8N-RESULTAT-PUBLICATION.md). Ne pas relancer le métier ni présenter le canevas comme un résultat. Critère final : une capture réelle annotée par étape, contexte puis détail, sans secrets.
+
+## Carte de décision : trois raisons de ne pas lancer le Worker
+
+Cette séquence enrichit la narration sans inventer d’écran. Elle montre pourquoi une première vérification positive n’est **pas** une autorisation d’agir. Ne pas la présenter comme une recette intégrée, une récupération mesurée en production ni une capture de GAMMA.
+
+```mermaid
+flowchart LR
+  A["Défaut de dépendance observé dans la fixture"] --> B["Premier contrôle : PREFLIGHT_PASSED<br/>Aucune autorisation d’action"]
+  B --> C{"Qu’est-ce qui a changé ?"}
+  C -->|"Fraîcheur dépassée pendant la lecture"| D["Arrêt : reprendre une mesure fraîche"]
+  C -->|"Sonde rétablie pendant la lecture"| E["Arrêt : ne pas réparer un défaut qui a disparu"]
+  C -->|"Cible remplacée avant la lecture"| F["Arrêt : lier de nouvelles preuves à la nouvelle cible"]
+  D --> G["ESCALATE · DENY opérationnel<br/>0 tentative dans les tests"]
+  E --> G
+  F --> G
+```
+
+| Bifurcation | Ce que le test exerce | Ce qu’il faut montrer à l’opérateur lors d’une future recette filmée |
+| --- | --- | --- |
+| Fraîcheur dépassée | L’horloge monotone est simulée juste au-delà de la fenêtre pendant la relecture du reçu. Le contrôle final refuse l’action. | Identifiants identiques et repères temporels vérifiables ; décision ; absence de soumission sur le même Run. |
+| Défaut disparu | La fixture cache ou broker rétablit la cible pendant la lecture, même si le contrôleur indique encore `FAULT`. L’action est refusée : ce n’est ni une remédiation ni un Learn réussi. | Mesure initiale et nouvelle sonde corroborées ; distinguer état du contrôleur et état mesuré ; absence d’action. |
+| Cible remplacée | Une deuxième cible, d’identifiant différent, arrive avec le reçu de la première. Le contrôle refuse **avant** de lire le reçu persistant et ne touche aucune des deux cibles. | Identités avant/après, trace de refus, aucune tentative pour les deux cibles. Ne pas afficher un secret ou un identifiant client. |
+
+**Preuve existante.** [Recette 47337758407](https://github.com/alimtalbi-ata/aiops/actions/runs/47337758407), SHA `4aafb17d088e6b2d0e95553b024017bed22836ee`, parent exact `bd9c4bd59e762a65184ebc07844cdc13efe40d1f`. L’[archive originale 15842835231](https://github.com/alimtalbi-ata/aiops/actions/runs/47337758407/artifacts/15842835231) contient la révision et les deux journaux. SHA-256 `1f45a281754acb7f417305793bcad38292c29c0376487783791ccfc9ebd24fe8`, CRC contrôlé : **6 cas réussis**, trois par famille cache/broker, répétés en mode Python optimisé (6/6 à nouveau ; pas douze scénarios différents). [Les assertions](https://github.com/alimtalbi-ata/aiops/blob/4aafb17d088e6b2d0e95553b024017bed22836ee/v3-spike/qa/test_e32_preflight_read_boundary.py) imposent `ESCALATE`, zéro tentative permise, aucune autorisation d’action et `DENY` opérationnel. L’archive ne contient ni image ni Run métier intégré ; le schéma est explicatif. Cette preuve ne change pas le HOLD #1035.
