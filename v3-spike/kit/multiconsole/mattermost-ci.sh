@@ -4,7 +4,14 @@ umask 077
 test "$GITHUB_ACTIONS" = true
 test "$RUNNER_ENVIRONMENT" = github-hosted
 test "$(id -u)" != 0
-test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
+campaign="${V3_MM_MEASURED_CAMPAIGN:-0}"
+if [[ "$campaign" == 1 ]]; then
+  test "$V3_ROOT" = /tmp/aiops-v3-ci
+  test "$GITHUB_REF_NAME" = v3-spike/po-shared-runtime-20261204
+else
+  test "$campaign" = 0
+  test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
+fi
 test "$DOCKER_HOST" = "unix:///run/user/$(id -u)/docker.sock"
 docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
 test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
@@ -35,9 +42,16 @@ if [[ "$historical" == 1 ]]; then
   test "${V3_SHARED_DYNAMIC_BINDING:-0}" = 0
   test "${V3_MM_E12:-0}" = 0
   test -z "${V3_LAB_TOKEN:-}"
-  archive="$RUNNER_TEMP/enterprise-historical.zip"
-  test -f "$archive" && test -O "$archive" && test ! -L "$archive"
-  python3 v3-spike/kit/multiconsole/measured-demo-dossiers.py "$archive" b67a1676ae4d2deb0aa899d40c1add80e5659b99ceffd38f7482a7b2a36415e5 "$root/historical-dossiers.json"
+  if [[ "$campaign" == 1 ]]; then
+    python3 v3-spike/kit/multiconsole/measured-campaign-dossiers.py "$root/historical-dossiers.json"
+    cmp "$root/historical-dossiers.json" "$RUNNER_TEMP/glpi-proof/historical-dossiers.json"
+    campaign_pg="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["service_ids"]["postgres"])' "$root/historical-dossiers.json")"
+    [[ "$campaign_pg" =~ ^[a-f0-9]{64}$ ]]
+  else
+    archive="$RUNNER_TEMP/enterprise-historical.zip"
+    test -f "$archive" && test -O "$archive" && test ! -L "$archive"
+    python3 v3-spike/kit/multiconsole/measured-demo-dossiers.py "$archive" b67a1676ae4d2deb0aa899d40c1add80e5659b99ceffd38f7482a7b2a36415e5 "$root/historical-dossiers.json"
+  fi
 else
   source v3-spike/kit/multiconsole/shared-base.sh
   v3_install_or_reuse
@@ -95,10 +109,15 @@ done
 test -S "$MM_LAB_BINDING_DIR/gamma.sock"
 snapshot() {
   for table in runs run_events evidence gates command_receipts execution_receipts; do
-    "${kit[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops -Atc "select count(*), md5(coalesce(string_agg(to_jsonb(t)::text, '|' order by to_jsonb(t)::text), '')) from aiops.$table t"
+    if [[ "$campaign" == 1 ]]; then
+      docker exec "$campaign_pg" psql -v ON_ERROR_STOP=1 -U aiops -d aiops -Atc "select count(*), md5(coalesce(string_agg(to_jsonb(t)::text, '|' order by to_jsonb(t)::text), '')) from aiops.$table t"
+    else
+      "${kit[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops -Atc "select count(*), md5(coalesce(string_agg(to_jsonb(t)::text, '|' order by to_jsonb(t)::text), '')) from aiops.$table t"
+    fi
   done
 }
 if [[ "$historical" == 1 ]]; then
+  if [[ "$campaign" == 1 ]]; then snapshot > "$root/canonical-before.txt"; fi
   MM_LAB_EXECUTE=1 python3 v3-spike/kit/mattermost-native-smoke.py
   # The existing callback must deny invalid command scopes and unavailable history.
   "${mm[@]}" exec -T callback python - <<'PY'
@@ -123,10 +142,19 @@ except urllib.error.HTTPError as e:
     assert e.code==403 and json.load(e)["policy"]=="DENY"
 else: raise ValueError("missing backend accepted")
 PY
-  python3 - "$MM_LAB_PROOF_FILE" <<'PY'
+  if [[ "$campaign" == 1 ]]; then
+    snapshot > "$root/canonical-after.txt"
+    cmp "$root/canonical-before.txt" "$root/canonical-after.txt"
+    python3 v3-spike/kit/multiconsole/measured-campaign-dossiers.py "$root/historical-after-dossiers.json"
+    cmp "$root/historical-dossiers.json" "$root/historical-after-dossiers.json"
+  fi
+  python3 - "$MM_LAB_PROOF_FILE" "$campaign" <<'PY'
 import json,pathlib,sys
 p=pathlib.Path(sys.argv[1]);r=json.loads(p.read_text())
+campaign=sys.argv[2]=="1"
 r.update(foreign_run_denied=True,action_command_denied=True,backend_unavailable_denied=True,core_runtime_started=False)
+if campaign:
+    r.update(same_campaign_runtime_verified=True,canonical_tables_unchanged=6,existing_core_runtime=True)
 p.write_text(json.dumps(r,sort_keys=True,indent=2)+"\n")
 PY
   mv "$MM_LAB_PROOF_FILE" "$root/historical-receipt.json"

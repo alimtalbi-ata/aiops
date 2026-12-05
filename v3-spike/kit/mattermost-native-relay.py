@@ -49,9 +49,17 @@ def main():
             raise ValueError("private historical manifest")
         raw=manifest.read_bytes()
         m=json.loads(raw)
-        if (m["classification"]!="V3_MEASURED_HISTORICAL_CONSOLE_DOSSIERS"
-            or m["source_sha"]!="c1e4a4f4b371fcdf7b9ce409b401d99fc668e09d"
-            or m["archive_sha256"]!="b67a1676ae4d2deb0aa899d40c1add80e5659b99ceffd38f7482a7b2a36415e5"
+        campaign=os.environ.get("V3_MM_MEASURED_CAMPAIGN","0")
+        archive_valid=(campaign=="0" and m["classification"]=="V3_MEASURED_HISTORICAL_CONSOLE_DOSSIERS"
+            and m["source_sha"]=="c1e4a4f4b371fcdf7b9ce409b401d99fc668e09d"
+            and m["archive_sha256"]=="b67a1676ae4d2deb0aa899d40c1add80e5659b99ceffd38f7482a7b2a36415e5")
+        campaign_valid=(campaign=="1" and m["classification"]=="V3_MEASURED_CAMPAIGN_CONSOLE_DOSSIERS"
+            and m["source_sha"]==os.environ.get("GITHUB_SHA")
+            and m["same_campaign_runtime_verified_at_export"] is True
+            and all(re.fullmatch(r"[a-f0-9]{64}",m[k]) for k in ("report_sha256","restart_sha256","binding_sha256"))
+            and set(m["service_ids"])=={"postgres","core","twin","evidence","policy","temporal-postgres","temporal","worker"}
+            and all(re.fullmatch(r"[a-f0-9]{64}",x) for x in m["service_ids"].values()))
+        if ((not archive_valid and not campaign_valid)
             or m["historical_only"] is not True or m["live_runtime_bound"] is not False
             or m["production_authorized"] is not False):
             raise ValueError("historical provenance")

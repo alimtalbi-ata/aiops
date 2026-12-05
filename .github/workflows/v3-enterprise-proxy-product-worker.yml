@@ -405,6 +405,23 @@ jobs:
           set -euo pipefail
           export PATH="$RUNNER_TEMP/temporal-browser/bin:$PATH"
           V3_GLPI_MEASURED_CAMPAIGN=1 bash v3-spike/kit/multiconsole/glpi-ci.sh
+      - name: Bind native Mattermost to the same measured campaign
+        if: github.ref == 'refs/heads/v3-spike/po-shared-runtime-20261204'
+        run: |
+          set -euo pipefail
+          env -u V3_LAB_TOKEN -u V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN -u V3_ENTERPRISE_PROXY_READBACK_TOKEN \
+            V3_MM_MEASURED_HISTORY=1 V3_MM_MEASURED_CAMPAIGN=1 bash v3-spike/kit/multiconsole/mattermost-ci.sh
+          python - "$RUNNER_TEMP" <<'PY'
+          import json,sys,pathlib
+          p=pathlib.Path(sys.argv[1]);g=json.loads((p/"glpi-proof/historical-receipt.json").read_text());m=json.loads((p/"mm-proof/historical-receipt.json").read_text())
+          assert g["result"]==m["result"]=="PASS" and g["same_campaign_runtime_verified"] is m["same_campaign_runtime_verified"] is True
+          assert all(g[k]==m[k] for k in ("source_sha","historical_source_sha","report_sha256","restart_sha256","binding_sha256","service_ids"))
+          def index(rows):
+              return {r["run_id"]:(r["incident_id"],r["comparison_run_id"],r["verdict"],r["text_sha256"],{e["evidence_id"]:e["payload_hash"] for e in r["evidence"]}) for r in rows}
+          assert len(index(g["tickets"]))==6 and index(g["tickets"])==index(m["cases"])
+          assert m["canonical_tables_unchanged"]==6 and m["execution_submitted"] is False
+          print("Same campaign native GLPI / Mattermost six-case readback PASS")
+          PY
       - name: Preserve complete or partial truthful receipt
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -419,6 +436,9 @@ jobs:
             ${{ runner.temp }}/glpi-proof/historical-dossiers.json
             ${{ runner.temp }}/glpi-proof/historical-receipt.json
             ${{ runner.temp }}/glpi-proof/historical-capture/
+            ${{ runner.temp }}/mm-proof/historical-dossiers.json
+            ${{ runner.temp }}/mm-proof/historical-receipt.json
+            ${{ runner.temp }}/mm-proof/canonical-*.txt
             ${{ runner.temp }}/enterprise-replay-*.json
             ${{ runner.temp }}/enterprise-services-*.txt
             ${{ runner.temp }}/enterprise-worker-restart-health.json
