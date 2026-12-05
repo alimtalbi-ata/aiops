@@ -1,0 +1,81 @@
+{
+  "id": null,
+  "uid": "aiops-v3-scenarios-lab-replay",
+  "schemaVersion": 39,
+  "version": 1,
+  "title": "AIOPS V3 LAB — Relecture de deux scénarios",
+  "timezone": "utc",
+  "editable": false,
+  "timepicker": {
+    "hidden": true
+  },
+  "refresh": "",
+  "tags": [
+    "aiops",
+    "lab",
+    "historical-replay"
+  ],
+  "description": "Relecture statique des reçus Verify et GAMMA d'une campagne LAB historique. Aucune valeur Prometheus en direct.",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Relecture de preuves • 4 décembre 2026",
+      "type": "text",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 4
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "**LAB historique, pas de télémétrie live.** Mesures Verify d'origine sur des proxies synthétiques, alignées sur les mêmes Runs et verdicts que GAMMA. Le tableau de bord Prometheus de santé globale reste séparé."
+      }
+    },
+    {
+      "id": 2,
+      "title": "vCenter indisponible",
+      "type": "text",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 17
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "**RÉCUPÉRÉ** · `RUN-F03281064118977D`\nIncident : `INC-CI-INGEST-31fdae108f3586ebc9471c4597984202`  \nSonde : proxy HTTP local.\n\n| Mesure Verify | Heure | Succès |\n| --- | --- | ---: |\n| Référence | 16:07:26 UTC | **5/5** |\n| Incident | 16:07:26 UTC | **0/5** |\n| Après l’action de test | 16:08:07 UTC | **5/5** |\n\n**Learn :** Référence historique uniquement.\n**Action :** `FIXTURE_ACTION_COMPLETED`, sans preuve de causalité.\n**Décision hors LAB :** DENY.\nRun de comparaison : `RUN-A98AF95B3FB928A1`.\nReçus Verify / GAMMA : `2bc5b58bf695` / `7b76305f85b2`."
+      }
+    },
+    {
+      "id": 3,
+      "title": "Partage NAS inaccessible",
+      "type": "text",
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 17
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "**NON RÉCUPÉRÉ** · `RUN-681C32A54C6ECEB4`\nIncident : `INC-CI-INGEST-f26a757d02fd2ed0bf6212a849a82c91`  \nSonde : lecture de partage simulée.\n\n| Mesure Verify | Heure | Succès |\n| --- | --- | ---: |\n| Référence | 16:08:49 UTC | **5/5** |\n| Incident | 16:08:49 UTC | **0/5** |\n| Après l’action de test | 16:09:03 UTC | **0/5** |\n\n**Learn :** Aucune référence.\n**Action :** `FIXTURE_ACTION_COMPLETED`, sans preuve de causalité.\n**Décision hors LAB :** DENY.\nRun de comparaison : `RUN-EDF29DD29BBD3861`.\nReçus Verify / GAMMA : `cd0aea9b4049` / `9b1b4ad9248d`."
+      }
+    },
+    {
+      "id": 4,
+      "title": "Comment décider",
+      "type": "text",
+      "gridPos": {
+        "x": 0,
+        "y": 21,
+        "w": 24,
+        "h": 4
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "Une action de test terminée n’est pas une preuve de rétablissement. Sur NAS, maintenir l’incident ouvert : la sonde reste en échec. [Archive GitHub vérifiée](https://github.com/alimtalbi-ata/aiops/actions/runs/47369546120/artifacts/15860346752) · source `c1e4a4f4`."
+      }
+    }
+  ]
+}
