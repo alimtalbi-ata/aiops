@@ -218,7 +218,7 @@ jobs:
                       node.dblclick(trial=True, timeout=8000)
                       stage = "native-output-panel"
                       node.dblclick(timeout=8000)
-                      output = page.get_by_test_id("output-panel")
+                      output = page.locator('[data-test-id="output-panel"]')
                       output.wait_for(timeout=15000)
                       stage = "native-local-marker"
                       output.get_by_text("AIOPS-NATIVE-OUTPUT-CANARY", exact=True).first.wait_for(timeout=30000)
