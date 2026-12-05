@@ -92,3 +92,17 @@ A : monter les nouveaux Runs seulement avec les écrans de leur campagne ; ne pa
 | 00:45 | Learn, deux constats | Référence historique vCenter ; aucune pour le NAS. |
 
 Recadrages étiquetés, PNG d'origine relus par empreinte. Les deux dossiers métier appartiennent à 15937889083. Cette séquence complète la capsule NAS quatre consoles sans remplacer V12. Elle ne contient pas de sortie n8n ou de console PostgreSQL ni de preuve du paquet unifié ; ne pas combler ces écarts avec des écrans d'autres Runs.
+
+## Témoin PostgreSQL installé : preuve distincte et directement exploitable
+
+[Qualification 47466212630 / archive originale 15909431753](https://github.com/alimtalbi-ata/aiops/actions/runs/47466212630/artifacts/15909431753), receiver `b7fa6e27c42317092e09effdc2b33718cef76207`, base produit `5d2c44a6fbf96bd6f5b4ebcd6042f69cd201c9a6`. ZIP téléchargé, SHA-256 `56d9bf7adc6dc578232b0416ebfd853bf1862b6ef22302e55355169bd6491555` conforme API, CRC OK, quatre reçus JSON lus.
+
+- Run `RUN-5CD2DBF83A2A616E`, incident `INC-CI-INGEST-9c7b08ab75168e1533cbda25c1bf1b2c`, mode DEMO. Les trois reçus GAMMA/SQL/conjoint portent les mêmes deux identifiants Evidence et hashes, le même Run et incident, receiver SHA et daemon identiques. Transaction PostgreSQL en lecture seule, zéro reçu d'exécution, aucune soumission, aucune répétition de workflow, production DENY.
+- Dossier de preuve documentaire, pas une capture native SQL. Les add-ons ne sont pas démarrés pour ce contrôle ; GLPI, Mattermost et Temporal ne sont pas relus sur ce Run. Le reçu technique mentionne 13 conteneurs/images, cinq cibles de scrape, huit comparaisons métriques, pas de campagne métier, signature EPHEMERAL_LAB et scan NOT_RUN. Tenant canonique non attesté.
+- **Ne pas joindre ce Run aux six incidents mesurés, ni à RUN-78770B43CDDD8FD5.** Montrer séparément l'admission et le contrôle de persistance du paquet installé. Le manque SQL du NAS historique reste ouvert.
+
+## n8n natif et GAMMA NOC : limites des nouvelles qualifications
+
+[Canary n8n 47553841364](https://github.com/alimtalbi-ata/aiops/actions/runs/47553841364), source `5da81df2145ad8081b233bdeae65fa91831fd670`, résultat JSON du job 145779356392 : HTTP 200, exactement un clic natif et un POST transmis, marqueur local visible, aucune exécution métier. Ne pas présenter cette preuve comme une sortie de l'admission métier ni comme une capture (aucun PNG attesté).
+
+[GAMMA NOC 47548807611](https://github.com/alimtalbi-ata/aiops/actions/runs/47548807611), source `e1ada10b8259ef8ff3ba20439697da67dd234455` : quatre viewports qualifiés, archive Operations Studio 15944423962 (deux incidents de fixture, pas une file Enterprise). [Quatre épisodes Twin modélisés 15944629184](https://github.com/alimtalbi-ata/aiops/actions/runs/47548807611/artifacts/15944629184) : 32 ticks, Core non qualifié, pas de récupération mesurée. Réserver ces plans au chapitre Digital Twin distinct. Prochain incrément visuel : lecture du catalogue riche réellement disponible dans l'installation, sans fabriquer de Run ni de criticité et sans rejouer une campagne pour une seule capture.
