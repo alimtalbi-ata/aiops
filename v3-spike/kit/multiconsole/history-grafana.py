@@ -131,6 +131,16 @@ def verify(root,origin):
     p=root/"grafana-history-receipt.json"
     p.write_text(json.dumps(receipt,sort_keys=True,indent=2)+"\n")
     captures={}
+    browser_diagnostics={}
+    absolute_window={"from":r["first_observed_at_ms"]-1000,"to":r["last_observed_at_ms"]+2000}
+    def preserve():
+        (root/"grafana-browser-diagnostics.json").write_text(json.dumps({
+            "classification":"V3_GRAFANA_HISTORY_BROWSER_DIAGNOSTIC",
+            "source_sha":os.environ["GITHUB_SHA"],"absolute_window_ms":absolute_window,
+            "dashboards":browser_diagnostics,"production_authorized":False},sort_keys=True,indent=2)+"\n")
+        receipt["captures"]=dict(captures)
+        receipt["browser_dashboards_qualified"]=len(captures)
+        p.write_text(json.dumps(receipt,sort_keys=True,indent=2)+"\n")
     with sync_playwright() as pw:
         browser=pw.chromium.launch(headless=True)
         try:
@@ -149,15 +159,65 @@ def verify(root,origin):
             page.get_by_role("button",name=re.compile("log in|sign in",re.I)).click()
             page.wait_for_url(lambda url:"/login" not in urlsplit(url).path,timeout=30000)
             for d in dashboards:
-                response=page.goto(origin+"/d/"+d["uid"],wait_until="domcontentloaded")
-                require(response is not None and response.ok and urlsplit(page.url).netloc==u.netloc,"dashboard navigation")
-                for panel in d["panels"]:
-                    expect(page.get_by_text(panel["title"],exact=True).first).to_be_visible(timeout=30000)
-                page.wait_for_timeout(3000)
-                expect(page.get_by_text("No data",exact=True)).to_have_count(0,timeout=30000)
-                raw=page.screenshot(animations="disabled")
-                require(raw.startswith(bytes.fromhex("89504e470d0a1a0a")),"PNG")
-                name=d["uid"]+".png";(root/name).write_bytes(raw);captures[name]=hashlib.sha256(raw).hexdigest()
+                uid=d["uid"]
+                diag={"result":"INCOMPLETE","query_responses":[],"query_requests_failed":0}
+                browser_diagnostics[uid]=diag
+                # Only record shape/status from actual Grafana query responses.
+                # Never export tokens, raw responses, query strings or error bodies.
+                expected_expr={t["expr"] for panel in d["panels"] for t in panel["targets"]}
+                def observe(response):
+                    x=urlsplit(response.url)
+                    if (x.scheme,x.netloc,x.path)!=("http",u.netloc,"/api/ds/query") or len(diag["query_responses"])>=40:
+                        return
+                    item={"http":response.status}
+                    try:
+                        request=response.request.post_data_json
+                        queries=request.get("queries",[])
+                        item.update(query_count=len(queries),exact_expr_matches=sum(q.get("expr") in expected_expr for q in queries))
+                        data=response.json()
+                        results=data.get("results",{})
+                        item["results"]=[{"status":v.get("status"),"error_present":bool(v.get("error")),
+                            "frames":len(v.get("frames",[])),
+                            "non_null_numeric_values":sum(type(value) in (int,float) for frame in v.get("frames",[])
+                                for field,values in zip(frame.get("schema",{}).get("fields",[]),frame.get("data",{}).get("values",[]))
+                                if field.get("type")=="number" for value in values)}
+                            for v in results.values()]
+                    except Exception as exc:
+                        item["decode_error"]=type(exc).__name__
+                    diag["query_responses"].append(item)
+                def failed(request):
+                    x=urlsplit(request.url)
+                    if (x.scheme,x.netloc,x.path)==("http",u.netloc,"/api/ds/query"):
+                        diag["query_requests_failed"]+=1
+                page.on("response",observe)
+                page.on("requestfailed",failed)
+                try:
+                    # Use the exact recorded absolute interval for both dashboards,
+                    # independent of Grafana's last-viewed browser time range.
+                    response=page.goto(origin+"/d/"+uid+"?"+urlencode(absolute_window),wait_until="domcontentloaded")
+                    require(response is not None and response.ok and urlsplit(page.url).netloc==u.netloc,"dashboard navigation")
+                    diag["navigation_http"]=response.status
+                    for panel in d["panels"]:
+                        expect(page.get_by_text(panel["title"],exact=True).first).to_be_visible(timeout=30000)
+                    page.wait_for_timeout(3000)
+                    expect(page.get_by_text("No data",exact=True)).to_have_count(0,timeout=30000)
+                    raw=page.screenshot(animations="disabled")
+                    require(raw.startswith(bytes.fromhex("89504e470d0a1a0a")) and
+                            int.from_bytes(raw[16:20],"big")==1920 and int.from_bytes(raw[20:24],"big")==1080,"desktop PNG")
+                    name=uid+".png";(root/name).write_bytes(raw);captures[name]=hashlib.sha256(raw).hexdigest()
+                    diag["result"]="PASS"
+                except Exception as exc:
+                    diag.update(result="FAIL",error_type=type(exc).__name__,no_data_panels=page.get_by_text("No data",exact=True).count())
+                    if urlsplit(page.url).netloc==u.netloc and urlsplit(page.url).path.startswith("/d/"+uid):
+                        raw=page.screenshot(animations="disabled")
+                        name=uid+"-diagnostic.png"
+                        (root/name).write_bytes(raw)
+                        diag["diagnostic_capture_sha256"]=hashlib.sha256(raw).hexdigest()
+                    raise
+                finally:
+                    page.remove_listener("response",observe)
+                    page.remove_listener("requestfailed",failed)
+                    preserve()
         finally: browser.close()
     require(len(set(captures.values()))==2,"distinct views")
     receipt.update(result="PASS",browser_qualified=True,captures=captures,viewport=[1920,1080])
