@@ -1,5 +1,6 @@
 """Read back the 16 canonical modeled tickets from the same isolated E12 LAB."""
 import json
+import hashlib
 import os
 from pathlib import Path
 import sys
@@ -20,7 +21,7 @@ def main(source,out):
         for case in d["cases"]:
             tid=mapping[case["run_id"]]
             ticket,followups=client.read_ticket(tid)
-            assert ticket["name"]=="[SYNTHETIC] "+case["run_id"]
+            assert ticket["name"]=="[SYNTHETIC] "+case["scenario_id"]+" — "+case["run_id"]
             assert int(ticket["status"])==1 and not followups
             for value in (case["run_id"],case["incident_id"],case["scenario_id"],case["resource"],
                           case["family"],case["metric"],"Operational decision: DENY","Observed recovery: UNKNOWN"):
@@ -28,7 +29,8 @@ def main(source,out):
             for e in case["evidence"]:
                 assert e["evidence_id"] in ticket["content"] and e["payload_hash"] in ticket["content"]
             verified.append({"ticket_id":tid,"run_id":case["run_id"],"incident_id":case["incident_id"],
-                             "scenario_id":case["scenario_id"],"family":case["family"],"evidence":case["evidence"]})
+                             "scenario_id":case["scenario_id"],"family":case["family"],"evidence":case["evidence"],
+                             "native_ticket_sha256":hashlib.sha256(json.dumps([ticket,followups],sort_keys=True,separators=(",",":")).encode()).hexdigest()})
     with out.open("x") as f:
         json.dump({"classification":"V3_GLPI_SAME_LAB_MODELED_QUEUE_READBACK","source_sha":d["source_sha"],
                    "result":"PASS","tickets":verified,"families":sorted({r["family"] for r in verified}),

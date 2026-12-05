@@ -98,7 +98,7 @@ try {
                 throw new RuntimeException('Invalid E12 case identity');
             }
             $seen[$rid] = true;
-            $name = '[SYNTHETIC] '.$rid;
+            $name = '[SYNTHETIC] '.$case['scenario_id'].' — '.$rid;
             $body = "MODELED LAB — ".$case['scenario_id']."\nIncident: ".$iid."\nRun: ".$rid.
                 "\nDomain: ".$case['family']."\nResource: ".$case['resource']."\nLogical tick: ".$case['tick'].
                 "\nMetric: ".$case['metric']."\nBaseline: ".$case['baseline']." ".$case['unit'].

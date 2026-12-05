@@ -62,6 +62,7 @@ jobs:
           path: |
             ${{ runner.temp }}/v3-observability/e12-cases.json
             ${{ runner.temp }}/glpi-proof/e12-receipt.json
+            ${{ runner.temp }}/glpi-proof/e12-capture/
           if-no-files-found: warn
           retention-days: 14
       - name: Preserve persisted E12 native captures

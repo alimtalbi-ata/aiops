@@ -90,6 +90,16 @@ mv "$RUNNER_TEMP/glpi-receipt.json" "$root/receipt.json"
 cat "$root/receipt.json"
 if [[ -n "${V3_GLPI_E12_MANIFEST:-}" ]]; then
   PYTHONPATH=v3-spike/vertical python3 v3-spike/kit/multiconsole/glpi-e12-readback.py "$V3_GLPI_E12_MANIFEST" "$root/e12-receipt.json"
+  python3 v3-spike/kit/multiconsole/glpi-capture.py --e12
+  PYTHONPATH=v3-spike/vertical python3 v3-spike/kit/multiconsole/glpi-e12-readback.py "$V3_GLPI_E12_MANIFEST" "$root/e12-after.json"
+  cmp "$root/e12-receipt.json" "$root/e12-after.json"
+  python3 - "$root/e12-capture/receipt.json" <<'PY'
+import json,pathlib,sys
+p=pathlib.Path(sys.argv[1]);r=json.loads(p.read_text())
+assert r["result"]=="CAPTURED_PENDING_READBACK" and r["business_writes_forwarded"]==0 and len(r["captures"])==8
+r.update(result="PASS",canonical_readback_unchanged=True)
+p.write_text(json.dumps(r,sort_keys=True)+"\n")
+PY
 fi
 
 # Preserve REST proof independently, and compare it after the browser readback.

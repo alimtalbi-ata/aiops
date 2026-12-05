@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
@@ -18,16 +19,26 @@ def main():
             os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted" and os.getuid()!=0,
             "disposable nonroot CI required")
     root=Path(os.environ["RUNNER_TEMP"])/"glpi-proof"
-    proof=json.loads((root/"receipt.json").read_text())
-    require(proof["classification"]=="V3_NATIVE_GLPI_CANONICAL_PREVIEW_ONLY" and proof["result"]=="PASS" and
-            proof["source_sha"]==os.environ["GITHUB_SHA"] and proof["posted"] is False,"native receipt")
-    tid=proof["ticket_id"]
-    rid=proof["run_id"]
-    dynamic=proof.get("dynamic_ingestion_bound") is True
-    require(type(tid) is int and tid>0 and ((not dynamic and rid=="RUN-CI-CONTEXT") or
-            (dynamic and re.fullmatch(r"RUN-[A-F0-9]{16}",rid)
-             and re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}",proof["incident_id"]))),"synthetic fixture")
-    require(proof["production_authorized"] is False and proof["glpi_readback_unchanged"] is True,"readback fence")
+    e12=sys.argv[1:]==["--e12"]
+    require(e12 or not sys.argv[1:],"unsupported mode")
+    if e12:
+        require(os.getenv("GITHUB_REF_NAME")=="v3-spike/po-shared-runtime-20261204","E12 branch")
+        proof=json.loads((root/"e12-receipt.json").read_text())
+        require(proof["classification"]=="V3_GLPI_SAME_LAB_MODELED_QUEUE_READBACK" and proof["result"]=="PASS"
+                and proof["source_sha"]==os.environ["GITHUB_SHA"] and proof["production_authorized"] is False
+                and len(proof["tickets"])==16 and len(proof["families"])==7,"E12 receipt")
+    else:
+        proof=json.loads((root/"receipt.json").read_text())
+    if not e12:
+        require(proof["classification"]=="V3_NATIVE_GLPI_CANONICAL_PREVIEW_ONLY" and proof["result"]=="PASS" and
+                proof["source_sha"]==os.environ["GITHUB_SHA"] and proof["posted"] is False,"native receipt")
+        tid=proof["ticket_id"]
+        rid=proof["run_id"]
+        dynamic=proof.get("dynamic_ingestion_bound") is True
+        require(type(tid) is int and tid>0 and ((not dynamic and rid=="RUN-CI-CONTEXT") or
+                (dynamic and re.fullmatch(r"RUN-[A-F0-9]{16}",rid)
+                 and re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}",proof["incident_id"]))),"synthetic fixture")
+        require(proof["production_authorized"] is False and proof["glpi_readback_unchanged"] is True,"readback fence")
     port=int(os.environ["GLPI_LAB_PORT"])
     require(1024<=port<=65535 and port not in (7770,7777,7790),"loopback port")
     origin=f"http://127.0.0.1:{port}"
@@ -35,6 +46,7 @@ def main():
     denied=[]
     forwarded_read_phase_writes=[]
     phase="login"
+    captures={}
     with sync_playwright() as pw:
         browser=pw.chromium.launch(headless=True)
         try:
@@ -64,20 +76,56 @@ def main():
             form.locator('button[type="submit"],input[type="submit"]').first.click()
             page.wait_for_url(lambda u: "/front/central.php" in u or "/front/helpdesk.public.php" in u,timeout=30000)
             phase="read"
-            response=page.goto(origin+f"/front/ticket.form.php?id={tid}",wait_until="domcontentloaded")
-            require(response is not None and response.ok and urlsplit(page.url).netloc==host,"ticket navigation")
-            page.wait_for_function("rid => document.body.innerText.includes(rid)",arg=rid,timeout=30000)
-            if dynamic:
-                page.wait_for_function("iid => document.body.innerText.includes(iid)",arg=proof["incident_id"],timeout=30000)
-                page.wait_for_function("() => document.body.innerText.includes('Operational decision: DENY')",timeout=30000)
-            page.wait_for_function("() => document.body.innerText.includes('@copilot incident')",timeout=30000)
-            # Native GLPI may attempt background POSTs. All are aborted by the fence;
-            # the independent post-capture readback must still match exactly.
-            require(not forwarded_read_phase_writes,"read-phase write forwarding forbidden")
-            png=page.screenshot(animations="disabled")
-            require(png.startswith(b"\x89PNG\r\n\x1a\n"),"invalid PNG")
+            if e12:
+                response=page.goto(origin+"/front/ticket.php",wait_until="domcontentloaded")
+                require(response is not None and response.ok and urlsplit(page.url).netloc==host,"native queue navigation")
+                # Pagination can limit the first page; REST has already verified the complete 16-ticket inventory.
+                runs=[r["run_id"] for r in proof["tickets"]]
+                page.wait_for_function("runs => runs.filter(r=>document.body.innerText.includes(r)).length>=3",arg=runs,timeout=30000)
+                visible_runs=[rid for rid in runs if rid in page.locator("body").inner_text()]
+                captures["glpi-queue.png"]=page.screenshot(animations="disabled")
+                # Capture a representative native detail for each of the seven actual catalog families.
+                by_family={}
+                for item in proof["tickets"]:
+                    by_family.setdefault(item["family"],item)
+                for family,item in sorted(by_family.items()):
+                    require(re.fullmatch(r"[a-z]+",family) and type(item["ticket_id"]) is int and item["ticket_id"]>0
+                            and re.fullmatch(r"RUN-[A-F0-9]{16}",item["run_id"]),"E12 ticket scope")
+                    response=page.goto(origin+f"/front/ticket.form.php?id={item['ticket_id']}",wait_until="domcontentloaded")
+                    require(response is not None and response.ok and urlsplit(page.url).netloc==host,"native case navigation")
+                    for value in (item["run_id"],item["incident_id"],item["scenario_id"],"Operational decision: DENY"):
+                        page.wait_for_function("value => document.body.innerText.includes(value)",arg=value,timeout=30000)
+                    captures["glpi-"+family+".png"]=page.screenshot(animations="disabled")
+                require(not forwarded_read_phase_writes,"read-phase write forwarding forbidden")
+            else:
+                response=page.goto(origin+f"/front/ticket.form.php?id={tid}",wait_until="domcontentloaded")
+                require(response is not None and response.ok and urlsplit(page.url).netloc==host,"ticket navigation")
+                page.wait_for_function("rid => document.body.innerText.includes(rid)",arg=rid,timeout=30000)
+                if dynamic:
+                    page.wait_for_function("iid => document.body.innerText.includes(iid)",arg=proof["incident_id"],timeout=30000)
+                    page.wait_for_function("() => document.body.innerText.includes('Operational decision: DENY')",timeout=30000)
+                page.wait_for_function("() => document.body.innerText.includes('@copilot incident')",timeout=30000)
+                # Native GLPI may attempt background POSTs. All are aborted by the fence;
+                # the independent post-capture readback must still match exactly.
+                require(not forwarded_read_phase_writes,"read-phase write forwarding forbidden")
+                png=page.screenshot(animations="disabled")
+                require(png.startswith(b"\x89PNG\r\n\x1a\n"),"invalid PNG")
         finally:
             browser.close()
+    if e12:
+        out=root/"e12-capture"
+        out.mkdir(exist_ok=False)
+        digests={}
+        for name,png in captures.items():
+            require(png.startswith(b"\\x89PNG\\r\\n\\x1a\\n"),"invalid PNG")
+            (out/name).write_bytes(png)
+            digests[name]=hashlib.sha256(png).hexdigest()
+        require(len(set(digests.values()))==len(digests)==8,"distinct native captures")
+        (out/"receipt.json").write_text(json.dumps({"classification":"V3_NATIVE_GLPI_E12_QUEUE_CAPTURE",
+           "result":"CAPTURED_PENDING_READBACK","source_sha":proof["source_sha"],"visible_queue_runs":visible_runs,
+           "ticket_count":16,"families":proof["families"],"captures":digests,"viewport":[1920,1080],
+           "blocked_requests":len(denied),"business_writes_forwarded":0,"production_authorized":False},sort_keys=True)+"\n")
+        return
     out=root/"capture"
     out.mkdir(exist_ok=False)
     (out/"glpi-ticket.png").write_bytes(png)
