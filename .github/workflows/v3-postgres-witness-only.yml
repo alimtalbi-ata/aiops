@@ -1,0 +1,93 @@
+name: V3 PostgreSQL read-only witness
+on:
+  push:
+    branches: ['v3-spike/po-installed-sql-witness-20261205']
+    paths: ['.github/workflows/v3-postgres-witness-only.yml']
+permissions:
+  contents: read
+jobs:
+  sql-witness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Verify the exact witness on disposable PostgreSQL 16
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          export POSTGRES_PASSWORD="$(openssl rand -hex 32)"
+          timeout 160s docker pull --platform linux/amd64 postgres:16-alpine
+          export PG_IMAGE="$(docker image inspect --format '{{index .RepoDigests 0}}' postgres:16-alpine)"
+          [[ "$PG_IMAGE" =~ ^(docker.io/)?(library/)?postgres@sha256:[a-f0-9]{64}$ ]]
+          c="aiops-sql-witness-$GITHUB_RUN_ID"
+          trap 'docker rm -f -v "$c" >/dev/null 2>&1 || true' EXIT
+          docker run -d --name "$c" --network none \
+            -e POSTGRES_PASSWORD -e POSTGRES_USER=aiops -e POSTGRES_DB=aiops "$PG_IMAGE" >/dev/null
+          status=false
+          for i in $(seq 1 30); do
+            if docker exec "$c" pg_isready -h 127.0.0.1 -U aiops -d aiops >/dev/null 2>&1; then status=true; break; fi
+            sleep 1
+          done
+          test "$status" = true
+          test "$(docker inspect --format '{{.HostConfig.NetworkMode}}' "$c")" = none
+          test "$(docker port "$c")" = ""
+          for migration in db/migrations/001_schema.sql db/migrations/004_operational_model.sql db/migrations/008_event_idempotency.sql v3-spike/kit/poc-execution-receipts.sql; do
+            docker exec -i "$c" psql -X -q -v ON_ERROR_STOP=1 -U aiops -d aiops -f - < "$migration"
+          done
+          export WITNESS_DB_CONTAINER="$c"
+          PYTHONPATH=v3-spike/kit/release-lab python3 - <<'PY'
+          from installed_sql_witness import witness
+          import json, os, subprocess
+          from pathlib import Path
+          c=os.environ["WITNESS_DB_CONTAINER"]
+          rid="RUN-"+"A"*16; other="RUN-"+"B"*16
+          iid="INC-CI-INGEST-"+"a"*32; foreign="INC-CI-INGEST-"+"b"*32
+          e1="EVD-"+"C"*16; e2="EVD-"+"D"*16
+          base=dict(run_id=rid,incident_id=iid,evidence={e1:"a"*64,e2:"b"*64})
+          def sql(*args, stdin, timeout=15):
+              return subprocess.run(["docker","exec","-i",c,"psql",*args],
+                  input=stdin, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                  timeout=timeout).stdout.decode().strip()
+          def run(_cmd,_env,*args,stdin,timeout):
+              if args[:4]!=("exec","-T","postgres","psql"): raise ValueError("unexpected client")
+              return sql(*args[4:],stdin=stdin,timeout=timeout)
+          def write(query):
+              return sql("-X","-q","-v","ON_ERROR_STOP=1","-U","aiops","-d","aiops","-f","-",stdin=query.encode())
+          write(f"""
+          INSERT INTO aiops.runs(run_id,incident_id,mode,scenario_id,status,idempotency_key) VALUES
+            ('{rid}','{iid}','DEMO','WITNESS-FIXTURE','CREATED','first'),
+            ('{other}','{foreign}','DEMO','WITNESS-FIXTURE','CREATED','second');
+          INSERT INTO aiops.evidence(evidence_id,source,claim,confidence,payload_hash) VALUES
+            ('{e1}','fixture','first',1,repeat('a',64)),('{e2}','fixture','second',1,repeat('b',64));
+          INSERT INTO aiops.execution_receipts(run_id,workflow_id) VALUES ('{other}','fixture-other');
+          """)
+          ok=witness(run,[],{},base)
+          def rejected(gamma):
+              try: witness(run,[],{},gamma)
+              except ValueError: return True
+              raise RuntimeError("invalid witness accepted")
+          negative={}
+          negative["wrong_evidence_hash"]=rejected(dict(base,evidence={e1:"a"*64,e2:"c"*64}))
+          negative["wrong_incident"]=rejected(dict(base,incident_id=foreign))
+          negative["foreign_receipt"]=rejected(dict(base,run_id=other,incident_id=foreign))
+          for _ in range(2):
+              if witness(run,[],{},base)!=ok: raise RuntimeError("readback changed")
+          receipt={"result":"PASS_POSTGRESQL_ENGINE_FIXTURE_ONLY","source_sha":os.environ["GITHUB_SHA"],
+                   "postgresql_image":os.environ["PG_IMAGE"],"positive":ok,"negatives_rejected":negative,
+                   "network_exposed":False,"production_authorized":False,
+                   "installed_business_run_verified":False}
+          (Path(os.environ["RUNNER_TEMP"])/"sql-witness.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
+          print(json.dumps(receipt,sort_keys=True))
+          PY
+      - name: Preserve the sanitized engine witness
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-postgres-witness-fixture
+          path: ${{ runner.temp }}/sql-witness.json
+          if-no-files-found: error
+          retention-days: 14
