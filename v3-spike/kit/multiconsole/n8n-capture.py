@@ -83,6 +83,8 @@ def main():
     rid=receipt["cases"][0]["run_id"]
     require(re.fullmatch(r"RUN-[A-F0-9]{16}",rid),"Run identity")
     wid="V3N8NWORKFLOW001"
+    # n8n 2.40.6 binds manual execution to the exact stored workflow ID.
+    run_path=f"/rest/workflows/{wid}/run"
     node="Create canonical DEMO incident and Run"
     blocked=[]
     forwarded=0
@@ -103,7 +105,7 @@ def main():
                 nonlocal forwarded
                 q=route.request
                 u=urlsplit(q.url)
-                manual=phase=="execute" and forwarded==0 and q.method=="POST" and u.path=="/rest/workflows/run"
+                manual=phase=="execute" and forwarded==0 and q.method=="POST" and u.path==run_path
                 if (u.scheme,u.netloc)==("http",host) and (q.method in ("GET","HEAD") or manual):
                     if manual:
                         forwarded+=1
@@ -154,7 +156,7 @@ def main():
             print("native n8n: canvas visible, awaiting native execution", flush=True)
             with page.expect_response(lambda resp: resp.request.method=="POST"
                     and urlsplit(resp.url).netloc==host
-                    and urlsplit(resp.url).path=="/rest/workflows/run",timeout=30000) as pending:
+                    and urlsplit(resp.url).path==run_path,timeout=30000) as pending:
                 button.press("Enter",timeout=10000)
             require(pending.value.ok and forwarded==1,"one native execution request")
             phase="view"
