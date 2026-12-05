@@ -236,8 +236,26 @@ jobs:
           "${compose[@]}" stop temporal
           "${compose[@]}" stop postgres temporal-postgres
           snapshot > "$RUNNER_TEMP/enterprise-services-stopped.txt"
-          "${compose[@]}" up -d --no-build --no-recreate --wait --wait-timeout 300 "${services[@]}"
+          # Separate database/server readiness from the functional Worker probe.
+          # Never recreate containers or retry an action to obtain a passing receipt.
+          restart_diagnostic() {
+            local rc=$?
+            if [[ "$rc" != 0 ]]; then
+              snapshot > "$RUNNER_TEMP/enterprise-services-after-failure.txt" || true
+              docker inspect --format '{{json .State}}' "$worker" | python3 -c 'import json,sys; s=json.load(sys.stdin); h=s.get("Health",{}); print(json.dumps({"running":s["Running"],"exit_code":s["ExitCode"],"health":h.get("Status"),"failing_streak":h.get("FailingStreak"),"checks":[{"exit_code":c["ExitCode"],"start":c["Start"],"end":c["End"]} for c in h.get("Log",[])],"production_authorized":False},sort_keys=True))' > "$RUNNER_TEMP/enterprise-worker-restart-health.json" || true
+              # Keep only known safe readiness markers. Never export arbitrary
+              # failure messages, request arguments, environment or raw logs.
+              docker logs --since 15m "$worker" 2>&1 | python3 -c 'import sys,re,json; patterns=[r"V3 boundary worker attempt failed phase=[a-z]+ error=[A-Za-z0-9_]+",r"V3 boundary worker started queue=aiops-v3-boundary attempt=[0-9]+",r"V3 readiness workflow and activity PASS",r"V3 readiness attempts exhausted; restart required",r"V3 task queue type=[0-9]+ pollers=[0-9]+ own_identity=(?:True|False)",r"V3 readiness history unavailable: [A-Za-z0-9_]+"]; out=[]; exec("for line in sys.stdin:\n for pattern in patterns:\n  m=re.search(pattern,line)\n  if m: out.append(m.group(0))"); print(json.dumps({"markers":out[-60:],"production_authorized":False},sort_keys=True))' > "$RUNNER_TEMP/enterprise-worker-restart-markers.json" || true
+            fi
+            return "$rc"
+          }
+          trap restart_diagnostic EXIT
+          "${compose[@]}" up -d --no-build --no-recreate --pull never --wait --wait-timeout 180 postgres temporal-postgres
+          "${compose[@]}" up -d --no-build --no-recreate --pull never --wait --wait-timeout 180 core twin evidence policy temporal
+          "${compose[@]}" exec -T temporal temporal operator namespace describe --address 127.0.0.1:7233 --namespace default >/dev/null
+          "${compose[@]}" up -d --no-build --no-recreate --pull never --wait --wait-timeout 300 worker
           snapshot > "$RUNNER_TEMP/enterprise-services-after.txt"
+          trap - EXIT
           for name in enterprise-proxy-target v3-enterprise-a v3-enterprise-c; do
             test "$(docker inspect --format '{{.State.Running}}' "$name")" = false
           done
@@ -345,6 +363,8 @@ jobs:
             ${{ runner.temp }}/enterprise-measured-binding.json
             ${{ runner.temp }}/enterprise-replay-*.json
             ${{ runner.temp }}/enterprise-services-*.txt
+            ${{ runner.temp }}/enterprise-worker-restart-health.json
+            ${{ runner.temp }}/enterprise-worker-restart-markers.json
             ${{ runner.temp }}/enterprise-browser-image.json
             ${{ runner.temp }}/enterprise-owner-probe.json
             ${{ runner.temp }}/enterprise-owner-mounts.json
