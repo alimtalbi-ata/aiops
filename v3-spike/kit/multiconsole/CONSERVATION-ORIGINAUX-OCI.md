@@ -59,3 +59,13 @@ Le [producteur technique 47424226909](https://github.com/alimtalbi-ata/aiops/act
 Impact : la [recette PostgreSQL installée](https://github.com/alimtalbi-ata/aiops/actions/runs/47466212630) ne peut plus recevoir son paquet technique original via ce producteur Actions. Le [reçu de résultat 15909431753](https://github.com/alimtalbi-ata/aiops/actions/runs/47466212630/artifacts/15909431753) est distinct, toujours listé jusqu’au **19/12 03:16:10 Paris**. Le résultat archivé (lecture seule, même Run avec GAMMA) reste exploitable, mais il ne permet ni réinstallation ni nouvelle capture native. Ne pas substituer le paquet unifié ni reconstruire un original.
 
 Le contenu unifié [15900256320](https://github.com/alimtalbi-ata/aiops/actions/runs/47445450016/artifacts/15900256320) et son compagnon signé [15900027506](https://github.com/alimtalbi-ata/aiops/actions/runs/47445450016/artifacts/15900027506) sont toujours listés. C reste seul propriétaire ; priorité de conservation avant **dimanche 00:24:22 Paris**. Une copie attestée doit correspondre à la taille et au SHA-256 en tête de registre ; la disponibilité sur Actions n’atteste pas cette copie.
+
+### Contrôler séparément le lot technique et le lot unifié
+
+La [version étendue du contrôleur](https://github.com/alimtalbi-ata/aiops/blob/dc9d993400d0473391ee00f41157259980daf83f/v3-spike/kit/multiconsole/check_oci_private_copies.py) conserve le comportement du lot historique par défaut et accepte `--lot technique` ou `--lot unifie`. Exemple après transfert privé, depuis l’emplacement où les deux ZIP sont enregistrés :
+
+```text
+python check_oci_private_copies.py --lot unifie 15900256320=contenu.zip 15900027506=producteur-signe.zip
+```
+
+Une copie partielle ne vaut pas PASS ; un ID d’un autre lot ou répété est rejeté. Le résultat ne transmet aucun chemin, n’atteste pas la durabilité du stockage et ne qualifie pas l’installation. Contrôles sur fichiers de test en Python normal et optimisé : tailles, SHA, liens symboliques, trois périmètres, jeux partiels/en double, lot incompatible et confidentialité du chemin. Aucun des contenus OCI originaux téléchargé ni contrôlé par ce passage. C reste seul propriétaire du reçu de conservation.
