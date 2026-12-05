@@ -30,9 +30,18 @@ def capture_noc_catalogue(page, inventory, expected_runs, sha, output):
     require(len(options)==len(runs) and set(options)==runs,"NOC selector inventory")
     rows=page.locator("#queue-view tbody tr")
     expect(rows).to_have_count(len(items))
-    row_ids=[re.findall(r"RUN-[A-F0-9]{16}",t) for t in rows.all_inner_texts()]
-    require(all(len(ids)==1 for ids in row_ids)
-            and {ids[0] for ids in row_ids}==runs,"NOC table inventory")
+    # Read actual table cells, not a loose substring or the selector alone.
+    observed=rows.evaluate_all("""rows=>rows.map(r=>({
+        run_id:r.cells[1].querySelector('small').textContent,
+        incident_id:r.cells[1].querySelector('strong').textContent,
+        severity:r.cells[0].textContent,
+        status:r.cells[2].textContent,
+        created_at:r.cells[3].textContent
+    }))""")
+    expected={x["run_id"]:{k:x[k] for k in
+              ("run_id","incident_id","severity","status","created_at")} for x in items}
+    require(len(observed)==len(expected) and
+            {x["run_id"]:x for x in observed}==expected,"NOC table identity and state")
     target=output/"noc-catalogue"
     target.mkdir(mode=0o700)
     captures=[]
@@ -54,6 +63,14 @@ def capture_noc_catalogue(page, inventory, expected_runs, sha, output):
                 sum(x["severity"] in ("P1","P2") for x in open_items),
                 sum(x["status"] in ("WAITING","BLOCKED") for x in open_items)]
         expect(board.locator("#noc-summary strong")).to_have_text([str(n) for n in counts])
+        lifecycle=("CREATED","RUNNING","WAITING","BLOCKED","RESOLVED","FAILED","CANCELLED")
+        priorities=("P1","P2","P3","P4","UNKNOWN")
+        for selector,labels,records,key in (
+                ("#noc-lifecycle",lifecycle,items,"status"),
+                ("#noc-priority",priorities,open_items,"severity")):
+            expect(board.locator(selector+" .gamma-noc-bar-row > span")).to_have_text(list(labels))
+            expect(board.locator(selector+" .gamma-noc-bar-row > strong")).to_have_text(
+                [str(sum(x[key]==label for x in records)) for label in labels])
         expect(board.locator("#noc-read-state")).to_contain_text("snapshot")
         board.evaluate("(el)=>el.scrollIntoView({block:'start'})")
         bounds=board.bounding_box()
@@ -61,6 +78,9 @@ def capture_noc_catalogue(page, inventory, expected_runs, sha, output):
                 "NOC summary outside desktop viewport")
         shot("noc-summary-1920x1080.png")
         board_state="PASS_NATIVE_COUNTS"
+    # Retain exact bounded DEMO catalogue so the digest and rendered counts
+    # can be recomputed offline without a database or new incident execution.
+    (target/"catalogue.json").write_text(json.dumps(inventory,sort_keys=True,indent=2)+"\n")
     receipt={"classification":"HISTORICAL_NATIVE_NOC_CATALOGUE_READBACK",
              "source_sha":sha,"viewport":[1920,1080],"catalogue_sha256":digest(inventory),
              "catalogue_runs":sorted(runs),"campaign_runs":sorted(expected_runs),
