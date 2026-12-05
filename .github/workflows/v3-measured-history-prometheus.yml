@@ -46,6 +46,22 @@ jobs:
               -v "$RUNNER_TEMP/history-blocks:/blocks:rw" --entrypoint /bin/promtool "$digest" "$@"
           }
           native tsdb create-blocks-from openmetrics /input/historical-probes.om /blocks
+          # promtool creates immutable historical blocks, not a live WAL. Its
+          # offline reader expects the WAL directory even for a block-only TSDB.
+          test ! -e "$RUNNER_TEMP/history-blocks/wal"
+          install -m 0700 -d "$RUNNER_TEMP/history-blocks/wal"
+          # Preserve the actual block metadata before attempting native readback.
+          python3 - <<'PY'
+          import json,os,pathlib
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])
+          blocks=sorted((p/"history-blocks").glob("*/meta.json"))
+          meta=[json.loads(f.read_text()) for f in blocks]
+          assert meta and sum(m["stats"]["numSamples"] for m in meta)==180
+          (p/"history-export/imported-block-metadata.json").write_text(json.dumps({
+              "classification":"V3_NATIVE_HISTORICAL_BLOCK_CREATION_CHECKPOINT",
+              "source_sha":os.environ["GITHUB_SHA"],"blocks":meta,"samples":180,
+              "native_readback_qualified":False,"production_authorized":False},sort_keys=True,indent=2)+"\n")
+          PY
           native tsdb dump-openmetrics /blocks > "$RUNNER_TEMP/history-export/native-readback.om"
           python3 - <<'PY'
           import json,os,pathlib,re,hashlib,decimal
