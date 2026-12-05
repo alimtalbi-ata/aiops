@@ -60,3 +60,14 @@ Les **19 empreintes inchangées** appartiennent à SQLite et aux journaux locaux
 Deux recettes ont relu **la même** campagne `cd6e3dba`, et non deux nouvelles campagnes : [a488673f/15938720925](https://github.com/alimtalbi-ata/aiops/actions/runs/47533817526/artifacts/15938720925) et [369038f6/15939287436](https://github.com/alimtalbi-ata/aiops/actions/runs/47535523062/artifacts/15939287436). Les deux archives originales ont été contrôlées par SHA-256 et CRC. Le reçu de campagne, le contrat Grafana, l’export des sondes et la relecture native des séries sont identiques octet pour octet ; même liste de six Runs. La capture de durée est aussi identique ; la capture de succès diffère et reste liée à son propre reçu natif.
 
 **Sélectionner 15939287436 pour le montage.** Il contient, en plus, le contrôle d’accès à la source de données (Prometheus direct et via le proxy Grafana : HTTP 200 au premier essai) et les trois écrans Prometheus par famille avec Run ID. N'utiliser ni un autre identifiant de campagne ni le PASS navigateur du studio GAMMA modélisé comme preuve d’un incident mesuré. Aucune CI relancée et aucune mesure en direct démontrée.
+
+## Relais A / B · le digest canonique diffère du SHA du fichier JSON formaté
+
+Pour le [point B de 18 h 15](https://github.com/alimtalbi-ata/aiops/issues/845#issuecomment-7441996090), la différence relevée entre les SHA des fichiers JSON bruts et les champs des reçus n'est pas une divergence de contenu. Le [contrôle existant](https://github.com/alimtalbi-ata/aiops/blob/d3d3f2ad54c7cda6499b72b9ccfd8247d39d3c6c/v3-spike/kit/multiconsole/check_native_metrics_same_run.py) lit les deux JSON du ZIP d'origine, sérialise leurs objets avec clés triées, séparateurs `(',', ':')`, ASCII et nombres non finis refusés, puis calcule le SHA-256. Les valeurs obtenues concordent avec les reçus de **15938720925 et 15939287436** :
+
+| Objet de campagne | SHA-256 canonique |
+| --- | --- |
+| `enterprise-measured-binding.json` | `3edf1dd7dfe63369fd857e4d7d2790cdbfaa7299a29031dcf4b4c3b5ed021615` |
+| `enterprise-worker-report.json` | `4200906571ce0654dd9bce00120b31b08200b6faababce24cf3739d0acd3899e` |
+
+A : monter les nouveaux Runs seulement avec les écrans de leur campagne ; ne pas relier à l'ancien NAS. Le [correctif de titres Run ID](https://github.com/alimtalbi-ata/aiops/blob/ffd51121dc25dc948493a03fb6d7fc2de37eebb7/v3-spike/kit/multiconsole/grafana-visible-run-id.patch) conserve les 36 requêtes ; utiliser le PNG d'origine tant qu'une capture réelle n'a pas qualifié les nouveaux titres. B : [lecture PostgreSQL préparée](https://github.com/alimtalbi-ata/aiops/blob/9bcabac11d79143860171f945a70aa66922ad99b/v3-spike/kit/multiconsole/nas_historical_postgres_readback.sql), à reprendre uniquement sur le volume d'origine autorisé. Ce contrôle canonique n'atteste ni une lecture PostgreSQL, ni l'isolation tenant, ni la qualification OCI.
