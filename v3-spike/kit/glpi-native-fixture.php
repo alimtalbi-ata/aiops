@@ -143,9 +143,50 @@ try {
             $batch[] = ['ticket_id' => $caseTid, 'run_id' => $rid];
         }
     }
+    $history = [];
+    $historyRaw = getenv('AIOPS_GLPI_MEASURED_DOSSIERS');
+    if ($historyRaw !== false && $historyRaw !== '') {
+        if (count($batch) !== 0 || $bound !== false) {
+            throw new RuntimeException('Historical import must remain separate from active bindings');
+        }
+        $m = json_decode($historyRaw, true, 32, JSON_THROW_ON_ERROR);
+        if (($m['classification'] ?? '') !== 'V3_MEASURED_HISTORICAL_CONSOLE_DOSSIERS'
+            || ($m['source_sha'] ?? '') !== 'c1e4a4f4b371fcdf7b9ce409b401d99fc668e09d'
+            || ($m['archive_sha256'] ?? '') !== 'b67a1676ae4d2deb0aa899d40c1add80e5659b99ceffd38f7482a7b2a36415e5'
+            || ($m['historical_only'] ?? null) !== true || ($m['live_runtime_bound'] ?? null) !== false
+            || ($m['production_authorized'] ?? null) !== false || count($m['cases'] ?? []) !== 6) {
+            throw new RuntimeException('Pinned historical scope required');
+        }
+        $seenHistory = [];
+        foreach ($m['cases'] as $c) {
+            $rid = $c['run_id'];
+            $family = $c['incident_type'];
+            $verdict = $c['verdict'];
+            $name = $c['glpi']['name'];
+            $body = $c['glpi']['content'];
+            if (!preg_match('/^RUN-[A-F0-9]{16}$/D', $rid) || isset($seenHistory[$rid])
+                || !in_array($family,['VCENTER_API_DOWN','NAS_PROTOCOL_UNAVAILABLE','NETWORK_PACKET_LOSS'],true)
+                || !in_array($verdict,['RECOVERED','NOT_RECOVERED'],true)
+                || $name !== '[HISTORICAL LAB] '.$family.' — '.$verdict.' — '.$rid
+                || strlen($body)>16384 || !str_starts_with($body,'HISTORICAL MEASURED LAB — NOT A LIVE INCIDENT')
+                || !str_contains($body,'Operational decision: DENY')
+                || !hash_equals($c['text_sha256'],hash('sha256',$body))) {
+                throw new RuntimeException('Invalid historical dossier');
+            }
+            $seenHistory[$rid] = true;
+            // Closed archival ticket, not a claim that the underlying fault recovered.
+            // The component verdict is preserved explicitly in its title and content.
+            $stmt = $db->prepare("INSERT INTO glpi_tickets (name,content,entities_id,status,date,date_creation,date_mod,closedate) VALUES (?,?,0,6,NOW(),NOW(),NOW(),NOW())");
+            $stmt->bind_param('ss', $name, $body);
+            $stmt->execute();
+            $historyTid = $db->insert_id;
+            if ($historyTid <= 0) { throw new RuntimeException('Historical ticket insert failed'); }
+            $history[] = ['ticket_id' => $historyTid, 'run_id' => $rid];
+        }
+    }
     $db->commit();
 } catch (Throwable $e) {
     $db->rollback();
     throw $e;
 }
-echo json_encode(['ticket_id' => $tid, 'followup_id' => $fid, 'modeled_tickets' => $batch], JSON_THROW_ON_ERROR), PHP_EOL;
+echo json_encode(['ticket_id' => $tid, 'followup_id' => $fid, 'modeled_tickets' => $batch, 'historical_tickets' => $history], JSON_THROW_ON_ERROR), PHP_EOL;

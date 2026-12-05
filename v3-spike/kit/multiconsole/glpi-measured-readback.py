@@ -1,0 +1,35 @@
+"""Read back six archived measured dossiers from native disposable GLPI only."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+from glpi_rest import LabGLPI
+
+def main(source,out):
+    assert os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
+    assert os.getenv("GITHUB_REF_NAME")=="v3-spike/po-shared-runtime-20261204" and os.getuid()!=0
+    assert source==Path(os.environ["RUNNER_TEMP"])/"glpi-proof/historical-dossiers.json"
+    d=json.loads(source.read_text())
+    assert d["classification"]=="V3_MEASURED_HISTORICAL_CONSOLE_DOSSIERS" and d["historical_only"] is True
+    assert d["live_runtime_bound"] is False and d["production_authorized"] is False
+    fixture=json.loads(os.environ["AIOPS_GLPI_FIXTURE"])
+    mapping={r["run_id"]:r["ticket_id"] for r in fixture["historical_tickets"]}
+    assert len(mapping)==len(set(mapping.values()))==len(d["cases"])==6
+    assert not fixture["modeled_tickets"] and set(mapping)=={r["run_id"] for r in d["cases"]}
+    verified=[]
+    with LabGLPI(int(os.environ["GLPI_LAB_PORT"]),os.environ["AIOPS_GLPI_APP_TOKEN"],os.environ["AIOPS_GLPI_USER_TOKEN"]) as client:
+        for c in d["cases"]:
+            tid=mapping[c["run_id"]]
+            ticket,followups=client.read_ticket(tid)
+            assert ticket["name"]==c["glpi"]["name"] and int(ticket["status"])==6 and not followups
+            assert ticket["content"]==c["glpi"]["content"]
+            assert hashlib.sha256(ticket["content"].encode()).hexdigest()==c["text_sha256"]
+            verified.append({k:c[k] for k in ("run_id","incident_id","comparison_run_id","incident_type","verdict","evidence","text_sha256")} | {
+                "ticket_id":tid,"native_ticket_sha256":hashlib.sha256(json.dumps([ticket,followups],sort_keys=True,separators=(",",":")).encode()).hexdigest()})
+    with out.open("x") as f:
+        json.dump({"classification":"V3_GLPI_NATIVE_HISTORICAL_MEASURED_READBACK","result":"PASS","source_sha":os.environ["GITHUB_SHA"],
+                   "historical_source_sha":d["source_sha"],"archive_sha256":d["archive_sha256"],"tickets":verified,
+                   "historical_only":True,"live_runtime_bound":False,"production_authorized":False},f,sort_keys=True,indent=2)
+
+if __name__=="__main__": main(Path(sys.argv[1]),Path(sys.argv[2]))

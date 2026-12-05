@@ -11,8 +11,20 @@ test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
 test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 root="$RUNNER_TEMP/glpi-proof"
 install -m 0700 -d "$root"
-source v3-spike/kit/multiconsole/shared-base.sh
-v3_install_or_reuse
+historical="${V3_GLPI_MEASURED_ARCHIVE:-}"
+if [[ -n "$historical" ]]; then
+  test "$GITHUB_REF_NAME" = v3-spike/po-shared-runtime-20261204
+  test "${V3_SHARED_BASE:-0}" = 0
+  test "${V3_SHARED_DYNAMIC_BINDING:-0}" = 0
+  test -z "${V3_GLPI_E12_MANIFEST:-}"
+  test "$historical" = "$RUNNER_TEMP/enterprise-historical.zip"
+  test -f "$historical" && test -O "$historical" && test ! -L "$historical"
+  python3 v3-spike/kit/multiconsole/measured-demo-dossiers.py "$historical" b67a1676ae4d2deb0aa899d40c1add80e5659b99ceffd38f7482a7b2a36415e5 "$root/historical-dossiers.json"
+  export AIOPS_GLPI_MEASURED_DOSSIERS="$(cat "$root/historical-dossiers.json")"
+else
+  source v3-spike/kit/multiconsole/shared-base.sh
+  v3_install_or_reuse
+fi
 project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
 base=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml)
 port() {
@@ -22,11 +34,13 @@ port() {
   case "${bind##*:}" in 7770|7777|7790) exit 1 ;; esac
   printf '%s\n' "${bind##*:}"
 }
+if [[ -z "$historical" ]]; then
 export V3_GLPI_CORE_PORT="$(port core 810)"
 export V3_GLPI_TWIN_PORT="$(port twin 811)"
 export V3_GLPI_EVIDENCE_PORT="$(port evidence 812)"
 export V3_GLPI_CORE_READ_TOKEN="$(sed -n 's/^V3_LAB_TOKEN=//p' "$V3_ROOT/poc.env")"
 echo "::add-mask::$V3_GLPI_CORE_READ_TOKEN"
+fi
 export GLPI_LAB_IMAGE=glpi/glpi:12.0.2
 export GLPI_LAB_DB_PASSWORD="$(openssl rand -hex 24)"
 export GLPI_LAB_ROOT_PASSWORD="$(openssl rand -hex 24)"
@@ -63,7 +77,11 @@ for i in $(seq 1 120); do
 done
 test "$ready" = true
 export AIOPS_GLPI_DISPOSABLE=v3-glpi-ci
-export AIOPS_GLPI_BOUND_RUN=RUN-CI-CONTEXT
+if [[ -n "$historical" ]]; then
+  unset AIOPS_GLPI_BOUND_RUN AIOPS_GLPI_BOUND_INCIDENT
+else
+  export AIOPS_GLPI_BOUND_RUN=RUN-CI-CONTEXT
+fi
 if [[ "${V3_SHARED_DYNAMIC_BINDING:-0}" == 1 ]]; then
   binding=$(PYTHONPATH=v3-spike/vertical python3 v3-spike/kit/multiconsole/incident-binding.py)
   read -r AIOPS_GLPI_BOUND_RUN AIOPS_GLPI_BOUND_INCIDENT <<< "$binding"
@@ -77,7 +95,7 @@ if [[ -n "${V3_GLPI_E12_MANIFEST:-}" ]]; then
   export AIOPS_GLPI_E12_CASES="$(cat "$V3_GLPI_E12_MANIFEST")"
   export AIOPS_GLPI_E12_SHA="$GITHUB_SHA"
 fi
-export AIOPS_GLPI_FIXTURE="$("${g[@]}" exec -T -u www-data -e AIOPS_GLPI_E12_CASES -e AIOPS_GLPI_E12_SHA -e AIOPS_GLPI_DISPOSABLE -e AIOPS_GLPI_BOUND_RUN -e AIOPS_GLPI_BOUND_INCIDENT -e AIOPS_GLPI_APP_TOKEN -e AIOPS_GLPI_USER_TOKEN glpi php < v3-spike/kit/glpi-native-fixture.php)"
+export AIOPS_GLPI_FIXTURE="$("${g[@]}" exec -T -u www-data -e AIOPS_GLPI_MEASURED_DOSSIERS -e AIOPS_GLPI_E12_CASES -e AIOPS_GLPI_E12_SHA -e AIOPS_GLPI_DISPOSABLE -e AIOPS_GLPI_BOUND_RUN -e AIOPS_GLPI_BOUND_INCIDENT -e AIOPS_GLPI_APP_TOKEN -e AIOPS_GLPI_USER_TOKEN glpi php < v3-spike/kit/glpi-native-fixture.php)"
 "${g[@]}" restart glpi
 ready=false
 for i in $(seq 1 60); do
@@ -85,6 +103,20 @@ for i in $(seq 1 60); do
   sleep 2
 done
 test "$ready" = true
+if [[ -n "$historical" ]]; then
+  PYTHONPATH=v3-spike/vertical python3 v3-spike/kit/multiconsole/glpi-measured-readback.py "$root/historical-dossiers.json" "$root/historical-receipt.json"
+  python3 v3-spike/kit/multiconsole/glpi-capture.py --historical
+  PYTHONPATH=v3-spike/vertical python3 v3-spike/kit/multiconsole/glpi-measured-readback.py "$root/historical-dossiers.json" "$root/historical-after.json"
+  cmp "$root/historical-receipt.json" "$root/historical-after.json"
+  python3 - "$root/historical-capture/receipt.json" <<'PY'
+import json,pathlib,sys
+p=pathlib.Path(sys.argv[1]);r=json.loads(p.read_text())
+assert r["result"]=="CAPTURED_PENDING_READBACK" and r["business_writes_forwarded"]==0 and len(r["captures"])==6
+r.update(result="PASS",canonical_readback_unchanged=True)
+p.write_text(json.dumps(r,sort_keys=True)+"\n")
+PY
+  exit 0
+fi
 PYTHONPATH=v3-spike/vertical python3 v3-spike/kit/multiconsole/glpi-readback.py > "$RUNNER_TEMP/glpi-receipt.json"
 mv "$RUNNER_TEMP/glpi-receipt.json" "$root/receipt.json"
 cat "$root/receipt.json"
