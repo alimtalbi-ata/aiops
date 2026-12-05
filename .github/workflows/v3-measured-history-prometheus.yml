@@ -1,7 +1,7 @@
 name: V3 measured history native Prometheus import
 on:
   push:
-    branches: [v3-spike/po-shared-runtime-20261204]
+    branches: [v3-spike/po-grafana-visible-run-id-20261205]
     paths:
       - v3-spike/kit/multiconsole/history-openmetrics.py
       - v3-spike/kit/multiconsole/history-grafana.py
