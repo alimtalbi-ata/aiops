@@ -35,3 +35,22 @@ Chaque plan comporte : **application et action** ; **qualification du signal** (
 ## Mode non bloquant
 
 Les cinq horaires ne changent pas. En complément, le PO reprend à chaque événement GitHub pertinent déjà connecté et au plus toutes les 30 minutes pour le suivi planifié. Le statut utilisateur reste horaire ; messages intermédiaires seulement sur résultat, arbitrage ou échéance utile. Si une CI, une preuve D ou un accès attend : garder le propriétaire, désigner une condition de reprise observable et lancer une action disjointe. Après deux vérifications inchangées, modifier l’approche (découpage, réaffectation ou escalade utile) sans dupliquer les exécutions.
+
+## Relais D : vérifier le candidat exact sans relancer la CI
+
+Lecture du 05/12 à 20 h 50 Paris. Les réponses GitHub brutes `GET /repos/alimtalbi-ata/aiops/git/commits/bd9c4bd59e762a65184ebc07844cdc13efe40d1f` et `GET /repos/alimtalbi-ata/aiops/commits/bd9c4bd59e762a65184ebc07844cdc13efe40d1f` concordent :
+
+| Champ | Identité |
+|---|---|
+| Parent 1, CENTRAL | `ef8dc21b052416f2e1fdc9e5dba449b464505fe4` |
+| Parent 2, tête #1035 | `4a2386612e308a734980e552fe27de1b11e00afd` |
+| Merge de recette | `bd9c4bd59e762a65184ebc07844cdc13efe40d1f` |
+| Arbre du merge | `820685ae99b245796c523f434a6ac5a8fa652a61` |
+
+Le listing Actions associé à la tête #1035 donne **19 SUCCESS, 3 SKIPPED**. Pour les trois contrôles E32 ci-dessous, le journal du job contient un reçu `V3_CI_CHECKOUT_BINDING` : le **merge** a réellement été checkout, avec les deux parents exacts dans cet ordre. C’est une vérification complémentaire à l'affichage du **head** dans le listing Actions.
+
+- [Campagne Worker E32](https://github.com/alimtalbi-ata/aiops/actions/runs/47154713282/job/144425450666).
+- [Revue IA et journal Evidence E32](https://github.com/alimtalbi-ata/aiops/actions/runs/47154713254/job/144425448305).
+- [Verify sur service E32](https://github.com/alimtalbi-ata/aiops/actions/runs/47154712860/job/144425449276).
+
+Ce rattachement répond au manque de parents/arbre relevé dans le [HOLD indépendant](https://github.com/alimtalbi-ata/aiops/pull/1035#issuecomment-7420654173). Il ne prouve ni disponibilité durable des originaux OCI ni parcours sur le paquet unifié. D conserve le verdict LAB/L4 et C seul peut fusionner après GO exact. Aucun workflow relancé.
