@@ -34,13 +34,14 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          export image=prom/prometheus:v3.14.0
-          docker pull "$image"
-          export digest="$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")"
-          [[ "$digest" =~ ^prom/prometheus@sha256:[a-f0-9]{64}$ ]]
+          export digest=prom/prometheus@sha256:5ce7540c3c00ef4ab0c9d2c995c6a5b9c421f44b4a115d97a2c7af3b1c21cbb0
+          docker pull --platform linux/amd64 "$digest"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$digest")" = linux/amd64
+          docker image inspect --format '{{json .RepoDigests}}' "$digest" | python3 -c 'import json,os,sys; assert os.environ["digest"] in json.load(sys.stdin)'
           mkdir -m 700 "$RUNNER_TEMP/history-blocks"
           native() {
             docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+              --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777 \
               --user "$(id -u):$(id -g)" -v "$RUNNER_TEMP/history-export:/input:ro" \
               -v "$RUNNER_TEMP/history-blocks:/blocks:rw" --entrypoint /bin/promtool "$digest" "$@"
           }
