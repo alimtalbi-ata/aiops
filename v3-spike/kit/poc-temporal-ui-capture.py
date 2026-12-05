@@ -18,7 +18,7 @@ def digest(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
-def capture(origin, receipt_path, output):
+def capture(origin, receipt_path, output, *, e12=False, workflow_id=None):
     require(os.environ.get("GITHUB_ACTIONS") == "true" and
             os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted" and os.getuid() != 0,
             "disposable nonroot CI only")
@@ -30,11 +30,33 @@ def capture(origin, receipt_path, output):
     require(re.fullmatch(r"[a-f0-9]{40}", source), "source SHA required")
     raw = receipt_path.read_bytes()
     r = json.loads(raw)
+    if e12:
+        require(os.environ.get("GITHUB_REF_NAME") == "v3-spike/po-shared-runtime-20261204"
+                and r["classification"] == "V3_E12_TEMPORAL_CANONICAL_READBACK_ONLY"
+                and r["result"] == "PASS" and r["source_sha"] == source
+                and r["workflow_count"] == len(r["workflows"]) == 16
+                and r["business_execution"] is False and r["production_authorized"] is False,
+                "same-LAB E12 receipt required")
+        matches = [w for w in r["workflows"] if w["workflow_id"] == workflow_id]
+        require(len(matches) == 1, "canonical E12 workflow")
+        r = matches[0]
+        require(r["result"] == "PASS" and r["source_sha"] == source
+                and r["workflow_id"] == "V3-E12-READBACK-" + r["run_id"]
+                and re.fullmatch(r"RUN-[A-F0-9]{16}", r["run_id"])
+                and r["core_status"] == "CREATED" and r["policy_gate"] == "SIMULATE"
+                and r["operational_decision"] == "DENY" and r["execution_submitted"] is False
+                and r["production_authorized"] is False and r["activity_completions"] == 1,
+                "E12 readback only")
+        workflow_type = "V3CanonicalReadbackWorkflow"
+        business_state = "CREATED"
+    else:
+        require(r["classification"] == "V3_TEMPORAL_UI_READBACK" and r["result"] == "PASS"
+                and r["production_authorized"] is False and r["core_business_state"] == "BLOCKED"
+                and re.fullmatch(r"RUN-[A-F0-9]{16}", r["workflow_id"]), "synthetic boundary receipt required")
+        workflow_type = "V3BoundaryWorkflow"
+        business_state = "BLOCKED"
     wid, rid = r["workflow_id"], r["temporal_run_id"]
-    require(r["classification"] == "V3_TEMPORAL_UI_READBACK" and r["result"] == "PASS"
-            and r["production_authorized"] is False and r["core_business_state"] == "BLOCKED"
-            and re.fullmatch(r"RUN-[A-F0-9]{16}", wid)
-            and re.fullmatch(r"[a-f0-9-]{36}", rid), "synthetic boundary receipt required")
+    require(re.fullmatch(r"[a-f0-9-]{36}", rid), "Temporal execution identity")
     prefix = f"/api/v1/namespaces/default/workflows/{wid}"
 
     def get(path):
@@ -51,13 +73,16 @@ def capture(origin, receipt_path, output):
     def verify():
         info = get(prefix)["workflowExecutionInfo"]
         require(info["execution"]["workflowId"] == wid and info["execution"]["runId"] == rid and
-                info["type"]["name"] == "V3BoundaryWorkflow" and
+                info["type"]["name"] == workflow_type and
                 info["status"] in ("WORKFLOW_EXECUTION_STATUS_COMPLETED", "Completed"), "wrong workflow")
         try:
             data = get(prefix + "/history?execution.runId=" + rid)
         except ValueError:
             data = get(prefix + "/executions/" + rid + "/history")
         types = [e["eventType"] for e in data["history"]["events"]]
+        if e12:
+            # SDK uses enum names; the UI API may use protobuf JSON CamelCase aliases.
+            types = [t if t.startswith("EVENT_TYPE_") else "EVENT_TYPE_" + re.sub(r"(?<!^)(?=[A-Z])", "_", t).upper() for t in types]
         require(not data.get("nextPageToken") and len(types) == r["history_events"] and
                 digest(json.dumps(types).encode()) == r["event_type_sha256"], "history differs")
 
@@ -111,14 +136,17 @@ def capture(origin, receipt_path, output):
             browser.close()
     verify()
     (output / "temporal-history.png").write_bytes(png)
-    out = {"classification": "V3_TEMPORAL_BOUNDARY_CONSOLE_CAPTURE", "result": "PASS",
+    out = {"classification": "V3_TEMPORAL_E12_CONSOLE_CAPTURE" if e12 else "V3_TEMPORAL_BOUNDARY_CONSOLE_CAPTURE", "result": "PASS",
            "source_sha": source, "workflow_id": wid, "temporal_run_id": rid,
            "receipt_sha256": digest(raw), "capture_sha256": digest(png), "viewport": [1920, 1080],
-           "core_business_state": "BLOCKED", "runtime_qualified": False, "production_authorized": False,
+           "core_business_state": business_state, "business_execution": False, "runtime_qualified": False, "production_authorized": False,
            "blocked_background_requests":len(blocked),"same_origin_write_attempts":len(same_origin_writes),
            "forwarded_nonread_requests":0,"browser_scope":"FENCED_READ_ONLY"}
     (output / "receipt.json").write_text(json.dumps(out, sort_keys=True) + "\n")
 
 
 if __name__ == "__main__":
-    capture(sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]))
+    require(len(sys.argv) in (4, 6), "origin receipt output [--e12 workflow-id]")
+    require(len(sys.argv) == 4 or sys.argv[4] == "--e12", "explicit E12 mode")
+    capture(sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]), e12=len(sys.argv)==6,
+            workflow_id=sys.argv[5] if len(sys.argv)==6 else None)

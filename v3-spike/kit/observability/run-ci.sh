@@ -141,5 +141,39 @@ print("E12 same-LAB GLPI / Temporal / Core / Evidence 16-case readback PASS")
 PY
   snapshot > "$root/expected-after-temporal.jsonl"
   cmp "$root/expected-before.jsonl" "$root/expected-after-temporal.jsonl"
+  # Native UI on the existing orchestration namespace, no workflow submission.
+  bash .github/scripts/retry-rootless-compose-port.sh "$V3_ROOT" temporal-ui "${compose[@]}"
+  ui=$("${compose[@]}" port temporal-ui 8080)
+  [[ "$ui" =~ ^127[.]0[.]0[.]1:[0-9]+$ ]]
+  case "${ui##*:}" in 7770|7777|7790) exit 1 ;; esac
+  test "$("${compose[@]}" exec -T temporal-ui printenv TEMPORAL_DISABLE_WRITE_ACTIONS)" = true
+  install -m 0700 -d "$root/temporal-captures"
+  python3 - "$root/e12-cases.json" "$root/e12-temporal.json" > "$root/temporal-capture-selection.txt" <<'PY'
+import json,sys
+m=json.load(open(sys.argv[1]));t=json.load(open(sys.argv[2]))
+by_run={r["run_id"]:r for r in t["workflows"]};selected={}
+for case in m["cases"]:
+    selected.setdefault(case["family"],by_run[case["run_id"]]["workflow_id"])
+assert len(selected)==7
+for family,wid in sorted(selected.items()): print(family,wid)
+PY
+  while read -r family wid; do
+    [[ "$family" =~ ^[a-z]+$ && "$wid" =~ ^V3-E12-READBACK-RUN-[A-F0-9]{16}$ ]]
+    install -m 0700 -d "$root/temporal-captures/$family"
+    python3 v3-spike/kit/poc-temporal-ui-capture.py "http://$ui" "$root/e12-temporal.json" "$root/temporal-captures/$family" --e12 "$wid"
+  done < "$root/temporal-capture-selection.txt"
+  python3 - "$root/temporal-captures" <<'PY'
+import hashlib,json,pathlib,sys
+p=pathlib.Path(sys.argv[1]);receipts=[]
+for f in sorted(p.glob("*/receipt.json")):
+    r=json.loads(f.read_text());assert r["result"]=="PASS" and r["business_execution"] is False
+    assert hashlib.sha256((f.parent/"temporal-history.png").read_bytes()).hexdigest()==r["capture_sha256"]
+    receipts.append(r)
+assert len(receipts)==len({r["workflow_id"] for r in receipts})==len({r["capture_sha256"] for r in receipts})==7
+(p/"receipt.json").write_text(json.dumps({"classification":"V3_E12_TEMPORAL_NATIVE_CAPTURE_SET","result":"PASS",
+    "source_sha":receipts[0]["source_sha"],"captures":receipts,"production_authorized":False},sort_keys=True)+"\n")
+PY
+  snapshot > "$root/expected-after-temporal-ui.jsonl"
+  cmp "$root/expected-before.jsonl" "$root/expected-after-temporal-ui.jsonl"
 fi
 exit "$probe_status"
