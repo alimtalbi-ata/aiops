@@ -30,7 +30,7 @@ export V3_GRAFANA_IMAGE="$(docker image inspect --format '{{index .RepoDigests 0
 export V3_GRAFANA_PASSWORD="$(openssl rand -hex 32)"
 echo "::add-mask::$V3_GRAFANA_PASSWORD"
 obs=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f "$base" -f "$overlay" --profile orchestration --profile observability)
-cleanup() { "${obs[@]}" stop prometheus grafana >/dev/null 2>&1 || true; }
+cleanup() { if [[ -n "${gamma_pid:-}" ]]; then kill "$gamma_pid" 2>/dev/null || true; fi; "${obs[@]}" stop prometheus grafana >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 "${obs[@]}" config --quiet
 docker run --rm --network none --pull never --cap-drop ALL --security-opt no-new-privileges --entrypoint /bin/promtool \
@@ -48,6 +48,23 @@ test "$(docker network inspect --format '{{.Internal}}' "${project}_backend")" =
 test "$(docker network inspect --format '{{.Internal}}' "${project}_observability")" = true
 prom=$("${obs[@]}" port prometheus 9090)
 graf=$("${obs[@]}" port grafana 3000)
+# Only the convergence branch runs the richer existing modeled E12 campaign.
+# Keep the historical baseline workflow unchanged.
+if [[ "${V3_OBSERVABILITY_E12:-0}" == 1 ]]; then
+  python3 v3-spike/kit/poc-gamma.py > "$root/gamma.log" 2>&1 &
+  gamma_pid=$!
+  gamma_url=""
+  for i in $(seq 1 30); do
+    gamma_url=$(sed -n 's/^POC GAMMA: //p' "$root/gamma.log")
+    [[ -z "$gamma_url" ]] || break
+    kill -0 "$gamma_pid"
+    sleep 1
+  done
+  [[ "$gamma_url" =~ ^http://127\\.0\\.0\\.1:[0-9]+$ ]]
+  python3 v3-spike/kit/observability/seed-existing-episodes.py "$gamma_url" "http://$prom"
+  install -m 0700 -d "$root/episode-proof"
+  python3 v3-spike/kit/observability/capture-persisted-episodes.py "$gamma_url" "$root/episode-proof"
+fi
 # All comparisons use read-only SQL on the canonical synthetic store.
 snapshot() {
   "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops -Atc "select json_build_object('aiops_runs_total',count(*),'aiops_runs_running',count(*) filter(where status='RUNNING'),'aiops_runs_blocked',count(*) filter(where status='BLOCKED'),'aiops_runs_resolved',count(*) filter(where status='RESOLVED')) from aiops.runs"

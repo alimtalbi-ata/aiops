@@ -48,10 +48,20 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/observability-browser"
           "$RUNNER_TEMP/observability-browser/bin/python" -m pip install playwright==1.55.0
           "$RUNNER_TEMP/observability-browser/bin/python" -m playwright install --with-deps chromium
-      - name: Qualify real scrape and dashboards without incident campaign
+      - name: Qualify real scrape and dashboards with scoped modeled episode campaign on convergence
+        env:
+          V3_OBSERVABILITY_E12: ${{ github.ref == 'refs/heads/v3-spike/po-shared-runtime-20261204' && '1' || '0' }}
         run: |
           export PATH="$RUNNER_TEMP/observability-browser/bin:$PATH"
           bash v3-spike/kit/observability/run-ci.sh
+      - name: Preserve persisted E12 native captures
+        if: always() && github.ref == 'refs/heads/v3-spike/po-shared-runtime-20261204'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-persisted-episode-captures
+          path: ${{ runner.temp }}/v3-observability/episode-proof/
+          if-no-files-found: warn
+          retention-days: 14
       - name: Preserve successful synthetic console proof
         if: success()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
