@@ -10,6 +10,7 @@ import sys
 import time
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
+from urllib.error import HTTPError, URLError
 
 PHASES=("baseline","incident","after")
 DS={"type":"prometheus","uid":"v3-measured-history"}
@@ -86,7 +87,7 @@ def prepare(root,config):
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs): return None
 
-def verify(root,origin):
+def verify(root,origin,prom_origin=None):
     from playwright.sync_api import sync_playwright,expect
     r,dashboards,checks=definitions(root)
     u=urlsplit(origin)
@@ -100,6 +101,54 @@ def verify(root,origin):
             require(response.status==200 and len(raw)<=4194304,"Grafana response")
             return json.loads(raw)
     prefix="/api/datasources/proxy/uid/v3-measured-history/api/v1/query?"
+    # A provisioned datasource and dashboard do not yet prove the proxy route
+    # or TSDB is available. Qualify one identical real query at both boundaries.
+    # Bounded retries apply only to startup HTTP/transport failures.
+    startup={"classification":"V3_HISTORY_DATASOURCE_STARTUP","source_sha":os.environ["GITHUB_SHA"],
+             "production_authorized":False,"direct":[],"proxy":[],"result":"INCOMPLETE"}
+    def save_startup():
+        (root/"datasource-startup.json").write_text(json.dumps(startup,sort_keys=True,indent=2)+"\n")
+    save_startup()
+    first=checks[0]
+    def verify_first(result):
+        require(result["status"]=="success" and result["data"]["resultType"]=="vector","startup PromQL")
+        rows=result["data"]["result"]
+        require(len(rows)==5 and {s["metric"]["sample"] for s in rows}==set(first["samples"]),"startup sample inventory")
+        require(all(math.isclose(float(s["value"][1]),first["samples"][s["metric"]["sample"]],rel_tol=0,abs_tol=1e-12) for s in rows),"startup sample value")
+    def transient_read(name,read):
+        for attempt in range(20):
+            item={"attempt":attempt+1}
+            try:
+                result=read()
+                item["http"]=200
+                verify_first(result)
+                item["result"]="PASS"
+                return
+            except HTTPError as exc:
+                item.update(http=exc.code,result="HTTP_ERROR")
+                # No body, token, endpoint or arbitrary exception message exported.
+                if exc.code not in (404,502,503,504) or attempt==19:
+                    raise
+            except (URLError,TimeoutError,ConnectionError) as exc:
+                item.update(result="TRANSPORT_ERROR",error_type=type(exc).__name__)
+                if attempt==19: raise
+            except Exception as exc:
+                item.update(result="FAIL",error_type=type(exc).__name__)
+                raise
+            finally:
+                startup[name].append(item)
+                save_startup()
+            time.sleep(2)
+    if prom_origin is not None:
+        direct=urlsplit(prom_origin)
+        require(prom_origin==f"http://127.0.0.1:{direct.port}" and direct.port not in (None,7770,7777,7790)
+                and direct.port!=u.port,"separate loopback TSDB")
+        def direct_read():
+            with opener.open(prom_origin+"/api/v1/query?"+urlencode({"query":first["selector"]}),timeout=10) as response:
+                raw=response.read(4194305)
+                require(response.status==200 and len(raw)<=4194304,"direct Prometheus response")
+                return json.loads(raw)
+        transient_read("direct",direct_read)
     for i in range(60):
         try:
             ds=get("/api/datasources/uid/v3-measured-history")
@@ -112,6 +161,9 @@ def verify(root,origin):
         except (OSError,ValueError,KeyError):
             if i==59: raise
             time.sleep(2)
+    transient_read("proxy",lambda:get(prefix+urlencode({"query":first["selector"]})))
+    startup["result"]="PASS"
+    save_startup()
     def query(expr):
         result=get(prefix+urlencode({"query":expr}))
         require(result["status"]=="success" and result["data"]["resultType"]=="vector","PromQL")
@@ -225,5 +277,5 @@ def verify(root,origin):
 
 if __name__=="__main__":
     if sys.argv[1]=="prepare": prepare(Path(sys.argv[2]),Path(sys.argv[3]))
-    elif sys.argv[1]=="verify": verify(Path(sys.argv[2]),sys.argv[3])
+    elif sys.argv[1]=="verify": verify(Path(sys.argv[2]),sys.argv[3],sys.argv[4] if len(sys.argv)==5 else None)
     else: raise ValueError("mode")

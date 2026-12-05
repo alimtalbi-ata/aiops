@@ -36,7 +36,7 @@ docker run -d --name history-prometheus --network "$prom_edge" --pull never --re
   --user "$(id -u):$(id -g)" --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
   -v "$blocks:/prometheus:rw" -v "$config/prometheus.yml:/etc/prometheus/prometheus.yml:ro" "$prom" \
   --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=3650d
-docker network connect "$net" history-prometheus
+docker network connect --alias history-prometheus "$net" history-prometheus
 docker run -d --name history-grafana --network "$edge" --pull never --cap-drop ALL --security-opt no-new-privileges \
   -p 127.0.0.1::3000 -e GF_SECURITY_ADMIN_USER=admin -e "GF_SECURITY_ADMIN_PASSWORD=$HISTORY_GRAFANA_PASSWORD" \
   -e GF_AUTH_ANONYMOUS_ENABLED=false -e GF_USERS_ALLOW_SIGN_UP=false -e GF_ANALYTICS_REPORTING_ENABLED=false \
@@ -49,8 +49,8 @@ docker inspect history-prometheus | python3 -c 'import json,sys;r,=json.load(sys
 binding=$(docker port history-grafana 3000/tcp)
 [[ "$binding" =~ ^127[.]0[.]0[.]1:[0-9]+$ ]]
 case "${binding##*:}" in 7770|7777|7790) exit 1 ;; esac
-python3 v3-spike/kit/multiconsole/history-grafana.py verify "$root" "http://$binding"
 prom_binding=$(docker port history-prometheus 9090/tcp)
 [[ "$prom_binding" =~ ^127[.]0[.]0[.]1:[0-9]+$ ]]
 case "${prom_binding##*:}" in 7770|7777|7790) exit 1 ;; esac
+python3 v3-spike/kit/multiconsole/history-grafana.py verify "$root" "http://$binding" "http://$prom_binding"
 python3 v3-spike/kit/multiconsole/history-prometheus-capture.py "$root" "http://$prom_binding"
