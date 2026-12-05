@@ -54,7 +54,7 @@ def wait(check, label):
             time.sleep(2)
     raise RuntimeError(label + " did not become ready")
 
-def installed_incident(cmd, env, root, daemon):
+def installed_incident(cmd, env, root, daemon, *, sql_capture=False):
     # Reuse the installed GAMMA canonical ingestion route and the two
     # explicitly synthetic signals from the qualified source handoff pattern.
     # Sole caller is the validated private n8n callback.
@@ -91,6 +91,8 @@ if (readback["core"]["run"]["run_id"]!=rid or readback["core"]["run"]["incident_
     raise RuntimeError("canonical evidence mismatch")
 print(json.dumps({"run_id":rid,"incident_id":iid,"evidence":observed}))
 '''
+    if sql_capture:
+        program = program.replace("synthetic-bound-n8n", "synthetic-installed-postgres-witness")
     def sql(query):
         return run(cmd, env, "exec", "-T", "postgres", "psql", "-v", "ON_ERROR_STOP=1",
                    "-U", "aiops", "-d", "aiops", "-Atc", query)
