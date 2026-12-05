@@ -73,3 +73,16 @@ Pour le plan final, ouvrir la relecture dans Grafana et le dossier GAMMA du mêm
 ### Rendu Grafana vérifié
 
 [Qualification Playwright 47497971041](https://github.com/alimtalbi-ata/aiops/actions/runs/47497971041) sur `63c9ab2832fda544caf90cb13b77813fb2682aae`, étape de rendu SUCCESS. [Deux captures originales et reçu](https://github.com/alimtalbi-ata/aiops/actions/runs/47497971041/artifacts/15923267565), ZIP SHA-256 `40bfd87936e49b3094c6f4d060f8c8372385b17d87aa1afaa1c7b1baa6fe3d36` et CRC vérifiés. À 1920 × 1080 et 1440 × 900 : mêmes Run ID, bandeau relecture et six valeurs vus dans la fenêtre ; les deux PNG ont été relus. Au format 1440 × 900, le bloc d'explication du bas est hors cadre : utiliser 1920 × 1080 pour l'écran entier et recadrer le haut seulement pour le gros plan avec le bandeau. Grafana LAB jetable seul ; aucun nouveau scénario, aucun accès production, aucune attribution de mesures historiques au paquet unifié ni à la télémétrie live.
+
+
+## Projection V12 : le contraste vCenter/NAS dans la stack
+
+V12 : **9 min 24 s**, 1920 × 1080, 51 sous-titres français, sans piste audio. SHA-256 `a16f085af3c1a583e5a7e5a5abd6cbe0d404c7dec162c971297660bb16314c29`. Nouveau chapitre après l'ouverture GAMMA (00:36–01:12), puis reprise du déroulé précédent avec +36 s :
+
+| Temps | Plan | Ce que le public doit lire |
+| --- | --- | --- |
+| 00:36–00:44 | [Grafana natif](https://github.com/alimtalbi-ata/aiops/actions/runs/47497971041/artifacts/15923267565), vue entière avec légende | Même paire de Runs, bandeau de relecture historique, pas de Prometheus live. |
+| 00:44–00:58 | Gros plans issus du PNG 1920 × 1080, valeurs agrandies au montage | vCenter 5/5 → 0/5 → 5/5, NAS 5/5 → 0/5 → 0/5. Identifier ce que mesure la sonde, pas un taux global. |
+| 00:58–01:12 | Synthèse des [reçus serveur Temporal](https://github.com/alimtalbi-ata/aiops/actions/runs/47369546120/artifacts/15860346752), explicitement **pas** une capture d'UI | Workflow terminé et 1 tentative dans chaque Run ; Verify ne rend pas le même verdict. Même historique retrouvé après redémarrage. |
+
+Le reste ne change pas de périmètre : n8n/GAMMA/GLPI sur leur propre admission, démonstration historique LAB séparée de la qualification du paquet unifié. Décodage vidéo complet réussi, sous-titres relus au décodage et trois plans comparés à leurs images sources.
