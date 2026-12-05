@@ -3,8 +3,8 @@ import hashlib,json,struct,sys,zipfile
 from pathlib import Path
 
 CAMPAIGN_SHA='cd6e3dba6dd20b5295c1d80f69829d1dd7cad337'
-GRAFANA_SHA='a488673fcaff9662236f077bbffa119d8b865cca'
-ARCHIVES={15937889083:'d29de7dcd026e559444d59dd5388a5fcfbf91d1c7af3addf22701ad94f687aad',15938720925:'f8d105f957bfc4676d524607b61862b8f8f284f4051f23a176acf8f66b946a02'}
+GRAFANA_SHA='369038f68563affed7c89edfa567c35939b8bef2'
+ARCHIVES={15937889083:'d29de7dcd026e559444d59dd5388a5fcfbf91d1c7af3addf22701ad94f687aad',15939287436:'48bcb95583d5b3045228c6475b91b0bd31d870be8517d66c580bc795667c59c7'}
 def check(ok,msg):
     if not ok: raise ValueError(msg)
 def sha(raw): return hashlib.sha256(raw).hexdigest()
@@ -12,7 +12,7 @@ def digest(obj): return sha(json.dumps(obj,sort_keys=True,separators=(',',':'),e
 def audit(campaign,supervision):
     media=[]
     with zipfile.ZipFile(campaign) as a,zipfile.ZipFile(supervision) as b:
-        for path,aid in ((campaign,15937889083),(supervision,15938720925)):
+        for path,aid in ((campaign,15937889083),(supervision,15939287436)):
             check(sha(path.read_bytes())==ARCHIVES[aid],'archive hash')
         def read(z,n): return json.loads(z.read(n))
         def png(z,aid,n,expected,app,kind,run=None,viewport=None):
@@ -50,11 +50,22 @@ def audit(campaign,supervision):
         check(prom['archive_sha256']==r['archive_sha256']==ARCHIVES[15937889083] and r['campaign_binding_sha256']==digest(binding) and r['campaign_report_sha256']==binding['report_sha256'] and set(r['run_ids'])==set(cases),'supervision provenance')
         check({(x['run_id'],x['incident_id'],x['verdict']) for x in exp['rows']}=={(k,c['incident_id'],c['verdict']) for k,c in cases.items()} and len(exp['rows'])==90,'measurement identity')
         check(prom['openmetrics_sha256']==sha(b.read('historical-probes.om')) and prom['readback_sha256']==sha(b.read('native-readback.om')),'metrics integrity')
-        for n,h in r['captures'].items(): png(b,15938720925,n,h,'Grafana','FULL_VIEWPORT',viewport=[1920,1080])
-        check(len(media)==len({x['sha256'] for x in media})==86,'distinct media')
-        check({(x['artifact_id'],x['path']) for x in media}=={(aid,n) for z,aid in ((a,15937889083),(b,15938720925)) for n in z.namelist() if n.endswith('.png')},'complete PNG inventory')
-        check(sum(x['kind']=='FULL_VIEWPORT' for x in media)==38,'desktop inventory')
-        return {'classification':'V3_MEASURED_CAMPAIGN_DEMO_MEDIA_INDEX','result':'PASS','campaign_source_sha':CAMPAIGN_SHA,'campaign_report_sha256':binding['report_sha256'],'campaign_binding_sha256':digest(binding),'supervision_source_sha':GRAFANA_SHA,'archive_sha256':ARCHIVES,'case_count':6,'evidence_count':42,'run_ids':sorted(cases),'full_viewports':38,'element_details':48,'media':media,'mattermost_browser_qualified':False,'n8n_same_campaign_qualified':False,'prometheus_browser_qualified':False,'historical_only':True,'live_runtime_bound':False,'production_authorized':False}
+        for n,h in r['captures'].items(): png(b,15939287436,n,h,'Grafana','FULL_VIEWPORT',viewport=[1920,1080])
+        native=read(b,'prometheus-console/receipt.json')
+        check(native['result']=='PASS' and native['source_sha']==GRAFANA_SHA and native['historical_source_sha']==CAMPAIGN_SHA and native['browser_qualified'] is True and native['historical_only'] is True and native['live_runtime_bound'] is False and native['production_authorized'] is False,'Prometheus browser scope')
+        check(native['campaign_binding_sha256']==digest(binding) and native['campaign_report_sha256']==binding['report_sha256'] and native['archive_sha256']==ARCHIVES[15937889083],'Prometheus provenance')
+        check(native['native_phase_rows']==18 and len(native['queries'])==3,'phase inventory')
+        families={c['incident_type'] for c in cases.values()}
+        check({q['incident_type'] for q in native['queries']}==families,'domain coverage')
+        for q in native['queries']:
+            family=q['incident_type']; ids=sorted(k for k,c in cases.items() if c['incident_type']==family)
+            check(len(ids)==2 and q['run_ids']==ids and q['api_verified'] is True and q['browser_verified'] is True and q['matched_query_responses']>=1 and q['blocked_nonread']==0,'native query identity')
+            n=family.lower()+'.png';png(b,15939287436,'prometheus-console/'+n,native['captures'][n],'Prometheus','FULL_VIEWPORT',viewport=[1920,1080])
+            media[-1]['related_run_ids']=ids
+        check(len(media)==len({x['sha256'] for x in media})==89,'distinct media')
+        check({(x['artifact_id'],x['path']) for x in media}=={(aid,n) for z,aid in ((a,15937889083),(b,15939287436)) for n in z.namelist() if n.endswith('.png')},'complete PNG inventory')
+        check(sum(x['kind']=='FULL_VIEWPORT' for x in media)==41,'desktop inventory')
+        return {'classification':'V3_MEASURED_CAMPAIGN_DEMO_MEDIA_INDEX','result':'PASS','campaign_source_sha':CAMPAIGN_SHA,'campaign_report_sha256':binding['report_sha256'],'campaign_binding_sha256':digest(binding),'supervision_source_sha':GRAFANA_SHA,'archive_sha256':ARCHIVES,'case_count':6,'evidence_count':42,'run_ids':sorted(cases),'full_viewports':41,'element_details':48,'media':media,'mattermost_browser_qualified':False,'n8n_same_campaign_qualified':False,'prometheus_browser_qualified':True,'historical_only':True,'live_runtime_bound':False,'production_authorized':False}
 if __name__=='__main__':
     a,b,out=map(Path,sys.argv[1:]); result=audit(a,b)
     with out.open('x') as f: json.dump(result,f,sort_keys=True,indent=2)
