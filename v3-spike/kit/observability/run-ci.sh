@@ -60,9 +60,16 @@ if [[ "${V3_OBSERVABILITY_E12:-0}" == 1 ]]; then
     kill -0 "$gamma_pid"
     sleep 1
   done
-  [[ "$gamma_url" =~ ^http://127\\.0\\.0\\.1:[0-9]+$ ]]
+  if [[ ! "$gamma_url" =~ ^http://127[.]0[.]0[.]1:[0-9]+$ ]]; then
+    echo "E12 GAMMA launcher: missing or invalid dedicated loopback endpoint" >&2
+    exit 1
+  fi
+  case "${gamma_url##*:}" in 7770|7777|7790) exit 1 ;; esac
+  echo "E12 GAMMA dedicated loopback endpoint validated"
+  echo "E12 materializing existing modeled incident campaign"
   python3 v3-spike/kit/observability/seed-existing-episodes.py "$gamma_url" "http://$prom"
   install -m 0700 -d "$root/episode-proof"
+  echo "E12 persisted episode browser capture starting"
   python3 v3-spike/kit/observability/capture-persisted-episodes.py "$gamma_url" "$root/episode-proof"
 fi
 # All comparisons use read-only SQL on the canonical synthetic store.
