@@ -24,18 +24,18 @@ def no_duplicates(xs):
         obj[k]=v
     return obj
 
-def inspect_policy(container,image,project,runner=subprocess.run):
+def inspect_policy(container,engine_image_id,project,runner=subprocess.run):
     need(re.fullmatch(r"[a-f0-9]{64}",container) is not None
-         and re.fullmatch(r"sha256:[a-f0-9]{64}",image) is not None
+         and re.fullmatch(r"sha256:[a-f0-9]{64}",engine_image_id) is not None
          and re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}",project) is not None,
-         "exact Policy container, config digest and project required")
+         "exact Policy container, engine image ID and project required")
     result=runner(["docker","inspect","--type","container",container],
                   stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=10,check=True)
     need(len(result.stdout)<=524288,"Policy inspection exceeds bound")
     item,=json.loads(result.stdout,object_pairs_hook=no_duplicates)
     labels=item["Config"]["Labels"]; host=item["HostConfig"]
     memberships=item["NetworkSettings"]["Networks"]
-    need(item["Id"]==container and item["Image"]==image
+    need(item["Id"]==container and item["Image"]==engine_image_id
          and item["State"]["Running"] is True
          and labels.get("com.docker.compose.project")==project
          and labels.get("com.docker.compose.service")=="policy"
@@ -101,13 +101,13 @@ def require_same(out,ready):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("policy_container_id")
-    parser.add_argument("policy_config_digest")
+    parser.add_argument("policy_engine_image_id")
     parser.add_argument("lab_compose_project")
     parser.add_argument("recipe_source_sha")
     a=parser.parse_args()
     try:
         need(re.fullmatch(r"[a-f0-9]{40}",a.recipe_source_sha) is not None,"exact recipe source required")
-        cid=inspect_policy(a.policy_container_id,a.policy_config_digest,a.lab_compose_project)
+        cid=inspect_policy(a.policy_container_id,a.policy_engine_image_id,a.lab_compose_project)
         ready=pick_ready(lines(sys.stdin.fileno(),time.monotonic()+300),a.recipe_source_sha)
         print(json.dumps(forward(cid,ready),sort_keys=True))
     except (ValueError,KeyError,TypeError,OSError,subprocess.SubprocessError) as err:
