@@ -45,3 +45,16 @@ flowchart LR
 | Cible remplacée | Une deuxième cible, d’identifiant différent, arrive avec le reçu de la première. Le contrôle refuse **avant** de lire le reçu persistant et ne touche aucune des deux cibles. | Identités avant/après, trace de refus, aucune tentative pour les deux cibles. Ne pas afficher un secret ou un identifiant client. |
 
 **Preuve existante.** [Recette 47337758407](https://github.com/alimtalbi-ata/aiops/actions/runs/47337758407), SHA `4aafb17d088e6b2d0e95553b024017bed22836ee`, parent exact `bd9c4bd59e762a65184ebc07844cdc13efe40d1f`. L’[archive originale 15842835231](https://github.com/alimtalbi-ata/aiops/actions/runs/47337758407/artifacts/15842835231) contient la révision et les deux journaux. SHA-256 `1f45a281754acb7f417305793bcad38292c29c0376487783791ccfc9ebd24fe8`, CRC contrôlé : **6 cas réussis**, trois par famille cache/broker, répétés en mode Python optimisé (6/6 à nouveau ; pas douze scénarios différents). [Les assertions](https://github.com/alimtalbi-ata/aiops/blob/4aafb17d088e6b2d0e95553b024017bed22836ee/v3-spike/qa/test_e32_preflight_read_boundary.py) imposent `ESCALATE`, zéro tentative permise, aucune autorisation d’action et `DENY` opérationnel. L’archive ne contient ni image ni Run métier intégré ; le schéma est explicatif. Cette preuve ne change pas le HOLD #1035.
+
+## Annexe de projection V11
+
+La vidéo de 8 min 48 s conserve le déroulé V10 et ajoute quatre plans. La narration est sous-titrée en français ; pas de piste Sillage ou Live. Utiliser uniquement les images et les preuves indiquées pour chaque plan.
+
+| À partir de | Plan | Ce qui est montré |
+| --- | --- | --- |
+| 07:24 | Rejeu n8n | Gros plans du nœud et du bouton, extraits de la vraie capture **avant exécution**. À droite, synthèse des reçus du Run `RUN-7273AD272A973C3D` : 1→2, pas de doublon ni remédiation. Ce n’est pas le panneau de sortie. |
+| 07:48 | Preuve expirée | Schéma à trois étapes. Tests cache et broker, pas une capture d’un environnement installé. |
+| 08:08 | Sonde rétablie | Schéma : distinguer état du contrôleur et mesure physique ; aucune action à engager. |
+| 08:28 | Cible remplacée | Schéma : ne pas réutiliser le reçu d’une autre cible ; aucune tentative. |
+
+[Reçus n8n et règle de publication](N8N-RESULTAT-PUBLICATION.md). Les trois schémas sont étayés par les six tests indiqués ci-dessus ; ils ne changent pas le verdict de convergence.
