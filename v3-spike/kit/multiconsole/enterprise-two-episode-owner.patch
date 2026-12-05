@@ -1,0 +1,82 @@
+--- a/v3-spike/qa/enterprise_proxy_product_worker_campaign.py
++++ b/v3-spike/qa/enterprise_proxy_product_worker_campaign.py
+@@ -12,6 +12,7 @@
+ from temporalio.client import Client
+ from worker.v3_e17_activity import read_json,LabHTTPResponseError
+ from enterprise_proxy_campaign_diagnostics import failure_details
++from enterprise_two_episode_contract import HISTORICAL, select_cases
+ from ai_invocation_ledger import InvocationLedger
+ from collector_admission_fence import initialize,provision
+ from authority_restore_guard_candidate import provision_witness
+@@ -115,7 +116,20 @@
+     return result,proof
+ 
+ 
+-def qualify(path):
++def requested_profile(argv):
++    if len(argv)==1 and not argv[0].startswith("-"):
++        return Path(argv[0]),"historical-six"
++    if len(argv)==3 and argv[:2]==["--profile","unified-two"] and not argv[2].startswith("-"):
++        return Path(argv[2]),"unified-two"
++    raise ValueError("expected REPORT or --profile unified-two REPORT")
++
++def qualify(path,profile="historical-six"):
++    plan=select_cases(profile,HISTORICAL)
++    expected_count=len(plan)
++    expected_recovered=sum(v=="RECOVERED" for _,v in plan)
++    expected_not_recovered=expected_count-expected_recovered
++    pass_result=("PASS_SOURCE_ENTERPRISE_PROXY_WORKER_COMPARISON" if profile=="historical-six"
++                 else "PASS_LAB_TWO_EPISODE_OWNER_COMPARISON")
+     require(os.environ.get("ENTERPRISE_PROXY_OWNER_INTERNAL_LAB")=="1","private LAB only")
+     sha=os.environ["V3_CLIENT_SOURCE_SHA"];token=os.environ["V3_LAB_TOKEN"]
+     require(len(sha)==40 and all(c in "0123456789abcdef" for c in sha)
+@@ -128,6 +142,9 @@
+             "learn_eligible":False,"l4_ready":False,"independent_policy_service":False,
+             "independent_restore_domain_attested":False,"service_restart_qualified":False,
+             "owner_free_readback_qualified":False,"learn_reference_count":0,"learn_negative_reference_count":0}
++    if profile!="historical-six":
++        report["qualification_profile"]=profile
++        report["oci_package_qualified"]=False
+     def save():
+         tmp=path.with_suffix(".tmp")
+         tmp.write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
+@@ -162,8 +179,8 @@
+     with ExitStack() as stack:
+         # Keep the actual cases independent, and run the cheaper proxy types first
+         # rather than consuming the UDP lease during initial model loading.
+-        for kind in ("VCENTER_API_DOWN","NAS_PROTOCOL_UNAVAILABLE","NETWORK_PACKET_LOSS"):
+-            for recover in (True,False):
++        for kind in dict.fromkeys(family for family,_ in plan):
++            for recover in (verdict=="RECOVERED" for family,verdict in plan if family==kind):
+                 case={"incident_type":kind,"expected":"RECOVERED" if recover else "NOT_RECOVERED","phase":"INITIAL","result":"INCOMPLETE"}
+                 report["cases"].append(case);save()
+                 try:
+@@ -253,7 +270,7 @@
+         catalog=read_catalog(cp,token)
+         require(runs<={i["run_id"] for i in catalog["items"]},"catalogue scope")
+         report.update(completed=len(completed),runs=len(runs),evidence=len(ids),
+-                      owner_free_readback_qualified=len(pending)==6,
++                      owner_free_readback_qualified=len(pending)==expected_count,
+                       learn_reference_count=sum(c.get("learn",{}).get("state")=="REFERENCES_ONLY" for c in completed),
+                       learn_negative_reference_count=sum(c.get("learn",{}).get("state")=="NO_LOCAL_REFERENCE" for c in completed),
+                       recovered=sum(c["expected"]=="RECOVERED" for c in completed),
+@@ -261,13 +278,14 @@
+                       worker_receipts=sum("action" in c for c in cases),temporal_histories=sum("temporal_history" in c for c in cases),
+                       validated_model_calls=sum(i["status"]=="VALIDATED" for c in cases if "review" in c for i in c["review"]["assessment"]["invocations"]),
+                       historical_target_teardown_cases=len(pending),
+-                      result="PASS_SOURCE_ENTERPRISE_PROXY_WORKER_COMPARISON" if len(completed)==6 else "INCOMPLETE_SOURCE_ENTERPRISE_PROXY_WORKER_VERIFY")
++                      result=pass_result if len(completed)==len(pending)==expected_count else "INCOMPLETE_SOURCE_ENTERPRISE_PROXY_WORKER_VERIFY")
+         save()
+     print(json.dumps({k:v for k,v in report.items() if k!="cases"},sort_keys=True))
+-    require(report["result"]=="PASS_SOURCE_ENTERPRISE_PROXY_WORKER_COMPARISON"
+-            and report["learn_reference_count"]==3 and report["learn_negative_reference_count"]==3,"incomplete real integrated campaign")
++    require(report["result"]==pass_result
++            and report["learn_reference_count"]==expected_recovered
++            and report["learn_negative_reference_count"]==expected_not_recovered,"incomplete real integrated campaign")
+ 
+ if __name__=="__main__":
+-    require(len(sys.argv)==2,"report path required")
++    path,profile=requested_profile(sys.argv[1:])
+     with local_relays(True):
+-        qualify(Path(sys.argv[1]))
++        qualify(path,profile)
