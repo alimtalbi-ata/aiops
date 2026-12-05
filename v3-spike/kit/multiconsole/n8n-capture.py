@@ -132,6 +132,15 @@ def main():
                     {n.get("name") for n in data.get("nodes",[]) if isinstance(n,dict)},
                     "native workflow identity and nodes")
             page=ctx.new_page()
+            page.add_init_script("""(() => {
+              window.__labNativeClick = 0;
+              document.addEventListener('click', event => {
+                if (event.isTrusted && event.target instanceof Element &&
+                    event.target.closest('[data-test-id="execute-workflow-button"]')) {
+                  window.__labNativeClick++;
+                }
+              }, true);
+            })();""")
             response=page.goto(origin+"/workflow/"+wid,wait_until="domcontentloaded")
             require(response is not None and response.ok and urlsplit(page.url).netloc==host,"workflow navigation")
             page.get_by_text("Manual LAB trigger",exact=True).first.wait_for(timeout=45000)
@@ -145,21 +154,24 @@ def main():
                 "capture_sha256":hashlib.sha256(graph).hexdigest(),
                 "viewport":[1920,1080],"execution_result_qualified":False,
                 "production_authorized":False},sort_keys=True)+"\n")
-            # Pointer hit testing previously identified the Vue Flow selection pane
-            # as the interceptor. Use the actual visible button's keyboard activation,
-            # never a forced click or direct execution API call.
-            button=page.locator('[data-test-id="execute-workflow-button-Manual LAB trigger"]')
-            require(button.count()==1 and button.is_visible() and button.is_enabled(),"native execute button")
-            button.focus()
-            require(button.evaluate("(e) => document.activeElement===e"),"native button focus")
+            # The pinned n8n build passed this trusted, hit-tested canvas
+            # activation on the inert workflow (run 47472834315).
+            button=page.locator('[data-test-id="execute-workflow-button"]')
+            require(button.count()==1 and button.is_visible() and button.is_enabled(),"native canvas execute button")
+            print("native n8n: testing canvas pointer target", flush=True)
+            button.click(trial=True,timeout=10000)
             phase="execute"
-            print("native n8n: canvas visible, awaiting native execution", flush=True)
-            with page.expect_response(lambda resp: resp.request.method=="POST"
-                    and urlsplit(resp.url).netloc==host
-                    and urlsplit(resp.url).path==run_path,timeout=30000) as pending:
-                button.press("Enter",timeout=10000)
-            require(pending.value.ok and forwarded==1,"one native execution request")
-            phase="view"
+            print("native n8n: canvas hit-test passed, awaiting native execution", flush=True)
+            try:
+                with page.expect_response(lambda resp: resp.request.method=="POST"
+                        and urlsplit(resp.url).netloc==host
+                        and urlsplit(resp.url).path==run_path,timeout=30000) as pending:
+                    button.click(timeout=10000)
+            finally:
+                phase="view"
+                trusted_clicks=page.evaluate("() => window.__labNativeClick ?? 0")
+                print(f"native n8n: trusted canvas clicks={trusted_clicks}; native POST forwarded={forwarded}", flush=True)
+            require(pending.value.ok and trusted_clicks==1 and forwarded==1,"one trusted canvas activation and native request")
             print("native n8n: one native execution accepted, awaiting output", flush=True)
             page.get_by_text(node,exact=True).first.dblclick(timeout=30000)
             page.wait_for_function("rid => document.body.innerText.includes(rid)",arg=rid,timeout=45000)
