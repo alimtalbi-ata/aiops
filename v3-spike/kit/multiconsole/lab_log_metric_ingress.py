@@ -5,19 +5,44 @@ messages and faults belong to the simulation. It calls no AIOPS or AI API,
 executes no playbook, and never gives permission to act.
 """
 from argparse import ArgumentParser
+import ast
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
+from pathlib import Path
 from statistics import median
 from threading import Thread
 from time import perf_counter_ns, sleep
 from uuid import uuid4
 
-ROOT = "NODE-CI-ROOT"
-ASSET = "NODE-CI-ENT-ASSET-PAR"
-SCENARIOS = ("dependency-unavailable", "conflicting-evidence")
+CATALOG_SCENARIO = "CACHE_CONNECTION_FAILURE"
+# These are test variants of one catalog entry, never new scenario IDs.
+VARIANTS = ("dependency-unavailable", "conflicting-evidence")
+
+
+def declared(path, name):
+    """Read the repository's static catalog data without importing its runtime."""
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    values = [node.value for node in tree.body if isinstance(node, ast.Assign)
+              and any(isinstance(target, ast.Name) and target.id == name for target in node.targets)]
+    if len(values) != 1:
+        raise ValueError(f"catalog field missing or repeated: {name}")
+    return ast.literal_eval(values[0])
+
+
+def canonical_asset(repo_root):
+    vertical = repo_root / "v3-spike" / "vertical"
+    roots = declared(vertical / "dependency_component_archive.py", "ROOTS")
+    catalog = declared(vertical / "enterprise_catalog_v2.py", "SCENARIOS")
+    if type(roots) is not dict or CATALOG_SCENARIO not in roots:
+        raise ValueError("the E32 scenario is not present in the existing catalog")
+    for scenario_id, root in roots.items():
+        rows = [row for row in catalog if row[0] == scenario_id]
+        if len(rows) != 1 or "NODE-CI-ENT-" + rows[0][1] != root:
+            raise ValueError(f"E32 and Twin disagree for {scenario_id}")
+    return roots[CATALOG_SCENARIO]
 POLICY = {"mode": "DEMO", "action_authorized": False, "production_authorized": False}
 
 
@@ -81,18 +106,19 @@ def capture(port):
     return series, statuses
 
 
-def collect(case):
-    if case not in SCENARIOS:
+def collect(case, repo_root):
+    if case not in VARIANTS:
         raise ValueError("unrecognized fixture")
+    asset = canonical_asset(repo_root)
     trace = uuid4().hex
     rows, phases = [], {}
     def row(kind, source, when, phase):
         return {"id": f"lab-{trace}-{len(rows)}", "kind": kind, "source": source,
-                "resource": ROOT, "tenant": "synthetic-demo", "synthetic": True,
+                "resource": asset, "tenant": "synthetic-demo", "synthetic": True,
                 "severity": "critical" if phase == "incident" else "warning",
-                "enterprise": {"occurred_at": when, "asset_id": ASSET}}
+                "enterprise": {"occurred_at": when, "asset_id": asset}}
     with local_fixture(case) as (port, state):
-        ordered = ("baseline", "incident", "recovery") if case == SCENARIOS[0] else ("baseline", "incident")
+        ordered = ("baseline", "incident", "recovery") if case == VARIANTS[0] else ("baseline", "incident")
         for phase in ordered:
             # The fixture driver, not AIOPS, changes its own in-process state.
             state["phase"] = phase
@@ -114,13 +140,16 @@ def collect(case):
                 log = row("log", "lab-http-proxy", ts, phase)
                 log["enterprise"]["message"] = f"LAB fixture trace={trace} phase={ph} http={status}: {msg}"
                 rows.append(log)
-    return {"scenario": case, "fixture_trace": trace, "phase_observations": phases,
+    return {"scenario_id": CATALOG_SCENARIO, "fixture_variant": case, "asset_id": asset,
+            "fixture_trace": trace, "phase_observations": phases,
             "records": rows, "policy": POLICY.copy(),
-            "fixture_reset_by_driver": case == SCENARIOS[0],
+            "fixture_reset_by_driver": case == VARIANTS[0],
             "ai_called": False, "workflow_executed": False}
 
 
 if __name__ == "__main__":
     cli = ArgumentParser(description=__doc__)
-    cli.add_argument("case", choices=SCENARIOS)
-    print(json.dumps(collect(cli.parse_args().case), indent=2, sort_keys=True))
+    cli.add_argument("case", choices=VARIANTS)
+    cli.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[3])
+    args = cli.parse_args()
+    print(json.dumps(collect(args.case, args.repo_root), indent=2, sort_keys=True))
