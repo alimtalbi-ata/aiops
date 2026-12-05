@@ -67,7 +67,7 @@ if [[ "${V3_OBSERVABILITY_E12:-0}" == 1 ]]; then
   case "${gamma_url##*:}" in 7770|7777|7790) exit 1 ;; esac
   echo "E12 GAMMA dedicated loopback endpoint validated"
   echo "E12 materializing existing modeled incident campaign"
-  python3 v3-spike/kit/observability/seed-existing-episodes.py "$gamma_url" "http://$prom"
+  python3 v3-spike/kit/observability/seed-existing-episodes.py "$gamma_url" "http://$prom" "$root/e12-cases.json"
   install -m 0700 -d "$root/episode-proof"
   echo "E12 persisted episode browser capture starting"
   python3 v3-spike/kit/observability/capture-persisted-episodes.py "$gamma_url" "$root/episode-proof"
@@ -108,5 +108,16 @@ r["images"]={"prometheus":os.environ["V3_PROMETHEUS_IMAGE"],"grafana":os.environ
 p.write_text(json.dumps(r,sort_keys=True,indent=2)+"\n")
 PY
 cat "$root/proof/receipt.json"
+fi
+if [[ "$probe_status" == 0 && "${V3_OBSERVABILITY_E12:-0}" == 1 ]]; then
+  export V3_SHARED_ROOT="$RUNNER_TEMP/v3-shared-proof"
+  install -m 0700 -d "$V3_SHARED_ROOT"
+  printf '%s\n' "$GITHUB_SHA" > "$V3_SHARED_ROOT/source-sha"
+  for svc in postgres core twin evidence policy; do
+    "${compose[@]}" ps -q "$svc" > "$V3_SHARED_ROOT/$svc.id"
+  done
+  V3_SHARED_BASE=1 V3_GLPI_E12_MANIFEST="$root/e12-cases.json" V3_CAPTURE_CONSOLES=0 bash v3-spike/kit/multiconsole/glpi-ci.sh
+  snapshot > "$root/expected-after-glpi.jsonl"
+  cmp "$root/expected-before.jsonl" "$root/expected-after-glpi.jsonl"
 fi
 exit "$probe_status"

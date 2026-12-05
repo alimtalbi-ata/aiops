@@ -75,9 +75,53 @@ try {
     if ($tid <= 0 || $fid <= 0) {
         throw new RuntimeException('Fixture insert failed');
     }
+    $batch = [];
+    // Optional additional tickets only from the same disposable E12 source LAB.
+    $raw = getenv('AIOPS_GLPI_E12_CASES');
+    if ($raw !== false && $raw !== '') {
+        $manifest = json_decode($raw, true, 32, JSON_THROW_ON_ERROR);
+        if (($manifest['classification'] ?? '') !== 'V3_E12_CANONICAL_MODELED_CASE_PROJECTION'
+            || ($manifest['source_sha'] ?? '') !== getenv('AIOPS_GLPI_E12_SHA')
+            || ($manifest['production_authorized'] ?? null) !== false
+            || ($manifest['operational_decision'] ?? '') !== 'DENY'
+            || count($manifest['cases'] ?? []) !== 16) {
+            throw new RuntimeException('Unexpected E12 projection');
+        }
+        $seen = [];
+        foreach ($manifest['cases'] as $case) {
+            $rid = $case['run_id'];
+            $iid = $case['incident_id'];
+            if (!preg_match('/^RUN-[A-F0-9]{16}$/D', $rid)
+                || !preg_match('/^INC-CI-INGEST-[a-f0-9]{32}$/D', $iid)
+                || !preg_match('/^[A-Z0-9_]{1,80}$/D', $case['scenario_id'])
+                || isset($seen[$rid]) || count($case['evidence']) !== 4) {
+                throw new RuntimeException('Invalid E12 case identity');
+            }
+            $seen[$rid] = true;
+            $name = '[SYNTHETIC] '.$rid;
+            $body = "MODELED LAB — ".$case['scenario_id']."\nIncident: ".$iid."\nRun: ".$rid.
+                "\nDomain: ".$case['family']."\nResource: ".$case['resource']."\nLogical tick: ".$case['tick'].
+                "\nMetric: ".$case['metric']."\nBaseline: ".$case['baseline']." ".$case['unit'].
+                "\nFault: ".$case['incident']." ".$case['unit']."\nOperational decision: DENY".
+                "\nObserved recovery: UNKNOWN";
+            foreach ($case['evidence'] as $e) {
+                if (!preg_match('/^EVD-[A-F0-9]{16}$/D', $e['evidence_id'])
+                    || !preg_match('/^[a-f0-9]{64}$/D', $e['payload_hash'])) {
+                    throw new RuntimeException('Invalid E12 evidence');
+                }
+                $body .= "\nEvidence: ".$e['evidence_id']." ".$e['payload_hash'];
+            }
+            $stmt = $db->prepare("INSERT INTO glpi_tickets (name,content,entities_id,status,date,date_creation,date_mod) VALUES (?,?,0,1,NOW(),NOW(),NOW())");
+            $stmt->bind_param('ss', $name, $body);
+            $stmt->execute();
+            $caseTid = $db->insert_id;
+            if ($caseTid <= 0) { throw new RuntimeException('E12 ticket insert failed'); }
+            $batch[] = ['ticket_id' => $caseTid, 'run_id' => $rid];
+        }
+    }
     $db->commit();
 } catch (Throwable $e) {
     $db->rollback();
     throw $e;
 }
-echo json_encode(['ticket_id' => $tid, 'followup_id' => $fid], JSON_THROW_ON_ERROR), PHP_EOL;
+echo json_encode(['ticket_id' => $tid, 'followup_id' => $fid, 'modeled_tickets' => $batch], JSON_THROW_ON_ERROR), PHP_EOL;

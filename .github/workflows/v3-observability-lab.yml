@@ -54,6 +54,16 @@ jobs:
         run: |
           export PATH="$RUNNER_TEMP/observability-browser/bin:$PATH"
           bash v3-spike/kit/observability/run-ci.sh
+      - name: Preserve same-LAB GLPI E12 ticket readback
+        if: always() && github.ref == 'refs/heads/v3-spike/po-shared-runtime-20261204'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-e12-glpi-canonical-queue
+          path: |
+            ${{ runner.temp }}/v3-observability/e12-cases.json
+            ${{ runner.temp }}/glpi-proof/e12-receipt.json
+          if-no-files-found: warn
+          retention-days: 14
       - name: Preserve persisted E12 native captures
         if: always() && github.ref == 'refs/heads/v3-spike/po-shared-runtime-20261204'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

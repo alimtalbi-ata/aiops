@@ -69,7 +69,15 @@ if [[ "${V3_SHARED_DYNAMIC_BINDING:-0}" == 1 ]]; then
   read -r AIOPS_GLPI_BOUND_RUN AIOPS_GLPI_BOUND_INCIDENT <<< "$binding"
   export AIOPS_GLPI_BOUND_RUN AIOPS_GLPI_BOUND_INCIDENT
 fi
-export AIOPS_GLPI_FIXTURE="$("${g[@]}" exec -T -u www-data -e AIOPS_GLPI_DISPOSABLE -e AIOPS_GLPI_BOUND_RUN -e AIOPS_GLPI_BOUND_INCIDENT -e AIOPS_GLPI_APP_TOKEN -e AIOPS_GLPI_USER_TOKEN glpi php < v3-spike/kit/glpi-native-fixture.php)"
+if [[ -n "${V3_GLPI_E12_MANIFEST:-}" ]]; then
+  test "$GITHUB_REF_NAME" = v3-spike/po-shared-runtime-20261204
+  test "${V3_SHARED_BASE:-0}" = 1
+  test "$V3_GLPI_E12_MANIFEST" = "$RUNNER_TEMP/v3-observability/e12-cases.json"
+  test -f "$V3_GLPI_E12_MANIFEST" && test -O "$V3_GLPI_E12_MANIFEST" && test ! -L "$V3_GLPI_E12_MANIFEST"
+  export AIOPS_GLPI_E12_CASES="$(cat "$V3_GLPI_E12_MANIFEST")"
+  export AIOPS_GLPI_E12_SHA="$GITHUB_SHA"
+fi
+export AIOPS_GLPI_FIXTURE="$("${g[@]}" exec -T -u www-data -e AIOPS_GLPI_E12_CASES -e AIOPS_GLPI_E12_SHA -e AIOPS_GLPI_DISPOSABLE -e AIOPS_GLPI_BOUND_RUN -e AIOPS_GLPI_BOUND_INCIDENT -e AIOPS_GLPI_APP_TOKEN -e AIOPS_GLPI_USER_TOKEN glpi php < v3-spike/kit/glpi-native-fixture.php)"
 "${g[@]}" restart glpi
 ready=false
 for i in $(seq 1 60); do
@@ -80,6 +88,9 @@ test "$ready" = true
 PYTHONPATH=v3-spike/vertical python3 v3-spike/kit/multiconsole/glpi-readback.py > "$RUNNER_TEMP/glpi-receipt.json"
 mv "$RUNNER_TEMP/glpi-receipt.json" "$root/receipt.json"
 cat "$root/receipt.json"
+if [[ -n "${V3_GLPI_E12_MANIFEST:-}" ]]; then
+  PYTHONPATH=v3-spike/vertical python3 v3-spike/kit/multiconsole/glpi-e12-readback.py "$V3_GLPI_E12_MANIFEST" "$root/e12-receipt.json"
+fi
 
 # Preserve REST proof independently, and compare it after the browser readback.
 if [[ "${V3_CAPTURE_CONSOLES:-0}" == 1 ]]; then

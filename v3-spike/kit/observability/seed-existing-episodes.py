@@ -1,6 +1,7 @@
 """Materialize the existing E12 model in a fresh dedicated source LAB, paced by real scrapes."""
 import json
 import os
+from pathlib import Path
 import re
 import sys
 import time
@@ -19,7 +20,7 @@ def endpoint(s):
             and s==f"http://127.0.0.1:{u.port}","dedicated loopback")
     return s
 
-def run(gamma,prom):
+def run(gamma,prom,out):
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
             and os.getenv("GITHUB_REF_NAME")=="v3-spike/po-shared-runtime-20261204"
             and os.getuid()!=0,"disposable convergence LAB only")
@@ -42,6 +43,10 @@ def run(gamma,prom):
         except (OSError,ValueError,KeyError,RuntimeError):
             if attempt==59: raise
             time.sleep(2)
+    catalog=call(gamma,"/api/v1/enterprise-scenarios")["scenarios"]
+    definitions={r["scenario_id"]:r for r in catalog}
+    require(len(definitions)==16,"existing catalog")
+    projected=[]
     for tick in range(1,9):
         step=call(gamma,"/api/v1/enterprise-clock/advance",{"expected_tick":tick})
         require(step["tick"]==tick and step["measurement_kind"]=="MODEL_GENERATED"
@@ -49,9 +54,28 @@ def run(gamma,prom):
         campaign=call(gamma,"/api/v1/enterprise-clock/capture-scenarios",{"expected_tick":tick})
         require(campaign["state"]=="PUBLISHED" and len(campaign["incidents"])==2,"existing campaign")
         for item in campaign["incidents"]:
-            require(re.fullmatch(r"RUN-[A-F0-9]{16}",item["run_id"]) and len(item["evidence"])==4,"canonical case")
+            rid=item["run_id"]
+            require(re.fullmatch(r"RUN-[A-F0-9]{16}",rid) and re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}",item["incident_id"]) and len(item["evidence"])==4,"canonical case")
+            ctx=call(gamma,"/api/v1/enterprise-context?run_id="+rid)
+            spec=definitions[item["scenario_id"]]
+            require(ctx["root"]==item["resource"]==spec["resource"] and ctx["observed_outage_established"] is False
+                    and ctx["causality_established"] is False,"modeled context")
+            require({e["evidence_id"]:e["payload_hash"] for e in ctx["timeline"]}==
+                    {e["evidence_id"]:e["payload_hash"] for e in item["evidence"]},"canonical evidence")
+            meta=[e["scenario"] for e in ctx["timeline"]]
+            require(all(m["classification"]=="MODEL_GENERATED" and m["scenario_id"]==item["scenario_id"]
+                        and m["tick"]==tick for m in meta),"scenario identity")
+            require({m["phase"]:m["value"] for m in meta if m["phase"] in ("baseline","incident")}==
+                    {"baseline":spec["baseline"],"incident":spec["incident"]},"modeled values")
+            projected.append({"run_id":rid,"incident_id":item["incident_id"],"scenario_id":item["scenario_id"],
+                "resource":item["resource"],"family":spec["family"],"metric":spec["metric"],"unit":spec["unit"],
+                "baseline":spec["baseline"],"incident":spec["incident"],"tick":tick,"evidence":item["evidence"]})
         # Scrape interval is 10s; do not generate fake historical points.
         time.sleep(11)
-    print("E12 modeled logical world materialized; no observed recovery or production grant.",flush=True)
+    require(len({x["run_id"] for x in projected})==len({x["scenario_id"] for x in projected})==16,"distinct case inventory")
+    manifest={"classification":"V3_E12_CANONICAL_MODELED_CASE_PROJECTION","source_sha":os.environ["GITHUB_SHA"],
+              "production_authorized":False,"operational_decision":"DENY","cases":projected}
+    with out.open("x") as f: json.dump(manifest,f,sort_keys=True)
+    print("E12 modeled logical world materialized; 16 canonical cases projected; no observed recovery or production grant.",flush=True)
 
-if __name__=="__main__": run(endpoint(sys.argv[1]),endpoint(sys.argv[2]))
+if __name__=="__main__": run(endpoint(sys.argv[1]),endpoint(sys.argv[2]),Path(sys.argv[3]))
