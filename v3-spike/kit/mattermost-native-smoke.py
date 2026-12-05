@@ -27,6 +27,26 @@ if os.environ.get("MM_LAB_EXECUTE")=="1":
     with open(os.environ["MM_LAB_BINDING_FILE"]) as f:
         binding=json.load(f)
     token=binding["auth"]
+    if os.environ.get("V3_MM_E12")=="1":
+        assert os.environ.get("MM_LAB_BACKEND_MODE")=="real" and os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted"
+        with open(os.path.join(os.environ["MM_LAB_BINDING_DIR"],"expected.json")) as f: expected=json.load(f)
+        assert expected["source_sha"]==os.environ["GITHUB_SHA"] and len(expected["cases"])==16
+        verified=[]
+        for c in expected["cases"]:
+            r,_=call("POST","/commands/execute",{"channel_id":binding["channel_id"],"team_id":binding["team_id"],"command":"/aiops incident "+c["run_id"]})
+            assert r["response_type"]=="ephemeral"
+            text=r["text"]
+            assert all(x in text for x in ("MODELED LAB",c["run_id"],c["incident_id"],c["scenario_id"],"UNKNOWN","DENY"))
+            assert "MOCK BACKEND" not in text and all(e["evidence_id"] in text and e["payload_hash"] in text for e in c["evidence"])
+            verified.append({"run_id":c["run_id"],"incident_id":c["incident_id"],"scenario_id":c["scenario_id"],
+                             "evidence":c["evidence"],"response_sha256":hashlib.sha256(text.encode()).hexdigest()})
+        assert len({c["run_id"] for c in verified})==16
+        fd=os.open(os.environ["MM_LAB_PROOF_FILE"],os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+        with os.fdopen(fd,"w") as f: json.dump({"classification":"V3_E12_NATIVE_MATTERMOST_READBACK","result":"PASS",
+            "source_sha":expected["source_sha"],"cases":verified,"response_type":"ephemeral","model_inference_qualified":False,
+            "production_authorized":False,"operational_decision":"DENY"},f,sort_keys=True)
+        print("Native Mattermost E12 16-case ephemeral readback PASS")
+        raise SystemExit(0)
     result,_=call("POST","/commands/execute",{"channel_id":binding["channel_id"],"team_id":binding["team_id"],"command":"/aiops incident"})
     assert result["response_type"]=="ephemeral",result
     assert all(x in result["text"] for x in ("UNKNOWN","DENY"))

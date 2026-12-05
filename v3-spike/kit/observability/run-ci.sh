@@ -205,6 +205,18 @@ assert len(receipts)==len({r["workflow_id"] for r in receipts})==len({r["capture
 PY
   snapshot > "$root/expected-after-temporal-ui.jsonl"
   cmp "$root/expected-before.jsonl" "$root/expected-after-temporal-ui.jsonl"
+  # Read-only ChatOps against the same live GAMMA instance; no duplicate ingestion.
+  V3_SHARED_BASE=1 V3_MM_E12=1 V3_MM_E12_GAMMA="$gamma_url" bash v3-spike/kit/multiconsole/mattermost-ci.sh
+  python3 - "$root/e12-cases.json" "$RUNNER_TEMP/mm-proof/receipt.json" "$root/e12-mattermost.json" <<'PY'
+import json,pathlib,sys
+m=json.load(open(sys.argv[1]));r=json.load(open(sys.argv[2]))
+assert m["source_sha"]==r["source_sha"] and r["result"]=="PASS" and r["classification"]=="V3_E12_NATIVE_MATTERMOST_READBACK"
+def index(rows):
+    return {c["run_id"]:(c["incident_id"],c["scenario_id"],{e["evidence_id"]:e["payload_hash"] for e in c["evidence"]}) for c in rows}
+assert len(index(m["cases"]))==16 and index(m["cases"])==index(r["cases"])
+assert r["canonical_tables_unchanged"]==6 and r["production_authorized"] is False
+pathlib.Path(sys.argv[3]).write_text(json.dumps(r,sort_keys=True,indent=2)+"\n")
+PY
   python3 v3-spike/kit/observability/demo-capture-index.py "$root" "$RUNNER_TEMP/glpi-proof" "$root/demo-capture-index.json"
   # Separate physical LAB availability event: not an E12 business incident.
   # Reuse the qualified real scrape alert on the same Prometheus time series.
