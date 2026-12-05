@@ -18,6 +18,57 @@ from core_read import read_catalog
 from lab_enterprise_component_proxies import digest,require
 
 
+def capture_noc_catalogue(page, inventory, expected_runs, sha, output):
+    """Native readback only: preserve the qualified per-Run capture inventory."""
+    items=inventory["items"]
+    runs={item["run_id"] for item in items}
+    require(len(runs)==len(items) and expected_runs<=runs,"NOC catalogue scope")
+    expect(page.locator("#overview-persisted-status")).to_contain_text(
+        f"{len(items)} persisted DEMO runs")
+    options=page.locator("#overview-persisted option").evaluate_all(
+        "(options)=>options.map(o=>o.value).filter(Boolean)")
+    require(len(options)==len(runs) and set(options)==runs,"NOC selector inventory")
+    rows=page.locator("#queue-view tbody tr")
+    expect(rows).to_have_count(len(items))
+    row_ids=[re.findall(r"RUN-[A-F0-9]{16}",t) for t in rows.all_inner_texts()]
+    require(all(len(ids)==1 for ids in row_ids)
+            and {ids[0] for ids in row_ids}==runs,"NOC table inventory")
+    target=output/"noc-catalogue"
+    target.mkdir(mode=0o700)
+    captures=[]
+    def shot(name):
+        p=target/name
+        page.screenshot(path=str(p),animations="disabled",scale="css")
+        captures.append({"file":p.name,"sha256":hashlib.sha256(p.read_bytes()).hexdigest()})
+    page.locator("#operator-overview").evaluate("(el)=>el.scrollIntoView({block:'start'})")
+    first=rows.first.bounding_box()
+    require(first is not None and first["y"]>=0 and first["y"]+first["height"]<=1080,
+            "first incident outside desktop viewport")
+    shot("noc-queue-1920x1080.png")
+    board=page.locator(".gamma-noc-board")
+    board_state="NOT_AVAILABLE_ON_SOURCE_UI"
+    if board.count():
+        require(board.count()==1,"unique NOC board")
+        open_items=[x for x in items if x["status"] not in ("RESOLVED","FAILED","CANCELLED")]
+        counts=[len(items),len({x["incident_id"] for x in items}),len(open_items),
+                sum(x["severity"] in ("P1","P2") for x in open_items),
+                sum(x["status"] in ("WAITING","BLOCKED") for x in open_items)]
+        expect(board.locator("#noc-summary strong")).to_have_text([str(n) for n in counts])
+        expect(board.locator("#noc-read-state")).to_contain_text("snapshot")
+        board.evaluate("(el)=>el.scrollIntoView({block:'start'})")
+        bounds=board.bounding_box()
+        require(bounds is not None and bounds["y"]>=0 and bounds["y"]+bounds["height"]<=1080,
+                "NOC summary outside desktop viewport")
+        shot("noc-summary-1920x1080.png")
+        board_state="PASS_NATIVE_COUNTS"
+    receipt={"classification":"HISTORICAL_NATIVE_NOC_CATALOGUE_READBACK",
+             "source_sha":sha,"viewport":[1920,1080],"catalogue_sha256":digest(inventory),
+             "catalogue_runs":sorted(runs),"campaign_runs":sorted(expected_runs),
+             "bounded":inventory["bounded"],"truncated":inventory["truncated"],
+             "summary_state":board_state,"captures":captures,"production_authorized":False}
+    (target/"receipt.json").write_text(json.dumps(receipt,sort_keys=True,indent=2)+"\n")
+
+
 def qualify(report_path,restart_path,output):
     require(os.environ.get("ENTERPRISE_PROXY_REPLAY_ONLY")=="1"
             and os.getuid()==1000 and not any(k in os.environ for k in (
@@ -71,6 +122,8 @@ def qualify(report_path,restart_path,output):
                             page.locator("#overview-persisted-refresh").click()
                         response=loaded.value
                         require(response.ok and response.json()==inventory,"real catalogue response")
+                        if (width,height)==(1920,1080):
+                            capture_noc_catalogue(page,inventory,expected_runs,sha,output)
                         for n,case in enumerate(cases):
                             rid=case["run_id"];expected=case["comparison"];verdict=expected["component_verdict"]
                             page.locator("#overview-persisted").select_option(rid)
