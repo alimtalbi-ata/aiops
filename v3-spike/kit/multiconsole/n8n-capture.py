@@ -106,19 +106,38 @@ def main():
                 "capture_sha256":hashlib.sha256(graph).hexdigest(),
                 "viewport":[1920,1080],"execution_result_qualified":False,
                 "production_authorized":False},sort_keys=True)+"\n")
-            # Pointer hit testing previously identified the Vue Flow selection pane
-            # as the interceptor. Use the actual visible button's keyboard activation,
-            # never a forced click or direct execution API call.
-            button=page.locator('[data-test-id="execute-workflow-button-Manual LAB trigger"]')
-            require(button.count()==1 and button.is_visible() and button.is_enabled(),"native execute button")
-            button.focus()
-            require(button.evaluate("(e) => document.activeElement===e"),"native button focus")
-            phase="execute"
-            with page.expect_response(lambda resp: resp.request.method=="POST"
-                    and urlsplit(resp.url).netloc==host
-                    and urlsplit(resp.url).path=="/rest/workflows/run",timeout=30000) as pending:
-                button.press("Enter",timeout=10000)
-            require(pending.value.ok and forwarded==1,"one native execution request")
+            # The preserved native canvas shows the bottom "Execute workflow" button.
+            # Target its accessible name, not a trigger-node-specific test id.
+            button=page.get_by_role("button",name="Execute workflow",exact=True)
+            require(button.count()==1 and button.is_visible() and button.is_enabled(),"visible workflow execute button")
+            diagnostic={"classification":"V3_NATIVE_N8N_EXECUTION_DIAGNOSTIC",
+                        "source_sha":receipt["source_sha"],"workflow_id":wid,
+                        "production_authorized":False,"phase":"hit-test"}
+            attempts=[]
+            def record(request):
+                u=urlsplit(request.url)
+                if (u.scheme,u.netloc)==("http",host) and request.method not in ("GET","HEAD") and len(attempts)<30:
+                    family="workflow-run" if u.path=="/rest/workflows/run" else "workflow" if u.path.startswith("/rest/workflows/") else "other"
+                    attempts.append({"method":request.method,"route_family":family})
+            page.on("request",record)
+            try:
+                # A normal trial click performs Playwright's hit-test without sending work.
+                button.click(trial=True,timeout=10000)
+                diagnostic["phase"]="native-click"
+                phase="execute"
+                with page.expect_response(lambda resp: resp.request.method=="POST"
+                        and urlsplit(resp.url).netloc==host
+                        and urlsplit(resp.url).path=="/rest/workflows/run",timeout=30000) as pending:
+                    button.click(timeout=10000)
+                diagnostic["execution_http"]=pending.value.status
+                require(pending.value.ok and forwarded==1,"one native execution request")
+                diagnostic["phase"]="response-verified"
+            finally:
+                phase="view"
+                diagnostic.update(execution_requests_forwarded=forwarded,nonread_attempts=attempts,
+                                  blocked_http_count=sum(x["method"] not in ("WS","WS_MESSAGE") for x in blocked),
+                                  blocked_websocket_messages=sum(x["method"]=="WS_MESSAGE" for x in blocked))
+                (partial/"execution-diagnostic.json").write_text(json.dumps(diagnostic,sort_keys=True,indent=2)+"\n")
             phase="view"
             page.get_by_text(node,exact=True).first.dblclick(timeout=30000)
             page.wait_for_function("rid => document.body.innerText.includes(rid)",arg=rid,timeout=45000)
