@@ -30,17 +30,36 @@ export V3_GRAFANA_IMAGE="$(docker image inspect --format '{{index .RepoDigests 0
 export V3_GRAFANA_PASSWORD="$(openssl rand -hex 32)"
 echo "::add-mask::$V3_GRAFANA_PASSWORD"
 obs=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f "$base" -f "$overlay" --profile orchestration --profile observability)
-cleanup() { if [[ -n "${gamma_pid:-}" ]]; then kill "$gamma_pid" 2>/dev/null || true; fi; "${obs[@]}" stop prometheus grafana >/dev/null 2>&1 || true; }
+alert_services=()
+prom_config=v3-spike/kit/observability/prometheus.yml
+prom_rule_mount=()
+if [[ "${V3_OBSERVABILITY_E12:-0}" == 1 ]]; then
+  timeout 300s docker pull --platform linux/amd64 prom/alertmanager:v0.34.1
+  export V3_ALERTMANAGER_IMAGE="$(docker image inspect --format '{{index .RepoDigests 0}}' prom/alertmanager:v0.34.1)"
+  [[ "$V3_ALERTMANAGER_IMAGE" =~ ^(docker.io/)?prom/alertmanager@sha256:[a-f0-9]{64}$ ]]
+  obs=("${obs[@]}" -f v3-spike/kit/multiconsole/alerting.compose.yml)
+  alert_services=(alertmanager)
+  prom_config=v3-spike/kit/multiconsole/alert-prometheus.yml
+  prom_rule_mount=(--mount "type=bind,source=$PWD/v3-spike/kit/multiconsole/alert-rules.yml,target=/etc/prometheus/v3-alert-rules.yml,readonly")
+  docker run --rm --network none --pull never --cap-drop ALL --entrypoint /bin/amtool \
+    --mount "type=bind,source=$PWD/v3-spike/kit/multiconsole/alertmanager.yml,target=/etc/alertmanager/alertmanager.yml,readonly" \
+    "$V3_ALERTMANAGER_IMAGE" check-config /etc/alertmanager/alertmanager.yml
+fi
+cleanup() {
+  if [[ -n "${gamma_pid:-}" ]]; then kill "$gamma_pid" 2>/dev/null || true; fi
+  if [[ "${worker_paused:-0}" == 1 ]]; then "${compose[@]}" start worker >/dev/null 2>&1 || true; fi
+  "${obs[@]}" stop prometheus grafana "${alert_services[@]}" >/dev/null 2>&1 || true
+}
 trap cleanup EXIT
 "${obs[@]}" config --quiet
 docker run --rm --network none --pull never --cap-drop ALL --security-opt no-new-privileges --entrypoint /bin/promtool \
-  --mount "type=bind,source=$PWD/v3-spike/kit/observability/prometheus.yml,target=/etc/prometheus/prometheus.yml,readonly" \
+  --mount "type=bind,source=$PWD/$prom_config,target=/etc/prometheus/prometheus.yml,readonly" "${prom_rule_mount[@]}" \
   "$V3_PROMETHEUS_IMAGE" check config /etc/prometheus/prometheus.yml
 # No dependencies or product rebuild on console startup.
-for service in prometheus grafana; do
+for service in "${alert_services[@]}" prometheus grafana; do
   bash .github/scripts/retry-rootless-compose-port.sh "$V3_ROOT" "$service" --recreate "${obs[@]}"
 done
-for service in prometheus grafana; do
+for service in "${alert_services[@]}" prometheus grafana; do
   cid=$("${obs[@]}" ps -q "$service")
   docker inspect "$cid" | python3 -c 'import json,sys; c,=json.load(sys.stdin); s=sys.argv[1]; p=sys.argv[2]; n=set(c["NetworkSettings"]["Networks"]); assert n==({p+"_observability",p+"_observability_edge",p+"_backend"} if s=="prometheus" else {p+"_observability",p+"_observability_edge"}); assert not c["HostConfig"]["Privileged"]; assert all(x["HostIp"]=="127.0.0.1" and x["HostPort"] not in ("7770","7777","7790") for a in c["HostConfig"]["PortBindings"].values() for x in a); assert not any(m["Destination"]=="/var/run/docker.sock" for m in c["Mounts"])' "$service" "$project"
 done
@@ -175,5 +194,43 @@ assert len(receipts)==len({r["workflow_id"] for r in receipts})==len({r["capture
 PY
   snapshot > "$root/expected-after-temporal-ui.jsonl"
   cmp "$root/expected-before.jsonl" "$root/expected-after-temporal-ui.jsonl"
+  # Separate physical LAB availability event: not an E12 business incident.
+  # Reuse the qualified real scrape alert on the same Prometheus time series.
+  install -m 0700 -d "$root/alert-proof"
+  am=$("${obs[@]}" port alertmanager 9093)
+  probe=v3-spike/kit/multiconsole/alert-probe.py
+  alert_snapshot() {
+    for table in runs run_events evidence gates command_receipts execution_receipts; do
+      "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops -Atc "select count(*), md5(coalesce(string_agg(to_jsonb(t)::text, '|' order by to_jsonb(t)::text), '')) from aiops.$table t"
+    done
+  }
+  alert_snapshot > "$root/alert-before.txt"
+  python3 "$probe" "http://$prom" "http://$am" baseline "$root/alert-proof/baseline.json"
+  worker=$("${compose[@]}" ps -q worker)
+  test -n "$worker"
+  worker_paused=1
+  "${compose[@]}" stop worker
+  alert_status=0
+  python3 "$probe" "http://$prom" "http://$am" firing "$root/alert-proof/firing.json" || alert_status=$?
+  "${compose[@]}" up --no-deps --no-recreate --wait --wait-timeout 300 worker
+  worker_paused=0
+  test "$worker" = "$("${compose[@]}" ps -q worker)"
+  python3 "$probe" "http://$prom" "http://$am" recovered "$root/alert-proof/recovered.json"
+  alert_snapshot > "$root/alert-after.txt"
+  cmp "$root/alert-before.txt" "$root/alert-after.txt"
+  test "$alert_status" = 0
+  python3 - "$root/alert-proof" <<'PY'
+import hashlib,json,os,pathlib,sys
+p=pathlib.Path(sys.argv[1])
+rows={k:json.loads((p/(k+".json")).read_text()) for k in ("baseline","firing","recovered")}
+assert all(r["result"]=="PASS" and r["source_sha"]==os.environ["GITHUB_SHA"] for r in rows.values())
+assert rows["firing"]["capture_sha256"]==hashlib.sha256((p/"alertmanager-active.png").read_bytes()).hexdigest()
+r={"classification":"V3_E12_SHARED_LAB_CONTROLLED_WORKER_AVAILABILITY_ALERT","result":"PASS",
+   "source_sha":os.environ["GITHUB_SHA"],"phases":rows,"canonical_tables_unchanged":6,
+   "worker_container_reused":True,"same_prometheus_runtime":True,"business_incident_binding":False,
+   "notification_delivery_qualified":False,"production_authorized":False}
+(p/"receipt.json").write_text(json.dumps(r,sort_keys=True,indent=2)+"\n")
+print("Same-LAB actual Worker scrape alert and recovery PASS")
+PY
 fi
 exit "$probe_status"

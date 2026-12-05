@@ -8,6 +8,7 @@ on:
       - 'app/**'
       - 'v3-spike/kit/multiconsole/bound-temporal-readback.py'
       - 'v3-spike/kit/poc-temporal-ui-capture.py'
+      - 'v3-spike/kit/multiconsole/alert*'
       - 'v3-spike/kit/multiconsole/glpi-ci.sh'
       - 'v3-spike/kit/multiconsole/glpi-capture.py'
       - 'v3-spike/kit/multiconsole/glpi-e12-readback.py'
@@ -84,6 +85,14 @@ jobs:
           path: |
             ${{ runner.temp }}/v3-observability/e12-temporal.json
             ${{ runner.temp }}/v3-observability/temporal-captures/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Preserve real same-LAB Alertmanager availability proof
+        if: always() && github.ref == 'refs/heads/v3-spike/po-shared-runtime-20261204'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-e12-shared-alertmanager-availability
+          path: ${{ runner.temp }}/v3-observability/alert-proof/
           if-no-files-found: warn
           retention-days: 14
       - name: Preserve persisted E12 native captures
