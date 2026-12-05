@@ -1,0 +1,21 @@
+--- a/v3-spike/kit/multiconsole/history-grafana.py
++++ b/v3-spike/kit/multiconsole/history-grafana.py
+@@ -13,6 +13,8 @@
+ from urllib.error import HTTPError, URLError
+ 
+ PHASES=("baseline","incident","after")
++DISPLAY_KIND={"VCENTER_API_DOWN":"vCenter", "NAS_PROTOCOL_UNAVAILABLE":"NAS", "NETWORK_PACKET_LOSS":"Réseau"}
++DISPLAY_VERDICT={"RECOVERED":"Rétabli", "NOT_RECOVERED":"Non rétabli"}
+ DS={"type":"prometheus","uid":"v3-measured-history"}
+ 
+ def require(ok,msg):
+@@ -60,7 +62,8 @@
+             if mode=="success":
+                 defaults.update(max=5,thresholds={"mode":"absolute","steps":[{"color":"red","value":None},{"color":"green","value":5}]} )
+             else: defaults["color"]={"mode":"fixed","fixedColor":"blue"}
+-            panels.append({"id":i,"title":kind+" / "+verdict,"description":"Historical LAB — "+rid+"; recorded batch timestamps, not live scrapes.",
++            panels.append({"id":i,"title":rid+" · "+DISPLAY_KIND[kind]+" · "+DISPLAY_VERDICT[verdict],
++                           "description":"Historical LAB — "+kind+" / "+verdict+" / "+rid+"; recorded batch timestamps, not live scrapes.",
+                            "type":"stat","datasource":DS,"gridPos":{"x":((i-1)%2)*12,"y":((i-1)//2)*6,"w":12,"h":6},
+                            "targets":targets,"fieldConfig":{"defaults":defaults,"overrides":[]},
+                            "options":{"reduceOptions":{"values":False,"calcs":["lastNotNull"],"fields":""},"orientation":"horizontal",
