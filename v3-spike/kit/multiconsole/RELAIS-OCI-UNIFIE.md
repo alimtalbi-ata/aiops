@@ -35,3 +35,15 @@ Ne pas rejouer le producteur ni sa réception pour reproduire des preuves déjà
 | [Preuve SQL installée 47466212630](https://github.com/alimtalbi-ata/aiops/actions/runs/47466212630) · `b7fa6e27` | Deux empreintes GAMMA concordent avec PostgreSQL pour `RUN-5CD2DBF83A2A616E`, zéro reçu d’exécution, lecture seule. | Run distinct, sans add-on ni capture. Cette preuve ne complète pas rétroactivement les reçus de l’autre Run. |
 
 **Séquence de reprise.** Pour démontrer dès maintenant deux verdicts à partir d’images froides, s’appuyer sur les preuves historiques et conserver leur étiquette. Pour revendiquer les mêmes scénarios sur le **paquet unifié**, comparer d’abord en lecture seule les empreintes des neuf images runtime et des appliances utilisées par le harnais historique, ainsi que l’identité du contrat de démarrage. Même digest ne vaut pas exécution sur le nouveau profil. Si un écart subsiste, le plus petit contrôle utile est un épisode récupéré et un refus ou non-récupéré de famille différente sur le même paquet signé, avec GAMMA, reçus séparés et verdicts réellement mesurés. Pas de requalification des six cas par défaut, pas de reconstruction d’un original. Toute promotion de #1035 reste conditionnée au verdict indépendant exact de D.
+
+## Résultat de la comparaison signée des deux nomenclatures
+
+J’ai relu [le ZIP signé historique 15860115620](https://github.com/alimtalbi-ata/aiops/actions/runs/47369546120/artifacts/15860115620) et [le ZIP signé unifié 15900027506](https://github.com/alimtalbi-ata/aiops/actions/runs/47445450016/artifacts/15900027506). Pour chacun : SHA-256 du ZIP et CRC vérifiés, signature Ed25519 vérifiée avec la clé LAB jointe par son producteur, hash du BOM recalculé et comparé au manifeste signé, même plateforme `linux/amd64`, production non autorisée. Ce contrôle ne télécharge ni ne reconstruit les archives d’images et ne confirme pas leur conservation durable.
+
+| Groupe | Manifestes **et** configurations OCI |
+| --- | --- |
+| Identiques (3 rôles) | `postgres`, `temporal`, `temporal-postgres`. |
+| Différents (10 rôles) | `core`, `evidence`, `gamma`, `policy`, `twin`, `worker` ; quatre appliances : `capacity-client`, `e17-target`, `enterprise-browser`, `enterprise-owner`. |
+| Ajoutés dans l’unifié (4 rôles) | `alertmanager`, `grafana`, `prometheus`, `temporal-ui`. Aucun rôle historique retiré. |
+
+Par exemple, le manifeste de `gamma` passe de `d6ce384558be…` à `c3d8c8c8456f…`, et celui de `enterprise-owner` de `cc843deec67c…` à `082f45ac90d6…`. Le résultat prouve une différence de contenu OCI, pas sa cause ni une régression fonctionnelle. **Décision technique : ne pas transférer la preuve des six épisodes.** Si l’unifié doit devenir le profil de démonstration métier, préparer deux épisodes ciblés (une récupération et un refus/non-récupéré de famille différente) à partir des appliances correspondant à ses propres empreintes. Garder la campagne historique telle quelle. Aucune CI relancée dans ce contrôle.
