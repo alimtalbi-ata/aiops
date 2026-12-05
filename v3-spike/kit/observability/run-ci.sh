@@ -119,5 +119,27 @@ if [[ "$probe_status" == 0 && "${V3_OBSERVABILITY_E12:-0}" == 1 ]]; then
   V3_SHARED_BASE=1 V3_GLPI_E12_MANIFEST="$root/e12-cases.json" V3_CAPTURE_CONSOLES=0 bash v3-spike/kit/multiconsole/glpi-ci.sh
   snapshot > "$root/expected-after-glpi.jsonl"
   cmp "$root/expected-before.jsonl" "$root/expected-after-glpi.jsonl"
+  # Reuse the already running Worker and Temporal; dedicated audit queue only.
+  e12_binding="$(cat "$root/e12-cases.json")"
+  "${compose[@]}" exec -T -e AIOPS_V3_BOUND_READBACK_CI=1 -e AIOPS_V3_E12_READBACK_CI=1 \
+    -e "V3_BOUND_SOURCE_SHA=$GITHUB_SHA" -e "V3_BOUND_BINDING_JSON=$e12_binding" worker python - \
+    < v3-spike/kit/multiconsole/bound-temporal-readback.py > "$root/e12-temporal.json"
+  python3 - "$root" "$RUNNER_TEMP/glpi-proof/e12-receipt.json" <<'PY'
+import json,pathlib,sys
+p=pathlib.Path(sys.argv[1])
+m=json.loads((p/"e12-cases.json").read_text())
+g=json.loads(pathlib.Path(sys.argv[2]).read_text())
+t=json.loads((p/"e12-temporal.json").read_text())
+assert m["source_sha"]==g["source_sha"]==t["source_sha"] and t["result"]=="PASS" and t["workflow_count"]==16
+assert t["business_execution"] is False and t["production_authorized"] is False
+def index(rows):
+    return {r["run_id"]:(r["incident_id"],r["scenario_id"],{e["evidence_id"]:e["payload_hash"] for e in r["evidence"]}) for r in rows}
+assert len(index(m["cases"]))==16 and index(m["cases"])==index(g["tickets"])==index(t["workflows"])
+assert all(r["activity_completions"]==1 and r["operational_decision"]=="DENY" and r["execution_submitted"] is False
+           and r["workflow_id"]=="V3-E12-READBACK-"+r["run_id"] for r in t["workflows"])
+print("E12 same-LAB GLPI / Temporal / Core / Evidence 16-case readback PASS")
+PY
+  snapshot > "$root/expected-after-temporal.jsonl"
+  cmp "$root/expected-before.jsonl" "$root/expected-after-temporal.jsonl"
 fi
 exit "$probe_status"

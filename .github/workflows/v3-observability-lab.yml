@@ -6,6 +6,7 @@ on:
       - '.github/workflows/v3-observability-lab.yml'
       - 'v3-spike/kit/observability/**'
       - 'app/**'
+      - 'v3-spike/kit/multiconsole/bound-temporal-readback.py'
 permissions:
   contents: read
 jobs:
@@ -63,6 +64,14 @@ jobs:
             ${{ runner.temp }}/v3-observability/e12-cases.json
             ${{ runner.temp }}/glpi-proof/e12-receipt.json
             ${{ runner.temp }}/glpi-proof/e12-capture/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Preserve same-LAB Temporal E12 histories
+        if: always() && github.ref == 'refs/heads/v3-spike/po-shared-runtime-20261204'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-e12-temporal-native-readback
+          path: ${{ runner.temp }}/v3-observability/e12-temporal.json
           if-no-files-found: warn
           retention-days: 14
       - name: Preserve persisted E12 native captures
