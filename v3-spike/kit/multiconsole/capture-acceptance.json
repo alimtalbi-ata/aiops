@@ -18,17 +18,25 @@
       "artifact": 15860346752,
       "state": "QUALIFIED_DISTINCT_LAB",
       "latest_integrated_qualification": {
-        "run": 47684867796,
-        "job": 146194012824,
-        "source_sha": "91dd9c24bc3fa142a2e8e20a0587b7c302d7f79d",
-        "artifact": 16002522839,
-        "artifact_digest": "sha256:440e0a36093e4e239e158344419476158f28e14ec8bebaf51cb2324706ac81ed",
+        "run": 47688583964,
+        "job": 146205675279,
+        "source_sha": "713d6b1f8be8578e3bacddfeb4bf28ec0716c25d",
+        "artifact": 16004093807,
+        "artifact_digest": "sha256:bf44b9e888f9cc24f0ca7cd3b309b8d83ffd3c7e8a0c514675376a58462bcd5f",
         "digest_verification": "GITHUB_API_DECLARED",
         "result": "PASS_CI",
         "capture_inventory_ci_contract": 74,
+        "technical_twin_projection_qualified": true,
         "historical_only": true,
-        "no_response_fixtures_ci_contract": true,
         "common_episode_multiconsole_qualified": false,
+        "production_authorized": false
+      },
+      "business_exposure_fixture_qualification": {
+        "run": 47690921846,
+        "source_sha": "721abf504b7427af418bc420b794f4954d9505f9",
+        "result": "PASS_CI",
+        "synthetic_http_responses": true,
+        "runtime_qualified": false,
         "production_authorized": false
       }
     },
@@ -435,6 +443,44 @@
       "interactive_recording": false,
       "common_lab_scope": "source shared-runtime gate; five-app common incident admission/readback; native captures from distinct LABs",
       "single_incident_across_all_consoles": false
+    },
+    "next_version_plan": {
+      "status": "MEDIA_SELECTION_NOT_RENDERED",
+      "chapters": [
+        {
+          "application": "GAMMA",
+          "artifact": 16004093807,
+          "run": 47688583964,
+          "scope": "HISTORICAL_TECHNICAL_TWIN",
+          "files": [
+            "enterprise-gamma-captures/comparative/gamma-persisted-comparison-1920x1080.png",
+            "enterprise-gamma-captures/comparative/gamma-persisted-diagnostics-1920x1080.png"
+          ]
+        },
+        {
+          "application": "n8n",
+          "artifact": 15998258095,
+          "run": 47675910564,
+          "scope": "DISTINCT_LAB_NATIVE_CI_PASS"
+        },
+        {
+          "application": "GLPI, Temporal, Grafana, Prometheus",
+          "campaign_artifact": 15937889083,
+          "supervision_artifact": 15939287436,
+          "scope": "OLDER_COMMON_RECORDED_CAMPAIGN"
+        },
+        {
+          "application": "Alertmanager",
+          "artifact": 15880521388,
+          "run": 47407830116,
+          "scope": "DISTINCT_LAB_NATIVE_ALERT"
+        }
+      ],
+      "same_incident_across_all_chapters": false,
+      "require_archive_and_png_verification_before_render": true,
+      "require_visible_scope_labels": true,
+      "mattermost_native_browser_pending": true,
+      "production_authorized": false
     }
   },
   "shared_runtime_proof": {
