@@ -386,5 +386,34 @@
     ],
     "existing_evidence_preserved": true,
     "all_screens_qualified": false
+  },
+  "reusable_measured_campaign": {
+    "profile": "unified-two",
+    "receiver_workflow_run": 47657470139,
+    "receiver_job": 146107107028,
+    "receiver_job_conclusion": "success",
+    "artifact": 15991870327,
+    "artifact_digest": "sha256:079801ae93dca9d1efaad5921d0425a6f227da19dc49dafa408a3f8c8d69a883",
+    "artifact_digest_status": "GITHUB_API_DECLARED",
+    "product_source_sha": "459032dc5a0c4ee6730b702cf72f646071d36ae4",
+    "projection_tool": "v3-spike/kit/multiconsole/measured-demo-projection.py",
+    "expected_cases": [
+      {
+        "scenario": "VMWARE",
+        "family": "VCENTER_API_DOWN",
+        "verdict": "RECOVERED"
+      },
+      {
+        "scenario": "NAS",
+        "family": "NAS_PROTOCOL_UNAVAILABLE",
+        "verdict": "NOT_RECOVERED"
+      }
+    ],
+    "reuse_gate": "Run the existing projection verifier against the exact archive before publishing measured values or media",
+    "historical_only": true,
+    "live_runtime_bound": false,
+    "projection_executed_in_this_update": false,
+    "all_screens_qualified": false,
+    "production_authorized": false
   }
 }
