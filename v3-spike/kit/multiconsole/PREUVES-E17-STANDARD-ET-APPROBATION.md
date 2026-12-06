@@ -1,0 +1,15 @@
+# E17 : deux décisions sur le même paquet signé, en LAB
+
+Ce dossier met en regard deux incidents E17 dans **deux installations froides isolées du même paquet**. Ce ne sont ni deux familles d’incidents ni les étapes successives d’un même Run. Les deux ZIP originaux ont été contrôlés (taille, SHA-256, CRC) et leurs reçus concordent sur le [producteur 47672261739](https://github.com/alimtalbi-ata/aiops/actions/runs/47672261739), le produit `46e217695fb4fa7302ee7c742eb5ee01877f2d88`, la nomenclature et l’archive des images. Chaque installation a importé 17 images et démarré 13 conteneurs lors de la réception, sans reconstruire le produit. Les deux expériences métier ont ensuite utilisé des profils isolés.
+
+| À montrer | Action standard permise | Approbation humaine requise |
+| --- | --- | --- |
+| Incident LAB | `RUN-73B9EBAFD43C45F9` | `RUN-E44A7729F0EDE31B` |
+| Décision et exécution | Une admission Policy consommée, même Run et même autorisation ; une soumission Worker | `HUMAN_APPROVAL` ; exécution interdite à ce stade ; zéro approbation et zéro soumission |
+| Temporal | 11 événements pour le workflow | Recherche du workflow : `NOT_FOUND` ; le Worker n’était pas démarré dans le profil témoin |
+| Résultat physique | `RECOVERED` par Verify | Cible toujours `DEGRADED`, quatre références Evidence, pas de résultat d’action |
+| Preuve originale | [Récepteur 47675818267, archive 15999171212](https://github.com/alimtalbi-ata/aiops/actions/runs/47675818267/artifacts/15999171212) | [Récepteur 47678578587, archive 15999754393](https://github.com/alimtalbi-ata/aiops/actions/runs/47678578587/artifacts/15999754393), [contre-vérification D](https://github.com/alimtalbi-ata/aiops/issues/1023#issuecomment-7461699547) |
+
+**Conducteur de démo.** Présenter d’abord l’action standard et son résultat mesuré. Changer ensuite explicitement de Run, montrer la décision d’attente et expliquer que le témoin s’arrête avant tout acte d’approbation. Afficher ces résultats comme reçus de recette, pas comme captures natives. Ne pas interpoler de courbes : les mesures brutes avant/après, les captures natives du même Run et le détail des événements Temporal ne sont pas dans ces deux ZIP. Ne pas reprendre les captures VMware/NAS ou n8n pour ces identifiants.
+
+**Limites.** La remédiation après approbation n’a pas été testée ici. Le témoin préapprobation ne prouve pas l’absence d’action dans un environnement ordinaire avec Worker démarré. Learn, reprise et isolation ne sont pas qualifiés par cette paire. Le verdict indépendant de la PR #1035 reste HOLD ; aucune autorisation de production.
