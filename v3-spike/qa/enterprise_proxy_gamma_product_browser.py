@@ -200,12 +200,41 @@ def qualify(report_path,restart_path,output):
                                         and potential["historical_topology_attested"] is False
                                         and potential["measured_business_impact"] is False
                                         and potential["causality_established"] is False,"Twin projection binding")
-                                impact=card.locator(".gamma-comparison-impact")
+                                impact=card.locator(".gamma-comparison-impact:not(.gamma-business-exposure)")
                                 expect(impact).to_contain_text(context["root"])
                                 expect(impact).to_contain_text(str(len(affected))+" potential nodes including root")
                                 for depth,count in sorted(expected_depths.items())[:12]:
                                     expect(impact).to_contain_text("Depth "+str(depth)+" · "+str(count))
                                 expect(impact).to_contain_text("not historical topology or measured business outage")
+                                from enterprise_context import digest as graph_digest
+                                graph=catalog._read_graph()
+                                exposure=graph.scope(context["root"])
+                                business=entry["business_context"]
+                                require(business["classification"]=="SYNTHETIC_ENTERPRISE_POTENTIAL_EXPOSURE"
+                                        and business["root"]==context["root"]
+                                        and business["historical_topology_attested"] is False
+                                        and business["observed_outage_established"] is False
+                                        and business["causality_established"] is False
+                                        and business["production_authorized"] is False
+                                        and business["operational_decision"]=="DENY"
+                                        and business["topology_sha256"]==graph_digest({"nodes":sorted(graph.nodes.values(),key=lambda n:n["node_id"]),"edges":sorted(graph.edges)})
+                                        and business["groups"]=={k:[{f:graph.nodes[n][f] for f in ("node_id","type","name","site")} for n in sorted(ids)] for k,ids in exposure.items()},
+                                        "business exposure graph binding")
+                                section=card.locator(".gamma-business-exposure")
+                                expect(section).to_have_count(1)
+                                expect(section).to_contain_text("no observed outage")
+                                labels={"applications":"Applications","groups":"Business groups","users":"Users","sites":"Sites","technical":"Technical resources","assets":"Assets","infrastructure":"Infrastructure","application_hosts":"Application hosts"}
+                                tiles=section.locator(".overview-kpis > div")
+                                expect(tiles).to_have_count(8)
+                                for k,label in labels.items():
+                                    tile=tiles.filter(has=page.get_by_text(label,exact=True))
+                                    expect(tile).to_have_count(1)
+                                    expect(tile.locator("p")).to_have_text(str(len(exposure[k])))
+                                section.locator("summary").click()
+                                for k,entries in business["groups"].items():
+                                    for n in entries:
+                                        expect(section.get_by_text(n["name"]+" · "+n["type"]+" · "+n["site"]+" · "+n["node_id"],exact=True).first).to_be_visible()
+                                section.locator("summary").click()
                             focus=page.locator("#overview-comparison-focus")
                             workspace=page.locator("#overview-comparison-panel")
                             focus.click()
