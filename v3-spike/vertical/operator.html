@@ -2736,7 +2736,27 @@ function discoveryScenarioIndex(d){
      const models=document.createElement("div");models.className="overview-kpis";
      for(const m of diag.invocations){
       if(!["ANALYST","CRITIC"].includes(m.role)||typeof m.model!=="string"||!m.model||m.status!=="VALIDATED"||!Number.isFinite(m.latency_ms)||m.latency_ms<0||(m.total_tokens!==null&&(!Number.isSafeInteger(m.total_tokens)||m.total_tokens<0)))throw Error("model receipt");
-      const model=document.createElement("div");model.append(node("strong",m.role+" · "+m.model),node("p",(m.latency_ms/1000).toFixed(3)+" s"),node("small",(m.total_tokens===null?"Tokens unavailable":m.total_tokens+" tokens")+" · "+m.status));models.append(model);
+      const model=document.createElement("div");model.append(node("strong",m.role+" · "+m.model),node("p",(m.latency_ms/1000).toFixed(3)+" s"),node("small",(m.total_tokens===null?"Tokens unavailable":m.total_tokens+" tokens")+" · "+m.status));
+      const fields=["prompt_tokens","completion_tokens","request_count","retry_count","request_bytes","prompt_version","usage_source","ttft_ms","provider_identity_attested"];
+      const hasTelemetry=fields.some(k=>Object.hasOwn(m,k));
+      if(hasTelemetry){
+       const count=x=>x===null||Number.isSafeInteger(x)&&x>=0;
+       if(!fields.every(k=>Object.hasOwn(m,k))||!["prompt_tokens","completion_tokens","request_count","retry_count","request_bytes"].every(k=>count(m[k]))||
+          (m.prompt_tokens!==null&&m.completion_tokens!==null&&m.total_tokens!==null&&m.prompt_tokens+m.completion_tokens!==m.total_tokens)||
+          (m.request_count!==null&&m.retry_count!==null&&m.retry_count>m.request_count)||
+          !["prompt_version","usage_source"].every(k=>m[k]===null||typeof m[k]==="string"&&m[k].length>0&&m[k].length<=128)||
+          !(m.ttft_ms===null||Number.isFinite(m.ttft_ms)&&m.ttft_ms>=0&&m.ttft_ms<=m.latency_ms)||
+          ![null,false].includes(m.provider_identity_attested))throw Error("model telemetry");
+       const detail=document.createElement("details");detail.className="gamma-model-telemetry";
+       detail.append(node("summary","Inference telemetry"));
+       const show=x=>x===null?"unavailable":String(x);
+       const rows=[["Prompt tokens",m.prompt_tokens],["Completion tokens",m.completion_tokens],["Requests",m.request_count],["Retries",m.retry_count],["Request bytes",m.request_bytes],["Prompt version",m.prompt_version],["Usage source",m.usage_source],["TTFT (ms)",m.ttft_ms]];
+       const dl=document.createElement("dl");
+       for(const [label,value] of rows){dl.append(node("dt",label),node("dd",show(value)));}
+       detail.append(dl,node("small","Historical receipt · Provider identity not attested · Cost unavailable · Live runtime not attested"));
+       model.append(detail);
+      }else model.append(node("small","Detailed telemetry unavailable"));
+      models.append(model);
      }
      card.append(models,node("p","Intervention: "+act.status+" · Worker identity not attested"),node("p",ev.original+" original + "+ev.comparison+" comparison Evidence · Learn not eligible"),node("small","Intervention SHA-256: "+act.sha256));
     }
