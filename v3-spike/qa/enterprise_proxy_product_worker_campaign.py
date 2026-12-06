@@ -268,11 +268,16 @@ def qualify(path):
                       validated_model_calls=sum(i["status"]=="VALIDATED" for c in cases if "review" in c for i in c["review"]["assessment"]["invocations"]),
                       historical_target_teardown_cases=len(pending),
                       result="PASS_SOURCE_ENTERPRISE_PROXY_WORKER_COMPARISON" if len(completed)==expected_count else "INCOMPLETE_SOURCE_ENTERPRISE_PROXY_WORKER_VERIFY")
+        try:
+            require(report["result"]=="PASS_SOURCE_ENTERPRISE_PROXY_WORKER_COMPARISON"
+                    and report["learn_reference_count"]==expected_positive and report["learn_negative_reference_count"]==expected_count-expected_positive,"incomplete real integrated campaign")
+            validate_report(report,profile,sha)
+        except Exception:
+            report["result"]="INCOMPLETE_SOURCE_ENTERPRISE_PROXY_WORKER_VERIFY"
+            save()
+            raise
         save()
     print(json.dumps({k:v for k,v in report.items() if k!="cases"},sort_keys=True))
-    require(report["result"]=="PASS_SOURCE_ENTERPRISE_PROXY_WORKER_COMPARISON"
-            and report["learn_reference_count"]==expected_positive and report["learn_negative_reference_count"]==expected_count-expected_positive,"incomplete real integrated campaign")
-    validate_report(report,profile,sha)
 
 if __name__=="__main__":
     require(len(sys.argv)==2,"report path required")
