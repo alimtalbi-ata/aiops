@@ -1,0 +1,42 @@
+{
+  "classification": "E17_E32_LAB_SOURCE_ASSEMBLY_ONLY",
+  "base_source_sha": "e1ada10b8259ef8ff3ba20439697da67dd234455",
+  "comparison_source_sha": "8a08bef13c054a7c88418992de5614d6b0b073cf",
+  "patch_order": [
+    "e17-pending-only-candidate.patch",
+    "e32-readonly-combined.patch",
+    "e32-readonly-entrypoint.patch"
+  ],
+  "patch_sha256": {
+    "e17-pending-only-candidate.patch": "5f69b3da58da7582308bcfcb2499ca71aa203f813bc726ba5c2efd2e35611c31",
+    "e32-readonly-combined.patch": "641f1e56d128cf4b98eb1e70b33031304e0931534a5dfcb475c98a1214abb34c",
+    "e32-readonly-entrypoint.patch": "4d72bc7df3e2568cdc40e44901ca60d3d4d3fb9238b45c6c442028adac53b32f"
+  },
+  "original_git_blobs": {
+    "v3-spike/kit/poc-temporal-e17-smoke.py": "87309f4c74e45f4622bb29594f51b436e9e91ef8",
+    "v3-spike/kit/poc-e17-product-worker-smoke.py": "58992ffdfb7d804b7d1d9af0f19533c334b4b4e9",
+    "app/evidence/main.py": "67f64d731027fc7cfb942b98651784b5f0710c1d",
+    "app/policy/lab_authority.py": "746f2be47ab4d7ad487b76e49f9fff7f3fcfcf95",
+    "v3-spike/vertical/dependency_owner_http.py": "7e4c725fc42da49586f9a028cc01e15cd32f9269",
+    "v3-spike/vertical/dependency_policy_preflight.py": "65e05139e72003f30bf8d3c6e2fae91b71b04a4c",
+    "v3-spike/qa/dependency_product_worker_campaign.py": "0ee44dc364167165f845c9a5da869d569e67ede5"
+  },
+  "compiled_output_sha256": {
+    "app/evidence/main.py": "71f07628ebb32c31a482cf44ee5da857df0b9a6c9146953b0fc327ca4debb938",
+    "app/policy/e32_readback_probe.py": "e9ebbac8093ef6f6e4d3ff96f5e96abf9dd3f77919ef5f13cdff877d4f25c080",
+    "app/policy/lab_authority.py": "d5cfb1614c7d3704c9191e40d1c2a882344e1f2b4ef6740243806488a0687182",
+    "v3-spike/kit/poc-e17-product-worker-smoke.py": "22df44111b990f10315303c07524dc09e826601ef9873779bf5824f64245a594",
+    "v3-spike/kit/poc-temporal-e17-smoke.py": "b4e4dc6eef47c9bc86ab4d2b853fee2611c8cf4785d6504108273d6a03762e37",
+    "v3-spike/qa/dependency_product_worker_campaign.py": "ee71b3f49fed5a0ac7f20663078ff6b83f43c36e306cc9a0240af6092bd2bc7c",
+    "v3-spike/vertical/dependency_owner_http.py": "6dd074206aece516350c7a2199228f47fb89f26a2ef5a1fe25157043136a8c11",
+    "v3-spike/vertical/dependency_policy_preflight.py": "b65e8a6d18bbac61cde17bf4939a3235e4ef25247da45d374342aab237f5e670"
+  },
+  "checks": {
+    "git_apply_whitespace_error": true,
+    "python_compile_normal": true,
+    "python_compile_optimized": true,
+    "installed_runtime_qualified": false,
+    "policy_action_authorized": false,
+    "production_authorized": false
+  }
+}
