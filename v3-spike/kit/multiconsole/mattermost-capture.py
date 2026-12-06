@@ -114,6 +114,10 @@ def main():
                 path=u.path.rstrip("/") or "/"
                 known=("/", "/login", "/signup_user_complete", "/select_team", "/error",
                        "/aiops-lab/channels/incident-lab")
+                # Record only fixed route categories; never persist opaque paths or queries.
+                route_family=next((x for x in ("login","signup","signup_user_complete","select_team","create_team","onboarding","setup","error","admin_console","oauth","mfa","reset_password","channels") if path=="/"+x or path.startswith("/"+x+"/")), "OTHER")
+                checkpoint["navigation_route_family"]=route_family
+                checkpoint["navigation_path_segments"]=len([x for x in path.split("/") if x])
                 checkpoint.update(navigation_http=nav.status if nav else None,
                     navigation_same_origin=(u.scheme,u.netloc)==("http",host),
                     navigation_route=path if path in known else "OTHER",
