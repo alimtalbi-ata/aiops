@@ -126,14 +126,8 @@ DEPENDENCY_SCOPES={
     "BROKER_CONSUMER_FAILURE":("RESUME_LAB_BROKER_PROXY","NODE-CI-ENT-QUEUE-CRM"),
 }
 
-def validate_dependency_consumption(run,args,consumed,prepared,kind):
-    """Match independent Core, Policy and owner inputs before future E32 work.
-
-    The monotonic deadline belongs to the target owner's process. This
-    validator compares identity, not remote clocks or live freshness. A
-    separate owner check at the action boundary is mandatory. A successful
-    validation is neither execution authority nor a recovery receipt.
-    """
+def validate_dependency_plan(run,args,prepared):
+    """Validate immutable Core and owner identity before consuming Policy."""
     import hashlib,json
     require(type(args) is dict and set(args)==FIELDS
             and match(args["admission_id"],r"LAB-[a-f0-9]{32}")
@@ -155,6 +149,17 @@ def validate_dependency_consumption(run,args,consumed,prepared,kind):
         and prepared["action_authorized"] is False and prepared["production_authorized"] is False
         and prepared["operational_decision"]=="DENY")
     require(hashlib.sha256(json.dumps(prepared,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()==args["plan_sha256"])
+
+
+def validate_dependency_consumption(run,args,consumed,prepared,kind):
+    """Match independent Core, Policy and owner inputs before future E32 work.
+
+    The monotonic deadline belongs to the target owner's process. This
+    validator compares identity, not remote clocks or live freshness. A
+    separate owner check at the action boundary is mandatory. A successful
+    validation is neither execution authority nor a recovery receipt.
+    """
+    validate_dependency_plan(run,args,prepared)
     require(type(consumed) is dict and set(consumed)=={
         "classification","admission_id","admission_sha256","binding","consumed_at",
         "execution_status","production_authorized","operational_decision","executed_on_host"}
