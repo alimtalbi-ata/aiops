@@ -187,6 +187,25 @@ def qualify(report_path,restart_path,output):
                                 expect(card).to_contain_text(str(len(dossier["original_evidence"]))+" original + "+str(len(dossier["comparison_evidence"]))+" comparison Evidence")
                                 expect(card).to_contain_text("Worker identity not attested")
                                 expect(card).to_contain_text("Learn not eligible")
+                                _,context=catalog.original_context(entry["run_id"])
+                                affected=context["affected"]
+                                potential=entry["potential_impact"]
+                                expected_depths={}
+                                for n in affected:
+                                    expected_depths[n["depth"]]=expected_depths.get(n["depth"],0)+1
+                                require(potential["root"]==context["root"]
+                                        and potential["node_count_including_root"]==len(affected)
+                                        and potential["depth_counts"]==[{"depth":k,"count":v} for k,v in sorted(expected_depths.items())]
+                                        and potential["impact_snapshot_sha256"]==digest(sorted(affected,key=lambda n:n["node_id"]))
+                                        and potential["historical_topology_attested"] is False
+                                        and potential["measured_business_impact"] is False
+                                        and potential["causality_established"] is False,"Twin projection binding")
+                                impact=card.locator(".gamma-comparison-impact")
+                                expect(impact).to_contain_text(context["root"])
+                                expect(impact).to_contain_text(str(len(affected))+" potential nodes including root")
+                                for depth,count in sorted(expected_depths.items())[:12]:
+                                    expect(impact).to_contain_text("Depth "+str(depth)+" · "+str(count))
+                                expect(impact).to_contain_text("not historical topology or measured business outage")
                             focus=page.locator("#overview-comparison-focus")
                             workspace=page.locator("#overview-comparison-panel")
                             focus.click()
