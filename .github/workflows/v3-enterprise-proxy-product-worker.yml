@@ -286,7 +286,7 @@ jobs:
           print(json.dumps({"result":"PASS","restarted_services":8,"databases_unchanged":19,"runs":12,"evidence":42,"temporal_histories":6}))
           PY
       - name: Bind measured campaign to the verified restart readback
-        if: github.ref == 'refs/heads/v3-spike/po-shared-runtime-20261204'
+        if: github.ref == 'refs/heads/v3-spike/po-shared-runtime-20261204' || github.ref == 'refs/heads/qa/v3-console-demo-projection-20261206'
         run: |
           set -euo pipefail
           python3 v3-spike/kit/multiconsole/same-runtime-measured-binding.py \
@@ -376,7 +376,7 @@ jobs:
               assert re.fullmatch("[a-f0-9]{64}",f["sha256"]) and hashlib.sha256(raw).hexdigest()==f["sha256"]
           PY
       - name: Capture actual recovery workflows in the same restarted Temporal namespace
-        if: github.ref == 'refs/heads/v3-spike/po-shared-runtime-20261204'
+        if: github.ref == 'refs/heads/v3-spike/po-shared-runtime-20261204' || github.ref == 'refs/heads/qa/v3-console-demo-projection-20261206'
         run: |
           set -euo pipefail
           export V3_CLIENT_SOURCE_SHA="$GITHUB_SHA"
@@ -419,7 +419,7 @@ jobs:
             "$RUNNER_TEMP/temporal-browser/bin/python" v3-spike/kit/poc-temporal-ui-capture.py "http://$ui" "$RUNNER_TEMP/enterprise-temporal-readback.json" "$RUNNER_TEMP/enterprise-temporal-captures/$wid" --measured "$wid"
           done < "$RUNNER_TEMP/enterprise-temporal-selection.txt"
       - name: Bind native GLPI tickets to this measured campaign before LAB teardown
-        if: github.ref == 'refs/heads/v3-spike/po-shared-runtime-20261204'
+        if: github.ref == 'refs/heads/v3-spike/po-shared-runtime-20261204' || github.ref == 'refs/heads/qa/v3-console-demo-projection-20261206'
         run: |
           set -euo pipefail
           export PATH="$RUNNER_TEMP/temporal-browser/bin:$PATH"
