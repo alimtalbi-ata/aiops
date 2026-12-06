@@ -86,7 +86,30 @@
       "operations_integrated_candidate": {
         "run": 47698373977,
         "source_sha": "c0f22fc4fa1480bfa788af8cf543721b51b8f038",
-        "result": "IN_PROGRESS_AT_OBSERVATION",
+        "result": "FAIL_RESTART_CI",
+        "production_authorized": false
+      },
+      "operations_integrated_qualification": {
+        "run": 47703134747,
+        "job": 146251506832,
+        "source_sha": "b88db0f6228b66854bce8face3afe67c6adb50e5",
+        "artifact": 16010054545,
+        "artifact_digest": "sha256:0ccf3c66670e8a138e21acac9cbc1212bbe31837a444540ad566a424c3f9fa8c",
+        "digest_verification": "GITHUB_API_DECLARED",
+        "result": "PASS_CI",
+        "ai_operations_qualified": true,
+        "data_persistence_qualified": true,
+        "restart_qualified": true,
+        "same_campaign_applications": [
+          "GAMMA",
+          "Temporal",
+          "GLPI"
+        ],
+        "mattermost_qualified": false,
+        "historical_only": true,
+        "live_sql_attested": false,
+        "live_model_runtime_attested": false,
+        "prior_restart_failure_root_cause_resolved": false,
         "production_authorized": false
       }
     },
