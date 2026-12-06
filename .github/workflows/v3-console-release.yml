@@ -1,7 +1,7 @@
 name: V3 Enterprise console signed OCI producer
 on:
   push:
-    branches: ['v3-spike/po-shared-runtime-20261204']
+    branches: ['v3-spike/po-shared-runtime-20261204', 'qa/v3-console-demo-projection-20261206']
     paths:
       - 'v3-spike/kit/release-lab/console-release-*'
       - 'v3-spike/kit/release-lab/test_oci_envelope.py'
@@ -9,8 +9,75 @@ on:
       - '.github/workflows/v3-console-release.yml'
 permissions:
   contents: read
+  actions: read
 jobs:
+  archive-projection:
+    if: github.ref == 'refs/heads/qa/v3-console-demo-projection-20261206'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Fetch and verify exact original evidence ZIPs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 3c7274c44144e61e51af335bdb55aba41e2be55c
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,subprocess
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])
+          for aid,run,expected in [(15991870327,47657470139,'079801ae93dca9d1efaad5921d0425a6f227da19dc49dafa408a3f8c8d69a883'),(15860346752,47369546120,'b67a1676ae4d2deb0aa899d40c1add80e5659b99ceffd38f7482a7b2a36415e5')]:
+              url=f'repos/{os.environ["GITHUB_REPOSITORY"]}/actions/artifacts/{aid}'
+              meta=json.loads(subprocess.check_output(['gh','api',url]))
+              if meta['expired'] or meta['workflow_run']['id']!=run or meta['digest']!='sha256:'+expected or meta['size_in_bytes']>20000000:
+                  raise SystemExit('archive identity')
+              p=root/f'{aid}.zip'
+              with p.open('xb') as f:
+                  subprocess.run(['gh','api',url+'/zip'],stdout=f,check=True,timeout=60)
+              if hashlib.sha256(p.read_bytes()).hexdigest()!=expected:
+                  raise SystemExit('archive hash')
+          PY
+      - name: Verify projections on both original archives without replay
+        working-directory: v3-spike/kit/multiconsole
+        run: |
+          set -euo pipefail
+          python3 -B - <<'PY'
+          import importlib,os,pathlib,json,hashlib
+          p=importlib.import_module('measured-demo-projection')
+          d=importlib.import_module('measured-demo-dossiers')
+          m=importlib.import_module('history-openmetrics')
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])
+          out=root/'demo-projection';out.mkdir()
+          for aid,sha,n in [(15991870327,p.CONSOLE_ARCHIVE,2),(15860346752,m.PINNED_ARCHIVE,6)]:
+              archive=root/f'{aid}.zip'
+              projection=p.project(archive,sha)
+              dossiers=d.render(projection)
+              receipt=m.export(archive,sha,out/str(aid))
+              if len(projection['cases'])!=n or len(dossiers['cases'])!=n or receipt['probe_samples']!=15*n or receipt['metric_samples']!=30*n:
+                  raise SystemExit('inventory')
+              if not all(x['historical_only'] and not x['live_runtime_bound'] and not x['production_authorized'] for x in (projection,dossiers,receipt)):
+                  raise SystemExit('authority')
+              if any(hashlib.sha256(c['glpi']['content'].encode()).hexdigest()!=c['text_sha256'] for c in dossiers['cases']):
+                  raise SystemExit('dossier hash')
+              (out/str(aid)/'dossiers.json').write_text(json.dumps(dossiers,sort_keys=True,indent=2))
+              (out/str(aid)/'projection.json').write_text(json.dumps(projection,sort_keys=True,indent=2))
+              print(f'PASS archive={aid} cases={n} probes={15*n} metrics={30*n}')
+          try: p.project(root/'15991870327.zip','0'*64)
+          except ValueError: print('PASS wrong archive digest rejected')
+          else: raise SystemExit('wrong digest accepted')
+          PY
+      - name: Preserve archive-derived demo inputs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-console-historical-demo-inputs
+          path: ${{ runner.temp }}/demo-projection/
+          if-no-files-found: error
+          retention-days: 14
   producer:
+    if: github.ref == 'refs/heads/v3-spike/po-shared-runtime-20261204'
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     env:
