@@ -228,6 +228,18 @@ def main():
                 require(isinstance(token,str) and 20<=len(token)<=256 and token.isascii()
                         and all(33<=ord(ch)<=126 for ch in token),"native session token missing")
                 session_headers={"Authorization":"Bearer "+token}
+                # Restore the server-issued session in this disposable loopback
+                # browser only; never export the credential or relax the fence.
+                ctx.add_cookies([{"name":"MMTOKEN","value":token,"url":origin,
+                                  "httpOnly":True,"secure":False,"sameSite":"Lax"}])
+                cookie_probe=ctx.request.get(origin+"/api/v4/users/me",timeout=10000,max_redirects=0)
+                checkpoint["restored_cookie_http"]=cookie_probe.status
+                checkpoint["restored_cookie_identity"]=cookie_probe.ok and cookie_probe.json().get("username")=="laboperator"
+                cookie_probe.dispose()
+                save()
+                if checkpoint["restored_cookie_identity"]:
+                    session_headers={}
+
                 me=ctx.request.get(origin+"/api/v4/users/me",headers=session_headers,timeout=10000,max_redirects=0)
                 checkpoint["header_session_http"]=me.status
                 checkpoint["session_transport"]="NATIVE_LOGIN_HEADER"
