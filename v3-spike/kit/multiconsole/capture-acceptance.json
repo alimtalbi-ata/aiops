@@ -18,18 +18,21 @@
       "artifact": 15860346752,
       "state": "QUALIFIED_DISTINCT_LAB",
       "latest_integrated_qualification": {
-        "run": 47688583964,
-        "job": 146205675279,
-        "source_sha": "713d6b1f8be8578e3bacddfeb4bf28ec0716c25d",
-        "artifact": 16004093807,
-        "artifact_digest": "sha256:bf44b9e888f9cc24f0ca7cd3b309b8d83ffd3c7e8a0c514675376a58462bcd5f",
+        "run": 47692470089,
+        "job": 146217848070,
+        "source_sha": "8aeea654c080f7647b20f76c064bf9c10053795f",
+        "artifact": 16005519488,
+        "artifact_digest": "sha256:8df4dcd29d0bdc6c5ab9b3eda8d673622959753f5fc3aae5fe0cca1e42534dd2",
         "digest_verification": "GITHUB_API_DECLARED",
-        "result": "PASS_CI",
+        "result": "PASS_STEP_CI",
+        "overall_workflow_result": "FAIL_GLPI_GUARD",
+        "historical_only": true,
+        "production_authorized": false,
         "capture_inventory_ci_contract": 74,
         "technical_twin_projection_qualified": true,
-        "historical_only": true,
-        "common_episode_multiconsole_qualified": false,
-        "production_authorized": false
+        "business_exposure_projection_qualified": true,
+        "temporal_same_campaign_qualified": true,
+        "common_episode_multiconsole_qualified": false
       },
       "business_exposure_fixture_qualification": {
         "run": 47690921846,
@@ -65,6 +68,20 @@
       "file": "grafana-command-center.png",
       "state": "QUALIFIED_DISTINCT_LAB",
       "latest_native_qualification": {
+        "run": 47693474608,
+        "source_sha": "8d317b1424bb50308e73ede2d17a67c093d47e56",
+        "artifact": 16006356500,
+        "artifact_digest": "sha256:418ccc2b3ddbc9475c7a82f0bd87a418529bfe19f923dd5968537d4eec0b6e6e",
+        "digest_verification": "GITHUB_API_DECLARED",
+        "result": "PASS_CI",
+        "historical_only": true,
+        "live_runtime_bound": false,
+        "production_authorized": false,
+        "dashboards_ci_contract": 3,
+        "panels_ci_contract": 24,
+        "captures_ci_contract": 3
+      },
+      "previous_native_qualification": {
         "run": 47691200356,
         "job": 146213839552,
         "source_sha": "9585bccc9b0c2fe11077c392c72202cb3b3d9ea1",
@@ -131,7 +148,21 @@
       "run": 47393474987,
       "artifact": 15871162407,
       "file": "temporal-history.png",
-      "state": "QUALIFIED_DISTINCT_LAB"
+      "state": "QUALIFIED_DISTINCT_LAB",
+      "latest_integrated_qualification": {
+        "run": 47692470089,
+        "job": 146217848070,
+        "source_sha": "8aeea654c080f7647b20f76c064bf9c10053795f",
+        "artifact": 16005519488,
+        "artifact_digest": "sha256:8df4dcd29d0bdc6c5ab9b3eda8d673622959753f5fc3aae5fe0cca1e42534dd2",
+        "digest_verification": "GITHUB_API_DECLARED",
+        "result": "PASS_STEP_CI",
+        "overall_workflow_result": "FAIL_GLPI_GUARD",
+        "historical_only": true,
+        "production_authorized": false,
+        "same_campaign_gamma_qualified": true,
+        "captures_ci_contract": 6
+      }
     },
     {
       "application": "Prometheus",
@@ -141,6 +172,19 @@
       "file": "prometheus-targets.png",
       "state": "QUALIFIED_DISTINCT_LAB",
       "latest_native_qualification": {
+        "run": 47693474608,
+        "source_sha": "8d317b1424bb50308e73ede2d17a67c093d47e56",
+        "artifact": 16006356500,
+        "artifact_digest": "sha256:418ccc2b3ddbc9475c7a82f0bd87a418529bfe19f923dd5968537d4eec0b6e6e",
+        "digest_verification": "GITHUB_API_DECLARED",
+        "result": "PASS_CI",
+        "historical_only": true,
+        "live_runtime_bound": false,
+        "production_authorized": false,
+        "native_samples_ci_contract": 180,
+        "captures_ci_contract": 3
+      },
+      "previous_native_qualification": {
         "run": 47691200356,
         "job": 146213839552,
         "source_sha": "9585bccc9b0c2fe11077c392c72202cb3b3d9ea1",
@@ -474,13 +518,13 @@
       "single_incident_across_all_consoles": false
     },
     "next_version_plan": {
-      "status": "MEDIA_SELECTION_NOT_RENDERED",
+      "status": "NEW_CI_MEDIA_SELECTION_PENDING_ARCHIVE_VERIFICATION",
       "chapters": [
         {
-          "application": "GAMMA",
-          "artifact": 16004093807,
-          "run": 47688583964,
-          "scope": "HISTORICAL_TECHNICAL_TWIN",
+          "application": "GAMMA, Temporal",
+          "artifact": 16005519488,
+          "run": 47692470089,
+          "scope": "HISTORICAL_SAME_CAMPAIGN_TECHNICAL_AND_BUSINESS_TWIN",
           "files": [
             "enterprise-gamma-captures/comparative/gamma-persisted-comparison-1920x1080.png",
             "enterprise-gamma-captures/comparative/gamma-persisted-diagnostics-1920x1080.png"
@@ -511,11 +555,10 @@
       "mattermost_native_browser_pending": true,
       "production_authorized": false,
       "supervision_update": {
-        "run": 47691200356,
-        "job": 146213839552,
-        "source_sha": "9585bccc9b0c2fe11077c392c72202cb3b3d9ea1",
-        "artifact": 16005655275,
-        "artifact_digest": "sha256:c8427fe7ba9e3b091d4e285ad3bdbff2f5177bac06867d0ee4be82e3012e4b6f",
+        "run": 47693474608,
+        "source_sha": "8d317b1424bb50308e73ede2d17a67c093d47e56",
+        "artifact": 16006356500,
+        "artifact_digest": "sha256:418ccc2b3ddbc9475c7a82f0bd87a418529bfe19f923dd5968537d4eec0b6e6e",
         "digest_verification": "GITHUB_API_DECLARED",
         "result": "PASS_CI",
         "historical_only": true,
