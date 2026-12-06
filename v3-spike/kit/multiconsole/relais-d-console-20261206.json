@@ -1,0 +1,102 @@
+{
+  "scope": "LAB; non qualifiant, photographie GitHub",
+  "checked_utc": "2026-12-06T11:20:00Z",
+  "repository": "alimtalbi-ata/aiops",
+  "runtime_head": "1f1eb10bcd1f96ad9e977c4cdab30787f6edfc4e",
+  "candidate": "1e7bf53623e35960e75f06c7959bbe8faddd8eda",
+  "preflight": {
+    "run_id": 47631074428,
+    "execution_sha": "92139ce9d4844c92446a526ae94b00caf148cdc6",
+    "successful_job": 146023508711,
+    "steps": [
+      {
+        "name": "Compile exact nine-file integration delta (no Docker)",
+        "result": "success"
+      },
+      {
+        "name": "Execute existing offline profile and report contracts",
+        "result": "success"
+      }
+    ],
+    "producer_job": 146023509953,
+    "producer_conclusion": "skipped",
+    "artifact_count": 0,
+    "comparison_files": [
+      {
+        "path": "v3-spike/kit/release-lab/console-cold-receiver.py",
+        "blob": "26fae454862db38dc390032dafc345efa8fe2e9c",
+        "status": "modified"
+      },
+      {
+        "path": "v3-spike/kit/release-lab/console-release-ci.sh",
+        "blob": "263ba2321c91491ebfa9be6b3690f470d8c748b3",
+        "status": "modified"
+      },
+      {
+        "path": "v3-spike/kit/release-lab/enterprise_oci_campaign.sh",
+        "blob": "17db59d3bffcd16831851f3db689f04a5e8e49f5",
+        "status": "modified"
+      },
+      {
+        "path": "v3-spike/qa/enterprise_episode_report_contract.py",
+        "blob": "19cb21a68cf7dc9fc6a09aa1bda6596e980a39db",
+        "status": "added"
+      },
+      {
+        "path": "v3-spike/qa/enterprise_proxy_gamma_product_browser.py",
+        "blob": "9ad23a1755b1240efb469b565e9f99550d102c52",
+        "status": "modified"
+      },
+      {
+        "path": "v3-spike/qa/enterprise_proxy_product_worker_campaign.py",
+        "blob": "497c11f90094576957c3b0f2723f68aefa5297b7",
+        "status": "modified"
+      },
+      {
+        "path": "v3-spike/qa/enterprise_proxy_restart_replay.py",
+        "blob": "acefdd4cfdabe4d599483d375e71060bc61c0501",
+        "status": "modified"
+      },
+      {
+        "path": "v3-spike/qa/enterprise_receipt_links.py",
+        "blob": "db3103049302a1e878bd74c7492e68c423f58003",
+        "status": "added"
+      },
+      {
+        "path": "v3-spike/qa/enterprise_two_episode_contract.py",
+        "blob": "43a887835c8a5ed77e7295d61425dadafbb557d4",
+        "status": "added"
+      }
+    ]
+  },
+  "stock": {
+    "receiver_run": 47624474833,
+    "scope": "13 services / 17 images, aucune exécution métier",
+    "artifact_ids": [
+      15961278792,
+      15961931539,
+      15976274282
+    ]
+  },
+  "known_next": {
+    "owner": "C",
+    "guard_patch_commit": "353429ce4e798de99e226e4a70043e185dae4a31",
+    "applied": false,
+    "release_artifacts": "NOT_RUN",
+    "required": [
+      "Appliquer le garde sur un nouveau SHA exact, sans toucher à CENTRAL.",
+      "Attester les digests et obtenir deux ZIP du producteur SUCCESS au nouveau SHA.",
+      "Lier le seul récepteur --business au run du producteur, aux deux IDs, tailles et SHA-256 et au reçu stock du même daemon.",
+      "Conserver le reçu métier natif : vCenter rétabli et NAS non rétabli, couple identité/mesures sur le nouveau paquet.",
+      "Ne pas présenter le profil vCenter/NAS comme une démonstration HITL ; standard/HITL exige sa propre preuve."
+    ]
+  },
+  "merge": {
+    "pull_request": 1035,
+    "head": "4a2386612e308a734980e552fe27de1b11e00afd",
+    "base": "ef8dc21b052416f2e1fdc9e5dba449b464505fe4",
+    "independent_owner": "D",
+    "verdict": "HOLD",
+    "production_authorized": false
+  }
+}
