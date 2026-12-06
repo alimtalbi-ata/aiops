@@ -208,7 +208,7 @@ def main():
             # response header instead of a usable cookie. Scope that *actual*
             # server-issued credential to same-origin API requests only.
             session_headers={}
-            if not me.ok:
+            if not me.ok or not checkpoint["session_cookie_present"]:
                 token=response.headers.get("token")
                 require(isinstance(token,str) and 20<=len(token)<=256 and token.isascii()
                         and all(33<=ord(ch)<=126 for ch in token),"native session token missing")
@@ -220,6 +220,11 @@ def main():
                 checkpoint["session_transport"]="NATIVE_COOKIE"
             save()
             require(me.ok and me.json()["username"]=="laboperator","authenticated native identity")
+            # Independently validate the web page transport, not only the API context.
+            browser_me=page.evaluate("""async () => { const r=await fetch('/api/v4/users/me',{credentials:'same-origin'}); return {status:r.status,username:r.ok?(await r.json()).username:null}; }""")
+            checkpoint["browser_session_http"]=browser_me["status"]
+            save()
+            require(browser_me["status"]==200 and browser_me["username"]=="laboperator","authenticated browser session")
             team=ctx.request.get(origin+"/api/v4/teams/"+binding["team_id"],headers=session_headers,timeout=10000,max_redirects=0)
             channel=ctx.request.get(origin+"/api/v4/channels/"+binding["channel_id"],headers=session_headers,timeout=10000,max_redirects=0)
             checkpoint.update(team_http=team.status,channel_http=channel.status)
