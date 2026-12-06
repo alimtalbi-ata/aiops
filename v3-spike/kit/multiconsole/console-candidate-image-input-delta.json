@@ -1,0 +1,120 @@
+{
+  "baseline": "f4c710de13d132ea7e90ed1cd127329d7b3984ba",
+  "candidate": "1e7bf53623e35960e75f06c7959bbe8faddd8eda",
+  "changed_build_inputs": [
+    "capacity-client",
+    "enterprise-browser",
+    "enterprise-owner"
+  ],
+  "classification": "V3_CANDIDATE_IMAGE_INPUT_DELTA",
+  "docker_build_executed": false,
+  "new_digest_mapping_verified": false,
+  "new_manifest_required": true,
+  "production_authorized": false,
+  "role_inputs": {
+    "alertmanager": {
+      "candidate_digest_not_reverified": true,
+      "external_reference": "127.0.0.1:15080/aiops-v3/alertmanager@sha256:84967b9b7ba45e38a9278d3e594305f43d4993c310df3905b51138b816c365f3"
+    },
+    "capacity-client": {
+      "changed_paths": [
+        "v3-spike/qa/enterprise_episode_report_contract.py",
+        "v3-spike/qa/enterprise_proxy_gamma_product_browser.py",
+        "v3-spike/qa/enterprise_proxy_product_worker_campaign.py",
+        "v3-spike/qa/enterprise_proxy_restart_replay.py",
+        "v3-spike/qa/enterprise_receipt_links.py",
+        "v3-spike/qa/enterprise_two_episode_contract.py"
+      ],
+      "files_after": 372,
+      "files_before": 369
+    },
+    "core": {
+      "changed_paths": [],
+      "files_after": 14,
+      "files_before": 14
+    },
+    "e17-target": {
+      "files": 114,
+      "identical_native_staging": true,
+      "worker_digest_is_original": true
+    },
+    "enterprise-browser": {
+      "changed_paths": [
+        "v3-spike/qa/enterprise_episode_report_contract.py",
+        "v3-spike/qa/enterprise_proxy_gamma_product_browser.py",
+        "v3-spike/qa/enterprise_proxy_product_worker_campaign.py",
+        "v3-spike/qa/enterprise_proxy_restart_replay.py",
+        "v3-spike/qa/enterprise_receipt_links.py",
+        "v3-spike/qa/enterprise_two_episode_contract.py"
+      ],
+      "files_after": 399,
+      "files_before": 396
+    },
+    "enterprise-owner": {
+      "changed_paths": [
+        "v3-spike/qa/enterprise_episode_report_contract.py",
+        "v3-spike/qa/enterprise_proxy_gamma_product_browser.py",
+        "v3-spike/qa/enterprise_proxy_product_worker_campaign.py",
+        "v3-spike/qa/enterprise_proxy_restart_replay.py",
+        "v3-spike/qa/enterprise_receipt_links.py",
+        "v3-spike/qa/enterprise_two_episode_contract.py"
+      ],
+      "files_after": 372,
+      "files_before": 369
+    },
+    "evidence": {
+      "changed_paths": [],
+      "files_after": 14,
+      "files_before": 14
+    },
+    "gamma": {
+      "changed_paths": [],
+      "files_after": 261,
+      "files_before": 261
+    },
+    "grafana": {
+      "candidate_digest_not_reverified": true,
+      "external_reference": "127.0.0.1:15080/aiops-v3/grafana@sha256:9924c7fe0effe4a5fea08b3451905de54f09fde9d1589463a5f2d02d9ec158bc"
+    },
+    "policy": {
+      "changed_paths": [],
+      "files_after": 24,
+      "files_before": 24
+    },
+    "postgres": {
+      "candidate_digest_not_reverified": true,
+      "external_reference": "127.0.0.1:15080/aiops-v3/postgres@sha256:9d9e487c1bd6413c52ccb3c02f46c8e37fa1e1d1a32a84519eb4e68d0ad1da30"
+    },
+    "prometheus": {
+      "candidate_digest_not_reverified": true,
+      "external_reference": "127.0.0.1:15080/aiops-v3/prometheus@sha256:e906cef998316bbe319f98711e1b4d8613ad37e14b08ff831d7036e77b7464f9"
+    },
+    "temporal": {
+      "candidate_digest_not_reverified": true,
+      "external_reference": "127.0.0.1:15080/aiops-v3/temporal@sha256:e6177198ce6031f289bf24d80c42bf6b50f19768a8833d043eb74422430b054e"
+    },
+    "temporal-postgres": {
+      "candidate_digest_not_reverified": true,
+      "external_reference": "127.0.0.1:15080/aiops-v3/temporal-postgres@sha256:9d9e487c1bd6413c52ccb3c02f46c8e37fa1e1d1a32a84519eb4e68d0ad1da30"
+    },
+    "temporal-ui": {
+      "candidate_digest_not_reverified": true,
+      "external_reference": "127.0.0.1:15080/aiops-v3/temporal-ui@sha256:aff544a25dcde6e1a3b1f397109eb261224dd73406d2fd831cb1c670f768f487"
+    },
+    "twin": {
+      "changed_paths": [],
+      "files_after": 14,
+      "files_before": 14
+    },
+    "worker": {
+      "changed_paths": [],
+      "files_after": 27,
+      "files_before": 27
+    }
+  },
+  "signed_support_required": [
+    "enterprise_oci_campaign.sh",
+    "compose.enterprise-proxy-lab.yml",
+    "compose.gamma-history-lab.yml"
+  ]
+}
