@@ -49,7 +49,18 @@ test('reject scope/authority/metrics/Evidence mutations',()=>{
 });
 test('product panel has only historical lookup and resets on selection',()=>{
  assert.ok(html.includes('id="overview-preaction-read" type="button" disabled'));
- assert.ok(html.includes('function clearComponentOverview(){clearDependencyReview();clearPreactionOverview();'));
+ const reset=html.slice(html.indexOf("function clearComponentOverview(){"),html.indexOf("function resetOverview("));
+ assert.ok(reset.startsWith("function clearComponentOverview(){"));
+ assert.ok(reset.includes("clearDependencyReview();"));
+ assert.ok(reset.includes("clearPreactionOverview();"));
+ const clear=html.slice(html.indexOf("function clearPreactionOverview(){"),html.indexOf("function clearComponentOverview(){"));
+ const nodes=new Map();
+ const ctx={preactionGeneration:7,$:id=>{if(!nodes.has(id))nodes.set(id,{children:["stale"],replaceChildren(){this.children=[];}});return nodes.get(id);}};
+ runInNewContext(clear+"\nclearPreactionOverview()",ctx);
+ assert.equal(ctx.preactionGeneration,8);
+ assert.equal(ctx.$("overview-preaction-read").disabled,true);
+ assert.equal(ctx.$("overview-preaction-result").hidden,true);
+ assert.equal(ctx.$("overview-preaction-result").children.length,0);
  assert.ok(html.includes('generation===preactionGeneration&&scope===componentScope'));
  const handler=html.slice(end,html.indexOf('$("overview-memory-read").addEventListener',end));
  assert.equal((handler.match(/fetch\(/g)||[]).length,1);
