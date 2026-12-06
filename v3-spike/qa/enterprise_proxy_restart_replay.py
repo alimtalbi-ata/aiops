@@ -18,6 +18,7 @@ from lab_context import get,dynamic_context
 from core_read import read_run,read_catalog
 from enterprise_proxy_product_worker_campaign import local_relays,read_completed_workflow
 import hmac
+from enterprise_episode_report_contract import validate_report
 
 def checked_file(p):
     require(p.is_file() and not p.is_symlink() and p.resolve()==p and p.stat().st_nlink==1,
@@ -27,7 +28,7 @@ def checked_file(p):
 def hashes(root,cases):
     expected=[root/"enterprise-e2"/"world.sqlite3"]
     targets={c["target_id"] for c in cases}
-    require(len(targets)==6 and all(re.fullmatch(r"[a-f0-9]{32}",x) for x in targets),"target inventory")
+    require(len(targets)==len(cases) and len(cases) in (2,6) and all(re.fullmatch(r"[a-f0-9]{32}",x) for x in targets),"target inventory")
     for target in sorted(targets):
         expected.extend(root/target/name for name in ("authority.db","witness.db","admission.db"))
     require(set(root.rglob("*.db"))|set(root.rglob("*.sqlite3"))==set(expected),"unexpected database inventory")
@@ -39,13 +40,9 @@ def replay(report_path):
     sha=os.environ["V3_CLIENT_SOURCE_SHA"];token=os.environ["V3_LAB_TOKEN"]
     require(re.fullmatch(r"[a-f0-9]{40}",sha) and re.fullmatch(r"[a-f0-9]{64}",token),"source identity")
     report=json.loads(report_path.read_text())
-    require(report["source_sha"]==sha and report["result"]=="PASS_SOURCE_ENTERPRISE_PROXY_WORKER_COMPARISON"
-            and report["runs"]==12 and report["evidence"]==42 and report["completed"]==6
-            and report["owner_free_readback_qualified"] is True and report["production_authorized"] is False
-            and report["learn_reference_count"]==3 and report["learn_negative_reference_count"]==3,
-            "complete prior report required")
+    profile=os.environ.get("V3_ENTERPRISE_CAMPAIGN_PROFILE","historical-six")
+    counts=validate_report(report,profile,sha)
     cases=report["cases"];root=Path("/state/enterprise-proxy")
-    require(len(cases)==6 and all(c["result"]=="PASS" for c in cases),"complete cases required")
     before=hashes(root,cases)
     clock=EnterpriseClock.open_historical(root)
     cp,tp,ep=18110,18111,18112
@@ -98,12 +95,12 @@ def replay(report_path):
                             "admission_id":aid,"verdict":comparison["component_verdict"],
                             "historical_sha256":digest(historical),"history_sha256":history["history_sha256"]})
     runs={x[k] for x in results for k in ("run_id","comparison_run_id")}
-    require(len(runs)==12 and runs<={x["run_id"] for x in read_catalog(cp,token)["items"]},"catalogue scope")
-    require(sum(c["learn_case_sha256"] is not None for c in results)==3,"Learn inventory")
+    require(len(runs)==counts["runs"] and runs<={x["run_id"] for x in read_catalog(cp,token)["items"]},"catalogue scope")
+    require(sum(c["learn_case_sha256"] is not None for c in results)==counts["learn_reference_count"],"Learn inventory")
     require(hashes(root,cases)==before,"SQLite contents changed during historical replay")
     return {"classification":"SOURCE_ENTERPRISE_PROXY_REPLAY_ONLY","source_sha":sha,"result":"PASS",
             "publication_sha256":digest(report),"database_sha256":before,"cases":results,
-            "runs":12,"evidence":42,"temporal_histories":6,"learn_references":3,"negative_references":0,"new_submissions_by_reader":0,
+            "campaign_profile":profile,"runs":counts["runs"],"evidence":counts["evidence"],"temporal_histories":counts["temporal_histories"],"learn_references":counts["learn_reference_count"],"negative_references":0,"new_submissions_by_reader":0,
             "new_inferences_by_reader":0,"new_actions_by_reader":0,"production_authorized":False}
 
 if __name__=="__main__":

@@ -29,6 +29,8 @@ from enterprise_proxy_policy_preflight import prepare
 from lab_enterprise_component_proxies import EnterpriseProxy,KINDS,digest,require
 from lab_context import get,dynamic_context
 from core_read import read_run,read_catalog
+from enterprise_two_episode_contract import HISTORICAL, select_cases
+from enterprise_episode_report_contract import validate_report
 
 @contextmanager
 def local_relays(real_models=False):
@@ -120,11 +122,15 @@ def qualify(path):
     sha=os.environ["V3_CLIENT_SOURCE_SHA"];token=os.environ["V3_LAB_TOKEN"]
     require(len(sha)==40 and all(c in "0123456789abcdef" for c in sha)
             and len(token)==64 and all(c in "0123456789abcdef" for c in token),"source identity")
+    profile=os.environ.get("V3_ENTERPRISE_CAMPAIGN_PROFILE","historical-six")
+    plan=select_cases(profile,HISTORICAL)
+    expected_count=len(plan)
+    expected_positive=sum(verdict=="RECOVERED" for _,verdict in plan)
     root=Path("/state/enterprise-proxy")
     require(not path.exists(),"fresh report required")
     root.mkdir(mode=0o700,exist_ok=False)
     report={"classification":"SOURCE_ENTERPRISE_PROXY_PRODUCT_WORKER_VERIFY",
-            "source_sha":sha,"result":"INCOMPLETE","cases":[],"production_authorized":False,
+            "source_sha":sha,"campaign_profile":profile,"result":"INCOMPLETE","cases":[],"production_authorized":False,
             "learn_eligible":False,"l4_ready":False,"independent_policy_service":False,
             "independent_restore_domain_attested":False,"service_restart_qualified":False,
             "owner_free_readback_qualified":False,"learn_reference_count":0,"learn_negative_reference_count":0}
@@ -162,70 +168,70 @@ def qualify(path):
     with ExitStack() as stack:
         # Keep the actual cases independent, and run the cheaper proxy types first
         # rather than consuming the UDP lease during initial model loading.
-        for kind in ("VCENTER_API_DOWN","NAS_PROTOCOL_UNAVAILABLE","NETWORK_PACKET_LOSS"):
-            for recover in (True,False):
-                case={"incident_type":kind,"expected":"RECOVERED" if recover else "NOT_RECOVERED","phase":"INITIAL","result":"INCOMPLETE"}
-                report["cases"].append(case);save()
-                try:
-                    with EnterpriseProxy(kind) as target:
-                        directory=root/target.target_id;directory.mkdir(mode=0o700)
-                        authority=stack.enter_context(closing(sqlite3.connect(directory/"authority.db",check_same_thread=False)))
-                        witness=stack.enter_context(closing(sqlite3.connect(directory/"witness.db",check_same_thread=False)))
-                        scope=("synthetic-demo",ROOTS[kind],"COLLECTOR-enterprise-proxy")
-                        key=hmac.new(bytes.fromhex(token),f"enterprise-proxy:{sha}:{target.target_id}".encode(),hashlib.sha256).hexdigest()
-                        initialize(authority);provision(authority,scope,key);provision_witness(authority,witness)
-                        guard=GuardedEnterpriseProxyPublisher(authority,witness,scope,key,0,graph)
-                        def connect(p=directory/"admission.db"):return sqlite3.connect(p)
-                        read=reader(kind)
-                        owner=EnterprisePreactionOwner(target);target.inject();obs=owner.observe()
-                        deadline=owner.admission_deadline(obs)
-                        case.update(target_id=target.target_id,observation=obs,phase="REVIEW");save()
-                        review=ledger.execute_enterprise_preaction(owner,obs,cp,token,ep,read,*providers,publication_guard=guard)
-                        rid=review["binding"]["run_id"];review_id=review["review_id"]
-                        case.update(review=review,run_id=rid,review_id=review_id,
-                                    remaining_after_ledger_ns=max(0,deadline-monotonic_ns()),phase="ADMISSION");save()
-                        inv=review["assessment"]["invocations"]
-                        require(review["assessment"]["state"]=="OBSERVATION_SUPPORTED" and len(inv)==2
-                                and all(i["status"]=="VALIDATED" and i["model"]==providers[n]["model"] for n,i in enumerate(inv)),
-                                "dual model not validated")
-                        prepared=prepare(ledger,owner,obs,review_id,rid,read,publication_guard=guard,enabled=True)
-                        j=EnterpriseProxyAdmissionJournal(connect,ledger=ledger,owner=owner,receipt=obs,
-                            review_id=review_id,run_id=rid,read_context=read,publication_guard=guard,enabled=lambda:True)
-                        grant=j.issue(review_id);args={**grant,"review_id":review_id,"plan_sha256":digest(prepared)}
-                        case.update(admission_id=grant["admission_id"],remaining_after_admission_ns=max(0,deadline-monotonic_ns()),
-                                    phase="WORKER_SUBMISSION");save()
-                        def mark_submitted():
-                            case["phase"]="TEMPORAL_READBACK";save()
-                        with enterprise_proxy_owner_server(j,action_token=os.environ["V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN"],
-                                read_token=os.environ["V3_ENTERPRISE_PROXY_READBACK_TOKEN"],enabled=lambda:True,internal_lab=True):
-                            action,proof=asyncio.run(worker_action(rid,args,token,mark_submitted))
-                        require(j.read_fixture_action(grant["admission_id"])==action,"Worker receipt mismatch")
-                        case.update(action=action,temporal_history=proof,phase="VERIFY");save()
-                        if not recover:
-                            # QA residual failure after the single completed action.
-                            if kind=="NAS_PROTOCOL_UNAVAILABLE":target.path.rename(target.path.with_suffix(".offline"))
-                            else:target.fault.set()
-                        verify=j.verify_and_record_fixture(args)
-                        case["verify"]=verify
-                        require(verify["record"]["verification"]["component_verdict"]==case["expected"],"unexpected measured verdict")
-                        case["phase"]="COMPARISON";save()
-                        def publish_rows(rows):
-                            result=create_and_persist(rows,cp,token,ep)
-                            require(result["production_authorized"] is False and len(result["stored_evidence"])==3,"comparison publication scope")
-                            return result["core"]["run"]["run_id"]
-                        comparison=persist_comparison(j,grant["admission_id"],publish_rows,read)
-                        def forbidden(rows):raise ValueError("completed comparison must not republish")
-                        require(persist_comparison(j,grant["admission_id"],forbidden,read)==comparison,
-                                "comparison changed on replay")
-                        case["comparison"]=comparison
-                        case["phase"]="HISTORICAL"
-                        case["historical"]=historical(j,case)
-                        case["result"]="PASS"
-                        pending.append((directory,guard,case))
-                except Exception as exc:
-                    # Do not retry any episode. Preserve phase and sanitized class.
-                    case.update(failure_details(exc,LabHTTPResponseError))
-                save()
+        for kind,verdict in plan:
+            recover=verdict=="RECOVERED"
+            case={"incident_type":kind,"expected":"RECOVERED" if recover else "NOT_RECOVERED","phase":"INITIAL","result":"INCOMPLETE"}
+            report["cases"].append(case);save()
+            try:
+                with EnterpriseProxy(kind) as target:
+                    directory=root/target.target_id;directory.mkdir(mode=0o700)
+                    authority=stack.enter_context(closing(sqlite3.connect(directory/"authority.db",check_same_thread=False)))
+                    witness=stack.enter_context(closing(sqlite3.connect(directory/"witness.db",check_same_thread=False)))
+                    scope=("synthetic-demo",ROOTS[kind],"COLLECTOR-enterprise-proxy")
+                    key=hmac.new(bytes.fromhex(token),f"enterprise-proxy:{sha}:{target.target_id}".encode(),hashlib.sha256).hexdigest()
+                    initialize(authority);provision(authority,scope,key);provision_witness(authority,witness)
+                    guard=GuardedEnterpriseProxyPublisher(authority,witness,scope,key,0,graph)
+                    def connect(p=directory/"admission.db"):return sqlite3.connect(p)
+                    read=reader(kind)
+                    owner=EnterprisePreactionOwner(target);target.inject();obs=owner.observe()
+                    deadline=owner.admission_deadline(obs)
+                    case.update(target_id=target.target_id,observation=obs,phase="REVIEW");save()
+                    review=ledger.execute_enterprise_preaction(owner,obs,cp,token,ep,read,*providers,publication_guard=guard)
+                    rid=review["binding"]["run_id"];review_id=review["review_id"]
+                    case.update(review=review,run_id=rid,review_id=review_id,
+                                remaining_after_ledger_ns=max(0,deadline-monotonic_ns()),phase="ADMISSION");save()
+                    inv=review["assessment"]["invocations"]
+                    require(review["assessment"]["state"]=="OBSERVATION_SUPPORTED" and len(inv)==2
+                            and all(i["status"]=="VALIDATED" and i["model"]==providers[n]["model"] for n,i in enumerate(inv)),
+                            "dual model not validated")
+                    prepared=prepare(ledger,owner,obs,review_id,rid,read,publication_guard=guard,enabled=True)
+                    j=EnterpriseProxyAdmissionJournal(connect,ledger=ledger,owner=owner,receipt=obs,
+                        review_id=review_id,run_id=rid,read_context=read,publication_guard=guard,enabled=lambda:True)
+                    grant=j.issue(review_id);args={**grant,"review_id":review_id,"plan_sha256":digest(prepared)}
+                    case.update(admission_id=grant["admission_id"],remaining_after_admission_ns=max(0,deadline-monotonic_ns()),
+                                phase="WORKER_SUBMISSION");save()
+                    def mark_submitted():
+                        case["phase"]="TEMPORAL_READBACK";save()
+                    with enterprise_proxy_owner_server(j,action_token=os.environ["V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN"],
+                            read_token=os.environ["V3_ENTERPRISE_PROXY_READBACK_TOKEN"],enabled=lambda:True,internal_lab=True):
+                        action,proof=asyncio.run(worker_action(rid,args,token,mark_submitted))
+                    require(j.read_fixture_action(grant["admission_id"])==action,"Worker receipt mismatch")
+                    case.update(action=action,temporal_history=proof,phase="VERIFY");save()
+                    if not recover:
+                        # QA residual failure after the single completed action.
+                        if kind=="NAS_PROTOCOL_UNAVAILABLE":target.path.rename(target.path.with_suffix(".offline"))
+                        else:target.fault.set()
+                    verify=j.verify_and_record_fixture(args)
+                    case["verify"]=verify
+                    require(verify["record"]["verification"]["component_verdict"]==case["expected"],"unexpected measured verdict")
+                    case["phase"]="COMPARISON";save()
+                    def publish_rows(rows):
+                        result=create_and_persist(rows,cp,token,ep)
+                        require(result["production_authorized"] is False and len(result["stored_evidence"])==3,"comparison publication scope")
+                        return result["core"]["run"]["run_id"]
+                    comparison=persist_comparison(j,grant["admission_id"],publish_rows,read)
+                    def forbidden(rows):raise ValueError("completed comparison must not republish")
+                    require(persist_comparison(j,grant["admission_id"],forbidden,read)==comparison,
+                            "comparison changed on replay")
+                    case["comparison"]=comparison
+                    case["phase"]="HISTORICAL"
+                    case["historical"]=historical(j,case)
+                    case["result"]="PASS"
+                    pending.append((directory,guard,case))
+            except Exception as exc:
+                # Do not retry any episode. Preserve phase and sanitized class.
+                case.update(failure_details(exc,LabHTTPResponseError))
+            save()
         for directory,guard,case in pending:
             def readonly(p=directory/"admission.db"):return sqlite3.connect(p.as_uri()+"?mode=ro",uri=True)
             j=EnterpriseProxyHistoryReader(readonly,clock=ledger.clock,review_id=case["review_id"],
@@ -253,7 +259,7 @@ def qualify(path):
         catalog=read_catalog(cp,token)
         require(runs<={i["run_id"] for i in catalog["items"]},"catalogue scope")
         report.update(completed=len(completed),runs=len(runs),evidence=len(ids),
-                      owner_free_readback_qualified=len(pending)==6,
+                      owner_free_readback_qualified=len(pending)==expected_count,
                       learn_reference_count=sum(c.get("learn",{}).get("state")=="REFERENCES_ONLY" for c in completed),
                       learn_negative_reference_count=sum(c.get("learn",{}).get("state")=="NO_LOCAL_REFERENCE" for c in completed),
                       recovered=sum(c["expected"]=="RECOVERED" for c in completed),
@@ -261,11 +267,12 @@ def qualify(path):
                       worker_receipts=sum("action" in c for c in cases),temporal_histories=sum("temporal_history" in c for c in cases),
                       validated_model_calls=sum(i["status"]=="VALIDATED" for c in cases if "review" in c for i in c["review"]["assessment"]["invocations"]),
                       historical_target_teardown_cases=len(pending),
-                      result="PASS_SOURCE_ENTERPRISE_PROXY_WORKER_COMPARISON" if len(completed)==6 else "INCOMPLETE_SOURCE_ENTERPRISE_PROXY_WORKER_VERIFY")
+                      result="PASS_SOURCE_ENTERPRISE_PROXY_WORKER_COMPARISON" if len(completed)==expected_count else "INCOMPLETE_SOURCE_ENTERPRISE_PROXY_WORKER_VERIFY")
         save()
     print(json.dumps({k:v for k,v in report.items() if k!="cases"},sort_keys=True))
     require(report["result"]=="PASS_SOURCE_ENTERPRISE_PROXY_WORKER_COMPARISON"
-            and report["learn_reference_count"]==3 and report["learn_negative_reference_count"]==3,"incomplete real integrated campaign")
+            and report["learn_reference_count"]==expected_positive and report["learn_negative_reference_count"]==expected_count-expected_positive,"incomplete real integrated campaign")
+    validate_report(report,profile,sha)
 
 if __name__=="__main__":
     require(len(sys.argv)==2,"report path required")

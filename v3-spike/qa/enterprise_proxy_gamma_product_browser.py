@@ -16,6 +16,7 @@ from enterprise_proxy_product_worker_campaign import local_relays
 from enterprise_proxy_restart_replay import hashes
 from core_read import read_catalog
 from lab_enterprise_component_proxies import digest,require
+from enterprise_episode_report_contract import validate_report
 
 
 def qualify(report_path,restart_path,output):
@@ -31,15 +32,17 @@ def qualify(report_path,restart_path,output):
             and restart["service_restart_qualified"] is True and restart["owner_and_models_stopped"] is True
             and restart["replay"]["source_sha"]==sha and restart["replay"]["publication_sha256"]==digest(report),
             "exact successful prior campaign and restart required")
+    profile=os.environ.get("V3_ENTERPRISE_CAMPAIGN_PROFILE","historical-six")
+    counts=validate_report(report,profile,sha)
+    require(restart["replay"]["campaign_profile"]==profile,"replay profile mismatch")
     root=Path("/state/enterprise-proxy");cases=report["cases"]
-    require(len(cases)==6 and all(c["result"]=="PASS" for c in cases),"six complete dossiers")
     before=hashes(root,cases)
     require(before==restart["replay"]["database_sha256"],"journal changed after restart")
     cp,tp,ep=18110,18111,18112
     catalog=deployment_catalog(root,source_sha=sha,token=token)
     inventory=read_catalog(cp,token)
     expected_runs={r for c in cases for r in (c["run_id"],c["comparison"]["comparison_run_id"])}
-    require(len(expected_runs)==12 and expected_runs<={x["run_id"] for x in inventory["items"]},"catalogue scope")
+    require(len(expected_runs)==counts["runs"] and expected_runs<={x["run_id"] for x in inventory["items"]},"catalogue scope")
     require(output.is_dir() and not output.is_symlink() and not any(output.iterdir()),"fresh output directory")
     records=[];views=((1366,768),(1440,900),(1600,1000),(1920,1080))
     with server(core_config=(cp,token,cases[0]["run_id"]),
@@ -149,10 +152,10 @@ def qualify(report_path,restart_path,output):
                         page.close()
                 finally:browser.close()
         finally:http.shutdown();thread.join(5)
-    require(len(records)==24 and len(list(output.glob("*.png")))==72,"capture inventory")
+    require(len(records)==len(cases)*len(views) and len(list(output.glob("*.png")))==len(cases)*len(views)*3,"capture inventory")
     require(hashes(root,cases)==before and read_catalog(cp,token)==inventory,"historical browser changed persisted data")
     receipt={"classification":"SOURCE_ENTERPRISE_PROXY_GAMMA_POST_RESTART_BROWSER","source_sha":sha,"result":"PASS",
-             "cases":records,"runs":12,"evidence":42,"desktop_viewports":4,"captures":72,
+             "campaign_profile":profile,"cases":records,"runs":counts["runs"],"evidence":counts["evidence"],"desktop_viewports":len(views),"captures":len(records)*3,
              "learn_positive_reads":sum(r["learn_case_sha256"] is not None for r in records),
              "learn_negative_reads":sum(r["learn_case_sha256"] is None for r in records),
              "database_sha256":before,"no_response_fixtures":True,"production_authorized":False,
