@@ -71,6 +71,16 @@ class SupportIsolation(unittest.TestCase):
             with self.assertRaises(ValueError):
                 stage.validate_report(changed)
 
+    def test_standard_campaign_probe_in_signed_target(self):
+        path = self.src / 'kit' / 'e17_application_probe.py'
+        path.write_text('MARKER = "signed target fixture"\n')
+        self.build()
+        result = subprocess.run([sys.executable, '-I', '-S', '-B', '-c', PROBE,
+                                 str(self.out / 'kit'), 'e17_application_probe'],
+                                cwd=self.root, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.out / 'kit' / path.name).read_bytes(), path.read_bytes())
+
     def test_import_only_staged_modules(self):
         self.build()
         result = self.probe('collector_archived_rearm', 'e17_readback')

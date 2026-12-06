@@ -10,7 +10,8 @@ import re
 import sys
 
 KIT = ("poc-e17-product-worker-smoke.py", "poc-temporal-e17-smoke.py",
-       "poc_temporal_e17_workflow.py", "poc-multiasset-observed.py")
+       "poc_temporal_e17_workflow.py", "poc-multiasset-observed.py",
+       "e17_application_probe.py")
 VERTICAL = ("core_ingest", "enterprise_clock", "hitl_demo", "lab_context",
             "recovery_verify", "dependency_ai_review", "dependency_component_archive", "lab_service_dependency_fixtures", "lab_target_fence", "ingestion_demo", "core_read",
             "ingestion_store", "enterprise_context", "enterprise_activity",
