@@ -1,5 +1,11 @@
 # Multiconsole source LAB — convergence candidate
 
+> **Point d’entrée pour la démonstration actuelle.** Les sections ci-dessous décrivent le candidat historique sur sources ; elles ne sont pas un statut du paquet installé. Pour choisir une preuve sans mélanger les environnements :
+>
+> - **Installation OCI :** [relais du paquet unifié](RELAIS-OCI-UNIFIE.md) et [registre des originaux](CONSERVATION-ORIGINAUX-OCI.md). Le nouveau producteur [`f4c710de`](https://github.com/alimtalbi-ata/aiops/actions/runs/47588279809) a réussi ; le [récepteur `bc27938c`](https://github.com/alimtalbi-ata/aiops/actions/runs/47589944996) a démarré 13 services après 17 imports puis échoué au contrôle Grafana. Pas de reçu final ni de parcours métier sur ce paquet.
+> - **Démonstration :** [régie des captures et des Run ID](REGIE-DEMO-MULTICONSOLE.md), [conducteur](PARCOURS-OPERATEUR.md) et [résultat natif n8n](N8N-RESULTAT-PUBLICATION.md). Les mesures rejouées en historique ne sont pas de la télémétrie live. Le résultat natif n8n provient d’un LAB distinct.
+> - **Couverture :** [inventaire de bout en bout](INVENTAIRE-E2E.md) et [plan de convergence](PLAN-CONVERGENCE-DEMO.md). La recette minimale du paquet commun doit encore montrer une action standard permise et un cas soumis à validation humaine, sans action avant approbation. La décision indépendante D reste séparée.
+
 This candidate combines exact previously qualified source lots on the Enterprise reference, without merging CENTRAL or changing the signed Enterprise BOM. No claim that isolated PASS transfers to this new tuple. The imported 25 blobs are identical; no overlapping edits or deleted files. Existing individual CI workflows retain their original branch filters.
 
 ## Launch topology
