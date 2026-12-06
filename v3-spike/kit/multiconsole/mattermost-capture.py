@@ -232,6 +232,20 @@ def main():
             require(team.ok and channel.ok,"bound team/channel unavailable")
             require(team.json()["name"]=="aiops-lab" and channel.json()["name"]=="incident-lab"
                     and channel.json()["team_id"]==binding["team_id"],"bound channel identity")
+            # Verify actual membership before attributing a missing composer to UI selectors.
+            uid=me.json()["id"]
+            require(isinstance(uid,str) and len(uid)==26 and uid.isascii() and uid.isalnum(),"operator identity format")
+            tm=ctx.request.get(origin+"/api/v4/teams/"+binding["team_id"]+"/members/"+uid,headers=session_headers,timeout=10000,max_redirects=0)
+            cm=ctx.request.get(origin+"/api/v4/channels/"+binding["channel_id"]+"/members/"+uid,headers=session_headers,timeout=10000,max_redirects=0)
+            checkpoint.update(team_membership_http=tm.status,channel_membership_http=cm.status)
+            if tm.ok and cm.ok:
+                tmember,cmember=tm.json(),cm.json()
+                checkpoint.update(team_membership_bound=tmember.get("user_id")==uid and tmember.get("team_id")==binding["team_id"],
+                                  channel_membership_bound=cmember.get("user_id")==uid and cmember.get("channel_id")==binding["channel_id"],
+                                  channel_user_role="channel_user" in cmember.get("roles","").split(),
+                                  channel_admin_role="channel_admin" in cmember.get("roles","").split())
+            save()
+            require(tm.ok and cm.ok and checkpoint.get("team_membership_bound") and checkpoint.get("channel_membership_bound"),"native operator membership")
             checkpoint["identity_verified"]=True
             save()
             del login
