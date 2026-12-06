@@ -121,10 +121,8 @@ def main():
                 "capture_sha256":hashlib.sha256(graph).hexdigest(),
                 "viewport":[1920,1080],"execution_result_qualified":False,
                 "production_authorized":False},sort_keys=True)+"\n")
-            # The preserved native canvas shows the bottom "Execute workflow" button.
-            # Target its accessible name, not a trigger-node-specific test id.
-            button=page.get_by_role("button",name="Execute workflow",exact=True)
-            require(button.count()==1 and button.is_visible() and button.is_enabled(),"visible workflow execute button")
+            # The native keyboard path does not require the legacy button selector.
+            require(urlsplit(page.url).netloc==host and urlsplit(page.url).path.rstrip("/")=="/workflow/"+wid,"bound native canvas")
             diagnostic={"classification":"V3_NATIVE_N8N_EXECUTION_DIAGNOSTIC",
                         "source_sha":receipt["source_sha"],"workflow_id":wid,
                         "production_authorized":False,"phase":"hit-test"}
@@ -137,7 +135,6 @@ def main():
             page.on("request",record)
             try:
                 # Native shortcut uses the workflow-specific execution route.
-                button.click(trial=True,timeout=10000)
                 diagnostic["phase"]="native-shortcut"
                 phase="execute"
                 with page.expect_response(lambda resp: resp.request.method=="POST"
