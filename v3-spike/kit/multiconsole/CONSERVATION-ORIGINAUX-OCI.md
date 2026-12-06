@@ -94,3 +94,13 @@ Le [reçu récepteur 15899628709](https://github.com/alimtalbi-ata/aiops/actions
 | [15961931539](https://github.com/alimtalbi-ata/aiops/actions/runs/47588279809/artifacts/15961931539) | 5 508 392 | 20/12/2026 01:40:07 | `a1c6240c101f076aecee84252293c26703244d9d1c29d7bc4d0077a946b86303` |
 
 C relève le reçu privé et fait vérifier le compagnon signé avant de raccorder le récepteur à **ce** producteur ; aucune copie privée attestée au présent contrôle. Les hashes du tableau proviennent des métadonnées, pas d’un téléchargement PO. L’ancien mode `--lot unifie` contrôle les **anciens** IDs, jamais ce nouveau lot. Le [navigateur GAMMA 47588279796](https://github.com/alimtalbi-ata/aiops/actions/runs/47588279796) est green au même SHA, mais c’est le profil synthétique distinct, pas une preuve d’installation du ZIP. Les témoins E17/E32 modifiés ne sont pas dans ce producteur. Aucun transfert, nouvelle CI ou second build déclenché par ce contrôle.
+
+### Vérifier la copie privée du nouveau lot : `unifie-f4c710de`
+
+Le [contrôleur figé à `86f8fbf7`](https://github.com/alimtalbi-ata/aiops/blob/86f8fbf7d1bec898d5541e397934f19ddd7d4bd6/v3-spike/kit/multiconsole/check_oci_private_copies.py) distingue les deux publications. Une fois les deux ZIP originaux enregistrés par C sur la destination privée :
+
+```text
+python check_oci_private_copies.py --lot unifie-f4c710de 15961278792=contenu.zip 15961931539=producteur-signe.zip
+```
+
+Le ZIP signé original seul produit `PARTIAL_COPY_BYTES_MATCH` (code 3) ; le récepteur partiel et les IDs de l’ancien lot sont rejetés. Ces vérifications ont été refaites en Python normal et optimisé. Le [journal du récepteur](https://github.com/alimtalbi-ata/aiops/actions/runs/47589944996) confirme le SHA du téléchargement de contenu, pas sa conservation durable. Même `PASS_ALL_ORIGINAL_COPY_BYTES_MATCH` atteste les octets lus, pas la durabilité du lieu de stockage ni l’installation ; C consigne séparément la conservation, sans publier le chemin privé.
