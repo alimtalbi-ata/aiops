@@ -1,19 +1,18 @@
-name: V3 technical console cold receiver
+name: V3 Console signed package business receiver
 on:
   push:
     branches: ['v3-spike/po-shared-runtime-20261204']
     paths:
-      - 'v3-spike/kit/release-lab/console-cold-receiver.py'
       - '.github/workflows/v3-console-cold.yml'
 permissions:
   contents: read
   actions: read
 jobs:
   receiver:
-    # Historical stock proof only. Rebind the producer and archives before enabling the business receiver.
-    if: github.sha == '1f1eb10bcd1f96ad9e977c4cdab30787f6edfc4e'
+    # Only the immediate handoff from the pinned producer revision may start this receiver.
+    if: github.event.before == '459032dc5a0c4ee6730b702cf72f646071d36ae4'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 80
     env:
       V3_ROOT: /tmp/aiops-v3-rootless-ci
       PYTHONDONTWRITEBYTECODE: '1'
@@ -35,12 +34,12 @@ jobs:
         run: |
           python3 - <<'PY'
           import datetime, json, os, sys, urllib.request
-          run = "47588279809"
-          source = "f4c710de13d132ea7e90ed1cd127329d7b3984ba"
+          run = "47651108133"
+          source = "459032dc5a0c4ee6730b702cf72f646071d36ae4"
           repo = os.environ["GITHUB_REPOSITORY"]
           expected = {
-              "v3-enterprise-console-release-signed-producer": (15961931539, 5508392, "sha256:a1c6240c101f076aecee84252293c26703244d9d1c29d7bc4d0077a946b86303"),
-              "v3-enterprise-console-release-oci-content": (15961278792, 2158926779, "sha256:3dcebfe505f1ebdd158859f676080d6b35978a45ec30819343860c73df8c158c")
+              "v3-enterprise-console-release-signed-producer": (15988636482, 5519475, "sha256:0ba2dd5251c89bd5a18c652041909b9b72b40a5ef1d93ce9faed923ef5afa343"),
+              "v3-enterprise-console-release-oci-content": (15988169184, 2158931272, "sha256:83dc1c2006d39e7a8a4371af580943a21931b4b0d3376fd7f92c5f789f7613d0")
           }
           def read(path):
               req = urllib.request.Request("https://api.github.com/repos/" + repo + path,
@@ -56,7 +55,8 @@ jobs:
                   or p["conclusion"] != "success" or p["event"] != "push"
                   or p["path"] != ".github/workflows/v3-console-release.yml"
                   or p["head_repository"]["full_name"] != repo
-                  or a["total_count"] != len(a["artifacts"]) or len(rows) != 2
+                  or p["head_branch"] != "v3-spike/po-shared-runtime-20261204"
+                  or a["total_count"] != 2 or len(a["artifacts"]) != 2 or len(rows) != 2
                   or {r["name"] for r in rows} != set(expected)):
                   raise ValueError("identity")
               now = datetime.datetime.now(datetime.timezone.utc)
@@ -109,32 +109,32 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: v3-enterprise-console-release-signed-producer
-          run-id: 47588279809
+          run-id: 47651108133
           github-token: ${{ github.token }}
           path: /tmp/aiops-v3-rootless-ci/receiver-inbox
       - name: Receive exact original OCI archive
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: v3-enterprise-console-release-oci-content
-          run-id: 47588279809
+          run-id: 47651108133
           github-token: ${{ github.token }}
           path: /tmp/aiops-v3-rootless-ci/receiver-archive
-      - name: Verify restore pull and start build-free thirteen-service candidate
+      - name: Install the signed package and verify two LAB business episodes
         run: >-
           python3 v3-spike/kit/release-lab/console-cold-receiver.py
-          --enterprise --expected-tuple
-          f4c710de13d132ea7e90ed1cd127329d7b3984ba
-          f4c710de13d132ea7e90ed1cd127329d7b3984ba
-          sha256:257873b4a235a0c293fe22c0d0aa3051fb8f20d13c83ad5cf0240647665c7d83
-          a6bcb65b-3187-43fc-805b-e1b3533ed7c2
-          sha256:85e4e045f1453a3a39b7e24ae40dbda87c936704ef0782569f7e6b88afdb4fad
-          sha256:557fd653a91ef30011019d622e8dbe5c53e90d896f231a21b2e79fe1c16ba378
-          47588279809
+          --enterprise --business --expected-tuple
+          459032dc5a0c4ee6730b702cf72f646071d36ae4
+          459032dc5a0c4ee6730b702cf72f646071d36ae4
+          sha256:4861caba0fb735fe738ec4408aa24fd0543948cb0a34958079451ec2872697e6
+          aa81ca47-bdec-4ffd-8372-afad570414fe
+          sha256:e15ba69c4ee673d325a21207be02abf08b146d73fa94d6f4431518a791f2f6f3
+          sha256:03fcb811bdfa8bcb9873a6213f84e8df3b2e6acaae84f265db49d4e799a5ed94
+          47651108133
       - name: Preserve independent receiver receipts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: v3-enterprise-console-cold-receiver
+          name: v3-enterprise-console-business-receiver
           path: /tmp/aiops-v3-rootless-ci/receiver-proof/
           if-no-files-found: warn
           retention-days: 14
