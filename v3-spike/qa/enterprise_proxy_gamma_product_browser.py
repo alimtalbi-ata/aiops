@@ -171,6 +171,9 @@ def qualify(report_path,restart_path,output):
                                     "5/5 (100%)" if case["comparison"]["component_verdict"]=="RECOVERED" else "0/5 (0%)")
                             cards=panel.locator(".gamma-comparison-intelligence article")
                             expect(cards).to_have_count(len(cases))
+                            from statistics import median
+                            source_calls={role:[] for role in ("ANALYST","CRITIC")}
+                            fields=("prompt_tokens","completion_tokens","request_count","retry_count","request_bytes","prompt_version","usage_source","ttft_ms","provider_identity_attested")
                             for entry in summary["rows"]:
                                 dossier=catalog.snapshot(entry["run_id"])
                                 card=cards.filter(has_text=entry["run_id"])
@@ -182,6 +185,28 @@ def qualify(report_path,restart_path,output):
                                     expect(card).to_contain_text(call["role"]+" · "+call["model"])
                                     expect(card).to_contain_text(call["status"])
                                     expect(card).to_contain_text("Tokens unavailable" if call["total_tokens"] is None else str(call["total_tokens"])+" tokens")
+                                for call in dossier["diagnostic"]["invocations"]:
+                                    exposed=next(m for m in entry["diagnostic"]["invocations"] if m["role"]==call["role"])
+                                    require(all(exposed[k]==call.get(k) for k in fields+("model","status","latency_ms","total_tokens")),"native telemetry binding")
+                                    source_calls[call["role"]].append(call)
+                                    model=card.locator(".overview-kpis > div").filter(has=page.get_by_text(call["role"]+" · "+call["model"],exact=True))
+                                    detail=model.locator(".gamma-model-telemetry")
+                                    expect(detail).to_have_count(1)
+                                    detail.locator("summary").click()
+                                    values=[call.get(k) for k in fields[:-1]]
+                                    expect(detail.locator("dd")).to_have_text(["unavailable" if x is None else str(x) for x in values])
+                                    detail.locator("summary").click()
+                                p=entry["persistence"]
+                                expected={"admission":dossier["admission"]["sha256"],"intervention":dossier["intervention"]["sha256"],
+                                          "verify":dossier["verify"]["sha256"],"comparison":dossier["comparison_sha256"],"dossier":dossier["dossier_sha256"]}
+                                require(p["receipt_sha256"]==expected and p["original_run_id"]==dossier["run_id"]
+                                        and p["comparison_run_id"]==dossier["comparison_run_id"] and p["historical_only"] is True
+                                        and all(p[k] is False for k in ("live_sql_attested","service_restart_attested","production_authorized")),"native persistence binding")
+                                section=card.locator(".gamma-persistence-receipts")
+                                expect(section).to_contain_text("Comparison: "+dossier["comparison_run_id"])
+                                section.locator("summary").click()
+                                expect(section.locator("dd")).to_have_text(list(expected.values()))
+                                section.locator("summary").click()
                                 expect(card).to_contain_text("Root cause: "+dossier["diagnostic"]["root_cause"])
                                 expect(card).to_contain_text(dossier["intervention"]["sha256"])
                                 expect(card).to_contain_text(str(len(dossier["original_evidence"]))+" original + "+str(len(dossier["comparison_evidence"]))+" comparison Evidence")
@@ -235,6 +260,17 @@ def qualify(report_path,restart_path,output):
                                     for n in entries:
                                         expect(section.get_by_text(n["name"]+" · "+n["type"]+" · "+n["site"]+" · "+n["node_id"],exact=True).first).to_be_visible()
                                 section.locator("summary").click()
+                            ops=panel.locator(".gamma-ai-operations")
+                            expect(ops).to_contain_text("Validated receipts: "+str(2*len(cases))+" / "+str(2*len(cases))+" expected")
+                            for role,calls in source_calls.items():
+                                tile=ops.locator(".overview-kpis > div").filter(has_text=role)
+                                expect(tile).to_contain_text("Median latency: "+format(median(c["latency_ms"] for c in calls)/1000,".3f")+" s")
+                                for field,label in (("total_tokens","Total tokens"),("prompt_tokens","Prompt tokens"),("completion_tokens","Completion tokens"),("request_count","Requests"),("retry_count","Retries"),("request_bytes","Request bytes")):
+                                    known=[c[field] for c in calls if c.get(field) is not None]
+                                    expect(tile).to_contain_text(label+": "+(str(sum(known)) if known else "unavailable")+" ("+str(len(known))+"/"+str(len(calls))+" reported)")
+                            persistence=panel.locator(".gamma-data-persistence")
+                            expect(persistence).to_contain_text("Guarded dossiers: "+str(len(cases))+" / "+str(len(cases))+" selected")
+                            expect(persistence.locator(".overview-kpis > div").filter(has_text="Receipt fingerprints").locator("p")).to_have_text(str(5*len(cases)))
                             focus=page.locator("#overview-comparison-focus")
                             workspace=page.locator("#overview-comparison-panel")
                             focus.click()
