@@ -61,6 +61,33 @@
         "business_exposure_projection_qualified": true,
         "temporal_same_campaign_qualified": true,
         "common_episode_multiconsole_qualified": false
+      },
+      "operations_fixture_qualification": {
+        "ai": {
+          "run": 47697869200,
+          "job": 146234916533,
+          "source_sha": "f213a9715396adb1c00f9176380a70a540f949d8",
+          "result": "PASS_CI",
+          "negative_cases_added": 6
+        },
+        "persistence": {
+          "run": 47698263070,
+          "job": 146236128989,
+          "source_sha": "1e8a2eb28d2dd4ced3f22d8c96a953b9493096a7",
+          "result": "PASS_CI",
+          "negative_cases_added": 10
+        },
+        "synthetic_http_responses": true,
+        "runtime_qualified": false,
+        "live_sql_attested": false,
+        "live_model_runtime_attested": false,
+        "production_authorized": false
+      },
+      "operations_integrated_candidate": {
+        "run": 47698373977,
+        "source_sha": "c0f22fc4fa1480bfa788af8cf543721b51b8f038",
+        "result": "IN_PROGRESS_AT_OBSERVATION",
+        "production_authorized": false
       }
     },
     {
