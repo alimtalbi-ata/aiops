@@ -22,7 +22,7 @@ class NoRedirect(HTTPRedirectHandler):
 
 def main(root,origin):
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
-            and os.getenv("GITHUB_REF_NAME")=="v3-spike/po-shared-runtime-20261204" and os.getuid()!=0,"disposable CI only")
+            and os.getenv("GITHUB_REF_NAME") in ("v3-spike/po-shared-runtime-20261204","qa/v3-console-demo-projection-20261206") and os.getuid()!=0,"disposable CI only")
     u=urlsplit(origin)
     require(origin==f"http://127.0.0.1:{u.port}" and u.port not in (None,7770,7777,7790),"loopback")
     r,groups=load(root)
