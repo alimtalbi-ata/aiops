@@ -10,7 +10,7 @@ renderer=importlib.import_module("measured-demo-dossiers")
 
 def main():
     binding.require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
-                    and os.getenv("GITHUB_REF_NAME")=="v3-spike/po-shared-runtime-20261204" and os.getuid()!=0,"disposable CI")
+                    and os.getenv("GITHUB_REF_NAME") in ("v3-spike/po-shared-runtime-20261204","qa/v3-console-demo-projection-20261206") and os.getuid()!=0,"disposable CI")
     root=Path(os.environ["RUNNER_TEMP"]); sha=os.environ["GITHUB_SHA"]
     def read(name):
         p=root/name
