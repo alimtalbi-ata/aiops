@@ -36,6 +36,12 @@ class ComparisonDesktop(unittest.TestCase):
                         "depth_counts":[{"depth":0,"count":1},{"depth":1,"count":2},{"depth":2,"count":3}],
                         "impact_snapshot_sha256":"c"*64,"historical_topology_attested":False,
                         "measured_business_impact":False,"causality_established":False},
+                    "business_context":{"classification":"SYNTHETIC_ENTERPRISE_POTENTIAL_EXPOSURE",
+                        "root":"NODE-CI-FIXTURE-"+str(n),"topology_sha256":"d"*64,
+                        "groups":{k:([{"node_id":"NODE-CI-FIXTURE-APP","name":"Fixture payment","type":"application","site":"Fixture Paris"}] if k=="applications" else [])
+                                  for k in ("applications","groups","users","sites","technical","assets","infrastructure","application_hosts")},
+                        "historical_topology_attested":False,"observed_outage_established":False,
+                        "causality_established":False,"production_authorized":False,"operational_decision":"DENY"},
                     "learn_eligible":False,"worker_action_verified":False,"inference_performed":False,
                     "dossier_sha256":"a"*64,"operational_decision":"DENY"})
             recovered=sum(r["verdict"]=="RECOVERED" for r in rows)
@@ -81,7 +87,17 @@ class ComparisonDesktop(unittest.TestCase):
                         for card in cards.all():
                             for value in ("ANALYST · fixture-analyst","CRITIC · fixture-critic","2.000 s","23.000 s","250 tokens · VALIDATED","350 tokens · VALIDATED","Root cause: UNKNOWN","4 original + 3 comparison Evidence","Worker identity not attested","Learn not eligible"):
                                 expect(card).to_contain_text(value)
-                        impacts=cards.locator(".gamma-comparison-impact")
+                        exposures=cards.locator(".gamma-business-exposure")
+                        expect(exposures).to_have_count(2)
+                        for exposure in exposures.all():
+                            expect(exposure.locator(".overview-kpis > div")).to_have_count(8)
+                            expect(exposure.locator(".overview-kpis > div").first).to_contain_text("Applications")
+                            expect(exposure.locator(".overview-kpis > div").first.locator("p")).to_have_text("1")
+                            expect(exposure).to_contain_text("no observed outage")
+                            exposure.locator("summary").click()
+                            expect(exposure.get_by_text("Fixture payment · application · Fixture Paris · NODE-CI-FIXTURE-APP",exact=True)).to_be_visible()
+                            exposure.locator("summary").click()
+                        impacts=cards.locator(".gamma-comparison-impact:not(.gamma-business-exposure)")
                         expect(impacts).to_have_count(2)
                         for impact in impacts.all():
                             expect(impact).to_contain_text("6 potential nodes including root")
@@ -135,7 +151,13 @@ class ComparisonDesktop(unittest.TestCase):
                                        lambda d:d["rows"][0]["potential_impact"].update(historical_topology_attested=True),
                                        lambda d:d["rows"][0]["potential_impact"].update(causality_established=True),
                                        lambda d:d["rows"][0]["potential_impact"].update(node_count_including_root=7),
-                                       lambda d:d["rows"][0]["potential_impact"]["depth_counts"][1].update(depth=0)):
+                                       lambda d:d["rows"][0]["potential_impact"]["depth_counts"][1].update(depth=0),
+                                       lambda d:d["rows"][0]["business_context"].update(observed_outage_established=True),
+                                       lambda d:d["rows"][0]["business_context"].update(production_authorized=True),
+                                       lambda d:d["rows"][0]["business_context"].update(causality_established=True),
+                                       lambda d:d["rows"][0]["business_context"].update(root="NODE-CI-FOREIGN"),
+                                       lambda d:d["rows"][0]["business_context"]["groups"].pop("users"),
+                                       lambda d:d["rows"][0]["business_context"]["groups"]["applications"].append(d["rows"][0]["business_context"]["groups"]["applications"][0])):
                             mutation[0]=change
                             button.click()
                             expect(state).to_contain_text("UNKNOWN / DENY")
