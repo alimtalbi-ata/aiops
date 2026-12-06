@@ -2758,6 +2758,28 @@ function discoveryScenarioIndex(d){
      const trace=document.createElement("details");trace.append(node("summary","Topology fingerprint"),node("small",impact.impact_snapshot_sha256));topology.append(trace);
     }
     card.append(topology);
+    const business=r.business_context;
+    const exposure=document.createElement("section");exposure.className="gamma-comparison-impact gamma-business-exposure";
+    exposure.append(node("h5","Enterprise · potential business exposure"));
+    if(business===undefined){exposure.append(node("p","Business dependency context not supplied — UNKNOWN."));}
+    else{
+     const labels={applications:"Applications",groups:"Business groups",users:"Users",sites:"Sites",technical:"Technical resources",assets:"Assets",infrastructure:"Infrastructure",application_hosts:"Application hosts"};
+     const keys=Object.keys(labels);
+     if(!business||business.classification!=="SYNTHETIC_ENTERPRISE_POTENTIAL_EXPOSURE"||!impact||business.root!==impact.root||business.historical_topology_attested!==false||business.observed_outage_established!==false||business.causality_established!==false||business.production_authorized!==false||business.operational_decision!=="DENY"||!/^[a-f0-9]{64}$/.test(business.topology_sha256)||!business.groups||Object.keys(business.groups).length!==keys.length)throw Error("business scope");
+     const inventory=document.createElement("div");inventory.className="overview-kpis";
+     const details=document.createElement("details");details.append(node("summary","Dependency inventory"));
+     for(const k of keys){
+      const entries=business.groups[k];
+      if(!Array.isArray(entries)||entries.length>100||new Set(entries.map(n=>n&&n.node_id)).size!==entries.length||entries.some(n=>!n||!/^NODE-CI-[A-Z0-9-]{1,80}$/.test(n.node_id)||typeof n.name!=="string"||typeof n.type!=="string"||typeof n.site!=="string"||n.name.length>256||n.type.length>80||n.site.length>256))throw Error("business inventory");
+      const tile=document.createElement("div");tile.append(node("strong",labels[k]),node("p",String(entries.length)));inventory.append(tile);
+      const section=document.createElement("section");section.append(node("strong",labels[k]+" · "+entries.length));
+      const list=document.createElement("ul");
+      for(const n of entries)list.append(node("li",n.name+" · "+n.type+" · "+n.site+" · "+n.node_id));
+      section.append(list);details.append(section);
+     }
+     exposure.append(inventory,node("small","Current synthetic reference topology only. Counts overlap across categories; no observed outage, causal inference or production authorization."),details,node("small","Graph SHA-256: "+business.topology_sha256));
+    }
+    card.append(exposure);
     intelligence.append(card);
    }
    table.append(body);result.append(grid,table,node("h3","Historical diagnostic and intervention receipts"),intelligence);result.hidden=false;state.textContent="Historical measured comparison / DENY — no live availability or action.";
