@@ -1,7 +1,7 @@
 name: V3 GAMMA E32 desktop view contract
 on:
   push:
-    branches: [v3-spike/po-e32-gamma-desktop-20261202]
+    branches: [v3-spike/po-e32-gamma-desktop-20261202, qa/v3-console-demo-projection-20261206]
   pull_request:
     branches: [v3-spike/central-integration]
     paths:
