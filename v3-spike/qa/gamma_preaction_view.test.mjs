@@ -134,3 +134,43 @@ test("E31 delayed response cannot repopulate another incident",async()=>{
  assert.equal(h.context.dependencyReview,null);
  assert.equal(h.context.$("overview-dependency-result").hidden,true);
 });
+
+ 
+// Exercise actual E32 rendering with the existing synthetic DOM approach.
+function e32Harness(saved=fixture()){
+ const nodes=new Map(),requests=[];
+ let click;
+ function el(){return {disabled:false,hidden:false,textContent:"",children:[],append(...args){this.children.push(...args);},replaceChildren(...args){this.children=args;},addEventListener(event,fn){assert.equal(event,"click");click=fn;}};}
+ const context={componentScope:scope,preactionGeneration:0,selectedDynamicRun:run,overviewIncident:incident,
+  $:id=>{if(!nodes.has(id))nodes.set(id,el());return nodes.get(id);},document:{createElement:el},
+  fetch:async(url,options)=>{requests.push({url,body:JSON.parse(options.body)});return {ok:true,json:async()=>saved};}};
+ const endHandler=html.indexOf('$("overview-memory-read").addEventListener',end);
+ assert.ok(endHandler>end);
+ runInNewContext(html.slice(start,endHandler),context);
+ return {context,requests,execute:()=>click(),result:()=>context.$("overview-preaction-result")};
+}
+function flatten(node){return [node.textContent,...node.children.flatMap(flatten)].join("\n");}
+test("E32 Operations renders measured telemetry and bound fingerprints",async()=>{
+ const h=e32Harness();await h.execute();
+ assert.equal(h.requests.length,1);
+ assert.equal(h.requests[0].url,"/api/v1/dependency/preaction-readback");
+ assert.equal(h.result().hidden,false);
+ const text=flatten(h.result());
+ for(const value of ["AI Operations · E32 historical review","Data Persistence · E32 review and Evidence","Prompt tokens: 7","Completion tokens: 3","Total tokens: 10","Requests: 1","Retries: 0","Latency: 0.012 s","Original Run: "+run,"Bound Evidence: 3","Review receipt: "+sha,...evidence.map(e=>e.evidence_id+" · "+e.payload_hash),"service restart not attested"])assert.ok(text.includes(value),value);
+});
+test("E32 unknown metrics stay unavailable and foreign evidence stays hidden",async()=>{
+ const d=fixture();d.assessment.incident_type="BROKER_CONSUMER_FAILURE";d.assessment.resource="NODE-CI-ENT-QUEUE-CRM";
+ Object.assign(d.assessment.invocations[0],{prompt_tokens:null,completion_tokens:null,total_tokens:null});
+ const h=e32Harness(d);await h.execute();
+ assert.ok(flatten(h.result()).includes("Total tokens: unavailable"));
+ d.binding.bindings.O003.payload_hash="f".repeat(64);
+ await h.execute();assert.equal(h.result().hidden,true);assert.equal(h.result().children.length,0);
+ assert.match(h.context.$("overview-preaction-state").textContent,/UNKNOWN \/ DENY/);
+});
+test("E32 late readback cannot populate a changed selection",async()=>{
+ const h=e32Harness();let resolve;
+ h.context.fetch=()=>new Promise(r=>{resolve=r;});
+ const task=h.execute();h.context.selectedDynamicRun="foreign";h.context.preactionGeneration++;
+ resolve({ok:true,json:async()=>fixture()});await task;
+ assert.equal(h.result().hidden,true);assert.equal(h.result().children.length,0);
+});
