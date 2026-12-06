@@ -45,6 +45,13 @@ class ComparisonDesktop(unittest.TestCase):
                     "learn_eligible":False,"worker_action_verified":False,"inference_performed":False,
                     "dossier_sha256":"a"*64,"operational_decision":"DENY"})
             for row in rows:
+                row["persistence"]={"classification":"GUARDED_HISTORICAL_RECEIPTS",
+                    "original_run_id":row["run_id"],
+                    "comparison_run_id":"RUN-"+("C" if row["run_id"]==runs[0] else "D")*16,
+                    "receipt_sha256":{"admission":"e"*64,"intervention":row["intervention"]["sha256"],
+                        "verify":"f"*64,"comparison":"1"*64,"dossier":row["dossier_sha256"]},
+                    "historical_only":True,"live_sql_attested":False,
+                    "service_restart_attested":False,"production_authorized":False}
                 for m in row["diagnostic"]["invocations"]:
                     m.update(prompt_tokens=m["total_tokens"]-50,completion_tokens=50,
                              request_count=1,retry_count=0,request_bytes=1000,
@@ -110,6 +117,20 @@ class ComparisonDesktop(unittest.TestCase):
                         expect(detail.get_by_text("E33_V2",exact=True)).to_be_visible()
                         expect(detail.get_by_text("unavailable",exact=True)).to_be_visible()
                         detail.locator("summary").click()
+                        persistence=panel.locator(".gamma-data-persistence")
+                        expect(persistence).to_have_count(1)
+                        expect(persistence).to_contain_text("Guarded dossiers: 2 / 2 selected")
+                        for label,value in (("Original Runs","2"),("Comparison Runs","2"),("Receipt fingerprints","10")):
+                            tile=persistence.locator(".overview-kpis > div").filter(has_text=label)
+                            expect(tile.locator("p")).to_have_text(value)
+                        details=cards.locator(".gamma-persistence-receipts")
+                        expect(details).to_have_count(2)
+                        for section,rid,comparison in zip(details.all(),runs,("RUN-"+"C"*16,"RUN-"+"D"*16)):
+                            expect(section).to_contain_text("Original: "+rid)
+                            expect(section).to_contain_text("Comparison: "+comparison)
+                            section.locator("summary").click()
+                            expect(section.locator("dd")).to_have_text(["e"*64,"b"*64,"f"*64,"1"*64,"a"*64])
+                            section.locator("summary").click()
                         exposures=cards.locator(".gamma-business-exposure")
                         expect(exposures).to_have_count(2)
                         for exposure in exposures.all():
@@ -164,6 +185,16 @@ class ComparisonDesktop(unittest.TestCase):
                                        lambda d:d["rows"][0]["phases"]["after"].update(success_percent=99),
                                        lambda d:d["rows"][0]["diagnostic"]["invocations"][1].update(role="ANALYST"),
                                        lambda d:d["rows"][0]["diagnostic"]["invocations"][0].update(latency_ms=-1),
+                                       lambda d:d["rows"][0]["persistence"].update(original_run_id="RUN-"+"F"*16),
+                                       lambda d:d["rows"][0]["persistence"].update(comparison_run_id=runs[1]),
+                                       lambda d:d["rows"][1]["persistence"].update(comparison_run_id=d["rows"][0]["persistence"]["comparison_run_id"]),
+                                       lambda d:d["rows"][0]["persistence"].update(live_sql_attested=True),
+                                       lambda d:d["rows"][0]["persistence"].update(service_restart_attested=True),
+                                       lambda d:d["rows"][0]["persistence"].update(production_authorized=True),
+                                       lambda d:d["rows"][0]["persistence"]["receipt_sha256"].update(verify="invalid"),
+                                       lambda d:d["rows"][0]["persistence"]["receipt_sha256"].update(dossier="9"*64),
+                                       lambda d:d["rows"][0]["persistence"]["receipt_sha256"].update(intervention="9"*64),
+                                       lambda d:d["rows"][0]["persistence"]["receipt_sha256"].pop("admission"),
                                        lambda d:d["rows"][0]["diagnostic"]["invocations"][0].update(prompt_tokens=999),
                                        lambda d:d["rows"][0]["diagnostic"]["invocations"][0].update(retry_count=2),
                                        lambda d:d["rows"][0]["diagnostic"]["invocations"][0].update(request_bytes=True),
@@ -196,9 +227,15 @@ class ComparisonDesktop(unittest.TestCase):
                         button.click()
                         expect(panel).to_be_visible()
                         expect(cards.first).to_contain_text("Tokens unavailable · VALIDATED")
+                        mutation[0]=lambda d:d["rows"][0].pop("persistence")
+                        button.click()
+                        expect(panel).to_be_visible()
+                        expect(persistence).to_contain_text("Guarded dossiers: 1 / 2 selected")
+                        expect(cards.first).to_contain_text("Persistence receipt details unavailable.")
                         mutation[0]=None
                         button.click()
                         expect(panel).to_be_visible()
+                        expect(persistence).to_contain_text("Guarded dossiers: 2 / 2 selected")
                         refresh.click()
                         expect(panel).to_be_empty()
                         expect(panel).to_be_hidden()
