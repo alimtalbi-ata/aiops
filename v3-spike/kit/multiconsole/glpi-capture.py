@@ -32,7 +32,7 @@ def main():
                 and len(proof["tickets"])==16 and len(proof["families"])==7,"E12 receipt")
     elif historical:
         proof=json.loads((root/"historical-receipt.json").read_text())
-        require(os.getenv("GITHUB_REF_NAME")=="v3-spike/po-shared-runtime-20261204"
+        require(os.getenv("GITHUB_REF_NAME") in ("v3-spike/po-shared-runtime-20261204","qa/v3-console-demo-projection-20261206")
                 and proof["classification"]=="V3_GLPI_NATIVE_HISTORICAL_MEASURED_READBACK"
                 and proof["result"]=="PASS" and proof["source_sha"]==os.environ["GITHUB_SHA"]
                 and proof["historical_only"] is True and proof["live_runtime_bound"] is False
