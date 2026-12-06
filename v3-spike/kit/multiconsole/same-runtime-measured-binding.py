@@ -71,8 +71,48 @@ def project(report, restart, source_sha):
             'current_runtime_attested':False,'new_inference_or_action_performed':False,'production_authorized':False}
 
 
+def operations_projection(report, restart, source_sha):
+    """Reuse the guarded campaign binding; historical receipts, not live SQL or Ollama."""
+    from math import isfinite
+    from statistics import median
+    binding = project(report, restart, source_sha)
+    replay = restart["replay"]
+    dbs = replay["database_sha256"]
+    require(all(type(k) is str and re.fullmatch(r"(?:enterprise-e2/world[.]sqlite3|[a-f0-9]{32}/(?:authority|witness|admission)[.]db)", k)
+                and type(v) is str and re.fullmatch(r"[a-f0-9]{64}", v) for k,v in dbs.items()), "journal inventory")
+    models = []
+    for case in binding["cases"]:
+        inv = case["model_receipts"]
+        require(len({i["model"] for i in inv}) == 2, "distinct models")
+        for i in inv:
+            latency, tokens = i["latency_ms"], i["total_tokens"]
+            require(type(i["model"]) is str and 0 < len(i["model"]) <= 256
+                    and type(latency) in (int,float) and isfinite(latency) and latency >= 0
+                    and (tokens is None or type(tokens) is int and tokens >= 0), "model telemetry")
+            models.append({"run_id":case["run_id"],"role":i["role"],"model":i["model"],
+                           "status":i["status"],"latency_ms":latency,"total_tokens":tokens})
+    aggregates = []
+    for role in ("ANALYST","CRITIC"):
+        calls = [m for m in models if m["role"] == role]
+        known = [m["total_tokens"] for m in calls if m["total_tokens"] is not None]
+        require(len(calls)==6,"role inventory")
+        aggregates.append({"role":role,"calls":len(calls),"median_latency_ms":median(m["latency_ms"] for m in calls),
+                           "tokens_known_calls":len(known),"total_known_tokens":sum(known) if known else None})
+    return {"classification":"V3_HISTORICAL_OPERATIONS_PROJECTION","source_sha":source_sha,
+            "binding_sha256":digest(binding),"restart_sha256":binding["restart_sha256"],
+            "persistence":{"sqlite_journals":[{"journal":k,"sha256":v} for k,v in sorted(dbs.items())],
+                           "runs":replay["runs"],"evidence":replay["evidence"],"temporal_histories":replay["temporal_histories"],
+                           "learn_references":replay["learn_references"],"restarted_services":len(binding["service_ids"]),
+                           "new_submissions":replay["new_submissions_by_reader"],"new_actions":replay["new_actions_by_reader"]},
+            "ai":{"receipts":models,"by_role":aggregates,"new_inferences":replay["new_inferences_by_reader"]},
+            "historical_only":True,"live_sql_attested":False,"live_model_runtime_attested":False,
+            "production_authorized":False,"operational_decision":"DENY"}
+
+
 if __name__ == '__main__':
-    report, restart, source, out = sys.argv[1:]
-    result = project(json.loads(Path(report).read_text()), json.loads(Path(restart).read_text()), source)
+    args = sys.argv[1:]
+    operations = args[:1] == ["--operations"]
+    report, restart, source, out = args[1:] if operations else args
+    result = (operations_projection if operations else project)(json.loads(Path(report).read_text()), json.loads(Path(restart).read_text()), source)
     with Path(out).open('x') as f:
         json.dump(result, f, sort_keys=True, indent=2)
