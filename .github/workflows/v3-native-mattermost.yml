@@ -1,7 +1,7 @@
 name: V3 native Mattermost transport lab
 on:
   push:
-    branches: ['v3-spike/po-multiconsole-source-20261204', 'v3-spike/po-shared-runtime-20261204']
+    branches: ['v3-spike/po-multiconsole-source-20261204', 'v3-spike/po-shared-runtime-20261204', 'qa/v3-console-demo-projection-20261206']
     paths: ['v3-spike/kit/multiconsole/mattermost-*', 'v3-spike/kit/mattermost-native-smoke.py', 'v3-spike/kit/mattermost-native-relay.py', 'v3-spike/kit/multiconsole/measured-demo-*', '.github/workflows/v3-native-mattermost.yml']
   pull_request:
     branches: [v3-spike/central-integration]
