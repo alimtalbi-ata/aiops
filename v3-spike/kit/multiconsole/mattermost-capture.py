@@ -91,7 +91,16 @@ def main():
                 if local and len(blocked_local)<40:
                     # No URLs, query strings, bodies, headers or opaque path segments.
                     family=u.path.split("/")[:4]
-                    blocked_local.append({"method":q.method,"api_family":family[3] if len(family)>3 and family[1:3]==["api","v4"] and family[3] in ("users","channels","teams","preferences","posts","commands","status","plugins") else "other"})
+                    parts=u.path.strip("/").split("/")
+                    # Classify fixed endpoint words only; redact all IDs and unknown segments.
+                    safe_words={"api","v4","users","me","channels","teams","preferences","posts",
+                                "commands","status","plugins","view","members","sessions","active",
+                                "typing","unread","read","search","ids","profiles","timezone",
+                                "client","config","telemetry","analytics","websocket","login",
+                                "notify_props","last_activity","status","custom_status"}
+                    endpoint="/".join(p if p in safe_words else "*" for p in parts[:8])
+                    blocked_local.append({"method":q.method,"api_family":family[3] if len(family)>3 and family[1:3]==["api","v4"] and family[3] in ("users","channels","teams","preferences","posts","commands","status","plugins") else "other",
+                                          "endpoint_shape":endpoint})
                 route.abort()
             ctx.route("**/*",fence)
             # Mattermost delivers ephemeral responses over its own websocket.
@@ -209,7 +218,14 @@ def main():
                 u=urlsplit(resp.url)
                 if (u.scheme,u.netloc)==("http",host) and resp.status>=400:
                     kind="api" if u.path.startswith("/api/v4/") else "asset_or_page"
-                    key=kind+":"+str(resp.status)
+                    # Same-origin error categories, with opaque path components removed.
+                    safe={"api","v4","users","me","channels","teams","preferences","posts",
+                          "commands","status","plugins","view","members","sessions","active",
+                          "typing","unread","read","search","ids","profiles","timezone",
+                          "client","config","telemetry","analytics","websocket","login",
+                          "notify_props","last_activity","custom_status"}
+                    shape="/".join(p if p in safe else "*" for p in u.path.strip("/").split("/")[:8])
+                    key=kind+":"+str(resp.status)+":"+shape
                     http_errors[key]=http_errors.get(key,0)+1
             page.on("response",observe)
             response=page.goto(origin+"/aiops-lab/channels/incident-lab",wait_until="domcontentloaded",timeout=30000)
