@@ -112,10 +112,10 @@ def main():
             def navigation_state():
                 u=urlsplit(page.url)
                 path=u.path.rstrip("/") or "/"
-                known=("/", "/login", "/signup_user_complete", "/select_team", "/error",
+                known=("/", "/landing", "/login", "/signup_user_complete", "/select_team", "/error",
                        "/aiops-lab/channels/incident-lab")
                 # Record only fixed route categories; never persist opaque paths or queries.
-                route_family=next((x for x in ("login","signup","signup_user_complete","select_team","create_team","onboarding","setup","error","admin_console","oauth","mfa","reset_password","channels") if path=="/"+x or path.startswith("/"+x+"/")), "OTHER")
+                route_family=next((x for x in ("landing","login","signup","signup_user_complete","select_team","create_team","onboarding","setup","error","admin_console","oauth","mfa","reset_password","channels") if path=="/"+x or path.startswith("/"+x+"/")), "OTHER")
                 checkpoint["navigation_route_family"]=route_family
                 checkpoint["navigation_path_segments"]=len([x for x in path.split("/") if x])
                 checkpoint.update(navigation_http=nav.status if nav else None,
@@ -134,6 +134,19 @@ def main():
             # Select the unique visible, editable text field inside the password form.
             form=page.locator("form").filter(has=page.locator('input[type="password"]:visible'))
             try:
+                # Mattermost can route fresh browser profiles to its native app chooser.
+                # Wait for either the password form or the known landing route.
+                page.wait_for_function("""() => location.pathname === '/landing' ||
+                    Array.from(document.querySelectorAll('input[type=password]')).some(e => e.getClientRects().length > 0)""",timeout=30000)
+                if urlsplit(page.url).path=="/landing":
+                    require(urlsplit(page.url).netloc==host,"local landing route")
+                    chooser=page.get_by_role("button",name="View in Browser",exact=False).or_(
+                        page.get_by_role("link",name="View in Browser",exact=False))
+                    chooser.wait_for(state="visible",timeout=10000)
+                    require(chooser.count()==1,"unique native browser choice")
+                    checkpoint["landing_browser_choice"]=True
+                    save()
+                    chooser.click(timeout=10000)
                 password_field.wait_for(state="visible",timeout=30000)
                 require(password_field.count()==1,"ambiguous native password input")
                 if login_field.count()==0 or not login_field.is_visible():
