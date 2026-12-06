@@ -27,6 +27,46 @@ jobs:
           test ! -d app
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python3 -m py_compile v3-spike/kit/release-lab/console-cold-receiver.py
+      - name: Verify pinned successful producer and archive metadata before provisioning
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import datetime, json, os, sys, urllib.request
+          run = "47588279809"
+          source = "f4c710de13d132ea7e90ed1cd127329d7b3984ba"
+          repo = os.environ["GITHUB_REPOSITORY"]
+          expected = {
+              "v3-enterprise-console-release-signed-producer": (15961931539, 5508392, "sha256:a1c6240c101f076aecee84252293c26703244d9d1c29d7bc4d0077a946b86303"),
+              "v3-enterprise-console-release-oci-content": (15961278792, 2158926779, "sha256:3dcebfe505f1ebdd158859f676080d6b35978a45ec30819343860c73df8c158c")
+          }
+          def read(path):
+              req = urllib.request.Request("https://api.github.com/repos/" + repo + path,
+                  headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                           "Accept": "application/vnd.github+json"})
+              with urllib.request.urlopen(req, timeout=30) as response:
+                  return json.load(response)
+          try:
+              p = read("/actions/runs/" + run)
+              a = read("/actions/runs/" + run + "/artifacts?per_page=100")
+              rows = [r for r in a["artifacts"] if r["name"] in expected]
+              if (str(p["id"]) != run or p["head_sha"] != source or p["status"] != "completed"
+                  or p["conclusion"] != "success" or p["event"] != "push"
+                  or p["path"] != ".github/workflows/v3-console-release.yml"
+                  or p["head_repository"]["full_name"] != repo
+                  or a["total_count"] != len(a["artifacts"]) or len(rows) != 2
+                  or {r["name"] for r in rows} != set(expected)):
+                  raise ValueError("identity")
+              now = datetime.datetime.now(datetime.timezone.utc)
+              for r in rows:
+                  if (r["expired"] is not False
+                      or (r["id"], r["size_in_bytes"], r["digest"]) != expected[r["name"]]
+                      or datetime.datetime.fromisoformat(r["expires_at"].replace("Z", "+00:00")) <= now):
+                      raise ValueError("artifact")
+          except Exception:
+              sys.exit("OCI_PRODUCER_ARTIFACTS_UNAVAILABLE_OR_UNVERIFIED")
+          print("Pinned producer and artifact metadata verified; byte and signature verification still required.")
+          PY
       - name: Start isolated rootless daemon
         timeout-minutes: 12
         run: |
@@ -67,27 +107,27 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: v3-enterprise-console-release-signed-producer
-          run-id: 47445450016
+          run-id: 47588279809
           github-token: ${{ github.token }}
           path: /tmp/aiops-v3-rootless-ci/receiver-inbox
       - name: Receive exact original OCI archive
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: v3-enterprise-console-release-oci-content
-          run-id: 47445450016
+          run-id: 47588279809
           github-token: ${{ github.token }}
           path: /tmp/aiops-v3-rootless-ci/receiver-archive
       - name: Verify restore pull and start build-free thirteen-service candidate
         run: >-
           python3 v3-spike/kit/release-lab/console-cold-receiver.py
           --enterprise --expected-tuple
-          8a08bef13c054a7c88418992de5614d6b0b073cf
-          8a08bef13c054a7c88418992de5614d6b0b073cf
-          sha256:9d08e07516e7b03d98a36153b85735742b512a8d222cf5e2f716f868d552763e
-          c557c53a-4ed7-4daa-8eb5-1eba04d7399d
-          sha256:3d33eb48157d0b239c253b275804059519d37e801ae5ec23477faee89acbfb99
-          sha256:b969462a4f2e5a49d0e929afdc4065c1533f4f309bdc608c76d54d77002e1ada
-          47445450016
+          f4c710de13d132ea7e90ed1cd127329d7b3984ba
+          f4c710de13d132ea7e90ed1cd127329d7b3984ba
+          sha256:257873b4a235a0c293fe22c0d0aa3051fb8f20d13c83ad5cf0240647665c7d83
+          a6bcb65b-3187-43fc-805b-e1b3533ed7c2
+          sha256:85e4e045f1453a3a39b7e24ae40dbda87c936704ef0782569f7e6b88afdb4fad
+          sha256:557fd653a91ef30011019d622e8dbe5c53e90d896f231a21b2e79fe1c16ba378
+          47588279809
       - name: Preserve independent receiver receipts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
