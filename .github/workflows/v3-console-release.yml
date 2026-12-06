@@ -1,7 +1,7 @@
 name: V3 Enterprise console signed OCI producer
 on:
   push:
-    branches: ['v3-spike/po-shared-runtime-20261204']
+    branches: ['v3-spike/po-shared-runtime-20261204', 'qa/v3-console-business-preflight-20261206']
     paths:
       - 'v3-spike/kit/release-lab/console-release-*'
       - 'v3-spike/kit/release-lab/test_oci_envelope.py'
@@ -10,7 +10,55 @@ on:
 permissions:
   contents: read
 jobs:
+  integration-preflight:
+    if: github.ref == 'refs/heads/qa/v3-console-business-preflight-20261206'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Compile exact nine-file integration delta (no Docker)
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 1e7bf53623e35960e75f06c7959bbe8faddd8eda
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/v3-console-release.yml
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          python3 - <<'PY'
+          import pathlib,re,subprocess
+          root=pathlib.Path('.')
+          paths=subprocess.check_output(['git','diff','--name-only','1f1eb10bcd1f96ad9e977c4cdab30787f6edfc4e','HEAD^'],text=True).splitlines()
+          if len(paths)!=9:
+              raise SystemExit('unexpected integration inventory')
+          py=sh=heredocs=0
+          for name in paths:
+              p=root/name
+              if p.suffix=='.py':
+                  compile(p.read_bytes(),name,'exec')
+                  py+=1
+              elif p.suffix=='.sh':
+                  subprocess.run(['bash','-n',str(p)],check=True)
+                  sh+=1
+                  for i,body in enumerate(re.findall(r"<<'PY'\n(.*?)\nPY(?:\n|$)",p.read_text(),re.S)):
+                      compile(body,f'{name}:heredoc:{i+1}','exec')
+                      heredocs+=1
+              else:
+                  raise SystemExit('foreign source file')
+          if (py,sh)!=(7,2) or heredocs<8:
+              raise SystemExit('unexpected syntax inventory')
+          print(f'SYNTAX_PASS python={py} shell={sh} heredocs={heredocs}')
+          PY
+      - name: Execute existing offline profile and report contracts
+        working-directory: v3-spike/qa
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest -v enterprise_two_episode_contract enterprise_episode_report_contract
+          python3 -B -O -m unittest -v enterprise_two_episode_contract enterprise_episode_report_contract
+          echo 'OFFLINE_CONTRACTS_ONLY runtime=NOT_RUN production_authorized=false'
   producer:
+    if: github.ref == 'refs/heads/v3-spike/po-shared-runtime-20261204'
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     env:
