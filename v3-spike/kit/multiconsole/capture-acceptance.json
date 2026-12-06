@@ -584,6 +584,20 @@
           "files": [
             "enterprise-gamma-captures/comparative/gamma-persisted-comparison-1920x1080.png",
             "enterprise-gamma-captures/comparative/gamma-persisted-diagnostics-1920x1080.png"
+          ],
+          "paired_vmware_runs": [
+            {
+              "run_id": "RUN-4F8BECCB692964EE",
+              "verdict": "RECOVERED",
+              "glpi_capture": "glpi-history-RUN-4F8BECCB692964EE.png",
+              "temporal_capture": "RUN-4F8BECCB692964EE-temporal.png"
+            },
+            {
+              "run_id": "RUN-BA56BD7306DC2633",
+              "verdict": "NOT_RECOVERED",
+              "glpi_capture": "glpi-history-RUN-BA56BD7306DC2633.png",
+              "temporal_capture": "RUN-BA56BD7306DC2633-temporal.png"
+            }
           ]
         },
         {
@@ -626,6 +640,13 @@
           "v3-history-duration.png"
         ],
         "status": "QUALIFIED_CI_MEDIA_SELECTION"
+      },
+      "paired_case_acceptance": {
+        "required_same_run_across_gamma_glpi_temporal": true,
+        "require_verify_outcome_not_action_completion": true,
+        "require_no_learn_success_for_negative_outcome": true,
+        "require_distinct_historical_campaign_labels": true,
+        "production_authorized": false
       }
     }
   },
