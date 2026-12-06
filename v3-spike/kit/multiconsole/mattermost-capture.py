@@ -261,6 +261,22 @@ def main():
                                   channel_admin_role="channel_admin" in cmember.get("roles","").split())
             save()
             require(tm.ok and cm.ok and checkpoint.get("team_membership_bound") and checkpoint.get("channel_membership_bound"),"native operator membership")
+            # Inspect only the actual role definitions assigned to this LAB operator.
+            # Do not mutate roles or assume membership implies create_post.
+            role_names=set()
+            for member in (me.json(),tmember,cmember):
+                role_names.update(member.get("roles","").split())
+            require(len(role_names)<=20 and all(x.isascii() and x.replace("_","").isalnum() and len(x)<=64 for x in role_names),"bounded role names")
+            role_checks=[]
+            for name in sorted(role_names):
+                role=ctx.request.get(origin+"/api/v4/roles/name/"+name,headers=session_headers,timeout=5000,max_redirects=0)
+                data=role.json() if role.ok else {}
+                role_checks.append({"http":role.status,"identity_bound":data.get("name")==name,
+                                    "create_post":data.get("name")==name and "create_post" in data.get("permissions",[])})
+                role.dispose()
+            checkpoint["assigned_role_checks"]=role_checks
+            checkpoint["assigned_role_create_post_present"]=any(x["create_post"] for x in role_checks)
+            save()
             checkpoint["identity_verified"]=True
             save()
             del login
