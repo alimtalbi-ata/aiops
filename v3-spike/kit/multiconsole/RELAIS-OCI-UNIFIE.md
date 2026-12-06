@@ -122,3 +122,11 @@ La CI du récepteur a passé le précontrôle et la réception des deux originau
 ### Vérification indépendante du candidat métier isolé `ed368c77`
 
 Comparaison directe avec `1f1eb10b` : sept chemins modifiés. Les sept fichiers d’[ed368c77](https://github.com/alimtalbi-ata/aiops/commit/ed368c77ad14cfe72d0d24cfdf182c7af5f74e95) ont été matérialisés avec leurs octets strictement liés aux blobs Git. **Six modules Python compilent en mode normal et optimisé ; le lanceur complet passe `bash -n`** (blob `d4f30a2947d21c395fb5c82d157566a365635d80`). Pas une exécution de la campagne : le format historique du reçu d’entrée reste inchangé dans ce candidat. C peut reprendre cette révision précise sans refaire le contrôle syntaxique, puis raccorder l’entrée Console authentique ; le profil réduit ne prouve pas à lui seul un HITL. Aucun rebuild ni modification de la branche runtime active.
+
+### Vérification du raccord Console du candidat `1e7bf536`
+
+Les trois nouveaux blobs d’[1e7bf536](https://github.com/alimtalbi-ata/aiops/commit/1e7bf53623e35960e75f06c7959bbe8faddd8eda) ont été contrôlés par leur identité Git. Le récepteur compile, les deux scripts passent `bash -n` et leurs 14 blocs embarqués Python compilent (mode normal et optimisé).
+
+Le **bloc Console réel** du lanceur (pas une réimplémentation) a relu le reçu et le bundle issus des ZIP originaux **15976274282 et 15961931539**, avec inspection Docker simulée : 17 références vérifiées, sortie locale des 13 services classifiée `CONSOLE_RUNTIME_IMAGE_INVENTORY_ONLY`, aucun reçu historique créé. En mode normal et optimisé, cinq altérations ont été refusées avant cette sortie : mauvaise empreinte du reçu, support altéré, mauvais démon, image étrangère ou conteneurs techniques encore actifs.
+
+Ce contrôle couvre l’entrée du lanceur seulement. L’ancien paquet ne contient pas les nouveaux scripts de campagne dans son inventaire signé : il n’est pas devenu compatible de bout en bout. Il reste à publier un candidat signé qui inclut ce support, puis à exécuter une seule recette LAB ciblée sur ce candidat. Ni Docker réel ni campagnes ni transfert du verdict indépendant dans ce contrôle.
