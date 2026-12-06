@@ -190,7 +190,7 @@ def e32_owner_preflight_reader(*, env=None, transport=request_json):
     return load
 
 
-def observed_dependency_readback(review_id, load_guarded_owner, *, readers=None):
+def verified_e32_dependency_context(review_id, load_guarded_owner, *, readers=None):
     """Join verified canonical reads to a second owner check; never issue a grant.
 
     The loader is injected by the deployment, not by an HTTP client. The
@@ -240,6 +240,12 @@ def observed_dependency_readback(review_id, load_guarded_owner, *, readers=None)
     p2,s2=reload_verified()
     if p2!=p1 or s2["record"]!=s1["record"]:
         raise ValueError("E32 owner or reviewed plan changed during read")
+    return p2, canonical
+
+
+def observed_dependency_readback(review_id, load_guarded_owner, *, readers=None):
+    """Preserve the existing read-only receipt and never expose an admission."""
+    _,canonical=verified_e32_dependency_context(review_id,load_guarded_owner,readers=readers)
     return dict(canonical,classification="E32_POLICY_READBACK_WITH_FRESHNESS_ONLY",
                 owner_rechecked_after_canonical_read=True)
 
