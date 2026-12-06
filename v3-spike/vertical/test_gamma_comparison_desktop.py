@@ -1,5 +1,8 @@
 """Native HTML Chromium regression with explicitly synthetic HTTP fixtures."""
-import copy
+import hashlib
+import json
+import os
+from pathlib import Path
 import threading
 import unittest
 from http_demo import server
@@ -62,6 +65,17 @@ class ComparisonDesktop(unittest.TestCase):
                         expect(panel.locator("tbody tr")).to_have_count(2)
                         for rid,after in zip(runs,("5/5 (100%)","0/5 (0%)")):
                             expect(panel.locator("tbody tr").filter(has_text=rid).locator("td").nth(3)).to_have_text(after)
+                        capture_dir=os.environ.get("GAMMA_COMPARISON_CAPTURES")
+                        if capture_dir:
+                            out=Path(capture_dir)
+                            out.mkdir(parents=True,exist_ok=True)
+                            section=page.locator("#overview-comparison-panel")
+                            section.evaluate("(el) => el.scrollIntoView({block:'start'})")
+                            page.evaluate("document.body.insertAdjacentElement('afterbegin', Object.assign(document.createElement('div'), {textContent:'SYNTHETIC HTTP FIXTURE — NOT LIVE RUNTIME'}))")
+                            section.evaluate("(el) => {const p=document.createElement('p');p.textContent='SYNTHETIC HTTP FIXTURE — NOT LIVE RUNTIME';p.style.fontWeight='bold';el.prepend(p);el.scrollIntoView({block:'start'});}")
+                            capture=out/"gamma-comparison-fixture-1920x1080.png"
+                            page.screenshot(path=str(capture),animations="disabled")
+                            capture_sha=hashlib.sha256(capture.read_bytes()).hexdigest()
                         for change in (lambda d:d.update(production_authorized=True),
                                        lambda d:d["rows"][0].update(run_id="RUN-"+"C"*16),
                                        lambda d:d["rows"][0]["phases"]["after"].update(success_percent=99)):
@@ -79,6 +93,16 @@ class ComparisonDesktop(unittest.TestCase):
                         expect(select.locator("option")).to_have_count(0)
                         expect(button).to_be_disabled()
                         self.assertFalse(errors,errors)
+                        if capture_dir:
+                            (out/"receipt.json").write_text(json.dumps({
+                                "classification":"GAMMA_COMPARISON_DESKTOP_HTTP_FIXTURE_ONLY",
+                                "result":"PASS","source_sha":os.getenv("GITHUB_SHA"),
+                                "workflow_run_id":os.getenv("GITHUB_RUN_ID"),
+                                "viewport":[1920,1080],"capture":capture.name,
+                                "capture_sha256":capture_sha,"synthetic_http_responses":True,
+                                "runtime_qualified":False,"production_authorized":False
+                            },indent=2)+"\n")
+
                     finally:browser.close()
             finally:http.shutdown();thread.join(5)
 
