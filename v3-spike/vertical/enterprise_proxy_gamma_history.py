@@ -115,6 +115,33 @@ class EnterpriseProxyHistoryCatalog:
             require(d["historical_only"] is True and d["production_authorized"] is False
                     and d["action_authorized"] is False and d["operational_decision"] == "DENY",
                     "historical scope required")
+            # Reuse the guarded context adapter; this is a current LAB topology
+            # read, not a historically measured business outage.
+            core, ctx = self.original_context(rid)
+            require(core["run"]["incident_id"] == d["incident_id"]
+                    and ctx["root"] == ROOTS[d["incident_type"]]
+                    and self.snapshot(rid)["dossier_sha256"] == d["dossier_sha256"],
+                    "comparison context changed")
+            affected = ctx["affected"]
+            require(type(affected) is list and 1 <= len(affected) <= 10000
+                    and all(type(n) is dict and set(n) == {"node_id", "depth"}
+                            and type(n["node_id"]) is str
+                            and re.fullmatch(r"NODE-CI-[A-Z0-9-]{1,80}", n["node_id"])
+                            and type(n["depth"]) is int and 0 <= n["depth"] <= 10000
+                            for n in affected)
+                    and len({n["node_id"] for n in affected}) == len(affected)
+                    and [n["node_id"] for n in affected if n["depth"] == 0] == [ctx["root"]],
+                    "invalid potential impact inventory")
+            depths = {}
+            for n in affected:
+                depths[n["depth"]] = depths.get(n["depth"], 0) + 1
+            topology = {"classification": "SYNTHETIC_LAB_POTENTIAL_IMPACT",
+                        "root": ctx["root"], "node_count_including_root": len(affected),
+                        "depth_counts": [{"depth": k, "count": depths[k]} for k in sorted(depths)],
+                        "impact_snapshot_sha256": digest(sorted(affected, key=lambda n: n["node_id"])),
+                        "historical_topology_attested": False,
+                        "measured_business_impact": False,
+                        "causality_established": False}
             phases = {}
             for phase in ("baseline", "incident", "after"):
                 m = d["verify"]["measurements"][phase]
@@ -128,6 +155,7 @@ class EnterpriseProxyHistoryCatalog:
             rows.append({"run_id": rid, "incident_id": d["incident_id"],
                          "incident_type": d["incident_type"], "verdict": verdict,
                          "phases": phases, "dossier_sha256": d["dossier_sha256"],
+                         "potential_impact": topology,
                          "diagnostic": {"state": d["diagnostic"]["state"],
                                         "root_cause": d["diagnostic"]["root_cause"],
                                         "invocations": [{k: i[k] for k in ("role", "model", "status", "latency_ms", "total_tokens")}
