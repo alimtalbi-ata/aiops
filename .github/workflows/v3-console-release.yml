@@ -18,18 +18,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 0
       - name: Compile exact nine-file integration delta (no Docker)
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = 1e7bf53623e35960e75f06c7959bbe8faddd8eda
-          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/v3-console-release.yml
+          git merge-base --is-ancestor 1e7bf53623e35960e75f06c7959bbe8faddd8eda HEAD
+          test "$(git diff --name-only 1e7bf53623e35960e75f06c7959bbe8faddd8eda HEAD)" = .github/workflows/v3-console-release.yml
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test -z "$(git status --porcelain)"
           python3 - <<'PY'
           import pathlib,re,subprocess
           root=pathlib.Path('.')
-          paths=subprocess.check_output(['git','diff','--name-only','1f1eb10bcd1f96ad9e977c4cdab30787f6edfc4e','HEAD^'],text=True).splitlines()
+          paths=subprocess.check_output(['git','diff','--name-only','1f1eb10bcd1f96ad9e977c4cdab30787f6edfc4e','1e7bf53623e35960e75f06c7959bbe8faddd8eda'],text=True).splitlines()
           if len(paths)!=9:
               raise SystemExit('unexpected integration inventory')
           py=sh=heredocs=0
