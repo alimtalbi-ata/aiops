@@ -43,6 +43,37 @@ def get(origin,path,headers=None,parse=True):
         require(r.status==200 and len(raw)<=4194304,"bounded HTTP")
         return json.loads(raw) if parse else raw
 
+def dashboard_contract(doc):
+    """Compare query-bearing panel identity, not Grafana-managed metadata."""
+    require(doc["uid"]=="aiops-v3-lab","dashboard UID")
+    panels=doc["panels"]
+    require(isinstance(panels,list) and 7<=len(panels)<=50,"dashboard panel inventory")
+    expected_ds={"type":"prometheus","uid":"v3-lab-prometheus"}
+    result={}
+    for panel in panels:
+        pid=panel["id"]
+        require(type(pid) is int and pid>0 and pid not in result,"dashboard panel identity")
+        require(panel["type"] in ("stat","timeseries") and isinstance(panel["title"],str)
+                and bool(panel["title"]),"dashboard panel type")
+        require(panel["datasource"]==expected_ds,"dashboard datasource")
+        targets={}
+        require(isinstance(panel["targets"],list) and 1<=len(panel["targets"])<=20,"dashboard query inventory")
+        for t in panel["targets"]:
+            ref=t["refId"];expr=t["expr"]
+            require(isinstance(ref,str) and re.fullmatch(r"[A-Z][A-Z0-9]*",ref)
+                    and ref not in targets and isinstance(expr,str) and bool(expr),"dashboard query identity")
+            require(t.get("datasource",panel["datasource"])==expected_ds,"dashboard query datasource")
+            instant=t.get("instant",False)
+            range_query=t.get("range",not instant)
+            hidden=t.get("hide",False)
+            require(all(type(v) is bool for v in (instant,range_query,hidden)) and not hidden,
+                    "dashboard query mode")
+            targets[ref]={"expr":expr,"instant":instant,"range":range_query}
+        result[pid]={"type":panel["type"],"title":panel["title"],"targets":targets}
+    require(set(range(1,8))<=set(result),"dashboard baseline panels")
+    return result
+
+
 def main():
     # Keep the qualified historical tuple as the default. A successor must
     # supply all independently reviewed identities together, never infer them
@@ -156,6 +187,8 @@ def main():
             require(re.fullmatch(r"127\.0\.0\.1:[0-9]+",addr),"actual port")
             return "http://"+addr
         expected=counts()
+        dashboard_path=bundle/"observability/grafana-dashboard.json"
+        expected_dashboard=dashboard_contract(json.loads(dashboard_path.read_text()))
         prom=endpoint("prometheus",9090);graf=endpoint("grafana",3000)
         am=endpoint("alertmanager",9093);ui=endpoint("temporal-ui",8080);gamma=endpoint("gamma",18080)
         headers={"Authorization":"Basic "+base64.b64encode(("admin:"+env["V3_GRAFANA_PASSWORD"]).encode()).decode()}
@@ -168,7 +201,8 @@ def main():
                     for origin,prefix,h in ((prom,"/api/v1/query",None),(graf,"/api/datasources/proxy/uid/v3-lab-prometheus/api/v1/query",headers)):
                         series=get(origin,prefix+q,h)["data"]["result"]
                         require(len(series)==1 and float(series[0]["value"][1])==val,"metric "+name)
-                require(len(get(graf,"/api/dashboards/uid/aiops-v3-lab",headers)["dashboard"]["panels"])==7,"dashboard")
+                actual_dashboard=dashboard_contract(get(graf,"/api/dashboards/uid/aiops-v3-lab",headers)["dashboard"])
+                require(actual_dashboard==expected_dashboard,"dashboard signed panel/query mismatch")
                 require(not get(am,"/api/v2/alerts/groups"),"active alerts")
                 require(b"<html" in get(ui,"/",parse=False).lower() or b"<!doctype html" in get(ui,"/",parse=False).lower(),"Temporal UI")
                 require(bool(get(gamma,"/",parse=False)),"GAMMA")
@@ -177,6 +211,10 @@ def main():
                 if i==59: raise
                 time.sleep(2)
         require(counts()==expected,"SQL changed on consultation")
+        write(out/"dashboard.json",{"classification":"SIGNED_DASHBOARD_QUERY_READBACK",
+            "source_sha":SOURCE,"dashboard_sha256":digest(dashboard_path),
+            "panels":len(expected_dashboard),"queries":sum(len(p["targets"]) for p in expected_dashboard.values()),
+            "contract":actual_dashboard,"result":"PASS","production_authorized":False})
         receipt={"classification":"V3_ENTERPRISE_CONSOLE_COLD_RECEIVER" if enterprise else "V3_TECHNICAL_CONSOLE_COLD_RECEIVER","result":"PASS","source_sha":SOURCE,"producer_checkout_sha":PRODUCER,
           "producer_run":producer_run,"producer_daemon":DAEMON,"receiver_daemon":cold,"images":len(images),"containers":len(ids),"appliance_images_verified":sorted(appliances),"appliance_campaign_executed":False,
           "bom_sha256":BOM,"archive_sha256":ARCHIVE,"scrape_targets":5,"metric_comparisons":8,"sql_counts":expected,
