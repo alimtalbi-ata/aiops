@@ -267,6 +267,10 @@ def verify(root,origin,prom_origin=None):
                     x=urlsplit(request.url)
                     if (x.scheme,x.netloc,x.path)==("http",u.netloc,"/api/ds/query"):
                         diag["query_requests_failed"]+=1
+                # A fresh document per dashboard avoids stale client-side query
+                # state. Retain the same authenticated context and network fence.
+                page.close()
+                page=ctx.new_page()
                 page.on("response",observe)
                 page.on("requestfailed",failed)
                 try:
