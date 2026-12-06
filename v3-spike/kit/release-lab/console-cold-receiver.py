@@ -247,7 +247,61 @@ def main():
             "V3_EXPECTED_CONSOLE_RUN":str(producer_run),"V3_EXPECTED_CONSOLE_RECEIPT":digest(out/"receipt.json"),
             "V3_CONSOLE_WORKSPACE":str(workspace),"EXPECTED_BOM_SHA":BOM,
             "V3_ENTERPRISE_CAMPAIGN_PROFILE":"unified-two"}
-        subprocess.run(["bash",str(bundle/"enterprise_oci_campaign.sh")],cwd=bundle,
-                       env=campaign_env,check=True,timeout=3600)
+        business_state=ROOT/"enterprise-console-business"
+        evidence_dir=out/"business"
+        evidence_dir.mkdir(mode=0o700)
+        try:
+            subprocess.run(["bash",str(bundle/"enterprise_oci_campaign.sh")],cwd=bundle,
+                           env=campaign_env,check=True,timeout=3600)
+        except (subprocess.CalledProcessError,subprocess.TimeoutExpired):
+            # Preserve the bounded diagnostic report without declaring qualification.
+            partial=business_state/"enterprise-worker-report.json"
+            if partial.is_file() and not partial.is_symlink() and partial.stat().st_size<=8388608:
+                (evidence_dir/"partial-worker-report.json").write_bytes(partial.read_bytes())
+            raise
+        # The existing workflow uploads receiver-proof recursively. Preserve
+        # exactly the receipts named by the business launcher and the bound PNGs.
+        names={"enterprise-worker-report.json","enterprise-restart-report.json",
+            "enterprise-gamma-captures/receipt.json","enterprise-owner-mounts.json",
+            "enterprise-browser-mounts.json","enterprise-gamma-installed-image.json",
+            "enterprise-gamma-installed-readback.json","enterprise-gamma-installed-db-hashes.json"}
+        def evidence_bytes(name,limit=8388608):
+            p=business_state/name
+            require(p.resolve()==p and p.is_relative_to(business_state)
+                    and p.is_file() and not p.is_symlink() and p.stat().st_size<=limit,"business evidence boundary")
+            raw=p.read_bytes()
+            require(0<len(raw)<=limit,"bounded business evidence")
+            return raw
+        status_bytes=evidence_bytes("enterprise-cold-runtime-status.json")
+        status=json.loads(status_bytes)
+        require(status["classification"]=="V3_ENTERPRISE_CONSOLE_BUSINESS_LAB" and status["result"]=="PASS"
+                and status["source_sha"]==SOURCE and status["bom_sha256"]==BOM
+                and status["archive_sha256"]==ARCHIVE and status["receiver_daemon"]==cold
+                and status["cold_receiver_receipt_sha256"]==campaign_env["V3_EXPECTED_CONSOLE_RECEIPT"]
+                and status["campaign_profile"]=="unified-two" and status["runtime_qualified"] is True
+                and all(status[k] is False for k in ("production_authorized","l4_ready","source_checkout","product_build"))
+                and set(status["proof_sha256"])==names,"business result identity")
+        files={name:evidence_bytes(name) for name in sorted(names)}
+        require(all(hashlib.sha256(raw).hexdigest()==status["proof_sha256"][name]
+                    for name,raw in files.items()),"business receipt digest")
+        browser=json.loads(files["enterprise-gamma-captures/receipt.json"])
+        require(browser["campaign_profile"]=="unified-two" and browser["source_sha"]==SOURCE
+                and browser["captures"]==24 and len(browser["cases"])==8,"business capture inventory")
+        pngs={}
+        for case in browser["cases"]:
+            for frame in case["captures"]:
+                name=frame["file"]
+                require(pathlib.Path(name).name==name and name.endswith(".png") and name not in pngs,"capture name")
+                raw=evidence_bytes("enterprise-gamma-captures/"+name,16*1024*1024)
+                require(raw.startswith(b"\\x89PNG\\r\\n\\x1a\\n") and hashlib.sha256(raw).hexdigest()==frame["sha256"],"capture identity")
+                pngs[name]=raw
+        require(len(pngs)==24 and set(pngs)=={p.name for p in (business_state/"enterprise-gamma-captures").glob("*.png")},"capture closure")
+        files.update({"enterprise-gamma-captures/"+name:raw for name,raw in pngs.items()})
+        for name,raw in files.items():
+            dest=evidence_dir/name
+            dest.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+            with dest.open("xb") as f: f.write(raw)
+        # Write the final business verdict only after every named proof is retained.
+        with (evidence_dir/"enterprise-cold-runtime-status.json").open("xb") as f: f.write(status_bytes)
 
 if __name__=="__main__": main()
