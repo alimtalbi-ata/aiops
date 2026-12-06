@@ -44,6 +44,15 @@ class ComparisonDesktop(unittest.TestCase):
                         "causality_established":False,"production_authorized":False,"operational_decision":"DENY"},
                     "learn_eligible":False,"worker_action_verified":False,"inference_performed":False,
                     "dossier_sha256":"a"*64,"operational_decision":"DENY"})
+            for row in rows:
+                for m in row["diagnostic"]["invocations"]:
+                    m.update(prompt_tokens=m["total_tokens"]-50,completion_tokens=50,
+                             request_count=1,retry_count=0,request_bytes=1000,
+                             prompt_version="E33_V2",usage_source="fixture",ttft_ms=None,
+                             provider_identity_attested=False)
+            # One missing measurement is not a measured zero.
+            if len(rows)>1:
+                rows[1]["diagnostic"]["invocations"][0]["request_bytes"]=None
             recovered=sum(r["verdict"]=="RECOVERED" for r in rows)
             return {"classification":"SYNTHETIC_GAMMA_HISTORICAL_COMPARISON",
                     "historical_only":True,"live_runtime_bound":False,"production_authorized":False,
@@ -87,6 +96,20 @@ class ComparisonDesktop(unittest.TestCase):
                         for card in cards.all():
                             for value in ("ANALYST · fixture-analyst","CRITIC · fixture-critic","2.000 s","23.000 s","250 tokens · VALIDATED","350 tokens · VALIDATED","Root cause: UNKNOWN","4 original + 3 comparison Evidence","Worker identity not attested","Learn not eligible"):
                                 expect(card).to_contain_text(value)
+                        ops=panel.locator(".gamma-ai-operations")
+                        expect(ops).to_have_count(1)
+                        expect(ops).to_contain_text("Validated receipts: 4 / 4 expected")
+                        analyst=ops.locator(".overview-kpis > div").filter(has_text="ANALYST")
+                        critic=ops.locator(".overview-kpis > div").filter(has_text="CRITIC")
+                        for value in ("Median latency: 2.000 s","Total tokens: 500 (2/2 reported)","Prompt tokens: 400 (2/2 reported)","Completion tokens: 100 (2/2 reported)","Retries: 0 (2/2 reported)","Request bytes: 1000 (1/2 reported)"):
+                            expect(analyst).to_contain_text(value)
+                        for value in ("Median latency: 23.000 s","Total tokens: 700 (2/2 reported)","Prompt tokens: 600 (2/2 reported)","Request bytes: 2000 (2/2 reported)"):
+                            expect(critic).to_contain_text(value)
+                        detail=cards.first.locator(".gamma-model-telemetry").first
+                        detail.locator("summary").click()
+                        expect(detail.get_by_text("E33_V2",exact=True)).to_be_visible()
+                        expect(detail.get_by_text("unavailable",exact=True)).to_be_visible()
+                        detail.locator("summary").click()
                         exposures=cards.locator(".gamma-business-exposure")
                         expect(exposures).to_have_count(2)
                         for exposure in exposures.all():
@@ -141,6 +164,12 @@ class ComparisonDesktop(unittest.TestCase):
                                        lambda d:d["rows"][0]["phases"]["after"].update(success_percent=99),
                                        lambda d:d["rows"][0]["diagnostic"]["invocations"][1].update(role="ANALYST"),
                                        lambda d:d["rows"][0]["diagnostic"]["invocations"][0].update(latency_ms=-1),
+                                       lambda d:d["rows"][0]["diagnostic"]["invocations"][0].update(prompt_tokens=999),
+                                       lambda d:d["rows"][0]["diagnostic"]["invocations"][0].update(retry_count=2),
+                                       lambda d:d["rows"][0]["diagnostic"]["invocations"][0].update(request_bytes=True),
+                                       lambda d:d["rows"][0]["diagnostic"]["invocations"][0].update(ttft_ms=2001),
+                                       lambda d:d["rows"][0]["diagnostic"]["invocations"][0].update(provider_identity_attested=True),
+                                       lambda d:d["rows"][0]["diagnostic"]["invocations"][0].pop("usage_source"),
                                        lambda d:d["rows"][0]["diagnostic"]["invocations"][1].update(model="fixture-analyst"),
                                        lambda d:d["rows"][0]["diagnostic"].update(root_cause="UNPROVEN_CAUSE"),
                                        lambda d:d["rows"][0]["diagnostic"].update(state="DISPUTED"),
@@ -163,7 +192,7 @@ class ComparisonDesktop(unittest.TestCase):
                             expect(state).to_contain_text("UNKNOWN / DENY")
                             expect(panel).to_be_empty()
                             expect(panel).to_be_hidden()
-                        mutation[0]=lambda d:d["rows"][0]["diagnostic"]["invocations"][0].update(total_tokens=None)
+                        mutation[0]=lambda d:d["rows"][0]["diagnostic"]["invocations"][0].update(total_tokens=None,prompt_tokens=None,completion_tokens=None)
                         button.click()
                         expect(panel).to_be_visible()
                         expect(cards.first).to_contain_text("Tokens unavailable · VALIDATED")
