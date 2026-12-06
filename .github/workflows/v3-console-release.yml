@@ -89,4 +89,5 @@ jobs:
           name: v3-enterprise-console-release-oci-content
           path: /tmp/aiops-v3-rootless-ci/console-release/content.tar
           if-no-files-found: error
-          retention-days: 1
+          # Match signed producer proof; private verified preservation remains required.
+          retention-days: 14
