@@ -256,7 +256,27 @@ def main():
             box=page.locator("#post_textbox")
             try:
                 require(response is not None and response.ok,"native channel navigation failed")
-                box.wait_for(state="visible",timeout=45000)
+                try:
+                    box.wait_for(state="visible",timeout=45000)
+                finally:
+                    # Record structural facts only, never page text or form contents.
+                    checkpoint["channel_dom"]=page.evaluate("""() => {
+                        const visible = s => Array.from(document.querySelectorAll(s))
+                            .filter(e => e.getClientRects().length > 0).length;
+                        return {
+                            root: visible('#root'),
+                            legacy_composer: visible('#post_textbox'),
+                            textareas: visible('textarea'),
+                            editable: visible('[contenteditable=true]'),
+                            textboxes: visible('[role=textbox]'),
+                            channel_header: visible('#channel-header'),
+                            post_list: visible('#post-list'),
+                            dialogs: visible('[role=dialog]'),
+                            alerts: visible('[role=alert]'),
+                            busy: visible('[aria-busy=true]')
+                        };
+                    }""")
+                    save()
                 require(urlsplit(page.url).netloc==host and urlsplit(page.url).path.rstrip("/")==
                         "/aiops-lab/channels/incident-lab","wrong channel route")
                 # The actual channel identity was checked above; avoid a case-sensitive
