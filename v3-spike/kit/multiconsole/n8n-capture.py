@@ -201,7 +201,13 @@ def main():
             page.reload(wait_until="domcontentloaded",timeout=30000)
             target=page.get_by_text(node,exact=True).first
             try:
-                target.dblclick(timeout=30000)
+                target.wait_for(state="visible",timeout=30000)
+                # The read-only history canvas has a selection pane intercepting
+                # pointer events. Dispatch the native node event directly; the
+                # request fence remains read-only and the Run must appear in UI.
+                require(page.get_by_text(node,exact=True).count()==1,"unique history node")
+                target.dispatch_event("dblclick",{"bubbles":True,"cancelable":True,"button":0,"detail":2},timeout=5000)
+                require(urlsplit(page.url).netloc==host,"native history origin")
             finally:
                 diagnostic.update(history_route_bound=urlsplit(page.url).netloc==host and urlsplit(page.url).path.rstrip("/")==execution_path,
                                   history_node_count=target.count())
