@@ -31,7 +31,7 @@ def capture(origin, receipt_path, output, *, e12=False, measured=False, workflow
     raw = receipt_path.read_bytes()
     r = json.loads(raw)
     if measured:
-        require(not e12 and os.environ.get("GITHUB_REF_NAME") == "v3-spike/po-shared-runtime-20261204"
+        require(not e12 and os.environ.get("GITHUB_REF_NAME") in ("v3-spike/po-shared-runtime-20261204","qa/v3-console-demo-projection-20261206")
                 and r["classification"] == "V3_MEASURED_TEMPORAL_HISTORY_READBACK"
                 and r["source_sha"] == source and r["result"] == "PASS"
                 and r["production_authorized"] is False and len(r["workflows"]) == 6
