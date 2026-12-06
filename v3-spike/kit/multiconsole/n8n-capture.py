@@ -160,8 +160,33 @@ def main():
             response=page.goto(origin+execution_path,wait_until="domcontentloaded",timeout=30000)
             require(response is not None and response.ok and urlsplit(page.url).netloc==host
                     and urlsplit(page.url).path.rstrip("/")==execution_path,"bound execution history")
+            # Verify persisted execution through the native read-only API before UI interaction.
+            deadline=time.monotonic()+45
+            while True:
+                probe=ctx.request.get(origin+f"/rest/executions/{execution_id}",timeout=5000,max_redirects=0)
+                status=probe.status
+                record=probe.json().get("data",{}) if probe.ok else {}
+                probe.dispose()
+                diagnostic.update(history_http=status,history_identity=str(record.get("id",""))==execution_id,
+                                  history_workflow_bound=record.get("workflowId")==wid,
+                                  history_status=record.get("status") if record.get("status") in ("new","running","success","error","waiting","canceled","crashed","unknown") else "UNKNOWN")
+                (partial/"execution-diagnostic.json").write_text(json.dumps(diagnostic,sort_keys=True,indent=2)+"\n")
+                if status==200 and record.get("status")=="success":
+                    require(diagnostic["history_identity"] and diagnostic["history_workflow_bound"],"persisted execution binding")
+                    require(rid in json.dumps(record.get("data",{})),"persisted execution Run identity")
+                    diagnostic["persisted_run_verified"]=True
+                    (partial/"execution-diagnostic.json").write_text(json.dumps(diagnostic,sort_keys=True,indent=2)+"\n")
+                    break
+                require(time.monotonic()<deadline and (status==404 or (status==200 and record.get("status") in ("new","running"))),"persisted execution unavailable")
+                time.sleep(2)
+            page.reload(wait_until="domcontentloaded",timeout=30000)
             target=page.get_by_text(node,exact=True).first
-            target.dblclick(timeout=30000)
+            try:
+                target.dblclick(timeout=30000)
+            finally:
+                diagnostic.update(history_route_bound=urlsplit(page.url).netloc==host and urlsplit(page.url).path.rstrip("/")==execution_path,
+                                  history_node_count=target.count())
+                (partial/"execution-diagnostic.json").write_text(json.dumps(diagnostic,sort_keys=True,indent=2)+"\n")
             page.wait_for_function("rid => document.body.innerText.includes(rid)",arg=rid,timeout=45000)
             result=page.screenshot(animations="disabled")
             require(graph.startswith(b"\x89PNG\r\n\x1a\n") and result.startswith(b"\x89PNG\r\n\x1a\n"),"PNG")
