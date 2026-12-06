@@ -104,6 +104,40 @@ class EnterpriseProxyHistoryCatalog:
             return {**result,"dossier_sha256":digest(result)}
 
 
+    def comparison(self, run_ids):
+        """Bounded read-only aggregation of guarded original dossiers."""
+        require(type(run_ids) is list and 1 <= len(run_ids) <= 6
+                and all(type(r) is str and re.fullmatch(r"RUN-[A-F0-9]{16}", r) for r in run_ids)
+                and len(set(run_ids)) == len(run_ids), "distinct original Runs required")
+        rows = []
+        for rid in run_ids:
+            d = self.snapshot(rid)
+            require(d["historical_only"] is True and d["production_authorized"] is False
+                    and d["action_authorized"] is False and d["operational_decision"] == "DENY",
+                    "historical scope required")
+            phases = {}
+            for phase in ("baseline", "incident", "after"):
+                m = d["verify"]["measurements"][phase]
+                successes, total = m["successes"], m["total"]
+                require(type(successes) is int and type(total) is int
+                        and 0 <= successes <= total and total > 0, "invalid probe inventory")
+                phases[phase] = {"successes": successes, "total": total,
+                                 "success_percent": round(100 * successes / total, 2)}
+            verdict = d["verify"]["verdict"]
+            require(verdict in ("RECOVERED", "NOT_RECOVERED"), "unknown outcome")
+            rows.append({"run_id": rid, "incident_id": d["incident_id"],
+                         "incident_type": d["incident_type"], "verdict": verdict,
+                         "phases": phases, "dossier_sha256": d["dossier_sha256"],
+                         "operational_decision": "DENY"})
+        return {"classification": "SYNTHETIC_GAMMA_HISTORICAL_COMPARISON",
+                "historical_only": True, "live_runtime_bound": False,
+                "production_authorized": False, "operational_decision": "DENY",
+                "episode_count": len(rows),
+                "recovered_count": sum(r["verdict"] == "RECOVERED" for r in rows),
+                "not_recovered_count": sum(r["verdict"] == "NOT_RECOVERED" for r in rows),
+                "rows": rows}
+
+
     def original_context(self,run_id):
         """Narrow read adapter for the existing incident selection route.
 
