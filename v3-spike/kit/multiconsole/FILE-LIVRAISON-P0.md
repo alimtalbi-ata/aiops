@@ -1,0 +1,24 @@
+# File de livraison P0 — POC installable et démontrable
+
+Cette file remplace l’ordre des tâches historiques, pas les contrats ni les critères de sécurité. [Plan de livraison](./PLAN-LIVRAISON-LAB-OPERATIONNEL.md) et registres [#845](https://github.com/alimtalbi-ata/aiops/issues/845) / [#1023](https://github.com/alimtalbi-ata/aiops/issues/1023).
+
+| Lot | Responsable | Premier livrable à produire | Résultat qui débloque la suite |
+|---|---|---|---|
+| P0.1 Installation reproductible | C | Conserver en privé les deux archives originales de chacun des deux producteurs ; relever SHA, taille, expiration et reçu de relecture. Si aucun stockage privé autorisé, documenter le point d’accès bloquant et préparer sans attendre la sélection d’images et la recette du prochain delta. | Produit réinstallable par son tuple exact, sans reconstruction. |
+| P0.2 E32 standard cache Paiements | B (Policy, Worker, Verify) | Partir du raccord lecture seule déjà installé ; implémenter la règle LAB à refus par défaut et la liaison au workflow de restauration synthétique existant. Ne pas réutiliser un droit E17 ni qualifier une décision de modèle comme un droit. Garder fraîcheur et identité, une seule admission consommable ; couvrir au moins refus objectif et non-rejeu. | Sur un candidat signé par C : même Run et cible, admission distincte, une exécution, mesures avant/après, résultat Verify. |
+| P0.3 E17 opérateur GAMMA | A (interface/harnais), B (contrat Policy/HITL) | Raccorder le panneau existant au profil opérateur LAB authentifié et borné. Préparer sur branche isolée un cas où une intervention humaine est possible sans contourner le rôle ou le portail. | Un même Run, état en attente et zéro action avant clic ; après approbation réelle, une seule exécution, reçus et Verify liés. L’ancien clic simulé ne couvre pas ce critère. |
+| P0.4 Reprise et verdict | C (recette), D (verdict) | Préparer les contrôles ciblés avant le prochain tuple ; au feu vert d’un lot, réutiliser les recettes existantes de signature, démarrage puis relecture après redémarrage. | Les reçus métier et les verdicts persistent sans action ni inférence supplémentaire ; D prononce le verdict exact. |
+| P0.5 Démo et guides | A, après le raccord opérateur | Réutiliser les [six incidents déjà filmés dans trois consoles](./REPRISE-DEMOS-GAMMA-TEMPORAL-GLPI.md) pour la démo historique. Réserver les nouvelles captures natives aux Run du candidat et prendre la capture avant nettoyage. | Deux parcours distincts, mêmes identités à travers les écrans, guides et vidéo ; étiquetage explicite des limites. |
+
+## Règles d’exécution
+
+- CENTRAL maintient la file et le propriétaire unique. WIP convergence 3 : #1035 en attente du verdict D, #1036 et #1037 brouillons ; pas de quatrième PR, pas de fusion sans D et C. Les branches isolées servent à préparer le prochain delta sans éditer le candidat actif.
+- À chaque cycle : une réalisation vérifiable (diff et test ciblé, cause isolée et correctif, intégration effectuée, ou preuve nouvelle contrôlée). Le compte rendu n’est pas le livrable. Relais court : **lot / propriétaire / résultat / SHA ou artefact / prochaine action / condition de reprise**.
+- Au premier blocage, quitter la boucle d’attente dans le même cycle : autre lot non concurrent, ou découpage qui produit un test, un patch ou un reçu exploitable. Au deuxième passage sans progrès ni condition nouvelle, CENTRAL découpe/repriorise ou transfère la responsabilité avec accord de non-chevauchement. Le PO arbitre entre les horaires ; pas de relance de CI active et pas de duplication.
+- Le niveau **démontrable en LAB source** n’est pas **qualifié sur un paquet signé intégré**. Les deux voies E17/E32 existantes ont des SHA différents. Après qualification unitaire de chaque delta, C compose un seul candidat intégré et D n’accepte que les preuves de ce candidat, sans rejouer les campagnes historiques complètes.
+
+## Ressources vérifiées au 6 décembre, 23 h 36 Paris
+
+- E17 `46e21769` : [producteur 47672261739](https://github.com/alimtalbi-ata/aiops/actions/runs/47672261739), archive signée 15997237843 et OCI 15997432534, accessibles jusqu’au **20/12 vers 17 h 26 Paris**. [Standard, attente et approbation simulée](./PREUVES-E17-STANDARD-ET-APPROBATION.md) : trois Run séparés, pas de clic opérateur.
+- E32 `8641caad` : [producteur 47696152027](https://github.com/alimtalbi-ata/aiops/actions/runs/47696152027), archive signée 16007149054 et OCI 16007835077, accessibles jusqu’au **20/12 vers 21 h 18 Paris**. [Réception 47698016874](https://github.com/alimtalbi-ata/aiops/actions/runs/47698016874) : lecture Policy, zéro exécution ; pas à rejouer. [Raccord GAMMA](./RACCORD-CAPTURE-E32-GAMMA.md) : récupérer le registre natif avant nettoyage, pas de fixture étiquetée live.
+- [Dernière attestation C](https://github.com/alimtalbi-ata/aiops/issues/845#issuecomment-7464705876) : conservation durable privée non attestée. Disponibilité GitHub ≠ copie durable.
