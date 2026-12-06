@@ -8,7 +8,7 @@ from glpi_rest import LabGLPI
 
 def main(source,out):
     assert os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
-    assert os.getenv("GITHUB_REF_NAME")=="v3-spike/po-shared-runtime-20261204" and os.getuid()!=0
+    assert os.getenv("GITHUB_REF_NAME") in ("v3-spike/po-shared-runtime-20261204","qa/v3-console-demo-projection-20261206") and os.getuid()!=0
     assert source==Path(os.environ["RUNNER_TEMP"])/"glpi-proof/historical-dossiers.json"
     d=json.loads(source.read_text())
     campaign=os.getenv("V3_GLPI_MEASURED_CAMPAIGN")=="1"
