@@ -88,6 +88,21 @@ def main():
                         else:
                             route.continue_()
                         return
+                # Acknowledge only the already verified synthetic channel view.
+                # This updates the operator's own read state, never posts or commands.
+                if local and phase=="view" and checkpoint.get("identity_verified") is True and q.method=="POST" and u.path=="/api/v4/channels/members/me/view":
+                    try:
+                        data=q.post_data_json
+                        ok=(isinstance(data,dict) and set(data)<= {"channel_id","prev_channel_id"}
+                            and data.get("channel_id")==binding["channel_id"]
+                            and data.get("prev_channel_id","") in ("",binding["channel_id"]))
+                    except (TypeError,ValueError):
+                        ok=False
+                    if ok and checkpoint.get("channel_views_forwarded",0)<3:
+                        checkpoint["channel_views_forwarded"]=checkpoint.get("channel_views_forwarded",0)+1
+                        save()
+                        route.continue_(headers={**q.headers,"authorization":session_headers["Authorization"]} if session_headers else q.headers)
+                        return
                 if local and q.method=="POST" and u.path=="/api/v4/commands/execute" and phase=="execute" and calls==0:
                     try:
                         data=q.post_data_json
