@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import secrets
 import sys
+import time
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 
@@ -33,12 +34,25 @@ def main():
             browser=pw.chromium.launch(headless=True)
             try:
                 ctx=browser.new_context(service_workers="block",accept_downloads=False)
+                # Retry only a read-only readiness probe; owner creation remains single-shot.
+                deadline=time.monotonic()+60
+                while True:
+                    ready=ctx.request.get(origin+"/healthz/readiness",timeout=3000,max_redirects=0)
+                    status=ready.status
+                    ready.dispose()
+                    if status==200:
+                        break
+                    require(time.monotonic()<deadline,"n8n readiness HTTP "+str(status))
+                    time.sleep(2)
                 settings=ctx.request.get(origin+"/rest/settings",timeout=10000,max_redirects=0)
                 require(settings.ok,"n8n settings HTTP "+str(settings.status))
                 response=ctx.request.post(origin+"/rest/owner/setup",data={
                     "email":"owner@example.com","firstName":"AIOPS","lastName":"LAB",
                     "password":"V3Lab!"+secrets.token_hex(24)},timeout=30000,max_redirects=0)
-                require(response.ok,"n8n owner setup HTTP "+str(response.status))
+                setup_status=response.status
+                setup_ok=response.ok
+                response.dispose()
+                require(setup_ok,"n8n owner setup HTTP "+str(setup_status))
                 ctx.storage_state(path=str(state))
                 state.chmod(0o600)
             finally:
@@ -52,6 +66,7 @@ def main():
     rid=receipt["cases"][0]["run_id"]
     require(re.fullmatch(r"RUN-[A-F0-9]{16}",rid),"Run identity")
     wid="V3N8NWORKFLOW001"
+    run_path=f"/rest/workflows/{wid}/run"
     node="Create canonical DEMO incident and Run"
     blocked=[]
     forwarded=0
@@ -67,7 +82,7 @@ def main():
                 nonlocal forwarded
                 q=route.request
                 u=urlsplit(q.url)
-                manual=phase=="execute" and forwarded==0 and q.method=="POST" and u.path=="/rest/workflows/run"
+                manual=phase=="execute" and forwarded==0 and q.method=="POST" and u.path==run_path
                 if (u.scheme,u.netloc)==("http",host) and (q.method in ("GET","HEAD") or manual):
                     if manual:
                         forwarded+=1
@@ -117,18 +132,18 @@ def main():
             def record(request):
                 u=urlsplit(request.url)
                 if (u.scheme,u.netloc)==("http",host) and request.method not in ("GET","HEAD") and len(attempts)<30:
-                    family="workflow-run" if u.path=="/rest/workflows/run" else "workflow" if u.path.startswith("/rest/workflows/") else "other"
+                    family="workflow-run" if u.path==run_path else "workflow" if u.path.startswith("/rest/workflows/") else "other"
                     attempts.append({"method":request.method,"route_family":family})
             page.on("request",record)
             try:
-                # A normal trial click performs Playwright's hit-test without sending work.
+                # Native shortcut uses the workflow-specific execution route.
                 button.click(trial=True,timeout=10000)
-                diagnostic["phase"]="native-click"
+                diagnostic["phase"]="native-shortcut"
                 phase="execute"
                 with page.expect_response(lambda resp: resp.request.method=="POST"
                         and urlsplit(resp.url).netloc==host
-                        and urlsplit(resp.url).path=="/rest/workflows/run",timeout=30000) as pending:
-                    button.click(timeout=10000)
+                        and urlsplit(resp.url).path==run_path,timeout=30000) as pending:
+                    page.keyboard.press("Control+Enter")
                 diagnostic["execution_http"]=pending.value.status
                 require(pending.value.ok and forwarded==1,"one native execution request")
                 diagnostic["phase"]="response-verified"
