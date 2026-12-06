@@ -1,0 +1,61 @@
+--- a/v3-spike/kit/release-lab/console-cold-receiver.py
++++ b/v3-spike/kit/release-lab/console-cold-receiver.py
+@@ -42,6 +42,38 @@
+         raw=r.read(4194305)
+         require(r.status==200 and len(raw)<=4194304,"bounded HTTP")
+         return json.loads(raw) if parse else raw
++
++def dashboard_contract(doc):
++    """Project signed panel/query identities; ignore Grafana-added metadata."""
++    require(isinstance(doc,dict) and doc.get("uid")=="aiops-v3-lab","dashboard UID")
++    panels=doc.get("panels")
++    require(isinstance(panels,list) and 1<=len(panels)<=64,"dashboard panel inventory")
++    result={}
++    for panel in panels:
++        require(isinstance(panel,dict),"dashboard panel")
++        i,title,kind=panel.get("id"),panel.get("title"),panel.get("type")
++        require(type(i) is int and i>0 and i not in result
++                and all(isinstance(v,str) and v for v in (title,kind)),"dashboard panel identity")
++        ds=panel.get("datasource")
++        require(isinstance(ds,dict) and ds.get("uid")=="v3-lab-prometheus"
++                and ds.get("type")=="prometheus","dashboard panel datasource")
++        targets=panel.get("targets")
++        require(isinstance(targets,list) and 1<=len(targets)<=32,"dashboard targets")
++        queries={}
++        for value in targets:
++            require(isinstance(value,dict),"dashboard target")
++            ref,expr=value.get("refId"),value.get("expr")
++            require(isinstance(ref,str) and ref and ref not in queries
++                    and isinstance(expr,str) and expr,"dashboard target identity")
++            require(type(value.get("instant",False)) is bool,"dashboard target mode")
++            target_ds=value.get("datasource")
++            require(target_ds is None or (isinstance(target_ds,dict)
++                    and target_ds.get("uid")==ds["uid"]
++                    and target_ds.get("type")==ds["type"]),"dashboard target datasource")
++            queries[ref]=(expr,value.get("instant",False))
++        result[i]=(title,kind,queries)
++    return result
++
+ 
+ def main():
+     # Keep the qualified historical tuple as the default. A successor must
+@@ -86,6 +118,7 @@
+     require(m["source_sha"]==SOURCE and m["producer_checkout_sha"]==PRODUCER and m["production_authorized"] is False,"source tuple")
+     actual={p.relative_to(bundle).as_posix():digest(p)[7:] for p in bundle.rglob("*") if p.is_file() and p.name!="console-distribution-manifest.json"}
+     require(actual==m["files"],"bundle closure")
++    expected_dashboard=dashboard_contract(json.loads((bundle/"observability/grafana-dashboard.json").read_bytes()))
+     bom=read_bom((proof/"image-bom.json").read_bytes())
+     require(set(bom["images"])==expected_images and bom["classification"]==("DISPOSABLE_POC_ENTERPRISE_CONSOLE_IMAGE_BOM" if enterprise else "DISPOSABLE_POC_CONSOLE_IMAGE_BOM") and bom["source_sha"]==SOURCE,"profile")
+     write(out/"signature.json",signed)
+@@ -168,7 +201,10 @@
+                     for origin,prefix,h in ((prom,"/api/v1/query",None),(graf,"/api/datasources/proxy/uid/v3-lab-prometheus/api/v1/query",headers)):
+                         series=get(origin,prefix+q,h)["data"]["result"]
+                         require(len(series)==1 and float(series[0]["value"][1])==val,"metric "+name)
+-                require(len(get(graf,"/api/dashboards/uid/aiops-v3-lab",headers)["dashboard"]["panels"])==7,"dashboard")
++                observed_dashboard=get(graf,"/api/dashboards/uid/aiops-v3-lab",headers)["dashboard"]
++                actual_dashboard=dashboard_contract(observed_dashboard)
++                require(actual_dashboard==expected_dashboard,
++                        f"dashboard differs from signed bundle (actual={len(actual_dashboard)}, expected={len(expected_dashboard)})")
+                 require(not get(am,"/api/v2/alerts/groups"),"active alerts")
+                 require(b"<html" in get(ui,"/",parse=False).lower() or b"<!doctype html" in get(ui,"/",parse=False).lower(),"Temporal UI")
+                 require(bool(get(gamma,"/",parse=False)),"GAMMA")
