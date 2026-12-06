@@ -62,6 +62,79 @@ def checked_context(admission, read_run, read_evidence):
             if digest([inc,rid,binding])!=p["target_context_sha256"]:raise ValueError("target context mismatch")
     return admission
 
+def checked_dependency_context(review, prepared, read_run, read_evidence):
+    """Policy-local, read-only canonical join for the fixed E32 cache case.
+
+    The caller must reload the verified review and prepared context from a
+    deployment-owned reader, then separately enforce the existing live
+    preflight and owner fence. This does not issue or consume an admission.
+    """
+    from .lab_autonomy import DEPENDENCY_PREFLIGHT_SCOPES
+
+    p=prepared
+    b=review["binding"]
+    a=review["assessment"]
+    kind="CACHE_CONNECTION_FAILURE"
+    resource=DEPENDENCY_PREFLIGHT_SCOPES[kind]
+    rid,inc=p["run_id"],p["incident_id"]
+    if (p["classification"]!="E32_PRIVATE_ADMISSION_INPUT_ONLY"
+            or p["action_authorized"] is not False or p["production_authorized"] is not False
+            or p["operational_decision"]!="DENY" or type(p["max_attempts"]) is not int or p["max_attempts"]!=0
+            or not matches(rid,r"RUN-[A-F0-9]{16}") or not matches(inc,r"INC-CI-INGEST-[a-f0-9]{32}")
+            or not matches(p["review_id"],r"PAI-[a-f0-9]{32}")
+            or not matches(p["target_id"],r"[a-f0-9]{32}")
+            or not all(matches(p[k],r"[a-f0-9]{64}") for k in ("receipt_sha256","binding_sha256","observation_sha256"))
+            or review["review_id"]!=p["review_id"] or review["receipt_sha256"]!=p["receipt_sha256"]
+            or review["receipt_persisted"] is not True or review["action_authorized"] is not False
+            or review["production_authorized"] is not False or review["operational_decision"]!="DENY"
+            or a["incident_type"]!=kind or a["resource"]!=resource
+            or a["target_id"]!=p["target_id"] or a["observation_sha256"]!=p["observation_sha256"]
+            or b["classification"]!="SYNTHETIC_E32_REVIEW_EVIDENCE_BINDING"
+            or b["run_id"]!=rid or b["incident_id"]!=inc or b["target_id"]!=p["target_id"]
+            or b["observation_sha256"]!=p["observation_sha256"] or b["binding_sha256"]!=p["binding_sha256"]
+            or b["binding_sha256"]!=digest({k:v for k,v in b.items() if k!="binding_sha256"})
+            or a["review_sha256"]!=digest({k:v for k,v in a.items() if k!="review_sha256"})
+            or a["review_sha256"]!=b["review_sha256"]):
+        raise ValueError("foreign E32 review or plan")
+    expected=b["bindings"]
+    if type(expected) is not dict or set(expected)!={"O001","O002","O003"}:
+        raise ValueError("invalid E32 evidence aliases")
+    refs={}
+    for e in expected.values():
+        if (type(e) is not dict or set(e)!={"evidence_id","payload_hash"}
+                or not matches(e["evidence_id"],r"EVD-[A-F0-9]{16}")
+                or not matches(e["payload_hash"],r"[a-f0-9]{64}") or e["evidence_id"] in refs):
+            raise ValueError("invalid E32 evidence reference")
+        refs[e["evidence_id"]]=e["payload_hash"]
+    first=dict(read_run(rid)["run"])
+    if (first["run_id"]!=rid or first["incident_id"]!=inc or first["mode"]!="DEMO"
+            or first["scenario_id"]!="CI-INGEST" or first["status"]!="CREATED"):
+        raise ValueError("foreign or inactive E32 Core run")
+    items=read_evidence(rid)["items"]
+    if type(items) is not list or len(items)!=3:
+        raise ValueError("incomplete or unexpected E32 Evidence")
+    observed={}
+    for e in items:
+        eid=e["evidence_id"]
+        payload=e["payload"]
+        sig=payload["signal"]
+        ent=sig["enterprise"]
+        if (eid not in refs or eid in observed or e["payload_hash"]!=refs[eid]
+                or digest(payload)!=refs[eid] or e["source"]!="v3-synthetic-ingestion"
+                or e["provenance"]["synthetic"] is not True or e["provenance"]["run_id"]!=rid
+                or payload["run_id"]!=rid or payload["incident_id"]!=inc or payload["resource"]!=resource
+                or ent["asset_id"]!=resource
+                or sig["source"] not in ("event:lab-dependency-preaction","event:lab-dependency-preaction-review")):
+            raise ValueError("foreign or corrupt E32 Evidence")
+        observed[eid]=e["payload_hash"]
+    if observed!=refs or read_run(rid)["run"]!=first:
+        raise ValueError("E32 canonical context changed during read")
+    return {"classification":"E32_POLICY_CANONICAL_READBACK_ONLY","run_id":rid,"incident_id":inc,
+            "resource":resource,"target_id":p["target_id"],"review_id":p["review_id"],
+            "plan_sha256":digest(p),"evidence_count":len(refs),"max_attempts":0,
+            "action_authorized":False,"production_authorized":False,"operational_decision":"DENY"}
+
+
 def request_json(host,port,path,token,body=None):
     conn=http.client.HTTPConnection(host,port,timeout=5)
     try:
@@ -72,6 +145,88 @@ def request_json(host,port,path,token,body=None):
         if response.status!=200 or len(raw)>65536:raise ValueError("authority input unavailable")
         return json.loads(raw)
     finally:conn.close()
+
+def e32_cache_readers(*, env=None, transport=request_json):
+    """Fixed GET-only readers; configuration comes from the Policy deployment."""
+    env=os.environ if env is None else env
+    token=env.get("AIOPS_INTERNAL_TOKEN","")
+    if (env.get("AIOPS_V3_E32_POLICY_READBACK")!="1"
+            or not 32<=len(token)<=256 or not token.isascii()
+            or any(not 33<=ord(c)<=126 for c in token)):
+        raise ValueError("E32 canonical readers not enabled")
+
+    def selection(rid):
+        if not matches(rid,r"RUN-[A-F0-9]{16}"):
+            raise ValueError("foreign E32 Run")
+        return rid
+
+    def core(rid):
+        data=transport("core",810,"/api/noc/runs/"+selection(rid)+"?include_ingestion_scenario=true",token)
+        if (data.get("data_classification")!="SYNTHETIC_CANONICAL_RUN"
+                or data.get("live_remediation_authorized") is not False
+                or data.get("tenant_acl_qualified") is not False
+                or data.get("runtime_authenticated") is not False):
+            raise ValueError("unverified E32 Core read")
+        return data
+
+    def evidence(rid):
+        return transport("evidence",812,"/internal/evidence/e32-cache/"+selection(rid),token)
+
+    return core,evidence
+
+
+def e32_owner_preflight_reader(*, env=None, transport=request_json):
+    """Fixed authenticated reader for the deployment-owned E32 preflight."""
+    env=os.environ if env is None else env
+    token=env.get("V3_DEPENDENCY_POLICY_READBACK_TOKEN","")
+    protected=("AIOPS_INTERNAL_TOKEN","V3_DEPENDENCY_ACTIVITY_TOKEN","V3_DEPENDENCY_READBACK_TOKEN")
+    if (env.get("AIOPS_V3_E32_POLICY_READBACK")!="1" or not matches(token,r"[a-f0-9]{64}")
+            or token in {env.get(k) for k in protected}):
+        raise ValueError("distinct E32 owner readback credential required")
+    def load(review_id):
+        if not matches(review_id,r"PAI-[a-f0-9]{32}"):
+            raise ValueError("foreign E32 review")
+        return transport("dependency-target",818,"/internal/dependency/preflight/"+review_id,token)
+    return load
+
+
+def observed_dependency_readback(review_id, load_guarded_owner, *, readers=None):
+    """Join verified canonical reads to a second owner check; never issue a grant.
+
+    The loader is injected by the deployment, not by an HTTP client. The
+    owner's monotonic deadline is revalidated there and compared here only
+    for identity. Neither this observer nor its receipt authorizes a Worker.
+    """
+    from copy import deepcopy
+    from .lab_autonomy import evaluate_dependency_preflight
+
+    if not matches(review_id,r"PAI-[a-f0-9]{32}") or not callable(load_guarded_owner):
+        raise ValueError("unverified E32 owner or review")
+    read_run,read_evidence=readers if readers is not None else e32_cache_readers()
+
+    def reload_verified():
+        packet=deepcopy(load_guarded_owner(review_id))
+        if type(packet) is not dict or set(packet)!={"prepared","snapshot"}:
+            raise ValueError("unverified E32 owner response")
+        prepared,snapshot=packet["prepared"],packet["snapshot"]
+        out=evaluate_dependency_preflight(review_id,lambda ident:snapshot)
+        if (out["decision"]!="PREFLIGHT_PASSED" or out["max_attempts"]!=0
+                or out["action_authorized"] is not False or out["production_authorized"] is not False
+                or out["operational_decision"]!="DENY"
+                or any(out[k]!=prepared[k] for k in (
+                    "review_id","run_id","incident_id","target_id","binding_sha256","receipt_sha256"))
+                or snapshot["live"]["observation_sha256"]!=prepared["observation_sha256"]):
+            raise ValueError("guarded E32 preflight rejected")
+        return prepared,snapshot
+
+    p1,s1=reload_verified()
+    canonical=checked_dependency_context(s1["record"],p1,read_run,read_evidence)
+    p2,s2=reload_verified()
+    if p2!=p1 or s2["record"]!=s1["record"]:
+        raise ValueError("E32 owner or reviewed plan changed during read")
+    return dict(canonical,classification="E32_POLICY_READBACK_WITH_FRESHNESS_ONLY",
+                owner_rechecked_after_canonical_read=True)
+
 
 def secrets_from(env):
     names=("V3_LAB_POLICY_ISSUER_TOKEN","V3_LAB_POLICY_CONSUMER_TOKEN","V3_LAB_POLICY_CONTEXT_TOKEN")

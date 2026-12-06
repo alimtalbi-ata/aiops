@@ -114,12 +114,58 @@ async def worker_action(rid,args,token):
            "production_authorized":False,"worker_identity_attested":False}
     return result,proof
 
-def qualify(report_path,model_ports=None):
+def parse_recipe_args(argv):
+    if len(argv)==4:
+        require(argv[3]=="--cache-readback-only","unsupported E32 profile")
+        ports=tuple(map(int,argv[1:3]))
+        require(ports==(18114,18115),"readback-only requires the real pinned pair")
+        return Path(argv[0]),ports,True
+    require(len(argv) in (1,3),"report path and optional two model ports required")
+    return Path(argv[0]),tuple(map(int,argv[1:])) if len(argv)==3 else None,False
+
+
+def cache_readback_window(owner,receipt,review_id,rid,token,loader,*,source_sha,report):
+    require(owner._kind=="CACHE_CONNECTION_FAILURE" and owner._target_id==receipt["observation"]["target_id"],
+            "foreign read-only fixture")
+    require(receipt["observation"]["resource"]==ROOTS["CACHE_CONNECTION_FAILURE"],
+            "foreign read-only asset")
+    first=loader(review_id)
+    prepared=first["prepared"]
+    require(prepared["run_id"]==rid and prepared["review_id"]==review_id
+            and prepared["action_authorized"] is False and prepared["production_authorized"] is False,
+            "foreign read-only plan")
+    with dependency_owner_server(None,action_token=None,read_token=token,enabled=lambda:True,
+            internal_lab=True,preflight_loader=loader,review_id=review_id):
+        window=owner.review_timeout(receipt,45)
+        handoff={"classification":"E32_CACHE_READBACK_READY_ONLY","source_sha":source_sha,
+                 "review_id":review_id,"run_id":rid,"incident_id":prepared["incident_id"],
+                 "resource":receipt["observation"]["resource"],"target_id":prepared["target_id"],
+                 "plan_sha256":digest(prepared),"window_seconds":window,
+                 "action_authorized":False,"production_authorized":False}
+        report["readback_handoff"]=handoff
+        print(json.dumps(handoff,sort_keys=True),flush=True)
+        threading.Event().wait(window)
+    require(owner._target.attempts==0 and report["worker_executions"]==report["temporal_executions"]==0,
+            "read-only recipe observed an action")
+    report.update(result="READBACK_WINDOW_CLOSED",scope="OWNER_READY_NOT_POLICY_VERDICT")
+    return True
+
+
+def qualify(report_path,model_ports=None,*,cache_readback_only=False):
     require(os.environ.get("E32_OWNER_INTERNAL_LAB")=="1" and model_ports in (None,(18114,18115)),"private LAB campaign only")
     sha=os.environ["V3_CLIENT_SOURCE_SHA"]
     require(len(sha)==40 and all(c in "0123456789abcdef" for c in sha),"invalid source identity")
     cp,tp,ep=18110,18111,18112
     token=os.environ["V3_LAB_TOKEN"]
+    require(type(cache_readback_only) is bool,"invalid E32 read-only profile")
+    readback_token=os.environ.get("V3_DEPENDENCY_POLICY_READBACK_TOKEN","")
+    if cache_readback_only:
+        from policy.lab_autonomy import matches
+        require(model_ports==(18114,18115) and os.environ.get("AIOPS_V3_E32_POLICY_READBACK")=="1"
+                and matches(readback_token,r"[a-f0-9]{64}") and readback_token!=token
+                and readback_token not in (os.environ.get("V3_DEPENDENCY_ACTIVITY_TOKEN"),
+                    os.environ.get("V3_DEPENDENCY_READBACK_TOKEN")),
+                "read-only E32 deployment configuration required")
     root=Path("/state/e32-lab")
     root.mkdir(mode=0o700,exist_ok=False)
     guard_root=root/"e32-verify-service"
@@ -194,7 +240,9 @@ def qualify(report_path,model_ports=None):
                 "action_authorized":False,"production_authorized":False,"learn_eligible":False}
     pending=[]
     with ExitStack() as stack:
-        for kind,recover in ((k,r) for k in ROOTS for r in (True,False)):
+        case_plan=(("CACHE_CONNECTION_FAILURE",True),) if cache_readback_only else (
+            (k,r) for k in ROOTS for r in (True,False))
+        for kind,recover in case_plan:
             with DependencyFixture(kind) as target:
                 repetition=1 if recover else 2
                 authority,witness,scope,key=stack.enter_context(
@@ -221,6 +269,16 @@ def qualify(report_path,model_ports=None):
                 review_elapsed_ns=monotonic_ns()-review_started
                 rid=record["binding"]["run_id"]
                 review_id=record["review_id"]
+                if cache_readback_only:
+                    from dependency_policy_preflight import guarded_readback_bundle
+                    def load(ident):
+                        require(ident==review_id,"foreign readback review")
+                        return guarded_readback_bundle(ledger,owner,receipt,ident,rid,read_context,
+                            publication_guard=guard,enabled=True)
+                    finished=cache_readback_window(owner,receipt,review_id,rid,readback_token,load,
+                                                   source_sha=sha,report=report)
+                    save()
+                    return finished
                 prepared=prepare_admission_input(ledger,owner,receipt,review_id,rid,read_context,
                             publication_guard=guard,enabled=True)
                 def connect(p=guard_root/f"{repetition}-{kind}"/"admission.db"):
@@ -299,7 +357,6 @@ def qualify(report_path,model_ports=None):
     return True
 
 if __name__=="__main__":
-    require(len(sys.argv) in (2,4),"report path and optional two model ports required")
-    ports=tuple(map(int,sys.argv[2:])) if len(sys.argv)==4 else None
+    path,ports,readback=parse_recipe_args(sys.argv[1:])
     with local_relays(ports is not None):
-        raise SystemExit(0 if qualify(Path(sys.argv[1]),ports) else 1)
+        raise SystemExit(0 if qualify(path,ports,cache_readback_only=readback) else 1)
