@@ -5,6 +5,7 @@ Call after upstream receipt authentication and before restart/browser readback.
 """
 from unittest import TestCase, main
 from enterprise_two_episode_contract import HISTORICAL, select_cases, pick_readbacks
+from enterprise_receipt_links import validate_links
 
 
 def require(ok, message):
@@ -12,10 +13,14 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def validate_report(report, profile, source_sha):
+def _validate_shape(report, profile, source_sha, *, legacy_archive=False):
     plan = select_cases(profile, HISTORICAL)
-    require(report['source_sha'] == source_sha and report['campaign_profile'] == profile,
-            'source or profile mismatch')
+    require(report['source_sha'] == source_sha, 'source mismatch')
+    if legacy_archive:
+        require(profile == 'historical-six' and 'campaign_profile' not in report,
+                'historical archive boundary')
+    else:
+        require(report.get('campaign_profile') == profile, 'profile mismatch')
     require(report['production_authorized'] is False and report['l4_ready'] is False,
             'LAB boundary mismatch')
     require(report['result'] == 'PASS_SOURCE_ENTERPRISE_PROXY_WORKER_COMPARISON',
@@ -60,6 +65,22 @@ def validate_report(report, profile, source_sha):
     return counts
 
 
+def validate_report(report, profile, source_sha):
+    """New reports must explicitly declare their executed profile; no legacy fallback."""
+    counts = _validate_shape(report, profile, source_sha)
+    for case in report['cases']:
+        validate_links(case)
+    return counts
+
+
+def validate_historical_archive(report, source_sha):
+    """Read-only check of original unprofiled six-case report, never a new campaign."""
+    counts = _validate_shape(report, 'historical-six', source_sha, legacy_archive=True)
+    for case in report['cases']:
+        validate_links(case)
+    return counts
+
+
 class ReportContractTests(TestCase):
     def fixture(self, profile='unified-two'):
         cases = []
@@ -84,7 +105,7 @@ class ReportContractTests(TestCase):
     def test_both_profiles(self):
         for profile, n in [('unified-two', 2), ('historical-six', 6)]:
             with self.subTest(profile=profile):
-                self.assertEqual(validate_report(self.fixture(profile), profile, 'a'*40)['runs'], 2*n)
+                self.assertEqual(_validate_shape(self.fixture(profile), profile, 'a'*40)['runs'], 2*n)
 
     def test_mutations(self):
         mutations = [
@@ -108,7 +129,7 @@ class ReportContractTests(TestCase):
                 report = self.fixture()
                 mutate(report)
                 with self.assertRaises(ValueError):
-                    validate_report(report, 'unified-two', 'a'*40)
+                    _validate_shape(report, 'unified-two', 'a'*40)
 
 
 if __name__ == '__main__':
