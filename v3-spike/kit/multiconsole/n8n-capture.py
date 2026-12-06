@@ -151,7 +151,13 @@ def main():
                                   blocked_websocket_messages=sum(x["method"]=="WS_MESSAGE" for x in blocked))
                 (partial/"execution-diagnostic.json").write_text(json.dumps(diagnostic,sort_keys=True,indent=2)+"\n")
             phase="view"
-            page.get_by_text(node,exact=True).first.dblclick(timeout=30000)
+            # Clear the native canvas selection left by the execution shortcut.
+            # Keep the read-only request fence active; never force a pointer event.
+            page.keyboard.press("Escape")
+            page.wait_for_function("() => !document.querySelector('.vue-flow__pane.selection')",timeout=10000)
+            target=page.get_by_text(node,exact=True).first
+            target.dblclick(trial=True,timeout=10000)
+            target.dblclick(timeout=15000)
             page.wait_for_function("rid => document.body.innerText.includes(rid)",arg=rid,timeout=45000)
             result=page.screenshot(animations="disabled")
             require(graph.startswith(b"\x89PNG\r\n\x1a\n") and result.startswith(b"\x89PNG\r\n\x1a\n"),"PNG")
