@@ -26,6 +26,12 @@ class ComparisonDesktop(unittest.TestCase):
                     "verdict":["RECOVERED","NOT_RECOVERED"][n],
                     "phases":{k:{"successes":v,"total":5,"success_percent":20*v}
                               for k,v in zip(("baseline","incident","after"),(5,0,5 if n==0 else 0))},
+                    "diagnostic":{"state":"OBSERVATION_SUPPORTED","root_cause":"UNKNOWN",
+                        "invocations":[{"role":"ANALYST","model":"fixture-analyst","status":"VALIDATED","latency_ms":2000,"total_tokens":250},
+                                       {"role":"CRITIC","model":"fixture-critic","status":"VALIDATED","latency_ms":23000,"total_tokens":350}]},
+                    "intervention":{"status":"COMPLETED","sha256":"b"*64},
+                    "evidence_counts":{"original":4,"comparison":3},
+                    "learn_eligible":False,"worker_action_verified":False,"inference_performed":False,
                     "dossier_sha256":"a"*64,"operational_decision":"DENY"})
             recovered=sum(r["verdict"]=="RECOVERED" for r in rows)
             return {"classification":"SYNTHETIC_GAMMA_HISTORICAL_COMPARISON",
@@ -65,6 +71,11 @@ class ComparisonDesktop(unittest.TestCase):
                         expect(panel.locator("tbody tr")).to_have_count(2)
                         for rid,after in zip(runs,("5/5 (100%)","0/5 (0%)")):
                             expect(panel.locator("tbody tr").filter(has_text=rid).locator("td").nth(3)).to_have_text(after)
+                        cards=panel.locator(".gamma-comparison-intelligence article")
+                        expect(cards).to_have_count(2)
+                        for card in cards.all():
+                            for value in ("ANALYST · fixture-analyst","CRITIC · fixture-critic","2.000 s","23.000 s","250 tokens · VALIDATED","350 tokens · VALIDATED","Root cause: UNKNOWN","4 original + 3 comparison Evidence","Worker identity not attested","Learn not eligible"):
+                                expect(card).to_contain_text(value)
                         capture_dir=os.environ.get("GAMMA_COMPARISON_CAPTURES")
                         if capture_dir:
                             out=Path(capture_dir)
@@ -76,9 +87,18 @@ class ComparisonDesktop(unittest.TestCase):
                             capture=out/"gamma-comparison-fixture-1920x1080.png"
                             page.screenshot(path=str(capture),animations="disabled")
                             capture_sha=hashlib.sha256(capture.read_bytes()).hexdigest()
+                            cards.first.evaluate("(el) => el.scrollIntoView({block:'start'})")
+                            diagnostic_capture=out/"gamma-diagnostics-fixture-1920x1080.png"
+                            page.screenshot(path=str(diagnostic_capture),animations="disabled")
+                            diagnostic_sha=hashlib.sha256(diagnostic_capture.read_bytes()).hexdigest()
                         for change in (lambda d:d.update(production_authorized=True),
                                        lambda d:d["rows"][0].update(run_id="RUN-"+"C"*16),
-                                       lambda d:d["rows"][0]["phases"]["after"].update(success_percent=99)):
+                                       lambda d:d["rows"][0]["phases"]["after"].update(success_percent=99),
+                                       lambda d:d["rows"][0]["diagnostic"]["invocations"][1].update(role="ANALYST"),
+                                       lambda d:d["rows"][0]["diagnostic"]["invocations"][0].update(latency_ms=-1),
+                                       lambda d:d["rows"][0].update(worker_action_verified=True),
+                                       lambda d:d["rows"][0].update(learn_eligible=True),
+                                       lambda d:d["rows"][0]["intervention"].update(sha256="invalid")):
                             mutation[0]=change
                             button.click()
                             expect(state).to_contain_text("UNKNOWN / DENY")
@@ -99,7 +119,8 @@ class ComparisonDesktop(unittest.TestCase):
                                 "result":"PASS","source_sha":os.getenv("GITHUB_SHA"),
                                 "workflow_run_id":os.getenv("GITHUB_RUN_ID"),
                                 "viewport":[1920,1080],"capture":capture.name,
-                                "capture_sha256":capture_sha,"synthetic_http_responses":True,
+                                "capture_sha256":capture_sha,"diagnostic_capture":diagnostic_capture.name,
+                                "diagnostic_capture_sha256":diagnostic_sha,"synthetic_http_responses":True,
                                 "runtime_qualified":False,"production_authorized":False
                             },indent=2)+"\n")
 
