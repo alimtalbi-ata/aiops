@@ -142,6 +142,26 @@ class EnterpriseProxyHistoryCatalog:
                         "historical_topology_attested": False,
                         "measured_business_impact": False,
                         "causality_established": False}
+            # The enterprise graph uses typed reverse dependencies, distinct
+            # from the generic Twin impact traversal. Exposures are current
+            # synthetic reference context, never evidence of business outage.
+            graph = self._read_graph()
+            require(type(graph) is Graph, "verified enterprise graph required")
+            exposure = graph.scope(ctx["root"])
+            from enterprise_context import digest as graph_digest
+            groups = {k: [{"node_id": n, "type": graph.nodes[n]["type"],
+                           "name": graph.nodes[n]["name"], "site": graph.nodes[n]["site"]}
+                          for n in sorted(ids)] for k, ids in sorted(exposure.items())}
+            business_context = {
+                "classification": "SYNTHETIC_ENTERPRISE_POTENTIAL_EXPOSURE",
+                "root": ctx["root"], "groups": groups,
+                "topology_sha256": graph_digest({"nodes": sorted(graph.nodes.values(), key=lambda n: n["node_id"]),
+                                                  "edges": sorted(graph.edges)}),
+                "historical_topology_attested": False,
+                "observed_outage_established": False,
+                "causality_established": False,
+                "production_authorized": False,
+                "operational_decision": "DENY"}
             phases = {}
             for phase in ("baseline", "incident", "after"):
                 m = d["verify"]["measurements"][phase]
@@ -156,6 +176,7 @@ class EnterpriseProxyHistoryCatalog:
                          "incident_type": d["incident_type"], "verdict": verdict,
                          "phases": phases, "dossier_sha256": d["dossier_sha256"],
                          "potential_impact": topology,
+                         "business_context": business_context,
                          "diagnostic": {"state": d["diagnostic"]["state"],
                                         "root_cause": d["diagnostic"]["root_cause"],
                                         "invocations": [{k: i[k] for k in ("role", "model", "status", "latency_ms", "total_tokens")}
