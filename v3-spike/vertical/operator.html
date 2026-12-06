@@ -2298,6 +2298,32 @@ $("overview-preaction-read").addEventListener("click",async()=>{
   line("p",d.review_id+" · "+a.resource);
   for(const c of a.invocations)line("p",c.role+" · "+c.model+" · "+c.status+" · "+(c.latency_ms/1000).toFixed(2)+" s · "+(c.total_tokens===null?"Tokens unavailable":c.total_tokens+" tokens")+" · "+(a[c.role.toLowerCase()]?.verdict||"No validated answer"));
   line("p","Evidence: "+refs.map((r,i)=>["Baseline","Incident","Fresh at original review"][i]+" "+r.evidence_id).join(" · "));
+  const operations=document.createElement("section");operations.className="gamma-e32-operations";
+  const add=(parent,tag,value)=>{const el=document.createElement(tag);el.textContent=value;parent.append(el);return el;};
+  add(operations,"h4","AI Operations · E32 historical review");
+  const tiles=document.createElement("div");tiles.className="overview-kpis";
+  for(const c of a.invocations){
+   const tile=document.createElement("div");
+   add(tile,"strong",c.role+" · "+c.model);
+   add(tile,"p","Latency: "+(c.latency_ms/1000).toFixed(3)+" s");
+   for(const [label,key] of [["Prompt tokens","prompt_tokens"],["Completion tokens","completion_tokens"],["Total tokens","total_tokens"],["Requests","request_count"],["Retries","retry_count"]]){
+    add(tile,"p",label+": "+(c[key]===null?"unavailable":String(c[key])));
+   }
+   tiles.append(tile);
+  }
+  operations.append(tiles);
+  add(operations,"small","Persisted pre-action advisory only; no live inference, provider identity or Worker attestation.");
+  const persistence=document.createElement("section");persistence.className="gamma-e32-persistence";
+  add(persistence,"h4","Data Persistence · E32 review and Evidence");
+  add(persistence,"p","Original Run: "+scope.run);
+  add(persistence,"p","Bound Evidence: "+refs.length);
+  const fingerprints=document.createElement("details");
+  add(fingerprints,"summary","Review and Evidence fingerprints");
+  add(fingerprints,"p","Review receipt: "+d.receipt_sha256);
+  for(const ref of refs)add(fingerprints,"p",ref.evidence_id+" · "+ref.payload_hash);
+  persistence.append(fingerprints);
+  add(persistence,"small","Pre-action ledger only. Post-action Verify, database availability and service restart not attested by this view.");
+  card.append(operations,persistence);
   const details=document.createElement("details"),summary=document.createElement("summary"),pre=document.createElement("pre");
   summary.textContent="Historical receipt, telemetry and bound Evidence";pre.textContent=JSON.stringify(d,null,2);details.append(summary,pre);card.append(details);
   result.append(card);result.hidden=false;state.textContent="HISTORICAL / DENY — no new inference";
