@@ -354,6 +354,26 @@ jobs:
                   assert raw.startswith(b"\x89PNG\r\n\x1a\n") and hashlib.sha256(raw).hexdigest()==f["sha256"]
                   names.add(f["file"])
           assert names=={x.name for x in p.glob("*.png")}
+          import re,struct
+          q=p/"comparative"
+          m=json.loads((q/"receipt.json").read_text())
+          assert r["comparative_media_directory"]=="comparative"
+          assert m["classification"]=="PERSISTED_HISTORICAL_GAMMA_COMPARISON"
+          assert m["source_sha"]==r["source_sha"] and m["viewport"]==[1920,1080]
+          assert m["no_response_fixtures"] is True and m["production_authorized"] is False
+          assert m["live_runtime_bound"] is False and m["operational_decision"]=="DENY"
+          original={c["run_id"]:c["dossier_sha256"] for c in r["cases"] if c["viewport"]==[1920,1080]}
+          assert len(m["run_ids"])==len(set(m["run_ids"]))==len(original)
+          assert set(m["run_ids"])==set(original)
+          assert m["dossier_sha256"]==[original[rid] for rid in m["run_ids"]]
+          assert m["captures"]==r["comparative_media"] and len(m["captures"])==2
+          expected={"gamma-persisted-comparison-1920x1080.png","gamma-persisted-diagnostics-1920x1080.png"}
+          assert {f["file"] for f in m["captures"]}==expected
+          assert {x.name for x in q.iterdir()}==expected|{"receipt.json"}
+          for f in m["captures"]:
+              raw=(q/f["file"]).read_bytes()
+              assert raw.startswith(b"\x89PNG\r\n\x1a\n") and struct.unpack(">II",raw[16:24])==(1920,1080)
+              assert re.fullmatch("[a-f0-9]{64}",f["sha256"]) and hashlib.sha256(raw).hexdigest()==f["sha256"]
           PY
       - name: Capture actual recovery workflows in the same restarted Temporal namespace
         if: github.ref == 'refs/heads/v3-spike/po-shared-runtime-20261204'
