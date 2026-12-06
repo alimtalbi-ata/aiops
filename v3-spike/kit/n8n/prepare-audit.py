@@ -29,6 +29,9 @@ def prepare(root):
         w = json.loads(json.dumps(template))
         w["id"] = f"V3N8NWORKFLOW00{i+1}"
         w["name"] += " " + family
+        # Only the disposable browser campaign needs persisted manual results.
+        if os.environ.get("V3_CAPTURE_CONSOLES") == "1":
+            w["settings"].update(saveManualExecutions=True, saveDataSuccessExecution="all")
         node = w["nodes"][1]
         node["credentials"] = {"httpHeaderAuth":{"id":CRED,"name":NAME}}
         node["parameters"]["jsonBody"] = "={{ " + json.dumps(
