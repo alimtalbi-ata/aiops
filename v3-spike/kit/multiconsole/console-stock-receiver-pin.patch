@@ -1,0 +1,11 @@
+--- a/.github/workflows/v3-console-cold.yml
++++ b/.github/workflows/v3-console-cold.yml
+@@ -10,6 +10,8 @@
+   actions: read
+ jobs:
+   receiver:
++    # Historical stock proof only. Rebind the producer and archives before enabling the business receiver.
++    if: github.sha == '1f1eb10bcd1f96ad9e977c4cdab30787f6edfc4e'
+     runs-on: ubuntu-24.04
+     timeout-minutes: 60
+     env:
