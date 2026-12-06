@@ -124,18 +124,20 @@ def main():
             navigation_state()
             require(nav is not None and nav.ok and urlsplit(page.url).netloc==host,
                     "native login navigation failed")
-            login_field=page.locator('input#input_loginId, input[name="loginId"], input[name="login_id"], input[type="email"], input[autocomplete="username"]').first
-            password_field=page.locator('input[type="password"]').first
+            login_field=page.locator('input[data-testid="login-id-input"][name="loginId"]:visible')
+            password_field=page.locator('input[type="password"]:visible')
             # Mattermost native login can use a plain text username input.
             # Select the unique visible, editable text field inside the password form.
             form=page.locator("form").filter(has=page.locator('input[type="password"]:visible'))
             try:
                 password_field.wait_for(state="visible",timeout=30000)
+                require(password_field.count()==1,"ambiguous native password input")
                 if login_field.count()==0 or not login_field.is_visible():
                     candidates=form.locator('input:visible:not([disabled]):not([readonly]):not([type]), input[type="text"]:visible:not([disabled]):not([readonly])')
                     require(candidates.count()==1,"ambiguous native login input")
                     login_field=candidates.first
                 login_field.wait_for(state="visible",timeout=10000)
+                require(login_field.count()==1,"ambiguous native login input")
             finally:
                 navigation_state()
                 checkpoint.update(login_route=urlsplit(page.url).path=="/login",
@@ -145,10 +147,10 @@ def main():
                 save()
             login_field.fill(login["login_id"])
             password_field.fill(login["password"])
-            # Press Enter on the actual native form, not a direct API login.
+            # Submit the native form exactly once, never via a separate API login.
             with page.expect_response(lambda r:r.request.method=="POST" and
                     urlsplit(r.url).netloc==host and urlsplit(r.url).path=="/api/v4/users/login",timeout=30000) as pending_login:
-                password_field.press("Enter")
+                page.get_by_role("button",name="Log in",exact=True).click(timeout=10000)
             response=pending_login.value
             checkpoint.update(login_http=response.status,login_requests_forwarded=login_calls)
             save()
@@ -185,11 +187,20 @@ def main():
             checkpoint["identity_verified"]=True
             save()
             del login
+            http_errors={}
+            def observe(resp):
+                u=urlsplit(resp.url)
+                if (u.scheme,u.netloc)==("http",host) and resp.status>=400:
+                    kind="api" if u.path.startswith("/api/v4/") else "asset_or_page"
+                    key=kind+":"+str(resp.status)
+                    http_errors[key]=http_errors.get(key,0)+1
+            page.on("response",observe)
             response=page.goto(origin+"/aiops-lab/channels/incident-lab",wait_until="domcontentloaded",timeout=30000)
             checkpoint["navigation_http"]=response.status if response else None
             save()
             box=page.locator("#post_textbox")
             try:
+                require(response is not None and response.ok,"native channel navigation failed")
                 box.wait_for(state="visible",timeout=45000)
                 require(urlsplit(page.url).netloc==host and urlsplit(page.url).path.rstrip("/")==
                         "/aiops-lab/channels/incident-lab","wrong channel route")
@@ -208,7 +219,7 @@ def main():
                     "result":"PASS","capture_sha256":hashlib.sha256(channel_png).hexdigest(),
                     "viewport":[1920,1080],"command_result_qualified":False,"production_authorized":False},sort_keys=True)+"\n")
             finally:
-                checkpoint.update(blocked_http_requests=denied,blocked_local=blocked_local,
+                checkpoint.update(blocked_http_requests=denied,blocked_local=blocked_local,http_errors=http_errors,
                                   expected_channel_path=urlsplit(page.url).path.rstrip("/")=="/aiops-lab/channels/incident-lab")
                 save()
             phase="execute"
