@@ -245,6 +245,14 @@ jobs:
             local rc=$?
             if [[ "$rc" != 0 ]]; then
               snapshot > "$RUNNER_TEMP/enterprise-services-after-failure.txt" || true
+              # Bounded Temporal diagnostics; never export raw logs or environment.
+              for svc in temporal temporal-postgres; do
+                id=$("${compose[@]}" ps -aq "$svc")
+                if [[ -n "$id" ]]; then
+                  docker inspect --format '{{json .State}}' "$id" | python3 -c 'import json,sys; s=json.load(sys.stdin); h=s.get("Health",{}); print(json.dumps({"running":s["Running"],"exit_code":s["ExitCode"],"oom_killed":s["OOMKilled"],"started_at":s["StartedAt"],"finished_at":s["FinishedAt"],"health":h.get("Status"),"failing_streak":h.get("FailingStreak"),"production_authorized":False},sort_keys=True))' > "$RUNNER_TEMP/enterprise-$svc-restart-state.json" || true
+                  docker logs --since 15m "$id" 2>&1 | python3 -c 'import sys,re,json; patterns={"oom":r"out of memory|oom.kill","panic":r"\bpanic\b","fatal":r"\bfatal\b","db_connection":r"connection refused|connection reset|database is starting up","shutdown":r"shutting down|shutdown|SIGTERM","schema":r"schema version mismatch|schema validation","membership":r"membership.*(error|fail)"}; counts={k:0 for k in patterns}; exec("for line in sys.stdin:\n for k,p in patterns.items():\n  if re.search(p,line,re.I): counts[k]+=1"); print(json.dumps({"marker_counts":counts,"production_authorized":False},sort_keys=True))' > "$RUNNER_TEMP/enterprise-$svc-restart-markers.json" || true
+                fi
+              done
               docker inspect --format '{{json .State}}' "$worker" | python3 -c 'import json,sys; s=json.load(sys.stdin); h=s.get("Health",{}); print(json.dumps({"running":s["Running"],"exit_code":s["ExitCode"],"health":h.get("Status"),"failing_streak":h.get("FailingStreak"),"checks":[{"exit_code":c["ExitCode"],"start":c["Start"],"end":c["End"]} for c in h.get("Log",[])],"production_authorized":False},sort_keys=True))' > "$RUNNER_TEMP/enterprise-worker-restart-health.json" || true
               # Keep only known safe readiness markers. Never export arbitrary
               # failure messages, request arguments, environment or raw logs.
@@ -462,6 +470,10 @@ jobs:
             ${{ runner.temp }}/enterprise-services-*.txt
             ${{ runner.temp }}/enterprise-worker-restart-health.json
             ${{ runner.temp }}/enterprise-worker-restart-markers.json
+            ${{ runner.temp }}/enterprise-temporal-restart-state.json
+            ${{ runner.temp }}/enterprise-temporal-restart-markers.json
+            ${{ runner.temp }}/enterprise-temporal-postgres-restart-state.json
+            ${{ runner.temp }}/enterprise-temporal-postgres-restart-markers.json
             ${{ runner.temp }}/enterprise-browser-image.json
             ${{ runner.temp }}/enterprise-owner-probe.json
             ${{ runner.temp }}/enterprise-owner-mounts.json
