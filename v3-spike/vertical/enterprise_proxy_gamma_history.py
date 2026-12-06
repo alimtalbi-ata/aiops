@@ -179,7 +179,8 @@ class EnterpriseProxyHistoryCatalog:
                          "business_context": business_context,
                          "diagnostic": {"state": d["diagnostic"]["state"],
                                         "root_cause": d["diagnostic"]["root_cause"],
-                                        "invocations": [{k: i[k] for k in ("role", "model", "status", "latency_ms", "total_tokens")}
+                                        "invocations": [{**{k: i[k] for k in ("role", "model", "status", "latency_ms", "total_tokens")},
+                                                          **{k: i.get(k) for k in ("prompt_tokens", "completion_tokens", "request_count", "retry_count", "request_bytes", "prompt_version", "usage_source", "ttft_ms", "provider_identity_attested")}}
                                                         for i in d["diagnostic"]["invocations"]]},
                          "intervention": {"status": d["intervention"]["status"],
                                           "sha256": d["intervention"]["sha256"]},
