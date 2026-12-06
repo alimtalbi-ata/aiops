@@ -69,6 +69,10 @@ case "$profile" in
  technical) signature_suffix=console ;;
  enterprise)
    bash "$kit/enterprise-console-appliances.sh" "$root/base-bom" "$root/appliances"
+   # Include the exact source-owned business support before the manifest is signed.
+   install -m 0600 "$kit/enterprise_oci_campaign.sh" "$root/bundle/enterprise_oci_campaign.sh"
+   install -m 0600 v3-spike/kit/compose.enterprise-proxy-lab.yml "$root/bundle/compose.enterprise-proxy-lab.yml"
+   install -m 0600 v3-spike/kit/compose.gamma-history-lab.yml "$root/bundle/compose.gamma-history-lab.yml"
    python3 - "$root" "$kit" <<'PY'
 import json,pathlib,sys
 root=pathlib.Path(sys.argv[1])

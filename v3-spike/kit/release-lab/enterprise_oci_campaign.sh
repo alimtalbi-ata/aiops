@@ -17,13 +17,32 @@ test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
 test "$DOCKER_HOST" = "unix:///run/user/$(id -u)/docker.sock"
 docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
 test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
-test -z "$(find "$GITHUB_WORKSPACE" -mindepth 1 -maxdepth 1 -print -quit)"
-cd "$V3_ROOT/runtime-support"
-bom="$V3_ROOT/e17-content-export/image-bom.json"
-state="$V3_ROOT/enterprise-runtime"
+console="${V3_CONSOLE_BUSINESS:-0}"
+case "$console" in
+  0) workspace="$GITHUB_WORKSPACE"; export V3_PRODUCT_SOURCE_SHA="$GITHUB_SHA"
+     cd "$V3_ROOT/runtime-support"
+     bom="$V3_ROOT/e17-content-export/image-bom.json"
+     state="$V3_ROOT/enterprise-runtime"; bundle="$state/bundle"
+     worker_overlay="$V3_ROOT/runtime-support/v3-spike/kit/compose.enterprise-proxy-lab.yml"
+     history_overlay="$V3_ROOT/runtime-support/v3-spike/kit/compose.gamma-history-lab.yml" ;;
+  1) test "$GITHUB_REF_NAME" = v3-spike/po-shared-runtime-20261204
+     test "$V3_ENTERPRISE_CAMPAIGN_PROFILE" = unified-two
+     workspace="$V3_CONSOLE_WORKSPACE"
+     test "$workspace" = "$V3_ROOT/business-empty-workspace"
+     bundle="$V3_ROOT/receiver-inbox/bundle"
+     cd "$bundle"
+     bom="$bundle/enterprise-console-bom.json"
+     state="$V3_ROOT/enterprise-console-business"
+     worker_overlay="$bundle/compose.enterprise-proxy-lab.yml"
+     history_overlay="$bundle/compose.gamma-history-lab.yml" ;;
+  *) exit 1 ;;
+esac
+test -d "$workspace"
+test -z "$(find "$workspace" -mindepth 1 -maxdepth 1 -print -quit)"
 test ! -e "$state"
 install -m 0700 -d "$state"
 export RUNNER_TEMP="$state"
+if [[ "$console" == 0 ]]; then
 python3 - "$V3_ROOT" "$state" <<'PY'
 import json,os,pathlib,subprocess,sys
 root,state=map(pathlib.Path,sys.argv[1:])
@@ -36,7 +55,7 @@ pull_raw=(root/"enterprise-cold-pull.json").read_bytes()
 pull=json.loads(pull_raw)
 status=json.loads((root/"enterprise-cold-distribution-status.json").read_text())
 assert bom["classification"]=="DISPOSABLE_POC_ENTERPRISE_IMAGE_BOM"
-assert bom["source_sha"]==pull["source_sha"]==status["source_sha"]==os.environ["GITHUB_SHA"]
+assert bom["source_sha"]==pull["source_sha"]==status["source_sha"]==os.environ["V3_PRODUCT_SOURCE_SHA"]
 assert digest(raw)==pull["bom_sha256"]==status["bom_sha256"]==os.environ["EXPECTED_BOM_SHA"]
 assert pull["result"]==status["result"]=="PASS" and status["runtime_qualified"] is False
 assert status["pull_receipt_sha256"]==digest(pull_raw)[7:]
@@ -50,18 +69,76 @@ for name,row in bom["images"].items():
     if name in SERVICES:base[name]={**row,"engine_image_id":info["Id"]}
 (state/"base-bom.json").write_text(json.dumps({**bom,"classification":"DISPOSABLE_POC_IMAGE_BOM","images":base},sort_keys=True)+"\n")
 PY
-/usr/bin/python3 -B v3-spike/kit/release-lab/assemble.py "$state/base-bom.json" "$state/bundle" --validate-v2
+/usr/bin/python3 -B v3-spike/kit/release-lab/assemble.py "$state/base-bom.json" "$bundle" --validate-v2
+else
+# Bind the actual cold receipt, original Console BOM and live image identities.
+# This is a runtime image inventory, not a fabricated historical distribution receipt.
+python3 - "$V3_ROOT" "$state" "$bundle" <<'PY'
+import hashlib,json,os,pathlib,re,subprocess,sys
+root,state,bundle=map(pathlib.Path,sys.argv[1:])
+def require(ok,msg):
+    if not ok: raise RuntimeError(msg)
+def read(p):
+    require(p.is_file() and not p.is_symlink(),"regular file required")
+    return p.read_bytes()
+def sha(raw): return "sha256:"+hashlib.sha256(raw).hexdigest()
+def load(p): return json.loads(read(p))
+def docker(*args): return subprocess.check_output(["docker",*args],text=True,timeout=60).strip()
+e=os.environ; out=root/"receiver-proof"; receipt=load(out/"receipt.json")
+require(sha(read(out/"receipt.json"))==e["V3_EXPECTED_CONSOLE_RECEIPT"],"receipt digest")
+require(receipt["classification"]=="V3_ENTERPRISE_CONSOLE_COLD_RECEIVER" and receipt["result"]=="PASS"
+    and receipt["source_sha"]==e["V3_PRODUCT_SOURCE_SHA"]
+    and receipt["producer_checkout_sha"]==e["V3_EXPECTED_CONSOLE_PRODUCER"]
+    and receipt["producer_run"]==int(e["V3_EXPECTED_CONSOLE_RUN"])
+    and receipt["receiver_daemon"]==e["V3_EXPECTED_CONSOLE_DAEMON"]==docker("info","--format","{{.ID}}")
+    and receipt["producer_daemon"]!=receipt["receiver_daemon"]
+    and receipt["bom_sha256"]==e["V3_EXPECTED_CONSOLE_BOM"]==e["EXPECTED_BOM_SHA"]
+    and receipt["archive_sha256"]==e["V3_EXPECTED_CONSOLE_ARCHIVE"]
+    and receipt["images"]==17 and receipt["containers"]==13
+    and all(receipt[k] is False for k in ("business_campaign_executed","appliance_campaign_executed","product_build","product_source_checkout","production_authorized")),"cold receipt identity")
+m=load(bundle/"console-distribution-manifest.json")
+require(sha(read(bundle/"console-distribution-manifest.json"))==e["V3_EXPECTED_CONSOLE_SUPPORT"]
+    and m["classification"]=="V3_ENTERPRISE_CONSOLE_BUNDLE_CONTENT" and m["source_sha"]==receipt["source_sha"]
+    and m["producer_checkout_sha"]==receipt["producer_checkout_sha"] and m["production_authorized"] is False,"signed support identity")
+require(all(not p.is_symlink() for p in bundle.rglob("*")),"linked bundle entry")
+actual={p.relative_to(bundle).as_posix():sha(read(p))[7:] for p in bundle.rglob("*")
+        if p.is_file() and p.name!="console-distribution-manifest.json"}
+require(actual==m["files"],"signed bundle closure")
+raw=read(bundle/"enterprise-console-bom.json"); b=json.loads(raw)
+require(sha(raw)==receipt["bom_sha256"] and b["classification"]=="DISPOSABLE_POC_ENTERPRISE_CONSOLE_IMAGE_BOM"
+    and b["source_sha"]==receipt["source_sha"] and b["production_authorized"] is False,"Console BOM")
+appliances={"e17-target","capacity-client","enterprise-owner","enterprise-browser"}
+services=set("postgres core twin evidence policy temporal-postgres temporal worker gamma temporal-ui prometheus grafana alertmanager".split())
+images=load(out/"cold-images.json"); ids=load(out/"containers.json")
+require(set(b["images"])==set(images)==services|appliances and set(ids)==services
+    and set(receipt["appliance_images_verified"])==appliances,"image inventory")
+base={}
+for name,row in b["images"].items():
+    cold=images[name]; info,=json.loads(docker("image","inspect",row["reference"]))
+    require(cold["reference"]==row["reference"] and cold["config_digest"]==row["config_digest"]
+        and info["Id"]==cold["engine_image_id"] and row["reference"] in info["RepoDigests"]
+        and info["Os"]=="linux" and info["Architecture"]=="amd64","cold image identity")
+    if name in services:
+        require(ids[name]["image_id"]==info["Id"] and docker("inspect","--format","{{.State.Running}}",ids[name]["container_id"])=="false","technical project boundary")
+        base[name]={**row,"engine_image_id":info["Id"]}
+(state/"base-bom.json").write_text(json.dumps({"classification":"CONSOLE_RUNTIME_IMAGE_INVENTORY_ONLY",
+    "source_sha":receipt["source_sha"],"production_authorized":False,"images":base},sort_keys=True)+"\n")
+PY
+fi
 export V3_DB_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
+export V3_GRAFANA_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
 export V3_LAB_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
 export V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
 export V3_ENTERPRISE_PROXY_READBACK_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
-for value in "$V3_DB_PASSWORD" "$V3_LAB_TOKEN" "$V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN" "$V3_ENTERPRISE_PROXY_READBACK_TOKEN"; do echo "::add-mask::$value"; done
+for value in "$V3_DB_PASSWORD" "$V3_GRAFANA_PASSWORD" "$V3_LAB_TOKEN" "$V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN" "$V3_ENTERPRISE_PROXY_READBACK_TOKEN"; do echo "::add-mask::$value"; done
 owner_ref=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["images"]["enterprise-owner"]["reference"])' "$bom")
 browser_ref=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["images"]["enterprise-browser"]["reference"])' "$bom")
 export ENTERPRISE_OWNER_IMAGE="$(docker image inspect --format '{{.Id}}' "$owner_ref")"
 export OLLAMA_IMAGE=ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
 project=v3-enterprise-cold-runtime
-compose=(docker compose --project-name "$project" --project-directory "$state/bundle" -f "$state/bundle/compose.yml" -f "$V3_ROOT/runtime-support/v3-spike/kit/compose.enterprise-proxy-lab.yml")
+common=(docker compose --project-name "$project" --project-directory "$bundle" -f "$bundle/compose.yml")
+if [[ "$console" == 1 ]]; then common+=(-f "$bundle/compose.consoles.yml"); fi
+compose=("${common[@]}" -f "$worker_overlay")
 for kind in container volume network; do
   test -z "$(docker "$kind" ls -q --filter "label=com.docker.compose.project=$project")"
 done
@@ -78,12 +155,15 @@ cleanup() {
   "${compose[@]}" down --volumes --remove-orphans --timeout 20 >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
-"${compose[@]}" config --format json | python3 -c 'import json,sys; cfg=json.load(sys.stdin); bom=json.load(open(sys.argv[1])); assert set(cfg["services"])==set(bom["images"]); assert cfg["networks"]["backend"]["internal"] is True; assert all(r["image"]==bom["images"][k]["reference"] and "build" not in r and not r.get("privileged") and not r.get("devices") and not r.get("network_mode") and (k=="gamma" or not r.get("ports")) for k,r in cfg["services"].items())' "$state/base-bom.json"
+"${compose[@]}" config --format json | python3 -c 'import json,sys; cfg=json.load(sys.stdin); bom=json.load(open(sys.argv[1])); assert set(cfg["services"])==set(bom["images"]); assert cfg["networks"]["backend"]["internal"] is True; assert all(r["image"]==bom["images"][k]["reference"] and "build" not in r and not r.get("privileged") and not r.get("devices") and not r.get("network_mode") and (k in ("gamma","temporal-ui","prometheus","grafana","alertmanager") or not r.get("ports")) and all(p["host_ip"]=="127.0.0.1" for p in r.get("ports",[])) for k,r in cfg["services"].items()); assert all(v.get("read_only") is True and __import__("pathlib").Path(v["source"]).resolve().is_relative_to(__import__("pathlib").Path(sys.argv[2]).resolve()) for r in cfg["services"].values() for v in r.get("volumes",[]) if v["type"]=="bind"); assert all(v["target"]!="/var/run/docker.sock" for r in cfg["services"].values() for v in r.get("volumes",[])); assert "observability" not in cfg["networks"] or cfg["networks"]["observability"]["internal"] is True' "$state/base-bom.json" "$bundle"
 "${compose[@]}" up -d --no-build --pull never --wait --wait-timeout 300 postgres core twin evidence policy
 for seed in poc-seed.sql poc-seed-expanded.sql poc-seed-datacenter.sql; do
-  "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < "$state/bundle/sql/$seed"
+  "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < "$bundle/sql/$seed"
 done
 "${compose[@]}" up -d --no-build --pull never --wait --wait-timeout 300 worker
+if [[ "$console" == 1 ]]; then
+  "${compose[@]}" up -d --no-build --pull never --wait --wait-timeout 300 temporal-ui prometheus grafana alertmanager
+fi
 test "$(docker network inspect --format '{{.Internal}}' v3-enterprise-cold-runtime_backend)" = true
 for name in postgres core twin evidence policy temporal-postgres temporal worker; do
   cid=$("${compose[@]}" ps -q "$name")
@@ -121,7 +201,7 @@ test -n "$worker"
 image="$ENTERPRISE_OWNER_IMAGE"
 test "$image" = "$(docker image inspect --format '{{.Id}}' "$owner_ref")"
 network=v3-enterprise-cold-runtime_backend
-export V3_CLIENT_SOURCE_SHA="$GITHUB_SHA"
+export V3_CLIENT_SOURCE_SHA="$V3_PRODUCT_SOURCE_SHA"
 docker volume create --label io.aiops.scope=enterprise-proxy-disposable-ci enterprise-proxy-report
 docker volume create --label io.aiops.scope=enterprise-proxy-disposable-ci enterprise-proxy-state
 docker run --rm --network none --pull never --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --read-only \
@@ -141,7 +221,7 @@ docker run --rm --network none --pull never --user 1000:1000 --cap-drop ALL --se
   --mount type=volume,source=enterprise-proxy-report,target=/report,readonly --entrypoint python "$image" \
   -c 'import os,sys; fd=os.open("/report/enterprise-worker-report.json",os.O_RDONLY|os.O_NOFOLLOW); raw=os.read(fd,8388609); assert 0<len(raw)<=8388608; sys.stdout.buffer.write(raw)' \
   > "$RUNNER_TEMP/enterprise-worker-report.json"
-python - "$RUNNER_TEMP/enterprise-worker-report.json" "$GITHUB_SHA" <<'PY'
+python - "$RUNNER_TEMP/enterprise-worker-report.json" "$V3_PRODUCT_SOURCE_SHA" <<'PY'
 import json,sys
 r=json.load(open(sys.argv[1]))
 assert r["source_sha"]==sys.argv[2] and r["production_authorized"] is False
@@ -154,7 +234,7 @@ import json,os,sys
 r=json.load(open(sys.argv[1]))
 n=int(os.environ["V3_EXPECTED_EPISODES"])
 profile=os.environ["V3_ENTERPRISE_CAMPAIGN_PROFILE"]
-assert r["campaign_profile"]==profile and r["source_sha"]==os.environ["GITHUB_SHA"] and r["production_authorized"] is False
+assert r["campaign_profile"]==profile and r["source_sha"]==os.environ["V3_PRODUCT_SOURCE_SHA"] and r["production_authorized"] is False
 assert r["result"]=="PASS_SOURCE_ENTERPRISE_PROXY_WORKER_COMPARISON"
 assert r["completed"]==r["worker_receipts"]==r["temporal_histories"]==len(r["cases"])==n
 assert r["runs"]==2*n and r["owner_free_readback_qualified"] is True
@@ -170,7 +250,7 @@ services=(postgres core twin evidence policy temporal-postgres temporal worker)
 worker=$("${compose[@]}" ps -q worker)
 image="$ENTERPRISE_OWNER_IMAGE"
 test "$image" = "$(docker image inspect --format '{{.Id}}' "$owner_ref")"
-export V3_CLIENT_SOURCE_SHA="$GITHUB_SHA"
+export V3_CLIENT_SOURCE_SHA="$V3_PRODUCT_SOURCE_SHA"
 test "$(docker inspect --format '{{.State.Running}}' enterprise-proxy-target)" = false
 docker stop v3-enterprise-a v3-enterprise-c
 for name in enterprise-proxy-target v3-enterprise-a v3-enterprise-c; do
@@ -239,7 +319,7 @@ import json,os,sys,pathlib
 p=pathlib.Path(os.environ["RUNNER_TEMP"])/"enterprise-browser-image.json"
 p.write_text(json.dumps({"reference":sys.argv[1],"local_image_id":sys.argv[2],"cold_image":True})+"\n")
 PY
-export V3_CLIENT_SOURCE_SHA="$GITHUB_SHA"
+export V3_CLIENT_SOURCE_SHA="$V3_PRODUCT_SOURCE_SHA"
 docker volume create --label io.aiops.scope=enterprise-proxy-disposable-ci enterprise-proxy-browser-captures
 docker run --rm --network none --pull never --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --read-only \
   --mount type=volume,source=enterprise-proxy-browser-captures,target=/captures --entrypoint python "$image" \
@@ -260,7 +340,7 @@ docker create --name enterprise-proxy-browser --network v3-enterprise-cold-runti
   --mount type=volume,source=enterprise-proxy-state,target=/state \
   --mount type=volume,source=enterprise-proxy-browser-captures,target=/captures \
   --entrypoint python "$image" /lab/qa/enterprise_proxy_gamma_product_browser.py /report/enterprise-worker-report.json /report/enterprise-restart-report.json /captures
-docker inspect enterprise-proxy-browser | python -c 'import json,sys; r,=json.load(sys.stdin); assert set(r["NetworkSettings"]["Networks"])=={"v3-enterprise-cold-runtime_backend"} and not r["HostConfig"]["PortBindings"] and not r["HostConfig"]["Privileged"]; assert not any(e.startswith(("V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN=","V3_ENTERPRISE_PROXY_READBACK_TOKEN=")) for e in r["Config"]["Env"]); assert r["Image"]==sys.argv[1] and r["Config"]["Labels"]["org.opencontainers.image.revision"]==sys.argv[2] and r["HostConfig"]["ReadonlyRootfs"]; assert {(m["Type"],m["Destination"]) for m in r["Mounts"] if m["Type"]!="tmpfs"}=={("volume","/report"),("volume","/state"),("volume","/captures")}; assert all(not m["RW"] for m in r["Mounts"] if m["Destination"]=="/report"); print(json.dumps({"image_id":r["Image"],"source_mount":False,"mount_destinations":sorted(m["Destination"] for m in r["Mounts"]),"production_authorized":False}))' "$image" "$GITHUB_SHA" > "$RUNNER_TEMP/enterprise-browser-mounts.json"
+docker inspect enterprise-proxy-browser | python -c 'import json,sys; r,=json.load(sys.stdin); assert set(r["NetworkSettings"]["Networks"])=={"v3-enterprise-cold-runtime_backend"} and not r["HostConfig"]["PortBindings"] and not r["HostConfig"]["Privileged"]; assert not any(e.startswith(("V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN=","V3_ENTERPRISE_PROXY_READBACK_TOKEN=")) for e in r["Config"]["Env"]); assert r["Image"]==sys.argv[1] and r["Config"]["Labels"]["org.opencontainers.image.revision"]==sys.argv[2] and r["HostConfig"]["ReadonlyRootfs"]; assert {(m["Type"],m["Destination"]) for m in r["Mounts"] if m["Type"]!="tmpfs"}=={("volume","/report"),("volume","/state"),("volume","/captures")}; assert all(not m["RW"] for m in r["Mounts"] if m["Destination"]=="/report"); print(json.dumps({"image_id":r["Image"],"source_mount":False,"mount_destinations":sorted(m["Destination"] for m in r["Mounts"]),"production_authorized":False}))' "$image" "$V3_PRODUCT_SOURCE_SHA" > "$RUNNER_TEMP/enterprise-browser-mounts.json"
 set +e
 timeout --kill-after=10s 1200s docker start -a enterprise-proxy-browser
 status=$?
@@ -268,7 +348,7 @@ set -e
 mkdir -p "$RUNNER_TEMP/enterprise-gamma-captures"
 docker cp enterprise-proxy-browser:/captures/. "$RUNNER_TEMP/enterprise-gamma-captures/"
 test "$status" = 0
-python - "$RUNNER_TEMP/enterprise-gamma-captures" "$GITHUB_SHA" <<'PY'
+python - "$RUNNER_TEMP/enterprise-gamma-captures" "$V3_PRODUCT_SOURCE_SHA" <<'PY'
 import json,os,sys,pathlib,hashlib
 p=pathlib.Path(sys.argv[1]);r=json.loads((p/"receipt.json").read_text()); n=int(os.environ["V3_EXPECTED_EPISODES"])
 assert r["campaign_profile"]==os.environ["V3_ENTERPRISE_CAMPAIGN_PROFILE"] and r["runs"]==2*n and r["evidence"]==7*n
@@ -299,15 +379,15 @@ for name in enterprise-proxy-target v3-enterprise-a v3-enterprise-c; do
 done
 test "$(docker inspect --format '{{.State.Running}}' "$worker")" = false
 export V3_GAMMA_HISTORY_VOLUME=enterprise-proxy-state
-export V3_GAMMA_HISTORY_SOURCE_SHA="$GITHUB_SHA"
-history=(docker compose --project-name "$project" --project-directory "$state/bundle" -f "$state/bundle/compose.yml" -f "$V3_ROOT/runtime-support/v3-spike/kit/compose.gamma-history-lab.yml")
+export V3_GAMMA_HISTORY_SOURCE_SHA="$V3_PRODUCT_SOURCE_SHA"
+history=("${common[@]}" -f "$history_overlay")
 test -z "$("${history[@]}" ps -aq gamma)"
-"${history[@]}" config --format json | python3 -c 'import json,sys; c=json.load(sys.stdin); g=c["services"]["gamma"]; assert g["environment"]["AIOPS_V3_GAMMA_HISTORY_LAB"]=="1" and g["environment"]["V3_GAMMA_HISTORY_SOURCE_SHA"]==sys.argv[1]; assert c["volumes"]["gamma-history-state"]["external"] is True and c["volumes"]["gamma-history-state"]["name"]=="enterprise-proxy-state"; assert not any(k in g["environment"] for k in ("V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN","V3_ENTERPRISE_PROXY_READBACK_TOKEN")); assert g["read_only"] is True and g["user"]=="1000:1000" and "build" not in g' "$GITHUB_SHA"
+"${history[@]}" config --format json | python3 -c 'import json,sys; c=json.load(sys.stdin); g=c["services"]["gamma"]; assert g["environment"]["AIOPS_V3_GAMMA_HISTORY_LAB"]=="1" and g["environment"]["V3_GAMMA_HISTORY_SOURCE_SHA"]==sys.argv[1]; assert c["volumes"]["gamma-history-state"]["external"] is True and c["volumes"]["gamma-history-state"]["name"]=="enterprise-proxy-state"; assert not any(k in g["environment"] for k in ("V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN","V3_ENTERPRISE_PROXY_READBACK_TOKEN")); assert g["read_only"] is True and g["user"]=="1000:1000" and "build" not in g' "$V3_PRODUCT_SOURCE_SHA"
 "${history[@]}" up -d --no-deps --no-build --pull never --wait --wait-timeout 300 gamma
 gamma=$("${history[@]}" ps -q gamma)
 test -n "$gamma"
 docker inspect "$gamma" | python3 -c 'import json,sys; g,=json.load(sys.stdin); expected=json.load(open(sys.argv[1]))["images"]["gamma"]; assert g["Image"]==expected["engine_image_id"] and g["Config"]["Image"]==expected["reference"] and g["Config"]["User"]=="1000:1000" and g["State"]["Health"]["Status"]=="healthy"; assert g["HostConfig"]["ReadonlyRootfs"] and not g["HostConfig"]["Privileged"]; assert g["HostConfig"]["PortBindings"]=={"18080/tcp":[{"HostIp":"127.0.0.1","HostPort":"18080"}]}; assert set(g["NetworkSettings"]["Networks"])=={"v3-enterprise-cold-runtime_backend","v3-enterprise-cold-runtime_edge"}; assert {(m["Type"],m["Destination"]) for m in g["Mounts"] if m["Type"]!="tmpfs"}=={("volume","/audit"),("volume","/state")}; assert any(m["Name"]=="enterprise-proxy-state" and m["Destination"]=="/state" for m in g["Mounts"]); assert not any(e.startswith(("V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN=","V3_ENTERPRISE_PROXY_READBACK_TOKEN=")) for e in g["Config"]["Env"]); print(json.dumps({"image_id":g["Image"],"container_id":g["Id"],"source_mount":False,"loopback_only":True,"production_authorized":False}))' "$state/base-bom.json" > "$state/enterprise-gamma-installed-image.json"
-python3 - "$state" "$GITHUB_SHA" <<'PY'
+python3 - "$state" "$V3_PRODUCT_SOURCE_SHA" <<'PY'
 import hashlib,json,os,pathlib,sys
 from http.client import HTTPConnection
 root=pathlib.Path(sys.argv[1]); n=int(os.environ["V3_EXPECTED_EPISODES"])
@@ -370,17 +450,21 @@ root=pathlib.Path(sys.argv[1])
 files=["enterprise-worker-report.json","enterprise-restart-report.json","enterprise-gamma-captures/receipt.json","enterprise-owner-mounts.json","enterprise-browser-mounts.json","enterprise-gamma-installed-image.json","enterprise-gamma-installed-readback.json","enterprise-gamma-installed-db-hashes.json"]
 data=[json.loads((root/f).read_text()) for f in files]
 report,restart,browser,owner,mount,gamma,readback,db_hashes=data
-assert gamma["loopback_only"] is True and gamma["source_mount"] is False and readback["result"]=="PASS" and readback["source_sha"]==os.environ["GITHUB_SHA"] and db_hashes==browser["database_sha256"]
-assert report["source_sha"]==browser["source_sha"]==os.environ["GITHUB_SHA"]
+assert gamma["loopback_only"] is True and gamma["source_mount"] is False and readback["result"]=="PASS" and readback["source_sha"]==os.environ["V3_PRODUCT_SOURCE_SHA"] and db_hashes==browser["database_sha256"]
+assert report["source_sha"]==browser["source_sha"]==os.environ["V3_PRODUCT_SOURCE_SHA"]
 assert report["result"]=="PASS_SOURCE_ENTERPRISE_PROXY_WORKER_COMPARISON" and restart["result"]==browser["result"]=="PASS"
 profile=os.environ["V3_ENTERPRISE_CAMPAIGN_PROFILE"]; n=int(os.environ["V3_EXPECTED_EPISODES"])
 assert report["campaign_profile"]==restart["replay"]["campaign_profile"]==browser["campaign_profile"]==readback["campaign_profile"]==profile
 assert restart["service_restart_qualified"] is True and browser["captures"]==12*n
 assert owner["source_mount"] is mount["source_mount"] is False
-out={"classification":"V3_ENTERPRISE_COLD_RUNTIME_LAB","result":"PASS","source_sha":os.environ["GITHUB_SHA"],
+out={"classification":"V3_ENTERPRISE_CONSOLE_BUSINESS_LAB" if os.environ.get("V3_CONSOLE_BUSINESS")=="1" else "V3_ENTERPRISE_COLD_RUNTIME_LAB","result":"PASS","source_sha":os.environ["V3_PRODUCT_SOURCE_SHA"],
      "campaign_profile":profile,"bom_sha256":os.environ["EXPECTED_BOM_SHA"],"proof_sha256":{f:hashlib.sha256((root/f).read_bytes()).hexdigest() for f in files},
      "runtime_qualified":True,"installed_gamma_historical_profile_qualified":True,"model_artifacts_fetched_separately":True,"source_checkout":False,"product_build":False,
      "production_authorized":False,"l4_ready":False}
+if os.environ.get("V3_CONSOLE_BUSINESS")=="1":
+    out["cold_receiver_receipt_sha256"]=os.environ["V3_EXPECTED_CONSOLE_RECEIPT"]
+    out["archive_sha256"]=os.environ["V3_EXPECTED_CONSOLE_ARCHIVE"]
+    out["receiver_daemon"]=os.environ["V3_EXPECTED_CONSOLE_DAEMON"]
 (root/"enterprise-cold-runtime-status.json").write_text(json.dumps(out,sort_keys=True)+"\n")
 PY
-test -z "$(find "$GITHUB_WORKSPACE" -mindepth 1 -maxdepth 1 -print -quit)"
+test -z "$(find "$workspace" -mindepth 1 -maxdepth 1 -print -quit)"

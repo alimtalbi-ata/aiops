@@ -81,6 +81,8 @@ def main():
     global SOURCE, PRODUCER, KEY, DAEMON, BOM, ARCHIVE
     enterprise = len(sys.argv)>1 and sys.argv[1]=='--enterprise'
     if enterprise: sys.argv.pop(1)
+    business=enterprise and len(sys.argv)>1 and sys.argv[1]=='--business'
+    if business: sys.argv.pop(1)
     require(not enterprise or len(sys.argv)==9,'enterprise requires explicit tuple')
     appliances={'e17-target','capacity-client','enterprise-owner','enterprise-browser'} if enterprise else set()
     expected_images=SERVICES | appliances
@@ -117,6 +119,9 @@ def main():
     require(m["source_sha"]==SOURCE and m["producer_checkout_sha"]==PRODUCER and m["production_authorized"] is False,"source tuple")
     actual={p.relative_to(bundle).as_posix():digest(p)[7:] for p in bundle.rglob("*") if p.is_file() and p.name!="console-distribution-manifest.json"}
     require(actual==m["files"],"bundle closure")
+    if business:
+        require({"enterprise_oci_campaign.sh","compose.enterprise-proxy-lab.yml",
+                 "compose.gamma-history-lab.yml"}<=set(actual),"signed business support missing")
     bom=read_bom((proof/"image-bom.json").read_bytes())
     require(set(bom["images"])==expected_images and bom["classification"]==("DISPOSABLE_POC_ENTERPRISE_CONSOLE_IMAGE_BOM" if enterprise else "DISPOSABLE_POC_CONSOLE_IMAGE_BOM") and bom["source_sha"]==SOURCE,"profile")
     write(out/"signature.json",signed)
@@ -224,6 +229,25 @@ def main():
         write(out/"receipt.json",receipt);print(json.dumps(receipt,sort_keys=True))
     finally:
         try: run("stop",timeout=120)
-        except Exception: pass
+        except Exception:
+            if business: raise
+    if business:
+        # The technical receipt remains unchanged. The business campaign gets a
+        # fresh Compose project/volumes in this same verified daemon, not a new import.
+        require(docker("info","--format","{{.ID}}")==cold,"receiver daemon changed")
+        require(all(not docker("inspect","--format","{{.State.Running}}",v["container_id"])=="true" for v in ids.values()),"technical project still running")
+        require(actual=={p.relative_to(bundle).as_posix():digest(p)[7:] for p in bundle.rglob("*")
+                         if p.is_file() and p.name!="console-distribution-manifest.json"},"bundle changed")
+        workspace=ROOT/"business-empty-workspace"
+        workspace.mkdir(mode=0o700)
+        campaign_env={**env,"V3_ROOT":str(ROOT),"V3_CONSOLE_BUSINESS":"1",
+            "V3_PRODUCT_SOURCE_SHA":SOURCE,"V3_EXPECTED_CONSOLE_BOM":BOM,
+            "V3_EXPECTED_CONSOLE_ARCHIVE":ARCHIVE,"V3_EXPECTED_CONSOLE_SUPPORT":doc["support_manifest_sha256"],
+            "V3_EXPECTED_CONSOLE_DAEMON":cold,"V3_EXPECTED_CONSOLE_PRODUCER":PRODUCER,
+            "V3_EXPECTED_CONSOLE_RUN":str(producer_run),"V3_EXPECTED_CONSOLE_RECEIPT":digest(out/"receipt.json"),
+            "V3_CONSOLE_WORKSPACE":str(workspace),"EXPECTED_BOM_SHA":BOM,
+            "V3_ENTERPRISE_CAMPAIGN_PROFILE":"unified-two"}
+        subprocess.run(["bash",str(bundle/"enterprise_oci_campaign.sh")],cwd=bundle,
+                       env=campaign_env,check=True,timeout=3600)
 
 if __name__=="__main__": main()
