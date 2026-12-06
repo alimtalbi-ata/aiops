@@ -2,7 +2,8 @@
 
 Pass one or more arguments ARTIFACT_ID=/path/to/original.zip. A partial input
 can check individual files while other downloads finish, but is not a lot PASS.
-Use --lot technique or --lot unifie for the corresponding content/signature pair.
+Use --lot technique or --lot unifie for the historical content/signature pairs.
+Use --lot unifie-f4c710de for the separate 2026-12-06 producer pair.
 The report intentionally omits local paths and does not attest durable storage.
 """
 import argparse
@@ -55,6 +56,16 @@ LOTS = {
         "15900027506": {
             "bytes": 5507518,
             "sha256": "71982185849d7d041044cf556adb975e2d26ee4481480fe86a18a4882b9f8aac"
+        }
+    },
+    "unifie-f4c710de": {
+        "15961931539": {
+            "bytes": 5508392,
+            "sha256": "a1c6240c101f076aecee84252293c26703244d9d1c29d7bc4d0077a946b86303"
+        },
+        "15961278792": {
+            "bytes": 2158926779,
+            "sha256": "3dcebfe505f1ebdd158859f676080d6b35978a45ec30819343860c73df8c158c"
         }
     }
 }
