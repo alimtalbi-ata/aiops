@@ -3,6 +3,9 @@ from contextlib import contextmanager
 import json
 import os
 import unittest
+from contextlib import closing
+import sqlite3
+from policy.lab_authority import private_read_connect
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -24,7 +27,7 @@ class E32TransportTest(unittest.TestCase):
             "AIOPS_V3_E32_POLICY_READBACK": "1",
             "AIOPS_INTERNAL_TOKEN": "f" * 64,
             transport.ISSUER: "a" * 64, transport.CONSUMER: "b" * 64,
-            transport.OWNER_READ: "c" * 64,
+            transport.OWNER_READ: "c" * 64, transport.OWNER_RECEIPT: "d" * 64,
         }
 
     @contextmanager
@@ -91,3 +94,43 @@ class E32TransportTest(unittest.TestCase):
                 self.assertEqual(client.post(transport.ISSUE,headers=self.header("a"),
                                   json={"review_id":self.review}).status_code,503)
         self.assertEqual(self.open_calls,0)
+
+
+    def test_owner_get_reloads_exact_persisted_receipt_without_write_roles(self):
+        env=self.env()
+        j=self.journal()
+        grant=j.issue(self.review)
+        expected=grant["admission_id"]
+        # The real read-only connector expects the existing production-style
+        # basename and metadata; configure it only for this disposable fixture.
+        path=self.path.parent/"admissions.sqlite3"
+        self.path.rename(path)
+        path.chmod(0o600)
+        self.path=path
+        reader=lambda aid:transport.read_cache_admission(aid,connect=lambda:private_read_connect(path.parent))
+        dispatch=transport.dispatch_e32_read
+        def local(aid,auth):
+            return dispatch(aid,auth,env=env,reader=reader)
+        with patch.dict(os.environ,env,clear=True),patch.object(transport,"dispatch_e32_read",local):
+            client=TestClient(app)
+            for role in ("a","b","c","f"):
+                self.assertEqual(client.get(transport.READ+expected,headers=self.header(role)).status_code,401)
+            self.assertEqual(client.get(transport.READ+"foreign",headers=self.header("d")).status_code,422)
+            pending=client.get(transport.READ+expected,headers=self.header("d"))
+            self.assertEqual(pending.status_code,200)
+            self.assertEqual(pending.json()["classification"],"E32_CACHE_POLICY_ISSUED_ONLY")
+            self.assertIsNone(pending.json()["consumed_at"])
+            used=j.consume(**grant,workflow_id=self.rid)
+            reloaded=client.get(transport.READ+expected,headers=self.header("d"))
+            self.assertEqual(reloaded.status_code,200)
+            self.assertEqual(reloaded.json(),used)
+            self.assertEqual(reloaded.json()["execution_status"],"NOT_EXECUTED")
+        with closing(private_read_connect(path.parent)) as con:
+            self.assertEqual(con.execute("PRAGMA query_only").fetchone()[0],1)
+            with self.assertRaises(sqlite3.OperationalError):
+                con.execute("DELETE FROM lab_admissions")
+
+    def test_no_database_created_by_owner_reader(self):
+        with self.assertRaises(FileNotFoundError):
+            private_read_connect(self.path.parent)
+        self.assertEqual(list(self.path.parent.iterdir()),[])

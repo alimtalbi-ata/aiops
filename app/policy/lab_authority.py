@@ -274,6 +274,24 @@ def private_connect():
         raise ValueError("private Policy database required")
     return sqlite3.connect(db,timeout=5)
 
+def private_read_connect(root=None):
+    """Open the existing private Policy journal with no creation or writes."""
+    root=ROOT if root is None else root
+    info=root.lstat()
+    if root.resolve()!=root or not stat.S_ISDIR(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode&0o077:
+        raise ValueError("private Policy volume required")
+    db=root/"admissions.sqlite3"
+    info=db.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.getuid() or info.st_nlink!=1 or info.st_mode&0o077:
+        raise ValueError("private Policy database required")
+    con=sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=5)
+    try:
+        con.execute("PRAGMA query_only=ON")
+        return con
+    except Exception:
+        con.close()
+        raise
+
 def build_journal(context_token,core_token):
     def load(review_id):
         if not matches(review_id,r"AI-[a-f0-9]{32}"):raise ValueError("invalid review")
