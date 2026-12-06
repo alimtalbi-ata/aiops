@@ -71,6 +71,23 @@ def main():
                         login_calls+=1
                         route.continue_()
                         return
+                # Mattermost uses POST for this read-only batch status lookup.
+                # Admit only bounded native user IDs after identity verification.
+                if local and phase=="view" and checkpoint.get("identity_verified") is True and q.method=="POST" and u.path=="/api/v4/users/status/ids":
+                    try:
+                        ids=q.post_data_json
+                        ok=(isinstance(ids,list) and 1<=len(ids)<=100 and
+                            all(isinstance(x,str) and len(x)==26 and x.isascii() and x.isalnum() and x==x.lower() for x in ids))
+                    except (TypeError,ValueError):
+                        ok=False
+                    if ok and checkpoint.get("status_reads_forwarded",0)<20:
+                        checkpoint["status_reads_forwarded"]=checkpoint.get("status_reads_forwarded",0)+1
+                        save()
+                        if session_headers:
+                            route.continue_(headers={**q.headers,"authorization":session_headers["Authorization"]})
+                        else:
+                            route.continue_()
+                        return
                 if local and q.method=="POST" and u.path=="/api/v4/commands/execute" and phase=="execute" and calls==0:
                     try:
                         data=q.post_data_json
