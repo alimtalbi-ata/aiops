@@ -143,6 +143,10 @@ def main():
                     page.keyboard.press("Control+Enter")
                 diagnostic["execution_http"]=pending.value.status
                 require(pending.value.ok and forwarded==1,"one native execution request")
+                payload=pending.value.json().get("data",{})
+                execution_id=str(payload.get("executionId",""))
+                require(re.fullmatch(r"[0-9]{1,20}",execution_id),"native execution identity")
+                diagnostic["execution_id"]=execution_id
                 diagnostic["phase"]="response-verified"
             finally:
                 phase="view"
@@ -151,13 +155,13 @@ def main():
                                   blocked_websocket_messages=sum(x["method"]=="WS_MESSAGE" for x in blocked))
                 (partial/"execution-diagnostic.json").write_text(json.dumps(diagnostic,sort_keys=True,indent=2)+"\n")
             phase="view"
-            # Clear the native canvas selection left by the execution shortcut.
-            # Keep the read-only request fence active; never force a pointer event.
-            page.keyboard.press("Escape")
-            page.wait_for_function("() => !document.querySelector('.vue-flow__pane.selection')",timeout=10000)
+            # Read back the exact execution submitted above, never replay it.
+            execution_path=f"/workflow/{wid}/executions/{execution_id}"
+            response=page.goto(origin+execution_path,wait_until="domcontentloaded",timeout=30000)
+            require(response is not None and response.ok and urlsplit(page.url).netloc==host
+                    and urlsplit(page.url).path.rstrip("/")==execution_path,"bound execution history")
             target=page.get_by_text(node,exact=True).first
-            target.dblclick(trial=True,timeout=10000)
-            target.dblclick(timeout=15000)
+            target.dblclick(timeout=30000)
             page.wait_for_function("rid => document.body.innerText.includes(rid)",arg=rid,timeout=45000)
             result=page.screenshot(animations="disabled")
             require(graph.startswith(b"\x89PNG\r\n\x1a\n") and result.startswith(b"\x89PNG\r\n\x1a\n"),"PNG")
@@ -168,7 +172,7 @@ def main():
     for name,png in (("n8n-workflow.png",graph),("n8n-result.png",result)):
         (out/name).write_bytes(png)
     (out/"receipt.json").write_text(json.dumps({"classification":"V3_NATIVE_N8N_WORKFLOW_CAPTURE",
-        "result":"PASS","source_sha":receipt["source_sha"],"workflow_id":wid,"run_id":rid,
+        "result":"PASS","source_sha":receipt["source_sha"],"workflow_id":wid,"execution_id":execution_id,"run_id":rid,
         "viewport":[1920,1080],"captures":{"n8n-workflow.png":hashlib.sha256(graph).hexdigest(),
         "n8n-result.png":hashlib.sha256(result).hexdigest()},"blocked_requests":len(blocked),
         "production_authorized":False,"gateway_replay_verified":False,"execution_requests_forwarded":forwarded},sort_keys=True)+"\n")
