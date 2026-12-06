@@ -3,7 +3,10 @@ set -euo pipefail
 umask 077
 test "$GITHUB_ACTIONS" = true
 test "$RUNNER_ENVIRONMENT" = github-hosted
-test "$GITHUB_REF_NAME" = v3-spike/po-shared-runtime-20261204
+case "$GITHUB_REF_NAME" in
+  v3-spike/po-shared-runtime-20261204|qa/v3-console-demo-projection-20261206) ;;
+  *) exit 1 ;;
+esac
 test "$(id -u)" != 0
 test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 root="$RUNNER_TEMP/history-export"
