@@ -1,7 +1,7 @@
 name: V3 enterprise proxy product Worker and Verify
 on:
   push:
-    branches: [v3-spike/po-enterprise-measured-proxies-20261203, v3-spike/po-enterprise-worker-diagnostics-20261203, v3-spike/po-shared-runtime-20261204]
+    branches: [v3-spike/po-enterprise-measured-proxies-20261203, v3-spike/po-enterprise-worker-diagnostics-20261203, v3-spike/po-shared-runtime-20261204, qa/v3-console-demo-projection-20261206]
     paths:
       - '.github/workflows/v3-enterprise-proxy-product-worker.yml'
       - 'v3-spike/qa/enterprise_proxy_product_worker_campaign.py'
