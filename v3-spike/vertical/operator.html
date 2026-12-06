@@ -2714,12 +2714,12 @@ function discoveryScenarioIndex(d){
      card.append(node("p","Historical diagnostic receipts not supplied — UNKNOWN / DENY."));
     }else{
      const diag=r.diagnostic,act=r.intervention,ev=r.evidence_counts;
-     if(!diag||typeof diag.state!=="string"||typeof diag.root_cause!=="string"||!Array.isArray(diag.invocations)||diag.invocations.length!==2||new Set(diag.invocations.map(x=>x.role)).size!==2||!act||typeof act.status!=="string"||!/^[a-f0-9]{64}$/.test(act.sha256)||!ev||!Number.isInteger(ev.original)||!Number.isInteger(ev.comparison)||ev.original<0||ev.comparison<0||r.learn_eligible!==false||r.worker_action_verified!==false||r.inference_performed!==false)throw Error("diagnostic scope");
+     if(!diag||diag.state!=="OBSERVATION_SUPPORTED"||diag.root_cause!=="UNKNOWN"||!Array.isArray(diag.invocations)||diag.invocations.length!==2||new Set(diag.invocations.map(x=>x.role)).size!==2||new Set(diag.invocations.map(x=>x.model)).size!==2||!act||typeof act.status!=="string"||!/^[a-f0-9]{64}$/.test(act.sha256)||!ev||!Number.isInteger(ev.original)||!Number.isInteger(ev.comparison)||ev.original<0||ev.comparison<0||r.learn_eligible!==false||r.worker_action_verified!==false||r.inference_performed!==false)throw Error("diagnostic scope");
      card.append(node("p","Diagnostic: "+diag.state+" · Root cause: "+diag.root_cause));
      const models=document.createElement("div");models.className="overview-kpis";
      for(const m of diag.invocations){
-      if(!["ANALYST","CRITIC"].includes(m.role)||typeof m.model!=="string"||!m.model||m.status!=="VALIDATED"||!Number.isFinite(m.latency_ms)||m.latency_ms<0||!Number.isInteger(m.total_tokens)||m.total_tokens<0)throw Error("model receipt");
-      const model=document.createElement("div");model.append(node("strong",m.role+" · "+m.model),node("p",(m.latency_ms/1000).toFixed(3)+" s"),node("small",m.total_tokens+" tokens · "+m.status));models.append(model);
+      if(!["ANALYST","CRITIC"].includes(m.role)||typeof m.model!=="string"||!m.model||m.status!=="VALIDATED"||!Number.isFinite(m.latency_ms)||m.latency_ms<0||(m.total_tokens!==null&&(!Number.isSafeInteger(m.total_tokens)||m.total_tokens<0)))throw Error("model receipt");
+      const model=document.createElement("div");model.append(node("strong",m.role+" · "+m.model),node("p",(m.latency_ms/1000).toFixed(3)+" s"),node("small",(m.total_tokens===null?"Tokens unavailable":m.total_tokens+" tokens")+" · "+m.status));models.append(model);
      }
      card.append(models,node("p","Intervention: "+act.status+" · Worker identity not attested"),node("p",ev.original+" original + "+ev.comparison+" comparison Evidence · Learn not eligible"),node("small","Intervention SHA-256: "+act.sha256));
     }
