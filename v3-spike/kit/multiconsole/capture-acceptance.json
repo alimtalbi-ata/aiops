@@ -48,7 +48,7 @@
       "required": "native workflow nodes and actual repeated Run output",
       "run": 47385062406,
       "artifact": 15867701130,
-      "state": "INTAKE_AND_NATIVE_CANVAS_PASS_RESULT_PENDING",
+      "state": "NATIVE_WORKFLOW_AND_RESULT_PASS",
       "native_canvas_proof": {
         "run": 47434890928,
         "artifact": 15895431698,
@@ -59,6 +59,37 @@
         "execution_result_qualified": false
       },
       "latest_native_qualification": {
+        "run": 47675910564,
+        "source_sha": "b9768d4c73d5bbab2e72a471661fea3ce0902516",
+        "result": "PASS",
+        "artifact": 15998258095,
+        "artifact_digest": "sha256:b0674439717de9ff87d158c09a8fcb6fbd96b3c3f3ad1a5b86ae82a6c46af166",
+        "archive_digest_recomputed": true,
+        "capture_digests_recomputed": true,
+        "viewport": [
+          1920,
+          1080
+        ],
+        "run_id": "RUN-CEC9B81747915B1B",
+        "workflow_id": "V3N8NWORKFLOW001",
+        "execution_id": "5",
+        "execution_requests_forwarded": 1,
+        "gateway_replay_verified": true,
+        "canonical_rows_unchanged": true,
+        "execution_result_qualified": true,
+        "visual_review": {
+          "result": "PASS_FUNCTIONAL_WITH_PRESENTATION_LIMITS",
+          "workflow": "native two-node workflow; large unused canvas",
+          "output": "native result displays incident and Run; rightmost table columns clipped",
+          "full_enterprise_scenario_qualified": false
+        },
+        "captures": {
+          "n8n-result.png": "ec7b037d41350224fcf79e0c31597a25ae8f5c7e5d61be8654e109ab5098e2b5",
+          "n8n-workflow.png": "0b11b724c47975c299db19ddf11c2db3ddefab0c89308a17e261d2ed904b49fe"
+        },
+        "production_authorized": false
+      },
+      "prior_failed_native_qualification": {
         "run": 47673730944,
         "source_sha": "a02142ea8ca344e45e00b0461a66c4557b229244",
         "result": "FAIL_PERSISTED_EXECUTION_READBACK",
