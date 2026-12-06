@@ -1,7 +1,7 @@
 name: V3 Enterprise console signed OCI producer
 on:
   push:
-    branches: ['v3-spike/po-shared-runtime-20261204']
+    branches: ['qa/v3-e17-console-signed-20261206']
     paths:
       - 'v3-spike/kit/release-lab/console-release-*'
       - 'v3-spike/kit/release-lab/test_oci_envelope.py'
