@@ -1,0 +1,954 @@
+diff --git a/v3-spike/qa/enterprise_proxy_product_worker_campaign.py b/v3-spike/qa/enterprise_proxy_product_worker_campaign.py
+--- a/v3-spike/qa/enterprise_proxy_product_worker_campaign.py
++++ b/v3-spike/qa/enterprise_proxy_product_worker_campaign.py
+@@ -1,273 +1,280 @@
+ """Real source LAB Worker, Temporal, models, guarded publication and measured Verify.
+ 
+ The owner remains private and in-process Policy journal is not a separate
+ Policy service. No real equipment, Learn, causal or OCI qualification.
+ """
+ import asyncio
+ from contextlib import closing,contextmanager,ExitStack
+ from copy import deepcopy
+ import hashlib,hmac,json,os,select,socket,socketserver,sqlite3,sys,threading
+ from pathlib import Path
+ from time import monotonic_ns
+ from temporalio.client import Client
+ from worker.v3_e17_activity import read_json,LabHTTPResponseError
+ from enterprise_proxy_campaign_diagnostics import failure_details
+ from ai_invocation_ledger import InvocationLedger
+ from collector_admission_fence import initialize,provision
+ from authority_restore_guard_candidate import provision_witness
+ from enterprise_context import Graph
+ from enterprise_proxy_archive import ROOTS
+ from enterprise_proxy_preaction import EnterprisePreactionOwner
+ from enterprise_proxy_guarded_publication import GuardedEnterpriseProxyPublisher
+ from enterprise_proxy_admission_journal import EnterpriseProxyAdmissionJournal,EnterpriseProxyHistoryReader
+ from enterprise_proxy_verify_evidence import persist_comparison,read_persisted_comparison
+ from enterprise_proxy_resolution_memory import remember_enterprise_proxy,verify_existing_enterprise_proxy_reference
+ from autonomous_resolution_memory import catalog_for_run
+ from core_ingest import create_and_persist
+ from enterprise_proxy_owner_http import enterprise_proxy_owner_server
+ from enterprise_proxy_policy_preflight import prepare
+ from lab_enterprise_component_proxies import EnterpriseProxy,KINDS,digest,require
+ from lab_context import get,dynamic_context
+ from core_read import read_run,read_catalog
++from enterprise_two_episode_contract import HISTORICAL, select_cases
++from enterprise_episode_report_contract import validate_report
+ 
+ @contextmanager
+ def local_relays(real_models=False):
+     # Fixed internal destinations only; no listening on container interface.
+     with ExitStack() as stack:
+         endpoints=(("core",18110,810),("twin",18111,811),("evidence",18112,812))
+         if real_models:
+             endpoints+=(("v3-enterprise-a",18114,11434),("v3-enterprise-c",18115,11434))
+         # Model calls may be silent during CPU inference; owner and HTTP client
+         # still enforce the original freshness and request deadlines.
+         for host,local,remote in endpoints:
+             def handler(destination,port,idle_timeout):
+                 class Relay(socketserver.BaseRequestHandler):
+                     def handle(self):
+                         with socket.create_connection((destination,port),timeout=5) as upstream:
+                             self.request.settimeout(5)
+                             upstream.settimeout(5)
+                             while True:
+                                 readable,_,_=select.select([self.request,upstream],[],[],idle_timeout)
+                                 if not readable:return
+                                 for source in readable:
+                                     raw=source.recv(65536)
+                                     if not raw:return
+                                     (upstream if source is self.request else self.request).sendall(raw)
+                 return Relay
+             server=stack.enter_context(socketserver.ThreadingTCPServer(("127.0.0.1",local),handler(host,remote,55 if host in ("v3-enterprise-a","v3-enterprise-c") else 8)))
+             server.daemon_threads=True
+             thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+             stack.callback(server.shutdown)
+         yield
+ 
+ def history_digest(history):
+     # Complete ordered event bytes, without exporting potentially sensitive arguments.
+     events=history.events
+     require(0<len(events)<=100,"unexpected history size")
+     encoded=[event.SerializeToString(deterministic=True).hex() for event in events]
+     require(sum(map(len,encoded))<=4_194_304,"history exceeds archive bound")
+     return digest(encoded)
+ 
+ async def worker_action(rid,args,token,on_submitted):
+     submitted=await asyncio.to_thread(read_json,"worker",815,"POST",
+         "/api/v3/lab/enterprise-proxy/autonomous-start/"+rid,token,args,5)
+     require(submitted=={"workflow_id":rid,"run_id":rid,"executor":"temporal",
+         "classification":"V3_ENTERPRISE_PROXY_WORKER_SUBMITTED","production_authorized":False},"unverified submission")
+     on_submitted()
+     return await read_completed_workflow(rid)
+ 
+ 
+ async def read_completed_workflow(rid):
+     """Read an existing completed workflow only. Never submit or signal."""
+     client=await Client.connect("temporal:7233")
+     handle=client.get_workflow_handle(rid)
+     result=await asyncio.wait_for(handle.result(),timeout=50)
+     history=await asyncio.wait_for(handle.fetch_history(),timeout=10)
+     event_fields=("workflow_execution_started","activity_task_scheduled","activity_task_started",
+                   "activity_task_completed","workflow_execution_completed")
+     events={}
+     for name in event_fields:
+         found=[e for e in history.events if e.HasField(name+"_event_attributes")]
+         require(len(found)==1,"unexpected Temporal history")
+         events[name]=found[0]
+     start,scheduled,started,completed,finished=(events[n] for n in event_fields)
+     sa=scheduled.activity_task_scheduled_event_attributes
+     aa=started.activity_task_started_event_attributes
+     ca=completed.activity_task_completed_event_attributes
+     require(start.workflow_execution_started_event_attributes.workflow_type.name=="EnterpriseProxyAutonomousRecoveryWorkflow"
+             and sa.activity_type.name=="v3_enterprise_proxy_autonomous_restore"
+             and sa.retry_policy.maximum_attempts==1 and aa.attempt==1
+             and aa.scheduled_event_id==scheduled.event_id
+             and ca.scheduled_event_id==scheduled.event_id and ca.started_event_id==started.event_id,
+             "foreign Temporal activity")
+     proof={"classification":"ENTERPRISE_PROXY_TEMPORAL_SERVER_HISTORY","workflow_id":rid,
+            "history_event_count":len(history.events),
+            "history_sha256":history_digest(history),
+            "event_ids":{k:e.event_id for k,e in events.items()},
+            "activity_attempt":aa.attempt,"receipt_sha256":digest(result),
+            "activity_links":{"scheduled_event_id":aa.scheduled_event_id,
+                "completed_scheduled_event_id":ca.scheduled_event_id,
+                "completed_started_event_id":ca.started_event_id,
+                "maximum_attempts":sa.retry_policy.maximum_attempts,
+                "workflow_type":start.workflow_execution_started_event_attributes.workflow_type.name,
+                "activity_type":sa.activity_type.name},
+            "production_authorized":False,"worker_identity_attested":False}
+     return result,proof
+ 
+ 
+ def qualify(path):
+     require(os.environ.get("ENTERPRISE_PROXY_OWNER_INTERNAL_LAB")=="1","private LAB only")
+     sha=os.environ["V3_CLIENT_SOURCE_SHA"];token=os.environ["V3_LAB_TOKEN"]
+     require(len(sha)==40 and all(c in "0123456789abcdef" for c in sha)
+             and len(token)==64 and all(c in "0123456789abcdef" for c in token),"source identity")
++    profile=os.environ.get("V3_ENTERPRISE_CAMPAIGN_PROFILE","historical-six")
++    plan=select_cases(profile,HISTORICAL)
++    expected_count=len(plan)
++    expected_positive=sum(verdict=="RECOVERED" for _,verdict in plan)
+     root=Path("/state/enterprise-proxy")
+     require(not path.exists(),"fresh report required")
+     root.mkdir(mode=0o700,exist_ok=False)
+     report={"classification":"SOURCE_ENTERPRISE_PROXY_PRODUCT_WORKER_VERIFY",
+-            "source_sha":sha,"result":"INCOMPLETE","cases":[],"production_authorized":False,
++            "source_sha":sha,"campaign_profile":profile,"result":"INCOMPLETE","cases":[],"production_authorized":False,
+             "learn_eligible":False,"l4_ready":False,"independent_policy_service":False,
+             "independent_restore_domain_attested":False,"service_restart_qualified":False,
+             "owner_free_readback_qualified":False,"learn_reference_count":0,"learn_negative_reference_count":0}
+     def save():
+         tmp=path.with_suffix(".tmp")
+         tmp.write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
+         tmp.replace(path)
+     save()
+     cp,tp,ep=18110,18111,18112
+     graph=Graph(get(tp,"/api/twin/graph"))
+     ledger=InvocationLedger(root)
+     providers=tuple({"endpoint":f"http://127.0.0.1:{port}/v1/chat/completions","model":model}
+               for port,model in ((18114,"qwen2.5:0.5b-instruct"),(18115,"qwen2.5:7b-instruct")))
+     def reader(kind):
+         def read(rid):
+             core,ctx=dynamic_context(cp,token,rid,tp,ep,ROOTS[kind],include_signals=True)
+             enriched=read_run(cp,token,rid,include_ingestion_scenario=True)
+             require({k:v for k,v in enriched["run"].items() if k!="scenario_id"}==core["run"]
+                     and {k:v for k,v in enriched.items() if k!="run"}=={k:v for k,v in core.items() if k!="run"},"Core projection changed")
+             return enriched,ctx
+         return read
+     def historical(j,case):
+         aid=case["admission_id"];rid=case["run_id"]
+         action=j.read_fixture_action(aid);verified=j.read_fixture_verify(aid)
+         review=InvocationLedger.enterprise_preaction_snapshot(ledger.clock,j._read_context,rid,case["review_id"])
+         committed=j._guard.verify_committed(review,j._read_context)
+         comparison=read_persisted_comparison(j,aid,j._read_context)
+         require(comparison==case["comparison"],"changed comparison")
+         require(action==case["action"] and verified==case["verify"]
+                 and review["receipt_sha256"]==case["review"]["receipt_sha256"],"changed historical record")
+         return {"action_sha256":digest(action),"verify_sha256":verified["receipt_sha256"],
+                 "review_sha256":review["receipt_sha256"],"publication":committed,"admission":j.read(aid),
+                 "comparison_sha256":comparison["comparison_sha256"]}
+     pending=[]
+     with ExitStack() as stack:
+         # Keep the actual cases independent, and run the cheaper proxy types first
+         # rather than consuming the UDP lease during initial model loading.
+-        for kind in ("VCENTER_API_DOWN","NAS_PROTOCOL_UNAVAILABLE","NETWORK_PACKET_LOSS"):
+-            for recover in (True,False):
+-                case={"incident_type":kind,"expected":"RECOVERED" if recover else "NOT_RECOVERED","phase":"INITIAL","result":"INCOMPLETE"}
+-                report["cases"].append(case);save()
+-                try:
+-                    with EnterpriseProxy(kind) as target:
+-                        directory=root/target.target_id;directory.mkdir(mode=0o700)
+-                        authority=stack.enter_context(closing(sqlite3.connect(directory/"authority.db",check_same_thread=False)))
+-                        witness=stack.enter_context(closing(sqlite3.connect(directory/"witness.db",check_same_thread=False)))
+-                        scope=("synthetic-demo",ROOTS[kind],"COLLECTOR-enterprise-proxy")
+-                        key=hmac.new(bytes.fromhex(token),f"enterprise-proxy:{sha}:{target.target_id}".encode(),hashlib.sha256).hexdigest()
+-                        initialize(authority);provision(authority,scope,key);provision_witness(authority,witness)
+-                        guard=GuardedEnterpriseProxyPublisher(authority,witness,scope,key,0,graph)
+-                        def connect(p=directory/"admission.db"):return sqlite3.connect(p)
+-                        read=reader(kind)
+-                        owner=EnterprisePreactionOwner(target);target.inject();obs=owner.observe()
+-                        deadline=owner.admission_deadline(obs)
+-                        case.update(target_id=target.target_id,observation=obs,phase="REVIEW");save()
+-                        review=ledger.execute_enterprise_preaction(owner,obs,cp,token,ep,read,*providers,publication_guard=guard)
+-                        rid=review["binding"]["run_id"];review_id=review["review_id"]
+-                        case.update(review=review,run_id=rid,review_id=review_id,
+-                                    remaining_after_ledger_ns=max(0,deadline-monotonic_ns()),phase="ADMISSION");save()
+-                        inv=review["assessment"]["invocations"]
+-                        require(review["assessment"]["state"]=="OBSERVATION_SUPPORTED" and len(inv)==2
+-                                and all(i["status"]=="VALIDATED" and i["model"]==providers[n]["model"] for n,i in enumerate(inv)),
+-                                "dual model not validated")
+-                        prepared=prepare(ledger,owner,obs,review_id,rid,read,publication_guard=guard,enabled=True)
+-                        j=EnterpriseProxyAdmissionJournal(connect,ledger=ledger,owner=owner,receipt=obs,
+-                            review_id=review_id,run_id=rid,read_context=read,publication_guard=guard,enabled=lambda:True)
+-                        grant=j.issue(review_id);args={**grant,"review_id":review_id,"plan_sha256":digest(prepared)}
+-                        case.update(admission_id=grant["admission_id"],remaining_after_admission_ns=max(0,deadline-monotonic_ns()),
+-                                    phase="WORKER_SUBMISSION");save()
+-                        def mark_submitted():
+-                            case["phase"]="TEMPORAL_READBACK";save()
+-                        with enterprise_proxy_owner_server(j,action_token=os.environ["V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN"],
+-                                read_token=os.environ["V3_ENTERPRISE_PROXY_READBACK_TOKEN"],enabled=lambda:True,internal_lab=True):
+-                            action,proof=asyncio.run(worker_action(rid,args,token,mark_submitted))
+-                        require(j.read_fixture_action(grant["admission_id"])==action,"Worker receipt mismatch")
+-                        case.update(action=action,temporal_history=proof,phase="VERIFY");save()
+-                        if not recover:
+-                            # QA residual failure after the single completed action.
+-                            if kind=="NAS_PROTOCOL_UNAVAILABLE":target.path.rename(target.path.with_suffix(".offline"))
+-                            else:target.fault.set()
+-                        verify=j.verify_and_record_fixture(args)
+-                        case["verify"]=verify
+-                        require(verify["record"]["verification"]["component_verdict"]==case["expected"],"unexpected measured verdict")
+-                        case["phase"]="COMPARISON";save()
+-                        def publish_rows(rows):
+-                            result=create_and_persist(rows,cp,token,ep)
+-                            require(result["production_authorized"] is False and len(result["stored_evidence"])==3,"comparison publication scope")
+-                            return result["core"]["run"]["run_id"]
+-                        comparison=persist_comparison(j,grant["admission_id"],publish_rows,read)
+-                        def forbidden(rows):raise ValueError("completed comparison must not republish")
+-                        require(persist_comparison(j,grant["admission_id"],forbidden,read)==comparison,
+-                                "comparison changed on replay")
+-                        case["comparison"]=comparison
+-                        case["phase"]="HISTORICAL"
+-                        case["historical"]=historical(j,case)
+-                        case["result"]="PASS"
+-                        pending.append((directory,guard,case))
+-                except Exception as exc:
+-                    # Do not retry any episode. Preserve phase and sanitized class.
+-                    case.update(failure_details(exc,LabHTTPResponseError))
+-                save()
++        for kind,verdict in plan:
++            recover=verdict=="RECOVERED"
++            case={"incident_type":kind,"expected":"RECOVERED" if recover else "NOT_RECOVERED","phase":"INITIAL","result":"INCOMPLETE"}
++            report["cases"].append(case);save()
++            try:
++                with EnterpriseProxy(kind) as target:
++                    directory=root/target.target_id;directory.mkdir(mode=0o700)
++                    authority=stack.enter_context(closing(sqlite3.connect(directory/"authority.db",check_same_thread=False)))
++                    witness=stack.enter_context(closing(sqlite3.connect(directory/"witness.db",check_same_thread=False)))
++                    scope=("synthetic-demo",ROOTS[kind],"COLLECTOR-enterprise-proxy")
++                    key=hmac.new(bytes.fromhex(token),f"enterprise-proxy:{sha}:{target.target_id}".encode(),hashlib.sha256).hexdigest()
++                    initialize(authority);provision(authority,scope,key);provision_witness(authority,witness)
++                    guard=GuardedEnterpriseProxyPublisher(authority,witness,scope,key,0,graph)
++                    def connect(p=directory/"admission.db"):return sqlite3.connect(p)
++                    read=reader(kind)
++                    owner=EnterprisePreactionOwner(target);target.inject();obs=owner.observe()
++                    deadline=owner.admission_deadline(obs)
++                    case.update(target_id=target.target_id,observation=obs,phase="REVIEW");save()
++                    review=ledger.execute_enterprise_preaction(owner,obs,cp,token,ep,read,*providers,publication_guard=guard)
++                    rid=review["binding"]["run_id"];review_id=review["review_id"]
++                    case.update(review=review,run_id=rid,review_id=review_id,
++                                remaining_after_ledger_ns=max(0,deadline-monotonic_ns()),phase="ADMISSION");save()
++                    inv=review["assessment"]["invocations"]
++                    require(review["assessment"]["state"]=="OBSERVATION_SUPPORTED" and len(inv)==2
++                            and all(i["status"]=="VALIDATED" and i["model"]==providers[n]["model"] for n,i in enumerate(inv)),
++                            "dual model not validated")
++                    prepared=prepare(ledger,owner,obs,review_id,rid,read,publication_guard=guard,enabled=True)
++                    j=EnterpriseProxyAdmissionJournal(connect,ledger=ledger,owner=owner,receipt=obs,
++                        review_id=review_id,run_id=rid,read_context=read,publication_guard=guard,enabled=lambda:True)
++                    grant=j.issue(review_id);args={**grant,"review_id":review_id,"plan_sha256":digest(prepared)}
++                    case.update(admission_id=grant["admission_id"],remaining_after_admission_ns=max(0,deadline-monotonic_ns()),
++                                phase="WORKER_SUBMISSION");save()
++                    def mark_submitted():
++                        case["phase"]="TEMPORAL_READBACK";save()
++                    with enterprise_proxy_owner_server(j,action_token=os.environ["V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN"],
++                            read_token=os.environ["V3_ENTERPRISE_PROXY_READBACK_TOKEN"],enabled=lambda:True,internal_lab=True):
++                        action,proof=asyncio.run(worker_action(rid,args,token,mark_submitted))
++                    require(j.read_fixture_action(grant["admission_id"])==action,"Worker receipt mismatch")
++                    case.update(action=action,temporal_history=proof,phase="VERIFY");save()
++                    if not recover:
++                        # QA residual failure after the single completed action.
++                        if kind=="NAS_PROTOCOL_UNAVAILABLE":target.path.rename(target.path.with_suffix(".offline"))
++                        else:target.fault.set()
++                    verify=j.verify_and_record_fixture(args)
++                    case["verify"]=verify
++                    require(verify["record"]["verification"]["component_verdict"]==case["expected"],"unexpected measured verdict")
++                    case["phase"]="COMPARISON";save()
++                    def publish_rows(rows):
++                        result=create_and_persist(rows,cp,token,ep)
++                        require(result["production_authorized"] is False and len(result["stored_evidence"])==3,"comparison publication scope")
++                        return result["core"]["run"]["run_id"]
++                    comparison=persist_comparison(j,grant["admission_id"],publish_rows,read)
++                    def forbidden(rows):raise ValueError("completed comparison must not republish")
++                    require(persist_comparison(j,grant["admission_id"],forbidden,read)==comparison,
++                            "comparison changed on replay")
++                    case["comparison"]=comparison
++                    case["phase"]="HISTORICAL"
++                    case["historical"]=historical(j,case)
++                    case["result"]="PASS"
++                    pending.append((directory,guard,case))
++            except Exception as exc:
++                # Do not retry any episode. Preserve phase and sanitized class.
++                case.update(failure_details(exc,LabHTTPResponseError))
++            save()
+         for directory,guard,case in pending:
+             def readonly(p=directory/"admission.db"):return sqlite3.connect(p.as_uri()+"?mode=ro",uri=True)
+             j=EnterpriseProxyHistoryReader(readonly,clock=ledger.clock,review_id=case["review_id"],
+                     run_id=case["run_id"],read_context=reader(case["incident_type"]),publication_guard=guard)
+             require(historical(j,case)==case["historical"],"owner-free post-teardown historical mismatch")
+             case["phase"]="LEARN";save()
+             def temporal(rid):
+                 result,proof=asyncio.run(read_completed_workflow(rid))
+                 require(rid==case["run_id"] and result==case["action"] and proof==case["temporal_history"],"Temporal reference changed")
+                 return result,proof
+             aid=case["admission_id"]
+             if case["comparison"]["component_verdict"]=="RECOVERED":
+                 learned=remember_enterprise_proxy(ledger.clock,j,aid,read_workflow=temporal)
+                 require(verify_existing_enterprise_proxy_reference(j,aid,read_workflow=temporal)==learned,"Learn reference changed")
+                 case["learn"]={"state":"REFERENCES_ONLY","record":learned,"case_sha256":digest(learned)}
+             else:
+                 for rid in (case["run_id"],case["comparison"]["comparison_run_id"]):
+                     require(catalog_for_run(ledger.clock,rid)["cases"]==[],"negative outcome has resolution reference")
+                 case["learn"]={"state":"NO_LOCAL_REFERENCE"}
+             case["phase"]="HISTORICAL";save()
+         cases=report["cases"];completed=[c for c in cases if c["result"]=="PASS"]
+         ids=[r["evidence_id"] for c in completed for r in c["comparison"]["original_evidence"]+c["comparison"]["comparison_evidence"]]
+         runs={rid for c in completed for rid in (c["run_id"],c["comparison"]["comparison_run_id"])}
+         require(len(ids)==len(set(ids))==7*len(completed) and len(runs)==2*len(completed),"cross-case identity")
+         catalog=read_catalog(cp,token)
+         require(runs<={i["run_id"] for i in catalog["items"]},"catalogue scope")
+         report.update(completed=len(completed),runs=len(runs),evidence=len(ids),
+-                      owner_free_readback_qualified=len(pending)==6,
++                      owner_free_readback_qualified=len(pending)==expected_count,
+                       learn_reference_count=sum(c.get("learn",{}).get("state")=="REFERENCES_ONLY" for c in completed),
+                       learn_negative_reference_count=sum(c.get("learn",{}).get("state")=="NO_LOCAL_REFERENCE" for c in completed),
+                       recovered=sum(c["expected"]=="RECOVERED" for c in completed),
+                       not_recovered=sum(c["expected"]=="NOT_RECOVERED" for c in completed),
+                       worker_receipts=sum("action" in c for c in cases),temporal_histories=sum("temporal_history" in c for c in cases),
+                       validated_model_calls=sum(i["status"]=="VALIDATED" for c in cases if "review" in c for i in c["review"]["assessment"]["invocations"]),
+                       historical_target_teardown_cases=len(pending),
+-                      result="PASS_SOURCE_ENTERPRISE_PROXY_WORKER_COMPARISON" if len(completed)==6 else "INCOMPLETE_SOURCE_ENTERPRISE_PROXY_WORKER_VERIFY")
++                      result="PASS_SOURCE_ENTERPRISE_PROXY_WORKER_COMPARISON" if len(completed)==expected_count else "INCOMPLETE_SOURCE_ENTERPRISE_PROXY_WORKER_VERIFY")
+         save()
+     print(json.dumps({k:v for k,v in report.items() if k!="cases"},sort_keys=True))
+     require(report["result"]=="PASS_SOURCE_ENTERPRISE_PROXY_WORKER_COMPARISON"
+-            and report["learn_reference_count"]==3 and report["learn_negative_reference_count"]==3,"incomplete real integrated campaign")
++            and report["learn_reference_count"]==expected_positive and report["learn_negative_reference_count"]==expected_count-expected_positive,"incomplete real integrated campaign")
++    validate_report(report,profile,sha)
+ 
+ if __name__=="__main__":
+     require(len(sys.argv)==2,"report path required")
+     with local_relays(True):
+         qualify(Path(sys.argv[1]))
+diff --git a/v3-spike/qa/enterprise_proxy_restart_replay.py b/v3-spike/qa/enterprise_proxy_restart_replay.py
+--- a/v3-spike/qa/enterprise_proxy_restart_replay.py
++++ b/v3-spike/qa/enterprise_proxy_restart_replay.py
+@@ -1,112 +1,109 @@
+ """Read the completed enterprise LAB from existing stores only, in a new process."""
+ import asyncio
+ from contextlib import closing,ExitStack
+ import hashlib,json,os,re,sqlite3,sys
+ from pathlib import Path
+ from enterprise_clock import EnterpriseClock
+ from ai_invocation_ledger import InvocationLedger
+ from enterprise_context import Graph
+ from enterprise_proxy_archive import ROOTS
+ from enterprise_proxy_guarded_publication import GuardedEnterpriseProxyPublisher
+ from enterprise_proxy_admission_journal import EnterpriseProxyHistoryReader
+ from enterprise_proxy_verify_evidence import read_persisted_comparison
+ from enterprise_proxy_resolution_memory import verify_existing_enterprise_proxy_reference
+ from autonomous_resolution_memory import catalog_for_run
+ from authority_restore_guard_candidate import open_existing
+ from lab_enterprise_component_proxies import digest,require
+ from lab_context import get,dynamic_context
+ from core_read import read_run,read_catalog
+ from enterprise_proxy_product_worker_campaign import local_relays,read_completed_workflow
+ import hmac
++from enterprise_episode_report_contract import validate_report
+ 
+ def checked_file(p):
+     require(p.is_file() and not p.is_symlink() and p.resolve()==p and p.stat().st_nlink==1,
+             "existing private database required")
+     return p
+ 
+ def hashes(root,cases):
+     expected=[root/"enterprise-e2"/"world.sqlite3"]
+     targets={c["target_id"] for c in cases}
+-    require(len(targets)==6 and all(re.fullmatch(r"[a-f0-9]{32}",x) for x in targets),"target inventory")
++    require(len(targets)==len(cases) and len(cases) in (2,6) and all(re.fullmatch(r"[a-f0-9]{32}",x) for x in targets),"target inventory")
+     for target in sorted(targets):
+         expected.extend(root/target/name for name in ("authority.db","witness.db","admission.db"))
+     require(set(root.rglob("*.db"))|set(root.rglob("*.sqlite3"))==set(expected),"unexpected database inventory")
+     return {str(p.relative_to(root)):hashlib.sha256(checked_file(p).read_bytes()).hexdigest() for p in expected}
+ 
+ def replay(report_path):
+     require(os.environ.get("ENTERPRISE_PROXY_REPLAY_ONLY")=="1"
+             and not any(k in os.environ for k in ("V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN","V3_ENTERPRISE_PROXY_READBACK_TOKEN","ENTERPRISE_PROXY_OWNER_INTERNAL_LAB")),"replay-only process required")
+     sha=os.environ["V3_CLIENT_SOURCE_SHA"];token=os.environ["V3_LAB_TOKEN"]
+     require(re.fullmatch(r"[a-f0-9]{40}",sha) and re.fullmatch(r"[a-f0-9]{64}",token),"source identity")
+     report=json.loads(report_path.read_text())
+-    require(report["source_sha"]==sha and report["result"]=="PASS_SOURCE_ENTERPRISE_PROXY_WORKER_COMPARISON"
+-            and report["runs"]==12 and report["evidence"]==42 and report["completed"]==6
+-            and report["owner_free_readback_qualified"] is True and report["production_authorized"] is False
+-            and report["learn_reference_count"]==3 and report["learn_negative_reference_count"]==3,
+-            "complete prior report required")
++    profile=os.environ.get("V3_ENTERPRISE_CAMPAIGN_PROFILE","historical-six")
++    counts=validate_report(report,profile,sha)
+     cases=report["cases"];root=Path("/state/enterprise-proxy")
+-    require(len(cases)==6 and all(c["result"]=="PASS" for c in cases),"complete cases required")
+     before=hashes(root,cases)
+     clock=EnterpriseClock.open_historical(root)
+     cp,tp,ep=18110,18111,18112
+     graph=Graph(get(tp,"/api/twin/graph"))
+     def reader(kind):
+         def read(rid):
+             core,ctx=dynamic_context(cp,token,rid,tp,ep,ROOTS[kind],include_signals=True)
+             enriched=read_run(cp,token,rid,include_ingestion_scenario=True)
+             require({k:v for k,v in enriched["run"].items() if k!="scenario_id"}==core["run"]
+                     and {k:v for k,v in enriched.items() if k!="run"}=={k:v for k,v in core.items() if k!="run"},"Core projection changed")
+             return enriched,ctx
+         return read
+     results=[]
+     for case in cases:
+         rid,review_id,aid,kind,target=(case[k] for k in ("run_id","review_id","admission_id","incident_type","target_id"))
+         directory=root/target
+         def readonly(p=directory/"admission.db"):return sqlite3.connect(checked_file(p).as_uri()+"?mode=ro",uri=True)
+         key=hmac.new(bytes.fromhex(token),f"enterprise-proxy:{sha}:{target}".encode(),hashlib.sha256).hexdigest()
+         read=reader(kind)
+         with ExitStack() as stack:
+             authority=stack.enter_context(closing(open_existing(checked_file(directory/"authority.db"))))
+             witness=stack.enter_context(closing(open_existing(checked_file(directory/"witness.db"))))
+             guard=GuardedEnterpriseProxyPublisher(authority,witness,("synthetic-demo",ROOTS[kind],"COLLECTOR-enterprise-proxy"),key,0,graph)
+             j=EnterpriseProxyHistoryReader(readonly,clock=clock,review_id=review_id,run_id=rid,read_context=read,publication_guard=guard)
+             review=InvocationLedger.enterprise_preaction_snapshot(clock,read,rid,review_id)
+             action=j.read_fixture_action(aid);verify=j.read_fixture_verify(aid)
+             comparison=read_persisted_comparison(j,aid,read)
+             require(action==case["action"] and verify==case["verify"] and comparison==case["comparison"]
+                     and review["receipt_sha256"]==case["review"]["receipt_sha256"] and review["binding"]==case["review"]["binding"],"historical receipt changed")
+             historical={"action_sha256":digest(action),"verify_sha256":verify["receipt_sha256"],
+                 "review_sha256":review["receipt_sha256"],"publication":guard.verify_committed(review,read),
+                 "admission":j.read(aid),"comparison_sha256":comparison["comparison_sha256"]}
+             require(historical==case["historical"],"historical binding changed")
+             actual,history=asyncio.run(read_completed_workflow(rid))
+             require(actual==action and history==case["temporal_history"],"Temporal history changed")
+             def temporal(original):
+                 require(original==rid,"foreign workflow")
+                 fresh,proof=asyncio.run(read_completed_workflow(original))
+                 require(fresh==actual and proof==history,"Temporal reference changed")
+                 return fresh,proof
+             learned=None
+             if comparison["component_verdict"]=="RECOVERED":
+                 learned=verify_existing_enterprise_proxy_reference(j,aid,read_workflow=temporal)
+                 require(case["learn"]=={"state":"REFERENCES_ONLY","record":learned,"case_sha256":digest(learned)},"Learn replay changed")
+             else:
+                 require(case["learn"]=={"state":"NO_LOCAL_REFERENCE"},"unexpected negative reference")
+                 for run in (rid,comparison["comparison_run_id"]):
+                     require(catalog_for_run(clock,run)["cases"]==[],"negative outcome has learned success")
+             results.append({"learn_case_sha256":digest(learned) if learned else None,"run_id":rid,"comparison_run_id":comparison["comparison_run_id"],
+                             "admission_id":aid,"verdict":comparison["component_verdict"],
+                             "historical_sha256":digest(historical),"history_sha256":history["history_sha256"]})
+     runs={x[k] for x in results for k in ("run_id","comparison_run_id")}
+-    require(len(runs)==12 and runs<={x["run_id"] for x in read_catalog(cp,token)["items"]},"catalogue scope")
+-    require(sum(c["learn_case_sha256"] is not None for c in results)==3,"Learn inventory")
++    require(len(runs)==counts["runs"] and runs<={x["run_id"] for x in read_catalog(cp,token)["items"]},"catalogue scope")
++    require(sum(c["learn_case_sha256"] is not None for c in results)==counts["learn_reference_count"],"Learn inventory")
+     require(hashes(root,cases)==before,"SQLite contents changed during historical replay")
+     return {"classification":"SOURCE_ENTERPRISE_PROXY_REPLAY_ONLY","source_sha":sha,"result":"PASS",
+             "publication_sha256":digest(report),"database_sha256":before,"cases":results,
+-            "runs":12,"evidence":42,"temporal_histories":6,"learn_references":3,"negative_references":0,"new_submissions_by_reader":0,
++            "campaign_profile":profile,"runs":counts["runs"],"evidence":counts["evidence"],"temporal_histories":counts["temporal_histories"],"learn_references":counts["learn_reference_count"],"negative_references":0,"new_submissions_by_reader":0,
+             "new_inferences_by_reader":0,"new_actions_by_reader":0,"production_authorized":False}
+ 
+ if __name__=="__main__":
+     require(len(sys.argv)==2,"prior report path required")
+     with local_relays(False):
+         print(json.dumps(replay(Path(sys.argv[1])),sort_keys=True))
+diff --git a/v3-spike/qa/enterprise_proxy_gamma_product_browser.py b/v3-spike/qa/enterprise_proxy_gamma_product_browser.py
+--- a/v3-spike/qa/enterprise_proxy_gamma_product_browser.py
++++ b/v3-spike/qa/enterprise_proxy_gamma_product_browser.py
+@@ -1,167 +1,170 @@
+ """Chromium on real persisted source LAB cases, without HTTP response fixtures.
+ 
+ Run only after the six episodes and successful global restart replay, in a
+ separate nonroot container on the internal backend. No mutation credentials.
+ """
+ from pathlib import Path
+ from copy import deepcopy
+ import hashlib,json,os,re,sys,threading
+ from urllib.parse import urlsplit
+ from playwright.sync_api import sync_playwright,expect
+ from http_demo import server
+ from enterprise_proxy_gamma_history import deployment_catalog
+ from enterprise_clock import EnterpriseClock
+ from enterprise_proxy_archive import ROOTS
+ from enterprise_proxy_product_worker_campaign import local_relays
+ from enterprise_proxy_restart_replay import hashes
+ from core_read import read_catalog
+ from lab_enterprise_component_proxies import digest,require
++from enterprise_episode_report_contract import validate_report
+ 
+ 
+ def qualify(report_path,restart_path,output):
+     require(os.environ.get("ENTERPRISE_PROXY_REPLAY_ONLY")=="1"
+             and os.getuid()==1000 and not any(k in os.environ for k in (
+                 "V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN","V3_ENTERPRISE_PROXY_READBACK_TOKEN","ENTERPRISE_PROXY_OWNER_INTERNAL_LAB")),
+             "historical browser LAB only")
+     sha=os.environ["V3_CLIENT_SOURCE_SHA"];token=os.environ["V3_LAB_TOKEN"]
+     require(re.fullmatch(r"[a-f0-9]{40}",sha) and re.fullmatch(r"[a-f0-9]{64}",token),"source scope")
+     report=json.loads(report_path.read_text());restart=json.loads(restart_path.read_text())
+     require(report["source_sha"]==sha and report["result"]=="PASS_SOURCE_ENTERPRISE_PROXY_WORKER_COMPARISON"
+             and report["production_authorized"] is False and restart["result"]=="PASS"
+             and restart["service_restart_qualified"] is True and restart["owner_and_models_stopped"] is True
+             and restart["replay"]["source_sha"]==sha and restart["replay"]["publication_sha256"]==digest(report),
+             "exact successful prior campaign and restart required")
++    profile=os.environ.get("V3_ENTERPRISE_CAMPAIGN_PROFILE","historical-six")
++    counts=validate_report(report,profile,sha)
++    require(restart["replay"]["campaign_profile"]==profile,"replay profile mismatch")
+     root=Path("/state/enterprise-proxy");cases=report["cases"]
+-    require(len(cases)==6 and all(c["result"]=="PASS" for c in cases),"six complete dossiers")
+     before=hashes(root,cases)
+     require(before==restart["replay"]["database_sha256"],"journal changed after restart")
+     cp,tp,ep=18110,18111,18112
+     catalog=deployment_catalog(root,source_sha=sha,token=token)
+     inventory=read_catalog(cp,token)
+     expected_runs={r for c in cases for r in (c["run_id"],c["comparison"]["comparison_run_id"])}
+-    require(len(expected_runs)==12 and expected_runs<={x["run_id"] for x in inventory["items"]},"catalogue scope")
++    require(len(expected_runs)==counts["runs"] and expected_runs<={x["run_id"] for x in inventory["items"]},"catalogue scope")
+     require(output.is_dir() and not output.is_symlink() and not any(output.iterdir()),"fresh output directory")
+     records=[];views=((1366,768),(1440,900),(1600,1000),(1920,1080))
+     with server(core_config=(cp,token,cases[0]["run_id"]),
+                 context_config=(tp,ep,ROOTS[cases[0]["incident_type"]],cases[0]["comparison"]["original_incident_id"]),
+                 enterprise_clock=EnterpriseClock.open_historical(root),enterprise_proxy_history=catalog) as http:
+         thread=threading.Thread(target=http.serve_forever,daemon=True);thread.start()
+         base=f"http://127.0.0.1:{http.server_port}"
+         try:
+             require(http.ai_runtime is None,"models unavailable")
+             from http.client import HTTPConnection
+             for method,path in (("GET","/api/v1/demo?simulate=1"),("POST","/api/v1/hitl/dynamic/request")):
+                 conn=HTTPConnection("127.0.0.1",http.server_port,timeout=5)
+                 try:
+                     conn.request(method,path)
+                     response=conn.getresponse()
+                     require(response.status==403 and json.loads(response.read())["production_authorized"] is False,
+                             "historical HTTP route fence")
+                 finally:conn.close()
+             with sync_playwright() as pw:
+                 browser=pw.chromium.launch(headless=True)
+                 try:
+                     for width,height in views:
+                         page=browser.new_page(viewport={"width":width,"height":height},device_scale_factor=1)
+                         requests=[];errors=[]
+                         page.on("request",lambda req:requests.append((req.method,req.url,req.post_data)))
+                         page.on("pageerror",lambda err:errors.append(str(err)))
+                         page.goto(base+"/",wait_until="domcontentloaded")
+                         with page.expect_response(lambda response:response.url==base+"/api/v1/incident-catalog") as loaded:
+                             page.locator("#overview-persisted-refresh").click()
+                         response=loaded.value
+                         require(response.ok and response.json()==inventory,"real catalogue response")
+                         for n,case in enumerate(cases):
+                             rid=case["run_id"];expected=case["comparison"];verdict=expected["component_verdict"]
+                             page.locator("#overview-persisted").select_option(rid)
+                             button=page.locator("#overview-enterprise-history-read")
+                             result=page.locator("#overview-enterprise-history-result")
+                             expect(result).to_be_empty()
+                             with page.expect_response(lambda response:response.url==base+"/api/v1/incident-context/dynamic?run_id="+rid,timeout=60000) as opened:
+                                 page.locator("#overview-persisted-open").click()
+                             context=opened.value
+                             require(context.ok and context.json()["historical_proxy_only"] is True
+                                     and context.json()["core"]["run"]["run_id"]==rid,"real original context")
+                             expect(button).to_be_enabled(timeout=60000)
+                             for control in ("overview-policy-request","overview-hitl-open","dynamic-hitl-request",
+                                             "dynamic-hitl-approve","dynamic-hitl-deny","simulate-dynamic-context",
+                                             "load-enterprise","overview-ai-add","overview-timeline-open",
+                                             "overview-verify-open","overview-journey-read","overview-autonomy-read",
+                                             "overview-component-read","overview-preaction-read","overview-enterprise-proxy-read",
+                                             "e17-op-submit"):
+                                 expect(page.locator("#"+control)).to_be_disabled()
+                             expect(page.locator("#overview-memory-read")).to_be_enabled()
+                             expect(page.locator("#overview-policy")).to_have_text("Historical dossier — read only / DENY")
+                             expect(page.locator("#overview-identity")).to_contain_text(rid)
+                             stem=f"{n+1:02d}-{case['incident_type'].lower()}-{verdict.lower()}-{width}x{height}"
+                             expect(page.locator("#overview-measured-outcome")).to_have_text("NOT_READ")
+                             with page.expect_response(lambda response:response.url==base+"/api/v1/enterprise-proxy/history",timeout=60000) as dossier:
+                                 button.click()
+                             actual=dossier.value
+                             require(actual.ok,"real historical API response")
+                             body=actual.json();v=body["verify"]
+                             require(body["run_id"]==rid and body["comparison_run_id"]==expected["comparison_run_id"]
+                                     and body["comparison_sha256"]==expected["comparison_sha256"]
+                                     and v["sha256"]==case["verify"]["receipt_sha256"] and v["verdict"]==verdict
+                                     and body["intervention"]["sha256"]==digest(case["action"])
+                                     and body["admission_id"]==case["admission_id"]
+                                     and body["original_evidence"]==expected["original_evidence"]
+                                     and body["comparison_evidence"]==expected["comparison_evidence"]
+                                     and digest({k:x for k,x in body.items() if k!="dossier_sha256"})==body["dossier_sha256"]
+                                     and body["production_authorized"] is False and body["action_authorized"] is False,
+                                     "dossier does not match persisted campaign")
+                             expect(page.locator("#overview-enterprise-history-state")).to_contain_text("Verified historical dossier / DENY",timeout=60000)
+                             expect(result.locator(".gamma-history-verdict")).to_have_text(verdict+" · measured LAB outcome")
+                             expect(result.locator(".gamma-history-probe")).to_have_count(15)
+                             expect(result.locator('.gamma-history-probe[data-success="true"]')).to_have_count(10 if verdict=="RECOVERED" else 5)
+                             expect(result).to_contain_text("4 original + 3 comparison Evidence")
+                             expect(page.locator("#overview-measured-outcome")).to_have_text(verdict)
+                             expect(page.locator("#overview-core-status")).to_have_text(context.json()["core"]["run"]["status"])
+                             with page.expect_response(lambda response:response.url==base+"/api/v1/resolution-memory?run_id="+rid,timeout=60000) as memory:
+                                 page.locator("#overview-memory-read").click()
+                             learned=memory.value
+                             require(learned.ok,"real historical Learn response")
+                             expected_cases=[{"case":case["learn"]["record"],"case_sha256":case["learn"]["case_sha256"]}] if verdict=="RECOVERED" else []
+                             require(learned.json()["cases"]==expected_cases,"historical Learn mismatch")
+                             expect(page.locator("#overview-memory-state")).to_contain_text("1 local historical reference" if expected_cases else "No local measured resolution reference")
+                             if expected_cases:
+                                 expect(page.locator("#overview-memory-cases")).to_contain_text("5/5 → 0/5 → 5/5")
+                             else:
+                                 expect(page.locator("#overview-memory-cases")).to_be_empty()
+                             panel=output/(stem+"-dossier.png")
+                             page.locator("#overview-enterprise-history-panel").screenshot(path=str(panel))
+                             learn_capture=output/(stem+"-learn.png")
+                             page.locator("section[aria-label='Measured resolution memory']").screenshot(path=str(learn_capture))
+                             overview=output/(stem+"-overview.png")
+                             page.locator(".gamma-studio-context .overview-kpis").scroll_into_view_if_needed()
+                             page.screenshot(path=str(overview))
+                             records.append({"run_id":rid,"comparison_run_id":body["comparison_run_id"],
+                                 "dossier_sha256":body["dossier_sha256"],"verdict":verdict,"viewport":[width,height],
+                                 "learn_case_sha256":expected_cases[0]["case_sha256"] if expected_cases else None,
+                                 "captures":[{"file":p.name,"sha256":hashlib.sha256(p.read_bytes()).hexdigest()} for p in (overview,panel,learn_capture)]})
+                         require(not errors,"browser script errors")
+                         posts=[(url,json.loads(data)) for method,url,data in requests if method=="POST"]
+                         require(posts==[(base+"/api/v1/enterprise-proxy/history",{"run_id":c["run_id"]}) for c in cases],
+                                 "unexpected browser mutation or request")
+                         memory_gets=[url for method,url,_ in requests if method=="GET" and "/api/v1/resolution-memory?" in url]
+                         require(memory_gets==[base+"/api/v1/resolution-memory?run_id="+c["run_id"] for c in cases],"unexpected Learn reads")
+                         require(all(urlsplit(url).netloc==urlsplit(base).netloc for _,url,_ in requests if url.startswith(("http:","https:"))),"external browser request")
+                         page.close()
+                 finally:browser.close()
+         finally:http.shutdown();thread.join(5)
+-    require(len(records)==24 and len(list(output.glob("*.png")))==72,"capture inventory")
++    require(len(records)==len(cases)*len(views) and len(list(output.glob("*.png")))==len(cases)*len(views)*3,"capture inventory")
+     require(hashes(root,cases)==before and read_catalog(cp,token)==inventory,"historical browser changed persisted data")
+     receipt={"classification":"SOURCE_ENTERPRISE_PROXY_GAMMA_POST_RESTART_BROWSER","source_sha":sha,"result":"PASS",
+-             "cases":records,"runs":12,"evidence":42,"desktop_viewports":4,"captures":72,
++             "campaign_profile":profile,"cases":records,"runs":counts["runs"],"evidence":counts["evidence"],"desktop_viewports":len(views),"captures":len(records)*3,
+              "learn_positive_reads":sum(r["learn_case_sha256"] is not None for r in records),
+              "learn_negative_reads":sum(r["learn_case_sha256"] is None for r in records),
+              "database_sha256":before,"no_response_fixtures":True,"production_authorized":False,
+              "new_inferences_by_browser":0,"new_submissions_by_browser":0,"new_actions_by_browser":0}
+     (output/"receipt.json").write_text(json.dumps(receipt,sort_keys=True,indent=2)+"\n")
+     print(json.dumps({k:v for k,v in receipt.items() if k not in ("cases","database_sha256")},sort_keys=True))
+ 
+ 
+ if __name__=="__main__":
+     require(len(sys.argv)==4,"campaign report, restart receipt and output directory required")
+     with local_relays(False):
+         qualify(*(Path(x) for x in sys.argv[1:]))
+diff --git a/v3-spike/qa/enterprise_two_episode_contract.py b/v3-spike/qa/enterprise_two_episode_contract.py
+new file mode 100644
+--- /dev/null
++++ b/v3-spike/qa/enterprise_two_episode_contract.py
+@@ -0,0 +1,95 @@
++"""Offline contract for a two-episode AIOPS LAB rehearsal.
++
++Does not start Docker, contact a network, validate OCI signatures, authorize an
++action or qualify the package. Integrate only before the fixture loop; filtering
++a completed six-case report is not this contract.
++"""
++from itertools import product
++from unittest import TestCase, main
++
++FAMILIES = ("VCENTER_API_DOWN", "NAS_PROTOCOL_UNAVAILABLE", "NETWORK_PACKET_LOSS")
++VERDICTS = ("RECOVERED", "NOT_RECOVERED")
++HISTORICAL = tuple(product(FAMILIES, VERDICTS))
++PAIR = (("VCENTER_API_DOWN", "RECOVERED"),
++        ("NAS_PROTOCOL_UNAVAILABLE", "NOT_RECOVERED"))
++
++
++def select_cases(profile, supported_cases):
++    """Return the exact ordered plan, never falling back to the full suite."""
++    if profile == "historical-six":
++        plan = HISTORICAL
++    elif profile == "unified-two":
++        plan = PAIR
++    else:
++        raise ValueError("explicit known rehearsal profile required")
++    supported = tuple(supported_cases)
++    if len(set(supported)) != len(supported) or set(supported) - set(HISTORICAL):
++        raise ValueError("unexpected or duplicate fixture capability")
++    if set(plan) - set(supported):
++        raise ValueError("fixture cannot run the requested profile")
++    return plan
++
++
++def pick_readbacks(plan, receipts):
++    """Reject missing/foreign episodes; preserve plan order, not result order.
++
++    Keys are (incident family, measured verdict), not expected values copied
++    from the plan. Call only after upstream receipt and run identity checks.
++    """
++    if not isinstance(plan, tuple) or plan not in (PAIR, HISTORICAL):
++        raise ValueError("invalid rehearsal plan")
++    by_case, run_ids = {}, set()
++    for case, run_id in receipts:
++        if case not in plan or case in by_case:
++            raise ValueError("foreign or repeated episode")
++        if not isinstance(run_id, str) or not run_id or run_id in run_ids:
++            raise ValueError("missing or reused Run ID")
++        by_case[case] = run_id
++        run_ids.add(run_id)
++    if set(by_case) != set(plan):
++        raise ValueError("required episode missing")
++    return tuple((key, by_case[key]) for key in plan)
++
++
++class OfflineContract(TestCase):
++    def test_selects_two_before_work(self):
++        self.assertEqual(select_cases("unified-two", HISTORICAL), PAIR)
++
++    def test_historical_shape_unchanged(self):
++        self.assertEqual(select_cases("historical-six", HISTORICAL), HISTORICAL)
++        self.assertEqual(len(HISTORICAL), 6)
++
++    def test_unknown_profile_rejected(self):
++        with self.assertRaises(ValueError):
++            select_cases(None, HISTORICAL)
++
++    def test_missing_capability_does_not_fall_back(self):
++        with self.assertRaises(ValueError):
++            select_cases("unified-two", PAIR[:1])
++
++    def test_duplicate_capability_rejected(self):
++        with self.assertRaises(ValueError):
++            select_cases("unified-two", PAIR + PAIR[:1])
++
++    def test_readback_keyed_to_two_distinct_runs(self):
++        rows = ((PAIR[1], "nas-fixture"), (PAIR[0], "vcenter-fixture"))
++        self.assertEqual(pick_readbacks(PAIR, rows), rows[::-1])
++
++    def test_extra_case_rejected_not_filtered(self):
++        rows = ((PAIR[0], "v"), (PAIR[1], "n"), (HISTORICAL[-1], "x"))
++        with self.assertRaises(ValueError):
++            pick_readbacks(PAIR, rows)
++
++    def test_wrong_verdict_rejected(self):
++        rows = ((PAIR[0], "v"), (("NAS_PROTOCOL_UNAVAILABLE", "RECOVERED"), "n"))
++        with self.assertRaises(ValueError):
++            pick_readbacks(PAIR, rows)
++
++    def test_wrong_count_or_reused_run_rejected(self):
++        for rows in (((PAIR[0], "v"),), ((PAIR[0], "v"), (PAIR[1], "v"))):
++            with self.subTest(rows=rows), self.assertRaises(ValueError):
++                pick_readbacks(PAIR, rows)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/v3-spike/qa/enterprise_episode_report_contract.py b/v3-spike/qa/enterprise_episode_report_contract.py
+new file mode 100644
+--- /dev/null
++++ b/v3-spike/qa/enterprise_episode_report_contract.py
+@@ -0,0 +1,136 @@
++"""Offline shape gate for planned Enterprise LAB campaign reports.
++
++This does not authenticate receipts, run a campaign, or qualify a package.
++Call after upstream receipt authentication and before restart/browser readback.
++"""
++from unittest import TestCase, main
++from enterprise_two_episode_contract import HISTORICAL, select_cases, pick_readbacks
++from enterprise_receipt_links import validate_links
++
++
++def require(ok, message):
++    if not ok:
++        raise ValueError(message)
++
++
++def _validate_shape(report, profile, source_sha, *, legacy_archive=False):
++    plan = select_cases(profile, HISTORICAL)
++    require(report['source_sha'] == source_sha, 'source mismatch')
++    if legacy_archive:
++        require(profile == 'historical-six' and 'campaign_profile' not in report,
++                'historical archive boundary')
++    else:
++        require(report.get('campaign_profile') == profile, 'profile mismatch')
++    require(report['production_authorized'] is False and report['l4_ready'] is False,
++            'LAB boundary mismatch')
++    require(report['result'] == 'PASS_SOURCE_ENTERPRISE_PROXY_WORKER_COMPARISON',
++            'incomplete report')
++    cases = report['cases']
++    require(isinstance(cases, list) and len(cases) == len(plan), 'episode inventory')
++    rows, runs, evidence = [], set(), set()
++    for case in cases:
++        comparison = case['comparison']
++        measured = case['verify']['record']['verification']['component_verdict']
++        require(case['result'] == 'PASS' and measured == case['expected'] == comparison['component_verdict'],
++                'measured verdict mismatch')
++        rows.append(((case['incident_type'], measured), case['run_id']))
++        for rid in (case['run_id'], comparison['comparison_run_id']):
++            require(isinstance(rid, str) and bool(rid.strip()) and rid not in runs, 'run identity')
++            runs.add(rid)
++        for field, count in (('original_evidence', 4), ('comparison_evidence', 3)):
++            entries = comparison[field]
++            require(isinstance(entries, list) and len(entries) == count, 'evidence inventory')
++            for entry in entries:
++                eid = entry['evidence_id']
++                require(isinstance(eid, str) and bool(eid.strip()) and eid not in evidence, 'evidence identity')
++                evidence.add(eid)
++        calls = case['review']['assessment']['invocations']
++        require(len(calls) == 2 and all(c['status'] == 'VALIDATED' for c in calls)
++                and [c['model'] for c in calls] == ['qwen2.5:0.5b-instruct', 'qwen2.5:7b-instruct'],
++                'model inventory')
++        require(bool(case['action']) and bool(case['temporal_history']), 'missing action/history')
++        expected_learn = 'REFERENCES_ONLY' if measured == 'RECOVERED' else 'NO_LOCAL_REFERENCE'
++        require(case['learn']['state'] == expected_learn, 'Learn boundary mismatch')
++    ordered = pick_readbacks(plan, rows)
++    require(tuple(rows) == ordered, 'execution order mismatch')
++    n = len(plan)
++    positives = sum(verdict == 'RECOVERED' for _, verdict in plan)
++    counts = dict(completed=n, runs=len(runs), evidence=len(evidence),
++                  recovered=positives, not_recovered=n-positives,
++                  worker_receipts=n, temporal_histories=n, validated_model_calls=2*n,
++                  historical_target_teardown_cases=n, learn_reference_count=positives,
++                  learn_negative_reference_count=n-positives)
++    require(report['owner_free_readback_qualified'] is True, 'owner-free readback missing')
++    require(all(type(report[k]) is int and report[k] == v for k, v in counts.items()), 'summary mismatch')
++    return counts
++
++
++def validate_report(report, profile, source_sha):
++    """New reports must explicitly declare their executed profile; no legacy fallback."""
++    counts = _validate_shape(report, profile, source_sha)
++    for case in report['cases']:
++        validate_links(case)
++    return counts
++
++
++def validate_historical_archive(report, source_sha):
++    """Read-only check of original unprofiled six-case report, never a new campaign."""
++    counts = _validate_shape(report, 'historical-six', source_sha, legacy_archive=True)
++    for case in report['cases']:
++        validate_links(case)
++    return counts
++
++
++class ReportContractTests(TestCase):
++    def fixture(self, profile='unified-two'):
++        cases = []
++        plan = select_cases(profile, HISTORICAL)
++        for i, (kind, verdict) in enumerate(plan):
++            cases.append(dict(incident_type=kind, expected=verdict, result='PASS', run_id=f'r{i}',
++                comparison=dict(comparison_run_id=f'c{i}', component_verdict=verdict,
++                    original_evidence=[dict(evidence_id=f'e{i}-{j}') for j in range(4)],
++                    comparison_evidence=[dict(evidence_id=f'e{i}-{j}') for j in range(4, 7)]),
++                verify=dict(record=dict(verification=dict(component_verdict=verdict))),
++                review=dict(assessment=dict(invocations=[dict(status='VALIDATED', model=m) for m in
++                    ('qwen2.5:0.5b-instruct', 'qwen2.5:7b-instruct')])),
++                action={'fixture': True}, temporal_history={'fixture': True},
++                learn=dict(state='REFERENCES_ONLY' if verdict == 'RECOVERED' else 'NO_LOCAL_REFERENCE')))
++        n = len(cases)
++        return dict(source_sha='a'*40, campaign_profile=profile, production_authorized=False, l4_ready=False,
++            result='PASS_SOURCE_ENTERPRISE_PROXY_WORKER_COMPARISON', cases=cases, completed=n, runs=2*n,
++            evidence=7*n, recovered=n//2, not_recovered=n//2, worker_receipts=n, temporal_histories=n,
++            validated_model_calls=2*n, historical_target_teardown_cases=n, learn_reference_count=n//2,
++            learn_negative_reference_count=n//2, owner_free_readback_qualified=True)
++
++    def test_both_profiles(self):
++        for profile, n in [('unified-two', 2), ('historical-six', 6)]:
++            with self.subTest(profile=profile):
++                self.assertEqual(_validate_shape(self.fixture(profile), profile, 'a'*40)['runs'], 2*n)
++
++    def test_mutations(self):
++        mutations = [
++            lambda r: r.update(source_sha='b'*40),
++            lambda r: r.update(campaign_profile='historical-six'),
++            lambda r: r.update(production_authorized=True),
++            lambda r: r.update(l4_ready=True),
++            lambda r: r['cases'].append(r['cases'][0]),
++            lambda r: r['cases'].reverse(),
++            lambda r: r['cases'][1]['comparison'].update(comparison_run_id='r0'),
++            lambda r: r['cases'][1]['comparison']['original_evidence'][0].update(evidence_id='e0-0'),
++            lambda r: r['cases'][1]['verify']['record']['verification'].update(component_verdict='RECOVERED'),
++            lambda r: r['cases'][1]['review']['assessment']['invocations'][0].update(status='UNKNOWN'),
++            lambda r: r['cases'][1]['learn'].update(state='REFERENCES_ONLY'),
++            lambda r: r['cases'][0].update(temporal_history={}),
++            lambda r: r.update(validated_model_calls=12),
++            lambda r: r.update(owner_free_readback_qualified=False),
++        ]
++        for i, mutate in enumerate(mutations):
++            with self.subTest(mutation=i):
++                report = self.fixture()
++                mutate(report)
++                with self.assertRaises(ValueError):
++                    _validate_shape(report, 'unified-two', 'a'*40)
++
++
++if __name__ == '__main__':
++    main()
+diff --git a/v3-spike/qa/enterprise_receipt_links.py b/v3-spike/qa/enterprise_receipt_links.py
+new file mode 100644
+--- /dev/null
++++ b/v3-spike/qa/enterprise_receipt_links.py
+@@ -0,0 +1,55 @@
++"""Read-only consistency gate for Enterprise proxy case receipts; not authentication."""
++import hashlib
++import json
++import re
++
++
++def require(ok, message):
++    if not ok:
++        raise ValueError(message)
++
++
++def digest(value):
++    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':'),
++                                    ensure_ascii=False).encode()).hexdigest()
++
++
++def validate_links(case):
++    r, a, t = case['review'], case['action'], case['temporal_history']
++    v, c, h = case['verify'], case['comparison'], case['historical']
++    b, x, y = a['binding'], v['record']['verification'], r['binding']
++    rid, review, admission, target = (case[k] for k in ('run_id', 'review_id', 'admission_id', 'target_id'))
++    require(re.fullmatch(r'RUN-[A-F0-9]{16}', rid) and rid == b['run_id'] == x['run_id'] == y['run_id'] == c['original_run_id'] == t['workflow_id'] == b['workflow_id'], 'run binding')
++    require(re.fullmatch(r'RUN-[A-F0-9]{16}', c['comparison_run_id']) and c['comparison_run_id'] != rid, 'comparison run')
++    require(review == a['review_id'] == b['review_id'] == x['review_id'] == r['review_id'] == c['review_id'], 'review binding')
++    require(admission == a['admission_id'] == x['admission_id'] == c['admission_id'], 'admission binding')
++    require(target == b['lab_action']['target_id'] == x['target_id'] == y['target_id'] == c['target_id'], 'target binding')
++    require(b['incident_id'] == x['incident_id'] == y['incident_id'] == c['original_incident_id'] and c['comparison_incident_id'] != x['incident_id'], 'incident binding')
++    require(case['incident_type'] == b['incident_type'] == x['incident_type'] == c['incident_type'], 'incident family')
++    require(r['receipt_sha256'] == b['review_receipt_sha256'] == h['review_sha256'], 'review hash link')
++    require(digest(a) == t['receipt_sha256'] == x['action_receipt_sha256'] == c['action_receipt_sha256'] == h['action_sha256'], 'action digest')
++    require(digest(v['record']) == v['receipt_sha256'] == c['verify_record_sha256'] == h['verify_sha256'], 'verify digest')
++    require(digest({k: val for k, val in c.items() if k != 'comparison_sha256'}) == c['comparison_sha256'] == h['comparison_sha256'], 'comparison digest')
++    require(type(t['activity_attempt']) is int and t['activity_attempt'] == t['activity_links']['maximum_attempts'] == b['max_attempts'] == 1, 'attempt limit')
++    require(a['status'] == 'FIXTURE_ACTION_COMPLETED' and a['executed_on_host'] is False, 'action scope')
++    require(all(p['production_authorized'] is False for p in (a, t, v['record'], x, c, r)), 'production boundary')
++    require(all(p['operational_decision'] == 'DENY' for p in (a, x, c, r)), 'operational boundary')
++    require(x['action_authorized'] is False and c['action_authorized'] is False and t['worker_identity_attested'] is False, 'authority boundary')
++    verdict = x['component_verdict']
++    require(verdict == c['component_verdict'] == case['expected'] and verdict in ('RECOVERED', 'NOT_RECOVERED'), 'verdict binding')
++    successes = []
++    for phase in ('baseline', 'incident', 'after'):
++        samples = x['measurements'][phase]['samples']
++        require(len(samples) == 5 and all(type(s['elapsed_ns']) is int and s['elapsed_ns'] >= 0 for s in samples), 'measurement inventory')
++        successes.append(sum(s['status'] == 'SUCCESS' for s in samples))
++    require(successes == [5, 0, 5 if verdict == 'RECOVERED' else 0], 'measurement verdict')
++    learn = case['learn']
++    if verdict == 'RECOVERED':
++        rec = learn['record']
++        require(learn['state'] == 'REFERENCES_ONLY' and digest(rec) == learn['case_sha256'], 'Learn digest')
++        require(rec['source_run_id'] == rid and rec['comparison_run_id'] == c['comparison_run_id'] and rec['review_id'] == review and rec['outcome'] == verdict, 'Learn identity')
++        require(rec['action_receipt_sha256'] == digest(a) and rec['verification_sha256'] == v['receipt_sha256'] and rec['comparison_sha256'] == c['comparison_sha256'] and rec['temporal_history_sha256'] == t['history_sha256'], 'Learn receipt links')
++        require(rec['production_authorized'] is False and rec['action_authorized'] is False, 'Learn authority')
++    else:
++        require(learn == {'state': 'NO_LOCAL_REFERENCE'}, 'negative Learn boundary')
++    return {'run_id': rid, 'comparison_run_id': c['comparison_run_id'], 'verdict': verdict, 'successes': successes}
