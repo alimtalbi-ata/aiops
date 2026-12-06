@@ -46,6 +46,15 @@ jobs:
       - name: Qualify historical comparison desktop with synthetic responses
         if: github.ref == 'refs/heads/qa/v3-console-demo-projection-20261206'
         run: python3 -m unittest discover -s v3-spike/vertical -p test_gamma_comparison_desktop.py -v
+        env:
+          GAMMA_COMPARISON_CAPTURES: ${{ runner.temp }}/gamma-comparison
+      - name: Publish comparison fixture capture and receipt
+        if: success() && github.ref == 'refs/heads/qa/v3-console-demo-projection-20261206'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gamma-comparison-fixture-${{ github.run_id }}
+          path: ${{ runner.temp }}/gamma-comparison/
+          if-no-files-found: error
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_gamma_http.py -v
         if: github.ref != 'refs/heads/qa/v3-console-demo-projection-20261206'
         env:
