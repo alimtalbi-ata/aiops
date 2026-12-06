@@ -2725,6 +2725,7 @@ function discoveryScenarioIndex(d){
    }
    const intelligence=document.createElement("div");intelligence.className="gamma-comparison-intelligence";
    const validatedCalls=[];
+   const persistedReceipts=[];
    for(const r of d.rows){
     const card=document.createElement("article");
     card.append(node("h4",r.incident_type+" · "+r.verdict),node("small",r.run_id));
@@ -2802,6 +2803,24 @@ function discoveryScenarioIndex(d){
      exposure.append(inventory,node("small","Current synthetic reference topology only. Counts overlap across categories; no observed outage, causal inference or production authorization."),details,node("small","Graph SHA-256: "+business.topology_sha256));
     }
     card.append(exposure);
+    const p=r.persistence;
+    if(p!==undefined){
+     const keys=["admission","intervention","verify","comparison","dossier"];
+     if(!p||p.classification!=="GUARDED_HISTORICAL_RECEIPTS"||p.original_run_id!==r.run_id||
+        !/^RUN-[A-F0-9]{16}$/.test(p.comparison_run_id)||p.comparison_run_id===r.run_id||
+        p.historical_only!==true||p.live_sql_attested!==false||p.service_restart_attested!==false||p.production_authorized!==false||
+        !p.receipt_sha256||Object.keys(p.receipt_sha256).length!==keys.length||
+        !keys.every(k=>typeof p.receipt_sha256[k]==="string"&&/^[a-f0-9]{64}$/.test(p.receipt_sha256[k]))||
+        p.receipt_sha256.dossier!==r.dossier_sha256||!r.intervention||p.receipt_sha256.intervention!==r.intervention.sha256||
+        selected.includes(p.comparison_run_id)||persistedReceipts.some(x=>x.comparison_run_id===p.comparison_run_id))throw Error("persistence scope");
+     persistedReceipts.push(p);
+     const section=document.createElement("section");section.className="gamma-persistence-receipts";
+     section.append(node("h5","Data Persistence · guarded receipts"),node("p","Original: "+p.original_run_id),node("p","Comparison: "+p.comparison_run_id));
+     const details=document.createElement("details");details.append(node("summary","Five receipt fingerprints"));
+     const dl=document.createElement("dl");
+     for(const k of keys){dl.append(node("dt",k),node("dd",p.receipt_sha256[k]));}
+     details.append(dl);section.append(details,node("small","Historical readback only. No live SQL or service restart attestation."));card.append(section);
+    }else card.append(node("small","Persistence receipt details unavailable."));
     intelligence.append(card);
    }
    const operations=document.createElement("section");operations.className="gamma-ai-operations";
@@ -2823,7 +2842,14 @@ function discoveryScenarioIndex(d){
     summaryGrid.append(tile);
    }
    operations.append(summaryGrid,node("small","Missing measurements are not zero. Totals cover reported values only. Cost and provider identity not attested; production DENY."));
-   table.append(body);result.append(grid,table,operations,node("h3","Historical diagnostic and intervention receipts"),intelligence);result.hidden=false;state.textContent="Historical measured comparison / DENY — no live availability or action.";
+   const persistence=document.createElement("section");persistence.className="gamma-data-persistence";
+   persistence.append(node("h3","Data Persistence · selected historical episodes"),node("p","Guarded dossiers: "+persistedReceipts.length+" / "+selected.length+" selected"));
+   const persistenceGrid=document.createElement("div");persistenceGrid.className="overview-kpis";
+   for(const [label,value] of [["Original Runs",persistedReceipts.length],["Comparison Runs",persistedReceipts.length],["Receipt fingerprints",5*persistedReceipts.length]]){
+    const tile=document.createElement("div");tile.append(node("strong",label),node("p",String(value)));persistenceGrid.append(tile);
+   }
+   persistence.append(persistenceGrid,node("small","Counts cover supplied guarded receipts only, not database inventory. Live SQL and service restart not attested; production DENY."));
+   table.append(body);result.append(grid,table,operations,persistence,node("h3","Historical diagnostic and intervention receipts"),intelligence);result.hidden=false;state.textContent="Historical measured comparison / DENY — no live availability or action.";
   }catch(_){if(current()){result.replaceChildren();result.hidden=true;state.textContent="UNKNOWN / DENY — comparison unavailable or unverified.";}}
   finally{if(current())button.disabled=false;}
  });
