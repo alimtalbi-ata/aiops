@@ -2664,7 +2664,7 @@ function discoveryScenarioIndex(d){
   clear();
  });
  select.addEventListener("change",clear);
- $("overview-persisted-read")?.addEventListener("click",()=>{select.replaceChildren();clear();});
+ $("overview-persisted-refresh").addEventListener("click",()=>{select.replaceChildren();clear();});
  button.addEventListener("click",async()=>{
   const selected=ids();clear();const ticket=generation;
   if(selected.length<1||selected.length>6||!selected.every(r=>persistedOverviewRuns.has(r)&&/^RUN-[A-F0-9]{16}$/.test(r)))return;
