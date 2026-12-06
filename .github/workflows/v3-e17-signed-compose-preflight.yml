@@ -1,0 +1,72 @@
+name: V3 E17 signed Compose preflight
+on:
+  push:
+    branches: ['qa/v3-e17-signed-config-20261206']
+    paths:
+      - '.github/workflows/v3-e17-signed-compose-preflight.yml'
+      - 'v3-spike/kit/multiconsole/e17_standard_signed_overlay.py'
+      - 'v3-spike/kit/multiconsole/check_e17_effective_compose.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  signed-compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Get the exact prior signed metadata ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 "$RUNNER_TEMP/e17-config"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15988636482/zip" > "$RUNNER_TEMP/e17-config/signed.zip"
+      - name: Get the exact prior receiver proof ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15991870327/zip" > "$RUNNER_TEMP/e17-config/receiver.zip"
+      - name: Verify the two original archives and extract the signed template
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/e17-config"
+          python3 v3-spike/kit/multiconsole/e17_standard_signed_overlay.py "$root/signed.zip" "$root/receiver.zip" > "$root/overlay.json"
+          python3 - "$root" <<'PY'
+          import sys, zipfile
+          from pathlib import Path
+          p=Path(sys.argv[1])
+          with zipfile.ZipFile(p/"signed.zip") as z:
+              for src,dst in [("bundle/compose.yml","compose.yml"),("proof/image-bom.json","bom.json")]:
+                  (p/dst).write_bytes(z.read(src))
+          values={name:format(i+1,"x")*64 for i,name in enumerate((
+              "V3_LAB_TOKEN","V3_E17_ACTIVITY_TOKEN","V3_LAB_POLICY_ISSUER_TOKEN",
+              "V3_LAB_POLICY_CONSUMER_TOKEN","V3_LAB_POLICY_CONTEXT_TOKEN","V3_DB_PASSWORD"))}
+          values.update(V3_LAB_POLICY_VOLUME="fixture-policy-audit",V3_AUTONOMOUS_AUDIT_VOLUME="fixture-e17-audit")
+          (p/"synthetic.env").write_text("".join(f"{k}={v}\n" for k,v in values.items()))
+          PY
+      - name: Resolve the real Compose project and verify guard
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/e17-config"
+          check=v3-spike/kit/multiconsole/check_e17_effective_compose.py
+          exact=(docker compose --project-name e17-preflight --project-directory "$root" --env-file "$root/synthetic.env" -f "$root/compose.yml" -f "$root/overlay.json" --profile e17-standard-ci config --format json)
+          "${exact[@]}" | python3 "$check" "$root/bom.json" > "$root/result.json"
+          "${exact[@]}" | python3 -O "$check" "$root/bom.json" > "$root/result-optimized.json"
+          cmp "$root/result.json" "$root/result-optimized.json"
+          cat "$root/result.json"
+          # The rendered config is never logged. A colliding volume must fail.
+          if V3_AUTONOMOUS_AUDIT_VOLUME=fixture-policy-audit "${exact[@]}" | python3 "$check" "$root/bom.json"; then
+            echo "unexpected acceptance of shared volume"; exit 1
+          fi
+          echo "Shared audit volume correctly refused. No container, model or campaign started."
+      - name: Retain sanitized preflight result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-e17-signed-compose-preflight
+          path: ${{ runner.temp }}/e17-config/result.json
+          if-no-files-found: error
+          retention-days: 7
