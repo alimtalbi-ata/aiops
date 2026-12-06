@@ -70,6 +70,24 @@ def definitions(root):
                            "timezone":"utc","time":{"from":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime(r["first_observed_at_ms"]/1000-1)),
                                                       "to":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime(r["last_observed_at_ms"]/1000+2))},
                            "panels":panels})
+    # Reuse the exact already checked PromQL expressions; no new samples or
+    # inference. A compact six-case dashboard pairs availability and latency.
+    import copy
+    overview=copy.deepcopy(dashboards[0])
+    overview.update(uid="v3-history-overview",title="AIOPS V3 | HISTORICAL LAB — Multidomain supervision")
+    overview["panels"]=[]
+    for i,(success,duration) in enumerate(zip(dashboards[0]["panels"],dashboards[1]["panels"])):
+        require(success["title"]==duration["title"],"overview case identity")
+        for j,source in enumerate((success,duration)):
+            panel=copy.deepcopy(source)
+            panel.update(id=2*i+j+1,title=source["title"]+(" · probes / 5" if j==0 else " · mean duration (s)"),
+                         gridPos={"x":(i%2)*12+j*6,"y":(i//2)*6,"w":6,"h":6})
+            if j==0:
+                panel["type"]="bargauge"
+                panel["options"]={"orientation":"horizontal","displayMode":"basic","showUnfilled":True,
+                                  "reduceOptions":{"values":False,"calcs":["lastNotNull"],"fields":""}}
+            overview["panels"].append(panel)
+    dashboards.append(overview)
     return r,dashboards,checks
 
 def prepare(root,config):
@@ -176,7 +194,7 @@ def verify(root,origin,prom_origin=None):
         require(len(values)==1 and math.isclose(float(values[0]["value"][1]),c["expected"],rel_tol=0,abs_tol=1e-12),"panel value")
     receipt={"classification":"V3_NATIVE_GRAFANA_MEASURED_HISTORY","source_sha":os.environ["GITHUB_SHA"],
              "historical_source_sha":r["source_sha"],"archive_sha256":r["archive_sha256"],
-             "query_count":len(checks)*2,"raw_samples_verified":180,"panels":12,"result":"API_PASS",
+             "query_count":len(checks)*2,"raw_samples_verified":180,"panels":sum(len(d["panels"]) for d in dashboards),"unique_metric_panels":12,"result":"API_PASS",
              "run_ids":sorted({c["run_id"] for c in checks}),
              **{k:r[k] for k in ("campaign_report_sha256","campaign_binding_sha256","same_recorded_runs_across_gamma_glpi_mattermost_temporal","campaign_workflow_run","campaign_artifact_id") if k in r},
              "historical_only":True,"live_runtime_bound":False,"production_authorized":False,"browser_qualified":False}
@@ -271,7 +289,7 @@ def verify(root,origin,prom_origin=None):
                     page.remove_listener("requestfailed",failed)
                     preserve()
         finally: browser.close()
-    require(len(set(captures.values()))==2,"distinct views")
+    require(len(captures)==len(dashboards) and len(set(captures.values()))==len(dashboards),"distinct views")
     receipt.update(result="PASS",browser_qualified=True,captures=captures,viewport=[1920,1080])
     p.write_text(json.dumps(receipt,sort_keys=True,indent=2)+"\n")
 
