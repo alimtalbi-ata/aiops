@@ -89,15 +89,35 @@ def operations_projection(report, restart, source_sha):
             require(type(i["model"]) is str and 0 < len(i["model"]) <= 256
                     and type(latency) in (int,float) and isfinite(latency) and latency >= 0
                     and (tokens is None or type(tokens) is int and tokens >= 0), "model telemetry")
+            prompt, completion = i.get("prompt_tokens"), i.get("completion_tokens")
+            require(all(x is None or type(x) is int and x >= 0 for x in (prompt,completion)), "token breakdown")
+            if prompt is not None and completion is not None and tokens is not None:
+                require(prompt+completion==tokens,"token sum")
+            requests, retries, size = (i.get(k) for k in ("request_count","retry_count","request_bytes"))
+            require(all(x is None or type(x) is int and x >= 0 for x in (requests,retries,size))
+                    and (requests is None or retries is None or retries <= requests), "request telemetry")
+            ttft=i.get("ttft_ms")
+            require(ttft is None or type(ttft) in (int,float) and isfinite(ttft) and 0<=ttft<=latency,"first token latency")
+            require(i.get("provider_identity_attested") is False,"provider identity scope")
+            require(all(i.get(k) is None or type(i[k]) is str and 0<len(i[k])<=128 for k in ("prompt_version","usage_source")), "telemetry metadata")
             models.append({"run_id":case["run_id"],"role":i["role"],"model":i["model"],
-                           "status":i["status"],"latency_ms":latency,"total_tokens":tokens})
+                           "status":i["status"],"latency_ms":latency,"total_tokens":tokens,
+                           "prompt_tokens":prompt,"completion_tokens":completion,
+                           "request_count":requests,"retry_count":retries,"request_bytes":size,
+                           "prompt_version":i.get("prompt_version"),"usage_source":i.get("usage_source"),
+                           "ttft_ms":ttft,"cost":None,"provider_identity_attested":False})
     aggregates = []
     for role in ("ANALYST","CRITIC"):
         calls = [m for m in models if m["role"] == role]
         known = [m["total_tokens"] for m in calls if m["total_tokens"] is not None]
         require(len(calls)==6,"role inventory")
-        aggregates.append({"role":role,"calls":len(calls),"median_latency_ms":median(m["latency_ms"] for m in calls),
-                           "tokens_known_calls":len(known),"total_known_tokens":sum(known) if known else None})
+        aggregate={"role":role,"calls":len(calls),"median_latency_ms":median(m["latency_ms"] for m in calls),
+                   "tokens_known_calls":len(known),"total_known_tokens":sum(known) if known else None}
+        for field in ("prompt_tokens","completion_tokens","request_count","retry_count","request_bytes"):
+            observed=[m[field] for m in calls if m[field] is not None]
+            aggregate[field+"_known_calls"]=len(observed)
+            aggregate[field+"_known_sum"]=sum(observed) if observed else None
+        aggregates.append(aggregate)
     return {"classification":"V3_HISTORICAL_OPERATIONS_PROJECTION","source_sha":source_sha,
             "binding_sha256":digest(binding),"restart_sha256":binding["restart_sha256"],
             "persistence":{"sqlite_journals":[{"journal":k,"sha256":v} for k,v in sorted(dbs.items())],
