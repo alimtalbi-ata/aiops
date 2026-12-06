@@ -2724,6 +2724,7 @@ function discoveryScenarioIndex(d){
     const outcome=node("td",r.verdict);outcome.dataset.verdict=r.verdict;tr.append(outcome);body.append(tr);
    }
    const intelligence=document.createElement("div");intelligence.className="gamma-comparison-intelligence";
+   const validatedCalls=[];
    for(const r of d.rows){
     const card=document.createElement("article");
     card.append(node("h4",r.incident_type+" · "+r.verdict),node("small",r.run_id));
@@ -2756,6 +2757,7 @@ function discoveryScenarioIndex(d){
        detail.append(dl,node("small","Historical receipt · Provider identity not attested · Cost unavailable · Live runtime not attested"));
        model.append(detail);
       }else model.append(node("small","Detailed telemetry unavailable"));
+      validatedCalls.push(m);
       models.append(model);
      }
      card.append(models,node("p","Intervention: "+act.status+" · Worker identity not attested"),node("p",ev.original+" original + "+ev.comparison+" comparison Evidence · Learn not eligible"),node("small","Intervention SHA-256: "+act.sha256));
@@ -2802,7 +2804,26 @@ function discoveryScenarioIndex(d){
     card.append(exposure);
     intelligence.append(card);
    }
-   table.append(body);result.append(grid,table,node("h3","Historical diagnostic and intervention receipts"),intelligence);result.hidden=false;state.textContent="Historical measured comparison / DENY — no live availability or action.";
+   const operations=document.createElement("section");operations.className="gamma-ai-operations";
+   operations.append(node("h3","AI Operations · selected historical episodes"),node("p","Validated receipts: "+validatedCalls.length+" / "+(2*selected.length)+" expected. Historical measurements only; no live model availability."));
+   const summaryGrid=document.createElement("div");summaryGrid.className="overview-kpis";
+   for(const role of ["ANALYST","CRITIC"]){
+    const calls=validatedCalls.filter(m=>m.role===role),tile=document.createElement("div");
+    tile.append(node("strong",role+" · "+calls.length+" receipts"));
+    if(calls.length){
+     const latencies=calls.map(m=>m.latency_ms).sort((a,b)=>a-b),mid=Math.floor(latencies.length/2);
+     const median=latencies.length%2?latencies[mid]:latencies[mid-1]/2+latencies[mid]/2;
+     tile.append(node("p","Median latency: "+(median/1000).toFixed(3)+" s"),node("small","Models: "+[...new Set(calls.map(m=>m.model))].join(", ")));
+    }else tile.append(node("p","Latency unavailable"));
+    for(const [field,label] of [["total_tokens","Total tokens"],["prompt_tokens","Prompt tokens"],["completion_tokens","Completion tokens"],["request_count","Requests"],["retry_count","Retries"],["request_bytes","Request bytes"]]){
+     const observed=calls.map(m=>m[field]).filter(v=>Number.isSafeInteger(v)&&v>=0);
+     const sum=observed.reduce((acc,v)=>acc+BigInt(v),0n);
+     tile.append(node("p",label+": "+(observed.length?String(sum):"unavailable")+" ("+observed.length+"/"+calls.length+" reported)"));
+    }
+    summaryGrid.append(tile);
+   }
+   operations.append(summaryGrid,node("small","Missing measurements are not zero. Totals cover reported values only. Cost and provider identity not attested; production DENY."));
+   table.append(body);result.append(grid,table,operations,node("h3","Historical diagnostic and intervention receipts"),intelligence);result.hidden=false;state.textContent="Historical measured comparison / DENY — no live availability or action.";
   }catch(_){if(current()){result.replaceChildren();result.hidden=true;state.textContent="UNKNOWN / DENY — comparison unavailable or unverified.";}}
   finally{if(current())button.disabled=false;}
  });
