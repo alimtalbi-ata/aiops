@@ -18,6 +18,34 @@
       "artifact": 15860346752,
       "state": "QUALIFIED_DISTINCT_LAB",
       "latest_integrated_qualification": {
+        "run": 47693679790,
+        "job": 146224605953,
+        "source_sha": "688988b045bf8b87bbef7bc084ddf943f01b4ad9",
+        "artifact": 16007351050,
+        "artifact_digest": "sha256:47120f822e1a4822c7950cfa98aaa2ef7d2b633479df78565c8e90e61aa0cd98",
+        "digest_verification": "GITHUB_API_DECLARED",
+        "result": "PASS_CI",
+        "historical_only": true,
+        "production_authorized": false,
+        "same_campaign_applications": [
+          "GAMMA",
+          "Temporal",
+          "GLPI"
+        ],
+        "mattermost_qualified": false,
+        "technical_twin_projection_qualified": true,
+        "business_exposure_projection_qualified": true,
+        "capture_inventory_ci_contract": 74
+      },
+      "business_exposure_fixture_qualification": {
+        "run": 47690921846,
+        "source_sha": "721abf504b7427af418bc420b794f4954d9505f9",
+        "result": "PASS_CI",
+        "synthetic_http_responses": true,
+        "runtime_qualified": false,
+        "production_authorized": false
+      },
+      "previous_integrated_qualification": {
         "run": 47692470089,
         "job": 146217848070,
         "source_sha": "8aeea654c080f7647b20f76c064bf9c10053795f",
@@ -33,14 +61,6 @@
         "business_exposure_projection_qualified": true,
         "temporal_same_campaign_qualified": true,
         "common_episode_multiconsole_qualified": false
-      },
-      "business_exposure_fixture_qualification": {
-        "run": 47690921846,
-        "source_sha": "721abf504b7427af418bc420b794f4954d9505f9",
-        "result": "PASS_CI",
-        "synthetic_http_responses": true,
-        "runtime_qualified": false,
-        "production_authorized": false
       }
     },
     {
@@ -58,7 +78,25 @@
       "archive_digest_recomputed": false,
       "artifact_sha256": "ec0feea49c75809378272b93095c09be073c673be8088abc8878e65c6063ada5",
       "artifact_digest_verification": "GITHUB_API_DECLARED",
-      "expires_at": "2026-12-18T18:22:41Z"
+      "expires_at": "2026-12-18T18:22:41Z",
+      "latest_integrated_qualification": {
+        "run": 47693679790,
+        "job": 146224605953,
+        "source_sha": "688988b045bf8b87bbef7bc084ddf943f01b4ad9",
+        "artifact": 16007351050,
+        "artifact_digest": "sha256:47120f822e1a4822c7950cfa98aaa2ef7d2b633479df78565c8e90e61aa0cd98",
+        "digest_verification": "GITHUB_API_DECLARED",
+        "result": "PASS_CI",
+        "historical_only": true,
+        "production_authorized": false,
+        "same_campaign_applications": [
+          "GAMMA",
+          "Temporal",
+          "GLPI"
+        ],
+        "mattermost_qualified": false,
+        "native_ticket_binding_ci_pass": true
+      }
     },
     {
       "application": "Grafana",
@@ -150,6 +188,24 @@
       "file": "temporal-history.png",
       "state": "QUALIFIED_DISTINCT_LAB",
       "latest_integrated_qualification": {
+        "run": 47693679790,
+        "job": 146224605953,
+        "source_sha": "688988b045bf8b87bbef7bc084ddf943f01b4ad9",
+        "artifact": 16007351050,
+        "artifact_digest": "sha256:47120f822e1a4822c7950cfa98aaa2ef7d2b633479df78565c8e90e61aa0cd98",
+        "digest_verification": "GITHUB_API_DECLARED",
+        "result": "PASS_CI",
+        "historical_only": true,
+        "production_authorized": false,
+        "same_campaign_applications": [
+          "GAMMA",
+          "Temporal",
+          "GLPI"
+        ],
+        "mattermost_qualified": false,
+        "captures_ci_contract": 6
+      },
+      "previous_integrated_qualification": {
         "run": 47692470089,
         "job": 146217848070,
         "source_sha": "8aeea654c080f7647b20f76c064bf9c10053795f",
@@ -521,10 +577,10 @@
       "status": "NEW_CI_MEDIA_SELECTION_PENDING_ARCHIVE_VERIFICATION",
       "chapters": [
         {
-          "application": "GAMMA, Temporal",
-          "artifact": 16005519488,
-          "run": 47692470089,
-          "scope": "HISTORICAL_SAME_CAMPAIGN_TECHNICAL_AND_BUSINESS_TWIN",
+          "application": "GAMMA, Temporal, GLPI",
+          "artifact": 16007351050,
+          "run": 47693679790,
+          "scope": "HISTORICAL_SAME_CAMPAIGN_NATIVE_CONSOLES",
           "files": [
             "enterprise-gamma-captures/comparative/gamma-persisted-comparison-1920x1080.png",
             "enterprise-gamma-captures/comparative/gamma-persisted-diagnostics-1920x1080.png"
