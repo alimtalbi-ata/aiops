@@ -16,7 +16,21 @@
       "required": "six incident dossiers and Learn",
       "run": 47369546120,
       "artifact": 15860346752,
-      "state": "QUALIFIED_DISTINCT_LAB"
+      "state": "QUALIFIED_DISTINCT_LAB",
+      "latest_integrated_qualification": {
+        "run": 47684867796,
+        "job": 146194012824,
+        "source_sha": "91dd9c24bc3fa142a2e8e20a0587b7c302d7f79d",
+        "artifact": 16002522839,
+        "artifact_digest": "sha256:440e0a36093e4e239e158344419476158f28e14ec8bebaf51cb2324706ac81ed",
+        "digest_verification": "GITHUB_API_DECLARED",
+        "result": "PASS_CI",
+        "capture_inventory_ci_contract": 74,
+        "historical_only": true,
+        "no_response_fixtures_ci_contract": true,
+        "common_episode_multiconsole_qualified": false,
+        "production_authorized": false
+      }
     },
     {
       "application": "GLPI",
@@ -64,30 +78,17 @@
         "result": "PASS",
         "artifact": 15998258095,
         "artifact_digest": "sha256:b0674439717de9ff87d158c09a8fcb6fbd96b3c3f3ad1a5b86ae82a6c46af166",
-        "archive_digest_recomputed": true,
-        "capture_digests_recomputed": true,
-        "viewport": [
-          1920,
-          1080
-        ],
-        "run_id": "RUN-CEC9B81747915B1B",
+        "archive_digest_recomputed": false,
+        "capture_digests_recomputed": false,
         "workflow_id": "V3N8NWORKFLOW001",
-        "execution_id": "5",
         "execution_requests_forwarded": 1,
         "gateway_replay_verified": true,
         "canonical_rows_unchanged": true,
         "execution_result_qualified": true,
-        "visual_review": {
-          "result": "PASS_FUNCTIONAL_WITH_PRESENTATION_LIMITS",
-          "workflow": "native two-node workflow; large unused canvas",
-          "output": "native result displays incident and Run; rightmost table columns clipped",
-          "full_enterprise_scenario_qualified": false
-        },
-        "captures": {
-          "n8n-result.png": "ec7b037d41350224fcf79e0c31597a25ae8f5c7e5d61be8654e109ab5098e2b5",
-          "n8n-workflow.png": "0b11b724c47975c299db19ddf11c2db3ddefab0c89308a17e261d2ed904b49fe"
-        },
-        "production_authorized": false
+        "production_authorized": false,
+        "digest_verification": "GITHUB_API_DECLARED",
+        "job": 146165550773,
+        "independent_visual_review": "NOT_ESTABLISHED"
       },
       "prior_failed_native_qualification": {
         "run": 47673730944,
@@ -145,6 +146,37 @@
       "state": "NATIVE_CHATOPS_PASS_CAPTURE_PENDING",
       "browser_qualified": false,
       "latest_native_qualification": {
+        "run": 47677727183,
+        "job": 146171297670,
+        "source_sha": "f61800eaea779356d27d726610473054bbd5209f",
+        "result": "FAIL_CHANNEL_COMPOSER",
+        "chatops_artifact": 15999601238,
+        "chatops_digest": "sha256:a3269222c604a677ca193083a1c7303631594cac81a4fd051e818e55e9af95ce",
+        "diagnostic_artifact": 15999297024,
+        "diagnostic_digest": "sha256:d7cf33cbcf247e228268aeaaf181cddafb84de9d09988f9ba427121d62efa59e",
+        "digest_verification": "GITHUB_API_DECLARED",
+        "api_result": "PASS",
+        "run_id": "RUN-CI-CONTEXT",
+        "incident_id": "INC-CI-CONTEXT",
+        "evidence_count": 2,
+        "canonical_tables_unchanged": 6,
+        "response_type": "ephemeral",
+        "browser_qualified": false,
+        "model_inference_qualified": false,
+        "enterprise_runtime_qualified": false,
+        "production_authorized": false
+      },
+      "prior_native_qualification": {
+        "run": 47673870853,
+        "source_sha": "eb859f34c30a03de004f119727a3f776afa79e39",
+        "result": "FAIL_CHANNEL_COMPOSER",
+        "chatops_artifact": 15997692363,
+        "diagnostic_artifact": 15997886925,
+        "diagnostic_digest": "sha256:b00ae66863f677aec7288045631a3d47d6b2de4b6eaa89d0a24ff877ddabf1ae",
+        "digest_verification": "GITHUB_API_DECLARED",
+        "browser_qualified": false
+      },
+      "previous_native_qualification": {
         "run": 47676714460,
         "source_sha": "e62539724703e794a76f31189b6d2de8f538a5c3",
         "result": "FAIL_CHANNEL_COMPOSER",
@@ -164,16 +196,6 @@
         "model_inference_qualified": false,
         "enterprise_runtime_qualified": false,
         "production_authorized": false
-      },
-      "prior_native_qualification": {
-        "run": 47673870853,
-        "source_sha": "eb859f34c30a03de004f119727a3f776afa79e39",
-        "result": "FAIL_CHANNEL_COMPOSER",
-        "chatops_artifact": 15997692363,
-        "diagnostic_artifact": 15997886925,
-        "diagnostic_digest": "sha256:b00ae66863f677aec7288045631a3d47d6b2de4b6eaa89d0a24ff877ddabf1ae",
-        "digest_verification": "GITHUB_API_DECLARED",
-        "browser_qualified": false
       }
     }
   ],
