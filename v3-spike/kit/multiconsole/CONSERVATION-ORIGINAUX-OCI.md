@@ -83,3 +83,14 @@ Après l’échéance de **00:24:22 Paris**, la liste des artefacts du [producte
 Le [reçu récepteur 15899628709](https://github.com/alimtalbi-ata/aiops/actions/runs/47446807586/artifacts/15899628709) est encore accessible : **17 images importées, 13 services démarrés**, aucun parcours E17/E32 exécuté après ce démarrage. Il ne contient pas les octets nécessaires à une nouvelle installation. Les trois originaux E17 conservés sous [15753051653](https://github.com/alimtalbi-ata/aiops/actions/runs/47159310904/artifacts/15753051653) constituent une preuve d’un autre lot ; ils ne rouvrent pas le paquet unifié.
 
 **Reprise conditionnelle :** C valide une éventuelle copie privée avec le SHA exact `82d448b767cfdead0e61c2cf07c7d71276d902204062aa514450ba026dbc04a0` et le compagnon signé avant tout essai. Faute de copie, C ne redémarre pas l’ancienne recette depuis les reçus : préparer un candidat LAB distinct et conserver d’abord un reçu utilisable avant toute qualification. Pour B, les [cinq bases des patchs de lecture E32 sont inchangées sur le successeur](https://github.com/alimtalbi-ata/aiops/blob/35ef4311aa025b3402fc7ff28f73e525e6b8805e/v3-spike/kit/multiconsole/INVENTAIRE-E2E.md) ; cela ne transfère aucun PASS. Aucun transfert, reconstruction, CI ou changement des PR.
+
+## Nouveau paquet produit · 6 décembre, 01 h 50 Paris
+
+[Producteur 47588279809 / job 145888373883](https://github.com/alimtalbi-ata/aiops/actions/runs/47588279809/job/145888373883), SHA `f4c710de13d132ea7e90ed1cd127329d7b3984ba` : **SUCCESS**, étapes de production et de publication des deux artefacts réussies, sans rejeu métier. Les deux ZIP sont listés avec une rétention d’environ quatorze jours. **Nouveau contenu, nouveau tuple ; ce n’est pas une copie de 15900256320.**
+
+| ZIP Actions | Octets | Expiration, heure de Paris | SHA-256 déclaré du ZIP |
+|---|---:|---|---|
+| [15961278792](https://github.com/alimtalbi-ata/aiops/actions/runs/47588279809/artifacts/15961278792) | 2 158 926 779 | 20/12/2026 01:40:09 | `3dcebfe505f1ebdd158859f676080d6b35978a45ec30819343860c73df8c158c` |
+| [15961931539](https://github.com/alimtalbi-ata/aiops/actions/runs/47588279809/artifacts/15961931539) | 5 508 392 | 20/12/2026 01:40:07 | `a1c6240c101f076aecee84252293c26703244d9d1c29d7bc4d0077a946b86303` |
+
+C relève le reçu privé et fait vérifier le compagnon signé avant de raccorder le récepteur à **ce** producteur ; aucune copie privée attestée au présent contrôle. Les hashes du tableau proviennent des métadonnées, pas d’un téléchargement PO. L’ancien mode `--lot unifie` contrôle les **anciens** IDs, jamais ce nouveau lot. Le [navigateur GAMMA 47588279796](https://github.com/alimtalbi-ata/aiops/actions/runs/47588279796) est green au même SHA, mais c’est le profil synthétique distinct, pas une preuve d’installation du ZIP. Les témoins E17/E32 modifiés ne sont pas dans ce producteur. Aucun transfert, nouvelle CI ou second build déclenché par ce contrôle.
