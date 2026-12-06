@@ -293,7 +293,7 @@ def main():
                 name=frame["file"]
                 require(pathlib.Path(name).name==name and name.endswith(".png") and name not in pngs,"capture name")
                 raw=evidence_bytes("enterprise-gamma-captures/"+name,16*1024*1024)
-                require(raw.startswith(b"\\x89PNG\\r\\n\\x1a\\n") and hashlib.sha256(raw).hexdigest()==frame["sha256"],"capture identity")
+                require(raw.startswith(b"\x89PNG\r\n\x1a\n") and hashlib.sha256(raw).hexdigest()==frame["sha256"],"capture identity")
                 pngs[name]=raw
         require(len(pngs)==24 and set(pngs)=={p.name for p in (business_state/"enterprise-gamma-captures").glob("*.png")},"capture closure")
         files.update({"enterprise-gamma-captures/"+name:raw for name,raw in pngs.items()})
