@@ -168,6 +168,24 @@ def qualify(report_path,restart_path,output):
                                 expect(row).to_contain_text("0/5 (0%)")
                                 expect(row.locator("td").nth(3)).to_have_text(
                                     "5/5 (100%)" if case["comparison"]["component_verdict"]=="RECOVERED" else "0/5 (0%)")
+                            cards=panel.locator(".gamma-comparison-intelligence article")
+                            expect(cards).to_have_count(len(cases))
+                            for entry in summary["rows"]:
+                                dossier=catalog.snapshot(entry["run_id"])
+                                card=cards.filter(has_text=entry["run_id"])
+                                expect(card).to_have_count(1)
+                                require(entry["dossier_sha256"]==dossier["dossier_sha256"],"comparison dossier binding")
+                                require(entry["diagnostic"]["state"]==dossier["diagnostic"]["state"]
+                                        and entry["diagnostic"]["root_cause"]==dossier["diagnostic"]["root_cause"],"diagnostic binding")
+                                for call in dossier["diagnostic"]["invocations"]:
+                                    expect(card).to_contain_text(call["role"]+" · "+call["model"])
+                                    expect(card).to_contain_text(call["status"])
+                                    expect(card).to_contain_text("Tokens unavailable" if call["total_tokens"] is None else str(call["total_tokens"])+" tokens")
+                                expect(card).to_contain_text("Root cause: "+dossier["diagnostic"]["root_cause"])
+                                expect(card).to_contain_text(dossier["intervention"]["sha256"])
+                                expect(card).to_contain_text(str(len(dossier["original_evidence"]))+" original + "+str(len(dossier["comparison_evidence"]))+" comparison Evidence")
+                                expect(card).to_contain_text("Worker identity not attested")
+                                expect(card).to_contain_text("Learn not eligible")
                             selector.select_option([])
                             expect(panel).to_be_hidden()
                             expect(panel).to_be_empty()
