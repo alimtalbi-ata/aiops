@@ -128,6 +128,17 @@ class EnterpriseProxyHistoryCatalog:
             rows.append({"run_id": rid, "incident_id": d["incident_id"],
                          "incident_type": d["incident_type"], "verdict": verdict,
                          "phases": phases, "dossier_sha256": d["dossier_sha256"],
+                         "diagnostic": {"state": d["diagnostic"]["state"],
+                                        "root_cause": d["diagnostic"]["root_cause"],
+                                        "invocations": [{k: i[k] for k in ("role", "model", "status", "latency_ms", "total_tokens")}
+                                                        for i in d["diagnostic"]["invocations"]]},
+                         "intervention": {"status": d["intervention"]["status"],
+                                          "sha256": d["intervention"]["sha256"]},
+                         "evidence_counts": {"original": len(d["original_evidence"]),
+                                             "comparison": len(d["comparison_evidence"])},
+                         "learn_eligible": d["learn_eligible"],
+                         "worker_action_verified": d["worker_action_verified"],
+                         "inference_performed": d["inference_performed"],
                          "operational_decision": "DENY"})
         return {"classification": "SYNTHETIC_GAMMA_HISTORICAL_COMPARISON",
                 "historical_only": True, "live_runtime_bound": False,
