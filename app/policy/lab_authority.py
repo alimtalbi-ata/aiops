@@ -209,6 +209,22 @@ def observed_dependency_readback(review_id, load_guarded_owner, *, readers=None)
         if type(packet) is not dict or set(packet)!={"prepared","snapshot"}:
             raise ValueError("unverified E32 owner response")
         prepared,snapshot=packet["prepared"],packet["snapshot"]
+        # The owner supplies the monotonic deadline; never reinterpret an
+        # absolute value in Policy's clock domain. Require its exact plan
+        # shape before trusting the digest or contacting Core/Evidence.
+        if (type(prepared) is not dict or set(prepared)!={
+                "classification","review_id","run_id","incident_id","target_id",
+                "binding_sha256","receipt_sha256","observation_sha256",
+                "deadline_monotonic_ns","max_attempts","action_authorized",
+                "production_authorized","operational_decision"}
+                or prepared["classification"]!="E32_PRIVATE_ADMISSION_INPUT_ONLY"
+                or type(prepared["deadline_monotonic_ns"]) is not int
+                or prepared["deadline_monotonic_ns"]<=0
+                or type(prepared["max_attempts"]) is not int or prepared["max_attempts"]!=0
+                or prepared["action_authorized"] is not False
+                or prepared["production_authorized"] is not False
+                or prepared["operational_decision"]!="DENY"):
+            raise ValueError("unverified E32 prepared plan")
         out=evaluate_dependency_preflight(review_id,lambda ident:snapshot)
         if (out["decision"]!="PREFLIGHT_PASSED" or out["max_attempts"]!=0
                 or out["action_authorized"] is not False or out["production_authorized"] is not False
