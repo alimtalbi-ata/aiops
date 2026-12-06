@@ -22,7 +22,7 @@
     {
       "id": "VMWARE",
       "existing_family": "VCENTER_API_DOWN",
-      "implementation_status": "TO_BIND_TO_EXISTING_CATALOG",
+      "implementation_status": "FAMILY_PRESENT_BUSINESS_IMPACT_NOT_QUALIFIED",
       "business": "Paiement et ERP",
       "topology": [
         "vCenter",
@@ -46,12 +46,13 @@
         "post_action_or_abstention",
         "verification"
       ],
-      "no_claim_without_receipt": true
+      "no_claim_without_receipt": true,
+      "business_context_status": "DEMO_INTENT_NOT_MEASURED"
     },
     {
       "id": "NAS",
       "existing_family": "NAS_PROTOCOL_UNAVAILABLE",
-      "implementation_status": "TO_BIND_TO_EXISTING_CATALOG",
+      "implementation_status": "FAMILY_PRESENT_BUSINESS_IMPACT_NOT_QUALIFIED",
       "business": "Documents et traitements de fichiers",
       "topology": [
         "NAS",
@@ -74,12 +75,13 @@
         "post_action_or_abstention",
         "verification"
       ],
-      "no_claim_without_receipt": true
+      "no_claim_without_receipt": true,
+      "business_context_status": "DEMO_INTENT_NOT_MEASURED"
     },
     {
       "id": "NETWORK",
       "existing_family": "NETWORK_PACKET_LOSS",
-      "implementation_status": "TO_BIND_TO_EXISTING_CATALOG",
+      "implementation_status": "FAMILY_PRESENT_BUSINESS_IMPACT_NOT_QUALIFIED",
       "business": "Agences et transactions",
       "topology": [
         "WAN",
@@ -103,7 +105,8 @@
         "post_action_or_abstention",
         "verification"
       ],
-      "no_claim_without_receipt": true
+      "no_claim_without_receipt": true,
+      "business_context_status": "DEMO_INTENT_NOT_MEASURED"
     },
     {
       "id": "KUBERNETES",
@@ -394,7 +397,7 @@
     "receiver_job_conclusion": "success",
     "artifact": 15991870327,
     "artifact_digest": "sha256:079801ae93dca9d1efaad5921d0425a6f227da19dc49dafa408a3f8c8d69a883",
-    "artifact_digest_status": "RECOMPUTED_MATCH",
+    "artifact_digest_status": "GITHUB_API_DECLARED",
     "product_source_sha": "459032dc5a0c4ee6730b702cf72f646071d36ae4",
     "projection_tool": "v3-spike/kit/multiconsole/measured-demo-projection.py",
     "expected_cases": [
@@ -416,55 +419,35 @@
     "all_screens_qualified": false,
     "production_authorized": false,
     "offline_projection_verification": {
-      "result": "PASS",
-      "method": "LOCAL_REPRODUCTION_OF_EXISTING_UNIFIED_TWO_VERIFIER_WITH_PNG_DECODING",
-      "archive_entries": 41,
-      "proof_member_hashes_verified": 8,
-      "capture_hashes_verified": 24,
-      "full_viewport_captures": 8,
-      "detail_captures": 16,
-      "distinct_runs": 4,
-      "distinct_evidence": 14,
-      "validated_model_receipts": 4,
-      "projection_sha256": "8c414f5fef5d00042c0955bb9deeb5d2edae7770e473e204f5dc09eb8b967dee",
-      "cases": [
-        {
-          "scenario": "VMWARE",
-          "run_id": "RUN-9656735BAF083A4A",
-          "comparison_run_id": "RUN-ACFF675F3FBCE6F4",
-          "verdict": "RECOVERED",
-          "probe_success": [
-            5,
-            0,
-            5
-          ],
-          "probe_total_per_phase": 5,
-          "learn_state": "REFERENCES_ONLY"
-        },
-        {
-          "scenario": "NAS",
-          "run_id": "RUN-79012368CED44D30",
-          "comparison_run_id": "RUN-B39AB37D062F00B5",
-          "verdict": "NOT_RECOVERED",
-          "probe_success": [
-            5,
-            0,
-            0
-          ],
-          "probe_total_per_phase": 5,
-          "learn_state": "NO_LOCAL_REFERENCE"
-        }
-      ],
-      "restart_receipt_qualified": true,
-      "worker_report_service_restart_qualified": false,
-      "independent_policy_service": false,
-      "independent_restore_domain_attested": false,
-      "learn_eligible": false,
-      "l4_ready": false,
-      "visual_review_performed": false,
+      "result": "NOT_INDEPENDENTLY_VERIFIED",
+      "reason": "Local verification evidence not established by this update; retain receiver CI qualification separately.",
       "historical_only": true,
       "live_runtime_bound": false,
       "production_authorized": false
     }
+  },
+  "integrated_gamma_campaign": {
+    "source_sha": "91dd9c24bc3fa142a2e8e20a0587b7c302d7f79d",
+    "workflow_run": 47684867796,
+    "job": 146194012824,
+    "job_conclusion": "success",
+    "artifact": 16002522839,
+    "artifact_digest": "sha256:440e0a36093e4e239e158344419476158f28e14ec8bebaf51cb2324706ac81ed",
+    "artifact_digest_status": "GITHUB_API_DECLARED",
+    "capture_inventory_ci_contract": 74,
+    "episodes_ci_contract": 6,
+    "restarted_services_ci_contract": 8,
+    "independent_archive_verification": "NOT_ESTABLISHED_IN_THIS_UPDATE",
+    "no_response_fixtures_ci_contract": true,
+    "skipped_steps": [
+      "measured campaign binding",
+      "Temporal native capture",
+      "GLPI native tickets",
+      "Mattermost native binding"
+    ],
+    "historical_only": true,
+    "live_runtime_bound": false,
+    "all_screens_qualified": false,
+    "production_authorized": false
   }
 }
