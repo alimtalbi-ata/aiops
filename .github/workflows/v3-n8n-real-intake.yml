@@ -1,7 +1,7 @@
 name: V3 isolated real n8n intake source LAB
 on:
   push:
-    branches: ['v3-spike/po-v3-n8n-boundary-20261204', 'v3-spike/po-multiconsole-source-20261204', 'v3-spike/po-shared-runtime-20261204']
+    branches: ['v3-spike/po-v3-n8n-boundary-20261204', 'v3-spike/po-multiconsole-source-20261204', 'v3-spike/po-shared-runtime-20261204', 'qa/v3-console-demo-projection-20261206']
     paths:
       - 'v3-spike/kit/n8n/**'
       - 'v3-spike/kit/multiconsole/n8n-*'
@@ -44,7 +44,7 @@ jobs:
           systemctl --user start docker
           echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
       - name: Prepare browser for consolidated candidate
-        if: (github.ref_name == 'v3-spike/po-multiconsole-source-20261204' || github.ref_name == 'v3-spike/po-shared-runtime-20261204')
+        if: (github.ref_name == 'v3-spike/po-multiconsole-source-20261204' || github.ref_name == 'v3-spike/po-shared-runtime-20261204' || github.ref_name == 'qa/v3-console-demo-projection-20261206')
         run: |
           python3 -m venv "$RUNNER_TEMP/console-browser"
           "$RUNNER_TEMP/console-browser/bin/python" -m pip install playwright==1.55.0
@@ -54,7 +54,7 @@ jobs:
           "$RUNNER_TEMP/console-browser/bin/python" -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); b=p.chromium.launch(headless=True); page=b.new_page(locale="en-US"); page.goto("about:blank"); b.close(); p.stop()'
       - name: Qualify actual n8n intake and optional native UI capture
         run: |
-          if [[ "$GITHUB_REF_NAME" == v3-spike/po-multiconsole-source-20261204 || "$GITHUB_REF_NAME" == v3-spike/po-shared-runtime-20261204 ]]; then
+          if [[ "$GITHUB_REF_NAME" == v3-spike/po-multiconsole-source-20261204 || "$GITHUB_REF_NAME" == v3-spike/po-shared-runtime-20261204 || "$GITHUB_REF_NAME" == qa/v3-console-demo-projection-20261206 ]]; then
             export PATH="$RUNNER_TEMP/console-browser/bin:$PATH"
             export V3_CAPTURE_CONSOLES=1
           fi
@@ -76,7 +76,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Preserve qualified n8n UI captures
-        if: success() && (github.ref_name == 'v3-spike/po-multiconsole-source-20261204' || github.ref_name == 'v3-spike/po-shared-runtime-20261204')
+        if: success() && (github.ref_name == 'v3-spike/po-multiconsole-source-20261204' || github.ref_name == 'v3-spike/po-shared-runtime-20261204' || github.ref_name == 'qa/v3-console-demo-projection-20261206')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: v3-n8n-functional-captures
@@ -84,7 +84,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Preserve independent native canvas and postcheck
-        if: always() && (github.ref_name == 'v3-spike/po-multiconsole-source-20261204' || github.ref_name == 'v3-spike/po-shared-runtime-20261204')
+        if: always() && (github.ref_name == 'v3-spike/po-multiconsole-source-20261204' || github.ref_name == 'v3-spike/po-shared-runtime-20261204' || github.ref_name == 'qa/v3-console-demo-projection-20261206')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: v3-n8n-ui-checkpoints
