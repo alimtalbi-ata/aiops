@@ -1,7 +1,7 @@
 name: V3 connected GAMMA synthetic browser
 on:
   push:
-    branches: [v3-spike/p0-gamma-incidents-20261125, v3-spike/central-integration, v3-spike/po-b-twin-expanded-20261202, v3-spike/po-studio-queue-first-20261202, v3-spike/po-twin-durable-proof-20261202, v3-spike/po-legacy-coverage-20261202, v3-spike/po-dependency-verify-adversarial-20261202, v3-spike/po-dependency-ai-review-20261202, v3-spike/po-e31-gamma-readback-20261202, v3-spike/po-gamma-unified-readback-20261203, v3-spike/po-e32-gamma-consolidated-20261203, v3-spike/po-qualified-lots-convergence-20261203, v3-spike/po-gamma-runner-apt-repair-20261203, v3-spike/po-gamma-desktop-evidence-layout-20261203, v3-spike/po-gamma-catalog-twin-link-20261204, v3-spike/po-gamma-all-modeled-twin-links-20261204, v3-spike/po-shared-runtime-20261204]
+    branches: [v3-spike/p0-gamma-incidents-20261125, v3-spike/central-integration, v3-spike/po-b-twin-expanded-20261202, v3-spike/po-studio-queue-first-20261202, v3-spike/po-twin-durable-proof-20261202, v3-spike/po-legacy-coverage-20261202, v3-spike/po-dependency-verify-adversarial-20261202, v3-spike/po-dependency-ai-review-20261202, v3-spike/po-e31-gamma-readback-20261202, v3-spike/po-gamma-unified-readback-20261203, v3-spike/po-e32-gamma-consolidated-20261203, v3-spike/po-qualified-lots-convergence-20261203, v3-spike/po-gamma-runner-apt-repair-20261203, v3-spike/po-gamma-desktop-evidence-layout-20261203, v3-spike/po-gamma-catalog-twin-link-20261204, v3-spike/po-gamma-all-modeled-twin-links-20261204, v3-spike/po-shared-runtime-20261204, qa/v3-console-demo-projection-20261206]
   pull_request:
     branches: [v3-spike/central-integration]
 permissions:
@@ -43,27 +43,31 @@ jobs:
           name: gamma-modeled-episodes-${{ github.run_id }}
           path: ${{ runner.temp }}/gamma-episodes/
           if-no-files-found: warn
+      - name: Qualify historical comparison desktop with synthetic responses
+        if: github.ref == 'refs/heads/qa/v3-console-demo-projection-20261206'
+        run: python3 -m unittest discover -s v3-spike/vertical -p test_gamma_comparison_desktop.py -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_gamma_http.py -v
+        if: github.ref != 'refs/heads/qa/v3-console-demo-projection-20261206'
         env:
           GAMMA_MODELED_SCREENSHOTS: ${{ runner.temp }}/gamma-modeled
           GAMMA_DESKTOP_SCREENSHOTS: ${{ runner.temp }}/gamma-studio
           GAMMA_DESKTOP_COMMAND_CAPTURES: ${{ runner.temp }}/gamma-desktop-commands
           GAMMA_CAPTURE_SHA: ${{ github.sha }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always()
+        if: always() && github.ref != 'refs/heads/qa/v3-console-demo-projection-20261206'
         with:
           name: gamma-modeled-desktop-${{ github.run_id }}
           path: ${{ runner.temp }}/gamma-modeled/*.png
           if-no-files-found: warn
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: success()
+        if: success() && github.ref != 'refs/heads/qa/v3-console-demo-projection-20261206'
         with:
           name: gamma-operations-studio-desktop-${{ github.run_id }}
           path: ${{ runner.temp }}/gamma-studio/*.png
           if-no-files-found: error
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: success()
+        if: success() && github.ref != 'refs/heads/qa/v3-console-demo-projection-20261206'
         with:
           name: gamma-desktop-fixture-commands-${{ github.run_id }}
           path: ${{ runner.temp }}/gamma-desktop-commands/
