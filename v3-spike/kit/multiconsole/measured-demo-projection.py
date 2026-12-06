@@ -102,8 +102,42 @@ def project(archive, expected_sha):
                 "production_authorized": False, "cases": cases}
 
 
+
+def comparison_summary(projection):
+    """Read-only presentation data derived from a verified projection, not live NOC metrics."""
+    require(projection["classification"] == "V3_HISTORICAL_MEASURED_DEMO_PROJECTION"
+            and projection["historical_only"] is True
+            and projection["live_runtime_bound"] is False
+            and projection["production_authorized"] is False, "historical scope")
+    cases = projection["cases"]
+    rows = []
+    for c in cases:
+        phases = {}
+        for phase in ("baseline", "incident", "after"):
+            m = c["measurements"][phase]
+            require(type(m["success"]) is int and type(m["total"]) is int
+                    and 0 <= m["success"] <= m["total"] and m["total"] > 0, "probe counts")
+            phases[phase] = {"success": m["success"], "total": m["total"],
+                             "success_percent": round(100 * m["success"] / m["total"], 2)}
+        rows.append({"incident_id": c["incident_id"], "run_id": c["run_id"],
+                     "incident_type": c["incident_type"], "verdict": c["verdict"],
+                     "phases": phases, "action_status": c["action_status"],
+                     "learn_state": c["learn_state"], "operational_decision": c["operational_decision"],
+                     "model_receipts": c["model_receipts"]})
+    return {"classification": "V3_HISTORICAL_COMPARISON_SUMMARY",
+            "source_sha": projection["source_sha"], "archive_sha256": projection["archive_sha256"],
+            "historical_only": True, "live_runtime_bound": False, "production_authorized": False,
+            "episode_count": len(rows), "recovered_count": sum(r["verdict"] == "RECOVERED" for r in rows),
+            "not_recovered_count": sum(r["verdict"] == "NOT_RECOVERED" for r in rows),
+            "rows": rows}
+
+
 if __name__ == "__main__":
-    archive, digest, output = sys.argv[1:]
+    args = sys.argv[1:]
+    summary_only = args[:1] == ["--comparison-summary"]
+    archive, digest, output = args[1:] if summary_only else args
     result = project(Path(archive), digest)
+    if summary_only:
+        result = comparison_summary(result)
     with Path(output).open("x") as f:
         json.dump(result, f, sort_keys=True, indent=2)
