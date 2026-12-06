@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 test "$GITHUB_ACTIONS" = true
 test "$RUNNER_ENVIRONMENT" = github-hosted
-test "$GITHUB_REF_NAME" = qa/v3-e17-console-signed-20261206
+test "$GITHUB_REF_NAME" = qa/v3-e32-cache-signed-20261206
 test "$(id -u)" != 0
 test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
 test "$DOCKER_HOST" = "unix:///run/user/$(id -u)/docker.sock"
