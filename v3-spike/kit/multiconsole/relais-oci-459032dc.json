@@ -1,0 +1,87 @@
+{
+  "candidate": "459032dc5a0c4ee6730b702cf72f646071d36ae4",
+  "producer_run": 47651108133,
+  "signed_zip_sha256": "0ba2dd5251c89bd5a18c652041909b9b72b40a5ef1d93ce9faed923ef5afa343",
+  "zip_crc": "PASS",
+  "ed25519_ephemeral_lab": "PASS",
+  "support_files": 30,
+  "images": 17,
+  "identical_manifest_and_config_to_f4c710de": [
+    "alertmanager",
+    "grafana",
+    "postgres",
+    "prometheus",
+    "temporal",
+    "temporal-postgres",
+    "temporal-ui"
+  ],
+  "different_manifest_or_config": [
+    "capacity-client",
+    "core",
+    "e17-target",
+    "enterprise-browser",
+    "enterprise-owner",
+    "evidence",
+    "gamma",
+    "policy",
+    "twin",
+    "worker"
+  ],
+  "locked_tuple": [
+    "459032dc5a0c4ee6730b702cf72f646071d36ae4",
+    "459032dc5a0c4ee6730b702cf72f646071d36ae4",
+    "sha256:4861caba0fb735fe738ec4408aa24fd0543948cb0a34958079451ec2872697e6",
+    "aa81ca47-bdec-4ffd-8372-afad570414fe",
+    "sha256:e15ba69c4ee673d325a21207be02abf08b146d73fa94d6f4431518a791f2f6f3",
+    "sha256:03fcb811bdfa8bcb9873a6213f84e8df3b2e6acaae84f265db49d4e799a5ed94",
+    "47651108133"
+  ],
+  "full_content_zip_locally_checked": false,
+  "cold_install_qualified": false,
+  "runtime_qualified": false,
+  "production_authorized": false,
+  "separate_source_campaign": {
+    "id": 47651108204,
+    "artifact_id": 15988628660,
+    "source_sha": "459032dc5a0c4ee6730b702cf72f646071d36ae4",
+    "runs": [
+      "RUN-038F7F0B5302867F",
+      "RUN-32DDB995F568871C",
+      "RUN-70F30F79440D17A0",
+      "RUN-97781185E25C2AC1",
+      "RUN-E864BA04B630637D",
+      "RUN-FEF70D91A897C2DF"
+    ],
+    "outcomes": {
+      "RECOVERED": 3,
+      "NOT_RECOVERED": 3
+    },
+    "gamma_png_verified": 72,
+    "temporal_native_receipts_linked": 6,
+    "glpi_and_mm_linked_to_campaign": true,
+    "mattermost_browser_qualified": false,
+    "signed_install_proof": false
+  },
+  "artifact_transport": [
+    {
+      "id": 15988636482,
+      "name": "v3-enterprise-console-release-signed-producer",
+      "size_in_bytes": 5519475,
+      "zip_digest": "sha256:0ba2dd5251c89bd5a18c652041909b9b72b40a5ef1d93ce9faed923ef5afa343",
+      "expires_at": "2026-12-20T12:51:50Z"
+    },
+    {
+      "id": 15988169184,
+      "name": "v3-enterprise-console-release-oci-content",
+      "size_in_bytes": 2158931272,
+      "zip_digest": "sha256:83dc1c2006d39e7a8a4371af580943a21931b4b0d3376fd7f92c5f789f7613d0",
+      "expires_at": "2026-12-20T12:51:52Z"
+    }
+  ],
+  "producer_job": 146087129374,
+  "receiver_flags": [
+    "--enterprise",
+    "--business",
+    "--expected-tuple"
+  ]
+}
