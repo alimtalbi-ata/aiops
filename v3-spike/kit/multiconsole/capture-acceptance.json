@@ -63,7 +63,22 @@
       "run": 47383900067,
       "artifact": 15866536325,
       "file": "grafana-command-center.png",
-      "state": "QUALIFIED_DISTINCT_LAB"
+      "state": "QUALIFIED_DISTINCT_LAB",
+      "latest_native_qualification": {
+        "run": 47691200356,
+        "job": 146213839552,
+        "source_sha": "9585bccc9b0c2fe11077c392c72202cb3b3d9ea1",
+        "artifact": 16005655275,
+        "artifact_digest": "sha256:c8427fe7ba9e3b091d4e285ad3bdbff2f5177bac06867d0ee4be82e3012e4b6f",
+        "digest_verification": "GITHUB_API_DECLARED",
+        "result": "PASS_CI",
+        "historical_only": true,
+        "live_runtime_bound": false,
+        "production_authorized": false,
+        "dashboards_ci_contract": 3,
+        "panels_ci_contract": 24,
+        "captures_ci_contract": 3
+      }
     },
     {
       "application": "n8n",
@@ -124,7 +139,21 @@
       "run": 47383900067,
       "artifact": 15866536325,
       "file": "prometheus-targets.png",
-      "state": "QUALIFIED_DISTINCT_LAB"
+      "state": "QUALIFIED_DISTINCT_LAB",
+      "latest_native_qualification": {
+        "run": 47691200356,
+        "job": 146213839552,
+        "source_sha": "9585bccc9b0c2fe11077c392c72202cb3b3d9ea1",
+        "artifact": 16005655275,
+        "artifact_digest": "sha256:c8427fe7ba9e3b091d4e285ad3bdbff2f5177bac06867d0ee4be82e3012e4b6f",
+        "digest_verification": "GITHUB_API_DECLARED",
+        "result": "PASS_CI",
+        "historical_only": true,
+        "live_runtime_bound": false,
+        "production_authorized": false,
+        "native_samples_ci_contract": 180,
+        "captures_ci_contract": 3
+      }
     },
     {
       "application": "Alertmanager",
@@ -480,7 +509,25 @@
       "require_archive_and_png_verification_before_render": true,
       "require_visible_scope_labels": true,
       "mattermost_native_browser_pending": true,
-      "production_authorized": false
+      "production_authorized": false,
+      "supervision_update": {
+        "run": 47691200356,
+        "job": 146213839552,
+        "source_sha": "9585bccc9b0c2fe11077c392c72202cb3b3d9ea1",
+        "artifact": 16005655275,
+        "artifact_digest": "sha256:c8427fe7ba9e3b091d4e285ad3bdbff2f5177bac06867d0ee4be82e3012e4b6f",
+        "digest_verification": "GITHUB_API_DECLARED",
+        "result": "PASS_CI",
+        "historical_only": true,
+        "live_runtime_bound": false,
+        "production_authorized": false,
+        "files": [
+          "v3-history-overview.png",
+          "v3-history-success.png",
+          "v3-history-duration.png"
+        ],
+        "status": "QUALIFIED_CI_MEDIA_SELECTION"
+      }
     }
   },
   "shared_runtime_proof": {
