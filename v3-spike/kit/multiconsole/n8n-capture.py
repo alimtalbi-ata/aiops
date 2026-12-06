@@ -185,6 +185,15 @@ def main():
                     require(diagnostic["history_identity"] and diagnostic["history_workflow_bound"],"persisted execution binding")
                     require(rid in json.dumps(record.get("data",{})),"persisted execution Run identity")
                     diagnostic["persisted_run_verified"]=True
+                    # Preserve the independently bound API result even if the native UI fails.
+                    (partial/"persisted-execution-receipt.json").write_text(json.dumps({
+                        "classification":"V3_NATIVE_N8N_PERSISTED_EXECUTION_ONLY",
+                        "result":"PASS","source_sha":receipt["source_sha"],
+                        "workflow_id":wid,"execution_id":execution_id,"run_id":rid,
+                        "execution_status":"success","native_execution_requests":forwarded,
+                        "execution_record_sha256":hashlib.sha256(json.dumps(record,sort_keys=True,separators=(",",":")).encode()).hexdigest(),
+                        "browser_result_capture_qualified":False,"production_authorized":False
+                    },sort_keys=True,indent=2)+"\n")
                     (partial/"execution-diagnostic.json").write_text(json.dumps(diagnostic,sort_keys=True,indent=2)+"\n")
                     break
                 require(time.monotonic()<deadline and (status==404 or (status==200 and record.get("status") in ("new","running"))),"persisted execution unavailable")
