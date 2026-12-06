@@ -142,9 +142,39 @@ def qualify(report_path,restart_path,output):
                                 "dossier_sha256":body["dossier_sha256"],"verdict":verdict,"viewport":[width,height],
                                 "learn_case_sha256":expected_cases[0]["case_sha256"] if expected_cases else None,
                                 "captures":[{"file":p.name,"sha256":hashlib.sha256(p.read_bytes()).hexdigest()} for p in (overview,panel,learn_capture)]})
+                        # One comparison at the primary demo resolution; retain the existing capture contract.
+                        comparison_runs=[]
+                        if (width,height)==(1920,1080):
+                            page.locator("#overview-comparison-refresh").click()
+                            selector=page.locator("#overview-comparison-runs")
+                            requested={c["run_id"] for c in cases}
+                            comparison_runs=selector.locator("option").evaluate_all(
+                                "(options, ids) => options.map(o=>o.value).filter(v=>ids.includes(v))",
+                                sorted(requested))
+                            require(set(comparison_runs)==requested,"comparison catalogue")
+                            selector.select_option(comparison_runs)
+                            with page.expect_response(lambda response:response.url==base+"/api/v1/enterprise-proxy/comparison",timeout=120000) as compared:
+                                page.locator("#overview-comparison-read").click()
+                            require(compared.value.ok,"real historical comparison")
+                            summary=compared.value.json()
+                            require(summary==catalog.comparison(comparison_runs),"comparison catalogue binding")
+                            panel=page.locator("#overview-comparison-result")
+                            expect(panel).to_be_visible(timeout=120000)
+                            expect(panel.locator("tbody tr")).to_have_count(len(cases))
+                            for case in cases:
+                                row=panel.locator("tbody tr").filter(has_text=case["run_id"])
+                                expect(row).to_contain_text(case["comparison"]["component_verdict"])
+                                expect(row).to_contain_text("5/5 (100%)")
+                                expect(row).to_contain_text("0/5 (0%)")
+                                expect(row.locator("td").nth(3)).to_have_text(
+                                    "5/5 (100%)" if case["comparison"]["component_verdict"]=="RECOVERED" else "0/5 (0%)")
+                            selector.select_option([])
+                            expect(panel).to_be_hidden()
+                            expect(panel).to_be_empty()
                         require(not errors,"browser script errors")
                         posts=[(url,json.loads(data)) for method,url,data in requests if method=="POST"]
-                        require(posts==[(base+"/api/v1/enterprise-proxy/history",{"run_id":c["run_id"]}) for c in cases],
+                        require(posts==[(base+"/api/v1/enterprise-proxy/history",{"run_id":c["run_id"]}) for c in cases]
+                                + ([(base+"/api/v1/enterprise-proxy/comparison",{"run_ids":comparison_runs})] if comparison_runs else []),
                                 "unexpected browser mutation or request")
                         memory_gets=[url for method,url,_ in requests if method=="GET" and "/api/v1/resolution-memory?" in url]
                         require(memory_gets==[base+"/api/v1/resolution-memory?run_id="+c["run_id"] for c in cases],"unexpected Learn reads")
