@@ -15,13 +15,38 @@ def sha(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
+CONSOLE_ARCHIVE = '079801ae93dca9d1efaad5921d0425a6f227da19dc49dafa408a3f8c8d69a883'
+CONSOLE_SOURCE = '459032dc5a0c4ee6730b702cf72f646071d36ae4'
+CONSOLE_PLAN = (('VCENTER_API_DOWN','RECOVERED'),('NAS_PROTOCOL_UNAVAILABLE','NOT_RECOVERED'))
+
+
 def project(archive, expected_sha):
     require(sha(archive.read_bytes()) == expected_sha, "archive identity")
     with zipfile.ZipFile(archive) as z:
-        prefix = "enterprise-runtime/"
+        require(len(z.namelist()) == len(set(z.namelist())) and z.testzip() is None, "archive inventory")
+        console = expected_sha == CONSOLE_ARCHIVE
+        prefix = "business/" if console else "enterprise-runtime/"
+        n = len(CONSOLE_PLAN) if console else 6
         status = json.loads(z.read(prefix + "enterprise-cold-runtime-status.json"))
         require(status["result"] == "PASS" and status["production_authorized"] is False
                 and status["runtime_qualified"] is True and status["l4_ready"] is False, "LAB receipt")
+        if console:
+            technical = json.loads(z.read("receipt.json"))
+            require(status["classification"] == "V3_ENTERPRISE_CONSOLE_BUSINESS_LAB"
+                    and status["campaign_profile"] == "unified-two"
+                    and status["source_sha"] == technical["source_sha"] == CONSOLE_SOURCE
+                    and technical["classification"] == "V3_ENTERPRISE_CONSOLE_COLD_RECEIVER"
+                    and technical["result"] == "PASS" and technical["production_authorized"] is False
+                    and technical["business_campaign_executed"] is False
+                    and status["cold_receiver_receipt_sha256"] == "sha256:" + sha(z.read("receipt.json"))
+                    and all(status[k] == technical[k] for k in ("bom_sha256","archive_sha256","receiver_daemon")),
+                    "signed package receipt binding")
+            require(set(status["proof_sha256"]) == {
+                "enterprise-worker-report.json","enterprise-restart-report.json",
+                "enterprise-gamma-captures/receipt.json","enterprise-owner-mounts.json",
+                "enterprise-browser-mounts.json","enterprise-gamma-installed-image.json",
+                "enterprise-gamma-installed-readback.json","enterprise-gamma-installed-db-hashes.json"},
+                "business proof inventory")
         for name, digest in status["proof_sha256"].items():
             require(sha(z.read(prefix + name)) == digest, "proof member hash")
         report = json.loads(z.read(prefix + "enterprise-worker-report.json"))
@@ -29,7 +54,11 @@ def project(archive, expected_sha):
         require(report["source_sha"] == browser["source_sha"] == status["source_sha"]
                 and report["result"] == "PASS_SOURCE_ENTERPRISE_PROXY_WORKER_COMPARISON"
                 and report["production_authorized"] is False and browser["result"] == "PASS"
-                and report["completed"] == len(report["cases"]) == 6, "campaign identity")
+                and report["completed"] == len(report["cases"]) == n, "campaign identity")
+        if console:
+            require(report["campaign_profile"] == browser["campaign_profile"] == "unified-two"
+                    and tuple((c["incident_type"],c["expected"]) for c in report["cases"]) == CONSOLE_PLAN
+                    and browser["captures"] == 12*n and len(browser["cases"]) == 4*n, "explicit campaign plan")
         cases = []
         for c in report["cases"]:
             x, v, a, h = c["comparison"], c["verify"]["record"]["verification"], c["action"], c["temporal_history"]
@@ -64,11 +93,12 @@ def project(archive, expected_sha):
                           "action_status": a["status"], "action_receipt_sha256": x["action_receipt_sha256"],
                           "original_evidence": x["original_evidence"], "comparison_evidence": x["comparison_evidence"],
                           "learn_state": c["learn"]["state"], "captures": frames, "operational_decision": "DENY"})
-        require(len({r for c in cases for r in (c["run_id"], c["comparison_run_id"])}) == 12, "Run inventory")
-        require(len({e["evidence_id"] for c in cases for e in c["original_evidence"] + c["comparison_evidence"]}) == 42, "Evidence inventory")
-        require(sum(c["verdict"] == "RECOVERED" for c in cases) == 3, "outcome inventory")
+        require(len({r for c in cases for r in (c["run_id"], c["comparison_run_id"])}) == 2*n, "Run inventory")
+        require(len({e["evidence_id"] for c in cases for e in c["original_evidence"] + c["comparison_evidence"]}) == 7*n, "Evidence inventory")
+        require(sum(c["verdict"] == "RECOVERED" for c in cases) == n//2, "outcome inventory")
         return {"classification": "V3_HISTORICAL_MEASURED_DEMO_PROJECTION", "source_sha": status["source_sha"],
-                "archive_sha256": expected_sha, "historical_only": True, "live_runtime_bound": False,
+                "archive_sha256": expected_sha, "campaign_profile": "unified-two" if console else "historical-six",
+                "historical_only": True, "live_runtime_bound": False,
                 "production_authorized": False, "cases": cases}
 
 

@@ -22,6 +22,10 @@ def render(p):
 
 
 def render_cases(p, *, provenance_label, provenance_digest, classification, provenance):
+    profile=p.get('campaign_profile','historical-six')
+    require(profile in ('historical-six','unified-two'),'campaign profile')
+    plan={(k,v) for k in ('VCENTER_API_DOWN','NAS_PROTOCOL_UNAVAILABLE','NETWORK_PACKET_LOSS') for v in ('RECOVERED','NOT_RECOVERED')} if profile=='historical-six' else {('VCENTER_API_DOWN','RECOVERED'),('NAS_PROTOCOL_UNAVAILABLE','NOT_RECOVERED')}
+    n=len(plan)
     rows=[]
     for c in p['cases']:
         rid=c['run_id']; verdict=c['verdict']
@@ -61,10 +65,10 @@ def render_cases(p, *, provenance_label, provenance_digest, classification, prov
                      'glpi':{'name':'[HISTORICAL LAB] '+c['incident_type']+' — '+verdict+' — '+rid,'content':text},
                      'mattermost':{'response_type':'ephemeral','text':text},
                      'text_sha256':hashlib.sha256(text.encode()).hexdigest()})
-    require(len(rows)==6 and len({r[k] for r in rows for k in ('run_id','comparison_run_id')})==12
-            and len({e['evidence_id'] for r in rows for e in r['evidence']})==42,'complete inventory')
-    require({(r['incident_type'],r['verdict']) for r in rows}=={(k,v) for k in ('VCENTER_API_DOWN','NAS_PROTOCOL_UNAVAILABLE','NETWORK_PACKET_LOSS') for v in ('RECOVERED','NOT_RECOVERED')},'paired outcomes')
-    return {'classification':classification,'source_sha':p['source_sha'],
+    require(len(rows)==n and len({r[k] for r in rows for k in ('run_id','comparison_run_id')})==2*n
+            and len({e['evidence_id'] for r in rows for e in r['evidence']})==7*n,'complete inventory')
+    require({(r['incident_type'],r['verdict']) for r in rows}==plan,'planned outcomes')
+    return {'classification':classification,'source_sha':p['source_sha'],'campaign_profile':profile,
             **provenance,'historical_only':True,'live_runtime_bound':False,
             'production_authorized':False,'cases':rows}
 

@@ -13,6 +13,8 @@ PINNED_ARCHIVE = 'b67a1676ae4d2deb0aa899d40c1add80e5659b99ceffd38f7482a7b2a36415
 PINNED_SOURCE = 'c1e4a4f4b371fcdf7b9ce409b401d99fc668e09d'
 CAMPAIGN_ARCHIVE = 'd29de7dcd026e559444d59dd5388a5fcfbf91d1c7af3addf22701ad94f687aad'
 CAMPAIGN_SOURCE = 'cd6e3dba6dd20b5295c1d80f69829d1dd7cad337'
+CONSOLE_ARCHIVE = '079801ae93dca9d1efaad5921d0425a6f227da19dc49dafa408a3f8c8d69a883'
+CONSOLE_SOURCE = '459032dc5a0c4ee6730b702cf72f646071d36ae4'
 PHASES = ('baseline', 'incident', 'after')
 METRICS = {'aiops_history_probe_success': 'Recorded LAB probe result, one for success, zero for unavailable.',
            'aiops_history_probe_duration_seconds': 'Recorded LAB probe elapsed time in seconds.'}
@@ -83,22 +85,27 @@ def load_campaign(raw):
 
 
 def export(archive, expected_sha, output):
-    require(expected_sha in (PINNED_ARCHIVE,CAMPAIGN_ARCHIVE), 'pinned historical archive required')
+    require(expected_sha in (PINNED_ARCHIVE,CAMPAIGN_ARCHIVE,CONSOLE_ARCHIVE), 'pinned historical archive required')
     raw = archive.read_bytes()
     require(sha(raw) == expected_sha, 'archive identity')
     provenance = {}
     if expected_sha == CAMPAIGN_ARCHIVE:
         report, verified, provenance = load_campaign(raw)
     else:
+        console = expected_sha == CONSOLE_ARCHIVE
         verified = importlib.import_module('measured-demo-projection').project(archive, expected_sha)
-        require(verified['source_sha'] == PINNED_SOURCE and verified['historical_only'] is True
+        require(verified['source_sha'] == (CONSOLE_SOURCE if console else PINNED_SOURCE) and verified['historical_only'] is True
                 and verified['live_runtime_bound'] is False and verified['production_authorized'] is False, 'historical scope')
         require(sha(archive.read_bytes()) == expected_sha, 'archive changed during verification')
         with zipfile.ZipFile(archive) as z:
-            report = json.loads(z.read('enterprise-runtime/enterprise-worker-report.json'))
+            report = json.loads(z.read(('business/' if console else 'enterprise-runtime/')+'enterprise-worker-report.json'))
+        if console:
+            provenance = {'campaign_workflow_run':47657470139,'campaign_artifact_id':15991870327,
+                          'same_recorded_runs_across_gamma_glpi_mattermost_temporal':False}
     source = verified['source_sha']
     indexed = {c['run_id']: c for c in verified['cases']}
-    require(len(indexed) == 6 and len(report['cases']) == 6, 'case inventory')
+    n = 2 if expected_sha == CONSOLE_ARCHIVE else 6
+    require(len(indexed) == n and len(report['cases']) == n, 'case inventory')
     rows = []
     for c in report['cases']:
         rid = c['run_id']; p = indexed[rid]; v = c['verify']['record']['verification']
@@ -121,7 +128,7 @@ def export(archive, expected_sha, output):
                                  observed_at_ms=stamp, success=int(sample['status']=='SUCCESS'), elapsed_ns=sample['elapsed_ns']))
             require(sum(r['success'] for r in rows if r['run_id'] == rid and r['phase'] == phase)
                     == p['measurements'][phase]['success'], 'projected measurement mismatch')
-    require(len(rows) == 90 and len({(r['run_id'], r['phase'], r['sample']) for r in rows}) == 90, 'unique samples')
+    require(len(rows) == 15*n and len({(r['run_id'], r['phase'], r['sample']) for r in rows}) == 15*n, 'unique samples')
     lines = []
     for metric, help_text in METRICS.items():
         lines.extend((f'# HELP {metric} {help_text}', f'# TYPE {metric} gauge'))
@@ -144,7 +151,7 @@ def export(archive, expected_sha, output):
                'archive_sha256':expected_sha,'openmetrics_sha256':sha(encoded),'historical_only':True,
                'live_runtime_bound':False,'production_authorized':False,'native_import_qualified':False,
                'timestamp_semantics':'RECORDED_BATCH_UTC_TRUNCATED_TO_MILLISECONDS_NOT_INDIVIDUAL_PROBE_TIME',
-               'probe_samples':90,'metric_samples':180,'cases':6,'first_observed_at_ms':min(r['observed_at_ms'] for r in rows),
+               'probe_samples':15*n,'metric_samples':30*n,'cases':n,'first_observed_at_ms':min(r['observed_at_ms'] for r in rows),
                'last_observed_at_ms':max(r['observed_at_ms'] for r in rows),'rows':rows}
     (output/'receipt.json').write_text(json.dumps(receipt,sort_keys=True,indent=2)+'\n')
     return receipt
