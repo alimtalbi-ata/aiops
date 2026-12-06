@@ -27,6 +27,37 @@ jobs:
           test ! -d app
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python3 -m py_compile v3-spike/kit/release-lab/console-cold-receiver.py
+      - name: Check exact producer artifacts before provisioning
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V3_PRODUCER_RUN: '47424226909'
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, urllib.request
+          run = os.environ["V3_PRODUCER_RUN"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          base = os.environ["GITHUB_API_URL"]
+          def read(path):
+              req = urllib.request.Request(base + "/repos/" + repo + path,
+                  headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                           "Accept": "application/vnd.github+json"})
+              with urllib.request.urlopen(req, timeout=30) as response:
+                  return json.load(response)
+          try:
+              receipt = read("/actions/runs/" + run)
+              data = read("/actions/runs/" + run + "/artifacts?per_page=100")
+              required = {"v3-console-release-signed-producer",
+                          "v3-console-release-oci-content"}
+              rows = [a for a in data["artifacts"] if a["name"] in required]
+              if (str(receipt["id"]) != run or receipt["conclusion"] != "success"
+                  or data["total_count"] > 100 or len(rows) != 2
+                  or {a["name"] for a in rows} != required
+                  or any(a["expired"] is not False or a["size_in_bytes"] <= 0 for a in rows)):
+                  raise ValueError("unavailable")
+          except Exception:
+              sys.exit("OCI_PRODUCER_ARTIFACTS_UNAVAILABLE_OR_UNVERIFIED")
+          print("Exact producer artifacts listed; content and signature gates still required.")
+          PY
       - name: Start isolated rootless daemon
         timeout-minutes: 12
         run: |
