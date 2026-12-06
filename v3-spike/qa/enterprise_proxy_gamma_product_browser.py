@@ -44,6 +44,7 @@ def qualify(report_path,restart_path,output):
     expected_runs={r for c in cases for r in (c["run_id"],c["comparison"]["comparison_run_id"])}
     require(len(expected_runs)==counts["runs"] and expected_runs<={x["run_id"] for x in inventory["items"]},"catalogue scope")
     require(output.is_dir() and not output.is_symlink() and not any(output.iterdir()),"fresh output directory")
+    comparative_media=[]
     records=[];views=((1366,768),(1440,900),(1600,1000),(1920,1080))
     with server(core_config=(cp,token,cases[0]["run_id"]),
                 context_config=(tp,ep,ROOTS[cases[0]["incident_type"]],cases[0]["comparison"]["original_incident_id"]),
@@ -196,6 +197,23 @@ def qualify(report_path,restart_path,output):
                                     "focused comparison desktop bounds")
                             expect(panel.locator("tbody tr")).to_have_count(len(cases))
                             expect(cards).to_have_count(len(cases))
+                            media_dir=output/"comparative"
+                            media_dir.mkdir(exist_ok=False)
+                            workspace.evaluate("(el) => {el.scrollTop=0;}")
+                            comparison_capture=media_dir/"gamma-persisted-comparison-1920x1080.png"
+                            page.screenshot(path=str(comparison_capture),animations="disabled")
+                            cards.first.evaluate("(el) => el.scrollIntoView({block:'start'})")
+                            diagnostic_capture=media_dir/"gamma-persisted-diagnostics-1920x1080.png"
+                            page.screenshot(path=str(diagnostic_capture),animations="disabled")
+                            comparative_media=[{"file":p.name,"sha256":hashlib.sha256(p.read_bytes()).hexdigest()} for p in (comparison_capture,diagnostic_capture)]
+                            (media_dir/"receipt.json").write_text(json.dumps({
+                                "classification":"PERSISTED_HISTORICAL_GAMMA_COMPARISON",
+                                "source_sha":sha,"run_ids":comparison_runs,"viewport":[width,height],
+                                "captures":comparative_media,
+                                "dossier_sha256":[row["dossier_sha256"] for row in summary["rows"]],
+                                "no_response_fixtures":True,"production_authorized":False,
+                                "live_runtime_bound":False,"operational_decision":"DENY"
+                            },sort_keys=True,indent=2)+"\n")
                             focus.press("Escape")
                             expect(focus).to_have_attribute("aria-pressed","false")
                             expect(cards).to_have_count(len(cases))
@@ -221,6 +239,9 @@ def qualify(report_path,restart_path,output):
              "learn_negative_reads":sum(r["learn_case_sha256"] is None for r in records),
              "database_sha256":before,"no_response_fixtures":True,"production_authorized":False,
              "new_inferences_by_browser":0,"new_submissions_by_browser":0,"new_actions_by_browser":0}
+    require(len(comparative_media)==2,"comparative media inventory")
+    receipt["comparative_media_directory"]="comparative"
+    receipt["comparative_media"]=comparative_media
     (output/"receipt.json").write_text(json.dumps(receipt,sort_keys=True,indent=2)+"\n")
     print(json.dumps({k:v for k,v in receipt.items() if k not in ("cases","database_sha256")},sort_keys=True))
 
