@@ -96,6 +96,9 @@ class ComparisonDesktop(unittest.TestCase):
                                        lambda d:d["rows"][0]["phases"]["after"].update(success_percent=99),
                                        lambda d:d["rows"][0]["diagnostic"]["invocations"][1].update(role="ANALYST"),
                                        lambda d:d["rows"][0]["diagnostic"]["invocations"][0].update(latency_ms=-1),
+                                       lambda d:d["rows"][0]["diagnostic"]["invocations"][1].update(model="fixture-analyst"),
+                                       lambda d:d["rows"][0]["diagnostic"].update(root_cause="UNPROVEN_CAUSE"),
+                                       lambda d:d["rows"][0]["diagnostic"].update(state="DISPUTED"),
                                        lambda d:d["rows"][0].update(worker_action_verified=True),
                                        lambda d:d["rows"][0].update(learn_eligible=True),
                                        lambda d:d["rows"][0]["intervention"].update(sha256="invalid")):
@@ -104,6 +107,10 @@ class ComparisonDesktop(unittest.TestCase):
                             expect(state).to_contain_text("UNKNOWN / DENY")
                             expect(panel).to_be_empty()
                             expect(panel).to_be_hidden()
+                        mutation[0]=lambda d:d["rows"][0]["diagnostic"]["invocations"][0].update(total_tokens=None)
+                        button.click()
+                        expect(panel).to_be_visible()
+                        expect(cards.first).to_contain_text("Tokens unavailable · VALIDATED")
                         mutation[0]=None
                         button.click()
                         expect(panel).to_be_visible()
