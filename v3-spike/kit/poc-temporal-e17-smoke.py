@@ -66,7 +66,37 @@ async def history_receipt(client,rid):
     return result,len(history.events)
 
 
-async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,gate_root=None,guarded=None,post_action_disturbance=False,operator_post=None,operator_browser=False,application_probe=False,autonomous_submit=None):
+async def observe_pending_hitl(client, scoped, target, request, rid, inc, faulty_delay):
+    """Read-only witness before the approval handler may be called."""
+    from temporalio.service import RPCError, RPCStatusCode
+
+    if (request.get("decision") != "HUMAN_APPROVAL"
+            or request.get("operational_decision") != "DENY"
+            or request.get("run_id") != rid
+            or request.get("production_authorized") is not False):
+        raise ValueError("foreign or non-pending HITL request")
+    view = scoped.availability(rid)
+    if view != {"run_id": rid, "incident_id": inc, "state": "AVAILABLE",
+                "operational_decision": "DENY", "production_authorized": False}:
+        raise ValueError("HITL submission exists or journal identity changed")
+    try:
+        await asyncio.wait_for(client.get_workflow_handle(rid).describe(), timeout=5)
+    except RPCError as exc:
+        if exc.status != RPCStatusCode.NOT_FOUND:
+            raise
+    else:
+        raise ValueError("HITL workflow exists before approval")
+    with target._action_lock:
+        if target._state != "DEGRADED" or target.delay != faulty_delay or target._result is not None:
+            raise ValueError("pre-approval fixture no longer degraded or has an action result")
+    return {"classification": "E17_PREAPPROVAL_LAB_WITNESS",
+            "run_id": rid, "incident_id": inc, "decision": "HUMAN_APPROVAL",
+            "operational_decision": "DENY", "submission_journal_state": "AVAILABLE",
+            "temporal_describe_status": "NOT_FOUND", "fixture_state": "DEGRADED",
+            "fixture_action_result_present": False, "production_authorized": False}
+
+
+async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,gate_root=None,guarded=None,post_action_disturbance=False,operator_post=None,operator_browser=False,application_probe=False,autonomous_submit=None,pending_hitl_only=False):
     if autonomous_submit is not None and (not callable(autonomous_submit) or not application_probe
             or operator_browser or operator_post is not None or product_submit is not None or guarded is not None
             or gate_root not in (Path('/audit/autonomous'),Path('/audit/autonomous-2')) or os.getuid()!=1000
@@ -78,6 +108,9 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
         raise ValueError('application probe requires linked browser campaign')
     if type(operator_browser) is not bool or (operator_browser and operator_post is None):
         raise ValueError('explicit linked browser campaign required')
+    if type(pending_hitl_only) is not bool or (pending_hitl_only and (operator_post is None
+            or operator_browser or application_probe or post_action_disturbance or autonomous_submit is not None)):
+        raise ValueError("pending-only requires the existing scoped HTTP operator")
     # Opt-in only for the existing disposable product campaign. No generic route.
     if operator_post is not None and (not callable(operator_post) or product_submit is None
             or guarded is not None or gate_root is None or os.getuid()!=1000
@@ -363,6 +396,18 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                     from e17_live_operator_browser import LiveOperatorBrowser
                     live_browser=LiveOperatorBrowser('http://127.0.0.1:%d'%operator_http.server_port,
                         rid,inc,gate_root/'browser-evidence',os.environ['E28_SOURCE_SHA'],refs)
+            if pending_hitl_only:
+                request=operator.request(rid)
+                proof=await observe_pending_hitl(
+                    client,scoped,target,request,rid,inc,fixture["CONFIGS"][0][-1])
+                from contextlib import closing
+                with closing(gate.clock.connect()) as db:
+                    has_receipts=db.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='hitl_decision_receipts'").fetchone()[0]
+                    if has_receipts and db.execute("SELECT COUNT(*) FROM hitl_decision_receipts").fetchone()[0]:
+                        raise ValueError("unexpected approval receipt")
+                return {**proof,"result":"PASS_PREAPPROVAL_ONLY","evidence":refs,
+                        "approval_receipts":0,"worker_submissions":0,
+                        "approval_exercised":False,"business_workflow_executed":False}
             for approved in (False,True):
                 if scoped is None:
                     key=gate.request(inc,rid,refs,lab_action=action_scope)["request_id"]

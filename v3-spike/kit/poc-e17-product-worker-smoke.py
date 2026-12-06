@@ -879,13 +879,21 @@ if __name__=="__main__":
     with (root/"poc.env").open("x") as f: f.write("V3_LAB_TOKEN="+TOKEN+"\n")
     (root/"poc.env").chmod(0o600)
     audit=audit_root()
-    require(sys.argv[1:] in ([],["audit-recreated"],["guarded-campaign"],["linked-campaign"],["linked-browser-campaign"],["linked-audit-recreated"],["autonomous-campaign"],["autonomous-learn"],["autonomous-campaign-2"],["autonomous-learn-2"],["dns-model-review"]),"unsupported target mode")
+    require(sys.argv[1:] in ([],["audit-recreated"],["guarded-campaign"],["linked-campaign"],["linked-browser-campaign"],["linked-audit-recreated"],["autonomous-campaign"],["autonomous-learn"],["autonomous-campaign-2"],["autonomous-learn-2"],["dns-model-review"],["pending-hitl-only"]),"unsupported target mode")
     with ExitStack() as stack:
         for port in PORTS: stack.enter_context(serve(("127.0.0.1",port),Relay))
         if sys.argv[1:] in (["linked-browser-campaign"],["autonomous-campaign"],["autonomous-campaign-2"],["dns-model-review"]):
             for port in MODEL_PORTS: stack.enter_context(serve(("127.0.0.1",port),Relay))
         if sys.argv[1:]==["dns-model-review"]:
             report=dns_model_campaign()
+        elif sys.argv[1:]==["pending-hitl-only"]:
+            require(not any(audit.iterdir()),"fresh audit volume required")
+            gate_root=audit/"linked-campaign"/"episode-0"
+            gate_root.mkdir(mode=0o700,parents=True,exist_ok=False)
+            def forbidden_action(*_args,**_kwargs):
+                raise ValueError("submission disabled in pending-only witness")
+            report=asyncio.run(execute(root,"temporal:7233",*PORTS,gate_root=gate_root,
+                product_submit=forbidden_action,operator_post=forbidden_action,pending_hitl_only=True))
         elif sys.argv[1:]==["audit-recreated"]:
             report=asyncio.run(audit_recreated(json.load(sys.stdin),audit))
         elif sys.argv[1:]==["guarded-campaign"]:
