@@ -394,7 +394,7 @@
     "receiver_job_conclusion": "success",
     "artifact": 15991870327,
     "artifact_digest": "sha256:079801ae93dca9d1efaad5921d0425a6f227da19dc49dafa408a3f8c8d69a883",
-    "artifact_digest_status": "GITHUB_API_DECLARED",
+    "artifact_digest_status": "RECOMPUTED_MATCH",
     "product_source_sha": "459032dc5a0c4ee6730b702cf72f646071d36ae4",
     "projection_tool": "v3-spike/kit/multiconsole/measured-demo-projection.py",
     "expected_cases": [
@@ -414,6 +414,57 @@
     "live_runtime_bound": false,
     "projection_executed_in_this_update": false,
     "all_screens_qualified": false,
-    "production_authorized": false
+    "production_authorized": false,
+    "offline_projection_verification": {
+      "result": "PASS",
+      "method": "LOCAL_REPRODUCTION_OF_EXISTING_UNIFIED_TWO_VERIFIER_WITH_PNG_DECODING",
+      "archive_entries": 41,
+      "proof_member_hashes_verified": 8,
+      "capture_hashes_verified": 24,
+      "full_viewport_captures": 8,
+      "detail_captures": 16,
+      "distinct_runs": 4,
+      "distinct_evidence": 14,
+      "validated_model_receipts": 4,
+      "projection_sha256": "8c414f5fef5d00042c0955bb9deeb5d2edae7770e473e204f5dc09eb8b967dee",
+      "cases": [
+        {
+          "scenario": "VMWARE",
+          "run_id": "RUN-9656735BAF083A4A",
+          "comparison_run_id": "RUN-ACFF675F3FBCE6F4",
+          "verdict": "RECOVERED",
+          "probe_success": [
+            5,
+            0,
+            5
+          ],
+          "probe_total_per_phase": 5,
+          "learn_state": "REFERENCES_ONLY"
+        },
+        {
+          "scenario": "NAS",
+          "run_id": "RUN-79012368CED44D30",
+          "comparison_run_id": "RUN-B39AB37D062F00B5",
+          "verdict": "NOT_RECOVERED",
+          "probe_success": [
+            5,
+            0,
+            0
+          ],
+          "probe_total_per_phase": 5,
+          "learn_state": "NO_LOCAL_REFERENCE"
+        }
+      ],
+      "restart_receipt_qualified": true,
+      "worker_report_service_restart_qualified": false,
+      "independent_policy_service": false,
+      "independent_restore_domain_attested": false,
+      "learn_eligible": false,
+      "l4_ready": false,
+      "visual_review_performed": false,
+      "historical_only": true,
+      "live_runtime_bound": false,
+      "production_authorized": false
+    }
   }
 }
