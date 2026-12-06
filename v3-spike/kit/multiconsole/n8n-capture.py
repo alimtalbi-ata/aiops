@@ -165,7 +165,17 @@ def main():
             while True:
                 probe=ctx.request.get(origin+f"/rest/executions/{execution_id}",timeout=5000,max_redirects=0)
                 status=probe.status
-                record=probe.json().get("data",{}) if probe.ok else {}
+                payload=probe.json() if probe.ok else {}
+                require(isinstance(payload,dict),"execution response object")
+                # Accept the native bare execution or the REST data envelope,
+                # never infer identity from the requested URL.
+                candidate=payload.get("data")
+                record=payload if "id" in payload else candidate if isinstance(candidate,dict) else {}
+                fields=("id","workflowId","status","finished","data","workflowData")
+                diagnostic["history_response_shape"]={
+                    "root_fields":[k for k in fields if k in payload],
+                    "nested_fields":[k for k in fields if isinstance(candidate,dict) and k in candidate],
+                    "envelope":"bare" if record is payload else "data" if record else "unknown"}
                 probe.dispose()
                 diagnostic.update(history_http=status,history_identity=str(record.get("id",""))==execution_id,
                                   history_workflow_bound=record.get("workflowId")==wid,
