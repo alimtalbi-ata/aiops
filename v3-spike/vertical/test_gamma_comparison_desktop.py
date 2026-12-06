@@ -31,6 +31,11 @@ class ComparisonDesktop(unittest.TestCase):
                                        {"role":"CRITIC","model":"fixture-critic","status":"VALIDATED","latency_ms":23000,"total_tokens":350}]},
                     "intervention":{"status":"COMPLETED","sha256":"b"*64},
                     "evidence_counts":{"original":4,"comparison":3},
+                    "potential_impact":{"classification":"SYNTHETIC_LAB_POTENTIAL_IMPACT",
+                        "root":"NODE-CI-FIXTURE-"+str(n),"node_count_including_root":6,
+                        "depth_counts":[{"depth":0,"count":1},{"depth":1,"count":2},{"depth":2,"count":3}],
+                        "impact_snapshot_sha256":"c"*64,"historical_topology_attested":False,
+                        "measured_business_impact":False,"causality_established":False},
                     "learn_eligible":False,"worker_action_verified":False,"inference_performed":False,
                     "dossier_sha256":"a"*64,"operational_decision":"DENY"})
             recovered=sum(r["verdict"]=="RECOVERED" for r in rows)
@@ -76,6 +81,13 @@ class ComparisonDesktop(unittest.TestCase):
                         for card in cards.all():
                             for value in ("ANALYST · fixture-analyst","CRITIC · fixture-critic","2.000 s","23.000 s","250 tokens · VALIDATED","350 tokens · VALIDATED","Root cause: UNKNOWN","4 original + 3 comparison Evidence","Worker identity not attested","Learn not eligible"):
                                 expect(card).to_contain_text(value)
+                        impacts=cards.locator(".gamma-comparison-impact")
+                        expect(impacts).to_have_count(2)
+                        for impact in impacts.all():
+                            expect(impact).to_contain_text("6 potential nodes including root")
+                            expect(impact).to_contain_text("Depth 2 · 3")
+                            expect(impact).to_contain_text("not historical topology or measured business outage")
+                            expect(impact.locator("progress")).to_have_count(3)
                         focus=page.locator("#overview-comparison-focus")
                         workspace=page.locator("#overview-comparison-panel")
                         focus.click()
@@ -118,7 +130,12 @@ class ComparisonDesktop(unittest.TestCase):
                                        lambda d:d["rows"][0]["diagnostic"].update(state="DISPUTED"),
                                        lambda d:d["rows"][0].update(worker_action_verified=True),
                                        lambda d:d["rows"][0].update(learn_eligible=True),
-                                       lambda d:d["rows"][0]["intervention"].update(sha256="invalid")):
+                                       lambda d:d["rows"][0]["intervention"].update(sha256="invalid"),
+                                       lambda d:d["rows"][0]["potential_impact"].update(measured_business_impact=True),
+                                       lambda d:d["rows"][0]["potential_impact"].update(historical_topology_attested=True),
+                                       lambda d:d["rows"][0]["potential_impact"].update(causality_established=True),
+                                       lambda d:d["rows"][0]["potential_impact"].update(node_count_including_root=7),
+                                       lambda d:d["rows"][0]["potential_impact"]["depth_counts"][1].update(depth=0)):
                             mutation[0]=change
                             button.click()
                             expect(state).to_contain_text("UNKNOWN / DENY")
