@@ -57,6 +57,17 @@
         "state": "NATIVE_CANVAS_ONLY_PASS",
         "archive_digest_recomputed": false,
         "execution_result_qualified": false
+      },
+      "latest_native_qualification": {
+        "run": 47673730944,
+        "source_sha": "a02142ea8ca344e45e00b0461a66c4557b229244",
+        "result": "FAIL_PERSISTED_EXECUTION_READBACK",
+        "intake_artifact": 15998180560,
+        "core_checkpoint_artifact": 15998220468,
+        "diagnostic_artifact": 15997761954,
+        "diagnostic_digest": "sha256:6468a176169ab754f2b669fb99b8ef9dab68f59f0877cf68f18c370231994685",
+        "digest_verification": "GITHUB_API_DECLARED",
+        "execution_result_qualified": false
       }
     },
     {
@@ -101,7 +112,17 @@
       "artifact": 15879592774,
       "source_sha": "fdc487b284ae27fc5fce3ce4df25eb7a747b3825",
       "state": "NATIVE_CHATOPS_PASS_CAPTURE_PENDING",
-      "browser_qualified": false
+      "browser_qualified": false,
+      "latest_native_qualification": {
+        "run": 47673870853,
+        "source_sha": "eb859f34c30a03de004f119727a3f776afa79e39",
+        "result": "FAIL_CHANNEL_COMPOSER",
+        "chatops_artifact": 15997692363,
+        "diagnostic_artifact": 15997886925,
+        "diagnostic_digest": "sha256:b00ae66863f677aec7288045631a3d47d6b2de4b6eaa89d0a24ff877ddabf1ae",
+        "digest_verification": "GITHUB_API_DECLARED",
+        "browser_qualified": false
+      }
     }
   ],
   "all_screens_qualified": false,
