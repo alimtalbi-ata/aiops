@@ -19,10 +19,10 @@ from pathlib import Path
 import re
 import zipfile
 
-SOURCE = "459032dc5a0c4ee6730b702cf72f646071d36ae4"
-SIGNED = "0ba2dd5251c89bd5a18c652041909b9b72b40a5ef1d93ce9faed923ef5afa343"
-RECEIVER = "079801ae93dca9d1efaad5921d0425a6f227da19dc49dafa408a3f8c8d69a883"
-PRODUCER_RUN = 47651108133
+SOURCE = "46e217695fb4fa7302ee7c742eb5ee01877f2d88"
+SIGNED = "096b366ea0fba7c7a21ffeabf3ed46505a6ebbc989175a304c0dd8757889fd94"
+PRODUCER_RUN = 47672261739
+PRODUCER_DAEMON = "e952f184-d191-4ac6-ae08-bce511ef1e51"
 PROFILE = "E17_DISPOSABLE_LAB_V1"
 TARGET = "http://e17-target:816"
 TOKEN_NAMES = ("V3_LAB_POLICY_ISSUER_TOKEN", "V3_LAB_POLICY_CONSUMER_TOKEN",
@@ -53,26 +53,29 @@ def exact_zip(path, size, digest):
         raise
 
 
-def bound_target(signed_path, receiver_path):
-    with exact_zip(signed_path, 5519475, SIGNED) as p, exact_zip(receiver_path, 3098767, RECEIVER) as r:
-        # Exact byte identities above pin the previously verified Ed25519 receipt.
+def bound_target(signed_path, receiver_path, current_daemon):
+    require(receiver_path.is_file() and not receiver_path.is_symlink(),
+            "need original cold receipt from this run")
+    cold = json.loads(receiver_path.read_bytes())
+    with exact_zip(signed_path, 5519470, SIGNED) as p:
         statement = json.loads(p.read("proof/auth/manifest.json"))
         signature = json.loads(p.read("proof/signature.json"))
         bom_raw = p.read("proof/image-bom.json")
         bom = json.loads(bom_raw)
-        cold_raw = r.read("receipt.json")
-        cold = json.loads(cold_raw)
-        episodes = json.loads(r.read("business/enterprise-cold-runtime-status.json"))
         require(signature["result"] == "PASS" and signature["statement"] == statement
                 and all(o["source_sha"] == SOURCE and o["production_authorized"] is False
-                        for o in (statement, bom, cold, episodes)), "wrong LAB source")
-        require(cold["result"] == episodes["result"] == "PASS"
-                and cold["producer_run"] == PRODUCER_RUN
-                and cold["images"] == len(bom["images"]) == 17
-                and cold["receiver_daemon"] == episodes["receiver_daemon"] != statement["producer_daemon_id"]
-                and cold["archive_sha256"] == episodes["archive_sha256"] == statement["archive_sha256"]
-                and cold["bom_sha256"] == episodes["bom_sha256"] == statement["bom_sha256"] == "sha256:"+sha(bom_raw)
-                and episodes["cold_receiver_receipt_sha256"] == "sha256:"+sha(cold_raw),
+                        for o in (statement, bom, cold)), "wrong LAB source")
+        require(cold["classification"] == "V3_ENTERPRISE_CONSOLE_COLD_RECEIVER"
+                and cold["result"] == "PASS" and cold["producer_run"] == PRODUCER_RUN
+                and cold["producer_checkout_sha"] == SOURCE
+                and cold["producer_daemon"] == statement["producer_daemon_id"] == PRODUCER_DAEMON
+                and re.fullmatch(r"[a-f0-9-]{36}", current_daemon)
+                and cold["receiver_daemon"] == current_daemon != PRODUCER_DAEMON
+                and cold["images"] == len(bom["images"]) == 17 and cold["containers"] == 13
+                and cold["archive_sha256"] == statement["archive_sha256"]
+                and cold["bom_sha256"] == statement["bom_sha256"] == "sha256:"+sha(bom_raw)
+                and all(cold[k] is False for k in ("product_build", "product_source_checkout",
+                        "business_campaign_executed", "appliance_campaign_executed")),
                 "wrong cold installation provenance")
         row = bom["images"]["e17-target"]
         ref = row["reference"]
@@ -85,8 +88,8 @@ def required(name):
     return "${" + name + ":?required in disposable E17 LAB}"
 
 
-def build_overlay(signed_path, receiver_path):
-    target = bound_target(signed_path, receiver_path)
+def build_overlay(signed_path, receiver_path, current_daemon):
+    target = bound_target(signed_path, receiver_path, current_daemon)
     tokens = {name: required(name) for name in TOKEN_NAMES}
     profile = {"AIOPS_LAB_AUTONOMY_PROFILE": PROFILE}
     activity = {"AIOPS_V3_E17_TARGET": TARGET,
@@ -116,6 +119,7 @@ def build_overlay(signed_path, receiver_path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("signed_zip", type=Path)
-    parser.add_argument("receiver_zip", type=Path)
+    parser.add_argument("cold_receipt", type=Path)
+    parser.add_argument("current_daemon")
     args = parser.parse_args()
-    print(json.dumps(build_overlay(args.signed_zip, args.receiver_zip), indent=2, sort_keys=True))
+    print(json.dumps(build_overlay(args.signed_zip, args.cold_receipt, args.current_daemon), indent=2, sort_keys=True))

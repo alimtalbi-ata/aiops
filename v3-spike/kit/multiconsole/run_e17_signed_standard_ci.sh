@@ -3,7 +3,7 @@
 set -euo pipefail
 test "$GITHUB_ACTIONS" = true
 test "$RUNNER_ENVIRONMENT" = github-hosted
-test "$GITHUB_REF_NAME" = qa/v3-e17-signed-runtime-20261206
+test "$GITHUB_REF_NAME" = qa/v3-e17-signed-runtime-fixed-20261206
 test "$(id -u)" != 0
 test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
 docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
@@ -21,9 +21,9 @@ def read(p):return json.loads(p.read_bytes())
 def docker(*args):return subprocess.check_output(["docker",*args],text=True,timeout=60).strip()
 p=r/"receiver-proof"; t=read(p/"receipt.json"); m=read(b/"console-distribution-manifest.json")
 a=(b/"enterprise-console-bom.json").read_bytes()
-require(t["result"]=="PASS" and t["source_sha"]==m["source_sha"]=="459032dc5a0c4ee6730b702cf72f646071d36ae4"
+require(t["result"]=="PASS" and t["source_sha"]==m["source_sha"]=="46e217695fb4fa7302ee7c742eb5ee01877f2d88"
         and t["classification"]=="V3_ENTERPRISE_CONSOLE_COLD_RECEIVER"
-        and t["producer_run"]==47651108133 and t["receiver_daemon"]==docker("info","--format","{{.ID}}")
+        and t["producer_run"]==47672261739 and t["receiver_daemon"]==docker("info","--format","{{.ID}}")
         and h(a)==t["bom_sha256"] and not any(t[k] for k in ("production_authorized","product_build","product_source_checkout","business_campaign_executed")))
 files={f.relative_to(b).as_posix():h(f.read_bytes())[7:] for f in b.rglob("*")
        if f.is_file() and f.name!="console-distribution-manifest.json"}
@@ -47,7 +47,7 @@ for key in V3_DB_PASSWORD V3_LAB_TOKEN V3_E17_ACTIVITY_TOKEN V3_LAB_POLICY_ISSUE
   printf -v "$key" '%s' "$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
   export "$key"
 done
-python3 "$scripts/e17_standard_signed_overlay.py" "$RUNNER_TEMP/signed.zip" "$RUNNER_TEMP/receiver.zip" > "$V3_ROOT/e17-overlay.json"
+python3 "$scripts/e17_standard_signed_overlay.py" "$RUNNER_TEMP/signed.zip" "$V3_ROOT/receiver-proof/receipt.json" "$(docker info --format '{{.ID}}')" > "$V3_ROOT/e17-overlay.json"
 compose=(docker compose --project-name "$project" --project-directory "$bundle" -f "$bundle/compose.yml" -f "$V3_ROOT/e17-overlay.json" --profile e17-standard-ci)
 "${compose[@]}" config --format json | python3 "$scripts/check_e17_effective_compose.py" "$bundle/enterprise-console-bom.json" > "$result/compose-preflight.json"
 cleanup() {

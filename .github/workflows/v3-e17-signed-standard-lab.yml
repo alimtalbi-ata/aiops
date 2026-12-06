@@ -1,7 +1,7 @@
 name: V3 E17 signed standard LAB
 on:
   push:
-    branches: ['qa/v3-e17-signed-runtime-20261206']
+    branches: ['qa/v3-e17-signed-runtime-fixed-20261206']
     paths:
       - '.github/workflows/v3-e17-signed-standard-lab.yml'
 permissions:
@@ -36,12 +36,12 @@ jobs:
         run: |
           python3 - <<'PY'
           import datetime, json, os, sys, urllib.request
-          run = "47651108133"
-          source = "459032dc5a0c4ee6730b702cf72f646071d36ae4"
+          run = "47672261739"
+          source = "46e217695fb4fa7302ee7c742eb5ee01877f2d88"
           repo = os.environ["GITHUB_REPOSITORY"]
           expected = {
-              "v3-enterprise-console-release-signed-producer": (15988636482, 5519475, "sha256:0ba2dd5251c89bd5a18c652041909b9b72b40a5ef1d93ce9faed923ef5afa343"),
-              "v3-enterprise-console-release-oci-content": (15988169184, 2158931272, "sha256:83dc1c2006d39e7a8a4371af580943a21931b4b0d3376fd7f92c5f789f7613d0")
+              "v3-enterprise-console-release-signed-producer": (15997237843, 5519470, "sha256:096b366ea0fba7c7a21ffeabf3ed46505a6ebbc989175a304c0dd8757889fd94"),
+              "v3-enterprise-console-release-oci-content": (15997432534, 2158929851, "sha256:e4562f8769cc214dab2d721ca1aa5769be61cb7dc34d55b0274d3223539caf0c")
           }
           def read(path):
               req = urllib.request.Request("https://api.github.com/repos/" + repo + path,
@@ -57,7 +57,7 @@ jobs:
                   or p["conclusion"] != "success" or p["event"] != "push"
                   or p["path"] != ".github/workflows/v3-console-release.yml"
                   or p["head_repository"]["full_name"] != repo
-                  or p["head_branch"] != "v3-spike/po-shared-runtime-20261204"
+                  or p["head_branch"] != "qa/v3-e17-console-signed-20261206"
                   or a["total_count"] != 2 or len(a["artifacts"]) != 2 or len(rows) != 2
                   or {r["name"] for r in rows} != set(expected)):
                   raise ValueError("identity")
@@ -111,34 +111,33 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: v3-enterprise-console-release-signed-producer
-          run-id: 47651108133
+          run-id: 47672261739
           github-token: ${{ github.token }}
           path: /tmp/aiops-v3-rootless-ci/receiver-inbox
       - name: Receive exact original OCI archive
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: v3-enterprise-console-release-oci-content
-          run-id: 47651108133
+          run-id: 47672261739
           github-token: ${{ github.token }}
           path: /tmp/aiops-v3-rootless-ci/receiver-archive
       - name: Restore the original signed package in the dedicated rootless daemon
         run: >-
           python3 v3-spike/kit/release-lab/console-cold-receiver.py
           --enterprise --expected-tuple
-          459032dc5a0c4ee6730b702cf72f646071d36ae4
-          459032dc5a0c4ee6730b702cf72f646071d36ae4
-          sha256:4861caba0fb735fe738ec4408aa24fd0543948cb0a34958079451ec2872697e6
-          aa81ca47-bdec-4ffd-8372-afad570414fe
-          sha256:e15ba69c4ee673d325a21207be02abf08b146d73fa94d6f4431518a791f2f6f3
-          sha256:03fcb811bdfa8bcb9873a6213f84e8df3b2e6acaae84f265db49d4e799a5ed94
-          47651108133
-      - name: Retrieve both pinned lightweight proof ZIPs for E17
+          46e217695fb4fa7302ee7c742eb5ee01877f2d88
+          46e217695fb4fa7302ee7c742eb5ee01877f2d88
+          sha256:59a121f3a4f3f494da691b6a830c621eb30b4f6b0545a88e498800340e2429fc
+          e952f184-d191-4ac6-ae08-bce511ef1e51
+          sha256:81021f78f51d75df615790773172b18a0df982286ca99cec82f5fefd15178e52
+          sha256:c9e96299d8eba00529ff62625b6727a193e800c49dee1e8ba3fb0b6cd0ee33d1
+          47672261739
+      - name: Retrieve exact signed metadata ZIP for E17
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15988636482/zip" > "$RUNNER_TEMP/signed.zip"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15991870327/zip" > "$RUNNER_TEMP/receiver.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15997237843/zip" > "$RUNNER_TEMP/signed.zip"
       - name: Execute one standard E17 LAB episode with independent Policy
         timeout-minutes: 42
         run: bash v3-spike/kit/multiconsole/run_e17_signed_standard_ci.sh
