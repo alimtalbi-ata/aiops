@@ -1,0 +1,40 @@
+--- a/v3-spike/kit/multiconsole/run_e32_signed_cache_readback_ci.sh
++++ b/v3-spike/kit/multiconsole/run_e32_signed_cache_readback_ci.sh
+@@ -126,20 +126,26 @@
+     time.sleep(0.35)
+ else: sys.exit("E32 readiness window was not reached")
+ PY
++policy_before_ns=$(python3 -c 'import time; print(time.monotonic_ns())')
+ "${compose[@]}" exec -T --user 1000:1000 policy python -m policy.e32_readback_probe < "$V3_ROOT/ready.json" > "$V3_ROOT/policy-raw.json"
++policy_after_ns=$(python3 -c 'import time; print(time.monotonic_ns())')
+ test "$(timeout 80s docker wait dependency-target)" = 0
+ docker cp dependency-target:/state/owner.json "$V3_ROOT/owner-raw.json"
+ test -z "$("${compose[@]}" ps -q worker temporal temporal-postgres)"
+-python3 - "$V3_ROOT" > "$result/cache-policy-readback.json" <<'PY'
++python3 - "$V3_ROOT" "$policy_before_ns" "$policy_after_ns" > "$result/cache-policy-readback.json" <<'PY'
+ import json,sys
+ from pathlib import Path
+ p=Path(sys.argv[1])
+ def read(k): return json.loads((p/k).read_bytes())
+ r,x,o=map(read,("ready.json","policy-raw.json","owner-raw.json"))
++elapsed_ns=int(sys.argv[3])-int(sys.argv[2])
+ fields=("run_id","incident_id","review_id","resource","target_id","plan_sha256")
+ if (any(x[k]!=r[k] for k in fields) or o["readback_handoff"]!=r or o["source_sha"]!=r["source_sha"]
+     or x["classification"]!="E32_POLICY_READBACK_WITH_FRESHNESS_ONLY"
+     or x["operational_decision"]!="DENY" or type(x["max_attempts"]) is not int or x["max_attempts"]!=0
++    or type(x["evidence_count"]) is not int or x["evidence_count"]!=3
++    or type(r["window_seconds"]) is not int or not 1<=r["window_seconds"]<=45
++    or not 0<elapsed_ns<=r["window_seconds"]*1_000_000_000
+     or x["owner_rechecked_after_canonical_read"] is not True
+     or x["action_authorized"] is not False or x["production_authorized"] is not False
+     or o["result"]!="READBACK_WINDOW_CLOSED" or o["worker_executions"]!=0 or o["temporal_executions"]!=0
+@@ -148,6 +154,9 @@
+ print(json.dumps({"result":"PASS_POLICY_READBACK_ONLY","source_sha":r["source_sha"],
+                   **{k:r[k] for k in fields},
+                   "operational_decision":"DENY","max_attempts":0,
++                  "evidence_count":x["evidence_count"],
++                  "owner_handoff_window_seconds":r["window_seconds"],
++                  "relay_policy_call_elapsed_ns":elapsed_ns,
+                   "authorization_issued":False,"owner_rechecked_after_canonical_read":True,
+                   "worker_executions":0,"temporal_executions":0,"real_model_invocations":2,
+                   "production_authorized":False},sort_keys=True))
