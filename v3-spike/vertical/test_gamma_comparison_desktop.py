@@ -76,14 +76,28 @@ class ComparisonDesktop(unittest.TestCase):
                         for card in cards.all():
                             for value in ("ANALYST · fixture-analyst","CRITIC · fixture-critic","2.000 s","23.000 s","250 tokens · VALIDATED","350 tokens · VALIDATED","Root cause: UNKNOWN","4 original + 3 comparison Evidence","Worker identity not attested","Learn not eligible"):
                                 expect(card).to_contain_text(value)
+                        focus=page.locator("#overview-comparison-focus")
+                        workspace=page.locator("#overview-comparison-panel")
+                        focus.click()
+                        expect(focus).to_have_attribute("aria-pressed","true")
+                        bounds=workspace.bounding_box()
+                        self.assertIsNotNone(bounds)
+                        for key,expected in (("width",1920),("height",1080),("x",0),("y",0)):
+                            self.assertAlmostEqual(bounds[key],expected,delta=2)
+                        expect(panel.locator("tbody tr")).to_have_count(2)
+                        focus.press("Escape")
+                        expect(focus).to_have_attribute("aria-pressed","false")
+                        expect(panel.locator("tbody tr")).to_have_count(2)
+                        focus.click()
+                        expect(focus).to_have_attribute("aria-pressed","true")
                         capture_dir=os.environ.get("GAMMA_COMPARISON_CAPTURES")
                         if capture_dir:
                             out=Path(capture_dir)
                             out.mkdir(parents=True,exist_ok=True)
                             section=page.locator("#overview-comparison-panel")
-                            section.evaluate("(el) => el.scrollIntoView({block:'start'})")
+                            section.evaluate("(el) => {el.scrollTop=0;}")
                             page.evaluate("document.body.insertAdjacentElement('afterbegin', Object.assign(document.createElement('div'), {textContent:'SYNTHETIC HTTP FIXTURE — NOT LIVE RUNTIME'}))")
-                            section.evaluate("(el) => {const p=document.createElement('p');p.textContent='SYNTHETIC HTTP FIXTURE — NOT LIVE RUNTIME';p.style.fontWeight='bold';el.prepend(p);el.scrollIntoView({block:'start'});}")
+                            section.evaluate("(el) => {const p=document.createElement('p');p.textContent='SYNTHETIC HTTP FIXTURE — NOT LIVE RUNTIME';p.style.fontWeight='bold';el.prepend(p);el.scrollTop=0;}")
                             capture=out/"gamma-comparison-fixture-1920x1080.png"
                             page.screenshot(path=str(capture),animations="disabled")
                             capture_sha=hashlib.sha256(capture.read_bytes()).hexdigest()
@@ -91,6 +105,9 @@ class ComparisonDesktop(unittest.TestCase):
                             diagnostic_capture=out/"gamma-diagnostics-fixture-1920x1080.png"
                             page.screenshot(path=str(diagnostic_capture),animations="disabled")
                             diagnostic_sha=hashlib.sha256(diagnostic_capture.read_bytes()).hexdigest()
+                        focus.click()
+                        expect(focus).to_have_attribute("aria-pressed","false")
+                        expect(panel.locator("tbody tr")).to_have_count(2)
                         for change in (lambda d:d.update(production_authorized=True),
                                        lambda d:d["rows"][0].update(run_id="RUN-"+"C"*16),
                                        lambda d:d["rows"][0]["phases"]["after"].update(success_percent=99),
