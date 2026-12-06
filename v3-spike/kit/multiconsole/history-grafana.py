@@ -80,12 +80,20 @@ def definitions(root):
         require(success["title"]==duration["title"],"overview case identity")
         for j,source in enumerate((success,duration)):
             panel=copy.deepcopy(source)
-            panel.update(id=2*i+j+1,title=source["title"]+(" · probes / 5" if j==0 else " · mean duration (s)"),
+            family,verdict=source["title"].split(" / ")
+            short={"VCENTER_API_DOWN":"VMware","NAS_PROTOCOL_UNAVAILABLE":"NAS","NETWORK_PACKET_LOSS":"Network"}[family]
+            outcome={"RECOVERED":"Recovered","NOT_RECOVERED":"Not recovered"}[verdict]
+            panel.update(id=2*i+j+1,title=short+" · "+outcome+(" · probes" if j==0 else " · latency"),
+                         description=source["title"]+"; "+source["description"],
                          gridPos={"x":(i%2)*12+j*6,"y":(i//2)*6,"w":6,"h":6})
             if j==0:
                 panel["type"]="bargauge"
                 panel["options"]={"orientation":"horizontal","displayMode":"basic","showUnfilled":True,
                                   "reduceOptions":{"values":False,"calcs":["lastNotNull"],"fields":""}}
+            if j==1:
+                # Grafana custom suffix prevents automatic switching between
+                # seconds and milliseconds; retain original PromQL in seconds.
+                panel["fieldConfig"]["defaults"].update(unit="suffix: s",decimals=4)
             overview["panels"].append(panel)
     dashboards.append(overview)
     return r,dashboards,checks
