@@ -1,0 +1,61 @@
+{
+  "base_source_sha": "f4c710de13d132ea7e90ed1cd127329d7b3984ba",
+  "build_run": false,
+  "classification": "E17_E32_LAB_STATIC_BUILD_CONTEXT_ONLY",
+  "e17_context_files": 114,
+  "e17_context_report_sha256": "8da94991fbd02c6bd763b1f52ba7d0c7580b82490ec9e0b898b544d91ee850a0",
+  "e17_stage_sha256": "c1dd2b623a2f26809552d45a12e9562b79159defab42ed5b2fa564c147437449",
+  "e17_staged_patch_files": {
+    "kit/poc-e17-product-worker-smoke.py": "22df44111b990f10315303c07524dc09e826601ef9873779bf5824f64245a594",
+    "kit/poc-temporal-e17-smoke.py": "b4e4dc6eef47c9bc86ab4d2b853fee2611c8cf4785d6504108273d6a03762e37",
+    "vertical/dependency_policy_preflight.py": "b65e8a6d18bbac61cde17bf4939a3235e4ef25247da45d374342aab237f5e670"
+  },
+  "e17_worker_digest_is_test_placeholder": true,
+  "e32_cli_static_parser_cases": 4,
+  "e32_default_entrypoint_is_readback_only": false,
+  "e32_review_pin_requires_explicit_mode": true,
+  "production_authorized": false,
+  "roles_copy_contract": {
+    "capacity-client": {
+      "checked_lines": [
+        "COPY app/policy /app/policy",
+        "COPY v3-spike/qa /lab/qa"
+      ],
+      "file": "v3-spike/kit/capacity-client-lab.Dockerfile",
+      "sha256": "3d9e529d46353b085d7fa313f76799fdf0272ed318129cf8a6875acb0aa46f46"
+    },
+    "enterprise-browser": {
+      "checked_lines": [
+        "COPY app/policy /app/policy",
+        "COPY v3-spike/qa /lab/qa"
+      ],
+      "file": "v3-spike/kit/Dockerfile.enterprise-proxy-browser",
+      "sha256": "8dee5113a48e97f3a6ee914c57fa610311d308c3af62c10c8deca38099f74279"
+    },
+    "enterprise-owner": {
+      "checked_lines": [
+        "COPY app/policy /app/policy",
+        "COPY v3-spike/qa /lab/qa",
+        "COPY v3-spike/vertical /lab/vertical",
+        "ENTRYPOINT [\"python\",\"/lab/qa/enterprise_proxy_product_worker_campaign.py\"]"
+      ],
+      "file": "v3-spike/kit/enterprise-proxy-client-lab.Dockerfile",
+      "sha256": "c9b825d577a8028dee6e9fcf3f315723c4ab342aa58e53200486d7fdc8707f29"
+    },
+    "evidence": {
+      "checked_lines": [
+        "COPY evidence /app/evidence"
+      ],
+      "file": "app/evidence/Dockerfile",
+      "sha256": "9db45b13c4884d919598637c37ce8073c379e74474d7f21dcd0f83f55b25bd0e"
+    },
+    "policy": {
+      "checked_lines": [
+        "COPY policy /app/policy"
+      ],
+      "file": "app/policy/Dockerfile",
+      "sha256": "386c069ff1e4a2d5f98cd2a78e7990a748ff23950c7a234d673cf5e834e04cbf"
+    }
+  },
+  "runtime_qualified": false
+}
