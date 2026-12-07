@@ -167,6 +167,26 @@ try {
             && preg_match('/^[a-f0-9]{64}$/D', $m['report_sha256'] ?? '')
             && preg_match('/^[a-f0-9]{64}$/D', $m['restart_sha256'] ?? '')
             && preg_match('/^[a-f0-9]{64}$/D', $m['binding_sha256'] ?? '');
+        // Installed dossiers are admitted only with the separately supplied product
+        // SHA, qualification SHA and exact binding digest from the host verifier.
+        $installed = getenv('AIOPS_GLPI_INSTALLED_BINDING_SHA');
+        $installedValid = is_string($installed) && preg_match('/^[a-f0-9]{64}$/D', $installed)
+            && ($m['classification'] ?? '') === 'V3_INSTALLED_MEASURED_CAMPAIGN_CONSOLE_DOSSIERS'
+            && ($m['installed_binding_sha256'] ?? '') === $installed
+            && is_string($campaign) && preg_match('/^[a-f0-9]{40}$/D', $campaign)
+            && ($m['source_sha'] ?? '') === $campaign
+            && preg_match('/^[a-f0-9]{40}$/D', getenv('AIOPS_GLPI_QUALIFICATION_SHA') ?: '')
+            && ($m['qualification_checkout_sha'] ?? '') === getenv('AIOPS_GLPI_QUALIFICATION_SHA')
+            && ($m['compose_project'] ?? '') === 'v3-enterprise-cold-runtime'
+            && ($m['same_campaign_runtime_verified_at_export'] ?? null) === true
+            && ($m['campaign_profile'] ?? '') === 'unified-two'
+            && preg_match('/^[a-f0-9]{64}$/D', $m['report_sha256'] ?? '')
+            && preg_match('/^[a-f0-9]{64}$/D', $m['restart_sha256'] ?? '')
+            && preg_match('/^[a-f0-9]{64}$/D', $m['binding_sha256'] ?? '');
+        if ($installed !== false && $installed !== '' && !$installedValid) {
+            throw new RuntimeException('Installed campaign provenance mismatch');
+        }
+        $campaignValid = $campaignValid || $installedValid;
         $profile = $m['campaign_profile'] ?? 'historical-six';
         $enterpriseTwo = $enterpriseArchiveValid || ($campaignValid && $profile === 'unified-two');
         $expectedCount = $enterpriseTwo ? 2 : 6;
