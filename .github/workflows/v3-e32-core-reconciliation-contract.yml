@@ -1,0 +1,23 @@
+name: V3 E32 Core reconciliation contract
+on:
+  push:
+    branches: [qa/v3-convergence-e32-receipt-20261207]
+    paths: ['.github/workflows/v3-e32-core-reconciliation-contract.yml']
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Validate only new lifecycle planning contract
+        env:
+          PYTHONPATH: app
+        run: |
+          set -euo pipefail
+          python3 -m unittest -v core.test_v3_e32_reconcile
+          python3 -O -m unittest -v core.test_v3_e32_reconcile
