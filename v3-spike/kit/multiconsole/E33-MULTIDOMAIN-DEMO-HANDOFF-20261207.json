@@ -1,0 +1,58 @@
+{
+  "classification": "V3_HISTORICAL_MULTI_CAMPAIGN_DEMO_HANDOFF_ONLY",
+  "source_sha": "b88db0f6228b66854bce8face3afe67c6adb50e5",
+  "workflow_run": 47703134747,
+  "artifact_id": 16010054545,
+  "archive_sha256": "0ccf3c66670e8a138e21acac9cbc1212bbe31837a444540ad566a424c3f9fa8c",
+  "archive_bytes": 12251013,
+  "archive_members_verified": 111,
+  "verified_png": 86,
+  "captures": {
+    "gamma": 74,
+    "glpi": 6,
+    "temporal": 6,
+    "selected_gallery": 32
+  },
+  "campaign": {
+    "episodes": 6,
+    "runs": 12,
+    "evidence": 42,
+    "validated_models": 12,
+    "worker_receipts": 6,
+    "temporal_histories": 6,
+    "recovered": 3,
+    "not_recovered": 3,
+    "incident_types": [
+      "VCENTER_API_DOWN",
+      "NAS_PROTOCOL_UNAVAILABLE",
+      "NETWORK_PACKET_LOSS"
+    ],
+    "analyst_mean_latency_ms": 1934.5808333333334,
+    "critic_mean_latency_ms": 24192.682833333332,
+    "analyst_total_tokens": 1600,
+    "critic_total_tokens": 2020
+  },
+  "bundle": {
+    "file": "AIOPS-V3-demo-multidomaine-E32-E33.zip",
+    "bytes": 25317392,
+    "sha256": "7e96192817b5fa1cb0bde4f48e63cd6261bd882ba3de9fa1b7734f0553bc654b",
+    "manifest_sha256": "2555a99f3028d1c3e0d72d2f7dd981f0db2f0d92e20dc1fc00f8e60b0840463c",
+    "e32_separate_bundle_sha256": "a020970331fe707deb429f5fd50f9a4d57267a5e0551c98a148cbd8e1d6d846f",
+    "binary_storage": "LOCAL_EXPORT_ONLY"
+  },
+  "historical_only": true,
+  "simultaneous_incidents_attested": false,
+  "live_runtime_bound": false,
+  "production_authorized": false,
+  "l4_ready": false,
+  "learn_eligible": false,
+  "e33_signed_installation_qualified": false,
+  "mattermost_qualified": false,
+  "limitations": [
+    "E33 is source LAB; E32 is a separate signed LAB recipe",
+    "PNG component crops are not full viewport screenshots",
+    "No new runtime or browser campaign",
+    "No transfer of qualification to CENTRAL",
+    "Durable binary retention and full OCI archive not attested"
+  ]
+}
