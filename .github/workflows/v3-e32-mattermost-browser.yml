@@ -1,0 +1,75 @@
+name: V3 E32 native Mattermost historical browser
+on:
+  push:
+    branches: [qa/v3-convergence-e32-receipt-20261207]
+    paths: ['.github/workflows/v3-e32-mattermost-browser.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  historical-chatops:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      V3_ROOT: /tmp/aiops-v3-rootless-ci
+      V3_MM_MEASURED_HISTORY: "1"
+      V3_MM_E32_BROWSER: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Verify changed entrypoints
+        run: |
+          bash -n v3-spike/kit/multiconsole/mattermost-ci.sh
+          python3 -m py_compile v3-spike/kit/mattermost-native-relay.py v3-spike/kit/mattermost-native-smoke.py
+      - name: Retrieve exact original E32 proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16046873955/zip" > "$RUNNER_TEMP/enterprise-historical.zip"
+          echo "83ff7e474130dbfbe990240577be3a7a901c2933f2d2b428593e049bc21d027a  $RUNNER_TEMP/enterprise-historical.zip" | sha256sum -c -
+      - name: Start isolated rootless daemon
+        run: |
+          sudo install -m 0755 -d /etc/apt/keyrings
+          sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker-rootless-ci.list
+          sudo apt-get update
+          sudo apt-get install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # Disposable runner only: provision dedicated daemon storage before starting Docker.
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Install existing Chromium harness runtime
+        run: |
+          python3 -m venv "$RUNNER_TEMP/mm-browser"
+          "$RUNNER_TEMP/mm-browser/bin/python" -m pip install playwright==1.55.0
+          "$RUNNER_TEMP/mm-browser/bin/python" -m playwright install --with-deps chromium
+      - name: Verify historical browser response and denial boundaries
+        run: |
+          export PATH="$RUNNER_TEMP/mm-browser/bin:$PATH"
+          bash v3-spike/kit/multiconsole/mattermost-ci.sh
+      - name: Preserve bounded historical proof
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-e32-mattermost-historical-browser
+          path: |
+            ${{ runner.temp }}/mm-proof/historical-dossiers.json
+            ${{ runner.temp }}/mm-proof/historical-receipt.json
+            ${{ runner.temp }}/mm-proof/*-digests.json
+            ${{ runner.temp }}/mm-proof/browser-diagnostic.json
+            ${{ runner.temp }}/mm-proof/channel-checkpoint/
+            ${{ runner.temp }}/mm-proof/capture/
+          if-no-files-found: warn
+          retention-days: 14
