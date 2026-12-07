@@ -374,6 +374,12 @@ for c in r["cases"]:
 assert names=={x.name for x in p.glob("*.png")}
 PY
 
+# Attest the same cold-installed runtime while all eight restarted services are alive.
+# The verifier and its dependency are part of the signed successor support manifest.
+if [[ "$console" == 1 ]]; then
+  python3 -B "$bundle/installed-measured-campaign-binding.py"
+fi
+
 # Qualify the actual packaged GAMMA profile against the same selected dossiers.
 # No new incident, model call, Worker action or browser campaign.
 "${compose[@]}" stop worker
@@ -465,6 +471,14 @@ out={"classification":"V3_ENTERPRISE_CONSOLE_BUSINESS_LAB" if os.environ.get("V3
      "runtime_qualified":True,"installed_gamma_historical_profile_qualified":True,"model_artifacts_fetched_separately":True,"source_checkout":False,"product_build":False,
      "production_authorized":False,"l4_ready":False}
 if os.environ.get("V3_CONSOLE_BUSINESS")=="1":
+    name="enterprise-installed-measured-binding.json"
+    installed=json.loads((root/name).read_text())
+    assert installed["classification"]=="V3_INSTALLED_MEASURED_CAMPAIGN_BINDING" and installed["result"]=="PASS"
+    assert installed["product_source_sha"]==os.environ["V3_PRODUCT_SOURCE_SHA"] and installed["qualification_checkout_sha"]==os.environ["GITHUB_SHA"]
+    assert installed["runtime_attested_at_export"] is True and installed["console_integration_qualified"] is False and installed["production_authorized"] is False
+    assert installed["binding"]["report_sha256"]==hashlib.sha256(json.dumps(report,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode("ascii")).hexdigest()
+    out["proof_sha256"][name]=hashlib.sha256((root/name).read_bytes()).hexdigest()
+    out["installed_measured_binding_qualified"]=True
     out["cold_receiver_receipt_sha256"]=os.environ["V3_EXPECTED_CONSOLE_RECEIPT"]
     out["archive_sha256"]=os.environ["V3_EXPECTED_CONSOLE_ARCHIVE"]
     out["receiver_daemon"]=os.environ["V3_EXPECTED_CONSOLE_DAEMON"]
