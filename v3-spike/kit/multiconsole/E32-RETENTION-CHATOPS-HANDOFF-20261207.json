@@ -1,0 +1,42 @@
+{
+  "classification": "V3_E32_RETENTION_AND_NATIVE_CHATOPS_QUALIFICATION_ONLY",
+  "retention": {
+    "source_sha": "c89265e0fda6ee6bf95106ce8c524a209b84508f",
+    "run": 47813613286,
+    "job": 146610044053,
+    "result": "SUCCESS",
+    "artifact": 16055679425,
+    "bytes": 2165391101,
+    "api_declared_sha256": "cb61644e2f2564940ed2a98b9c8567c65cc39c5ee3dc92f594667ca5b7d57592",
+    "expires_at": "2027-03-07T11:47:46Z",
+    "originals_verified_by_ci": 6,
+    "outer_zip_independent_download_verified": false,
+    "durable_private_storage_attested": false
+  },
+  "mattermost": {
+    "source_sha": "b426c82ae44ab41fb9160f72baa15d7c7389bf08",
+    "run": 47814448252,
+    "job": 146612916865,
+    "artifact": 16056393847,
+    "bytes": 3080,
+    "sha256": "b520e6438b1c790d1ab02eae3623ecc6c2c80a588eb1714351e22e9e598c34dc",
+    "archive_independent_verified": true,
+    "members": 5,
+    "run_id": "RUN-2EE074F2FDE95DAB",
+    "historical_source_sha": "559d6863cefb941b1b184ed08600509214844cbf",
+    "historical_archive_sha256": "83ff7e474130dbfbe990240577be3a7a901c2933f2d2b428593e049bc21d027a",
+    "text_sha256": "8ae9f06fd66af55470b6733028ef7aa73ecf6fa85576d6f9598fb4339b4e7dc0",
+    "evidence": 3,
+    "response_type": "ephemeral",
+    "foreign_run_denied": true,
+    "action_command_denied": true,
+    "backend_unavailable_denied": true,
+    "browser_qualified": false,
+    "core_runtime_started": false,
+    "model_inference_performed": false,
+    "execution_submitted": false
+  },
+  "production_authorized": false,
+  "l4_ready": false,
+  "central_merge_authorized": false
+}
