@@ -114,13 +114,28 @@ jobs:
           run-id: 47852220311
           github-token: ${{ github.token }}
           path: /tmp/aiops-v3-rootless-ci/receiver-inbox
-      - name: Receive exact original OCI archive
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: v3-enterprise-console-release-oci-content
-          run-id: 47852220311
-          github-token: ${{ github.token }}
-          path: /tmp/aiops-v3-rootless-ci/receiver-archive
+      - name: Receive and verify exact original OCI archive bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$V3_ROOT/receiver-archive"
+          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/16075226748/zip" > "$RUNNER_TEMP/enterprise-content.zip"
+          echo "4c465f554acc22a2d0b07fec5b11485dc3ed4197e6238a25b48024829f5a4d3a  $RUNNER_TEMP/enterprise-content.zip" | sha256sum -c
+          python3 - <<'PY'
+          import hashlib,os,pathlib,zipfile,shutil
+          root=pathlib.Path(os.environ["V3_ROOT"])
+          dest=root/"receiver-archive/content.tar"
+          with zipfile.ZipFile(pathlib.Path(os.environ["RUNNER_TEMP"])/"enterprise-content.zip") as z:
+              assert z.namelist()==["content.tar"], "archive inventory"
+              with z.open("content.tar") as src, dest.open("xb") as dst:
+                  shutil.copyfileobj(src,dst,1024*1024)
+          with dest.open("rb") as f: actual=hashlib.file_digest(f,"sha256").hexdigest()
+          print("Extracted content.tar SHA-256:",actual)
+          assert actual=="e1c7b291b018d23700e9f70345a500f052faee8fdc3f26d98fe0666e4ab8055d","signed content digest mismatch"
+          PY
+          rm "$RUNNER_TEMP/enterprise-content.zip"
       - name: Retrieve exact n8n companion
         env:
           GH_TOKEN: ${{ github.token }}
