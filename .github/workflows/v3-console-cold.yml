@@ -1,7 +1,7 @@
 name: V3 Console signed package business receiver
 on:
   push:
-    branches: ['v3-spike/po-shared-runtime-20261204']
+    branches: ['qa/v3-console-demo-projection-20261206']
     paths:
       - '.github/workflows/v3-console-cold.yml'
 permissions:
@@ -10,7 +10,7 @@ permissions:
 jobs:
   receiver:
     # Only the immediate handoff from the pinned producer revision may start this receiver.
-    if: github.event.before == '459032dc5a0c4ee6730b702cf72f646071d36ae4'
+    if: github.event.before == '3996d5e252fafd5c069c1bf7a1fcdb1fe69309af'
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     env:
@@ -34,12 +34,12 @@ jobs:
         run: |
           python3 - <<'PY'
           import datetime, json, os, sys, urllib.request
-          run = "47651108133"
-          source = "459032dc5a0c4ee6730b702cf72f646071d36ae4"
+          run = "47846340212"
+          source = "d582382ed7948aaec119a4c3761f72bbbb32f9ae"
           repo = os.environ["GITHUB_REPOSITORY"]
           expected = {
-              "v3-enterprise-console-release-signed-producer": (15988636482, 5519475, "sha256:0ba2dd5251c89bd5a18c652041909b9b72b40a5ef1d93ce9faed923ef5afa343"),
-              "v3-enterprise-console-release-oci-content": (15988169184, 2158931272, "sha256:83dc1c2006d39e7a8a4371af580943a21931b4b0d3376fd7f92c5f789f7613d0")
+              "v3-enterprise-console-release-signed-producer": (16069954937, 5519412, "sha256:4ac7c587214409d823bec192ea7d6723820634c35c5c7b921211f9b591c7e834"),
+              "v3-enterprise-console-release-oci-content": (16069979869, 2158973764, "sha256:b80de140dfec6d31c10c7cb718ffd3dc85a3c1d270bc071cd21f4cd5f5b98a7c")
           }
           def read(path):
               req = urllib.request.Request("https://api.github.com/repos/" + repo + path,
@@ -55,7 +55,7 @@ jobs:
                   or p["conclusion"] != "success" or p["event"] != "push"
                   or p["path"] != ".github/workflows/v3-console-release.yml"
                   or p["head_repository"]["full_name"] != repo
-                  or p["head_branch"] != "v3-spike/po-shared-runtime-20261204"
+                  or p["head_branch"] != "qa/v3-console-demo-projection-20261206"
                   or a["total_count"] != 2 or len(a["artifacts"]) != 2 or len(rows) != 2
                   or {r["name"] for r in rows} != set(expected)):
                   raise ValueError("identity")
@@ -109,27 +109,27 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: v3-enterprise-console-release-signed-producer
-          run-id: 47651108133
+          run-id: 47846340212
           github-token: ${{ github.token }}
           path: /tmp/aiops-v3-rootless-ci/receiver-inbox
       - name: Receive exact original OCI archive
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: v3-enterprise-console-release-oci-content
-          run-id: 47651108133
+          run-id: 47846340212
           github-token: ${{ github.token }}
           path: /tmp/aiops-v3-rootless-ci/receiver-archive
       - name: Install the signed package and verify two LAB business episodes
         run: >-
           python3 v3-spike/kit/release-lab/console-cold-receiver.py
           --enterprise --business --expected-tuple
-          459032dc5a0c4ee6730b702cf72f646071d36ae4
-          459032dc5a0c4ee6730b702cf72f646071d36ae4
-          sha256:4861caba0fb735fe738ec4408aa24fd0543948cb0a34958079451ec2872697e6
-          aa81ca47-bdec-4ffd-8372-afad570414fe
-          sha256:e15ba69c4ee673d325a21207be02abf08b146d73fa94d6f4431518a791f2f6f3
-          sha256:03fcb811bdfa8bcb9873a6213f84e8df3b2e6acaae84f265db49d4e799a5ed94
-          47651108133
+          d582382ed7948aaec119a4c3761f72bbbb32f9ae
+          d582382ed7948aaec119a4c3761f72bbbb32f9ae
+          sha256:3c1949618b8617b1207712bcbd9f1a27c0fbf685a6c11f7c8f1a0bf533c89c22
+          87dba9a0-3e34-4104-8f7d-5920efa8ce30
+          sha256:85db3faec0149cf1b585802b2e8353ef20147fcffe0a7c86b691db7d6b800cd5
+          sha256:bd51b92039bc7af67369ddb5ceda083bcbf64b1e4b3855370d5caf7d15bc09e9
+          47846340212
       - name: Preserve independent receiver receipts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
