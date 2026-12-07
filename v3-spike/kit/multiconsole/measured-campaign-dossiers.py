@@ -70,6 +70,27 @@ def installed_dossiers():
     return render_bound(report,b,actual["product_source_sha"],installed=actual)
 
 
+INSTALLED_KEYS=("installed_binding_sha256","qualification_checkout_sha","receiver_daemon",
+                "cold_receiver_receipt_sha256","bom_sha256","archive_sha256",
+                "support_manifest_sha256","compose_project")
+CAMPAIGN_KEYS=("report_sha256","restart_sha256","binding_sha256","service_ids")
+
+
+def admit_campaign_dossier(d):
+    """Check a consumer's exact document against the current installed receipt."""
+    mode=os.getenv("V3_INSTALLED_MEASURED_CONSOLES","0")
+    binding.require(mode in ("0","1"),"explicit console admission mode")
+    if mode=="1":
+        binding.require(d["classification"]=="V3_INSTALLED_MEASURED_CAMPAIGN_CONSOLE_DOSSIERS"
+                        and d==installed_dossiers(),"installed dossier admission")
+        return {k:d[k] for k in CAMPAIGN_KEYS+INSTALLED_KEYS}
+    binding.require(d["classification"]=="V3_MEASURED_CAMPAIGN_CONSOLE_DOSSIERS"
+                    and d["source_sha"]==os.environ["GITHUB_SHA"]
+                    and d["same_campaign_runtime_verified_at_export"] is True,
+                    "source campaign admission")
+    return {k:d[k] for k in CAMPAIGN_KEYS}
+
+
 if __name__=="__main__":
     if len(sys.argv)==3 and sys.argv[1]=="--installed":
         d=installed_dossiers()
