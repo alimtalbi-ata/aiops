@@ -96,7 +96,11 @@ def main():
                     if ok and checkpoint.get("role_reads_forwarded",0)<20:
                         checkpoint["role_reads_forwarded"]=checkpoint.get("role_reads_forwarded",0)+1
                         save()
-                        route.continue_(headers={**q.headers,"authorization":session_headers["Authorization"]})
+                        # Native cookie authentication may have been verified without a bearer token.
+                        if session_headers:
+                            route.continue_(headers={**q.headers,"authorization":session_headers["Authorization"]})
+                        else:
+                            route.continue_()
                         return
                 # Mattermost uses POST for this read-only batch status lookup.
                 # Admit only bounded native user IDs after identity verification.
