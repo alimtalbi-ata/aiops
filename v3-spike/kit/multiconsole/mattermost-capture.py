@@ -378,17 +378,42 @@ def main():
                 save()
             if historical:
                 require(calls==0,"historical capture must not execute a browser command")
+                # Expand the native collapsed posts, then capture each dossier separately.
+                expand=page.get_by_role("button",name="Show more",exact=True)
+                for _ in range(8):
+                    if expand.count()==0 or not expand.first.is_visible():
+                        break
+                    expand.first.click(timeout=5000)
+                frames=[]
+                for case in proof["cases"]:
+                    candidates=page.locator("[id^='post_']").filter(has_text=case["run_id"])
+                    # Use the actual post body, not the surrounding channel or composer.
+                    candidates=candidates.filter(has_text=case["incident_id"])
+                    require(candidates.count()>=1,"historical post not rendered")
+                    post=candidates.last
+                    post.scroll_into_view_if_needed(timeout=10000)
+                    for item in (case["run_id"],case["incident_id"],case["verdict"]):
+                        expect(post).to_contain_text(item,timeout=10000)
+                    frame=page.screenshot(animations="disabled")
+                    require(frame.startswith(b"\x89PNG\r\n\x1a\n"),"historical dossier PNG")
+                    frames.append((case["run_id"],frame))
+
                 png=page.screenshot(animations="disabled")
                 require(png.startswith(b"\x89PNG\r\n\x1a\n"),"PNG")
                 out=root/"capture"
                 out.mkdir(exist_ok=False)
                 (out/"mattermost-historical-channel.png").write_bytes(png)
+                for rid,frame in frames:
+                    require(rid.startswith("RUN-") and len(rid)==20 and rid[4:].isalnum(),"run filename")
+                    (out/("mattermost-"+rid+".png")).write_bytes(frame)
+
                 (out/"receipt.json").write_text(json.dumps({
                     "classification":"V3_NATIVE_MATTERMOST_HISTORICAL_CHANNEL_CAPTURE",
                     "result":"PASS","source_sha":proof["source_sha"],
                     "historical_source_sha":proof["historical_source_sha"],
                     "archive_sha256":proof["archive_sha256"],
                     "run_ids":[c["run_id"] for c in proof["cases"]],
+                    "dossier_captures":[{"run_id":rid,"file":"mattermost-"+rid+".png","sha256":hashlib.sha256(frame).hexdigest()} for rid,frame in frames],
                     "historical_only":True,"live_runtime_bound":False,
                     "native_commands_forwarded":0,"ephemeral_browser_command_qualified":False,
                     "capture_sha256":hashlib.sha256(png).hexdigest(),
