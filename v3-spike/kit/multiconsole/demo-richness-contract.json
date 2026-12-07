@@ -151,7 +151,7 @@
     {
       "id": "SQL",
       "existing_family": null,
-      "implementation_status": "TO_BIND_TO_EXISTING_CATALOG",
+      "implementation_status": "EXISTING_ASSETS_BOUND_INCIDENT_FAMILY_NOT_VERIFIED",
       "business": "Transactions et reporting",
       "topology": [
         "database",
@@ -174,7 +174,31 @@
         "post_action_or_abstention",
         "verification"
       ],
-      "no_claim_without_receipt": true
+      "no_claim_without_receipt": true,
+      "existing_asset_binding": {
+        "source": "v3-spike/vertical/enterprise_context.py",
+        "assets": [
+          "DB-PAY",
+          "DB-CRM",
+          "DB-HR"
+        ],
+        "diagnostic_document": "ENT-DOC-007",
+        "registered_measurements": [
+          {
+            "metric": "sqlite_query_ms",
+            "unit": "ms",
+            "method": "MONOTONIC_SQLITE_QUERY"
+          },
+          {
+            "metric": "sqlite_result_rows",
+            "unit": "rows",
+            "method": "SQLITE_FETCH_COUNT"
+          }
+        ],
+        "measurement_status": "REGISTERED_NOT_QUALIFIED_FOR_DEMO_EPISODE",
+        "production_authorized": false
+      },
+      "business_context_status": "DEMO_INTENT_NOT_MEASURED"
     },
     {
       "id": "MIDDLEWARE",
