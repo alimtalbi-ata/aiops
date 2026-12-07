@@ -37,7 +37,11 @@ PY
 case "$MM_LAB_PORT" in 7770|7777|7790) exit 1 ;; esac
 historical="${V3_MM_MEASURED_HISTORY:-0}"
 if [[ "$historical" == 1 ]]; then
-  test "$GITHUB_REF_NAME" = v3-spike/po-shared-runtime-20261204
+  case "$GITHUB_REF_NAME" in
+    v3-spike/po-shared-runtime-20261204) history_digest=b67a1676ae4d2deb0aa899d40c1add80e5659b99ceffd38f7482a7b2a36415e5 ;;
+    qa/v3-console-demo-projection-20261206) test "$campaign" = 0; history_digest=7bdc2addc03fe38d018be58cb71128a9462e4ccac1d9376811da9026d8437caa ;;
+    *) exit 1 ;;
+  esac
   test "${V3_SHARED_BASE:-0}" = 0
   test "${V3_SHARED_DYNAMIC_BINDING:-0}" = 0
   test "${V3_MM_E12:-0}" = 0
@@ -50,7 +54,7 @@ if [[ "$historical" == 1 ]]; then
   else
     archive="$RUNNER_TEMP/enterprise-historical.zip"
     test -f "$archive" && test -O "$archive" && test ! -L "$archive"
-    python3 v3-spike/kit/multiconsole/measured-demo-dossiers.py "$archive" b67a1676ae4d2deb0aa899d40c1add80e5659b99ceffd38f7482a7b2a36415e5 "$root/historical-dossiers.json"
+    python3 v3-spike/kit/multiconsole/measured-demo-dossiers.py "$archive" "$history_digest" "$root/historical-dossiers.json"
   fi
 else
   source v3-spike/kit/multiconsole/shared-base.sh
