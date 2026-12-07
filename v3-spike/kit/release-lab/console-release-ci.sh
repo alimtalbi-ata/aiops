@@ -3,7 +3,9 @@ set -euo pipefail
 umask 077
 test "$GITHUB_ACTIONS" = true
 test "$RUNNER_ENVIRONMENT" = github-hosted
-test "$GITHUB_REF_NAME" = qa/v3-e32-cache-action-signed-20261207
+test "$GITHUB_REF_NAME" = qa/v3-enterprise-consolidated-signed-20261207
+test "${V3_CONSOLE_PROFILE:-}" = enterprise
+test -f "$RUNNER_TEMP/e32-original.zip" && test -O "$RUNNER_TEMP/e32-original.zip" && test ! -L "$RUNNER_TEMP/e32-original.zip"
 test "$(id -u)" != 0
 test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
 test "$DOCKER_HOST" = "unix:///run/user/$(id -u)/docker.sock"
@@ -69,6 +71,12 @@ case "$profile" in
  technical) signature_suffix=console ;;
  enterprise)
    bash "$kit/enterprise-console-appliances.sh" "$root/base-bom" "$root/appliances"
+   # Include only the independently pinned historical dossier before signature.
+   python3 "$kit/stage-e32-gamma-support.py" "$RUNNER_TEMP/e32-original.zip" "$root/e32-gamma-support" > "$root/proof/e32-gamma-support-staging.json"
+   for name in e32-cache-archive.html compose.gamma-e32-archive-lab.yml; do
+     test ! -e "$root/bundle/$name" && test ! -L "$root/bundle/$name"
+     install -m 0600 "$root/e32-gamma-support/$name" "$root/bundle/$name"
+   done
    # Include the exact source-owned business support before the manifest is signed.
    install -m 0600 "$kit/enterprise_oci_campaign.sh" "$root/bundle/enterprise_oci_campaign.sh"
    install -m 0600 v3-spike/kit/compose.enterprise-proxy-lab.yml "$root/bundle/compose.enterprise-proxy-lab.yml"
@@ -89,6 +97,11 @@ p=bundle/"console-distribution-manifest.json"
 m=json.loads(p.read_text())
 m["classification"]="V3_ENTERPRISE_CONSOLE_BUNDLE_CONTENT"
 m["files"]={k:v for k,v in addon.files(bundle).items() if k!=p.name}
+staged=json.loads((root/"proof/e32-gamma-support-staging.json").read_text())
+assert staged["classification"]=="V3_E32_GAMMA_SIGNING_SUPPORT_STAGED_ONLY" and staged["production_authorized"] is False
+assert set(staged["files"])=={"e32-cache-archive.html","compose.gamma-e32-archive-lab.yml"}
+assert all(m["files"][k]==v for k,v in staged["files"].items())
+assert "AIOPS_V3_GAMMA_E32_ARCHIVE_LAB" not in (bundle/"compose.yml").read_text()
 p.write_text(json.dumps(m,sort_keys=True,indent=2)+"\n")
 PY
    bom="$root/bundle/enterprise-console-bom.json"
