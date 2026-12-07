@@ -11,27 +11,56 @@ test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
 test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 root="$RUNNER_TEMP/n8n-private"
 install -m 0700 -d "$root" "$RUNNER_TEMP/n8n-proof"
-base=v3-spike/kit/compose.poc-source.yml
-project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
-python3 v3-spike/kit/pocctl.py install
-compose=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f "$base")
-# Reuse exact native images observed in historical intake run 47398472638.
-export V3_N8N_IMAGE=n8nio/n8n@sha256:9c7871d5cc4fc2565bb905e4df5bf7d6a5a4bf2f4313fb99a2b3fa380f331d7c
-export V3_N8N_GATEWAY_IMAGE=python@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
-timeout 300s docker pull --platform linux/amd64 "$V3_N8N_IMAGE"
-timeout 300s docker pull --platform linux/amd64 "$V3_N8N_GATEWAY_IMAGE"
-[[ "$V3_N8N_IMAGE" =~ ^(docker.io/)?n8nio/n8n@sha256:[a-f0-9]{64}$ ]]
-[[ "$V3_N8N_GATEWAY_IMAGE" =~ ^(docker.io/)?(library/)?python@sha256:[a-f0-9]{64}$ ]]
+overlay=v3-spike/kit/n8n/compose.yml
+if [[ "${V3_N8N_INSTALLED:-0}" == 1 ]]; then
+  test "$GITHUB_REF_NAME" = qa/v3-console-demo-projection-20261206
+  base="$V3_ROOT/receiver-inbox/bundle/compose.yml"
+  project=v3-console-cold-ci
+  test -f "$base"
+  test -f "$V3_ROOT/receiver-proof/receipt.json"
+  python3 - "$V3_ROOT/receiver-proof/receipt.json" "$RUNNER_TEMP/n8n-cold-proof/receipt.json" <<'PY'
+import json,sys,subprocess
+r,n=(json.load(open(p)) for p in sys.argv[1:])
+assert r["classification"]=="V3_ENTERPRISE_CONSOLE_COLD_RECEIVER" and r["result"]=="PASS" and r["source_sha"]=="e582cf2cbce253e34354cd3adae120fb8d2079fc" and r["production_authorized"] is False
+assert r["receiver_daemon"]==subprocess.check_output(["docker","info","--format","{{.ID}}"],text=True).strip()
+assert n["classification"]=="V3_N8N_COMPANION_COLD_LOAD_ONLY" and n["result"]=="PASS" and n["production_authorized"] is False
+for tag,identity in n["images"].items():
+    assert subprocess.check_output(["docker","image","inspect","--format","{{.Id}}",tag],text=True).strip()==identity
+PY
+  export V3_N8N_IMAGE=v3-n8n-native:ci
+  export V3_N8N_GATEWAY_IMAGE=v3-n8n-gateway:ci
+  overlay=v3-spike/kit/n8n/compose.installed.yml
+  test -n "${V3_LAB_TOKEN:-}"
+  compose=(docker compose --project-name "$project" -f "$base" -f "$V3_ROOT/receiver-inbox/bundle/compose.consoles.yml")
+  test "$("${compose[@]}" ps --status running -q core | wc -l)" = 1
+else
+  test "${V3_N8N_INSTALLED:-0}" = 0
+  base=v3-spike/kit/compose.poc-source.yml
+  project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
+  python3 v3-spike/kit/pocctl.py install
+  compose=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f "$base")
+  # Reuse exact native images observed in historical intake run 47398472638.
+  export V3_N8N_IMAGE=n8nio/n8n@sha256:9c7871d5cc4fc2565bb905e4df5bf7d6a5a4bf2f4313fb99a2b3fa380f331d7c
+  export V3_N8N_GATEWAY_IMAGE=python@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+  timeout 300s docker pull --platform linux/amd64 "$V3_N8N_IMAGE"
+  timeout 300s docker pull --platform linux/amd64 "$V3_N8N_GATEWAY_IMAGE"
+  [[ "$V3_N8N_IMAGE" =~ ^(docker.io/)?n8nio/n8n@sha256:[a-f0-9]{64}$ ]]
+  [[ "$V3_N8N_GATEWAY_IMAGE" =~ ^(docker.io/)?(library/)?python@sha256:[a-f0-9]{64}$ ]]
+fi
 export V3_N8N_ENCRYPTION_KEY="$(openssl rand -hex 32)"
 export V3_N8N_INTAKE_TOKEN="$(openssl rand -hex 32)"
 echo "::add-mask::$V3_N8N_ENCRYPTION_KEY"
 echo "::add-mask::$V3_N8N_INTAKE_TOKEN"
-core_token=$(sed -n 's/^V3_LAB_TOKEN=//p' "$V3_ROOT/poc.env")
+if [[ "${V3_N8N_INSTALLED:-0}" == 1 ]]; then
+  core_token="$V3_LAB_TOKEN"
+else
+  core_token=$(sed -n 's/^V3_LAB_TOKEN=//p' "$V3_ROOT/poc.env")
+fi
 [[ "$core_token" =~ ^[a-f0-9]{64}$ ]]
 echo "::add-mask::$core_token"
 test "$core_token" != "$V3_N8N_INTAKE_TOKEN"
 unset core_token
-n8=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f "$base" -f v3-spike/kit/n8n/compose.yml --profile n8n-lab)
+n8=("${compose[@]}" -f "$PWD/$overlay" --profile n8n-lab)
 cleanup() {
   "${n8[@]}" stop n8n-intake >/dev/null 2>&1 || true
   rm -f "$root/credentials.json" "$root/"*.log "$root/"*.json
