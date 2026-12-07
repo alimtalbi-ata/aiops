@@ -6,6 +6,7 @@ on:
       - 'v3-spike/kit/release-lab/console-release-*'
       - 'v3-spike/kit/release-lab/test_oci_envelope.py'
       - 'v3-spike/kit/release-lab/enterprise-console-appliances.sh'
+      - 'v3-spike/kit/release-lab/enterprise_oci_campaign.sh'
       - '.github/workflows/v3-console-release.yml'
 permissions:
   contents: read
