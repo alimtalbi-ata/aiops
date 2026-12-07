@@ -81,6 +81,8 @@ def main():
     global SOURCE, PRODUCER, KEY, DAEMON, BOM, ARCHIVE
     enterprise = len(sys.argv)>1 and sys.argv[1]=='--enterprise'
     if enterprise: sys.argv.pop(1)
+    n8n=enterprise and len(sys.argv)>1 and sys.argv[1]=='--n8n'
+    if n8n: sys.argv.pop(1)
     business=enterprise and len(sys.argv)>1 and sys.argv[1]=='--business'
     if business: sys.argv.pop(1)
     require(not enterprise or len(sys.argv)==9,'enterprise requires explicit tuple')
@@ -227,6 +229,18 @@ def main():
           "product_source_checkout":False,"business_campaign_executed":False,"signature_scope":"EPHEMERAL_LAB",
           "vulnerability_scan":"NOT_RUN","production_authorized":False}
         write(out/"receipt.json",receipt);print(json.dumps(receipt,sort_keys=True))
+        if n8n:
+            # Run only the existing intake recipe, after the signed base is live.
+            workspace=pathlib.Path(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True)
+            companion=pathlib.Path(os.environ["RUNNER_TEMP"])/"n8n-companion"
+            n8n_proof=pathlib.Path(os.environ["RUNNER_TEMP"])/"n8n-cold-proof"
+            n8n_proof.mkdir(mode=0o700)
+            subprocess.run(["python3",str(workspace/"v3-spike/kit/n8n/receive-companion.py"),
+                str(companion),(pathlib.Path(os.environ["RUNNER_TEMP"])/"n8n-manifest.sha").read_text().strip(),
+                str(n8n_proof/"receipt.json"),"--existing-enterprise"],check=True,env={**env,"V3_ROOT":str(ROOT)})
+            subprocess.run(["bash",str(workspace/"v3-spike/kit/n8n/run-ci.sh")],
+                cwd=workspace,env={**env,"V3_ROOT":str(ROOT),"V3_N8N_INSTALLED":"1"},check=True,timeout=900)
+
     finally:
         try: run("stop",timeout=120)
         except Exception:
