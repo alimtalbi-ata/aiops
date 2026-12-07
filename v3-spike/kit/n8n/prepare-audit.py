@@ -22,8 +22,9 @@ def prepare(root):
     credentials = [{"id":CRED, "name":NAME, "type":"httpHeaderAuth",
                     "data":{"name":"Authorization","value":"Bearer "+token}}]
     (root/"credentials.json").write_text(json.dumps(credentials))
-    template = json.loads(Path("integration/n8n/v3/incident-to-run.json").read_text())
-    require(template["active"] is False and len(template["nodes"]) == 2, "template")
+    enriched = os.environ.get("V3_N8N_ENRICHED") == "1"
+    template = json.loads(Path("integration/n8n/v3/incident-to-run-enriched.json" if enriched else "integration/n8n/v3/incident-to-run.json").read_text())
+    require(template["active"] is False and len(template["nodes"]) == (5 if enriched else 2), "template")
     workflows = []
     for i, family in enumerate(FAMILIES):
         w = json.loads(json.dumps(template))
@@ -32,10 +33,15 @@ def prepare(root):
         # Only the disposable browser campaign needs persisted manual results.
         if os.environ.get("V3_CAPTURE_CONSOLES") == "1":
             w["settings"].update(saveManualExecutions=True, saveDataSuccessExecution="all")
-        node = w["nodes"][1]
+        node, = [n for n in w["nodes"] if n["type"]=="n8n-nodes-base.httpRequest"]
         node["credentials"] = {"httpHeaderAuth":{"id":CRED,"name":NAME}}
-        node["parameters"]["jsonBody"] = "={{ " + json.dumps(
-            {"event_id":"DEMO1","family":family,"synthetic":True,"tenant":"synthetic-demo"}) + " }}"
+        payload={"event_id":"DEMO1","family":family,"synthetic":True,"tenant":"synthetic-demo"}
+        if enriched:
+            normalizer, = [n for n in w["nodes"] if n["name"]=="Normalize synthetic alert"]
+            normalizer["parameters"]["jsCode"]="return [{json:"+json.dumps(payload)+"}];"
+            require(node["parameters"]["jsonBody"]=="={{ $json }}","enriched admission input")
+        else:
+            node["parameters"]["jsonBody"] = "={{ " + json.dumps(payload) + " }}"
         workflows.append(w)
     (root/"workflows.json").write_text(json.dumps(workflows))
 
