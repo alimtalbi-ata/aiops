@@ -40,7 +40,7 @@ def main(root, expected_manifest, out, existing_enterprise=False):
         require(receipt_path.is_file() and not receipt_path.is_symlink(), "Enterprise receiver receipt")
         base=json.loads(receipt_path.read_text())
         require(base["classification"]=="V3_ENTERPRISE_CONSOLE_COLD_RECEIVER" and base["result"]=="PASS"
-                and base["source_sha"]=="e582cf2cbce253e34354cd3adae120fb8d2079fc"
+                and (base["source_sha"],base["bom_sha256"]) in {("e582cf2cbce253e34354cd3adae120fb8d2079fc","sha256:99e4105178ac747149bdbaf6e15523e2f001b9b1518149980dc071eac2717b96"),("62f3cdb38baf0c8c6f8b7fcede8177d15ff2bbd3","sha256:f00108bf25b4aa0523efb3dfbb661c9966ebb2545043022b51c00cb195aa6c9c")}
                 and base["receiver_daemon"]==run("docker","info","--format","{{.ID}}")
                 and base["production_authorized"] is False, "exact installed Enterprise receiver")
         require(bool(run("docker","ps","-q","--filter","label=com.docker.compose.project=v3-console-cold-ci","--filter","label=com.docker.compose.service=core")), "live installed Core")
