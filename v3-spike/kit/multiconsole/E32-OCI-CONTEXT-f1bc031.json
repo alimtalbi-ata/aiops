@@ -1,0 +1,190 @@
+{
+  "base_sha": "8641caade2ed06182c8043b8dc81659a5c88421f",
+  "changed_files": 27,
+  "classification": "E32_OCI_SOURCE_CONTEXT_PREFLIGHT_ONLY",
+  "direct_roles": [
+    "capacity-client",
+    "enterprise-browser",
+    "enterprise-owner",
+    "gamma",
+    "policy",
+    "worker"
+  ],
+  "docker_built": false,
+  "existing_producer_branch": "qa/v3-e32-cache-signed-20261206",
+  "producer_branch_rebinding_required": true,
+  "production_authorized": false,
+  "roles": {
+    "capacity-client": {
+      "copy_sources": [
+        "app/policy",
+        "v3-spike/vertical",
+        "v3-spike/qa"
+      ],
+      "direct_changed": [
+        "app/policy/e32_cache_admission.py",
+        "app/policy/e32_cache_transport.py",
+        "app/policy/lab_authority.py",
+        "app/policy/main.py",
+        "app/policy/test_e32_cache_admission.py",
+        "app/policy/test_e32_cache_transport.py",
+        "app/policy/test_e32_prepared_boundary.py",
+        "v3-spike/qa/dependency_cache_policy_driver.py",
+        "v3-spike/qa/dependency_cache_receipt_join.py",
+        "v3-spike/qa/dependency_product_worker_campaign.py",
+        "v3-spike/qa/test_dependency_cache_policy_driver.py",
+        "v3-spike/qa/test_dependency_cache_receipt_join.py",
+        "v3-spike/vertical/dependency_cache_owner_attempts.py",
+        "v3-spike/vertical/dependency_cache_owner_bootstrap.py",
+        "v3-spike/vertical/dependency_cache_owner_verify.py",
+        "v3-spike/vertical/dependency_cache_policy_owner.py",
+        "v3-spike/vertical/dependency_owner_http.py",
+        "v3-spike/vertical/dependency_owner_policy_read.py",
+        "v3-spike/vertical/test_dependency_cache_owner_attempts.py",
+        "v3-spike/vertical/test_dependency_cache_owner_bootstrap.py",
+        "v3-spike/vertical/test_dependency_cache_owner_verify.py",
+        "v3-spike/vertical/test_dependency_cache_policy_owner.py",
+        "v3-spike/vertical/test_dependency_owner_policy_read.py"
+      ],
+      "inherits_worker": true
+    },
+    "e17-target": {
+      "copy_sources": [
+        "reviewed minimal stage only"
+      ],
+      "direct_changed": [],
+      "inherits_worker": true
+    },
+    "enterprise-browser": {
+      "copy_sources": [
+        "app/requirements.txt",
+        "app/shared",
+        "app/worker",
+        "app/policy",
+        "v3-spike/vertical",
+        "v3-spike/qa"
+      ],
+      "direct_changed": [
+        "app/policy/e32_cache_admission.py",
+        "app/policy/e32_cache_transport.py",
+        "app/policy/lab_authority.py",
+        "app/policy/main.py",
+        "app/policy/test_e32_cache_admission.py",
+        "app/policy/test_e32_cache_transport.py",
+        "app/policy/test_e32_prepared_boundary.py",
+        "app/worker/test_v3_e32_policy_transport.py",
+        "app/worker/v3_autonomous_contract.py",
+        "app/worker/v3_dependency_activity.py",
+        "app/worker/v3_e32_policy_transport.py",
+        "v3-spike/qa/dependency_cache_policy_driver.py",
+        "v3-spike/qa/dependency_cache_receipt_join.py",
+        "v3-spike/qa/dependency_product_worker_campaign.py",
+        "v3-spike/qa/test_dependency_cache_policy_driver.py",
+        "v3-spike/qa/test_dependency_cache_receipt_join.py",
+        "v3-spike/vertical/dependency_cache_owner_attempts.py",
+        "v3-spike/vertical/dependency_cache_owner_bootstrap.py",
+        "v3-spike/vertical/dependency_cache_owner_verify.py",
+        "v3-spike/vertical/dependency_cache_policy_owner.py",
+        "v3-spike/vertical/dependency_owner_http.py",
+        "v3-spike/vertical/dependency_owner_policy_read.py",
+        "v3-spike/vertical/test_dependency_cache_owner_attempts.py",
+        "v3-spike/vertical/test_dependency_cache_owner_bootstrap.py",
+        "v3-spike/vertical/test_dependency_cache_owner_verify.py",
+        "v3-spike/vertical/test_dependency_cache_policy_owner.py",
+        "v3-spike/vertical/test_dependency_owner_policy_read.py"
+      ],
+      "inherits_worker": false
+    },
+    "enterprise-owner": {
+      "copy_sources": [
+        "app/policy",
+        "v3-spike/vertical",
+        "v3-spike/qa"
+      ],
+      "direct_changed": [
+        "app/policy/e32_cache_admission.py",
+        "app/policy/e32_cache_transport.py",
+        "app/policy/lab_authority.py",
+        "app/policy/main.py",
+        "app/policy/test_e32_cache_admission.py",
+        "app/policy/test_e32_cache_transport.py",
+        "app/policy/test_e32_prepared_boundary.py",
+        "v3-spike/qa/dependency_cache_policy_driver.py",
+        "v3-spike/qa/dependency_cache_receipt_join.py",
+        "v3-spike/qa/dependency_product_worker_campaign.py",
+        "v3-spike/qa/test_dependency_cache_policy_driver.py",
+        "v3-spike/qa/test_dependency_cache_receipt_join.py",
+        "v3-spike/vertical/dependency_cache_owner_attempts.py",
+        "v3-spike/vertical/dependency_cache_owner_bootstrap.py",
+        "v3-spike/vertical/dependency_cache_owner_verify.py",
+        "v3-spike/vertical/dependency_cache_policy_owner.py",
+        "v3-spike/vertical/dependency_owner_http.py",
+        "v3-spike/vertical/dependency_owner_policy_read.py",
+        "v3-spike/vertical/test_dependency_cache_owner_attempts.py",
+        "v3-spike/vertical/test_dependency_cache_owner_bootstrap.py",
+        "v3-spike/vertical/test_dependency_cache_owner_verify.py",
+        "v3-spike/vertical/test_dependency_cache_policy_owner.py",
+        "v3-spike/vertical/test_dependency_owner_policy_read.py"
+      ],
+      "inherits_worker": true
+    },
+    "gamma": {
+      "copy_sources": [
+        "v3-spike/vertical",
+        "v3-spike/kit/gamma-container.py",
+        "app/policy/lab_admission_journal.py",
+        "app/policy/lab_autonomy.py",
+        "app/worker/v3_autonomous_contract.py"
+      ],
+      "direct_changed": [
+        "app/worker/v3_autonomous_contract.py",
+        "v3-spike/vertical/dependency_cache_owner_attempts.py",
+        "v3-spike/vertical/dependency_cache_owner_bootstrap.py",
+        "v3-spike/vertical/dependency_cache_owner_verify.py",
+        "v3-spike/vertical/dependency_cache_policy_owner.py",
+        "v3-spike/vertical/dependency_owner_http.py",
+        "v3-spike/vertical/dependency_owner_policy_read.py",
+        "v3-spike/vertical/test_dependency_cache_owner_attempts.py",
+        "v3-spike/vertical/test_dependency_cache_owner_bootstrap.py",
+        "v3-spike/vertical/test_dependency_cache_owner_verify.py",
+        "v3-spike/vertical/test_dependency_cache_policy_owner.py",
+        "v3-spike/vertical/test_dependency_owner_policy_read.py"
+      ],
+      "inherits_worker": false
+    },
+    "policy": {
+      "copy_sources": [
+        "app/requirements.txt",
+        "app/shared",
+        "app/policy"
+      ],
+      "direct_changed": [
+        "app/policy/e32_cache_admission.py",
+        "app/policy/e32_cache_transport.py",
+        "app/policy/lab_authority.py",
+        "app/policy/main.py",
+        "app/policy/test_e32_cache_admission.py",
+        "app/policy/test_e32_cache_transport.py",
+        "app/policy/test_e32_prepared_boundary.py"
+      ],
+      "inherits_worker": false
+    },
+    "worker": {
+      "copy_sources": [
+        "app/requirements.txt",
+        "app/shared",
+        "app/worker"
+      ],
+      "direct_changed": [
+        "app/worker/test_v3_e32_policy_transport.py",
+        "app/worker/v3_autonomous_contract.py",
+        "app/worker/v3_dependency_activity.py",
+        "app/worker/v3_e32_policy_transport.py"
+      ],
+      "inherits_worker": false
+    }
+  },
+  "runtime_qualified": false,
+  "source_sha": "f1bc031135316e1a7c8a99974bc1b2689120c315",
+  "test_files": 11
+}
