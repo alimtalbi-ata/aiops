@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/v3-mattermost-enterprise-history.yml'
       - 'v3-spike/kit/multiconsole/mattermost-ci.sh'
+      - 'v3-spike/kit/multiconsole/mattermost-capture.py'
       - 'v3-spike/kit/mattermost-native-relay.py'
       - 'v3-spike/kit/mattermost-native-smoke.py'
 permissions:
@@ -66,10 +67,17 @@ jobs:
           dockerd-rootless-setuptool.sh install --force
           systemctl --user start docker
           echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Prepare native Mattermost Chromium capture
+        run: |
+          python3 -m venv "$RUNNER_TEMP/mm-browser"
+          "$RUNNER_TEMP/mm-browser/bin/pip" install playwright==1.51.0
+          "$RUNNER_TEMP/mm-browser/bin/python" -m playwright install --with-deps chromium
+          echo "$RUNNER_TEMP/mm-browser/bin" >> "$GITHUB_PATH"
       - name: Read back Enterprise dossiers through native Mattermost ChatOps
         run: |
           set -euo pipefail
           export V3_MM_MEASURED_HISTORY=1
+          export V3_MM_HISTORY_CAPTURE=1
           export V3_MM_MEASURED_CAMPAIGN=0
           bash v3-spike/kit/multiconsole/mattermost-ci.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
