@@ -190,7 +190,7 @@ PY
 }
 join_input | docker run --rm -i --network none --pull never --user 1000:1000 --cap-drop ALL \
     --security-opt no-new-privileges --read-only --entrypoint python "$owner" -B -c \
-    'import json,sys; from dependency_cache_receipt_join import join; a,b=json.load(sys.stdin); print(json.dumps(join(a,b,sys.argv[1],"RECOVERED"),sort_keys=True))' \
+    'import json,sys; from dependency_cache_receipt_join import join; a,b=json.load(sys.stdin); verdict=a["owner_verify"]["verification"]["record"]["verification"]["component_verdict"]; print(json.dumps(join(a,b,sys.argv[1],verdict),sort_keys=True))' \
     "$E32_SIGNED_EXPECTED_SOURCE_SHA" > "$private/joined.json"
 install -m 0600 "$private/joined.json" "$result/joined-cache-receipt.json"
 # This is a separate, read-only recheck. Keep the joined action/Verify receipt
@@ -202,3 +202,11 @@ timeout 35s docker run --rm -i --network "$net" --pull never --user 1000:1000 \
     --entrypoint python "$owner" -B /lab/qa/dependency_cache_canonical_readback.py \
     < "$private/joined.json" > "$private/canonical.json"
 install -m 0600 "$private/canonical.json" "$result/canonical-cache-receipt.json"
+# Retain a validated non-recovery as evidence, but fail the recovery exercise.
+python3 - "$result/joined-cache-receipt.json" <<'PY'
+import json,sys
+with open(sys.argv[1]) as f:
+    verdict=json.load(f)["component_verdict"]
+if verdict != "RECOVERED":
+    raise SystemExit("E32_CACHE_ACTION_NOT_RECOVERED")
+PY
