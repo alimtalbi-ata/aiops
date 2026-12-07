@@ -1,0 +1,59 @@
+name: V3 convergence E17 staging closure
+on:
+  push:
+    branches: [qa/v3-convergence-e32-receipt-20261207]
+    paths: ['.github/workflows/v3-e32-convergence-context.yml']
+permissions:
+  contents: read
+jobs:
+  context:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Stage E17 context with the original signed Worker reference
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+          test "$GITHUB_REF_NAME" = qa/v3-convergence-e32-receipt-20261207
+          test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+          out="$RUNNER_TEMP/convergence-context-proof"
+          mkdir "$out"
+          worker=127.0.0.1:15080/aiops-v3/worker@sha256:17809c64b8a607de8c3149bd521d690fb1600419ff21fce30c481ad943498b8b
+          python3 v3-spike/kit/release-lab/stage-e17-target.py v3-spike "$RUNNER_TEMP/e17-stage" "$worker" > "$out/staging.json"
+          python3 - "$out" "$RUNNER_TEMP/e17-stage" <<'PY'
+          import hashlib,json,os,pathlib,sys
+          p=pathlib.Path(sys.argv[1]); stage=pathlib.Path(sys.argv[2])
+          r=json.loads((p/"staging.json").read_text())
+          assert r["runtime"]=="NOT_RUN" and r["production_authorized"] is False
+          files=r["files"]
+          assert set(files)=={x.relative_to(stage).as_posix() for x in stage.rglob("*") if x.is_file()}
+          assert all(hashlib.sha256((stage/n).read_bytes()).hexdigest()==v for n,v in files.items())
+          for name in ("http_demo.py","e32_archive_portal.py"):
+              assert (stage/"vertical"/name).read_bytes()==(pathlib.Path("v3-spike/vertical")/name).read_bytes()
+          # Negative control: previous explicit allowlist must reject the new dependency.
+          import importlib.util
+          spec=importlib.util.spec_from_file_location("stage", "v3-spike/kit/release-lab/stage-e17-target.py")
+          m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+          m.VERTICAL=tuple(x for x in m.VERTICAL if x!="e32_archive_portal")
+          negative=stage.parent/"rejected-stage"
+          try:
+              m.stage(pathlib.Path("v3-spike"),negative,r["worker_base"])
+          except ValueError as exc:
+              assert "http_demo.py -> e32_archive_portal" in str(exc)
+              assert not negative.exists()
+          else:
+              raise RuntimeError("unclosed dependency accepted")
+          (p/"receipt.json").write_text(json.dumps(dict(classification="V3_E17_CONVERGENCE_CONTEXT_ONLY",result="PASS",source_sha=os.environ["GITHUB_SHA"],files=len(files),all_hashes_verified=True,archive_module_included=True,prior_allowlist_rejected=True,worker_reference=r["worker_base"],worker_image_loaded=False,docker_built=False,runtime_qualified=False,production_authorized=False),sort_keys=True,indent=2)+"\n")
+          PY
+      - name: Preserve bounded context proof
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-e17-convergence-context-only
+          path: ${{ runner.temp }}/convergence-context-proof/
+          if-no-files-found: error
+          retention-days: 14
