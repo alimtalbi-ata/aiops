@@ -55,6 +55,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/mm-browser"
           "$RUNNER_TEMP/mm-browser/bin/python" -m pip install playwright==1.55.0
           "$RUNNER_TEMP/mm-browser/bin/python" -m playwright install --with-deps chromium
+      # Retry only the historical browser qualification after the landing/role/send correction.
       - name: Verify historical browser response and denial boundaries
         run: |
           export PATH="$RUNNER_TEMP/mm-browser/bin:$PATH"
