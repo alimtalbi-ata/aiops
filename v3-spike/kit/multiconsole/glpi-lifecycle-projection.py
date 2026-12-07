@@ -28,6 +28,7 @@ def project(events):
             "incident_id", "run_id", "sequence", "kind", "synthetic",
             "tenant", "production_authorized", "evidence_sha256"
         } or type(event["sequence"]) is not int or event["sequence"] != seq
+            or type(event["kind"]) is not str
             or event["synthetic"] is not True or event["tenant"] != "synthetic-demo"
             or event["production_authorized"] is not False
             or not isinstance(event["evidence_sha256"], str)
@@ -66,11 +67,14 @@ def _self_test():
     invalid=events(*base,"VERIFY_NOT_RECOVERED","CLOSURE_CONFIRMED")
     foreign=events(*base); foreign[-1]["run_id"]="RUN-AAAAAAAAAAAAAAAA"
     replay=events(*base); replay[-1]["sequence"]=2
-    for case in (invalid,foreign,replay):
+    malformed=events(*base); malformed[-1]["kind"]=[]
+    production=events(*base); production[-1]["production_authorized"]=True
+    assert project(events(*base,"VERIFY_RECOVERED","FAULT_RECURRED"))["desired_status"] == PROCESSING
+    for case in (invalid,foreign,replay,malformed,production):
         try: project(case)
         except ValueError: pass
         else: raise AssertionError("invalid lifecycle accepted")
-    print("7 lifecycle cases PASS")
+    print("10 lifecycle cases PASS")
 
 if __name__ == "__main__":
     _self_test()
