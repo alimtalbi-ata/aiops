@@ -1,5 +1,6 @@
 """Independent cold receiver for exact console producer 47424226909, no builds."""
 import base64,hashlib,json,os,pathlib,re,secrets,subprocess,sys,time
+from urllib.error import HTTPError
 from urllib.parse import urlencode,urlsplit
 from urllib.request import build_opener,ProxyHandler,HTTPRedirectHandler,Request
 from distribution_manifest import verify,CONSOLE_CLASSIFICATION,ENTERPRISE_CONSOLE_CLASSIFICATION
@@ -97,7 +98,8 @@ def main():
         SOURCE,PRODUCER,KEY,DAEMON,BOM,ARCHIVE=source,producer,key,daemon,bom_hash,archive_hash
         producer_run=int(run)
     require(os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted"
-        and os.environ.get("GITHUB_REF_NAME")=="qa/v3-e32-cache-action-installed-20261207" and enterprise and not business and os.getuid()!=0
+        and os.environ.get("GITHUB_REF_NAME")=="qa/v3-enterprise-consolidated-cold-20261207" and enterprise and not business and os.getuid()!=0
+        and SOURCE==PRODUCER=="5b3c3a0efd0f1f11110053a6d483cfa2439616ed" and producer_run==47819922463
         and os.environ["DOCKER_HOST"]==f"unix:///run/user/{os.getuid()}/docker.sock","isolated CI only")
     require(ROOT.resolve()==ROOT and ROOT.stat().st_uid==os.getuid() and not ROOT.stat().st_mode & 0o077,"private root")
     require("name=rootless" in docker("info","--format","{{json .SecurityOptions}}")
@@ -245,6 +247,54 @@ def main():
                 if i==59: raise
                 time.sleep(2)
         require(counts()==expected,"SQL changed on consultation")
+        # Only the signed archive-only page is staged; no business profile or Worker invocation.
+        page=bundle/"e32-cache-archive.html"
+        overlay=bundle/"compose.gamma-e32-archive-lab.yml"
+        require(actual.get(page.name)=="f629e2658b4ecef4bef97f0d335dac3989ac3d27fea154e980b77bea56aaf770"
+                and actual.get(overlay.name)=="e4590c581a56be0334a046de5546503f8ed8bd2de93092fdc2108217337df597","signed historical support")
+        raw=page.read_bytes()
+        require(len(raw)==6017 and digest(page)[7:]==actual[page.name] and digest(overlay)[7:]==actual[overlay.name],"historical support bytes")
+        route="/archives/e32-cache"
+        def disabled(origin):
+            try: get(origin,route,parse=False)
+            except HTTPError as exc:
+                require(exc.code==404,"archive must be disabled by default")
+            else: raise RuntimeError("archive enabled unexpectedly")
+        disabled(gamma)
+        mounts=json.loads(docker("inspect","--format","{{json .Mounts}}",ids["gamma"]["container_id"]))
+        volume=[v for v in mounts if v["Destination"]=="/audit"]
+        require(len(volume)==1 and volume[0]["Type"]=="volume"
+                and volume[0]["Name"]=="v3-console-cold-ci_gamma-audit" and volume[0]["RW"] is True,"exact private GAMMA volume")
+        run("stop","gamma",timeout=120)
+        subprocess.run(["docker","run","--rm","-i","--pull","never","--network","none","--read-only",
+                        "--cap-drop","ALL","--security-opt","no-new-privileges","--user","1000:1000",
+                        "--mount","type=volume,source="+volume[0]["Name"]+",target=/audit",
+                        "--entrypoint","python",images["gamma"]["reference"],"-c",
+                        "import hashlib,os,sys; raw=sys.stdin.buffer.read(6018); assert len(raw)==6017 and hashlib.sha256(raw).hexdigest()=='f629e2658b4ecef4bef97f0d335dac3989ac3d27fea154e980b77bea56aaf770'; os.umask(0o077); f=open('/audit/e32-cache-archive.html','xb'); f.write(raw); f.close()"],
+                        input=raw,check=True,timeout=60,stdout=subprocess.DEVNULL)
+        def archive_run(*args):
+            return subprocess.check_output([*compose,"-f",str(overlay),*args],env=env,cwd=bundle,timeout=360,stderr=subprocess.PIPE)
+        cfg_archive=json.loads(archive_run("config","--format","json"))
+        expected_cfg=json.loads(json.dumps(cfg))
+        expected_cfg["services"]["gamma"]["environment"]["AIOPS_V3_GAMMA_E32_ARCHIVE_LAB"]="1"
+        require(cfg_archive==expected_cfg,"archive overlay changes more than explicit GAMMA flag")
+        archive_run("up","-d","--no-deps","--force-recreate","--no-build","--pull","never","--wait","--wait-timeout","120","gamma")
+        active_id=run("ps","-q","gamma").decode().strip()
+        active=json.loads(docker("inspect",active_id))[0]
+        require(active["Image"]==images["gamma"]["engine_image_id"] and active["Config"]["Image"]==images["gamma"]["reference"]
+                and active["Config"]["User"]=="1000:1000" and active["HostConfig"]["ReadonlyRootfs"]
+                and not active["HostConfig"]["Privileged"],"archive runtime identity")
+        gamma=endpoint("gamma",18080)
+        require(get(gamma,route,parse=False)==raw,"signed historical page response")
+        require(b'href="/archives/e32-cache"' in get(gamma,"/",parse=False),"archive navigation")
+        run("up","-d","--no-deps","--force-recreate","--no-build","--pull","never","--wait","--wait-timeout","120","gamma")
+        disabled(endpoint("gamma",18080))
+        require(counts()==expected,"SQL counts changed during archive qualification")
+        write(out/"gamma-archive.json",{"classification":"V3_SIGNED_GAMMA_ARCHIVE_READBACK_ONLY","result":"PASS",
+            "source_sha":SOURCE,"producer_run":producer_run,"receiver_daemon":cold,"image_id":images["gamma"]["engine_image_id"],
+            "page_sha256":actual[page.name],"overlay_sha256":actual[overlay.name],"default_disabled_before_after":True,
+            "exact_http_bytes":True,"sql_counts_unchanged":True,"business_campaign_executed":False,
+            "browser_qualified":False,"production_authorized":False})
         write(out/"dashboard.json",{"classification":"SIGNED_DASHBOARD_QUERY_READBACK",
             "source_sha":SOURCE,"dashboard_sha256":digest(dashboard_path),
             "panels":len(expected_dashboard),"queries":sum(len(p["targets"]) for p in expected_dashboard.values()),
@@ -252,7 +302,7 @@ def main():
         receipt={"classification":"V3_ENTERPRISE_CONSOLE_COLD_RECEIVER" if enterprise else "V3_TECHNICAL_CONSOLE_COLD_RECEIVER","result":"PASS","source_sha":SOURCE,"producer_checkout_sha":PRODUCER,
           "producer_run":producer_run,"producer_daemon":DAEMON,"receiver_daemon":cold,"images":len(images),"containers":len(ids),"appliance_images_verified":sorted(appliances),"appliance_campaign_executed":False,
           "bom_sha256":BOM,"archive_sha256":ARCHIVE,"scrape_targets":5,"metric_comparisons":8,"sql_counts":expected,
-          "temporal_ui_http_only":True,"gamma_http_only":True,"alertmanager_baseline_only":True,"product_build":False,
+          "temporal_ui_http_only":True,"gamma_http_only":True,"gamma_archive_signed_readback":True,"alertmanager_baseline_only":True,"product_build":False,
           "product_source_checkout":False,"business_campaign_executed":False,"signature_scope":"EPHEMERAL_LAB",
           "vulnerability_scan":"NOT_RUN","production_authorized":False}
         write(out/"receipt.json",receipt);print(json.dumps(receipt,sort_keys=True))
