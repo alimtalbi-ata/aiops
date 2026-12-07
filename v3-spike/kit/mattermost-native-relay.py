@@ -40,7 +40,7 @@ def main():
     if os.environ.get("V3_MM_MEASURED_HISTORY")=="1":
         # Separate historical-only listener: no Core token, live GAMMA, model or action route.
         if (os.environ.get("GITHUB_ACTIONS")!="true" or os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted"
-            or os.environ.get("GITHUB_REF_NAME")!="v3-spike/po-shared-runtime-20261204" or os.getuid()==0
+            or os.environ.get("GITHUB_REF_NAME") not in ("v3-spike/po-shared-runtime-20261204","qa/v3-console-demo-projection-20261206") or os.getuid()==0
             or os.environ.get("V3_SHARED_BASE","0")!="0" or os.environ.get("V3_MM_E12","0")!="0"
             or os.environ.get("V3_SHARED_DYNAMIC_BINDING","0")!="0" or "V3_LAB_TOKEN" in os.environ):
             raise ValueError("isolated history only")
@@ -53,19 +53,25 @@ def main():
         archive_valid=(campaign=="0" and m["classification"]=="V3_MEASURED_HISTORICAL_CONSOLE_DOSSIERS"
             and m["source_sha"]=="c1e4a4f4b371fcdf7b9ce409b401d99fc668e09d"
             and m["archive_sha256"]=="b67a1676ae4d2deb0aa899d40c1add80e5659b99ceffd38f7482a7b2a36415e5")
+        enterprise_valid=(campaign=="0" and os.environ.get("GITHUB_REF_NAME")=="qa/v3-console-demo-projection-20261206"
+            and m["classification"]=="V3_MEASURED_HISTORICAL_CONSOLE_DOSSIERS"
+            and m["source_sha"]=="e582cf2cbce253e34354cd3adae120fb8d2079fc" and m["archive_sha256"]=="7bdc2addc03fe38d018be58cb71128a9462e4ccac1d9376811da9026d8437caa"
+            and m.get("campaign_profile")=="unified-two")
         campaign_valid=(campaign=="1" and m["classification"]=="V3_MEASURED_CAMPAIGN_CONSOLE_DOSSIERS"
             and m["source_sha"]==os.environ.get("GITHUB_SHA")
             and m["same_campaign_runtime_verified_at_export"] is True
             and all(re.fullmatch(r"[a-f0-9]{64}",m[k]) for k in ("report_sha256","restart_sha256","binding_sha256"))
             and set(m["service_ids"])=={"postgres","core","twin","evidence","policy","temporal-postgres","temporal","worker"}
             and all(re.fullmatch(r"[a-f0-9]{64}",x) for x in m["service_ids"].values()))
-        if ((not archive_valid and not campaign_valid)
+        if ((not archive_valid and not campaign_valid and not enterprise_valid)
             or m["historical_only"] is not True or m["live_runtime_bound"] is not False
             or m["production_authorized"] is not False):
             raise ValueError("historical provenance")
         cases={c["run_id"]:c for c in m["cases"]}
-        if len(cases)!=len(m["cases"]) or len(cases)!=6:
+        if len(cases)!=len(m["cases"]) or len(cases)!=(2 if enterprise_valid else 6):
             raise ValueError("historical inventory")
+        if enterprise_valid and {(c["incident_type"],c["verdict"]) for c in cases.values()}!={("VCENTER_API_DOWN","RECOVERED"),("NAS_PROTOCOL_UNAVAILABLE","NOT_RECOVERED")}:
+            raise ValueError("Enterprise history plan")
         for rid,c in cases.items():
             reply=c["mattermost"]
             if (not re.fullmatch(r"RUN-[A-F0-9]{16}",rid) or reply["response_type"]!="ephemeral"
