@@ -1,0 +1,5 @@
+# E32 : revalider la provenance sous verrou avant persistance
+
+Le sélecteur transmet l'empreinte du batch d'ingestion observé, non un tenant déclaré par le client. La transaction privée verrouille le Run puis relit la source, la nature synthétique et le batch canonique sous verrou d'incident, avant tout événement, écriture ou réponse idempotente. Une provenance devenue étrangère ou un batch remplacé sont refusés, même si les reçus restent cohérents. La preuve du rapprochement inclut désormais cette empreinte; aucun backfill historique. Le futur coordonnateur doit utiliser la valeur du résultat de sélection comme `expected_batch_sha256`.
+
+Ce delta ne crée aucun fournisseur, route, nouveau droit, connexion produit ou workflow. L'adaptateur natif reste sous responsabilité CENTRAL et le conditionnement sous responsabilité C. Contrôle local normal/-O : 15 tests du sélecteur et du planificateur, plus six chemins de refus de la fonction transactionnelle exacte avec DB simulée. Deux tests PostgreSQL supplémentaires ont été codés, non exécutés ici; les exécuter avec la recette dédiée au moment de la qualification de l'intégration. Aucun test CI relancé.

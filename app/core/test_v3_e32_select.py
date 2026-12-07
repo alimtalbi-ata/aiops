@@ -31,6 +31,7 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(result["transitions"], ["RUNNING", "RESOLVED"])
         self.assertIsNot(selected.joined, self.snapshot.candidates[0].joined)
         self.assertFalse(result["core_write_performed"])
+        self.assertEqual(result["canonical_batch_sha256"], "b" * 64)
 
     def test_selects_physical_nonrecovery_without_action(self):
         _, *parts = fixture("NOT_RECOVERED")
