@@ -151,9 +151,17 @@ def main():
         require(info["Os"]=="linux" and info["Architecture"]=="amd64" and ref in info["RepoDigests"] and reader(ref,ROOT)==row["config_digest"],"image identity")
         images[name]={"reference":ref,"engine_image_id":info["Id"],"config_digest":row["config_digest"]}
     write(out/"cold-images.json",images)
-    # ZIP transport may lose permission bits. Restore only the four signed init SQL files.
-    for n in ("001_schema.sql","004_operational_model.sql","008_event_idempotency.sql","poc-execution-receipts.sql"):
-        (bundle/"sql"/n).chmod(0o644)
+    # Private ZIP extraction uses 0600. Only signed, read-only bind inputs
+    # must be readable by the remapped non-root container users.
+    bind_inputs=("sql/001_schema.sql","sql/004_operational_model.sql",
+        "sql/008_event_idempotency.sql","sql/poc-execution-receipts.sql",
+        "multiconsole/alert-prometheus.yml","multiconsole/alert-rules.yml",
+        "multiconsole/alertmanager.yml","observability/grafana-datasource.yml",
+        "observability/grafana-provider.yml","observability/grafana-dashboard.json")
+    for n in bind_inputs:
+        p=bundle/n
+        require(n in actual and digest(p)[7:]==actual[n],"signed bind input")
+        p.chmod(0o644)
     env={k:v for k,v in os.environ.items() if not k.startswith(("COMPOSE_","V3_"))}
     env.update(V3_DB_PASSWORD=secrets.token_hex(24),V3_LAB_TOKEN=secrets.token_hex(32),V3_GRAFANA_PASSWORD=secrets.token_hex(32))
     for k in ("V3_DB_PASSWORD","V3_LAB_TOKEN","V3_GRAFANA_PASSWORD"): print("::add-mask::"+env[k],flush=True)
@@ -170,7 +178,28 @@ def main():
                 require(pathlib.Path(v["source"]).resolve().is_relative_to(bundle.resolve()) and v.get("read_only") is True,"bind fence")
             require(v["target"]!="/var/run/docker.sock","socket")
     try:
-        run("up","-d","--no-build","--pull","never","--wait","--wait-timeout","300")
+        try:
+            run("up","-d","--no-build","--pull","never","--wait","--wait-timeout","300")
+        except (subprocess.CalledProcessError,subprocess.TimeoutExpired):
+            # Never export container environment, raw logs or health output.
+            states={}
+            for role in sorted(SERVICES):
+                try:
+                    cid=run("ps","-a","-q",role,timeout=10).decode().strip()
+                    if not re.fullmatch(r"[a-f0-9]{12,64}",cid):
+                        states[role]={"status":"NOT_CREATED_OR_AMBIGUOUS"}; continue
+                    s=json.loads(docker("inspect","--format","{{json .State}}",cid))
+                    status=s.get("Status")
+                    health=s.get("Health",{}).get("Status")
+                    states[role]={"status":status if status in ("created","running","paused","restarting","removing","exited","dead") else "UNKNOWN",
+                        "health":health if health in ("starting","healthy","unhealthy") else None,
+                        "exit_code":s["ExitCode"] if type(s.get("ExitCode")) is int else None,
+                        "oom_killed":s.get("OOMKilled") is True}
+                except Exception:
+                    states[role]={"status":"DIAGNOSTIC_UNAVAILABLE"}
+            write(out/"startup-failure.json",{"classification":"E32_COLD_STARTUP_FAILURE_ONLY","source_sha":SOURCE,
+                "producer_run":producer_run,"services":states,"production_authorized":False,"runtime_qualified":False})
+            raise
         ids={}
         for n in sorted(SERVICES):
             cid=run("ps","-q",n).decode().strip()
