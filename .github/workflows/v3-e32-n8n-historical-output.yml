@@ -1,0 +1,299 @@
+name: V3 E32 n8n historical native output
+on:
+  push:
+    branches: [qa/v3-convergence-e32-receipt-20261207]
+    paths: ['.github/workflows/v3-e32-n8n-historical-output.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  canvas-trigger:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      V3_ROOT: /tmp/aiops-v3-rootless-ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Retrieve exact original historical E32 receipt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16046873955/zip" > "$RUNNER_TEMP/e32-n8n-original.zip"
+          echo "83ff7e474130dbfbe990240577be3a7a901c2933f2d2b428593e049bc21d027a  $RUNNER_TEMP/e32-n8n-original.zip" | sha256sum -c -
+      - name: Start isolated rootless daemon
+        run: |
+          sudo install -m 0755 -d /etc/apt/keyrings
+          sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker-rootless-ci.list
+          sudo apt-get update
+          sudo apt-get install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # Disposable runner only: provision dedicated daemon storage before starting Docker.
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Read historical E32 projection in native n8n
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -m venv "$RUNNER_TEMP/n8n-session-browser"
+          export PATH="$RUNNER_TEMP/n8n-session-browser/bin:$PATH"
+          python -m pip install playwright==1.55.0
+          python -m playwright install chromium
+          export V3_N8N_UI_PORT=18098
+          export N8N_ENCRYPTION_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+          p="$RUNNER_TEMP/n8n-private"
+          install -m 0700 -d "$p"
+          export DIAG_IMAGE="n8nio/n8n@sha256:9c7871d5cc4fc2565bb905e4df5bf7d6a5a4bf2f4313fb99a2b3fa380f331d7c"
+          timeout 300s docker pull --platform linux/amd64 "$DIAG_IMAGE"
+          cat > "$p/compose.yml" <<'YAML'
+          services:
+            n8n:
+              image: ${DIAG_IMAGE:?}
+              user: "1000:1000"
+              environment:
+                N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?}
+                N8N_SECURE_COOKIE: "false"
+                N8N_DIAGNOSTICS_ENABLED: "false"
+                N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+                N8N_TEMPLATES_ENABLED: "false"
+                N8N_BLOCK_ENV_ACCESS_IN_NODE: "true"
+                N8N_LOG_LEVEL: error
+                N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+                EXECUTIONS_DATA_SAVE_ON_SUCCESS: none
+                EXECUTIONS_DATA_SAVE_ON_ERROR: none
+                EXECUTIONS_DATA_SAVE_MANUAL_EXECUTIONS: "false"
+              volumes: [session-data:/home/node/.n8n]
+              cap_drop: [ALL]
+              security_opt: ["no-new-privileges:true"]
+          volumes: {session-data: {}}
+          YAML
+          cat > "$p/ui.yml" <<'YAML'
+          services:
+            n8n:
+              ports: ["127.0.0.1:18098:5678"]
+          YAML
+          base=(docker compose --project-name n8n-owner-diag -f "$p/compose.yml")
+          ui=("${base[@]}" -f "$p/ui.yml")
+          trap '"${ui[@]}" down -v >/dev/null 2>&1 || true; rm -f "$p"/capture-owner-secret' EXIT
+          wait_ui() {
+            local stable=0 host="http://127.0.0.1:18098"
+            for i in $(seq 1 50); do
+              if curl --noproxy '*' --silent --fail --max-time 2 "$host/healthz/readiness" >/dev/null &&
+                 curl --noproxy '*' --silent --fail --max-time 2 "$host/rest/settings" |
+                   python -c 'import json,sys; v=json.load(sys.stdin)["data"]; assert isinstance(v,dict) and bool(v)' 2>/dev/null; then
+                stable=$((stable+1))
+                if (( stable == 3 )); then echo "n8n ready: three consecutive JSON settings reads"; return 0; fi
+              else
+                stable=0
+              fi
+              sleep 2
+            done
+            echo "n8n settings readiness timeout"; return 1
+          }
+          diagnostic_status() {
+            curl --noproxy '*' --silent -o /dev/null -w 'host settings HTTP %{http_code}\n' --max-time 4 http://127.0.0.1:18098/rest/settings || true
+            "${ui[@]}" exec -T n8n node -e 'fetch("http://127.0.0.1:5678/rest/settings").then(r=>console.log("container settings HTTP "+r.status)).catch(()=>console.log("container settings unavailable"))' || true
+          }
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          "${ui[@]}" up -d --no-deps --no-build --pull never n8n
+          wait_ui
+          timeout 60s python v3-spike/kit/multiconsole/n8n-capture.py setup || { diagnostic_status; exit 1; }
+          "${ui[@]}" stop n8n
+          install -m 0700 -d "$RUNNER_TEMP/n8n-e32-proof"
+          python - <<'PY'
+          import importlib,json,os,pathlib,sys,uuid
+          sys.path.insert(0,"v3-spike/kit/multiconsole")
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])
+          p=importlib.import_module("e32-cache-demo-projection").project(root/"e32-n8n-original.zip")
+          c=p["case"]
+          values={"scope":"HISTORICAL LAB - NOT LIVE","run_id":c["run_id"],"incident_id":c["incident_id"],
+              "target":c["resource"],"incident_type":c["incident_type"],"physical_verdict":c["component_verdict"],
+              "baseline":str(c["probe_successes"]["baseline"])+"/5","incident":str(c["probe_successes"]["incident"])+"/5",
+              "after":str(c["probe_successes"]["after"])+"/5","root_cause":"UNKNOWN","operational_decision":"DENY",
+              "learn":"NOT ELIGIBLE","archive_sha256":p["archive_sha256"]}
+          for alias,e in sorted(c["original_signals"].items()):
+              values[alias]=e["evidence_id"]
+          assert len(values)==16 and values["run_id"]=="RUN-2EE074F2FDE95DAB"
+          assert (values["baseline"],values["incident"],values["after"])==("5/5","0/5","5/5")
+          assignments=[{"id":str(uuid.uuid5(uuid.NAMESPACE_URL,"aiops-e32:"+k)),"name":k,"value":v,"type":"string"} for k,v in values.items()]
+          w={"id":"V3N8NWORKFLOW001","name":"E32 historical Cache receipt - read only","active":False,
+             "nodes":[{"id":"c58440fc-c0f7-44f0-8d15-10a1677f34c7","name":"Manual LAB trigger","type":"n8n-nodes-base.manualTrigger","position":[0,0],"parameters":{},"typeVersion":1},
+                      {"id":"883ed996-8f00-40bf-8eca-59b055553a2c","name":"Historical Cache receipt","type":"n8n-nodes-base.set","position":[260,0],"parameters":{"mode":"manual","assignments":{"assignments":assignments},"options":{}},"typeVersion":3.4}],
+             "connections":{"Manual LAB trigger":{"main":[[{"node":"Historical Cache receipt","type":"main","index":0}]]}},
+             "settings":{"saveDataErrorExecution":"none","saveDataSuccessExecution":"none","saveManualExecutions":False}}
+          (root/"n8n-private/e32-workflow.json").write_text(json.dumps([w]))
+          (root/"n8n-e32-proof/projected-values.json").write_text(json.dumps(values,sort_keys=True,indent=2)+"\n")
+          PY
+          "${base[@]}" run --rm --no-deps -T --entrypoint sh n8n -c 'umask 077; f=$(mktemp); trap "rm -f $f" EXIT; cat > "$f"; n8n import:workflow --input="$f" >/dev/null' < "$p/e32-workflow.json"
+          "${ui[@]}" up -d --force-recreate --no-deps --no-build --pull never n8n
+          wait_ui
+          timeout --kill-after=5s 145s python - <<'PY'
+          from collections import Counter
+          from importlib.util import module_from_spec, spec_from_file_location
+          import json
+          import os
+          import hashlib
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          from playwright.sync_api import sync_playwright
+          
+          WID = "V3N8NWORKFLOW001"
+          ORIGIN = "http://127.0.0.1:18098"
+          HOST = urlsplit(ORIGIN).netloc
+          RUN_PATH = f"/rest/workflows/{WID}/run"
+          BUTTON = '[data-test-id="execute-workflow-button"]'
+          NODE_BUTTON = '[data-test-id="execute-workflow-button-Manual LAB trigger"]'
+          spec = spec_from_file_location("capture", "v3-spike/kit/multiconsole/n8n-capture.py")
+          capture = module_from_spec(spec)
+          spec.loader.exec_module(capture)
+          secret = Path(os.environ["RUNNER_TEMP"]) / "n8n-private" / "capture-owner-secret"
+          dest=Path(os.environ["RUNNER_TEMP"])/"n8n-e32-proof"
+          expected=json.loads((dest/"projected-values.json").read_text())
+          metrics = Counter()
+          status = None
+          visible_output = False
+          stage = "auth"
+          phase = "view"
+          with sync_playwright() as pw:
+              browser = pw.chromium.launch(headless=True)
+              try:
+                  ctx = browser.new_context(viewport={"width":1920,"height":1080}, locale="en-US",
+                                            service_workers="block", accept_downloads=False)
+                  capture.fresh_capture_session(ctx.request, ORIGIN, secret)
+                  stage = "workflow-read"
+                  probe = ctx.request.get(ORIGIN+"/rest/workflows/"+WID, timeout=10000, max_redirects=0)
+                  capture.require(probe.ok, "canary workflow read failed")
+                  workflow = probe.json()["data"]
+                  capture.require(workflow["id"] == WID and workflow["active"] is False
+                                  and len(workflow["nodes"]) == 2
+                                  and {node["type"] for node in workflow["nodes"]} == {
+                                      "n8n-nodes-base.manualTrigger", "n8n-nodes-base.set"}
+                                  and all(not node.get("credentials") for node in workflow["nodes"]),
+                                  "only local trigger and transformation allowed")
+                  transform=next(n for n in workflow["nodes"] if n["type"]=="n8n-nodes-base.set")
+                  assignments=transform["parameters"]["assignments"]["assignments"]
+                  capture.require(len(assignments)==len(expected) and {a["name"]:a["value"] for a in assignments}==expected and all(a["type"]=="string" for a in assignments),"exact original projection")
+                  capture.require(workflow["connections"]=={"Manual LAB trigger":{"main":[[{"node":"Historical Cache receipt","type":"main","index":0}]]}},"exact local workflow boundary")
+                  stage = "canvas"
+                  def fence(route):
+                      request = route.request
+                      u = urlsplit(request.url)
+                      local = (u.scheme, u.netloc) == ("http", HOST)
+                      exact = local and u.path == RUN_PATH and request.method == "POST"
+                      if exact:
+                          metrics["native_post_observed"] += 1
+                      if exact and phase == "click" and not metrics["native_post_forwarded"] and request.redirected_from is None:
+                          metrics["native_post_forwarded"] += 1
+                          route.continue_()
+                      elif local and request.method in ("GET", "HEAD"):
+                          route.continue_()
+                      else:
+                          metrics["other_requests_blocked"] += 1
+                          route.abort()
+                  def push_fence(ws):
+                      u = urlsplit(ws.url)
+                      if (u.scheme, u.netloc, u.path) != ("ws", HOST, "/rest/push"):
+                          metrics["other_ws_closed"] += 1
+                          ws.close()
+                          return
+                      metrics["local_push_opened"] += 1
+                      def block(_):
+                          metrics["ws_client_messages_blocked"] += 1
+                      ws.on_message(block)
+                      ws.connect_to_server()
+                  ctx.route("**/*", fence)
+                  ctx.route_web_socket("**/*", push_fence)
+                  page = ctx.new_page()
+                  page.add_init_script("""(() => {
+                    window.__labNativeClick = 0;
+                    document.addEventListener('click', event => {
+                      if (event.isTrusted && event.target instanceof Element &&
+                          event.target.closest('[data-test-id="execute-workflow-button"]')) {
+                        window.__labNativeClick++;
+                      }
+                    }, true);
+                  })();""")
+                  try:
+                      page.goto(ORIGIN+"/workflow/"+WID, wait_until="domcontentloaded", timeout=25000)
+                      button = page.locator(BUTTON)
+                      button.wait_for(timeout=30000)
+                      capture.require(button.count()==1 and button.is_enabled(), "unique enabled native canvas button required")
+                      metrics["node_button_visible"] = int(page.locator(NODE_BUTTON).first.is_visible())
+                      page.get_by_text("Historical Cache receipt",exact=True).first.wait_for(timeout=15000)
+                      graph=page.screenshot(animations="disabled")
+                      capture.require(graph[:8]==b"\x89PNG\r\n\x1a\n" and int.from_bytes(graph[16:20],"big")==1920 and int.from_bytes(graph[20:24],"big")==1080,"canvas dimensions")
+                      (dest/"n8n-workflow.png").write_bytes(graph)
+                      stage = "pointer-hit-test"
+                      button.click(trial=True, timeout=7000)
+                      stage = "await-native-http"
+                      phase = "click"
+                      with page.expect_response(
+                          lambda response: urlsplit(response.url).netloc == HOST
+                          and urlsplit(response.url).path == RUN_PATH and response.request.method == "POST",
+                          timeout=20000,
+                      ) as response:
+                          button.click(timeout=7000)
+                      status = response.value.status
+                      capture.require(response.value.ok, "native canary HTTP rejected")
+                      phase = "view"
+                      stage = "node-root-hit-test"
+                      node = page.locator('[data-test-id="canvas-node"][data-node-name="Historical Cache receipt"]')
+                      node.wait_for(timeout=15000)
+                      capture.require(node.count() == 1, "unique native node root required")
+                      node.dblclick(trial=True, timeout=8000)
+                      stage = "native-output-panel"
+                      node.dblclick(timeout=8000)
+                      output = page.locator('[data-test-id="output-panel"]')
+                      output.wait_for(timeout=15000)
+                      stage = "native-historical-output"
+                      for value in (expected["run_id"],expected["physical_verdict"],expected["operational_decision"],expected["incident"]):
+                          output.get_by_text(value,exact=True).first.wait_for(timeout=30000)
+                      png=page.screenshot(animations="disabled")
+                      capture.require(png[:8]==b"\x89PNG\r\n\x1a\n" and int.from_bytes(png[16:20],"big")==1920 and int.from_bytes(png[20:24],"big")==1080,"output dimensions")
+                      (dest/"n8n-result.png").write_bytes(png)
+                      visible_output = True
+                      stage = "native-output-pass"
+                  finally:
+                      metrics["trusted_canvas_click"] = int(page.evaluate("() => window.__labNativeClick ?? 0"))
+              finally:
+                  browser.close()
+                  print(json.dumps({
+                      "classification":"V3_E32_N8N_HISTORICAL_NATIVE_OUTPUT",
+                      "source_sha":os.environ["GITHUB_SHA"], "image":os.environ["DIAG_IMAGE"],
+                      "workflow_id":WID,"stage":stage,"http_status":status,"counts":dict(metrics),
+                      "business_execution":False,"local_marker_visible_in_output":visible_output,
+                      "production_authorized":False,
+                  }, sort_keys=True), flush=True)
+          capture.require(visible_output, "native output did not visibly show the original historical fields")
+          capture.require(metrics["trusted_canvas_click"] == metrics["native_post_forwarded"] == 1,
+                          "exactly one trusted canvas activation and forwarded native request required")
+          receipt={"classification":"V3_E32_N8N_HISTORICAL_NATIVE_OUTPUT_ONLY","result":"PASS","source_sha":os.environ["GITHUB_SHA"],"image":os.environ["DIAG_IMAGE"],"workflow_id":WID,"run_id":expected["run_id"],"archive_sha256":expected["archive_sha256"],"native_local_executions":1,"business_requests_forwarded":0,"historical_only":True,"live_runtime_bound":False,"production_authorized":False,"captures":{name:hashlib.sha256((dest/name).read_bytes()).hexdigest() for name in ("n8n-workflow.png","n8n-result.png")},"viewport":[1920,1080]}
+          (dest/"receipt.json").write_text(json.dumps(receipt,sort_keys=True,indent=2)+"\n")
+          PY
+
+      - name: Preserve bounded native E32 projection and screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-e32-n8n-historical-native
+          path: ${{ runner.temp }}/n8n-e32-proof/
+          if-no-files-found: warn
+          retention-days: 14
