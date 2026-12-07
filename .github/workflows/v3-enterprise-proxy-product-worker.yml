@@ -433,7 +433,7 @@ jobs:
           export PATH="$RUNNER_TEMP/temporal-browser/bin:$PATH"
           V3_GLPI_MEASURED_CAMPAIGN=1 bash v3-spike/kit/multiconsole/glpi-ci.sh
       - name: Bind native Mattermost to the same measured campaign
-        if: github.ref == 'refs/heads/v3-spike/po-shared-runtime-20261204'
+        if: github.ref == 'refs/heads/v3-spike/po-shared-runtime-20261204' || github.ref == 'refs/heads/qa/v3-console-demo-projection-20261206'
         run: |
           set -euo pipefail
           env -u V3_LAB_TOKEN -u V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN -u V3_ENTERPRISE_PROXY_READBACK_TOKEN \
