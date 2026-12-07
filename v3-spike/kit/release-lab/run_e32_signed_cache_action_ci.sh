@@ -5,6 +5,7 @@ set -euo pipefail
 umask 077
 test "$GITHUB_ACTIONS" = true
 test "$RUNNER_ENVIRONMENT" = github-hosted
+test "$GITHUB_RUN_ATTEMPT" = 1
 test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
 test "$DOCKER_HOST" = "unix:///run/user/$(id -u)/docker.sock"
 test "$(id -u)" != 0
@@ -17,7 +18,11 @@ bundle="$V3_ROOT/receiver-inbox/bundle"
 result="$V3_ROOT/e32-action-proof"
 scripts=$(cd "$(dirname "$0")" && pwd)
 private=$(mktemp -d "$V3_ROOT/e32-action-private.XXXXXX")
-install -d -m 0700 "$result"
+cleanup_private(){
+  rm -f -- "$private/"{overlay,plan,ready,driver,owner,joined}.json
+  rmdir -- "$private" 2>/dev/null || true
+}
+trap cleanup_private EXIT
 python3 - "$V3_ROOT" "$bundle" "$scripts" "$private" <<'PY'
 import hashlib,json,os,pathlib,subprocess,sys,yaml
 r,b,s,d=map(pathlib.Path,sys.argv[1:])
@@ -48,13 +53,24 @@ for row in ids.values():
 p=plan(t,a,yaml.safe_load((b/"compose.yml").read_bytes()),source_sha=expected,producer_run=producer)
 (d/"overlay.json").write_text(json.dumps(p["compose_overlay"],sort_keys=True))
 (d/"plan.json").write_text(json.dumps(p,sort_keys=True))
+# Reserve this verified cold receiver exactly once. An interruption after
+# mkdir is terminal for the disposable run; cleanup must not remove the claim.
+claim = r/"e32-action-claimed"
+claim.mkdir(mode=0o700)
+with (claim/"tuple.json").open("x") as f:
+    json.dump({"classification":"E32_SIGNED_CACHE_RECIPE_CLAIMED",
+               "source_sha":expected,"producer_run":producer,"receiver_daemon":t["receiver_daemon"],
+               "action_execution_attested":False,"production_authorized":False},f,sort_keys=True)
 PY
+mkdir -m 0700 "$result"
 project=v3-e32-signed-action
 net="${project}_backend"
 owner_state="$project-owner-state"
 policy_state="${project}_e32-policy-state"
 for kind in container volume network; do
-  test -z "$(docker "$kind" ls -q --filter "label=com.docker.compose.project=$project")"
+  ls_args=(ls -q)
+  if [[ "$kind" == container ]]; then ls_args+=(-a); fi
+  test -z "$(docker "$kind" "${ls_args[@]}" --filter "label=com.docker.compose.project=$project")"
 done
 for name in dependency-target v3-e32-a v3-e32-c; do ! docker container inspect "$name" >/dev/null 2>&1 || exit 1; done
 for volume in "$owner_state" "$policy_state"; do ! docker volume inspect "$volume" >/dev/null 2>&1 || exit 1; done
@@ -72,8 +88,7 @@ cleanup(){
   docker rm -fv dependency-target v3-e32-a v3-e32-c >/dev/null 2>&1 || true
   "${compose[@]}" down --volumes --remove-orphans --timeout 20 >/dev/null 2>&1 || true
   docker volume rm "$owner_state" "$policy_state" >/dev/null 2>&1 || true
-  rm -f "$private/"{overlay,plan,ready,driver,owner,joined}.json
-  rmdir "$private" 2>/dev/null || true
+  cleanup_private
 }
 trap cleanup EXIT
 owner=$(ref enterprise-owner)
