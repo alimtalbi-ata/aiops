@@ -5,6 +5,7 @@ from pathlib import Path
 
 from dependency_cache_owner_attempts import CacheOwnerAttempts
 from dependency_cache_policy_owner import CachePolicyOwner
+from dependency_cache_owner_verify import record_cache_owner_verify
 from dependency_component_archive import digest, require
 from dependency_owner_http import dependency_owner_server
 from dependency_owner_policy_read import READER, owner_policy_reader
@@ -34,8 +35,9 @@ def role_config():
 
 @contextmanager
 def cache_policy_owner_window(*, owner, ledger, receipt, review_id, run_id, read_context,
-                              publication_guard, db_path, source_sha):
+                              publication_guard, db_path, source_sha, on_verify=None):
     require(match(source_sha, r"[a-f0-9]{40}"), "invalid source identity")
+    require(on_verify is None or callable(on_verify), "invalid private Verify sink")
     action_token, read_token, preflight_token = role_config()
     path = Path(db_path)
     require(path.is_absolute() and path.parent.is_dir() and not path.is_symlink(),
@@ -55,3 +57,5 @@ def cache_policy_owner_window(*, owner, ledger, receipt, review_id, run_id, read
                "resource":receipt["observation"]["resource"], "target_id":prepared["target_id"],
                "plan_sha256":digest(prepared), "window_seconds":window,
                "action_authorized":False, "production_authorized":False}
+    if on_verify is not None:
+        on_verify(record_cache_owner_verify(adapter))

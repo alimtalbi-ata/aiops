@@ -279,15 +279,18 @@ def qualify(report_path,model_ports=None,*,cache_readback_only=False,cache_polic
                 rid=record["binding"]["run_id"]
                 review_id=record["review_id"]
                 if cache_policy_owner:
+                    def store_verify(status):
+                        report["owner_verify"]=status
+                        save()
                     with cache_policy_owner_window(owner=owner,ledger=ledger,receipt=receipt,
                             review_id=review_id,run_id=rid,read_context=read_context,publication_guard=guard,
                             db_path=guard_root/f"{repetition}-{kind}"/"independent-cache-attempt.db",
-                            source_sha=sha) as handoff:
+                            source_sha=sha,on_verify=store_verify) as handoff:
                         report["owner_handoff"]=handoff
                         save()
                         print(json.dumps(handoff,sort_keys=True),flush=True)
                         threading.Event().wait(handoff["window_seconds"])
-                    report.update(result="OWNER_WINDOW_CLOSED",scope="OWNER_ONLY_NOT_WORKFLOW_OR_VERIFY",
+                    report.update(result="OWNER_WINDOW_CLOSED",scope="OWNER_AND_LOCAL_VERIFY_NOT_WORKFLOW",
                                   local_action_attempts=target.attempts)
                     save()
                     return True

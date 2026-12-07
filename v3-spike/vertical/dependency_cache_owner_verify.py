@@ -95,3 +95,15 @@ def measure_cache_owner(adapter, admission_id, expected_action_sha256):
                 "fresh_post_action_observation":True,"worker_action_verified":False,
                 "learn_eligible":False,"causality_established":False,"production_authorized":False,
                 "action_authorized":False,"operational_decision":"DENY"}
+
+
+def record_cache_owner_verify(adapter):
+    """Call after server shutdown, before disposing of the in-process fixture."""
+    with adapter._owner._lock:
+        w = adapter._completed_action_witness
+        if w is None:
+            return {"status":"NO_COMPLETION_WITNESS","verification":None}
+        result = measure_cache_owner(adapter, w.admission_id, w.receipt_sha256)
+        receipt = adapter._attempts.store_verify(w, result)
+        require(receipt["record"]["verification"] == result, "Verify durable readback mismatch")
+        return {"status":"MEASURED","verification":receipt}

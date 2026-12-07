@@ -49,3 +49,26 @@ class CacheOwnerBootstrapTest(unittest.TestCase):
         self.assertEqual(started,[True])
         self.assertEqual(self.target.attempts,0)
         self.assertFalse(self.db.exists())
+
+    def test_verify_callback_runs_after_network_closes_not_during_live_owner(self):
+        phases = []
+        @contextmanager
+        def private_server(*args, **opts):
+            phases.append("open")
+            try:
+                yield
+            finally:
+                phases.append("closed")
+        def verify(adapter):
+            self.assertEqual(phases,["open","handoff","closed"])
+            self.assertEqual(adapter._run_id,self.run["run_id"])
+            phases.append("measured")
+            return {"status":"NO_COMPLETION_WITNESS","verification":None}
+        with patch.dict(os.environ,CONFIG,clear=True), patch.object(boot,"dependency_owner_server",private_server), \
+                patch.object(boot,"record_cache_owner_verify",verify):
+            with boot.cache_policy_owner_window(owner=self.owner,ledger=None,receipt=self.owner._receipt,
+                    review_id=self.request["review_id"],run_id=self.run["run_id"],
+                    read_context=self.adapter._context,publication_guard=None,db_path=self.db,
+                    source_sha="a"*40,on_verify=lambda status:phases.append(status["status"])):
+                phases.append("handoff")
+        self.assertEqual(phases,["open","handoff","closed","measured","NO_COMPLETION_WITNESS"])

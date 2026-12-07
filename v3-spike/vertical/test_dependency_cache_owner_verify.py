@@ -1,9 +1,11 @@
 """Verify the physical loopback fixture without issuing or replaying an action."""
 from dataclasses import replace
 from copy import deepcopy
+import sqlite3
 import unittest
 
-from dependency_cache_owner_verify import measure_cache_owner
+from dependency_cache_owner_verify import measure_cache_owner, record_cache_owner_verify
+from dependency_cache_owner_attempts import CacheOwnerAttempts
 from dependency_cache_policy_owner import RESOURCE
 from dependency_component_archive import digest
 import test_dependency_cache_policy_owner as fixture
@@ -80,3 +82,25 @@ class CacheOwnerVerifyTest(unittest.TestCase):
                 self.used["classification"]="LAB_POLICY_ADMISSION_CONSUMED"
                 self.adapter._context=original
         self.assertEqual(self.target.attempts,1)
+
+    def test_verify_record_reopens_without_fixture_and_detects_tampering(self):
+        action = self.complete()
+        self.assertEqual(record_cache_owner_verify(self.adapter)["status"],"MEASURED")
+        aid = self.request["admission_id"]
+        with self.assertRaises(ValueError):
+            record_cache_owner_verify(self.adapter)
+        self.adapter._completed_action_witness = None
+        self.target.probe = lambda: self.fail("historical read must not probe")
+        saved = CacheOwnerAttempts(self.db).read_verify(aid)
+        self.assertEqual(saved["record"]["verification"]["action_receipt_sha256"],digest(action))
+        self.assertEqual(saved["record_sha256"],digest(saved["record"]))
+        self.assertEqual(self.target.attempts,1)
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE e32_cache_owner_verify SET payload='{}'")
+        with self.assertRaises(ValueError):
+            CacheOwnerAttempts(self.db).read_verify(aid)
+
+    def test_no_completion_witness_creates_no_verify_record(self):
+        self.assertEqual(record_cache_owner_verify(self.adapter),
+                         {"status":"NO_COMPLETION_WITNESS","verification":None})
+        self.assertFalse(self.db.exists())

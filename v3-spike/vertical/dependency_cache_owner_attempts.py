@@ -8,6 +8,8 @@ from contextlib import closing
 from hashlib import sha256
 import json
 import sqlite3
+from datetime import datetime, timezone
+import time
 from pathlib import Path
 
 from worker.v3_autonomous_contract import (
@@ -16,6 +18,7 @@ from worker.v3_autonomous_contract import (
 
 CACHE = "CACHE_CONNECTION_FAILURE"
 _TABLE = "e32_cache_owner_attempt"
+_VERIFY_TABLE = "e32_cache_owner_verify"
 
 
 def _encode(value):
@@ -88,3 +91,74 @@ class CacheOwnerAttempts:
                 and result.get("worker_action_verified") is False
                 and result.get("learn_eligible") is False)
         return result
+
+    def store_verify(self, witness, verification):
+        """One immutable observation, linked under the write lock to the action."""
+        from dependency_cache_owner_verify import CompletionWitness
+        require(type(witness) is CompletionWitness
+                and verification["admission_id"] == witness.admission_id
+                and verification["action_receipt_sha256"] == witness.receipt_sha256
+                and verification["run_id"] == witness.prepared["run_id"])
+        record = {"classification":"SYNTHETIC_E32_LOCAL_VERIFY_RECORD",
+                  "recorded_at":datetime.now(timezone.utc).isoformat(),
+                  "verification":verification,"production_authorized":False,"learn_eligible":False}
+        encoded = _encode(record)
+        with closing(self._connect()) as db, db:
+            db.execute("PRAGMA synchronous=FULL")
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(f"SELECT receipt, receipt_digest, run_id FROM {_TABLE} WHERE admission_id=?",
+                             (witness.admission_id,)).fetchone()
+            require(row is not None and type(row[0]) is str and _digest(row[0]) == row[1])
+            _verify_scope(record, json.loads(row[0]), row[1], row[2])
+            require(0 <= time.monotonic_ns() - witness.completed_ns <= 60*10**9)
+            db.execute(f"""CREATE TABLE IF NOT EXISTS {_VERIFY_TABLE} (
+                    admission_id TEXT PRIMARY KEY NOT NULL,
+                    payload TEXT NOT NULL, payload_digest TEXT NOT NULL)""")
+            require(db.execute(f"INSERT OR IGNORE INTO {_VERIFY_TABLE} VALUES (?, ?, ?)",
+                               (witness.admission_id, encoded, _digest(encoded))).rowcount == 1)
+            require(0 <= time.monotonic_ns() - witness.completed_ns <= 60*10**9)
+        return self.read_verify(witness.admission_id)
+
+    def read_verify(self, admission_id):
+        """Read stored evidence without probing or reauthorizing any action."""
+        require(match(admission_id, r"LAB-[a-f0-9]{32}") and self._path.is_file())
+        with closing(sqlite3.connect(self._path.as_uri() + "?mode=ro", uri=True)) as db:
+            db.execute("PRAGMA query_only=ON")
+            require(db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                               (_VERIFY_TABLE,)).fetchone() is not None)
+            row = db.execute(f"""SELECT v.payload, v.payload_digest, a.receipt, a.receipt_digest, a.run_id
+                FROM {_VERIFY_TABLE} v JOIN {_TABLE} a USING (admission_id) WHERE v.admission_id=?""",
+                (admission_id,)).fetchone()
+        require(row is not None and type(row[0]) is str and _digest(row[0]) == row[1]
+                and type(row[2]) is str and _digest(row[2]) == row[3])
+        record, action = json.loads(row[0]), json.loads(row[2])
+        require(action["admission_id"] == admission_id)
+        _verify_scope(record, action, row[3], row[4])
+        return {"record":record,"record_sha256":row[1]}
+
+
+def _verify_scope(record, action, receipt_digest, run_id):
+    from lab_service_dependency_fixtures import verify_component
+    verification = record["verification"]
+    binding = action["binding"]
+    require(record["classification"] == "SYNTHETIC_E32_LOCAL_VERIFY_RECORD"
+            and record["production_authorized"] is False and record["learn_eligible"] is False
+            and verification["classification"] == "SYNTHETIC_E32_LOCAL_FIXTURE_VERIFY"
+            and verification["incident_type"] == binding["incident_type"] == CACHE
+            and verification["run_id"] == binding["run_id"] == run_id
+            and verification["incident_id"] == binding["incident_id"]
+            and verification["review_id"] == binding["review_id"]
+            and verification["admission_id"] == action["admission_id"]
+            and verification["target_id"] == binding["lab_action"]["target_id"]
+            and verification["observation_sha256"] == binding["observation_sha256"]
+            and verification["action_receipt_sha256"] == receipt_digest
+            and verification["fresh_post_action_observation"] is True
+            and all(verification[k] is False for k in ("production_authorized","action_authorized",
+                "worker_action_verified","causality_established","learn_eligible"))
+            and verification["operational_decision"] == "DENY")
+    measured = verification["measurements"]
+    require(verify_component(CACHE, measured["baseline"], measured["incident"], measured["after"])
+            == verification["component_verdict"])
+    recorded, completed = (datetime.fromisoformat(v) for v in (record["recorded_at"],action["completed_at"]))
+    require(recorded.utcoffset() == completed.utcoffset() == timezone.utc.utcoffset(None)
+            and 0 <= (recorded-completed).total_seconds() <= 60)
