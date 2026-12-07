@@ -110,18 +110,36 @@
     "producer_checkout_sha": "5f7baa6b917562814ab0e6eebc8d777b9c955fa8",
     "qualified_base_source_sha": "e582cf2cbce253e34354cd3adae120fb8d2079fc",
     "previous_base_intake": "PASS",
-    "new_base_intake": "IN_PROGRESS",
+    "new_base_intake": "PASS",
     "signature_qualified": false,
     "temporal_canonical_orchestration": true,
     "scope": "Twin/demo/integration and demo remediation via existing policy boundaries",
-    "new_base_intake_run": 47935785317
+    "new_base_intake_run": 47935785317,
+    "new_base_intake_proof": {
+      "artifact_id": 16110339317,
+      "sha256": "sha256:7bbb178b2c224f70e5ab98662eee83a8bfafce7a37c7887c6478e446ffd1da63",
+      "size_bytes": 204969,
+      "expires_at": "2026-12-21T22:42:12Z",
+      "enterprise_source_sha": "62f3cdb38baf0c8c6f8b7fcede8177d15ff2bbd3",
+      "qualification_checkout_sha": "9bfa7efa276a2037fa851baeb2b0e5c405d835ce",
+      "workflow_profile": "enriched",
+      "workflow_nodes": 5,
+      "canonical_runs": 3,
+      "executions": 4,
+      "duplicate_reused": true,
+      "browser_result_qualified": true,
+      "canonical_rows_unchanged": true,
+      "execution_receipts": 0,
+      "actions_authorized": false,
+      "full_business_campaign_executed": false
+    }
   },
   "qualification_limits": [
     "Catalog is not a signed aggregate distribution.",
     "Counts are cumulative inventory entries, not a deduplicated image count.",
     "Verify independent trust anchors and each original archive before extraction or loading.",
     "Preserve exact existing artifacts before expiry; no rebuild for retention.",
-    "New-base n8n intake and common startup not yet qualified."
+    "New-base n8n intake is qualified; common startup and full business remediation through n8n are not qualified."
   ],
   "retention": {
     "classification": "V3_ENTERPRISE_LAB_RETAINED_ORIGINAL_BYTES_ONLY",
