@@ -1,0 +1,691 @@
+{
+  "schema": "AIOPS_LAB_PR_GIT_IDENTITY_V1",
+  "repo": "alimtalbi-ata/aiops",
+  "pr": 1035,
+  "base_ref": "refs/heads/v3-spike/central-integration",
+  "base": "ef8dc21b052416f2e1fdc9e5dba449b464505fe4",
+  "base_tree": "bbfcf4cd6f7bec7a4e2356fe193af2a57ebcdbeb",
+  "head": "4a2386612e308a734980e552fe27de1b11e00afd",
+  "head_tree": "820685ae99b245796c523f434a6ac5a8fa652a61",
+  "merge": "bd9c4bd59e762a65184ebc07844cdc13efe40d1f",
+  "merge_tree": "820685ae99b245796c523f434a6ac5a8fa652a61",
+  "merge_parents": [
+    "ef8dc21b052416f2e1fdc9e5dba449b464505fe4",
+    "4a2386612e308a734980e552fe27de1b11e00afd"
+  ],
+  "root_tree_entries": [
+    {
+      "path": ".github",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "50c4f11df137179f6bd4988967e7af6701d30411"
+    },
+    {
+      "path": ".gitignore",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "f328fb55663bf0304640d5b5e330091a84c775a3"
+    },
+    {
+      "path": "00-Deployment",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "9618ba4da8528e1d4c6b11a825b3e60a3b24efc1"
+    },
+    {
+      "path": "README.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "6d70ab186240137b69101d1e415de036b75d21b8"
+    },
+    {
+      "path": "app",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "90deef85992275c1103c8a3d6d6bdbb112aa7135"
+    },
+    {
+      "path": "compose.yml",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "9052a29d6a3968b45877a38cc36f7df845431153"
+    },
+    {
+      "path": "config",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "e03a8ab7ee0c21a3a6834291c88045d1dd59396c"
+    },
+    {
+      "path": "db",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "1f55f8fc1ad746b9aefeefeee1f688837b28e9c5"
+    },
+    {
+      "path": "deploy",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "265f1185377619b73a7439fe07386ebf5a084931"
+    },
+    {
+      "path": "docs",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "97421faefef52a7b89019d70506ed71df5df9534"
+    },
+    {
+      "path": "integration",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "ee816a1bd4381e8b8516b9497dba39854c88fe9e"
+    },
+    {
+      "path": "manifests",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "dd92d1e41f2b84def86834a1898c470af7b6a7b7"
+    },
+    {
+      "path": "schemas",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "8f83696c230fa5a9130047f2ffd2798c03ecb14c"
+    },
+    {
+      "path": "scripts",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "af58893cd9fa4db9d7ddd96db3d43fd14b00909c"
+    },
+    {
+      "path": "tests",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "40d10ce150b86317c97aa1d987f0430b6a93a3bf"
+    },
+    {
+      "path": "v3-spike",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "58cd8415e978c6db034b671bf935a21b5b72c184"
+    },
+    {
+      "path": "worker",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "a9710d72dd27785710cf54390543ae8b3f1b8aff"
+    }
+  ],
+  "comparisons": [
+    {
+      "status": "ahead",
+      "ahead": 34,
+      "behind": 0,
+      "merge_base": "ef8dc21b052416f2e1fdc9e5dba449b464505fe4",
+      "files": [
+        [
+          ".github/workflows/v3-e17-target-bom-ci.yml",
+          null,
+          "d9648d26ab20cbb4d208b4718d73324c6340d3b6",
+          "modified",
+          5,
+          1
+        ],
+        [
+          ".github/workflows/v3-e32-oci-support-static.yml",
+          null,
+          "2c330561878b7eb940225a0747923c7ddd03f38d",
+          "added",
+          32,
+          0
+        ],
+        [
+          ".github/workflows/v3-e32-product-worker.yml",
+          null,
+          "5326086829101c5bfc10fbed1e0a86df852c6d20",
+          "added",
+          264,
+          0
+        ],
+        [
+          ".github/workflows/v3-e32-temporal-registration.yml",
+          null,
+          "c9a6780fbabd38979dfa954889878374a1882f56",
+          "added",
+          26,
+          0
+        ],
+        [
+          ".github/workflows/v3-e32-verify-service.yml",
+          null,
+          "2a05d24b9ec4a5eea86f627802ba721b52d6cf9b",
+          "added",
+          188,
+          0
+        ],
+        [
+          ".github/workflows/v3-gamma-http.yml",
+          null,
+          "5c1d1443ea5926a2d0fc1d5066e6c1c8c38afaf9",
+          "modified",
+          1,
+          1
+        ],
+        [
+          ".github/workflows/v3-http-vertical.yml",
+          null,
+          "2c42ea59088585d19052f19a4b00b17cc4c5f928",
+          "modified",
+          7,
+          1
+        ],
+        [
+          ".github/workflows/v3-spike-qualification.yml",
+          null,
+          "ad66afe7a21ad18da1d65994604a22410187d6e2",
+          "modified",
+          32,
+          4
+        ],
+        [
+          "app/core/main.py",
+          null,
+          "559c092b7a0d0bf832f67bdcd9bc5afd220172d9",
+          "modified",
+          8,
+          4
+        ],
+        [
+          "app/policy/lab_admission_journal.py",
+          null,
+          "9f736a36adf3afd9a08b476abc3ed36646780f16",
+          "modified",
+          5,
+          0
+        ],
+        [
+          "app/worker/v3_autonomous_contract.py",
+          null,
+          "1112cd329ff86b983449fcf2046a2a28ac789488",
+          "modified",
+          93,
+          0
+        ],
+        [
+          "app/worker/v3_boundary_workflow.py",
+          null,
+          "35b12291571bf217ff0ad50629f2e39a5fb1e9bc",
+          "modified",
+          9,
+          0
+        ],
+        [
+          "app/worker/v3_boundary.py",
+          null,
+          "fc296e971daf287e0f20dcd643505e426ac65556",
+          "modified",
+          28,
+          0
+        ],
+        [
+          "app/worker/v3_dependency_activity.py",
+          null,
+          "55071fa4a743ec88acd13e447469a110ef224cc1",
+          "added",
+          56,
+          0
+        ],
+        [
+          "app/worker/v3_dependency_transport.py",
+          null,
+          "640a811019c3d8127a0bd6f7b88fef8a8de9cf06",
+          "added",
+          45,
+          0
+        ],
+        [
+          "v3-spike/kit/compose.dependency-lab.yml",
+          null,
+          "e2101c5294c7772b598f822e399e14c1e4ee8eb2",
+          "added",
+          8,
+          0
+        ],
+        [
+          "v3-spike/kit/release-lab/stage-e17-target.py",
+          null,
+          "0bc2a92aa09eb3bd9d063c781704db3377335714",
+          "modified",
+          22,
+          5
+        ],
+        [
+          "v3-spike/kit/release-lab/test_e17_image_imports.py",
+          null,
+          "8d6d3fafcee5b9a1847de62a2308cc9d65269796",
+          "added",
+          76,
+          0
+        ],
+        [
+          "v3-spike/kit/release-lab/test_stage_e17_support_isolation.py",
+          null,
+          "5f938ad14d2b32368e191ae658a708d9ceada192",
+          "modified",
+          38,
+          3
+        ],
+        [
+          "v3-spike/kit/release-lab/verify-e17-image-imports.py",
+          null,
+          "9ca4c06a288d2f26aef9fbceb3023a529f47f646",
+          "added",
+          61,
+          0
+        ],
+        [
+          "v3-spike/qa/dependency_preaction_integrated.py",
+          null,
+          "422bc743070ea1a8a4db4ca66960b703ad697259",
+          "modified",
+          2,
+          2
+        ],
+        [
+          "v3-spike/qa/dependency_product_restart_readback.py",
+          null,
+          "2bfd890f8483ece929b5fa6fe584e02cc028f2c0",
+          "added",
+          125,
+          0
+        ],
+        [
+          "v3-spike/qa/dependency_product_worker_campaign.py",
+          null,
+          "0ee44dc364167165f845c9a5da869d569e67ede5",
+          "added",
+          305,
+          0
+        ],
+        [
+          "v3-spike/qa/dependency_verify_service_campaign.py",
+          null,
+          "70189616eba9d662a2c25f27c8d5f00996beeb04",
+          "added",
+          198,
+          0
+        ],
+        [
+          "v3-spike/qa/test_dependency_temporal_registration.py",
+          null,
+          "82b9c1489e33d8cdc2bb3eae028a5b88c088bbd8",
+          "added",
+          72,
+          0
+        ],
+        [
+          "v3-spike/vertical/core_read.py",
+          null,
+          "4758e39822bb244363ab8827351f32c5a4457f5b",
+          "modified",
+          12,
+          3
+        ],
+        [
+          "v3-spike/vertical/dependency_admission_journal.py",
+          null,
+          "1a0755a0571746208ddea9dd94d624306a1dff52",
+          "added",
+          265,
+          0
+        ],
+        [
+          "v3-spike/vertical/dependency_owner_http.py",
+          null,
+          "7e4c725fc42da49586f9a028cc01e15cd32f9269",
+          "added",
+          108,
+          0
+        ],
+        [
+          "v3-spike/vertical/dependency_policy_preflight.py",
+          null,
+          "65e05139e72003f30bf8d3c6e2fae91b71b04a4c",
+          "modified",
+          29,
+          0
+        ],
+        [
+          "v3-spike/vertical/dependency_preaction.py",
+          null,
+          "8f289bb45040cf6ea53cc0b4734b5e5f3e4f5a38",
+          "modified",
+          11,
+          0
+        ],
+        [
+          "v3-spike/vertical/dependency_verify_evidence.py",
+          null,
+          "fdc90ded63e69ffaf7917aa6a499221325e2dee4",
+          "added",
+          86,
+          0
+        ],
+        [
+          "v3-spike/vertical/recovery_verify.py",
+          null,
+          "29002cebddf1f5b24213c6294faaf0731560385a",
+          "modified",
+          75,
+          0
+        ],
+        [
+          "v3-spike/vertical/test_dependency_policy_preflight.py",
+          null,
+          "bbabe982fc791e8f02358a5b2bfd41222374a24b",
+          "modified",
+          272,
+          4
+        ]
+      ]
+    },
+    {
+      "status": "ahead",
+      "ahead": 35,
+      "behind": 0,
+      "merge_base": "ef8dc21b052416f2e1fdc9e5dba449b464505fe4",
+      "files": [
+        [
+          ".github/workflows/v3-e17-target-bom-ci.yml",
+          null,
+          "d9648d26ab20cbb4d208b4718d73324c6340d3b6",
+          "modified",
+          5,
+          1
+        ],
+        [
+          ".github/workflows/v3-e32-oci-support-static.yml",
+          null,
+          "2c330561878b7eb940225a0747923c7ddd03f38d",
+          "added",
+          32,
+          0
+        ],
+        [
+          ".github/workflows/v3-e32-product-worker.yml",
+          null,
+          "5326086829101c5bfc10fbed1e0a86df852c6d20",
+          "added",
+          264,
+          0
+        ],
+        [
+          ".github/workflows/v3-e32-temporal-registration.yml",
+          null,
+          "c9a6780fbabd38979dfa954889878374a1882f56",
+          "added",
+          26,
+          0
+        ],
+        [
+          ".github/workflows/v3-e32-verify-service.yml",
+          null,
+          "2a05d24b9ec4a5eea86f627802ba721b52d6cf9b",
+          "added",
+          188,
+          0
+        ],
+        [
+          ".github/workflows/v3-gamma-http.yml",
+          null,
+          "5c1d1443ea5926a2d0fc1d5066e6c1c8c38afaf9",
+          "modified",
+          1,
+          1
+        ],
+        [
+          ".github/workflows/v3-http-vertical.yml",
+          null,
+          "2c42ea59088585d19052f19a4b00b17cc4c5f928",
+          "modified",
+          7,
+          1
+        ],
+        [
+          ".github/workflows/v3-spike-qualification.yml",
+          null,
+          "ad66afe7a21ad18da1d65994604a22410187d6e2",
+          "modified",
+          32,
+          4
+        ],
+        [
+          "app/core/main.py",
+          null,
+          "559c092b7a0d0bf832f67bdcd9bc5afd220172d9",
+          "modified",
+          8,
+          4
+        ],
+        [
+          "app/policy/lab_admission_journal.py",
+          null,
+          "9f736a36adf3afd9a08b476abc3ed36646780f16",
+          "modified",
+          5,
+          0
+        ],
+        [
+          "app/worker/v3_autonomous_contract.py",
+          null,
+          "1112cd329ff86b983449fcf2046a2a28ac789488",
+          "modified",
+          93,
+          0
+        ],
+        [
+          "app/worker/v3_boundary_workflow.py",
+          null,
+          "35b12291571bf217ff0ad50629f2e39a5fb1e9bc",
+          "modified",
+          9,
+          0
+        ],
+        [
+          "app/worker/v3_boundary.py",
+          null,
+          "fc296e971daf287e0f20dcd643505e426ac65556",
+          "modified",
+          28,
+          0
+        ],
+        [
+          "app/worker/v3_dependency_activity.py",
+          null,
+          "55071fa4a743ec88acd13e447469a110ef224cc1",
+          "added",
+          56,
+          0
+        ],
+        [
+          "app/worker/v3_dependency_transport.py",
+          null,
+          "640a811019c3d8127a0bd6f7b88fef8a8de9cf06",
+          "added",
+          45,
+          0
+        ],
+        [
+          "v3-spike/kit/compose.dependency-lab.yml",
+          null,
+          "e2101c5294c7772b598f822e399e14c1e4ee8eb2",
+          "added",
+          8,
+          0
+        ],
+        [
+          "v3-spike/kit/release-lab/stage-e17-target.py",
+          null,
+          "0bc2a92aa09eb3bd9d063c781704db3377335714",
+          "modified",
+          22,
+          5
+        ],
+        [
+          "v3-spike/kit/release-lab/test_e17_image_imports.py",
+          null,
+          "8d6d3fafcee5b9a1847de62a2308cc9d65269796",
+          "added",
+          76,
+          0
+        ],
+        [
+          "v3-spike/kit/release-lab/test_stage_e17_support_isolation.py",
+          null,
+          "5f938ad14d2b32368e191ae658a708d9ceada192",
+          "modified",
+          38,
+          3
+        ],
+        [
+          "v3-spike/kit/release-lab/verify-e17-image-imports.py",
+          null,
+          "9ca4c06a288d2f26aef9fbceb3023a529f47f646",
+          "added",
+          61,
+          0
+        ],
+        [
+          "v3-spike/qa/dependency_preaction_integrated.py",
+          null,
+          "422bc743070ea1a8a4db4ca66960b703ad697259",
+          "modified",
+          2,
+          2
+        ],
+        [
+          "v3-spike/qa/dependency_product_restart_readback.py",
+          null,
+          "2bfd890f8483ece929b5fa6fe584e02cc028f2c0",
+          "added",
+          125,
+          0
+        ],
+        [
+          "v3-spike/qa/dependency_product_worker_campaign.py",
+          null,
+          "0ee44dc364167165f845c9a5da869d569e67ede5",
+          "added",
+          305,
+          0
+        ],
+        [
+          "v3-spike/qa/dependency_verify_service_campaign.py",
+          null,
+          "70189616eba9d662a2c25f27c8d5f00996beeb04",
+          "added",
+          198,
+          0
+        ],
+        [
+          "v3-spike/qa/test_dependency_temporal_registration.py",
+          null,
+          "82b9c1489e33d8cdc2bb3eae028a5b88c088bbd8",
+          "added",
+          72,
+          0
+        ],
+        [
+          "v3-spike/vertical/core_read.py",
+          null,
+          "4758e39822bb244363ab8827351f32c5a4457f5b",
+          "modified",
+          12,
+          3
+        ],
+        [
+          "v3-spike/vertical/dependency_admission_journal.py",
+          null,
+          "1a0755a0571746208ddea9dd94d624306a1dff52",
+          "added",
+          265,
+          0
+        ],
+        [
+          "v3-spike/vertical/dependency_owner_http.py",
+          null,
+          "7e4c725fc42da49586f9a028cc01e15cd32f9269",
+          "added",
+          108,
+          0
+        ],
+        [
+          "v3-spike/vertical/dependency_policy_preflight.py",
+          null,
+          "65e05139e72003f30bf8d3c6e2fae91b71b04a4c",
+          "modified",
+          29,
+          0
+        ],
+        [
+          "v3-spike/vertical/dependency_preaction.py",
+          null,
+          "8f289bb45040cf6ea53cc0b4734b5e5f3e4f5a38",
+          "modified",
+          11,
+          0
+        ],
+        [
+          "v3-spike/vertical/dependency_verify_evidence.py",
+          null,
+          "fdc90ded63e69ffaf7917aa6a499221325e2dee4",
+          "added",
+          86,
+          0
+        ],
+        [
+          "v3-spike/vertical/recovery_verify.py",
+          null,
+          "29002cebddf1f5b24213c6294faaf0731560385a",
+          "modified",
+          75,
+          0
+        ],
+        [
+          "v3-spike/vertical/test_dependency_policy_preflight.py",
+          null,
+          "bbabe982fc791e8f02358a5b2bfd41222374a24b",
+          "modified",
+          272,
+          4
+        ]
+      ]
+    }
+  ],
+  "checks": {
+    "head_raw_count": 44,
+    "merge_raw_count": 0,
+    "oci_run": 47154712981,
+    "jobs": [
+      {
+        "id": 144425447208,
+        "name": "target-bom",
+        "head": "4a2386612e308a734980e552fe27de1b11e00afd",
+        "conclusion": "success"
+      },
+      {
+        "id": 144429696720,
+        "name": "cold-install",
+        "head": "4a2386612e308a734980e552fe27de1b11e00afd",
+        "conclusion": "success"
+      }
+    ],
+    "preserved_item_metadata": {
+      "id": 15753051653,
+      "size": 493886971,
+      "expires": "2027-01-02T17:10:47Z"
+    }
+  },
+  "scope": "Git identity only; no transfer of runtime PASS, no independent verdict, no artifact bytes checked here."
+}
