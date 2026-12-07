@@ -61,7 +61,7 @@ def main():
     require(not sys.argv[1:] and state.is_file() and not state.is_symlink()
             and state.stat().st_uid==os.getuid() and not state.stat().st_mode & 0o077,"private session required")
     receipt=json.loads((root/"receipt.json").read_text())
-    require(receipt["classification"]=="V3_N8N_REAL_SOURCE_LAB_INTAKE_ONLY" and receipt["result"]=="PASS" and
+    require((receipt["classification"]=="V3_N8N_INSTALLED_ENTERPRISE_LAB_INTAKE_ONLY" and receipt.get("enterprise_intake_qualified") is True if os.environ.get("V3_N8N_INSTALLED")=="1" else receipt["classification"]=="V3_N8N_REAL_SOURCE_LAB_INTAKE_ONLY") and receipt["result"]=="PASS" and
             receipt["source_sha"]==os.environ["GITHUB_SHA"],"intake receipt")
     rid=receipt["cases"][0]["run_id"]
     require(re.fullmatch(r"RUN-[A-F0-9]{16}",rid),"Run identity")
