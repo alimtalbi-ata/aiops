@@ -155,6 +155,12 @@ try {
             && ($m['source_sha'] ?? '') === 'c1e4a4f4b371fcdf7b9ce409b401d99fc668e09d'
             && ($m['archive_sha256'] ?? '') === 'b67a1676ae4d2deb0aa899d40c1add80e5659b99ceffd38f7482a7b2a36415e5'
             && ($campaign === false || $campaign === '');
+        $enterpriseArchiveValid = ($m['classification'] ?? '') === 'V3_MEASURED_HISTORICAL_CONSOLE_DOSSIERS'
+            && ($m['source_sha'] ?? '') === 'e582cf2cbce253e34354cd3adae120fb8d2079fc'
+            && ($m['archive_sha256'] ?? '') === '7bdc2addc03fe38d018be58cb71128a9462e4ccac1d9376811da9026d8437caa'
+            && ($m['campaign_profile'] ?? '') === 'unified-two'
+            && ($campaign === false || $campaign === '');
+        $expectedCount = $enterpriseArchiveValid ? 2 : 6;
         $campaignValid = is_string($campaign) && preg_match('/^[a-f0-9]{40}$/D', $campaign)
             && ($m['classification'] ?? '') === 'V3_MEASURED_CAMPAIGN_CONSOLE_DOSSIERS'
             && ($m['source_sha'] ?? '') === $campaign
@@ -162,10 +168,17 @@ try {
             && preg_match('/^[a-f0-9]{64}$/D', $m['report_sha256'] ?? '')
             && preg_match('/^[a-f0-9]{64}$/D', $m['restart_sha256'] ?? '')
             && preg_match('/^[a-f0-9]{64}$/D', $m['binding_sha256'] ?? '');
-        if ((!$archiveValid && !$campaignValid)
+        if ((!$archiveValid && !$campaignValid && !$enterpriseArchiveValid)
             || ($m['historical_only'] ?? null) !== true || ($m['live_runtime_bound'] ?? null) !== false
-            || ($m['production_authorized'] ?? null) !== false || count($m['cases'] ?? []) !== 6) {
+            || ($m['production_authorized'] ?? null) !== false || count($m['cases'] ?? []) !== $expectedCount) {
             throw new RuntimeException('Pinned historical scope required');
+        }
+        if ($enterpriseArchiveValid) {
+            $pairs = array_map(fn($c) => $c['incident_type'].':'.$c['verdict'], $m['cases']);
+            sort($pairs);
+            if ($pairs !== ['NAS_PROTOCOL_UNAVAILABLE:NOT_RECOVERED','VCENTER_API_DOWN:RECOVERED']) {
+                throw new RuntimeException('Unexpected Enterprise archive case plan');
+            }
         }
         $seenHistory = [];
         foreach ($m['cases'] as $c) {
