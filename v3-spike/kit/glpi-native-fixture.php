@@ -162,9 +162,13 @@ try {
             && preg_match('/^[a-f0-9]{64}$/D', $m['report_sha256'] ?? '')
             && preg_match('/^[a-f0-9]{64}$/D', $m['restart_sha256'] ?? '')
             && preg_match('/^[a-f0-9]{64}$/D', $m['binding_sha256'] ?? '');
-        if ((!$archiveValid && !$campaignValid)
+        $e32Valid = ($m['classification'] ?? '') === 'V3_E32_CACHE_HISTORICAL_CONSOLE_DOSSIERS'
+            && ($m['source_sha'] ?? '') === '559d6863cefb941b1b184ed08600509214844cbf'
+            && ($m['archive_sha256'] ?? '') === '83ff7e474130dbfbe990240577be3a7a901c2933f2d2b428593e049bc21d027a'
+            && ($campaign === false || $campaign === '');
+        if ((!$archiveValid && !$campaignValid && !$e32Valid)
             || ($m['historical_only'] ?? null) !== true || ($m['live_runtime_bound'] ?? null) !== false
-            || ($m['production_authorized'] ?? null) !== false || count($m['cases'] ?? []) !== 6) {
+            || ($m['production_authorized'] ?? null) !== false || count($m['cases'] ?? []) !== ($e32Valid ? 1 : 6)) {
             throw new RuntimeException('Pinned historical scope required');
         }
         $seenHistory = [];
@@ -175,10 +179,10 @@ try {
             $name = $c['glpi']['name'];
             $body = $c['glpi']['content'];
             if (!preg_match('/^RUN-[A-F0-9]{16}$/D', $rid) || isset($seenHistory[$rid])
-                || !in_array($family,['VCENTER_API_DOWN','NAS_PROTOCOL_UNAVAILABLE','NETWORK_PACKET_LOSS'],true)
+                || ($e32Valid ? ($family !== 'CACHE_CONNECTION_FAILURE' || $rid !== 'RUN-2EE074F2FDE95DAB' || $verdict !== 'RECOVERED') : !in_array($family,['VCENTER_API_DOWN','NAS_PROTOCOL_UNAVAILABLE','NETWORK_PACKET_LOSS'],true))
                 || !in_array($verdict,['RECOVERED','NOT_RECOVERED'],true)
                 || $name !== '[HISTORICAL LAB] '.$family.' — '.$verdict.' — '.$rid
-                || strlen($body)>16384 || !str_starts_with($body,'HISTORICAL MEASURED LAB — NOT A LIVE INCIDENT')
+                || strlen($body)>16384 || !str_starts_with($body,$e32Valid ? 'HISTORICAL LAB — NOT A LIVE INCIDENT' : 'HISTORICAL MEASURED LAB — NOT A LIVE INCIDENT')
                 || !str_contains($body,'Operational decision: DENY')
                 || !hash_equals($c['text_sha256'],hash('sha256',$body))) {
                 throw new RuntimeException('Invalid historical dossier');
