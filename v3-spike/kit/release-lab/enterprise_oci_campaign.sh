@@ -378,6 +378,13 @@ PY
 # The verifier and its dependency are part of the signed successor support manifest.
 if [[ "$console" == 1 ]]; then
   python3 -B "$bundle/installed-measured-campaign-binding.py"
+  if [[ -f "$bundle/installed-console-campaign.sh" ]]; then
+    # The qualification checkout is separate from the installed product. Native
+    # companion containers never mount the product backend or its source.
+    cmp "$bundle/installed-console-campaign.sh" "$GITHUB_WORKSPACE/v3-spike/kit/multiconsole/installed-console-campaign.sh"
+    env -u V3_LAB_TOKEN -u V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN -u V3_ENTERPRISE_PROXY_READBACK_TOKEN \
+      bash "$bundle/installed-console-campaign.sh"
+  fi
 fi
 
 # Qualify the actual packaged GAMMA profile against the same selected dossiers.
@@ -479,6 +486,15 @@ if os.environ.get("V3_CONSOLE_BUSINESS")=="1":
     assert installed["binding"]["report_sha256"]==hashlib.sha256(json.dumps(report,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode("ascii")).hexdigest()
     out["proof_sha256"][name]=hashlib.sha256((root/name).read_bytes()).hexdigest()
     out["installed_measured_binding_qualified"]=True
+    if pathlib.Path(os.environ["V3_ROOT"],"receiver-inbox/bundle/installed-console-campaign.sh").is_file():
+        name="enterprise-installed-native-console-receipt.json"
+        native=json.loads((root/name).read_text())
+        assert native["classification"]=="V3_INSTALLED_MEASURED_NATIVE_CONSOLE_CONVERGENCE" and native["result"]=="PASS"
+        assert native["product_source_sha"]==installed["product_source_sha"] and native["qualification_checkout_sha"]==installed["qualification_checkout_sha"]
+        assert native["service_ids"]==installed["binding"]["service_ids"] and native["canonical_tables_unchanged"]==6
+        assert native["production_authorized"] is False
+        out["proof_sha256"][name]=hashlib.sha256((root/name).read_bytes()).hexdigest()
+        out["installed_native_console_convergence_qualified"]=True
     out["cold_receiver_receipt_sha256"]=os.environ["V3_EXPECTED_CONSOLE_RECEIPT"]
     out["archive_sha256"]=os.environ["V3_EXPECTED_CONSOLE_ARCHIVE"]
     out["receiver_daemon"]=os.environ["V3_EXPECTED_CONSOLE_DAEMON"]
