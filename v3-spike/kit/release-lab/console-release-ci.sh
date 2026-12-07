@@ -3,7 +3,10 @@ set -euo pipefail
 umask 077
 test "$GITHUB_ACTIONS" = true
 test "$RUNNER_ENVIRONMENT" = github-hosted
-test "$GITHUB_REF_NAME" = v3-spike/po-shared-runtime-20261204
+case "$GITHUB_REF_NAME" in
+  v3-spike/po-shared-runtime-20261204|qa/v3-console-demo-projection-20261206) ;;
+  *) echo "Unauthorized Console LAB source branch" >&2; exit 1 ;;
+esac
 test "$(id -u)" != 0
 test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
 test "$DOCKER_HOST" = "unix:///run/user/$(id -u)/docker.sock"
