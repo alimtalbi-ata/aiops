@@ -32,13 +32,17 @@ if [[ "$campaign" == 1 ]]; then
   export AIOPS_GLPI_MEASURED_CAMPAIGN_SHA="$GITHUB_SHA"
   historical=verified-current-campaign
 elif [[ -n "$historical" ]]; then
-  test "$GITHUB_REF_NAME" = v3-spike/po-shared-runtime-20261204
+  case "$GITHUB_REF_NAME" in
+    v3-spike/po-shared-runtime-20261204) historical_digest=b67a1676ae4d2deb0aa899d40c1add80e5659b99ceffd38f7482a7b2a36415e5 ;;
+    qa/v3-console-demo-projection-20261206) historical_digest=7bdc2addc03fe38d018be58cb71128a9462e4ccac1d9376811da9026d8437caa ;;
+    *) exit 1 ;;
+  esac
   test "${V3_SHARED_BASE:-0}" = 0
   test "${V3_SHARED_DYNAMIC_BINDING:-0}" = 0
   test -z "${V3_GLPI_E12_MANIFEST:-}"
   test "$historical" = "$RUNNER_TEMP/enterprise-historical.zip"
   test -f "$historical" && test -O "$historical" && test ! -L "$historical"
-  python3 v3-spike/kit/multiconsole/measured-demo-dossiers.py "$historical" b67a1676ae4d2deb0aa899d40c1add80e5659b99ceffd38f7482a7b2a36415e5 "$root/historical-dossiers.json"
+  python3 v3-spike/kit/multiconsole/measured-demo-dossiers.py "$historical" "$historical_digest" "$root/historical-dossiers.json"
   export AIOPS_GLPI_MEASURED_DOSSIERS="$(cat "$root/historical-dossiers.json")"
 else
   source v3-spike/kit/multiconsole/shared-base.sh
@@ -131,10 +135,10 @@ if [[ -n "$historical" ]]; then
     python3 v3-spike/kit/multiconsole/measured-campaign-dossiers.py "$root/historical-after-dossiers.json"
     cmp "$root/historical-dossiers.json" "$root/historical-after-dossiers.json"
   fi
-  python3 - "$root/historical-capture/receipt.json" <<'PY'
+  python3 - "$root/historical-capture/receipt.json" "$root/historical-dossiers.json" <<'PY'
 import json,pathlib,sys
 p=pathlib.Path(sys.argv[1]);r=json.loads(p.read_text())
-assert r["result"]=="CAPTURED_PENDING_READBACK" and r["business_writes_forwarded"]==0 and len(r["captures"])==6
+assert r["result"]=="CAPTURED_PENDING_READBACK" and r["business_writes_forwarded"]==0 and len(r["captures"])==len(json.loads(pathlib.Path(sys.argv[2]).read_text())["cases"])
 r.update(result="PASS",canonical_readback_unchanged=True)
 p.write_text(json.dumps(r,sort_keys=True)+"\n")
 PY
