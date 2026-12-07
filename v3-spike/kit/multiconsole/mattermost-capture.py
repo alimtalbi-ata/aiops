@@ -3,8 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
-from urllib.parse import urlsplit
-from playwright.sync_api import sync_playwright
+from urllib.parse import urljoin,urlsplit
 
 
 def require(ok, message):
@@ -12,7 +11,55 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
+def browser_login_target(current,href,origin):
+    """Recognize the official desktop interstitial and its browser login link."""
+    page=urlsplit(current)
+    root=urlsplit(origin)
+    require((page.scheme,page.netloc,page.path)==(root.scheme,root.netloc,"/landing")
+            and page.fragment=="/login" and not page.query,"unexpected native landing route")
+    require(isinstance(href,str) and not any(ord(ch)<32 for ch in href),"missing browser link")
+    target=urlsplit(urljoin(origin,href))
+    require((target.scheme,target.netloc,target.path)==(root.scheme,root.netloc,"/login")
+            and not target.query and not target.fragment,"foreign native browser login link")
+    return target.geturl()
+
+
+ROLE_QUERY="/api/v4/roles/names"
+LAB_ROLES=frozenset({"system_user","system_guest","system_admin",
+                     "team_user","team_guest","team_admin",
+                     "channel_user","channel_guest","channel_admin"})
+
+
+def readonly_role_lookup(url,method,origin,authenticated,body):
+    """Mattermost v12.1.0 uses POST for this read-only authenticated lookup."""
+    u=urlsplit(url)
+    expected=urlsplit(origin)
+    return (authenticated is True and method=="POST"
+            and (u.scheme,u.netloc,u.path)==(expected.scheme,expected.netloc,ROLE_QUERY)
+            and not u.query and not u.fragment and type(body) is list and 1<=len(body)<=12
+            and all(type(role) is str and role in LAB_ROLES for role in body))
+
+
+def prepare_native_submission(page,box,command="/aiops incident"):
+    """Update the genuine editor by key events; send only via its native button."""
+    box.click()
+    box.press("Control+a")
+    box.press("Backspace")
+    box.press_sequentially(command,delay=35)
+    page.wait_for_function("""(command) => {
+        const input = document.getElementById("post_textbox");
+        const button = document.querySelector('#post-create [data-testid="SendMessageButton"]');
+        return input && (input.value ?? input.innerText ?? "").trim() === command &&
+            button && button.getClientRects().length > 0 && !button.disabled &&
+            button.getAttribute("aria-disabled") !== "true";
+    }""",arg=command,timeout=10000)
+    button=page.locator('#post-create [data-testid="SendMessageButton"]')
+    require(button.count()==1 and button.is_enabled(),"single native Send Now required")
+    return button
+
+
 def main():
+    from playwright.sync_api import sync_playwright
     require(os.environ.get("GITHUB_ACTIONS")=="true" and
             os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted" and os.getuid()!=0 and
             os.environ.get("MM_LAB_BACKEND_MODE")=="real","disposable nonroot LAB only")
@@ -62,10 +109,13 @@ def main():
             # The prior API-only login returned 200 but users/me returned 401.
             phase="login"
             login_calls=0
+            role_reads=0
+            session_verified=False
             session_headers={}
             blocked_local=[]
+            command_requests=0
             def fence(route):
-                nonlocal calls,denied,login_calls
+                nonlocal calls,denied,login_calls,role_reads,command_requests
                 q=route.request
                 u=urlsplit(q.url)
                 local=(u.scheme,u.netloc)==("http",host)
@@ -85,6 +135,24 @@ def main():
                         login_calls+=1
                         route.continue_()
                         return
+                if local and q.method=="POST" and u.path==ROLE_QUERY and phase=="view" and role_reads<8:
+                    try:
+                        role_body=q.post_data_json if len(q.post_data or "")<=1024 else None
+                    except (TypeError,ValueError):
+                        role_body=None
+                    if readonly_role_lookup(q.url,q.method,origin,session_verified,role_body):
+                        role_reads+=1
+                        checkpoint["readonly_role_reads"]=role_reads
+                        save()
+                        if session_headers:
+                            route.continue_(headers={**q.headers,"authorization":session_headers["Authorization"]})
+                        else:
+                            route.continue_()
+                        return
+                if local and q.method=="POST" and u.path=="/api/v4/commands/execute":
+                    command_requests+=1
+                    checkpoint["native_command_requests_seen"]=command_requests
+                    save()
                 if local and q.method=="POST" and u.path=="/api/v4/commands/execute" and phase=="execute" and calls==0:
                     try:
                         data=q.post_data_json
@@ -126,7 +194,7 @@ def main():
             def navigation_state():
                 u=urlsplit(page.url)
                 path=u.path.rstrip("/") or "/"
-                known=("/", "/login", "/signup_user_complete", "/select_team", "/error",
+                known=("/", "/login", "/landing", "/signup_user_complete", "/select_team", "/error",
                        "/aiops-lab/channels/incident-lab")
                 checkpoint.update(navigation_http=nav.status if nav else None,
                     navigation_same_origin=(u.scheme,u.netloc)==("http",host),
@@ -144,7 +212,19 @@ def main():
             # Select the unique visible, editable text field inside the password form.
             form=page.locator("form").filter(has=page.locator('input[type="password"]:visible'))
             try:
-                password_field.wait_for(state="visible",timeout=30000)
+                page.wait_for_function("""() => location.pathname === "/landing" ||
+                    Array.from(document.querySelectorAll('input[type="password"]'))
+                         .some(e => e.getClientRects().length > 0)""",timeout=30000)
+                if urlsplit(page.url).path=="/landing":
+                    button=page.get_by_role("link",name="View in Browser",exact=True)
+                    button.wait_for(state="visible",timeout=15000)
+                    target=browser_login_target(page.url,button.get_attribute("href"),origin)
+                    # Follow the supported native action, preserving app state and HTTP fences.
+                    button.click(timeout=10000)
+                    page.wait_for_url(target,timeout=15000)
+                    checkpoint["native_landing_browser_link"]=True
+                    save()
+                password_field.wait_for(state="visible",timeout=15000)
                 if login_field.count()==0 or not login_field.is_visible():
                     candidates=form.locator('input:visible:not([disabled]):not([readonly]):not([type]), input[type="text"]:visible:not([disabled]):not([readonly])')
                     require(candidates.count()==1,"ambiguous native login input")
@@ -196,6 +276,7 @@ def main():
             require(team.ok and channel.ok,"bound team/channel unavailable")
             require(team.json()["name"]=="aiops-lab" and channel.json()["name"]=="incident-lab"
                     and channel.json()["team_id"]==binding["team_id"],"bound channel identity")
+            session_verified=True
             checkpoint["identity_verified"]=True
             save()
             del login
@@ -223,13 +304,17 @@ def main():
                     "viewport":[1920,1080],"command_result_qualified":False,"production_authorized":False},sort_keys=True)+"\n")
             finally:
                 checkpoint.update(blocked_http_requests=denied,blocked_local=blocked_local,
+                                  app_content_present=page.locator("#app-content").count()>0,
+                                  composer_present=box.count()>0,readonly_role_reads=role_reads,
                                   expected_channel_path=urlsplit(page.url).path.rstrip("/")=="/aiops-lab/channels/incident-lab")
                 save()
+            send_button=prepare_native_submission(page,box,command)
+            checkpoint["native_send_button_ready"]=True
+            save()
             phase="execute"
-            box.fill(command)
             with page.expect_response(lambda r:r.request.method=="POST" and
                  urlsplit(r.url).netloc==host and urlsplit(r.url).path=="/api/v4/commands/execute",timeout=30000) as pending:
-                box.press("Enter")
+                send_button.click(timeout=10000)
             checkpoint["command_http"]=pending.value.status
             save()
             require(pending.value.ok and calls==1,"native command response")
@@ -258,7 +343,7 @@ def main():
         "source_sha":proof["source_sha"],"run_id":expected["run_id"],"incident_id":expected["incident_id"],
         "evidence_count":len(expected["sources"]),"viewport":[1920,1080],
         "capture_sha256":hashlib.sha256(png).hexdigest(),"native_commands_forwarded":calls,
-        "blocked_http_requests":denied,"production_authorized":False},sort_keys=True)+"\n")
+        "blocked_http_requests":denied,"readonly_role_reads":role_reads,"production_authorized":False},sort_keys=True)+"\n")
 
 if __name__=="__main__":
     main()
