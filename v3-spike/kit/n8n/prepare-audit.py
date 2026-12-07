@@ -99,6 +99,23 @@ def audit(root, sha, images):
              "proof_method":"SEQUENTIAL_GATEWAY_RECEIPTS_AND_CANONICAL_SQL","cli_internal_receipts_verified":False,
              "cases":results[:3],"execution_receipts":0,"actions_authorized":False,
              "production_authorized":False,"enterprise_runtime_qualified":False}
+    if os.environ.get("V3_N8N_INSTALLED") == "1":
+        base_path=Path(os.environ["V3_ROOT"])/"receiver-proof/receipt.json"
+        companion_path=Path(os.environ["RUNNER_TEMP"])/"n8n-cold-proof/receipt.json"
+        base=json.loads(base_path.read_text())
+        companion=json.loads(companion_path.read_text())
+        require(base["classification"]=="V3_ENTERPRISE_CONSOLE_COLD_RECEIVER"
+                and base["result"]=="PASS" and base["production_authorized"] is False
+                and companion["result"]=="PASS" and companion["enterprise_daemon_load"] is True
+                and companion["production_authorized"] is False,"installed proof identity")
+        receipt.update(classification="V3_N8N_INSTALLED_ENTERPRISE_LAB_INTAKE_ONLY",
+                       enterprise_intake_qualified=True,
+                       enterprise_runtime_qualified=False,
+                       enterprise_source_sha=base["source_sha"],
+                       enterprise_bom_sha256=base["bom_sha256"],
+                       enterprise_archive_sha256=base["archive_sha256"],
+                       receiver_daemon=base["receiver_daemon"],
+                       companion_manifest_sha256=companion["manifest_sha256"])
     print(json.dumps(receipt,sort_keys=True,indent=2))
 
 
