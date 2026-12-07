@@ -126,6 +126,8 @@ def main():
                  "compose.gamma-history-lab.yml"}<=set(actual),"signed business support missing")
         installed_support={"installed-measured-campaign-binding.py","same-runtime-measured-binding.py"}
         require(not (installed_support & set(actual)) or installed_support<=set(actual),"partial installed binding support")
+        native_consoles="installed-console-campaign.sh" in actual
+        require(not native_consoles or installed_support<=set(actual),"native console binding support missing")
     bom=read_bom((proof/"image-bom.json").read_bytes())
     require(set(bom["images"])==expected_images and bom["classification"]==("DISPOSABLE_POC_ENTERPRISE_CONSOLE_IMAGE_BOM" if enterprise else "DISPOSABLE_POC_CONSOLE_IMAGE_BOM") and bom["source_sha"]==SOURCE,"profile")
     write(out/"signature.json",signed)
@@ -270,6 +272,14 @@ def main():
             "V3_EXPECTED_CONSOLE_RUN":str(producer_run),"V3_EXPECTED_CONSOLE_RECEIPT":digest(out/"receipt.json"),
             "V3_CONSOLE_WORKSPACE":str(workspace),"EXPECTED_BOM_SHA":BOM,
             "V3_ENTERPRISE_CAMPAIGN_PROFILE":"unified-two"}
+        if native_consoles:
+            # The browser is a qualification tool on the host, not a product image.
+            browser_env=ROOT/"native-console-browser"
+            subprocess.run([sys.executable,"-m","venv",str(browser_env)],check=True,timeout=120)
+            python=str(browser_env/"bin/python3")
+            subprocess.run([python,"-m","pip","install","playwright==1.55.0"],check=True,timeout=240)
+            subprocess.run([python,"-m","playwright","install","chromium"],check=True,timeout=420)
+            campaign_env["PATH"]=str(browser_env/"bin")+os.pathsep+env["PATH"]
         business_state=ROOT/"enterprise-console-business"
         evidence_dir=out/"business"
         evidence_dir.mkdir(mode=0o700)
@@ -303,6 +313,11 @@ def main():
             require(status["installed_measured_binding_qualified"] is True,"installed binding required")
         else:
             require("installed_measured_binding_qualified" not in status,"unbound installed claim")
+        if native_consoles:
+            names.add("enterprise-installed-native-console-receipt.json")
+            require(status["installed_native_console_convergence_qualified"] is True,"native console convergence required")
+        else:
+            require("installed_native_console_convergence_qualified" not in status,"unbound native console claim")
         require(status["classification"]=="V3_ENTERPRISE_CONSOLE_BUSINESS_LAB" and status["result"]=="PASS"
                 and status["source_sha"]==SOURCE and status["bom_sha256"]==BOM
                 and status["archive_sha256"]==ARCHIVE and status["receiver_daemon"]==cold
@@ -333,6 +348,41 @@ def main():
                     and bound["restart_sha256"]==canonical_digest(restart)
                     and bound["service_ids"]=={k:v["id"] for k,v in restart["services"]["after"].items()},
                     "installed binding proof closure")
+        if native_consoles:
+            native=json.loads(files["enterprise-installed-native-console-receipt.json"])
+            require(native["classification"]=="V3_INSTALLED_MEASURED_NATIVE_CONSOLE_CONVERGENCE" and native["result"]=="PASS"
+                    and native["product_source_sha"]==SOURCE and native["qualification_checkout_sha"]==os.environ["GITHUB_SHA"]
+                    and native["installed_binding_sha256"]==canonical_digest(b)
+                    and native["service_ids"]==b["binding"]["service_ids"]
+                    and set(native["run_ids"])=={c["run_id"] for c in b["binding"]["cases"]}
+                    and native["evidence_count"]==14 and native["canonical_tables_unchanged"]==6
+                    and native["historical_dossiers_only"] is True and native["production_authorized"] is False,
+                    "native console convergence receipt")
+            native_names={"glpi-proof/historical-dossiers.json","glpi-proof/historical-receipt.json",
+                          "mm-proof/historical-receipt.json","glpi-proof/historical-capture/receipt.json",
+                          "mm-proof/capture/receipt.json"}
+            require(set(native["proof_sha256"])==native_names,"native console proof inventory")
+            native_files={name:evidence_bytes(name) for name in sorted(native_names)}
+            require(all(hashlib.sha256(raw).hexdigest()==native["proof_sha256"][name]
+                        for name,raw in native_files.items()),"native proof digest")
+            gc=json.loads(native_files["glpi-proof/historical-capture/receipt.json"])
+            mc=json.loads(native_files["mm-proof/capture/receipt.json"])
+            require(gc["result"]==mc["result"]=="PASS" and gc["viewport"]==mc["viewport"]==[1920,1080]
+                    and gc["business_writes_forwarded"]==0 and mc["native_commands_forwarded"]==0,
+                    "native browser receipt")
+            expected_glpi={"glpi-history-"+rid+".png" for rid in native["run_ids"]}
+            require(set(gc["captures"])==expected_glpi,"GLPI capture inventory")
+            mm_frames={frame["file"]:frame["sha256"] for frame in mc["dossier_captures"]}
+            require(len(mm_frames)==len(mc["dossier_captures"])==2 and set(mm_frames)=={"mattermost-"+rid+".png" for rid in native["run_ids"]},"Mattermost capture inventory")
+            mm_frames["mattermost-historical-channel.png"]=mc["capture_sha256"]
+            for directory,frames in (("glpi-proof/historical-capture",gc["captures"]),("mm-proof/capture",mm_frames)):
+                require(set(frames)=={p.name for p in (business_state/directory).glob("*.png")},"native capture closure")
+                for name,sha in frames.items():
+                    raw=evidence_bytes(directory+"/"+name,16*1024*1024)
+                    require(raw.startswith(bytes.fromhex("89504e470d0a1a0a")) and raw[16:24]==bytes.fromhex("0000078000000438")
+                            and hashlib.sha256(raw).hexdigest()==sha,"native PNG identity")
+                    native_files[directory+"/"+name]=raw
+            files.update(native_files)
         browser=json.loads(files["enterprise-gamma-captures/receipt.json"])
         require(browser["campaign_profile"]=="unified-two" and browser["source_sha"]==SOURCE
                 and browser["captures"]==24 and len(browser["cases"])==8,"business capture inventory")
