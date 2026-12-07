@@ -21,6 +21,7 @@ def main():
             os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted" and os.getuid()!=0,
             "disposable nonroot CI required")
     root=Path(os.environ["RUNNER_TEMP"])/"glpi-proof"
+    e32=os.getenv("GITHUB_REF_NAME")=="qa/v3-convergence-e32-receipt-20261207"
     e12=sys.argv[1:]==["--e12"]
     historical=sys.argv[1:]==["--historical"]
     require(e12 or historical or not sys.argv[1:],"unsupported mode")
@@ -32,11 +33,12 @@ def main():
                 and len(proof["tickets"])==16 and len(proof["families"])==7,"E12 receipt")
     elif historical:
         proof=json.loads((root/"historical-receipt.json").read_text())
-        require(os.getenv("GITHUB_REF_NAME")=="v3-spike/po-shared-runtime-20261204"
+        require((e32 or os.getenv("GITHUB_REF_NAME")=="v3-spike/po-shared-runtime-20261204")
+                and (not e32 or proof.get("e32_cache_history") is True)
                 and proof["classification"]=="V3_GLPI_NATIVE_HISTORICAL_MEASURED_READBACK"
                 and proof["result"]=="PASS" and proof["source_sha"]==os.environ["GITHUB_SHA"]
                 and proof["historical_only"] is True and proof["live_runtime_bound"] is False
-                and proof["production_authorized"] is False and len(proof["tickets"])==6,"historical receipt")
+                and proof["production_authorized"] is False and len(proof["tickets"])==(1 if e32 else 6),"historical receipt")
     else:
         proof=json.loads((root/"receipt.json").read_text())
     if not e12 and not historical:
@@ -112,7 +114,7 @@ def main():
                     require(re.fullmatch(r"RUN-[A-F0-9]{16}",item["run_id"]) and type(item["ticket_id"]) is int and item["ticket_id"]>0,"historical ticket identity")
                     response=page.goto(origin+f"/front/ticket.form.php?id={item['ticket_id']}",wait_until="domcontentloaded")
                     require(response is not None and response.ok and urlsplit(page.url).netloc==host,"native historical navigation")
-                    for value in (item["run_id"],item["incident_id"],item["verdict"],"HISTORICAL MEASURED LAB","Operational decision: DENY"):
+                    for value in (item["run_id"],item["incident_id"],item["verdict"],("HISTORICAL LAB" if e32 else "HISTORICAL MEASURED LAB"),"Operational decision: DENY"):
                         page.wait_for_function("value => document.body.innerText.includes(value)",arg=value,timeout=30000)
                     captures["glpi-history-"+item["run_id"]+".png"]=page.screenshot(animations="disabled")
                 require(not forwarded_read_phase_writes,"read-only history")
@@ -153,12 +155,13 @@ def main():
             require(png.startswith(PNG_SIGNATURE),"invalid PNG")
             (out/name).write_bytes(png)
             digests[name]=hashlib.sha256(png).hexdigest()
-        require(len(set(digests.values()))==len(digests)==6,"distinct historical captures")
+        require(len(set(digests.values()))==len(digests)==(1 if e32 else 6),"distinct historical captures")
         (out/"receipt.json").write_text(json.dumps({"classification":"V3_NATIVE_GLPI_MEASURED_HISTORY_CAPTURE",
             "source_sha":proof["source_sha"],"historical_source_sha":proof["historical_source_sha"],
             **({k:proof[k] for k in ("report_sha256","restart_sha256","binding_sha256","service_ids")} if proof.get("same_campaign_runtime_verified") else {"archive_sha256":proof["archive_sha256"]}),
             "same_campaign_runtime_verified":proof.get("same_campaign_runtime_verified",False),
             "result":"CAPTURED_PENDING_READBACK","captures":digests,"viewport":[1920,1080],
+            **({"e32_cache_history":True} if e32 else {}),
             "historical_only":True,"live_runtime_bound":False,"business_writes_forwarded":0,"production_authorized":False},sort_keys=True)+"\n")
         return
     out=root/"capture"
