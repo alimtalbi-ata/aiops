@@ -2,7 +2,12 @@ name: V3 E32 atomic Core reconciliation
 on:
   push:
     branches: [qa/v3-convergence-e32-receipt-20261207]
-    paths: ['.github/workflows/v3-e32-core-reconciliation-transaction.yml']
+    paths:
+      - '.github/workflows/v3-e32-core-reconciliation-transaction.yml'
+      - 'app/core/main.py'
+      - 'app/core/v3_e32_reconcile.py'
+      - 'app/core/v3_e32_select.py'
+      - 'app/core/test_v3_e32_reconcile_transaction.py'
 permissions:
   contents: read
 jobs:
