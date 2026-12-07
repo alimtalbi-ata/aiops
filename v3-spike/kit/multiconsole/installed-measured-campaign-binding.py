@@ -59,7 +59,7 @@ def verify_services(bound, restart, image_inventory, inspected):
                 "installed service image and isolation: " + service)
 
 
-def main():
+def attest():
     e = os.environ
     require(e.get("GITHUB_ACTIONS") == "true"
             and e.get("RUNNER_ENVIRONMENT") == "github-hosted"
@@ -143,7 +143,12 @@ def main():
               "binding": bound, "runtime_attested_at_export": True,
               "console_integration_qualified": False,
               "production_authorized": False}
-    output = state / "enterprise-installed-measured-binding.json"
+    return result
+
+
+def main():
+    result = attest()
+    output = ROOT / "enterprise-console-business/enterprise-installed-measured-binding.json"
     with output.open("x") as f:
         json.dump(result, f, sort_keys=True, indent=2)
         f.write("\n")
