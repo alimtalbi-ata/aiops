@@ -103,7 +103,11 @@ def main(*, operator_root=None):
         ROOT=pathlib.Path(operator_root)
         require(os.environ.get("GITHUB_ACTIONS")!="true"
                 and ROOT==pathlib.Path.home().resolve()/".local/share/aiops-v3-lab"
-                and not os.getenv("DOCKER_CONTEXT") and not os.getenv("DOCKER_TLS_VERIFY"),
+                and not os.getenv("DOCKER_CONTEXT") and not os.getenv("DOCKER_TLS_VERIFY")
+                and KEY=="sha256:aadcf19917baef5e27929750be60b58e4a3d82bc00ca6a26588c975629d37b55"
+                and DAEMON=="6b558e72-7d63-4878-81d1-20f370c0229e"
+                and BOM=="sha256:8b933e21a96d891039d4fcf73a9036e0970a0a9cd9d87105b8a6904020f9662b"
+                and ARCHIVE=="sha256:fe1cba4e3facff124487213c7a3c3cad989d0886777eb7d5c10066ed9db54705",
                 "dedicated local operator LAB required")
     else:
         require(os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted"
