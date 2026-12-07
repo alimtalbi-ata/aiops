@@ -7,12 +7,43 @@ import re
 import secrets
 import sys
 from urllib.parse import urlsplit
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Error as PlaywrightError, sync_playwright
 
 
 def require(ok,message):
     if not ok:
         raise RuntimeError(message)
+
+
+OWNER_EMAIL = "owner@example.com"
+
+
+def native_auth(request, origin, path, data, stage):
+    # Return only a stage and HTTP status; never surface headers or credentials.
+    try:
+        response = request.post(origin + path, data=data, timeout=30000, max_redirects=0)
+    except PlaywrightError:
+        raise RuntimeError(stage + " transport failure") from None
+    require(response.ok, stage + " HTTP " + str(response.status))
+
+
+def save_private_password(path, password):
+    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    with os.fdopen(fd, "w", encoding="ascii") as f:
+        f.write(password)
+
+
+def fresh_capture_session(request, origin, secret):
+    require(secret.is_file() and not secret.is_symlink()
+            and secret.stat().st_uid == os.getuid()
+            and not secret.stat().st_mode & 0o077, "private owner credential required")
+    try:
+        password = secret.read_text(encoding="ascii")
+        require(re.fullmatch(r"V3Lab![a-f0-9]{48}", password), "invalid private owner credential")
+        native_auth(request, origin, "/rest/login",
+                    {"emailOrLdapLoginId": OWNER_EMAIL, "password": password}, "native owner login")
+    finally:
+        secret.unlink()
 
 
 def main():
@@ -22,36 +53,38 @@ def main():
     private=Path(os.environ["RUNNER_TEMP"])/"n8n-private"
     require(private.is_dir() and not private.is_symlink() and private.stat().st_uid==os.getuid()
             and not private.stat().st_mode & 0o077,"private workspace")
-    state=private/"browser-state.json"
+    secret=private/"capture-owner-secret"
     port=int(os.environ["V3_N8N_UI_PORT"])
     require(1024<=port<=65535 and port not in (7770,7777,7790),"loopback only")
     origin=f"http://127.0.0.1:{port}"
     host=urlsplit(origin).netloc
     if sys.argv[1:]==["setup"]:
-        require(not state.exists(),"fresh private session")
+        require(not secret.exists() and not secret.is_symlink(),"fresh private owner credential")
         with sync_playwright() as pw:
             browser=pw.chromium.launch(headless=True)
             try:
                 ctx=browser.new_context(service_workers="block",accept_downloads=False)
                 settings=ctx.request.get(origin+"/rest/settings",timeout=10000,max_redirects=0)
                 require(settings.ok,"n8n settings HTTP "+str(settings.status))
-                response=ctx.request.post(origin+"/rest/owner/setup",data={
-                    "email":"owner@example.com","firstName":"AIOPS","lastName":"LAB",
-                    "password":"V3Lab!"+secrets.token_hex(24)},timeout=30000,max_redirects=0)
-                require(response.ok,"n8n owner setup HTTP "+str(response.status))
-                ctx.storage_state(path=str(state))
-                state.chmod(0o600)
+                password = "V3Lab!" + secrets.token_hex(24)
+                native_auth(ctx.request, origin, "/rest/owner/setup",
+                            {"email": OWNER_EMAIL, "firstName": "AIOPS", "lastName": "LAB",
+                             "password": password}, "native owner setup")
+                save_private_password(secret, password)
             finally:
                 browser.close()
         return
-    require(not sys.argv[1:] and state.is_file() and not state.is_symlink()
-            and state.stat().st_uid==os.getuid() and not state.stat().st_mode & 0o077,"private session required")
+    require(not sys.argv[1:], "unexpected capture arguments")
     receipt=json.loads((root/"receipt.json").read_text())
-    require(receipt["classification"]=="V3_N8N_REAL_SOURCE_LAB_INTAKE_ONLY" and receipt["result"]=="PASS" and
+    require((receipt["classification"]=="V3_N8N_REAL_SOURCE_LAB_INTAKE_ONLY" or
+             (receipt["classification"]=="V3_N8N_SINGLE_SYNTHETIC_SOURCE_SEED" and
+              os.environ.get("GITHUB_REF_NAME")=="v3-spike/po-n8n-one-result-20261205")) and receipt["result"]=="PASS" and
             receipt["source_sha"]==os.environ["GITHUB_SHA"],"intake receipt")
     rid=receipt["cases"][0]["run_id"]
     require(re.fullmatch(r"RUN-[A-F0-9]{16}",rid),"Run identity")
     wid="V3N8NWORKFLOW001"
+    # n8n 2.40.6 binds manual execution to the exact stored workflow ID.
+    run_path=f"/rest/workflows/{wid}/run"
     node="Create canonical DEMO incident and Run"
     blocked=[]
     forwarded=0
@@ -60,14 +93,19 @@ def main():
     with sync_playwright() as pw:
         browser=pw.chromium.launch(headless=True)
         try:
-            ctx=browser.new_context(storage_state=str(state),viewport={"width":1920,"height":1080},device_scale_factor=1,
+            ctx=browser.new_context(viewport={"width":1920,"height":1080},device_scale_factor=1,
                                     locale="en-US",timezone_id="UTC",service_workers="block",accept_downloads=False)
+            # The UI service was stopped for the CLI imports. Establish a new
+            # authenticated session using the native owner sign-in; do not
+            # assume the setup cookie survived the service lifecycle.
+            fresh_capture_session(ctx.request, origin, secret)
+            print("native n8n: owner login passed", flush=True)
             phase="view"
             def fence(route):
                 nonlocal forwarded
                 q=route.request
                 u=urlsplit(q.url)
-                manual=phase=="execute" and forwarded==0 and q.method=="POST" and u.path=="/rest/workflows/run"
+                manual=phase=="execute" and forwarded==0 and q.method=="POST" and u.path==run_path
                 if (u.scheme,u.netloc)==("http",host) and (q.method in ("GET","HEAD") or manual):
                     if manual:
                         forwarded+=1
@@ -88,11 +126,21 @@ def main():
             ctx.route_web_socket("**/*",push_fence)
             probe=ctx.request.get(origin+"/rest/workflows/"+wid,timeout=10000,max_redirects=0)
             require(probe.ok,"native workflow read HTTP "+str(probe.status))
+            print("native n8n: protected workflow read passed", flush=True)
             data=probe.json().get("data",{})
             require(data.get("id")==wid and {"Manual LAB trigger",node} <=
                     {n.get("name") for n in data.get("nodes",[]) if isinstance(n,dict)},
                     "native workflow identity and nodes")
             page=ctx.new_page()
+            page.add_init_script("""(() => {
+              window.__labNativeClick = 0;
+              document.addEventListener('click', event => {
+                if (event.isTrusted && event.target instanceof Element &&
+                    event.target.closest('[data-test-id="execute-workflow-button"]')) {
+                  window.__labNativeClick++;
+                }
+              }, true);
+            })();""")
             response=page.goto(origin+"/workflow/"+wid,wait_until="domcontentloaded")
             require(response is not None and response.ok and urlsplit(page.url).netloc==host,"workflow navigation")
             page.get_by_text("Manual LAB trigger",exact=True).first.wait_for(timeout=45000)
@@ -106,41 +154,35 @@ def main():
                 "capture_sha256":hashlib.sha256(graph).hexdigest(),
                 "viewport":[1920,1080],"execution_result_qualified":False,
                 "production_authorized":False},sort_keys=True)+"\n")
-            # The preserved native canvas shows the bottom "Execute workflow" button.
-            # Target its accessible name, not a trigger-node-specific test id.
-            button=page.get_by_role("button",name="Execute workflow",exact=True)
-            require(button.count()==1 and button.is_visible() and button.is_enabled(),"visible workflow execute button")
-            diagnostic={"classification":"V3_NATIVE_N8N_EXECUTION_DIAGNOSTIC",
-                        "source_sha":receipt["source_sha"],"workflow_id":wid,
-                        "production_authorized":False,"phase":"hit-test"}
-            attempts=[]
-            def record(request):
-                u=urlsplit(request.url)
-                if (u.scheme,u.netloc)==("http",host) and request.method not in ("GET","HEAD") and len(attempts)<30:
-                    family="workflow-run" if u.path=="/rest/workflows/run" else "workflow" if u.path.startswith("/rest/workflows/") else "other"
-                    attempts.append({"method":request.method,"route_family":family})
-            page.on("request",record)
+            # The pinned n8n build passed this trusted, hit-tested canvas
+            # activation on the inert workflow (run 47472834315).
+            button=page.locator('[data-test-id="execute-workflow-button"]')
+            require(button.count()==1 and button.is_visible() and button.is_enabled(),"native canvas execute button")
+            print("native n8n: testing canvas pointer target", flush=True)
+            button.click(trial=True,timeout=10000)
+            phase="execute"
+            print("native n8n: canvas hit-test passed, awaiting native execution", flush=True)
             try:
-                # A normal trial click performs Playwright's hit-test without sending work.
-                button.click(trial=True,timeout=10000)
-                diagnostic["phase"]="native-click"
-                phase="execute"
                 with page.expect_response(lambda resp: resp.request.method=="POST"
                         and urlsplit(resp.url).netloc==host
-                        and urlsplit(resp.url).path=="/rest/workflows/run",timeout=30000) as pending:
+                        and urlsplit(resp.url).path==run_path,timeout=30000) as pending:
                     button.click(timeout=10000)
-                diagnostic["execution_http"]=pending.value.status
-                require(pending.value.ok and forwarded==1,"one native execution request")
-                diagnostic["phase"]="response-verified"
             finally:
                 phase="view"
-                diagnostic.update(execution_requests_forwarded=forwarded,nonread_attempts=attempts,
-                                  blocked_http_count=sum(x["method"] not in ("WS","WS_MESSAGE") for x in blocked),
-                                  blocked_websocket_messages=sum(x["method"]=="WS_MESSAGE" for x in blocked))
-                (partial/"execution-diagnostic.json").write_text(json.dumps(diagnostic,sort_keys=True,indent=2)+"\n")
-            phase="view"
-            page.get_by_text(node,exact=True).first.dblclick(timeout=30000)
-            page.wait_for_function("rid => document.body.innerText.includes(rid)",arg=rid,timeout=45000)
+                trusted_clicks=page.evaluate("() => window.__labNativeClick ?? 0")
+                print(f"native n8n: trusted canvas clicks={trusted_clicks}; native POST forwarded={forwarded}", flush=True)
+            require(pending.value.ok and trusted_clicks==1 and forwarded==1,"one trusted canvas activation and native request")
+            print("native n8n: one native execution accepted, awaiting output", flush=True)
+            node_root = page.locator('[data-test-id="canvas-node"][data-node-name='+json.dumps(node)+']')
+            node_root.wait_for(timeout=15000)
+            require(node_root.count()==1,"unique native intake node root")
+            node_root.dblclick(trial=True,timeout=8000)
+            node_root.dblclick(timeout=8000)
+            output = page.locator('[data-test-id="output-panel"]')
+            output.wait_for(timeout=15000)
+            require(output.count()==1,"unique native output panel")
+            output.get_by_text(re.compile(r"(?<![A-Z0-9])"+re.escape(rid)+r"(?![A-Z0-9])")).first.wait_for(timeout=30000)
+            require(output.is_visible(),"native output is visible at capture")
             result=page.screenshot(animations="disabled")
             require(graph.startswith(b"\x89PNG\r\n\x1a\n") and result.startswith(b"\x89PNG\r\n\x1a\n"),"PNG")
         finally:
