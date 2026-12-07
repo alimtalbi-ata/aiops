@@ -1526,6 +1526,12 @@ async function readModeledOverview(r,c){
    if(label==="Incident")bar.style.background="#a96324";
    track.appendChild(bar);item.append(caption,track);values.appendChild(item);
   }
+  const change=document.createElement("p");
+  const delta=b.incident-b.baseline;
+  const relative=b.baseline>0?100*(delta/b.baseline):null;
+  const formatChange=v=>Number.isFinite(v)?(v>0?"+":"")+new Intl.NumberFormat("en-US",{maximumSignificantDigits:6}).format(v):"Not available";
+  change.textContent="Modeled metric change: "+formatChange(delta)+" "+b.unit+" · Relative change: "+(relative!==null&&Number.isFinite(relative)?formatChange(relative)+"%":"Not applicable (zero baseline or out of range)")+". Not a measured recovery or business loss.";
+  values.appendChild(change);
   $("overview-modeled-scenario").hidden=false;
  }catch(_err){/* Optional readback unavailable; do not imply a modeled or measured result. */}
 }
