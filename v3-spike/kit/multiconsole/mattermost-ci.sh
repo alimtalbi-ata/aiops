@@ -135,6 +135,20 @@ snapshot() {
 if [[ "$historical" == 1 ]]; then
   if [[ "$campaign" == 1 ]]; then snapshot > "$root/canonical-before.txt"; fi
   MM_LAB_EXECUTE=1 python3 v3-spike/kit/mattermost-native-smoke.py
+  if [[ "${V3_MM_E32_BROWSER:-0}" == 1 ]]; then
+    test "$GITHUB_REF_NAME" = qa/v3-convergence-e32-receipt-20261207
+    test "$campaign" = 0
+    python3 v3-spike/kit/multiconsole/mattermost-capture.py
+    python3 - "$MM_LAB_PROOF_FILE" "$root/capture/receipt.json" <<'PY'
+import json,pathlib,sys
+p=pathlib.Path(sys.argv[1]);r=json.loads(p.read_text());b=json.loads(pathlib.Path(sys.argv[2]).read_text())
+assert b["classification"]=="V3_NATIVE_MATTERMOST_E32_HISTORICAL_CAPTURE" and b["result"]=="PASS" and b["source_sha"]==r["source_sha"]
+assert b["run_id"]==r["cases"][0]["run_id"] and b["text_sha256"]==r["cases"][0]["text_sha256"]
+assert b["business_requests_forwarded"]==0 and b["native_commands_forwarded"]==1
+r["browser_qualified"]=True
+p.write_text(json.dumps(r,sort_keys=True,indent=2)+"\n")
+PY
+  fi
   # The existing callback must deny invalid command scopes and unavailable history.
   "${mm[@]}" exec -T callback python - <<'PY'
 import json,urllib.parse,urllib.request,urllib.error
