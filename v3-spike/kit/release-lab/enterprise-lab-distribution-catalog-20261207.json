@@ -1,0 +1,125 @@
+{
+  "classification": "V3_ENTERPRISE_LAB_DISTRIBUTION_CATALOG_CANDIDATE",
+  "schema_version": 1,
+  "repository": "alimtalbi-ata/aiops",
+  "branch": "qa/v3-console-demo-projection-20261206",
+  "production_authorized": false,
+  "central_merge_authorized": false,
+  "unified_install_qualified": false,
+  "artifacts": {
+    "enterprise-oci": {
+      "run_id": 47921036329,
+      "artifact_id": 16106975563,
+      "name": "v3-enterprise-console-release-oci-content",
+      "role": "distribution",
+      "size_bytes": 2158970051,
+      "sha256": "sha256:ae1a20e5a1278ca1a32a40dc48bda499e5a7dad5ea8326f30d8725b5dea43605",
+      "expires_at": "2026-12-21T21:25:04Z"
+    },
+    "enterprise-auth": {
+      "run_id": 47921036329,
+      "artifact_id": 16106295948,
+      "name": "v3-enterprise-console-release-signed-producer",
+      "role": "distribution",
+      "size_bytes": 5529254,
+      "sha256": "sha256:bfe42583eca1a0a33955d48acb74e7cb19de622954856fd5854d974b62f9e7bc",
+      "expires_at": "2026-12-21T21:25:02Z"
+    },
+    "enterprise-proof": {
+      "run_id": 47923109976,
+      "artifact_id": 16105599911,
+      "name": "v3-enterprise-console-business-receiver",
+      "role": "evidence",
+      "size_bytes": 4325658,
+      "sha256": "sha256:bc8b8b2b2a4b8a6924607d4f3118accd493fcc40965fc693f45c547bbc5ca3e5",
+      "expires_at": "2026-12-21T21:38:48Z"
+    },
+    "native-images": {
+      "run_id": 47926178521,
+      "artifact_id": 16107456707,
+      "name": "v3-native-console-companion-signed-export",
+      "role": "distribution",
+      "size_bytes": 1094411870,
+      "sha256": "sha256:9e12cf40f991bf7968ae412e2038239a79e839f19f01e202190750d12d147e06",
+      "expires_at": "2026-12-21T21:45:32Z"
+    },
+    "native-support": {
+      "run_id": 47931749486,
+      "artifact_id": 16109487699,
+      "name": "v3-native-console-signed-support",
+      "role": "distribution",
+      "size_bytes": 14626,
+      "sha256": "sha256:8ec8f775abce3048b837d877f367fcb82c8375e6b01ad6f798a391bcca139448",
+      "expires_at": "2026-12-21T22:13:55Z"
+    },
+    "native-startup-proof": {
+      "run_id": 47932609803,
+      "artifact_id": 16110676580,
+      "name": "v3-native-console-autonomous-startup-proof",
+      "role": "evidence",
+      "size_bytes": 2165,
+      "sha256": "sha256:bed4ba88a43d7d633cfb7d3c98f4717b015f56b899384c8290ebd28817e0813a",
+      "expires_at": "2026-12-21T22:20:18Z"
+    },
+    "n8n-images": {
+      "run_id": 47879299574,
+      "artifact_id": 16085249548,
+      "name": "v3-n8n-companion-image-export",
+      "role": "distribution",
+      "size_bytes": 308439336,
+      "sha256": "sha256:8a7a7f03545a62625aec7d5d4be41b74289ace65bf1333ebbd6c73cd1ce04cdf",
+      "expires_at": "2026-12-21T17:30:20Z"
+    },
+    "n8n-installed-proof": {
+      "run_id": 47896929371,
+      "artifact_id": 16095365918,
+      "name": "v3-enterprise-installed-n8n-proof",
+      "role": "evidence",
+      "size_bytes": 187060,
+      "sha256": "sha256:d21fb317285b5e5e24bc0a2f0845801da6b6c7fba8ae316f3e31107f97dafb31",
+      "expires_at": "2026-12-21T19:04:40Z"
+    }
+  },
+  "distribution_bytes": 3567365137,
+  "earliest_distribution_expiry": "2026-12-21T17:30:20Z",
+  "enterprise": {
+    "source_sha": "62f3cdb38baf0c8c6f8b7fcede8177d15ff2bbd3",
+    "bom_sha256": "sha256:f00108bf25b4aa0523efb3dfbb661c9966ebb2545043022b51c00cb195aa6c9c",
+    "oci_archive_sha256": "sha256:97e6ba7d751ffc14a5c9eb515b0a69c0e1f5b5e809baf148ed0a9cf9e409d58b",
+    "producer_key_sha256": "sha256:e643e56036b90f7898f6dd5776980121aeeb2d2606a4e89ae666b87ed8d2ce89",
+    "image_count": 17,
+    "technical_receiver": "PASS",
+    "business_native_convergence": "PASS",
+    "convergence_receipt_sha256": "sha256:50d1329a065f910cc279bd4cb1f7c9241286574a7ee20b377aed7f2a0eee52e3",
+    "historical_dossiers_only": true
+  },
+  "native": {
+    "image_count": 5,
+    "image_manifest_sha256": "sha256:c83d14ca56d0539b7c6fbdc9be320a807a758d54d913c5bab00a17e114bcb8c3",
+    "image_key_sha256": "sha256:8d0e711f024ced0d81c0e164d0476a779fc93077e2f60458da1c238bcdaeb46a",
+    "support_manifest_sha256": "sha256:c10de743ef25a7abe998ec027e58715819a8678d66895a6ed752309a0b444ca1",
+    "support_key_sha256": "sha256:73bd5a9fb3f8d56af7f9ea942cc5f876b54271fcadaeb7810a0aa147d7997b85",
+    "cold_load": "PASS",
+    "isolated_startup": "PASS",
+    "business_integration_requalified": false,
+    "private_runtime_binding_required": true
+  },
+  "n8n": {
+    "image_count": 2,
+    "manifest_sha256": "sha256:a2e76f27fdf9f38adc655ec7aa3484e49e2891af7e5ad4c614408f0dc0fd4b18",
+    "producer_checkout_sha": "5f7baa6b917562814ab0e6eebc8d777b9c955fa8",
+    "qualified_base_source_sha": "e582cf2cbce253e34354cd3adae120fb8d2079fc",
+    "previous_base_intake": "PASS",
+    "new_base_intake": "NOT_RUN",
+    "signature_qualified": false,
+    "temporal_canonical_orchestration": true,
+    "scope": "Twin/demo/integration and demo remediation via existing policy boundaries"
+  },
+  "qualification_limits": [
+    "Catalog is not a signed aggregate distribution.",
+    "Counts are cumulative inventory entries, not a deduplicated image count.",
+    "Verify independent trust anchors and each original archive before extraction or loading.",
+    "Preserve exact existing artifacts before expiry; no rebuild for retention.",
+    "New-base n8n intake and common startup not yet qualified."
+  ]
+}
