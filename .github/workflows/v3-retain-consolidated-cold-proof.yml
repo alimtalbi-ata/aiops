@@ -1,0 +1,67 @@
+name: V3 retain consolidated cold receipt
+on:
+  push:
+    branches: [qa/v3-convergence-e32-receipt-20261207]
+    paths: ['.github/workflows/v3-retain-consolidated-cold-proof.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  retain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Retain only pinned original ZIPs without rebuild or execution
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+          test "$GITHUB_REF_NAME" = qa/v3-convergence-e32-receipt-20261207
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(id -u)" != 0
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,shutil,subprocess,zipfile
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"consolidated-retained-cold-proof"
+          root.mkdir(mode=0o700,exist_ok=False)
+          expected=[
+              (16059823280,47821450756,"v3-enterprise-consolidated-cold-proof",10448,"ce1ef0445ac13bfdf9d8e71a0b5258e1a0717b67dd780c3230eae02892b56741","95d7b21ee4addaa12b1e9b76ee07c4ef8bcf1e5b"),
+          ]
+          assert shutil.disk_usage(root).free > sum(x[3] for x in expected)*2+1024**3
+          records=[]
+          for aid,rid,name,size,sha,head in expected:
+              endpoint=f"repos/alimtalbi-ata/aiops/actions/artifacts/{aid}"
+              m=json.loads(subprocess.check_output(["gh","api",endpoint]))
+              assert m["id"]==aid and m["size_in_bytes"]==size and m["digest"]=="sha256:"+sha and m["expired"] is False
+              assert name is None or m["name"]==name
+              w=m["workflow_run"]
+              assert w["id"]==rid and w["repository_id"]==w["head_repository_id"]==1424325332 and w["head_sha"]==head
+              p=root/f"{aid}.zip"
+              with p.open("xb") as out:
+                  subprocess.run(["gh","api",endpoint+"/zip"],stdout=out,check=True,timeout=600)
+              assert p.stat().st_size==size
+              with p.open("rb") as f:
+                  assert hashlib.file_digest(f,"sha256").hexdigest()==sha
+              with zipfile.ZipFile(p) as z:
+                  names=z.namelist()
+                  assert names and len(names)==len(set(names)) and z.testzip() is None
+              records.append(dict(artifact_id=aid,run_id=rid,source_sha=head,filename=p.name,bytes=size,sha256=sha,members=len(names),original_expires_at=m["expires_at"]))
+          receipt=dict(classification="V3_CONSOLIDATED_RETAINED_COLD_PROOF_ONLY",source_sha=os.environ["GITHUB_SHA"],result="PASS",originals=records,total_bytes=sum(r["bytes"] for r in records),retention_days_requested=90,retention_actual_verified=False,durable_private_storage_attested=False,production_authorized=False,worker_replayed=False,product_rebuilt=False)
+          (root/"receipt.json").write_text(json.dumps(receipt,sort_keys=True,indent=2)+"\n")
+          print("One exact cold receipt ZIP verified:",receipt["total_bytes"],"bytes")
+          PY
+      - name: Preserve verified original bytes with extended temporary retention
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-consolidated-retained-cold-proof-90d
+          path: ${{ runner.temp }}/consolidated-retained-cold-proof/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 90
