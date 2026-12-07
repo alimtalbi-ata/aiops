@@ -1,0 +1,7 @@
+# E32 : contrôle ciblé des montages signés
+
+L'essai [47791751459](https://github.com/alimtalbi-ata/aiops/actions/runs/47791751459) a vérifié la signature, déballé/restauré 17 images et obtenu 17 identités froides, puis Docker Compose a échoué avant l'étape métier. L'original de diagnostic `16047222121` fait 6 982 octets (SHA-256 `82a0348f496d28d5d2c066ef5351d0709ab51dd141a2abce7c0136613a988c9f`, 5 CRC valides). Il ne contient pas de reçu d'installation ni d'action. Le journal de ce premier essai ne nomme pas le service en défaut.
+
+L'audit hors runtime teste le fragment Python exact du [récepteur corrigé](https://github.com/alimtalbi-ata/aiops/commit/b6b3e1e9be754419a22078782c992ba7ddccdc09) contre les deux Compose et les octets signés de l'original producteur `16043296306`. Dix montages de fichiers en lecture seule, quatre services (PostgreSQL, Prometheus, Alertmanager, Grafana), aucune permission élargie hors de ces fichiers. Trois cas réussis en Python normal et optimisé : originaux reclassés à 0644 sans changer leurs octets, fichier altéré refusé et entrée non signée refusée, permissions privées conservées dans les deux refus. Aucun Docker ni action déclenchés par ce test.
+
+Exécution : `python3 audit_e32_cold_bind_inputs.py console-cold-receiver.py original-signed.zip` (PyYAML). Le [run corrigé](https://github.com/alimtalbi-ata/aiops/actions/runs/47792973691) conserve les mêmes originaux ; sa qualification métier est distincte de ce contrôle de fichiers.
