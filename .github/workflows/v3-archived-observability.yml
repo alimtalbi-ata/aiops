@@ -1,0 +1,136 @@
+name: V3 archived incident native observability
+on:
+  push:
+    branches: ['qa/v3-console-demo-projection-20261206']
+    paths:
+      - '.github/workflows/v3-archived-observability.yml'
+      - 'v3-spike/kit/multiconsole/archived-observability.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  historical:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      V3_ROOT: /tmp/aiops-v3-rootless-ci
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /v3-spike/kit/multiconsole/archived-observability.py
+          sparse-checkout-cone-mode: false
+      - name: Retrieve exact qualified OCI receiver evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/16105599911/zip" > "$RUNNER_TEMP/qualified-oci-receiver.zip"
+          python3 -B v3-spike/kit/multiconsole/archived-observability.py "$RUNNER_TEMP/qualified-oci-receiver.zip" "$RUNNER_TEMP/archived-observability"
+      - name: Start isolated rootless daemon
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          # Only Ubuntu and Docker repositories are required by this disposable runner.
+          # Scope APT for the entire job, including Playwright's dependency bootstrap.
+          # Do not modify the original source files or relax signature verification.
+          apt_sources=/etc/apt/v3-e17-ci-sources
+          apt_conf=/etc/apt/apt.conf.d/99v3e17-ci-sources
+          test ! -e "$apt_sources"
+          test ! -e "$apt_conf"
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo install -m 0755 -d "$apt_sources" /etc/apt/keyrings
+          sudo install -m 0644 /etc/apt/sources.list.d/ubuntu.sources "$apt_sources/ubuntu.sources"
+          sudo curl -fsSL --connect-timeout 15 --max-time 60 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee "$apt_sources/docker.list"
+          printf 'Dir::Etc::sourcelist "/dev/null";\nDir::Etc::sourceparts "%s";\nAPT::Get::List-Cleanup "false";\n' "$apt_sources" | sudo tee "$apt_conf"
+          apt-config dump | grep -F 'Dir::Etc::sourceparts "/etc/apt/v3-e17-ci-sources";'
+          # Bound mirror/network stalls; retain mandatory signed index validation.
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # Disposable runner only: provision dedicated daemon storage before starting Docker.
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Native Prometheus backfill and Grafana query readback
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/archived-observability"
+          prom=docker.io/prom/prometheus@sha256:5ce7540c3c00ef4ab0c9d2c995c6a5b9c421f44b4a115d97a2c7af3b1c21cbb0
+          graf=docker.io/grafana/grafana@sha256:ac461fb352abc50da10a51c7d02462e9c05488f11f53f14b3ad79a8145f638a0
+          docker pull --platform linux/amd64 "$prom"
+          docker pull --platform linux/amd64 "$graf"
+          mkdir "$root/tsdb"
+          printf 'global:\n  scrape_interval: 30s\nscrape_configs: []\n' > "$root/prometheus.yml"
+          docker run --rm --pull never --network none --user 0:0 --entrypoint /bin/promtool --mount "type=bind,source=$root,target=/input" "$prom" tsdb create-blocks-from openmetrics /input/probes.openmetrics /input/tsdb
+          docker network create v3-archived-observability >/dev/null
+          cleanup() { docker rm -f v3-archived-grafana v3-archived-prometheus >/dev/null 2>&1 || true; docker network rm v3-archived-observability >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          docker run -d --name v3-archived-prometheus --pull never --network v3-archived-observability --user 0:0 --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1::9090 --mount "type=bind,source=$root/tsdb,target=/prometheus" --mount "type=bind,source=$root/prometheus.yml,target=/etc/prometheus/prometheus.yml,readonly" "$prom" --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=36500d
+          export GF_SECURITY_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$GF_SECURITY_ADMIN_PASSWORD"
+          docker run -d --name v3-archived-grafana --pull never --network v3-archived-observability --cap-drop ALL --security-opt no-new-privileges -e GF_SECURITY_ADMIN_PASSWORD -e GF_ANALYTICS_REPORTING_ENABLED=false -e GF_ANALYTICS_CHECK_FOR_UPDATES=false -e GF_USERS_ALLOW_SIGN_UP=false -p 127.0.0.1::3000 "$graf"
+          export PROM_URL="http://$(docker port v3-archived-prometheus 9090/tcp)"
+          export GRAF_URL="http://$(docker port v3-archived-grafana 3000/tcp)"
+          python3 - <<'PY'
+          import base64,hashlib,json,math,os,pathlib,time,urllib.request,urllib.parse
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])/"archived-observability"
+          checks=json.loads((p/"query-checks.json").read_text())
+          prom=os.environ["PROM_URL"]; graf=os.environ["GRAF_URL"]
+          auth="Basic "+base64.b64encode(("admin:"+os.environ["GF_SECURITY_ADMIN_PASSWORD"]).encode()).decode()
+          def get(url, data=None, authenticated=False):
+              headers={"Authorization":auth} if authenticated else {}
+              if data is not None: headers["Content-Type"]="application/json"
+              req=urllib.request.Request(url,data=None if data is None else json.dumps(data).encode(),headers=headers)
+              with urllib.request.urlopen(req,timeout=10) as r: return json.load(r)
+          for attempt in range(90):
+              try:
+                  assert get(prom+"/api/v1/status/runtimeinfo")["status"]=="success"
+                  assert get(graf+"/api/health")["database"]=="ok"
+                  break
+              except Exception:
+                  if attempt==89: raise
+                  time.sleep(2)
+          ds={"name":"Archived LAB Prometheus","uid":"v3-archived-lab-prometheus","type":"prometheus","access":"proxy","url":"http://v3-archived-prometheus:9090","isDefault":True}
+          assert get(graf+"/api/datasources",ds,True)["datasource"]["uid"]==ds["uid"]
+          dashboard=json.loads((p/"dashboard.json").read_text())
+          assert get(graf+"/api/dashboards/db",{"dashboard":dashboard,"overwrite":False},True)["status"]=="success"
+          assert get(graf+"/api/dashboards/uid/"+dashboard["uid"],authenticated=True)["dashboard"]["uid"]==dashboard["uid"]
+          results=[]
+          for row in checks["checks"]:
+              query=urllib.parse.urlencode({"query":row["expr"],"time":checks["time"]})
+              for base in (prom,graf+"/api/datasources/proxy/uid/"+ds["uid"]):
+                  res=get(base+"/api/v1/query?"+query,authenticated=base!=prom)
+                  assert res["status"]=="success" and len(res["data"]["result"])==1
+                  value=float(res["data"]["result"][0]["value"][1])
+                  assert math.isclose(value,row["expected"],rel_tol=1e-8,abs_tol=1e-8),(row["expr"],value,row["expected"])
+                  results.append({"engine":"prometheus" if base==prom else "grafana-proxy","expr":row["expr"],"actual":value,"expected":row["expected"]})
+          assert len(results)==36
+          (p/"native-query-receipt.json").write_text(json.dumps({"result":"PASS","classification":"V3_NATIVE_ARCHIVED_OBSERVABILITY_QUERY_ONLY","historical_only":True,"live_runtime_attested":False,"queries":results,"native_browser_qualified":False,"production_authorized":False},sort_keys=True)+"\n")
+          PY
+      - name: Preserve bounded observability outputs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-archived-observability-proof
+          path: |
+            ${{ runner.temp }}/archived-observability/probes.openmetrics
+            ${{ runner.temp }}/archived-observability/dashboard.json
+            ${{ runner.temp }}/archived-observability/query-checks.json
+            ${{ runner.temp }}/archived-observability/provenance.json
+            ${{ runner.temp }}/archived-observability/native-query-receipt.json
+          if-no-files-found: warn
+          retention-days: 14
