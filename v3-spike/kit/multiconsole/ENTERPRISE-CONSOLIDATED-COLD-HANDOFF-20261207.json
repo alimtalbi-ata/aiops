@@ -1,0 +1,56 @@
+{
+  "classification": "V3_CONSOLIDATED_COLD_RECEIPT_CROSS_AUDIT_ONLY",
+  "source_sha": "5b3c3a0efd0f1f11110053a6d483cfa2439616ed",
+  "producer_run": 47819922463,
+  "producer_artifact": 16058399515,
+  "receiver_sha": "95d7b21ee4addaa12b1e9b76ee07c4ef8bcf1e5b",
+  "receiver_run": 47821450756,
+  "receiver_job": 146636728354,
+  "receiver_artifact": 16059823280,
+  "receiver_zip_bytes": 10448,
+  "receiver_zip_sha256": "ce1ef0445ac13bfdf9d8e71a0b5258e1a0717b67dd780c3230eae02892b56741",
+  "producer_zip_sha256": "166d18a92cc00a66394b040c94b4bbc63b2076be5c37a368606683c44821c12e",
+  "local_report_sha256": "d6dc0b257151050987110a65d2b6f7148287c4af6256e225479da8a864880494",
+  "local_checks": {
+    "crc_entries": 73,
+    "signature_verified_with_embedded_lab_key": true,
+    "image_identity_checks": 17,
+    "container_image_checks": 13,
+    "spdx_hash_checks": 17,
+    "signed_support_files": 32,
+    "gamma_three_distinct_container_ids": true,
+    "source_and_daemon_binding": true
+  },
+  "ci_receipt": {
+    "images": 17,
+    "containers": 13,
+    "healthy_base_services": 9,
+    "restored_blobs": 134,
+    "scrape_targets": 5,
+    "metric_comparisons": 8,
+    "dashboard_panels": 12,
+    "dashboard_queries": 18,
+    "gamma_archive_signed_readback": true,
+    "default_disabled_before_after": true,
+    "non_gamma_containers_unchanged": true,
+    "sql_counts_unchanged": true
+  },
+  "retention": {
+    "artifact": 16060279345,
+    "expires_at": "2027-03-07T12:36:57Z",
+    "covers_receiver_receipt": false
+  },
+  "limits": {
+    "raw_oci_blobs_independently_rehashed": false,
+    "browser_on_signed_image_qualified": false,
+    "business_campaign_executed": false,
+    "appliance_campaign_executed": false,
+    "product_build": false,
+    "product_source_checkout": false,
+    "vulnerability_scan": "NOT_RUN",
+    "independent_d_go": false,
+    "l4_ready": false,
+    "production_authorized": false,
+    "central_merge_authorized": false
+  }
+}
