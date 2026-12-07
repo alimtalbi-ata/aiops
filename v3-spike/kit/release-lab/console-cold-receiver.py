@@ -75,11 +75,11 @@ def dashboard_contract(doc):
     return result
 
 
-def main():
+def main(*, operator_root=None):
     # Keep the qualified historical tuple as the default. A successor must
     # supply all independently reviewed identities together, never infer them
     # from the archive that is about to be verified.
-    global SOURCE, PRODUCER, KEY, DAEMON, BOM, ARCHIVE
+    global SOURCE, PRODUCER, KEY, DAEMON, BOM, ARCHIVE, ROOT
     enterprise = len(sys.argv)>1 and sys.argv[1]=='--enterprise'
     if enterprise: sys.argv.pop(1)
     business=enterprise and len(sys.argv)>1 and sys.argv[1]=='--business'
@@ -97,10 +97,20 @@ def main():
         require(re.fullmatch(r"[1-9][0-9]{0,19}",run),"producer run identity")
         SOURCE,PRODUCER,KEY,DAEMON,BOM,ARCHIVE=source,producer,key,daemon,bom_hash,archive_hash
         producer_run=int(run)
-    require(os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted"
-        and os.environ.get("GITHUB_REF_NAME")=="qa/v3-enterprise-consolidated-cold-20261207" and enterprise and not business and os.getuid()!=0
+    operator=operator_root is not None
+    if operator:
+        # Explicit local entrypoint only; never broaden the existing CI path.
+        ROOT=pathlib.Path(operator_root)
+        require(os.environ.get("GITHUB_ACTIONS")!="true"
+                and ROOT==pathlib.Path.home().resolve()/".local/share/aiops-v3-lab"
+                and not os.getenv("DOCKER_CONTEXT") and not os.getenv("DOCKER_TLS_VERIFY"),
+                "dedicated local operator LAB required")
+    else:
+        require(os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted"
+                and os.environ.get("GITHUB_REF_NAME")=="qa/v3-enterprise-consolidated-cold-20261207","isolated CI only")
+    require(enterprise and not business and os.getuid()!=0
         and SOURCE==PRODUCER=="5b3c3a0efd0f1f11110053a6d483cfa2439616ed" and producer_run==47819922463
-        and os.environ["DOCKER_HOST"]==f"unix:///run/user/{os.getuid()}/docker.sock","isolated CI only")
+        and os.environ["DOCKER_HOST"]==f"unix:///run/user/{os.getuid()}/docker.sock","exact LAB receiver only")
     require(ROOT.resolve()==ROOT and ROOT.stat().st_uid==os.getuid() and not ROOT.stat().st_mode & 0o077,"private root")
     require("name=rootless" in docker("info","--format","{{json .SecurityOptions}}")
         and docker("info","--format","{{.DockerRootDir}}")==str(ROOT/"docker-data"),"daemon")
@@ -166,7 +176,11 @@ def main():
         p.chmod(0o644)
     env={k:v for k,v in os.environ.items() if not k.startswith(("COMPOSE_","V3_"))}
     env.update(V3_DB_PASSWORD=secrets.token_hex(24),V3_LAB_TOKEN=secrets.token_hex(32),V3_GRAFANA_PASSWORD=secrets.token_hex(32))
-    for k in ("V3_DB_PASSWORD","V3_LAB_TOKEN","V3_GRAFANA_PASSWORD"): print("::add-mask::"+env[k],flush=True)
+    if operator:
+        from distribution_manifest import write_new,canonical
+        write_new(ROOT/"operator-credentials.json",canonical({k:env[k] for k in ("V3_DB_PASSWORD","V3_LAB_TOKEN","V3_GRAFANA_PASSWORD")}))
+    else:
+        for k in ("V3_DB_PASSWORD","V3_LAB_TOKEN","V3_GRAFANA_PASSWORD"): print("::add-mask::"+env[k],flush=True)
     compose=["docker","compose","--project-name","v3-console-cold-ci","-f",str(bundle/"compose.yml"),"-f",str(bundle/"compose.consoles.yml")]
     def run(*a,stdin=None,timeout=600):
         return subprocess.check_output([*compose,*a],input=stdin,env=env,cwd=bundle,timeout=timeout,stderr=subprocess.PIPE)
@@ -179,6 +193,7 @@ def main():
             if v["type"]=="bind":
                 require(pathlib.Path(v["source"]).resolve().is_relative_to(bundle.resolve()) and v.get("read_only") is True,"bind fence")
             require(v["target"]!="/var/run/docker.sock","socket")
+    keep_running=False
     try:
         try:
             run("up","-d","--no-build","--pull","never","--wait","--wait-timeout","300")
@@ -313,10 +328,13 @@ def main():
           "product_source_checkout":False,"business_campaign_executed":False,"signature_scope":"EPHEMERAL_LAB",
           "vulnerability_scan":"NOT_RUN","production_authorized":False}
         write(out/"receipt.json",receipt);print(json.dumps(receipt,sort_keys=True))
+        if operator:
+            keep_running=True
     finally:
-        try: run("stop",timeout=120)
-        except Exception:
-            if business: raise
+        if not keep_running:
+            try: run("stop",timeout=120)
+            except Exception:
+                if business or operator: raise
     if business:
         # The technical receipt remains unchanged. The business campaign gets a
         # fresh Compose project/volumes in this same verified daemon, not a new import.
