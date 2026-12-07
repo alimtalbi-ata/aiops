@@ -176,6 +176,7 @@ if [[ "${V3_GLPI_PUBLISH_LAB_FOLLOWUP:-0}" == 1 ]]; then
   test -z "${V3_GLPI_E12_MANIFEST:-}"
   test "${V3_CAPTURE_CONSOLES:-0}" = 1
   PYTHONPATH=v3-spike/vertical python3 v3-spike/kit/multiconsole/glpi-lab-publish.py > "$root/publication.json"
+  python3 v3-spike/kit/multiconsole/glpi-capture.py --publication
   PYTHONPATH=v3-spike/vertical python3 v3-spike/kit/multiconsole/glpi-lab-publish.py > "$root/publication-replay.json"
   python3 - "$root" "$V3_SHARED_ROOT" <<'PY'
 import json,pathlib,sys
@@ -189,5 +190,13 @@ assert a["core_readback_unchanged"] is True and a["ticket_status_unchanged"] is 
 assert a["production_authorized"] is False
 a.update(first_publication_created=True,sequential_replay_reused=True)
 (out/"glpi-private-publication.json").write_text(json.dumps(a,sort_keys=True,indent=2)+"\n")
+p=root/"publication-capture/receipt.json"
+r=json.loads(p.read_text())
+assert r["classification"]=="V3_NATIVE_GLPI_PRIVATE_FOLLOWUP_CAPTURE" and r["result"]=="CAPTURED_PENDING_READBACK"
+assert all(r[k]==a[k] for k in ("source_sha","run_id","incident_id","ticket_id","followup_id","marker"))
+assert r["business_writes_forwarded"]==0 and r["production_authorized"] is False
+r.update(result="PASS",sequential_replay_reused=True,canonical_readback_unchanged=True)
+p.write_text(json.dumps(r,sort_keys=True,indent=2)+"\n")
+(out/"glpi-private-publication-capture.json").write_text(p.read_text())
 PY
 fi
