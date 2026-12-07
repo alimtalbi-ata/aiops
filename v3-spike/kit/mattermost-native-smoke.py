@@ -47,6 +47,10 @@ if os.environ.get("MM_LAB_EXECUTE")=="1":
             assert hashlib.sha256(r["text"].encode()).hexdigest()==c["text_sha256"]
             verified.append({k:c[k] for k in ("run_id","incident_id","comparison_run_id","incident_type","verdict","evidence","text_sha256")})
         enterprise=not campaign and (expected["source_sha"],expected.get("archive_sha256"),expected.get("campaign_profile"))==("e582cf2cbce253e34354cd3adae120fb8d2079fc","7bdc2addc03fe38d018be58cb71128a9462e4ccac1d9376811da9026d8437caa","unified-two")
+        profile=expected.get("campaign_profile","historical-six")
+        assert profile in ("historical-six","unified-two")
+        enterprise=enterprise or (campaign and profile=="unified-two")
+        assert profile!="unified-two" or enterprise
         n=2 if enterprise else 6
         if enterprise:
             assert {(r["incident_type"],r["verdict"]) for r in verified}=={("VCENTER_API_DOWN","RECOVERED"),("NAS_PROTOCOL_UNAVAILABLE","NOT_RECOVERED")}
