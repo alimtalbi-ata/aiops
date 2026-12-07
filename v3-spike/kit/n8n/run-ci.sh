@@ -15,11 +15,11 @@ base=v3-spike/kit/compose.poc-source.yml
 project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
 python3 v3-spike/kit/pocctl.py install
 compose=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f "$base")
-# Use the repository's existing n8n tag and Python base; resolve actual digests.
-timeout 300s docker pull --platform linux/amd64 n8nio/n8n:2.40.6
-timeout 300s docker pull --platform linux/amd64 python:3.13-slim
-export V3_N8N_IMAGE="$(docker image inspect --format '{{index .RepoDigests 0}}' n8nio/n8n:2.40.6)"
-export V3_N8N_GATEWAY_IMAGE="$(docker image inspect --format '{{index .RepoDigests 0}}' python:3.13-slim)"
+# Reuse exact native images observed in historical intake run 47398472638.
+export V3_N8N_IMAGE=n8nio/n8n@sha256:9c7871d5cc4fc2565bb905e4df5bf7d6a5a4bf2f4313fb99a2b3fa380f331d7c
+export V3_N8N_GATEWAY_IMAGE=python@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+timeout 300s docker pull --platform linux/amd64 "$V3_N8N_IMAGE"
+timeout 300s docker pull --platform linux/amd64 "$V3_N8N_GATEWAY_IMAGE"
 [[ "$V3_N8N_IMAGE" =~ ^(docker.io/)?n8nio/n8n@sha256:[a-f0-9]{64}$ ]]
 [[ "$V3_N8N_GATEWAY_IMAGE" =~ ^(docker.io/)?(library/)?python@sha256:[a-f0-9]{64}$ ]]
 export V3_N8N_ENCRYPTION_KEY="$(openssl rand -hex 32)"
