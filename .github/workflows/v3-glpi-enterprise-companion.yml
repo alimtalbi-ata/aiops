@@ -1,0 +1,120 @@
+name: V3 GLPI Enterprise companion startup
+on:
+  push:
+    branches: ['qa/v3-console-demo-projection-20261206']
+    paths:
+      - '.github/workflows/v3-glpi-enterprise-companion.yml'
+      - 'v3-spike/kit/release-lab/assemble-glpi-companion.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  companion:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      V3_ROOT: /tmp/aiops-v3-rootless-ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: v3-enterprise-console-release-signed-producer
+          run-id: 47852220311
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/enterprise-proof
+      - name: Authenticate base and assemble companion
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/enterprise-proof"
+          echo 'be37eddbfcbdb362c0db17b448259cc3da2398a02b10a7fbd99bfc00d1877ce0  proof/auth/public.der' | sha256sum -c
+          openssl pkeyutl -verify -pubin -keyform DER -inkey proof/auth/public.der -rawin -in proof/auth/manifest.json -sigfile proof/auth/manifest.sig
+          python3 - <<'PY'
+          import json,hashlib,pathlib
+          m=json.loads(pathlib.Path("proof/auth/manifest.json").read_bytes())
+          assert m["source_sha"]=="e582cf2cbce253e34354cd3adae120fb8d2079fc" and m["production_authorized"] is False
+          assert m["support_manifest_sha256"]=="sha256:"+hashlib.sha256(pathlib.Path("bundle/console-distribution-manifest.json").read_bytes()).hexdigest()
+          PY
+          python3 "$GITHUB_WORKSPACE/v3-spike/kit/release-lab/assemble-glpi-companion.py" bundle "$RUNNER_TEMP/glpi-companion"
+      - name: Start isolated rootless daemon
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          # Only Ubuntu and Docker repositories are required by this disposable runner.
+          # Scope APT for the entire job, including Playwright's dependency bootstrap.
+          # Do not modify the original source files or relax signature verification.
+          apt_sources=/etc/apt/v3-e17-ci-sources
+          apt_conf=/etc/apt/apt.conf.d/99v3e17-ci-sources
+          test ! -e "$apt_sources"
+          test ! -e "$apt_conf"
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo install -m 0755 -d "$apt_sources" /etc/apt/keyrings
+          sudo install -m 0644 /etc/apt/sources.list.d/ubuntu.sources "$apt_sources/ubuntu.sources"
+          sudo curl -fsSL --connect-timeout 15 --max-time 60 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee "$apt_sources/docker.list"
+          printf 'Dir::Etc::sourcelist "/dev/null";\nDir::Etc::sourceparts "%s";\nAPT::Get::List-Cleanup "false";\n' "$apt_sources" | sudo tee "$apt_conf"
+          apt-config dump | grep -F 'Dir::Etc::sourceparts "/etc/apt/v3-e17-ci-sources";'
+          # Bound mirror/network stalls; retain mandatory signed index validation.
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # Disposable runner only: provision dedicated daemon storage before starting Docker.
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Start exact native companion images and verify readiness
+        run: |
+          set -euo pipefail
+          umask 077
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          cd "$RUNNER_TEMP/glpi-companion"
+          export GLPI_LAB_DB_PASSWORD="$(openssl rand -hex 24)"
+          export GLPI_LAB_ROOT_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$GLPI_LAB_DB_PASSWORD"
+          echo "::add-mask::$GLPI_LAB_ROOT_PASSWORD"
+          export GLPI_LAB_PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')"
+          case "$GLPI_LAB_PORT" in 7770|7777|7790) exit 1 ;; esac
+          c=(docker compose -p v3-glpi-ci -f compose.glpi.yml)
+          trap '"${c[@]}" stop' EXIT
+          test -z "$(docker ps -aq --filter label=com.docker.compose.project=v3-glpi-ci)"
+          docker pull glpi/glpi@sha256:6bebc8758e2b8dbc1d9d197378ac8b89c2f312ca064f3b28df9d2b3842865900
+          docker pull mariadb@sha256:aed943ea1f5904cc600bc1459fb25fe09b1a4cf76b6c1ef9a65af57a8b9f1738
+          "${c[@]}" config --quiet
+          "${c[@]}" up -d --pull never --no-build
+          test "$(docker network inspect --format '{{.Internal}}' v3-glpi-ci_backend)" = true
+          ready=false
+          for i in $(seq 1 120); do
+            if "${c[@]}" exec -T glpi test -f /var/glpi/config/config_db.php && curl -fsSL --max-time 5 "http://127.0.0.1:$GLPI_LAB_PORT/" -o "$RUNNER_TEMP/glpi-ready.html" && grep -qi GLPI "$RUNNER_TEMP/glpi-ready.html"; then ready=true; break; fi
+            sleep 3
+          done
+          test "$ready" = true
+          python3 - <<'PY'
+          import json,pathlib,subprocess
+          p=pathlib.Path("glpi-companion.json")
+          m=json.loads(p.read_bytes())
+          for svc,ref in m["images"].items():
+              cid=subprocess.check_output(["docker","compose","-p","v3-glpi-ci","-f","compose.glpi.yml","ps","-q",svc],text=True).strip()
+              row,=json.loads(subprocess.check_output(["docker","inspect",cid]))
+              assert row["State"]["Running"] and row["Config"]["Image"]==ref and not row["HostConfig"]["Privileged"]
+              assert all(x["HostIp"]=="127.0.0.1" for v in (row["HostConfig"]["PortBindings"] or {}).values() for x in v)
+          pathlib.Path("startup-receipt.json").write_text(json.dumps({"result":"PASS","native_startup":True,"base_runtime_started":False,"business_integration_qualified":False,"production_authorized":False,"images":m["images"]},sort_keys=True)+"\n")
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: v3-glpi-enterprise-companion-proof
+          path: ${{ runner.temp }}/glpi-companion/
+          if-no-files-found: warn
+          retention-days: 14
