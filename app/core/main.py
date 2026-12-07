@@ -63,24 +63,31 @@ def create(x:RunIn,authorization:str|None=Header(default=None)):
         for stage in STAGES:c.execute('insert into aiops.run_stage_state(run_id,stage,state) values(%s,%s,\'PENDING\')',(rid,stage))
         append_event(c,rid,'INGEST','RUN_CREATED','CREATED',payload={'mode':x.mode,'scenario_id':x.scenario_id},event_key='run-created')
         return {'run_id':rid,'status':'CREATED','version':1,'mode':x.mode,'scenario_id':x.scenario_id}
+def apply_run_command(c,rid,x):
+    """Existing canonical command transaction; caller owns the database transaction."""
+    row=c.execute('select status,version,mode from aiops.runs where run_id=%s for update',(rid,)).fetchone()
+    if not row:raise HTTPException(404,'run not found')
+    rec=c.execute('select run_id,command,response from aiops.command_receipts where idempotency_key=%s',(x.idempotency_key,)).fetchone()
+    if rec:
+        if rec[0]!=rid or rec[1]!=x.command:raise HTTPException(409,'foreign command receipt')
+        return rec[2]
+    status,version,mode=row
+    if version!=x.expected_version:raise HTTPException(409,'stale run version')
+    target={'START':'RUNNING','WAIT':'WAITING','BLOCK':'BLOCKED','RESOLVE':'RESOLVED','FAIL':'FAILED','CANCEL':'CANCELLED'}[x.command]
+    if mode=='LIVE' and x.command in ('RESOLVE','REMEDIATE'):raise HTTPException(403,'LIVE action requires verified policy/HITL path')
+    try:transition(status,target)
+    except ValueError as e:raise HTTPException(409,str(e))
+    nv=version+1
+    c.execute("update aiops.runs set status=%s,version=%s,started_at=case when %s='START' and started_at is null then now() else started_at end,completed_at=case when %s in ('RESOLVE','FAIL','CANCEL') then now() else completed_at end where run_id=%s",(target,nv,x.command,x.command,rid))
+    append_event(c,rid,'RUN','STATE_TRANSITION',target,decision=x.command,payload={'mode':mode,'expected_version':version,'new_version':nv},event_key='command-'+x.idempotency_key)
+    resp={'run_id':rid,'status':target,'version':nv}; c.execute('insert into aiops.command_receipts(receipt_id,run_id,idempotency_key,command,response) values(%s,%s,%s,%s,%s)',(new('RCPT'),rid,x.idempotency_key,x.command,json.dumps(resp))); return resp
+
 @app.post('/api/runs/{rid}/command')
 def command(rid:str,x:Command,authorization:str|None=Header(default=None)):
     auth(bearer(authorization))
     with db() as c:
-        row=c.execute('select status,version,mode from aiops.runs where run_id=%s for update',(rid,)).fetchone()
-        if not row:raise HTTPException(404,'run not found')
-        rec=c.execute('select response from aiops.command_receipts where idempotency_key=%s',(x.idempotency_key,)).fetchone()
-        if rec:return rec[0]
-        status,version,mode=row
-        if version!=x.expected_version:raise HTTPException(409,'stale run version')
-        target={'START':'RUNNING','WAIT':'WAITING','BLOCK':'BLOCKED','RESOLVE':'RESOLVED','FAIL':'FAILED','CANCEL':'CANCELLED'}[x.command]
-        if mode=='LIVE' and x.command in ('RESOLVE','REMEDIATE'):raise HTTPException(403,'LIVE action requires verified policy/HITL path')
-        try:transition(status,target)
-        except ValueError as e:raise HTTPException(409,str(e))
-        nv=version+1
-        c.execute("update aiops.runs set status=%s,version=%s,started_at=case when %s='START' and started_at is null then now() else started_at end,completed_at=case when %s in ('RESOLVE','FAIL','CANCEL') then now() else completed_at end where run_id=%s",(target,nv,x.command,x.command,rid))
-        append_event(c,rid,'RUN','STATE_TRANSITION',target,decision=x.command,payload={'mode':mode,'expected_version':version,'new_version':nv},event_key='command-'+x.idempotency_key)
-        resp={'run_id':rid,'status':target,'version':nv}; c.execute('insert into aiops.command_receipts(receipt_id,run_id,idempotency_key,command,response) values(%s,%s,%s,%s,%s)',(new('RCPT'),rid,x.idempotency_key,x.command,json.dumps(resp))); return resp
+        return apply_run_command(c,rid,x)
+
 @app.post('/api/scenarios/register')
 def register_scenario(x:dict,authorization:str|None=Header(default=None)):
     auth(bearer(authorization))
