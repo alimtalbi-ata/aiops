@@ -1,0 +1,57 @@
+{
+  "classification": "V3_E32_CONVERGENCE_HANDOFF_ONLY",
+  "date": "2026-12-07",
+  "central": "ef8dc21b052416f2e1fdc9e5dba449b464505fe4",
+  "frozen_train": {
+    "pr": 1035,
+    "head": "4a2386612e308a734980e552fe27de1b11e00afd",
+    "merge": "bd9c4bd59e762a65184ebc07844cdc13efe40d1f",
+    "independent_go": false
+  },
+  "candidate": {
+    "producer_sha": "559d6863cefb941b1b184ed08600509214844cbf",
+    "receiver_sha": "b6b3e1e9be754419a22078782c992ba7ddccdc09",
+    "producer_run": 47780479679,
+    "receiver_run": 47792973691,
+    "receiver_job": 146539582503,
+    "receiver_artifact": 16046873955,
+    "receiver_zip_sha256": "83ff7e474130dbfbe990240577be3a7a901c2933f2d2b428593e049bc21d027a",
+    "qualification": "SIGNED_CACHE_LAB_RECEIVER_SUCCESS"
+  },
+  "ancestry": [
+    {
+      "pr": 1036,
+      "head": "39265404f8097224e9c5250c7755408a150c0c63",
+      "ahead": 313,
+      "behind": 0
+    },
+    {
+      "pr": 1037,
+      "head": "5c8541497de3da5adf5c34b598050d1195954957",
+      "ahead": 319,
+      "behind": 0
+    },
+    {
+      "branch": "CENTRAL",
+      "head": "ef8dc21b052416f2e1fdc9e5dba449b464505fe4",
+      "ahead": 355,
+      "behind": 0
+    }
+  ],
+  "decision": "REVIEW_EXISTING_DESCENDANT_DO_NOT_REAPPLY_STACKED_PATCHES",
+  "limitations": [
+    "ancestry does not attest preservation of every behavior",
+    "receiver is distinct from frozen PR merge",
+    "no transfer of CI qualification",
+    "no independent GO",
+    "no production approval",
+    "no durable original OCI conservation attested"
+  ],
+  "gates": {
+    "production_authorized": false,
+    "l4_ready": false,
+    "learn_eligible": false,
+    "vulnerability_scan": "NOT_RUN",
+    "post_action_restart": "NOT_QUALIFIED"
+  }
+}
