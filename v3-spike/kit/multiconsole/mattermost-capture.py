@@ -25,9 +25,20 @@ def main():
     expected=json.loads((binding_root/"expected.json").read_text())
     binding=json.loads((binding_root/"binding.json").read_text())
     if historical:
+        campaign=os.getenv("V3_MM_MEASURED_CAMPAIGN")=="1"
+        keys=("report_sha256","restart_sha256","binding_sha256","service_ids") if campaign else ("archive_sha256",)
         require(expected["historical_only"] is True and expected["live_runtime_bound"] is False
-                and expected["archive_sha256"]==proof["archive_sha256"]
+                and expected["production_authorized"] is False and proof["production_authorized"] is False
+                and all(expected[k]==proof[k] for k in keys)
                 and expected["source_sha"]==proof["historical_source_sha"],"historical identity")
+        if campaign:
+            require(expected["classification"]=="V3_MEASURED_CAMPAIGN_CONSOLE_DOSSIERS"
+                    and expected["source_sha"]==os.environ["GITHUB_SHA"]
+                    and expected["same_campaign_runtime_verified_at_export"] is True,"campaign provenance")
+        provenance={k:proof[k] for k in keys}
+        require({(c["run_id"],c["text_sha256"]) for c in expected["cases"]}==
+                {(c["run_id"],c["text_sha256"]) for c in proof["cases"]}
+                and len(expected["cases"])==len(proof["cases"]),"complete historical inventory")
         case=expected["cases"][0]
         verified=[r for r in proof["cases"] if r["run_id"]==case["run_id"]]
         require(len(verified)==1 and verified[0]["text_sha256"]==case["text_sha256"]
@@ -401,7 +412,7 @@ def main():
                 require(calls==0,"historical capture must not execute a browser command")
                 # Expand the native collapsed posts, then capture each dossier separately.
                 expand=page.get_by_role("button",name="Show more",exact=True)
-                for _ in range(8):
+                for _ in range(2*len(proof["cases"])+4):
                     if expand.count()==0 or not expand.first.is_visible():
                         break
                     expand.first.click(timeout=5000)
@@ -432,7 +443,7 @@ def main():
                     "classification":"V3_NATIVE_MATTERMOST_HISTORICAL_CHANNEL_CAPTURE",
                     "result":"PASS","source_sha":proof["source_sha"],
                     "historical_source_sha":proof["historical_source_sha"],
-                    "archive_sha256":proof["archive_sha256"],
+                    **provenance,"same_campaign_runtime_verified_at_export":campaign,
                     "run_ids":[c["run_id"] for c in proof["cases"]],
                     "dossier_captures":[{"run_id":rid,"file":"mattermost-"+rid+".png","sha256":hashlib.sha256(frame).hexdigest()} for rid,frame in frames],
                     "historical_only":True,"live_runtime_bound":False,
