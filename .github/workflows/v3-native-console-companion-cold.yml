@@ -1,0 +1,104 @@
+name: V3 native console independent cold load
+on:
+  push:
+    branches: ['qa/v3-console-demo-projection-20261206']
+    paths:
+      - '.github/workflows/v3-native-console-companion-cold.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  receiver:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      V3_ROOT: /tmp/aiops-v3-rootless-ci
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            v3-spike/kit/release-lab
+          sparse-checkout-cone-mode: false
+      - name: Verify pinned successful producer and archive metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json,os,urllib.request,datetime
+          repo=os.environ["GITHUB_REPOSITORY"]
+          def get(path):
+              req=urllib.request.Request("https://api.github.com/repos/"+repo+path,headers={"Authorization":"Bearer "+os.environ["GH_TOKEN"],"Accept":"application/vnd.github+json"})
+              with urllib.request.urlopen(req,timeout=30) as r: return json.load(r)
+          p=get("/actions/runs/47926178521")
+          a=get("/actions/runs/47926178521/artifacts?per_page=100")
+          assert p["id"]==47926178521 and p["head_sha"]=="1d157c1b7ed74252dc6946b1641598b14f7a8832"
+          assert p["status"]=="completed" and p["conclusion"]=="success" and p["event"]=="push"
+          assert p["path"]==".github/workflows/v3-native-console-companion-oci.yml" and p["head_repository"]["full_name"]==repo and p["head_branch"]=="qa/v3-console-demo-projection-20261206"
+          assert a["total_count"]==len(a["artifacts"])==1
+          r,=a["artifacts"]
+          assert (r["id"],r["name"],r["size_in_bytes"],r["digest"],r["expired"])==(16107456707,"v3-native-console-companion-signed-export",1094411870,"sha256:9e12cf40f991bf7968ae412e2038239a79e839f19f01e202190750d12d147e06",False)
+          assert datetime.datetime.fromisoformat(r["expires_at"].replace("Z","+00:00"))>datetime.datetime.now(datetime.timezone.utc)
+          PY
+          python3 -m py_compile v3-spike/kit/release-lab/{export,receive}-native-console-companion.py
+      - name: Start isolated rootless daemon
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          # Only Ubuntu and Docker repositories are required by this disposable runner.
+          # Scope APT for the entire job, including Playwright's dependency bootstrap.
+          # Do not modify the original source files or relax signature verification.
+          apt_sources=/etc/apt/v3-e17-ci-sources
+          apt_conf=/etc/apt/apt.conf.d/99v3e17-ci-sources
+          test ! -e "$apt_sources"
+          test ! -e "$apt_conf"
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo install -m 0755 -d "$apt_sources" /etc/apt/keyrings
+          sudo install -m 0644 /etc/apt/sources.list.d/ubuntu.sources "$apt_sources/ubuntu.sources"
+          sudo curl -fsSL --connect-timeout 15 --max-time 60 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee "$apt_sources/docker.list"
+          printf 'Dir::Etc::sourcelist "/dev/null";\nDir::Etc::sourceparts "%s";\nAPT::Get::List-Cleanup "false";\n' "$apt_sources" | sudo tee "$apt_conf"
+          apt-config dump | grep -F 'Dir::Etc::sourceparts "/etc/apt/v3-e17-ci-sources";'
+          # Bound mirror/network stalls; retain mandatory signed index validation.
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # Disposable runner only: provision dedicated daemon storage before starting Docker.
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Receive exact signed native companion export
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: v3-native-console-companion-signed-export
+          run-id: 47926178521
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/native-console-companion
+      - name: Verify signature and cold-load exact five images
+        run: >-
+          python3 -B v3-spike/kit/release-lab/receive-native-console-companion.py
+          "$RUNNER_TEMP/native-console-companion"
+          "$RUNNER_TEMP/native-console-cold-proof.json"
+          sha256:c83d14ca56d0539b7c6fbdc9be320a807a758d54d913c5bab00a17e114bcb8c3
+          sha256:8d0e711f024ced0d81c0e164d0476a779fc93077e2f60458da1c238bcdaeb46a
+          1d157c1b7ed74252dc6946b1641598b14f7a8832
+          47926178521
+          c0912e09-6417-496b-be81-02bed4cfd4c0
+      - name: Preserve independent cold-load receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-native-console-companion-cold-proof
+          path: ${{ runner.temp }}/native-console-cold-proof.json
+          if-no-files-found: error
+          retention-days: 14
