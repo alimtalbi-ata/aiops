@@ -178,7 +178,10 @@ jobs:
               # Check result rows, not query-editor text.
               rows=page.locator("tr")
               for phase in checks["phases"]:
-                  row=rows.filter(has_text=phase["run_id"]).filter(has_text=phase["phase"])
+                  # Match the exact Prometheus label assignment, not the substring in incident_type.
+                  phase_label=re.compile(r'\bphase\s*=\s*"'+re.escape(phase["phase"])+r'"')
+                  run_label=re.compile(r'\brun_id\s*=\s*"'+re.escape(phase["run_id"])+r'"')
+                  row=rows.filter(has_text=run_label).filter(has_text=phase_label)
                   expect(row).to_have_count(1,timeout=30000)
                   expect(row.locator("td").last).to_have_text(str(phase["success"]))
               capture(page,"prometheus-historical-query.png",kind="native_query_table",validated_rows=6)
