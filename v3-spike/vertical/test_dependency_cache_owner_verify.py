@@ -1,0 +1,82 @@
+"""Verify the physical loopback fixture without issuing or replaying an action."""
+from dataclasses import replace
+from copy import deepcopy
+import unittest
+
+from dependency_cache_owner_verify import measure_cache_owner
+from dependency_cache_policy_owner import RESOURCE
+from dependency_component_archive import digest
+import test_dependency_cache_policy_owner as fixture
+
+
+class CacheOwnerVerifyTest(unittest.TestCase):
+    setUp = fixture.CachePolicyOwnerTest.setUp
+
+    def complete(self):
+        action = self.adapter.restore(self.request)
+        def context(_):
+            return {"run":deepcopy(self.run),"production_authorized":False}, {
+                "run_id":self.run["run_id"],"classification":"SYNTHETIC_LAB_CONTEXT",
+                "production_authorized":False,"policy":"DENY","root":RESOURCE}
+        self.adapter._context = context
+        return action
+
+    def measure(self, action):
+        return measure_cache_owner(self.adapter,self.request["admission_id"],digest(action))
+
+    def test_baseline_fault_and_recovery_from_live_probes_same_run(self):
+        action = self.complete()
+        v = self.measure(action)
+        self.assertEqual(v["component_verdict"],"RECOVERED")
+        self.assertEqual(v["run_id"],self.run["run_id"])
+        self.assertEqual(v["action_receipt_sha256"],digest(action))
+        self.assertEqual([v["measurements"][k]["successes"] for k in ("baseline","incident","after")],[5,0,5])
+        self.assertFalse(v["worker_action_verified"])
+        self.assertFalse(v["learn_eligible"])
+        self.assertEqual(self.target.attempts,1)
+
+    def test_completed_action_can_leave_proxy_unavailable(self):
+        action = self.complete()
+        with self.target.server.state_lock:
+            self.target.server.failed = True
+        v = self.measure(action)
+        self.assertEqual(v["component_verdict"],"NOT_RECOVERED")
+        self.assertEqual(v["measurements"]["after"]["successes"],0)
+        self.assertEqual(self.target.attempts,1)
+
+    def test_foreign_expired_or_reopened_action_has_no_live_verdict(self):
+        action = self.complete()
+        original = self.adapter._completed_action_witness
+        with self.assertRaises(ValueError):
+            measure_cache_owner(self.adapter,self.request["admission_id"],"0"*64)
+        self.adapter._completed_action_witness = replace(original, completed_ns=original.completed_ns-61*10**9)
+        with self.assertRaises(ValueError):
+            self.measure(action)
+        self.adapter._completed_action_witness = None
+        self.assertEqual(self.adapter.read_completed(self.request["admission_id"]),action)
+        with self.assertRaises(ValueError):
+            self.measure(action)
+        self.assertEqual(self.target.attempts,1)
+
+    def test_changed_policy_or_context_during_probe_is_rejected(self):
+        action = self.complete()
+        original = self.adapter._context
+        def drift():
+            core,ctx=original(None)
+            return core,ctx|{"root":"NODE-CI-OTHER"}
+        orig_probe = self.target.probe
+        for change in ("policy","core"):
+            with self.subTest(change=change):
+                def probe():
+                    if change=="policy":
+                        self.used["classification"]="E32_CACHE_POLICY_ISSUED_ONLY"
+                    else:
+                        self.adapter._context=lambda _:drift()
+                    return orig_probe()
+                self.target.probe=probe
+                with self.assertRaises(ValueError):
+                    self.measure(action)
+                self.target.probe=orig_probe
+                self.used["classification"]="LAB_POLICY_ADMISSION_CONSUMED"
+                self.adapter._context=original
+        self.assertEqual(self.target.attempts,1)

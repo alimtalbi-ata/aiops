@@ -35,6 +35,7 @@ class CachePolicyOwner:
         self._ledger, self._guard = ledger, publication_guard
         self._context, self._policy = read_context, read_policy
         self._attempts, self._enabled = attempts, enabled
+        self._completed_action_witness = None
 
     def preflight(self, review_id):
         require(review_id == self._review_id and self._enabled() is True,
@@ -86,13 +87,18 @@ class CachePolicyOwner:
             owner._target.restore(target_id=prepared["target_id"])
             require(owner._target.attempts == 1 and owner._target.state == "RESTORED",
                     "incomplete fixture effect")
+            completed_ns = time.monotonic_ns()
             result = dict(args, classification="SYNTHETIC_E32_LOCAL_FIXTURE_ACTION",
                 status="FIXTURE_ACTION_COMPLETED", binding=used["binding"],
                 policy_readback_sha256=digest(used), consumed_at=used["consumed_at"],
                 completed_at=datetime.now(timezone.utc).isoformat(),
                 worker_action_verified=False, learn_eligible=False, production_authorized=False,
                 executed_on_host=False, operational_decision="DENY")
-            return self._attempts.complete(run, args, used, prepared, result)
+            persisted = self._attempts.complete(run, args, used, prepared, result)
+            from dependency_cache_owner_verify import CompletionWitness
+            self._completed_action_witness = CompletionWitness(
+                args["admission_id"], digest(persisted), completed_ns, deepcopy(prepared))
+            return persisted
 
     def read_completed(self, admission_id):
         require(self._enabled() is True, "disabled owner")
