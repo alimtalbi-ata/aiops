@@ -21,13 +21,23 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: |
-            v3-spike/kit/release-lab
+            /v3-spike/kit/release-lab/
+            /v3-spike/kit/multiconsole/
+            /v3-spike/kit/glpi-native.compose.yml
+            /v3-spike/kit/glpi-native-fixture.php
+            /v3-spike/kit/mattermost-native.compose.yml
+            /v3-spike/kit/mattermost-native-callback.py
+            /v3-spike/kit/mattermost-native-relay.py
+            /v3-spike/kit/mattermost-native-smoke.py
+            /v3-spike/vertical/
           sparse-checkout-cone-mode: false
       - name: Verify receiver only, no product source
         run: |
           test ! -d app
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          python3 -m py_compile v3-spike/kit/release-lab/console-cold-receiver.py
+          test -f v3-spike/kit/multiconsole/installed-console-campaign.sh
+          for file in v3-spike/kit/multiconsole/{installed-console-campaign,glpi-ci,mattermost-ci}.sh; do bash -n "$file"; done
+          python3 -m py_compile v3-spike/kit/release-lab/console-cold-receiver.py v3-spike/kit/multiconsole/{installed-measured-campaign-binding,same-runtime-measured-binding,measured-campaign-dossiers,glpi-measured-readback,glpi-capture,mattermost-capture}.py v3-spike/kit/mattermost-native-{relay,smoke}.py
       - name: Verify pinned successful producer and archive metadata before provisioning
         env:
           GH_TOKEN: ${{ github.token }}
