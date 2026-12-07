@@ -365,6 +365,49 @@ def main():
             native_files={name:evidence_bytes(name) for name in sorted(native_names)}
             require(all(hashlib.sha256(raw).hexdigest()==native["proof_sha256"][name]
                         for name,raw in native_files.items()),"native proof digest")
+            # Preserve the raw comparisons as well as the aggregate PASS. These
+            # are read-only qualification exports, not a fresh runtime attestation.
+            dossier_raw=native_files["glpi-proof/historical-dossiers.json"]
+            dossier=json.loads(dossier_raw)
+            g=json.loads(native_files["glpi-proof/historical-receipt.json"])
+            m=json.loads(native_files["mm-proof/historical-receipt.json"])
+            keys=("report_sha256","restart_sha256","binding_sha256","service_ids",
+                  "installed_binding_sha256","qualification_checkout_sha","receiver_daemon",
+                  "cold_receiver_receipt_sha256","bom_sha256","archive_sha256","support_manifest_sha256","compose_project")
+            require(all(g[k]==m[k]==dossier[k] for k in keys)
+                    and g["source_sha"]==m["source_sha"]==os.environ["GITHUB_SHA"]
+                    and g["historical_source_sha"]==m["historical_source_sha"]==SOURCE
+                    and g["same_campaign_runtime_verified"] is m["same_campaign_runtime_verified"] is True
+                    and m["execution_submitted"] is False
+                    and all(x["production_authorized"] is False for x in (g,m,dossier)),
+                    "native readback provenance")
+            def case_index(rows):
+                require(len(rows)==2 and len({r["run_id"] for r in rows})==2,"native case inventory")
+                return {r["run_id"]:(r["incident_id"],r["comparison_run_id"],r["verdict"],r["text_sha256"],
+                    {e["evidence_id"]:e["payload_hash"] for e in r["evidence"]}) for r in rows}
+            require(case_index(g["tickets"])==case_index(m["cases"])==case_index(dossier["cases"]),
+                    "native readback identity")
+            require({(r["run_id"],r["incident_id"],r["comparison_run_id"],r["verdict"]) for r in dossier["cases"]}
+                    =={(r["run_id"],r["incident_id"],r["comparison_run_id"],r["verdict"]) for r in b["binding"]["cases"]},
+                    "native readback versus installed binding")
+            for name in ("glpi-proof/historical-after-dossiers.json","mm-proof/historical-dossiers.json",
+                         "mm-proof/historical-after-dossiers.json"):
+                raw=evidence_bytes(name)
+                require(json.loads(raw)==dossier,"native dossier changed")
+                native_files[name]=raw
+            raw=evidence_bytes("glpi-proof/historical-after.json")
+            require(json.loads(raw)==g,"GLPI ticket readback changed")
+            native_files["glpi-proof/historical-after.json"]=raw
+            snapshots={}
+            for app in ("glpi","mm"):
+                for phase in ("before","after"):
+                    name=app+"-proof/canonical-"+phase+".txt"
+                    raw=evidence_bytes(name,4096)
+                    require(len(raw.splitlines())==6 and all(re.fullmatch(rb"[0-9]+\|[a-f0-9]{32}",line)
+                                for line in raw.splitlines()),"canonical SQL snapshot format")
+                    snapshots[name]=raw
+            require(len(set(snapshots.values()))==1,"canonical tables changed between consoles")
+            native_files.update(snapshots)
             gc=json.loads(native_files["glpi-proof/historical-capture/receipt.json"])
             mc=json.loads(native_files["mm-proof/capture/receipt.json"])
             require(gc["result"]==mc["result"]=="PASS" and gc["viewport"]==mc["viewport"]==[1920,1080]
