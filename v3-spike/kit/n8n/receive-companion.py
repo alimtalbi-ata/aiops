@@ -22,7 +22,7 @@ def digest(path):
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
 
-def main(root, expected_manifest, out):
+def main(root, expected_manifest, out, existing_enterprise=False):
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted" and os.getuid()!=0, "disposable receiver only")
     require(os.getenv("DOCKER_HOST")==f"unix:///run/user/{os.getuid()}/docker.sock", "rootless socket")
     require("name=rootless" in run("docker","info","--format","{{json .SecurityOptions}}"), "rootless daemon")
@@ -35,15 +35,28 @@ def main(root, expected_manifest, out):
     require(digest(root/"images.tar.gz")==m["archive_sha256"] and digest(root/"gateway-receipt.json")==m["gateway_receipt_sha256"], "member integrity")
     r=json.loads((root/"gateway-receipt.json").read_text())
     require(r["result"]=="PASS" and r["embedded"] is True and r["native_health"] is True and r["unauthenticated_denied"] is True and r["image_id"]==m["images"]["v3-n8n-gateway:ci"] and r["production_authorized"] is False, "gateway qualification")
-    require(not run("docker","image","ls","-aq") and not run("docker","ps","-aq"), "empty receiver")
+    if existing_enterprise:
+        receipt_path=Path("/tmp/aiops-v3-rootless-ci/receiver-proof/receipt.json")
+        require(receipt_path.is_file() and not receipt_path.is_symlink(), "Enterprise receiver receipt")
+        base=json.loads(receipt_path.read_text())
+        require(base["classification"]=="V3_ENTERPRISE_CONSOLE_COLD_RECEIVER" and base["result"]=="PASS"
+                and base["source_sha"]=="e582cf2cbce253e34354cd3adae120fb8d2079fc"
+                and base["receiver_daemon"]==run("docker","info","--format","{{.ID}}")
+                and base["production_authorized"] is False, "exact installed Enterprise receiver")
+        require(bool(run("docker","ps","-q","--filter","label=com.docker.compose.project=v3-console-cold-ci","--filter","label=com.docker.compose.service=core")), "live installed Core")
+    else:
+        require(not run("docker","image","ls","-aq") and not run("docker","ps","-aq"), "empty receiver")
+    before=set(run("docker","image","ls","--format","{{.Repository}}:{{.Tag}}").splitlines())
+    require(not before.intersection(TAGS), "companion already present")
     subprocess.run(["docker","load","-i",str(root/"images.tar.gz")],check=True)
-    require(set(run("docker","image","ls","--format","{{.Repository}}:{{.Tag}}").splitlines())==TAGS, "loaded image closure")
+    require(set(run("docker","image","ls","--format","{{.Repository}}:{{.Tag}}").splitlines())==before | TAGS, "loaded image closure")
     for tag, identity in m["images"].items():
         row,=json.loads(run("docker","image","inspect",tag))
         require(row["Id"]==identity and row["Os"]=="linux" and row["Architecture"]=="amd64", "loaded image identity")
     require(run("docker","run","--rm","--pull","never","--network","none","--read-only","--entrypoint","python","v3-n8n-gateway:ci","-c",'import os,hashlib;assert os.getuid()==1000;print(hashlib.sha256(open("/lab/gateway.py","rb").read()).hexdigest())')==r["gateway_sha256"], "embedded code identity")
     with out.open("x") as f:
-        json.dump({"result":"PASS","classification":"V3_N8N_COMPANION_COLD_LOAD_ONLY","manifest_sha256":expected_manifest,"images":m["images"],"source_sha":r["source_sha"],"cold_load_qualified":True,"core_connected":False,"production_authorized":False},f,sort_keys=True)
+        json.dump({"result":"PASS","classification":"V3_N8N_COMPANION_COLD_LOAD_ONLY","manifest_sha256":expected_manifest,"images":m["images"],"source_sha":r["source_sha"],"cold_load_qualified":not existing_enterprise,"enterprise_daemon_load":existing_enterprise,"core_connected":False,"production_authorized":False},f,sort_keys=True)
 
 if __name__=="__main__":
-    main(Path(sys.argv[1]),sys.argv[2],Path(sys.argv[3]))
+    require(len(sys.argv)==4 or (len(sys.argv)==5 and sys.argv[4]=="--existing-enterprise"), "explicit receiver mode")
+    main(Path(sys.argv[1]),sys.argv[2],Path(sys.argv[3]),len(sys.argv)==5)
