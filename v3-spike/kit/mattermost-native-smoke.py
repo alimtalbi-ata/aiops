@@ -58,6 +58,16 @@ if os.environ.get("MM_LAB_EXECUTE")=="1":
             **provenance,"cases":verified,"response_type":"ephemeral",
             "historical_only":True,"live_runtime_bound":False,"browser_qualified":False,
             "model_inference_performed":False,"execution_submitted":False,"production_authorized":False},f,sort_keys=True)
+        if os.environ.get("V3_MM_HISTORY_CAPTURE")=="1" and enterprise:
+            # Explicitly publish a historical readback in the disposable LAB channel.
+            # This is not a live slash-command response or a new Core action.
+            for c in expected["cases"]:
+                message="**Historical Enterprise LAB — verified ChatOps readback**\n\n"+c["mattermost"]["text"]
+                post,_=call("POST","/posts",{"channel_id":binding["channel_id"],"message":message})
+                assert post["channel_id"]==binding["channel_id"] and post["message"]==message
+                readback,_=call("GET","/posts/"+post["id"])
+                assert readback["message"]==message and readback["channel_id"]==binding["channel_id"]
+            print("Native historical channel publication verified (not ephemeral browser command)")
         print("Native Mattermost measured historical dossiers readback PASS")
         raise SystemExit(0)
     if os.environ.get("V3_MM_E12")=="1":
