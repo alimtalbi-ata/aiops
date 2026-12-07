@@ -167,3 +167,27 @@ r.update(result="PASS",canonical_readback_unchanged=True)
 p.write_text(json.dumps(r,sort_keys=True)+"\n")
 PY
 fi
+
+# Optional publication only after the original no-write browser/readback proof.
+# Shared caller keeps GLPI alive; receipts belong to the same canonical binding.
+if [[ "${V3_GLPI_PUBLISH_LAB_FOLLOWUP:-0}" == 1 ]]; then
+  test "${V3_SHARED_BASE:-0}" = 1
+  test "${V3_SHARED_DYNAMIC_BINDING:-0}" = 1
+  test -z "${V3_GLPI_E12_MANIFEST:-}"
+  test "${V3_CAPTURE_CONSOLES:-0}" = 1
+  PYTHONPATH=v3-spike/vertical python3 v3-spike/kit/multiconsole/glpi-lab-publish.py > "$root/publication.json"
+  PYTHONPATH=v3-spike/vertical python3 v3-spike/kit/multiconsole/glpi-lab-publish.py > "$root/publication-replay.json"
+  python3 - "$root" "$V3_SHARED_ROOT" <<'PY'
+import json,pathlib,sys
+root,out=map(pathlib.Path,sys.argv[1:])
+a=json.loads((root/"publication.json").read_text())
+b=json.loads((root/"publication-replay.json").read_text())
+assert a["created"] is True and b["created"] is False
+assert a.pop("created") is True and b.pop("created") is False
+assert a==b and a["result"]=="PASS" and a["private"] is True
+assert a["core_readback_unchanged"] is True and a["ticket_status_unchanged"] is True
+assert a["production_authorized"] is False
+a.update(first_publication_created=True,sequential_replay_reused=True)
+(out/"glpi-private-publication.json").write_text(json.dumps(a,sort_keys=True,indent=2)+"\n")
+PY
+fi
