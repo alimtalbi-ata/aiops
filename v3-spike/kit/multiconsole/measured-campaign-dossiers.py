@@ -39,7 +39,7 @@ def main():
                       "workflow_id":c["workflow_id"],"history_events":original["temporal_history"]["history_event_count"],
                       "history_sha256":c["history_sha256"],"learn_state":original["learn"]["state"],
                       "original_evidence":c["original_evidence"],"comparison_evidence":c["comparison_evidence"]})
-    d=renderer.render_cases({"source_sha":sha,"cases":cases},provenance_label="Campaign report SHA-256",
+    d=renderer.render_cases({"source_sha":sha,"cases":cases,"campaign_profile":b.get("campaign_profile","historical-six")},provenance_label="Campaign report SHA-256",
                            provenance_digest=b["report_sha256"],classification="V3_MEASURED_CAMPAIGN_CONSOLE_DOSSIERS",
                            provenance={"report_sha256":b["report_sha256"],"restart_sha256":b["restart_sha256"],
                                        "binding_sha256":binding.digest(b),"service_ids":b["service_ids"]})
