@@ -1,0 +1,112 @@
+name: V3 E32 historical aggregate native Prometheus Grafana
+on:
+  push:
+    branches: [qa/v3-convergence-e32-receipt-20261207]
+    paths:
+      - '.github/workflows/v3-e32-history-prometheus.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native-import:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Export pinned actual probe evidence without replay
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          curl --fail --silent --show-error --location --max-time 120 \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/artifacts/16046873955/zip" \
+            -o "$RUNNER_TEMP/enterprise-historical.zip"
+          python3 v3-spike/kit/multiconsole/e32-history-openmetrics.py "$RUNNER_TEMP/enterprise-historical.zip" "$RUNNER_TEMP/history-export"
+      - name: Native import and readback in a fresh offline TSDB
+        run: |
+          set -euo pipefail
+          umask 077
+          export digest=prom/prometheus@sha256:5ce7540c3c00ef4ab0c9d2c995c6a5b9c421f44b4a115d97a2c7af3b1c21cbb0
+          docker pull --platform linux/amd64 "$digest"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$digest")" = linux/amd64
+          docker image inspect --format '{{json .RepoDigests}}' "$digest" | python3 -c 'import json,os,sys; assert os.environ["digest"] in json.load(sys.stdin)'
+          mkdir -m 700 "$RUNNER_TEMP/history-blocks"
+          native() {
+            docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+              --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777 \
+              --user "$(id -u):$(id -g)" -v "$RUNNER_TEMP/history-export:/input:ro" \
+              -v "$RUNNER_TEMP/history-blocks:/blocks:rw" --entrypoint /bin/promtool "$digest" "$@"
+          }
+          native tsdb create-blocks-from openmetrics /input/historical-probes.om /blocks
+          # promtool creates immutable historical blocks, not a live WAL. Its
+          # offline reader expects the WAL directory even for a block-only TSDB.
+          test ! -e "$RUNNER_TEMP/history-blocks/wal"
+          install -m 0700 -d "$RUNNER_TEMP/history-blocks/wal"
+          # Preserve the actual block metadata before attempting native readback.
+          python3 - <<'PY'
+          import json,os,pathlib
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])
+          blocks=sorted((p/"history-blocks").glob("*/meta.json"))
+          meta=[json.loads(f.read_text()) for f in blocks]
+          assert meta and sum(m["stats"]["numSamples"] for m in meta)==3
+          (p/"history-export/imported-block-metadata.json").write_text(json.dumps({
+              "classification":"V3_NATIVE_HISTORICAL_BLOCK_CREATION_CHECKPOINT",
+              "source_sha":os.environ["GITHUB_SHA"],"blocks":meta,"samples":3,
+              "native_readback_qualified":False,"production_authorized":False},sort_keys=True,indent=2)+"\n")
+          PY
+          native tsdb dump-openmetrics /blocks > "$RUNNER_TEMP/history-export/native-readback.om"
+          python3 - <<'PY'
+          import json,os,pathlib,re,hashlib,decimal
+          from decimal import Decimal
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])/"history-export"
+          def series(path):
+              rows={}
+              for l in path.read_text().splitlines():
+                  if not l or l.startswith("#"): continue
+                  m=re.fullmatch(r'([a-z0-9_]+)\{([^}]+)\}\s+(\S+)\s+(\S+)',l)
+                  assert m,l[:80]
+                  name,labels,value,stamp=m.groups()
+                  parsed=re.findall(r'([a-z_]+)="([A-Za-z0-9_-]+)"',labels)
+                  assert len(parsed)==7 and len(dict(parsed))==7
+                  key=(name,tuple(sorted(parsed)),Decimal(stamp))
+                  assert key not in rows
+                  rows[key]=Decimal(value)
+              return rows
+          a=series(p/"historical-probes.om");b=series(p/"native-readback.om")
+          assert len(a)==len(b)==3 and a.keys()==b.keys()
+          assert all(abs(a[k]-b[k])<=Decimal("0.000000000001") for k in a)
+          blocks=pathlib.Path(os.environ["RUNNER_TEMP"])/"history-blocks"
+          metas=[json.loads(f.read_text()) for f in blocks.glob("*/meta.json")]
+          assert metas and sum(m["stats"]["numSamples"] for m in metas)==3
+          r=json.loads((p/"receipt.json").read_text())
+          assert r["historical_only"] is True and r["production_authorized"] is False
+          receipt={"classification":"V3_NATIVE_PROMETHEUS_HISTORICAL_IMPORT","result":"PASS",
+                   "source_sha":os.environ["GITHUB_SHA"],"historical_source_sha":r["source_sha"],
+                   "archive_sha256":r["archive_sha256"],"native_image":os.environ["digest"],
+                   "openmetrics_sha256":r["openmetrics_sha256"],
+                   "readback_sha256":hashlib.sha256((p/"native-readback.om").read_bytes()).hexdigest(),
+                   "blocks":len(metas),"native_samples":len(b),"native_import_qualified":True,
+                   "historical_only":True,"live_runtime_bound":False,"production_authorized":False,"timestamp_semantics":r["timestamp_semantics"]}
+          (p/"native-receipt.json").write_text(json.dumps(receipt,sort_keys=True,indent=2)+"\n")
+          PY
+      - name: Visualize verified historical measurements in native Grafana
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/history-browser"
+          "$RUNNER_TEMP/history-browser/bin/python" -m pip install playwright==1.55.0
+          "$RUNNER_TEMP/history-browser/bin/python" -m playwright install chromium
+          export PATH="$RUNNER_TEMP/history-browser/bin:$PATH"
+          bash v3-spike/kit/multiconsole/history-grafana-ci.sh
+      - name: Preserve historical export and native evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-e32-historical-native-observability
+          path: ${{ runner.temp }}/history-export/
+          if-no-files-found: warn
+          retention-days: 14
