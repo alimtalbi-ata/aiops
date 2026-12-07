@@ -6,6 +6,8 @@ on:
       - 'v3-spike/kit/multiconsole/incident-binding.py'
       - 'v3-spike/kit/multiconsole/glpi-capture.py'
       - 'v3-spike/kit/multiconsole/glpi-readback.py'
+      - 'v3-spike/kit/multiconsole/glpi-lab-publish.py'
+      - 'v3-spike/kit/multiconsole/glpi-ci.sh'
       - 'v3-spike/kit/glpi-native-fixture.php'
       - 'v3-spike/kit/multiconsole/bound-incident-ci.sh'
       - 'v3-spike/kit/multiconsole/bound-temporal-*'
@@ -59,6 +61,8 @@ jobs:
           "$RUNNER_TEMP/bound-browser/bin/python" -m pip install playwright==1.55.0
           "$RUNNER_TEMP/bound-browser/bin/python" -m playwright install --with-deps chromium
       - name: Verify native n8n admission and the same Run in GAMMA GLPI and Mattermost
+        env:
+          V3_GLPI_PUBLISH_LAB_FOLLOWUP: '1'
         run: |
           export PATH="$RUNNER_TEMP/bound-browser/bin:$PATH"
           bash v3-spike/kit/multiconsole/bound-incident-ci.sh
