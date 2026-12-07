@@ -24,6 +24,8 @@ jobs:
             v3-spike/kit/release-lab
             v3-spike/kit/n8n
             integration/n8n/v3
+            v3-spike/kit/multiconsole/n8n-capture.py
+            v3-spike/kit/multiconsole/n8n-ui.compose.yml
           sparse-checkout-cone-mode: false
       - name: Verify receiver only, no product source
         run: |
@@ -155,7 +157,15 @@ jobs:
               z.extractall(out)
           (root/"n8n-manifest.sha").write_text(hashlib.sha256((out/"manifest.json").read_bytes()).hexdigest())
           PY
+      - name: Prepare native n8n Chromium capture
+        run: |
+          python3 -m venv "$RUNNER_TEMP/n8n-browser"
+          "$RUNNER_TEMP/n8n-browser/bin/pip" install playwright==1.51.0
+          "$RUNNER_TEMP/n8n-browser/bin/python" -m playwright install --with-deps chromium
+          echo "$RUNNER_TEMP/n8n-browser/bin" >> "$GITHUB_PATH"
       - name: Install signed Enterprise and qualify native n8n intake
+        env:
+          V3_CAPTURE_CONSOLES: '1'
         run: >-
           python3 v3-spike/kit/release-lab/console-cold-receiver.py
           --enterprise --n8n --expected-tuple
