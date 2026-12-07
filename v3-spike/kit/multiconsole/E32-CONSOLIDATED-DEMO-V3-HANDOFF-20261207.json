@@ -1,0 +1,56 @@
+{
+  "classification": "V3_CONSOLIDATED_E32_ARCHIVE_DEMO_HANDOFF_ONLY",
+  "source_sha": "5b3c3a0efd0f1f11110053a6d483cfa2439616ed",
+  "workflow_sha": "ea905f73fd41a7fcecedc38cecdab562378bb426",
+  "ci_run": 47828413959,
+  "artifact": 16063099292,
+  "archive_sha256": "fc1361d50c68e93bf32cf67be09c063cfa9d5f2ed33796094ed8406e93882974",
+  "archive_bytes": 13943,
+  "crc_members": 13,
+  "run_id": "RUN-2724514B8B4A0B08",
+  "incident_id": "INC-CI-INGEST-06765fb715c12ff43457cacae921226c",
+  "physical_verify": "RECOVERED",
+  "probe_successes": {
+    "baseline": 5,
+    "incident": 0,
+    "after": 5
+  },
+  "core_status": "CREATED",
+  "gamma_context_verified": true,
+  "native_browser_qualified": false,
+  "original_evidence_count": 3,
+  "core_lifecycle_gap": {
+    "source_files": [
+      "app/worker/v3_dependency_activity.py",
+      "app/worker/v3_autonomous_contract.py",
+      "app/shared/domain.py",
+      "app/core/main.py"
+    ],
+    "finding": "E32 requires CREATED throughout guarded execution/readback; Core allows CREATED to RUNNING, then RUNNING to RESOLVED. A physical Verify result alone is not a canonical transition.",
+    "required": "B: integrate a server-owned, receipt-bound lifecycle path; preserve pre-action CREATED contract until a reviewed coordinated change; require independent Verify and original Run identity, optimistic version and idempotency; no direct SQL, no client-authored RESOLVED, no replay of completed action.",
+    "implemented": false
+  },
+  "demo": {
+    "html_sha256": "47ce15db28b7187aa785a616dac02d9906a5f91f74255962af976378df9438ad",
+    "generator_sha256": "d55be261280ea35e48a1756dbf9b9344b87a070de2e441aeaaa7221303560194",
+    "local_checks": [
+      "exact original accepted and deterministic HTML",
+      "foreign archive rejected",
+      "mutated archive rejected"
+    ],
+    "portable_pack": {
+      "filename": "AIOPS-V3-demo-multidomaine-v3.zip",
+      "bytes": 25985149,
+      "sha256": "7c4cbde9593f6d8d3ff24c0cbc4959fd8903fdc614a2ebc2c2383c3ac028777d",
+      "members": 60,
+      "prior_members_preserved_byte_for_byte": 54,
+      "native_screenshots_from_prior_campaigns": 41,
+      "uploaded_to_github": false
+    }
+  },
+  "historical_only": true,
+  "live_runtime_bound": false,
+  "learn_eligible": false,
+  "production_authorized": false,
+  "l4_ready": false
+}
