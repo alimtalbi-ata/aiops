@@ -123,6 +123,11 @@ snapshot() {
 if [[ "$historical" == 1 ]]; then
   if [[ "$campaign" == 1 ]]; then snapshot > "$root/canonical-before.txt"; fi
   MM_LAB_EXECUTE=1 python3 v3-spike/kit/mattermost-native-smoke.py
+  capture_status=0
+  if [[ "${V3_MM_HISTORY_CAPTURE:-0}" == 1 ]]; then
+    test "$campaign" = 0
+    python3 v3-spike/kit/multiconsole/mattermost-capture.py || capture_status=$?
+  fi
   # The existing callback must deny invalid command scopes and unavailable history.
   "${mm[@]}" exec -T callback python - <<'PY'
 import json,urllib.parse,urllib.request,urllib.error
@@ -152,17 +157,18 @@ PY
     python3 v3-spike/kit/multiconsole/measured-campaign-dossiers.py "$root/historical-after-dossiers.json"
     cmp "$root/historical-dossiers.json" "$root/historical-after-dossiers.json"
   fi
-  python3 - "$MM_LAB_PROOF_FILE" "$campaign" <<'PY'
+  python3 - "$MM_LAB_PROOF_FILE" "$campaign" "$capture_status" "${V3_MM_HISTORY_CAPTURE:-0}" <<'PY'
 import json,pathlib,sys
 p=pathlib.Path(sys.argv[1]);r=json.loads(p.read_text())
 campaign=sys.argv[2]=="1"
+r["browser_qualified"]=sys.argv[3]=="0" and sys.argv[4]=="1"
 r.update(foreign_run_denied=True,action_command_denied=True,backend_unavailable_denied=True,core_runtime_started=False)
 if campaign:
     r.update(same_campaign_runtime_verified=True,canonical_tables_unchanged=6,existing_core_runtime=True)
 p.write_text(json.dumps(r,sort_keys=True,indent=2)+"\n")
 PY
   mv "$MM_LAB_PROOF_FILE" "$root/historical-receipt.json"
-  exit 0
+  exit "$capture_status"
 fi
 snapshot > "$RUNNER_TEMP/mm-before.txt"
 MM_LAB_EXECUTE=1 python3 v3-spike/kit/mattermost-native-smoke.py
