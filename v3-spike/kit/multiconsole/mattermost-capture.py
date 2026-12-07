@@ -189,8 +189,11 @@ def main():
             try:
                 # Mattermost can route fresh browser profiles to its native app chooser.
                 # Wait for either the password form or the known landing route.
-                page.wait_for_function("""() => location.pathname === '/landing' ||
-                    Array.from(document.querySelectorAll('input[type=password]')).some(e => e.getClientRects().length > 0)""",timeout=30000)
+                # Native locators work under the application's strict CSP.
+                # No eval polling and no bypass_csp.
+                chooser=page.get_by_role("button",name="View in Browser",exact=False).or_(
+                    page.get_by_role("link",name="View in Browser",exact=False))
+                password_field.or_(chooser).first.wait_for(state="visible",timeout=30000)
                 if urlsplit(page.url).path=="/landing":
                     require(urlsplit(page.url).netloc==host,"local landing route")
                     chooser=page.get_by_role("button",name="View in Browser",exact=False).or_(
@@ -377,7 +380,9 @@ def main():
             phase="view"
             required=[expected["run_id"],expected["incident_id"],expected["verdict"],"DENY"] if historical else [expected["run_id"],expected["incident_id"],"UNKNOWN","DENY"]
             required.extend(x for e in expected["sources"] for x in (e["evidence_id"],e["payload_hash"]))
-            page.wait_for_function("(items) => items.every(x => document.body.innerText.includes(x))",arg=required,timeout=45000)
+            from playwright.sync_api import expect
+            for item in required:
+                expect(page.locator("body")).to_contain_text(item,timeout=45000)
             require("MOCK BACKEND" not in page.locator("body").inner_text(),"mock response rejected")
             png=page.screenshot(animations="disabled")
             require(png.startswith(b"\x89PNG\r\n\x1a\n"),"PNG")
