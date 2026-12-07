@@ -21,6 +21,25 @@ def require(ok,msg):
 def load(root):
     r=json.loads((root/"receipt.json").read_text())
     n=json.loads((root/"native-receipt.json").read_text())
+    if r.get("classification")=="V3_E32_HISTORICAL_AGGREGATE_TSDB_EXPORT_ONLY":
+        require(os.environ["GITHUB_REF_NAME"]=="qa/v3-convergence-e32-receipt-20261207"
+                and r["source_sha"]=="559d6863cefb941b1b184ed08600509214844cbf"
+                and r["archive_sha256"]=="83ff7e474130dbfbe990240577be3a7a901c2933f2d2b428593e049bc21d027a"
+                and r["timestamp_semantics"]=="ARCHIVE_PUBLICATION_NOT_PROBE_OBSERVATION"
+                and r["probe_samples"] is None and r["metric_samples"]==3
+                and n["result"]=="PASS" and n["source_sha"]==os.environ["GITHUB_SHA"]
+                and n["native_samples"]==3 and n["historical_source_sha"]==r["source_sha"]
+                and n["archive_sha256"]==r["archive_sha256"]
+                and n["openmetrics_sha256"]==r["openmetrics_sha256"]==hashlib.sha256((root/"historical-probes.om").read_bytes()).hexdigest()
+                and all(x["historical_only"] is True and x["live_runtime_bound"] is False and x["production_authorized"] is False for x in (r,n)),
+                "qualified E32 aggregate required")
+        rid="RUN-2EE074F2FDE95DAB"
+        rows=r["rows"]
+        require(len(rows)==3 and {x["phase"]:x["success"] for x in rows}=={"baseline":5,"incident":0,"after":5}
+                and all(x["run_id"]==rid and x["sample"]=="aggregate" and x["incident_type"]=="CACHE_CONNECTION_FAILURE"
+                        and x["verdict"]=="RECOVERED" and x["observed_at_ms"]==r["first_observed_at_ms"]==r["last_observed_at_ms"] for x in rows),
+                "E32 aggregate inventory")
+        return r,{("CACHE_CONNECTION_FAILURE","RECOVERED",rid):rows}
     require(n["result"]=="PASS" and n["source_sha"]==os.environ["GITHUB_SHA"]
             and n["native_samples"]==r["metric_samples"]==180 and r["probe_samples"]==90
             and n["historical_source_sha"]==r["source_sha"]
@@ -40,6 +59,25 @@ def load(root):
 def definitions(root):
     r,groups=load(root)
     dashboards=[]; checks=[]
+    if r.get("classification")=="V3_E32_HISTORICAL_AGGREGATE_TSDB_EXPORT_ONLY":
+        (_,_,rid),rows=next(iter(groups.items()))
+        targets=[]
+        for phase in PHASES:
+            row=next(x for x in rows if x["phase"]==phase)
+            sec,rem=divmod(row["observed_at_ms"],1000)
+            selector='aiops_e32_historical_batch_probe_successes{scope="historical_lab",run_id="'+rid+'",phase="'+phase+'",source_sha="'+r["source_sha"]+'"} @ '+f"{sec}.{rem:03d}"
+            targets.append({"refId":chr(65+len(targets)),"expr":selector,"legendFormat":phase.upper(),"instant":True,"range":False,"datasource":DS})
+            checks.append({"run_id":rid,"phase":phase,"mode":"aggregate","selector":selector,"expr":selector,"expected":row["success"],"samples":{"aggregate":row["success"]}})
+        panel={"id":1,"title":"CACHE_CONNECTION_FAILURE / RECOVERED","description":"Recorded aggregate successful probes / 5. Time is archive publication, NOT probe observation. "+rid,
+               "type":"stat","datasource":DS,"gridPos":{"x":0,"y":0,"w":24,"h":10},"targets":targets,
+               "fieldConfig":{"defaults":{"unit":"none","decimals":0,"min":0,"max":5,"thresholds":{"mode":"absolute","steps":[{"color":"red","value":None},{"color":"green","value":5}]}},"overrides":[]},
+               "options":{"reduceOptions":{"values":False,"calcs":["lastNotNull"],"fields":""},"orientation":"horizontal","textMode":"value_and_name","colorMode":"value","graphMode":"none","justifyMode":"auto"}}
+        explanation={"id":2,"title":"Provenance and scope — no live health","type":"text","gridPos":{"x":0,"y":10,"w":24,"h":9},
+                     "options":{"mode":"markdown","content":"## Historical Cache recovery | "+rid+"\nRecorded probe success counts: **5 / 0 / 5** (five probes per phase).\n\nArchive publication: "+r["archive_publication_at"]+" — not the incident or measurement time. Individual timings and model latencies were not exported.\n\nOriginal Evidence: O001–O003. Root cause UNKNOWN. Learn not eligible. Operational decision DENY.\n\nSource: "+r["source_sha"]+"\n\nArchive SHA-256: "+r["archive_sha256"]}}
+        dashboards.append({"uid":"v3-e32-history","title":"AIOPS V3 | E32 HISTORICAL LAB — Cache recovery","schemaVersion":39,"version":1,"editable":False,"refresh":"",
+                           "tags":["historical-lab","not-live"],"timezone":"utc","time":{"from":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime(r["first_observed_at_ms"]/1000-1)),
+                           "to":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime(r["last_observed_at_ms"]/1000+2))},"panels":[panel,explanation]})
+        return r,dashboards,checks
     for mode in ("success","duration"):
         panels=[]
         for i,((kind,verdict,rid),rows) in enumerate(sorted(groups.items()),1):
@@ -113,7 +151,7 @@ def verify(root,origin,prom_origin=None):
     def verify_first(result):
         require(result["status"]=="success" and result["data"]["resultType"]=="vector","startup PromQL")
         rows=result["data"]["result"]
-        require(len(rows)==5 and {s["metric"]["sample"] for s in rows}==set(first["samples"]),"startup sample inventory")
+        require(len(rows)==len(first["samples"]) and {s["metric"]["sample"] for s in rows}==set(first["samples"]),"startup sample inventory")
         require(all(math.isclose(float(s["value"][1]),first["samples"][s["metric"]["sample"]],rel_tol=0,abs_tol=1e-12) for s in rows),"startup sample value")
     def transient_read(name,read):
         for attempt in range(20):
@@ -155,8 +193,8 @@ def verify(root,origin,prom_origin=None):
             require(ds["url"]=="http://history-prometheus:9090" and ds["type"]=="prometheus","datasource")
             for d in dashboards:
                 actual=get("/api/dashboards/uid/"+d["uid"])["dashboard"]
-                require([(p["title"],[t["expr"] for t in p["targets"]]) for p in actual["panels"]]==
-                        [(p["title"],[t["expr"] for t in p["targets"]]) for p in d["panels"]],"panel contract")
+                require([(p["title"],[t["expr"] for t in p.get("targets",[])]) for p in actual["panels"]]==
+                        [(p["title"],[t["expr"] for t in p.get("targets",[])]) for p in d["panels"]],"panel contract")
             break
         except (OSError,ValueError,KeyError):
             if i==59: raise
@@ -170,13 +208,13 @@ def verify(root,origin,prom_origin=None):
         return result["data"]["result"]
     for c in checks:
         samples=query(c["selector"])
-        require(len(samples)==5 and len({s["metric"]["sample"] for s in samples})==5,"sample inventory")
+        require(len(samples)==len(c["samples"]) and {s["metric"]["sample"] for s in samples}==set(c["samples"]),"sample inventory")
         require(all(math.isclose(float(s["value"][1]),c["samples"][s["metric"]["sample"]],rel_tol=0,abs_tol=1e-12) for s in samples),"raw sample")
         values=query(c["expr"])
         require(len(values)==1 and math.isclose(float(values[0]["value"][1]),c["expected"],rel_tol=0,abs_tol=1e-12),"panel value")
     receipt={"classification":"V3_NATIVE_GRAFANA_MEASURED_HISTORY","source_sha":os.environ["GITHUB_SHA"],
              "historical_source_sha":r["source_sha"],"archive_sha256":r["archive_sha256"],
-             "query_count":len(checks)*2,"raw_samples_verified":180,"panels":12,"result":"API_PASS",
+             "query_count":len(checks)*2,"raw_samples_verified":r["metric_samples"],"panels":sum(len(d["panels"]) for d in dashboards),"timestamp_semantics":r.get("timestamp_semantics"),"result":"API_PASS",
              "run_ids":sorted({c["run_id"] for c in checks}),
              **{k:r[k] for k in ("campaign_report_sha256","campaign_binding_sha256","same_recorded_runs_across_gamma_glpi_mattermost_temporal","campaign_workflow_run","campaign_artifact_id") if k in r},
              "historical_only":True,"live_runtime_bound":False,"production_authorized":False,"browser_qualified":False}
@@ -216,7 +254,7 @@ def verify(root,origin,prom_origin=None):
                 browser_diagnostics[uid]=diag
                 # Only record shape/status from actual Grafana query responses.
                 # Never export tokens, raw responses, query strings or error bodies.
-                expected_expr={t["expr"] for panel in d["panels"] for t in panel["targets"]}
+                expected_expr={t["expr"] for panel in d["panels"] for t in panel.get("targets",[])}
                 def observe(response):
                     x=urlsplit(response.url)
                     if (x.scheme,x.netloc,x.path)!=("http",u.netloc,"/api/ds/query") or len(diag["query_responses"])>=40:
@@ -271,7 +309,7 @@ def verify(root,origin,prom_origin=None):
                     page.remove_listener("requestfailed",failed)
                     preserve()
         finally: browser.close()
-    require(len(set(captures.values()))==2,"distinct views")
+    require(len(set(captures.values()))==len(dashboards),"distinct views")
     receipt.update(result="PASS",browser_qualified=True,captures=captures,viewport=[1920,1080])
     p.write_text(json.dumps(receipt,sort_keys=True,indent=2)+"\n")
 
