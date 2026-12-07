@@ -17,6 +17,8 @@ def sha(raw):
 
 CONSOLE_ARCHIVE = '079801ae93dca9d1efaad5921d0425a6f227da19dc49dafa408a3f8c8d69a883'
 CONSOLE_SOURCE = '459032dc5a0c4ee6730b702cf72f646071d36ae4'
+CONSOLE_SOURCES = {CONSOLE_ARCHIVE: CONSOLE_SOURCE,
+    '7bdc2addc03fe38d018be58cb71128a9462e4ccac1d9376811da9026d8437caa': 'e582cf2cbce253e34354cd3adae120fb8d2079fc'}
 CONSOLE_PLAN = (('VCENTER_API_DOWN','RECOVERED'),('NAS_PROTOCOL_UNAVAILABLE','NOT_RECOVERED'))
 
 
@@ -24,7 +26,7 @@ def project(archive, expected_sha):
     require(sha(archive.read_bytes()) == expected_sha, "archive identity")
     with zipfile.ZipFile(archive) as z:
         require(len(z.namelist()) == len(set(z.namelist())) and z.testzip() is None, "archive inventory")
-        console = expected_sha == CONSOLE_ARCHIVE
+        console = expected_sha in CONSOLE_SOURCES
         prefix = "business/" if console else "enterprise-runtime/"
         n = len(CONSOLE_PLAN) if console else 6
         status = json.loads(z.read(prefix + "enterprise-cold-runtime-status.json"))
@@ -34,7 +36,7 @@ def project(archive, expected_sha):
             technical = json.loads(z.read("receipt.json"))
             require(status["classification"] == "V3_ENTERPRISE_CONSOLE_BUSINESS_LAB"
                     and status["campaign_profile"] == "unified-two"
-                    and status["source_sha"] == technical["source_sha"] == CONSOLE_SOURCE
+                    and status["source_sha"] == technical["source_sha"] == CONSOLE_SOURCES[expected_sha]
                     and technical["classification"] == "V3_ENTERPRISE_CONSOLE_COLD_RECEIVER"
                     and technical["result"] == "PASS" and technical["production_authorized"] is False
                     and technical["business_campaign_executed"] is False
