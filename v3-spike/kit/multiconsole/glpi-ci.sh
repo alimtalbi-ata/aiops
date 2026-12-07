@@ -60,7 +60,7 @@ export V3_GLPI_EVIDENCE_PORT="$(port evidence 812)"
 export V3_GLPI_CORE_READ_TOKEN="$(sed -n 's/^V3_LAB_TOKEN=//p' "$V3_ROOT/poc.env")"
 echo "::add-mask::$V3_GLPI_CORE_READ_TOKEN"
 fi
-export GLPI_LAB_IMAGE=glpi/glpi:12.0.2
+export GLPI_LAB_IMAGE=glpi/glpi@sha256:6bebc8758e2b8dbc1d9d197378ac8b89c2f312ca064f3b28df9d2b3842865900
 export GLPI_LAB_DB_PASSWORD="$(openssl rand -hex 24)"
 export GLPI_LAB_ROOT_PASSWORD="$(openssl rand -hex 24)"
 export AIOPS_GLPI_APP_TOKEN="$(openssl rand -hex 24)"
