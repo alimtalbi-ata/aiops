@@ -1,0 +1,54 @@
+{
+  "classification": "V3_CONSOLIDATED_PREACTION_GUARD_QUALIFICATION_ONLY",
+  "producer_source": "5b3c3a0efd0f1f11110053a6d483cfa2439616ed",
+  "cold_receiver": "95d7b21ee4addaa12b1e9b76ee07c4ef8bcf1e5b",
+  "cold_artifact": 16059823280,
+  "guard_fix": "f7712c164d1afd08a2a8c091f3a3ed62dfb83813",
+  "source_delta": {
+    "base": "559d6863cefb941b1b184ed08600509214844cbf",
+    "head": "5b3c3a0efd0f1f11110053a6d483cfa2439616ed",
+    "ahead": 46,
+    "behind": 0,
+    "files": 38,
+    "app_source_changed": false,
+    "qa_source_changed": false,
+    "vertical_changed": [
+      "v3-spike/vertical/e32_archive_portal.py",
+      "v3-spike/vertical/http_demo.py"
+    ],
+    "gamma_entrypoint_changed": true
+  },
+  "local_guard_test": {
+    "report_sha256": "a5efac14d25a410b285e82fc833f6483a2c9d34d71ebd37d2e3edab8d40b31e5",
+    "cases": 11,
+    "passed": 11,
+    "positive_cases": 2,
+    "negative_cases": 9,
+    "original_receipts_used": true,
+    "docker_inspection_simulated": true,
+    "live_runtime_tested": false
+  },
+  "terminal_guard": {
+    "report_sha256": "258866c3338c02d35639147e71744d89f711b508b28c5714aaa099c2cf9b945a",
+    "synthetic_receipts": true,
+    "results": [
+      {
+        "verdict": "RECOVERED",
+        "exit": 0
+      },
+      {
+        "verdict": "NOT_RECOVERED",
+        "exit": 1
+      },
+      {
+        "verdict": "UNKNOWN",
+        "exit": 1
+      }
+    ],
+    "receipts_unchanged": true
+  },
+  "next_qualification": "Do not repeat full E32 solely for source-identical business code. If independent D requires exact installed business coverage, reuse the reviewed guarded path after explicit selection; do not activate automatically.",
+  "production_authorized": false,
+  "l4_ready": false,
+  "central_merge_authorized": false
+}
