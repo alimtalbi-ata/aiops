@@ -110,10 +110,11 @@
     "producer_checkout_sha": "5f7baa6b917562814ab0e6eebc8d777b9c955fa8",
     "qualified_base_source_sha": "e582cf2cbce253e34354cd3adae120fb8d2079fc",
     "previous_base_intake": "PASS",
-    "new_base_intake": "NOT_RUN",
+    "new_base_intake": "IN_PROGRESS",
     "signature_qualified": false,
     "temporal_canonical_orchestration": true,
-    "scope": "Twin/demo/integration and demo remediation via existing policy boundaries"
+    "scope": "Twin/demo/integration and demo remediation via existing policy boundaries",
+    "new_base_intake_run": 47935785317
   },
   "qualification_limits": [
     "Catalog is not a signed aggregate distribution.",
@@ -121,5 +122,19 @@
     "Verify independent trust anchors and each original archive before extraction or loading.",
     "Preserve exact existing artifacts before expiry; no rebuild for retention.",
     "New-base n8n intake and common startup not yet qualified."
-  ]
+  ],
+  "retention": {
+    "classification": "V3_ENTERPRISE_LAB_RETAINED_ORIGINAL_BYTES_ONLY",
+    "run_id": 47935235502,
+    "artifact_id": 16111561544,
+    "name": "v3-enterprise-lab-retained-originals-90d",
+    "size_bytes": 3571890017,
+    "sha256": "sha256:ab06425ededa482ed8bb35203543fe116a88808c1ad2d5112381c7292f2efcef",
+    "expires_at": "2027-03-07T22:32:59Z",
+    "original_count": 8,
+    "workflow_result": "PASS",
+    "retention_actual_verified": true,
+    "durable_private_storage_attested": false,
+    "unified_install_qualified": false
+  }
 }
