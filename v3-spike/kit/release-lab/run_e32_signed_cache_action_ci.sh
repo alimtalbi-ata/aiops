@@ -48,6 +48,28 @@ bom=json.loads(a); inventory=read(p/"cold-images.json"); ids=read(p/"containers.
 for role,row in bom["images"].items():
     observed,=json.loads(docker("image","inspect",row["reference"]))
     require(observed["Id"]==inventory[role]["engine_image_id"] and row["reference"] in observed["RepoDigests"])
+# The consolidated cold receiver recreates GAMMA during the signed archive
+# qualification. Bind its final stock container, not the removed initial ID.
+if t.get("gamma_archive_signed_readback") is True:
+    g=read(p/"gamma-archive.json")
+    require(g["classification"]=="V3_SIGNED_GAMMA_ARCHIVE_READBACK_ONLY"
+            and g["result"]=="PASS" and g["source_sha"]==expected
+            and g["producer_run"]==producer and g["receiver_daemon"]==t["receiver_daemon"]
+            and g["initial_gamma_container"]==ids["gamma"]["container_id"]
+            and g["image_id"]==inventory["gamma"]["engine_image_id"]
+            and all(g[k] is True for k in ("default_disabled_before_after","exact_http_bytes","non_gamma_containers_unchanged","sql_counts_unchanged"))
+            and g["production_authorized"] is False and g["business_campaign_executed"] is False)
+    gamma_ids=[g[k] for k in ("initial_gamma_container","active_gamma_container","restored_gamma_container")]
+    import re
+    require(len(set(gamma_ids))==3 and all(re.fullmatch(r"[a-f0-9]{64}",v) for v in gamma_ids))
+    final,=json.loads(docker("inspect",gamma_ids[-1]))
+    require(final["Id"]==gamma_ids[-1] and final["Image"]==inventory["gamma"]["engine_image_id"]
+            and final["Config"]["Image"]==bom["images"]["gamma"]["reference"]
+            and final["Config"]["Labels"]["com.docker.compose.project"]=="v3-console-cold-ci"
+            and final["Config"]["Labels"]["com.docker.compose.service"]=="gamma"
+            and not any(v.startswith("AIOPS_V3_GAMMA_E32_ARCHIVE_LAB=") for v in final["Config"]["Env"])
+            and final["State"]["Running"] is False)
+    ids["gamma"]={"container_id":gamma_ids[-1]}
 for row in ids.values():
     require(docker("inspect","--format","{{.State.Running}}",row["container_id"])=="false")
 p=plan(t,a,yaml.safe_load((b/"compose.yml").read_bytes()),source_sha=expected,producer_run=producer)
