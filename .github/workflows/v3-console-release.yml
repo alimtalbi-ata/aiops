@@ -12,7 +12,7 @@ permissions:
   actions: read
 jobs:
   archive-projection:
-    if: github.ref == 'refs/heads/qa/v3-console-demo-projection-20261206'
+    if: github.ref == 'refs/heads/qa/v3-console-demo-projection-20261206' && github.event.before == '3c7274c44144e61e51af335bdb55aba41e2be55c'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -77,7 +77,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   producer:
-    if: github.ref == 'refs/heads/v3-spike/po-shared-runtime-20261204'
+    if: github.ref == 'refs/heads/v3-spike/po-shared-runtime-20261204' || github.ref == 'refs/heads/qa/v3-console-demo-projection-20261206'
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     env:
