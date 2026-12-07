@@ -19,7 +19,7 @@ result="$V3_ROOT/e32-action-proof"
 scripts=$(cd "$(dirname "$0")" && pwd)
 private=$(mktemp -d "$V3_ROOT/e32-action-private.XXXXXX")
 cleanup_private(){
-  rm -f -- "$private/"{overlay,plan,ready,driver,owner,joined,canonical}.json
+  rm -f -- "$private/"{overlay,plan,ready,driver,owner,joined,canonical,durable}.json
   rmdir -- "$private" 2>/dev/null || true
 }
 trap cleanup_private EXIT
@@ -193,6 +193,15 @@ join_input | docker run --rm -i --network none --pull never --user 1000:1000 --c
     'import json,sys; from dependency_cache_receipt_join import join; a,b=json.load(sys.stdin); print(json.dumps(join(a,b,sys.argv[1],"RECOVERED"),sort_keys=True))' \
     "$E32_SIGNED_EXPECTED_SOURCE_SHA" > "$private/joined.json"
 install -m 0600 "$private/joined.json" "$result/joined-cache-receipt.json"
+# The completed fixture container is discarded before reading its named volume.
+docker rm dependency-target >/dev/null
+timeout 15s docker run --rm -i --network none --pull never --user 1000:1000 \
+    --cap-drop ALL --security-opt no-new-privileges --read-only \
+    --mount "type=volume,source=$owner_state,target=/state,readonly" \
+    -e AIOPS_V3_E32_DURABLE_READER=1 -e V3_CLIENT_SOURCE_SHA \
+    --entrypoint python "$owner" -B /lab/qa/dependency_cache_durable_readback.py \
+    < "$private/joined.json" > "$private/durable.json"
+install -m 0600 "$private/durable.json" "$result/durable-cache-receipt.json"
 # This is a separate, read-only recheck. Keep the joined action/Verify receipt
 # even if the Evidence read fails, but never declare the readback successful.
 timeout 35s docker run --rm -i --network "$net" --pull never --user 1000:1000 \
