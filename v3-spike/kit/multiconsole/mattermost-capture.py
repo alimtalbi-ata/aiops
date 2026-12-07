@@ -18,11 +18,23 @@ def main():
             os.environ.get("MM_LAB_BACKEND_MODE")=="real","disposable nonroot LAB only")
     root=Path(os.environ["RUNNER_TEMP"])/"mm-proof"
     proof=json.loads(Path(os.environ["MM_LAB_PROOF_FILE"]).read_text())
-    require(proof["classification"]=="V3_NATIVE_MATTERMOST_CANONICAL_CHATOPS" and
+    historical=os.environ.get("V3_MM_MEASURED_HISTORY")=="1"
+    require(proof["classification"]==("V3_NATIVE_MATTERMOST_MEASURED_HISTORY_READBACK" if historical else "V3_NATIVE_MATTERMOST_CANONICAL_CHATOPS") and
             proof["source_sha"]==os.environ["GITHUB_SHA"] and proof["result"]=="PASS","API proof")
     binding_root=Path(os.environ["MM_LAB_BINDING_DIR"])
     expected=json.loads((binding_root/"expected.json").read_text())
     binding=json.loads((binding_root/"binding.json").read_text())
+    if historical:
+        require(expected["historical_only"] is True and expected["live_runtime_bound"] is False
+                and expected["archive_sha256"]==proof["archive_sha256"]
+                and expected["source_sha"]==proof["historical_source_sha"],"historical identity")
+        case=expected["cases"][0]
+        verified=[r for r in proof["cases"] if r["run_id"]==case["run_id"]]
+        require(len(verified)==1 and verified[0]["text_sha256"]==case["text_sha256"]
+                and hashlib.sha256(case["mattermost"]["text"].encode()).hexdigest()==case["text_sha256"],"historical response identity")
+        expected={**case,"sources":case["evidence"]}
+    command="/aiops history "+expected["run_id"] if historical else "/aiops incident"
+
     loginfile=Path(os.environ["MM_LAB_BROWSER_LOGIN_FILE"])
     require(not loginfile.is_symlink() and loginfile.stat().st_uid==os.getuid() and
             not loginfile.stat().st_mode & 0o077,"private login file")
@@ -106,7 +118,7 @@ def main():
                 if local and q.method=="POST" and u.path=="/api/v4/commands/execute" and phase=="execute" and calls==0:
                     try:
                         data=q.post_data_json
-                        ok=(data["command"]=="/aiops incident" and data["channel_id"]==binding["channel_id"]
+                        ok=(data["command"]==command and data["channel_id"]==binding["channel_id"]
                             and data["team_id"]==binding["team_id"])
                     except (KeyError,TypeError,ValueError):
                         ok=False
@@ -355,7 +367,7 @@ def main():
                                   expected_channel_path=urlsplit(page.url).path.rstrip("/")=="/aiops-lab/channels/incident-lab")
                 save()
             phase="execute"
-            box.fill("/aiops incident")
+            box.fill(command)
             with page.expect_response(lambda r:r.request.method=="POST" and
                  urlsplit(r.url).netloc==host and urlsplit(r.url).path=="/api/v4/commands/execute",timeout=30000) as pending:
                 box.press("Enter")
@@ -363,7 +375,7 @@ def main():
             save()
             require(pending.value.ok and calls==1,"native command response")
             phase="view"
-            required=[expected["run_id"],expected["incident_id"],"UNKNOWN","DENY"]
+            required=[expected["run_id"],expected["incident_id"],expected["verdict"],"DENY"] if historical else [expected["run_id"],expected["incident_id"],"UNKNOWN","DENY"]
             required.extend(x for e in expected["sources"] for x in (e["evidence_id"],e["payload_hash"]))
             page.wait_for_function("(items) => items.every(x => document.body.innerText.includes(x))",arg=required,timeout=45000)
             require("MOCK BACKEND" not in page.locator("body").inner_text(),"mock response rejected")
@@ -377,7 +389,8 @@ def main():
     out.mkdir(exist_ok=False)
     (out/"mattermost-chatops.png").write_bytes(png)
     (out/"receipt.json").write_text(json.dumps({
-        "classification":"V3_NATIVE_MATTERMOST_CHATOPS_CAPTURE","result":"PASS",
+        "classification":"V3_NATIVE_MATTERMOST_HISTORY_CAPTURE" if historical else "V3_NATIVE_MATTERMOST_CHATOPS_CAPTURE","result":"PASS",
+        "historical_only":historical,"live_runtime_bound":False if historical else True,
         "source_sha":proof["source_sha"],"run_id":expected["run_id"],"incident_id":expected["incident_id"],
         "evidence_count":len(expected["sources"]),"viewport":[1920,1080],
         "capture_sha256":hashlib.sha256(png).hexdigest(),"native_commands_forwarded":calls,
