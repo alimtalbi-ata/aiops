@@ -1,0 +1,145 @@
+# INERT TEMPLATE. Keep outside .github/workflows until C approves activation.
+# Same signed E32 package; E17 preapproval witness only.
+name: V3 E17 preapproval on signed E32 package LAB
+on:
+  push:
+    branches: ['qa/v3-e17-pending-on-e32-lab-20261207']
+    paths:
+      - '.github/workflows/v3-e17-pending-on-e32-lab.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: v3-e17-pending-on-e32-lab
+  cancel-in-progress: false
+jobs:
+  receiver:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 85
+    env:
+      V3_ROOT: /tmp/aiops-v3-rootless-ci
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            v3-spike/kit/release-lab
+            .github/lab-pins/e32-cache-action.json
+            v3-spike/kit/multiconsole/run_e17_signed_pending_ci.sh
+            v3-spike/kit/multiconsole/e17_pending_e32_signed_input.py
+          sparse-checkout-cone-mode: false
+      - name: Check exact receiver checkout and reviewed pins
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+          test "$GITHUB_REF_NAME" = qa/v3-e17-pending-on-e32-lab-20261207
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test ! -e app
+          test -f .github/lab-pins/e32-cache-action.json
+          test ! -L .github/lab-pins/e32-cache-action.json
+          for file in run_e17_signed_pending_ci.sh e17_pending_e32_signed_input.py; do
+            test -f "v3-spike/kit/multiconsole/$file" && test ! -L "v3-spike/kit/multiconsole/$file"
+          done
+          python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
+      - name: Verify the reviewed producer tuple and fetch the two original ZIPs by ID
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          pins=.github/lab-pins/e32-cache-action.json
+          inbox="$RUNNER_TEMP/e32-producer"
+          mkdir -m 0700 "$inbox"
+          rid="$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1]))["producer_run"]; print(v if type(v) is int else "")' "$pins")"
+          [[ "$rid" =~ ^[1-9][0-9]{0,15}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid" > "$inbox/run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid/artifacts?per_page=100" > "$inbox/artifacts.json"
+          python3 v3-spike/kit/release-lab/e32_cache_producer_pins.py \
+            "$pins" "$inbox/run.json" "$inbox/artifacts.json" > "$inbox/metadata.json"
+          for name in v3-enterprise-console-release-signed-producer v3-enterprise-console-release-oci-content; do
+            id="$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); print(m["artifact_ids"][sys.argv[2]] if m["stage"]=="METADATA_VERIFIED_ONLY" else "")' \
+              "$inbox/metadata.json" "$name")"
+            [[ "$id" =~ ^[1-9][0-9]{0,15}$ ]]
+            timeout --kill-after=15s 720s gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$inbox/$name.zip"
+          done
+          python3 v3-spike/kit/release-lab/e32_cache_producer_pins.py \
+            "$pins" "$inbox/run.json" "$inbox/artifacts.json" "$inbox" > "$inbox/bytes.json"
+      - name: Start isolated rootless daemon
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          # Only Ubuntu and Docker repositories are required by this disposable runner.
+          # Scope APT for the entire job, including Playwright's dependency bootstrap.
+          # Do not modify the original source files or relax signature verification.
+          apt_sources=/etc/apt/v3-e17-ci-sources
+          apt_conf=/etc/apt/apt.conf.d/99v3e17-ci-sources
+          test ! -e "$apt_sources"
+          test ! -e "$apt_conf"
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo install -m 0755 -d "$apt_sources" /etc/apt/keyrings
+          sudo install -m 0644 /etc/apt/sources.list.d/ubuntu.sources "$apt_sources/ubuntu.sources"
+          sudo curl -fsSL --connect-timeout 15 --max-time 60 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee "$apt_sources/docker.list"
+          printf 'Dir::Etc::sourcelist "/dev/null";\nDir::Etc::sourceparts "%s";\nAPT::Get::List-Cleanup "false";\n' "$apt_sources" | sudo tee "$apt_conf"
+          apt-config dump | grep -F 'Dir::Etc::sourceparts "/etc/apt/v3-e17-ci-sources";'
+          # Bound mirror/network stalls; retain mandatory signed index validation.
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # Disposable runner only: provision dedicated daemon storage before starting Docker.
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Stage verified originals and verify stock installation on the same daemon
+        shell: bash
+        run: |
+          set -euo pipefail
+          inbox="$RUNNER_TEMP/e32-producer"
+          python3 v3-spike/kit/release-lab/e32_cache_receiver_stage.py \
+            .github/lab-pins/e32-cache-action.json \
+            "$inbox/run.json" "$inbox/artifacts.json" "$inbox" "$V3_ROOT" > "$inbox/staged.json"
+          cmp "$inbox/bytes.json" "$inbox/staged.json"
+          python3 - "$inbox/staged.json" <<'PY'
+          import json, subprocess, sys
+          with open(sys.argv[1]) as f:
+              staged = json.load(f)
+          if staged["stage"] != "ZIP_BYTES_VERIFIED" or staged["signature_verified"] is not False:
+              raise SystemExit("stage boundary")
+          args = [str(x) for x in staged["cold_receiver_tuple"]]
+          if len(args) != 7:
+              raise SystemExit("invalid tuple")
+          subprocess.run(["python3", "v3-spike/kit/release-lab/console-cold-receiver.py",
+                          "--enterprise", "--expected-tuple", *args], check=True)
+          PY
+      - name: Observe only E17 before approval in a separate project
+        timeout-minutes: 18
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash v3-spike/kit/multiconsole/run_e17_signed_pending_ci.sh
+      - name: Keep only sanitized cold installation and preapproval receipts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-e17-pending-on-e32-lab
+          path: |
+            /tmp/aiops-v3-rootless-ci/receiver-proof/
+            /tmp/aiops-v3-rootless-ci/e17-proof/preapproval.json
+          if-no-files-found: warn
+          retention-days: 14
+
