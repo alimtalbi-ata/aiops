@@ -1332,7 +1332,8 @@ function renderRecoveryBars(m){
  }
  $("e17-bars").replaceChildren(fragment);
  const change=m.recovery_ms-m.incident_ms;
- $("e17-delta").textContent="Comparison minus incident: "+change.toFixed(3)+" ms · "+(m.within_baseline_tolerance?"Within":"Outside")+" baseline tolerance (server verdict).";
+ const relative=100*(change/m.incident_ms),baselineGap=m.recovery_ms-m.baseline_ms;
+ $("e17-delta").textContent="Comparison minus incident: "+change.toFixed(3)+" ms · "+(Number.isFinite(relative)?relative.toFixed(1)+"%":"Relative change unavailable")+" · Comparison minus baseline: "+baselineGap.toFixed(3)+" ms · "+(m.within_baseline_tolerance?"Within":"Outside")+" baseline tolerance (server verdict). Measured LAB comparison; not proof of action causality.";
  $("e17-chart").hidden=false;
 }
 function renderE17(d,original,comparison){
