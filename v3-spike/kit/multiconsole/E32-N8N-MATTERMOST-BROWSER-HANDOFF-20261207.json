@@ -1,0 +1,57 @@
+{
+  "classification": "V3_E32_NATIVE_HISTORICAL_CONSOLE_BROWSER_HANDOFF_ONLY",
+  "original_run_id": "RUN-2EE074F2FDE95DAB",
+  "original_artifact": 16046873955,
+  "original_sha256": "83ff7e474130dbfbe990240577be3a7a901c2933f2d2b428593e049bc21d027a",
+  "n8n": {
+    "run": 47815720501,
+    "job": 146617260258,
+    "source_sha": "ebfb0e460bf92fb1238ad24224791c3f79e23b75",
+    "artifact": 16058092294,
+    "bytes": 110912,
+    "sha256": "0bc9573f5692f2b9750ceba1ba3461ca7c0e92437d0b160478562f89863e972f",
+    "members": 4,
+    "projected_fields": 16,
+    "native_local_executions": 1,
+    "business_requests_forwarded": 0,
+    "captures": {
+      "n8n-workflow.png": "6aad55703a36b8fa907e1398cc6f5c78fd44085241421272fc4d0d120ce619c0",
+      "n8n-result.png": "029bdcd98b293705c7d890f8afae8e743f1575fa41bff06f7092ee1fc64083a4"
+    },
+    "limitation": "Native local manual trigger and Set node only; not live intake or remediation. Output table extends beyond visible columns."
+  },
+  "mattermost": {
+    "run": 47815946041,
+    "job": 146618026594,
+    "source_sha": "49920715c6a2a567687c68e2297973fa157b1f8d",
+    "artifact": 16056809544,
+    "bytes": 213306,
+    "sha256": "c99aabd56fc554bbb686655e9fd57b4d50df9ead08c3ed8e04b675c5f6af9d28",
+    "members": 10,
+    "browser_qualified": true,
+    "commands_forwarded": 1,
+    "business_requests_forwarded": 0,
+    "role_reads": 5,
+    "blocked_http_requests": 9,
+    "ephemeral": true,
+    "text_sha256": "8ae9f06fd66af55470b6733028ef7aa73ecf6fa85576d6f9598fb4339b4e7dc0",
+    "captures": {
+      "capture/mattermost-chatops.png": "e9c0979850cc63904376e0e9ddbca9fd7157236279466acc5338c967051c92f8",
+      "channel-checkpoint/mattermost-channel.png": "154d6375c7414de89311bd15e4fb0d232de2988bea4b11036d3db885334ad645"
+    },
+    "limitation": "Ephemeral dossier; native preview mode, email not configured."
+  },
+  "independent_zip_sha_crc_verified": 2,
+  "decoded_png_sha_viewports_verified": 4,
+  "original_incident_run_type_verdict_crosschecked": true,
+  "cross_console_evidence_ids_matched": 3,
+  "viewport": [
+    1920,
+    1080
+  ],
+  "historical_only": true,
+  "same_live_runtime": false,
+  "production_authorized": false,
+  "l4_ready": false,
+  "central_merge_authorized": false
+}
