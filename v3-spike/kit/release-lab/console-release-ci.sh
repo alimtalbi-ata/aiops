@@ -74,6 +74,8 @@ case "$profile" in
    bash "$kit/enterprise-console-appliances.sh" "$root/base-bom" "$root/appliances"
    # Include the exact source-owned business support before the manifest is signed.
    install -m 0600 "$kit/enterprise_oci_campaign.sh" "$root/bundle/enterprise_oci_campaign.sh"
+   install -m 0600 v3-spike/kit/multiconsole/installed-measured-campaign-binding.py "$root/bundle/installed-measured-campaign-binding.py"
+   install -m 0600 v3-spike/kit/multiconsole/same-runtime-measured-binding.py "$root/bundle/same-runtime-measured-binding.py"
    install -m 0600 v3-spike/kit/compose.enterprise-proxy-lab.yml "$root/bundle/compose.enterprise-proxy-lab.yml"
    install -m 0600 v3-spike/kit/compose.gamma-history-lab.yml "$root/bundle/compose.gamma-history-lab.yml"
    python3 - "$root" "$kit" <<'PY'
