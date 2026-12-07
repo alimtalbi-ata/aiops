@@ -1,7 +1,7 @@
 # Disposable synthetic CI lab; never mount existing GLPI data.
 services:
   db:
-    image: mariadb:10.11
+    image: mariadb@sha256:aed943ea1f5904cc600bc1459fb25fe09b1a4cf76b6c1ef9a65af57a8b9f1738
     environment:
       MARIADB_DATABASE: glpi
       MARIADB_USER: glpi
