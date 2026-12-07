@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import sys
 from glpi_rest import LabGLPI
+from importlib import import_module
 
 def main(source,out):
     assert os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
@@ -12,11 +13,11 @@ def main(source,out):
     assert source==Path(os.environ["RUNNER_TEMP"])/"glpi-proof/historical-dossiers.json"
     d=json.loads(source.read_text())
     campaign=os.getenv("V3_GLPI_MEASURED_CAMPAIGN")=="1"
-    assert d["classification"]==("V3_MEASURED_CAMPAIGN_CONSOLE_DOSSIERS" if campaign else "V3_MEASURED_HISTORICAL_CONSOLE_DOSSIERS")
+    if not campaign:
+        assert d["classification"]=="V3_MEASURED_HISTORICAL_CONSOLE_DOSSIERS"
     assert d["historical_only"] is True
     if campaign:
-        assert d["source_sha"]==os.environ["GITHUB_SHA"] and d["same_campaign_runtime_verified_at_export"] is True
-        provenance={k:d[k] for k in ("report_sha256","restart_sha256","binding_sha256","service_ids")}
+        provenance=import_module("measured-campaign-dossiers").admit_campaign_dossier(d)
     else:
         provenance={"archive_sha256":d["archive_sha256"]}
     assert d["live_runtime_bound"] is False and d["production_authorized"] is False
