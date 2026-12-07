@@ -36,7 +36,7 @@ def project(events):
             raise ValueError("invalid lifecycle event")
         if seq == 1:
             incident, run = event["incident_id"], event["run_id"]
-            if (not isinstance(incident, str) or not re.fullmatch(r"INC-[A-Z0-9_-]{1,120}", incident)
+            if (not isinstance(incident, str) or not re.fullmatch(r"INC-(?:CI-INGEST-[a-f0-9]{32}|(?!CI-INGEST-)[A-Z0-9_-]{1,120})", incident)
                 or not isinstance(run, str) or not re.fullmatch(r"RUN-[A-F0-9]{16}", run)
                 or event["kind"] != "INCIDENT_CREATED"):
                 raise ValueError("invalid incident identity")
@@ -55,7 +55,7 @@ def project(events):
 
 def _self_test():
     def events(*kinds):
-        return [{"incident_id":"INC-DEMO", "run_id":"RUN-0123456789ABCDEF",
+        return [{"incident_id":"INC-CI-INGEST-"+"a1"*16, "run_id":"RUN-0123456789ABCDEF",
                  "sequence":i, "kind":kind, "synthetic":True,
                  "tenant":"synthetic-demo", "production_authorized":False,
                  "evidence_sha256":"a"*64} for i,kind in enumerate(kinds,1)]
