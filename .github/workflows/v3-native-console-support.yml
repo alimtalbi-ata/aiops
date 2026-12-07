@@ -1,0 +1,124 @@
+name: V3 native console autonomous signed support
+on:
+  push:
+    branches: ['qa/v3-console-demo-projection-20261206']
+    paths:
+      - '.github/workflows/v3-native-console-support.yml'
+      - 'v3-spike/kit/release-lab/assemble-native-console-support.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  assemble:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /v3-spike/kit/release-lab/
+            /v3-spike/kit/glpi-native.compose.yml
+            /v3-spike/kit/glpi-native-fixture.php
+            /v3-spike/kit/mattermost-native.compose.yml
+            /v3-spike/kit/mattermost-native-callback.py
+            /v3-spike/vertical/
+          sparse-checkout-cone-mode: false
+      - name: Verify independent cold-load qualification metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import datetime,json,os,urllib.request
+          repo=os.environ["GITHUB_REPOSITORY"]
+          def get(path):
+              req=urllib.request.Request("https://api.github.com/repos/"+repo+path,headers={"Authorization":"Bearer "+os.environ["GH_TOKEN"],"Accept":"application/vnd.github+json"})
+              with urllib.request.urlopen(req,timeout=30) as r: return json.load(r)
+          p=get("/actions/runs/47926803641")
+          a=get("/actions/runs/47926803641/artifacts?per_page=100")
+          assert p["id"]==47926803641 and p["head_sha"]=="9523e4b6bf648880eb112d468b5f4cfa4bbfb053"
+          assert p["status"]=="completed" and p["conclusion"]=="success" and p["event"]=="push"
+          assert p["path"]==".github/workflows/v3-native-console-companion-cold.yml"
+          assert p["head_repository"]["full_name"]==repo and p["head_branch"]=="qa/v3-console-demo-projection-20261206"
+          assert a["total_count"]==len(a["artifacts"])==1
+          r,=a["artifacts"]
+          assert (r["id"],r["name"],r["size_in_bytes"],r["digest"],r["expired"])==(16109085108,"v3-native-console-companion-cold-proof",1218,"sha256:6a31c4b7a36d7fdda56920e899440ef431b1fbd4e082069c310f87d541a2be42",False)
+          assert datetime.datetime.fromisoformat(r["expires_at"].replace("Z","+00:00"))>datetime.datetime.now(datetime.timezone.utc)
+          PY
+      - name: Receive exact cold-load receipt
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: v3-native-console-companion-cold-proof
+          run-id: 47926803641
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/native-console-cold
+      - name: Assemble pinned standalone support
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -B v3-spike/kit/release-lab/assemble-native-console-support.py "$RUNNER_TEMP/native-console-cold/native-console-cold-proof.json" sha256:57c6b8e4a6c7a7125c44accbc3bcb8f9ec8e50689fce9dbfd3bf05174244467d "$RUNNER_TEMP/native-console-support"
+      - name: Check packaged callback syntax and resolved no-pull Compose contract
+        run: |
+          set -euo pipefail
+          export GLPI_LAB_DB_PASSWORD=compose-validation-only GLPI_LAB_ROOT_PASSWORD=compose-validation-only GLPI_LAB_PORT=18081
+          export MM_DB_PASSWORD=compose-validation-only MM_LAB_PORT=18065 MM_LAB_BACKEND_MODE=real
+          export MM_LAB_BINDING_DIR="$RUNNER_TEMP/compose-validation-binding"
+          mkdir "$MM_LAB_BINDING_DIR"
+          root="$RUNNER_TEMP/native-console-support"
+          docker compose -f "$root/kit/glpi-native.compose.yml" config --format json > "$RUNNER_TEMP/glpi-compose.json"
+          docker compose -f "$root/kit/mattermost-native.compose.yml" config --format json > "$RUNNER_TEMP/mm-compose.json"
+          python3 - <<'PY'
+          import json,os,pathlib
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])
+          root=p/"native-console-support"
+          for src in root.rglob("*.py"):
+              compile(src.read_bytes(),str(src),"exec")
+          expected={"glpi-compose.json":{"db":"glpi-db","glpi":"glpi"},"mm-compose.json":{"db":"mattermost-db","mattermost":"mattermost","callback":"mattermost-callback"}}
+          for file,services in expected.items():
+              doc=json.loads((p/file).read_text())
+              assert set(doc["services"])==set(services)
+              for name,tag in services.items():
+                  row=doc["services"][name]
+                  assert row["image"]=="v3-native-console/"+tag+":ci" and row["pull_policy"]=="never"
+                  assert not row.get("build") and not row.get("privileged")
+                  assert all(port["host_ip"]=="127.0.0.1" for port in row.get("ports",[]))
+              assert doc["networks"]["backend"]["internal"] is True
+          callback=json.loads((p/"mm-compose.json").read_text())["services"]["callback"]
+          assert callback["environment"]["MM_LAB_BACKEND_MODE"]=="real"
+          mounts={v["target"]:v for v in callback["volumes"]}
+          assert set(mounts)=={"/lab/mattermost-native-callback.py","/binding","/vertical"}
+          assert all(v["type"]=="bind" and v["read_only"] for v in mounts.values())
+          assert pathlib.Path(mounts["/vertical"]["source"])==root/"vertical"
+          assert pathlib.Path(mounts["/lab/mattermost-native-callback.py"]["source"])==root/"kit/mattermost-native-callback.py"
+          assert pathlib.Path(mounts["/binding"]["source"])==pathlib.Path(os.environ["MM_LAB_BINDING_DIR"])
+          print("PASS five local tags, no pull/build, loopback ports, private database networks, packaged callback syntax")
+          PY
+      - name: Sign exact assembled support manifest and preserve provenance
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$RUNNER_TEMP/native-console-support"
+          keydir="$(mktemp -d)"
+          trap 'rm -rf "$keydir"' EXIT
+          openssl genpkey -algorithm ED25519 -out "$keydir/private.pem"
+          openssl pkey -in "$keydir/private.pem" -pubout -outform DER -out "$root/support-public.der"
+          openssl pkeyutl -sign -rawin -inkey "$keydir/private.pem" -in "$root/support-manifest.json" -out "$root/support-manifest.sig"
+          openssl pkeyutl -verify -pubin -keyform DER -inkey "$root/support-public.der" -rawin -in "$root/support-manifest.json" -sigfile "$root/support-manifest.sig"
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"native-console-support"
+          m=json.loads((root/"support-manifest.json").read_text())
+          def digest(p): return "sha256:"+hashlib.sha256(p.read_bytes()).hexdigest()
+          actual={p.relative_to(root).as_posix():digest(p) for p in root.rglob("*") if p.is_file() and p.name not in {"support-manifest.json","support-manifest.sig","support-public.der"}}
+          assert actual==m["files"] and len(actual)==9
+          assert (root/"support-public.der").stat().st_size==44 and (root/"support-manifest.sig").stat().st_size==64
+          print(json.dumps({"result":"PASS","classification":"V3_NATIVE_CONSOLE_SUPPORT_SIGNED_ASSEMBLY_ONLY","producer_checkout_sha":os.environ["GITHUB_SHA"],"producer_run":int(os.environ["GITHUB_RUN_ID"]),"support_manifest_sha256":digest(root/"support-manifest.json"),"public_key_sha256":digest(root/"support-public.der"),"signature_sha256":digest(root/"support-manifest.sig"),"cold_load_receipt_sha256":m["cold_load_receipt_sha256"],"file_count":len(actual),"native_runtime_qualified":False,"production_authorized":False},sort_keys=True))
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-native-console-signed-support
+          path: ${{ runner.temp }}/native-console-support/
+          if-no-files-found: error
+          retention-days: 14
