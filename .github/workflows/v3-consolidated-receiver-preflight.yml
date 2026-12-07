@@ -1,0 +1,23 @@
+name: V3 consolidated receiver offline preflight
+on:
+  push:
+    branches: [qa/v3-enterprise-consolidated-cold-20261207]
+    paths: ['.github/workflows/v3-consolidated-receiver-preflight.yml']
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Check changed receiver and existing ZIP contracts offline
+        run: |
+          set -euo pipefail
+          test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+          cd v3-spike/kit/release-lab
+          python3 -m py_compile console-cold-receiver.py e32_cache_producer_pins.py e32_cache_receiver_stage.py
+          python3 -m unittest -v test_e32_cache_producer_pins test_e32_cache_receiver_stage
