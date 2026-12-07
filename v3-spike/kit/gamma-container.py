@@ -101,6 +101,8 @@ if __name__=="__main__":
     if history not in ("0","1"):
         raise SystemExit("invalid GAMMA LAB profile")
     if history=="1":
+        if os.getenv("AIOPS_V3_GAMMA_E32_ARCHIVE_LAB","0")!="0":
+            raise SystemExit("separate historical profiles required")
         from enterprise_proxy_gamma_history import deployment_catalog
         state=Path("/state/enterprise-proxy")
         info=state.lstat()
@@ -121,9 +123,11 @@ if __name__=="__main__":
                         enterprise_proxy_history=catalog,historical_container_lab=True) as gamma_http:
                 gamma_http.serve_forever()
         sys.exit(0)
+    from e32_archive_portal import deployment_page
+    archive_page=deployment_page()
     with ExitStack() as stack:
         for port in PORTS: stack.enter_context(relay(port))
         with server(port=18080,core_config=(18110,TOKEN,"RUN-CI-CONTEXT"),
                     context_config=(18111,18112,"NODE-CI-ROOT","INC-CI-CONTEXT"),
-                    policy_port=18113,enterprise_clock=EnterpriseClock(root),container_lab=True) as gamma_http:
+                    policy_port=18113,enterprise_clock=EnterpriseClock(root),container_lab=True,e32_archive_html=archive_page) as gamma_http:
             gamma_http.serve_forever()
