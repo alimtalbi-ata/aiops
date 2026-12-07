@@ -23,7 +23,8 @@ def main():
     root=Path(os.environ["RUNNER_TEMP"])/"glpi-proof"
     e12=sys.argv[1:]==["--e12"]
     historical=sys.argv[1:]==["--historical"]
-    require(e12 or historical or not sys.argv[1:],"unsupported mode")
+    publication=sys.argv[1:]==["--publication"]
+    require(e12 or historical or publication or not sys.argv[1:],"unsupported mode")
     if e12:
         require(os.getenv("GITHUB_REF_NAME")=="v3-spike/po-shared-runtime-20261204","E12 branch")
         proof=json.loads((root/"e12-receipt.json").read_text())
@@ -49,6 +50,13 @@ def main():
                 (dynamic and re.fullmatch(r"RUN-[A-F0-9]{16}",rid)
                  and re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}",proof["incident_id"]))),"synthetic fixture")
         require(proof["production_authorized"] is False and proof["glpi_readback_unchanged"] is True,"readback fence")
+        if publication:
+            pub=json.loads((root/"publication.json").read_text())
+            require(dynamic and pub["classification"]=="V3_NATIVE_GLPI_PRIVATE_LAB_FOLLOWUP"
+                    and pub["result"]=="PASS" and pub["created"] is True and pub["private"] is True
+                    and pub["production_authorized"] is False and pub["source_sha"]==proof["source_sha"]
+                    and (pub["run_id"],pub["incident_id"],pub["ticket_id"])==(rid,proof["incident_id"],tid)
+                    and pub["marker"]==f"AIOPS-V3-SYNTHETIC:{tid}:{proof['followup_id']}", "native publication binding")
     port=int(os.environ["GLPI_LAB_PORT"])
     require(1024<=port<=65535 and port not in (7770,7777,7790),"loopback port")
     origin=f"http://127.0.0.1:{port}"
@@ -124,6 +132,14 @@ def main():
                     page.wait_for_function("iid => document.body.innerText.includes(iid)",arg=proof["incident_id"],timeout=30000)
                     page.wait_for_function("() => document.body.innerText.includes('Operational decision: DENY')",timeout=30000)
                 page.wait_for_function("() => document.body.innerText.includes('@copilot incident')",timeout=30000)
+                if publication:
+                    marker=page.get_by_text(pub["marker"],exact=False).first
+                    marker.wait_for(state="visible",timeout=30000)
+                    for evidence in proof["evidence_refs"]:
+                        page.get_by_text(evidence["evidence_id"],exact=False).first.wait_for(state="visible",timeout=30000)
+                        page.get_by_text(evidence["payload_hash"],exact=False).first.wait_for(state="visible",timeout=30000)
+                    marker.scroll_into_view_if_needed()
+                    require(marker.is_visible(),"published followup visible")
                 # Native GLPI may attempt background POSTs. All are aborted by the fence;
                 # the independent post-capture readback must still match exactly.
                 require(not forwarded_read_phase_writes,"read-phase write forwarding forbidden")
@@ -160,6 +176,17 @@ def main():
             "same_campaign_runtime_verified":proof.get("same_campaign_runtime_verified",False),
             "result":"CAPTURED_PENDING_READBACK","captures":digests,"viewport":[1920,1080],
             "historical_only":True,"live_runtime_bound":False,"business_writes_forwarded":0,"production_authorized":False},sort_keys=True)+"\n")
+        return
+    if publication:
+        out=root/"publication-capture"
+        out.mkdir(exist_ok=False)
+        (out/"glpi-private-followup.png").write_bytes(png)
+        (out/"receipt.json").write_text(json.dumps({"classification":"V3_NATIVE_GLPI_PRIVATE_FOLLOWUP_CAPTURE",
+            "result":"CAPTURED_PENDING_READBACK","source_sha":proof["source_sha"],"run_id":rid,
+            "incident_id":proof["incident_id"],"ticket_id":tid,"followup_id":pub["followup_id"],
+            "marker":pub["marker"],"evidence_refs":proof["evidence_refs"],"viewport":[1920,1080],
+            "capture_sha256":hashlib.sha256(png).hexdigest(),"business_writes_forwarded":0,
+            "production_authorized":False},sort_keys=True)+"\n")
         return
     out=root/"capture"
     out.mkdir(exist_ok=False)
