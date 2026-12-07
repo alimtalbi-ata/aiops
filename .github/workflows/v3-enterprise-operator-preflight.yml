@@ -1,0 +1,29 @@
+name: V3 local Enterprise operator launcher preflight
+on:
+  push:
+    branches: [qa/v3-enterprise-operator-lab-20261207]
+    paths: ['.github/workflows/v3-enterprise-operator-preflight.yml']
+permissions:
+  contents: read
+jobs:
+  launcher:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Check new launcher CLI and local-only gate without Docker
+        run: |
+          set -euo pipefail
+          cd v3-spike/kit/release-lab
+          python3 -m py_compile enterprise-lab.py console-cold-receiver.py
+          python3 enterprise-lab.py --help
+          python3 enterprise-lab.py install --help
+          if python3 enterprise-lab.py status > /tmp/operator.out 2>/tmp/operator.err; then
+            echo "Unexpected CI operator admission" >&2
+            exit 1
+          fi
+          grep -Fx 'ENTERPRISE LAB command failed: ValueError' /tmp/operator.err
+          test ! -s /tmp/operator.out
