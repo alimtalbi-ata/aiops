@@ -297,6 +297,22 @@ def main():
                 pngs[name]=raw
         require(len(pngs)==24 and set(pngs)=={p.name for p in (business_state/"enterprise-gamma-captures").glob("*.png")},"capture closure")
         files.update({"enterprise-gamma-captures/"+name:raw for name,raw in pngs.items()})
+        # Comparative frames have a separate inventory in the already bound browser receipt.
+        media=browser.get("comparative_media",[])
+        require(browser.get("comparative_media_directory")=="comparative"
+                and isinstance(media,list) and len(media)==2,"comparative capture inventory")
+        comparative={}
+        for frame in media:
+            name=frame["file"]
+            require(name in {"gamma-persisted-comparison-1920x1080.png",
+                             "gamma-persisted-diagnostics-1920x1080.png"}
+                    and name not in comparative,"comparative capture name")
+            raw=evidence_bytes("enterprise-gamma-captures/comparative/"+name,16*1024*1024)
+            require(raw.startswith(b"\x89PNG\r\n\x1a\n")
+                    and hashlib.sha256(raw).hexdigest()==frame["sha256"],"comparative capture identity")
+            comparative[name]=raw
+        require(set(comparative)=={p.name for p in (business_state/"enterprise-gamma-captures/comparative").glob("*.png")},"comparative capture closure")
+        files.update({"enterprise-gamma-captures/comparative/"+name:raw for name,raw in comparative.items()})
         for name,raw in files.items():
             dest=evidence_dir/name
             dest.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
