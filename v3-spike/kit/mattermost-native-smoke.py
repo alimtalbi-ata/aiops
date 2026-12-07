@@ -4,6 +4,10 @@ import hashlib
 import os
 import re
 import secrets
+import sys
+from pathlib import Path
+from importlib import import_module
+sys.path.insert(0,str(Path(__file__).resolve().parent/"multiconsole"))
 import urllib.request
 import urllib.error
 
@@ -34,9 +38,7 @@ if os.environ.get("MM_LAB_EXECUTE")=="1":
         assert expected["historical_only"] is True and expected["live_runtime_bound"] is False and expected["production_authorized"] is False
         campaign=os.getenv("V3_MM_MEASURED_CAMPAIGN")=="1"
         if campaign:
-            assert expected["classification"]=="V3_MEASURED_CAMPAIGN_CONSOLE_DOSSIERS" and expected["source_sha"]==os.environ["GITHUB_SHA"]
-            assert expected["same_campaign_runtime_verified_at_export"] is True
-            provenance={k:expected[k] for k in ("report_sha256","restart_sha256","binding_sha256","service_ids")}
+            provenance=import_module("measured-campaign-dossiers").admit_campaign_dossier(expected)
         else:
             assert expected["classification"]=="V3_MEASURED_HISTORICAL_CONSOLE_DOSSIERS"
             provenance={"archive_sha256":expected["archive_sha256"]}
