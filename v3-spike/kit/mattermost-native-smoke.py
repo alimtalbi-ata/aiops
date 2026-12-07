@@ -62,7 +62,7 @@ if os.environ.get("MM_LAB_EXECUTE")=="1":
             **provenance,"cases":verified,"response_type":"ephemeral",
             "historical_only":True,"live_runtime_bound":False,"browser_qualified":False,
             "model_inference_performed":False,"execution_submitted":False,"production_authorized":False},f,sort_keys=True)
-        if os.environ.get("V3_MM_HISTORY_CAPTURE")=="1" and enterprise:
+        if os.environ.get("V3_MM_HISTORY_CAPTURE")=="1" and (enterprise or campaign):
             # Explicitly publish a historical readback in the disposable LAB channel.
             # This is not a live slash-command response or a new Core action.
             for c in expected["cases"]:
