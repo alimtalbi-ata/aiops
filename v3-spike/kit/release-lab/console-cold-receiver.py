@@ -240,7 +240,8 @@ def main():
                 str(n8n_proof/"receipt.json"),"--existing-enterprise"],check=True,env={**env,"V3_ROOT":str(ROOT)})
             subprocess.run(["bash",str(workspace/"v3-spike/kit/n8n/run-ci.sh")],
                 cwd=workspace,env={**env,"V3_ROOT":str(ROOT),"V3_N8N_INSTALLED":"1",
-                    "V3_CAPTURE_CONSOLES":os.environ.get("V3_CAPTURE_CONSOLES","0")},check=True,timeout=900)
+                    "V3_CAPTURE_CONSOLES":os.environ.get("V3_CAPTURE_CONSOLES","0"),
+                    "V3_N8N_ENRICHED":os.environ.get("V3_N8N_ENRICHED","0")},check=True,timeout=900)
             if os.environ.get("V3_CAPTURE_CONSOLES")=="1":
                 capture=pathlib.Path(os.environ["RUNNER_TEMP"])/"n8n-proof/capture/receipt.json"
                 require(capture.is_file() and not capture.is_symlink(),"requested n8n capture missing")
