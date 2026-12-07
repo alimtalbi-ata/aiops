@@ -28,6 +28,27 @@ if [[ "$campaign" == 1 ]]; then
   export AIOPS_GLPI_MEASURED_DOSSIERS="$(cat "$root/historical-dossiers.json")"
   export AIOPS_GLPI_MEASURED_CAMPAIGN_SHA="$GITHUB_SHA"
   historical=verified-current-campaign
+elif [[ "$GITHUB_REF_NAME" == qa/v3-convergence-e32-receipt-20261207 ]]; then
+  test "$campaign" = 0
+  test "${V3_SHARED_BASE:-0}" = 0
+  test "${V3_SHARED_DYNAMIC_BINDING:-0}" = 0
+  test -z "${V3_GLPI_E12_MANIFEST:-}"
+  test "$historical" = "$RUNNER_TEMP/enterprise-historical.zip"
+  test -f "$historical" && test -O "$historical" && test ! -L "$historical"
+  python3 v3-spike/kit/multiconsole/e32-cache-console-export.py "$historical" "$root/e32-export"
+  python3 - "$root" <<'PY'
+import json,sys,pathlib
+root=pathlib.Path(sys.argv[1])
+p=json.loads((root/'e32-export/gamma-case.json').read_text())
+d=json.loads((root/'e32-export/console-dossier.json').read_text())
+c=p['case']
+d.update(classification='V3_E32_CACHE_HISTORICAL_CONSOLE_DOSSIERS', cases=[{
+    'run_id':c['run_id'],'incident_id':c['incident_id'],'incident_type':c['incident_type'],
+    'verdict':c['component_verdict'],'evidence':list(c['original_signals'].values()),
+    'glpi':d['glpi'],'text_sha256':d['text_sha256']}])
+(root/'historical-dossiers.json').write_text(json.dumps(d,sort_keys=True))
+PY
+  export AIOPS_GLPI_MEASURED_DOSSIERS="$(cat "$root/historical-dossiers.json")"
 elif [[ -n "$historical" ]]; then
   test "$GITHUB_REF_NAME" = v3-spike/po-shared-runtime-20261204
   test "${V3_SHARED_BASE:-0}" = 0
@@ -131,7 +152,7 @@ if [[ -n "$historical" ]]; then
   python3 - "$root/historical-capture/receipt.json" <<'PY'
 import json,pathlib,sys
 p=pathlib.Path(sys.argv[1]);r=json.loads(p.read_text())
-assert r["result"]=="CAPTURED_PENDING_READBACK" and r["business_writes_forwarded"]==0 and len(r["captures"])==6
+assert r["result"]=="CAPTURED_PENDING_READBACK" and r["business_writes_forwarded"]==0 and len(r["captures"])==(1 if r.get("e32_cache_history") is True else 6)
 r.update(result="PASS",canonical_readback_unchanged=True)
 p.write_text(json.dumps(r,sort_keys=True)+"\n")
 PY
