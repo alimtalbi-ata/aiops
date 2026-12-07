@@ -86,6 +86,37 @@ jobs:
           assert row["Config"]["User"]=="1000:1000" and row["HostConfig"]["NetworkMode"]=="none"
           (p/"n8n-gateway-proof/receipt.json").write_text(json.dumps({"result":"PASS","source_sha":os.environ["GITHUB_SHA"],"gateway_sha256":(p/"gateway.sha").read_text().strip(),"image_id":row["Image"],"embedded":True,"native_health":True,"unauthenticated_denied":True,"core_connected":False,"production_authorized":False},sort_keys=True)+"\n")
           PY
+      - name: Export exact companion images
+        run: |
+          set -euo pipefail
+          umask 077
+          native=n8nio/n8n@sha256:9c7871d5cc4fc2565bb905e4df5bf7d6a5a4bf2f4313fb99a2b3fa380f331d7c
+          timeout 300s docker pull --platform linux/amd64 "$native"
+          docker tag "$native" v3-n8n-native:ci
+          out="$RUNNER_TEMP/n8n-companion"
+          mkdir "$out"
+          docker save v3-n8n-gateway:ci v3-n8n-native:ci | gzip -1 > "$out/images.tar.gz"
+          cp "$RUNNER_TEMP/n8n-gateway-proof/receipt.json" "$out/gateway-receipt.json"
+          python3 - "$out" "$native" <<'PY'
+          import hashlib,json,pathlib,subprocess,sys
+          p=pathlib.Path(sys.argv[1])
+          def image(ref):
+              r,=json.loads(subprocess.check_output(["docker","image","inspect",ref]))
+              assert r["Os"]=="linux" and r["Architecture"]=="amd64"
+              return r["Id"]
+          gateway=image("v3-n8n-gateway:ci")
+          assert gateway==json.loads((p/"gateway-receipt.json").read_text())["image_id"]
+          assert image(sys.argv[2])==image("v3-n8n-native:ci")
+          with (p/"images.tar.gz").open("rb") as f: digest=hashlib.file_digest(f,"sha256").hexdigest()
+          (p/"manifest.json").write_text(json.dumps({"classification":"V3_N8N_COMPANION_DOCKER_EXPORT_ONLY","images":{"v3-n8n-gateway:ci":gateway,"v3-n8n-native:ci":image(sys.argv[2])},"native_source":sys.argv[2],"archive_sha256":digest,"gateway_receipt_sha256":hashlib.sha256((p/"gateway-receipt.json").read_bytes()).hexdigest(),"cold_load_qualified":False,"core_connected":False,"production_authorized":False},sort_keys=True)+"\n")
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-n8n-companion-image-export
+          path: ${{ runner.temp }}/n8n-companion/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: v3-n8n-embedded-gateway-proof
