@@ -224,6 +224,24 @@ timeout 35s docker run --rm -i --network "$net" --pull never --user 1000:1000 \
     --entrypoint python "$owner" -B /lab/qa/dependency_cache_canonical_readback.py \
     < "$private/joined.json" > "$private/canonical.json"
 install -m 0600 "$private/canonical.json" "$result/canonical-cache-receipt.json"
+# The consolidated demonstration is a single explicit fresh LAB exercise.
+# Keep the action and canonical proof even if the native UI readback fails.
+if [[ "${E32_SIGNED_GAMMA_DEMO:-0}" == 1 ]]; then
+  test "$E32_SIGNED_EXPECTED_SOURCE_SHA" = 5b3c3a0efd0f1f11110053a6d483cfa2439616ed
+  test "$E32_SIGNED_EXPECTED_PRODUCER_RUN" = 47819922463
+  test "$GITHUB_REF_NAME" = qa/v3-enterprise-consolidated-cold-20261207
+  "${compose[@]}" stop worker
+  docker stop v3-e32-a v3-e32-c >/dev/null
+  for stopped in dependency-target v3-e32-a v3-e32-c; do
+    test "$(docker inspect --format '{{.State.Running}}' "$stopped")" = false
+  done
+  test "$(docker inspect --format '{{.State.Running}}' "$("${compose[@]}" ps -aq worker)")" = false
+  "${compose[@]}" up -d --no-deps --no-build --pull never --wait --wait-timeout 120 gamma
+  gamma_id=$("${compose[@]}" ps -q gamma)
+  PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/e32-demo-browsers" \
+    "$RUNNER_TEMP/e32-demo-venv/bin/python" "$scripts/e32-gamma-live-readback.py" \
+    "$V3_ROOT" "$gamma_id" "$V3_ROOT/e32-gamma-demo-proof"
+fi
 # Retain a validated non-recovery as evidence, but fail the recovery exercise.
 python3 - "$result/joined-cache-receipt.json" <<'PY'
 import json,sys
