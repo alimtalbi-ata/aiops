@@ -1,7 +1,7 @@
 name: V3 Enterprise console signed OCI producer
 on:
   push:
-    branches: ['qa/v3-e32-cache-action-signed-20261207']
+    branches: ['qa/v3-enterprise-consolidated-signed-20261207']
     paths:
       - 'v3-spike/kit/release-lab/console-release-*'
       - 'v3-spike/kit/release-lab/test_oci_envelope.py'
@@ -9,6 +9,7 @@ on:
       - '.github/workflows/v3-console-release.yml'
 permissions:
   contents: read
+  actions: read
 jobs:
   producer:
     runs-on: ubuntu-24.04
@@ -26,6 +27,15 @@ jobs:
         run: |
           git cat-file -e "$GITHUB_SHA^{commit}"
           git worktree add --detach "$RUNNER_TEMP/console-source" "$GITHUB_SHA"
+      - name: Retrieve exact original historical E32 receipt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16046873955/zip" > "$RUNNER_TEMP/e32-original.zip"
+          echo "83ff7e474130dbfbe990240577be3a7a901c2933f2d2b428593e049bc21d027a  $RUNNER_TEMP/e32-original.zip" | sha256sum -c -
+          python3 v3-spike/kit/release-lab/stage-e32-gamma-support.py "$RUNNER_TEMP/e32-original.zip" "$RUNNER_TEMP/e32-preflight-support"
       - name: Install existing V2 validator dependency
         run: python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
       - name: Verify reused signature and transport contracts
