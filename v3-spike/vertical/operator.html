@@ -1688,6 +1688,14 @@ async function readModeledOverview(r,c){
   const formatChange=v=>Number.isFinite(v)?(v>0?"+":"")+new Intl.NumberFormat("en-US",{maximumSignificantDigits:6}).format(v):"Not available";
   change.textContent="Modeled metric change: "+formatChange(delta)+" "+b.unit+" · Relative change: "+(relative!==null&&Number.isFinite(relative)?formatChange(relative)+"%":"Not applicable (zero baseline or out of range)")+". Not a measured recovery or business loss.";
   values.appendChild(change);
+  const kpis=document.createElement("div");kpis.className="gamma-ai-cards";
+  const ratio=b.baseline>0?b.incident/b.baseline:null;
+  const display=v=>new Intl.NumberFormat("en-US",{maximumSignificantDigits:6}).format(v);
+  for(const [label,value] of [["Baseline",display(b.baseline)+" "+b.unit],["Incident",display(b.incident)+" "+b.unit],["Incident / baseline",ratio!==null&&Number.isFinite(ratio)?display(ratio)+"×":"Not applicable"],["Evidence coverage","4 / 4 linked modeled phases"]]){
+   const card=document.createElement("div"),title=document.createElement("strong"),detail=document.createElement("p");
+   card.className="gamma-summary-card";title.textContent=label;detail.textContent=value;card.append(title,detail);kpis.appendChild(card);
+  }
+  values.prepend(kpis);
   $("overview-modeled-scenario").hidden=false;
  }catch(_err){/* Optional readback unavailable; do not imply a modeled or measured result. */}
 }
