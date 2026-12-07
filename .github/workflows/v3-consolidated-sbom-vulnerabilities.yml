@@ -1,0 +1,134 @@
+name: V3 consolidated signed SBOM vulnerability inventory
+on:
+  push:
+    branches: [qa/v3-convergence-e32-receipt-20261207]
+    paths: ['.github/workflows/v3-consolidated-sbom-vulnerabilities.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Verify the original signed SBOM input
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$RUNNER_TEMP/v3-sbom-cve"
+          mkdir -m 0700 "$root" "$root/input" "$root/results" "$root/db" "$root/bin"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16058399515/zip" > "$root/original.zip"
+          echo "166d18a92cc00a66394b040c94b4bbc63b2076be5c37a368606683c44821c12e  $root/original.zip" | sha256sum -c -
+          python3 - "$root" <<'PY'
+          import hashlib,json,pathlib,subprocess,sys,zipfile
+          root=pathlib.Path(sys.argv[1]); target=root/"input"
+          def sha(raw): return "sha256:"+hashlib.sha256(raw).hexdigest()
+          with zipfile.ZipFile(root/"original.zip") as z:
+              assert len(z.namelist())==64 and len(set(z.namelist()))==64 and z.testzip() is None
+              m=json.loads(z.read("proof/auth/manifest.json"))
+              assert m["source_sha"]=="5b3c3a0efd0f1f11110053a6d483cfa2439616ed" and m["production_authorized"] is False
+              assert m["classification"]=="V3_ENTERPRISE_CONSOLE_LAB_DISTRIBUTION"
+              for name in ("manifest.json","manifest.sig","public.der"):
+                  (target/name).write_bytes(z.read("proof/auth/"+name))
+              assert sha((target/"public.der").read_bytes())=="sha256:aadcf19917baef5e27929750be60b58e4a3d82bc00ca6a26588c975629d37b55"
+              subprocess.run(["openssl","pkeyutl","-verify","-pubin","-keyform","DER","-inkey",str(target/"public.der"),"-rawin","-in",str(target/"manifest.json"),"-sigfile",str(target/"manifest.sig")],check=True)
+              raw_bom=z.read("proof/image-bom.json"); assert sha(raw_bom)==m["bom_sha256"]
+              (target/"image-bom.json").write_bytes(raw_bom)
+              index=z.read("proof/sbom/index.json"); assert sha(index)==m["sbom_index_sha256"]
+              rows=json.loads(index)["images"]; assert len(rows)==17
+              sbom=target/"sbom"; sbom.mkdir()
+              (sbom/"index.json").write_bytes(index)
+              for role,row in rows.items():
+                  assert role in json.loads(raw_bom)["images"] and role.replace("-","").isalnum()
+                  raw=z.read("proof/sbom/"+role+".spdx.json")
+                  assert sha(raw)==row["report_sha256"]
+                  (sbom/(role+".spdx.json")).write_bytes(raw)
+          PY
+          python3 v3-spike/kit/release-lab/sbom_contract.py verify "$root/input/image-bom.json" "$root/input/sbom" > "$root/results/verified-sbom-index.json"
+      - name: Install exact published Grype release and snapshot vulnerability database
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$RUNNER_TEMP/v3-sbom-cve"
+          version=0.121.3
+          asset=grype_0.121.3_linux_amd64.tar.gz
+          curl -fsSL --retry 2 --max-time 60 "https://api.github.com/repos/anchore/grype/releases/tags/v$version" > "$root/release.json"
+          python3 - "$root" "$version" "$asset" <<'PY'
+          import json,pathlib,re,sys
+          p=pathlib.Path(sys.argv[1]); version,asset=sys.argv[2:]
+          r=json.loads((p/"release.json").read_text())
+          assert r["tag_name"]=="v"+version and r["draft"] is False and r["prerelease"] is False and r["immutable"] is True
+          a,=[a for a in r["assets"] if a["name"]==asset]
+          assert a["browser_download_url"]=="https://github.com/anchore/grype/releases/download/v"+version+"/"+asset
+          assert re.fullmatch("sha256:[0-9a-f]{64}",a["digest"])
+          (p/"expected-sha").write_text(a["digest"][7:])
+          (p/"results"/"scanner-release.json").write_text(json.dumps(dict(version=version,asset=asset,sha256=a["digest"],release_id=r["id"],published_at=r["published_at"],immutable=True),sort_keys=True)+"\n")
+          PY
+          curl -fsSL --retry 2 --max-time 180 "https://github.com/anchore/grype/releases/download/v$version/$asset" > "$root/grype.tar.gz"
+          printf '%s  %s\n' "$(cat "$root/expected-sha")" "$root/grype.tar.gz" | sha256sum -c -
+          tar -xzf "$root/grype.tar.gz" -C "$root/bin" grype
+          "$root/bin/grype" version -o json > "$root/results/scanner-version.json"
+          export GRYPE_DB_CACHE_DIR="$root/db" GRYPE_CHECK_FOR_APP_UPDATE=false GRYPE_DB_VALIDATE_AGE=true
+          "$root/bin/grype" db update
+          export GRYPE_DB_AUTO_UPDATE=false
+          "$root/bin/grype" db status -o json > "$root/results/database-before.json"
+      - name: Scan authenticated SPDX documents without image execution
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$RUNNER_TEMP/v3-sbom-cve"
+          export GRYPE_DB_CACHE_DIR="$root/db" GRYPE_DB_AUTO_UPDATE=false GRYPE_CHECK_FOR_APP_UPDATE=false GRYPE_DB_VALIDATE_AGE=true
+          python3 - "$root" <<'PY'
+          import collections,hashlib,json,pathlib,subprocess,sys
+          root=pathlib.Path(sys.argv[1]); results=root/"results"
+          index=json.loads((results/"verified-sbom-index.json").read_text())
+          version=json.loads((results/"scanner-version.json").read_text())
+          assert version["version"]=="0.121.3"
+          summaries={}
+          for role,row in sorted(index["images"].items()):
+              path=root/"input"/"sbom"/(role+".spdx.json")
+              assert "sha256:"+hashlib.sha256(path.read_bytes()).hexdigest()==row["report_sha256"]
+              raw=subprocess.check_output([str(root/"bin/grype"),"sbom:"+str(path),"-o","json"],timeout=120)
+              assert 0<len(raw)<=128*1024**2
+              doc=json.loads(raw); matches=doc["matches"]
+              assert type(matches) is list and doc["descriptor"]["name"]=="grype" and doc["descriptor"]["version"]=="0.121.3"
+              assert not doc.get("ignoredMatches"), "unexpected suppressed matches"
+              counts=collections.Counter(); fixable=collections.Counter(); ids=set()
+              for match in matches:
+                  v=match["vulnerability"]
+                  severity=v["severity"].upper()
+                  assert severity in ("CRITICAL","HIGH","MEDIUM","LOW","NEGLIGIBLE","UNKNOWN")
+                  counts[severity]+=1; ids.add(v["id"])
+                  if v.get("fix",{}).get("state")=="fixed": fixable[severity]+=1
+              summaries[role]=dict(spdx_sha256=row["report_sha256"],manifest_digest=row["manifest_digest"],spdx_packages=row["packages"],
+                  match_count=len(matches),unique_advisory_ids=len(ids),severity=dict(counts),fix_available=dict(fixable),raw_report_sha256=hashlib.sha256(raw).hexdigest())
+              print(role,"matches",len(matches),"critical",counts["CRITICAL"],"high",counts["HIGH"])
+          assert len(summaries)==17
+          (results/"image-counts.json").write_text(json.dumps(summaries,sort_keys=True,indent=2)+"\n")
+          PY
+          "$root/bin/grype" db status -o json > "$root/results/database-after.json"
+          python3 - "$root" <<'PY'
+          import collections,hashlib,json,os,pathlib,sys
+          p=pathlib.Path(sys.argv[1])/"results"
+          before=json.loads((p/"database-before.json").read_text()); after=json.loads((p/"database-after.json").read_text())
+          assert before==after, "database changed during scan"
+          rows=json.loads((p/"image-counts.json").read_text())
+          counts=collections.Counter(); fixes=collections.Counter()
+          for r in rows.values(): counts.update(r["severity"]); fixes.update(r["fix_available"])
+          receipt=dict(classification="V3_SIGNED_SPDX_VULNERABILITY_INVENTORY_ONLY",result="COMPLETED",source_sha="5b3c3a0efd0f1f11110053a6d483cfa2439616ed",workflow_sha=os.environ["GITHUB_SHA"],producer_artifact=16058399515,images=len(rows),spdx_package_entries=sum(x["spdx_packages"] for x in rows.values()),match_counts=dict(counts),fix_available_counts=dict(fixes),same_database_metadata=True,raw_matches_retained=False,scan_scope="SBOM_ONLY",runtime_scan=False,production_authorized=False,l4_ready=False,security_gate="REVIEW_REQUIRED",proof_sha256={f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in p.iterdir() if f.is_file()})
+          (p/"receipt.json").write_text(json.dumps(receipt,sort_keys=True,indent=2)+"\n")
+          PY
+      - name: Preserve bounded aggregate scan evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-consolidated-sbom-vulnerability-counts
+          path: ${{ runner.temp }}/v3-sbom-cve/results/
+          if-no-files-found: warn
+          retention-days: 90
