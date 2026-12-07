@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from importlib import import_module
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 
@@ -26,15 +27,12 @@ def main():
     binding=json.loads((binding_root/"binding.json").read_text())
     if historical:
         campaign=os.getenv("V3_MM_MEASURED_CAMPAIGN")=="1"
-        keys=("report_sha256","restart_sha256","binding_sha256","service_ids") if campaign else ("archive_sha256",)
+        admitted=import_module("measured-campaign-dossiers").admit_campaign_dossier(expected) if campaign else {"archive_sha256":expected["archive_sha256"]}
+        keys=tuple(admitted)
         require(expected["historical_only"] is True and expected["live_runtime_bound"] is False
                 and expected["production_authorized"] is False and proof["production_authorized"] is False
                 and all(expected[k]==proof[k] for k in keys)
                 and expected["source_sha"]==proof["historical_source_sha"],"historical identity")
-        if campaign:
-            require(expected["classification"]=="V3_MEASURED_CAMPAIGN_CONSOLE_DOSSIERS"
-                    and expected["source_sha"]==os.environ["GITHUB_SHA"]
-                    and expected["same_campaign_runtime_verified_at_export"] is True,"campaign provenance")
         provenance={k:proof[k] for k in keys}
         require({(c["run_id"],c["text_sha256"]) for c in expected["cases"]}==
                 {(c["run_id"],c["text_sha256"]) for c in proof["cases"]}
