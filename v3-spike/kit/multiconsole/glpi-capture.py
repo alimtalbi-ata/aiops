@@ -33,6 +33,10 @@ def main():
     elif historical:
         proof=json.loads((root/"historical-receipt.json").read_text())
         enterprise=(proof.get("historical_source_sha"),proof.get("archive_sha256"))==("e582cf2cbce253e34354cd3adae120fb8d2079fc","7bdc2addc03fe38d018be58cb71128a9462e4ccac1d9376811da9026d8437caa")
+        profile=proof.get("campaign_profile","historical-six")
+        require(profile in ("historical-six","unified-two"),"campaign profile")
+        enterprise=enterprise or (proof.get("same_campaign_runtime_verified") is True and profile=="unified-two")
+        require(profile!="unified-two" or enterprise,"two-case provenance")
         expected=2 if enterprise else 6
         if enterprise:
             require({(t["incident_type"],t["verdict"]) for t in proof["tickets"]}=={("VCENTER_API_DOWN","RECOVERED"),("NAS_PROTOCOL_UNAVAILABLE","NOT_RECOVERED")},"Enterprise case plan")
