@@ -160,7 +160,6 @@ try {
             && ($m['archive_sha256'] ?? '') === '7bdc2addc03fe38d018be58cb71128a9462e4ccac1d9376811da9026d8437caa'
             && ($m['campaign_profile'] ?? '') === 'unified-two'
             && ($campaign === false || $campaign === '');
-        $expectedCount = $enterpriseArchiveValid ? 2 : 6;
         $campaignValid = is_string($campaign) && preg_match('/^[a-f0-9]{40}$/D', $campaign)
             && ($m['classification'] ?? '') === 'V3_MEASURED_CAMPAIGN_CONSOLE_DOSSIERS'
             && ($m['source_sha'] ?? '') === $campaign
@@ -168,12 +167,17 @@ try {
             && preg_match('/^[a-f0-9]{64}$/D', $m['report_sha256'] ?? '')
             && preg_match('/^[a-f0-9]{64}$/D', $m['restart_sha256'] ?? '')
             && preg_match('/^[a-f0-9]{64}$/D', $m['binding_sha256'] ?? '');
+        $profile = $m['campaign_profile'] ?? 'historical-six';
+        $enterpriseTwo = $enterpriseArchiveValid || ($campaignValid && $profile === 'unified-two');
+        $expectedCount = $enterpriseTwo ? 2 : 6;
         if ((!$archiveValid && !$campaignValid && !$enterpriseArchiveValid)
+            || !in_array($profile, ['historical-six', 'unified-two'], true)
+            || ($profile === 'unified-two' && !$enterpriseTwo)
             || ($m['historical_only'] ?? null) !== true || ($m['live_runtime_bound'] ?? null) !== false
             || ($m['production_authorized'] ?? null) !== false || count($m['cases'] ?? []) !== $expectedCount) {
             throw new RuntimeException('Pinned historical scope required');
         }
-        if ($enterpriseArchiveValid) {
+        if ($enterpriseTwo) {
             $pairs = array_map(fn($c) => $c['incident_type'].':'.$c['verdict'], $m['cases']);
             sort($pairs);
             if ($pairs !== ['NAS_PROTOCOL_UNAVAILABLE:NOT_RECOVERED','VCENTER_API_DOWN:RECOVERED']) {
