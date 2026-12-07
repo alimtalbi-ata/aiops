@@ -125,7 +125,14 @@ def comparison_summary(projection):
                      "incident_type": c["incident_type"], "verdict": c["verdict"],
                      "phases": phases, "action_status": c["action_status"],
                      "learn_state": c["learn_state"], "operational_decision": c["operational_decision"],
-                     "model_receipts": c["model_receipts"]})
+                     "model_receipts": c["model_receipts"],
+                     "evidence_refs": {"original": c["original_evidence"],
+                                       "comparison": c["comparison_evidence"]},
+                     "temporal_ref": {"workflow_id": c["workflow_id"],
+                                      "history_sha256": c["history_sha256"],
+                                      "history_events": c["history_events"]},
+                     "action_receipt_sha256": c["action_receipt_sha256"],
+                     "comparison_run_id": c["comparison_run_id"]})
     return {"classification": "V3_HISTORICAL_COMPARISON_SUMMARY",
             "source_sha": projection["source_sha"], "archive_sha256": projection["archive_sha256"],
             "historical_only": True, "live_runtime_bound": False, "production_authorized": False,
