@@ -37,7 +37,7 @@ PY
 case "$MM_LAB_PORT" in 7770|7777|7790) exit 1 ;; esac
 historical="${V3_MM_MEASURED_HISTORY:-0}"
 if [[ "$historical" == 1 ]]; then
-  test "$GITHUB_REF_NAME" = v3-spike/po-shared-runtime-20261204
+  [[ "$GITHUB_REF_NAME" == v3-spike/po-shared-runtime-20261204 || "$GITHUB_REF_NAME" == qa/v3-convergence-e32-receipt-20261207 ]]
   test "${V3_SHARED_BASE:-0}" = 0
   test "${V3_SHARED_DYNAMIC_BINDING:-0}" = 0
   test "${V3_MM_E12:-0}" = 0
@@ -50,7 +50,23 @@ if [[ "$historical" == 1 ]]; then
   else
     archive="$RUNNER_TEMP/enterprise-historical.zip"
     test -f "$archive" && test -O "$archive" && test ! -L "$archive"
-    python3 v3-spike/kit/multiconsole/measured-demo-dossiers.py "$archive" b67a1676ae4d2deb0aa899d40c1add80e5659b99ceffd38f7482a7b2a36415e5 "$root/historical-dossiers.json"
+    if [[ "$GITHUB_REF_NAME" == qa/v3-convergence-e32-receipt-20261207 ]]; then
+      python3 v3-spike/kit/multiconsole/e32-cache-console-export.py "$archive" "$root/e32-export"
+      python3 - "$root" <<'PY'
+import json,sys,pathlib
+root=pathlib.Path(sys.argv[1])
+p=json.loads((root/'e32-export/gamma-case.json').read_text())
+d=json.loads((root/'e32-export/console-dossier.json').read_text())
+c=p['case']
+d.update(classification='V3_E32_CACHE_HISTORICAL_CONSOLE_DOSSIERS', cases=[{
+    'run_id':c['run_id'],'incident_id':c['incident_id'],'incident_type':c['incident_type'],
+    'verdict':c['component_verdict'],'evidence':list(c['original_signals'].values()),
+    'glpi':d['glpi'],'mattermost':d['mattermost'],'text_sha256':d['text_sha256']}])
+(root/'historical-dossiers.json').write_text(json.dumps(d,sort_keys=True))
+PY
+    else
+      python3 v3-spike/kit/multiconsole/measured-demo-dossiers.py "$archive" b67a1676ae4d2deb0aa899d40c1add80e5659b99ceffd38f7482a7b2a36415e5 "$root/historical-dossiers.json"
+    fi
   fi
 else
   source v3-spike/kit/multiconsole/shared-base.sh
