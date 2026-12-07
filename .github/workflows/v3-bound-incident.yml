@@ -71,7 +71,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: v3-bound-glpi-native-capture
-          path: ${{ runner.temp }}/glpi-proof/capture/
+          path: |
+            ${{ runner.temp }}/glpi-proof/capture/
+            ${{ runner.temp }}/glpi-proof/publication-capture/
           if-no-files-found: warn
           retention-days: 14
       - name: Preserve bounded proof
