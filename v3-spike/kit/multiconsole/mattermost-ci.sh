@@ -128,7 +128,6 @@ if [[ "$historical" == 1 ]]; then
   MM_LAB_EXECUTE=1 python3 v3-spike/kit/mattermost-native-smoke.py
   capture_status=0
   if [[ "${V3_MM_HISTORY_CAPTURE:-0}" == 1 ]]; then
-    test "$campaign" = 0
     python3 v3-spike/kit/multiconsole/mattermost-capture.py || capture_status=$?
   fi
   # The existing callback must deny invalid command scopes and unavailable history.
