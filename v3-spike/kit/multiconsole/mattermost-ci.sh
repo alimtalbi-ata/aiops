@@ -7,7 +7,10 @@ test "$(id -u)" != 0
 campaign="${V3_MM_MEASURED_CAMPAIGN:-0}"
 if [[ "$campaign" == 1 ]]; then
   test "$V3_ROOT" = /tmp/aiops-v3-ci
-  test "$GITHUB_REF_NAME" = v3-spike/po-shared-runtime-20261204
+  case "$GITHUB_REF_NAME" in
+    v3-spike/po-shared-runtime-20261204|qa/v3-console-demo-projection-20261206) ;;
+    *) exit 1 ;;
+  esac
 else
   test "$campaign" = 0
   test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
@@ -39,7 +42,7 @@ historical="${V3_MM_MEASURED_HISTORY:-0}"
 if [[ "$historical" == 1 ]]; then
   case "$GITHUB_REF_NAME" in
     v3-spike/po-shared-runtime-20261204) history_digest=b67a1676ae4d2deb0aa899d40c1add80e5659b99ceffd38f7482a7b2a36415e5 ;;
-    qa/v3-console-demo-projection-20261206) test "$campaign" = 0; history_digest=7bdc2addc03fe38d018be58cb71128a9462e4ccac1d9376811da9026d8437caa ;;
+    qa/v3-console-demo-projection-20261206) history_digest=7bdc2addc03fe38d018be58cb71128a9462e4ccac1d9376811da9026d8437caa ;;
     *) exit 1 ;;
   esac
   test "${V3_SHARED_BASE:-0}" = 0
