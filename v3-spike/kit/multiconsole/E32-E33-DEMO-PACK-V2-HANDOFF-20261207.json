@@ -1,0 +1,43 @@
+{
+  "classification": "V3_MULTI_CAMPAIGN_DEMO_PACK_V2_HISTORICAL_ONLY",
+  "bundle": {
+    "file": "AIOPS-V3-demo-multidomaine-v2.zip",
+    "bytes": 25960602,
+    "sha256": "76f415fbc1ebe0c814e83fb8b4ccfbddfa35b0ff971cdcc7d679d38509c21e62",
+    "members": 54,
+    "manifest_sha256": "19a08581efca6c5d4595b2d067df4e1694446cd275716eaa819b55f6079126f7",
+    "selected_unique_native_captures": 41,
+    "binary_storage": "LOCAL_EXPORT_ONLY"
+  },
+  "e32": {
+    "originals": 7,
+    "original_members": 105,
+    "captures_verified": 9,
+    "native_apps": 6,
+    "run_id": "RUN-2EE074F2FDE95DAB",
+    "native_temporal_capture": false,
+    "retained_oci_artifact": 16055679425,
+    "retained_oci_expires_at": "2027-03-07T11:47:46Z"
+  },
+  "e33": {
+    "artifact_id": 16010054545,
+    "run_id": 47703134747,
+    "source_sha": "b88db0f6228b66854bce8face3afe67c6adb50e5",
+    "archive_sha256": "0ccf3c66670e8a138e21acac9cbc1212bbe31837a444540ad566a424c3f9fa8c",
+    "original_members": 111,
+    "captures_verified": 86,
+    "temporal_identity_checks": 6,
+    "temporal_index_sha256": "630ad03ef862511d861fceacec02dbf0055ec0eb8bb09b5dd74ea9120ac6aa28",
+    "history_events_per_workflow": 11,
+    "activity_completions_per_workflow": 1,
+    "history_hashes_crosschecked_not_recomputed": true
+  },
+  "historical_only": true,
+  "applications_across_separate_campaigns": 7,
+  "simultaneous_incidents_attested": false,
+  "same_live_runtime": false,
+  "production_authorized": false,
+  "l4_ready": false,
+  "central_merge_authorized": false,
+  "large_oci_content_included": false
+}
