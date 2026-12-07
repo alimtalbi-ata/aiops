@@ -1,0 +1,130 @@
+{
+  "name": "AIOPS V3 LAB — validated incident intake",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "1a000000-0000-4000-8000-000000000001",
+      "name": "Manual LAB trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{json:{event_id:'DEMO1',family:'VCENTER_API_DOWN',synthetic:true,tenant:'synthetic-demo'}}];"
+      },
+      "id": "1a000000-0000-4000-8000-000000000003",
+      "name": "Normalize synthetic alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const a=$input.first().json; if(a.synthetic!==true||a.tenant!=='synthetic-demo'||!['VCENTER_API_DOWN','NAS_PROTOCOL_UNAVAILABLE','NETWORK_PACKET_LOSS'].includes(a.family)||!/^[A-Z0-9]{1,32}$/.test(a.event_id)) throw new Error('LAB admission denied'); return [{json:{event_id:a.event_id,family:a.family,synthetic:true,tenant:a.tenant}}];"
+      },
+      "id": "1a000000-0000-4000-8000-000000000004",
+      "name": "Validate LAB admission",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://n8n-intake:8188/v3/lab/incident",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "1a000000-0000-4000-8000-000000000002",
+      "name": "Create canonical DEMO incident and Run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const r=$input.first().json; if(!/^RUN-[A-F0-9]{16}$/.test(r.run_id)||!r.incident_id||r.core_status!=='CREATED'||r.production_authorized!==false||r.execution_submitted!==false) throw new Error('Unexpected intake receipt'); return [{json:r}];"
+      },
+      "id": "1a000000-0000-4000-8000-000000000005",
+      "name": "Validate canonical receipt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Manual LAB trigger": {
+      "main": [
+        [
+          {
+            "node": "Normalize synthetic alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize synthetic alert": {
+      "main": [
+        [
+          {
+            "node": "Validate LAB admission",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate LAB admission": {
+      "main": [
+        [
+          {
+            "node": "Create canonical DEMO incident and Run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create canonical DEMO incident and Run": {
+      "main": [
+        [
+          {
+            "node": "Validate canonical receipt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false
+  }
+}
