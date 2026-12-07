@@ -68,9 +68,13 @@ def main():
             or m["production_authorized"] is not False):
             raise ValueError("historical provenance")
         cases={c["run_id"]:c for c in m["cases"]}
-        if len(cases)!=len(m["cases"]) or len(cases)!=(2 if enterprise_valid else 6):
+        profile=m.get("campaign_profile","historical-six")
+        enterprise_two=enterprise_valid or (campaign_valid and profile=="unified-two")
+        if profile not in ("historical-six","unified-two") or (profile=="unified-two" and not enterprise_two):
+            raise ValueError("campaign profile")
+        if len(cases)!=len(m["cases"]) or len(cases)!=(2 if enterprise_two else 6):
             raise ValueError("historical inventory")
-        if enterprise_valid and {(c["incident_type"],c["verdict"]) for c in cases.values()}!={("VCENTER_API_DOWN","RECOVERED"),("NAS_PROTOCOL_UNAVAILABLE","NOT_RECOVERED")}:
+        if enterprise_two and {(c["incident_type"],c["verdict"]) for c in cases.values()}!={("VCENTER_API_DOWN","RECOVERED"),("NAS_PROTOCOL_UNAVAILABLE","NOT_RECOVERED")}:
             raise ValueError("Enterprise history plan")
         for rid,c in cases.items():
             reply=c["mattermost"]
