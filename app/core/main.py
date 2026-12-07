@@ -126,6 +126,8 @@ def persist_e32_reconciliation(rid, expected_version, joined, canonical, owner):
                     "conflicting or stale reconciliation receipt")
             return {**binding,"idempotent":True}
         require(run["status"]=="CREATED" and run["version"]==expected_version,"stale canonical run")
+        incident=c.execute("select synthetic from aiops.incidents where incident_id=%s for share",(run["incident_id"],)).fetchone()
+        require(incident==(True,),"synthetic canonical incident required")
         # No client-provided evidence is trusted. Bind all original rows in the
         # canonical store to this run, synthetic provenance, resource and digest.
         refs={v["evidence_id"]:v["payload_hash"] for v in canonical["original_signals"].values()}
