@@ -13,6 +13,7 @@ from dependency_component_archive import digest, require
 from dependency_owner_policy_read import verified_owner_consumption
 from dependency_policy_preflight import guarded_readback_bundle
 from dependency_preaction import PreactionOwner
+from worker.v3_autonomous_contract import match, validate_dependency_issuance
 from worker.v3_dependency_transport import validate_dependency_args
 
 CACHE = "CACHE_CONNECTION_FAILURE"
@@ -47,6 +48,18 @@ class CachePolicyOwner:
         require(core["production_authorized"] is False
                 and core["run"]["run_id"] == self._run_id, "foreign Core run")
         return deepcopy(core["run"])
+
+    def read_plan(self, admission_id):
+        require(self._enabled() is True and match(admission_id, r"LAB-[a-f0-9]{32}"),
+                "disabled owner or invalid admission")
+        state = self._policy(admission_id)
+        run = self._run()
+        prepared = self.preflight(self._review_id)["prepared"]
+        args = dict(admission_id=admission_id, admission_sha256=state["admission_sha256"],
+                    review_id=self._review_id, plan_sha256=digest(prepared))
+        validate_dependency_issuance(run, args, state, prepared, CACHE)
+        return {"prepared": prepared, "incident_type": CACHE,
+                "admission_sha256": args["admission_sha256"]}
 
     def restore(self, body):
         require(self._enabled() is True and type(body) is dict, "disabled owner")

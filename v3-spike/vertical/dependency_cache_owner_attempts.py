@@ -8,6 +8,7 @@ from contextlib import closing
 from hashlib import sha256
 import json
 import sqlite3
+from pathlib import Path
 
 from worker.v3_autonomous_contract import (
     match, require, validate_dependency_consumption, validate_dependency_result,
@@ -28,8 +29,11 @@ def _digest(encoded):
 class CacheOwnerAttempts:
     """One attempt per canonical Run, regardless of how many grants are issued."""
 
-    def __init__(self, connect):
-        self._connect = connect
+    def __init__(self, path):
+        self._path = Path(path).absolute()
+
+    def _connect(self):
+        return sqlite3.connect(self._path)
 
     def reserve(self, run, args, consumed, prepared):
         validate_dependency_consumption(run, args, consumed, prepared, CACHE)
@@ -64,7 +68,8 @@ class CacheOwnerAttempts:
 
     def read_completed(self, admission_id):
         require(match(admission_id, r"LAB-[a-f0-9]{32}"))
-        with closing(self._connect()) as db:
+        require(self._path.is_file())
+        with closing(sqlite3.connect(self._path.as_uri() + "?mode=ro", uri=True)) as db:
             db.execute("PRAGMA query_only=ON")
             table = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
                                (_TABLE,)).fetchone()

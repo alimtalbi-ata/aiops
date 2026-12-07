@@ -37,7 +37,7 @@ class CacheOwnerAttemptsTest(unittest.TestCase):
         return (self.run, args, used, prepared), outcome
 
     def attempts(self):
-        return CacheOwnerAttempts(lambda: sqlite3.connect(self.attempt_path))
+        return CacheOwnerAttempts(self.attempt_path)
 
     def test_receipt_is_read_after_reopening_and_not_a_verify_verdict(self):
         args, result = self.inputs()

@@ -3,7 +3,9 @@ from contextlib import ExitStack
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
-import sqlite3
+import json
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -12,6 +14,8 @@ from dependency_cache_owner_attempts import CacheOwnerAttempts
 from dependency_cache_policy_owner import CachePolicyOwner, CACHE, RESOURCE
 from dependency_component_archive import digest
 from dependency_preaction import PreactionOwner
+from dependency_owner_http import dependency_owner_server
+from worker.v3_e32_policy_transport import execute_e32_policy_transport, OWNER_PREFIX
 from lab_service_dependency_fixtures import DependencyFixture
 from worker.v3_autonomous_contract import DEPENDENCY_PROFILE, DEPENDENCY_SCOPES
 
@@ -53,7 +57,7 @@ class CachePolicyOwnerTest(unittest.TestCase):
             execution_status="NOT_EXECUTED", production_authorized=False,
             operational_decision="DENY", executed_on_host=False)
         self.db = Path(stack.enter_context(TemporaryDirectory())) / "owner.db"
-        self.attempts = CacheOwnerAttempts(lambda: sqlite3.connect(self.db))
+        self.attempts = CacheOwnerAttempts(self.db)
         self.enabled = True
         self.context_calls = 0
         self.alter_core = False
@@ -72,7 +76,7 @@ class CachePolicyOwnerTest(unittest.TestCase):
             self.read_count += 1
             if self.read_count == 2:
                 self.before_effect()
-            return {"prepared":deepcopy(self.prepared), "snapshot":{}}
+            return {"prepared":deepcopy(self.prepared), "snapshot":{"record":{"review_id":review}}}
         stack.enter_context(patch("dependency_cache_policy_owner.guarded_readback_bundle", readback))
 
     def test_consumed_policy_restores_only_lab_cache_and_persists_receipt(self):
@@ -116,3 +120,71 @@ class CachePolicyOwnerTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.adapter.restore(self.request)
         self.assertEqual(self.target.attempts, 0)
+
+    def http(self, stack, **overrides):
+        stack.enter_context(patch.dict("os.environ", {"AIOPS_V3_E32_CACHE_POLICY_OWNER":"1",
+                                                     "E32_OWNER_INTERNAL_LAB":"1"}))
+        config = dict(action_token="b"*64, read_token="a"*64, policy_preflight_token="c"*64,
+                      enabled=lambda:self.enabled, cache_owner=self.adapter,
+                      review_id=self.request["review_id"])
+        port = stack.enter_context(dependency_owner_server(None, **(config | overrides)))
+        def call(method, path, body=None, token=None):
+            data = None if body is None else json.dumps(body).encode()
+            request = Request(f"http://127.0.0.1:{port}"+path, data=data, method=method,
+                              headers={"Authorization":"Bearer "+ (token or (("b" if method=="POST" else "a")*64)),
+                                       "Content-Type":"application/json"})
+            try:
+                with urlopen(request, timeout=3) as response:
+                    self.assertEqual(response.headers["Cache-Control"], "no-store")
+                    return json.load(response)
+            except HTTPError as exc:
+                exc.close()
+                raise
+        return call
+
+    def test_worker_traverses_real_owner_http_without_repeat(self):
+        consumed = deepcopy(self.used)
+        self.used.update(classification="E32_CACHE_POLICY_ISSUED_ONLY",consumed_at=None)
+        rid = self.run["run_id"]
+        args = {k:v for k,v in self.request.items() if k != "workflow_id"}
+        with ExitStack() as stack:
+            call = self.http(stack)
+            preflight = "/internal/dependency/preflight/"+args["review_id"]
+            self.assertEqual(call("GET",preflight,token="c"*64)["prepared"], self.prepared)
+            def consume(body):
+                self.assertEqual(body["workflow_id"], rid)
+                self.used = consumed
+                return deepcopy(self.used)
+            result = execute_e32_policy_transport(rid,args,lambda _:deepcopy(self.run),call,consume)
+            self.assertEqual(call("GET",OWNER_PREFIX+"receipt/"+args["admission_id"]),result)
+            with self.assertRaises(HTTPError) as err:
+                call("POST",OWNER_PREFIX+"restore",self.request)
+            self.assertEqual(err.exception.code, 409)
+        self.assertEqual(self.target.attempts,1)
+        self.assertEqual(self.target.probe()["successes"],5)
+
+    def test_role_separation_and_issued_plan_does_not_restore(self):
+        self.used.update(classification="E32_CACHE_POLICY_ISSUED_ONLY",consumed_at=None)
+        aid = self.request["admission_id"]
+        with ExitStack() as stack:
+            call = self.http(stack)
+            self.assertEqual(call("GET",OWNER_PREFIX+"plan/"+aid)["prepared"],self.prepared)
+            for verb, route, body, token, status in (
+                ("GET", "/internal/dependency/preflight/"+self.request["review_id"], None, "a", 401),
+                ("GET", OWNER_PREFIX+"plan/"+aid, None, "c", 401),
+                ("POST", OWNER_PREFIX+"restore", self.request, "a", 401),
+                ("POST", OWNER_PREFIX+"restore", self.request, "b", 409),
+                ("GET", OWNER_PREFIX+"receipt/"+aid, None, "a", 409)):
+                with self.subTest(route=route,token=token), self.assertRaises(HTTPError) as err:
+                    call(verb,route,body,token*64)
+                self.assertEqual(err.exception.code,status)
+            self.used["binding"]["lab_action"]["target_id"]="0"*32
+            with self.assertRaises(HTTPError) as err:
+                call("GET",OWNER_PREFIX+"plan/"+aid)
+            self.assertEqual(err.exception.code,409)
+        self.assertFalse(self.db.exists())
+        self.assertEqual(self.target.attempts,0)
+
+    def test_cache_http_startup_refuses_shared_credentials(self):
+        with ExitStack() as stack, self.assertRaises(ValueError):
+            self.http(stack, policy_preflight_token="a"*64)

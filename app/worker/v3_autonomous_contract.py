@@ -151,22 +151,16 @@ def validate_dependency_plan(run,args,prepared):
     require(hashlib.sha256(json.dumps(prepared,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()==args["plan_sha256"])
 
 
-def validate_dependency_consumption(run,args,consumed,prepared,kind):
-    """Match independent Core, Policy and owner inputs before future E32 work.
-
-    The monotonic deadline belongs to the target owner's process. This
-    validator compares identity, not remote clocks or live freshness. A
-    separate owner check at the action boundary is mandatory. A successful
-    validation is neither execution authority nor a recovery receipt.
-    """
+def _validate_dependency_policy_receipt(run,args,receipt,prepared,kind,classification):
     validate_dependency_plan(run,args,prepared)
-    require(type(consumed) is dict and set(consumed)=={
+    require(type(receipt) is dict and set(receipt)=={
         "classification","admission_id","admission_sha256","binding","consumed_at",
         "execution_status","production_authorized","operational_decision","executed_on_host"}
-        and consumed["classification"]=="LAB_POLICY_ADMISSION_CONSUMED"
-        and consumed["admission_id"]==args["admission_id"] and consumed["admission_sha256"]==args["admission_sha256"]
-        and consumed["execution_status"]=="NOT_EXECUTED" and consumed["production_authorized"] is False
-        and consumed["executed_on_host"] is False and consumed["operational_decision"]=="DENY")
+        and receipt["classification"]==classification
+        and receipt["admission_id"]==args["admission_id"] and receipt["admission_sha256"]==args["admission_sha256"]
+        and receipt["execution_status"]=="NOT_EXECUTED" and receipt["production_authorized"] is False
+        and receipt["executed_on_host"] is False and receipt["operational_decision"]=="DENY")
+    binding=receipt["binding"]
     require(type(kind) is str and kind in DEPENDENCY_SCOPES)
     action,resource=DEPENDENCY_SCOPES[kind]
     expected={"review_id":args["review_id"],"run_id":run["run_id"],"incident_id":run["incident_id"],
@@ -175,9 +169,19 @@ def validate_dependency_consumption(run,args,consumed,prepared,kind):
         "deadline_monotonic_ns":prepared["deadline_monotonic_ns"],
         "lab_action":{"action":action,"resource":resource,"target_id":prepared["target_id"]},
         "rule":DEPENDENCY_PROFILE,"profile":DEPENDENCY_PROFILE,"incident_type":kind,"max_attempts":1}
-    binding=consumed["binding"]
     require(type(binding) is dict and binding==expected and type(binding["max_attempts"]) is int
             and type(binding["deadline_monotonic_ns"]) is int)
+
+
+def validate_dependency_issuance(run,args,receipt,prepared,kind):
+    """Match the pending plan only. This never permits a fixture effect."""
+    _validate_dependency_policy_receipt(run,args,receipt,prepared,kind,"E32_CACHE_POLICY_ISSUED_ONLY")
+    require(receipt["consumed_at"] is None)
+
+
+def validate_dependency_consumption(run,args,consumed,prepared,kind):
+    """Match independent Core, Policy and owner; the owner checks live freshness."""
+    _validate_dependency_policy_receipt(run,args,consumed,prepared,kind,"LAB_POLICY_ADMISSION_CONSUMED")
     require(type(consumed["consumed_at"]) is str)
     used=datetime.fromisoformat(consumed["consumed_at"])
     require(used.utcoffset()==timezone.utc.utcoffset(None))
