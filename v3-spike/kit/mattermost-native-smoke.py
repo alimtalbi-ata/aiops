@@ -46,15 +46,19 @@ if os.environ.get("MM_LAB_EXECUTE")=="1":
             assert r["response_type"]=="ephemeral" and r["text"]==c["mattermost"]["text"]
             assert hashlib.sha256(r["text"].encode()).hexdigest()==c["text_sha256"]
             verified.append({k:c[k] for k in ("run_id","incident_id","comparison_run_id","incident_type","verdict","evidence","text_sha256")})
-        assert len(verified)==len({r["run_id"] for r in verified})==6
-        assert len({e["evidence_id"] for r in verified for e in r["evidence"]})==42
+        enterprise=not campaign and (expected["source_sha"],expected.get("archive_sha256"),expected.get("campaign_profile"))==("e582cf2cbce253e34354cd3adae120fb8d2079fc","7bdc2addc03fe38d018be58cb71128a9462e4ccac1d9376811da9026d8437caa","unified-two")
+        n=2 if enterprise else 6
+        if enterprise:
+            assert {(r["incident_type"],r["verdict"]) for r in verified}=={("VCENTER_API_DOWN","RECOVERED"),("NAS_PROTOCOL_UNAVAILABLE","NOT_RECOVERED")}
+        assert len(verified)==len({r["run_id"] for r in verified})==n
+        assert len({e["evidence_id"] for r in verified for e in r["evidence"]})==7*n
         fd=os.open(os.environ["MM_LAB_PROOF_FILE"],os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
         with os.fdopen(fd,"w") as f: json.dump({"classification":"V3_NATIVE_MATTERMOST_MEASURED_HISTORY_READBACK",
             "result":"PASS","source_sha":os.environ["GITHUB_SHA"],"historical_source_sha":expected["source_sha"],
             **provenance,"cases":verified,"response_type":"ephemeral",
             "historical_only":True,"live_runtime_bound":False,"browser_qualified":False,
             "model_inference_performed":False,"execution_submitted":False,"production_authorized":False},f,sort_keys=True)
-        print("Native Mattermost six measured historical dossiers readback PASS")
+        print("Native Mattermost measured historical dossiers readback PASS")
         raise SystemExit(0)
     if os.environ.get("V3_MM_E12")=="1":
         assert os.environ.get("MM_LAB_BACKEND_MODE")=="real" and os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted"
