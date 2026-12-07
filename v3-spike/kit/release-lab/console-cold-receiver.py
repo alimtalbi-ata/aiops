@@ -124,6 +124,8 @@ def main():
     if business:
         require({"enterprise_oci_campaign.sh","compose.enterprise-proxy-lab.yml",
                  "compose.gamma-history-lab.yml"}<=set(actual),"signed business support missing")
+        installed_support={"installed-measured-campaign-binding.py","same-runtime-measured-binding.py"}
+        require(not (installed_support & set(actual)) or installed_support<=set(actual),"partial installed binding support")
     bom=read_bom((proof/"image-bom.json").read_bytes())
     require(set(bom["images"])==expected_images and bom["classification"]==("DISPOSABLE_POC_ENTERPRISE_CONSOLE_IMAGE_BOM" if enterprise else "DISPOSABLE_POC_CONSOLE_IMAGE_BOM") and bom["source_sha"]==SOURCE,"profile")
     write(out/"signature.json",signed)
@@ -295,6 +297,12 @@ def main():
             return raw
         status_bytes=evidence_bytes("enterprise-cold-runtime-status.json")
         status=json.loads(status_bytes)
+        installed_binding=installed_support<=set(actual)
+        if installed_binding:
+            names.add("enterprise-installed-measured-binding.json")
+            require(status["installed_measured_binding_qualified"] is True,"installed binding required")
+        else:
+            require("installed_measured_binding_qualified" not in status,"unbound installed claim")
         require(status["classification"]=="V3_ENTERPRISE_CONSOLE_BUSINESS_LAB" and status["result"]=="PASS"
                 and status["source_sha"]==SOURCE and status["bom_sha256"]==BOM
                 and status["archive_sha256"]==ARCHIVE and status["receiver_daemon"]==cold
@@ -305,6 +313,26 @@ def main():
         files={name:evidence_bytes(name) for name in sorted(names)}
         require(all(hashlib.sha256(raw).hexdigest()==status["proof_sha256"][name]
                     for name,raw in files.items()),"business receipt digest")
+        if installed_binding:
+            b=json.loads(files["enterprise-installed-measured-binding.json"])
+            require(b["classification"]=="V3_INSTALLED_MEASURED_CAMPAIGN_BINDING" and b["result"]=="PASS"
+                    and b["product_source_sha"]==SOURCE and b["qualification_checkout_sha"]==os.environ["GITHUB_SHA"]
+                    and b["receiver_daemon"]==cold and b["bom_sha256"]==BOM and b["archive_sha256"]==ARCHIVE
+                    and b["cold_receiver_receipt_sha256"]==campaign_env["V3_EXPECTED_CONSOLE_RECEIPT"]
+                    and b["support_manifest_sha256"]==doc["support_manifest_sha256"]
+                    and b["campaign_profile"]=="unified-two" and b["compose_project"]=="v3-enterprise-cold-runtime"
+                    and b["runtime_attested_at_export"] is True and b["console_integration_qualified"] is False
+                    and b["production_authorized"] is False,"installed binding receipt identity")
+            def canonical_digest(value):
+                return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode("ascii")).hexdigest()
+            bound=b["binding"]
+            restart=json.loads(files["enterprise-restart-report.json"])
+            require(b["binding_sha256"]==canonical_digest(bound)
+                    and bound["source_sha"]==SOURCE and bound["campaign_profile"]=="unified-two"
+                    and bound["report_sha256"]==canonical_digest(json.loads(files["enterprise-worker-report.json"]))
+                    and bound["restart_sha256"]==canonical_digest(restart)
+                    and bound["service_ids"]=={k:v["id"] for k,v in restart["services"]["after"].items()},
+                    "installed binding proof closure")
         browser=json.loads(files["enterprise-gamma-captures/receipt.json"])
         require(browser["campaign_profile"]=="unified-two" and browser["source_sha"]==SOURCE
                 and browser["captures"]==24 and len(browser["cases"])==8,"business capture inventory")
