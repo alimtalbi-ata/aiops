@@ -110,8 +110,8 @@
     },
     {
       "id": "KUBERNETES",
-      "existing_family": null,
-      "implementation_status": "TO_BIND_TO_EXISTING_CATALOG",
+      "existing_family": "K8S_CAPACITY",
+      "implementation_status": "MODELED_CATALOG_BOUND_MEASURED_BUSINESS_NOT_QUALIFIED",
       "business": "Portail client",
       "topology": [
         "nodes",
@@ -134,7 +134,19 @@
         "post_action_or_abstention",
         "verification"
       ],
-      "no_claim_without_receipt": true
+      "no_claim_without_receipt": true,
+      "modeled_catalog_binding": {
+        "version": "ENTERPRISE_EXPANDED_V2",
+        "scenario_ids": [
+          "K8S_CAPACITY",
+          "POD_CRASH_LOOP",
+          "POD_MEMORY_PRESSURE"
+        ],
+        "classification": "MODEL_GENERATED",
+        "resolution_status": "DOCUMENTED_ONLY",
+        "production_authorized": false,
+        "action_authorized": false
+      }
     },
     {
       "id": "SQL",
@@ -167,7 +179,7 @@
     {
       "id": "MIDDLEWARE",
       "existing_family": "BROKER_CONSUMER_FAILURE",
-      "implementation_status": "TO_BIND_TO_EXISTING_CATALOG",
+      "implementation_status": "MODELED_CATALOG_BOUND_MEASURED_BUSINESS_NOT_QUALIFIED",
       "business": "Traitement des commandes",
       "topology": [
         "broker",
@@ -190,12 +202,23 @@
         "post_action_or_abstention",
         "verification"
       ],
-      "no_claim_without_receipt": true
+      "no_claim_without_receipt": true,
+      "modeled_catalog_binding": {
+        "version": "ENTERPRISE_EXPANDED_V2",
+        "scenario_ids": [
+          "BROKER_CONSUMER_FAILURE",
+          "BROKER_BACKLOG"
+        ],
+        "classification": "MODEL_GENERATED",
+        "resolution_status": "DOCUMENTED_ONLY",
+        "production_authorized": false,
+        "action_authorized": false
+      }
     },
     {
       "id": "DNS",
-      "existing_family": null,
-      "implementation_status": "TO_BIND_TO_EXISTING_CATALOG",
+      "existing_family": "DNS_FAILURE",
+      "implementation_status": "MODELED_CATALOG_BOUND_MEASURED_BUSINESS_NOT_QUALIFIED",
       "business": "Accès aux services internes",
       "topology": [
         "resolver",
@@ -217,12 +240,23 @@
         "post_action_or_abstention",
         "verification"
       ],
-      "no_claim_without_receipt": true
+      "no_claim_without_receipt": true,
+      "modeled_catalog_binding": {
+        "version": "ENTERPRISE_EXPANDED_V2",
+        "scenario_ids": [
+          "DNS_FAILURE",
+          "DNS_HIGH_LATENCY"
+        ],
+        "classification": "MODEL_GENERATED",
+        "resolution_status": "DOCUMENTED_ONLY",
+        "production_authorized": false,
+        "action_authorized": false
+      }
     },
     {
       "id": "CACHE",
       "existing_family": "CACHE_CONNECTION_FAILURE",
-      "implementation_status": "TO_BIND_TO_EXISTING_CATALOG",
+      "implementation_status": "MODELED_CATALOG_BOUND_MEASURED_BUSINESS_NOT_QUALIFIED",
       "business": "Sessions et catalogue",
       "topology": [
         "cache",
@@ -244,12 +278,23 @@
         "post_action_or_abstention",
         "verification"
       ],
-      "no_claim_without_receipt": true
+      "no_claim_without_receipt": true,
+      "modeled_catalog_binding": {
+        "version": "ENTERPRISE_EXPANDED_V2",
+        "scenario_ids": [
+          "CACHE_CONNECTION_FAILURE",
+          "CACHE_EVICTION"
+        ],
+        "classification": "MODEL_GENERATED",
+        "resolution_status": "DOCUMENTED_ONLY",
+        "production_authorized": false,
+        "action_authorized": false
+      }
     },
     {
       "id": "TLS",
-      "existing_family": null,
-      "implementation_status": "TO_BIND_TO_EXISTING_CATALOG",
+      "existing_family": "TLS_EXPIRY",
+      "implementation_status": "MODELED_CATALOG_BOUND_MEASURED_BUSINESS_NOT_QUALIFIED",
       "business": "API partenaires",
       "topology": [
         "certificate",
@@ -271,12 +316,22 @@
         "post_action_or_abstention",
         "verification"
       ],
-      "no_claim_without_receipt": true
+      "no_claim_without_receipt": true,
+      "modeled_catalog_binding": {
+        "version": "ENTERPRISE_EXPANDED_V2",
+        "scenario_ids": [
+          "TLS_EXPIRY"
+        ],
+        "classification": "MODEL_GENERATED",
+        "resolution_status": "DOCUMENTED_ONLY",
+        "production_authorized": false,
+        "action_authorized": false
+      }
     },
     {
       "id": "BACKUP",
-      "existing_family": null,
-      "implementation_status": "TO_BIND_TO_EXISTING_CATALOG",
+      "existing_family": "BACKUP_FAILURE",
+      "implementation_status": "MODELED_CATALOG_BOUND_MEASURED_BUSINESS_NOT_QUALIFIED",
       "business": "Continuité d'activité",
       "topology": [
         "backup job",
@@ -298,7 +353,17 @@
         "post_action_or_abstention",
         "verification"
       ],
-      "no_claim_without_receipt": true
+      "no_claim_without_receipt": true,
+      "modeled_catalog_binding": {
+        "version": "ENTERPRISE_EXPANDED_V2",
+        "scenario_ids": [
+          "BACKUP_FAILURE"
+        ],
+        "classification": "MODEL_GENERATED",
+        "resolution_status": "DOCUMENTED_ONLY",
+        "production_authorized": false,
+        "action_authorized": false
+      }
     }
   ],
   "initial_campaign": [
