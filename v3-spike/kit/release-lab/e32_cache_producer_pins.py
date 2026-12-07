@@ -1,0 +1,137 @@
+"""Offline gate for the retargeted E32 LAB receiver. No network or extraction."""
+import hashlib
+import json
+import os
+import re
+import stat
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+REPOSITORY = "alimtalbi-ata/aiops"
+REPOSITORY_ID = 1424325332
+WORKFLOW = ".github/workflows/v3-console-release.yml"
+BRANCH = "qa/v3-e32-cache-action-signed-20261207"
+NAMES = ("v3-enterprise-console-release-signed-producer",
+         "v3-enterprise-console-release-oci-content")
+TUPLE = ("source_sha", "producer_checkout_sha", "public_der_sha256",
+         "producer_daemon_id", "bom_sha256", "content_tar_sha256", "producer_run")
+ARTIFACT_FIELDS = ("id", "size_in_bytes", "digest", "expires_at")
+
+
+def require(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def no_duplicates(pairs):
+    out = {}
+    for key, value in pairs:
+        require(key not in out, "duplicate JSON key")
+        out[key] = value
+    return out
+
+
+def read_json(path):
+    with path.open("rb") as stream:
+        raw = stream.read(1024 * 1024 + 1)
+    require(len(raw) <= 1024 * 1024, "metadata too large")
+    return json.loads(raw, object_pairs_hook=no_duplicates)
+
+
+def positive(value):
+    return type(value) is int and 0 < value < 10**16
+
+
+def matches(pattern, value):
+    return type(value) is str and re.fullmatch(pattern, value) is not None
+
+
+def expiry(value):
+    require(matches(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", value),
+            "expiry format")
+    return datetime.fromisoformat(value[:-1] + "+00:00")
+
+
+def check_zip(path, record):
+    # No symlink, pipe or variable output path; runner directory is private.
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        before = os.fstat(stream.fileno())
+        require(stat.S_ISREG(before.st_mode) and before.st_size == record["size_in_bytes"],
+                "ZIP type or size")
+        count = 0
+        digest = hashlib.sha256()
+        while block := stream.read(1024 * 1024):
+            count += len(block)
+            require(count <= record["size_in_bytes"], "ZIP grew during verification")
+            digest.update(block)
+        require(count == record["size_in_bytes"]
+                and record["digest"] == "sha256:" + digest.hexdigest(), "ZIP digest")
+
+
+def verify(pins, run, listing, *, zip_dir=None, now=None):
+    now = datetime.now(timezone.utc) if now is None else now
+    require(type(pins) is dict and set(pins) == {*TUPLE, "artifacts"}, "pin fields")
+    sid = pins["source_sha"]
+    rid = pins["producer_run"]
+    require(matches(r"[a-f0-9]{40}", sid) and pins["producer_checkout_sha"] == sid
+            and positive(rid), "checkout or run pin")
+    require(all(matches(r"sha256:[a-f0-9]{64}", pins[k]) for k in
+                ("public_der_sha256", "bom_sha256", "content_tar_sha256")), "inner digests")
+    require(matches(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", pins["producer_daemon_id"]),
+            "producer daemon pin")
+    expected = pins["artifacts"]
+    require(type(expected) is dict and set(expected) == set(NAMES), "artifact pin names")
+    for record in expected.values():
+        require(type(record) is dict and set(record) == set(ARTIFACT_FIELDS)
+                and positive(record["id"]) and positive(record["size_in_bytes"])
+                and matches(r"sha256:[a-f0-9]{64}", record["digest"])
+                and expiry(record["expires_at"]) > now, "artifact pin invalid or expired")
+    require(len({expected[n]["id"] for n in NAMES}) == 2, "artifact IDs must be different")
+    require(pins["content_tar_sha256"] != expected[NAMES[1]]["digest"], "TAR digest is not ZIP digest")
+
+    require(positive(run["id"]) and run["id"] == rid and run["head_sha"] == sid
+            and run["head_branch"] == BRANCH and run["path"] == WORKFLOW
+            and run["event"] == "push" and run["status"] == "completed"
+            and run["conclusion"] == "success", "foreign or unsuccessful producer run")
+    for name in ("repository", "head_repository"):
+        repo = run[name]
+        require(repo["id"] == REPOSITORY_ID and repo["full_name"] == REPOSITORY,
+                "foreign producer repository")
+    rows = listing["artifacts"]
+    require(listing["total_count"] == 2 and type(rows) is list and len(rows) == 2
+            and {r["name"] for r in rows} == set(NAMES), "missing or extra artifact")
+    for row in rows:
+        wanted = expected[row["name"]]
+        require(row["expired"] is False
+                and all(type(row.get(k)) is type(wanted[k]) and row[k] == wanted[k]
+                        for k in ARTIFACT_FIELDS), "artifact metadata changed")
+        parent = row["workflow_run"]
+        require(parent["id"] == rid and parent["repository_id"] == REPOSITORY_ID
+                and parent["head_repository_id"] == REPOSITORY_ID
+                and parent["head_branch"] == BRANCH and parent["head_sha"] == sid,
+                "foreign artifact origin")
+    if zip_dir is not None:
+        for name in NAMES:
+            check_zip(zip_dir / (name + ".zip"), expected[name])
+    return {"scope": "LAB", "production_authorized": False, "signature_verified": False,
+            "stage": "ZIP_BYTES_VERIFIED" if zip_dir is not None else "METADATA_VERIFIED_ONLY",
+            "cold_receiver_tuple": [pins[key] for key in TUPLE],
+            "artifact_ids": {n: expected[n]["id"] for n in NAMES}}
+
+
+def main():
+    if len(sys.argv) not in (4, 5):
+        raise SystemExit("usage: e32_cache_producer_pins.py PINS RUN ARTIFACTS [ZIP_DIR]")
+    try:
+        values = [read_json(Path(path)) for path in sys.argv[1:4]]
+        result = verify(*values, zip_dir=Path(sys.argv[4]) if len(sys.argv) == 5 else None)
+    except (OSError, ValueError, TypeError, KeyError):
+        # Keep raw JSON, paths and external exception content out of the workflow log.
+        raise SystemExit("E32_PRODUCER_PINS_REJECTED") from None
+    print(json.dumps(result, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()
