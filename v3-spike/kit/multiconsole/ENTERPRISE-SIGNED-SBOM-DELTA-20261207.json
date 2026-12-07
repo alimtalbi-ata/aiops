@@ -1,0 +1,58 @@
+{
+  "classification": "V3_SIGNED_SBOM_IDENTITY_DELTA_ONLY",
+  "originals": [
+    {
+      "artifact": 16043296306,
+      "source_sha": "559d6863cefb941b1b184ed08600509214844cbf",
+      "zip_sha256": "5b6209cd13cede4de0574569f7d422db4366f522ff232c5d7694aa5ddcefc932"
+    },
+    {
+      "artifact": 16058399515,
+      "source_sha": "5b3c3a0efd0f1f11110053a6d483cfa2439616ed",
+      "zip_sha256": "166d18a92cc00a66394b040c94b4bbc63b2076be5c37a368606683c44821c12e"
+    }
+  ],
+  "local_checks": {
+    "zip_sha_crc_verified": 2,
+    "openssl_ed25519_verifications_with_embedded_lab_keys": 2,
+    "spdx_report_hashes_verified": 34,
+    "bom_index_identity_bindings_verified": 34
+  },
+  "unchanged_oci_roles": [
+    "alertmanager",
+    "grafana",
+    "postgres",
+    "prometheus",
+    "temporal",
+    "temporal-postgres",
+    "temporal-ui"
+  ],
+  "changed_oci_roles": [
+    "capacity-client",
+    "core",
+    "e17-target",
+    "enterprise-browser",
+    "enterprise-owner",
+    "evidence",
+    "gamma",
+    "policy",
+    "twin",
+    "worker"
+  ],
+  "spdx_entries_per_candidate": 5012,
+  "non_root_package_identity_entries_per_candidate": 4995,
+  "comparison_fields": [
+    "name",
+    "versionInfo",
+    "externalRefs (referenceType, referenceLocator)"
+  ],
+  "added_package_identity_entries": 0,
+  "removed_package_identity_entries": 0,
+  "report_sha256": "86331f660e1d4ae8f751a02c567c72607b1dbb0032fed2aa91c05ee3d0a7d88b",
+  "report_filename": "enterprise-signed-sbom-delta-20261207.json",
+  "package_file_bytes_compared": false,
+  "oci_content_reverified": false,
+  "vulnerability_scan": "NOT_RUN",
+  "qualification_transfer": false,
+  "production_authorized": false
+}
