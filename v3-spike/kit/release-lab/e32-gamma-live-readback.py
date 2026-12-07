@@ -98,6 +98,14 @@ def main(root, cid, output):
     p.write_text(json.dumps(receipt,sort_keys=True,indent=2)+"\n")
     from playwright.sync_api import sync_playwright
     captures={}
+    # Preserve the last completed browser check, never the DOM, cookies or credentials.
+    diagnostics={"classification":"V3_E32_GAMMA_BROWSER_DIAGNOSTIC_ONLY","run_id":rid,
+                 "source_sha":SOURCE,"production_authorized":False,"viewports":{}}
+    def checkpoint(width,height,stage,**facts):
+        key=f"{width}x{height}"
+        row=diagnostics["viewports"].setdefault(key,{})
+        row.update(stage=stage,**facts)
+        (output/"browser-diagnostics.json").write_text(json.dumps(diagnostics,sort_keys=True,indent=2)+"\n")
     with sync_playwright() as pw:
         browser=pw.chromium.launch(headless=True)
         try:
@@ -118,18 +126,36 @@ def main(root, cid, output):
                 page.locator("#overview-persisted-refresh").click(timeout=15000)
                 page.locator("#overview-persisted").select_option(rid,timeout=15000)
                 page.locator("#overview-persisted-open").click(timeout=15000)
+                checkpoint(width,height,"RUN_SELECTED")
                 page.locator("#overview-content").wait_for(state="visible",timeout=20000)
-                require(page.locator("#overview-identity").inner_text()==rid+" · "+inc,"visible same Run")
-                require(page.locator("#overview-evidence-count").inner_text()=="3","visible evidence count")
-                require(all(x in page.locator("#overview-evidence").inner_text() for x in expected),"visible evidence identities")
-                require(route in forwarded and "/api/v1/incident-catalog" in forwarded
-                        and page.evaluate("document.documentElement.scrollWidth <= innerWidth"),"native readback / desktop width")
+                from playwright.sync_api import expect
+                expect(page.locator("#overview-identity")).to_have_text(rid+" · "+inc,timeout=10000)
+                checkpoint(width,height,"RUN_VISIBLE")
+                expect(page.locator("#overview-evidence-count")).to_have_text("3",timeout=10000)
+                # The signed operator page places Evidence in a closed details panel.
+                evidence=page.locator("#overview-evidence li")
+                expect(evidence).to_have_count(3,timeout=10000)
+                expected_text={k+" · "+v for k,v in expected.items()}
+                require({" ".join(t.split()) for t in evidence.all_text_contents()}==expected_text,"DOM evidence identity/hash")
+                checkpoint(width,height,"EVIDENCE_DOM_MATCHED")
+                details=page.locator("#overview-evidence").locator("xpath=parent::details")
+                expect(details).to_have_count(1)
+                if details.get_attribute("open") is None:
+                    details.locator("summary").click()
+                expect(evidence.first).to_be_visible(timeout=5000)
+                dimensions=page.evaluate("({viewport:innerWidth,document:document.documentElement.scrollWidth})")
+                checkpoint(width,height,"EVIDENCE_VISIBLE",widths=dimensions,
+                           catalog_reads=forwarded.count("/api/v1/incident-catalog"),
+                           context_reads=forwarded.count(route))
+                require(route in forwarded and "/api/v1/incident-catalog" in forwarded,"native readback")
+                require(dimensions["document"]<=dimensions["viewport"],"desktop horizontal overflow")
                 page.locator("#overview-content").scroll_into_view_if_needed()
                 png=page.screenshot(animations="disabled")
                 require(png[:8]==b"\x89PNG\r\n\x1a\n" and int.from_bytes(png[16:20],"big")==width and int.from_bytes(png[20:24],"big")==height,"PNG viewport")
                 name=f"gamma-e32-same-run-{width}x{height}.png"
                 (output/name).write_bytes(png)
                 captures[name]={"sha256":digest(png),"viewport":[width,height],"forwarded_get_count":len(forwarded),"blocked_requests":len(blocked)}
+                checkpoint(width,height,"CAPTURED",capture_sha256=digest(png))
                 ctx.close()
         finally:
             browser.close()
