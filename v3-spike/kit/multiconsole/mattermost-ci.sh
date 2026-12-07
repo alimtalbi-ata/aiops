@@ -5,8 +5,19 @@ test "$GITHUB_ACTIONS" = true
 test "$RUNNER_ENVIRONMENT" = github-hosted
 test "$(id -u)" != 0
 campaign="${V3_MM_MEASURED_CAMPAIGN:-0}"
+installed="${V3_INSTALLED_MEASURED_CONSOLES:-0}"
+dossier_args=()
+case "$installed" in
+  0) ;;
+  1) test "$campaign" = 1
+     test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
+     test "$RUNNER_TEMP" = "$V3_ROOT/enterprise-console-business"
+     test "${V3_CONSOLE_BUSINESS:-0}" = 1
+     dossier_args=(--installed) ;;
+  *) exit 1 ;;
+esac
 if [[ "$campaign" == 1 ]]; then
-  test "$V3_ROOT" = /tmp/aiops-v3-ci
+  if [[ "$installed" == 0 ]]; then test "$V3_ROOT" = /tmp/aiops-v3-ci; fi
   case "$GITHUB_REF_NAME" in
     v3-spike/po-shared-runtime-20261204|qa/v3-console-demo-projection-20261206) ;;
     *) exit 1 ;;
@@ -39,6 +50,7 @@ PY
 )"
 case "$MM_LAB_PORT" in 7770|7777|7790) exit 1 ;; esac
 historical="${V3_MM_MEASURED_HISTORY:-0}"
+if [[ "$installed" == 1 ]]; then test "$historical" = 1; fi
 if [[ "$historical" == 1 ]]; then
   case "$GITHUB_REF_NAME" in
     v3-spike/po-shared-runtime-20261204) history_digest=b67a1676ae4d2deb0aa899d40c1add80e5659b99ceffd38f7482a7b2a36415e5 ;;
@@ -50,7 +62,7 @@ if [[ "$historical" == 1 ]]; then
   test "${V3_MM_E12:-0}" = 0
   test -z "${V3_LAB_TOKEN:-}"
   if [[ "$campaign" == 1 ]]; then
-    python3 v3-spike/kit/multiconsole/measured-campaign-dossiers.py "$root/historical-dossiers.json"
+    python3 v3-spike/kit/multiconsole/measured-campaign-dossiers.py "${dossier_args[@]}" "$root/historical-dossiers.json"
     cmp "$root/historical-dossiers.json" "$RUNNER_TEMP/glpi-proof/historical-dossiers.json"
     campaign_pg="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["service_ids"]["postgres"])' "$root/historical-dossiers.json")"
     [[ "$campaign_pg" =~ ^[a-f0-9]{64}$ ]]
@@ -156,7 +168,7 @@ PY
   if [[ "$campaign" == 1 ]]; then
     snapshot > "$root/canonical-after.txt"
     cmp "$root/canonical-before.txt" "$root/canonical-after.txt"
-    python3 v3-spike/kit/multiconsole/measured-campaign-dossiers.py "$root/historical-after-dossiers.json"
+    python3 v3-spike/kit/multiconsole/measured-campaign-dossiers.py "${dossier_args[@]}" "$root/historical-after-dossiers.json"
     cmp "$root/historical-dossiers.json" "$root/historical-after-dossiers.json"
   fi
   python3 - "$MM_LAB_PROOF_FILE" "$campaign" "$capture_status" "${V3_MM_HISTORY_CAPTURE:-0}" <<'PY'
