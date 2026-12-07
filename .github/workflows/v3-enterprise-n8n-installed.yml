@@ -6,6 +6,9 @@ on:
       - '.github/workflows/v3-enterprise-n8n-installed.yml'
       - 'v3-spike/kit/n8n/run-ci.sh'
       - 'v3-spike/kit/n8n/receive-companion.py'
+      - 'v3-spike/kit/release-lab/console-cold-receiver.py'
+      - 'v3-spike/kit/multiconsole/n8n-capture.py'
+      - 'v3-spike/kit/multiconsole/n8n-ui.compose.yml'
 permissions:
   contents: read
   actions: read
