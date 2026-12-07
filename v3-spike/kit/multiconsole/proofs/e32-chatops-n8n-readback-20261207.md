@@ -1,0 +1,7 @@
+# E32 : trois consoles, un incident historique
+
+Contrôle hors runtime sur les quatre ZIP originaux : [action E32](https://github.com/alimtalbi-ata/aiops/actions/runs/47792973691/artifacts/16046873955), [GLPI](https://github.com/alimtalbi-ata/aiops/actions/runs/47800055312/artifacts/16050257955), [Mattermost](https://github.com/alimtalbi-ata/aiops/actions/runs/47815946041/artifacts/16056809544), [n8n](https://github.com/alimtalbi-ata/aiops/actions/runs/47815720501/artifacts/16058092294). Taille, SHA-256, CRC et les trois PNG utiles sont vérifiés en 1920×1080. Même RUN-2EE074F2FDE95DAB ; Mattermost et GLPI partagent le texte de même empreinte et les trois références avec empreintes. n8n reprend les trois IDs, les mesures 5/5 → 0/5 → 5/5, RECOVERED et DENY général. Une commande de lecture éphémère Mattermost et une exécution locale de relecture n8n ; aucune requête métier transférée par n8n ni remédiation. Aucune cause racine n'est attestée.
+
+Pour le montage, utiliser `capture/mattermost-chatops.png` (résultat natif, pas le seul canal) et `n8n-result.png` (panneau de sortie). Réutiliser les captures, pas de nouveau scénario. Ce sont des LAB distincts, pas une campagne live commune ; Temporal et DB natifs de ce Run ne sont pas prouvés par ces fichiers.
+
+`python3 audit_e32_chatops_n8n.py E32.zip GLPI.zip MATTERMOST.zip N8N.zip`. Les originaux passent en Python normal et optimisé ; échange de ZIP, archive altérée et faux marquage live refusés.
