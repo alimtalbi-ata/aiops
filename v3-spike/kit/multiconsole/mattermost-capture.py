@@ -329,7 +329,14 @@ def main():
             try:
                 require(response is not None and response.ok,"native channel navigation failed")
                 try:
-                    box.wait_for(state="visible",timeout=45000)
+                    if historical:
+                        from playwright.sync_api import expect
+                        expect(page.locator("body")).to_contain_text("Historical Enterprise LAB",timeout=45000)
+                        for case in proof["cases"]:
+                            for item in (case["run_id"],case["incident_id"],case["verdict"]):
+                                expect(page.locator("body")).to_contain_text(item,timeout=45000)
+                    else:
+                        box.wait_for(state="visible",timeout=45000)
                 finally:
                     # Record structural facts only, never page text or form contents.
                     checkpoint["channel_dom"]=page.evaluate("""() => {
@@ -369,6 +376,24 @@ def main():
                 checkpoint.update(blocked_http_requests=denied,blocked_local=blocked_local,http_errors=http_errors,
                                   expected_channel_path=urlsplit(page.url).path.rstrip("/")=="/aiops-lab/channels/incident-lab")
                 save()
+            if historical:
+                require(calls==0,"historical capture must not execute a browser command")
+                png=page.screenshot(animations="disabled")
+                require(png.startswith(b"\x89PNG\r\n\x1a\n"),"PNG")
+                out=root/"capture"
+                out.mkdir(exist_ok=False)
+                (out/"mattermost-historical-channel.png").write_bytes(png)
+                (out/"receipt.json").write_text(json.dumps({
+                    "classification":"V3_NATIVE_MATTERMOST_HISTORICAL_CHANNEL_CAPTURE",
+                    "result":"PASS","source_sha":proof["source_sha"],
+                    "historical_source_sha":proof["historical_source_sha"],
+                    "archive_sha256":proof["archive_sha256"],
+                    "run_ids":[c["run_id"] for c in proof["cases"]],
+                    "historical_only":True,"live_runtime_bound":False,
+                    "native_commands_forwarded":0,"ephemeral_browser_command_qualified":False,
+                    "capture_sha256":hashlib.sha256(png).hexdigest(),
+                    "viewport":[1920,1080],"production_authorized":False},sort_keys=True)+"\n")
+                return
             phase="execute"
             box.fill(command)
             with page.expect_response(lambda r:r.request.method=="POST" and
