@@ -1,7 +1,8 @@
 """Source-built product Worker/Temporal plus separate private owner on LAB network.
 
-Explicit fixture or pinned real model pair; no independent Policy,
-causal recovery, Learn or L4. No service restart in this campaign.
+Historical modes are unchanged. The opt-in cache owner mode only hands off
+one fixture to independent Policy/Worker callers; it does not qualify Verify,
+Learn, service restart or L4.
 """
 import json
 import os
@@ -116,10 +117,10 @@ async def worker_action(rid,args,token):
 
 def parse_recipe_args(argv):
     if len(argv)==4:
-        require(argv[3]=="--cache-readback-only","unsupported E32 profile")
+        require(argv[3] in ("--cache-readback-only","--cache-policy-owner-only"),"unsupported E32 profile")
         ports=tuple(map(int,argv[1:3]))
-        require(ports==(18114,18115),"readback-only requires the real pinned pair")
-        return Path(argv[0]),ports,True
+        require(ports==(18114,18115),"targeted cache profiles require the real pinned pair")
+        return Path(argv[0]),ports,True if argv[3]=="--cache-readback-only" else "cache-policy-owner"
     require(len(argv) in (1,3),"report path and optional two model ports required")
     return Path(argv[0]),tuple(map(int,argv[1:])) if len(argv)==3 else None,False
 
@@ -151,13 +152,18 @@ def cache_readback_window(owner,receipt,review_id,rid,token,loader,*,source_sha,
     return True
 
 
-def qualify(report_path,model_ports=None,*,cache_readback_only=False):
+def qualify(report_path,model_ports=None,*,cache_readback_only=False,cache_policy_owner=False):
     require(os.environ.get("E32_OWNER_INTERNAL_LAB")=="1" and model_ports in (None,(18114,18115)),"private LAB campaign only")
     sha=os.environ["V3_CLIENT_SOURCE_SHA"]
     require(len(sha)==40 and all(c in "0123456789abcdef" for c in sha),"invalid source identity")
     cp,tp,ep=18110,18111,18112
     token=os.environ["V3_LAB_TOKEN"]
-    require(type(cache_readback_only) is bool,"invalid E32 read-only profile")
+    require(type(cache_readback_only) is bool and type(cache_policy_owner) is bool
+            and not (cache_readback_only and cache_policy_owner),"invalid E32 cache profile")
+    if cache_policy_owner:
+        from dependency_cache_owner_bootstrap import cache_policy_owner_window, role_config
+        require(model_ports==(18114,18115),"independent cache owner requires the real pinned pair")
+        role_config()
     readback_token=os.environ.get("V3_DEPENDENCY_POLICY_READBACK_TOKEN","")
     if cache_readback_only:
         from policy.lab_autonomy import matches
@@ -177,6 +183,9 @@ def qualify(report_path,model_ports=None,*,cache_readback_only=False):
             "real_model_invocations":0,"worker_executions":0,"temporal_executions":0,
             "production_authorized":False,"learn_eligible":False,"l4_ready":False,
             "owner_process_restarted":False,"cases":[]}
+    if cache_policy_owner:
+        report.update(classification="V3_E32_INDEPENDENT_CACHE_OWNER_ONLY",
+                      worker_executions=None,temporal_executions=None)
     def save():
         report_path.write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
     save()
@@ -240,7 +249,7 @@ def qualify(report_path,model_ports=None,*,cache_readback_only=False):
                 "action_authorized":False,"production_authorized":False,"learn_eligible":False}
     pending=[]
     with ExitStack() as stack:
-        case_plan=(("CACHE_CONNECTION_FAILURE",True),) if cache_readback_only else (
+        case_plan=(("CACHE_CONNECTION_FAILURE",True),) if (cache_readback_only or cache_policy_owner) else (
             (k,r) for k in ROOTS for r in (True,False))
         for kind,recover in case_plan:
             with DependencyFixture(kind) as target:
@@ -269,6 +278,19 @@ def qualify(report_path,model_ports=None,*,cache_readback_only=False):
                 review_elapsed_ns=monotonic_ns()-review_started
                 rid=record["binding"]["run_id"]
                 review_id=record["review_id"]
+                if cache_policy_owner:
+                    with cache_policy_owner_window(owner=owner,ledger=ledger,receipt=receipt,
+                            review_id=review_id,run_id=rid,read_context=read_context,publication_guard=guard,
+                            db_path=guard_root/f"{repetition}-{kind}"/"independent-cache-attempt.db",
+                            source_sha=sha) as handoff:
+                        report["owner_handoff"]=handoff
+                        save()
+                        print(json.dumps(handoff,sort_keys=True),flush=True)
+                        threading.Event().wait(handoff["window_seconds"])
+                    report.update(result="OWNER_WINDOW_CLOSED",scope="OWNER_ONLY_NOT_WORKFLOW_OR_VERIFY",
+                                  local_action_attempts=target.attempts)
+                    save()
+                    return True
                 if cache_readback_only:
                     from dependency_policy_preflight import guarded_readback_bundle
                     def load(ident):
@@ -357,6 +379,7 @@ def qualify(report_path,model_ports=None,*,cache_readback_only=False):
     return True
 
 if __name__=="__main__":
-    path,ports,readback=parse_recipe_args(sys.argv[1:])
+    path,ports,mode=parse_recipe_args(sys.argv[1:])
     with local_relays(ports is not None):
-        raise SystemExit(0 if qualify(path,ports,cache_readback_only=readback) else 1)
+        raise SystemExit(0 if qualify(path,ports,cache_readback_only=mode is True,
+                                  cache_policy_owner=mode=="cache-policy-owner") else 1)

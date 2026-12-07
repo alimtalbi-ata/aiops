@@ -1,0 +1,57 @@
+"""Deployment wiring for one synthetic E32 cache owner. No action driver."""
+from contextlib import contextmanager
+import os
+from pathlib import Path
+
+from dependency_cache_owner_attempts import CacheOwnerAttempts
+from dependency_cache_policy_owner import CachePolicyOwner
+from dependency_component_archive import digest, require
+from dependency_owner_http import dependency_owner_server
+from dependency_owner_policy_read import READER, owner_policy_reader
+from worker.v3_autonomous_contract import match
+
+ACTION = "V3_DEPENDENCY_ACTIVITY_TOKEN"
+READ = "V3_DEPENDENCY_READBACK_TOKEN"
+PREFLIGHT = "V3_DEPENDENCY_POLICY_READBACK_TOKEN"
+
+
+def enabled():
+    return (os.environ.get("AIOPS_V3_E32_CACHE_POLICY_OWNER") == "1"
+            and os.environ.get("AIOPS_V3_E32_POLICY_READBACK") == "1"
+            and os.environ.get("E32_OWNER_INTERNAL_LAB") == "1")
+
+
+def role_config():
+    require(enabled(), "independent cache owner mode disabled")
+    keys = (ACTION, READ, PREFLIGHT, READER, "V3_LAB_TOKEN")
+    values = tuple(os.environ.get(k) for k in keys)
+    require(all(match(v, r"[a-f0-9]{64}") for v in values) and len(set(values)) == len(values),
+            "independent cache owner requires distinct private roles")
+    for key in ("AIOPS_INTERNAL_TOKEN", "V3_E32_CACHE_ISSUER_TOKEN", "V3_E32_CACHE_CONSUMER_TOKEN"):
+        require(os.environ.get(key) not in values[:4], "cache owner credentials overlap")
+    return values[:3]
+
+
+@contextmanager
+def cache_policy_owner_window(*, owner, ledger, receipt, review_id, run_id, read_context,
+                              publication_guard, db_path, source_sha):
+    require(match(source_sha, r"[a-f0-9]{40}"), "invalid source identity")
+    action_token, read_token, preflight_token = role_config()
+    path = Path(db_path)
+    require(path.is_absolute() and path.parent.is_dir() and not path.is_symlink(),
+            "private owner state path required")
+    adapter = CachePolicyOwner(owner=owner, ledger=ledger, receipt=receipt, review_id=review_id,
+        run_id=run_id, read_context=read_context, publication_guard=publication_guard,
+        read_policy=owner_policy_reader(), attempts=CacheOwnerAttempts(path), enabled=enabled)
+    prepared = adapter.preflight(review_id)["prepared"]
+    require(prepared["run_id"] == run_id and prepared["review_id"] == review_id
+            and prepared["action_authorized"] is False and prepared["production_authorized"] is False,
+            "foreign cache owner handoff")
+    with dependency_owner_server(None, action_token=action_token, read_token=read_token, enabled=enabled,
+            internal_lab=True, review_id=review_id, cache_owner=adapter, policy_preflight_token=preflight_token):
+        window = owner.review_timeout(receipt, 45)
+        yield {"classification":"E32_CACHE_POLICY_OWNER_READY_ONLY", "source_sha":source_sha,
+               "review_id":review_id, "run_id":run_id, "incident_id":prepared["incident_id"],
+               "resource":receipt["observation"]["resource"], "target_id":prepared["target_id"],
+               "plan_sha256":digest(prepared), "window_seconds":window,
+               "action_authorized":False, "production_authorized":False}
