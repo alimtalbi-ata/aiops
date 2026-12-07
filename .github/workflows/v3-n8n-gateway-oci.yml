@@ -1,0 +1,93 @@
+name: V3 n8n embedded gateway OCI
+on:
+  push:
+    branches: ['qa/v3-console-demo-projection-20261206']
+    paths:
+      - '.github/workflows/v3-n8n-gateway-oci.yml'
+      - 'v3-spike/kit/n8n/Gateway.Dockerfile'
+      - 'integration/n8n/v3/gateway.py'
+permissions:
+  contents: read
+jobs:
+  gateway:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      V3_ROOT: /tmp/aiops-v3-rootless-ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Start isolated rootless daemon
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          # Only Ubuntu and Docker repositories are required by this disposable runner.
+          # Scope APT for the entire job, including Playwright's dependency bootstrap.
+          # Do not modify the original source files or relax signature verification.
+          apt_sources=/etc/apt/v3-e17-ci-sources
+          apt_conf=/etc/apt/apt.conf.d/99v3e17-ci-sources
+          test ! -e "$apt_sources"
+          test ! -e "$apt_conf"
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo install -m 0755 -d "$apt_sources" /etc/apt/keyrings
+          sudo install -m 0644 /etc/apt/sources.list.d/ubuntu.sources "$apt_sources/ubuntu.sources"
+          sudo curl -fsSL --connect-timeout 15 --max-time 60 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee "$apt_sources/docker.list"
+          printf 'Dir::Etc::sourcelist "/dev/null";\nDir::Etc::sourceparts "%s";\nAPT::Get::List-Cleanup "false";\n' "$apt_sources" | sudo tee "$apt_conf"
+          apt-config dump | grep -F 'Dir::Etc::sourceparts "/etc/apt/v3-e17-ci-sources";'
+          # Bound mirror/network stalls; retain mandatory signed index validation.
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # Disposable runner only: provision dedicated daemon storage before starting Docker.
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Build and verify embedded gateway
+        run: |
+          set -euo pipefail
+          umask 077
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          docker build --platform linux/amd64 -f v3-spike/kit/n8n/Gateway.Dockerfile -t v3-n8n-gateway:ci .
+          docker run --rm --network none --read-only --entrypoint python v3-n8n-gateway:ci -c 'import os,hashlib;assert os.getuid()==1000;print(hashlib.sha256(open("/lab/gateway.py","rb").read()).hexdigest())' > "$RUNNER_TEMP/gateway.sha"
+          test "$(cat "$RUNNER_TEMP/gateway.sha")" = "$(sha256sum integration/n8n/v3/gateway.py | cut -d' ' -f1)"
+          export AIOPS_V3_N8N_SYNTHETIC_LAB=1
+          export V3_LAB_TOKEN="$(openssl rand -hex 32)"
+          export V3_N8N_INTAKE_TOKEN="$(openssl rand -hex 32)"
+          echo "::add-mask::$V3_LAB_TOKEN"
+          echo "::add-mask::$V3_N8N_INTAKE_TOKEN"
+          trap 'docker rm -f v3-n8n-gateway-ci >/dev/null 2>&1 || true' EXIT
+          docker run -d --name v3-n8n-gateway-ci --network none --read-only --cap-drop ALL --security-opt no-new-privileges -e AIOPS_V3_N8N_SYNTHETIC_LAB -e V3_LAB_TOKEN -e V3_N8N_INTAKE_TOKEN v3-n8n-gateway:ci
+          ready=false
+          for i in $(seq 1 20); do
+            if docker exec v3-n8n-gateway-ci python -c 'import json,urllib.request; assert json.load(urllib.request.urlopen("http://127.0.0.1:8188/health",timeout=2))=={"status":"ok","production_authorized":False}'; then ready=true; break; fi
+            sleep 1
+          done
+          test "$ready" = true
+          docker exec v3-n8n-gateway-ci python -c 'import urllib.request,urllib.error; q=urllib.request.Request("http://127.0.0.1:8188/v3/lab/incident",data=b"{}",method="POST"); exec("try:\n urllib.request.urlopen(q,timeout=2)\nexcept urllib.error.HTTPError as e:\n assert e.code==403\nelse:\n raise AssertionError()")'
+          mkdir "$RUNNER_TEMP/n8n-gateway-proof"
+          python3 - <<'PY'
+          import json,os,pathlib,subprocess
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])
+          row,=json.loads(subprocess.check_output(["docker","inspect","v3-n8n-gateway-ci"]))
+          assert not row["Mounts"] and row["HostConfig"]["ReadonlyRootfs"] and not row["HostConfig"]["Privileged"]
+          assert row["Config"]["User"]=="1000:1000" and row["HostConfig"]["NetworkMode"]=="none"
+          (p/"n8n-gateway-proof/receipt.json").write_text(json.dumps({"result":"PASS","source_sha":os.environ["GITHUB_SHA"],"gateway_sha256":(p/"gateway.sha").read_text().strip(),"image_id":row["Image"],"embedded":True,"native_health":True,"unauthenticated_denied":True,"core_connected":False,"production_authorized":False},sort_keys=True)+"\n")
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-n8n-embedded-gateway-proof
+          path: ${{ runner.temp }}/n8n-gateway-proof/
+          if-no-files-found: error
