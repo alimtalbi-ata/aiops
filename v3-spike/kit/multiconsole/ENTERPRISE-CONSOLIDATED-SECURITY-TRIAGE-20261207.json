@@ -1,0 +1,108 @@
+{
+  "classification": "V3_CONSOLIDATED_VULNERABILITY_TRIAGE_ONLY",
+  "source_sha": "5b3c3a0efd0f1f11110053a6d483cfa2439616ed",
+  "scan": {
+    "run": 47825024623,
+    "job": 146648982179,
+    "artifact": 16062845336,
+    "zip_sha256": "4300d8c73fc6040c30cbff3da2fbe99219f1b846f19f4e0509c1a4de97e4743d",
+    "expires_at": "2027-03-07T12:55:18Z",
+    "scanner": "grype 0.121.3",
+    "db_built": "2026-12-07T06:29:24Z",
+    "database_metadata_identical": true,
+    "raw_matches_retained": false
+  },
+  "counteraudit": {
+    "local_report_sha256": "55cb166205ce905e8ece8158cce7e3289d331b763891c52b54132aeaffe936fb",
+    "proof_hashes_recomputed": 6,
+    "aggregate_counts_recomputed": true
+  },
+  "all": {
+    "matches": 11716,
+    "critical": 589,
+    "high": 3449,
+    "fixable": 7365
+  },
+  "runtime": {
+    "roles": 13,
+    "matches": 3177,
+    "critical": 155,
+    "high": 1502,
+    "fixable": 2000,
+    "critical_fixable": 155,
+    "high_fixable": 1149
+  },
+  "qa": {
+    "roles": 4,
+    "matches": 8539,
+    "critical": 434,
+    "high": 1947
+  },
+  "browser": {
+    "matches": 7825,
+    "critical": 434,
+    "high": 1692,
+    "critical_fixable": 434,
+    "high_fixable": 1690
+  },
+  "priority": [
+    {
+      "scope": "runtime first",
+      "roles": [
+        "grafana",
+        "temporal"
+      ],
+      "critical": 129,
+      "high": 755,
+      "reason": "83.2% of runtime critical matches; obtain advisory-level fix details before replacing digests"
+    },
+    {
+      "scope": "runtime second",
+      "roles": [
+        "temporal-ui",
+        "prometheus",
+        "alertmanager",
+        "postgres",
+        "temporal-postgres"
+      ],
+      "critical": 26,
+      "reason": "remaining critical matches; shared PostgreSQL image should be reviewed once"
+    },
+    {
+      "scope": "shared product base",
+      "roles": [
+        "core",
+        "twin",
+        "evidence",
+        "policy",
+        "worker",
+        "capacity-client",
+        "e17-target",
+        "enterprise-owner"
+      ],
+      "reason": "review common dependencies once; separate GAMMA"
+    },
+    {
+      "scope": "QA-only browser",
+      "reason": "keep isolated; evaluate newer pinned browser base separately"
+    }
+  ],
+  "retention": {
+    "run": 47825264236,
+    "artifact": 16061814803,
+    "sha256": "f8fe14a68af26b4afd3c7dbdade265c8fe0830f590e615618c6b2506d8ecf545",
+    "expires_at": "2027-03-07T12:56:45Z",
+    "original_16059823280_byte_identical": true
+  },
+  "limits": [
+    "aggregate matches not unique CVEs",
+    "no raw match/advisory or fix-version details retained",
+    "no exploitability determination",
+    "no runtime scan",
+    "no private permanent storage"
+  ],
+  "security_gate": "HOLD_REVIEW_REQUIRED",
+  "production_authorized": false,
+  "l4_ready": false,
+  "central_merge_authorized": false
+}
