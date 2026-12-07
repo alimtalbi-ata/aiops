@@ -1575,13 +1575,16 @@ function renderOverview(data){
  for(const [depth,ids] of levels){
   const group=document.createElement("div"),title=document.createElement("strong"),list=document.createElement("ul");
   group.style.cssText="border-left:3px solid #54718b;padding:.5rem;margin:.5rem 0;background:#f5f7fa";
-  title.textContent="Depth "+depth+" · "+ids.length+" node(s)";
+  title.textContent="Depth "+depth+" · "+ids.length+" node(s) · "+(Number(depth)===0?"Initial Twin scope":"Propagated dependency scope");
   for(const id of ids){const li=document.createElement("li");li.textContent=id;list.appendChild(li);}
   const bar=document.createElement("div"),fill=document.createElement("span");
   bar.className="gamma-depth-bar";bar.setAttribute("aria-hidden","true");fill.style.width=(100*ids.length/c.affected.length)+"%";bar.appendChild(fill);
   group.append(title,bar,list);fragment.appendChild(group);
  }
- $("overview-twin-levels").replaceChildren(fragment);
+ const scopeSummary=document.createElement("p");
+ const initialCount=c.affected.filter(n=>n.depth===0).length;
+ scopeSummary.textContent="Initial scope: "+initialCount+" · Propagated scope: "+(c.affected.length-initialCount)+" · Modeled topology, not independently measured outages.";
+ $("overview-twin-levels").replaceChildren(scopeSummary,fragment);
  overviewIncident=r.incident_id;
  const preview=remediationPreview(c.diagnosis,c.evidence);
  $("overview-remediation").textContent=preview?"Conditional target: "+preview.observed_ms+" → "+preview.target_ms+" ms; modeled reduction "+preview.conditional_reduction_ms+" ms. "+preview.assumption:"No supported conditional remediation preview." ;
