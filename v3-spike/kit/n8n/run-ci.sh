@@ -21,7 +21,7 @@ if [[ "${V3_N8N_INSTALLED:-0}" == 1 ]]; then
   python3 - "$V3_ROOT/receiver-proof/receipt.json" "$RUNNER_TEMP/n8n-cold-proof/receipt.json" <<'PY'
 import json,sys,subprocess
 r,n=(json.load(open(p)) for p in sys.argv[1:])
-assert r["classification"]=="V3_ENTERPRISE_CONSOLE_COLD_RECEIVER" and r["result"]=="PASS" and r["source_sha"]=="e582cf2cbce253e34354cd3adae120fb8d2079fc" and r["production_authorized"] is False
+assert r["classification"]=="V3_ENTERPRISE_CONSOLE_COLD_RECEIVER" and r["result"]=="PASS" and (r["source_sha"],r["bom_sha256"]) in {("e582cf2cbce253e34354cd3adae120fb8d2079fc","sha256:99e4105178ac747149bdbaf6e15523e2f001b9b1518149980dc071eac2717b96"),("62f3cdb38baf0c8c6f8b7fcede8177d15ff2bbd3","sha256:f00108bf25b4aa0523efb3dfbb661c9966ebb2545043022b51c00cb195aa6c9c")} and r["production_authorized"] is False
 assert r["receiver_daemon"]==subprocess.check_output(["docker","info","--format","{{.ID}}"],text=True).strip()
 assert n["classification"]=="V3_N8N_COMPANION_COLD_LOAD_ONLY" and n["result"]=="PASS" and n["production_authorized"] is False
 for tag,identity in n["images"].items():
