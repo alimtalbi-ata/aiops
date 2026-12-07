@@ -57,8 +57,9 @@ def main():
             and m["classification"]=="V3_MEASURED_HISTORICAL_CONSOLE_DOSSIERS"
             and m["source_sha"]=="e582cf2cbce253e34354cd3adae120fb8d2079fc" and m["archive_sha256"]=="7bdc2addc03fe38d018be58cb71128a9462e4ccac1d9376811da9026d8437caa"
             and m.get("campaign_profile")=="unified-two")
-        campaign_valid=(campaign=="1" and m["classification"]=="V3_MEASURED_CAMPAIGN_CONSOLE_DOSSIERS"
-            and m["source_sha"]==os.environ.get("GITHUB_SHA")
+        if campaign=="1":
+            import_module("measured-campaign-dossiers").admit_campaign_dossier(m)
+        campaign_valid=(campaign=="1"
             and m["same_campaign_runtime_verified_at_export"] is True
             and all(re.fullmatch(r"[a-f0-9]{64}",m[k]) for k in ("report_sha256","restart_sha256","binding_sha256"))
             and set(m["service_ids"])=={"postgres","core","twin","evidence","policy","temporal-postgres","temporal","worker"}
