@@ -26,6 +26,11 @@ def main():
                         and actual["Config"]["Labels"]["com.docker.compose.project"]=="aiops-v3-poc"
                         and actual["Config"]["Labels"]["com.docker.compose.service"]==service
                         and actual["State"]["StartedAt"]==restart["services"]["after"][service]["started_at"],"runtime changed")
+    return render_bound(report,b,sha)
+
+
+def render_bound(report,b,sha,installed=None):
+    binding.require(report["source_sha"]==b["source_sha"]==sha,"dossier source identity")
     cases=[]
     by_run={c["run_id"]:c for c in report["cases"]}
     for c in b["cases"]:
@@ -44,6 +49,34 @@ def main():
                            provenance={"report_sha256":b["report_sha256"],"restart_sha256":b["restart_sha256"],
                                        "binding_sha256":binding.digest(b),"service_ids":b["service_ids"]})
     d["same_campaign_runtime_verified_at_export"]=True
-    with Path(sys.argv[1]).open("x") as f: json.dump(d,f,sort_keys=True,indent=2)
+    if installed is not None:
+        d["classification"]="V3_INSTALLED_MEASURED_CAMPAIGN_CONSOLE_DOSSIERS"
+        d["installed_binding_sha256"]=binding.digest(installed)
+        d["qualification_checkout_sha"]=installed["qualification_checkout_sha"]
+        for k in ("receiver_daemon","cold_receiver_receipt_sha256","bom_sha256","archive_sha256","support_manifest_sha256","compose_project"):
+            d[k]=installed[k]
+    return d
 
-if __name__=="__main__": main()
+
+def installed_dossiers():
+    installed=importlib.import_module("installed-measured-campaign-binding")
+    actual=installed.attest()
+    root=installed.ROOT/"enterprise-console-business"
+    recorded,_=installed.private_json(root/"enterprise-installed-measured-binding.json")
+    binding.require(actual==recorded,"installed runtime or receipt changed")
+    report,_=installed.private_json(root/"enterprise-worker-report.json")
+    b=actual["binding"]
+    binding.require(binding.digest(report)==b["report_sha256"],"campaign report changed")
+    return render_bound(report,b,actual["product_source_sha"],installed=actual)
+
+
+if __name__=="__main__":
+    if len(sys.argv)==3 and sys.argv[1]=="--installed":
+        d=installed_dossiers()
+        output=Path(sys.argv[2])
+    elif len(sys.argv)==2:
+        d=main()
+        output=Path(sys.argv[1])
+    else:
+        raise SystemExit("usage: measured-campaign-dossiers.py [--installed] OUTPUT")
+    with output.open("x") as f: json.dump(d,f,sort_keys=True,indent=2)
