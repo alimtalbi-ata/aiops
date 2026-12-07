@@ -1,0 +1,74 @@
+name: V3 Enterprise LAB retain original distribution bytes
+on:
+  push:
+    branches: ['qa/v3-console-demo-projection-20261206']
+    paths:
+      - '.github/workflows/v3-enterprise-lab-retention.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  retain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /v3-spike/kit/release-lab/enterprise-lab-distribution-catalog-20261207.json
+          sparse-checkout-cone-mode: false
+      - name: Preserve only pinned original ZIPs, no extraction or rebuild
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          catalog=v3-spike/kit/release-lab/enterprise-lab-distribution-catalog-20261207.json
+          test "$(git hash-object "$catalog")" = 3f52b9e05e2babc079807b1850cc9caebd8c2d97
+          python3 - "$catalog" <<'PY'
+          import datetime,hashlib,json,os,pathlib,re,shutil,subprocess,sys
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"enterprise-lab-retained"
+          root.mkdir(mode=0o700)
+          catalog=pathlib.Path(sys.argv[1]).read_bytes()
+          d=json.loads(catalog)
+          repo=os.environ["GITHUB_REPOSITORY"]
+          assert d["repository"]==repo and d["branch"]==os.environ["GITHUB_REF_NAME"]
+          assert d["classification"]=="V3_ENTERPRISE_LAB_DISTRIBUTION_CATALOG_CANDIDATE"
+          assert d["production_authorized"] is False and d["unified_install_qualified"] is False
+          assert set(d["artifacts"])=={"enterprise-oci","enterprise-auth","enterprise-proof","native-images","native-support","native-startup-proof","n8n-images","n8n-installed-proof"}
+          expected_sources={47921036329:"62f3cdb38baf0c8c6f8b7fcede8177d15ff2bbd3",47923109976:"be7409daf1ca9447eb559de9badb9fc014f74893",47926178521:"1d157c1b7ed74252dc6946b1641598b14f7a8832",47931749486:"751c292fcaae973da789c013919103c835c33ac5",47932609803:"608b8077dca7e4d80ecab163bb893d45b6051d54",47879299574:"5f7baa6b917562814ab0e6eebc8d777b9c955fa8"}
+          def get(path):
+              return json.loads(subprocess.check_output(["gh","api","/repos/"+repo+path],timeout=60))
+          total=sum(a["size_bytes"] for a in d["artifacts"].values())
+          assert shutil.disk_usage(root).free>total+1024**3
+          records=[]
+          for label,a in sorted(d["artifacts"].items()):
+              rid=a["run_id"]; aid=a["artifact_id"]
+              run=get("/actions/runs/"+str(rid))
+              assert run["id"]==rid and run["status"]=="completed" and run["conclusion"]=="success"
+              assert run["head_repository"]["full_name"]==repo
+              if rid in expected_sources: assert run["head_sha"]==expected_sources[rid]
+              meta=get("/actions/artifacts/"+str(aid))
+              assert (meta["id"],meta["name"],meta["size_in_bytes"],meta["digest"],meta["expired"])==(aid,a["name"],a["size_bytes"],a["sha256"],False)
+              assert meta["workflow_run"]["id"]==rid
+              assert datetime.datetime.fromisoformat(meta["expires_at"].replace("Z","+00:00"))>datetime.datetime.now(datetime.timezone.utc)
+              p=root/(label+"-"+str(aid)+".zip")
+              with p.open("xb") as out:
+                  subprocess.run(["gh","api","/repos/"+repo+"/actions/artifacts/"+str(aid)+"/zip"],stdout=out,check=True,timeout=900)
+              with p.open("rb") as f: digest="sha256:"+hashlib.file_digest(f,"sha256").hexdigest()
+              assert p.stat().st_size==a["size_bytes"] and digest==a["sha256"], "original ZIP mismatch: "+label
+              records.append(dict(label=label,filename=p.name,artifact_id=aid,run_id=rid,source_sha=run["head_sha"],bytes=p.stat().st_size,sha256=digest,original_expiry=meta["expires_at"]))
+              print("PASS",label,aid,p.stat().st_size,digest,flush=True)
+          (root/"catalog.json").write_bytes(catalog)
+          receipt=dict(classification="V3_ENTERPRISE_LAB_RETAINED_ORIGINAL_BYTES_ONLY",result="PASS",source_sha=os.environ["GITHUB_SHA"],catalog_sha256="sha256:"+hashlib.sha256(catalog).hexdigest(),originals=records,total_bytes=total,retention_days_requested=90,retention_actual_verified=False,durable_private_storage_attested=False,unified_install_qualified=False,product_rebuilt=False,worker_replayed=False,production_authorized=False)
+          (root/"retention-receipt.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
+          PY
+      - name: Preserve verified originals with extended temporary retention
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-enterprise-lab-retained-originals-90d
+          path: ${{ runner.temp }}/enterprise-lab-retained/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90
