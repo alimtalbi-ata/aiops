@@ -88,6 +88,70 @@ def command(rid:str,x:Command,authorization:str|None=Header(default=None)):
     with db() as c:
         return apply_run_command(c,rid,x)
 
+def persist_e32_reconciliation(rid, expected_version, joined, canonical, owner):
+    """Internal transaction for server-acquired E32 receipts only.
+
+    Not an HTTP route. The future trusted coordinator must independently
+    obtain the three receipts on the same live LAB, never from client input
+    or a historical archive. No action, probe, inference or Learn occurs here.
+    """
+    from core.v3_e32_reconcile import plan, digest, matches, require
+    from copy import deepcopy
+    joined,canonical,owner=deepcopy((joined,canonical,owner))
+    require(matches(rid,r"RUN-[A-F0-9]{16}") and type(expected_version) is int
+            and 1<=expected_version<2**31-4,"invalid reconciliation request")
+    with db() as c:
+        row=c.execute('select run_id,incident_id,mode,scenario_id,status,version from aiops.runs where run_id=%s for update',(rid,)).fetchone()
+        require(row is not None,"missing canonical run")
+        run=dict(zip(("run_id","incident_id","mode","scenario_id","status","version"),row))
+        # Plan against the expected pre-reconciliation state, including on an
+        # exact retry. The locked row is checked below before any new writes.
+        p=plan({**run,"status":"CREATED","version":expected_version},joined,canonical,owner)
+        key=p["idempotency_key"]
+        target=p["transitions"][-1]
+        binding={"classification":"E32_CORE_RECONCILIATION_RECORDED",
+                 "run_id":rid,"incident_id":run["incident_id"],"source_sha":joined["source_sha"],
+                 "expected_version":expected_version,"final_version":expected_version+3,
+                 "component_verdict":p["component_verdict"],"status":target,
+                 "joined_receipt_sha256":p["receipt_binding_sha256"],
+                 "canonical_receipt_sha256":digest(canonical),"owner_receipt_sha256":digest(owner),
+                 "verify_record_sha256":p["verify_record_sha256"],
+                 "original_evidence_ids":p["original_evidence_ids"],
+                 "reconciliation_only":True,"production_authorized":False,
+                 "action_authorized":False,"learn_eligible":False}
+        event_key="e32-reconcile:"+key
+        old=c.execute("select payload from aiops.run_events where run_id=%s and event_key=%s",(rid,event_key)).fetchone()
+        if old is not None:
+            require(old[0]==binding and run["status"]==target and run["version"]==binding["final_version"],
+                    "conflicting or stale reconciliation receipt")
+            return {**binding,"idempotent":True}
+        require(run["status"]=="CREATED" and run["version"]==expected_version,"stale canonical run")
+        # No client-provided evidence is trusted. Bind all original rows in the
+        # canonical store to this run, synthetic provenance, resource and digest.
+        refs={v["evidence_id"]:v["payload_hash"] for v in canonical["original_signals"].values()}
+        rows=c.execute("select evidence_id,source,provenance,payload_hash,payload from aiops.evidence where evidence_id=any(%s) order by evidence_id for share",
+                       (list(refs),)).fetchall()
+        require(len(rows)==3,"canonical Evidence missing")
+        for eid,source,prov,ph,payload in rows:
+            require(source=="v3-synthetic-ingestion" and prov.get("synthetic") is True
+                    and prov.get("run_id")==rid and payload.get("run_id")==rid
+                    and payload.get("incident_id")==run["incident_id"]
+                    and payload.get("resource")==joined["resource"]
+                    and ph==refs[eid]==digest(payload),"canonical Evidence mismatch")
+        # Both commands and the reconciliation event commit or roll back
+        # together. RUNNING records reconciliation, not the action start time.
+        start=apply_run_command(c,rid,Command(expected_version=expected_version,idempotency_key=key+":start",command="START"))
+        require(start=={"run_id":rid,"status":"RUNNING","version":expected_version+1},"unexpected start receipt")
+        _,_,existing=append_event(c,rid,"RECONCILE","E32_OUTCOME_RECONCILED","PASS" if target=="RESOLVED" else "BLOCKED",
+                                  p["original_evidence_ids"],decision=p["component_verdict"],payload=binding,event_key=event_key)
+        require(not existing,"unexpected existing reconciliation")
+        c.execute("update aiops.runs set version=%s where run_id=%s",(expected_version+2,rid))
+        set_stage(c,rid,"RECONCILE","PASS" if target=="RESOLVED" else "BLOCKED",attempt=1)
+        final=apply_run_command(c,rid,Command(expected_version=expected_version+2,idempotency_key=key+":finish",
+                                             command="RESOLVE" if target=="RESOLVED" else "BLOCK"))
+        require(final=={"run_id":rid,"status":target,"version":expected_version+3},"unexpected terminal receipt")
+        return {**binding,"idempotent":False}
+
 @app.post('/api/scenarios/register')
 def register_scenario(x:dict,authorization:str|None=Header(default=None)):
     auth(bearer(authorization))
