@@ -1,0 +1,24 @@
+diff --git a/.github/workflows/v3-console-release.yml b/.github/workflows/v3-console-release.yml
+--- a/.github/workflows/v3-console-release.yml
++++ b/.github/workflows/v3-console-release.yml
+@@ -1,7 +1,7 @@
+ name: V3 Enterprise console signed OCI producer
+ on:
+   push:
+-    branches: ['qa/v3-e32-cache-signed-20261206']
++    branches: ['qa/v3-e32-cache-action-signed-20261207']
+     paths:
+       - 'v3-spike/kit/release-lab/console-release-*'
+       - 'v3-spike/kit/release-lab/test_oci_envelope.py'
+diff --git a/v3-spike/kit/release-lab/console-release-ci.sh b/v3-spike/kit/release-lab/console-release-ci.sh
+--- a/v3-spike/kit/release-lab/console-release-ci.sh
++++ b/v3-spike/kit/release-lab/console-release-ci.sh
+@@ -3,7 +3,7 @@
+ umask 077
+ test "$GITHUB_ACTIONS" = true
+ test "$RUNNER_ENVIRONMENT" = github-hosted
+-test "$GITHUB_REF_NAME" = qa/v3-e32-cache-signed-20261206
++test "$GITHUB_REF_NAME" = qa/v3-e32-cache-action-signed-20261207
+ test "$(id -u)" != 0
+ test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
+ test "$DOCKER_HOST" = "unix:///run/user/$(id -u)/docker.sock"
