@@ -1,0 +1,90 @@
+"""Real PostgreSQL transaction tests; isolated CI database, synthetic receipts."""
+import copy
+import json
+import os
+import unittest
+from unittest.mock import patch
+from core import main
+from core.test_v3_e32_reconcile import fixture
+from core.v3_e32_reconcile import digest
+from shared.db import db
+
+class Transaction(unittest.TestCase):
+    def setUp(self):
+        if os.environ.get("DATABASE_URL")!="postgresql:///aiops_e32_reconcile" or os.environ.get("GITHUB_ACTIONS")!="true":
+            self.fail("dedicated CI database required")
+        with db() as c:
+            if c.execute("select current_database()").fetchone()!=("aiops_e32_reconcile",):
+                self.fail("foreign database")
+            c.execute("truncate aiops.run_stage_state,aiops.command_receipts,aiops.run_events,aiops.runs,aiops.evidence,aiops.incidents cascade")
+        self.prepare()
+
+    def prepare(self, verdict="RECOVERED"):
+        self.r,self.j,self.c,self.o=fixture(verdict)
+        r=self.r
+        with db() as c:
+            c.execute("insert into aiops.incidents(incident_id,title,severity,state,opened_at,source,synthetic) values(%s,'E32 CI','P1','OPEN',now(),'ci',true)",(r["incident_id"],))
+            c.execute("insert into aiops.runs(run_id,incident_id,mode,scenario_id,status,version,idempotency_key) values(%s,%s,'DEMO','CI-INGEST','CREATED',1,%s)",(r["run_id"],r["incident_id"],"test:"+r["run_id"]))
+            for stage in ("VERIFY","RECONCILE","LEARN"):
+                c.execute("insert into aiops.run_stage_state(run_id,stage,state) values(%s,%s,'PENDING')",(r["run_id"],stage))
+            for alias,v in self.c["original_signals"].items():
+                payload={"run_id":r["run_id"],"incident_id":r["incident_id"],"resource":self.j["resource"],"signal":alias}
+                v["payload_hash"]=digest(payload)
+                c.execute("insert into aiops.evidence(evidence_id,source,claim,confidence,provenance,payload_hash,payload) values(%s,'v3-synthetic-ingestion','CI',1,%s,%s,%s)",(v["evidence_id"],json.dumps({"synthetic":True,"run_id":r["run_id"]}),v["payload_hash"],json.dumps(payload)))
+
+    def persist(self,version=1):
+        return main.persist_e32_reconciliation(self.r["run_id"],version,self.j,self.c,self.o)
+
+    def state(self):
+        with db() as c:
+            return (c.execute("select status,version from aiops.runs where run_id=%s",(self.r["run_id"],)).fetchone(),
+                    c.execute("select count(*) from aiops.run_events").fetchone()[0],
+                    c.execute("select count(*) from aiops.command_receipts").fetchone()[0],
+                    dict(c.execute("select stage,state from aiops.run_stage_state").fetchall()))
+
+    def test_recovered_and_exact_retry(self):
+        out=self.persist();self.assertEqual(out["status"],"RESOLVED")
+        expected=(("RESOLVED",4),3,2,{"VERIFY":"PENDING","RECONCILE":"PASS","LEARN":"PENDING"})
+        self.assertEqual(self.state(),expected)
+        self.assertTrue(self.persist()["idempotent"])
+        self.assertEqual(self.state(),expected)
+        self.o["extra"]="different"
+        with self.assertRaises(ValueError):self.persist()
+        self.assertEqual(self.state(),expected)
+
+    def test_nonrecovered(self):
+        self.j["component_verdict"]=self.c["component_verdict"]=self.o["component_verdict"]="NOT_RECOVERED"
+        self.j["probe_successes"]["after"]=self.o["probe_successes"]["after"]=0
+        self.c["joined_receipt_sha256"]=self.o["joined_receipt_sha256"]=digest(self.j)
+        self.assertEqual(self.persist()["status"],"BLOCKED")
+        self.assertEqual(self.state(),(("BLOCKED",4),3,2,{"VERIFY":"PENDING","RECONCILE":"BLOCKED","LEARN":"PENDING"}))
+
+    def test_missing_evidence(self):
+        with db() as c:c.execute("delete from aiops.evidence")
+        before=self.state()
+        with self.assertRaises(ValueError):self.persist()
+        self.assertEqual(self.state(),before)
+
+    def test_wrong_version(self):
+        before=self.state()
+        with self.assertRaises(ValueError):self.persist(2)
+        self.assertEqual(self.state(),before)
+
+    def test_nonsynthetic_incident(self):
+        with db() as c:c.execute("update aiops.incidents set synthetic=false")
+        before=self.state()
+        with self.assertRaises(ValueError):self.persist()
+        self.assertEqual(self.state(),before)
+
+    def test_rollback_after_start(self):
+        original=main.apply_run_command
+        def fail_final(c,rid,x):
+            if x.command=="RESOLVE":raise RuntimeError("injected final command failure")
+            return original(c,rid,x)
+        before=self.state()
+        with patch.object(main,"apply_run_command",side_effect=fail_final):
+            with self.assertRaises(RuntimeError):self.persist()
+        self.assertEqual(self.state(),before)
+
+if __name__=="__main__":
+    unittest.main()
