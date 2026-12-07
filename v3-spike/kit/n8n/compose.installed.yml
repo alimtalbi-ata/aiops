@@ -3,6 +3,7 @@ services:
   n8n-intake:
     profiles: [n8n-lab]
     image: ${V3_N8N_GATEWAY_IMAGE:?verified digest required}
+    pull_policy: never
     user: "1000:1000"
     entrypoint: ["python", "-B", "/lab/gateway.py"]
     read_only: true
@@ -17,6 +18,7 @@ services:
   n8n:
     profiles: [n8n-lab]
     image: ${V3_N8N_IMAGE:?verified digest required}
+    pull_policy: never
     user: "1000:1000"
     environment:
       N8N_ENCRYPTION_KEY: ${V3_N8N_ENCRYPTION_KEY:?required}
