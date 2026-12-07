@@ -4,11 +4,11 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from e32_cache_producer_pins import BRANCH, NAMES, REPOSITORY, REPOSITORY_ID, WORKFLOW
+from e32_cache_producer_pins import BRANCH, NAMES, REPOSITORY, REPOSITORY_ID, WORKFLOW, SOURCE, RUN
 from e32_cache_producer_pins import read_json, verify
 
 NOW = datetime(2026, 12, 7, tzinfo=timezone.utc)
-SHA = "1" * 40
+SHA = SOURCE
 
 
 def digest(b):
@@ -21,7 +21,7 @@ class PinsTests(unittest.TestCase):
         self.addCleanup(self.home.cleanup)
         self.root = Path(self.home.name)
         repo = {"id": REPOSITORY_ID, "full_name": REPOSITORY}
-        self.run = dict(id=45, head_sha=SHA, head_branch=BRANCH, path=WORKFLOW, event="push",
+        self.run = dict(id=RUN, head_sha=SHA, head_branch=BRANCH, path=WORKFLOW, event="push",
                         status="completed", conclusion="success", repository=repo,
                         head_repository=dict(repo))
         self.expected = {}
@@ -32,11 +32,11 @@ class PinsTests(unittest.TestCase):
             self.expected[name] = dict(id=i + 1, size_in_bytes=len(raw), digest=digest(raw),
                                        expires_at="2026-12-20T20:18:20Z")
             self.rows.append(dict(self.expected[name], name=name, expired=False,
-                                  workflow_run=dict(id=45, repository_id=REPOSITORY_ID,
+                                  workflow_run=dict(id=RUN, repository_id=REPOSITORY_ID,
                                                     head_repository_id=REPOSITORY_ID,
                                                     head_branch=BRANCH, head_sha=SHA)))
         self.listing = dict(total_count=2, artifacts=self.rows)
-        self.pins = dict(source_sha=SHA, producer_checkout_sha=SHA, producer_run=45,
+        self.pins = dict(source_sha=SHA, producer_checkout_sha=SHA, producer_run=RUN,
                          public_der_sha256=digest(b"key"), bom_sha256=digest(b"bom"),
                          content_tar_sha256=digest(b"tar"), artifacts=self.expected,
                          producer_daemon_id="12345678-9abc-4def-8abc-123456789abc")
@@ -51,14 +51,24 @@ class PinsTests(unittest.TestCase):
         self.assertEqual(checked["stage"], "ZIP_BYTES_VERIFIED")
         self.assertFalse(checked["production_authorized"])
         self.assertFalse(checked["signature_verified"])
-        self.assertEqual(checked["cold_receiver_tuple"][-1], 45)
+        self.assertEqual(checked["cold_receiver_tuple"][-1], RUN)
 
     def test_historical_branch_and_suffix_rejected(self):
-        for branch in ("qa/v3-e32-cache-signed-20261206", BRANCH + "-extra", ""):
+        for branch in ("qa/v3-e32-cache-action-signed-20261207", "qa/v3-e32-cache-signed-20261206", BRANCH + "-extra", ""):
             with self.subTest(branch=branch):
                 self.run["head_branch"] = branch
                 with self.assertRaisesRegex(ValueError, "producer run"):
                     self.verify()
+
+    def test_self_consistent_foreign_source_or_run_rejected(self):
+        for source, run_id in (("1" * 40, RUN), (SOURCE, RUN + 1)):
+            with self.subTest(source=source, run_id=run_id):
+                self.pins.update(source_sha=source, producer_checkout_sha=source, producer_run=run_id)
+                self.run.update(id=run_id, head_sha=source)
+                for row in self.rows:
+                    row["workflow_run"].update(id=run_id, head_sha=source)
+                with self.assertRaisesRegex(ValueError, "checkout or run pin"):
+                    self.verify(self.root)
 
     def test_foreign_checkout_or_fork_rejected(self):
         self.run["head_repository"]["id"] = 777
