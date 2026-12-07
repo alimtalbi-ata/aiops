@@ -25,7 +25,10 @@ case "$console" in
      state="$V3_ROOT/enterprise-runtime"; bundle="$state/bundle"
      worker_overlay="$V3_ROOT/runtime-support/v3-spike/kit/compose.enterprise-proxy-lab.yml"
      history_overlay="$V3_ROOT/runtime-support/v3-spike/kit/compose.gamma-history-lab.yml" ;;
-  1) test "$GITHUB_REF_NAME" = v3-spike/po-shared-runtime-20261204
+  1) case "$GITHUB_REF_NAME" in
+       v3-spike/po-shared-runtime-20261204|qa/v3-console-demo-projection-20261206) ;;
+       *) echo "Unauthorized Console LAB business receiver branch" >&2; exit 1 ;;
+     esac
      test "$V3_ENTERPRISE_CAMPAIGN_PROFILE" = unified-two
      workspace="$V3_CONSOLE_WORKSPACE"
      test "$workspace" = "$V3_ROOT/business-empty-workspace"
