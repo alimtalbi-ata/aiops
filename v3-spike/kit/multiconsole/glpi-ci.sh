@@ -5,8 +5,19 @@ test "$GITHUB_ACTIONS" = true
 test "$RUNNER_ENVIRONMENT" = github-hosted
 test "$(id -u)" != 0
 campaign="${V3_GLPI_MEASURED_CAMPAIGN:-0}"
+installed="${V3_INSTALLED_MEASURED_CONSOLES:-0}"
+dossier_args=()
+case "$installed" in
+  0) ;;
+  1) test "$campaign" = 1
+     test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
+     test "$RUNNER_TEMP" = "$V3_ROOT/enterprise-console-business"
+     test "${V3_CONSOLE_BUSINESS:-0}" = 1
+     dossier_args=(--installed) ;;
+  *) exit 1 ;;
+esac
 if [[ "$campaign" == 1 ]]; then
-  test "$V3_ROOT" = /tmp/aiops-v3-ci
+  if [[ "$installed" == 0 ]]; then test "$V3_ROOT" = /tmp/aiops-v3-ci; fi
   case "$GITHUB_REF_NAME" in
     v3-spike/po-shared-runtime-20261204|qa/v3-console-demo-projection-20261206) ;;
     *) exit 1 ;;
@@ -27,9 +38,24 @@ if [[ "$campaign" == 1 ]]; then
   test "${V3_SHARED_BASE:-0}" = 0
   test "${V3_SHARED_DYNAMIC_BINDING:-0}" = 0
   test -z "${V3_GLPI_E12_MANIFEST:-}"
-  python3 v3-spike/kit/multiconsole/measured-campaign-dossiers.py "$root/historical-dossiers.json"
+  python3 v3-spike/kit/multiconsole/measured-campaign-dossiers.py "${dossier_args[@]}" "$root/historical-dossiers.json"
   export AIOPS_GLPI_MEASURED_DOSSIERS="$(cat "$root/historical-dossiers.json")"
   export AIOPS_GLPI_MEASURED_CAMPAIGN_SHA="$GITHUB_SHA"
+  if [[ "$installed" == 1 ]]; then
+    export AIOPS_GLPI_MEASURED_CAMPAIGN_SHA="$V3_PRODUCT_SOURCE_SHA"
+    export AIOPS_GLPI_QUALIFICATION_SHA="$GITHUB_SHA"
+    export AIOPS_GLPI_INSTALLED_BINDING_SHA="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["installed_binding_sha256"])' "$root/historical-dossiers.json")"
+    campaign_pg="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["service_ids"]["postgres"])' "$root/historical-dossiers.json")"
+    [[ "$campaign_pg" =~ ^[a-f0-9]{64}$ ]]
+    snapshot_installed() {
+      for table in runs run_events evidence gates command_receipts execution_receipts; do
+        docker exec "$campaign_pg" psql -v ON_ERROR_STOP=1 -U aiops -d aiops -Atc "select count(*), md5(coalesce(string_agg(to_jsonb(t)::text, '|' order by to_jsonb(t)::text), '')) from aiops.$table t"
+      done
+    }
+    snapshot_installed > "$root/canonical-before.txt"
+  else
+    unset AIOPS_GLPI_INSTALLED_BINDING_SHA AIOPS_GLPI_QUALIFICATION_SHA
+  fi
   historical=verified-current-campaign
 elif [[ -n "$historical" ]]; then
   case "$GITHUB_REF_NAME" in
@@ -118,7 +144,7 @@ if [[ -n "${V3_GLPI_E12_MANIFEST:-}" ]]; then
   export AIOPS_GLPI_E12_CASES="$(cat "$V3_GLPI_E12_MANIFEST")"
   export AIOPS_GLPI_E12_SHA="$GITHUB_SHA"
 fi
-export AIOPS_GLPI_FIXTURE="$("${g[@]}" exec -T -u www-data -e AIOPS_GLPI_MEASURED_CAMPAIGN_SHA -e AIOPS_GLPI_MEASURED_DOSSIERS -e AIOPS_GLPI_E12_CASES -e AIOPS_GLPI_E12_SHA -e AIOPS_GLPI_DISPOSABLE -e AIOPS_GLPI_BOUND_RUN -e AIOPS_GLPI_BOUND_INCIDENT -e AIOPS_GLPI_APP_TOKEN -e AIOPS_GLPI_USER_TOKEN glpi php < v3-spike/kit/glpi-native-fixture.php)"
+export AIOPS_GLPI_FIXTURE="$("${g[@]}" exec -T -u www-data -e AIOPS_GLPI_MEASURED_CAMPAIGN_SHA -e AIOPS_GLPI_INSTALLED_BINDING_SHA -e AIOPS_GLPI_QUALIFICATION_SHA -e AIOPS_GLPI_MEASURED_DOSSIERS -e AIOPS_GLPI_E12_CASES -e AIOPS_GLPI_E12_SHA -e AIOPS_GLPI_DISPOSABLE -e AIOPS_GLPI_BOUND_RUN -e AIOPS_GLPI_BOUND_INCIDENT -e AIOPS_GLPI_APP_TOKEN -e AIOPS_GLPI_USER_TOKEN glpi php < v3-spike/kit/glpi-native-fixture.php)"
 "${g[@]}" restart glpi
 ready=false
 for i in $(seq 1 60); do
@@ -132,8 +158,12 @@ if [[ -n "$historical" ]]; then
   PYTHONPATH=v3-spike/vertical python3 v3-spike/kit/multiconsole/glpi-measured-readback.py "$root/historical-dossiers.json" "$root/historical-after.json"
   cmp "$root/historical-receipt.json" "$root/historical-after.json"
   if [[ "$campaign" == 1 ]]; then
-    python3 v3-spike/kit/multiconsole/measured-campaign-dossiers.py "$root/historical-after-dossiers.json"
+    python3 v3-spike/kit/multiconsole/measured-campaign-dossiers.py "${dossier_args[@]}" "$root/historical-after-dossiers.json"
     cmp "$root/historical-dossiers.json" "$root/historical-after-dossiers.json"
+    if [[ "$installed" == 1 ]]; then
+      snapshot_installed > "$root/canonical-after.txt"
+      cmp "$root/canonical-before.txt" "$root/canonical-after.txt"
+    fi
   fi
   python3 - "$root/historical-capture/receipt.json" "$root/historical-dossiers.json" <<'PY'
 import json,pathlib,sys
