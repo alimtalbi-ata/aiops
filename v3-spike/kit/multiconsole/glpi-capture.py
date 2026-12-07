@@ -32,11 +32,15 @@ def main():
                 and len(proof["tickets"])==16 and len(proof["families"])==7,"E12 receipt")
     elif historical:
         proof=json.loads((root/"historical-receipt.json").read_text())
+        enterprise=(proof.get("historical_source_sha"),proof.get("archive_sha256"))==("e582cf2cbce253e34354cd3adae120fb8d2079fc","7bdc2addc03fe38d018be58cb71128a9462e4ccac1d9376811da9026d8437caa")
+        expected=2 if enterprise else 6
+        if enterprise:
+            require({(t["incident_type"],t["verdict"]) for t in proof["tickets"]}=={("VCENTER_API_DOWN","RECOVERED"),("NAS_PROTOCOL_UNAVAILABLE","NOT_RECOVERED")},"Enterprise case plan")
         require(os.getenv("GITHUB_REF_NAME") in ("v3-spike/po-shared-runtime-20261204","qa/v3-console-demo-projection-20261206")
                 and proof["classification"]=="V3_GLPI_NATIVE_HISTORICAL_MEASURED_READBACK"
                 and proof["result"]=="PASS" and proof["source_sha"]==os.environ["GITHUB_SHA"]
                 and proof["historical_only"] is True and proof["live_runtime_bound"] is False
-                and proof["production_authorized"] is False and len(proof["tickets"])==6,"historical receipt")
+                and proof["production_authorized"] is False and len(proof["tickets"])==expected,"historical receipt")
     else:
         proof=json.loads((root/"receipt.json").read_text())
     if not e12 and not historical:
@@ -153,7 +157,7 @@ def main():
             require(png.startswith(PNG_SIGNATURE),"invalid PNG")
             (out/name).write_bytes(png)
             digests[name]=hashlib.sha256(png).hexdigest()
-        require(len(set(digests.values()))==len(digests)==6,"distinct historical captures")
+        require(len(set(digests.values()))==len(digests)==expected,"distinct historical captures")
         (out/"receipt.json").write_text(json.dumps({"classification":"V3_NATIVE_GLPI_MEASURED_HISTORY_CAPTURE",
             "source_sha":proof["source_sha"],"historical_source_sha":proof["historical_source_sha"],
             **({k:proof[k] for k in ("report_sha256","restart_sha256","binding_sha256","service_ids")} if proof.get("same_campaign_runtime_verified") else {"archive_sha256":proof["archive_sha256"]}),
