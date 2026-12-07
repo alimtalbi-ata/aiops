@@ -288,12 +288,19 @@ def main():
         require(get(gamma,route,parse=False)==raw,"signed historical page response")
         require(b'href="/archives/e32-cache"' in get(gamma,"/",parse=False),"archive navigation")
         run("up","-d","--no-deps","--force-recreate","--no-build","--pull","never","--wait","--wait-timeout","120","gamma")
+        restored_id=run("ps","-q","gamma").decode().strip()
+        restored_gamma=json.loads(docker("inspect",restored_id))[0]
+        require(restored_gamma["Image"]==images["gamma"]["engine_image_id"] and restored_gamma["State"]["Running"]
+                and restored_gamma["State"]["Health"]["Status"]=="healthy","restored stock GAMMA identity")
         disabled(endpoint("gamma",18080))
+        require(all(run("ps","-q",role).decode().strip()==row["container_id"] for role,row in ids.items() if role!="gamma"),"non-GAMMA container changed")
         require(counts()==expected,"SQL counts changed during archive qualification")
         write(out/"gamma-archive.json",{"classification":"V3_SIGNED_GAMMA_ARCHIVE_READBACK_ONLY","result":"PASS",
             "source_sha":SOURCE,"producer_run":producer_run,"receiver_daemon":cold,"image_id":images["gamma"]["engine_image_id"],
             "page_sha256":actual[page.name],"overlay_sha256":actual[overlay.name],"default_disabled_before_after":True,
             "exact_http_bytes":True,"sql_counts_unchanged":True,"business_campaign_executed":False,
+            "initial_gamma_container":ids["gamma"]["container_id"],"active_gamma_container":active_id,"restored_gamma_container":restored_id,
+            "non_gamma_containers_unchanged":True,
             "browser_qualified":False,"production_authorized":False})
         write(out/"dashboard.json",{"classification":"SIGNED_DASHBOARD_QUERY_READBACK",
             "source_sha":SOURCE,"dashboard_sha256":digest(dashboard_path),
