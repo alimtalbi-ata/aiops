@@ -18,16 +18,21 @@ def digest(value):
 
 def project(report, restart, source_sha):
     replay = restart['replay']
+    profile = report.get('campaign_profile', 'historical-six')
+    require(profile == replay.get('campaign_profile', 'historical-six') and profile in ('historical-six','unified-two'), 'campaign profile')
+    plan = ({('VCENTER_API_DOWN','RECOVERED'),('NAS_PROTOCOL_UNAVAILABLE','NOT_RECOVERED')} if profile == 'unified-two' else
+            {(k,v) for k in ('VCENTER_API_DOWN','NAS_PROTOCOL_UNAVAILABLE','NETWORK_PACKET_LOSS') for v in ('RECOVERED','NOT_RECOVERED')})
+    n = len(plan)
     require(re.fullmatch(r'[a-f0-9]{40}', source_sha) and report['source_sha'] == replay['source_sha'] == source_sha
             and report['result'] == 'PASS_SOURCE_ENTERPRISE_PROXY_WORKER_COMPARISON'
             and restart['result'] == replay['result'] == 'PASS'
             and restart['owner_and_models_stopped'] is True and restart['service_restart_qualified'] is True
             and report['owner_free_readback_qualified'] is True
             and all(x['production_authorized'] is False for x in (report, restart, replay)), 'campaign scope')
-    require(replay['publication_sha256'] == digest(report) and len(replay['database_sha256']) == 19
-            and report['runs'] == replay['runs'] == 12 and report['evidence'] == replay['evidence'] == 42
-            and report['completed'] == report['worker_receipts'] == report['temporal_histories'] == replay['temporal_histories'] == 6
-            and report['validated_model_calls'] == 12 and replay['learn_references'] == 3 and replay['negative_references'] == 0
+    require(replay['publication_sha256'] == digest(report) and len(replay['database_sha256']) == 3*n+1
+            and report['runs'] == replay['runs'] == 2*n and report['evidence'] == replay['evidence'] == 7*n
+            and report['completed'] == report['worker_receipts'] == report['temporal_histories'] == replay['temporal_histories'] == n
+            and report['validated_model_calls'] == 2*n and replay['learn_references'] == n//2 and replay['negative_references'] == 0
             and all(replay[k] == 0 for k in ('new_submissions_by_reader','new_inferences_by_reader','new_actions_by_reader')), 'readback proof')
     before, stopped, after = (restart['services'][k] for k in ('before','stopped','after'))
     require(set(before) == set(stopped) == set(after) == {'postgres','core','twin','evidence','policy','temporal-postgres','temporal','worker'}
@@ -35,7 +40,7 @@ def project(report, restart, source_sha):
                     and stopped[k]['running'] is False and after[k]['running'] is True
                     and before[k]['started_at'] != after[k]['started_at'] for k in before), 'same service identity')
     readback = {x['run_id']: x for x in replay['cases']}
-    require(len(readback) == len(replay['cases']) == len(report['cases']) == 6, 'case inventory')
+    require(len(readback) == len(replay['cases']) == len(report['cases']) == n, 'case inventory')
     rows = []
     for c in report['cases']:
         rid = c['run_id']; x = c['comparison']; h = c['temporal_history']; a = c['action']; v = c['verify']; b = readback[rid]
@@ -62,12 +67,13 @@ def project(report, restart, source_sha):
                      'measurements':verification['measurements'],'model_receipts':inv,'worker_action_sha256':digest(a),
                      'worker_status':a['status'],'workflow_id':h['workflow_id'],'history_sha256':h['history_sha256'],
                      'verify_sha256':v['receipt_sha256'],'learn_case_sha256':b['learn_case_sha256'],'operational_decision':'DENY'})
-    require(len({c[k] for c in rows for k in ('run_id','comparison_run_id')}) == 12
-            and len({e['evidence_id'] for c in rows for e in c['original_evidence']+c['comparison_evidence']}) == 42
-            and {(c['incident_type'],c['verdict']) for c in rows} == {(k,v) for k in ('VCENTER_API_DOWN','NAS_PROTOCOL_UNAVAILABLE','NETWORK_PACKET_LOSS') for v in ('RECOVERED','NOT_RECOVERED')}, 'complete coverage')
+    require(len({c[k] for c in rows for k in ('run_id','comparison_run_id')}) == 2*n
+            and len({e['evidence_id'] for c in rows for e in c['original_evidence']+c['comparison_evidence']}) == 7*n
+            and {(c['incident_type'],c['verdict']) for c in rows} == plan, 'complete coverage')
     return {'classification':'V3_MEASURED_CAMPAIGN_RESTART_BOUND_DOSSIERS','result':'PASS','source_sha':source_sha,
             'report_sha256':digest(report),'restart_sha256':digest(restart),'replay_sha256':digest(replay),
             'service_ids':{k:after[k]['id'] for k in sorted(after)},'cases':rows,'historical_only':True,
+            **({'campaign_profile':profile} if profile=='unified-two' else {}),
             'current_runtime_attested':False,'new_inference_or_action_performed':False,'production_authorized':False}
 
 
@@ -110,7 +116,7 @@ def operations_projection(report, restart, source_sha):
     for role in ("ANALYST","CRITIC"):
         calls = [m for m in models if m["role"] == role]
         known = [m["total_tokens"] for m in calls if m["total_tokens"] is not None]
-        require(len(calls)==6,"role inventory")
+        require(len(calls)==len(binding["cases"]),"role inventory")
         aggregate={"role":role,"calls":len(calls),"median_latency_ms":median(m["latency_ms"] for m in calls),
                    "tokens_known_calls":len(known),"total_known_tokens":sum(known) if known else None}
         for field in ("prompt_tokens","completion_tokens","request_count","retry_count","request_bytes"):
