@@ -62,6 +62,7 @@ def main():
             login_calls=0
             session_headers={}
             blocked_local=[]
+            verified_role_names=set()
             def fence(route):
                 nonlocal calls,denied,login_calls
                 q=route.request
@@ -82,6 +83,20 @@ def main():
                     if ok:
                         login_calls+=1
                         route.continue_()
+                        return
+                # Native client resolves permission roles with a read-only POST.
+                # Restrict it to roles independently read and bound to this operator.
+                if local and phase=="view" and checkpoint.get("identity_verified") is True and q.method=="POST" and u.path=="/api/v4/roles/names":
+                    try:
+                        names=q.post_data_json
+                        ok=(type(names) is list and 1<=len(names)<=20 and
+                            all(type(n) is str and n in verified_role_names for n in names))
+                    except (TypeError,ValueError):
+                        ok=False
+                    if ok and checkpoint.get("role_reads_forwarded",0)<20:
+                        checkpoint["role_reads_forwarded"]=checkpoint.get("role_reads_forwarded",0)+1
+                        save()
+                        route.continue_(headers={**q.headers,"authorization":session_headers["Authorization"]})
                         return
                 # Mattermost uses POST for this read-only batch status lookup.
                 # Admit only bounded native user IDs after identity verification.
@@ -138,7 +153,7 @@ def main():
                     parts=u.path.strip("/").split("/")
                     # Classify fixed endpoint words only; redact all IDs and unknown segments.
                     safe_words={"api","v4","users","me","channels","teams","preferences","posts",
-                                "commands","status","plugins","view","members","sessions","active",
+                                "commands","status","plugins","roles","names","view","members","sessions","active",
                                 "typing","unread","read","search","ids","profiles","timezone",
                                 "client","config","telemetry","analytics","websocket","login",
                                 "notify_props","last_activity","status","custom_status"}
@@ -300,6 +315,8 @@ def main():
                 data=role.json() if role.ok else {}
                 role_checks.append({"http":role.status,"identity_bound":data.get("name")==name,
                                     "create_post":data.get("name")==name and "create_post" in data.get("permissions",[])})
+                if role.ok and data.get("name")==name:
+                    verified_role_names.add(name)
                 role.dispose()
             checkpoint["assigned_role_checks"]=role_checks
             checkpoint["assigned_role_create_post_present"]=any(x["create_post"] for x in role_checks)
@@ -314,7 +331,7 @@ def main():
                     kind="api" if u.path.startswith("/api/v4/") else "asset_or_page"
                     # Same-origin error categories, with opaque path components removed.
                     safe={"api","v4","users","me","channels","teams","preferences","posts",
-                          "commands","status","plugins","view","members","sessions","active",
+                          "commands","status","plugins","roles","names","view","members","sessions","active",
                           "typing","unread","read","search","ids","profiles","timezone",
                           "client","config","telemetry","analytics","websocket","login",
                           "notify_props","last_activity","custom_status"}
