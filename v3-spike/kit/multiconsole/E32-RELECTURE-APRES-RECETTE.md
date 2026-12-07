@@ -1,0 +1,5 @@
+# E32 : relecture des trois preuves après la recette
+
+Le récepteur publie d’abord le reçu action+Verify, puis démarre un processus séparé dans la même appliance signée. Il monte uniquement l’état owner en lecture seule, sans montage de sources ni jetons d’action. Il relit le plan d’origine sans rappeler le préflight, puis réutilise les deux routes privées de Policy (Core avant/après, Evidence au milieu). La sortie conserve les trois identifiants/empreintes et le verdict déjà mesuré. Si la relecture échoue, le reçu action+Verify reste disponible, mais aucune preuve canonique n’est publiée. Aucun nouvel effet, appel IA, signal, Learn ou statut produit.
+
+Validation : seize tests locaux normal et optimisé (quatre nouveaux : vrai serveur HTTP bouclé, requêtes GET et credential contrôlés, refus du rôle d’action et du plan étranger). Core et Evidence remplacés par réponses de test ciblées. Bash validé et sortie après jointure, montage et rôles examinés. L’appliance, les services installés, la signature et Temporal n’ont pas été lancés. Ce lot reste complémentaire au premier producteur verrouillé sur l’arbre b1a168d.

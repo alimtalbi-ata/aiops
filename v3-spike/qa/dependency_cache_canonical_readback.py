@@ -3,9 +3,16 @@
 Use the existing Policy-side canonical reader and original preaction review.
 No action, new inference, Verify write, replay, or Learn is performed here.
 """
+import http.client
+import json
+import os
+from pathlib import Path
+import sys
+
+from dependency_cache_canonical_snapshot import FILENAME, open_for_join
 from dependency_cache_policy_driver import CACHE_RESOURCE
 from dependency_component_archive import digest, require
-from policy.lab_authority import checked_dependency_context
+from policy.lab_authority import checked_dependency_context, e32_cache_readers, request_json
 from worker.v3_autonomous_contract import match
 
 IDENTITY = ("run_id", "incident_id", "review_id", "target_id", "plan_sha256")
@@ -44,3 +51,45 @@ def canonical_after_join(joined, review, prepared, source_sha, read_run, read_ev
             "component_verdict": joined["component_verdict"],
             "operational_decision": "DENY", "production_authorized": False, "learn_eligible": False,
             "post_action_evidence_created": False, "signed_installation_qualified": False}
+
+
+def reread_private_snapshot(joined, snapshot, source_sha, env, *, transport=request_json):
+    """Use only the authenticated, fixed destinations the Policy reader already has."""
+    token = env.get("V3_LAB_TOKEN")
+    require(env.get("AIOPS_V3_E32_CANONICAL_RECEIPT_READER") == "1"
+            and match(token, r"[a-f0-9]{64}") and match(source_sha, r"[a-f0-9]{40}")
+            and not any(env.get(k) for k in ("V3_E32_CACHE_ISSUER_TOKEN",
+                "V3_E32_CACHE_CONSUMER_TOKEN", "V3_E32_CACHE_OWNER_READER_TOKEN",
+                "V3_DEPENDENCY_ACTIVITY_TOKEN", "V3_DEPENDENCY_READBACK_TOKEN",
+                "V3_DEPENDENCY_POLICY_READBACK_TOKEN", "AIOPS_INTERNAL_TOKEN")),
+            "invalid read-only canonical profile")
+    prepared, review = open_for_join(snapshot, joined, source_sha)
+    read_run, read_evidence = e32_cache_readers(env={
+        "AIOPS_V3_E32_POLICY_READBACK":"1","AIOPS_INTERNAL_TOKEN":token}, transport=transport)
+    return canonical_after_join(joined, review, prepared, source_sha, read_run, read_evidence)
+
+
+def main():
+    try:
+        require(len(sys.argv) == 1, "fixed canonical inputs")
+        source_sha = os.environ.get("V3_CLIENT_SOURCE_SHA")
+        require(Path("/lab/source-sha").read_text().strip() == source_sha, "foreign receiver image")
+        raw = sys.stdin.buffer.read(8193)
+        require(0 < len(raw) <= 8192, "joined receipt size")
+        def unique(rows):
+            out = {}
+            for k,v in rows:
+                require(k not in out, "duplicate joined receipt key")
+                out[k] = v
+            return out
+        joined = json.loads(raw,object_pairs_hook=unique)
+        snapshot = Path("/state/e32-lab/e32-verify-service/1-CACHE_CONNECTION_FAILURE") / FILENAME
+        result = reread_private_snapshot(joined, snapshot, source_sha, os.environ)
+    except (OSError, ValueError, TypeError, KeyError, http.client.HTTPException):
+        # Never publish private state paths, HTTP contents or credentials.
+        raise SystemExit("E32_CANONICAL_RECEIPT_READBACK_REJECTED") from None
+    print(json.dumps(result,sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()
