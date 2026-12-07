@@ -21,15 +21,16 @@ class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs): return None
 
 def main(root,origin):
+    e32=os.getenv("GITHUB_REF_NAME")=="qa/v3-convergence-e32-receipt-20261207"
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
-            and os.getenv("GITHUB_REF_NAME")=="v3-spike/po-shared-runtime-20261204" and os.getuid()!=0,"disposable CI only")
+            and (e32 or os.getenv("GITHUB_REF_NAME")=="v3-spike/po-shared-runtime-20261204") and os.getuid()!=0,"disposable CI only")
     u=urlsplit(origin)
     require(origin==f"http://127.0.0.1:{u.port}" and u.port not in (None,7770,7777,7790),"loopback")
     r,groups=load(root)
     g=json.loads((root/"grafana-history-receipt.json").read_text())
     require(g["result"]=="PASS" and g["source_sha"]==os.environ["GITHUB_SHA"] and g["archive_sha256"]==r["archive_sha256"]
             and g["browser_qualified"] is True and g["production_authorized"] is False,"qualified Grafana receipt")
-    require(r["same_recorded_runs_across_gamma_glpi_mattermost_temporal"] is True,"integrated campaign")
+    require(r.get("classification")=="V3_E32_HISTORICAL_AGGREGATE_TSDB_EXPORT_ONLY" if e32 else r["same_recorded_runs_across_gamma_glpi_mattermost_temporal"] is True,"historical scope")
     end=r["last_observed_at_ms"]
     sec,ms=divmod(end,1000)
     span=(end-r["first_observed_at_ms"])//1000+2
@@ -43,7 +44,7 @@ def main(root,origin):
     require(get("/api/v1/targets")["data"]["activeTargets"]==[],"historical TSDB must not scrape")
     receipt={"classification":"V3_NATIVE_PROMETHEUS_MEASURED_CONSOLE","source_sha":os.environ["GITHUB_SHA"],
              "historical_source_sha":r["source_sha"],"archive_sha256":r["archive_sha256"],
-             "campaign_binding_sha256":r["campaign_binding_sha256"],"campaign_report_sha256":r["campaign_report_sha256"],
+             **({"timestamp_semantics":r["timestamp_semantics"]} if e32 else {"campaign_binding_sha256":r["campaign_binding_sha256"],"campaign_report_sha256":r["campaign_report_sha256"]}),
              "historical_only":True,"live_runtime_bound":False,"production_authorized":False,
              "result":"INCOMPLETE","captures":{},"queries":[],"browser_qualified":False}
     dest=root/"prometheus-console"
@@ -53,25 +54,25 @@ def main(root,origin):
     with sync_playwright() as pw:
         browser=pw.chromium.launch(headless=True)
         try:
-            for family in ("VCENTER_API_DOWN","NAS_PROTOCOL_UNAVAILABLE","NETWORK_PACKET_LOSS"):
+            for family in (("CACHE_CONNECTION_FAILURE",) if e32 else ("VCENTER_API_DOWN","NAS_PROTOCOL_UNAVAILABLE","NETWORK_PACKET_LOSS")):
                 expected={}
                 for (kind,verdict,rid),rows in groups.items():
                     if kind==family:
                         for phase in ("baseline","incident","after"):
                             batch=[x for x in rows if x["phase"]==phase]
-                            require(len(batch)==5,"probe inventory")
+                            require(len(batch)==(1 if e32 else 5),"probe inventory")
                             expected[(rid,kind,verdict,phase)]=sum(x["success"] for x in batch)
-                require(len(expected)==6,"two outcomes and three phases")
+                require(len(expected)==(3 if e32 else 6),"phase inventory")
                 # A range over the actual recorded interval includes every batch.
                 # Unique phase/sample labels contain exactly one recorded point.
-                expr=('sum by (run_id,incident_type,verdict,phase) (last_over_time('
-                      'aiops_history_probe_success{scope="historical_lab",source_sha="'+r["source_sha"]+
+                expr=('sum by (run_id,incident_type,verdict,phase) (last_over_time('+
+                      ('aiops_e32_historical_batch_probe_successes' if e32 else 'aiops_history_probe_success')+'{scope="historical_lab",source_sha="'+r["source_sha"]+
                       '",incident_type="'+family+'"}['+str(span)+'s] @ '+f"{sec}.{ms:03d}"+'))')
                 def verify_result(doc):
                     require(doc["status"]=="success" and doc["data"]["resultType"]=="vector","native query")
                     rows=doc["data"]["result"]
                     found={tuple(x["metric"][k] for k in ("run_id","incident_type","verdict","phase")):float(x["value"][1]) for x in rows}
-                    require(len(rows)==6 and found==expected,"same recorded phase values")
+                    require(len(rows)==len(expected) and found==expected,"same recorded phase values")
                 verify_result(get("/api/v1/query?"+urlencode({"query":expr})))
                 qproof={"incident_type":family,"expr":expr,"run_ids":sorted({x[0] for x in expected}),"api_verified":True,
                         "browser_verified":False,"blocked_nonread":0}
@@ -113,7 +114,7 @@ def main(root,origin):
                     page.wait_for_function("(ids)=>ids.every(id=>document.body.innerText.includes(id))",arg=qproof["run_ids"],timeout=30000)
                     require(matches and all(matches),"browser query exact response")
                     text=page.locator("body").inner_text()
-                    require(all(x in text for x in ("RECOVERED","NOT_RECOVERED","baseline","incident","after")),"visible results")
+                    require(all(x in text for x in (("RECOVERED","baseline","incident","after") if e32 else ("RECOVERED","NOT_RECOVERED","baseline","incident","after"))),"visible results")
                     png=page.screenshot(animations="disabled")
                     require(png[:8]==b"\x89PNG\r\n\x1a\n" and int.from_bytes(png[16:20],"big")==1920 and int.from_bytes(png[20:24],"big")==1080,"desktop PNG")
                     name=family.lower()+".png";(dest/name).write_bytes(png)
@@ -125,8 +126,8 @@ def main(root,origin):
                 finally:
                     ctx.close();save()
         finally: browser.close()
-    require(len(set(receipt["captures"].values()))==3 and all(q["browser_verified"] for q in receipt["queries"]),"complete distinct captures")
-    receipt.update(result="PASS",browser_qualified=True,viewport=[1920,1080],native_phase_rows=18)
+    require(len(set(receipt["captures"].values()))==(1 if e32 else 3) and all(q["browser_verified"] for q in receipt["queries"]),"complete distinct captures")
+    receipt.update(result="PASS",browser_qualified=True,viewport=[1920,1080],native_phase_rows=3 if e32 else 18)
     save()
 
 if __name__=="__main__": main(Path(sys.argv[1]),sys.argv[2])
