@@ -1,0 +1,72 @@
+name: V3 E32 retain exact original proof bytes
+on:
+  push:
+    branches: [qa/v3-convergence-e32-receipt-20261207]
+    paths: ['.github/workflows/v3-e32-retain-originals.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  retain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Retain only pinned original ZIPs without rebuild or execution
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+          test "$GITHUB_REF_NAME" = qa/v3-convergence-e32-receipt-20261207
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(id -u)" != 0
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,shutil,subprocess,zipfile
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"e32-retained-originals"
+          root.mkdir(mode=0o700,exist_ok=False)
+          expected=[
+              (16043351432,47780479679,"v3-enterprise-console-release-oci-content",2159037738,"aa9bb2ece323063caafd06b1dd64de575c0041fb372f541676333dbcb9bb8179","559d6863cefb941b1b184ed08600509214844cbf"),
+              (16043296306,47780479679,"v3-enterprise-console-release-signed-producer",5519564,"5b6209cd13cede4de0574569f7d422db4366f522ff232c5d7694aa5ddcefc932","559d6863cefb941b1b184ed08600509214844cbf"),
+              (16046873955,47792973691,None,12173,"83ff7e474130dbfbe990240577be3a7a901c2933f2d2b428593e049bc21d027a","b6b3e1e9be754419a22078782c992ba7ddccdc09"),
+              (16050257955,47800055312,"v3-glpi-measured-historical-dossiers",227700,"bcb616a39f06231a8a73833651ab07b11512f9d35f8198cb4f962f882724ea4f","934cf2b458435e6d82a1453935f36f72f9820ab5"),
+              (16050809390,47803574537,"v3-e32-historical-native-observability",161226,"05a267b5ccd7fed910055a2e66f12886d8bdad4f38f871769604312740bf9152","eb58080b0351b7571bfd29b45c7e426cf52980e6"),
+              (16054603218,47809966995,"v3-e32-gamma-native-archive-portal",429288,"2c7d7f20dda5829b93157621bf820f2d3ebadd8ddd6af0272811dfc94b2915ba","a7f11353afebc2a9a4e1cd407ba0825780f6bb9c"),
+          ]
+          assert shutil.disk_usage(root).free > sum(x[3] for x in expected)*2+1024**3
+          records=[]
+          for aid,rid,name,size,sha,head in expected:
+              endpoint=f"repos/alimtalbi-ata/aiops/actions/artifacts/{aid}"
+              m=json.loads(subprocess.check_output(["gh","api",endpoint]))
+              assert m["id"]==aid and m["size_in_bytes"]==size and m["digest"]=="sha256:"+sha and m["expired"] is False
+              assert name is None or m["name"]==name
+              w=m["workflow_run"]
+              assert w["id"]==rid and w["repository_id"]==w["head_repository_id"]==1424325332 and w["head_sha"]==head
+              p=root/f"{aid}.zip"
+              with p.open("xb") as out:
+                  subprocess.run(["gh","api",endpoint+"/zip"],stdout=out,check=True,timeout=600)
+              assert p.stat().st_size==size
+              with p.open("rb") as f:
+                  assert hashlib.file_digest(f,"sha256").hexdigest()==sha
+              with zipfile.ZipFile(p) as z:
+                  names=z.namelist()
+                  assert names and len(names)==len(set(names)) and z.testzip() is None
+              records.append(dict(artifact_id=aid,run_id=rid,source_sha=head,filename=p.name,bytes=size,sha256=sha,members=len(names),original_expires_at=m["expires_at"]))
+          receipt=dict(classification="V3_E32_RETAINED_ORIGINAL_BYTES_ONLY",source_sha=os.environ["GITHUB_SHA"],result="PASS",originals=records,total_bytes=sum(r["bytes"] for r in records),retention_days_requested=90,retention_actual_verified=False,durable_private_storage_attested=False,production_authorized=False,worker_replayed=False,product_rebuilt=False)
+          (root/"receipt.json").write_text(json.dumps(receipt,sort_keys=True,indent=2)+"\n")
+          print("Six exact original ZIPs verified:",receipt["total_bytes"],"bytes")
+          PY
+      - name: Preserve verified original bytes with extended temporary retention
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-e32-retained-originals-90d
+          path: ${{ runner.temp }}/e32-retained-originals/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 90
