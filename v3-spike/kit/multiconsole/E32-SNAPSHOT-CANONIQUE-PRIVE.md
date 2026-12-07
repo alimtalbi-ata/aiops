@@ -1,0 +1,7 @@
+# E32 : revue et plan d'origine avant la fenêtre d'action
+
+Le seul profil `--cache-policy-owner-only` conserve le plan et la revue du préflight **déjà lu**, dans le répertoire d'épisode privé, à côté du journal owner. Le fichier `canonical-plan-private.json` est créé en 0600 sans remplacement avant d'ouvrir le serveur. Il ne contient pas l'observation live ni les jetons. Sa création n'autorise rien ; si elle échoue, pas d'ouverture ni de handoff. Les profils historiques ne créent pas ce fichier.
+
+La relecture future doit monter l'état owner en lecture seule et utiliser les identités du reçu action+Verify. Le lecteur refuse un autre SHA, Run, incident, revue, cible ou hash du plan ; il ne renouvelle pas l'ancien délai. Le hash local détecte une dérive du fichier ; ce n'est pas une signature ni un droit. Le lecteur canonique Policy recalcule séparément les corps des Evidence. Ne pas copier le fichier, ni les corps de preuves, hors du volume privé. Ne publier que les trois références si la relecture des APIs réussit.
+
+Validation : 15 tests locaux normal et optimisé (six nouveaux, plus bootstrap et lecteur hérités). Contexte 0600, réouverture non mutante, refus du changement, remplacement, permissions larges, lien et Run étranger ; exactement une lecture de préflight au démarrage et zéro action observée. Le réseau propriétaire est simulé dans les deux nouveaux cas bootstrap. Aucune signature, exécution intégrée ou qualification installée. Le premier build C ne dépend pas de cet ajout complémentaire.

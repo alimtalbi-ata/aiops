@@ -285,7 +285,7 @@ def qualify(report_path,model_ports=None,*,cache_readback_only=False,cache_polic
                     with cache_policy_owner_window(owner=owner,ledger=ledger,receipt=receipt,
                             review_id=review_id,run_id=rid,read_context=read_context,publication_guard=guard,
                             db_path=guard_root/f"{repetition}-{kind}"/"independent-cache-attempt.db",
-                            source_sha=sha,on_verify=store_verify) as handoff:
+                            source_sha=sha,on_verify=store_verify,capture_canonical=True) as handoff:
                         report["owner_handoff"]=handoff
                         save()
                         print(json.dumps(handoff,sort_keys=True),flush=True)

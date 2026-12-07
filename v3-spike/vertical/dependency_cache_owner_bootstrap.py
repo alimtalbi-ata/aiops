@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 
 from dependency_cache_owner_attempts import CacheOwnerAttempts
+from dependency_cache_canonical_snapshot import FILENAME, seal
 from dependency_cache_policy_owner import CachePolicyOwner
 from dependency_cache_owner_verify import record_cache_owner_verify
 from dependency_component_archive import digest, require
@@ -35,9 +36,11 @@ def role_config():
 
 @contextmanager
 def cache_policy_owner_window(*, owner, ledger, receipt, review_id, run_id, read_context,
-                              publication_guard, db_path, source_sha, on_verify=None):
+                              publication_guard, db_path, source_sha, on_verify=None,
+                              capture_canonical=False):
     require(match(source_sha, r"[a-f0-9]{40}"), "invalid source identity")
     require(on_verify is None or callable(on_verify), "invalid private Verify sink")
+    require(type(capture_canonical) is bool, "invalid canonical snapshot profile")
     action_token, read_token, preflight_token = role_config()
     path = Path(db_path)
     require(path.is_absolute() and path.parent.is_dir() and not path.is_symlink(),
@@ -45,10 +48,13 @@ def cache_policy_owner_window(*, owner, ledger, receipt, review_id, run_id, read
     adapter = CachePolicyOwner(owner=owner, ledger=ledger, receipt=receipt, review_id=review_id,
         run_id=run_id, read_context=read_context, publication_guard=publication_guard,
         read_policy=owner_policy_reader(), attempts=CacheOwnerAttempts(path), enabled=enabled)
-    prepared = adapter.preflight(review_id)["prepared"]
+    packet = adapter.preflight(review_id)
+    prepared = packet["prepared"]
     require(prepared["run_id"] == run_id and prepared["review_id"] == review_id
             and prepared["action_authorized"] is False and prepared["production_authorized"] is False,
             "foreign cache owner handoff")
+    if capture_canonical:
+        seal(path.with_name(FILENAME), prepared, packet["snapshot"]["record"], source_sha)
     with dependency_owner_server(None, action_token=action_token, read_token=read_token, enabled=enabled,
             internal_lab=True, review_id=review_id, cache_owner=adapter, policy_preflight_token=preflight_token):
         window = owner.review_timeout(receipt, 45)
