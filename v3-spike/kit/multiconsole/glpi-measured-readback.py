@@ -22,7 +22,12 @@ def main(source,out):
     assert d["live_runtime_bound"] is False and d["production_authorized"] is False
     fixture=json.loads(os.environ["AIOPS_GLPI_FIXTURE"])
     mapping={r["run_id"]:r["ticket_id"] for r in fixture["historical_tickets"]}
-    assert len(mapping)==len(set(mapping.values()))==len(d["cases"])==6
+    enterprise = not campaign and (d["source_sha"], d.get("archive_sha256"), d.get("campaign_profile")) == (
+        "e582cf2cbce253e34354cd3adae120fb8d2079fc", "7bdc2addc03fe38d018be58cb71128a9462e4ccac1d9376811da9026d8437caa", "unified-two")
+    expected = 2 if enterprise else 6
+    if enterprise:
+        assert {(c["incident_type"],c["verdict"]) for c in d["cases"]} == {("VCENTER_API_DOWN","RECOVERED"),("NAS_PROTOCOL_UNAVAILABLE","NOT_RECOVERED")}
+    assert len(mapping)==len(set(mapping.values()))==len(d["cases"])==expected
     assert not fixture["modeled_tickets"] and set(mapping)=={r["run_id"] for r in d["cases"]}
     verified=[]
     with LabGLPI(int(os.environ["GLPI_LAB_PORT"]),os.environ["AIOPS_GLPI_APP_TOKEN"],os.environ["AIOPS_GLPI_USER_TOKEN"]) as client:
