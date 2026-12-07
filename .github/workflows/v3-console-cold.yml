@@ -10,7 +10,7 @@ permissions:
 jobs:
   receiver:
     # Only the immediate handoff from the pinned producer revision may start this receiver.
-    if: github.event.before == '3996d5e252fafd5c069c1bf7a1fcdb1fe69309af'
+    if: github.event.before == 'e582cf2cbce253e34354cd3adae120fb8d2079fc'
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     env:
@@ -34,12 +34,12 @@ jobs:
         run: |
           python3 - <<'PY'
           import datetime, json, os, sys, urllib.request
-          run = "47846340212"
-          source = "d582382ed7948aaec119a4c3761f72bbbb32f9ae"
+          run = "47852220311"
+          source = "e582cf2cbce253e34354cd3adae120fb8d2079fc"
           repo = os.environ["GITHUB_REPOSITORY"]
           expected = {
-              "v3-enterprise-console-release-signed-producer": (16069954937, 5519412, "sha256:4ac7c587214409d823bec192ea7d6723820634c35c5c7b921211f9b591c7e834"),
-              "v3-enterprise-console-release-oci-content": (16069979869, 2158973764, "sha256:b80de140dfec6d31c10c7cb718ffd3dc85a3c1d270bc071cd21f4cd5f5b98a7c")
+              "v3-enterprise-console-release-signed-producer": (16074282298, 5519446, "sha256:56f97d6bc0e551fa483dd1091964f455801e4a16477ce6e7f0356f0d705be06c"),
+              "v3-enterprise-console-release-oci-content": (16075226748, 2158975219, "sha256:4c465f554acc22a2d0b07fec5b11485dc3ed4197e6238a25b48024829f5a4d3a")
           }
           def read(path):
               req = urllib.request.Request("https://api.github.com/repos/" + repo + path,
@@ -109,27 +109,27 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: v3-enterprise-console-release-signed-producer
-          run-id: 47846340212
+          run-id: 47852220311
           github-token: ${{ github.token }}
           path: /tmp/aiops-v3-rootless-ci/receiver-inbox
       - name: Receive exact original OCI archive
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: v3-enterprise-console-release-oci-content
-          run-id: 47846340212
+          run-id: 47852220311
           github-token: ${{ github.token }}
           path: /tmp/aiops-v3-rootless-ci/receiver-archive
       - name: Install the signed package and verify two LAB business episodes
         run: >-
           python3 v3-spike/kit/release-lab/console-cold-receiver.py
           --enterprise --business --expected-tuple
-          d582382ed7948aaec119a4c3761f72bbbb32f9ae
-          d582382ed7948aaec119a4c3761f72bbbb32f9ae
-          sha256:3c1949618b8617b1207712bcbd9f1a27c0fbf685a6c11f7c8f1a0bf533c89c22
-          87dba9a0-3e34-4104-8f7d-5920efa8ce30
-          sha256:85db3faec0149cf1b585802b2e8353ef20147fcffe0a7c86b691db7d6b800cd5
-          sha256:bd51b92039bc7af67369ddb5ceda083bcbf64b1e4b3855370d5caf7d15bc09e9
-          47846340212
+          e582cf2cbce253e34354cd3adae120fb8d2079fc
+          e582cf2cbce253e34354cd3adae120fb8d2079fc
+          sha256:be37eddbfcbdb362c0db17b448259cc3da2398a02b10a7fbd99bfc00d1877ce0
+          aba0441f-d7e4-4225-a19f-32bbd1e8c68a
+          sha256:99e4105178ac747149bdbaf6e15523e2f001b9b1518149980dc071eac2717b96
+          sha256:e1c7b291b018d23700e9f70345a500f052faee8fdc3f26d98fe0666e4ab8055d
+          47852220311
       - name: Preserve independent receiver receipts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
