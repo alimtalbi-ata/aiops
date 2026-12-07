@@ -440,11 +440,30 @@ def main():
                     "capture_sha256":hashlib.sha256(png).hexdigest(),
                     "viewport":[1920,1080],"production_authorized":False},sort_keys=True)+"\n")
                 return
+            # Use native keyboard input and the actual send control rather than
+            # assuming Enter sends (autocomplete and user preferences may intercept it).
+            import re
+            from playwright.sync_api import expect
+            box.click()
+            box.fill("")
+            box.press_sequentially(command,delay=35)
+            expect(box).to_have_value(command,timeout=10000)
             phase="execute"
-            box.fill(command)
+            send=page.get_by_role("button",name=re.compile(r"^send(?: message)?(?:\\b|$)",re.I)).filter(visible=True)
+            checkpoint["native_send_candidates"]=send.count()
+            checkpoint["command_input_verified"]=True
+            save()
             with page.expect_response(lambda r:r.request.method=="POST" and
                  urlsplit(r.url).netloc==host and urlsplit(r.url).path=="/api/v4/commands/execute",timeout=30000) as pending:
-                box.press("Enter")
+                if send.count()==1:
+                    expect(send).to_be_enabled(timeout=10000)
+                    checkpoint["submission_control"]="native_send_button"
+                    save()
+                    send.click()
+                else:
+                    checkpoint["submission_control"]="keyboard_enter"
+                    save()
+                    box.press("Enter")
             checkpoint["command_http"]=pending.value.status
             save()
             require(pending.value.ok and calls==1,"native command response")
@@ -458,7 +477,7 @@ def main():
             png=page.screenshot(animations="disabled")
             require(png.startswith(b"\x89PNG\r\n\x1a\n"),"PNG")
         finally:
-            checkpoint.update(command_forwarded=calls,blocked_http_requests=denied)
+            checkpoint.update(command_forwarded=calls,blocked_http_requests=denied,blocked_local=blocked_local)
             save()
             browser.close()
     out=root/"capture"
