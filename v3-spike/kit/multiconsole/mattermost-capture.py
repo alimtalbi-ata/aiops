@@ -18,10 +18,24 @@ def main():
             os.environ.get("MM_LAB_BACKEND_MODE")=="real","disposable nonroot LAB only")
     root=Path(os.environ["RUNNER_TEMP"])/"mm-proof"
     proof=json.loads(Path(os.environ["MM_LAB_PROOF_FILE"]).read_text())
-    require(proof["classification"]=="V3_NATIVE_MATTERMOST_CANONICAL_CHATOPS" and
+    historical=os.getenv("V3_MM_E32_BROWSER")=="1"
+    require(not historical or (os.getenv("GITHUB_REF_NAME")=="qa/v3-convergence-e32-receipt-20261207" and os.getenv("V3_MM_MEASURED_HISTORY")=="1"),"E32 isolated historical profile")
+    require(proof["classification"]==("V3_NATIVE_MATTERMOST_MEASURED_HISTORY_READBACK" if historical else "V3_NATIVE_MATTERMOST_CANONICAL_CHATOPS") and
             proof["source_sha"]==os.environ["GITHUB_SHA"] and proof["result"]=="PASS","API proof")
     binding_root=Path(os.environ["MM_LAB_BINDING_DIR"])
     expected=json.loads((binding_root/"expected.json").read_text())
+    command="/aiops incident"
+    if historical:
+        require(expected["classification"]=="V3_E32_CACHE_HISTORICAL_CONSOLE_DOSSIERS" and expected["historical_only"] is True
+                and expected["live_runtime_bound"] is False and expected["production_authorized"] is False
+                and expected["source_sha"]=="559d6863cefb941b1b184ed08600509214844cbf"
+                and expected["archive_sha256"]=="83ff7e474130dbfbe990240577be3a7a901c2933f2d2b428593e049bc21d027a"
+                and len(expected["cases"])==len(proof["cases"])==1,"exact archive")
+        case=expected["cases"][0]
+        require(case["run_id"]=="RUN-2EE074F2FDE95DAB" and case["text_sha256"]==proof["cases"][0]["text_sha256"]
+                and len(case["evidence"])==3 and hashlib.sha256(case["mattermost"]["text"].encode()).hexdigest()==case["text_sha256"],"exact dossier")
+        command="/aiops history "+case["run_id"]
+        expected=dict(case,sources=case["evidence"])
     binding=json.loads((binding_root/"binding.json").read_text())
     loginfile=Path(os.environ["MM_LAB_BROWSER_LOGIN_FILE"])
     require(not loginfile.is_symlink() and loginfile.stat().st_uid==os.getuid() and
@@ -74,7 +88,7 @@ def main():
                 if local and q.method=="POST" and u.path=="/api/v4/commands/execute" and phase=="execute" and calls==0:
                     try:
                         data=q.post_data_json
-                        ok=(data["command"]=="/aiops incident" and data["channel_id"]==binding["channel_id"]
+                        ok=(data["command"]==command and data["channel_id"]==binding["channel_id"]
                             and data["team_id"]==binding["team_id"])
                     except (KeyError,TypeError,ValueError):
                         ok=False
@@ -212,15 +226,20 @@ def main():
                                   expected_channel_path=urlsplit(page.url).path.rstrip("/")=="/aiops-lab/channels/incident-lab")
                 save()
             phase="execute"
-            box.fill("/aiops incident")
+            box.fill(command)
             with page.expect_response(lambda r:r.request.method=="POST" and
                  urlsplit(r.url).netloc==host and urlsplit(r.url).path=="/api/v4/commands/execute",timeout=30000) as pending:
                 box.press("Enter")
             checkpoint["command_http"]=pending.value.status
             save()
             require(pending.value.ok and calls==1,"native command response")
+            if historical:
+                actual=pending.value.json()
+                require(actual["response_type"]=="ephemeral" and actual["text"]==expected["mattermost"]["text"],"native browser response equality")
             phase="view"
             required=[expected["run_id"],expected["incident_id"],"UNKNOWN","DENY"]
+            if historical:
+                required.extend(["HISTORICAL LAB","RECOVERED","BASELINE: 5/5","INCIDENT: 0/5","AFTER: 5/5"])
             required.extend(x for e in expected["sources"] for x in (e["evidence_id"],e["payload_hash"]))
             page.wait_for_function("(items) => items.every(x => document.body.innerText.includes(x))",arg=required,timeout=45000)
             require("MOCK BACKEND" not in page.locator("body").inner_text(),"mock response rejected")
@@ -234,7 +253,8 @@ def main():
     out.mkdir(exist_ok=False)
     (out/"mattermost-chatops.png").write_bytes(png)
     (out/"receipt.json").write_text(json.dumps({
-        "classification":"V3_NATIVE_MATTERMOST_CHATOPS_CAPTURE","result":"PASS",
+        "classification":"V3_NATIVE_MATTERMOST_E32_HISTORICAL_CAPTURE" if historical else "V3_NATIVE_MATTERMOST_CHATOPS_CAPTURE","result":"PASS",
+        **({"historical_only":True,"live_runtime_bound":False,"text_sha256":expected["text_sha256"],"business_requests_forwarded":0} if historical else {}),
         "source_sha":proof["source_sha"],"run_id":expected["run_id"],"incident_id":expected["incident_id"],
         "evidence_count":len(expected["sources"]),"viewport":[1920,1080],
         "capture_sha256":hashlib.sha256(png).hexdigest(),"native_commands_forwarded":calls,
