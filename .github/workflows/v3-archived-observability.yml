@@ -11,7 +11,7 @@ permissions:
 jobs:
   historical:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       V3_ROOT: /tmp/aiops-v3-rootless-ci
       PYTHONDONTWRITEBYTECODE: '1'
@@ -65,6 +65,11 @@ jobs:
           dockerd-rootless-setuptool.sh install --force
           systemctl --user start docker
           echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Prepare desktop Chromium
+        run: |
+          python3 -m venv "$RUNNER_TEMP/archived-browser"
+          "$RUNNER_TEMP/archived-browser/bin/pip" install playwright==1.51.0
+          "$RUNNER_TEMP/archived-browser/bin/python" -m playwright install --with-deps chromium
       - name: Native Prometheus backfill and Grafana query readback
         run: |
           set -euo pipefail
@@ -121,6 +126,65 @@ jobs:
           assert len(results)==36
           (p/"native-query-receipt.json").write_text(json.dumps({"result":"PASS","classification":"V3_NATIVE_ARCHIVED_OBSERVABILITY_QUERY_ONLY","historical_only":True,"live_runtime_attested":False,"queries":results,"native_browser_qualified":False,"production_authorized":False},sort_keys=True)+"\n")
           PY
+          "$RUNNER_TEMP/archived-browser/bin/python" - <<'PY'
+          import hashlib,json,os,pathlib,re,urllib.parse
+          from playwright.sync_api import sync_playwright,expect
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"archived-observability"
+          checks=json.loads((root/"query-checks.json").read_text())
+          dashboard=json.loads((root/"dashboard.json").read_text())
+          native=json.loads((root/"native-query-receipt.json").read_text())
+          assert native["result"]=="PASS" and len(native["queries"])==36
+          out=root/"capture"
+          out.mkdir(mode=0o700)
+          frames=[]
+          def capture(page,name,**extra):
+              assert page.viewport_size=={"width":1920,"height":1080}
+              raw=page.screenshot(path=str(out/name),animations="disabled")
+              assert raw[:8]==b"\x89PNG\r\n\x1a\n" and int.from_bytes(raw[16:20],"big")==1920 and int.from_bytes(raw[20:24],"big")==1080
+              frames.append({"file":name,"sha256":hashlib.sha256(raw).hexdigest(),"viewport":[1920,1080],**extra})
+          with sync_playwright() as pw:
+              browser=pw.chromium.launch()
+              ctx=browser.new_context(viewport={"width":1920,"height":1080},device_scale_factor=1,locale="en-US",timezone_id="UTC")
+              page=ctx.new_page()
+              graf=os.environ["GRAF_URL"]
+              page.goto(graf+"/login",wait_until="domcontentloaded")
+              page.locator('input[name="user"]').fill("admin")
+              page.locator('input[name="password"]').fill(os.environ["GF_SECURITY_ADMIN_PASSWORD"])
+              page.get_by_role("button",name=re.compile("log in",re.I)).click()
+              page.wait_for_url(lambda u:"/login" not in u,timeout=60000)
+              if page.get_by_role("button",name=re.compile("^skip$",re.I)).count():
+                  page.get_by_role("button",name=re.compile("^skip$",re.I)).click()
+              url=graf+"/d/"+dashboard["uid"]+"/archived?"+urllib.parse.urlencode({"orgId":1,"from":int(min(p["timestamp_ms"] for p in checks["phases"])-10000),"to":checks["time"]*1000,"kiosk":"true"})
+              page.goto(url,wait_until="domcontentloaded")
+              expect(page.get_by_text("RELECTURE HISTORIQUE LAB — aucune télémétrie live",exact=True)).to_be_visible(timeout=60000)
+              for phase in checks["phases"]:
+                  title=phase["family"]+" / "+phase["phase"]
+                  label=page.get_by_text(title,exact=True)
+                  expect(label).to_be_visible(timeout=60000)
+                  panel=label.locator("xpath=ancestor::*[@data-panelid or @data-panel-id or @data-testid='panel-container'][1]")
+                  if panel.count()!=1:
+                      panel=label.locator("xpath=ancestor::section[1]")
+                  expect(panel).to_have_count(1)
+                  expect(panel.get_by_text(str(phase["success"]),exact=True)).to_be_visible(timeout=60000)
+              capture(page,"grafana-historical-overview.png",kind="native_dashboard",validated_success_panels=6)
+              for family in ("VCENTER_API_DOWN","NAS_PROTOCOL_UNAVAILABLE"):
+                  page.get_by_text(family+" / baseline",exact=True).scroll_into_view_if_needed()
+                  capture(page,"grafana-"+family.lower()+".png",kind="native_dashboard",family=family)
+              prom=os.environ["PROM_URL"]
+              expr='sum by (incident_type,phase,run_id) (max_over_time(aiops_lab_historical_probe_success{provenance="archived_lab_receipt"}[5m] @ '+str(checks["time"])+'))'
+              page.goto(prom+"/query?"+urllib.parse.urlencode({"g0.expr":expr,"g0.tab":"table"}),wait_until="domcontentloaded")
+              expect(page.get_by_text("VCENTER_API_DOWN",exact=False).first).to_be_visible(timeout=60000)
+              expect(page.get_by_text("NAS_PROTOCOL_UNAVAILABLE",exact=False).first).to_be_visible(timeout=60000)
+              # Check result rows, not query-editor text.
+              rows=page.locator("tr")
+              for phase in checks["phases"]:
+                  row=rows.filter(has_text=phase["run_id"]).filter(has_text=phase["phase"])
+                  expect(row).to_have_count(1,timeout=30000)
+                  expect(row.locator("td").last).to_have_text(str(phase["success"]))
+              capture(page,"prometheus-historical-query.png",kind="native_query_table",validated_rows=6)
+              browser.close()
+          (out/"receipt.json").write_text(json.dumps({"result":"PASS","classification":"V3_NATIVE_ARCHIVED_OBSERVABILITY_BROWSER","source_sha":"62f3cdb38baf0c8c6f8b7fcede8177d15ff2bbd3","qualification_checkout_sha":os.environ["GITHUB_SHA"],"native_query_receipt_sha256":hashlib.sha256((root/"native-query-receipt.json").read_bytes()).hexdigest(),"historical_only":True,"live_runtime_attested":False,"production_authorized":False,"captures":frames},sort_keys=True)+"\n")
+          PY
       - name: Preserve bounded observability outputs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -132,5 +196,6 @@ jobs:
             ${{ runner.temp }}/archived-observability/query-checks.json
             ${{ runner.temp }}/archived-observability/provenance.json
             ${{ runner.temp }}/archived-observability/native-query-receipt.json
+            ${{ runner.temp }}/archived-observability/capture/
           if-no-files-found: warn
           retention-days: 14
