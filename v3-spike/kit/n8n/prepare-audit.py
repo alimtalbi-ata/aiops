@@ -122,6 +122,16 @@ def audit(root, sha, images):
                        enterprise_archive_sha256=base["archive_sha256"],
                        receiver_daemon=base["receiver_daemon"],
                        companion_manifest_sha256=companion["manifest_sha256"])
+    enriched=os.environ.get("V3_N8N_ENRICHED")=="1"
+    imported=json.loads((root/"workflows.json").read_text())
+    require(len(imported)==3,"workflow inventory")
+    for w in imported:
+        require(len(w["nodes"])==(5 if enriched else 2),"workflow profile identity")
+        if enriched:
+            require({n["name"] for n in w["nodes"]}=={"Manual LAB trigger","Normalize synthetic alert","Validate LAB admission","Create canonical DEMO incident and Run","Validate canonical receipt"},"enriched node inventory")
+    receipt.update(workflow_profile="enriched" if enriched else "standard",
+                   workflow_nodes=5 if enriched else 2,
+                   workflow_definition_sha256=__import__("hashlib").sha256((root/"workflows.json").read_bytes()).hexdigest())
     print(json.dumps(receipt,sort_keys=True,indent=2))
 
 
