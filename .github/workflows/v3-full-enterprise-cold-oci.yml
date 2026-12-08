@@ -5,7 +5,7 @@ on:
   push:
     branches: ['archive/v3-full-enterprise-retained-receiver-prep-20261208']
     paths:
-      - '.github/lab-pins/full-enterprise-b812ad4b.json'
+      - '.github/lab-pins/full-enterprise-b812ad4b-capture-fix.json'
 permissions:
   contents: read
   actions: read
@@ -27,7 +27,7 @@ jobs:
           sparse-checkout: |
             v3-spike/kit/release-lab
             v3-spike/kit/poc-image-bom.py
-            .github/lab-pins/full-enterprise-b812ad4b.json
+            .github/lab-pins/full-enterprise-b812ad4b-capture-fix.json
           sparse-checkout-cone-mode: false
       - name: Check exact receiver checkout and reviewed pins
         shell: bash
@@ -38,8 +38,8 @@ jobs:
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test ! -e app
-          test -f .github/lab-pins/full-enterprise-b812ad4b.json
-          test ! -L .github/lab-pins/full-enterprise-b812ad4b.json
+          test -f .github/lab-pins/full-enterprise-b812ad4b-capture-fix.json
+          test ! -L .github/lab-pins/full-enterprise-b812ad4b-capture-fix.json
           python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
       - name: Admit corrected isolated CLI and credential contracts before OCI transfer
         working-directory: v3-spike/kit/release-lab
@@ -76,7 +76,7 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          pins=.github/lab-pins/full-enterprise-b812ad4b.json
+          pins=.github/lab-pins/full-enterprise-b812ad4b-capture-fix.json
           inbox="$RUNNER_TEMP/e32-producer"
           mkdir -m 0700 "$inbox"
           rid="$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1]))["producer_run"]; print(v if type(v) is int else "")' "$pins")"
@@ -191,7 +191,7 @@ jobs:
           set -euo pipefail
           inbox="$RUNNER_TEMP/e32-producer"
           python3 v3-spike/kit/release-lab/full_enterprise_receiver_stage.py \
-            .github/lab-pins/full-enterprise-b812ad4b.json \
+            .github/lab-pins/full-enterprise-b812ad4b-capture-fix.json \
             "$inbox/run.json" "$inbox/artifacts.json" "$inbox" "$V3_ROOT" > "$inbox/staged.json"
           cmp "$inbox/bytes.json" "$inbox/staged.json"
           python3 - "$inbox/staged.json" <<'PY'
