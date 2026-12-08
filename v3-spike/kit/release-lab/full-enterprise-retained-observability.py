@@ -1,0 +1,93 @@
+"""Read the native signed Grafana dashboard after the retained diagnosis.
+
+Only the existing receiver's verified container, same LAB counts and browser
+image. No dashboard editing, new ingestion or replay.
+"""
+import base64,hashlib,json,re,struct,subprocess
+from oci_transport import require
+from importlib import import_module
+
+retained=import_module("full-enterprise-retained-dossier")
+
+
+def capture(grafana_cid,images,env,out,rid,expected):
+    require(re.fullmatch(r"[a-f0-9]{12,64}",grafana_cid)
+            and re.fullmatch(r"RUN-[A-F0-9]{16}",rid),"exact capture identity")
+    require(set(expected)=={"aiops_runs_total","aiops_twin_nodes","aiops_evidence_total"}
+            and all(type(v) is int and v>=0 for v in expected.values()),"SQL metric counts")
+    grafana=retained.inspect("container",grafana_cid)
+    require(grafana["State"]["Running"] and grafana["Image"]==images["grafana"]["engine_image_id"],
+            "foreign Grafana")
+    script=r"""import base64,json,os,sys,time
+from playwright.sync_api import sync_playwright
+counts=json.loads(sys.argv[1])
+origin="http://127.0.0.1:3000"
+password=os.environ["V3_GRAFANA_PASSWORD"]
+jobs={"aiops_runs_total":"v3-core","aiops_twin_nodes":"v3-twin","aiops_evidence_total":"v3-evidence"}
+with sync_playwright() as p:
+    browser=p.chromium.launch(args=["--no-sandbox"])
+    context=browser.new_context(viewport={"width":1920,"height":1080},device_scale_factor=1)
+    # Native login uses the existing LAB account; no password in URL or output.
+    login=context.request.post(origin+"/login",data={"user":"admin","password":password})
+    assert login.ok,"Grafana native login"
+    d=context.request.get(origin+"/api/dashboards/uid/aiops-v3-lab")
+    assert d.ok and d.json()["dashboard"]["uid"]=="aiops-v3-lab"
+    metrics={}
+    for i in range(24):
+        metrics={}
+        for name,value in counts.items():
+            r=context.request.get(origin+"/api/datasources/proxy/uid/v3-lab-prometheus/api/v1/query",
+                params={"query":name+'{job="'+jobs[name]+'"}'})
+            if not r.ok:break
+            rows=r.json()["data"]["result"]
+            if len(rows)!=1 or float(rows[0]["value"][1])!=value:break
+            metrics[name]=float(rows[0]["value"][1])
+        if set(metrics)==set(counts):break
+        time.sleep(2)
+    assert set(metrics)==set(counts),"Grafana proxy does not reflect SQL counts"
+    page=context.new_page()
+    page.goto(origin+"/d/aiops-v3-lab?orgId=1&from=now-15m&to=now&kiosk",wait_until="domcontentloaded")
+    for title in ("Runs Total","Twin Nodes","Evidence","Run lifecycle — historical counts"):
+        page.get_by_text(title,exact=True).first.wait_for(state="visible",timeout=30000)
+    # Wait until all three stat values are present in the native panels.
+    for title,name in (("Runs Total","aiops_runs_total"),("Twin Nodes","aiops_twin_nodes"),("Evidence","aiops_evidence_total")):
+        panel=page.get_by_text(title,exact=True).first.locator("xpath=ancestor::*[@data-panelid][1]")
+        if panel.count()!=1:
+            panel=page.get_by_text(title,exact=True).first.locator("xpath=ancestor::*[@data-testid and contains(@data-testid,'Panel')][last()]")
+        if panel.count()==1:
+            panel.get_by_text(str(counts[name]),exact=True).first.wait_for(state="visible",timeout=30000)
+        else:
+            raise AssertionError("stat panel locator unavailable")
+    raw=page.screenshot(full_page=False)
+    browser.close()
+    print(json.dumps({"metrics":metrics,"png":base64.b64encode(raw).decode("ascii")}))
+"""
+    name="v3-retained-observability-browser"
+    retained.cmd("create","--name",name,"--network","container:"+grafana_cid,*retained.SECURE,
+                 "--shm-size","256m","--tmpfs","/tmp:rw,nosuid,nodev,size=512m",
+                 "-e","HOME=/tmp","-e","V3_GRAFANA_PASSWORD","--entrypoint","python",
+                 images["enterprise-browser"]["reference"],"-c",script,json.dumps(expected,sort_keys=True),env=env)
+    row=retained.inspect("container",name)
+    require(row["Image"]==images["enterprise-browser"]["engine_image_id"]
+            and row["HostConfig"]["NetworkMode"]=="container:"+grafana_cid
+            and row["HostConfig"]["ReadonlyRootfs"] and not row["HostConfig"]["Privileged"]
+            and not any(m["Type"]=="bind" for m in row["Mounts"]),"browser scope")
+    try:
+        data=retained.cmd("start","-a",name,timeout=240)
+    except (subprocess.CalledProcessError,subprocess.TimeoutExpired):
+        raise RuntimeError("native Grafana browser capture unavailable") from None
+    require(len(data)<=8*1024*1024,"bounded native screenshot")
+    parsed=json.loads(data)
+    require(set(parsed)=={"metrics","png"} and parsed["metrics"]==expected,"metric identity")
+    raw=base64.b64decode(parsed["png"],validate=True)
+    require(len(raw)<=6*1024*1024 and raw[:8]==b"\x89PNG\r\n\x1a\n"
+            and struct.unpack(">II",raw[16:24])==(1920,1080),"desktop PNG")
+    filename="grafana-retained-1920x1080.png"
+    with (out/filename).open("xb") as f:f.write(raw)
+    result={"result":"PASS","source_sha":retained.SOURCE,"run_id":rid,
+            "dashboard_uid":"aiops-v3-lab","metrics":expected,"aggregate_only":True,
+            "grafana_image_id":grafana["Image"],"browser_image_id":row["Image"],
+            "capture":filename,"sha256":hashlib.sha256(raw).hexdigest(),
+            "width":1920,"height":1080,"production_authorized":False}
+    with (out/"grafana-retained-capture.json").open("x") as f:json.dump(result,f,sort_keys=True)
+    return result
