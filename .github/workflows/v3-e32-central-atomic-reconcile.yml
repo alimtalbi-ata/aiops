@@ -22,11 +22,11 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 .github/scripts/verify_v3_ci_checkout.py
-      - name: Verify reused composition and transaction test bytes
+      - name: Verify exact guarded composition and transaction test bytes
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD:app/core/v3_e32_native_reconcile.py)" = 89189980e9f37cec1ae615468510ed75cf559601
-          test "$(git rev-parse HEAD:app/core/test_v3_e32_reconcile_transaction.py)" = 475d7a3e27dad2f58c34ceddcb38deebb4d196e9
+          test "$(git rev-parse HEAD:app/core/v3_e32_native_reconcile.py)" = b1bc43385898e1e9cc3ff6b482e01e1d52186f73
+          test "$(git rev-parse HEAD:app/core/test_v3_e32_reconcile_transaction.py)" = 6d13d26cd36a58f5c2865e2131fb334782bd9227
       - name: Prepare disposable PostgreSQL with existing migrations
         run: |
           set -euo pipefail
@@ -38,7 +38,7 @@ jobs:
           done
           python3 -m venv "$RUNNER_TEMP/native-core-venv"
           "$RUNNER_TEMP/native-core-venv/bin/pip" install --disable-pip-version-check -r app/requirements.txt
-      - name: Verify existing transaction contract on CENTRAL candidate
+      - name: Verify runtime guard and existing transaction contract on CENTRAL candidate
         run: |
           set -euo pipefail
           "$RUNNER_TEMP/native-core-venv/bin/python" -B -m unittest -v core.test_v3_e32_reconcile_transaction
