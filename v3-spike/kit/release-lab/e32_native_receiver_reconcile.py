@@ -113,7 +113,12 @@ def read_core_view(identity, rid):
     return json.loads(raw)
 
 
-def run(root, private):
+def run(root, private, *, progress=None):
+    """Report only fixed host phases; never retry a rejected exchange."""
+    def stage(value):
+        if progress is not None:
+            progress(value)
+    stage("RECEIVER_CONTEXT")
     expected=os.environ["E32_SIGNED_EXPECTED_VERDICT"]
     require(expected in ("RECOVERED","NOT_RECOVERED"))
     source=os.environ["E32_SIGNED_EXPECTED_SOURCE_SHA"]
@@ -141,13 +146,16 @@ def run(root, private):
     ref=bom["images"]["enterprise-owner"]["reference"]
     require(re.fullmatch(r"[^\s]+@sha256:[a-f0-9]{64}",ref) is not None
             and bom["source_sha"]==source and bom["production_authorized"] is False)
+    stage("INITIAL_RUNTIME_IDENTITY")
     before=observe(cold,sealed,source,producer)
+    stage("OWNER_COMPLETION_IDENTITY")
     owner_container=inspect_one("dependency-target")
     require(owner_container["Image"]==sealed["enterprise-owner"]["engine_image_id"]
             and owner_container["State"]["Running"] is False
             and owner_container["State"]["ExitCode"]==0
             and any(m["Type"]=="volume" and m["Name"]==VOLUME
                     and m["Destination"]=="/state" for m in owner_container["Mounts"]))
+    stage("PRIVATE_RECEIPT_BINDING")
     ready,owner,driver=(read(private/name) for name in ("ready.json","owner.json","driver.json"))
     rid,incident=ready["run_id"],ready["incident_id"]
     pin=driver["temporal_history"]["temporal_run_id"]
@@ -168,6 +176,7 @@ def run(root, private):
     keys=("AIOPS_V3_E32_NATIVE_RECONCILE_JOB","V3_CLIENT_SOURCE_SHA",
         "V3_E32_INSTALLATION_ID","V3_E32_RUN_ID","V3_E32_INCIDENT_ID",
         "V3_E32_TEMPORAL_RUN_ID","V3_E32_EXPECTED_VERDICT","AIOPS_INTERNAL_TOKEN","V3_LAB_TOKEN","DATABASE_URL")
+    stage("PRE_JOB_RUNTIME_IDENTITY")
     require_same_runtime(before,observe(cold,sealed,source,producer))
     cmd=["docker","run","--rm","-i","--network",NETWORK,"--pull","never",
         "--user","1000:1000","--read-only","--cap-drop","ALL",
@@ -179,10 +188,16 @@ def run(root, private):
     # Re-observe the actual runtime on this host after the private job acquires
     # receipts and before it receives permission to enter Core's writer.
     def confirm_runtime():
+        stage("PRE_WRITE_RUNTIME_IDENTITY")
         require_same_runtime(before,observe(cold,sealed,source,producer))
+        # Approval may subsequently reach the writer. From here onward a
+        # missing receipt cannot establish that the transaction did not commit.
+        stage("HOST_CONFIRMED_WRITE_MAY_HAVE_OCCURRED")
         return True
+    stage("PRIVATE_JOB_ACQUISITION")
     output=exchange(cmd,json.dumps([owner,driver]).encode(),env=env,
                     confirm_runtime=confirm_runtime,timeout=120)
+    stage("RECONCILIATION_RESULT_BINDING")
     require(0<len(output)<=65536)
     result=json.loads(output)
     require(result["run_id"]==rid and result["incident_id"]==incident
@@ -190,8 +205,11 @@ def run(root, private):
             and result["component_verdict"]==expected
             and result["status"]==("RESOLVED" if expected=="RECOVERED" else "BLOCKED")
             and result["production_authorized"] is False and result["learn_eligible"] is False)
+    stage("TERMINAL_CORE_READBACK")
     proof = terminal_readback(result,read_core_view(before,rid))
+    stage("POST_WRITE_RUNTIME_IDENTITY")
     require_same_runtime(before,observe(cold,sealed,source,producer))
+    stage("TERMINAL_PROOF_PERSISTENCE")
     with (private/"core-terminal-readback.json").open("x") as stream:
         json.dump(proof,stream,sort_keys=True)
         stream.write("\n")
@@ -199,9 +217,12 @@ def run(root, private):
 
 
 if __name__=="__main__":
+    phase=["ARGUMENTS"]
     try:
         require(len(sys.argv)==3)
-        result=run(Path(sys.argv[1]),Path(sys.argv[2]))
+        result=run(Path(sys.argv[1]),Path(sys.argv[2]),progress=lambda value:phase.__setitem__(0,value))
     except Exception:
-        raise SystemExit("E32_NATIVE_RECEIVER_RECONCILIATION_REJECTED") from None
+        # Only a fixed source-owned stage label; do not print raw job output,
+        # exception contents, paths, credentials or receipt payloads.
+        raise SystemExit("E32_NATIVE_RECEIVER_RECONCILIATION_REJECTED stage="+phase[0]) from None
     print(json.dumps(result,sort_keys=True))
