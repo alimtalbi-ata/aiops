@@ -132,6 +132,7 @@ def serve_n8n_dossier():
     from n8n_guarded_evidence import N8nEvidenceReadback
     from n8n_gamma_referral import project
     from ai_invocation_ledger import InvocationLedger
+    from lab_enterprise_component_proxies import digest
     rid=os.environ.get("V3_GAMMA_N8N_RUN_ID","")
     key=os.environ.get("V3_GAMMA_N8N_GUARD_TOKEN","")
     if (not re.fullmatch(r"RUN-[A-F0-9]{16}",rid)
@@ -148,6 +149,18 @@ def serve_n8n_dossier():
     witness=private_path(guard_dir/"witness.db")
     if authority.samefile(witness):
         raise ValueError("distinct guard stores required")
+    ready_path=private_path(journal/"dossier.ready.json")
+    with ready_path.open("rb") as stream:
+        raw=stream.read(4097)
+    if len(raw)>4096:
+        raise ValueError("invalid dossier completion marker")
+    ready=json.loads(raw)
+    if (type(ready) is not dict or set(ready)!={"classification","source_sha","run_id","dossier_sha256"}
+            or ready["classification"]!="V3_N8N_RETAINED_DOSSIER_READY"
+            or ready["run_id"]!=rid
+            or not re.fullmatch(r"[a-f0-9]{40}",ready["source_sha"])
+            or not re.fullmatch(r"[a-f0-9]{64}",ready["dossier_sha256"])):
+        raise ValueError("unverified dossier completion marker")
     clock=EnterpriseClock.open_historical(journal)
     if InvocationLedger.n8n_evidence_attempt_state(clock,rid)!="COMPLETED":
         raise ValueError("completed guarded Evidence required")
@@ -161,7 +174,7 @@ def serve_n8n_dossier():
         # Reuse the full guarded historical projection at startup; never repair.
         with config.open() as guard:
             dossier=project(clock,18110,TOKEN,rid,guard=guard,evidence_port=18112)
-        if (dossier["run_id"]!=rid or dossier["persisted_evidence_count"]!=4
+        if (digest(dossier)!=ready["dossier_sha256"] or dossier["run_id"]!=rid or dossier["persisted_evidence_count"]!=4
                 or dossier["action_eligible_evidence_count"]!=0
                 or dossier["operational_decision"]!="DENY" or dossier["action_authorized"] is not False):
             raise ValueError("unverified n8n dossier")
