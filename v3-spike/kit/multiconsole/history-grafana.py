@@ -27,7 +27,10 @@ def load(root):
                 "83ff7e474130dbfbe990240577be3a7a901c2933f2d2b428593e049bc21d027a","RUN-2EE074F2FDE95DAB"),
             "archive/v3-e32-central-negative-observability-20261208":("107287a5e85be0cc2aaf7cee838cf4a03210333e",
                 "sha256:470436d25d0ae351f9f8c5c845b956b2f0854e56d84f03f28a3e8fb6c01fc536","RUN-DA1D95B8378918DE")}
-        profile=profiles.get(os.environ["GITHUB_REF_NAME"])
+        ref=os.environ["GITHUB_REF_NAME"]
+        if ref=="archive/v3-e32-negative-grafana-rich-20261208":
+            ref="archive/v3-e32-central-negative-observability-20261208"
+        profile=profiles.get(ref)
         require(profile is not None
                 and r["source_sha"]==profile[0]
                 and r["archive_sha256"]==profile[1]
@@ -88,9 +91,25 @@ def definitions(root):
                      "options":{"mode":"markdown","content":"## Historical Cache recovery | "+rid+"\nRecorded probe success counts: **"+" / ".join(str(next(x["success"] for x in rows if x["phase"]==phase)) for phase in PHASES)+"** (five probes per phase).\n\nArchive publication: "+r["archive_publication_at"]+" — not the incident or measurement time. Individual timings and model latencies were not exported.\n\nOriginal Evidence: O001–O003. Root cause UNKNOWN. Learn not eligible. Operational decision DENY.\n\nSource: "+r["source_sha"]+"\n\nArchive SHA-256: "+r["archive_sha256"]}}
         if "recorded_core_status" in r:
             explanation["options"]["content"]+="\n\nRecorded Core closure: **"+r["recorded_core_status"]+" v"+str(r["recorded_core_version"])+"**. Temporal execution: "+r["temporal_run_id"]+". Historical archive, no live correlation."
+        panels=[panel,explanation]
+        if os.environ["GITHUB_REF_NAME"]=="archive/v3-e32-negative-grafana-rich-20261208":
+            # Same three measured aggregate samples; failures are derived, not additional observations.
+            panel["title"]="Successful probes / 5"
+            panel["gridPos"]={"x":0,"y":0,"w":12,"h":6}
+            failed=json.loads(json.dumps(panel))
+            failed.update(id=3,title="Failed probes / 5",description="Derived as five minus the recorded success count. Historical aggregate, not additional probes.",gridPos={"x":12,"y":0,"w":12,"h":6})
+            failed["fieldConfig"]["defaults"]["thresholds"]={"mode":"absolute","steps":[{"color":"green","value":None},{"color":"red","value":1}]}
+            for target,check in zip(failed["targets"],list(checks)):
+                target["expr"]="5 - ("+check["selector"]+")"
+                checks.append({**check,"mode":"derived_failures","expr":target["expr"],"expected":5-check["expected"]})
+            explanation["gridPos"]={"x":0,"y":6,"w":15,"h":10}
+            explanation["options"]["content"]="**Historical LAB — not live**\\n\\nRun: "+rid+"\\n\\nSource: "+r["source_sha"]+"\\n\\nArchive SHA-256: "+r["archive_sha256"]+"\\n\\nPublication: "+r["archive_publication_at"]+" (not probe time). Three aggregate measurements; individual timings unavailable. Original Evidence O001–O003."
+            outcome={"id":4,"title":"Recorded Core and Temporal outcome","type":"text","gridPos":{"x":15,"y":6,"w":9,"h":10},
+                     "options":{"mode":"markdown","content":"## "+r["recorded_core_status"]+" v"+str(r["recorded_core_version"])+"\\n\\nVerify: **"+verdict+"**\\n\\nTemporal: "+r["temporal_run_id"]+"\\n\\nRoot cause: UNKNOWN\\n\\nLearn: not eligible · production: DENY\\n\\nHistorical receipts only; no live workflow."}}
+            panels=[panel,failed,explanation,outcome]
         dashboards.append({"uid":"v3-e32-history","title":"AIOPS V3 | E32 HISTORICAL LAB — Cache recovery","schemaVersion":39,"version":1,"editable":False,"refresh":"",
                            "tags":["historical-lab","not-live"],"timezone":"utc","time":{"from":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime(r["first_observed_at_ms"]/1000-1)),
-                           "to":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime(r["last_observed_at_ms"]/1000+2))},"panels":[panel,explanation]})
+                           "to":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime(r["last_observed_at_ms"]/1000+2))},"panels":panels})
         return r,dashboards,checks
     for mode in ("success","duration"):
         panels=[]
