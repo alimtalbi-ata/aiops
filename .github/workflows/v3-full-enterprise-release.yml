@@ -32,6 +32,9 @@ jobs:
           bash -n v3-spike/kit/release-lab/business-addon-build.sh
           bash -n v3-spike/kit/release-lab/enterprise-console-appliances.sh
           python3 -m py_compile v3-spike/kit/release-lab/full-enterprise-support.py
+          # Catch reviewed E17 import closure before any Docker build.
+          worker="127.0.0.1:15080/aiops-v3/worker@sha256:$(printf '0%.0s' {1..64})"
+          python3 v3-spike/kit/release-lab/stage-e17-target.py v3-spike "$RUNNER_TEMP/e17-preflight" "$worker" > "$RUNNER_TEMP/e17-preflight.json"
           df -h "$RUNNER_TEMP" /tmp
       - name: Start isolated rootless daemon
         timeout-minutes: 12
