@@ -21,3 +21,5 @@ class NativeProjection(unittest.TestCase):
             altered=copy.deepcopy(x);altered[group][key]=value
             with self.subTest(key=key),self.assertRaises(ValueError): m.project(altered,"d","b","a")
         with self.assertRaises(ValueError): m.project(x,"foreign","b","a")
+        prior=copy.deepcopy(x);prior["source_sha"]="45ea8d4739f650340368b5499e2ace7bb49a69b6"
+        with self.assertRaises(ValueError): m.project(prior,"d","b","a")
