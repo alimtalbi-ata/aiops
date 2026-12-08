@@ -104,7 +104,7 @@ print(json.dumps(shots))
     proof={}
     for filename,size in expected_sizes.items():
         raw=base64.b64decode(shots[filename],validate=True)
-        require(len(raw)<=6*1024*1024 and raw[:8]==b"\\x89PNG\\r\\n\\x1a\\n"
+        require(len(raw)<=6*1024*1024 and raw[:8]==bytes.fromhex("89504e470d0a1a0a")
                 and struct.unpack(">II",raw[16:24])==size,"PNG dimensions")
         with (out/filename).open("xb") as f:f.write(raw)
         proof[filename]={"width":size[0],"height":size[1],"sha256":hashlib.sha256(raw).hexdigest()}
@@ -227,7 +227,13 @@ with urllib.request.urlopen(url,timeout=8) as r:
             time.sleep(2)
     require(dossier==report["gamma"],"installed dossier differs from original")
     with (out/"n8n-retained-gamma.json").open("x") as f:json.dump(dossier,f,sort_keys=True)
-    capture(cid,dossier,images,out)
+    try:
+        capture(cid,dossier,images,out)
+    except (ValueError,RuntimeError,AssertionError,subprocess.SubprocessError,OSError) as exc:
+        with (out/"gamma-retained-capture-failure.json").open("x") as f:
+            json.dump({"result":"FAIL","source_sha":source,"run_id":rid,
+                       "error_type":type(exc).__name__,"production_authorized":False},f,sort_keys=True)
+        print("GAMMA capture not qualified; retained dossier evidence preserved",flush=True)
     require(store_hashes()==originals,"retained stores changed during consultation")
     with (out/"n8n-retained-store-hashes.json").open("x") as f:
         json.dump({"result":"PASS","source_sha":source,"run_id":rid,
