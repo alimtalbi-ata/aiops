@@ -1,7 +1,8 @@
 """Only changed metrics HTTP contract; fake DB counts, real ASGI serialization and parser."""
 import importlib
 import unittest
-from unittest.mock import patch, MagicMock
+from types import SimpleNamespace
+from unittest.mock import patch, MagicMock, AsyncMock
 from fastapi.testclient import TestClient
 from prometheus_client.parser import text_string_to_metric_families
 
@@ -24,6 +25,18 @@ class MetricsHTTP(unittest.TestCase):
                         c.execute.return_value.fetchone.return_value=row
                         response=TestClient(mod.app).get("/metrics")
                         c.execute.assert_called_once()
+                elif name=="worker.v3_boundary":
+                    # No Temporal server in this HTTP-only test: retain the real
+                    # readiness guard and substitute only the SDK health result.
+                    check=AsyncMock(return_value=True)
+                    sdk=SimpleNamespace(service_client=SimpleNamespace(check_health=check))
+                    with patch.object(mod,"client",None), patch.object(mod,"probe_verified",False):
+                        self.assertEqual(TestClient(mod.app).get("/metrics").status_code,503)
+                    with patch.object(mod,"client",sdk), patch.object(mod,"probe_verified",True):
+                        response=TestClient(mod.app).get("/metrics")
+                        check.assert_awaited_once()
+                        check.return_value=False
+                        self.assertEqual(TestClient(mod.app).get("/metrics").status_code,503)
                 else:
                     response=TestClient(mod.app).get("/metrics")
                 self.assertEqual(response.status_code,200)
