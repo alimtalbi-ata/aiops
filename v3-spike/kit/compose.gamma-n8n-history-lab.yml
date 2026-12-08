@@ -1,0 +1,20 @@
+# Optional detached n8n historical LAB, never run with an active owner.
+# Requires a signed candidate including gamma-container.py and original stores.
+# The separate existing volumes are not an independent restore-domain attestation.
+services:
+  gamma:
+    environment:
+      AIOPS_V3_GAMMA_N8N_HISTORY_LAB: "1"
+      V3_GAMMA_N8N_RUN_ID: ${V3_GAMMA_N8N_RUN_ID:?exact canonical Run required}
+      V3_GAMMA_N8N_GUARD_TOKEN: ${V3_GAMMA_N8N_GUARD_TOKEN:?existing guard identity required}
+    volumes:
+      - n8n-history-journal:/state/n8n-journal:ro
+      # Existing SQLite guard lookup requires BEGIN IMMEDIATE; no store creation.
+      - n8n-history-guard:/state/n8n-guard:rw
+volumes:
+  n8n-history-journal:
+    external: true
+    name: ${V3_GAMMA_N8N_JOURNAL_VOLUME:?existing private journal volume required}
+  n8n-history-guard:
+    external: true
+    name: ${V3_GAMMA_N8N_GUARD_VOLUME:?existing private guard volume required}
