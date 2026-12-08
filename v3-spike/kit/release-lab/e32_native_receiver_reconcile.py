@@ -64,6 +64,54 @@ def observe(cold, sealed, source, producer):
         source_sha=source,producer_run=producer)
 
 
+def terminal_readback(result, view):
+    """Check the existing Core API projection, not the writer's return alone."""
+    run = view["run"]
+    require(result["classification"] == "E32_CORE_RECONCILIATION_RECORDED"
+            and run["run_id"] == result["run_id"]
+            and run["incident_id"] == result["incident_id"]
+            and run["mode"] == "DEMO" and run["scenario_id"] == "CI-INGEST"
+            and run["status"] == result["status"]
+            and run["version"] == result["final_version"]
+            and result["final_version"] == result["expected_version"] + 3)
+    events = [e for e in view["events"] if e["event_type"] == "E32_OUTCOME_RECONCILED"]
+    require(len(events) == 1)
+    event = events[0]
+    binding = {k:v for k,v in result.items() if k != "idempotent"}
+    stage = "PASS" if run["status"] == "RESOLVED" else "BLOCKED"
+    require(event["payload"] == binding and event["stage"] == "RECONCILE"
+            and event["status"] == stage
+            and event["decision"] == result["component_verdict"]
+            and type(event["evidence_ids"]) is list
+            and len(event["evidence_ids"]) == 3
+            and len(set(event["evidence_ids"])) == 3
+            and sorted(event["evidence_ids"]) == result["original_evidence_ids"])
+    stages = {row["stage"]:row["state"] for row in view["stages"]}
+    require(len(stages) == len(view["stages"]) and stages.get("RECONCILE") == stage)
+    return {"classification":"E32_CORE_TERMINAL_API_READBACK_ONLY",
+            "source_sha":result["source_sha"],"run_id":run["run_id"],
+            "incident_id":run["incident_id"],"temporal_run_id":result["temporal_run_id"],
+            "status":run["status"],"version":run["version"],
+            "component_verdict":result["component_verdict"],
+            "reconcile_stage":stage,"event_sequence":event["sequence"],
+            "original_evidence_ids":result["original_evidence_ids"],
+            "joined_receipt_sha256":result["joined_receipt_sha256"],
+            "production_authorized":False,"learn_eligible":False}
+
+
+def read_core_view(identity, rid):
+    require(re.fullmatch(r"RUN-[A-F0-9]{16}",rid) is not None)
+    core_id, = [row[1] for row in identity.containers if row[0]=="core"]
+    # Fixed loopback on the already running exact Core image. No new container,
+    # credentials in arguments, direct SQL, or publication of the raw response.
+    script = ("import sys,urllib.request; "
+              "r=urllib.request.urlopen('http://127.0.0.1:810/api/runs/'+sys.argv[1],timeout=10); "
+              "sys.stdout.buffer.write(r.read(1048577))")
+    raw = docker("exec",core_id,"python","-B","-c",script,rid)
+    require(0 < len(raw.encode()) <= 1048576)
+    return json.loads(raw)
+
+
 def run(root, private):
     source=os.environ["E32_SIGNED_EXPECTED_SOURCE_SHA"]
     producer=int(os.environ["E32_SIGNED_EXPECTED_PRODUCER_RUN"])
@@ -131,7 +179,11 @@ def run(root, private):
             and result["temporal_run_id"]==pin and result["source_sha"]==source
             and result["status"] in ("RESOLVED","BLOCKED")
             and result["production_authorized"] is False and result["learn_eligible"] is False)
+    proof = terminal_readback(result,read_core_view(before,rid))
     require_same_runtime(before,observe(cold,sealed,source,producer))
+    with (private/"core-terminal-readback.json").open("x") as stream:
+        json.dump(proof,stream,sort_keys=True)
+        stream.write("\n")
     return result
 
 
