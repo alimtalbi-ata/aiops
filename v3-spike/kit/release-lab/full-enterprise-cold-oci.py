@@ -113,7 +113,7 @@ def main(args):
         require(set(images)==FULL_ENTERPRISE_SERVICES and docker("info","--format","{{.ID}}")==cold,"receiver identity")
         write(out/"cold-images.json",images)
     finally:
-        docker("rm","-f",cid)
+        docker("rm","-f","-v",cid)
     write(out/"receipt.json",{"classification":"V3_FULL_ENTERPRISE_COLD_OCI_READBACK_ONLY",
         "result":"PASS","source_sha":SOURCE,"producer_run":PRODUCER_RUN,"producer_daemon":args.producer_daemon,
         "receiver_daemon":cold,"bom_sha256":args.bom_sha,"archive_sha256":args.archive_sha,
