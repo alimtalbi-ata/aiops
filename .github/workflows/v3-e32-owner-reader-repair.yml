@@ -1,0 +1,24 @@
+name: V3 E32 owner reader repair
+on:
+  push:
+    branches: [archive/v3-e32-owner-reader-repair-20261208]
+    paths:
+      - '.github/workflows/v3-e32-owner-reader-repair.yml'
+      - 'v3-spike/qa/dependency_cache_durable_readback.py'
+      - 'v3-spike/qa/test_dependency_cache_durable_readback.py'
+permissions:
+  contents: read
+jobs:
+  owner-readback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - run: python3 -m pip install -r app/requirements.txt
+      - run: python3 -m py_compile v3-spike/qa/dependency_cache_durable_readback.py v3-spike/qa/test_dependency_cache_durable_readback.py
+      - run: python3 -B -m unittest -v test_dependency_cache_durable_readback
