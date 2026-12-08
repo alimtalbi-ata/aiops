@@ -3,7 +3,10 @@ set -euo pipefail
 umask 077
 test "$GITHUB_ACTIONS" = true
 test "$RUNNER_ENVIRONMENT" = github-hosted
-test "$GITHUB_REF_NAME" = archive/v3-e32-central-native-confirmation-20261208
+case "${V3_CONSOLE_PROFILE:-technical}" in
+ full-enterprise) test "$GITHUB_REF_NAME" = archive/v3-enterprise-integrated-prep-20261208 ;;
+ *) test "$GITHUB_REF_NAME" = archive/v3-e32-central-native-confirmation-20261208 ;;
+esac
 test "$(id -u)" != 0
 test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
 test "$DOCKER_HOST" = "unix:///run/user/$(id -u)/docker.sock"
@@ -70,7 +73,7 @@ bom="$root/combined/image-bom.json"
 profile="${V3_CONSOLE_PROFILE:-technical}"
 case "$profile" in
  technical) signature_suffix=console ;;
- enterprise)
+ enterprise|full-enterprise)
    bash "$kit/enterprise-console-appliances.sh" "$root/base-bom" "$root/appliances"
    # Include the exact source-owned business support before the manifest is signed.
    install -m 0600 "$kit/enterprise_oci_campaign.sh" "$root/bundle/enterprise_oci_campaign.sh"
@@ -95,7 +98,13 @@ m["files"]={k:v for k,v in addon.files(bundle).items() if k!=p.name}
 p.write_text(json.dumps(m,sort_keys=True,indent=2)+"\n")
 PY
    bom="$root/bundle/enterprise-console-bom.json"
-   signature_suffix=enterprise-console ;;
+   signature_suffix=enterprise-console
+   if [[ "$profile" == full-enterprise ]]; then
+     bash "$kit/business-addon-build.sh" "$root/business-bom"
+     python3 "$kit/full-enterprise-support.py" "$root/bundle" "$root/business-bom/image-bom.json" "$source_sha"
+     bom="$root/bundle/full-enterprise-bom.json"
+     signature_suffix=full-enterprise
+   fi ;;
  *) exit 2 ;;
 esac
 expected="sha256:$(sha256sum "$bom" | cut -d' ' -f1)"
@@ -113,9 +122,11 @@ tar -xzf "$dir/syft.tar.gz" -C "$dir" syft
 # for its subprocess, distinct producer workflow SHA recorded in bundle manifest.
 GITHUB_SHA="$source_sha" python3 "$kit/sbom_contract.py" scan "$bom" "$root/proof/sbom" "$dir/syft" > "$root/proof/sbom-scan.json"
 python3 "$kit/sbom_contract.py" verify "$bom" "$root/proof/sbom" > "$root/proof/sbom-verify.json"
-docker compose -f "$root/bundle/compose.yml" -f "$root/bundle/compose.consoles.yml" config --format json | python3 -c 'import json,sys; c=json.load(sys.stdin);b=json.load(open(sys.argv[1]));assert set(c["services"])==set(b["images"])-{"e17-target","capacity-client","enterprise-owner","enterprise-browser"};assert c["networks"]["backend"]["internal"] and c["networks"]["observability"]["internal"];assert all(r["image"]==b["images"][k]["reference"] and "build" not in r and not r.get("privileged") and all(p.get("host_ip")=="127.0.0.1" for p in r.get("ports",[])) for k,r in c["services"].items())' "$bom"
+docker compose -f "$root/bundle/compose.yml" -f "$root/bundle/compose.consoles.yml" config --format json | python3 -c 'import json,sys; c=json.load(sys.stdin);b=json.load(open(sys.argv[1]));assert set(c["services"])==set(b["images"])-{"e17-target","capacity-client","enterprise-owner","enterprise-browser"};assert c["networks"]["backend"]["internal"] and c["networks"]["observability"]["internal"];assert all(r["image"]==b["images"][k]["reference"] and "build" not in r and not r.get("privileged") and all(p.get("host_ip")=="127.0.0.1" for p in r.get("ports",[])) for k,r in c["services"].items())' "$root/$(if [[ "$profile" == full-enterprise ]]; then echo bundle/enterprise-console-bom.json; elif [[ "$profile" == enterprise ]]; then echo bundle/enterprise-console-bom.json; else echo combined/image-bom.json; fi)"
 support="sha256:$(sha256sum "$root/bundle/console-distribution-manifest.json" | cut -d' ' -f1)"
-verifier="sha256:$(sha256sum "$kit/console-release-bind.py" | cut -d' ' -f1)"
+verifier_file="$kit/console-release-bind.py"
+if [[ "$profile" == full-enterprise ]]; then verifier_file="$kit/full-enterprise-support.py"; fi
+verifier="sha256:$(sha256sum "$verifier_file" | cut -d' ' -f1)"
 sbom="sha256:$(sha256sum "$root/proof/sbom/index.json" | cut -d' ' -f1)"
 registry=$(docker image inspect registry:2 --format '{{json .RepoDigests}}' | python3 -c 'import json,re,sys; refs=[r for r in json.load(sys.stdin) if re.fullmatch(r"(?:docker.io/library/)?registry@sha256:[a-f0-9]{64}",r)];assert len(refs)==1; print("docker.io/library/registry@"+refs[0].split("@")[1])')
 daemon=$(docker info --format '{{.ID}}')
@@ -128,10 +139,10 @@ keysha="sha256:$(sha256sum "$auth/public.der" | cut -d' ' -f1)"
 python3 "$kit/distribution_manifest.py" "verify-$signature_suffix" "$auth/manifest.json" "$auth/manifest.sig" "$auth/public.der" "$keysha" "$source_sha" "$daemon" > "$root/proof/signature.json"
 if python3 "$kit/distribution_manifest.py" verify "$auth/manifest.json" "$auth/manifest.sig" "$auth/public.der" "$keysha" "$source_sha" "$daemon" >/dev/null 2>&1; then echo "Foreign profile accepted"; exit 1; fi
 cp "$bom" "$root/proof/image-bom.json"
-cp "$kit/console-release-bind.py" "$root/proof/"
+cp "$verifier_file" "$root/proof/"
 python3 - "$root" "$source_sha" "$expected" "$archive" "$keysha" <<'PY'
 import json,os,pathlib,sys
-p=pathlib.Path(sys.argv[1]);r={"classification":"V3_ENTERPRISE_CONSOLE_SIGNED_PRODUCER_ONLY" if (p/"bundle/enterprise-console-bom.json").exists() else "V3_TECHNICAL_CONSOLE_SIGNED_PRODUCER_ONLY","source_sha":sys.argv[2],"producer_checkout_sha":os.environ["GITHUB_SHA"],"result":"PASS","images":len(json.loads((p/"proof/image-bom.json").read_text())["images"]),"bom_sha256":sys.argv[3],"archive_sha256":sys.argv[4],"public_key_sha256":sys.argv[5],"foreign_signature_scope_rejected":True,"signature_scope":"EPHEMERAL_LAB","runtime_qualified":False,"cold_install_qualified":False,"vulnerability_scan":"NOT_RUN","production_authorized":False}
+p=pathlib.Path(sys.argv[1]);r={"classification":"V3_FULL_ENTERPRISE_SIGNED_PRODUCER_ONLY" if (p/"bundle/full-enterprise-bom.json").exists() else ("V3_ENTERPRISE_CONSOLE_SIGNED_PRODUCER_ONLY" if (p/"bundle/enterprise-console-bom.json").exists() else "V3_TECHNICAL_CONSOLE_SIGNED_PRODUCER_ONLY"),"source_sha":sys.argv[2],"producer_checkout_sha":os.environ["GITHUB_SHA"],"result":"PASS","images":len(json.loads((p/"proof/image-bom.json").read_text())["images"]),"bom_sha256":sys.argv[3],"archive_sha256":sys.argv[4],"public_key_sha256":sys.argv[5],"foreign_signature_scope_rejected":True,"signature_scope":"EPHEMERAL_LAB","runtime_qualified":False,"cold_install_qualified":False,"vulnerability_scan":"NOT_RUN","production_authorized":False}
 (p/"proof"/"receipt.json").write_text(json.dumps(r,sort_keys=True,indent=2)+"\n")
 print(json.dumps(r,sort_keys=True))
 PY

@@ -1,0 +1,36 @@
+name: V3 full Enterprise producer contract
+on:
+  push:
+    branches: [archive/v3-enterprise-integrated-prep-20261208]
+    paths:
+      - '.github/workflows/v3-full-enterprise-producer-contract.yml'
+      - 'v3-spike/kit/release-lab/full-enterprise-support.py'
+      - 'v3-spike/kit/release-lab/distribution_manifest.py'
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - run: python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
+      - name: Validate producer contract and distinct signature scope
+        working-directory: v3-spike/kit/release-lab
+        run: |
+          bash -n console-release-ci.sh
+          python3 -m unittest -v test_distribution_manifest.DistributionTests.test_full_enterprise_signature_has_distinct_scope
+          python3 - <<'PY'
+          import importlib
+          m=importlib.import_module("full-enterprise-support")
+          from oci_transport import BUSINESS_SERVICES
+          images={k:{"reference":"127.0.0.1:15080/aiops-v3/"+k+"@sha256:"+"a"*64} for k in BUSINESS_SERVICES}
+          for name,path,roles in m.SPECS:
+              import json
+              cfg=json.loads(m.pinned_profile(path,roles,images))
+              assert all(cfg["services"][s]["image"]==images[r]["reference"] for s,r in roles.items())
+          print("PASS: seven business service image bindings; no runtime qualification")
+          PY

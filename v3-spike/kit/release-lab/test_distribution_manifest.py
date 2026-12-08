@@ -58,6 +58,23 @@ class DistributionTests(unittest.TestCase):
         self.assertEqual(receipt["statement"]["producer_daemon_id"], PRODUCER_DAEMON)
 
 
+    def test_full_enterprise_signature_has_distinct_scope(self):
+        from distribution_manifest import FULL_ENTERPRISE_CLASSIFICATION, ENTERPRISE_CONSOLE_CLASSIFICATION, CONSOLE_CLASSIFICATION
+        self.manifest.unlink()
+        create(self.manifest, SOURCE, *D, REGISTRY, PRODUCER_DAEMON,
+               classification=FULL_ENTERPRISE_CLASSIFICATION)
+        self.sign()
+        receipt=verify(self.manifest,self.sig,self.public,self.trust,SOURCE,PRODUCER_DAEMON,
+                       classification=FULL_ENTERPRISE_CLASSIFICATION)
+        self.assertEqual(receipt["classification"],FULL_ENTERPRISE_CLASSIFICATION)
+        self.assertFalse(receipt["production_authorized"])
+        for profile in ("V3_E17_LAB_DISTRIBUTION",CONSOLE_CLASSIFICATION,ENTERPRISE_CONSOLE_CLASSIFICATION):
+            with self.assertRaises(ValueError):
+                verify(self.manifest,self.sig,self.public,self.trust,SOURCE,PRODUCER_DAEMON,classification=profile)
+        with self.assertRaises(ValueError):
+            verify(self.manifest,self.sig,self.public,self.trust,"b"*40,PRODUCER_DAEMON,
+                   classification=FULL_ENTERPRISE_CLASSIFICATION)
+
     def test_wrong_expected_producer_daemon(self):
         with self.assertRaises(ValueError):
             verify(self.manifest, self.sig, self.public, self.trust, SOURCE, "e" * 64)

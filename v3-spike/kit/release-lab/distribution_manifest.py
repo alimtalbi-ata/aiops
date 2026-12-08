@@ -12,6 +12,7 @@ import tempfile
 CLASSIFICATION = "V3_E17_LAB_DISTRIBUTION"
 CONSOLE_CLASSIFICATION = "V3_TECHNICAL_CONSOLE_LAB_DISTRIBUTION"
 ENTERPRISE_CONSOLE_CLASSIFICATION = "V3_ENTERPRISE_CONSOLE_LAB_DISTRIBUTION"
+FULL_ENTERPRISE_CLASSIFICATION = "V3_FULL_ENTERPRISE_LAB_DISTRIBUTION"
 DIGEST = re.compile(r"sha256:[a-f0-9]{64}")
 SOURCE = re.compile(r"[a-f0-9]{40}")
 # Docker Engine may report a canonical UUID or a 64-character hex identity.
@@ -41,7 +42,7 @@ def read_regular(path, limit):
 
 
 def statement(source, bom, archive, support, verifier, sbom, registry, producer_daemon, *, classification=CLASSIFICATION):
-    require(classification in (CLASSIFICATION, CONSOLE_CLASSIFICATION, ENTERPRISE_CONSOLE_CLASSIFICATION), "unsupported distribution classification")
+    require(classification in (CLASSIFICATION, CONSOLE_CLASSIFICATION, ENTERPRISE_CONSOLE_CLASSIFICATION, FULL_ENTERPRISE_CLASSIFICATION), "unsupported distribution classification")
     require(isinstance(source, str) and SOURCE.fullmatch(source), "invalid source")
     for value in (bom, archive, support, verifier, sbom):
         require(isinstance(value, str) and DIGEST.fullmatch(value), "invalid content digest")
@@ -109,7 +110,7 @@ def verify(path, signature, public_key, expected_key_sha, expected_source, expec
 
 if __name__ == "__main__":
     mode, *args = sys.argv[1:]
-    profiles = {"": CLASSIFICATION, "-console": CONSOLE_CLASSIFICATION, "-enterprise-console": ENTERPRISE_CONSOLE_CLASSIFICATION}
+    profiles = {"": CLASSIFICATION, "-console": CONSOLE_CLASSIFICATION, "-enterprise-console": ENTERPRISE_CONSOLE_CLASSIFICATION, "-full-enterprise": FULL_ENTERPRISE_CLASSIFICATION}
     if mode in tuple("create"+suffix for suffix in profiles) and len(args) == 9:
         print(create(Path(args[0]), *args[1:], classification=profiles[mode[len("create"):]]))
     elif mode in tuple("verify"+suffix for suffix in profiles) and len(args) == 6:
