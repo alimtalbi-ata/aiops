@@ -41,6 +41,7 @@ class Transaction(unittest.TestCase):
 
     def bind_native(self, temporal):
         self.j["temporal_run_id"]=temporal
+        self.o["temporal_run_id"]=temporal
         self.c["canonical_batch_sha256"]=BATCH
         self.c["joined_receipt_sha256"]=self.o["joined_receipt_sha256"]=digest(self.j)
 
@@ -74,6 +75,63 @@ class Transaction(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"native Temporal"):
             self.persist(temporal=temporal)
         self.assertEqual(self.state(),before)
+
+    def test_owner_native_pin_required_and_cannot_downgrade(self):
+        temporal="11111111-2222-4444-8888-111111111111"
+        foreign="99999999-2222-4444-8888-111111111111"
+        before=self.state()
+        self.o["temporal_run_id"]=temporal
+        with self.assertRaisesRegex(ValueError,"native Temporal"):
+            self.persist()
+        self.assertEqual(self.state(),before)
+        self.bind_native(temporal)
+        del self.o["temporal_run_id"]
+        with self.assertRaisesRegex(ValueError,"native Temporal"):
+            self.persist(temporal=temporal)
+        self.assertEqual(self.state(),before)
+        self.o["temporal_run_id"]=foreign
+        with self.assertRaisesRegex(ValueError,"native Temporal"):
+            self.persist(temporal=temporal)
+        self.assertEqual(self.state(),before)
+        self.o["temporal_run_id"]=temporal
+        self.assertEqual(self.persist(temporal=temporal)["status"],"RESOLVED")
+
+    def test_native_composition_reads_core_and_commits_once(self):
+        from core.v3_e32_native_reconcile import reconcile_native
+        from core.v3_e32_select import ReceiptSet, Snapshot
+        temporal="11111111-2222-4444-8888-111111111111"
+        installation="22222222-3333-4444-8888-222222222222"
+        self.bind_native(temporal)
+        seen=[]
+        def acquire(run, **pins):
+            seen.append((run, pins))
+            return Snapshot(installation, run.run_fields(), run.incident_id,
+                "v3-synthetic-ingestion", True, run.incident_payload(),
+                (ReceiptSet(self.j,self.c,self.o),))
+        opts=dict(installation_id=installation,source_sha=self.j["source_sha"],
+                  temporal_run_id=temporal)
+        before=self.state()
+        with self.assertRaisesRegex(ValueError,"provider unavailable"):
+            reconcile_native(self.r["run_id"],self.r["incident_id"],**opts)
+        self.assertEqual(self.state(),before)
+        self.o["temporal_run_id"]="99999999-2222-4444-8888-111111111111"
+        with self.assertRaisesRegex(ValueError,"native receipt binding"):
+            reconcile_native(self.r["run_id"],self.r["incident_id"],acquire_snapshot=acquire,**opts)
+        self.assertEqual(self.state(),before)
+        self.o["temporal_run_id"]=temporal
+        seen.clear()
+        result=reconcile_native(self.r["run_id"],self.r["incident_id"],acquire_snapshot=acquire,**opts)
+        self.assertEqual(len(seen),1)
+        self.assertEqual(seen[0][0].batch_sha256,BATCH)
+        self.assertEqual(seen[0][1],opts)
+        self.assertEqual(result["status"],"RESOLVED")
+        self.assertEqual(result["temporal_run_id"],temporal)
+        after=self.state()
+        self.assertEqual(after,(("RESOLVED",4),3,2,{"VERIFY":"PENDING","RECONCILE":"PASS","LEARN":"PENDING"}))
+        with self.assertRaises(ValueError):
+            reconcile_native(self.r["run_id"],self.r["incident_id"],acquire_snapshot=acquire,**opts)
+        self.assertEqual(len(seen),1)
+        self.assertEqual(self.state(),after)
 
     def state(self):
         with db() as c:
