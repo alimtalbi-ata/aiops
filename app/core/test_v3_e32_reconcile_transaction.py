@@ -41,6 +41,7 @@ class Transaction(unittest.TestCase):
 
     def bind_native(self, temporal):
         self.j["temporal_run_id"]=temporal
+        self.o["temporal_run_id"]=temporal
         self.c["canonical_batch_sha256"]=BATCH
         self.c["joined_receipt_sha256"]=self.o["joined_receipt_sha256"]=digest(self.j)
 
@@ -74,6 +75,26 @@ class Transaction(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"native Temporal"):
             self.persist(temporal=temporal)
         self.assertEqual(self.state(),before)
+
+    def test_owner_native_pin_required_and_cannot_downgrade(self):
+        temporal="11111111-2222-4444-8888-111111111111"
+        foreign="99999999-2222-4444-8888-111111111111"
+        before=self.state()
+        self.o["temporal_run_id"]=temporal
+        with self.assertRaisesRegex(ValueError,"native Temporal"):
+            self.persist()
+        self.assertEqual(self.state(),before)
+        self.bind_native(temporal)
+        del self.o["temporal_run_id"]
+        with self.assertRaisesRegex(ValueError,"native Temporal"):
+            self.persist(temporal=temporal)
+        self.assertEqual(self.state(),before)
+        self.o["temporal_run_id"]=foreign
+        with self.assertRaisesRegex(ValueError,"native Temporal"):
+            self.persist(temporal=temporal)
+        self.assertEqual(self.state(),before)
+        self.o["temporal_run_id"]=temporal
+        self.assertEqual(self.persist(temporal=temporal)["status"],"RESOLVED")
 
     def state(self):
         with db() as c:
