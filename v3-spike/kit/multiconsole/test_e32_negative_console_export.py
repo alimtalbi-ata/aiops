@@ -68,6 +68,13 @@ class ConsoleExport(unittest.TestCase):
                                  (RID,INC,PIN,"BLOCKED"))
             self.assertFalse(obj["n8n"]["notification_authorized"])
             self.assertFalse(gamma["live_runtime_bound"])
+            renderer=importlib.import_module('e32-negative-gamma-archive')
+            html=renderer.render(path,sha)
+            for marker in ('ARCHIVE ONLY',RID,INC,PIN,'NOT_RECOVERED','BLOCKED','Operational DENY'):
+                self.assertIn(marker,html)
+            self.assertNotIn('<script',html)
+            self.assertNotIn('<button',html)
+            self.assertEqual(html.count('<meter '),3)
             self.assertIn("Core terminal state: BLOCKED",obj["glpi"]["content"])
             data=(out/"historical-batches.om").read_bytes()
             self.assertEqual(hashlib.sha256(data).hexdigest(),receipt["openmetrics_sha256"])

@@ -10,11 +10,11 @@ from pathlib import Path
 import re
 import zipfile
 
-SOURCE="348a99993e73345af3b9072718ac59fb890e310e"
-PRODUCER=48075799156
-RECEIVER=48079248279
-BOM="sha256:6a1f1b11e909b22e6bc85eb8ca03c14b89194ab5fc25db3695bffb5c7659ca69"
-ARCHIVE="sha256:b17f31c77d24998f7cc489fb8a1ce2a03ccc7e26f89fbf01744fb631b0f3e7ad"
+SOURCE="107287a5e85be0cc2aaf7cee838cf4a03210333e"
+PRODUCER=48081593202
+RECEIVER=48086376530
+BOM="sha256:aa601574ae1f086481559ec498b63e0b80a73168ee4dcf713a8df98a04521bc8"
+ARCHIVE="sha256:f08be54fff9b8f8e78d4117e9e80f60abfc6755fedfd8186601c8f07e5ad5ff4"
 NAMES=("receiver-proof/receipt.json","e32-action-claimed/tuple.json",
        "e32-action-proof/joined-cache-receipt.json","e32-action-proof/canonical-cache-receipt.json",
        "e32-action-proof/core-reconciliation-receipt.json","e32-action-proof/core-terminal-readback.json")
@@ -26,7 +26,7 @@ def match(value,pattern):
     return type(value) is str and re.fullmatch(pattern,value) is not None
 
 def digest(value):
-    return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()
 
 def unique(rows):
     out={}
