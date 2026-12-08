@@ -19,7 +19,7 @@ result="$V3_ROOT/e32-action-proof"
 scripts=$(cd "$(dirname "$0")" && pwd)
 private=$(mktemp -d "$V3_ROOT/e32-action-private.XXXXXX")
 cleanup_private(){
-  rm -f -- "$private/"{overlay,plan,ready,driver,owner,joined,canonical}.json
+  rm -f -- "$private/"{overlay,plan,ready,driver,owner,joined,canonical,reconciled}.json
   rmdir -- "$private" 2>/dev/null || true
 }
 trap cleanup_private EXIT
@@ -100,7 +100,7 @@ for volume in "$owner_state" "$policy_state"; do
    --entrypoint python "$owner" -c 'import os; assert not os.listdir("/state"); os.chmod("/state",0o700); os.chown("/state",1000,1000)'
 done
 docker run --rm --network none --pull never --cap-drop ALL --security-opt no-new-privileges --read-only \
-   --entrypoint python "$owner" -B -c 'import pathlib,sys; assert pathlib.Path("/lab/source-sha").read_text().strip()==sys.argv[1]; import dependency_cache_receipt_join, dependency_cache_owner_bootstrap' "$E32_SIGNED_EXPECTED_SOURCE_SHA"
+   --entrypoint python "$owner" -B -c 'import pathlib,sys; assert pathlib.Path("/lab/source-sha").read_text().strip()==sys.argv[1]; import dependency_cache_receipt_join, dependency_cache_owner_bootstrap, dependency_cache_native_job' "$E32_SIGNED_EXPECTED_SOURCE_SHA"
 mapfile -t selected < <(python3 -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))["start_services"]))' "$private/plan.json")
 test "${#selected[@]}" = 8
 "${compose[@]}" up -d --no-build --pull never --wait --wait-timeout 300 "${selected[@]}"
@@ -202,6 +202,10 @@ timeout 35s docker run --rm -i --network "$net" --pull never --user 1000:1000 \
     --entrypoint python "$owner" -B /lab/qa/dependency_cache_canonical_readback.py \
     < "$private/joined.json" > "$private/canonical.json"
 install -m 0600 "$private/canonical.json" "$result/canonical-cache-receipt.json"
+# Reconcile on the same living signed LAB before owner state or services are destroyed.
+# Separate job receives Core DB authority; the completed action owner never does.
+python3 "$scripts/e32_native_receiver_reconcile.py" "$V3_ROOT" "$private" > "$private/reconciled.json"
+install -m 0600 "$private/reconciled.json" "$result/core-reconciliation-receipt.json"
 # Retain a validated non-recovery as evidence, but fail the recovery exercise.
 python3 - "$result/joined-cache-receipt.json" <<'PY'
 import json,sys
