@@ -25,7 +25,7 @@ result="$V3_ROOT/e32-action-proof"
 scripts=$(cd "$(dirname "$0")" && pwd)
 private=$(mktemp -d "$V3_ROOT/e32-action-private.XXXXXX")
 cleanup_private(){
-  rm -f -- "$private/"{overlay,plan,ready,driver,owner,joined,canonical,reconciled,core-terminal-readback,postgres-terminal-readback,temporal-terminal-readback}.json
+  rm -f -- "$private/"{overlay,plan,ready,driver,owner,joined,canonical,reconciled,core-terminal-readback,postgres-terminal-readback,temporal-terminal-readback,temporal-ui-receipt}.json "$private/temporal-history.png"
   rmdir -- "$private" 2>/dev/null || true
 }
 trap cleanup_private EXIT
@@ -216,6 +216,10 @@ install -m 0600 "$private/reconciled.json" "$result/core-reconciliation-receipt.
 install -m 0600 "$private/core-terminal-readback.json" "$result/core-terminal-readback.json"
 install -m 0600 "$private/postgres-terminal-readback.json" "$result/postgres-terminal-readback.json"
 install -m 0600 "$private/temporal-terminal-readback.json" "$result/temporal-terminal-readback.json"
+if [[ "${E32_SIGNED_CAPTURE_TEMPORAL_UI:-0}" == 1 ]]; then
+  install -m 0600 "$private/temporal-ui-receipt.json" "$result/temporal-ui-receipt.json"
+  install -m 0600 "$private/temporal-history.png" "$result/temporal-history.png"
+fi
 # Compare all three independent outputs to the immutable launch expectation.
 python3 - "$result" "$E32_SIGNED_EXPECTED_VERDICT" <<'PY'
 import json,pathlib,sys
