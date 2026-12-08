@@ -185,6 +185,15 @@ def business_services(args, technical_project, technical_env, *, intake_probe=Fa
             intake=n8n_probe.run_once(commands["n8n"],env,bundle,result["n8n-intake"]["container_id"],
                                      cold.SOURCE,daemon,args.bom_sha,args.archive_sha)
             cold.write(out/"n8n-installed-intake.json",intake)
+            glpi_mode=os.getenv("V3_FULL_INSTALLED_GLPI_TICKET","0")
+            require(glpi_mode in ("0","1"),"explicit GLPI mode")
+            if glpi_mode=="1":
+                glpi_probe=importlib.import_module("full-enterprise-glpi-intake")
+                ticket=glpi_probe.run_once(commands["glpi"],env,out/"n8n-installed-intake.json",
+                                           result["glpi"],daemon,args.bom_sha,args.archive_sha)
+                cold.write(out/"glpi-installed-ticket.json",ticket)
+        else:
+            require(os.getenv("V3_FULL_INSTALLED_GLPI_TICKET","0")=="0","GLPI needs canonical intake")
         yield result
     finally:
         for p,ss in reversed(started):
