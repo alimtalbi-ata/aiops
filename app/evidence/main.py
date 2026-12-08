@@ -1,6 +1,6 @@
 import hashlib,hmac,json,os,re
 from fastapi import FastAPI,Header,HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel,Field
 from shared.db import db
 from shared.ids import new
@@ -68,3 +68,10 @@ def read_e32_cache_evidence(rid:str, authorization:str|None=Header(default=None)
     return JSONResponse({"items":items},headers=headers)
 
 
+
+
+@app.get('/metrics')
+def metrics():
+    with db() as c:
+        count=c.execute('select count(*) from aiops.evidence').fetchone()[0]
+    return PlainTextResponse(f'aiops_evidence_total {count}\n', media_type='text/plain; version=0.0.4')

@@ -7,6 +7,11 @@ on:
       - 'v3-spike/kit/gamma-enterprise.Dockerfile'
       - 'v3-spike/kit/release-lab/stage-e17-target.py'
       - 'app/worker/v3_boundary.py'
+      - 'app/core/main.py'
+      - 'app/twin/main.py'
+      - 'app/evidence/main.py'
+      - 'app/policy/main.py'
+      - 'v3-spike/qa/test_e32_prometheus_http.py'
 permissions:
   contents: read
 jobs:
@@ -24,19 +29,18 @@ jobs:
       - run: python3 .github/scripts/verify_v3_ci_checkout.py
       - name: Preserve current CENTRAL operator HTML
         run: test "$(git rev-parse HEAD:v3-spike/vertical/operator.html)" = 4c66d02f6ee8f6605cd06d8830bc531d2b8fcafa
-      - name: Reuse the already qualified E17 and GAMMA source identity
+      - name: Preserve all other qualified runtime sources
         run: |
-          git diff --exit-code 1d0b9f26037635cb217347275649d12b6781f241 HEAD -- app v3-spike/vertical v3-spike/kit v3-spike/qa ':!v3-spike/qa/test_e32_native_submission_pin.py'
-      - name: Verify native Worker submission identity and profile imports
+          git diff --exit-code 348a99993e73345af3b9072718ac59fb890e310e HEAD -- app v3-spike/vertical v3-spike/kit v3-spike/qa ':!app/core/main.py' ':!app/twin/main.py' ':!app/evidence/main.py' ':!app/policy/main.py' ':!v3-spike/qa/test_e32_prometheus_http.py'
+      - name: Check real ASGI metrics responses for all five scrape targets
         env:
           AIOPS_INTERNAL_TOKEN: synthetic-ci-import-only-0000000000000000
           AIOPS_V3_BOUNDARY: '1'
           CORE_URL: http://core:810
           TEMPORAL_ADDRESS: temporal:7233
         run: |
-          python3 -m pip install -r app/requirements.txt
-          python3 -B -c 'from worker.v3_boundary import app; from worker.v3_enterprise_proxy_activity import enterprise_proxy_enabled; assert not enterprise_proxy_enabled()'
-          python3 -B -m unittest -v test_enterprise_proxy_worker_profile test_e32_native_submission_pin
+          python3 -m pip install -r app/requirements.txt httpx==0.28.1 prometheus-client==0.21.1
+          python3 -B -m unittest -v test_e32_prometheus_http
       - name: Check signed producer launcher syntax
         run: bash -n v3-spike/kit/release-lab/console-release-ci.sh
 

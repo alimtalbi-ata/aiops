@@ -1,7 +1,7 @@
 from typing import Literal
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from starlette.concurrency import run_in_threadpool
 from .lab_authority import dispatch, ISSUE, CONSUME, capacity_dispatch, CAPACITY_ISSUE, CAPACITY_CONSUME, CAPACITY_READ
 from pydantic import BaseModel, Field
@@ -94,7 +94,7 @@ def check(x: Decision):
 
 @app.get("/metrics")
 def metrics():
-    return "aiops_policy_up 1\n"
+    return PlainTextResponse("aiops_policy_up 1\n", media_type="text/plain; version=0.0.4")
 
 
 @app.post(ISSUE,include_in_schema=False)

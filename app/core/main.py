@@ -1,6 +1,6 @@
 import os,json,requests,datetime,hmac,re,hashlib
 from fastapi import FastAPI,HTTPException,Header
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel,Field
 from shared.db import db
 from shared.ids import new
@@ -39,7 +39,7 @@ def health():
 @app.get('/metrics')
 def metrics():
     with db() as c:t,r,b,res=c.execute("select count(*),count(*) filter(where status='RUNNING'),count(*) filter(where status='BLOCKED'),count(*) filter(where status='RESOLVED') from aiops.runs").fetchone()
-    return f'aiops_runs_total {t}\naiops_runs_running {r}\naiops_runs_blocked {b}\naiops_runs_resolved {res}\n'
+    return PlainTextResponse(f'aiops_runs_total {t}\naiops_runs_running {r}\naiops_runs_blocked {b}\naiops_runs_resolved {res}\n', media_type='text/plain; version=0.0.4')
 @app.get('/api/dashboard')
 def dashboard():
     with db() as c:
