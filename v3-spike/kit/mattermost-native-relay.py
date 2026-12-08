@@ -38,7 +38,8 @@ def main():
     if not re.fullmatch(r"[A-Za-z0-9_-]{26,128}",token) or not re.fullmatch(r"[a-z0-9]{26}",channel):
         raise ValueError("invalid command binding")
     if os.environ.get("V3_MM_MEASURED_HISTORY")=="1":
-        e32=os.environ.get("GITHUB_REF_NAME")=="qa/v3-convergence-e32-receipt-20261207"
+        native=os.environ.get("GITHUB_REF_NAME")=="archive/v3-e32-demo-readiness-20261208"
+        e32=native or os.environ.get("GITHUB_REF_NAME")=="qa/v3-convergence-e32-receipt-20261207"
         # Separate historical-only listener: no Core token, live GAMMA, model or action route.
         if (os.environ.get("GITHUB_ACTIONS")!="true" or os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted"
             or (not e32 and os.environ.get("GITHUB_REF_NAME")!="v3-spike/po-shared-runtime-20261204") or os.getuid()==0
@@ -60,9 +61,15 @@ def main():
             and all(re.fullmatch(r"[a-f0-9]{64}",m[k]) for k in ("report_sha256","restart_sha256","binding_sha256"))
             and set(m["service_ids"])=={"postgres","core","twin","evidence","policy","temporal-postgres","temporal","worker"}
             and all(re.fullmatch(r"[a-f0-9]{64}",x) for x in m["service_ids"].values()))
-        e32_valid=(e32 and campaign=="0" and m["classification"]=="V3_E32_CACHE_HISTORICAL_CONSOLE_DOSSIERS"
+        e32_valid=(e32 and not native and campaign=="0" and m["classification"]=="V3_E32_CACHE_HISTORICAL_CONSOLE_DOSSIERS"
              and m["source_sha"]=="559d6863cefb941b1b184ed08600509214844cbf"
              and m["archive_sha256"]=="83ff7e474130dbfbe990240577be3a7a901c2933f2d2b428593e049bc21d027a")
+        if native:
+            e32_valid=(campaign=="0" and m["classification"]=="V3_E32_NATIVE_SIGNED_HISTORICAL_CONSOLE_DOSSIERS"
+                and m["source_sha"]=="d07a13e9d71990e5db9a064f3936f2c718828897"
+                and m["archive_sha256"]=="593173605c0dde757a8d99d00c59cafc0702f521fb81dac795435ec47b9e4e49"
+                and m["recorded_core_status"]=="RESOLVED" and m["recorded_core_version"]==4
+                and m["temporal_run_id"]=="01a2556c-ece9-7797-aa56-52f9e5f6fdac")
         if ((not e32_valid if e32 else not archive_valid and not campaign_valid)
             or m["historical_only"] is not True or m["live_runtime_bound"] is not False
             or m["production_authorized"] is not False):
@@ -77,7 +84,7 @@ def main():
                 or "Operational decision: DENY" not in reply["text"]
                 or hashlib.sha256(reply["text"].encode()).hexdigest()!=c["text_sha256"]
                 or len(c["evidence"])!=(3 if e32_valid else 7)
-                or (e32_valid and (rid!="RUN-2EE074F2FDE95DAB" or c["incident_type"]!="CACHE_CONNECTION_FAILURE" or c["verdict"]!="RECOVERED"))):
+                or (e32_valid and (rid!=("RUN-F2C64DBC2B2868E5" if native else "RUN-2EE074F2FDE95DAB") or c["incident_type"]!="CACHE_CONNECTION_FAILURE" or c["verdict"]!="RECOVERED"))):
                 raise ValueError("historical case")
         (root/"expected.json").write_text(json.dumps(m))
         class HistoricalHandler(BaseHTTPRequestHandler):
