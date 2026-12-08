@@ -166,6 +166,15 @@ try {
             && ($m['source_sha'] ?? '') === '559d6863cefb941b1b184ed08600509214844cbf'
             && ($m['archive_sha256'] ?? '') === '83ff7e474130dbfbe990240577be3a7a901c2933f2d2b428593e049bc21d027a'
             && ($campaign === false || $campaign === '');
+        $nativeE32 = ($m['classification'] ?? '') === 'V3_E32_NATIVE_SIGNED_HISTORICAL_CONSOLE_DOSSIERS'
+            && ($m['source_sha'] ?? '') === 'd07a13e9d71990e5db9a064f3936f2c718828897'
+            && ($m['archive_sha256'] ?? '') === '593173605c0dde757a8d99d00c59cafc0702f521fb81dac795435ec47b9e4e49'
+            && ($m['recorded_core_status'] ?? '') === 'RESOLVED'
+            && ($m['recorded_core_version'] ?? null) === 4
+            && ($m['temporal_run_id'] ?? '') === '01a2556c-ece9-7797-aa56-52f9e5f6fdac'
+            && ($m['native_import_qualified'] ?? null) === false
+            && ($campaign === false || $campaign === '');
+        $e32Valid = $e32Valid || $nativeE32;
         if ((!$archiveValid && !$campaignValid && !$e32Valid)
             || ($m['historical_only'] ?? null) !== true || ($m['live_runtime_bound'] ?? null) !== false
             || ($m['production_authorized'] ?? null) !== false || count($m['cases'] ?? []) !== ($e32Valid ? 1 : 6)) {
@@ -179,7 +188,7 @@ try {
             $name = $c['glpi']['name'];
             $body = $c['glpi']['content'];
             if (!preg_match('/^RUN-[A-F0-9]{16}$/D', $rid) || isset($seenHistory[$rid])
-                || ($e32Valid ? ($family !== 'CACHE_CONNECTION_FAILURE' || $rid !== 'RUN-2EE074F2FDE95DAB' || $verdict !== 'RECOVERED') : !in_array($family,['VCENTER_API_DOWN','NAS_PROTOCOL_UNAVAILABLE','NETWORK_PACKET_LOSS'],true))
+                || ($e32Valid ? ($family !== 'CACHE_CONNECTION_FAILURE' || $rid !== ($nativeE32 ? 'RUN-F2C64DBC2B2868E5' : 'RUN-2EE074F2FDE95DAB') || $verdict !== 'RECOVERED') : !in_array($family,['VCENTER_API_DOWN','NAS_PROTOCOL_UNAVAILABLE','NETWORK_PACKET_LOSS'],true))
                 || !in_array($verdict,['RECOVERED','NOT_RECOVERED'],true)
                 || $name !== '[HISTORICAL LAB] '.$family.' — '.$verdict.' — '.$rid
                 || strlen($body)>16384 || !str_starts_with($body,$e32Valid ? 'HISTORICAL LAB — NOT A LIVE INCIDENT' : 'HISTORICAL MEASURED LAB — NOT A LIVE INCIDENT')
