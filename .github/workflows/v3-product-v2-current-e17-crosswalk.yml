@@ -45,6 +45,13 @@ jobs:
           echo "6e570a232dcaa44f318a1d64a591a6e38b0329792f8727a01db4d3b68ff429be  $dest/cold.zip" | sha256sum -c -
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16183197221/zip" > "$dest/support.zip"
           echo "f61284334de7e13b3bc574db4eb97e41e7033f4ff7394e8709c6a75805bc849d  $dest/support.zip" | sha256sum -c -
+      - name: Checkout the exact historical PR merge commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 9f2cc31ac2a7ce964f9a85a9b8483a804d505a68
+          path: e17-merge-source
+          persist-credentials: false
+          fetch-depth: 1
       - name: Reuse reviewed topology V2 and Compose crosswalk
         run: |
           set -euo pipefail
@@ -53,8 +60,8 @@ jobs:
           o="$RUNNER_TEMP/v2-proof"
           mkdir -m 700 "$o"
           kit=v3-spike/kit/release-lab
-          git cat-file -e '9f2cc31ac2a7ce964f9a85a9b8483a804d505a68^{commit}'
-          test "$(git rev-parse 9f2cc31ac2a7ce964f9a85a9b8483a804d505a68:$kit/compose.template.yml)" = "$(git rev-parse HEAD:$kit/compose.template.yml)"
+          test "$(git -C e17-merge-source rev-parse HEAD)" = "9f2cc31ac2a7ce964f9a85a9b8483a804d505a68"
+          cmp "e17-merge-source/$kit/compose.template.yml" "$kit/compose.template.yml"
           python3 "$kit/product_topology_candidate.py" "$d/producer.zip" "$d/signed.zip" "$d/cold.zip" --source 9f2cc31ac2a7ce964f9a85a9b8483a804d505a68 > "$o/topology.json"
           python3 "$kit/product_topology_compose.py" "$d/producer.zip" "$d/signed.zip" "$d/cold.zip" "$d/support.zip" --source 9f2cc31ac2a7ce964f9a85a9b8483a804d505a68 > "$o/compose.json"
           python3 - "$d" "$o" <<'PY'
