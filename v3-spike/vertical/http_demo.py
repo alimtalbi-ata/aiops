@@ -796,7 +796,13 @@ class HistoricalLabHandler(Handler):
         super().do_POST()
 
 
-def server(port=0, core_config=None, context_config=None, policy_port=None, mattermost_config=None, enterprise_clock=None, enterprise_collector=None, technical_collector=None, ai_providers=None, *, container_lab=False, collector_guard=None, e17_operator=None, enterprise_proxy_history=None, historical_container_lab=False, e32_archive_html=None):
+def server(port=0, core_config=None, context_config=None, policy_port=None, mattermost_config=None, enterprise_clock=None, enterprise_collector=None, technical_collector=None, ai_providers=None, *, container_lab=False, collector_guard=None, e17_operator=None, enterprise_proxy_history=None, historical_container_lab=False, e32_archive_html=None, n8n_evidence_readback=None):
+    if n8n_evidence_readback is not None:
+        from n8n_guarded_evidence import N8nEvidenceReadback
+        if (type(n8n_evidence_readback) is not N8nEvidenceReadback or core_config is None
+            or enterprise_clock is None or historical_container_lab or enterprise_proxy_history is not None
+            or n8n_evidence_readback.evidence_port==core_config[0]):
+            raise ValueError("explicit synthetic guarded readback required")
     if e32_archive_html is not None:
         from e32_archive_portal import checked
         if not container_lab or historical_container_lab or enterprise_proxy_history is not None:
@@ -871,6 +877,7 @@ def server(port=0, core_config=None, context_config=None, policy_port=None, matt
     http.enterprise_proxy_history = enterprise_proxy_history
     http.e17_operator = e17_operator
     http.collector_guard = guarded_config
+    http.n8n_evidence_readback = n8n_evidence_readback
     http.core_config = core_config
     http.context_config = context_config
     http.policy_port = policy_port

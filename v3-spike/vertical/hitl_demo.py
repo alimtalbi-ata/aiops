@@ -145,7 +145,7 @@ class DurableApprovalGate(ApprovalGate):
         return {"record":record,"receipt_sha256":row[1]}
 
 
-    def refer_n8n_review(self,run_id,core_port,token,policy_port):
+    def refer_n8n_review(self,run_id,core_port,token,policy_port,*,guard=None,evidence_port=None):
         """Record a human-review referral, never an approval or execution lease.
 
         The trusted deployment reads its own completed ledger and canonical Core;
@@ -159,8 +159,9 @@ class DurableApprovalGate(ApprovalGate):
         if core_port==policy_port:
             raise ValueError("distinct isolated service ports required")
         with self.lock:
-            if InvocationLedger.n8n_evidence_attempt_state(self.clock,run_id) is not None:
-                raise ValueError("integrated Evidence referral requires guarded readback")
+            evidence=self._n8n_referral_evidence(run_id,core_port,token,guard,evidence_port)
+            if evidence is not None and policy_port==evidence_port:
+                raise ValueError("distinct isolated service ports required")
             snapshot=InvocationLedger.n8n_review_snapshot(self.clock,run_id)
             review=snapshot["review"]
             admission=read_admission(core_port,token,run_id)
@@ -170,12 +171,14 @@ class DurableApprovalGate(ApprovalGate):
                 db.execute("CREATE TABLE IF NOT EXISTS hitl_n8n_referrals(run_id TEXT PRIMARY KEY, payload TEXT NOT NULL, payload_hash TEXT NOT NULL)")
                 old=db.execute("SELECT payload,payload_hash FROM hitl_n8n_referrals WHERE run_id=?",(run_id,)).fetchone()
             if old is not None:
-                return self.read_n8n_referral(run_id)
+                return self.read_n8n_referral(run_id,core_port=core_port,token=token,guard=guard,evidence_port=evidence_port)
+            # Zero *action-eligible* Evidence: historical readback cannot renew freshness.
             policy=n8n_review_disposition(policy_port,token)
-            if read_admission(core_port,token,run_id)!=admission or InvocationLedger.n8n_review_snapshot(self.clock,run_id)!=snapshot:
+            if (read_admission(core_port,token,run_id)!=admission or InvocationLedger.n8n_review_snapshot(self.clock,run_id)!=snapshot
+                or self._n8n_referral_evidence(run_id,core_port,token,guard,evidence_port)!=evidence):
                 raise ValueError("referral context changed")
             reason={"DISPUTED":"MODEL_DISAGREEMENT","UNKNOWN":"DIAGNOSIS_UNCERTAIN",
-                    "OBSERVATION_SUPPORTED":"PERSISTED_EVIDENCE_REQUIRED"}[review["state"]]
+                    "OBSERVATION_SUPPORTED":"PERSISTED_EVIDENCE_REQUIRED" if evidence is None else "FRESH_ACTION_ADMISSION_REQUIRED"}[review["state"]]
             record={"classification":"V3_N8N_HITL_REVIEW_REFERRAL_ONLY",
                     "run_id":run_id,"incident_id":snapshot["incident_id"],
                     "review_record_sha256":snapshot["record_sha256"],"review_state":review["state"],
@@ -184,15 +187,31 @@ class DurableApprovalGate(ApprovalGate):
                     "root_cause":"UNKNOWN","evidence_count":0,"hitl_approval_verified":False,
                     "action_authorized":False,"execution_submitted":False,
                     "operational_decision":"DENY","production_authorized":False}
+            if evidence is not None:
+                record.update(classification="V3_N8N_HITL_GUARDED_REFERRAL_ONLY",
+                              persisted_evidence_count=4,action_eligible_evidence_count=0,
+                              evidence_record_sha256=evidence["record_sha256"],
+                              evidence_binding_sha256=evidence["record"]["binding"]["binding_sha256"])
             with closing(self.clock.connect()) as db,db:
                 db.execute("BEGIN IMMEDIATE")
                 if db.execute("SELECT COUNT(*) FROM hitl_n8n_referrals").fetchone()[0]>=10000:
                     raise ValueError("referral ledger full")
                 db.execute("INSERT INTO hitl_n8n_referrals VALUES(?,?,?)",
                            (run_id,json.dumps(record,sort_keys=True),self._hash(record)))
-            return self.read_n8n_referral(run_id)
+            return self.read_n8n_referral(run_id,core_port=core_port,token=token,guard=guard,evidence_port=evidence_port)
 
-    def read_n8n_referral(self,run_id):
+    def _n8n_referral_evidence(self,run_id,core_port,token,guard,evidence_port):
+        from ai_invocation_ledger import InvocationLedger
+        state=InvocationLedger.n8n_evidence_attempt_state(self.clock,run_id)
+        if state is None:
+            if guard is not None or evidence_port is not None:
+                raise ValueError("no guarded publication for Run")
+            return None
+        if state!="COMPLETED" or guard is None or core_port is None or token is None or evidence_port is None:
+            raise ValueError("integrated Evidence referral requires guarded readback")
+        return InvocationLedger.n8n_evidence_snapshot(self.clock,run_id,guard,core_port,token,evidence_port)
+
+    def read_n8n_referral(self,run_id,*,core_port=None,token=None,guard=None,evidence_port=None):
         """Historical audit read only. No pending approval token or live grant."""
         from contextlib import closing
         from ai_invocation_ledger import InvocationLedger
@@ -203,7 +222,13 @@ class DurableApprovalGate(ApprovalGate):
         if row is None:
             raise KeyError("referral unavailable")
         record=json.loads(row[0])
-        if (self._hash(record)!=row[1] or record.get("classification")!="V3_N8N_HITL_REVIEW_REFERRAL_ONLY"
+        evidence=self._n8n_referral_evidence(run_id,core_port,token,guard,evidence_port)
+        classification="V3_N8N_HITL_REVIEW_REFERRAL_ONLY" if evidence is None else "V3_N8N_HITL_GUARDED_REFERRAL_ONLY"
+        if evidence is not None and (record.get("persisted_evidence_count")!=4 or record.get("action_eligible_evidence_count")!=0
+                or record.get("evidence_record_sha256")!=evidence["record_sha256"]
+                or record.get("evidence_binding_sha256")!=evidence["record"]["binding"]["binding_sha256"]):
+            raise ValueError("foreign Evidence referral")
+        if (self._hash(record)!=row[1] or record.get("classification")!=classification
                 or record.get("run_id")!=run_id or record.get("incident_id")!=snap["incident_id"]
                 or record.get("review_record_sha256")!=snap["record_sha256"]
                 or record.get("review_state")!=snap["review"]["state"]

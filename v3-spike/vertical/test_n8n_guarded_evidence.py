@@ -63,7 +63,26 @@ class GuardedEvidenceContract(unittest.TestCase):
                 snap=InvocationLedger.n8n_review_snapshot(ledger.clock,RID)
                 self.assertEqual(snap["review"]["state"],"DISPUTED")
                 with self.assertRaises(ValueError):run()
-                with self.assertRaises(ValueError):DurableApprovalGate(ledger.clock).refer_n8n_review(RID,18110,TOKEN,18113)
+                gate=DurableApprovalGate(ledger.clock)
+                with self.assertRaises(ValueError):gate.refer_n8n_review(RID,18110,TOKEN,18113)
+                from test_n8n_review_referral import policy_endpoint
+                if partial:
+                    with self.assertRaises(ValueError):gate.refer_n8n_review(RID,18110,TOKEN,18113,guard=guard,evidence_port=18112)
+                else:
+                    with policy_endpoint() as (port,seen):
+                        referral=gate.refer_n8n_review(RID,18110,TOKEN,port,guard=guard,evidence_port=18112)
+                        self.assertEqual(referral["record"]["persisted_evidence_count"],4)
+                        self.assertEqual(referral["record"]["action_eligible_evidence_count"],0)
+                        self.assertEqual(seen[0][1]["evidence_count"],0)
+                        self.assertEqual(referral["record"]["policy"]["response"]["decision"],"HUMAN_APPROVAL")
+                    from n8n_gamma_referral import project
+                    d=project(ledger.clock,18110,TOKEN,RID,guard=guard,evidence_port=18112)
+                    self.assertEqual(d["persisted_evidence_count"],4)
+                    self.assertEqual(set(d["evidence_references"]),{"metadata","O001","O002","O003"})
+                    self.assertEqual(d["review_state"],"DISPUTED")
+                    self.assertFalse(d["action_authorized"])
+                    items[0]["payload"]["incident_id"]="INC-foreign"
+                    with self.assertRaises(ValueError):project(ledger.clock,18110,TOKEN,RID,guard=guard,evidence_port=18112)
                 self.assertEqual((len(ar),len(cr),post.call_count),(1,1,2 if partial else 4))
                 return
             with handoff.open_measured_handoff(18110,TOKEN,RID) as (owner,receipt,_):

@@ -110,3 +110,27 @@ def verify_existing_run(guard,receipt,bundle,core_port,token,evidence_port,rid):
             {"state":"COMMITTED","run_id":rid,"receipt_sha256":digest(binding)},"guard readback")
     require(read_admission(core_port,token,rid)==admission and _readback(evidence_port,rid,docs)==refs,"readback changed")
     return binding
+
+# Deployment-owned, read-only configuration. Open per request because SQLite
+# connections are thread-bound. Never provision or repair missing stores here.
+from dataclasses import dataclass,field
+from contextlib import contextmanager,closing
+from pathlib import Path
+from authority_restore_guard_candidate import open_existing
+
+@dataclass(frozen=True)
+class N8nEvidenceReadback:
+    authority_path:Path
+    witness_path:Path
+    scope:tuple
+    token:str=field(repr=False)
+    generation:int
+    graph:object=field(repr=False)
+    evidence_port:int
+
+    @contextmanager
+    def open(self):
+        require(type(self.evidence_port) is int and 1024<=self.evidence_port<=65535
+                and self.evidence_port not in (7770,7777,7790),"isolated Evidence port")
+        with closing(open_existing(self.authority_path)) as authority,closing(open_existing(self.witness_path)) as witness:
+            yield GuardedEnterpriseProxyPublisher(authority,witness,self.scope,self.token,self.generation,self.graph)
