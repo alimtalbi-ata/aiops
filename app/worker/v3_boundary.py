@@ -11,6 +11,7 @@ import os
 import re
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Header, HTTPException
+from fastapi.responses import PlainTextResponse
 from temporalio import activity
 from temporalio.client import Client
 from temporalio.common import WorkflowIDReusePolicy
@@ -25,7 +26,9 @@ from worker.v3_autonomous_activity import autonomous_enabled, autonomous_reset
 from worker.v3_capacity_activity import capacity_enabled,capacity_restore,capacity_run
 from worker.v3_dependency_activity import dependency_enabled,dependency_restore,dependency_run
 from worker.v3_dependency_transport import validate_dependency_args
-from worker.v3_boundary_workflow import DependencyAutonomousRecoveryWorkflow
+from worker.v3_boundary_workflow import DependencyAutonomousRecoveryWorkflow, EnterpriseProxyAutonomousRecoveryWorkflow
+from worker.v3_enterprise_proxy_activity import enterprise_proxy_enabled,enterprise_proxy_restore,enterprise_proxy_run
+from worker.v3_enterprise_proxy_transport import validate_enterprise_proxy_args
 from worker.v3_autonomous_contract import validate_admission
 from worker.v3_e17_activity import enabled as e17_enabled, canonical_run, validate_approval, reset_lab_http_delay
 
@@ -133,6 +136,9 @@ async def worker_loop():
             if dependency_enabled():
                 workflows.append(DependencyAutonomousRecoveryWorkflow)
                 activities.append(dependency_restore)
+            if enterprise_proxy_enabled():
+                workflows.append(EnterpriseProxyAutonomousRecoveryWorkflow)
+                activities.append(enterprise_proxy_restore)
             engine=Worker(connected,task_queue=QUEUE,identity=identity,
                           workflows=workflows,
                           activities=activities,
@@ -211,6 +217,11 @@ async def health():
     await ready()
     return {"status":"ok","component":"worker","executor":"temporal","task_queue":QUEUE,
             "readiness_workflow_verified":True,"readiness_activity_verified":True,"classification":"V3_ORCHESTRATION_BOUNDARY","business_stages_qualified":False,"production_authorized":False}
+
+@app.get("/metrics")
+async def metrics():
+    await ready()
+    return PlainTextResponse("aiops_worker_up 1\n", media_type="text/plain; version=0.0.4")
 
 @app.post("/api/execution/start")
 async def start(args:dict,authorization:str|None=Header(default=None)):
@@ -348,7 +359,34 @@ async def dependency_start(run_id:str,args:dict,authorization:str|None=Header(de
     try:
         h=await c.start_workflow(DependencyAutonomousRecoveryWorkflow.run,args,id=run_id,task_queue=QUEUE,
             id_reuse_policy=WorkflowIDReusePolicy.REJECT_DUPLICATE,execution_timeout=timedelta(seconds=60))
+        temporal_run_id=h.result_run_id
+        if not isinstance(temporal_run_id,str) or not re.fullmatch(
+                r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",temporal_run_id):
+            raise HTTPException(503,"Submitted workflow identity unavailable; do not retry")
         return {"workflow_id":h.id,"run_id":run_id,"executor":"temporal",
+                "temporal_run_id":temporal_run_id,
                 "classification":"V3_E32_DEPENDENCY_WORKER_SUBMITTED","production_authorized":False}
+    except WorkflowAlreadyStartedError:
+        raise HTTPException(409,"Workflow identity already consumed")
+
+
+@app.post("/api/v3/lab/enterprise-proxy/autonomous-start/{run_id}",include_in_schema=False)
+async def enterprise_proxy_start(run_id:str,args:dict,authorization:str|None=Header(default=None)):
+    """Opt-in enterprise proxy only; the fixed owner still validates and consumes admission."""
+    if not enterprise_proxy_enabled():
+        raise HTTPException(404,"Dedicated enterprise proxy LAB unavailable")
+    if not hmac.compare_digest(authorization or "","Bearer "+TOKEN):
+        raise HTTPException(401,"Invalid internal token")
+    try:
+        validate_enterprise_proxy_args(args)
+        await asyncio.to_thread(enterprise_proxy_run,run_id)
+    except Exception:
+        raise HTTPException(422,"Unsupported enterprise proxy LAB submission")
+    c=await ready()
+    try:
+        h=await c.start_workflow(EnterpriseProxyAutonomousRecoveryWorkflow.run,args,id=run_id,task_queue=QUEUE,
+            id_reuse_policy=WorkflowIDReusePolicy.REJECT_DUPLICATE,execution_timeout=timedelta(seconds=60))
+        return {"workflow_id":h.id,"run_id":run_id,"executor":"temporal",
+                "classification":"V3_ENTERPRISE_PROXY_WORKER_SUBMITTED","production_authorized":False}
     except WorkflowAlreadyStartedError:
         raise HTTPException(409,"Workflow identity already consumed")

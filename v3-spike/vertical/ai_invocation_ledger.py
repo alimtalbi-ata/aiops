@@ -184,6 +184,9 @@ class InvocationLedger:
             db.execute("CREATE TABLE IF NOT EXISTS ai_modeled_reviews(review_id TEXT PRIMARY KEY,review_key TEXT UNIQUE NOT NULL,through_tick INTEGER NOT NULL,lookback_ticks INTEGER NOT NULL,payload TEXT NOT NULL,payload_hash TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS ai_dependency_reviews(review_id TEXT PRIMARY KEY,review_key TEXT UNIQUE NOT NULL,run_id TEXT NOT NULL,payload TEXT NOT NULL,payload_hash TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS ai_preaction_reviews(review_id TEXT PRIMARY KEY, run_id TEXT UNIQUE NOT NULL, target_id TEXT UNIQUE NOT NULL, payload TEXT NOT NULL, payload_hash TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS ai_enterprise_proxy_reviews(review_id TEXT PRIMARY KEY,review_key TEXT UNIQUE NOT NULL,run_id TEXT UNIQUE NOT NULL,payload TEXT NOT NULL,payload_hash TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS ai_enterprise_preaction_reviews(review_id TEXT PRIMARY KEY,run_id TEXT UNIQUE NOT NULL,target_id TEXT UNIQUE NOT NULL,payload TEXT NOT NULL,payload_hash TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS ai_enterprise_preaction_attempts(target_id TEXT PRIMARY KEY,observation_sha256 TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS ai_preaction_attempts(target_id TEXT PRIMARY KEY, observation_sha256 TEXT NOT NULL)")
     @staticmethod
     def _preaction_row(row,read_context,run_id):
@@ -396,6 +399,216 @@ class InvocationLedger:
             row=db.execute("SELECT review_id,review_key,run_id,payload,payload_hash FROM ai_dependency_reviews WHERE review_id=?",(review_id,)).fetchone()
         if row is None:raise KeyError("dependency review unavailable")
         return self._dependency_row(row,read_context,run_id)
+
+    @staticmethod
+    def _enterprise_proxy_row(row,read_context,run_id):
+        from enterprise_proxy_ai_review import proof
+        from evidence_retrieval import index_references
+        from lab_enterprise_component_proxies import digest as proxy_digest
+        from dual_model_advisory import strict_json
+        rid,key,stored_run,raw,sha=row
+        record=strict_json(raw)
+        out=record["assessment"]
+        verified=proof(read_context,run_id)
+        if (set(record)!={"classification","review_id","provider_pair_sha256","prompt_version","assessment"}
+                or record["classification"]!="SYNTHETIC_ENTERPRISE_PROXY_AI_LEDGER"
+                or record["review_id"]!=rid or not re.fullmatch(r"EAI-[a-f0-9]{32}",rid)
+                or stored_run!=run_id or digest(record)!=sha or record["prompt_version"]!="E33_V1"
+                or not re.fullmatch(r"[a-f0-9]{64}",record["provider_pair_sha256"])
+                or key!=digest([proxy_digest(verified),record["provider_pair_sha256"],"E33_V1"])
+                or out["classification"]!="SYNTHETIC_ENTERPRISE_PROXY_MODEL_REVIEW"
+                or out["run_id"]!=run_id or out["incident_id"]!=verified["incident_id"]
+                or out["incident_type"]!=verified["projection"]["kind"]
+                or out["projection_sha256"]!=verified["projection_sha256"]
+                or out["archive_sha256"]!=proxy_digest(verified)
+                or out["component_verdict"]!=verified["component_verdict"]
+                or index_references(out["evidence"])!=index_references(verified["evidence"])
+                or proxy_digest({k:v for k,v in out.items() if k!="review_sha256"})!=out["review_sha256"]
+                or out["root_cause"]!="UNKNOWN" or out["confidence"] is not None
+                or out["operational_decision"]!="DENY"
+                or any(out[k] is not False for k in ("causality_established","model_independence_attested",
+                    "worker_action_verified","fresh_post_action_observation","learn_eligible","action_authorized","production_authorized"))):
+            raise ValueError("unverified enterprise proxy review")
+        expected_fields={"classification","run_id","incident_id","incident_type","archive_sha256",
+            "projection_sha256","component_verdict","evidence","state","analyst","critic","invocations",
+            "root_cause","confidence","causality_established","model_independence_attested",
+            "worker_action_verified","fresh_post_action_observation","learn_eligible","action_authorized",
+            "production_authorized","operational_decision","review_sha256"}
+        if set(out)!=expected_fields:raise ValueError("unexpected review fields")
+        calls=out["invocations"]
+        if type(calls) is not list or [c["role"] for c in calls] not in (["ANALYST"],["ANALYST","CRITIC"]):
+            raise ValueError("invalid review sequence")
+        expected=sorted(index_references(verified["evidence"]))
+        for index,role in enumerate(("ANALYST","CRITIC")):
+            answer=out[role.lower()]
+            call=calls[index] if index<len(calls) else None
+            if call is not None and (validate_receipt(call)!=call or call["prompt_version"]!="E33_V1"):
+                raise ValueError("invalid proxy invocation")
+            if call is None or call["status"]!="VALIDATED":
+                if answer is not None:raise ValueError("unvalidated proxy answer")
+            elif answer!={"candidate_id":None,"evidence_ids":[],"verdict":"ABSTAIN"}:
+                if (type(answer) is not dict or set(answer)!={"candidate_id","evidence_ids","verdict"}
+                    or answer["candidate_id"]!="C001" or answer["evidence_ids"]!=expected
+                    or answer["verdict"] not in (("SELECT_CANDIDATE",) if index==0 else ("AGREE_CANDIDATE","CHALLENGE_CANDIDATE"))):
+                    raise ValueError("invalid proxy citations")
+        analyst,critic=out["analyst"],out["critic"]
+        if len(calls)==2 and (analyst is None or analyst["verdict"]!="SELECT_CANDIDATE" or calls[0]["model"]==calls[1]["model"]):
+            raise ValueError("invalid critic sequence")
+        if len(calls)==1 and analyst is not None and analyst["verdict"]=="SELECT_CANDIDATE":
+            raise ValueError("missing critic invocation")
+        state={"AGREE_CANDIDATE":"OBSERVATION_SUPPORTED","CHALLENGE_CANDIDATE":"DISPUTED"}.get(critic["verdict"] if critic else None,"UNKNOWN")
+        if out["state"]!=state:raise ValueError("invalid proxy state")
+        return {"review_id":rid,"receipt_sha256":sha,"assessment":out,"receipt_persisted":True,
+                "operational_decision":"DENY","production_authorized":False}
+
+    def execute_enterprise_proxy(self,read_context,run_id,analyst_provider,critic_provider,*,timeout_seconds=120):
+        from enterprise_proxy_ai_review import proof,review
+        from lab_enterprise_component_proxies import digest as proxy_digest
+        from ai_runtime import provider_pair
+        import fcntl,os,stat
+        a,c=provider_pair({"analyst":analyst_provider,"critic":critic_provider})
+        if type(timeout_seconds) is not int or not 1<=timeout_seconds<=120:raise ValueError("invalid timeout")
+        verified=proof(read_context,run_id)
+        pair=digest([a,c]);key=digest([proxy_digest(verified),pair,"E33_V1"])
+        fd=os.open(self.clock.path.parent/"enterprise-proxy-review.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW|os.O_NONBLOCK,0o600)
+        try:
+            info=os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode&0o077 or info.st_nlink!=1:
+                raise ValueError("unsafe proxy review lock")
+            fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            with closing(self.clock.connect()) as db:
+                row=db.execute("SELECT review_id,review_key,run_id,payload,payload_hash FROM ai_enterprise_proxy_reviews WHERE run_id=?",(run_id,)).fetchone()
+                if row is not None:
+                    if row[1]!=key:raise ValueError("proxy review identity changed")
+                    return self._enterprise_proxy_row(row,read_context,run_id)
+                if db.execute("SELECT COUNT(*) FROM ai_enterprise_proxy_reviews").fetchone()[0]>=MAX_RECORDS:raise ValueError("proxy ledger capacity reached")
+            out=review(read_context,run_id,a,c,timeout_seconds=timeout_seconds)
+            if out["archive_sha256"]!=proxy_digest(verified):raise ValueError("proxy archive changed")
+            record={"classification":"SYNTHETIC_ENTERPRISE_PROXY_AI_LEDGER","review_id":"EAI-"+uuid.uuid4().hex,
+                    "provider_pair_sha256":pair,"prompt_version":"E33_V1","assessment":out}
+            row=(record["review_id"],key,run_id,json.dumps(record,sort_keys=True,separators=(",",":"),allow_nan=False),digest(record))
+            result=self._enterprise_proxy_row(row,read_context,run_id)
+            with closing(self.clock.connect()) as db,db:
+                db.execute("BEGIN IMMEDIATE")
+                if db.execute("SELECT COUNT(*) FROM ai_enterprise_proxy_reviews").fetchone()[0]>=MAX_RECORDS:raise ValueError("proxy ledger capacity reached")
+                db.execute("INSERT INTO ai_enterprise_proxy_reviews VALUES(?,?,?,?,?)",row)
+            return result
+        finally:os.close(fd)
+
+    def read_enterprise_proxy(self,review_id,read_context,run_id):
+        """Read only; no provider configuration, inference or action."""
+        if not isinstance(review_id,str) or not re.fullmatch(r"EAI-[a-f0-9]{32}",review_id):
+            raise ValueError("invalid proxy review id")
+        with closing(self.clock.connect()) as db:
+            db.execute("PRAGMA query_only=ON")
+            row=db.execute("SELECT review_id,review_key,run_id,payload,payload_hash FROM ai_enterprise_proxy_reviews WHERE review_id=? AND run_id=?",(review_id,run_id)).fetchone()
+        if row is None:raise KeyError("proxy review unavailable")
+        return self._enterprise_proxy_row(row,read_context,run_id)
+
+    @staticmethod
+    def enterprise_proxy_snapshot(clock,read_context,run_id,review_id=None):
+        """Read an existing review without initializing a ledger or configuring AI."""
+        if (type(clock) is not EnterpriseClock or not callable(read_context)
+                or not isinstance(run_id,str) or not re.fullmatch(r"RUN-[A-F0-9]{16}",run_id)
+                or (review_id is not None and (not isinstance(review_id,str)
+                    or not re.fullmatch(r"EAI-[a-f0-9]{32}",review_id)))):
+            raise ValueError("invalid proxy readback scope")
+        with closing(clock.connect()) as db:
+            db.execute("PRAGMA query_only=ON")
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ai_enterprise_proxy_reviews'").fetchone() is None:
+                raise KeyError("proxy review unavailable")
+            row=db.execute("SELECT review_id,review_key,run_id,payload,payload_hash FROM ai_enterprise_proxy_reviews WHERE run_id=?",(run_id,)).fetchone()
+        if row is None or (review_id is not None and row[0]!=review_id):
+            raise KeyError("proxy review unavailable")
+        result=InvocationLedger._enterprise_proxy_row(row,read_context,run_id)
+        return {"classification":"SYNTHETIC_GAMMA_ENTERPRISE_PROXY_READBACK",
+                "inference_performed":False,"historical_only":True,**result}
+
+    @staticmethod
+    def _enterprise_preaction_row(row,read_context,run_id):
+        from enterprise_proxy_preaction_binding import bind_readback
+        from dual_model_advisory import strict_json
+        rid,stored_run,target,raw,sha=row
+        record=strict_json(raw)
+        if (type(record) is not dict or set(record)!={"classification","review_id","run_id","observation","bundle","binding"}
+                or record["classification"]!="SYNTHETIC_ENTERPRISE_PROXY_PREACTION_LEDGER"
+                or record["review_id"]!=rid or not re.fullmatch(r"EPAI-[a-f0-9]{32}",rid)
+                or stored_run!=run_id or record["run_id"]!=run_id or digest(record)!=sha):
+            raise ValueError("invalid enterprise preaction record")
+        binding=bind_readback(read_context,run_id,record["observation"],record["bundle"])
+        if (binding!=record["binding"] or binding["target_id"]!=target
+                or rid!="EPAI-"+digest([run_id,binding["review_sha256"]])[:32]):
+            raise ValueError("enterprise preaction binding mismatch")
+        return {"review_id":rid,"receipt_sha256":sha,"assessment":record["bundle"]["review"],
+                "binding":binding,"receipt_persisted":True,"historical_only":True,
+                "live_freshness_attested":False,"action_authorized":False,
+                "operational_decision":"DENY","production_authorized":False}
+
+    def execute_enterprise_preaction(self,owner,receipt,core_port,token,evidence_port,read_context,
+                                     analyst_provider,critic_provider,*,timeout_seconds=60,publication_guard=None):
+        """Reserve target durably before inference. No retry or grant on partial failure."""
+        from enterprise_proxy_preaction import EnterprisePreactionOwner
+        from enterprise_proxy_preaction_review import review
+        from enterprise_proxy_preaction_binding import publish,require
+        from enterprise_proxy_guarded_publication import GuardedEnterpriseProxyPublisher
+        from ai_runtime import provider_pair
+        from copy import deepcopy
+        require(type(owner) is EnterprisePreactionOwner and callable(read_context),"deployment owner required")
+        require(publication_guard is None or type(publication_guard) is GuardedEnterpriseProxyPublisher,"invalid publication guard")
+        require(type(timeout_seconds) is int and 1<=timeout_seconds<=60,"invalid timeout")
+        a,c=provider_pair({"analyst":analyst_provider,"critic":critic_provider},(core_port,evidence_port))
+        receipt=deepcopy(receipt)
+        owner.read_for_review(receipt)
+        target=receipt["observation"]["target_id"]
+        with closing(self.clock.connect()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            require(db.execute("SELECT COUNT(*) FROM ai_enterprise_preaction_attempts").fetchone()[0]<MAX_RECORDS,
+                    "enterprise preaction attempt ledger full")
+            require(db.execute("SELECT 1 FROM ai_enterprise_preaction_attempts WHERE target_id=?",(target,)).fetchone() is None,
+                    "previous attempt requires reconciliation")
+            db.execute("INSERT INTO ai_enterprise_preaction_attempts VALUES(?,?)",(target,receipt["observation_sha256"]))
+        bundle=review(owner,receipt,a,c,timeout_seconds=timeout_seconds)
+        if publication_guard is None:
+            binding=publish(owner,receipt,bundle,core_port,token,evidence_port,read_context)
+        else:
+            binding=publication_guard.publish(owner,receipt,bundle,core_port,token,evidence_port,read_context)
+        run_id=binding["run_id"]
+        rid="EPAI-"+digest([run_id,binding["review_sha256"]])[:32]
+        record={"classification":"SYNTHETIC_ENTERPRISE_PROXY_PREACTION_LEDGER","review_id":rid,
+                "run_id":run_id,"observation":receipt,"bundle":bundle,"binding":binding}
+        row=(rid,run_id,target,json.dumps(record,sort_keys=True,separators=(",",":"),allow_nan=False),digest(record))
+        # Historical persistence may complete after the lease. It never renews it.
+        result=self._enterprise_preaction_row(row,read_context,run_id)
+        if publication_guard is not None:
+            publication_guard.verify_committed(result,read_context)
+        with closing(self.clock.connect()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            require(db.execute("SELECT COUNT(*) FROM ai_enterprise_preaction_reviews").fetchone()[0]<MAX_RECORDS,
+                    "enterprise preaction review ledger full")
+            db.execute("INSERT INTO ai_enterprise_preaction_reviews VALUES(?,?,?,?,?)",row)
+        return result
+
+    @staticmethod
+    def enterprise_preaction_snapshot(clock,read_context,run_id,review_id=None):
+        """Existing historical record only; no provider, owner, or database writes."""
+        if (type(clock) is not EnterpriseClock or not callable(read_context)
+                or not isinstance(run_id,str) or not re.fullmatch(r"RUN-[A-F0-9]{16}",run_id)
+                or (review_id is not None and (not isinstance(review_id,str)
+                    or not re.fullmatch(r"EPAI-[a-f0-9]{32}",review_id)))):
+            raise ValueError("invalid enterprise preaction scope")
+        with closing(clock.connect()) as db:
+            db.execute("PRAGMA query_only=ON")
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ai_enterprise_preaction_reviews'").fetchone() is None:
+                raise KeyError("enterprise preaction unavailable")
+            row=db.execute("SELECT review_id,run_id,target_id,payload,payload_hash FROM ai_enterprise_preaction_reviews WHERE run_id=?",(run_id,)).fetchone()
+            if row is None or (review_id is not None and row[0]!=review_id):
+                raise KeyError("enterprise preaction unavailable")
+            attempt=db.execute("SELECT observation_sha256 FROM ai_enterprise_preaction_attempts WHERE target_id=?",(row[2],)).fetchone()
+        result=InvocationLedger._enterprise_preaction_row(row,read_context,run_id)
+        if attempt is None or attempt[0]!=result["binding"]["observation_sha256"]:
+            raise ValueError("missing durable preaction attempt")
+        return {"classification":"SYNTHETIC_GAMMA_ENTERPRISE_PREACTION_READBACK",
+                "inference_performed":False,**result}
 
     def _store(self,record,decision=None):
         validate_record(record)

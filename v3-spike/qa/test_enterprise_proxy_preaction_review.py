@@ -1,0 +1,92 @@
+"""Real local probes, model transport fixtures, strict live review boundaries."""
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"vertical"))
+from enterprise_proxy_preaction import EnterprisePreactionOwner
+from enterprise_proxy_preaction_review import review
+from lab_enterprise_component_proxies import EnterpriseProxy,KINDS,digest
+from test_enterprise_proxy_ai_review import A,C,fake
+
+
+def answer(role,provider,payload,timeout_seconds,*,domain):
+    if domain!="ENTERPRISE_PROXY_PREACTION_V1":
+        raise ValueError("wrong domain")
+    if not 1<=timeout_seconds<=60:
+        raise ValueError("unbounded timeout")
+    o,r=fake(role,provider,payload,timeout_seconds,domain="ENTERPRISE_PROXY_ARCHIVE_V1")
+    o["evidence_ids"]=["O001","O002","O003"]
+    r["prompt_version"]="E33_V2"
+    return o,r
+
+
+class FreshReviewTests(unittest.TestCase):
+    def test_three_families_exact_aliases_and_one_attempt(self):
+        for kind in KINDS:
+            with EnterpriseProxy(kind) as target:
+                owner=EnterprisePreactionOwner(target)
+                target.inject();receipt=owner.observe()
+                with patch("enterprise_proxy_preaction_review.call",side_effect=answer) as calls:
+                    result=review(owner,receipt,A,C)
+                    self.assertEqual(calls.call_count,2)
+                    with self.assertRaises(ValueError):review(owner,receipt,A,C)
+                    self.assertEqual(calls.call_count,2)
+                out=result["review"]
+                self.assertEqual(out["state"],"OBSERVATION_SUPPORTED")
+                self.assertEqual(out["observation_aliases"],{
+                    "O001":digest(receipt["observation"]["baseline"]),
+                    "O002":digest(receipt["observation"]["incident"]),
+                    "O003":digest(result["fresh_probe"])})
+                self.assertEqual(out["review_sha256"],digest({k:v for k,v in out.items() if k!="review_sha256"}))
+                for k in ("action_authorized","production_authorized","persisted_evidence","learn_eligible","worker_action_verified","causality_established"):
+                    self.assertIs(out[k],False)
+
+    def test_abstain_reject_and_disagree(self):
+        for mode in ("abstain","foreign","duplicate","dispute"):
+            with EnterpriseProxy("NAS_PROTOCOL_UNAVAILABLE") as target:
+                owner=EnterprisePreactionOwner(target);target.inject();receipt=owner.observe()
+                def response(*args,**kwargs):
+                    o,r=answer(*args,**kwargs)
+                    if mode=="abstain":o={"candidate_id":None,"evidence_ids":[],"verdict":"ABSTAIN"}
+                    elif mode=="foreign":o["evidence_ids"][-1]="O999"
+                    elif mode=="duplicate":o["evidence_ids"][-1]="O001"
+                    elif args[0]=="CRITIC":o["verdict"]="CHALLENGE_CANDIDATE"
+                    return o,r
+                with patch("enterprise_proxy_preaction_review.call",side_effect=response) as calls:
+                    out=review(owner,receipt,A,C)["review"]
+                    self.assertEqual(calls.call_count,2 if mode=="dispute" else 1)
+                    self.assertEqual(out["state"],"DISPUTED" if mode=="dispute" else "UNKNOWN")
+                    self.assertIs(out["action_authorized"],False)
+
+    def test_expiry_during_each_model_and_no_retry(self):
+        for expired_role in ("ANALYST","CRITIC"):
+            with EnterpriseProxy("NAS_PROTOCOL_UNAVAILABLE") as target:
+                owner=EnterprisePreactionOwner(target);target.inject();receipt=owner.observe()
+                deadline=owner.admission_deadline(receipt)
+                def response(*args,**kwargs):
+                    o,r=answer(*args,**kwargs)
+                    if args[0]==expired_role:clock.return_value=deadline
+                    return o,r
+                with patch("enterprise_proxy_preaction.time.monotonic_ns",wraps=__import__("time").monotonic_ns) as clock:
+                    with patch("enterprise_proxy_preaction_review.call",side_effect=response) as calls:
+                        with self.assertRaises(ValueError):review(owner,receipt,A,C)
+                        self.assertEqual(calls.call_count,1 if expired_role=="ANALYST" else 2)
+                        with self.assertRaises(ValueError):review(owner,receipt,A,C)
+
+    def test_restoration_during_inference_and_wrong_owner(self):
+        with EnterpriseProxy("VCENTER_API_DOWN") as target:
+            owner=EnterprisePreactionOwner(target);target.inject();receipt=owner.observe()
+            def response(*args,**kwargs):
+                target.restore(target_id=target.target_id)
+                return answer(*args,**kwargs)
+            with patch("enterprise_proxy_preaction_review.call",side_effect=response) as calls:
+                with self.assertRaises(ValueError):review(owner,receipt,A,C)
+                self.assertEqual(calls.call_count,1)
+        with patch("enterprise_proxy_preaction_review.call") as calls:
+            with self.assertRaises(ValueError):review(object(),receipt,A,C)
+            calls.assert_not_called()
+
+
+if __name__=="__main__":
+    unittest.main()

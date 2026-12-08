@@ -219,3 +219,69 @@ def validate_dependency_result(receipt,run,args,consumed,prepared,kind):
     used,done=(datetime.fromisoformat(receipt[k]) for k in ("consumed_at","completed_at"))
     require(used.utcoffset()==done.utcoffset()==timezone.utc.utcoffset(None)
             and 0<=(done-used).total_seconds()<=60)
+
+
+# Enterprise proxy contract: deliberately separate from E17, capacity and E32.
+# No activity registration or executable endpoint is introduced by this module.
+ENTERPRISE_PROXY_PROFILE="ENTERPRISE_DISPOSABLE_PROXY_LAB_V1"
+ENTERPRISE_PROXY_SCOPES={
+    "NETWORK_PACKET_LOSS":("RESTORE_LAB_UDP_ECHO_PROXY","NODE-CI-ENT-NET-PAR"),
+    "VCENTER_API_DOWN":("RESTORE_LAB_HTTP_MANAGEMENT_PROXY","NODE-CI-ENT-ESXI-PAR"),
+    "NAS_PROTOCOL_UNAVAILABLE":("RESTORE_LAB_FILE_READ_PROXY","NODE-CI-ENT-NAS-LYO"),
+}
+
+def validate_enterprise_proxy_consumption(run,args,consumed,prepared):
+    """Match independently loaded owner, Core and Policy inputs, not authority.
+    
+    The owner must enforce the original monotonic deadline at the actual effect.
+    No command, endpoint, path or caller-selected action may enter this contract.
+    """
+    import hashlib,json
+    require(type(args) is dict and set(args)==FIELDS
+            and match(args["admission_id"],r"LAB-[a-f0-9]{32}")
+            and match(args["review_id"],r"EPAI-[a-f0-9]{32}")
+            and all(match(args[k],r"[a-f0-9]{64}") for k in ("admission_sha256","plan_sha256")))
+    require(type(run) is dict and run.get("mode")=="DEMO" and run.get("scenario_id")=="CI-INGEST"
+            and run.get("status")=="CREATED" and match(run.get("run_id"),r"RUN-[A-F0-9]{16}")
+            and match(run.get("incident_id"),r"INC-CI-INGEST-[a-f0-9]{32}"))
+    require(type(prepared) is dict and set(prepared)=={
+        "classification","profile","review_id","run_id","incident_id","target_id","owner_id",
+        "incident_type","lab_action","binding_sha256","receipt_sha256","observation_sha256",
+        "deadline_monotonic_ns","max_attempts","action_authorized","production_authorized","operational_decision"}
+        and prepared["classification"]=="ENTERPRISE_PROXY_PRIVATE_ADMISSION_INPUT_ONLY"
+        and prepared["profile"]==ENTERPRISE_PROXY_PROFILE
+        and prepared["review_id"]==args["review_id"] and prepared["run_id"]==run["run_id"]
+        and prepared["incident_id"]==run["incident_id"]
+        and all(match(prepared[k],r"[a-f0-9]{32}") for k in ("target_id","owner_id"))
+        and all(match(prepared[k],r"[a-f0-9]{64}") for k in ("binding_sha256","receipt_sha256","observation_sha256"))
+        and type(prepared["deadline_monotonic_ns"]) is int and prepared["deadline_monotonic_ns"]>0
+        and type(prepared["max_attempts"]) is int and prepared["max_attempts"]==0
+        and prepared["action_authorized"] is False and prepared["production_authorized"] is False
+        and prepared["operational_decision"]=="DENY")
+    kind=prepared["incident_type"]
+    require(type(kind) is str and kind in ENTERPRISE_PROXY_SCOPES)
+    action,resource=ENTERPRISE_PROXY_SCOPES[kind]
+    scope={"action":action,"resource":resource,"target_id":prepared["target_id"]}
+    require(type(prepared["lab_action"]) is dict and prepared["lab_action"]==scope)
+    require(hashlib.sha256(json.dumps(prepared,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()==args["plan_sha256"])
+    require(type(consumed) is dict and set(consumed)=={
+        "classification","admission_id","admission_sha256","binding","consumed_at",
+        "execution_status","production_authorized","operational_decision","executed_on_host"}
+        and consumed["classification"]=="LAB_POLICY_ADMISSION_CONSUMED"
+        and consumed["admission_id"]==args["admission_id"]
+        and consumed["admission_sha256"]==args["admission_sha256"]
+        and consumed["execution_status"]=="NOT_EXECUTED"
+        and consumed["production_authorized"] is False and consumed["executed_on_host"] is False
+        and consumed["operational_decision"]=="DENY")
+    expected={"review_id":args["review_id"],"run_id":run["run_id"],"incident_id":run["incident_id"],
+        "workflow_id":run["run_id"],"plan_sha256":args["plan_sha256"],"context_sha256":prepared["binding_sha256"],
+        "review_receipt_sha256":prepared["receipt_sha256"],"observation_sha256":prepared["observation_sha256"],
+        "owner_id":prepared["owner_id"],"deadline_monotonic_ns":prepared["deadline_monotonic_ns"],
+        "lab_action":scope,"rule":ENTERPRISE_PROXY_PROFILE,"profile":ENTERPRISE_PROXY_PROFILE,
+        "incident_type":kind,"max_attempts":1}
+    binding=consumed["binding"]
+    require(type(binding) is dict and binding==expected and type(binding["max_attempts"]) is int
+            and type(binding["deadline_monotonic_ns"]) is int)
+    require(type(consumed["consumed_at"]) is str)
+    used=datetime.fromisoformat(consumed["consumed_at"])
+    require(used.utcoffset()==timezone.utc.utcoffset(None))

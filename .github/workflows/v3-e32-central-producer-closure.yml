@@ -1,0 +1,37 @@
+name: V3 E32 CENTRAL producer dependency closure
+on:
+  push:
+    branches: [archive/v3-e32-central-native-confirmation-20261208]
+    paths:
+      - '.github/workflows/v3-e32-central-producer-closure.yml'
+      - 'v3-spike/kit/gamma-enterprise.Dockerfile'
+      - 'v3-spike/kit/release-lab/stage-e17-target.py'
+      - 'app/worker/v3_boundary.py'
+permissions:
+  contents: read
+jobs:
+  closure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Preserve current CENTRAL operator HTML
+        run: test "$(git rev-parse HEAD:v3-spike/vertical/operator.html)" = 4c66d02f6ee8f6605cd06d8830bc531d2b8fcafa
+      - name: Check existing explicit E17 build context closure
+        run: |
+          python3 -B v3-spike/kit/release-lab/stage-e17-target.py v3-spike "$RUNNER_TEMP/e17-context" "127.0.0.1:15080/aiops-v3/worker@sha256:$(printf 'a%.0s' {1..64})" > "$RUNNER_TEMP/context.json"
+      - name: Import packaged GAMMA historical contracts in existing image recipe
+        run: docker build --pull -f v3-spike/kit/gamma-enterprise.Dockerfile -t aiops-gamma-enterprise-closure:ci .
+      - name: Verify native Worker submission identity and profile imports
+        run: |
+          python3 -m pip install -r app/requirements.txt
+          python3 -B -c 'from worker.v3_boundary import app; from worker.v3_enterprise_proxy_activity import enterprise_proxy_enabled; assert not enterprise_proxy_enabled()'
+          python3 -B -m unittest -v test_enterprise_proxy_worker_profile
+      - name: Check signed producer launcher syntax
+        run: bash -n v3-spike/kit/release-lab/console-release-ci.sh

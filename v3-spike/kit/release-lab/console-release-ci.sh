@@ -36,7 +36,10 @@ repo="$PWD"
  python3 - "$V3_ROOT/build.json" <<'PY'
 import json,sys
 with open(sys.argv[1],"x") as f:
-    json.dump({"services":{s:{"image":"127.0.0.1:15080/aiops-v3/"+s+":ci"} for s in ("core","twin","evidence","policy","worker","gamma")}},f)
+    services={s:{"image":"127.0.0.1:15080/aiops-v3/"+s+":ci"} for s in ("core","twin","evidence","policy","worker","gamma")}
+    from pathlib import Path
+    services["gamma"]["build"]={"context":str(Path.cwd()),"dockerfile":"v3-spike/kit/gamma-enterprise.Dockerfile"}
+    json.dump({"services":services},f)
 PY
  compose=(docker compose --project-name v3-console-build -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.gamma-ci.yml --profile orchestration)
  "${compose[@]}" -f "$V3_ROOT/build.json" build core twin evidence policy worker gamma
