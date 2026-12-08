@@ -1,7 +1,8 @@
 """Assemble the synthetic intake companion; no service start or workflow import.
 
-Verify the official technical archive and signature separately. Stage a copy, never
-append to the original release. This is not the five-application handoff profile.
+Verify the Enterprise archive and signature separately; supply independent pins.
+Stage a copy, never append to the original release. The resulting copy is NOT a
+signed distribution: the original manifest covers only the original files.
 """
 import hashlib
 import re
@@ -89,7 +90,7 @@ def companion_assets():
     }
 
 def assemble(base, out, *, base_source, manifest_sha, bom_sha):
-    require(base.is_dir() and not base.is_symlink(), "expected technical base directory")
+    require(base.is_dir() and not base.is_symlink(), "expected Enterprise base directory")
     base = base.resolve(strict=True)
     require(not out.exists() and not out.is_symlink() and out.parent.is_dir(), "expected new output")
     out = out.resolve()
@@ -127,8 +128,8 @@ def assemble(base, out, *, base_source, manifest_sha, bom_sha):
             clone = Path(temp) / "technical"
             shutil.copytree(base, clone, symlinks=True)
             require(check_base(clone,base_source,manifest_sha,bom_sha)==original,"copied base changed")
-            for original in clone.iterdir():
-                original.rename(out / original.name)
+            for entry in clone.iterdir():
+                entry.rename(out / entry.name)
         for name, data in assets.items():
             dest = out / name
             dest.parent.mkdir(exist_ok=True)
