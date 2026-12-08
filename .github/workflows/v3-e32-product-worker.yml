@@ -1,7 +1,7 @@
 name: V3 E32 source product Worker campaign
 on:
   push:
-    branches: [v3-spike/po-e32-product-worker-lab-20261203, v3-spike/po-e32-product-worker-real-ai-20261203, v3-spike/po-e32-gamma-consolidated-20261203]
+    branches: [v3-spike/po-e32-product-worker-lab-20261203, v3-spike/po-e32-product-worker-real-ai-20261203, v3-spike/po-e32-gamma-consolidated-20261203, v3-spike/po-e32-monotonic-worker-qualification-20261203]
   pull_request:
     branches: [v3-spike/central-integration]
 permissions:
@@ -123,7 +123,7 @@ jobs:
           test "$(docker network inspect --format '{{.Internal}}' "$network")" = true
           test "$(docker network inspect --format '{{index .Labels "com.docker.compose.project"}}' "$network")" = aiops-v3-poc
           model_args=()
-          if [[ "$GITHUB_REF_NAME" == "v3-spike/po-e32-product-worker-real-ai-20261203" || "$GITHUB_REF_NAME" == "v3-spike/po-e32-gamma-consolidated-20261203" || ( "$GITHUB_EVENT_NAME" == "pull_request" && "${GITHUB_HEAD_REF:-}" == "v3-spike/po-e32-central-convergence-20261203" ) ]]; then
+          if [[ "$GITHUB_REF_NAME" == "v3-spike/po-e32-product-worker-real-ai-20261203" || "$GITHUB_REF_NAME" == "v3-spike/po-e32-gamma-consolidated-20261203" || "$GITHUB_REF_NAME" == "v3-spike/po-e32-monotonic-worker-qualification-20261203" || ( "$GITHUB_EVENT_NAME" == "pull_request" && "${GITHUB_HEAD_REF:-}" == "v3-spike/po-e32-central-convergence-20261203" ) ]]; then
             timeout 420s docker pull --platform linux/amd64 "$OLLAMA_IMAGE"
             test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$OLLAMA_IMAGE")" = linux/amd64
             docker image inspect --format '{{json .RepoDigests}}' "$OLLAMA_IMAGE" | python -c 'import json,os,sys; assert os.environ["OLLAMA_IMAGE"] in json.load(sys.stdin)'
@@ -176,11 +176,11 @@ jobs:
           import json,sys,os
           r=json.load(open(sys.argv[1]))
           assert r["result"] in ("PASS_SOURCE_PRODUCT_WORKER_FIXTURE_MODELS","PASS_SOURCE_PRODUCT_WORKER_REAL_MODELS")
-          if (os.environ.get("GITHUB_REF_NAME") == "v3-spike/po-e32-gamma-consolidated-20261203" or (os.environ.get("GITHUB_EVENT_NAME") == "pull_request" and os.environ.get("GITHUB_HEAD_REF") == "v3-spike/po-e32-central-convergence-20261203")) and r["result"] != "PASS_SOURCE_PRODUCT_WORKER_REAL_MODELS":
+          if (os.environ.get("GITHUB_REF_NAME") in ("v3-spike/po-e32-gamma-consolidated-20261203", "v3-spike/po-e32-monotonic-worker-qualification-20261203") or (os.environ.get("GITHUB_EVENT_NAME") == "pull_request" and os.environ.get("GITHUB_HEAD_REF") == "v3-spike/po-e32-central-convergence-20261203")) and r["result"] != "PASS_SOURCE_PRODUCT_WORKER_REAL_MODELS":
               raise ValueError("consolidated candidate requires real models")
           PY
       - name: Restart product stores and verify historical readback without Worker or models
-        if: github.ref_name == 'v3-spike/po-e32-product-worker-real-ai-20261203' || github.ref_name == 'v3-spike/po-e32-gamma-consolidated-20261203' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'v3-spike/po-e32-central-convergence-20261203')
+        if: github.ref_name == 'v3-spike/po-e32-product-worker-real-ai-20261203' || github.ref_name == 'v3-spike/po-e32-gamma-consolidated-20261203' || github.ref_name == 'v3-spike/po-e32-monotonic-worker-qualification-20261203' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'v3-spike/po-e32-central-convergence-20261203')
         run: |
           set -euo pipefail
           compose=(docker compose -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.capacity-lab.yml -f "$CAPACITY_COMPOSE_OVERRIDE" -f v3-spike/kit/compose.dependency-lab.yml --profile orchestration)

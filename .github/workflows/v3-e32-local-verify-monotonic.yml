@@ -1,0 +1,19 @@
+name: V3 E32 monotonic local Verify
+on:
+  push:
+    branches: [v3-spike/po-e32-local-verify-monotonic-20261203]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - run: python3 -B -m unittest -v test_dependency_policy_preflight
+      - run: python3 -O -B -m unittest -v test_dependency_policy_preflight

@@ -224,6 +224,24 @@ class PolicyPreflightTests(unittest.TestCase):
                         with self.assertRaises(ValueError):
                             validate_dependency_result(persisted,run,args,dict(consumed,consumed_at="2000-01-01T00:00:00+00:00"),candidate,kind)
                         from recovery_verify import verify_dependency_fixture
+                        # UTC remains current, but monotonic elapsed time exceeds the window.
+                        completed_ns=j._live_completion[2]
+                        with patch("dependency_admission_journal.time.monotonic_ns",return_value=completed_ns+60_000_000_001):
+                            with patch.object(target,"probe",side_effect=AssertionError("expired Verify must not probe")):
+                                with self.assertRaisesRegex(ValueError,"monotonic post-action"):
+                                    verify_dependency_fixture(journal=j,args=args,prepared=candidate)
+                        with patch.object(target,"probe",side_effect=AssertionError("reopened journal must not probe")):
+                            with self.assertRaisesRegex(ValueError,"missing live completion witness"):
+                                verify_dependency_fixture(journal=journal(),args=args,prepared=candidate)
+                        probe=target.probe
+                        def late_probe():
+                            result=probe()
+                            j._live_completion=(args["admission_id"],digest(persisted),completed_ns-61_000_000_000)
+                            return result
+                        with patch.object(target,"probe",side_effect=late_probe):
+                            with self.assertRaisesRegex(ValueError,"monotonic post-action"):
+                                verify_dependency_fixture(journal=j,args=args,prepared=candidate)
+                        j._live_completion=(args["admission_id"],digest(persisted),completed_ns)
                         verified=verify_dependency_fixture(journal=j,args=args,prepared=candidate)
                         self.assertEqual(verified["component_verdict"],"RECOVERED")
                         self.assertEqual(verified["action_receipt_sha256"],digest(persisted))
@@ -232,6 +250,14 @@ class PolicyPreflightTests(unittest.TestCase):
                         for flag in ("worker_action_verified","learn_eligible","causality_established",
                                      "production_authorized","action_authorized"):
                             self.assertIs(verified[flag],False)
+                        def late_commit(**kwargs):
+                            result=verify_dependency_fixture(**kwargs)
+                            j._live_completion=(args["admission_id"],digest(persisted),completed_ns-61_000_000_000)
+                            return result
+                        with patch("recovery_verify.verify_dependency_fixture",side_effect=late_commit):
+                            with self.assertRaisesRegex(ValueError,"monotonic post-action"):
+                                j.verify_and_record_fixture(args,prepared=candidate)
+                        j._live_completion=(args["admission_id"],digest(persisted),completed_ns)
                         saved=j.verify_and_record_fixture(args,prepared=candidate)
                         self.assertEqual(saved["record"]["verification"]["component_verdict"],"RECOVERED")
                         self.assertEqual(saved["record_sha256"],digest(saved["record"]))

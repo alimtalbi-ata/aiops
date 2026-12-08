@@ -442,6 +442,7 @@ def verify_dependency_fixture(*,journal,args,prepared):
         action=initial[3]
         completed=datetime.fromisoformat(action["completed_at"])
         def age():
+            journal.require_live_fixture_window(args["admission_id"],canonical_digest(action))
             require(0<=(datetime.now(timezone.utc)-completed).total_seconds()<=60,
                     "post-action measurement window expired")
         age()
