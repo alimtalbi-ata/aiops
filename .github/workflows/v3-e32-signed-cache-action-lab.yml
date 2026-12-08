@@ -1,11 +1,12 @@
 # Dedicated LAB receiver; verified producer pins required before installation.
-# Successor of 47791751459: stock startup failed; business step was skipped.
+# Successor of 48048390446: ZIPs and rootless daemon passed, old branch guard refused before installation; no action executed.
 name: V3 E32 signed cache action receiver LAB
 on:
   push:
     branches: ['archive/v3-e32-native-oci-receiver-20261208']
     paths:
       - '.github/lab-pins/e32-native-cache-action.json'
+      - '.github/workflows/v3-e32-signed-cache-action-lab.yml'
 permissions:
   contents: read
   actions: read
