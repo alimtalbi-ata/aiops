@@ -57,10 +57,10 @@ jobs:
           glpi=importlib.import_module("full-enterprise-glpi-intake")
           retained=importlib.import_module("full-enterprise-retained-dossier")
           assert cold.SOURCE==glpi.SOURCE==retained.SOURCE
-          for name in ("full-enterprise-retained-dossier.py","full-enterprise-combined-startup.py",
+          for name in ("full-enterprise-retained-dossier.py","full-enterprise-retained-observability.py","full-enterprise-combined-startup.py",
                        "full-enterprise-cold-oci.py","full_enterprise_producer_pins.py"):
               tree=ast.parse(pathlib.Path(name).read_text(),filename=name)
-              if name=="full-enterprise-retained-dossier.py":
+              if name in ("full-enterprise-retained-dossier.py","full-enterprise-retained-observability.py"):
                   scripts=[n.value.value for n in ast.walk(tree) if isinstance(n,ast.Assign)
                            and any(isinstance(t,ast.Name) and t.id=="script" for t in n.targets)
                            and isinstance(n.value,ast.Constant) and isinstance(n.value.value,str)]
