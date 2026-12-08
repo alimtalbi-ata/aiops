@@ -16,3 +16,16 @@ class StartupContract(unittest.TestCase):
             cfg["services"]["callback"][field]=value
             with self.subTest(field=field),self.assertRaises(ValueError):
                 m.validate_config("mattermost",cfg,images,Path("/bundle"),Path("/binding"))
+
+    def test_generated_technical_credentials_admitted(self):
+        env=m.technical_credentials()
+        m.validate_technical_credentials(env)
+        self.assertEqual({k:len(v) for k,v in env.items()},
+                         {"V3_DB_PASSWORD":48,"V3_LAB_TOKEN":64,"V3_GRAFANA_PASSWORD":64})
+        for k in env:
+            for bad in ("a"*47,"G"*len(env[k]),None):
+                altered={**env,k:bad}
+                with self.subTest(key=k),self.assertRaises(ValueError):
+                    m.validate_technical_credentials(altered)
+        with self.assertRaises(ValueError):
+            m.validate_technical_credentials({**env,"V3_GRAFANA_PASSWORD":"a"*48})

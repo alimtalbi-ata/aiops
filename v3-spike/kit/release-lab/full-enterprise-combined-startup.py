@@ -128,7 +128,7 @@ def main(args):
         require(n in actual and digest(p)[7:]==actual[n],"signed bind input")
         p.chmod(0o644)
     env={k:v for k,v in os.environ.items() if not k.startswith(("COMPOSE_","V3_"))}
-    env.update(V3_DB_PASSWORD=secrets.token_hex(24),V3_LAB_TOKEN=secrets.token_hex(32),V3_GRAFANA_PASSWORD=secrets.token_hex(32))
+    env.update(business_module.technical_credentials())
     for k in ("V3_DB_PASSWORD","V3_LAB_TOKEN","V3_GRAFANA_PASSWORD"): print("::add-mask::"+env[k],flush=True)
     compose=["docker","compose","--project-name","v3-full-technical-ci","-f",str(bundle/"compose.yml"),"-f",str(bundle/"compose.consoles.yml")]
     def run(*a,stdin=None,timeout=600):

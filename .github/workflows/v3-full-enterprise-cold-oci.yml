@@ -42,6 +42,9 @@ jobs:
           test -f .github/lab-pins/full-enterprise-45ea8d47.json
           test ! -L .github/lab-pins/full-enterprise-45ea8d47.json
           python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
+      - name: Check shared credential contract before any OCI transfer
+        working-directory: v3-spike/kit/release-lab
+        run: python3 -m unittest -v test_full_enterprise_business_startup.StartupContract.test_generated_technical_credentials_admitted
       - name: Verify the reviewed producer tuple and fetch the two original ZIPs by ID
         timeout-minutes: 45
         shell: bash

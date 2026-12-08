@@ -26,7 +26,15 @@ PROFILES={
     "glpi": {"db":"glpi-db","glpi":"glpi"},
     "mattermost": {"db":"mattermost-db","mattermost":"mattermost","callback":"mattermost-callback"},
 }
-SECRETS=("V3_DB_PASSWORD","V3_LAB_TOKEN","V3_GRAFANA_PASSWORD")
+TECHNICAL_SECRET_BYTES={"V3_DB_PASSWORD":24,"V3_LAB_TOKEN":32,"V3_GRAFANA_PASSWORD":32}
+SECRETS=tuple(TECHNICAL_SECRET_BYTES)
+
+def technical_credentials():
+    return {k:secrets.token_hex(n) for k,n in TECHNICAL_SECRET_BYTES.items()}
+
+def validate_technical_credentials(env):
+    require(all(isinstance(env.get(k),str) and re.fullmatch(r"[a-f0-9]{"+str(2*n)+"}",env[k])
+                for k,n in TECHNICAL_SECRET_BYTES.items()),"existing private technical credentials")
 
 def execute(*args,env=None,timeout=300):
     try:
@@ -96,7 +104,7 @@ def business_services(args, technical_project, technical_env):
             and os.getenv("DOCKER_HOST")==f"unix:///run/user/{os.getuid()}/docker.sock","isolated CI only")
     require(root.resolve()==root and root.stat().st_uid==os.getuid() and root.stat().st_mode & 0o777==0o700,"private receiver root")
     require(re.fullmatch(r"v3-[a-z0-9-]{1,60}",technical_project),"private project")
-    require(all(re.fullmatch(r"[a-f0-9]{48}" if k!="V3_LAB_TOKEN" else r"[a-f0-9]{64}",technical_env[k]) for k in SECRETS),"existing private technical credentials")
+    validate_technical_credentials(technical_env)
     _,_,bom,_=cold.admit(root,args)
     bundle=root/"receiver-inbox/bundle"
     out=root/"full-receiver-proof"
