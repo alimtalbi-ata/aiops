@@ -175,7 +175,22 @@ def run_once(bundle,out,images,env,intake,source):
             and report["gamma"]["persisted_evidence_count"]==4
             and report["gamma"]["action_eligible_evidence_count"]==0
             and report["worker_executions"]==0,"retained owner receipt")
-    require(inspect("container",OWNER)["State"]["Status"]=="exited","owner must stop")
+    owner_row=inspect("container",OWNER)
+    require(owner_row["State"]["Status"]=="exited" and owner_row["State"]["ExitCode"]==0
+            and owner_row["Image"]==images["enterprise-owner"]["engine_image_id"]
+            and owner_row["HostConfig"]["ReadonlyRootfs"]
+            and not owner_row["HostConfig"]["Privileged"],"owner must stop")
+    def store_hashes():
+        raw=cmd("run","--rm","--network","none",*SECURE,
+                "--mount",f"type=volume,source={JOURNAL},target=/state/n8n-journal,readonly",
+                "--mount",f"type=volume,source={GUARD},target=/state/n8n-guard,readonly",
+                "--entrypoint","python",owner_image,"-c",
+                "import hashlib,json,pathlib; ps=[pathlib.Path(p) for p in ('/state/n8n-journal/enterprise-e2/world.sqlite3','/state/n8n-journal/dossier.ready.json','/state/n8n-guard/authority.db','/state/n8n-guard/witness.db')]; print(json.dumps({p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in ps}))")
+        result=json.loads(raw)
+        require(set(result)=={"world.sqlite3","dossier.ready.json","authority.db","witness.db"}
+                and all(re.fullmatch(r"[a-f0-9]{64}",v) for v in result.values()),"retained store fingerprints")
+        return result
+    originals=store_hashes()
     overlay=bundle/"compose.gamma-n8n-history-lab.yml"
     require(overlay.is_file() and not overlay.is_symlink(),"signed historical overlay missing")
     cenv=dict(env,V3_GAMMA_N8N_RUN_ID=rid,V3_GAMMA_N8N_GUARD_TOKEN=key,
@@ -213,4 +228,9 @@ with urllib.request.urlopen(url,timeout=8) as r:
     require(dossier==report["gamma"],"installed dossier differs from original")
     with (out/"n8n-retained-gamma.json").open("x") as f:json.dump(dossier,f,sort_keys=True)
     capture(cid,dossier,images,out)
+    require(store_hashes()==originals,"retained stores changed during consultation")
+    with (out/"n8n-retained-store-hashes.json").open("x") as f:
+        json.dump({"result":"PASS","source_sha":source,"run_id":rid,
+                   "before_and_after":originals,"owner_stopped":True,
+                   "read_only_fingerprint_appliance":True,"production_authorized":False},f,sort_keys=True)
     return cid,dossier
