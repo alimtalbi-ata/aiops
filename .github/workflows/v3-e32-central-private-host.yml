@@ -1,0 +1,32 @@
+name: V3 E32 CENTRAL private host confirmation
+on:
+  push:
+    branches: [archive/v3-e32-central-native-confirmation-20261208]
+    paths:
+      - '.github/workflows/v3-e32-central-private-host.yml'
+      - 'v3-spike/qa/dependency_cache_native_job.py'
+      - 'v3-spike/kit/release-lab/e32_runtime_confirmation_pipe.py'
+      - 'v3-spike/kit/release-lab/e32_native_receiver_reconcile.py'
+      - 'v3-spike/qa/test_e32_private_host_confirmation.py'
+permissions:
+  contents: read
+jobs:
+  private-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa:v3-spike/kit/release-lab
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Verify preserved host identity implementation
+        run: |
+          test "$(git rev-parse HEAD:v3-spike/kit/release-lab/e32_receiver_runtime_identity.py)" = 0537829f675b5eba6fd3738d7c00720dd39aa781
+          test "$(git rev-parse HEAD:v3-spike/kit/release-lab/e32_cache_receiver_overlay.py)" = 792b2010ab7dabe2d938db4b2eb44d7b5dd67bf7
+      - name: Test only new private pipe and fail-closed handshake
+        run: |
+          python3 -B -c 'import e32_native_receiver_reconcile'
+          python3 -B -m unittest -v test_e32_private_host_confirmation
