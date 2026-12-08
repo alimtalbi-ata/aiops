@@ -221,6 +221,135 @@ asyncio.run(main())
             "native_ui_capture":False,"production_authorized":False,"learn_eligible":False}
 
 
+
+def capture_temporal_ui(identity, bom, sealed, temporal_proof, private):
+    """Optional LAB-only capture with the signed UI/browser, no host port."""
+    import base64
+    import hashlib
+    name = "e32-temporal-ui-" + temporal_proof["run_id"][4:].lower()
+    require(re.fullmatch(r"e32-temporal-ui-[a-f0-9]{16}",name) is not None)
+    refs={}
+    for role in ("temporal-ui","enterprise-browser"):
+        ref=bom["images"][role]["reference"]
+        require(re.fullmatch(r"[^\s]+@sha256:[a-f0-9]{64}",ref) is not None)
+        image,=json.loads(docker("image","inspect",ref))
+        require(image["Id"]==sealed[role]["engine_image_id"] and ref in image["RepoDigests"])
+        refs[role]=ref
+    require(not docker("ps","-aq","--filter","name=^/"+name+"$").strip())
+    ui_id=docker("run","-d","--name",name,"--network",NETWORK,"--pull","never",
+                 "--cap-drop","ALL","--security-opt","no-new-privileges",
+                 "-e","TEMPORAL_ADDRESS=temporal:7233","-e","TEMPORAL_UI_PORT=8080",
+                 "-e","TEMPORAL_DISABLE_WRITE_ACTIONS=true",refs["temporal-ui"]).strip()
+    require(re.fullmatch(r"[a-f0-9]{64}",ui_id) is not None)
+    code = """
+import base64,http.client,json,re,sys,time
+from pathlib import Path
+from urllib.parse import urlsplit
+from playwright.sync_api import sync_playwright
+from dependency_component_archive import require
+
+p=json.loads(sys.stdin.buffer.read(65537))
+require(Path("/lab/source-sha").read_text().strip()==p["source_sha"],"foreign browser")
+wid,rid=p["run_id"],p["temporal_run_id"]
+host=p["ui_host"]
+require(re.fullmatch(r"e32-temporal-ui-[a-f0-9]{16}",host) is not None
+        and re.fullmatch(r"RUN-[A-F0-9]{16}",wid) is not None
+        and re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",rid) is not None,"foreign pins")
+origin="http://"+host+":8080"
+prefix="/api/v1/namespaces/default/workflows/"+wid
+def get(path):
+    c=http.client.HTTPConnection(host,8080,timeout=5)
+    try:
+        c.request("GET",path)
+        resp=c.getresponse()
+        raw=resp.read(8388609)
+        require(resp.status==200 and len(raw)<=8388608,"UI readback")
+        return json.loads(raw)
+    finally:
+        c.close()
+def norm(t):
+    return re.sub(r"[^a-z0-9]","",t.lower()).removeprefix("eventtype")
+def verify():
+    info=get(prefix)["workflowExecutionInfo"]
+    require(info["execution"]=={"workflowId":wid,"runId":rid}
+            and info["type"]["name"]=="DependencyAutonomousRecoveryWorkflow"
+            and info["status"] in ("WORKFLOW_EXECUTION_STATUS_COMPLETED","Completed"),"foreign workflow")
+    try:
+        data=get(prefix+"/history?execution.runId="+rid)
+    except ValueError:
+        data=get(prefix+"/executions/"+rid+"/history")
+    rows=[(int(e["eventId"]),norm(e["eventType"])) for e in data["history"]["events"]]
+    require(not data.get("nextPageToken") and rows==[(e["event_id"],norm(e["event_type"])) for e in p["events"]],"history differs")
+for attempt in range(25):
+    try:
+        verify()
+        break
+    except (OSError,ValueError,KeyError):
+        if attempt==24: raise
+        time.sleep(2)
+blocked=[]
+writes=[]
+with sync_playwright() as pw:
+    browser=pw.chromium.launch(headless=True)
+    try:
+        ctx=browser.new_context(viewport={"width":1920,"height":1080},device_scale_factor=1,
+                                locale="en-US",timezone_id="UTC",service_workers="block",accept_downloads=False)
+        def fence(route):
+            q=route.request
+            u=urlsplit(q.url)
+            local=(u.scheme,u.netloc)==("http",host+":8080")
+            if local and q.method in ("GET","HEAD"):
+                route.continue_()
+            else:
+                blocked.append(q.method)
+                if local: writes.append(q.method)
+                route.abort()
+        ctx.route("**/*",fence)
+        ctx.route_web_socket("**/*",lambda ws:ws.close())
+        page=ctx.new_page()
+        path="/namespaces/default/workflows/"+wid+"/"+rid+"/history"
+        response=page.goto(origin+path,wait_until="domcontentloaded",timeout=30000)
+        require(response is not None and response.ok and urlsplit(page.url).path==path,"wrong page")
+        page.wait_for_function("wid => {const t=document.body.innerText; return t.includes(wid) && /workflow[ _-]*execution[ _-]*completed/i.test(t)}",arg=wid,timeout=30000)
+        png=page.screenshot(animations="disabled")
+        require(not writes,"local write attempted")
+    finally:
+        browser.close()
+verify()
+print(json.dumps({"png":base64.b64encode(png).decode(),"blocked":len(blocked),"writes":len(writes)}))
+"""
+    try:
+        row=inspect_one(ui_id)
+        require(row["Image"]==sealed["temporal-ui"]["engine_image_id"]
+                and set(row["NetworkSettings"]["Networks"])=={NETWORK}
+                and not row["HostConfig"]["PortBindings"] and not row["HostConfig"]["Privileged"]
+                and "TEMPORAL_DISABLE_WRITE_ACTIONS=true" in row["Config"]["Env"])
+        pins={**temporal_proof,"ui_host":name}
+        cmd=["docker","run","--rm","-i","--network",NETWORK,"--pull","never",
+             "--user","1000:1000","--read-only","--cap-drop","ALL",
+             "--security-opt","no-new-privileges","--tmpfs","/tmp:rw,nosuid,nodev,size=512m,mode=1777",
+             "--shm-size","256m","--entrypoint","python",refs["enterprise-browser"],"-B","-c",code]
+        proc=subprocess.run(cmd,input=json.dumps(pins).encode(),stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE,timeout=150,check=True)
+        require(0<len(proc.stdout)<=8_388_608)
+        data=json.loads(proc.stdout)
+        png=base64.b64decode(data["png"],validate=True)
+        require(png[:8]==bytes.fromhex("89504e470d0a1a0a") and
+                int.from_bytes(png[16:20],"big")==1920 and int.from_bytes(png[20:24],"big")==1080
+                and data["writes"]==0)
+        require(inspect_one(ui_id)["State"]["Running"] is True)
+        with (private/"temporal-history.png").open("xb") as stream:
+            stream.write(png)
+        return {"classification":"E32_NATIVE_TEMPORAL_UI_CAPTURE_ONLY","result":"PASS",
+                "source_sha":identity.source_sha,"run_id":pins["run_id"],"temporal_run_id":pins["temporal_run_id"],
+                "history_sha256":pins["history"]["history_sha256"],"capture_sha256":hashlib.sha256(png).hexdigest(),
+                "viewport":[1920,1080],"ui_image":refs["temporal-ui"],"browser_image":refs["enterprise-browser"],
+                "same_origin_write_attempts":0,"forwarded_nonread_requests":0,
+                "blocked_background_requests":data["blocked"],"production_authorized":False}
+    finally:
+        subprocess.run(["docker","rm","-f",ui_id],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=30,check=True)
+
+
 def read_core_view(identity, rid):
     require(re.fullmatch(r"RUN-[A-F0-9]{16}",rid) is not None)
     core_id, = [row[1] for row in identity.containers if row[0]=="core"]
@@ -326,6 +455,12 @@ def run(root, private):
     with (private/"core-terminal-readback.json").open("x") as stream:
         json.dump(proof,stream,sort_keys=True)
         stream.write("\n")
+    if os.environ.get("E32_SIGNED_CAPTURE_TEMPORAL_UI")=="1":
+        ui_proof=capture_temporal_ui(before,bom,sealed,temporal_proof,private)
+        require_same_runtime(before,observe(cold,sealed,source,producer))
+        with (private/"temporal-ui-receipt.json").open("x") as stream:
+            json.dump(ui_proof,stream,sort_keys=True)
+            stream.write("\n")
     return result
 
 
