@@ -179,7 +179,7 @@ def main(args):
         retained=os.getenv("V3_FULL_RETAINED_DOSSIER","0")
         require(retained in ("0","1"),"explicit retained diagnosis mode")
         if retained=="1":
-            require(SOURCE=="9d24b344759d7cf4d028c17110d77086a9621e82"
+            require(SOURCE=="b812ad4b412b55571aadc262c4fdd3e6d490e252"
                     and os.getenv("V3_FULL_INSTALLED_N8N_INTAKE")=="1"
                     and os.getenv("V3_FULL_INSTALLED_GLPI_TICKET")=="1","exact retained candidate")
         seeds=("poc-seed.sql","poc-seed-expanded.sql","poc-seed-datacenter.sql") if retained=="1" else ("poc-seed.sql",)
