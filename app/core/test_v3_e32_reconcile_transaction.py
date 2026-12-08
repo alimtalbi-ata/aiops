@@ -110,17 +110,18 @@ class Transaction(unittest.TestCase):
                 (ReceiptSet(self.j,self.c,self.o),))
         opts=dict(installation_id=installation,source_sha=self.j["source_sha"],
                   temporal_run_id=temporal)
+        confirm=lambda run, **pins: True
         before=self.state()
         with self.assertRaisesRegex(ValueError,"provider unavailable"):
             reconcile_native(self.r["run_id"],self.r["incident_id"],**opts)
         self.assertEqual(self.state(),before)
         self.o["temporal_run_id"]="99999999-2222-4444-8888-111111111111"
         with self.assertRaisesRegex(ValueError,"native receipt binding"):
-            reconcile_native(self.r["run_id"],self.r["incident_id"],acquire_snapshot=acquire,**opts)
+            reconcile_native(self.r["run_id"],self.r["incident_id"],acquire_snapshot=acquire,confirm_runtime=confirm,**opts)
         self.assertEqual(self.state(),before)
         self.o["temporal_run_id"]=temporal
         seen.clear()
-        result=reconcile_native(self.r["run_id"],self.r["incident_id"],acquire_snapshot=acquire,**opts)
+        result=reconcile_native(self.r["run_id"],self.r["incident_id"],acquire_snapshot=acquire,confirm_runtime=confirm,**opts)
         self.assertEqual(len(seen),1)
         self.assertEqual(seen[0][0].batch_sha256,BATCH)
         self.assertEqual(seen[0][1],opts)
@@ -129,9 +130,64 @@ class Transaction(unittest.TestCase):
         after=self.state()
         self.assertEqual(after,(("RESOLVED",4),3,2,{"VERIFY":"PENDING","RECONCILE":"PASS","LEARN":"PENDING"}))
         with self.assertRaises(ValueError):
-            reconcile_native(self.r["run_id"],self.r["incident_id"],acquire_snapshot=acquire,**opts)
+            reconcile_native(self.r["run_id"],self.r["incident_id"],acquire_snapshot=acquire,confirm_runtime=confirm,**opts)
         self.assertEqual(len(seen),1)
         self.assertEqual(self.state(),after)
+
+    def test_native_runtime_confirmation_fails_closed_after_acquisition(self):
+        from core.v3_e32_native_reconcile import reconcile_native
+        from core.v3_e32_select import ReceiptSet, Snapshot
+        temporal="11111111-2222-4444-8888-111111111111"
+        installation="22222222-3333-4444-8888-222222222222"
+        self.bind_native(temporal)
+        opts=dict(installation_id=installation,source_sha=self.j["source_sha"],
+                  temporal_run_id=temporal)
+        seen=[]
+        def acquire(run, **pins):
+            self.assertEqual(pins,opts)
+            seen.append("acquire")
+            return Snapshot(installation, run.run_fields(), run.incident_id,
+                "v3-synthetic-ingestion", True, run.incident_payload(),
+                (ReceiptSet(self.j,self.c,self.o),))
+        def invoke(confirmation):
+            return reconcile_native(self.r["run_id"],self.r["incident_id"],
+                acquire_snapshot=acquire,confirm_runtime=confirmation,**opts)
+        before=self.state()
+        with patch.object(main,"persist_e32_reconciliation", wraps=main.persist_e32_reconciliation) as writer:
+            with self.assertRaisesRegex(ValueError,"confirmation unavailable"):
+                invoke(None)
+            self.assertEqual(seen,[])
+            for value in (False,None,1,{"result":"PASS"}):
+                seen.clear()
+                def confirm(run, **pins):
+                    self.assertEqual(pins,opts)
+                    self.assertEqual(run.run_id,self.r["run_id"])
+                    seen.append("confirm")
+                    return value
+                with self.subTest(value=value), self.assertRaisesRegex(ValueError,"no longer confirmed"):
+                    invoke(confirm)
+                self.assertEqual(seen,["acquire","confirm"])
+                self.assertEqual(self.state(),before)
+            seen.clear()
+            def unavailable(run, **pins):
+                seen.append("confirm")
+                raise TimeoutError("runtime unavailable")
+            with self.assertRaises(TimeoutError):
+                invoke(unavailable)
+            self.assertEqual(seen,["acquire","confirm"])
+            writer.assert_not_called()
+            self.assertEqual(self.state(),before)
+            seen.clear()
+            def verified(run, **pins):
+                self.assertEqual(pins,opts)
+                seen.append("confirm")
+                self.assertEqual(self.state(),before)
+                return True
+            result=invoke(verified)
+            self.assertEqual(seen,["acquire","confirm"])
+            writer.assert_called_once()
+            self.assertEqual(result["status"],"RESOLVED")
+            self.assertEqual(self.state(),(("RESOLVED",4),3,2,{"VERIFY":"PENDING","RECONCILE":"PASS","LEARN":"PENDING"}))
 
     def state(self):
         with db() as c:
