@@ -1,7 +1,8 @@
 """Existing Policy validation exercised through the after-join proof boundary."""
 import unittest
+from unittest.mock import patch
 
-from dependency_cache_canonical_readback import canonical_after_join
+from dependency_cache_canonical_readback import canonical_after_join, reread_private_snapshot
 from dependency_component_archive import digest
 from policy.test_e32_cache_admission import fixture
 
@@ -41,6 +42,28 @@ class CanonicalReadbackTests(unittest.TestCase):
     def run_readback(self):
         return canonical_after_join(self.joined,self.review,self.plan,SHA,
                                     self.read_run,self.read_evidence)
+
+    def test_private_reader_forwards_independent_batch_pin_without_extra_read(self):
+        batch = "a" * 64
+        joined = dict(self.joined, incident_id="INC-CI-INGEST-" + batch[:32])
+        env = {"AIOPS_V3_E32_CANONICAL_RECEIPT_READER":"1","V3_LAB_TOKEN":"b"*64}
+        with patch("dependency_cache_canonical_readback.open_for_join",
+                   return_value=(self.plan,self.review)) as opened, \
+             patch("dependency_cache_canonical_readback.e32_cache_readers",
+                   return_value=(self.read_run,self.read_evidence)), \
+             patch("dependency_cache_canonical_readback.canonical_after_join",
+                   return_value={"canonical_batch_sha256":batch}) as checked:
+            result = reread_private_snapshot(joined, "private-snapshot", SHA, env,
+                                             expected_batch_sha256=batch)
+            self.assertEqual(result["canonical_batch_sha256"],batch)
+            checked.assert_called_once_with(joined,self.review,self.plan,SHA,
+                self.read_run,self.read_evidence,expected_batch_sha256=batch)
+            opened.assert_called_once_with("private-snapshot",joined,SHA)
+            with self.assertRaisesRegex(ValueError,"foreign Core"):
+                reread_private_snapshot(joined,"private-snapshot",SHA,env,
+                                        expected_batch_sha256="c"*64)
+            self.assertEqual(opened.call_count,1)
+            self.assertEqual(checked.call_count,1)
 
     def test_exact_three_original_signals_no_payload_or_new_decision(self):
         out=self.run_readback()
