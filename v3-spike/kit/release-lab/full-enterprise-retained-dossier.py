@@ -51,6 +51,69 @@ def warm_models():
 
 
 
+def capture(cid,dossier,images,out):
+    """Use the signed browser appliance on GAMMA's actual loopback."""
+    import base64,hashlib,struct
+    name="v3-retained-n8n-browser"
+    expected=hashlib.sha256(json.dumps(dossier,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode("ascii")).hexdigest()
+    script=r"""import base64,hashlib,json,sys
+from playwright.sync_api import sync_playwright
+run_id,want=sys.argv[1:]
+url="http://127.0.0.1:18080/"
+shots={}
+with sync_playwright() as p:
+    browser=p.chromium.launch(args=["--no-sandbox"])
+    for w,h in ((1920,1080),(1440,900)):
+        page=browser.new_page(viewport={"width":w,"height":h},device_scale_factor=1)
+        errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
+        with page.expect_response(lambda r:r.url==url+"api/v1/n8n-referral?run_id="+run_id) as event:
+            page.goto(url,wait_until="domcontentloaded")
+        assert event.value.status==200
+        d=event.value.json()
+        digest=hashlib.sha256(json.dumps(d,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode("ascii")).hexdigest()
+        assert digest==want and d["run_id"]==run_id and d["persisted_evidence_count"]==4 and d["operational_decision"]=="DENY"
+        page.locator("#n8n-referral-content").wait_for(state="visible")
+        assert page.locator("#n8n-referral-run").input_value()==run_id
+        assert "DENY" in page.locator("#n8n-referral-kpis").inner_text()
+        assert page.locator("#n8n-referral-models .gamma-summary-card").count()==2
+        assert page.locator("#n8n-referral-evidence li").count()==4
+        assert not errors and page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        shots[f"gamma-{w}x{h}.png"]=base64.b64encode(page.screenshot(full_page=False)).decode("ascii")
+        foreign="RUN-0000000000000000" if run_id!="RUN-0000000000000000" else "RUN-1111111111111111"
+        assert page.request.get(url+"api/v1/n8n-referral?run_id="+foreign).status==403
+        assert page.request.post(url+"api/v1/n8n-referral?run_id="+run_id,data={}).status==403
+        page.close()
+    browser.close()
+print(json.dumps(shots))
+"""
+    cmd("create","--name",name,"--network","container:"+cid,*SECURE,
+        "--shm-size","256m","--tmpfs","/tmp:rw,nosuid,nodev,size=512m",
+        "-e","HOME=/tmp","--entrypoint","python",images["enterprise-browser"]["reference"],
+        "-c",script,dossier["run_id"],expected)
+    row=inspect("container",name)
+    require(row["Image"]==images["enterprise-browser"]["engine_image_id"]
+            and row["HostConfig"]["NetworkMode"]=="container:"+cid
+            and not row["HostConfig"]["Privileged"]
+            and row["HostConfig"]["ReadonlyRootfs"]
+            and not any(m["Type"]=="bind" for m in row["Mounts"]),"browser image and namespace")
+    data=cmd("start","-a",name,timeout=180)
+    require(len(data)<=16*1024*1024,"bounded screenshot output")
+    shots=json.loads(data)
+    expected_sizes={"gamma-1920x1080.png":(1920,1080),"gamma-1440x900.png":(1440,900)}
+    require(set(shots)==set(expected_sizes),"desktop capture inventory")
+    proof={}
+    for filename,size in expected_sizes.items():
+        raw=base64.b64decode(shots[filename],validate=True)
+        require(len(raw)<=6*1024*1024 and raw[:8]==b"\\x89PNG\\r\\n\\x1a\\n"
+                and struct.unpack(">II",raw[16:24])==size,"PNG dimensions")
+        with (out/filename).open("xb") as f:f.write(raw)
+        proof[filename]={"width":size[0],"height":size[1],"sha256":hashlib.sha256(raw).hexdigest()}
+    with (out/"n8n-retained-browser.json").open("x") as f:
+        json.dump({"result":"PASS","run_id":dossier["run_id"],"dossier_sha256":expected,
+                   "source_sha":SOURCE,"browser_image_id":row["Image"],"captures":proof,
+                   "foreign_run_rejected":True,"post_rejected":True,"production_authorized":False},f,sort_keys=True)
+
+
 def run_once(bundle,out,images,env,intake,source):
     require(source==SOURCE and os.getenv("GITHUB_ACTIONS")=="true"
             and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted","exact retained CI only")
@@ -149,4 +212,5 @@ with urllib.request.urlopen(url,timeout=8) as r:
             time.sleep(2)
     require(dossier==report["gamma"],"installed dossier differs from original")
     with (out/"n8n-retained-gamma.json").open("x") as f:json.dump(dossier,f,sort_keys=True)
+    capture(cid,dossier,images,out)
     return cid,dossier
