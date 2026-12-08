@@ -91,7 +91,7 @@ jobs:
           export PROM_URL="http://$(docker port v3-archived-prometheus 9090/tcp)"
           export GRAF_URL="http://$(docker port v3-archived-grafana 3000/tcp)"
           python3 - <<'PY'
-          import base64,hashlib,json,math,os,pathlib,time,urllib.request,urllib.parse
+          import base64,hashlib,json,math,os,pathlib,time,urllib.request,urllib.parse,urllib.error
           p=pathlib.Path(os.environ["RUNNER_TEMP"])/"archived-observability"
           checks=json.loads((p/"query-checks.json").read_text())
           prom=os.environ["PROM_URL"]; graf=os.environ["GRAF_URL"]
@@ -111,6 +111,17 @@ jobs:
                   time.sleep(2)
           ds={"name":"Archived LAB Prometheus","uid":"v3-archived-lab-prometheus","type":"prometheus","access":"proxy","url":"http://v3-archived-prometheus:9090","isDefault":True}
           assert get(graf+"/api/datasources",ds,True)["datasource"]["uid"]==ds["uid"]
+          # Check the UID, plugin type and exact target before querying through the proxy.
+          for attempt in range(15):
+              try:
+                  loaded=get(graf+"/api/datasources/uid/"+ds["uid"],authenticated=True)
+                  assert all(loaded[k]==ds[k] for k in ("uid","type","url","access")), "datasource identity mismatch"
+                  break
+              except urllib.error.HTTPError as err:
+                  print(f"Datasource UID readback HTTP {err.code}, attempt={attempt+1}",flush=True)
+                  if err.code not in (404,502,503,504) or attempt==14:
+                      raise
+                  time.sleep(2)
           dashboard=json.loads((p/"dashboard.json").read_text())
           assert get(graf+"/api/dashboards/db",{"dashboard":dashboard,"overwrite":False},True)["status"]=="success"
           assert get(graf+"/api/dashboards/uid/"+dashboard["uid"],authenticated=True)["dashboard"]["uid"]==dashboard["uid"]
@@ -118,7 +129,17 @@ jobs:
           for row in checks["checks"]:
               query=urllib.parse.urlencode({"query":row["expr"],"time":checks["time"]})
               for base in (prom,graf+"/api/datasources/proxy/uid/"+ds["uid"]):
-                  res=get(base+"/api/v1/query?"+query,authenticated=base!=prom)
+                  engine="prometheus" if base==prom else "grafana-proxy"
+                  # Only transient HTTP availability failures are retried; never retry a wrong metric.
+                  for attempt in range(15):
+                      try:
+                          res=get(base+"/api/v1/query?"+query,authenticated=base!=prom)
+                          break
+                      except urllib.error.HTTPError as err:
+                          print(f"Native query HTTP {err.code}: engine={engine}, attempt={attempt+1}, query_index={len(results)//2}",flush=True)
+                          if err.code not in (404,502,503,504) or attempt==14:
+                              raise
+                          time.sleep(2)
                   assert res["status"]=="success" and len(res["data"]["result"])==1
                   value=float(res["data"]["result"][0]["value"][1])
                   assert math.isclose(value,row["expected"],rel_tol=1e-8,abs_tol=1e-8),(row["expr"],value,row["expected"])
