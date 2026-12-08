@@ -180,6 +180,8 @@ def business_services(args, technical_project, technical_env, *, intake_probe=Fa
             "services":result,"technical_services_unchanged":len(baseline),"mattermost_callback":"NOT_STARTED_UNBOUND",
             "glpi_http_only":True,"mattermost_ping_only":True,"n8n_health_and_isolation_only":True,
             "workflow_executed":False,"business_campaign_executed":False,"runtime_qualified":False,"production_authorized":False})
+        require(os.getenv("V3_FULL_INSTALLED_GLPI_CAPTURE","0")=="0" or
+                (intake_probe and os.getenv("V3_FULL_INSTALLED_GLPI_TICKET","0")=="1"),"capture requires native ticket")
         if intake_probe:
             n8n_probe=importlib.import_module("full-enterprise-n8n-intake")
             intake=n8n_probe.run_once(commands["n8n"],env,bundle,result["n8n-intake"]["container_id"],
@@ -198,9 +200,12 @@ def business_services(args, technical_project, technical_env, *, intake_probe=Fa
             require(glpi_mode in ("0","1"),"explicit GLPI mode")
             if glpi_mode=="1":
                 glpi_probe=importlib.import_module("full-enterprise-glpi-intake")
+                capture_mode=os.getenv("V3_FULL_INSTALLED_GLPI_CAPTURE","0")
+                require(capture_mode in ("0","1"),"explicit capture mode")
                 ticket=glpi_probe.run_once(commands["glpi"],env,out/"n8n-installed-intake.json",
-                                           result["glpi"],daemon,args.bom_sha,args.archive_sha)
-                cold.write(out/"glpi-installed-ticket.json",ticket)
+                                           result["glpi"],daemon,args.bom_sha,args.archive_sha,
+                                           browser_identity=images["enterprise-browser"] if capture_mode=="1" else None)
+                if capture_mode=="0": cold.write(out/"glpi-installed-ticket.json",ticket)
         else:
             require(os.getenv("V3_FULL_INSTALLED_GLPI_TICKET","0")=="0","GLPI needs canonical intake")
         yield result

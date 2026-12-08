@@ -50,7 +50,7 @@ def create_ticket(client,fields):
     require(type(created.get("id")) is int and created["id"]>0,"ticket identity")
     return created["id"]
 
-def run_once(command,env,intake_path,glpi_identity,daemon,bom,archive):
+def run_once(command,env,intake_path,glpi_identity,daemon,bom,archive, *, browser_identity=None):
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
             and os.getenv("GITHUB_REF_NAME")=="archive/v3-full-enterprise-cold-prep-20261208"
             and os.getuid()!=0 and os.getenv("DOCKER_HOST")==f"unix:///run/user/{os.getuid()}/docker.sock","isolated CI only")
@@ -112,9 +112,25 @@ def run_once(command,env,intake_path,glpi_identity,daemon,bom,archive):
         client.__exit__(None,None,None)
     identity()
     require(intake_path.read_bytes()==raw,"intake receipt changed")
-    return {"classification":"V3_FULL_ENTERPRISE_NATIVE_GLPI_INTAKE_PROJECTION_ONLY",
+    ticket_receipt={"classification":"V3_FULL_ENTERPRISE_NATIVE_GLPI_INTAKE_PROJECTION_ONLY",
             "result":"PASS","source_sha":SOURCE,"receiver_daemon":daemon,"bom_sha256":bom,"archive_sha256":archive,
             "intake_receipt_sha256":digest(raw),"run_id":intake["canonical"]["run_id"],"incident_id":INCIDENT,
             "ticket_id":tid,"ticket_status":1,"native_ticket_sha256":canonical,"native_rest_created":True,
             "native_rest_readback":True,"root_cause":"UNKNOWN","action_authorized":False,
             "production_authorized":False,"runtime_qualified":False}
+    if browser_identity is not None:
+        output=intake_path.parent
+        with (output/"glpi-installed-ticket.json").open("x") as f:
+            json.dump(ticket_receipt,f,sort_keys=True,indent=2);f.write("\n")
+        import importlib
+        try:
+            with LabGLPI(port,private["AIOPS_GLPI_APP_TOKEN"],private["AIOPS_GLPI_USER_TOKEN"]) as readback:
+                proof=importlib.import_module("full-enterprise-glpi-capture").capture(ticket_receipt,glpi_identity,browser_identity,readback,output)
+            with (output/"glpi-installed-capture.json").open("x") as f: json.dump(proof,f,sort_keys=True,indent=2)
+        except Exception as exc:
+            with (output/"glpi-installed-capture-failure.json").open("x") as f:
+                json.dump({"classification":"V3_FULL_ENTERPRISE_GLPI_CAPTURE_FAILURE_ONLY","result":"FAIL",
+                           "run_id":ticket_receipt["run_id"],"ticket_id":tid,"error_type":type(exc).__name__,
+                           "production_authorized":False},f,sort_keys=True)
+            raise
+    return ticket_receipt
