@@ -218,6 +218,7 @@ install -m 0600 "$private/postgres-terminal-readback.json" "$result/postgres-ter
 install -m 0600 "$private/temporal-terminal-readback.json" "$result/temporal-terminal-readback.json"
 if [[ "${E32_SIGNED_CAPTURE_TEMPORAL_UI:-0}" == 1 ]]; then
   install -m 0600 "$private/temporal-ui-receipt.json" "$result/temporal-ui-receipt.json"
+  python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); sys.exit(0 if r["result"]=="PASS" else 1)' "$result/temporal-ui-receipt.json"
   install -m 0600 "$private/temporal-history.png" "$result/temporal-history.png"
 fi
 # Compare all three independent outputs to the immutable launch expectation.
