@@ -1,0 +1,82 @@
+name: V3 E32 successor packaging delta
+on:
+  push:
+    branches: [archive/v3-e32-successor-packaging-review-20261208]
+    paths: ['.github/workflows/v3-e32-successor-packaging-delta.yml']
+permissions:
+  contents: read
+jobs:
+  delta:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Compare exact signed and successor build inputs without building
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/signed-source" 107287a5e85be0cc2aaf7cee838cf4a03210333e
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import hashlib, json, os, pathlib, subprocess, sys
+          root=pathlib.Path(sys.argv[1])
+          signed="107287a5e85be0cc2aaf7cee838cf4a03210333e"
+          successor="65ddc15a1f56f6d24e739ef381aea6a09cb7919f"
+          expected={
+              ".github/workflows/v3-e32-central-monotonic-successor.yml",
+              ".github/workflows/v3-gamma-http.yml",
+              ".github/workflows/v3-spike-qualification.yml",
+              "v3-spike/vertical/dependency_admission_journal.py",
+              "v3-spike/vertical/recovery_verify.py",
+              "v3-spike/vertical/operator.html",
+              "v3-spike/vertical/test_dependency_policy_preflight.py",
+              "v3-spike/vertical/test_gamma_http.py",
+          }
+          def git(*args):
+              return subprocess.check_output(["git",*args],text=True).strip()
+          assert set(git("diff","--name-only",signed,successor).splitlines())==expected
+          assert git("diff","--name-only",successor,"HEAD")==".github/workflows/v3-e32-successor-packaging-delta.yml"
+          stage="v3-spike/kit/release-lab/stage-e17-target.py"
+          fixture="127.0.0.1:15080/aiops-v3/worker@sha256:"+"a"*64
+          reports=[]
+          for source,name in ((root/"signed-source","before"),(pathlib.Path.cwd(),"after")):
+              out=root/("context-"+name)
+              report=json.loads(subprocess.check_output([sys.executable,str(source/stage),str(source/"v3-spike"),str(out),fixture],text=True))
+              assert report["runtime"]=="NOT_RUN" and report["production_authorized"] is False
+              assert all(hashlib.sha256((out/p).read_bytes()).hexdigest()==h for p,h in report["files"].items())
+              reports.append(report)
+          a,b=(r["files"] for r in reports)
+          assert a.keys()==b.keys()
+          changed={p for p in a if a[p]!=b[p]}
+          assert changed=={"vertical/dependency_admission_journal.py","vertical/recovery_verify.py"}
+          roles={
+            "gamma":"v3-spike/kit/gamma-enterprise.Dockerfile",
+            "capacity-client":"v3-spike/kit/capacity-client-lab.Dockerfile",
+            "enterprise-owner":"v3-spike/kit/enterprise-proxy-client-lab.Dockerfile",
+            "enterprise-browser":"v3-spike/kit/Dockerfile.enterprise-proxy-browser",
+          }
+          for role,p in roles.items():
+              assert "COPY v3-spike/vertical /lab/vertical" in pathlib.Path(p).read_text()
+              assert git("rev-parse",signed+":"+p)==git("rev-parse",successor+":"+p)
+          unchanged=["core","twin","evidence","policy","worker","postgres","temporal","temporal-postgres","temporal-ui","prometheus","grafana","alertmanager"]
+          for service in ("core","twin","evidence","policy","worker"):
+              assert not git("diff","--name-only",signed,successor,"--","app/"+service,"app/shared","app/requirements.txt")
+          receipt={"classification":"V3_E32_SUCCESSOR_SOURCE_PACKAGING_DELTA_ONLY","signed_source":signed,"successor_source":successor,
+                   "audit_checkout":os.environ["GITHUB_SHA"],"e17_context_files":len(a),"e17_changed_files":sorted(changed),
+                   "e17_before":{p:a[p] for p in sorted(changed)},"e17_after":{p:b[p] for p in sorted(changed)},
+                   "full_vertical_copy_roles":roles,"affected_roles":sorted([*roles,"e17-target"]),
+                   "other_roles_no_direct_source_delta":unchanged,"image_reuse_attested":False,
+                   "new_signature_qualified":False,"runtime_qualified":False,"production_authorized":False,"result":"PASS"}
+          path=root/"packaging-delta.json"
+          path.write_text(json.dumps(receipt,sort_keys=True,indent=2)+"\n")
+          print(path.read_text())
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: success()
+        with:
+          name: v3-e32-successor-packaging-delta
+          path: ${{ runner.temp }}/packaging-delta.json
+          if-no-files-found: error
+          retention-days: 14
