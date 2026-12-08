@@ -1,0 +1,54 @@
+name: V3 Enterprise LAB offline distribution staging
+on:
+  push:
+    branches: ['qa/v3-console-demo-projection-20261206']
+    paths:
+      - '.github/workflows/v3-enterprise-lab-stage.yml'
+      - 'v3-spike/kit/release-lab/stage-enterprise-lab-distribution.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  stage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /v3-spike/kit/release-lab/stage-enterprise-lab-distribution.py
+            /v3-spike/kit/release-lab/enterprise-lab-distribution-catalog-20261207.json
+          sparse-checkout-cone-mode: false
+      - name: Receive exact retained transport
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/16111561544" > "$RUNNER_TEMP/metadata.json"
+          python3 - <<'PY'
+          import datetime,json,os,pathlib
+          a=json.loads((pathlib.Path(os.environ["RUNNER_TEMP"])/"metadata.json").read_text())
+          assert (a["id"],a["name"],a["size_in_bytes"],a["digest"],a["expired"],a["workflow_run"]["id"])==(16111561544,"v3-enterprise-lab-retained-originals-90d",3571890017,"sha256:ab06425ededa482ed8bb35203543fe116a88808c1ad2d5112381c7292f2efcef",False,47935235502)
+          assert datetime.datetime.fromisoformat(a["expires_at"].replace("Z","+00:00"))>datetime.datetime.now(datetime.timezone.utc)
+          PY
+          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/16111561544/zip" > "$RUNNER_TEMP/retained.zip"
+      - name: Stage eight originals without extraction of payloads or Docker
+        run: |
+          set -euo pipefail
+          script=v3-spike/kit/release-lab/stage-enterprise-lab-distribution.py
+          catalog=v3-spike/kit/release-lab/enterprise-lab-distribution-catalog-20261207.json
+          printf 'invalid transport' > "$RUNNER_TEMP/invalid.zip"
+          if python3 -B -O "$script" "$RUNNER_TEMP/invalid.zip" "$catalog" "$RUNNER_TEMP/rejected"; then exit 1; fi
+          test ! -e "$RUNNER_TEMP/rejected"
+          python3 -B -O "$script" "$RUNNER_TEMP/retained.zip" "$catalog" "$RUNNER_TEMP/staged"
+          test "$(find "$RUNNER_TEMP/staged" -maxdepth 1 -name '*.zip' -type f | wc -l)" = 8
+          cat "$RUNNER_TEMP/staged/stage-receipt.json"
+      - name: Preserve admission receipt only
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-enterprise-lab-offline-stage-proof
+          path: ${{ runner.temp }}/staged/stage-receipt.json
+          if-no-files-found: error
+          retention-days: 90
