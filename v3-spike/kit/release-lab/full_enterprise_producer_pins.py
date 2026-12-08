@@ -11,7 +11,7 @@ from pathlib import Path
 REPOSITORY = "alimtalbi-ata/aiops"
 REPOSITORY_ID = 1424325332
 WORKFLOW = ".github/workflows/v3-full-enterprise-release.yml"
-BRANCH = "archive/v3-enterprise-integrated-prep-20261208"
+BRANCH = "archive/v3-n8n-gamma-relay-prep-20261208"
 NAMES = ("v3-full-enterprise-release-signed-producer",
          "v3-full-enterprise-release-oci-content")
 TUPLE = ("source_sha", "producer_checkout_sha", "public_der_sha256",
@@ -76,8 +76,8 @@ def verify(pins, run, listing, *, zip_dir=None, now=None):
     sid = pins["source_sha"]
     rid = pins["producer_run"]
     require(matches(r"[a-f0-9]{40}", sid) and pins["producer_checkout_sha"] == sid
-            and sid == "45ea8d4739f650340368b5499e2ace7bb49a69b6"
-            and rid == 48122914856, "checkout or run pin")
+            and sid == "9d24b344759d7cf4d028c17110d77086a9621e82"
+            and rid == 48167565913, "checkout or run pin")
     require(all(matches(r"sha256:[a-f0-9]{64}", pins[k]) for k in
                 ("public_der_sha256", "bom_sha256", "content_tar_sha256")), "inner digests")
     require(matches(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", pins["producer_daemon_id"]),
