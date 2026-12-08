@@ -179,7 +179,30 @@ def main():
                 require(pathlib.Path(v["source"]).resolve().is_relative_to(bundle.resolve()) and v.get("read_only") is True,"bind fence")
             require(v["target"]!="/var/run/docker.sock","socket")
     try:
-        run("up","-d","--no-build","--pull","never","--wait","--wait-timeout","300")
+        try:
+            run("up","-d","--no-build","--pull","never","--wait","--wait-timeout","300")
+        except subprocess.CalledProcessError as exc:
+            def scrub(value):
+                for key in ("V3_DB_PASSWORD","V3_LAB_TOKEN","V3_GRAFANA_PASSWORD"):
+                    value=value.replace(env[key],"[REDACTED]")
+                return value[-8000:]
+            diagnostics={"classification":"V3_ENTERPRISE_STARTUP_FAILURE_DIAGNOSTIC",
+                         "result":"FAIL","returncode":exc.returncode,
+                         "compose_stderr":scrub((exc.stderr or b"").decode("utf-8","replace")),
+                         "services":{},"production_authorized":False}
+            for service in sorted(SERVICES):
+                try:
+                    cid=run("ps","-aq",service,timeout=10).decode().strip()
+                    if not cid: continue
+                    row,=json.loads(docker("inspect",cid))
+                    state=row["State"]
+                    diagnostics["services"][service]={"status":state.get("Status"),"exit_code":state.get("ExitCode"),
+                        "health":state.get("Health",{}).get("Status"),"error":scrub(state.get("Error",""))}
+                except Exception:
+                    diagnostics["services"][service]={"inspection_failed":True}
+            write(out/"startup-failure.json",diagnostics)
+            print(json.dumps(diagnostics,sort_keys=True),flush=True)
+            raise
         ids={}
         for n in sorted(SERVICES):
             cid=run("ps","-q",n).decode().strip()
