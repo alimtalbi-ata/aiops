@@ -1,5 +1,6 @@
-import hashlib,json
-from fastapi import FastAPI,HTTPException
+import hashlib,hmac,json,os,re
+from fastapi import FastAPI,Header,HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel,Field
 from shared.db import db
 from shared.ids import new
@@ -27,3 +28,43 @@ def get(eid:str):
     with db() as c:r=c.execute('select evidence_id,source,external_id,observed_at,known_at,claim,confidence,provenance,payload_hash,payload from aiops.evidence where evidence_id=%s',(eid,)).fetchone()
     if not r:raise HTTPException(404,'evidence not found')
     k=['evidence_id','source','external_id','observed_at','known_at','claim','confidence','provenance','payload_hash','payload'];return dict(zip(k,r))
+
+@app.get("/internal/evidence/e32-cache/{rid}", include_in_schema=False)
+def read_e32_cache_evidence(rid:str, authorization:str|None=Header(default=None)):
+    """Fixed, read-only view over the three synthetic E32 cache signals."""
+    headers={"Cache-Control":"no-store"}
+    if os.getenv("AIOPS_V3_E32_POLICY_READBACK")!="1":
+        raise HTTPException(404,"e32_readback_unavailable",headers=headers)
+    secret=os.getenv("AIOPS_INTERNAL_TOKEN","")
+    if not 32<=len(secret)<=256 or not secret.isascii() or any(not 33<=ord(c)<=126 for c in secret):
+        raise HTTPException(503,"e32_readback_unavailable",headers=headers)
+    supplied=authorization or ""
+    if not supplied.isascii() or not hmac.compare_digest(supplied,"Bearer "+secret):
+        raise HTTPException(401,"e32_readback_unavailable",headers=headers)
+    if re.fullmatch(r"RUN-[A-F0-9]{16}",rid) is None:
+        raise HTTPException(422,"e32_readback_unavailable",headers=headers)
+    with db() as c:
+        rows=c.execute(
+            "select evidence_id,source,provenance,payload_hash,payload "
+            "from aiops.evidence where provenance->>'run_id'=%s order by evidence_id limit 4",
+            (rid,)).fetchall()
+    if len(rows)!=3:
+        raise HTTPException(409,"e32_readback_unavailable",headers=headers)
+    items=[]
+    for eid,source,provenance,payload_hash,payload in rows:
+        try:
+            sig=payload["signal"]
+            if (source!="v3-synthetic-ingestion" or provenance["synthetic"] is not True
+                    or provenance["run_id"]!=rid or payload["run_id"]!=rid
+                    or payload["resource"]!="NODE-CI-ENT-CACHE-PAY"
+                    or sig["enterprise"]["asset_id"]!="NODE-CI-ENT-CACHE-PAY"
+                    or sig["source"] not in ("event:lab-dependency-preaction","event:lab-dependency-preaction-review")):
+                raise ValueError("foreign readback")
+        except (KeyError,TypeError,ValueError):
+            raise HTTPException(409,"e32_readback_unavailable",headers=headers) from None
+        items.append({"evidence_id":eid,"source":source,
+                      "provenance":{"synthetic":True,"run_id":rid},
+                      "payload_hash":payload_hash,"payload":payload})
+    return JSONResponse({"items":items},headers=headers)
+
+
