@@ -1,7 +1,7 @@
 name: V3 E32 negative historical native Prometheus Grafana
 on:
   push:
-    branches: [archive/v3-e32-central-negative-observability-20261208]
+    branches: [archive/v3-e32-central-negative-observability-20261208, archive/v3-e32-negative-grafana-rich-20261208]
     paths:
       - '.github/workflows/v3-e32-history-prometheus.yml'
 permissions:
