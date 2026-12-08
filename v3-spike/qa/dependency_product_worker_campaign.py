@@ -21,6 +21,7 @@ from dependency_owner_http import dependency_owner_server
 from pathlib import Path
 from unittest.mock import patch
 from dependency_component_archive import ROOTS,digest,require
+from dependency_cache_temporal_readback import history_digest,temporal_history_proof
 from dependency_preaction import PreactionOwner
 from dependency_preaction_integrated import guard_databases,guard_proof
 from dependency_guarded_publication import GuardedReviewPublisher
@@ -67,14 +68,6 @@ def local_relays(real_models=False):
             stack.callback(server.shutdown)
         yield
 
-def history_digest(history):
-    # Complete ordered event bytes, without exporting potentially sensitive arguments.
-    events=history.events
-    require(0<len(events)<=100,"unexpected history size")
-    encoded=[event.SerializeToString(deterministic=True).hex() for event in events]
-    require(sum(map(len,encoded))<=4_194_304,"history exceeds archive bound")
-    return digest(encoded)
-
 async def worker_action(rid,args,token):
     submitted=await asyncio.to_thread(read_json,"worker",815,"POST",
         "/api/v3/lab/dependency/autonomous-start/"+rid,token,args,5)
@@ -84,36 +77,7 @@ async def worker_action(rid,args,token):
     handle=client.get_workflow_handle(rid)
     result=await asyncio.wait_for(handle.result(),timeout=50)
     history=await asyncio.wait_for(handle.fetch_history(),timeout=10)
-    event_fields=("workflow_execution_started","activity_task_scheduled","activity_task_started",
-                  "activity_task_completed","workflow_execution_completed")
-    events={}
-    for name in event_fields:
-        found=[e for e in history.events if e.HasField(name+"_event_attributes")]
-        require(len(found)==1,"unexpected Temporal history")
-        events[name]=found[0]
-    start,scheduled,started,completed,finished=(events[n] for n in event_fields)
-    sa=scheduled.activity_task_scheduled_event_attributes
-    aa=started.activity_task_started_event_attributes
-    ca=completed.activity_task_completed_event_attributes
-    require(start.workflow_execution_started_event_attributes.workflow_type.name=="DependencyAutonomousRecoveryWorkflow"
-            and sa.activity_type.name=="v3_dependency_autonomous_restore"
-            and sa.retry_policy.maximum_attempts==1 and aa.attempt==1
-            and aa.scheduled_event_id==scheduled.event_id
-            and ca.scheduled_event_id==scheduled.event_id and ca.started_event_id==started.event_id,
-            "foreign Temporal activity")
-    proof={"classification":"E32_TEMPORAL_SERVER_HISTORY","workflow_id":rid,
-           "history_event_count":len(history.events),
-           "history_sha256":history_digest(history),
-           "event_ids":{k:e.event_id for k,e in events.items()},
-           "activity_attempt":aa.attempt,"receipt_sha256":digest(result),
-           "activity_links":{"scheduled_event_id":aa.scheduled_event_id,
-               "completed_scheduled_event_id":ca.scheduled_event_id,
-               "completed_started_event_id":ca.started_event_id,
-               "maximum_attempts":sa.retry_policy.maximum_attempts,
-               "workflow_type":start.workflow_execution_started_event_attributes.workflow_type.name,
-               "activity_type":sa.activity_type.name},
-           "production_authorized":False,"worker_identity_attested":False}
-    return result,proof
+    return result,temporal_history_proof(rid,result,history)
 
 def parse_recipe_args(argv):
     if len(argv)==4:
