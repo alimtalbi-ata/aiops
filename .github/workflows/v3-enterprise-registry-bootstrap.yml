@@ -102,7 +102,13 @@ jobs:
           ref=os.environ["REGISTRY_REF"]
           def docker(*a): return subprocess.check_output(["docker",*a],text=True).strip()
           image,=json.loads(docker("image","inspect",ref))
-          assert image["Os"]=="linux" and image["Architecture"]=="amd64" and ref in image["RepoDigests"]
+          # Docker may omit the canonical Docker Hub/library prefix in RepoDigests.
+          # Compare exact repository aliases plus the signed digest, never just a tag.
+          digest_ref=ref.split("@",1)[1]
+          accepted={prefix+"registry@"+digest_ref for prefix in ("","library/","docker.io/","docker.io/library/","index.docker.io/library/")}
+          assert image["Os"]=="linux" and image["Architecture"]=="amd64","registry platform mismatch"
+          assert accepted.intersection(image["RepoDigests"]),"registry digest mismatch: "+repr(image["RepoDigests"])
+          assert re.fullmatch(r"sha256:[a-f0-9]{64}",image["Id"]),"registry config identity"
           assert image["Id"]==docker("image","inspect","--format","{{.Id}}","v3-enterprise-registry-bootstrap:ci")
           with (p/"registry.tar.gz").open("rb") as f: digest="sha256:"+hashlib.file_digest(f,"sha256").hexdigest()
           write_new(p/"manifest.json",canonical({"classification":"V3_ENTERPRISE_LAB_REGISTRY_BOOTSTRAP_EXPORT_ONLY","result":"PASS","source_sha":"62f3cdb38baf0c8c6f8b7fcede8177d15ff2bbd3","source_bom_sha256":"sha256:f00108bf25b4aa0523efb3dfbb661c9966ebb2545043022b51c00cb195aa6c9c","registry_reference":ref,"tag":"v3-enterprise-registry-bootstrap:ci","image_id":image["Id"],"archive_sha256":digest,"platform":"linux/amd64","producer_checkout_sha":os.environ["GITHUB_SHA"],"producer_run":int(os.environ["GITHUB_RUN_ID"]),"producer_daemon":docker("info","--format","{{.ID}}"),"signature_scope":"EPHEMERAL_LAB","offline_startup_qualified":False,"production_authorized":False}))
