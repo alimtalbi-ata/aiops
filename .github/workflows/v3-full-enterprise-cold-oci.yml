@@ -46,12 +46,17 @@ jobs:
         run: |
           python3 -m unittest -v \
             test_full_enterprise_business_startup.StartupContract.test_generated_technical_credentials_admitted \
-            test_full_enterprise_n8n_intake.InstalledIntakeContract.test_isolated_cli_and_sanitized_failure
+            test_full_enterprise_n8n_intake.InstalledIntakeContract.test_isolated_cli_and_sanitized_failure \
+            test_full_enterprise_glpi_intake.NativeProjection.test_same_run_only
       - name: Check retained receiver and embedded browser entrypoint before transfer
         working-directory: v3-spike/kit/release-lab
         run: |
           python3 - <<'PY'
-          import ast, pathlib
+          import ast, pathlib, importlib
+          cold=importlib.import_module("full-enterprise-cold-oci")
+          glpi=importlib.import_module("full-enterprise-glpi-intake")
+          retained=importlib.import_module("full-enterprise-retained-dossier")
+          assert cold.SOURCE==glpi.SOURCE==retained.SOURCE
           for name in ("full-enterprise-retained-dossier.py","full-enterprise-combined-startup.py",
                        "full-enterprise-cold-oci.py","full_enterprise_producer_pins.py"):
               tree=ast.parse(pathlib.Path(name).read_text(),filename=name)
