@@ -44,7 +44,7 @@ class NativeTemporalReadback(unittest.IsolatedAsyncioTestCase):
         return await read_completed_temporal(self.client, RID, temporal_run_id, digest(ACTION))
 
     async def test_exact_pinned_run_only_and_same_proof(self):
-        self.assertEqual(await self.read(), (ACTION, temporal_history_proof(RID, ACTION, self.history)))
+        self.assertEqual(await self.read(), (ACTION, {**temporal_history_proof(RID, ACTION, self.history), "temporal_run_id": EXEC}))
         self.client.get_workflow_handle.assert_called_once_with(RID, run_id=EXEC)
         self.handle.fetch_history.assert_awaited_once_with()
         self.handle.result.assert_awaited_once_with(follow_runs=False)

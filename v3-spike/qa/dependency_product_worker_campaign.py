@@ -6,6 +6,7 @@ Learn, service restart or L4.
 """
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -21,7 +22,7 @@ from dependency_owner_http import dependency_owner_server
 from pathlib import Path
 from unittest.mock import patch
 from dependency_component_archive import ROOTS,digest,require
-from dependency_cache_temporal_readback import history_digest,temporal_history_proof
+from dependency_cache_temporal_readback import history_digest,temporal_history_proof,verify_execution
 from dependency_preaction import PreactionOwner
 from dependency_preaction_integrated import guard_databases,guard_proof
 from dependency_guarded_publication import GuardedReviewPublisher
@@ -71,13 +72,19 @@ def local_relays(real_models=False):
 async def worker_action(rid,args,token):
     submitted=await asyncio.to_thread(read_json,"worker",815,"POST",
         "/api/v3/lab/dependency/autonomous-start/"+rid,token,args,5)
+    require(type(submitted) is dict,"unverified submission")
+    temporal_run_id=submitted.get("temporal_run_id")
     require(submitted=={"workflow_id":rid,"run_id":rid,"executor":"temporal",
-        "classification":"V3_E32_DEPENDENCY_WORKER_SUBMITTED","production_authorized":False},"unverified submission")
+        "classification":"V3_E32_DEPENDENCY_WORKER_SUBMITTED","production_authorized":False,
+        "temporal_run_id":temporal_run_id}
+        and type(temporal_run_id) is str and re.fullmatch(
+            r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",temporal_run_id),"unverified submission")
     client=await Client.connect("temporal:7233")
-    handle=client.get_workflow_handle(rid)
-    result=await asyncio.wait_for(handle.result(),timeout=50)
+    handle=client.get_workflow_handle(rid,run_id=temporal_run_id)
+    result=await asyncio.wait_for(handle.result(follow_runs=False),timeout=50)
     history=await asyncio.wait_for(handle.fetch_history(),timeout=10)
-    return result,temporal_history_proof(rid,result,history)
+    verify_execution(history,rid,temporal_run_id)
+    return result,{**temporal_history_proof(rid,result,history),"temporal_run_id":temporal_run_id}
 
 def parse_recipe_args(argv):
     if len(argv)==4:

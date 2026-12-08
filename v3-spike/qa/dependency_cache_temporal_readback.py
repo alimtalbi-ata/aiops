@@ -60,6 +60,17 @@ async def read_completed_temporal(client, rid, temporal_run_id, expected_action_
             and match(expected_action_sha256, r"[a-f0-9]{64}"), "invalid Temporal readback identity")
     handle = client.get_workflow_handle(rid, run_id=temporal_run_id)
     history = await asyncio.wait_for(handle.fetch_history(), timeout=10)
+    verify_execution(history, rid, temporal_run_id)
+    # The existing proof builder checks the activity links and total event bytes.
+    proof = _proof(rid, history, expected_action_sha256)
+    action = await asyncio.wait_for(handle.result(follow_runs=False), timeout=10)
+    require(type(action) is dict and digest(action) == expected_action_sha256,
+            "completed workflow result differs from the original owner action")
+    return action, {**proof, "temporal_run_id": temporal_run_id}
+
+
+def verify_execution(history, rid, temporal_run_id):
+    """Match the first, completed execution requested by the trusted LAB job."""
     events = history.events
     require(history.workflow_id == rid and 5 <= len(events) <= 100
             and events[0].HasField("workflow_execution_started_event_attributes")
@@ -72,9 +83,3 @@ async def read_completed_temporal(client, rid, temporal_run_id, expected_action_
             and not start.continued_execution_run_id
             and not completed.new_execution_run_id,
             "a different or continued Temporal run")
-    # The existing proof builder checks the activity links and total event bytes.
-    proof = _proof(rid, history, expected_action_sha256)
-    action = await asyncio.wait_for(handle.result(follow_runs=False), timeout=10)
-    require(type(action) is dict and digest(action) == expected_action_sha256,
-            "completed workflow result differs from the original owner action")
-    return action, proof

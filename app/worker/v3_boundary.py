@@ -359,7 +359,12 @@ async def dependency_start(run_id:str,args:dict,authorization:str|None=Header(de
     try:
         h=await c.start_workflow(DependencyAutonomousRecoveryWorkflow.run,args,id=run_id,task_queue=QUEUE,
             id_reuse_policy=WorkflowIDReusePolicy.REJECT_DUPLICATE,execution_timeout=timedelta(seconds=60))
+        temporal_run_id=h.result_run_id
+        if not isinstance(temporal_run_id,str) or not re.fullmatch(
+                r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",temporal_run_id):
+            raise HTTPException(503,"Submitted workflow identity unavailable; do not retry")
         return {"workflow_id":h.id,"run_id":run_id,"executor":"temporal",
+                "temporal_run_id":temporal_run_id,
                 "classification":"V3_E32_DEPENDENCY_WORKER_SUBMITTED","production_authorized":False}
     except WorkflowAlreadyStartedError:
         raise HTTPException(409,"Workflow identity already consumed")
