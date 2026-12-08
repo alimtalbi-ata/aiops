@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
-from oci_transport import SERVICES, CAPACITY_SERVICES, digest, export, verify, read_bom
+from oci_transport import SERVICES, CAPACITY_SERVICES, ENTERPRISE_SERVICES, CONSOLE_SERVICES, ENTERPRISE_CONSOLE_SERVICES, merge_enterprise_console, digest, export, verify, read_bom
 
 
 def encoded(x):
@@ -86,6 +86,66 @@ class TransportTests(unittest.TestCase):
         self.bom['classification'] = 'DISPOSABLE_POC_E17_CAPACITY_IMAGE_BOM'
         self.bom['images']['foreign'] = self.bom['images'].pop('capacity-client')
         with self.assertRaises(ValueError): read_bom(encoded(self.bom))
+
+    def enterprise_bom(self):
+        bom = copy.deepcopy(self.bom)
+        bom['classification'] = 'DISPOSABLE_POC_ENTERPRISE_IMAGE_BOM'
+        for service in ENTERPRISE_SERVICES - SERVICES:
+            bom['images'][service] = dict(bom['images']['worker'],
+                reference='127.0.0.1:15080/aiops-v3/'+service+'@'+self.md)
+        return bom
+
+    def console_bom(self):
+        bom = copy.deepcopy(self.bom)
+        bom['classification'] = 'DISPOSABLE_POC_CONSOLE_IMAGE_BOM'
+        bom['images'].pop('e17-target')
+        for role in CONSOLE_SERVICES - SERVICES:
+            bom['images'][role] = dict(bom['images']['worker'],
+                reference='127.0.0.1:15080/aiops-v3/'+role+'@'+self.md)
+        return bom
+
+    def test_unified_roundtrip_and_conflict_rejection(self):
+        enterprise, console = self.enterprise_bom(), self.console_bom()
+        merged = merge_enterprise_console(encoded(enterprise), encoded(console))
+        self.assertEqual(set(merged['images']), ENTERPRISE_CONSOLE_SERVICES)
+        self.bom_path.write_bytes(encoded(merged))
+        result = self.run_export()
+        self.assertEqual((result['images'], result['blobs'], len(self.requests)), (17, 3, 3))
+        self.assertEqual(self.verify_bundle(), result)
+        foreign = copy.deepcopy(console)
+        foreign['source_sha'] = 'b'*40
+        with self.assertRaises(ValueError):
+            merge_enterprise_console(encoded(enterprise), encoded(foreign))
+        foreign = copy.deepcopy(console)
+        foreign['images']['worker']['config_digest'] = 'sha256:'+'b'*64
+        with self.assertRaises(ValueError):
+            merge_enterprise_console(encoded(enterprise), encoded(foreign))
+        foreign = copy.deepcopy(console)
+        del foreign['images']['grafana']
+        with self.assertRaises(ValueError):
+            merge_enterprise_console(encoded(enterprise), encoded(foreign))
+
+    def test_enterprise_roundtrip(self):
+        self.bom_path.write_bytes(encoded(self.enterprise_bom()))
+        r = self.run_export()
+        self.assertEqual((r['images'], r['blobs'], len(self.requests)), (13, 3, 3))
+        self.assertEqual(self.verify_bundle(), r)
+        self.assertEqual(set(read_bom(self.bom_path.read_bytes())['images']), ENTERPRISE_SERVICES)
+
+    def test_enterprise_rejects_missing_foreign_or_downgraded_roles(self):
+        for role in ('enterprise-owner', 'enterprise-browser', 'capacity-client'):
+            b = self.enterprise_bom()
+            del b['images'][role]
+            with self.assertRaises(ValueError): read_bom(encoded(b))
+        b = self.enterprise_bom()
+        b['classification'] = 'DISPOSABLE_POC_E17_CAPACITY_IMAGE_BOM'
+        with self.assertRaises(ValueError): read_bom(encoded(b))
+        b = self.enterprise_bom()
+        b['images']['foreign'] = b['images'].pop('enterprise-owner')
+        with self.assertRaises(ValueError): read_bom(encoded(b))
+        b = self.enterprise_bom()
+        b['images']['enterprise-browser']['reference'] = b['images']['enterprise-owner']['reference']
+        with self.assertRaises(ValueError): read_bom(encoded(b))
 
     def test_corrupted_download(self):
         self.store[self.ld] = b'wrong-content-bytes!!'
