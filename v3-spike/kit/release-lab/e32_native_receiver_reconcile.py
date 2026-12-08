@@ -100,6 +100,256 @@ def terminal_readback(result, view):
             "production_authorized":False,"learn_eligible":False}
 
 
+
+def terminal_sql_readback(identity, result, api):
+    """Read only the same private PostgreSQL instance; export allowlisted fields."""
+    rid = result["run_id"]
+    require(re.fullmatch(r"RUN-[A-F0-9]{16}", rid) is not None)
+    postgres_id, = [row[1] for row in identity.containers if row[0]=="postgres"]
+    sql = """
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL statement_timeout = '5s';
+SELECT json_build_object(
+ 'read_only', current_setting('transaction_read_only'),
+ 'run', (SELECT row_to_json(r) FROM
+     (SELECT run_id,incident_id,mode,scenario_id,status,version
+      FROM aiops.runs WHERE run_id=:'rid') r),
+ 'events', (SELECT coalesce(json_agg(row_to_json(e) ORDER BY e.sequence),'[]'::json)
+     FROM (SELECT sequence,stage,status,decision,evidence_ids,
+                  payload->>'joined_receipt_sha256' AS joined_receipt_sha256,
+                  payload->>'temporal_run_id' AS temporal_run_id,
+                  payload->>'source_sha' AS source_sha
+           FROM aiops.run_events
+           WHERE run_id=:'rid' AND event_type='E32_OUTCOME_RECONCILED') e),
+ 'stages', (SELECT coalesce(json_agg(row_to_json(s)),'[]'::json)
+     FROM (SELECT stage,state,attempt FROM aiops.run_stage_state
+           WHERE run_id=:'rid' AND stage='RECONCILE') s)
+);
+ROLLBACK;
+"""
+    # Local socket in the already verified container. No password argument,
+    # raw payload, extra port, container, or network access.
+    proc = subprocess.run(
+        ["docker","exec","-i",postgres_id,"psql","-X","-qAt",
+         "-v","ON_ERROR_STOP=1","-v","rid="+rid,"-U","aiops","-d","aiops"],
+        input=sql.encode(), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        timeout=15, check=True)
+    require(0 < len(proc.stdout) <= 32768)
+    data = json.loads(proc.stdout)
+    require(data["read_only"]=="on")
+    require(data["run"]=={"run_id":rid,"incident_id":result["incident_id"],
+                         "mode":"DEMO","scenario_id":"CI-INGEST",
+                         "status":result["status"],"version":result["final_version"]})
+    event, = data["events"]
+    require(event["sequence"]==api["event_sequence"]
+            and event["stage"]=="RECONCILE"
+            and event["status"]==api["reconcile_stage"]
+            and event["decision"]==result["component_verdict"]
+            and sorted(event["evidence_ids"])==result["original_evidence_ids"]
+            and event["joined_receipt_sha256"]==result["joined_receipt_sha256"]
+            and event["temporal_run_id"]==result["temporal_run_id"]
+            and event["source_sha"]==result["source_sha"])
+    require(data["stages"]==[{"stage":"RECONCILE","state":api["reconcile_stage"],"attempt":1}])
+    return {"classification":"E32_POSTGRES_TERMINAL_READBACK_ONLY",
+            "source_sha":result["source_sha"],"producer_run":identity.producer_run,
+            "receiver_daemon":identity.daemon_id,"bom_sha256":identity.bom_sha256,
+            "postgres_container_id":postgres_id,"run":data["run"],"event":event,
+            "stage":data["stages"][0],"transaction_read_only":True,
+            "matches_core_api":True,"production_authorized":False,"learn_eligible":False}
+
+
+
+def terminal_temporal_readback(identity, ref, result, driver):
+    """Read the exact completed execution in the signed LAB, never submit/replay."""
+    history = driver["temporal_history"]
+    rid, pin = result["run_id"], result["temporal_run_id"]
+    require(history["workflow_id"]==rid and history["temporal_run_id"]==pin
+            and driver["source_sha"]==result["source_sha"]==identity.source_sha
+            and driver["incident_id"]==result["incident_id"])
+    code = """
+import asyncio,json,sys
+from pathlib import Path
+from temporalio.client import Client
+from dependency_cache_temporal_readback import verify_execution,temporal_history_proof
+from dependency_component_archive import digest,require
+from worker.v3_autonomous_contract import match
+
+async def main():
+    raw=sys.stdin.buffer.read(32769)
+    require(0<len(raw)<=32768,"bounded pins")
+    p=json.loads(raw)
+    rid,pin=p["run_id"],p["temporal_run_id"]
+    require(match(rid,r"RUN-[A-F0-9]{16}")
+            and match(pin,r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
+            and Path("/lab/source-sha").read_text().strip()==p["source_sha"],"foreign pins")
+    client=await asyncio.wait_for(Client.connect("temporal:7233"),timeout=10)
+    handle=client.get_workflow_handle(rid,run_id=pin)
+    history=await asyncio.wait_for(handle.fetch_history(),timeout=10)
+    verify_execution(history,rid,pin)
+    action=await asyncio.wait_for(handle.result(follow_runs=False),timeout=10)
+    require(digest(action)==p["action_sha256"],"foreign action")
+    proof={**temporal_history_proof(rid,action,history),"temporal_run_id":pin}
+    require(proof==p["history"],"changed native history")
+    rows=[]
+    for event in history.events:
+        enum=event.DESCRIPTOR.fields_by_name["event_type"].enum_type
+        rows.append({"event_id":event.event_id,
+                     "event_type":enum.values_by_number[event.event_type].name,
+                     "event_time_utc":event.event_time.ToJsonString()})
+    require(len(rows)==proof["history_event_count"],"history size")
+    print(json.dumps({"history":proof,"events":rows},sort_keys=True))
+
+asyncio.run(main())
+"""
+    pins={"run_id":rid,"temporal_run_id":pin,"source_sha":identity.source_sha,
+          "action_sha256":driver["action_sha256"],"history":history}
+    cmd=["docker","run","--rm","-i","--network",NETWORK,"--pull","never",
+         "--user","1000:1000","--read-only","--cap-drop","ALL",
+         "--security-opt","no-new-privileges","--entrypoint","python",ref,"-B","-c",code]
+    proc=subprocess.run(cmd,input=json.dumps(pins).encode(),stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,timeout=40,check=True)
+    require(0<len(proc.stdout)<=65536)
+    data=json.loads(proc.stdout)
+    require(data["history"]==history and len(data["events"])==history["history_event_count"]
+            and [e["event_id"] for e in data["events"]]==sorted({e["event_id"] for e in data["events"]})
+            and all(set(e)=={"event_id","event_type","event_time_utc"} for e in data["events"]))
+    return {"classification":"E32_TEMPORAL_NATIVE_EVENT_METADATA_READBACK_ONLY",
+            "source_sha":identity.source_sha,"producer_run":identity.producer_run,
+            "receiver_daemon":identity.daemon_id,"bom_sha256":identity.bom_sha256,
+            "incident_id":result["incident_id"],"run_id":rid,"temporal_run_id":pin,
+            "history":history,"events":data["events"],"raw_payload_exported":False,
+            "native_ui_capture":False,"production_authorized":False,"learn_eligible":False}
+
+
+
+def capture_temporal_ui(identity, bom, sealed, temporal_proof, private):
+    """Optional LAB-only capture with the signed UI/browser, no host port."""
+    import base64
+    import hashlib
+    name = "e32-temporal-ui-" + temporal_proof["run_id"][4:].lower()
+    require(re.fullmatch(r"e32-temporal-ui-[a-f0-9]{16}",name) is not None)
+    refs={}
+    for role in ("temporal-ui","enterprise-browser"):
+        ref=bom["images"][role]["reference"]
+        require(re.fullmatch(r"[^\s]+@sha256:[a-f0-9]{64}",ref) is not None)
+        image,=json.loads(docker("image","inspect",ref))
+        require(image["Id"]==sealed[role]["engine_image_id"] and ref in image["RepoDigests"])
+        refs[role]=ref
+    require(not docker("ps","-aq","--filter","name=^/"+name+"$").strip())
+    ui_id=docker("run","-d","--name",name,"--network",NETWORK,"--pull","never",
+                 "--cap-drop","ALL","--security-opt","no-new-privileges",
+                 "-e","TEMPORAL_ADDRESS=temporal:7233","-e","TEMPORAL_UI_PORT=8080",
+                 "-e","TEMPORAL_DISABLE_WRITE_ACTIONS=true",refs["temporal-ui"]).strip()
+    require(re.fullmatch(r"[a-f0-9]{64}",ui_id) is not None)
+    code = """
+import base64,http.client,json,re,sys,time
+from pathlib import Path
+from urllib.parse import urlsplit
+from playwright.sync_api import sync_playwright
+from dependency_component_archive import require
+
+p=json.loads(sys.stdin.buffer.read(65537))
+require(Path("/lab/source-sha").read_text().strip()==p["source_sha"],"foreign browser")
+wid,rid=p["run_id"],p["temporal_run_id"]
+host=p["ui_host"]
+require(re.fullmatch(r"e32-temporal-ui-[a-f0-9]{16}",host) is not None
+        and re.fullmatch(r"RUN-[A-F0-9]{16}",wid) is not None
+        and re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",rid) is not None,"foreign pins")
+origin="http://"+host+":8080"
+prefix="/api/v1/namespaces/default/workflows/"+wid
+def get(path):
+    c=http.client.HTTPConnection(host,8080,timeout=5)
+    try:
+        c.request("GET",path)
+        resp=c.getresponse()
+        raw=resp.read(8388609)
+        require(resp.status==200 and len(raw)<=8388608,"UI readback")
+        return json.loads(raw)
+    finally:
+        c.close()
+def norm(t):
+    return re.sub(r"[^a-z0-9]","",t.lower()).removeprefix("eventtype")
+def verify():
+    info=get(prefix)["workflowExecutionInfo"]
+    require(info["execution"]=={"workflowId":wid,"runId":rid}
+            and info["type"]["name"]=="DependencyAutonomousRecoveryWorkflow"
+            and info["status"] in ("WORKFLOW_EXECUTION_STATUS_COMPLETED","Completed"),"foreign workflow")
+    try:
+        data=get(prefix+"/history?execution.runId="+rid)
+    except ValueError:
+        data=get(prefix+"/executions/"+rid+"/history")
+    rows=[(int(e["eventId"]),norm(e["eventType"])) for e in data["history"]["events"]]
+    require(not data.get("nextPageToken") and rows==[(e["event_id"],norm(e["event_type"])) for e in p["events"]],"history differs")
+for attempt in range(25):
+    try:
+        verify()
+        break
+    except (OSError,ValueError,KeyError):
+        if attempt==24: raise
+        time.sleep(2)
+blocked=[]
+writes=[]
+with sync_playwright() as pw:
+    browser=pw.chromium.launch(headless=True)
+    try:
+        ctx=browser.new_context(viewport={"width":1920,"height":1080},device_scale_factor=1,
+                                locale="en-US",timezone_id="UTC",service_workers="block",accept_downloads=False)
+        def fence(route):
+            q=route.request
+            u=urlsplit(q.url)
+            local=(u.scheme,u.netloc)==("http",host+":8080")
+            if local and q.method in ("GET","HEAD"):
+                route.continue_()
+            else:
+                blocked.append(q.method)
+                if local: writes.append(q.method)
+                route.abort()
+        ctx.route("**/*",fence)
+        ctx.route_web_socket("**/*",lambda ws:ws.close())
+        page=ctx.new_page()
+        path="/namespaces/default/workflows/"+wid+"/"+rid+"/history"
+        response=page.goto(origin+path,wait_until="domcontentloaded",timeout=30000)
+        require(response is not None and response.ok and urlsplit(page.url).path==path,"wrong page")
+        page.wait_for_function("wid => {const t=document.body.innerText; return t.includes(wid) && /workflow[ _-]*execution[ _-]*completed/i.test(t)}",arg=wid,timeout=30000)
+        png=page.screenshot(animations="disabled")
+        require(not writes,"local write attempted")
+    finally:
+        browser.close()
+verify()
+print(json.dumps({"png":base64.b64encode(png).decode(),"blocked":len(blocked),"writes":len(writes)}))
+"""
+    try:
+        row=inspect_one(ui_id)
+        require(row["Image"]==sealed["temporal-ui"]["engine_image_id"]
+                and set(row["NetworkSettings"]["Networks"])=={NETWORK}
+                and not row["HostConfig"]["PortBindings"] and not row["HostConfig"]["Privileged"]
+                and "TEMPORAL_DISABLE_WRITE_ACTIONS=true" in row["Config"]["Env"])
+        pins={**temporal_proof,"ui_host":name}
+        cmd=["docker","run","--rm","-i","--network",NETWORK,"--pull","never",
+             "--user","1000:1000","--read-only","--cap-drop","ALL",
+             "--security-opt","no-new-privileges","--tmpfs","/tmp:rw,nosuid,nodev,size=512m,mode=1777",
+             "--shm-size","256m","-e","HOME=/tmp","--entrypoint","python",refs["enterprise-browser"],"-B","-c",code]
+        proc=subprocess.run(cmd,input=json.dumps(pins).encode(),stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE,timeout=150,check=True)
+        require(0<len(proc.stdout)<=8_388_608)
+        data=json.loads(proc.stdout)
+        png=base64.b64decode(data["png"],validate=True)
+        require(png[:8]==bytes.fromhex("89504e470d0a1a0a") and
+                int.from_bytes(png[16:20],"big")==1920 and int.from_bytes(png[20:24],"big")==1080
+                and data["writes"]==0)
+        require(inspect_one(ui_id)["State"]["Running"] is True)
+        with (private/"temporal-history.png").open("xb") as stream:
+            stream.write(png)
+        return {"classification":"E32_NATIVE_TEMPORAL_UI_CAPTURE_ONLY","result":"PASS",
+                "source_sha":identity.source_sha,"run_id":pins["run_id"],"temporal_run_id":pins["temporal_run_id"],
+                "history_sha256":pins["history"]["history_sha256"],"capture_sha256":hashlib.sha256(png).hexdigest(),
+                "viewport":[1920,1080],"ui_image":refs["temporal-ui"],"browser_image":refs["enterprise-browser"],
+                "same_origin_write_attempts":0,"forwarded_nonread_requests":0,
+                "blocked_background_requests":data["blocked"],"production_authorized":False}
+    finally:
+        subprocess.run(["docker","rm","-f",ui_id],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=30,check=True)
+
+
 def read_core_view(identity, rid):
     require(re.fullmatch(r"RUN-[A-F0-9]{16}",rid) is not None)
     core_id, = [row[1] for row in identity.containers if row[0]=="core"]
@@ -192,9 +442,32 @@ def run(root, private):
             and result["production_authorized"] is False and result["learn_eligible"] is False)
     proof = terminal_readback(result,read_core_view(before,rid))
     require_same_runtime(before,observe(cold,sealed,source,producer))
+    sql_proof = terminal_sql_readback(before,result,proof)
+    require_same_runtime(before,observe(cold,sealed,source,producer))
+    with (private/"postgres-terminal-readback.json").open("x") as stream:
+        json.dump(sql_proof,stream,sort_keys=True)
+        stream.write("\n")
+    temporal_proof = terminal_temporal_readback(before,ref,result,driver)
+    require_same_runtime(before,observe(cold,sealed,source,producer))
+    with (private/"temporal-terminal-readback.json").open("x") as stream:
+        json.dump(temporal_proof,stream,sort_keys=True)
+        stream.write("\n")
     with (private/"core-terminal-readback.json").open("x") as stream:
         json.dump(proof,stream,sort_keys=True)
         stream.write("\n")
+    if os.environ.get("E32_SIGNED_CAPTURE_TEMPORAL_UI")=="1":
+        try:
+            ui_proof=capture_temporal_ui(before,bom,sealed,temporal_proof,private)
+        except Exception as exc:
+            # A failed optional UI does not erase the already obtained receipts.
+            # The shell must still fail the UI gate after exporting the receipts.
+            ui_proof={"classification":"E32_NATIVE_TEMPORAL_UI_CAPTURE_ONLY","result":"FAIL",
+                      "source_sha":source,"run_id":rid,"temporal_run_id":pin,
+                      "error_type":type(exc).__name__,"production_authorized":False}
+        require_same_runtime(before,observe(cold,sealed,source,producer))
+        with (private/"temporal-ui-receipt.json").open("x") as stream:
+            json.dump(ui_proof,stream,sort_keys=True)
+            stream.write("\n")
     return result
 
 
