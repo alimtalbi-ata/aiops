@@ -100,6 +100,64 @@ def terminal_readback(result, view):
             "production_authorized":False,"learn_eligible":False}
 
 
+
+def terminal_sql_readback(identity, result, api):
+    """Read only the same private PostgreSQL instance; export allowlisted fields."""
+    rid = result["run_id"]
+    require(re.fullmatch(r"RUN-[A-F0-9]{16}", rid) is not None)
+    postgres_id, = [row[1] for row in identity.containers if row[0]=="postgres"]
+    sql = """
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL statement_timeout = '5s';
+SELECT json_build_object(
+ 'read_only', current_setting('transaction_read_only'),
+ 'run', (SELECT row_to_json(r) FROM
+     (SELECT run_id,incident_id,mode,scenario_id,status,version
+      FROM aiops.runs WHERE run_id=:'rid') r),
+ 'events', (SELECT coalesce(json_agg(row_to_json(e) ORDER BY e.sequence),'[]'::json)
+     FROM (SELECT sequence,stage,status,decision,evidence_ids,
+                  payload->>'joined_receipt_sha256' AS joined_receipt_sha256,
+                  payload->>'temporal_run_id' AS temporal_run_id,
+                  payload->>'source_sha' AS source_sha
+           FROM aiops.run_events
+           WHERE run_id=:'rid' AND event_type='E32_OUTCOME_RECONCILED') e),
+ 'stages', (SELECT coalesce(json_agg(row_to_json(s)),'[]'::json)
+     FROM (SELECT stage,state,attempt FROM aiops.run_stage_state
+           WHERE run_id=:'rid' AND stage='RECONCILE') s)
+);
+ROLLBACK;
+"""
+    # Local socket in the already verified container. No password argument,
+    # raw payload, extra port, container, or network access.
+    proc = subprocess.run(
+        ["docker","exec","-i",postgres_id,"psql","-X","-qAt",
+         "-v","ON_ERROR_STOP=1","-v","rid="+rid,"-U","aiops","-d","aiops"],
+        input=sql.encode(), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        timeout=15, check=True)
+    require(0 < len(proc.stdout) <= 32768)
+    data = json.loads(proc.stdout)
+    require(data["read_only"]=="on")
+    require(data["run"]=={"run_id":rid,"incident_id":result["incident_id"],
+                         "mode":"DEMO","scenario_id":"CI-INGEST",
+                         "status":result["status"],"version":result["final_version"]})
+    event, = data["events"]
+    require(event["sequence"]==api["event_sequence"]
+            and event["stage"]=="RECONCILE"
+            and event["status"]==api["reconcile_stage"]
+            and event["decision"]==result["component_verdict"]
+            and sorted(event["evidence_ids"])==result["original_evidence_ids"]
+            and event["joined_receipt_sha256"]==result["joined_receipt_sha256"]
+            and event["temporal_run_id"]==result["temporal_run_id"]
+            and event["source_sha"]==result["source_sha"])
+    require(data["stages"]==[{"stage":"RECONCILE","state":api["reconcile_stage"],"attempt":1}])
+    return {"classification":"E32_POSTGRES_TERMINAL_READBACK_ONLY",
+            "source_sha":result["source_sha"],"producer_run":identity.producer_run,
+            "receiver_daemon":identity.daemon_id,"bom_sha256":identity.bom_sha256,
+            "postgres_container_id":postgres_id,"run":data["run"],"event":event,
+            "stage":data["stages"][0],"transaction_read_only":True,
+            "matches_core_api":True,"production_authorized":False,"learn_eligible":False}
+
+
 def read_core_view(identity, rid):
     require(re.fullmatch(r"RUN-[A-F0-9]{16}",rid) is not None)
     core_id, = [row[1] for row in identity.containers if row[0]=="core"]
@@ -192,6 +250,11 @@ def run(root, private):
             and result["production_authorized"] is False and result["learn_eligible"] is False)
     proof = terminal_readback(result,read_core_view(before,rid))
     require_same_runtime(before,observe(cold,sealed,source,producer))
+    sql_proof = terminal_sql_readback(before,result,proof)
+    require_same_runtime(before,observe(cold,sealed,source,producer))
+    with (private/"postgres-terminal-readback.json").open("x") as stream:
+        json.dump(sql_proof,stream,sort_keys=True)
+        stream.write("\n")
     with (private/"core-terminal-readback.json").open("x") as stream:
         json.dump(proof,stream,sort_keys=True)
         stream.write("\n")
