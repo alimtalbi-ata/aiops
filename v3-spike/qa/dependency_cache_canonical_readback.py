@@ -105,7 +105,8 @@ def canonical_after_join(joined, review, prepared, source_sha, read_run, read_ev
             "post_action_evidence_created": False, "signed_installation_qualified": False}
 
 
-def reread_private_snapshot(joined, snapshot, source_sha, env, *, transport=request_json):
+def reread_private_snapshot(joined, snapshot, source_sha, env, *, transport=request_json,
+                            expected_batch_sha256=None):
     """Use only the authenticated, fixed destinations the Policy reader already has."""
     token = env.get("V3_LAB_TOKEN")
     require(env.get("AIOPS_V3_E32_CANONICAL_RECEIPT_READER") == "1"
@@ -115,10 +116,17 @@ def reread_private_snapshot(joined, snapshot, source_sha, env, *, transport=requ
                 "V3_DEPENDENCY_ACTIVITY_TOKEN", "V3_DEPENDENCY_READBACK_TOKEN",
                 "V3_DEPENDENCY_POLICY_READBACK_TOKEN", "AIOPS_INTERNAL_TOKEN")),
             "invalid read-only canonical profile")
+    # The native server supplies the full Core batch pin independently.
+    # Preserve the historical read-only profile when no pin is supplied.
+    if expected_batch_sha256 is not None:
+        require(type(joined) is dict and match(expected_batch_sha256, r"[a-f0-9]{64}")
+                and joined.get("incident_id") == "INC-CI-INGEST-" + expected_batch_sha256[:32],
+                "foreign Core ingestion batch")
     prepared, review = open_for_join(snapshot, joined, source_sha)
     read_run, read_evidence = e32_cache_readers(env={
         "AIOPS_V3_E32_POLICY_READBACK":"1","AIOPS_INTERNAL_TOKEN":token}, transport=transport)
-    return canonical_after_join(joined, review, prepared, source_sha, read_run, read_evidence)
+    return canonical_after_join(joined, review, prepared, source_sha, read_run, read_evidence,
+                                expected_batch_sha256=expected_batch_sha256)
 
 
 def main():
