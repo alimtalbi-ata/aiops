@@ -67,3 +67,50 @@ def native_cache_provider(*, installation_id, source_sha, temporal_run_id,
             (ReceiptSet(joined, canonical, durable),))
 
     return acquire
+
+
+def reconcile_completed_cache(run_id, incident_id, *, installation_id, source_sha,
+                              temporal_run_id, owner_directory, read_job_completion,
+                              env, temporal_client):
+    """Private LAB job entrypoint: re-read exact completed Temporal execution.
+
+    The caller must attest the installation, supply a client bound to its
+    private Temporal service, and supply the original completion from this
+    live job (not an archive). Call in a synchronous private job process.
+    No workflow submission, action retry, public route or default provider.
+    """
+    import asyncio
+    from core.v3_e32_native_reconcile import reconcile_native
+    from dependency_cache_temporal_readback import read_completed_temporal
+    from dependency_component_archive import digest
+
+    require(callable(read_job_completion) and temporal_client is not None,
+            "missing authenticated live completion source")
+
+    def read_live_completion(rid, pin):
+        pair = read_job_completion(rid, pin)
+        require(type(pair) is tuple and len(pair) == 2
+                and all(type(part) is dict for part in pair),
+                "missing or ambiguous job completion")
+        owner, driver = deepcopy(pair)
+        history = driver.get("temporal_history")
+        require(type(history) is dict and history.get("temporal_run_id") == pin
+                and driver.get("run_id") == rid
+                and driver.get("incident_id") == incident_id
+                and driver.get("source_sha") == source_sha
+                and match(driver.get("action_sha256"), r"[a-f0-9]{64}"),
+                "foreign job completion")
+        # Never submit or resolve a workflow ID to its latest execution.
+        action, observed = asyncio.run(read_completed_temporal(
+            temporal_client, rid, pin, driver["action_sha256"]))
+        require(digest(action) == driver["action_sha256"] and observed == history,
+                "live Temporal completion differs from job receipt")
+        return owner, {**driver, "temporal_history": observed}
+
+    provider = native_cache_provider(
+        installation_id=installation_id, source_sha=source_sha,
+        temporal_run_id=temporal_run_id, owner_directory=owner_directory,
+        read_live_completion=read_live_completion, env=env)
+    return reconcile_native(run_id, incident_id, installation_id=installation_id,
+        source_sha=source_sha, temporal_run_id=temporal_run_id,
+        acquire_snapshot=provider)
