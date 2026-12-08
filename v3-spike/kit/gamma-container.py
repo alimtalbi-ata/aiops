@@ -108,6 +108,16 @@ class N8nDossierHandler(ContainerLabHandler):
             return
         super().do_GET()
 
+    def reply(self,status,data,*args):
+        if status==200 and self.path!="/":
+            from lab_enterprise_component_proxies import digest
+            try:
+                if digest(json.loads(data))!=self.server.n8n_dossier_sha256:
+                    raise ValueError("retained dossier changed")
+            except Exception:
+                return super().reply(503,b'{"error":"N8N_REFERRAL_UNVERIFIED","policy":"DENY","production_authorized":false}')
+        return super().reply(status,data,*args)
+
     def do_POST(self):
         self.reply(403,b'{"policy":"DENY","production_authorized":false}')
 
@@ -181,6 +191,7 @@ def serve_n8n_dossier():
         with server(port=18080,core_config=(18110,TOKEN,rid),
                     enterprise_clock=clock,container_lab=True,n8n_evidence_readback=config) as gamma_http:
             gamma_http.n8n_run=rid
+            gamma_http.n8n_dossier_sha256=ready["dossier_sha256"]
             gamma_http.RequestHandlerClass=N8nDossierHandler
             gamma_http.serve_forever()
 
