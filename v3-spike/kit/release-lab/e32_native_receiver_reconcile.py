@@ -328,7 +328,7 @@ print(json.dumps({"png":base64.b64encode(png).decode(),"blocked":len(blocked),"w
         cmd=["docker","run","--rm","-i","--network",NETWORK,"--pull","never",
              "--user","1000:1000","--read-only","--cap-drop","ALL",
              "--security-opt","no-new-privileges","--tmpfs","/tmp:rw,nosuid,nodev,size=512m,mode=1777",
-             "--shm-size","256m","--entrypoint","python",refs["enterprise-browser"],"-B","-c",code]
+             "--shm-size","256m","-e","HOME=/tmp","--entrypoint","python",refs["enterprise-browser"],"-B","-c",code]
         proc=subprocess.run(cmd,input=json.dumps(pins).encode(),stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE,timeout=150,check=True)
         require(0<len(proc.stdout)<=8_388_608)
@@ -456,7 +456,14 @@ def run(root, private):
         json.dump(proof,stream,sort_keys=True)
         stream.write("\n")
     if os.environ.get("E32_SIGNED_CAPTURE_TEMPORAL_UI")=="1":
-        ui_proof=capture_temporal_ui(before,bom,sealed,temporal_proof,private)
+        try:
+            ui_proof=capture_temporal_ui(before,bom,sealed,temporal_proof,private)
+        except Exception as exc:
+            # A failed optional UI does not erase the already obtained receipts.
+            # The shell must still fail the UI gate after exporting the receipts.
+            ui_proof={"classification":"E32_NATIVE_TEMPORAL_UI_CAPTURE_ONLY","result":"FAIL",
+                      "source_sha":source,"run_id":rid,"temporal_run_id":pin,
+                      "error_type":type(exc).__name__,"production_authorized":False}
         require_same_runtime(before,observe(cold,sealed,source,producer))
         with (private/"temporal-ui-receipt.json").open("x") as stream:
             json.dump(ui_proof,stream,sort_keys=True)
