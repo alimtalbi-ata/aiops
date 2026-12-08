@@ -21,7 +21,7 @@ class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs): return None
 
 def main(root,origin):
-    e32=os.getenv("GITHUB_REF_NAME") in ("qa/v3-convergence-e32-receipt-20261207","archive/v3-e32-demo-readiness-20261208")
+    e32=os.getenv("GITHUB_REF_NAME") in ("qa/v3-convergence-e32-receipt-20261207","archive/v3-e32-central-negative-observability-20261208")
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
             and (e32 or os.getenv("GITHUB_REF_NAME")=="v3-spike/po-shared-runtime-20261204") and os.getuid()!=0,"disposable CI only")
     u=urlsplit(origin)
@@ -114,7 +114,7 @@ def main(root,origin):
                     page.wait_for_function("(ids)=>ids.every(id=>document.body.innerText.includes(id))",arg=qproof["run_ids"],timeout=30000)
                     require(matches and all(matches),"browser query exact response")
                     text=page.locator("body").inner_text()
-                    require(all(x in text for x in (("RECOVERED","baseline","incident","after") if e32 else ("RECOVERED","NOT_RECOVERED","baseline","incident","after"))),"visible results")
+                    require(all(x in text for x in (("NOT_RECOVERED" if os.getenv("GITHUB_REF_NAME")=="archive/v3-e32-central-negative-observability-20261208" else "RECOVERED","baseline","incident","after") if e32 else ("RECOVERED","NOT_RECOVERED","baseline","incident","after"))),"visible results")
                     png=page.screenshot(animations="disabled")
                     require(png[:8]==b"\x89PNG\r\n\x1a\n" and int.from_bytes(png[16:20],"big")==1920 and int.from_bytes(png[20:24],"big")==1080,"desktop PNG")
                     name=family.lower()+".png";(dest/name).write_bytes(png)

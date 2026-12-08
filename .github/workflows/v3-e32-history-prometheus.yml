@@ -1,7 +1,7 @@
-name: V3 E32 historical aggregate native Prometheus Grafana
+name: V3 E32 negative historical native Prometheus Grafana
 on:
   push:
-    branches: [archive/v3-e32-demo-readiness-20261208]
+    branches: [archive/v3-e32-central-negative-observability-20261208]
     paths:
       - '.github/workflows/v3-e32-history-prometheus.yml'
 permissions:
@@ -24,8 +24,9 @@ jobs:
           umask 077
           curl --fail --silent --show-error --location --max-time 120 \
             -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/artifacts/16163033766/zip" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/artifacts/16178558750/zip" \
             -o "$RUNNER_TEMP/enterprise-historical.zip"
+          echo "470436d25d0ae351f9f8c5c845b956b2f0854e56d84f03f28a3e8fb6c01fc536  $RUNNER_TEMP/enterprise-historical.zip" | sha256sum -c -
           python3 v3-spike/kit/multiconsole/e32-history-openmetrics.py --native-signed "$RUNNER_TEMP/enterprise-historical.zip" "$RUNNER_TEMP/history-export"
       - name: Native import and readback in a fresh offline TSDB
         run: |
@@ -106,7 +107,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: v3-e32-native-signed-historical-observability
+          name: v3-e32-negative-native-signed-historical-observability
           path: ${{ runner.temp }}/history-export/
           if-no-files-found: warn
           retention-days: 14
