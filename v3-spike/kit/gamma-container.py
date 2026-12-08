@@ -106,6 +106,9 @@ class N8nDossierHandler(ContainerLabHandler):
                 ("/","/api/v1/n8n-referral?run_id="+self.server.n8n_run)):
             self.reply(403,b'{"policy":"DENY","production_authorized":false}')
             return
+        if self.path=="/":
+            self.reply(200,self.server.n8n_page,"text/html; charset=utf-8")
+            return
         super().do_GET()
 
     def reply(self,status,data,*args):
@@ -141,6 +144,7 @@ def serve_n8n_dossier():
     from n8n_measured_handoff import read_admission
     from n8n_guarded_evidence import N8nEvidenceReadback
     from n8n_gamma_referral import project
+    from n8n_dossier_page import render_page
     from ai_invocation_ledger import InvocationLedger
     from lab_enterprise_component_proxies import digest
     rid=os.environ.get("V3_GAMMA_N8N_RUN_ID","")
@@ -190,6 +194,7 @@ def serve_n8n_dossier():
             raise ValueError("unverified n8n dossier")
         with server(port=18080,core_config=(18110,TOKEN,rid),
                     enterprise_clock=clock,container_lab=True,n8n_evidence_readback=config) as gamma_http:
+            gamma_http.n8n_page=render_page(rid)
             gamma_http.n8n_run=rid
             gamma_http.n8n_dossier_sha256=ready["dossier_sha256"]
             gamma_http.RequestHandlerClass=N8nDossierHandler
