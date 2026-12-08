@@ -188,6 +188,72 @@ class InvocationLedger:
             db.execute("CREATE TABLE IF NOT EXISTS ai_enterprise_preaction_reviews(review_id TEXT PRIMARY KEY,run_id TEXT UNIQUE NOT NULL,target_id TEXT UNIQUE NOT NULL,payload TEXT NOT NULL,payload_hash TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS ai_enterprise_preaction_attempts(target_id TEXT PRIMARY KEY,observation_sha256 TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS ai_preaction_attempts(target_id TEXT PRIMARY KEY, observation_sha256 TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS ai_n8n_review_attempts(run_id TEXT PRIMARY KEY, incident_id TEXT NOT NULL, admission_sha256 TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('RESERVED','COMPLETED')), payload TEXT, payload_hash TEXT)")
+    def execute_n8n_review(self,port,token,run_id,analyst_provider,critic_provider,*,timeout_seconds=60):
+        """Reserve a canonical Run before any inference. Incomplete attempts need reconciliation."""
+        from n8n_measured_handoff import read_admission,review_only
+        from ai_runtime import provider_pair
+        from lab_enterprise_component_proxies import digest as proxy_digest
+        a,c=provider_pair({"analyst":analyst_provider,"critic":critic_provider},(port,))
+        if type(timeout_seconds) is not int or not 1<=timeout_seconds<=60:
+            raise ValueError("invalid review timeout")
+        admission=read_admission(port,token,run_id)
+        iid=admission["incident_id"];h=proxy_digest(admission)
+        with closing(self.clock.connect()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT COUNT(*) FROM ai_n8n_review_attempts").fetchone()[0]>=MAX_RECORDS:
+                raise ValueError("n8n ledger full")
+            if db.execute("SELECT 1 FROM ai_n8n_review_attempts WHERE run_id=?",(run_id,)).fetchone():
+                raise ValueError("previous n8n review attempt requires readback or reconciliation")
+            db.execute("INSERT INTO ai_n8n_review_attempts VALUES(?,?,?,'RESERVED',NULL,NULL)",(run_id,iid,h))
+        record=review_only(port,token,run_id,a,c,timeout_seconds=timeout_seconds)
+        self._validate_n8n_review(record,run_id,iid,h)
+        raw=json.dumps(record,sort_keys=True,separators=(",",":"),allow_nan=False)
+        with closing(self.clock.connect()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("UPDATE ai_n8n_review_attempts SET state='COMPLETED',payload=?,payload_hash=? WHERE run_id=? AND incident_id=? AND admission_sha256=? AND state='RESERVED' AND payload IS NULL",
+                          (raw,proxy_digest(record),run_id,iid,h)).rowcount!=1:
+                raise ValueError("n8n reservation changed")
+        return self.n8n_review_snapshot(self.clock,run_id)
+
+    @staticmethod
+    def _validate_n8n_review(record,run_id,iid,admission_sha256):
+        from enterprise_proxy_preaction_binding import validate
+        from lab_enterprise_component_proxies import digest as proxy_digest
+        if (type(record) is not dict or record.get("classification")!="V3_N8N_MEASURED_MODEL_REVIEW_ONLY"
+                or record.get("run_id")!=run_id or record.get("incident_id")!=iid
+                or record.get("core_admission_sha256")!=admission_sha256
+                or record.get("receipt_sha256")!=proxy_digest({k:v for k,v in record.items() if k!="receipt_sha256"})
+                or record.get("root_cause")!="UNKNOWN" or record.get("operational_decision")!="DENY"
+                or any(record.get(k) is not False for k in ("persisted_evidence","durable_review_persisted","live_freshness_attested",
+                    "action_authorized","execution_submitted","learn_eligible","production_authorized"))):
+            raise ValueError("unverified n8n review")
+        o,_,v=validate(record["observation"],record["review_bundle"])
+        if (record.get("family")!=o["incident_type"] or not isinstance(iid,str)
+                or not re.fullmatch(r"INC-N8N-LAB-"+o["incident_type"]+r"-[A-Z0-9]{1,32}",iid)
+                or record.get("state")!=v["state"] or record.get("model_transport_invocations")!=len(v["invocations"])):
+            raise ValueError("n8n review scope")
+        return record
+
+    @staticmethod
+    def n8n_review_snapshot(clock,run_id):
+        """Read completed journal only; never perform inference or claim live freshness."""
+        from lab_enterprise_component_proxies import digest as proxy_digest
+        if type(clock) is not EnterpriseClock or not isinstance(run_id,str) or not re.fullmatch(r"RUN-[A-F0-9]{16}",run_id):
+            raise ValueError("invalid n8n journal scope")
+        with closing(clock.connect()) as db:
+            db.execute("PRAGMA query_only=ON")
+            row=db.execute("SELECT incident_id,admission_sha256,state,payload,payload_hash FROM ai_n8n_review_attempts WHERE run_id=?",(run_id,)).fetchone()
+        if row is None: raise KeyError("n8n review unavailable")
+        iid,h,state,raw,sha=row
+        if state!="COMPLETED" or raw is None: raise ValueError("incomplete n8n review; reconciliation required")
+        record=json.loads(raw)
+        if proxy_digest(record)!=sha: raise ValueError("corrupt n8n review")
+        InvocationLedger._validate_n8n_review(record,run_id,iid,h)
+        return {"classification":"V3_N8N_HISTORICAL_REVIEW_LEDGER_ONLY","run_id":run_id,"incident_id":iid,
+                "review":record,"record_sha256":sha,"durable_review_persisted":True,
+                "live_freshness_attested":False,"action_authorized":False,"production_authorized":False}
+
     @staticmethod
     def _preaction_row(row,read_context,run_id):
         from dependency_preaction_review_binding import bind_readback
