@@ -21,7 +21,7 @@ class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs): return None
 
 def main(root,origin):
-    e32=os.getenv("GITHUB_REF_NAME")=="qa/v3-convergence-e32-receipt-20261207"
+    e32=os.getenv("GITHUB_REF_NAME") in ("qa/v3-convergence-e32-receipt-20261207","archive/v3-e32-demo-readiness-20261208")
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
             and (e32 or os.getenv("GITHUB_REF_NAME")=="v3-spike/po-shared-runtime-20261204") and os.getuid()!=0,"disposable CI only")
     u=urlsplit(origin)
