@@ -108,11 +108,13 @@ def persist_e32_reconciliation(rid, expected_version, joined, canonical, owner, 
     # the full batch respectively. Historical tests have neither binding.
     native = {}
     if (expected_temporal_run_id is not None
-            or "temporal_run_id" in joined or "canonical_batch_sha256" in canonical):
+            or "temporal_run_id" in joined or "temporal_run_id" in owner
+            or "canonical_batch_sha256" in canonical):
         require(matches(expected_temporal_run_id,r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
                 and joined.get("temporal_run_id")==expected_temporal_run_id
+                and owner.get("temporal_run_id")==expected_temporal_run_id
                 and canonical.get("canonical_batch_sha256")==expected_batch_sha256,
-                "native Temporal or Evidence batch proof mismatch")
+                "native Temporal, Owner or Evidence batch proof mismatch")
         native={"temporal_run_id":expected_temporal_run_id,
                 "temporal_history_sha256":joined.get("temporal_history_sha256")}
     with db() as c:
