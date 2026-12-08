@@ -1,0 +1,184 @@
+name: V3 Enterprise LAB offline common startup
+on:
+  push:
+    branches: ['qa/v3-console-demo-projection-20261206']
+    paths:
+      - '.github/workflows/v3-enterprise-lab-offline-common-startup.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  common:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    env:
+      V3_ROOT: /tmp/aiops-v3-rootless-ci
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            v3-spike/kit/release-lab
+            v3-spike/kit/n8n
+            v3-spike/kit/multiconsole/n8n-ui.compose.yml
+          sparse-checkout-cone-mode: false
+      - name: Validate targeted receiver scripts
+        run: |
+          test ! -d app
+          bash -n v3-spike/kit/release-lab/common-startup-ci.sh
+          python3 -m py_compile v3-spike/kit/release-lab/console-cold-receiver.py v3-spike/kit/release-lab/receive-native-console-companion.py
+      - name: Receive and admit exact retained distribution
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/16111561544/zip" > "$RUNNER_TEMP/retained.zip"
+          python3 -B -O v3-spike/kit/release-lab/stage-enterprise-lab-distribution.py "$RUNNER_TEMP/retained.zip" v3-spike/kit/release-lab/enterprise-lab-distribution-catalog-20261207.json "$RUNNER_TEMP/staged"
+          rm "$RUNNER_TEMP/retained.zip"
+      - name: Receive exact signed registry bootstrap
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/16146431620/zip" > "$RUNNER_TEMP/registry.zip"
+          echo "eb5962d0f2604aea54e3713839592a656bbfa343573c6bb72b2d2f8793be25db  $RUNNER_TEMP/registry.zip" | sha256sum -c
+          python3 - <<'PY'
+          import os,pathlib,zipfile,stat
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])
+          out=p/"registry-bootstrap";out.mkdir(mode=0o700)
+          with zipfile.ZipFile(p/"registry.zip") as z:
+              assert sorted(z.namelist())==["manifest.json","manifest.sig","public.der","registry.tar.gz"]
+              assert all(not stat.S_ISLNK(i.external_attr>>16) for i in z.infolist())
+              z.extractall(out)
+          PY
+      - name: Start isolated rootless daemon
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          # Only Ubuntu and Docker repositories are required by this disposable runner.
+          # Scope APT for the entire job, including Playwright's dependency bootstrap.
+          # Do not modify the original source files or relax signature verification.
+          apt_sources=/etc/apt/v3-e17-ci-sources
+          apt_conf=/etc/apt/apt.conf.d/99v3e17-ci-sources
+          test ! -e "$apt_sources"
+          test ! -e "$apt_conf"
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo install -m 0755 -d "$apt_sources" /etc/apt/keyrings
+          sudo install -m 0644 /etc/apt/sources.list.d/ubuntu.sources "$apt_sources/ubuntu.sources"
+          sudo curl -fsSL --connect-timeout 15 --max-time 60 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee "$apt_sources/docker.list"
+          printf 'Dir::Etc::sourcelist "/dev/null";\nDir::Etc::sourceparts "%s";\nAPT::Get::List-Cleanup "false";\n' "$apt_sources" | sudo tee "$apt_conf"
+          apt-config dump | grep -F 'Dir::Etc::sourceparts "/etc/apt/v3-e17-ci-sources";'
+          # Bound mirror/network stalls; retain mandatory signed index validation.
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # Disposable runner only: provision dedicated daemon storage before starting Docker.
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Extract exact admitted payloads into private receiver paths
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,shutil,stat,zipfile
+          root=pathlib.Path(os.environ["V3_ROOT"])
+          temp=pathlib.Path(os.environ["RUNNER_TEMP"])
+          staged=temp/"staged"
+          stage=json.loads((staged/"stage-receipt.json").read_text())
+          assert stage["result"]=="PASS" and stage["production_authorized"] is False
+          catalog=json.loads((staged/"catalog.json").read_text())
+          def extract(label,dest,exact=None):
+              row=catalog["artifacts"][label]
+              path=staged/(label+"-"+str(row["artifact_id"])+".zip")
+              dest.mkdir(mode=0o700)
+              with zipfile.ZipFile(path) as z:
+                  infos=z.infolist()
+                  names={i.filename for i in infos}
+                  assert len(names)==len(infos)
+                  if exact is not None: assert names==exact
+                  for i in infos:
+                      n=pathlib.PurePosixPath(i.filename)
+                      assert not n.is_absolute() and ".." not in n.parts and not stat.S_ISLNK(i.external_attr>>16) and not i.flag_bits & 1
+                      out=dest.joinpath(*n.parts)
+                      assert out.resolve().is_relative_to(dest)
+                      if i.is_dir():
+                          out.mkdir(mode=0o700,parents=True,exist_ok=True)
+                      else:
+                          out.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+                          with z.open(i) as src,out.open("xb") as dst: shutil.copyfileobj(src,dst,1024*1024)
+              # Restore read/traverse modes of runtime support, as in the
+              # previously qualified download-artifact path. The enclosing
+              # staging directories and signature/proof files remain private.
+              runtime=dest/"bundle" if label=="enterprise-auth" else dest if label=="native-support" else None
+              if runtime is not None:
+                  assert runtime.is_dir() and not runtime.is_symlink()
+                  runtime.chmod(0o755)
+                  for p in runtime.rglob("*"):
+                      assert not p.is_symlink()
+                      p.chmod(0o755 if p.is_dir() else 0o644)
+              path.unlink()
+          extract("enterprise-auth",root/"receiver-inbox")
+          extract("enterprise-oci",root/"receiver-archive",{"content.tar"})
+          extract("native-images",temp/"native-console-companion",{"manifest.json","manifest.sig","public.der","images.tar.gz"})
+          extract("native-support",temp/"native-console-support")
+          extract("n8n-images",temp/"n8n-companion",{"manifest.json","gateway-receipt.json","images.tar.gz"})
+          with (root/"receiver-archive/content.tar").open("rb") as f:
+              assert hashlib.file_digest(f,"sha256").hexdigest()=="97e6ba7d751ffc14a5c9eb515b0a69c0e1f5b5e809baf148ed0a9cf9e409d58b"
+          PY
+      - name: Start Enterprise and companions with exact installed identities
+        run: >-
+          python3 -B v3-spike/kit/release-lab/console-cold-receiver.py
+          --enterprise --common-startup --offline-registry --expected-tuple
+          62f3cdb38baf0c8c6f8b7fcede8177d15ff2bbd3
+          62f3cdb38baf0c8c6f8b7fcede8177d15ff2bbd3
+          sha256:e643e56036b90f7898f6dd5776980121aeeb2d2606a4e89ae666b87ed8d2ce89
+          a21a8c20-b6fe-4b75-b2d2-d863cb97c8b5
+          sha256:f00108bf25b4aa0523efb3dfbb661c9966ebb2545043022b51c00cb195aa6c9c
+          sha256:97e6ba7d751ffc14a5c9eb515b0a69c0e1f5b5e809baf148ed0a9cf9e409d58b
+          47921036329
+      - name: Validate common startup and local bootstrap share exact daemon
+        run: |
+          python3 - <<'PY'
+          import json,os,pathlib
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])
+          base=pathlib.Path(os.environ["V3_ROOT"])/"receiver-proof"
+          r=json.loads((base/"registry-cold-load.json").read_text())
+          c=json.loads((p/"common-startup-proof/receipt.json").read_text())
+          b=json.loads((base/"receipt.json").read_text())
+          assert r["result"]==c["result"]==b["result"]=="PASS"
+          assert r["receiver_daemon"]==c["receiver_daemon"]==b["receiver_daemon"]
+          assert r["external_registry_pull"] is False and r["cold_load_qualified"] is True
+          assert len(c["containers"])==20 and c["canonical_run_counts_unchanged"] is True
+          assert all(x["production_authorized"] is False for x in (r,c,b))
+          assert c["business_campaign_executed"] is False
+          (p/"common-startup-proof/local-bootstrap-binding.json").write_text(json.dumps({"result":"PASS","classification":"V3_ENTERPRISE_LAB_COMMON_LOCAL_BOOTSTRAP_STARTUP","receiver_daemon":c["receiver_daemon"],"source_sha":c["source_sha"],"service_count":20,"registry_archive_sha256":r["archive_sha256"],"external_bootstrap_image_pull":False,"network_disconnect_qualified":False,"persistent_client_install_qualified":False,"production_authorized":False},sort_keys=True)+"\n")
+          PY
+      - name: Preserve common startup receipts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-enterprise-lab-offline-common-startup-proof
+          path: |
+            ${{ runner.temp }}/staged/stage-receipt.json
+            /tmp/aiops-v3-rootless-ci/receiver-proof/
+            ${{ runner.temp }}/native-console-cold-proof.json
+            ${{ runner.temp }}/native-console-startup-proof/
+            ${{ runner.temp }}/n8n-cold-proof/
+            ${{ runner.temp }}/common-startup-proof/
+          if-no-files-found: warn
+          retention-days: 90
