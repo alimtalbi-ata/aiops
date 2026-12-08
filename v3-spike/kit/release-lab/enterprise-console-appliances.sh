@@ -36,7 +36,7 @@ git archive --format=tar "$GITHUB_SHA" -- app/policy v3-spike/vertical v3-spike/
 install -m 0700 -d "$state/capacity-bom"
 python3 "$kit/poc-image-bom.py" create-capacity-client "$state/capacity-bom" "$GITHUB_SHA"
 python3 "$kit/poc-image-bom.py" extend-capacity "$state/e17-bom" "$state/capacity-bom" "$state/distribution-bom" "$GITHUB_SHA"
-git archive --format=tar "$GITHUB_SHA" -- app/core/main.py app/core/v3_e32_reconcile.py app/core/v3_e32_select.py app/core/v3_e32_run_source.py app/core/v3_e32_native_reconcile.py app/policy v3-spike/vertical v3-spike/qa "$kit/enterprise-proxy-client-lab.Dockerfile" |
+git archive --format=tar "$GITHUB_SHA" -- app/core/main.py app/core/v3_e32_reconcile.py app/core/v3_e32_select.py app/core/v3_e32_run_source.py app/core/v3_e32_native_reconcile.py app/core/v3_n8n_admission.py app/policy v3-spike/vertical v3-spike/qa "$kit/enterprise-proxy-client-lab.Dockerfile" |
   docker build --network none --pull --platform linux/amd64 --build-arg "WORKER_BASE=$worker" --build-arg "SOURCE_SHA=$GITHUB_SHA" -f "$kit/enterprise-proxy-client-lab.Dockerfile" -t 127.0.0.1:15080/aiops-v3/enterprise-owner:ci -
 browser=mcr.microsoft.com/playwright/python:v1.51.0-noble
 timeout 420s docker pull --platform linux/amd64 "$browser"
