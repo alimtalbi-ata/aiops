@@ -22,9 +22,15 @@ def load(root):
     r=json.loads((root/"receipt.json").read_text())
     n=json.loads((root/"native-receipt.json").read_text())
     if r.get("classification")=="V3_E32_HISTORICAL_AGGREGATE_TSDB_EXPORT_ONLY":
-        require(os.environ["GITHUB_REF_NAME"]=="qa/v3-convergence-e32-receipt-20261207"
-                and r["source_sha"]=="559d6863cefb941b1b184ed08600509214844cbf"
-                and r["archive_sha256"]=="83ff7e474130dbfbe990240577be3a7a901c2933f2d2b428593e049bc21d027a"
+        profiles={
+            "qa/v3-convergence-e32-receipt-20261207":("559d6863cefb941b1b184ed08600509214844cbf",
+                "83ff7e474130dbfbe990240577be3a7a901c2933f2d2b428593e049bc21d027a","RUN-2EE074F2FDE95DAB"),
+            "archive/v3-e32-demo-readiness-20261208":("d07a13e9d71990e5db9a064f3936f2c718828897",
+                "593173605c0dde757a8d99d00c59cafc0702f521fb81dac795435ec47b9e4e49","RUN-F2C64DBC2B2868E5")}
+        profile=profiles.get(os.environ["GITHUB_REF_NAME"])
+        require(profile is not None
+                and r["source_sha"]==profile[0]
+                and r["archive_sha256"]==profile[1]
                 and r["timestamp_semantics"]=="ARCHIVE_PUBLICATION_NOT_PROBE_OBSERVATION"
                 and r["probe_samples"] is None and r["metric_samples"]==3
                 and n["result"]=="PASS" and n["source_sha"]==os.environ["GITHUB_SHA"]
@@ -33,7 +39,12 @@ def load(root):
                 and n["openmetrics_sha256"]==r["openmetrics_sha256"]==hashlib.sha256((root/"historical-probes.om").read_bytes()).hexdigest()
                 and all(x["historical_only"] is True and x["live_runtime_bound"] is False and x["production_authorized"] is False for x in (r,n)),
                 "qualified E32 aggregate required")
-        rid="RUN-2EE074F2FDE95DAB"
+        rid=profile[2]
+        if rid=="RUN-F2C64DBC2B2868E5":
+            require(r["recorded_core_status"]=="RESOLVED" and r["recorded_core_version"]==4
+                    and r["temporal_run_id"]=="01a2556c-ece9-7797-aa56-52f9e5f6fdac"
+                    and r["receiver_run"]==48049360131 and r["original_artifact_id"]==16163033766
+                    and r["archive_publication_at"]=="2026-12-08T11:32:29Z","native terminal identity")
         rows=r["rows"]
         require(len(rows)==3 and {x["phase"]:x["success"] for x in rows}=={"baseline":5,"incident":0,"after":5}
                 and all(x["run_id"]==rid and x["sample"]=="aggregate" and x["incident_type"]=="CACHE_CONNECTION_FAILURE"
@@ -74,6 +85,8 @@ def definitions(root):
                "options":{"reduceOptions":{"values":False,"calcs":["lastNotNull"],"fields":""},"orientation":"horizontal","textMode":"value_and_name","colorMode":"value","graphMode":"none","justifyMode":"auto"}}
         explanation={"id":2,"title":"Provenance and scope — no live health","type":"text","gridPos":{"x":0,"y":10,"w":24,"h":9},
                      "options":{"mode":"markdown","content":"## Historical Cache recovery | "+rid+"\nRecorded probe success counts: **5 / 0 / 5** (five probes per phase).\n\nArchive publication: "+r["archive_publication_at"]+" — not the incident or measurement time. Individual timings and model latencies were not exported.\n\nOriginal Evidence: O001–O003. Root cause UNKNOWN. Learn not eligible. Operational decision DENY.\n\nSource: "+r["source_sha"]+"\n\nArchive SHA-256: "+r["archive_sha256"]}}
+        if "recorded_core_status" in r:
+            explanation["options"]["content"]+="\n\nRecorded Core closure: **"+r["recorded_core_status"]+" v"+str(r["recorded_core_version"])+"**. Temporal execution: "+r["temporal_run_id"]+". Historical archive, no live correlation."
         dashboards.append({"uid":"v3-e32-history","title":"AIOPS V3 | E32 HISTORICAL LAB — Cache recovery","schemaVersion":39,"version":1,"editable":False,"refresh":"",
                            "tags":["historical-lab","not-live"],"timezone":"utc","time":{"from":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime(r["first_observed_at_ms"]/1000-1)),
                            "to":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime(r["last_observed_at_ms"]/1000+2))},"panels":[panel,explanation]})
