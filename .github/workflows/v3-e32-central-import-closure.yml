@@ -1,0 +1,45 @@
+name: V3 E32 exact CENTRAL import closure inventory
+on:
+  push:
+    branches: [archive/v3-e32-central-dependency-audit-20261208]
+    paths:
+      - '.github/workflows/v3-e32-central-import-closure.yml'
+      - 'v3-spike/kit/release-lab/e32_central_import_closure.py'
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: d4c0baefad5bb91e816786cbaa1a5f03fece263c
+          persist-credentials: false
+          path: central
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: d07a13e9d71990e5db9a064f3936f2c718828897
+          persist-credentials: false
+          path: producer
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: a5a6a9eb95f2a758513012caea685d3fd11a7ea4
+          persist-credentials: false
+          path: receiver
+      - name: Inventory local Python dependencies without importing product modules
+        run: |
+          set -euo pipefail
+          test "$(git -C audit rev-parse HEAD)" = "$GITHUB_SHA"
+          umask 077
+          python3 -B audit/v3-spike/kit/release-lab/e32_central_import_closure.py central producer receiver "$RUNNER_TEMP/closure.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-e32-central-static-import-closure
+          path: ${{ runner.temp }}/closure.json
+          if-no-files-found: error
+          retention-days: 14
