@@ -35,8 +35,45 @@ class Transaction(unittest.TestCase):
                 v["payload_hash"]=digest(payload)
                 c.execute("insert into aiops.evidence(evidence_id,source,claim,confidence,provenance,payload_hash,payload) values(%s,'v3-synthetic-ingestion','CI',1,%s,%s,%s)",(v["evidence_id"],json.dumps({"synthetic":True,"run_id":r["run_id"]}),v["payload_hash"],json.dumps(payload)))
 
-    def persist(self,version=1):
-        return main.persist_e32_reconciliation(self.r["run_id"],version,self.j,self.c,self.o,expected_batch_sha256=BATCH)
+    def persist(self,version=1,temporal=None):
+        return main.persist_e32_reconciliation(self.r["run_id"],version,self.j,self.c,self.o,
+            expected_batch_sha256=BATCH,expected_temporal_run_id=temporal)
+
+    def bind_native(self, temporal):
+        self.j["temporal_run_id"]=temporal
+        self.c["canonical_batch_sha256"]=BATCH
+        self.c["joined_receipt_sha256"]=self.o["joined_receipt_sha256"]=digest(self.j)
+
+    def test_native_temporal_pair_is_durable_and_idempotent(self):
+        temporal="11111111-2222-4444-8888-111111111111"
+        self.bind_native(temporal)
+        receipt=self.persist(temporal=temporal)
+        self.assertEqual(receipt["temporal_run_id"],temporal)
+        self.assertEqual(receipt["temporal_history_sha256"],self.j["temporal_history_sha256"])
+        with db() as c:
+            stored,=c.execute("select payload from aiops.run_events where event_type='E32_OUTCOME_RECONCILED'").fetchone()
+        self.assertEqual(stored,{k:v for k,v in receipt.items() if k!="idempotent"})
+        before=self.state()
+        self.assertTrue(self.persist(temporal=temporal)["idempotent"])
+        self.assertEqual(self.state(),before)
+        replacement="99999999-2222-4444-8888-111111111111"
+        self.bind_native(replacement)
+        with self.assertRaises(ValueError):
+            self.persist(temporal=replacement)
+        self.assertEqual(self.state(),before)
+
+    def test_partial_or_mismatched_native_pair_does_not_write(self):
+        temporal="11111111-2222-4444-8888-111111111111"
+        before=self.state()
+        with self.assertRaisesRegex(ValueError,"native Temporal"):
+            self.persist(temporal=temporal)
+        self.bind_native(temporal)
+        with self.assertRaisesRegex(ValueError,"native Temporal"):
+            self.persist()
+        self.c["canonical_batch_sha256"]="b"*63+"c"
+        with self.assertRaisesRegex(ValueError,"native Temporal"):
+            self.persist(temporal=temporal)
+        self.assertEqual(self.state(),before)
 
     def state(self):
         with db() as c:

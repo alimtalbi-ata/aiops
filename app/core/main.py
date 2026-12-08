@@ -88,7 +88,8 @@ def command(rid:str,x:Command,authorization:str|None=Header(default=None)):
     with db() as c:
         return apply_run_command(c,rid,x)
 
-def persist_e32_reconciliation(rid, expected_version, joined, canonical, owner, *, expected_batch_sha256):
+def persist_e32_reconciliation(rid, expected_version, joined, canonical, owner, *, expected_batch_sha256,
+                               expected_temporal_run_id=None):
     """Internal transaction for server-acquired E32 receipts only.
 
     Not an HTTP route. The future trusted coordinator must independently
@@ -102,6 +103,18 @@ def persist_e32_reconciliation(rid, expected_version, joined, canonical, owner, 
     require(matches(rid,r"RUN-[A-F0-9]{16}") and type(expected_version) is int
             and 1<=expected_version<2**31-4 and matches(expected_batch_sha256,r"[a-f0-9]{64}"),
             "invalid reconciliation request")
+    # A native pair is all-or-nothing. The authenticated coordinator provides
+    # the UUID pin; the completed history and canonical Evidence carry it and
+    # the full batch respectively. Historical tests have neither binding.
+    native = {}
+    if (expected_temporal_run_id is not None
+            or "temporal_run_id" in joined or "canonical_batch_sha256" in canonical):
+        require(matches(expected_temporal_run_id,r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
+                and joined.get("temporal_run_id")==expected_temporal_run_id
+                and canonical.get("canonical_batch_sha256")==expected_batch_sha256,
+                "native Temporal or Evidence batch proof mismatch")
+        native={"temporal_run_id":expected_temporal_run_id,
+                "temporal_history_sha256":joined.get("temporal_history_sha256")}
     with db() as c:
         row=c.execute('select run_id,incident_id,mode,scenario_id,status,version from aiops.runs where run_id=%s for update',(rid,)).fetchone()
         require(row is not None,"missing canonical run")
@@ -119,7 +132,7 @@ def persist_e32_reconciliation(rid, expected_version, joined, canonical, owner, 
         binding={"classification":"E32_CORE_RECONCILIATION_RECORDED",
                  "run_id":rid,"incident_id":run["incident_id"],"source_sha":joined["source_sha"],
                  "expected_version":expected_version,"final_version":expected_version+3,
-                 "canonical_batch_sha256":expected_batch_sha256,
+                 "canonical_batch_sha256":expected_batch_sha256,**native,
                  "component_verdict":p["component_verdict"],"status":target,
                  "joined_receipt_sha256":p["receipt_binding_sha256"],
                  "canonical_receipt_sha256":digest(canonical),"owner_receipt_sha256":digest(owner),
