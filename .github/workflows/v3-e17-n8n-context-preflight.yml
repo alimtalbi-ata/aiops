@@ -1,0 +1,31 @@
+name: V3 E17 context closure preflight
+on:
+  push:
+    branches: [archive/v3-n8n-gamma-relay-prep-20261208]
+    paths:
+      - '.github/workflows/v3-e17-n8n-context-preflight.yml'
+      - 'v3-spike/kit/release-lab/stage-e17-target.py'
+permissions:
+  contents: read
+jobs:
+  context:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Exercise exact failed E17 staging gate before rebuilding
+        run: |
+          set -euo pipefail
+          worker="127.0.0.1:15080/aiops-v3/worker@sha256:$(printf '0%.0s' {1..64})"
+          python3 v3-spike/kit/release-lab/stage-e17-target.py v3-spike "$RUNNER_TEMP/e17-context" "$worker" > "$RUNNER_TEMP/stage.json"
+          python3 - "$RUNNER_TEMP/stage.json" "$RUNNER_TEMP/e17-context" <<'PY'
+          import hashlib,json,pathlib,sys
+          r=json.load(open(sys.argv[1]));root=pathlib.Path(sys.argv[2])
+          assert r["runtime"]=="NOT_RUN" and r["production_authorized"] is False
+          assert r["files"]=={p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in root.rglob("*") if p.is_file()}
+          assert {"vertical/n8n_measured_handoff.py","vertical/n8n_guarded_evidence.py","vertical/n8n_gamma_referral.py"} <= set(r["files"])
+          print("PASS E17 reviewed context",len(r["files"]),"files; no image build")
+          PY
