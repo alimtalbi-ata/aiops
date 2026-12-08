@@ -59,7 +59,12 @@ jobs:
           mkdir -p "$V3_ROOT/data/postgres"
           docker compose -f v3-spike/kit/compose.poc-source.yml up --build --wait --wait-timeout 300 postgres core twin evidence policy
           test "$(docker network inspect --format '{{.Internal}}' aiops-v3-poc_backend)" = true
-          docker compose -f v3-spike/kit/compose.poc-source.yml exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed.sql
+          # Reuse the canonical datacenter seed sequence from v3-datacenter-persistence.
+          for seed in poc-seed.sql poc-seed-expanded.sql poc-seed-datacenter.sql; do
+            docker compose -f v3-spike/kit/compose.poc-source.yml exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < "v3-spike/kit/$seed"
+          done
+          # Refuse incomplete topology before pulling/warming the models.
+          test "$(docker compose -f v3-spike/kit/compose.poc-source.yml exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops -Atc "select count(*) from aiops.twin_nodes where (node_id,type) in (('NODE-CI-ENT-ESXI-PAR','esxi_host'),('NODE-CI-ENT-NAS-LYO','nas_share'),('NODE-CI-ENT-NET-PAR','network'))")" = 3
       - name: Run existing model pair on isolated backend and warm before observation
         run: |
           set -euo pipefail
