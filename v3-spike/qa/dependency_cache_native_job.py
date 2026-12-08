@@ -42,13 +42,15 @@ def run_private_job(raw, env, source_stamp, *, confirm_runtime=None,
                     reconcile=reconcile_completed_cache):
     """Validate fixed receiver profile before any backend call."""
     require(callable(confirm_runtime), "trusted host confirmation unavailable")
+    expected = env.get("V3_E32_EXPECTED_VERDICT")
     source = env.get("V3_CLIENT_SOURCE_SHA")
     installation = env.get("V3_E32_INSTALLATION_ID")
     temporal = env.get("V3_E32_TEMPORAL_RUN_ID")
     rid = env.get("V3_E32_RUN_ID")
     incident = env.get("V3_E32_INCIDENT_ID")
     token = env.get("V3_LAB_TOKEN")
-    require(env.get("AIOPS_V3_E32_NATIVE_RECONCILE_JOB") == "1"
+    require(expected in ("RECOVERED","NOT_RECOVERED")
+            and env.get("AIOPS_V3_E32_NATIVE_RECONCILE_JOB") == "1"
             and match(source, r"[a-f0-9]{40}") and source_stamp == source
             and match(installation, _UUID) and match(temporal, _UUID)
             and match(rid, r"RUN-[A-F0-9]{16}")
@@ -67,6 +69,7 @@ def run_private_job(raw, env, source_stamp, *, confirm_runtime=None,
     handoff = owner.get("owner_handoff")
     history = driver.get("temporal_history")
     require(type(handoff) is dict and type(history) is dict
+            and owner.get("recipe_expected_verdict") == expected
             and owner.get("source_sha") == driver.get("source_sha") == source
             and handoff.get("run_id") == driver.get("run_id") == rid
             and handoff.get("incident_id") == driver.get("incident_id") == incident
@@ -84,7 +87,7 @@ def run_private_job(raw, env, source_stamp, *, confirm_runtime=None,
         temporal_run_id=temporal, owner_directory=_OWNER_DIRECTORY,
         read_job_completion=read_job_completion,
         env={"AIOPS_V3_E32_CANONICAL_RECEIPT_READER":"1","V3_LAB_TOKEN":token},
-        connect_temporal=_connect_temporal, confirm_runtime=confirm_runtime)
+        connect_temporal=_connect_temporal, expected_verdict=expected, confirm_runtime=confirm_runtime)
 
 
 def host_confirmation(stdin, stdout):

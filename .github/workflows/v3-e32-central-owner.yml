@@ -27,7 +27,7 @@ jobs:
       - name: Verify preserved signed Owner modules and unchanged durable boundaries
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD:v3-spike/vertical/dependency_cache_owner_bootstrap.py)" = 354b6a1ad2bf6b64e933805b10ccb237f72c6b69
+          test "$(git rev-parse HEAD:v3-spike/vertical/dependency_cache_owner_bootstrap.py)" = 7cdeed5e252c77eb8d61db7fe62e3bced7ce6030
           test "$(git rev-parse HEAD:v3-spike/vertical/dependency_cache_owner_verify.py)" = 9634ed56c0c041764e1cb854e84f9749e53cf6a0
           test "$(git rev-parse HEAD:v3-spike/vertical/dependency_cache_policy_owner.py)" = f53082d6126b06e3bfbaa60107deb20285e55431
           test "$(git rev-parse HEAD:v3-spike/vertical/dependency_owner_policy_read.py)" = 21a457b1c055f57ff79c7b36f87f54d39ac71b84

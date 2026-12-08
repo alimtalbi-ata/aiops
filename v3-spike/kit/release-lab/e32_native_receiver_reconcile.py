@@ -114,6 +114,8 @@ def read_core_view(identity, rid):
 
 
 def run(root, private):
+    expected=os.environ["E32_SIGNED_EXPECTED_VERDICT"]
+    require(expected in ("RECOVERED","NOT_RECOVERED"))
     source=os.environ["E32_SIGNED_EXPECTED_SOURCE_SHA"]
     producer=int(os.environ["E32_SIGNED_EXPECTED_PRODUCER_RUN"])
     require(os.environ.get("GITHUB_ACTIONS")=="true"
@@ -133,6 +135,7 @@ def run(root, private):
     claim=read(root/"e32-action-claimed/tuple.json")
     require(claim["source_sha"]==source and claim["producer_run"]==producer
             and claim["receiver_daemon"]==cold["receiver_daemon"]
+            and claim["expected_verdict"]==expected
             and claim["production_authorized"] is False)
     bom=read(root/"receiver-inbox/bundle/enterprise-console-bom.json")
     ref=bom["images"]["enterprise-owner"]["reference"]
@@ -148,7 +151,8 @@ def run(root, private):
     ready,owner,driver=(read(private/name) for name in ("ready.json","owner.json","driver.json"))
     rid,incident=ready["run_id"],ready["incident_id"]
     pin=driver["temporal_history"]["temporal_run_id"]
-    require(ready["source_sha"]==owner["source_sha"]==driver["source_sha"]==source
+    require(owner.get("recipe_expected_verdict")==expected
+            and ready["source_sha"]==owner["source_sha"]==driver["source_sha"]==source
             and owner["owner_handoff"]==ready and driver["run_id"]==rid
             and driver["incident_id"]==incident
             and re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",pin) is not None)
@@ -158,11 +162,12 @@ def run(root, private):
     password=os.environ["V3_DB_PASSWORD"]
     env=dict(os.environ, AIOPS_V3_E32_NATIVE_RECONCILE_JOB="1",
         V3_CLIENT_SOURCE_SHA=source,V3_E32_INSTALLATION_ID=before.daemon_id,
+        V3_E32_EXPECTED_VERDICT=expected,
         V3_E32_RUN_ID=rid,V3_E32_INCIDENT_ID=incident,V3_E32_TEMPORAL_RUN_ID=pin,
         AIOPS_INTERNAL_TOKEN=token,DATABASE_URL=f"postgresql://aiops:{password}@postgres:5432/aiops")
     keys=("AIOPS_V3_E32_NATIVE_RECONCILE_JOB","V3_CLIENT_SOURCE_SHA",
         "V3_E32_INSTALLATION_ID","V3_E32_RUN_ID","V3_E32_INCIDENT_ID",
-        "V3_E32_TEMPORAL_RUN_ID","AIOPS_INTERNAL_TOKEN","V3_LAB_TOKEN","DATABASE_URL")
+        "V3_E32_TEMPORAL_RUN_ID","V3_E32_EXPECTED_VERDICT","AIOPS_INTERNAL_TOKEN","V3_LAB_TOKEN","DATABASE_URL")
     require_same_runtime(before,observe(cold,sealed,source,producer))
     cmd=["docker","run","--rm","-i","--network",NETWORK,"--pull","never",
         "--user","1000:1000","--read-only","--cap-drop","ALL",
@@ -182,7 +187,8 @@ def run(root, private):
     result=json.loads(output)
     require(result["run_id"]==rid and result["incident_id"]==incident
             and result["temporal_run_id"]==pin and result["source_sha"]==source
-            and result["status"] in ("RESOLVED","BLOCKED")
+            and result["component_verdict"]==expected
+            and result["status"]==("RESOLVED" if expected=="RECOVERED" else "BLOCKED")
             and result["production_authorized"] is False and result["learn_eligible"] is False)
     proof = terminal_readback(result,read_core_view(before,rid))
     require_same_runtime(before,observe(cold,sealed,source,producer))

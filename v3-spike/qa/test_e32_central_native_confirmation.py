@@ -19,7 +19,7 @@ class ConfirmationContract(unittest.TestCase):
         self.args = dict(installation_id=INSTALL, source_sha=SHA,
                          temporal_run_id=PIN, owner_directory="/state",
                          read_job_completion=self.read, env={},
-                         connect_temporal=self.connect)
+                         connect_temporal=self.connect, expected_verdict="NOT_RECOVERED")
 
     def test_missing_confirmation_never_enters_core_or_readers(self):
         with patch("core.v3_e32_native_reconcile.reconcile_native") as core:

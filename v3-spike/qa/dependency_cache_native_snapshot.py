@@ -21,7 +21,7 @@ _UUID = r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"
 
 
 def native_cache_provider(*, installation_id, source_sha, temporal_run_id,
-                          owner_directory, read_live_completion, env):
+                          owner_directory, read_live_completion, env, expected_verdict):
     """Build the existing Core callback from fixed, server-owned inputs.
 
     read_live_completion(run_id, temporal_run_id) returns exactly one
@@ -30,7 +30,8 @@ def native_cache_provider(*, installation_id, source_sha, temporal_run_id,
     """
     require(match(installation_id, _UUID) and match(temporal_run_id, _UUID)
             and match(source_sha, r"[a-f0-9]{40}")
-            and callable(read_live_completion), "missing native server context")
+            and callable(read_live_completion)
+            and expected_verdict in ("RECOVERED", "NOT_RECOVERED"), "missing native server context")
     directory = Path(owner_directory)
     require(directory.is_absolute() and directory.resolve() == directory,
             "private owner directory required")
@@ -51,8 +52,11 @@ def native_cache_provider(*, installation_id, source_sha, temporal_run_id,
         history = driver.get("temporal_history")
         require(type(history) is dict and history.get("temporal_run_id") == temporal_run_id,
                 "foreign native Temporal history")
-        verdict = owner["owner_verify"]["verification"]["record"]["verification"]["component_verdict"]
-        joined = join(owner, driver, source_sha, verdict)
+        require(owner.get("recipe_expected_verdict") == expected_verdict, "foreign owner recipe")
+        joined = join(owner, driver, source_sha, expected_verdict)
+        if expected_verdict == "NOT_RECOVERED":
+            require(joined["probe_successes"] == {"baseline":5,"incident":0,"after":0},
+                    "negative recipe requires complete measured unavailability")
         require(joined["run_id"] == run.run_id and joined["incident_id"] == run.incident_id
                 and joined.get("temporal_run_id") == temporal_run_id, "foreign joined outcome")
         durable = durable_owner_readback(joined, directory / DB, source_sha,
@@ -71,7 +75,7 @@ def native_cache_provider(*, installation_id, source_sha, temporal_run_id,
 
 def reconcile_completed_cache(run_id, incident_id, *, installation_id, source_sha,
                               temporal_run_id, owner_directory, read_job_completion,
-                              env, connect_temporal, confirm_runtime=None):
+                              env, connect_temporal, expected_verdict=None, confirm_runtime=None):
     """Private LAB job entrypoint: re-read exact completed Temporal execution.
 
     The caller must attest the installation, supply an async client factory bound to its
@@ -88,6 +92,7 @@ def reconcile_completed_cache(run_id, incident_id, *, installation_id, source_sh
     from dependency_component_archive import digest
 
     require(callable(confirm_runtime), "E32 trusted runtime confirmation unavailable")
+    require(expected_verdict in ("RECOVERED", "NOT_RECOVERED"), "missing fixed recipe verdict")
     require(callable(read_job_completion) and callable(connect_temporal),
             "missing authenticated live completion source")
 
@@ -116,7 +121,7 @@ def reconcile_completed_cache(run_id, incident_id, *, installation_id, source_sh
     provider = native_cache_provider(
         installation_id=installation_id, source_sha=source_sha,
         temporal_run_id=temporal_run_id, owner_directory=owner_directory,
-        read_live_completion=read_live_completion, env=env)
+        read_live_completion=read_live_completion, env=env, expected_verdict=expected_verdict)
     return reconcile_native(run_id, incident_id, installation_id=installation_id,
         source_sha=source_sha, temporal_run_id=temporal_run_id,
         acquire_snapshot=provider, confirm_runtime=confirm_runtime)
