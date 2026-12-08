@@ -76,8 +76,8 @@ def verify(pins, run, listing, *, zip_dir=None, now=None):
     sid = pins["source_sha"]
     rid = pins["producer_run"]
     require(matches(r"[a-f0-9]{40}", sid) and pins["producer_checkout_sha"] == sid
-            and sid == "9d24b344759d7cf4d028c17110d77086a9621e82"
-            and rid == 48167565913, "checkout or run pin")
+            and sid == "b812ad4b412b55571aadc262c4fdd3e6d490e252"
+            and rid == 48168782921, "checkout or run pin")
     require(all(matches(r"sha256:[a-f0-9]{64}", pins[k]) for k in
                 ("public_der_sha256", "bom_sha256", "content_tar_sha256")), "inner digests")
     require(matches(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", pins["producer_daemon_id"]),
