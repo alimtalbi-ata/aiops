@@ -20,9 +20,9 @@ from oci_import import restore
 from sbom_contract import verify as verify_sbom
 
 ROOT=Path("/tmp/aiops-v3-rootless-ci")
-BRANCH="archive/v3-full-enterprise-cold-prep-20261208"
-SOURCE="45ea8d4739f650340368b5499e2ace7bb49a69b6"
-PRODUCER_RUN=48122914856
+BRANCH="archive/v3-full-enterprise-retained-receiver-prep-20261208"
+SOURCE="9d24b344759d7cf4d028c17110d77086a9621e82"
+PRODUCER_RUN=48167565913
 support=importlib.import_module("verify-full-enterprise-support")
 
 def docker(*args):
