@@ -1,0 +1,61 @@
+name: V3 n8n companion staging contract
+on:
+  push:
+    branches: [archive/v3-n8n-source-intake-convergence-20261208]
+    paths:
+      - '.github/workflows/v3-n8n-companion-staging.yml'
+      - 'v3-spike/kit/release-lab/assemble-n8n-companion.py'
+permissions:
+  contents: read
+jobs:
+  staging:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Validate exact companion assets and independent pin rejection
+        run: |
+          python3 - <<'PY'
+          import hashlib,importlib,json,pathlib,sys,tempfile
+          sys.path.insert(0,"v3-spike/kit/release-lab")
+          m=importlib.import_module("assemble-n8n-companion")
+          from oci_transport import ENTERPRISE_CONSOLE_SERVICES
+          def write(p,x):
+              p.write_text(json.dumps(x,sort_keys=True)+"\n")
+              return "sha256:"+hashlib.sha256(p.read_bytes()).hexdigest()
+          def rejected(fn):
+              try: fn()
+              except (ValueError,KeyError,TypeError): return
+              raise AssertionError("invalid input accepted")
+          with tempfile.TemporaryDirectory() as d:
+              root=pathlib.Path(d);base=root/"base";base.mkdir()
+              source="a"*40;digest="sha256:"+"b"*64
+              bom={"schema_version":1,"classification":"DISPOSABLE_POC_ENTERPRISE_CONSOLE_IMAGE_BOM","source_sha":source,"production_authorized":False,"images":{
+                  k:{"manifest_digest":digest,"config_digest":digest,"engine_image_id":digest,"reference":"127.0.0.1:15080/aiops-v3/"+k+"@"+digest,"os":"linux","architecture":"amd64"} for k in ENTERPRISE_CONSOLE_SERVICES}}
+              b=write(base/"enterprise-console-bom.json",bom)
+              (base/"compose.yml").write_text("services: {}\n")
+              (base/"compose.consoles.yml").write_text("services: {}\n")
+              original={p.name:m.sha(p.read_bytes()) for p in base.iterdir()}
+              a=write(base/"console-distribution-manifest.json",{"classification":"V3_ENTERPRISE_CONSOLE_BUNDLE_CONTENT","source_sha":source,"production_authorized":False,"files":original})
+              before={p.name:p.read_bytes() for p in base.iterdir()}
+              pins=dict(base_source=source,manifest_sha=a,bom_sha=b)
+              out=root/"staged"
+              receipt=m.assemble(base,out,**pins)
+              assert receipt["companion_signed"] is receipt["runtime_qualified"] is receipt["production_authorized"] is False
+              assert all((out/k).read_bytes()==v for k,v in before.items())
+              assert {p.name:p.read_bytes() for p in base.iterdir()}==before
+              assert all(m.sha((out/k).read_bytes())==v for k,v in receipt["files"].items())
+              cfg=(out/"compose.n8n.yml").read_text()
+              assert all(v in cfg for v in m.IMAGES.values()) and cfg.count("pull_policy: never")==2
+              assert "ports:" not in cfg and "./n8n-companion/gateway.py:/lab/gateway.py:ro" in cfg
+              rejected(lambda:m.assemble(base,root/"bad-source",**{**pins,"base_source":"c"*40}))
+              rejected(lambda:m.assemble(base,root/"bad-bom",**{**pins,"bom_sha":"sha256:"+"c"*64}))
+              rejected(lambda:m.assemble(base,root/"bad-manifest",**{**pins,"manifest_sha":"sha256:"+"c"*64}))
+              (base/"compose.yml").write_text("changed")
+              rejected(lambda:m.assemble(base,root/"bad-closure",**pins))
+              assert not any((root/k).exists() for k in ("bad-source","bad-bom","bad-manifest","bad-closure"))
+          print("PASS_STAGING_CONTRACT_ONLY: exact assets, unchanged base, 4 rejected mutations; synthetic BOM metadata, no OCI/runtime/signature qualification")
+          PY
