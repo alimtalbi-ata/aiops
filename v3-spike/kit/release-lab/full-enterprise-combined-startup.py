@@ -1,0 +1,247 @@
+"""Reuse the previously qualified technical console startup after full cold OCI restore.
+New full profile qualification only. No campaign, source build or external action.
+"""
+import argparse,base64,hashlib,importlib,json,os,pathlib,re,secrets,subprocess,time
+from urllib.parse import urlencode,urlsplit
+from urllib.request import build_opener,ProxyHandler,HTTPRedirectHandler,Request
+from oci_transport import require
+cold_module=importlib.import_module("full-enterprise-cold-oci")
+business_module=importlib.import_module("full-enterprise-business-startup")
+ROOT=cold_module.ROOT
+SOURCE=cold_module.SOURCE
+SERVICES=business_module.BASE_ROLES
+SCRAPE_JOBS=frozenset(('v3-core','v3-twin','v3-evidence','v3-policy','v3-worker'))
+docker=cold_module.docker
+write=cold_module.write
+
+def digest(p):
+    require(p.is_file() and not p.is_symlink(),"regular file required")
+    with p.open("rb") as f: return "sha256:"+hashlib.file_digest(f,"sha256").hexdigest()
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self,*args,**kwargs): return None
+
+def get(origin,path,headers=None,parse=True):
+    u=urlsplit(origin)
+    require(u.scheme=="http" and u.hostname=="127.0.0.1" and u.port not in (None,7770,7777,7790)
+            and origin==f"http://127.0.0.1:{u.port}","loopback")
+    with build_opener(ProxyHandler({}),NoRedirect()).open(Request(origin+path,headers=headers or {}),timeout=10) as r:
+        raw=r.read(4194305)
+        require(r.status==200 and len(raw)<=4194304,"bounded HTTP")
+        return json.loads(raw) if parse else raw
+
+def scrape_diagnostics(rows):
+    """Fixed role names and error categories only; no target URLs or raw error text."""
+    result={name:{"count":0,"health":"MISSING","error":"NONE"} for name in sorted(SCRAPE_JOBS)}
+    foreign=0
+    for row in rows:
+        if not isinstance(row,dict) or not isinstance(row.get("labels"),dict):
+            foreign+=1;continue
+        job=row["labels"].get("job")
+        if not isinstance(job,str) or job not in result:
+            foreign+=1;continue
+        item=result[job]
+        item["count"]+=1
+        if item["count"]!=1:
+            item.update(health="AMBIGUOUS",error="DUPLICATE");continue
+        health=row.get("health")
+        error=row.get("lastError","")
+        error=error.lower() if isinstance(error,str) else "unknown"
+        item["health"]=health.upper() if health in ("up","down","unknown") else "UNKNOWN"
+        if not error: category="NONE"
+        elif "content-type" in error or "content type" in error or "text format" in error or "parse" in error: category="EXPOSITION_FORMAT"
+        elif re.search(r"(?<![0-9])(?:401|403|404|429|500|502|503|504)(?![0-9])",error):
+            category="HTTP_"+re.search(r"(?<![0-9])(?:401|403|404|429|500|502|503|504)(?![0-9])",error).group()
+        elif "timeout" in error or "deadline" in error: category="TIMEOUT"
+        elif "connection refused" in error or "no such host" in error or "network is unreachable" in error: category="CONNECTIVITY"
+        else: category="OTHER"
+        item["error"]=category
+    return {"targets":result,"foreign_or_malformed_count":foreign}
+
+
+def dashboard_contract(doc):
+    """Compare query-bearing panel identity, not Grafana-managed metadata."""
+    require(doc["uid"]=="aiops-v3-lab","dashboard UID")
+    panels=doc["panels"]
+    require(isinstance(panels,list) and 7<=len(panels)<=50,"dashboard panel inventory")
+    expected_ds={"type":"prometheus","uid":"v3-lab-prometheus"}
+    result={}
+    for panel in panels:
+        pid=panel["id"]
+        require(type(pid) is int and pid>0 and pid not in result,"dashboard panel identity")
+        require(panel["type"] in ("stat","timeseries") and isinstance(panel["title"],str)
+                and bool(panel["title"]),"dashboard panel type")
+        require(panel["datasource"]==expected_ds,"dashboard datasource")
+        targets={}
+        require(isinstance(panel["targets"],list) and 1<=len(panel["targets"])<=20,"dashboard query inventory")
+        for t in panel["targets"]:
+            ref=t["refId"];expr=t["expr"]
+            require(isinstance(ref,str) and re.fullmatch(r"[A-Z][A-Z0-9]*",ref)
+                    and ref not in targets and isinstance(expr,str) and bool(expr),"dashboard query identity")
+            require(t.get("datasource",panel["datasource"])==expected_ds,"dashboard query datasource")
+            instant=t.get("instant",False)
+            range_query=t.get("range",not instant)
+            hidden=t.get("hide",False)
+            require(all(type(v) is bool for v in (instant,range_query,hidden)) and not hidden,
+                    "dashboard query mode")
+            targets[ref]={"expr":expr,"instant":instant,"range":range_query}
+        result[pid]={"type":panel["type"],"title":panel["title"],"targets":targets}
+    require(set(range(1,8))<=set(result),"dashboard baseline panels")
+    return result
+
+
+def main(args):
+    os.umask(0o077)
+    require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
+            and os.getenv("GITHUB_REF_NAME")==cold_module.BRANCH and os.getuid()!=0
+            and os.getenv("DOCKER_HOST")==f"unix:///run/user/{os.getuid()}/docker.sock","isolated CI only")
+    require(ROOT.resolve()==ROOT and ROOT.stat().st_uid==os.getuid() and ROOT.stat().st_mode & 0o777==0o700,"private receiver root")
+    require("name=rootless" in docker("info","--format","{{json .SecurityOptions}}")
+            and docker("info","--format","{{.DockerRootDir}}")==str(ROOT/"docker-data"),"wrong daemon")
+    signed,_,bom,_=cold_module.admit(ROOT,args)
+    bundle=ROOT/"receiver-inbox/bundle"
+    out=ROOT/"full-receiver-proof"
+    images=json.loads((out/"cold-images.json").read_bytes())
+    proof=json.loads((out/"receipt.json").read_bytes())
+    cold=docker("info","--format","{{.ID}}")
+    producer_run=cold_module.PRODUCER_RUN
+    require(proof["classification"]=="V3_FULL_ENTERPRISE_COLD_OCI_READBACK_ONLY" and proof["result"]=="PASS"
+            and proof["source_sha"]==SOURCE and proof["producer_run"]==producer_run
+            and proof["producer_daemon"]==args.producer_daemon and proof["receiver_daemon"]==cold
+            and proof["bom_sha256"]==args.bom_sha and proof["archive_sha256"]==args.archive_sha
+            and set(images)==set(bom["images"]),"cold receipt mismatch")
+    require(not docker("container","ls","-aq") and not docker("volume","ls","-q"),"fresh application environment")
+    for role,row in images.items():
+        require(row["reference"]==bom["images"][role]["reference"] and row["config_digest"]==bom["images"][role]["config_digest"],"foreign cold image")
+        info,=json.loads(docker("image","inspect",row["reference"]))
+        require(info["Id"]==row["engine_image_id"] and row["reference"] in info["RepoDigests"],"local identity changed")
+    actual=json.loads((bundle/"console-distribution-manifest.json").read_bytes())["files"]
+    # Private ZIP extraction uses 0600. Only signed, read-only bind inputs
+    # must be readable by the remapped non-root container users.
+    bind_inputs=("sql/001_schema.sql","sql/004_operational_model.sql",
+        "sql/008_event_idempotency.sql","sql/poc-execution-receipts.sql",
+        "multiconsole/alert-prometheus.yml","multiconsole/alert-rules.yml",
+        "multiconsole/alertmanager.yml","observability/grafana-datasource.yml",
+        "observability/grafana-provider.yml","observability/grafana-dashboard.json")
+    for n in bind_inputs:
+        p=bundle/n
+        require(n in actual and digest(p)[7:]==actual[n],"signed bind input")
+        p.chmod(0o644)
+    env={k:v for k,v in os.environ.items() if not k.startswith(("COMPOSE_","V3_"))}
+    env.update(V3_DB_PASSWORD=secrets.token_hex(24),V3_LAB_TOKEN=secrets.token_hex(32),V3_GRAFANA_PASSWORD=secrets.token_hex(32))
+    for k in ("V3_DB_PASSWORD","V3_LAB_TOKEN","V3_GRAFANA_PASSWORD"): print("::add-mask::"+env[k],flush=True)
+    compose=["docker","compose","--project-name","v3-full-technical-ci","-f",str(bundle/"compose.yml"),"-f",str(bundle/"compose.consoles.yml")]
+    def run(*a,stdin=None,timeout=600):
+        return subprocess.check_output([*compose,*a],input=stdin,env=env,cwd=bundle,timeout=timeout,stderr=subprocess.PIPE)
+    cfg=json.loads(run("config","--format","json"))
+    require(set(cfg["services"])==SERVICES and cfg["networks"]["backend"]["internal"] and cfg["networks"]["observability"]["internal"],"network closure")
+    for n,row in cfg["services"].items():
+        require(row["image"]==images[n]["reference"] and "build" not in row and not row.get("privileged") and not row.get("devices") and not row.get("network_mode"),"unsafe service")
+        for p in row.get("ports",[]): require(p["host_ip"]=="127.0.0.1","loopback exposure")
+        for v in row.get("volumes",[]):
+            if v["type"]=="bind":
+                require(pathlib.Path(v["source"]).resolve().is_relative_to(bundle.resolve()) and v.get("read_only") is True,"bind fence")
+            require(v["target"]!="/var/run/docker.sock","socket")
+    try:
+        try:
+            run("up","-d","--no-build","--pull","never","--wait","--wait-timeout","300")
+        except (subprocess.CalledProcessError,subprocess.TimeoutExpired):
+            # Never export container environment, raw logs or health output.
+            states={}
+            for role in sorted(SERVICES):
+                try:
+                    cid=run("ps","-a","-q",role,timeout=10).decode().strip()
+                    if not re.fullmatch(r"[a-f0-9]{12,64}",cid):
+                        states[role]={"status":"NOT_CREATED_OR_AMBIGUOUS"}; continue
+                    s=json.loads(docker("inspect","--format","{{json .State}}",cid))
+                    status=s.get("Status")
+                    health=s.get("Health",{}).get("Status")
+                    states[role]={"status":status if status in ("created","running","paused","restarting","removing","exited","dead") else "UNKNOWN",
+                        "health":health if health in ("starting","healthy","unhealthy") else None,
+                        "exit_code":s["ExitCode"] if type(s.get("ExitCode")) is int else None,
+                        "oom_killed":s.get("OOMKilled") is True}
+                except Exception:
+                    states[role]={"status":"DIAGNOSTIC_UNAVAILABLE"}
+            write(out/"startup-failure.json",{"classification":"E32_COLD_STARTUP_FAILURE_ONLY","source_sha":SOURCE,
+                "producer_run":producer_run,"services":states,"production_authorized":False,"runtime_qualified":False})
+            raise
+        ids={}
+        for n in sorted(SERVICES):
+            cid=run("ps","-q",n).decode().strip()
+            row=json.loads(docker("inspect",cid))[0]
+            require(row["State"]["Running"] and row["Image"]==images[n]["engine_image_id"] and row["Config"]["Image"]==images[n]["reference"],"container identity")
+            require(not row["HostConfig"]["Privileged"] and all(p["HostIp"]=="127.0.0.1" and p["HostPort"] not in ("7770","7777","7790") for a in (row["HostConfig"]["PortBindings"] or {}).values() for p in a),"runtime exposure")
+            require(set(row["NetworkSettings"]["Networks"])=={"v3-full-technical-ci_"+k for k in cfg["services"][n]["networks"]},"runtime networks")
+            health=row["State"].get("Health",{}).get("Status")
+            require(n in ("temporal-ui","prometheus","grafana","alertmanager") or health=="healthy","base health")
+            ids[n]={"container_id":row["Id"],"image_id":row["Image"],"health":health}
+        write(out/"containers.json",ids)
+        run("exec","-T","postgres","psql","-v","ON_ERROR_STOP=1","-U","aiops","-d","aiops",stdin=(bundle/"sql/poc-seed.sql").read_bytes())
+        def sql(query):
+            return json.loads(run("exec","-T","postgres","psql","-v","ON_ERROR_STOP=1","-U","aiops","-d","aiops","-Atc",query))
+        def counts():
+            return sql("select json_build_object('aiops_runs_total',count(*),'aiops_runs_running',count(*) filter(where status='RUNNING'),'aiops_runs_blocked',count(*) filter(where status='BLOCKED'),'aiops_runs_resolved',count(*) filter(where status='RESOLVED')) from aiops.runs")
+        def endpoint(n,p):
+            addr=run("port",n,str(p)).decode().strip()
+            require(re.fullmatch(r"127\.0\.0\.1:[0-9]+",addr),"actual port")
+            return "http://"+addr
+        expected=counts()
+        dashboard_path=bundle/"observability/grafana-dashboard.json"
+        expected_dashboard=dashboard_contract(json.loads(dashboard_path.read_text()))
+        prom=endpoint("prometheus",9090);graf=endpoint("grafana",3000)
+        am=endpoint("alertmanager",9093);ui=endpoint("temporal-ui",8080);gamma=endpoint("gamma",18080)
+        headers={"Authorization":"Basic "+base64.b64encode(("admin:"+env["V3_GRAFANA_PASSWORD"]).encode()).decode()}
+        for i in range(60):
+            phase="SCRAPE_TARGETS"
+            targets=[]
+            try:
+                targets=get(prom,"/api/v1/targets")["data"]["activeTargets"]
+                require(len(targets)==5 and {x["labels"]["job"] for x in targets}==SCRAPE_JOBS and all(x["health"]=="up" for x in targets),"scrapes")
+                phase="CORE_SQL_METRIC_COMPARISON"
+                for name,val in expected.items():
+                    q="?"+urlencode({"query":name+'{job="v3-core"}'})
+                    for origin,prefix,h in ((prom,"/api/v1/query",None),(graf,"/api/datasources/proxy/uid/v3-lab-prometheus/api/v1/query",headers)):
+                        series=get(origin,prefix+q,h)["data"]["result"]
+                        require(len(series)==1 and float(series[0]["value"][1])==val,"metric "+name)
+                phase="GRAFANA_DASHBOARD"
+                actual_dashboard=dashboard_contract(get(graf,"/api/dashboards/uid/aiops-v3-lab",headers)["dashboard"])
+                require(actual_dashboard==expected_dashboard,"dashboard signed panel/query mismatch")
+                phase="ALERTMANAGER_BASELINE"
+                require(not get(am,"/api/v2/alerts/groups"),"active alerts")
+                phase="TEMPORAL_UI"
+                require(b"<html" in get(ui,"/",parse=False).lower() or b"<!doctype html" in get(ui,"/",parse=False).lower(),"Temporal UI")
+                phase="GAMMA_HTTP"
+                require(bool(get(gamma,"/",parse=False)),"GAMMA")
+                break
+            except Exception:
+                if i==59:
+                    write(out/"console-check-failure.json",{"classification":"V3_COLD_CONSOLE_CHECK_FAILURE_ONLY",
+                        "source_sha":SOURCE,"producer_run":producer_run,"receiver_daemon":cold,
+                        "phase":phase,"scrapes":scrape_diagnostics(targets if isinstance(targets,list) else []),
+                        "production_authorized":False,"runtime_qualified":False})
+                    raise
+                time.sleep(2)
+        require(counts()==expected,"SQL changed on consultation")
+        write(out/"dashboard.json",{"classification":"SIGNED_DASHBOARD_QUERY_READBACK",
+            "source_sha":SOURCE,"dashboard_sha256":digest(dashboard_path),
+            "panels":len(expected_dashboard),"queries":sum(len(p["targets"]) for p in expected_dashboard.values()),
+            "contract":actual_dashboard,"result":"PASS","production_authorized":False})
+        write(out/"technical-startup.json",{"classification":"V3_FULL_ENTERPRISE_TECHNICAL_STARTUP_ONLY","result":"PASS",
+            "source_sha":SOURCE,"receiver_daemon":cold,"bom_sha256":args.bom_sha,
+            "containers":len(ids),"scrape_targets":5,"metric_comparisons":8,
+            "gamma_http_only":True,"temporal_ui_http_only":True,"production_authorized":False})
+        with business_module.business_services(args,"v3-full-technical-ci",env) as result:
+            require(len(result)==6 and counts()==expected,"business startup changed run baseline")
+            write(out/"combined-startup.json",{"classification":"V3_FULL_ENTERPRISE_COMBINED_STARTUP_ONLY",
+                "result":"PASS","source_sha":SOURCE,"producer_run":producer_run,"receiver_daemon":cold,
+                "bom_sha256":args.bom_sha,"archive_sha256":args.archive_sha,
+                "technical_services":len(ids),"business_services":len(result),"containers":len(ids)+len(result),
+                "mattermost_callback":"NOT_STARTED_UNBOUND","business_campaign_executed":False,
+                "runtime_qualified":False,"cold_install_qualified":False,"production_authorized":False})
+    finally:
+        run("stop",timeout=120)
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser(description=__doc__)
+    for name in ("key_sha","producer_daemon","bom_sha","archive_sha"): p.add_argument(name)
+    main(p.parse_args())

@@ -96,7 +96,7 @@ def business_services(args, technical_project, technical_env):
             and os.getenv("DOCKER_HOST")==f"unix:///run/user/{os.getuid()}/docker.sock","isolated CI only")
     require(root.resolve()==root and root.stat().st_uid==os.getuid() and root.stat().st_mode & 0o777==0o700,"private receiver root")
     require(re.fullmatch(r"v3-[a-z0-9-]{1,60}",technical_project),"private project")
-    require(all(re.fullmatch(r"[a-f0-9]{32,64}",technical_env[k]) for k in SECRETS),"existing private technical credentials")
+    require(all(re.fullmatch(r"[a-f0-9]{48}" if k!="V3_LAB_TOKEN" else r"[a-f0-9]{64}",technical_env[k]) for k in SECRETS),"existing private technical credentials")
     _,_,bom,_=cold.admit(root,args)
     bundle=root/"receiver-inbox/bundle"
     out=root/"full-receiver-proof"
@@ -123,9 +123,9 @@ def business_services(args, technical_project, technical_env):
     env.update({k:technical_env[k] for k in SECRETS})
     for k in ("V3_N8N_ENCRYPTION_KEY","V3_N8N_INTAKE_TOKEN","GLPI_LAB_DB_PASSWORD",
               "GLPI_LAB_ROOT_PASSWORD","MM_DB_PASSWORD"):
-        env[k]=secrets.token_hex(24);print("::add-mask::"+env[k],flush=True)
+        env[k]=secrets.token_hex(32 if k=="V3_N8N_INTAKE_TOKEN" else 24);print("::add-mask::"+env[k],flush=True)
     env.update(GLPI_LAB_PORT=available_port(),MM_LAB_PORT=available_port(),MM_LAB_BINDING_DIR=str(binding))
-    require(env["GLPI_LAB_PORT"]!=env["MM_LAB_PORT"],"port collision")
+    require(env["GLPI_LAB_PORT"]!=env["MM_LAB_PORT"] and env["V3_N8N_INTAKE_TOKEN"]!=env["V3_LAB_TOKEN"],"port or credential collision")
     projects={"n8n":technical_project,"glpi":"v3-full-glpi-ci","mattermost":"v3-full-mm-ci"}
     commands={}
     configs={}
