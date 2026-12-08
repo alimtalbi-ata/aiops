@@ -8,13 +8,18 @@ from glpi_rest import LabGLPI
 
 def main(source,out):
     assert os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
-    e32=os.getenv("GITHUB_REF_NAME")=="qa/v3-convergence-e32-receipt-20261207"
+    native=os.getenv("GITHUB_REF_NAME")=="archive/v3-e32-demo-readiness-20261208"
+    e32=native or os.getenv("GITHUB_REF_NAME")=="qa/v3-convergence-e32-receipt-20261207"
     assert (e32 or os.getenv("GITHUB_REF_NAME")=="v3-spike/po-shared-runtime-20261204") and os.getuid()!=0
     assert source==Path(os.environ["RUNNER_TEMP"])/"glpi-proof/historical-dossiers.json"
     d=json.loads(source.read_text())
     campaign=os.getenv("V3_GLPI_MEASURED_CAMPAIGN")=="1"
-    assert d["classification"]==("V3_E32_CACHE_HISTORICAL_CONSOLE_DOSSIERS" if e32 else ("V3_MEASURED_CAMPAIGN_CONSOLE_DOSSIERS" if campaign else "V3_MEASURED_HISTORICAL_CONSOLE_DOSSIERS"))
-    if e32:
+    assert d["classification"]==("V3_E32_NATIVE_SIGNED_HISTORICAL_CONSOLE_DOSSIERS" if native else "V3_E32_CACHE_HISTORICAL_CONSOLE_DOSSIERS" if e32 else ("V3_MEASURED_CAMPAIGN_CONSOLE_DOSSIERS" if campaign else "V3_MEASURED_HISTORICAL_CONSOLE_DOSSIERS"))
+    if native:
+        assert not campaign and d["source_sha"]=="d07a13e9d71990e5db9a064f3936f2c718828897" and d["archive_sha256"]=="593173605c0dde757a8d99d00c59cafc0702f521fb81dac795435ec47b9e4e49"
+        assert d["cases"][0]["run_id"]=="RUN-F2C64DBC2B2868E5" and len(d["cases"][0]["evidence"])==3
+        assert d["recorded_core_status"]=="RESOLVED" and d["recorded_core_version"]==4 and d["temporal_run_id"]=="01a2556c-ece9-7797-aa56-52f9e5f6fdac"
+    elif e32:
         assert not campaign and d["source_sha"]=="559d6863cefb941b1b184ed08600509214844cbf" and d["archive_sha256"]=="83ff7e474130dbfbe990240577be3a7a901c2933f2d2b428593e049bc21d027a"
         assert d["cases"][0]["run_id"]=="RUN-2EE074F2FDE95DAB" and len(d["cases"][0]["evidence"])==3
     assert d["historical_only"] is True
@@ -41,6 +46,6 @@ def main(source,out):
     with out.open("x") as f:
         json.dump({"classification":"V3_GLPI_NATIVE_HISTORICAL_MEASURED_READBACK","result":"PASS","source_sha":os.environ["GITHUB_SHA"],
                    "historical_source_sha":d["source_sha"],**provenance,"same_campaign_runtime_verified":campaign,"tickets":verified,
-                   "historical_only":True,"live_runtime_bound":False,"production_authorized":False,**({"e32_cache_history":True} if e32 else {})},f,sort_keys=True,indent=2)
+                   "historical_only":True,"live_runtime_bound":False,"production_authorized":False,**({"e32_cache_history":True} if e32 else {}),**({"recorded_core_status":d["recorded_core_status"],"recorded_core_version":d["recorded_core_version"],"temporal_run_id":d["temporal_run_id"]} if native else {})},f,sort_keys=True,indent=2)
 
 if __name__=="__main__": main(Path(sys.argv[1]),Path(sys.argv[2]))
