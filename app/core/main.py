@@ -7,6 +7,7 @@ from shared.ids import new
 from shared.domain import transition,STAGES
 from shared.tenant_scope import reject_unqualified_tenant_scope
 from shared.demo_policy_gate_read_model import project_demo_policy_gate
+from core.v3_n8n_admission import SCENARIO as N8N_INTAKE_SCENARIO, project_admission as project_n8n_admission
 app=FastAPI(title='ACME AioOps Core',version='2.0.0')
 POLICY=os.getenv('POLICY_URL','http://aiops2-policy:813'); WORKER=os.getenv('WORKER_URL','http://aiops2-worker:815')
 ADMIN=os.getenv('AIOPS_INTERNAL_TOKEN') or os.getenv('ADMIN_TOKEN')
@@ -226,6 +227,8 @@ def execute(rid:str,authorization:str|None=Header(default=None)):
     with db() as c:
         row=c.execute('select run_id,mode,scenario_id,version,status from aiops.runs where run_id=%s for update',(rid,)).fetchone()
         if not row: raise HTTPException(404,'run not found')
+        # An intake is not a measured scenario. Never submit the generic Worker.
+        if row[2]==N8N_INTAKE_SCENARIO: raise HTTPException(422,'Measured n8n adapter not qualified')
         if row[4] not in ('CREATED','WAITING'): raise HTTPException(409,f'run not executable from {row[4]}')
         existing=c.execute('select workflow_id from aiops.execution_receipts where run_id=%s',(rid,)).fetchone()
         if existing:return {'run_id':rid,'workflow_id':existing[0],'idempotent':True}
@@ -385,6 +388,7 @@ def gate(rid:str,x:dict,authorization:str|None=Header(default=None)):
     with db() as c:
         run = c.execute("select r.mode,r.scenario_id,r.incident_id,i.synthetic,i.severity,i.source,i.payload from aiops.runs r left join aiops.incidents i on i.incident_id=r.incident_id where r.run_id=%s for update of r",(rid,)).fetchone()
         if not run: raise HTTPException(404,'run not found')
+        if run[1]==N8N_INTAKE_SCENARIO: raise HTTPException(422,'Measured n8n Policy admission not qualified')
         if run[1]=='CI-INGEST' and x.get('stage')=='POLICY':
             return _record_ingestion_policy_gate(c,rid,run,x)
         eids=x.get('evidence_ids',[]); required=x.get('required_evidence',[])
@@ -477,6 +481,30 @@ def noc_read_incident_catalog(authorization: str | None = Header(default=None)):
             "operational_decision":"DENY"})
     except Exception:
         return _noc_core_response({"detail":"noc_core_catalog_unavailable_or_unverified"},503)
+
+
+@app.get("/api/noc/runs/{rid}/n8n-admission")
+def noc_read_n8n_admission(rid: str, authorization: str | None = Header(default=None)):
+    """Internal, fixed synthetic intake handoff; no ACL, no execution or action."""
+    denial = _noc_core_auth_failure(authorization)
+    if denial is not None:
+        return denial
+    if not re.fullmatch(r"RUN-[A-F0-9]{16}", rid):
+        return _noc_core_response({"detail":"n8n_admission_unavailable_or_unverified"},503)
+    try:
+        # Single canonical snapshot; no caller-supplied diagnosis, target or evidence.
+        with db() as c:
+            row = c.execute(
+                "select r.run_id,r.incident_id,r.mode,r.scenario_id,r.status,r.version,"
+                "i.synthetic,i.source,i.severity,i.external_id,i.payload,"
+                "(select count(*) from aiops.execution_receipts e where e.run_id=r.run_id),"
+                "(select count(*) from aiops.gates g where g.run_id=r.run_id),"
+                "(select count(*) from aiops.run_stage_state s where s.run_id=r.run_id and s.state<>'PENDING') "
+                "from aiops.runs r join aiops.incidents i on i.incident_id=r.incident_id where r.run_id=%s",(rid,)
+            ).fetchone()
+        return _noc_core_response(project_n8n_admission(rid,row))
+    except Exception:
+        return _noc_core_response({"detail":"n8n_admission_unavailable_or_unverified"},503)
 
 
 @app.get("/api/noc/runs/{rid}")

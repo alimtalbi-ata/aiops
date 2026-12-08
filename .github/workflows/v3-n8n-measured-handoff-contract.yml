@@ -1,0 +1,25 @@
+name: V3 n8n measured handoff source contract
+on:
+  push:
+    branches: [archive/v3-full-enterprise-n8n-measured-admission-prep-20261208]
+    paths:
+      - '.github/workflows/v3-n8n-measured-handoff-contract.yml'
+      - 'app/core/main.py'
+      - 'app/core/v3_n8n_admission.py'
+      - 'app/core/test_v3_n8n_admission.py'
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      PYTHONPATH: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - run: python3 -m pip install --disable-pip-version-check -r app/requirements.txt
+      - name: Test canonical handoff and Core refusal before Worker submission
+        run: python3 -m unittest -v core.test_v3_n8n_admission
