@@ -1,15 +1,17 @@
 """One integrated native E32 readback -> Core transaction, isolated CI only.
 
-SQLite/loopback and PostgreSQL are real; completion history and Evidence
-projection are fixtures. No deployed service or installation attestation.
+SQLite/loopback and PostgreSQL are real; Temporal SDK handle and Evidence
+projection are fixtures; actual history validation is exercised. No deployed service or installation attestation.
 """
 import json
 import os
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, AsyncMock
 
-from core.v3_e32_native_reconcile import reconcile_native
-from dependency_cache_native_snapshot import native_cache_provider
+from dependency_cache_native_snapshot import reconcile_completed_cache
+from dependency_cache_owner_attempts import CacheOwnerAttempts
+from dependency_cache_temporal_readback import temporal_history_proof
+from test_dependency_cache_temporal_readback import NativeTemporalReadback
 from dependency_component_archive import digest
 from shared.db import db
 from test_dependency_cache_native_snapshot import NativeSnapshotTest, INSTALL, PIN
@@ -64,12 +66,25 @@ class NativeCoreTest(unittest.TestCase):
     def check_outcome(self, recovered, expected):
         self.prepare(recovered=recovered)
         self.seed()
-        provider = native_cache_provider(**self.pins,owner_directory=self.path.parent,
-                                         read_live_completion=self.live,env=self.env)
+        temporal = NativeTemporalReadback()
+        temporal.setUp()
+        temporal.history.workflow_id = self.run_context.run_id
+        start = temporal.events[0].workflow_execution_started_event_attributes
+        start.original_execution_run_id = start.first_execution_run_id = PIN
+        action = CacheOwnerAttempts(self.path).read_completed(self.pair[1]["admission_id"])
+        temporal.handle.result.return_value = action
+        self.pair[1]["temporal_history"] = {**temporal_history_proof(self.run_context.run_id,
+            action,temporal.history),"temporal_run_id":PIN}
+        connect = AsyncMock(return_value=temporal.client)
         with patch("dependency_cache_native_snapshot.reread_private_snapshot",
                    side_effect=self.canonical) as read:
-            result = reconcile_native(self.run_context.run_id,self.run_context.incident_id,
-                                      acquire_snapshot=provider,**self.pins)
+            result = reconcile_completed_cache(self.run_context.run_id,self.run_context.incident_id,
+                owner_directory=self.path.parent,read_job_completion=self.live,env=self.env,
+                connect_temporal=connect,**self.pins)
+        connect.assert_awaited_once_with()
+        temporal.client.get_workflow_handle.assert_called_once_with(self.run_context.run_id,run_id=PIN)
+        temporal.handle.fetch_history.assert_awaited_once_with()
+        temporal.handle.result.assert_awaited_once_with(follow_runs=False)
         self.assertEqual(result["status"],expected)
         self.assertEqual(result["temporal_run_id"],PIN)
         self.assertFalse(result["learn_eligible"])
