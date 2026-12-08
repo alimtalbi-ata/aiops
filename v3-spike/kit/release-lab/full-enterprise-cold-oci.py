@@ -21,8 +21,8 @@ from sbom_contract import verify as verify_sbom
 
 ROOT=Path("/tmp/aiops-v3-rootless-ci")
 BRANCH="archive/v3-full-enterprise-retained-receiver-prep-20261208"
-SOURCE="9d24b344759d7cf4d028c17110d77086a9621e82"
-PRODUCER_RUN=48167565913
+SOURCE="b812ad4b412b55571aadc262c4fdd3e6d490e252"
+PRODUCER_RUN=48168782921
 support=importlib.import_module("verify-full-enterprise-support")
 
 def docker(*args):
