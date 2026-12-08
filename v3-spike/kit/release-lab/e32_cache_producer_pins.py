@@ -11,7 +11,7 @@ from pathlib import Path
 REPOSITORY = "alimtalbi-ata/aiops"
 REPOSITORY_ID = 1424325332
 WORKFLOW = ".github/workflows/v3-console-release.yml"
-BRANCH = "qa/v3-e32-cache-action-signed-20261207"
+BRANCH = "archive/v3-e32-native-oci-context-20261208"
 NAMES = ("v3-enterprise-console-release-signed-producer",
          "v3-enterprise-console-release-oci-content")
 TUPLE = ("source_sha", "producer_checkout_sha", "public_der_sha256",
