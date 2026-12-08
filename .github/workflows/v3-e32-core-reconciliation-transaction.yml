@@ -1,8 +1,13 @@
 name: V3 E32 atomic Core reconciliation
 on:
   push:
-    branches: [qa/v3-convergence-e32-receipt-20261207, archive/v3-e32-core-transaction-20261208]
-    paths: ['.github/workflows/v3-e32-core-reconciliation-transaction.yml']
+    branches: [qa/v3-convergence-e32-receipt-20261207, archive/v3-e32-core-native-selection-20261208]
+    paths:
+      - '.github/workflows/v3-e32-core-reconciliation-transaction.yml'
+      - 'app/core/main.py'
+      - 'app/core/v3_e32_reconcile.py'
+      - 'app/core/v3_e32_select.py'
+      - 'app/core/test_v3_e32_reconcile_transaction.py'
 permissions:
   contents: read
 jobs:
@@ -32,4 +37,4 @@ jobs:
       - name: Validate recovered and blocked outcomes, exact retry and transaction rollback
         run: |
           set -euo pipefail
-          "$RUNNER_TEMP/core-tx-venv/bin/python" -m unittest -v core.test_v3_e32_reconcile_transaction
+          "$RUNNER_TEMP/core-tx-venv/bin/python" -m unittest -v core.test_v3_e32_reconcile_transaction core.test_v3_e32_select core.test_v3_e32_run_source
