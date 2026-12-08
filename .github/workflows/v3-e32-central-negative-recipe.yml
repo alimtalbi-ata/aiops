@@ -1,0 +1,31 @@
+name: V3 E32 CENTRAL explicit negative cache recipe
+on:
+  push:
+    branches: [archive/v3-e32-central-native-confirmation-20261208]
+    paths:
+      - '.github/workflows/v3-e32-central-negative-recipe.yml'
+      - 'v3-spike/qa/dependency_product_worker_campaign.py'
+      - 'v3-spike/qa/test_e32_negative_cache_recipe.py'
+      - 'v3-spike/vertical/dependency_cache_owner_bootstrap.py'
+permissions:
+  contents: read
+jobs:
+  negative-recipe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - run: python3 -m pip install -r app/requirements.txt
+      - name: Confirm unchanged physical measurement and journal
+        run: |
+          test "$(git rev-parse HEAD:v3-spike/vertical/dependency_cache_owner_verify.py)" = 9634ed56c0c041764e1cb854e84f9749e53cf6a0
+          test "$(git rev-parse HEAD:v3-spike/vertical/dependency_cache_owner_attempts.py)" = 78fb1d49971ff8fb0c8b77bc6df2d789a856f6f2
+          test "$(git rev-parse HEAD:v3-spike/vertical/lab_service_dependency_fixtures.py)" = 0d09168e59a3914659c302d73d8b71ed58ba35dc
+      - name: Qualify only new recipe selection and physical post-action fault
+        run: python3 -B -m unittest -v test_e32_negative_cache_recipe
