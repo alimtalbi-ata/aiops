@@ -1,10 +1,10 @@
 """Summarize already published installed-receiver receipts, never run a campaign.
 
-Usage: python3 summarize-retained-acceptance.py /path/to/extracted/full-receiver-proof
+Usage: python3 summarize-retained-acceptance.py /path/to/extracted/full-receiver-proof RECEIVER_RUN
 Missing receipts are INCOMPLETE, not PASS. A capture failure is reported separately.
 This is a read-only evidence crosswalk, not signature or production attestation.
 """
-import hashlib,json,re,sys
+import hashlib,json,re,struct,sys
 from pathlib import Path
 
 SOURCE="b812ad4b412b55571aadc262c4fdd3e6d490e252"
@@ -17,10 +17,11 @@ def require(ok,reason):
 
 def sha(raw):return hashlib.sha256(raw).hexdigest()
 
-def summarize(root):
+def summarize(root, receiver_run):
+    require(receiver_run in (48171235947,48173619051),"reviewed receiver run required")
     root=Path(root)
     require(root.is_dir() and not root.is_symlink(),"receipt directory required")
-    result={"source_sha":SOURCE,"receiver_workflow_run":48171235947,
+    result={"source_sha":SOURCE,"receiver_workflow_run":receiver_run,
             "classification":"EXISTING_RECEIPT_CROSSWALK_ONLY","production_authorized":False,
             "checks":{},"run_id":None}
     def read(name):
@@ -45,6 +46,16 @@ def summarize(root):
                 and c["signature_verified"] is c["support_verified"] is c["sbom_verified"] is True
                 and c["product_build"] is False and c["application_containers_started"]==0
                 and len(read("cold-images.json"))==24,"cold boundary")
+    def startup():
+        c=read("receipt.json");t=read("technical-startup.json");b=read("business-startup.json")
+        images=read("cold-images.json");containers=read("containers.json")
+        require(all(r["result"]=="PASS" and r["source_sha"]==SOURCE
+                    and r["receiver_daemon"]==c["receiver_daemon"]
+                    and r["bom_sha256"]==BOM for r in (t,b)),"startup identity")
+        require(len(containers)==t["containers"]==13 and len(b["services"])==6
+                and not (set(containers)&set(b["services"]))
+                and all(v["image_id"]==images[k]["engine_image_id"]
+                        for k,v in (containers|b["services"]).items()),"19 installed images")
     def intake():
         c=read("receipt.json");n=read("n8n-installed-intake.json");identity(n,c)
         x=n["canonical"];rid=x["run_id"];iid=x["incident_id"]
@@ -82,6 +93,13 @@ def summarize(root):
                 and q["evidence_refs"]=={v["evidence_id"]:v["payload_hash"] for v in refs.values()}
                 and q["gates"]==q["execution_receipts"]==q["nonpending_stages"]==0
                 and q["read_only"] is True,"SQL evidence identity")
+        def canonical(v):
+            return sha(json.dumps(v,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode("ascii"))
+        review=o["review_journal"];evidence=o["evidence_journal"];referral=o["referral"]
+        require(canonical(review["review"])==review["record_sha256"]==g["review_record_sha256"]
+                and canonical(evidence["record"])==evidence["record_sha256"]==g["evidence_record_sha256"]
+                and canonical(referral["record"])==referral["referral_sha256"]==g["referral_sha256"],
+                "canonical record digests")
         result["review_state"]=g["review_state"]
     def hashes():
         r=read("n8n-retained-store-hashes.json")
@@ -102,8 +120,10 @@ def summarize(root):
             if not f.exists():raise FileNotFoundError(filename)
             require(f.is_file() and not f.is_symlink() and f.stat().st_size<=6*1024*1024,"capture file")
             raw=f.read_bytes()
-            require(raw[:8]==b"\x89PNG\r\n\x1a\n" and sha(raw)==p["sha256"],"capture digest")
+            require(len(raw)>=24 and raw[:8]==bytes.fromhex("89504e470d0a1a0a") and sha(raw)==p["sha256"]
+                    and struct.unpack(">II",raw[16:24])==(p["width"],p["height"]),"capture digest")
     check("cold_oci",cold)
+    check("installed_startup",startup)
     check("n8n_glpi_identity",intake)
     check("diagnosis_evidence_referral",dossier)
     check("original_store_readback",hashes)
@@ -111,11 +131,11 @@ def summarize(root):
         proof={"gamma":"n8n-retained-browser.json","grafana":"grafana-retained-capture.json","glpi":"glpi-retained-capture.json"}[name]
         check(name+"_capture",lambda name=name,proof=proof:capture(name,proof))
         if (root/(name+"-retained-capture-failure.json")).exists():result["checks"][name+"_capture"]="FAIL"
-    business=[result["checks"][k] for k in ("cold_oci","n8n_glpi_identity","diagnosis_evidence_referral","original_store_readback")]
+    business=[result["checks"][k] for k in ("cold_oci","installed_startup","n8n_glpi_identity","diagnosis_evidence_referral","original_store_readback")]
     result["business_crosswalk"]="FAIL" if "FAIL" in business else "PASS" if all(v=="PASS" for v in business) else "INCOMPLETE"
     result["demo_captures"]="PASS" if all(result["checks"][k+"_capture"]=="PASS" for k in ("gamma","grafana","glpi")) else "NOT_QUALIFIED"
     return result
 
 if __name__=="__main__":
-    if len(sys.argv)!=2:raise SystemExit("usage: summarize-retained-acceptance.py PROOF_DIRECTORY")
-    print(json.dumps(summarize(sys.argv[1]),sort_keys=True,indent=2))
+    if len(sys.argv)!=3:raise SystemExit("usage: summarize-retained-acceptance.py PROOF_DIRECTORY RECEIVER_RUN")
+    print(json.dumps(summarize(sys.argv[1],int(sys.argv[2])),sort_keys=True,indent=2))
