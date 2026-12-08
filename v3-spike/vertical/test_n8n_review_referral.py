@@ -59,11 +59,11 @@ class ReferralContract(unittest.TestCase):
             self.assertEqual(DurableApprovalGate(EnterpriseClock.open_historical(Path(root))).read_n8n_referral(RID),out)
             # Reuse the already-persisted dossier; exercise actual GAMMA HTTP read.
             from http_demo import server
-            import http.client
+            from http.client import HTTPConnection
             with server(core_config=(18110,TOKEN,RID),enterprise_clock=ledger.clock) as http:
                 th=threading.Thread(target=http.serve_forever,daemon=True);th.start()
                 def get(path,headers=None):
-                    conn=http.client.HTTPConnection("127.0.0.1",http.server_port,timeout=5)
+                    conn=HTTPConnection("127.0.0.1",http.server_port,timeout=5)
                     try:
                         conn.request("GET",path,headers=headers or {})
                         resp=conn.getresponse();return resp.status,resp.read()
