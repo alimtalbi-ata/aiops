@@ -103,9 +103,9 @@ def definitions(root):
                 target["expr"]="5 - ("+check["selector"]+")"
                 checks.append({**check,"mode":"derived_failures","expr":target["expr"],"expected":5-check["expected"]})
             explanation["gridPos"]={"x":0,"y":6,"w":15,"h":10}
-            explanation["options"]["content"]="**Historical LAB — not live**\\n\\nRun: "+rid+"\\n\\nSource: "+r["source_sha"]+"\\n\\nArchive SHA-256: "+r["archive_sha256"]+"\\n\\nPublication: "+r["archive_publication_at"]+" (not probe time). Three aggregate measurements; individual timings unavailable. Original Evidence O001–O003."
+            explanation["options"]["content"]="**Historical LAB — not live**\n\nRun: "+rid+"\n\nSource: "+r["source_sha"]+"\n\nArchive SHA-256: "+r["archive_sha256"]+"\n\nPublication: "+r["archive_publication_at"]+" (not probe time). Three aggregate measurements; individual timings unavailable. Original Evidence O001–O003."
             outcome={"id":4,"title":"Recorded Core and Temporal outcome","type":"text","gridPos":{"x":15,"y":6,"w":9,"h":10},
-                     "options":{"mode":"markdown","content":"## "+r["recorded_core_status"]+" v"+str(r["recorded_core_version"])+"\\n\\nVerify: **"+verdict+"**\\n\\nTemporal: "+r["temporal_run_id"]+"\\n\\nRoot cause: UNKNOWN\\n\\nLearn: not eligible · production: DENY\\n\\nHistorical receipts only; no live workflow."}}
+                     "options":{"mode":"markdown","content":"## "+r["recorded_core_status"]+" v"+str(r["recorded_core_version"])+"\n\nVerify: **"+verdict+"**\n\nTemporal: "+r["temporal_run_id"]+"\n\nRoot cause: UNKNOWN\n\nLearn: not eligible · production: DENY\n\nHistorical receipts only; no live workflow."}}
             panels=[panel,failed,explanation,outcome]
         dashboards.append({"uid":"v3-e32-history","title":"AIOPS V3 | E32 HISTORICAL LAB — Cache recovery","schemaVersion":39,"version":1,"editable":False,"refresh":"",
                            "tags":["historical-lab","not-live"],"timezone":"utc","time":{"from":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime(r["first_observed_at_ms"]/1000-1)),
