@@ -1,0 +1,438 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "editable": false,
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Runs Total",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "expr": "aiops_runs_total{job=\"v3-core\"}",
+          "refId": "A",
+          "instant": true
+        }
+      ],
+      "id": 1,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "v3-lab-prometheus"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Runs Running",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 0
+      },
+      "targets": [
+        {
+          "expr": "aiops_runs_running{job=\"v3-core\"}",
+          "refId": "A",
+          "instant": true
+        }
+      ],
+      "id": 2,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "v3-lab-prometheus"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Blocked Runs",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 0
+      },
+      "targets": [
+        {
+          "expr": "aiops_runs_blocked{job=\"v3-core\"}",
+          "refId": "A",
+          "instant": true
+        }
+      ],
+      "id": 3,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "v3-lab-prometheus"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Resolved Runs",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 0
+      },
+      "targets": [
+        {
+          "expr": "aiops_runs_resolved{job=\"v3-core\"}",
+          "refId": "A",
+          "instant": true
+        }
+      ],
+      "id": 4,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "v3-lab-prometheus"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Twin Nodes",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "expr": "aiops_twin_nodes{job=\"v3-twin\"}",
+          "refId": "A",
+          "instant": true
+        }
+      ],
+      "id": 5,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "v3-lab-prometheus"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Evidence",
+      "gridPos": {
+        "x": 6,
+        "y": 4,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "expr": "aiops_evidence_total{job=\"v3-evidence\"}",
+          "refId": "A",
+          "instant": true
+        }
+      ],
+      "id": 6,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "v3-lab-prometheus"
+      }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Scrape availability (1=success, 0=failure)",
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "v3-lab-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up{job=~\"v3-(core|twin|evidence|policy|worker)\"}",
+          "legendFormat": "{{job}}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Run lifecycle — historical counts",
+      "description": "Actual scraped Core gauges; aggregate Run counts, not incident-specific recovery proof.",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "v3-lab-prometheus"
+      },
+      "targets": [
+        {
+          "expr": "aiops_runs_total{job=\"v3-core\"}",
+          "legendFormat": "Runs Total",
+          "refId": "A"
+        },
+        {
+          "expr": "aiops_runs_running{job=\"v3-core\"}",
+          "legendFormat": "Runs Running",
+          "refId": "B"
+        },
+        {
+          "expr": "aiops_runs_blocked{job=\"v3-core\"}",
+          "legendFormat": "Blocked Runs",
+          "refId": "C"
+        },
+        {
+          "expr": "aiops_runs_resolved{job=\"v3-core\"}",
+          "legendFormat": "Resolved Runs",
+          "refId": "D"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Twin state & Evidence history",
+      "description": "Actual inventory and evidence counts; no synthetic time series injected.",
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "v3-lab-prometheus"
+      },
+      "targets": [
+        {
+          "expr": "aiops_twin_nodes{job=\"v3-twin\"}",
+          "legendFormat": "Twin nodes",
+          "refId": "A"
+        },
+        {
+          "expr": "aiops_evidence_total{job=\"v3-evidence\"}",
+          "legendFormat": "Evidence records",
+          "refId": "B"
+        },
+        {
+          "expr": "aiops_twin_degraded{job=\"v3-twin\"}",
+          "legendFormat": "Degraded nodes",
+          "refId": "C"
+        },
+        {
+          "expr": "aiops_twin_failed{job=\"v3-twin\"}",
+          "legendFormat": "Failed nodes",
+          "refId": "D"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Collection continuity — successful scrapes (%)",
+      "description": "Rolling five-minute scrape success; does not establish application availability.",
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "v3-lab-prometheus"
+      },
+      "targets": [
+        {
+          "expr": "100 * avg_over_time(up{job=~\"v3-(core|twin|evidence|policy|worker)\"}[5m])",
+          "legendFormat": "{{job}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "spanNulls": false
+          },
+          "max": 100,
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "type": "stat",
+      "title": "Twin Degraded",
+      "description": "Canonical Twin node count; synthetic LAB state, not an independent physical probe.",
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "v3-lab-prometheus"
+      },
+      "targets": [
+        {
+          "expr": "aiops_twin_degraded{job=\"v3-twin\"}",
+          "refId": "A",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 12,
+      "type": "stat",
+      "title": "Twin Failed",
+      "description": "Canonical Twin node count; synthetic LAB state, not an independent physical probe.",
+      "gridPos": {
+        "x": 18,
+        "y": 4,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "v3-lab-prometheus"
+      },
+      "targets": [
+        {
+          "expr": "aiops_twin_failed{job=\"v3-twin\"}",
+          "refId": "A",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    }
+  ],
+  "schemaVersion": 39,
+  "title": "AIOPS V3 LAB — Command Center",
+  "version": 3,
+  "uid": "aiops-v3-lab",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "refresh": "10s",
+  "description": "Synthetic LAB telemetry from actual Prometheus scrapes. Missing series remain missing; scrape health is not business recovery."
+}

@@ -1,10 +1,12 @@
 """Source-built product Worker/Temporal plus separate private owner on LAB network.
 
-Explicit fixture or pinned real model pair; no independent Policy,
-causal recovery, Learn or L4. No service restart in this campaign.
+Historical modes are unchanged. The opt-in cache owner mode only hands off
+one fixture to independent Policy/Worker callers; it does not qualify Verify,
+Learn, service restart or L4.
 """
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -20,6 +22,7 @@ from dependency_owner_http import dependency_owner_server
 from pathlib import Path
 from unittest.mock import patch
 from dependency_component_archive import ROOTS,digest,require
+from dependency_cache_temporal_readback import history_digest,temporal_history_proof,verify_execution
 from dependency_preaction import PreactionOwner
 from dependency_preaction_integrated import guard_databases,guard_proof
 from dependency_guarded_publication import GuardedReviewPublisher
@@ -66,60 +69,85 @@ def local_relays(real_models=False):
             stack.callback(server.shutdown)
         yield
 
-def history_digest(history):
-    # Complete ordered event bytes, without exporting potentially sensitive arguments.
-    events=history.events
-    require(0<len(events)<=100,"unexpected history size")
-    encoded=[event.SerializeToString(deterministic=True).hex() for event in events]
-    require(sum(map(len,encoded))<=4_194_304,"history exceeds archive bound")
-    return digest(encoded)
-
 async def worker_action(rid,args,token):
     submitted=await asyncio.to_thread(read_json,"worker",815,"POST",
         "/api/v3/lab/dependency/autonomous-start/"+rid,token,args,5)
+    require(type(submitted) is dict,"unverified submission")
+    temporal_run_id=submitted.get("temporal_run_id")
     require(submitted=={"workflow_id":rid,"run_id":rid,"executor":"temporal",
-        "classification":"V3_E32_DEPENDENCY_WORKER_SUBMITTED","production_authorized":False},"unverified submission")
+        "classification":"V3_E32_DEPENDENCY_WORKER_SUBMITTED","production_authorized":False,
+        "temporal_run_id":temporal_run_id}
+        and type(temporal_run_id) is str and re.fullmatch(
+            r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",temporal_run_id),"unverified submission")
     client=await Client.connect("temporal:7233")
-    handle=client.get_workflow_handle(rid)
-    result=await asyncio.wait_for(handle.result(),timeout=50)
+    handle=client.get_workflow_handle(rid,run_id=temporal_run_id)
+    result=await asyncio.wait_for(handle.result(follow_runs=False),timeout=50)
     history=await asyncio.wait_for(handle.fetch_history(),timeout=10)
-    event_fields=("workflow_execution_started","activity_task_scheduled","activity_task_started",
-                  "activity_task_completed","workflow_execution_completed")
-    events={}
-    for name in event_fields:
-        found=[e for e in history.events if e.HasField(name+"_event_attributes")]
-        require(len(found)==1,"unexpected Temporal history")
-        events[name]=found[0]
-    start,scheduled,started,completed,finished=(events[n] for n in event_fields)
-    sa=scheduled.activity_task_scheduled_event_attributes
-    aa=started.activity_task_started_event_attributes
-    ca=completed.activity_task_completed_event_attributes
-    require(start.workflow_execution_started_event_attributes.workflow_type.name=="DependencyAutonomousRecoveryWorkflow"
-            and sa.activity_type.name=="v3_dependency_autonomous_restore"
-            and sa.retry_policy.maximum_attempts==1 and aa.attempt==1
-            and aa.scheduled_event_id==scheduled.event_id
-            and ca.scheduled_event_id==scheduled.event_id and ca.started_event_id==started.event_id,
-            "foreign Temporal activity")
-    proof={"classification":"E32_TEMPORAL_SERVER_HISTORY","workflow_id":rid,
-           "history_event_count":len(history.events),
-           "history_sha256":history_digest(history),
-           "event_ids":{k:e.event_id for k,e in events.items()},
-           "activity_attempt":aa.attempt,"receipt_sha256":digest(result),
-           "activity_links":{"scheduled_event_id":aa.scheduled_event_id,
-               "completed_scheduled_event_id":ca.scheduled_event_id,
-               "completed_started_event_id":ca.started_event_id,
-               "maximum_attempts":sa.retry_policy.maximum_attempts,
-               "workflow_type":start.workflow_execution_started_event_attributes.workflow_type.name,
-               "activity_type":sa.activity_type.name},
-           "production_authorized":False,"worker_identity_attested":False}
-    return result,proof
+    verify_execution(history,rid,temporal_run_id)
+    return result,{**temporal_history_proof(rid,result,history),"temporal_run_id":temporal_run_id}
 
-def qualify(report_path,model_ports=None):
+def parse_recipe_args(argv):
+    if len(argv)==4:
+        require(argv[3] in ("--cache-readback-only","--cache-policy-owner-only","--cache-policy-owner-not-recovered"),"unsupported E32 profile")
+        ports=tuple(map(int,argv[1:3]))
+        require(ports==(18114,18115),"targeted cache profiles require the real pinned pair")
+        mode={"--cache-readback-only":True,"--cache-policy-owner-only":"cache-policy-owner",
+              "--cache-policy-owner-not-recovered":"cache-policy-owner-not-recovered"}[argv[3]]
+        return Path(argv[0]),ports,mode
+    require(len(argv) in (1,3),"report path and optional two model ports required")
+    return Path(argv[0]),tuple(map(int,argv[1:])) if len(argv)==3 else None,False
+
+
+def cache_readback_window(owner,receipt,review_id,rid,token,loader,*,source_sha,report):
+    require(owner._kind=="CACHE_CONNECTION_FAILURE" and owner._target_id==receipt["observation"]["target_id"],
+            "foreign read-only fixture")
+    require(receipt["observation"]["resource"]==ROOTS["CACHE_CONNECTION_FAILURE"],
+            "foreign read-only asset")
+    first=loader(review_id)
+    prepared=first["prepared"]
+    require(prepared["run_id"]==rid and prepared["review_id"]==review_id
+            and prepared["action_authorized"] is False and prepared["production_authorized"] is False,
+            "foreign read-only plan")
+    with dependency_owner_server(None,action_token=None,read_token=token,enabled=lambda:True,
+            internal_lab=True,preflight_loader=loader,review_id=review_id):
+        window=owner.review_timeout(receipt,45)
+        handoff={"classification":"E32_CACHE_READBACK_READY_ONLY","source_sha":source_sha,
+                 "review_id":review_id,"run_id":rid,"incident_id":prepared["incident_id"],
+                 "resource":receipt["observation"]["resource"],"target_id":prepared["target_id"],
+                 "plan_sha256":digest(prepared),"window_seconds":window,
+                 "action_authorized":False,"production_authorized":False}
+        report["readback_handoff"]=handoff
+        print(json.dumps(handoff,sort_keys=True),flush=True)
+        threading.Event().wait(window)
+    require(owner._target.attempts==0 and report["worker_executions"]==report["temporal_executions"]==0,
+            "read-only recipe observed an action")
+    report.update(result="READBACK_WINDOW_CLOSED",scope="OWNER_READY_NOT_POLICY_VERDICT")
+    return True
+
+
+def qualify(report_path,model_ports=None,*,cache_readback_only=False,cache_policy_owner=False,
+            cache_not_recovered=False):
     require(os.environ.get("E32_OWNER_INTERNAL_LAB")=="1" and model_ports in (None,(18114,18115)),"private LAB campaign only")
     sha=os.environ["V3_CLIENT_SOURCE_SHA"]
     require(len(sha)==40 and all(c in "0123456789abcdef" for c in sha),"invalid source identity")
     cp,tp,ep=18110,18111,18112
     token=os.environ["V3_LAB_TOKEN"]
+    require(type(cache_readback_only) is bool and type(cache_policy_owner) is bool
+            and type(cache_not_recovered) is bool
+            and (not cache_not_recovered or cache_policy_owner)
+            and not (cache_readback_only and cache_policy_owner),"invalid E32 cache profile")
+    if cache_policy_owner:
+        from dependency_cache_owner_bootstrap import cache_policy_owner_window, role_config
+        require(model_ports==(18114,18115),"independent cache owner requires the real pinned pair")
+        role_config()
+    readback_token=os.environ.get("V3_DEPENDENCY_POLICY_READBACK_TOKEN","")
+    if cache_readback_only:
+        from policy.lab_autonomy import matches
+        require(model_ports==(18114,18115) and os.environ.get("AIOPS_V3_E32_POLICY_READBACK")=="1"
+                and matches(readback_token,r"[a-f0-9]{64}") and readback_token!=token
+                and readback_token not in (os.environ.get("V3_DEPENDENCY_ACTIVITY_TOKEN"),
+                    os.environ.get("V3_DEPENDENCY_READBACK_TOKEN")),
+                "read-only E32 deployment configuration required")
     root=Path("/state/e32-lab")
     root.mkdir(mode=0o700,exist_ok=False)
     guard_root=root/"e32-verify-service"
@@ -131,6 +159,10 @@ def qualify(report_path,model_ports=None):
             "real_model_invocations":0,"worker_executions":0,"temporal_executions":0,
             "production_authorized":False,"learn_eligible":False,"l4_ready":False,
             "owner_process_restarted":False,"cases":[]}
+    if cache_policy_owner:
+        report.update(classification="V3_E32_INDEPENDENT_CACHE_OWNER_ONLY",
+                      worker_executions=None,temporal_executions=None,
+                      recipe_expected_verdict="NOT_RECOVERED" if cache_not_recovered else "RECOVERED")
     def save():
         report_path.write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
     save()
@@ -194,7 +226,9 @@ def qualify(report_path,model_ports=None):
                 "action_authorized":False,"production_authorized":False,"learn_eligible":False}
     pending=[]
     with ExitStack() as stack:
-        for kind,recover in ((k,r) for k in ROOTS for r in (True,False)):
+        case_plan=(("CACHE_CONNECTION_FAILURE",True),) if (cache_readback_only or cache_policy_owner) else (
+            (k,r) for k in ROOTS for r in (True,False))
+        for kind,recover in case_plan:
             with DependencyFixture(kind) as target:
                 repetition=1 if recover else 2
                 authority,witness,scope,key=stack.enter_context(
@@ -221,6 +255,40 @@ def qualify(report_path,model_ports=None):
                 review_elapsed_ns=monotonic_ns()-review_started
                 rid=record["binding"]["run_id"]
                 review_id=record["review_id"]
+                if cache_policy_owner:
+                    def store_verify(status):
+                        report["owner_verify"]=status
+                        save()
+                    with cache_policy_owner_window(owner=owner,ledger=ledger,receipt=receipt,
+                            review_id=review_id,run_id=rid,read_context=read_context,publication_guard=guard,
+                            db_path=guard_root/f"{repetition}-{kind}"/"independent-cache-attempt.db",
+                            source_sha=sha,on_verify=store_verify,capture_canonical=True,
+                            simulate_non_recovery=cache_not_recovered) as handoff:
+                        report["owner_handoff"]=handoff
+                        save()
+                        print(json.dumps(handoff,sort_keys=True),flush=True)
+                        threading.Event().wait(handoff["window_seconds"])
+                    if cache_not_recovered:
+                        phase=report["owner_verify"]
+                        require(phase["status"]=="MEASURED","negative recipe requires completed measured action")
+                        measured=phase["verification"]["record"]["verification"]
+                        require(measured["component_verdict"]=="NOT_RECOVERED"
+                                and [measured["measurements"][k]["successes"] for k in ("baseline","incident","after")]==[5,0,0]
+                                and target.attempts==1,"negative recipe did not produce expected physical result")
+                    report.update(result="OWNER_WINDOW_CLOSED",scope="OWNER_AND_LOCAL_VERIFY_NOT_WORKFLOW",
+                                  local_action_attempts=target.attempts)
+                    save()
+                    return True
+                if cache_readback_only:
+                    from dependency_policy_preflight import guarded_readback_bundle
+                    def load(ident):
+                        require(ident==review_id,"foreign readback review")
+                        return guarded_readback_bundle(ledger,owner,receipt,ident,rid,read_context,
+                            publication_guard=guard,enabled=True)
+                    finished=cache_readback_window(owner,receipt,review_id,rid,readback_token,load,
+                                                   source_sha=sha,report=report)
+                    save()
+                    return finished
                 prepared=prepare_admission_input(ledger,owner,receipt,review_id,rid,read_context,
                             publication_guard=guard,enabled=True)
                 def connect(p=guard_root/f"{repetition}-{kind}"/"admission.db"):
@@ -299,7 +367,8 @@ def qualify(report_path,model_ports=None):
     return True
 
 if __name__=="__main__":
-    require(len(sys.argv) in (2,4),"report path and optional two model ports required")
-    ports=tuple(map(int,sys.argv[2:])) if len(sys.argv)==4 else None
+    path,ports,mode=parse_recipe_args(sys.argv[1:])
     with local_relays(ports is not None):
-        raise SystemExit(0 if qualify(Path(sys.argv[1]),ports) else 1)
+        raise SystemExit(0 if qualify(path,ports,cache_readback_only=mode is True,
+                                  cache_policy_owner=mode in ("cache-policy-owner","cache-policy-owner-not-recovered"),
+                                  cache_not_recovered=mode=="cache-policy-owner-not-recovered") else 1)

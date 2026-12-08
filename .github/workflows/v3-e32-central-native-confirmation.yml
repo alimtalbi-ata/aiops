@@ -1,0 +1,27 @@
+name: V3 E32 CENTRAL native confirmation adapter
+on:
+  push:
+    branches: [archive/v3-e32-central-native-confirmation-20261208]
+    paths:
+      - '.github/workflows/v3-e32-central-native-confirmation.yml'
+      - 'v3-spike/qa/dependency_cache_native_snapshot.py'
+      - 'v3-spike/qa/dependency_cache_receipt_join.py'
+      - 'v3-spike/qa/test_e32_central_native_confirmation.py'
+permissions:
+  contents: read
+jobs:
+  adapter:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Verify unchanged receipt join from signed receiver
+        run: test "$(git rev-parse HEAD:v3-spike/qa/dependency_cache_receipt_join.py)" = cee78c269754c191fda2795492e2e1f27a355503
+      - name: Check only new confirmation adapter boundary
+        run: python3 -B -m unittest -v test_e32_central_native_confirmation

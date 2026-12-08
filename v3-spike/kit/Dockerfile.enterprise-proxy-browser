@@ -1,0 +1,18 @@
+# CI-only browser appliance; base digest resolved and recorded by workflow.
+ARG BROWSER_BASE
+FROM ${BROWSER_BASE}
+ARG SOURCE_SHA
+LABEL org.opencontainers.image.revision=${SOURCE_SHA} \
+      io.aiops.scope="ENTERPRISE_PROXY_BROWSER_DISPOSABLE_LAB_ONLY"
+COPY app/requirements.txt /tmp/product-requirements.txt
+RUN python -m pip install --no-cache-dir -r /tmp/product-requirements.txt playwright==1.51.0
+COPY app/shared /app/shared
+COPY app/worker /app/worker
+COPY app/policy /app/policy
+COPY v3-spike/vertical /lab/vertical
+COPY v3-spike/qa /lab/qa
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONPATH=/app:/lab/vertical:/lab/qa
+RUN printf '%s\n' "$SOURCE_SHA" > /lab/source-sha
+USER 1000:1000
+WORKDIR /tmp

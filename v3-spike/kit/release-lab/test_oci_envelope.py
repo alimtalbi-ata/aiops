@@ -6,8 +6,8 @@ import stat
 import tarfile
 import tempfile
 import unittest
-from oci_transport import SERVICES, digest, verify
-from oci_envelope import pack, unpack
+from oci_transport import SERVICES, ENTERPRISE_SERVICES, PROFILES, digest, verify
+from oci_envelope import MAX_MEMBERS, pack, unpack
 
 
 def raw(doc):
@@ -82,6 +82,25 @@ class EnvelopeTests(unittest.TestCase):
         result = pack(self.root,self.archive,self.expected)
         self.assertEqual(result['images'], 11)
         self.assertEqual(self.unpack(),result)
+
+    def test_enterprise_roundtrip(self):
+        bom = json.loads(self.bom)
+        bom['classification'] = 'DISPOSABLE_POC_ENTERPRISE_IMAGE_BOM'
+        for service in ENTERPRISE_SERVICES - SERVICES:
+            row = dict(bom['images']['worker'])
+            row['reference'] = '127.0.0.1:15080/aiops-v3/'+service+'@'+row['manifest_digest']
+            bom['images'][service] = row
+        self.bom = raw(bom)
+        (self.root/'image-bom.json').write_bytes(self.bom)
+        self.expected = digest(self.bom)
+        result = pack(self.root,self.archive,self.expected)
+        self.assertEqual(result['images'], 13)
+        self.assertEqual(self.unpack(),result)
+        self.assertEqual(verify(self.destination,self.expected)['images'],13)
+
+    def test_member_bound_tracks_largest_exact_profile(self):
+        self.assertEqual(MAX_MEMBERS, max(map(len, PROFILES.values())) * 258 + 1)
+        self.assertEqual(MAX_MEMBERS, 4387)
 
     def test_wrong_archive_hash(self):
         pack(self.root,self.archive,self.expected)

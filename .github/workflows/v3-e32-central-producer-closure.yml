@@ -1,0 +1,128 @@
+name: V3 E32 CENTRAL signed OCI producer
+on:
+  push:
+    branches: [archive/v3-e32-central-native-confirmation-20261208]
+    paths:
+      - '.github/workflows/v3-e32-central-producer-closure.yml'
+      - 'v3-spike/kit/gamma-enterprise.Dockerfile'
+      - 'v3-spike/kit/release-lab/stage-e17-target.py'
+      - 'app/worker/v3_boundary.py'
+      - 'app/core/main.py'
+      - 'app/twin/main.py'
+      - 'app/evidence/main.py'
+      - 'app/policy/main.py'
+      - 'v3-spike/qa/test_e32_prometheus_http.py'
+permissions:
+  contents: read
+jobs:
+  closure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Preserve current CENTRAL operator HTML
+        run: test "$(git rev-parse HEAD:v3-spike/vertical/operator.html)" = 4c66d02f6ee8f6605cd06d8830bc531d2b8fcafa
+      - name: Preserve all other qualified runtime sources
+        run: |
+          git diff --exit-code 348a99993e73345af3b9072718ac59fb890e310e HEAD -- app v3-spike/vertical v3-spike/kit v3-spike/qa ':!app/core/main.py' ':!app/twin/main.py' ':!app/evidence/main.py' ':!app/policy/main.py' ':!v3-spike/qa/test_e32_prometheus_http.py'
+      - name: Check real ASGI metrics responses for all five scrape targets
+        env:
+          AIOPS_INTERNAL_TOKEN: synthetic-ci-import-only-0000000000000000
+          AIOPS_ADMIN_TOKEN: synthetic-ci-admin-import-only-0000000000000000
+          AIOPS_V3_BOUNDARY: '1'
+          CORE_URL: http://core:810
+          TEMPORAL_ADDRESS: temporal:7233
+        run: |
+          python3 -m pip install -r app/requirements.txt httpx==0.28.1 prometheus-client==0.21.1
+          python3 -B -m unittest -v test_e32_prometheus_http
+      - name: Check signed producer launcher syntax
+        run: bash -n v3-spike/kit/release-lab/console-release-ci.sh
+
+  producer:
+    needs: closure
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    env:
+      V3_ROOT: /tmp/aiops-v3-rootless-ci
+      V3_CONSOLE_PROFILE: enterprise
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Materialize exact candidate source tree
+        run: |
+          git cat-file -e "$GITHUB_SHA^{commit}"
+          git worktree add --detach "$RUNNER_TEMP/console-source" "$GITHUB_SHA"
+      - name: Install existing V2 validator dependency
+        run: python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
+      - name: Validate producer scripts without replaying qualified assembly tests
+        run: |
+          bash -n v3-spike/kit/release-lab/console-release-ci.sh
+          bash -n v3-spike/kit/release-lab/enterprise-console-appliances.sh
+      - name: Start isolated rootless daemon
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          # Only Ubuntu and Docker repositories are required by this disposable runner.
+          # Scope APT for the entire job, including Playwright's dependency bootstrap.
+          # Do not modify the original source files or relax signature verification.
+          apt_sources=/etc/apt/v3-e17-ci-sources
+          apt_conf=/etc/apt/apt.conf.d/99v3e17-ci-sources
+          test ! -e "$apt_sources"
+          test ! -e "$apt_conf"
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo install -m 0755 -d "$apt_sources" /etc/apt/keyrings
+          sudo install -m 0644 /etc/apt/sources.list.d/ubuntu.sources "$apt_sources/ubuntu.sources"
+          sudo curl -fsSL --connect-timeout 15 --max-time 60 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee "$apt_sources/docker.list"
+          printf 'Dir::Etc::sourcelist "/dev/null";\nDir::Etc::sourceparts "%s";\nAPT::Get::List-Cleanup "false";\n' "$apt_sources" | sudo tee "$apt_conf"
+          apt-config dump | grep -F 'Dir::Etc::sourceparts "/etc/apt/v3-e17-ci-sources";'
+          # Bound mirror/network stalls; retain mandatory signed index validation.
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # Disposable runner only: provision dedicated daemon storage before starting Docker.
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Produce exact OCI content and signed metadata without business replay
+        run: bash v3-spike/kit/release-lab/console-release-ci.sh
+      - name: Preserve signed producer proof and build-free bundle
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-enterprise-console-release-signed-producer
+          path: |
+            /tmp/aiops-v3-rootless-ci/console-release/proof/
+            /tmp/aiops-v3-rootless-ci/console-release/bundle/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Preserve original OCI content for cold-receiver qualification
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-enterprise-console-release-oci-content
+          path: /tmp/aiops-v3-rootless-ci/console-release/content.tar
+          if-no-files-found: error
+          # Match signed producer proof; private verified preservation remains required.
+          retention-days: 14
