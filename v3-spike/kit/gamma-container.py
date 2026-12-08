@@ -17,7 +17,7 @@ from http_demo import server
 
 TOKEN=os.environ["AIOPS_INTERNAL_TOKEN"]
 PORTS={
-    18110:("core",810,{"GET":r"/api/noc/(?:incident-catalog|runs/(?:RUN-CI-CONTEXT|RUN-[A-F0-9]{16})(?:/e17-receipt)?)","POST":r"/api/(?:incidents|runs|runs/RUN-[A-F0-9]{16}/gates)"}),
+    18110:("core",810,{"GET":r"/api/noc/(?:incident-catalog|runs/(?:RUN-CI-CONTEXT|RUN-[A-F0-9]{16})(?:/e17-receipt)?|runs/RUN-[A-F0-9]{16}/n8n-admission)","POST":r"/api/(?:incidents|runs|runs/RUN-[A-F0-9]{16}/gates)"}),
     18111:("twin",811,{"GET":r"/api/twin/(?:graph|impact/NODE-CI-[A-Z0-9-]{1,80})"}),
     18112:("evidence",812,{"GET":r"/api/evidence\?run_id=(?:RUN-CI-CONTEXT|RUN-[A-F0-9]{16})&limit=20","POST":r"/api/evidence"}),
     18113:("policy",813,{"POST":r"/api/policy/check"}),
