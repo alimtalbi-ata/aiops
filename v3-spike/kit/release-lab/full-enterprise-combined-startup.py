@@ -267,6 +267,19 @@ def main(args):
                     "run_id":intake["canonical"]["run_id"],"incident_id":intake["canonical"]["incident_id"],
                     "sql_before":expected,"sql_after":after,"metrics":measured,"metric_comparisons":8,
                     "aggregation_only":True,"action_authorized":False,"production_authorized":False})
+            capture_mode=os.getenv("V3_FULL_INSTALLED_GRAFANA_CAPTURE","0")
+            require(capture_mode in ("0","1") and (capture_mode=="0" or intake_mode=="1"),"capture requires real intake")
+            if capture_mode=="1":
+                obs=json.loads((out/"n8n-installed-observability.json").read_bytes())
+                try:
+                    capture=importlib.import_module("full-enterprise-grafana-capture").capture(obs,expected_dashboard,images,env,out)
+                    require(counts()==after,"SQL changed after Grafana capture")
+                    write(out/"grafana-installed-capture.json",capture)
+                except Exception as exc:
+                    write(out/"grafana-installed-capture-failure.json",{
+                        "classification":"V3_FULL_ENTERPRISE_GRAFANA_CAPTURE_FAILURE_ONLY","result":"FAIL",
+                        "run_id":obs["run_id"],"receiver_daemon":cold,"error_type":type(exc).__name__,"production_authorized":False})
+                    raise
             write(out/"combined-startup.json",{"classification":"V3_FULL_ENTERPRISE_COMBINED_STARTUP_ONLY",
                 "result":"PASS","source_sha":SOURCE,"producer_run":producer_run,"receiver_daemon":cold,
                 "bom_sha256":args.bom_sha,"archive_sha256":args.archive_sha,
