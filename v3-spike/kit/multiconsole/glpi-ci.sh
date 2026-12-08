@@ -28,21 +28,25 @@ if [[ "$campaign" == 1 ]]; then
   export AIOPS_GLPI_MEASURED_DOSSIERS="$(cat "$root/historical-dossiers.json")"
   export AIOPS_GLPI_MEASURED_CAMPAIGN_SHA="$GITHUB_SHA"
   historical=verified-current-campaign
-elif [[ "$GITHUB_REF_NAME" == qa/v3-convergence-e32-receipt-20261207 ]]; then
+elif [[ "$GITHUB_REF_NAME" == qa/v3-convergence-e32-receipt-20261207 || "$GITHUB_REF_NAME" == archive/v3-e32-demo-readiness-20261208 ]]; then
   test "$campaign" = 0
   test "${V3_SHARED_BASE:-0}" = 0
   test "${V3_SHARED_DYNAMIC_BINDING:-0}" = 0
   test -z "${V3_GLPI_E12_MANIFEST:-}"
   test "$historical" = "$RUNNER_TEMP/enterprise-historical.zip"
   test -f "$historical" && test -O "$historical" && test ! -L "$historical"
-  python3 v3-spike/kit/multiconsole/e32-cache-console-export.py "$historical" "$root/e32-export"
+  profile=()
+  if [[ "$GITHUB_REF_NAME" == archive/v3-e32-demo-readiness-20261208 ]]; then
+    profile=(--native-signed)
+  fi
+  python3 v3-spike/kit/multiconsole/e32-cache-console-export.py "${profile[@]}" "$historical" "$root/e32-export"
   python3 - "$root" <<'PY'
 import json,sys,pathlib
 root=pathlib.Path(sys.argv[1])
 p=json.loads((root/'e32-export/gamma-case.json').read_text())
 d=json.loads((root/'e32-export/console-dossier.json').read_text())
 c=p['case']
-d.update(classification='V3_E32_CACHE_HISTORICAL_CONSOLE_DOSSIERS', cases=[{
+d.update(classification=('V3_E32_NATIVE_SIGNED_HISTORICAL_CONSOLE_DOSSIERS' if p['classification']=='V3_E32_NATIVE_SIGNED_HISTORICAL_DEMO_PROJECTION_ONLY' else 'V3_E32_CACHE_HISTORICAL_CONSOLE_DOSSIERS'), cases=[{
     'run_id':c['run_id'],'incident_id':c['incident_id'],'incident_type':c['incident_type'],
     'verdict':c['component_verdict'],'evidence':list(c['original_signals'].values()),
     'glpi':d['glpi'],'text_sha256':d['text_sha256']}])
