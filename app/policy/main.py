@@ -5,8 +5,10 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 from .lab_authority import dispatch, ISSUE, CONSUME, capacity_dispatch, CAPACITY_ISSUE, CAPACITY_CONSUME, CAPACITY_READ
 from pydantic import BaseModel, Field
+from .e32_cache_transport import router as e32_cache_router
 
 app = FastAPI(title="ACME Policy Engine", version="2.1.0")
+app.include_router(e32_cache_router)
 
 # Mutating LIVE commands require an independently verified, bound HITL receipt.
 # The current boolean human_approved is not such a receipt.

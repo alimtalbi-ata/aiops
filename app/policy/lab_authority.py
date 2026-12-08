@@ -175,6 +175,81 @@ def e32_cache_readers(*, env=None, transport=request_json):
     return core,evidence
 
 
+def e32_owner_preflight_reader(*, env=None, transport=request_json):
+    """Fixed authenticated reader for the deployment-owned E32 preflight."""
+    env=os.environ if env is None else env
+    token=env.get("V3_DEPENDENCY_POLICY_READBACK_TOKEN","")
+    protected=("AIOPS_INTERNAL_TOKEN","V3_DEPENDENCY_ACTIVITY_TOKEN","V3_DEPENDENCY_READBACK_TOKEN")
+    if (env.get("AIOPS_V3_E32_POLICY_READBACK")!="1" or not matches(token,r"[a-f0-9]{64}")
+            or token in {env.get(k) for k in protected}):
+        raise ValueError("distinct E32 owner readback credential required")
+    def load(review_id):
+        if not matches(review_id,r"PAI-[a-f0-9]{32}"):
+            raise ValueError("foreign E32 review")
+        return transport("dependency-target",818,"/internal/dependency/preflight/"+review_id,token)
+    return load
+
+
+def verified_e32_dependency_context(review_id, load_guarded_owner, *, readers=None):
+    """Join verified canonical reads to a second owner check; never issue a grant.
+
+    The loader is injected by the deployment, not by an HTTP client. The
+    owner's monotonic deadline is revalidated there and compared here only
+    for identity. Neither this observer nor its receipt authorizes a Worker.
+    """
+    from copy import deepcopy
+    from .lab_autonomy import evaluate_dependency_preflight
+
+    if not matches(review_id,r"PAI-[a-f0-9]{32}") or not callable(load_guarded_owner):
+        raise ValueError("unverified E32 owner or review")
+    read_run,read_evidence=readers if readers is not None else e32_cache_readers()
+
+    def reload_verified():
+        packet=deepcopy(load_guarded_owner(review_id))
+        if type(packet) is not dict or set(packet)!={"prepared","snapshot"}:
+            raise ValueError("unverified E32 owner response")
+        prepared,snapshot=packet["prepared"],packet["snapshot"]
+        # The owner supplies the monotonic deadline; never reinterpret an
+        # absolute value in Policy's clock domain. Require its exact plan
+        # shape before trusting the digest or contacting Core/Evidence.
+        if (type(prepared) is not dict or set(prepared)!={
+                "classification","review_id","run_id","incident_id","target_id",
+                "binding_sha256","receipt_sha256","observation_sha256",
+                "deadline_monotonic_ns","max_attempts","action_authorized",
+                "production_authorized","operational_decision"}
+                or prepared["classification"]!="E32_PRIVATE_ADMISSION_INPUT_ONLY"
+                or type(prepared["deadline_monotonic_ns"]) is not int
+                or prepared["deadline_monotonic_ns"]<=0
+                or type(prepared["max_attempts"]) is not int or prepared["max_attempts"]!=0
+                or prepared["action_authorized"] is not False
+                or prepared["production_authorized"] is not False
+                or prepared["operational_decision"]!="DENY"):
+            raise ValueError("unverified E32 prepared plan")
+        out=evaluate_dependency_preflight(review_id,lambda ident:snapshot)
+        if (out["decision"]!="PREFLIGHT_PASSED" or out["max_attempts"]!=0
+                or out["action_authorized"] is not False or out["production_authorized"] is not False
+                or out["operational_decision"]!="DENY"
+                or any(out[k]!=prepared[k] for k in (
+                    "review_id","run_id","incident_id","target_id","binding_sha256","receipt_sha256"))
+                or snapshot["live"]["observation_sha256"]!=prepared["observation_sha256"]):
+            raise ValueError("guarded E32 preflight rejected")
+        return prepared,snapshot
+
+    p1,s1=reload_verified()
+    canonical=checked_dependency_context(s1["record"],p1,read_run,read_evidence)
+    p2,s2=reload_verified()
+    if p2!=p1 or s2["record"]!=s1["record"]:
+        raise ValueError("E32 owner or reviewed plan changed during read")
+    return p2, canonical
+
+
+def observed_dependency_readback(review_id, load_guarded_owner, *, readers=None):
+    """Preserve the existing read-only receipt and never expose an admission."""
+    _,canonical=verified_e32_dependency_context(review_id,load_guarded_owner,readers=readers)
+    return dict(canonical,classification="E32_POLICY_READBACK_WITH_FRESHNESS_ONLY",
+                owner_rechecked_after_canonical_read=True)
+
+
 def secrets_from(env):
     names=("V3_LAB_POLICY_ISSUER_TOKEN","V3_LAB_POLICY_CONSUMER_TOKEN","V3_LAB_POLICY_CONTEXT_TOKEN")
     values=tuple(env.get(n,"") for n in names)
@@ -198,6 +273,24 @@ def private_connect():
     if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.getuid() or info.st_nlink!=1 or info.st_mode&0o077:
         raise ValueError("private Policy database required")
     return sqlite3.connect(db,timeout=5)
+
+def private_read_connect(root=None):
+    """Open the existing private Policy journal with no creation or writes."""
+    root=ROOT if root is None else root
+    info=root.lstat()
+    if root.resolve()!=root or not stat.S_ISDIR(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode&0o077:
+        raise ValueError("private Policy volume required")
+    db=root/"admissions.sqlite3"
+    info=db.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.getuid() or info.st_nlink!=1 or info.st_mode&0o077:
+        raise ValueError("private Policy database required")
+    con=sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=5)
+    try:
+        con.execute("PRAGMA query_only=ON")
+        return con
+    except Exception:
+        con.close()
+        raise
 
 def build_journal(context_token,core_token):
     def load(review_id):
