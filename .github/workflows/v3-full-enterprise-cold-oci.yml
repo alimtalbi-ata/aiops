@@ -17,7 +17,7 @@ jobs:
   receiver:
     if: github.run_attempt == 1
     runs-on: ubuntu-24.04
-    timeout-minutes: 85
+    timeout-minutes: 120
     env:
       V3_ROOT: /tmp/aiops-v3-rootless-ci
       PYTHONDONTWRITEBYTECODE: '1'
@@ -43,6 +43,7 @@ jobs:
           test ! -L .github/lab-pins/full-enterprise-45ea8d47.json
           python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
       - name: Verify the reviewed producer tuple and fetch the two original ZIPs by ID
+        timeout-minutes: 45
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -64,7 +65,27 @@ jobs:
             id="$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); print(m["artifact_ids"][sys.argv[2]] if m["stage"]=="METADATA_VERIFIED_ONLY" else "")' \
               "$inbox/metadata.json" "$name")"
             [[ "$id" =~ ^[1-9][0-9]{0,15}$ ]]
-            timeout --kill-after=15s 720s gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$inbox/$name.zip"
+            expected="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["artifacts"][sys.argv[2]]["size_in_bytes"])' "$pins" "$name")"
+            [[ "$expected" =~ ^[1-9][0-9]{0,15}$ ]]
+            part="$inbox/$name.zip.part"
+            echo "Download original artifact $id ($expected bytes)"
+            started="$(date +%s)"
+            # Stream to disk via HTTPS; curl does not forward Authorization to another
+            # origin on redirect (never use --location-trusted). No redirect URL logged.
+            rc=0
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --connect-timeout 20 --max-time 1800 --retry 1 --retry-max-time 1900 \
+              --max-filesize "$expected" --header "Authorization: Bearer $GH_TOKEN" \
+              --header 'Accept: application/vnd.github+json' \
+              --output "$part" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" || rc=$?
+            received=0
+            if [[ -f "$part" ]]; then received="$(stat -c %s "$part")"; fi
+            elapsed="$(( $(date +%s) - started ))"
+            printf 'artifact=%s expected_bytes=%s received_bytes=%s elapsed_seconds=%s curl_exit=%s\n' \
+              "$id" "$expected" "$received" "$elapsed" "$rc" | tee -a "$inbox/download-status.txt"
+            test "$rc" = 0
+            test "$received" = "$expected"
+            mv -- "$part" "$inbox/$name.zip"
           done
           python3 v3-spike/kit/release-lab/full_enterprise_producer_pins.py \
             "$pins" "$inbox/run.json" "$inbox/artifacts.json" "$inbox" > "$inbox/bytes.json"
@@ -133,6 +154,8 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: v3-full-enterprise-cold-oci-readback
-          path: /tmp/aiops-v3-rootless-ci/full-receiver-proof/
+          path: |
+            /tmp/aiops-v3-rootless-ci/full-receiver-proof/
+            ${{ runner.temp }}/e32-producer/download-status.txt
           if-no-files-found: warn
           retention-days: 14
