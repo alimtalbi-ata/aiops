@@ -230,13 +230,17 @@ def main(args):
             "source_sha":SOURCE,"receiver_daemon":cold,"bom_sha256":args.bom_sha,
             "containers":len(ids),"scrape_targets":5,"metric_comparisons":8,
             "gamma_http_only":True,"temporal_ui_http_only":True,"production_authorized":False})
-        with business_module.business_services(args,"v3-full-technical-ci",env) as result:
-            require(len(result)==6 and counts()==expected,"business startup changed run baseline")
+        intake_mode=os.getenv("V3_FULL_INSTALLED_N8N_INTAKE","0")
+        require(intake_mode in ("0","1"),"explicit intake mode")
+        with business_module.business_services(args,"v3-full-technical-ci",env,intake_probe=intake_mode=="1") as result:
+            after=dict(expected)
+            if intake_mode=="1": after["aiops_runs_total"]+=1
+            require(len(result)==6 and counts()==after,"unexpected run baseline delta")
             write(out/"combined-startup.json",{"classification":"V3_FULL_ENTERPRISE_COMBINED_STARTUP_ONLY",
                 "result":"PASS","source_sha":SOURCE,"producer_run":producer_run,"receiver_daemon":cold,
                 "bom_sha256":args.bom_sha,"archive_sha256":args.archive_sha,
                 "technical_services":len(ids),"business_services":len(result),"containers":len(ids)+len(result),
-                "mattermost_callback":"NOT_STARTED_UNBOUND","business_campaign_executed":False,
+                "mattermost_callback":"NOT_STARTED_UNBOUND","n8n_intake_executed":intake_mode=="1","business_campaign_executed":False,
                 "runtime_qualified":False,"cold_install_qualified":False,"production_authorized":False})
     finally:
         run("stop",timeout=120)

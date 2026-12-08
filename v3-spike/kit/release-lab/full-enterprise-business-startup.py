@@ -97,7 +97,7 @@ def wait_http(port,path,check):
         time.sleep(2)
 
 @contextmanager
-def business_services(args, technical_project, technical_env):
+def business_services(args, technical_project, technical_env, *, intake_probe=False):
     root=cold.ROOT
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
             and os.getenv("GITHUB_REF_NAME")==cold.BRANCH and os.getuid()!=0
@@ -180,6 +180,11 @@ def business_services(args, technical_project, technical_env):
             "services":result,"technical_services_unchanged":len(baseline),"mattermost_callback":"NOT_STARTED_UNBOUND",
             "glpi_http_only":True,"mattermost_ping_only":True,"n8n_health_and_isolation_only":True,
             "workflow_executed":False,"business_campaign_executed":False,"runtime_qualified":False,"production_authorized":False})
+        if intake_probe:
+            n8n_probe=importlib.import_module("full-enterprise-n8n-intake")
+            intake=n8n_probe.run_once(commands["n8n"],env,bundle,result["n8n-intake"]["container_id"],
+                                     cold.SOURCE,daemon,args.bom_sha,args.archive_sha)
+            cold.write(out/"n8n-installed-intake.json",intake)
         yield result
     finally:
         for p,ss in reversed(started):
