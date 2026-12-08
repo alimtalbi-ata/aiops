@@ -85,6 +85,8 @@ def main():
     if n8n: sys.argv.pop(1)
     common_startup=enterprise and len(sys.argv)>1 and sys.argv[1]=='--common-startup'
     if common_startup: sys.argv.pop(1)
+    offline_registry=enterprise and len(sys.argv)>1 and sys.argv[1]=='--offline-registry'
+    if offline_registry: sys.argv.pop(1)
     require(not (common_startup and n8n), 'common startup must not replay intake')
     business=enterprise and len(sys.argv)>1 and sys.argv[1]=='--business'
     if business: sys.argv.pop(1)
@@ -140,8 +142,16 @@ def main():
     require((content/"image-bom.json").read_bytes()==(proof/"image-bom.json").read_bytes(),"archive BOM")
     reg=doc["registry_reference"]
     require(re.fullmatch(r"docker\.io/library/registry@sha256:[a-f0-9]{64}",reg),"registry")
-    docker("pull","--platform","linux/amd64",reg)
-    docker("run","-d","--pull","never","--name","v3-console-cold-registry","-p","127.0.0.1:15080:5000",reg)
+    if offline_registry:
+        # All image references in the signed BOM are loopback registry references.
+        # Verify the separately pinned bootstrap export before loading the only
+        # image needed to initialize that registry.
+        receiver=runpy.run_path(str(pathlib.Path(__file__).with_name("receive-registry-bootstrap.py")))
+        local_tag=receiver["receive"](pathlib.Path(os.environ["RUNNER_TEMP"])/"registry-bootstrap",out/"registry-cold-load.json",reg)
+    else:
+        docker("pull","--platform","linux/amd64",reg)
+        local_tag=reg
+    docker("run","-d","--pull","never","--name","v3-console-cold-registry","-p","127.0.0.1:15080:5000",local_tag)
     for i in range(30):
         try: get("http://127.0.0.1:15080","/v2/");break
         except Exception:
