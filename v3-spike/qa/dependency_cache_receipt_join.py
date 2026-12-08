@@ -12,6 +12,7 @@ CACHE = "CACHE_CONNECTION_FAILURE"
 EVENTS = ("workflow_execution_started","activity_task_scheduled","activity_task_started",
           "activity_task_completed","workflow_execution_completed")
 EXPECTED_VERDICTS = ("RECOVERED","NOT_RECOVERED")
+_TEMPORAL_UUID = r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"
 
 
 def join(owner, driver, source_sha, expected_verdict):
@@ -54,6 +55,13 @@ def join(owner, driver, source_sha, expected_verdict):
             and type(history.get("history_event_count")) is int
             and len(EVENTS) <= history["history_event_count"] <= 100
             and match(history.get("history_sha256"),r"[a-f0-9]{64}"), "invalid Temporal receipt")
+    # Keep historical archives byte-compatible. A present native execution ID
+    # must come from the already pinned history, not the business/workflow ID.
+    execution = {}
+    if "temporal_run_id" in history:
+        native = history["temporal_run_id"]
+        require(match(native, _TEMPORAL_UUID), "invalid native Temporal execution ID")
+        execution = {"temporal_run_id":native}
     ids = history["event_ids"]
     links = history["activity_links"]
     require(type(ids) is dict and set(ids) == set(EVENTS)
@@ -92,7 +100,7 @@ def join(owner, driver, source_sha, expected_verdict):
     return {"classification":"E32_CACHE_RECIPE_RECEIPTS_JOINED_ONLY","source_sha":source_sha,
             **{k:driver[k] for k in ("run_id","incident_id","review_id","target_id","admission_id",
                                     "plan_sha256","action_sha256","policy_readback_sha256")},
-            "resource":CACHE_RESOURCE,"temporal_history_sha256":history["history_sha256"],
+            "resource":CACHE_RESOURCE,"temporal_history_sha256":history["history_sha256"], **execution,
             "verify_record_sha256":stored["record_sha256"],"component_verdict":expected_verdict,
             "probe_successes":{k:p["successes"] for k,p in metric.items()},
             "canonical_evidence_qualified":False,"signed_installation_qualified":False,

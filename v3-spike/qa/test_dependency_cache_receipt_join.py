@@ -52,6 +52,21 @@ class CacheRecipeJoinTest(unittest.TestCase):
         self.assertFalse(proof["canonical_evidence_qualified"])
         self.assertEqual(self.target.attempts,1)
 
+    def test_native_execution_id_reaches_joined_receipt(self):
+        owner, driver, source = self.receipts(recovered=False)
+        old = join(owner, driver, source, "NOT_RECOVERED")
+        self.assertNotIn("temporal_run_id", old)
+        native = "11111111-2222-4444-8888-111111111111"
+        driver["temporal_history"]["temporal_run_id"] = native
+        current = join(owner, driver, source, "NOT_RECOVERED")
+        self.assertEqual(current, {**old, "temporal_run_id":native})
+        self.assertNotEqual(digest(current), digest(old))
+        self.assertEqual(self.target.attempts, 1)
+        for malformed in (None, "", self.run["run_id"], native.upper().replace("11","AB",1)):
+            with self.subTest(malformed=malformed), self.assertRaisesRegex(ValueError, "native Temporal"):
+                driver["temporal_history"]["temporal_run_id"] = malformed
+                join(owner, driver, source, "NOT_RECOVERED")
+
     def test_completed_workflow_cannot_turn_unrecovered_into_recovered(self):
         data=self.receipts(recovered=False)
         self.assertEqual(join(*data,"NOT_RECOVERED")["probe_successes"]["after"],0)
