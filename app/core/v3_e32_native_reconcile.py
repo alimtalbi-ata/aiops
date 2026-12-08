@@ -12,7 +12,7 @@ _UUID = r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"
 
 
 def reconcile_native(run_id, incident_id, *, installation_id, source_sha,
-                     temporal_run_id, acquire_snapshot=None):
+                     temporal_run_id, acquire_snapshot=None, confirm_runtime=None):
     """One reconciliation of a live cache LAB job, never replay the action.
 
     Pins originate in the authenticated server job context. The supplied
@@ -20,6 +20,7 @@ def reconcile_native(run_id, incident_id, *, installation_id, source_sha,
     receipts for that context. Its output is never accepted from a client.
     """
     require(callable(acquire_snapshot), "E32 live receipt provider unavailable")
+    require(callable(confirm_runtime), "E32 trusted runtime confirmation unavailable")
     require(matches(installation_id, _UUID) and matches(temporal_run_id, _UUID)
             and matches(source_sha, r"[a-f0-9]{40}"), "invalid native job pins")
     run = read_canonical_run(run_id, incident_id)
@@ -46,6 +47,14 @@ def reconcile_native(run_id, incident_id, *, installation_id, source_sha,
     # The existing writer rechecks the batch/version under the database lock.
     # No automatic retry: a new job must not be inferred from a failed response.
     from core.main import persist_e32_reconciliation
+    # The trusted coordinator must compare a fresh runtime observation with
+    # its independently pinned initial identity AFTER receipt acquisition.
+    # A missing, false, malformed or failed confirmation must not enter the
+    # writer. No Docker access or runtime authority is added to Core.
+    require(confirm_runtime(run, installation_id=installation_id,
+                            source_sha=source_sha,
+                            temporal_run_id=temporal_run_id) is True,
+            "E32 runtime identity no longer confirmed")
     return persist_e32_reconciliation(run_id, run.version, receipts.joined,
         receipts.canonical, receipts.owner, expected_batch_sha256=run.batch_sha256,
         expected_temporal_run_id=temporal_run_id)
