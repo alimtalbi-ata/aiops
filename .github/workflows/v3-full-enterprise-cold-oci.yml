@@ -1,6 +1,6 @@
 # Dedicated LAB receiver; verified producer pins required before installation.
 # Exact original signed producer: complementary positive LAB recipe; no rebuild.
-name: V3 full Enterprise combined installed startup
+name: V3 full Enterprise installed n8n intake
 on:
   push:
     branches: ['archive/v3-full-enterprise-cold-prep-20261208']
@@ -152,8 +152,10 @@ jobs:
           subprocess.run(["python3", "v3-spike/kit/release-lab/full-enterprise-cold-oci.py",
                           key, daemon, bom, tar], check=True)
           PY
-      - name: Start technical and six business services on the restored daemon
+      - name: Execute one installed n8n intake and verify canonical SQL and observability
         timeout-minutes: 30
+        env:
+          V3_FULL_INSTALLED_N8N_INTAKE: '1'
         shell: bash
         run: |
           set -euo pipefail
@@ -170,7 +172,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: v3-full-enterprise-combined-startup-proof
+          name: v3-full-enterprise-installed-n8n-intake-proof
           path: |
             /tmp/aiops-v3-rootless-ci/full-receiver-proof/
             ${{ runner.temp }}/e32-producer/download-status.txt

@@ -236,6 +236,37 @@ def main(args):
             after=dict(expected)
             if intake_mode=="1": after["aiops_runs_total"]+=1
             require(len(result)==6 and counts()==after,"unexpected run baseline delta")
+            if intake_mode=="1":
+                intake_path=out/"n8n-installed-intake.json"
+                intake=json.loads(intake_path.read_bytes())
+                require(intake["source_sha"]==SOURCE and intake["receiver_daemon"]==cold
+                        and intake["bom_sha256"]==args.bom_sha and intake["archive_sha256"]==args.archive_sha
+                        and intake["result"]=="PASS","intake receipt identity")
+                # Prometheus scrape and Grafana proxy must both observe the actual SQL delta.
+                for i in range(60):
+                    measured={}
+                    try:
+                        for name,val in after.items():
+                            q="?"+urlencode({"query":name+'{job="v3-core"}'})
+                            values={}
+                            for role,origin,prefix,h in (("prometheus",prom,"/api/v1/query",None),
+                                    ("grafana",graf,"/api/datasources/proxy/uid/v3-lab-prometheus/api/v1/query",headers)):
+                                series=get(origin,prefix+q,h)["data"]["result"]
+                                require(len(series)==1 and float(series[0]["value"][1])==val,"intake metric "+name)
+                                values[role]=float(series[0]["value"][1])
+                            measured[name]=values
+                        break
+                    except Exception:
+                        if i==59: raise
+                        time.sleep(2)
+                require(counts()==after,"SQL changed after intake")
+                write(out/"n8n-installed-observability.json",{
+                    "classification":"V3_FULL_ENTERPRISE_INSTALLED_INTAKE_METRIC_READBACK_ONLY",
+                    "result":"PASS","source_sha":SOURCE,"receiver_daemon":cold,"bom_sha256":args.bom_sha,
+                    "archive_sha256":args.archive_sha,"intake_receipt_sha256":digest(intake_path),
+                    "run_id":intake["canonical"]["run_id"],"incident_id":intake["canonical"]["incident_id"],
+                    "sql_before":expected,"sql_after":after,"metrics":measured,"metric_comparisons":8,
+                    "aggregation_only":True,"action_authorized":False,"production_authorized":False})
             write(out/"combined-startup.json",{"classification":"V3_FULL_ENTERPRISE_COMBINED_STARTUP_ONLY",
                 "result":"PASS","source_sha":SOURCE,"producer_run":producer_run,"receiver_daemon":cold,
                 "bom_sha256":args.bom_sha,"archive_sha256":args.archive_sha,
