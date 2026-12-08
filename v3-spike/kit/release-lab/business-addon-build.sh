@@ -2,9 +2,9 @@
 # Run from repository root with the existing disposable registry on port 15080.
 set -euo pipefail
 : "${GLPI_LAB_IMAGE:?explicit tested GLPI digest required}"
-: "${MM_LAB_IMAGE:?explicit tested Mattermost digest required}"
-: "${MM_LAB_DB_IMAGE:?independently verified Mattermost DB digest required}"
-: "${MM_CALLBACK_BASE_IMAGE:?independently verified callback base digest required}"
+MM_LAB_IMAGE="mattermost/mattermost-team-edition@sha256:35927b9c535a9eb74f0e45385d3fe5d8308b16e0464031f157a834da8af3ee73"
+MM_LAB_DB_IMAGE="postgres@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d"
+MM_CALLBACK_BASE_IMAGE="python@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89"
 GLPI_DB_IMAGE="mariadb@sha256:aed943ea1f5904cc600bc1459fb25fe09b1a4cf76b6c1ef9a65af57a8b9f1738"
 N8N_IMAGE="n8nio/n8n@sha256:9c7871d5cc4fc2565bb905e4df5bf7d6a5a4bf2f4313fb99a2b3fa380f331d7c"
 N8N_GATEWAY_BASE="python@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7"
@@ -22,6 +22,7 @@ test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
 source_sha="$(git rev-parse HEAD)"
 out="${1:?BOM output directory required}"
 [[ "$source_sha" =~ ^[a-f0-9]{40}$ ]]
+test "$source_sha" = "$GITHUB_SHA"
 [[ -z "$(git status --porcelain --untracked-files=no)" ]]
 for ref in "$GLPI_LAB_IMAGE" "$MM_LAB_IMAGE" "$GLPI_DB_IMAGE" "$MM_LAB_DB_IMAGE" "$N8N_IMAGE" "$N8N_GATEWAY_BASE" "$MM_CALLBACK_BASE_IMAGE"; do
   [[ "$ref" =~ ^[^[:space:]@]+@sha256:[a-f0-9]{64}$ ]]

@@ -1,0 +1,73 @@
+name: V3 business addon OCI seven image build
+on:
+  push:
+    branches: [archive/v3-enterprise-integrated-prep-20261208]
+    paths:
+      - '.github/workflows/v3-business-addon-build.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      V3_ROOT: /tmp/aiops-v3-rootless-ci
+      GLPI_LAB_IMAGE: glpi/glpi@sha256:6bebc8758e2b8dbc1d9d197378ac8b89c2f312ca064f3b28df9d2b3842865900
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Validate build script and registry role admission
+        run: |
+          bash -n v3-spike/kit/release-lab/business-addon-build.sh
+          python3 - <<'PY'
+          import importlib.util
+          from unittest.mock import patch
+          s=importlib.util.spec_from_file_location("bom","v3-spike/kit/poc-image-bom.py")
+          m=importlib.util.module_from_spec(s);s.loader.exec_module(m)
+          with patch.object(m.http.client,"HTTPConnection",side_effect=RuntimeError("registry reached")):
+              for role in m.BUSINESS_TARGET_ONLY:
+                  try: m.registry_manifest(role,"sha256:"+"a"*64)
+                  except RuntimeError as e: assert str(e)=="registry reached"
+                  else: raise AssertionError(role)
+              try: m.registry_manifest("foreign","sha256:"+"a"*64)
+              except ValueError: pass
+              else: raise AssertionError("foreign role")
+          PY
+      - name: Start isolated rootless daemon
+        run: |
+          sudo install -m 0755 -d /etc/apt/keyrings
+          sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker-rootless-ci.list
+          sudo apt-get update
+          sudo apt-get install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # Disposable runner only: provision dedicated daemon storage before starting Docker.
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Build and verify seven immutable business images
+        run: |
+          set -euo pipefail
+          umask 077
+          docker run -d --name v3-business-registry -p 127.0.0.1:15080:5000 registry:2
+          trap 'docker rm -f v3-business-registry >/dev/null 2>&1 || true' EXIT
+          for i in $(seq 1 30); do if curl -fsS --max-time 2 http://127.0.0.1:15080/v2/ >/dev/null; then break; fi; sleep 1; done
+          curl -fsS --max-time 5 http://127.0.0.1:15080/v2/ >/dev/null
+          bash v3-spike/kit/release-lab/business-addon-build.sh "$RUNNER_TEMP/business-addon-bom"
+      - name: Preserve exact business image inventory
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-business-addon-bom
+          path: ${{ runner.temp }}/business-addon-bom/
+          if-no-files-found: error
+          retention-days: 14

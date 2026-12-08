@@ -76,7 +76,7 @@ def platform_config(ref, out):
 
 def registry_manifest(service, expected_config):
     """Read the actual published single-platform manifest, not local RepoDigests."""
-    if service not in ENTERPRISE_SERVICES + CONSOLE_TARGET_ONLY or not DIGEST.fullmatch(expected_config):
+    if service not in ENTERPRISE_SERVICES + CONSOLE_TARGET_ONLY + BUSINESS_TARGET_ONLY or not DIGEST.fullmatch(expected_config):
         raise ValueError("invalid registry manifest request")
     media=("application/vnd.oci.image.manifest.v1+json",
            "application/vnd.docker.distribution.manifest.v2+json")
