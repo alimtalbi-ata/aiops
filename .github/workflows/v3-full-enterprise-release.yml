@@ -1,7 +1,7 @@
 name: V3 full Enterprise signed OCI producer
 on:
   push:
-    branches: ['archive/v3-enterprise-integrated-prep-20261208']
+    branches: ['archive/v3-enterprise-integrated-prep-20261208', 'archive/v3-n8n-gamma-relay-prep-20261208']
     paths:
       - '.github/workflows/v3-full-enterprise-release.yml'
 permissions:
@@ -80,6 +80,11 @@ jobs:
           assert r["source_sha"]==r["producer_checkout_sha"]==os.environ["GITHUB_SHA"]
           assert r["images"]==24 and r["result"]=="PASS" and r["runtime_qualified"] is False
           assert r["production_authorized"] is False
+          if os.environ["GITHUB_REF_NAME"]=="archive/v3-n8n-gamma-relay-prep-20261208":
+              import hashlib
+              m=json.loads((p/"bundle/console-distribution-manifest.json").read_text())
+              n="compose.gamma-n8n-history-lab.yml"
+              assert m["files"][n]==hashlib.sha256((p/"bundle"/n).read_bytes()).hexdigest()
           PY
       - name: Preserve signed producer proof and build-free bundle
         if: success()
