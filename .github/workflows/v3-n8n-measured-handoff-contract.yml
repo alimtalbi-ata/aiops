@@ -19,6 +19,8 @@ on:
       - 'v3-spike/vertical/n8n_gamma_referral.py'
       - 'v3-spike/vertical/http_demo.py'
       - 'v3-spike/vertical/operator.html'
+      - 'v3-spike/vertical/n8n_guarded_evidence.py'
+      - 'v3-spike/vertical/test_n8n_guarded_evidence.py'
 permissions:
   contents: read
 jobs:
@@ -34,4 +36,4 @@ jobs:
       - run: python3 .github/scripts/verify_v3_ci_checkout.py
       - run: python3 -m pip install --disable-pip-version-check -r app/requirements.txt
       - name: Test canonical handoff and GAMMA HTTP referral readback
-        run: python3 -m unittest -v core.test_v3_n8n_admission test_n8n_measured_handoff test_n8n_review_transport test_n8n_review_ledger test_n8n_review_referral
+        run: python3 -m unittest -v core.test_v3_n8n_admission test_n8n_measured_handoff test_n8n_review_transport test_n8n_review_ledger test_n8n_review_referral test_n8n_guarded_evidence
