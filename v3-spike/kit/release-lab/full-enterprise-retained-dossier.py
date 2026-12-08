@@ -23,6 +23,34 @@ def inspect(kind,name):
     row,=json.loads(cmd(kind,"inspect",name))
     return row
 
+OLLAMA="ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99"
+MODELS=(("v3-enterprise-a","qwen2.5:0.5b-instruct"),("v3-enterprise-c","qwen2.5:7b-instruct"))
+
+def warm_models():
+    """Same pinned external LAB model appliance as the qualified source run."""
+    require(inspect("network",NETWORK)["Internal"] is True,"isolated model backend")
+    existing=cmd("ps","-a","--format","{{.Names}}").decode().splitlines()
+    require(not any(n in existing for n,_ in MODELS),"model owner already present")
+    cmd("pull","--platform","linux/amd64",OLLAMA,timeout=420)
+    row=inspect("image",OLLAMA)
+    require(row["Os"]=="linux" and row["Architecture"]=="amd64" and OLLAMA in row["RepoDigests"],"model image identity")
+    for name,model in MODELS:
+        cmd("run","-d","--name",name,"--network","bridge","--pull","never","--cap-drop","ALL",
+            "--security-opt","no-new-privileges","-e","OLLAMA_NUM_PARALLEL=1",
+            "-e","OLLAMA_MAX_LOADED_MODELS=1","-e","OLLAMA_CONTEXT_LENGTH=4096",
+            "-e","OLLAMA_KEEP_ALIVE=10m",OLLAMA)
+        for i in range(60):
+            try:cmd("exec",name,"ollama","list",timeout=10);break
+            except subprocess.CalledProcessError:
+                if i==59:raise
+                time.sleep(1)
+        cmd("exec",name,"ollama","pull",model,timeout=420)
+        cmd("exec",name,"ollama","run",model,"Reply with OK only.",timeout=120)
+        cmd("network","connect","--alias",name,NETWORK,name)
+        cmd("network","disconnect","bridge",name)
+
+
+
 def run_once(bundle,out,images,env,intake,source):
     require(source==SOURCE and os.getenv("GITHUB_ACTIONS")=="true"
             and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted","exact retained CI only")
@@ -34,6 +62,7 @@ def run_once(bundle,out,images,env,intake,source):
     for role in ("enterprise-owner","gamma","enterprise-browser"):
         row=inspect("image",images[role]["reference"])
         require(row["Id"]==images[role]["engine_image_id"],"cold image changed")
+    warm_models()
     for name in ("v3-enterprise-a","v3-enterprise-c"):
         row=inspect("container",name)
         require(row["State"]["Running"] and set(row["NetworkSettings"]["Networks"])=={NETWORK}
