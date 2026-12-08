@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/v3-e32-native-demo-projection.yml'
       - 'v3-spike/kit/multiconsole/e32-cache-demo-projection.py'
+      - 'v3-spike/kit/multiconsole/e32-cache-console-export.py'
+      - 'v3-spike/kit/multiconsole/e32-gamma-archive.py'
 permissions:
   contents: read
   actions: read
@@ -48,9 +50,37 @@ jobs:
           if python3 -B "$script" --native-signed "$RUNNER_TEMP/altered.zip" "$RUNNER_TEMP/foreign.json" > /dev/null 2>&1; then
             exit 1
           fi
+      - name: Produce offline native dossier and historical metric inputs
+        run: |
+          set -euo pipefail
+          kit=v3-spike/kit/multiconsole
+          out="$RUNNER_TEMP/e32-projection"
+          python3 -B "$kit/e32-cache-console-export.py" --native-signed "$RUNNER_TEMP/e32-proof.zip" "$out/consoles"
+          python3 -B "$kit/e32-gamma-archive.py" --native-signed "$RUNNER_TEMP/e32-proof.zip" "$out/gamma-archive.html"
+          cmp "$out/gamma-case.json" "$out/consoles/gamma-case.json"
+          python3 - "$out" <<'PY'
+          import hashlib,json,pathlib,sys
+          p=pathlib.Path(sys.argv[1])
+          d=json.loads((p/"consoles/console-dossier.json").read_text())
+          r=json.loads((p/"consoles/receipt.json").read_text())
+          h=(p/"gamma-archive.html").read_text()
+          m=(p/"consoles/historical-batches.om").read_bytes()
+          text=d["glpi"]["content"]
+          require=lambda ok: None if ok else sys.exit("invalid historical export")
+          require(d["historical_only"] is True and d["live_runtime_bound"] is False
+                  and d["native_import_qualified"] is False and d["recorded_core_status"]=="RESOLVED"
+                  and d["recorded_core_version"]==4 and text==d["mattermost"]["text"])
+          require(all(x in text and x in h for x in (d["run_id"],d["temporal_run_id"],"RESOLVED")))
+          require("ARCHIVE ONLY" in h and "Recorded Core closure" in h and "<script" not in h
+                  and "not qualified for this native Run" in h)
+          require(hashlib.sha256(m).hexdigest()==r["openmetrics_sha256"]
+                  and hashlib.sha256(text.encode()).hexdigest()==r["text_sha256"]
+                  and len([l for l in m.splitlines() if not l.startswith(b"#")])==3)
+          print("PASS_E32_NATIVE_OFFLINE_CONSOLE_EXPORT_ONLY")
+          PY
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: v3-e32-native-signed-demo-projection
-          path: ${{ runner.temp }}/e32-projection/gamma-case.json
+          path: ${{ runner.temp }}/e32-projection/
           if-no-files-found: error
           retention-days: 14
