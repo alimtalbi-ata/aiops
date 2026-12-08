@@ -149,7 +149,7 @@ jobs:
           PY
           "$RUNNER_TEMP/archived-browser/bin/python" - <<'PY'
           import hashlib,json,os,pathlib,re,urllib.parse
-          from playwright.sync_api import sync_playwright,expect
+          from playwright.sync_api import sync_playwright,expect,TimeoutError
           root=pathlib.Path(os.environ["RUNNER_TEMP"])/"archived-observability"
           checks=json.loads((root/"query-checks.json").read_text())
           dashboard=json.loads((root/"dashboard.json").read_text())
@@ -176,17 +176,44 @@ jobs:
               if page.get_by_role("button",name=re.compile("^skip$",re.I)).count():
                   page.get_by_role("button",name=re.compile("^skip$",re.I)).click()
               url=graf+"/d/"+dashboard["uid"]+"/archived?"+urllib.parse.urlencode({"orgId":1,"from":int(min(p["timestamp_ms"] for p in checks["phases"])-10000),"to":checks["time"]*1000,"kiosk":"true"})
-              page.goto(url,wait_until="domcontentloaded")
-              expect(page.get_by_text("RELECTURE HISTORIQUE LAB — aucune télémétrie live",exact=True)).to_be_visible(timeout=60000)
-              for phase in checks["phases"]:
-                  title=phase["family"]+" / "+phase["phase"]
-                  label=page.get_by_text(title,exact=True)
-                  expect(label).to_be_visible(timeout=60000)
-                  panel=label.locator("xpath=ancestor::*[@data-panelid or @data-panel-id or @data-testid='panel-container'][1]")
-                  if panel.count()!=1:
-                      panel=label.locator("xpath=ancestor::section[1]")
-                  expect(panel).to_have_count(1)
-                  expect(panel.get_by_text(str(phase["success"]),exact=True)).to_be_visible(timeout=60000)
+              # Dashboard panels are virtualized and their datasource queries are asynchronous.
+              # Wait for each panel in the viewport, with one bounded reload on render failure.
+              render_errors=[]
+              def note_response(response):
+                  path=urllib.parse.urlsplit(response.url).path
+                  if response.status >= 400 and ("/api/ds/query" in path or "/api/datasources/" in path):
+                      render_errors.append({"path":path,"status":response.status})
+              page.on("response",note_response)
+              for attempt in range(2):
+                  page.goto(url,wait_until="domcontentloaded")
+                  try:
+                      expect(page.get_by_text("RELECTURE HISTORIQUE LAB — aucune télémétrie live",exact=True)).to_be_visible(timeout=60000)
+                      verified=[]
+                      for phase in checks["phases"]:
+                          title=phase["family"]+" / "+phase["phase"]
+                          label=page.get_by_text(title,exact=True)
+                          expect(label).to_be_visible(timeout=30000)
+                          label.scroll_into_view_if_needed(timeout=15000)
+                          # Use the actual titled panel ancestor containing the native stat content.
+                          panel=label.locator("xpath=ancestor::*[@data-panelid or @data-panel-id or @data-testid='panel-container' or @data-testid='data-testid Panel container'][1]")
+                          if panel.count()!=1:
+                              panel=label.locator("xpath=ancestor::section[1]")
+                          expect(panel).to_have_count(1)
+                          expect(panel.get_by_text(str(phase["success"]),exact=True)).to_be_visible(timeout=30000)
+                          verified.append({"run_id":phase["run_id"],"phase":phase["phase"],"displayed":phase["success"]})
+                      assert len(verified)==6
+                      break
+                  except (AssertionError,TimeoutError) as err:
+                      # Only bounded, non-secret UI diagnostics; never qualify a partial capture.
+                      page.screenshot(path=str(out/("diagnostic-grafana-attempt-"+str(attempt+1)+".png")),animations="disabled")
+                      details={"attempt":attempt+1,"verified":verified if "verified" in locals() else [],
+                               "failed_title":title if "title" in locals() else None,
+                               "panel_text":panel.inner_text(timeout=3000)[:1500] if "panel" in locals() and panel.count()==1 else None,
+                               "http_errors":render_errors[-30:],"error_type":type(err).__name__}
+                      (out/("diagnostic-grafana-attempt-"+str(attempt+1)+".json")).write_text(json.dumps(details,sort_keys=True)+"\n")
+                      if attempt==1: raise
+              # Overview always starts at the top after per-panel scroll checks.
+              page.get_by_text("RELECTURE HISTORIQUE LAB — aucune télémétrie live",exact=True).scroll_into_view_if_needed()
               capture(page,"grafana-historical-overview.png",kind="native_dashboard",validated_success_panels=6)
               for family in ("VCENTER_API_DOWN","NAS_PROTOCOL_UNAVAILABLE"):
                   page.get_by_text(family+" / baseline",exact=True).scroll_into_view_if_needed()
