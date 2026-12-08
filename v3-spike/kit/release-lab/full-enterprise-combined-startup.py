@@ -176,7 +176,17 @@ def main(args):
             require(n in ("temporal-ui","prometheus","grafana","alertmanager") or health=="healthy","base health")
             ids[n]={"container_id":row["Id"],"image_id":row["Image"],"health":health}
         write(out/"containers.json",ids)
-        run("exec","-T","postgres","psql","-v","ON_ERROR_STOP=1","-U","aiops","-d","aiops",stdin=(bundle/"sql/poc-seed.sql").read_bytes())
+        retained=os.getenv("V3_FULL_RETAINED_DOSSIER","0")
+        require(retained in ("0","1"),"explicit retained diagnosis mode")
+        if retained=="1":
+            require(SOURCE=="9d24b344759d7cf4d028c17110d77086a9621e82"
+                    and os.getenv("V3_FULL_INSTALLED_N8N_INTAKE")=="1"
+                    and os.getenv("V3_FULL_INSTALLED_GLPI_TICKET")=="1","exact retained candidate")
+        seeds=("poc-seed.sql","poc-seed-expanded.sql","poc-seed-datacenter.sql") if retained=="1" else ("poc-seed.sql",)
+        for name in seeds:
+            p=bundle/"sql"/name
+            require(digest(p)[7:]==actual["sql/"+name],"signed seed identity")
+            run("exec","-T","postgres","psql","-v","ON_ERROR_STOP=1","-U","aiops","-d","aiops",stdin=p.read_bytes())
         def sql(query):
             return json.loads(run("exec","-T","postgres","psql","-v","ON_ERROR_STOP=1","-U","aiops","-d","aiops","-Atc",query))
         def counts():
@@ -267,11 +277,16 @@ def main(args):
                     "run_id":intake["canonical"]["run_id"],"incident_id":intake["canonical"]["incident_id"],
                     "sql_before":expected,"sql_after":after,"metrics":measured,"metric_comparisons":8,
                     "aggregation_only":True,"action_authorized":False,"production_authorized":False})
+            if retained=="1":
+                module=importlib.import_module("full-enterprise-retained-dossier")
+                gamma_cid,dossier=module.run_once(bundle,out,images,env,intake,SOURCE)
+                require(counts()==after and dossier["run_id"]==intake["canonical"]["run_id"],
+                        "diagnosis changed run inventory")
             write(out/"combined-startup.json",{"classification":"V3_FULL_ENTERPRISE_COMBINED_STARTUP_ONLY",
                 "result":"PASS","source_sha":SOURCE,"producer_run":producer_run,"receiver_daemon":cold,
                 "bom_sha256":args.bom_sha,"archive_sha256":args.archive_sha,
                 "technical_services":len(ids),"business_services":len(result),"containers":len(ids)+len(result),
-                "mattermost_callback":"NOT_STARTED_UNBOUND","n8n_intake_executed":intake_mode=="1","business_campaign_executed":False,
+                "mattermost_callback":"NOT_STARTED_UNBOUND","n8n_intake_executed":intake_mode=="1","business_campaign_executed":False,"retained_dossier_readback":retained=="1",
                 "runtime_qualified":False,"cold_install_qualified":False,"production_authorized":False})
     finally:
         run("stop",timeout=120)
