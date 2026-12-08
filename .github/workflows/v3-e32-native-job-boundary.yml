@@ -1,0 +1,30 @@
+name: V3 E32 private receiver job boundary
+on:
+  push:
+    branches: [archive/v3-e32-native-oci-context-20261208]
+    paths:
+      - '.github/workflows/v3-e32-native-job-boundary.yml'
+      - 'v3-spike/qa/dependency_cache_native_job.py'
+      - 'v3-spike/qa/test_dependency_cache_native_job.py'
+      - 'v3-spike/kit/release-lab/e32_native_receiver_reconcile.py'
+      - 'v3-spike/kit/release-lab/run_e32_signed_cache_action_ci.sh'
+permissions:
+  contents: read
+jobs:
+  boundary:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - run: python3 -m pip install -r app/requirements.txt
+      - name: Validate new receiver boundary only
+        run: |
+          set -euo pipefail
+          bash -n v3-spike/kit/release-lab/run_e32_signed_cache_action_ci.sh
+          python3 -m py_compile v3-spike/qa/dependency_cache_native_job.py v3-spike/kit/release-lab/e32_native_receiver_reconcile.py v3-spike/kit/release-lab/e32_receiver_runtime_identity.py
+          python3 -B -m unittest -v test_dependency_cache_native_job
