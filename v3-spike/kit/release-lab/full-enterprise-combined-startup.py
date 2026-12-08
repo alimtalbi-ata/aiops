@@ -282,6 +282,16 @@ def main(args):
                 gamma_cid,dossier=module.run_once(bundle,out,images,env,intake,SOURCE)
                 require(counts()==after and dossier["run_id"]==intake["canonical"]["run_id"],
                         "diagnosis changed run inventory")
+                metric_counts=sql("select json_build_object('aiops_runs_total',(select count(*) from aiops.runs),'aiops_twin_nodes',(select count(*) from aiops.twin_nodes),'aiops_evidence_total',(select count(*) from aiops.evidence))")
+                try:
+                    capture_module=importlib.import_module("full-enterprise-retained-observability")
+                    capture_module.capture(ids["grafana"]["container_id"],images,env,out,dossier["run_id"],metric_counts)
+                except (ValueError,RuntimeError,AssertionError,subprocess.SubprocessError,OSError) as exc:
+                    # Preserve the business verdict; report capture failure separately.
+                    write(out/"grafana-retained-capture-failure.json",{
+                        "result":"FAIL","source_sha":SOURCE,"run_id":dossier["run_id"],
+                        "error_type":type(exc).__name__,"production_authorized":False})
+                    print("Native Grafana capture not qualified; retained dossier evidence preserved",flush=True)
             write(out/"combined-startup.json",{"classification":"V3_FULL_ENTERPRISE_COMBINED_STARTUP_ONLY",
                 "result":"PASS","source_sha":SOURCE,"producer_run":producer_run,"receiver_daemon":cold,
                 "bom_sha256":args.bom_sha,"archive_sha256":args.archive_sha,
