@@ -4,6 +4,7 @@ on:
     branches: [archive/v3-e32-central-negative-observability-20261208, archive/v3-e32-negative-grafana-rich-20261208]
     paths:
       - '.github/workflows/v3-e32-history-prometheus.yml'
+      - 'v3-spike/kit/multiconsole/history-prometheus-capture.py'
 permissions:
   contents: read
   actions: read
