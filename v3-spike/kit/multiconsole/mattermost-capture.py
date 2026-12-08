@@ -66,7 +66,7 @@ def main():
     root=Path(os.environ["RUNNER_TEMP"])/"mm-proof"
     proof=json.loads(Path(os.environ["MM_LAB_PROOF_FILE"]).read_text())
     historical=os.getenv("V3_MM_E32_BROWSER")=="1"
-    native=os.getenv("GITHUB_REF_NAME")=="archive/v3-e32-demo-readiness-20261208"
+    native=os.getenv("GITHUB_REF_NAME")=="archive/v3-e32-central-negative-mattermost-20261208"
     require(not historical or ((native or os.getenv("GITHUB_REF_NAME")=="qa/v3-convergence-e32-receipt-20261207") and os.getenv("V3_MM_MEASURED_HISTORY")=="1"),"E32 isolated historical profile")
     require(proof["classification"]==("V3_NATIVE_MATTERMOST_MEASURED_HISTORY_READBACK" if historical else "V3_NATIVE_MATTERMOST_CANONICAL_CHATOPS") and
             proof["source_sha"]==os.environ["GITHUB_SHA"] and proof["result"]=="PASS","API proof")
@@ -74,16 +74,16 @@ def main():
     expected=json.loads((binding_root/"expected.json").read_text())
     command="/aiops incident"
     if historical:
-        require(expected["classification"]==("V3_E32_NATIVE_SIGNED_HISTORICAL_CONSOLE_DOSSIERS" if native else "V3_E32_CACHE_HISTORICAL_CONSOLE_DOSSIERS") and expected["historical_only"] is True
+        require(expected["classification"]==("V3_E32_NATIVE_NEGATIVE_SIGNED_HISTORICAL_CONSOLE_DOSSIERS" if native else "V3_E32_CACHE_HISTORICAL_CONSOLE_DOSSIERS") and expected["historical_only"] is True
                 and expected["live_runtime_bound"] is False and expected["production_authorized"] is False
-                and expected["source_sha"]==("d07a13e9d71990e5db9a064f3936f2c718828897" if native else "559d6863cefb941b1b184ed08600509214844cbf")
-                and expected["archive_sha256"]==("593173605c0dde757a8d99d00c59cafc0702f521fb81dac795435ec47b9e4e49" if native else "83ff7e474130dbfbe990240577be3a7a901c2933f2d2b428593e049bc21d027a")
+                and expected["source_sha"]==("107287a5e85be0cc2aaf7cee838cf4a03210333e" if native else "559d6863cefb941b1b184ed08600509214844cbf")
+                and expected["archive_sha256"]==("sha256:470436d25d0ae351f9f8c5c845b956b2f0854e56d84f03f28a3e8fb6c01fc536" if native else "83ff7e474130dbfbe990240577be3a7a901c2933f2d2b428593e049bc21d027a")
                 and len(expected["cases"])==len(proof["cases"])==1,"exact archive")
         case=expected["cases"][0]
-        require(case["run_id"]==("RUN-F2C64DBC2B2868E5" if native else "RUN-2EE074F2FDE95DAB") and case["text_sha256"]==proof["cases"][0]["text_sha256"]
+        require(case["run_id"]==("RUN-DA1D95B8378918DE" if native else "RUN-2EE074F2FDE95DAB") and case["text_sha256"]==proof["cases"][0]["text_sha256"]
                 and len(case["evidence"])==3 and hashlib.sha256(case["mattermost"]["text"].encode()).hexdigest()==case["text_sha256"],"exact dossier")
         if native:
-            require(expected["recorded_core_status"]=="RESOLVED" and expected["recorded_core_version"]==4 and expected["temporal_run_id"]=="01a2556c-ece9-7797-aa56-52f9e5f6fdac","native terminal identity")
+            require(expected["recorded_core_status"]=="BLOCKED" and expected["recorded_core_version"]==4 and expected["temporal_run_id"]=="01a25629-0442-72f8-b3b2-67780835bf6e","native terminal identity")
         command="/aiops history "+case["run_id"]
         expected=dict(case,sources=case["evidence"])
     binding=json.loads((binding_root/"binding.json").read_text())
@@ -327,7 +327,9 @@ def main():
             phase="view"
             required=[expected["run_id"],expected["incident_id"],"UNKNOWN","DENY"]
             if historical:
-                required.extend(["HISTORICAL LAB","RECOVERED","BASELINE: 5/5","INCIDENT: 0/5","AFTER: 5/5"])
+                required.extend(["HISTORICAL LAB",("NOT_RECOVERED" if native else "RECOVERED"),"BASELINE: 5/5","INCIDENT: 0/5",("AFTER: 0/5" if native else "AFTER: 5/5")])
+                if native:
+                    required.extend(["Core terminal state: BLOCKED","Core version: 4","01a25629-0442-72f8-b3b2-67780835bf6e","Learn: NOT ELIGIBLE"])
             required.extend(x for e in expected["sources"] for x in (e["evidence_id"],e["payload_hash"]))
             page.wait_for_function("(items) => items.every(x => document.body.innerText.includes(x))",arg=required,timeout=45000)
             require("MOCK BACKEND" not in page.locator("body").inner_text(),"mock response rejected")

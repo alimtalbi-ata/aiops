@@ -1,7 +1,7 @@
-name: V3 E32 native Mattermost historical browser
+name: V3 E32 negative native Mattermost historical browser
 on:
   push:
-    branches: [archive/v3-e32-demo-readiness-20261208]
+    branches: [archive/v3-e32-central-negative-mattermost-20261208]
     paths: ['.github/workflows/v3-e32-mattermost-browser.yml']
 permissions:
   contents: read
@@ -29,8 +29,8 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16163033766/zip" > "$RUNNER_TEMP/enterprise-historical.zip"
-          echo "593173605c0dde757a8d99d00c59cafc0702f521fb81dac795435ec47b9e4e49  $RUNNER_TEMP/enterprise-historical.zip" | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16178558750/zip" > "$RUNNER_TEMP/enterprise-historical.zip"
+          echo "470436d25d0ae351f9f8c5c845b956b2f0854e56d84f03f28a3e8fb6c01fc536  $RUNNER_TEMP/enterprise-historical.zip" | sha256sum -c -
       - name: Start isolated rootless daemon
         run: |
           sudo install -m 0755 -d /etc/apt/keyrings
@@ -64,7 +64,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: v3-e32-native-signed-mattermost-historical
+          name: v3-e32-negative-native-signed-mattermost-historical
           path: |
             ${{ runner.temp }}/mm-proof/historical-dossiers.json
             ${{ runner.temp }}/mm-proof/historical-receipt.json

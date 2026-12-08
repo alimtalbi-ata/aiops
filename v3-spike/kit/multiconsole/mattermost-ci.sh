@@ -37,7 +37,7 @@ PY
 case "$MM_LAB_PORT" in 7770|7777|7790) exit 1 ;; esac
 historical="${V3_MM_MEASURED_HISTORY:-0}"
 if [[ "$historical" == 1 ]]; then
-  [[ "$GITHUB_REF_NAME" == v3-spike/po-shared-runtime-20261204 || "$GITHUB_REF_NAME" == qa/v3-convergence-e32-receipt-20261207 || "$GITHUB_REF_NAME" == archive/v3-e32-demo-readiness-20261208 ]]
+  [[ "$GITHUB_REF_NAME" == v3-spike/po-shared-runtime-20261204 || "$GITHUB_REF_NAME" == qa/v3-convergence-e32-receipt-20261207 || "$GITHUB_REF_NAME" == archive/v3-e32-central-negative-mattermost-20261208 ]]
   test "${V3_SHARED_BASE:-0}" = 0
   test "${V3_SHARED_DYNAMIC_BINDING:-0}" = 0
   test "${V3_MM_E12:-0}" = 0
@@ -50,17 +50,17 @@ if [[ "$historical" == 1 ]]; then
   else
     archive="$RUNNER_TEMP/enterprise-historical.zip"
     test -f "$archive" && test -O "$archive" && test ! -L "$archive"
-    if [[ "$GITHUB_REF_NAME" == qa/v3-convergence-e32-receipt-20261207 || "$GITHUB_REF_NAME" == archive/v3-e32-demo-readiness-20261208 ]]; then
-      profile=()
-      if [[ "$GITHUB_REF_NAME" == archive/v3-e32-demo-readiness-20261208 ]]; then profile=(--native-signed); fi
-      python3 v3-spike/kit/multiconsole/e32-cache-console-export.py "${profile[@]}" "$archive" "$root/e32-export"
+    if [[ "$GITHUB_REF_NAME" == qa/v3-convergence-e32-receipt-20261207 || "$GITHUB_REF_NAME" == archive/v3-e32-central-negative-mattermost-20261208 ]]; then
+      test "$GITHUB_REF_NAME" = "archive/v3-e32-central-negative-mattermost-20261208"
+      python3 v3-spike/kit/multiconsole/e32-negative-console-export.py "$archive" "$root/e32-export" --expected-zip-sha256 "sha256:470436d25d0ae351f9f8c5c845b956b2f0854e56d84f03f28a3e8fb6c01fc536"
       python3 - "$root" <<'PY'
 import json,sys,pathlib
 root=pathlib.Path(sys.argv[1])
 p=json.loads((root/'e32-export/gamma-case.json').read_text())
 d=json.loads((root/'e32-export/console-dossier.json').read_text())
 c=p['case']
-d.update(classification=('V3_E32_NATIVE_SIGNED_HISTORICAL_CONSOLE_DOSSIERS' if p['classification']=='V3_E32_NATIVE_SIGNED_HISTORICAL_DEMO_PROJECTION_ONLY' else 'V3_E32_CACHE_HISTORICAL_CONSOLE_DOSSIERS'), cases=[{
+assert (c['run_id'],c['incident_id'],c['temporal_run_id'],c['core_status'],c['component_verdict'])==('RUN-DA1D95B8378918DE','INC-CI-INGEST-bde0b81656fbfc00eb36fb25996e3640','01a25629-0442-72f8-b3b2-67780835bf6e','BLOCKED','NOT_RECOVERED')
+d.update(classification='V3_E32_NATIVE_NEGATIVE_SIGNED_HISTORICAL_CONSOLE_DOSSIERS',recorded_core_status=c['core_status'],recorded_core_version=c['core_version'],cases=[{
     'run_id':c['run_id'],'incident_id':c['incident_id'],'incident_type':c['incident_type'],
     'verdict':c['component_verdict'],'evidence':list(c['original_signals'].values()),
     'glpi':d['glpi'],'mattermost':d['mattermost'],'text_sha256':d['text_sha256']}])
@@ -138,7 +138,7 @@ if [[ "$historical" == 1 ]]; then
   if [[ "$campaign" == 1 ]]; then snapshot > "$root/canonical-before.txt"; fi
   MM_LAB_EXECUTE=1 python3 v3-spike/kit/mattermost-native-smoke.py
   if [[ "${V3_MM_E32_BROWSER:-0}" == 1 ]]; then
-    [[ "$GITHUB_REF_NAME" == qa/v3-convergence-e32-receipt-20261207 || "$GITHUB_REF_NAME" == archive/v3-e32-demo-readiness-20261208 ]]
+    [[ "$GITHUB_REF_NAME" == qa/v3-convergence-e32-receipt-20261207 || "$GITHUB_REF_NAME" == archive/v3-e32-central-negative-mattermost-20261208 ]]
     test "$campaign" = 0
     python3 v3-spike/kit/multiconsole/mattermost-capture.py
     python3 - "$MM_LAB_PROOF_FILE" "$root/capture/receipt.json" <<'PY'

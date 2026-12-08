@@ -33,17 +33,17 @@ if os.environ.get("MM_LAB_EXECUTE")=="1":
         with open(os.path.join(os.environ["MM_LAB_BINDING_DIR"],"expected.json")) as f: expected=json.load(f)
         assert expected["historical_only"] is True and expected["live_runtime_bound"] is False and expected["production_authorized"] is False
         campaign=os.getenv("V3_MM_MEASURED_CAMPAIGN")=="1"
-        native=os.getenv("GITHUB_REF_NAME")=="archive/v3-e32-demo-readiness-20261208"
+        native=os.getenv("GITHUB_REF_NAME")=="archive/v3-e32-central-negative-mattermost-20261208"
         e32=native or os.getenv("GITHUB_REF_NAME")=="qa/v3-convergence-e32-receipt-20261207"
         if campaign:
             assert expected["classification"]=="V3_MEASURED_CAMPAIGN_CONSOLE_DOSSIERS" and expected["source_sha"]==os.environ["GITHUB_SHA"]
             assert expected["same_campaign_runtime_verified_at_export"] is True
             provenance={k:expected[k] for k in ("report_sha256","restart_sha256","binding_sha256","service_ids")}
         else:
-            assert expected["classification"]==("V3_E32_NATIVE_SIGNED_HISTORICAL_CONSOLE_DOSSIERS" if native else "V3_E32_CACHE_HISTORICAL_CONSOLE_DOSSIERS" if e32 else "V3_MEASURED_HISTORICAL_CONSOLE_DOSSIERS")
+            assert expected["classification"]==("V3_E32_NATIVE_NEGATIVE_SIGNED_HISTORICAL_CONSOLE_DOSSIERS" if native else "V3_E32_CACHE_HISTORICAL_CONSOLE_DOSSIERS" if e32 else "V3_MEASURED_HISTORICAL_CONSOLE_DOSSIERS")
             if native:
-                assert expected["source_sha"]=="d07a13e9d71990e5db9a064f3936f2c718828897" and expected["archive_sha256"]=="593173605c0dde757a8d99d00c59cafc0702f521fb81dac795435ec47b9e4e49"
-                assert expected["recorded_core_status"]=="RESOLVED" and expected["recorded_core_version"]==4 and expected["temporal_run_id"]=="01a2556c-ece9-7797-aa56-52f9e5f6fdac"
+                assert expected["source_sha"]=="107287a5e85be0cc2aaf7cee838cf4a03210333e" and expected["archive_sha256"]=="sha256:470436d25d0ae351f9f8c5c845b956b2f0854e56d84f03f28a3e8fb6c01fc536"
+                assert expected["recorded_core_status"]=="BLOCKED" and expected["recorded_core_version"]==4 and expected["temporal_run_id"]=="01a25629-0442-72f8-b3b2-67780835bf6e"
             elif e32:
                 assert expected["source_sha"]=="559d6863cefb941b1b184ed08600509214844cbf" and expected["archive_sha256"]=="83ff7e474130dbfbe990240577be3a7a901c2933f2d2b428593e049bc21d027a"
             provenance={"archive_sha256":expected["archive_sha256"]}
@@ -56,7 +56,9 @@ if os.environ.get("MM_LAB_EXECUTE")=="1":
         assert len(verified)==len({r["run_id"] for r in verified})==(1 if e32 else 6)
         assert len({e["evidence_id"] for r in verified for e in r["evidence"]})==(3 if e32 else 42)
         if e32:
-            assert verified[0]["run_id"]==("RUN-F2C64DBC2B2868E5" if native else "RUN-2EE074F2FDE95DAB")
+            assert verified[0]["run_id"]==("RUN-DA1D95B8378918DE" if native else "RUN-2EE074F2FDE95DAB")
+            if native:
+                assert verified[0]["incident_id"]=="INC-CI-INGEST-bde0b81656fbfc00eb36fb25996e3640" and verified[0]["verdict"]=="NOT_RECOVERED"
         fd=os.open(os.environ["MM_LAB_PROOF_FILE"],os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
         with os.fdopen(fd,"w") as f: json.dump({"classification":"V3_NATIVE_MATTERMOST_MEASURED_HISTORY_READBACK",
             "result":"PASS","source_sha":os.environ["GITHUB_SHA"],"historical_source_sha":expected["source_sha"],
