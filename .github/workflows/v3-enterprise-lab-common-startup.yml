@@ -104,6 +104,16 @@ jobs:
                       else:
                           out.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
                           with z.open(i) as src,out.open("xb") as dst: shutil.copyfileobj(src,dst,1024*1024)
+              # Restore read/traverse modes of runtime support, as in the
+              # previously qualified download-artifact path. The enclosing
+              # staging directories and signature/proof files remain private.
+              runtime=dest/"bundle" if label=="enterprise-auth" else dest if label=="native-support" else None
+              if runtime is not None:
+                  assert runtime.is_dir() and not runtime.is_symlink()
+                  runtime.chmod(0o755)
+                  for p in runtime.rglob("*"):
+                      assert not p.is_symlink()
+                      p.chmod(0o755 if p.is_dir() else 0o644)
               path.unlink()
           extract("enterprise-auth",root/"receiver-inbox")
           extract("enterprise-oci",root/"receiver-archive",{"content.tar"})
