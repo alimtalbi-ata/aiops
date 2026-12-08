@@ -11,7 +11,7 @@ PROJECT="v3-full-technical-ci"
 NETWORK=PROJECT+"_backend"
 JOURNAL="v3-retained-n8n-journal"
 GUARD="v3-retained-n8n-guard"
-SOURCE="9d24b344759d7cf4d028c17110d77086a9621e82"
+SOURCE="b812ad4b412b55571aadc262c4fdd3e6d490e252"
 OWNER="v3-retained-n8n-owner"
 SECURE=["--pull","never","--user","1000:1000","--cap-drop","ALL",
         "--security-opt","no-new-privileges","--read-only"]
