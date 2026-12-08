@@ -3,9 +3,9 @@
 name: V3 E32 signed cache action receiver LAB
 on:
   push:
-    branches: ['qa/v3-e32-cache-action-installed-20261207']
+    branches: ['archive/v3-e32-native-oci-receiver-20261208']
     paths:
-      - '.github/workflows/v3-e32-signed-cache-action-lab.yml'
+      - '.github/lab-pins/e32-native-cache-action.json'
 permissions:
   contents: read
   actions: read
@@ -26,19 +26,19 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             v3-spike/kit/release-lab
-            .github/lab-pins/e32-cache-action.json
+            .github/lab-pins/e32-native-cache-action.json
           sparse-checkout-cone-mode: false
       - name: Check exact receiver checkout and reviewed pins
         shell: bash
         run: |
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
-          test "$GITHUB_REF_NAME" = qa/v3-e32-cache-action-installed-20261207
+          test "$GITHUB_REF_NAME" = archive/v3-e32-native-oci-receiver-20261208
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test ! -e app
-          test -f .github/lab-pins/e32-cache-action.json
-          test ! -L .github/lab-pins/e32-cache-action.json
+          test -f .github/lab-pins/e32-native-cache-action.json
+          test ! -L .github/lab-pins/e32-native-cache-action.json
           python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
       - name: Verify the reviewed producer tuple and fetch the two original ZIPs by ID
         shell: bash
@@ -47,11 +47,13 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          pins=.github/lab-pins/e32-cache-action.json
+          pins=.github/lab-pins/e32-native-cache-action.json
           inbox="$RUNNER_TEMP/e32-producer"
           mkdir -m 0700 "$inbox"
           rid="$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1]))["producer_run"]; print(v if type(v) is int else "")' "$pins")"
           [[ "$rid" =~ ^[1-9][0-9]{0,15}$ ]]
+          test "$rid" = 48046770945
+          python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); s="d07a13e9d71990e5db9a064f3936f2c718828897"; sys.exit(0 if p.get("source_sha")==p.get("producer_checkout_sha")==s else 1)' "$pins"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid" > "$inbox/run.json"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid/artifacts?per_page=100" > "$inbox/artifacts.json"
           python3 v3-spike/kit/release-lab/e32_cache_producer_pins.py \
@@ -106,7 +108,7 @@ jobs:
           set -euo pipefail
           inbox="$RUNNER_TEMP/e32-producer"
           python3 v3-spike/kit/release-lab/e32_cache_receiver_stage.py \
-            .github/lab-pins/e32-cache-action.json \
+            .github/lab-pins/e32-native-cache-action.json \
             "$inbox/run.json" "$inbox/artifacts.json" "$inbox" "$V3_ROOT" > "$inbox/staged.json"
           cmp "$inbox/bytes.json" "$inbox/staged.json"
           python3 - "$inbox/staged.json" <<'PY'
