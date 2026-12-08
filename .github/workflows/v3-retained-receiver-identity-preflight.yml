@@ -1,0 +1,45 @@
+name: V3 retained receiver identity preflight
+on:
+  push:
+    branches: [archive/v3-full-enterprise-retained-receiver-prep-20261208]
+    paths:
+      - '.github/workflows/v3-retained-receiver-identity-preflight.yml'
+      - 'v3-spike/kit/release-lab/full-enterprise-glpi-intake.py'
+      - 'v3-spike/kit/release-lab/test_full_enterprise_glpi_intake.py'
+permissions:
+  contents: read
+jobs:
+  identity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            v3-spike/kit/release-lab
+            .github/workflows/v3-full-enterprise-cold-oci.yml
+          sparse-checkout-cone-mode: false
+      - run: python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
+      - name: Verify native GLPI receipt and common exact receiver identity
+        working-directory: v3-spike/kit/release-lab
+        run: |
+          set -euo pipefail
+          python3 -m unittest -v test_full_enterprise_glpi_intake.NativeProjection.test_same_run_only
+          python3 - <<'PY'
+          import ast,importlib,pathlib
+          cold=importlib.import_module("full-enterprise-cold-oci")
+          glpi=importlib.import_module("full-enterprise-glpi-intake")
+          retained=importlib.import_module("full-enterprise-retained-dossier")
+          assert cold.SOURCE==glpi.SOURCE==retained.SOURCE=="b812ad4b412b55571aadc262c4fdd3e6d490e252"
+          assert cold.PRODUCER_RUN==48168782921
+          assert cold.BRANCH=="archive/v3-full-enterprise-retained-receiver-prep-20261208"
+          assert cold.BRANCH in pathlib.Path("full-enterprise-glpi-intake.py").read_text()
+          tree=ast.parse(pathlib.Path("full-enterprise-retained-dossier.py").read_text())
+          scripts=[n.value.value for n in ast.walk(tree) if isinstance(n,ast.Assign)
+                   and any(isinstance(t,ast.Name) and t.id=="script" for t in n.targets)
+                   and isinstance(n.value,ast.Constant) and isinstance(n.value.value,str)]
+          assert len(scripts)==1
+          compile(scripts[0],"retained-browser-entrypoint","exec")
+          print("PASS exact retained receiver identity and embedded browser syntax")
+          PY
