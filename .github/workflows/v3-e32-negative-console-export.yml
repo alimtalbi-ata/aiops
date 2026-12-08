@@ -1,0 +1,22 @@
+name: V3 E32 negative offline console export
+on:
+  push:
+    branches: [archive/v3-e32-central-negative-demo-20261208]
+    paths:
+      - 'v3-spike/kit/multiconsole/e32-negative-*.py'
+      - 'v3-spike/kit/multiconsole/test_e32_negative_console_export.py'
+      - '.github/workflows/v3-e32-negative-console-export.yml'
+permissions:
+  contents: read
+jobs:
+  export-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Synthetic schema-only export and rejection checks (no runtime)
+        working-directory: v3-spike/kit/multiconsole
+        run: python3 -B -m unittest -v test_e32_negative_console_export
