@@ -1,0 +1,118 @@
+name: V3 Enterprise LAB registry bootstrap cold load
+on:
+  push:
+    branches: ['qa/v3-console-demo-projection-20261206']
+    paths:
+      - '.github/workflows/v3-enterprise-registry-bootstrap-cold.yml'
+      - 'v3-spike/kit/release-lab/receive-registry-bootstrap.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  cold:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      V3_ROOT: /tmp/aiops-v3-rootless-ci
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /v3-spike/kit/release-lab/distribution_manifest.py
+            /v3-spike/kit/release-lab/receive-registry-bootstrap.py
+          sparse-checkout-cone-mode: false
+      - name: Receive exact registry bootstrap export
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/16146431620/zip" > "$RUNNER_TEMP/registry.zip"
+          echo "eb5962d0f2604aea54e3713839592a656bbfa343573c6bb72b2d2f8793be25db  $RUNNER_TEMP/registry.zip" | sha256sum -c
+          python3 - <<'PY'
+          import os,pathlib,zipfile,stat
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])
+          out=p/"registry-bootstrap";out.mkdir(mode=0o700)
+          with zipfile.ZipFile(p/"registry.zip") as z:
+              assert sorted(z.namelist())==["manifest.json","manifest.sig","public.der","registry.tar.gz"]
+              assert all(not stat.S_ISLNK(i.external_attr>>16) for i in z.infolist())
+              z.extractall(out)
+          PY
+      - name: Start isolated rootless daemon
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          # Only Ubuntu and Docker repositories are required by this disposable runner.
+          # Scope APT for the entire job, including Playwright's dependency bootstrap.
+          # Do not modify the original source files or relax signature verification.
+          apt_sources=/etc/apt/v3-e17-ci-sources
+          apt_conf=/etc/apt/apt.conf.d/99v3e17-ci-sources
+          test ! -e "$apt_sources"
+          test ! -e "$apt_conf"
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo install -m 0755 -d "$apt_sources" /etc/apt/keyrings
+          sudo install -m 0644 /etc/apt/sources.list.d/ubuntu.sources "$apt_sources/ubuntu.sources"
+          sudo curl -fsSL --connect-timeout 15 --max-time 60 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee "$apt_sources/docker.list"
+          printf 'Dir::Etc::sourcelist "/dev/null";\nDir::Etc::sourceparts "%s";\nAPT::Get::List-Cleanup "false";\n' "$apt_sources" | sudo tee "$apt_conf"
+          apt-config dump | grep -F 'Dir::Etc::sourceparts "/etc/apt/v3-e17-ci-sources";'
+          # Bound mirror/network stalls; retain mandatory signed index validation.
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # Disposable runner only: provision dedicated daemon storage before starting Docker.
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Verify signature and reject altered manifest before Docker load
+        run: |
+          set -euo pipefail
+          script=v3-spike/kit/release-lab/receive-registry-bootstrap.py
+          root="$RUNNER_TEMP/registry-bootstrap"
+          ref=docker.io/library/registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+          cp "$root/manifest.json" "$RUNNER_TEMP/manifest.original"
+          printf ' ' >> "$root/manifest.json"
+          if python3 -B -O "$script" "$root" "$RUNNER_TEMP/rejected.json" "$ref"; then exit 1; fi
+          test ! -e "$RUNNER_TEMP/rejected.json"
+          test -z "$(docker image ls -aq)"
+          mv "$RUNNER_TEMP/manifest.original" "$root/manifest.json"
+          python3 -B -O "$script" "$root" "$RUNNER_TEMP/registry-cold-load.json" "$ref"
+      - name: Verify actual loopback registry startup without remote pull
+        run: |
+          set -euo pipefail
+          docker run -d --name v3-registry-offline-test --pull never -p 127.0.0.1:15080:5000 v3-enterprise-registry-bootstrap:ci
+          trap 'docker rm -f v3-registry-offline-test >/dev/null' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS --max-time 3 http://127.0.0.1:15080/v2/ > "$RUNNER_TEMP/registry-response.json"; then break; fi
+            sleep 1
+          done
+          python3 - <<'PY'
+          import json,os,pathlib,subprocess
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])
+          assert json.loads((p/"registry-response.json").read_text())=={}
+          r=json.loads((p/"registry-cold-load.json").read_text())
+          row,=json.loads(subprocess.check_output(["docker","inspect","v3-registry-offline-test"]))
+          assert row["State"]["Running"] and row["Image"]==r["image_id"] and row["HostConfig"]["PortBindings"]["5000/tcp"]==[{"HostIp":"127.0.0.1","HostPort":"15080"}]
+          (p/"registry-startup.json").write_text(json.dumps({"result":"PASS","classification":"V3_ENTERPRISE_LAB_REGISTRY_BOOTSTRAP_STARTUP_ONLY","receiver_daemon":r["receiver_daemon"],"image_id":r["image_id"],"local_registry_ready":True,"external_registry_pull":False,"altered_manifest_rejected":True,"product_runtime_started":False,"offline_enterprise_startup_qualified":False,"production_authorized":False},sort_keys=True)+"\n")
+          PY
+      - name: Preserve cold registry receipts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-enterprise-registry-bootstrap-cold-proof
+          path: |
+            ${{ runner.temp }}/registry-cold-load.json
+            ${{ runner.temp }}/registry-startup.json
+          if-no-files-found: error
+          retention-days: 90
