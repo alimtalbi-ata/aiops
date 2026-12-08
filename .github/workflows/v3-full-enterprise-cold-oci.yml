@@ -1,12 +1,11 @@
 # Dedicated LAB receiver; verified producer pins required before installation.
 # Exact original signed producer: complementary positive LAB recipe; no rebuild.
-name: V3 full Enterprise installed isolated n8n and GLPI intake
+name: V3 full Enterprise installed retained n8n GLPI and GAMMA dossier
 on:
   push:
-    branches: ['archive/v3-full-enterprise-cold-prep-20261208']
+    branches: ['archive/v3-full-enterprise-retained-receiver-prep-20261208']
     paths:
-      - '.github/lab-pins/full-enterprise-45ea8d47.json'
-      - '.github/workflows/v3-full-enterprise-cold-oci.yml'
+      - '.github/lab-pins/full-enterprise-9d24b344.json'
 permissions:
   contents: read
   actions: read
@@ -17,7 +16,7 @@ jobs:
   receiver:
     if: github.run_attempt == 1
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 180
     env:
       V3_ROOT: /tmp/aiops-v3-rootless-ci
       PYTHONDONTWRITEBYTECODE: '1'
@@ -28,19 +27,19 @@ jobs:
           sparse-checkout: |
             v3-spike/kit/release-lab
             v3-spike/kit/poc-image-bom.py
-            .github/lab-pins/full-enterprise-45ea8d47.json
+            .github/lab-pins/full-enterprise-9d24b344.json
           sparse-checkout-cone-mode: false
       - name: Check exact receiver checkout and reviewed pins
         shell: bash
         run: |
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
-          test "$GITHUB_REF_NAME" = archive/v3-full-enterprise-cold-prep-20261208
+          test "$GITHUB_REF_NAME" = archive/v3-full-enterprise-retained-receiver-prep-20261208
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test ! -e app
-          test -f .github/lab-pins/full-enterprise-45ea8d47.json
-          test ! -L .github/lab-pins/full-enterprise-45ea8d47.json
+          test -f .github/lab-pins/full-enterprise-9d24b344.json
+          test ! -L .github/lab-pins/full-enterprise-9d24b344.json
           python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
       - name: Admit corrected isolated CLI and credential contracts before OCI transfer
         working-directory: v3-spike/kit/release-lab
@@ -56,13 +55,13 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          pins=.github/lab-pins/full-enterprise-45ea8d47.json
+          pins=.github/lab-pins/full-enterprise-9d24b344.json
           inbox="$RUNNER_TEMP/e32-producer"
           mkdir -m 0700 "$inbox"
           rid="$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1]))["producer_run"]; print(v if type(v) is int else "")' "$pins")"
           [[ "$rid" =~ ^[1-9][0-9]{0,15}$ ]]
-          test "$rid" = 48122914856
-          python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); s="45ea8d4739f650340368b5499e2ace7bb49a69b6"; sys.exit(0 if p.get("source_sha")==p.get("producer_checkout_sha")==s else 1)' "$pins"
+          test "$rid" = 48167565913
+          python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); s="9d24b344759d7cf4d028c17110d77086a9621e82"; sys.exit(0 if p.get("source_sha")==p.get("producer_checkout_sha")==s else 1)' "$pins"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid" > "$inbox/run.json"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid/artifacts?per_page=100" > "$inbox/artifacts.json"
           python3 v3-spike/kit/release-lab/full_enterprise_producer_pins.py \
@@ -171,7 +170,7 @@ jobs:
           set -euo pipefail
           inbox="$RUNNER_TEMP/e32-producer"
           python3 v3-spike/kit/release-lab/full_enterprise_receiver_stage.py \
-            .github/lab-pins/full-enterprise-45ea8d47.json \
+            .github/lab-pins/full-enterprise-9d24b344.json \
             "$inbox/run.json" "$inbox/artifacts.json" "$inbox" "$V3_ROOT" > "$inbox/staged.json"
           cmp "$inbox/bytes.json" "$inbox/staged.json"
           python3 - "$inbox/staged.json" <<'PY'
@@ -184,16 +183,17 @@ jobs:
           if len(args) != 7:
               raise SystemExit("invalid tuple")
           source, producer, key, daemon, bom, tar, run = args
-          if source != producer or run != "48122914856":
+          if source != producer or run != "48167565913":
               raise SystemExit("foreign producer")
           subprocess.run(["python3", "v3-spike/kit/release-lab/full-enterprise-cold-oci.py",
                           key, daemon, bom, tar], check=True)
           PY
-      - name: Execute one installed n8n intake and native GLPI projection with canonical SQL and observability
-        timeout-minutes: 30
+      - name: Execute one installed n8n GLPI diagnosis and retained GAMMA dossier
+        timeout-minutes: 65
         env:
           V3_FULL_INSTALLED_N8N_INTAKE: '1'
           V3_FULL_INSTALLED_GLPI_TICKET: '1'
+          V3_FULL_RETAINED_DOSSIER: '1'
         shell: bash
         run: |
           set -euo pipefail
@@ -202,7 +202,7 @@ jobs:
           p=json.load(open(sys.argv[1]))
           assert p["stage"]=="ZIP_BYTES_VERIFIED" and p["signature_verified"] is False
           source, producer, key, daemon, bom, tar, run=p["cold_receiver_tuple"]
-          assert source==producer=="45ea8d4739f650340368b5499e2ace7bb49a69b6" and run==48122914856
+          assert source==producer=="9d24b344759d7cf4d028c17110d77086a9621e82" and run==48167565913
           subprocess.run(["python3","v3-spike/kit/release-lab/full-enterprise-combined-startup.py",
                           key,daemon,bom,tar],check=True)
           PY
@@ -210,7 +210,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: v3-full-enterprise-installed-n8n-glpi-proof
+          name: v3-full-enterprise-installed-retained-n8n-glpi-gamma-proof
           path: |
             /tmp/aiops-v3-rootless-ci/full-receiver-proof/
             ${{ runner.temp }}/e32-producer/download-status.txt
