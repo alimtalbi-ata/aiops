@@ -5,7 +5,6 @@ from contextlib import contextmanager,ExitStack
 import select,socket,socketserver,threading
 from n8n_measured_handoff import read_admission
 from lab_enterprise_component_proxies import digest,require
-from worker.v3_e17_activity import read_json
 
 @contextmanager
 def local_relays(real_models=False):
@@ -149,8 +148,13 @@ def main():
             and os.getenv("AIOPS_N8N_REAL_MODEL_LAB")=="1" and os.getuid()!=0,"disposable CI only")
     sha=os.environ["V3_CLIENT_SOURCE_SHA"];token=os.environ["V3_LAB_TOKEN"]
     require(re.fullmatch(r"[a-f0-9]{40}",sha) and re.fullmatch(r"[a-f0-9]{64}",token),"CI identity")
-    spec=importlib.util.spec_from_file_location("n8n_gateway","/src/integration/n8n/v3/gateway.py")
-    gateway=importlib.util.module_from_spec(spec);spec.loader.exec_module(gateway)
+    existing_run=os.getenv("V3_N8N_RETAINED_RUN_ID","")
+    if existing_run:
+        require(os.getenv("V3_N8N_RETAIN_STATE")=="1"
+                and re.fullmatch(r"RUN-[A-F0-9]{16}",existing_run),"explicit retained installed Run required")
+    else:
+        spec=importlib.util.spec_from_file_location("n8n_gateway","/src/integration/n8n/v3/gateway.py")
+        gateway=importlib.util.module_from_spec(spec);spec.loader.exec_module(gateway)
     model_names=("qwen2.5:0.5b-instruct","qwen2.5:7b-instruct")
     providers=tuple({"endpoint":f"http://127.0.0.1:{port}/v1/chat/completions","model":model}
                     for port,model in zip((18114,18115),model_names))
@@ -161,11 +165,23 @@ def main():
     try:
         with state_paths(token) as (root,guard_root,key,event_id,retained),local_relays(real_models=True),ExitStack() as stack:
             report["retained_owner_state"]=retained
-            raw=json.dumps({"event_id":event_id,"family":"VCENTER_API_DOWN","synthetic":True,"tenant":"synthetic-demo"}).encode()
-            receipt=gateway.admit(raw,lambda *args:gateway.core_call(token,*args))
-            rid=receipt["run_id"];iid=receipt["incident_id"];report["gateway_receipt"]=receipt
             report["phase"]="ADMISSION_TWIN"
-            admission=read_admission(18110,token,rid);report["canonical_admission"]=admission
+            if existing_run:
+                # The installed n8n CLI owns admission; never recreate its Run.
+                rid=existing_run
+                admission=read_admission(18110,token,rid)
+                iid=admission["incident_id"]
+                require(iid=="INC-N8N-LAB-VCENTER_API_DOWN-"+event_id
+                        and admission["family"]=="VCENTER_API_DOWN","foreign retained event")
+                report["gateway_receipt"]=None
+                report["admission_source"]="EXISTING_CANONICAL_N8N_RUN"
+            else:
+                raw=json.dumps({"event_id":event_id,"family":"VCENTER_API_DOWN","synthetic":True,"tenant":"synthetic-demo"}).encode()
+                receipt=gateway.admit(raw,lambda *args:gateway.core_call(token,*args))
+                rid=receipt["run_id"];iid=receipt["incident_id"];report["gateway_receipt"]=receipt
+                admission=read_admission(18110,token,rid)
+                report["admission_source"]="DIRECT_SOURCE_GATEWAY"
+            report["canonical_admission"]=admission
             graph=Graph(get_json(18111,token,"/api/twin/graph"))
             resource=ROOTS[admission["family"]]
             report["twin"]={"resource":resource,"node_count":len(graph.nodes),"edge_count":len(graph.edges),
