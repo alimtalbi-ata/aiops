@@ -82,7 +82,9 @@ VERTICAL = ("core_ingest", "enterprise_clock", "hitl_demo", "lab_context",
             "enterprise_proxy_preaction_binding", "enterprise_proxy_guarded_publication",
             "enterprise_proxy_policy_preflight", "enterprise_proxy_admission_journal",
             "enterprise_proxy_verify_evidence", "enterprise_proxy_gamma_history",
-            "enterprise_proxy_resolution_memory")
+            "enterprise_proxy_resolution_memory",
+            # Shared GAMMA / ledger imports; no n8n gateway or owner entrypoint.
+            "n8n_measured_handoff", "n8n_guarded_evidence", "n8n_gamma_referral")
 # Explicit source-owned Policy helpers only; no server or endpoint code.
 # Worker contracts remain supplied by the digest-pinned Worker base image.
 POLICY = ("lab_admission_journal", "lab_autonomy")
