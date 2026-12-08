@@ -1,0 +1,23 @@
+name: V3 E32 terminal Core API readback
+on:
+  push:
+    branches: [archive/v3-e32-native-oci-receiver-20261208]
+    paths:
+      - '.github/workflows/v3-e32-native-terminal-readback.yml'
+      - 'v3-spike/kit/release-lab/e32_native_receiver_reconcile.py'
+      - 'v3-spike/kit/release-lab/test_e32_native_receiver_reconcile.py'
+permissions:
+  contents: read
+jobs:
+  readback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - run: bash -n v3-spike/kit/release-lab/run_e32_signed_cache_action_ci.sh
+      - run: |
+          cd v3-spike/kit/release-lab
+          python3 -B -m unittest -v test_e32_native_receiver_reconcile
