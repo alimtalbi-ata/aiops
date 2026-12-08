@@ -1,7 +1,7 @@
 name: V3 E32 monotonic local Verify
 on:
   push:
-    branches: [v3-spike/po-e32-local-verify-monotonic-20261203]
+    branches: [v3-spike/po-e32-local-verify-monotonic-20261203, archive/v3-gamma-e32-convergence-20261208]
 permissions:
   contents: read
 jobs:

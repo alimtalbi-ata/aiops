@@ -1,7 +1,7 @@
 name: V3 E32 source product Worker campaign
 on:
   push:
-    branches: [v3-spike/po-e32-product-worker-lab-20261203, v3-spike/po-e32-product-worker-real-ai-20261203, v3-spike/po-e32-gamma-consolidated-20261203, v3-spike/po-e32-monotonic-worker-qualification-20261203]
+    branches: [v3-spike/po-e32-product-worker-lab-20261203, v3-spike/po-e32-product-worker-real-ai-20261203, v3-spike/po-e32-gamma-consolidated-20261203, v3-spike/po-e32-monotonic-worker-qualification-20261203, archive/v3-gamma-e32-convergence-20261208]
   pull_request:
     branches: [v3-spike/central-integration]
 permissions:
