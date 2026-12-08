@@ -356,6 +356,9 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(503,b'{"error":"REQUEST_UNVERIFIED","policy":"DENY"}')
 
     def do_GET(self):
+        from n8n_gamma_referral import dispatch as n8n_referral_dispatch
+        if n8n_referral_dispatch(self):
+            return
         from e32_archive_portal import dispatch as archive_dispatch, with_link
         page = getattr(self.server, "e32_archive_html", None)
         if archive_dispatch(self, page):

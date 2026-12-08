@@ -57,3 +57,35 @@ class ReferralContract(unittest.TestCase):
             self.assertIs(out["record"]["action_authorized"],False)
             self.assertEqual(gate.pending,{})
             self.assertEqual(DurableApprovalGate(EnterpriseClock.open_historical(Path(root))).read_n8n_referral(RID),out)
+            # Reuse the already-persisted dossier; exercise actual GAMMA HTTP read.
+            from http_demo import server
+            import http.client
+            with server(core_config=(18110,TOKEN,RID),enterprise_clock=ledger.clock) as http:
+                th=threading.Thread(target=http.serve_forever,daemon=True);th.start()
+                def get(path,headers=None):
+                    conn=http.client.HTTPConnection("127.0.0.1",http.server_port,timeout=5)
+                    try:
+                        conn.request("GET",path,headers=headers or {})
+                        resp=conn.getresponse();return resp.status,resp.read()
+                    finally:conn.close()
+                try:
+                    path="/api/v1/n8n-referral?run_id="+RID
+                    with patch.object(m,"get_json",return_value=admission),patch("n8n_gamma_referral.read_admission",return_value=admission):
+                        status,raw=get(path)
+                        self.assertEqual(status,200)
+                        d=json.loads(raw)
+                        self.assertEqual((d["run_id"],d["review_state"],d["reason_code"]),(RID,"DISPUTED","MODEL_DISAGREEMENT"))
+                        self.assertEqual([x["successes"] for x in d["probes"]],[5,0,0])
+                        self.assertEqual([x["verdict"] for x in d["invocations"]],["SELECT_CANDIDATE","CHALLENGE_CANDIDATE"])
+                        self.assertIs(d["action_authorized"],False)
+                        self.assertNotIn(TOKEN,raw.decode())
+                        self.assertEqual(get(path,{"Origin":"http://foreign.invalid"})[0],403)
+                        self.assertEqual(get("/api/v1/n8n-referral?run_id=foreign")[0],400)
+                        self.assertEqual(get("/api/v1/n8n-referral?run_id=RUN-"+"B"*16)[0],503)
+                        status,raw=get("/")
+                        self.assertEqual(status,200)
+                        self.assertIn(b'id="n8n-referral-panel"',raw)
+                    with patch("n8n_gamma_referral.read_admission",return_value=dict(admission,incident_id="INC-foreign")):
+                        self.assertEqual(get(path)[0],503)
+                finally:http.shutdown();th.join(2)
+
