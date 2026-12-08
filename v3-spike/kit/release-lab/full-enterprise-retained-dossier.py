@@ -1,0 +1,123 @@
+"""Read the original installed n8n diagnosis from the signed GAMMA image.
+
+Receiver-side QA only. Caller owns the existing cold signature/BOM checks,
+model warm-up and CLI/GLPI intake. No new incident or source/image build.
+"""
+import json,os,re,secrets,subprocess,time
+from pathlib import Path
+from oci_transport import require
+
+PROJECT="v3-full-technical-ci"
+NETWORK=PROJECT+"_backend"
+JOURNAL="v3-retained-n8n-journal"
+GUARD="v3-retained-n8n-guard"
+SOURCE="9d24b344759d7cf4d028c17110d77086a9621e82"
+OWNER="v3-retained-n8n-owner"
+SECURE=["--pull","never","--user","1000:1000","--cap-drop","ALL",
+        "--security-opt","no-new-privileges","--read-only"]
+
+def cmd(*args,env=None,timeout=300):
+    return subprocess.check_output(["docker",*args],env=env,timeout=timeout,stderr=subprocess.PIPE)
+
+def inspect(kind,name):
+    row,=json.loads(cmd(kind,"inspect",name))
+    return row
+
+def run_once(bundle,out,images,env,intake,source):
+    require(source==SOURCE and os.getenv("GITHUB_ACTIONS")=="true"
+            and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted","exact retained CI only")
+    rid=intake["canonical"]["run_id"];iid=intake["canonical"]["incident_id"]
+    require(re.fullmatch(r"RUN-[A-F0-9]{16}",rid)
+            and iid=="INC-N8N-LAB-VCENTER_API_DOWN-INSTALLED1"
+            and intake["source_sha"]==source and intake["result"]=="PASS","foreign intake")
+    require(inspect("network",NETWORK)["Internal"] is True,"isolated backend")
+    for role in ("enterprise-owner","gamma","enterprise-browser"):
+        row=inspect("image",images[role]["reference"])
+        require(row["Id"]==images[role]["engine_image_id"],"cold image changed")
+    for name in ("v3-enterprise-a","v3-enterprise-c"):
+        row=inspect("container",name)
+        require(row["State"]["Running"] and set(row["NetworkSettings"]["Networks"])=={NETWORK}
+                and not row["HostConfig"]["PortBindings"] and not row["HostConfig"]["Privileged"],"model isolation")
+    for name in (JOURNAL,GUARD):
+        require(name not in cmd("volume","ls","-q").decode().splitlines(),"foreign retained volume")
+    require(OWNER not in cmd("ps","-a","--format","{{.Names}}").decode().splitlines(),"owner exists")
+    owner_image=images["enterprise-owner"]["reference"]
+    for volume,target in ((JOURNAL,"/state/n8n-journal"),(GUARD,"/state/n8n-guard")):
+        cmd("volume","create","--label","io.aiops.scope=retained-n8n-disposable-ci",volume)
+        cmd("run","--rm","--network","none","--pull","never","--user","0:0",
+            "--cap-drop","ALL","--cap-add","CHOWN","--security-opt","no-new-privileges","--read-only",
+            "--mount",f"type=volume,source={volume},target={target}","--entrypoint","python",owner_image,
+            "-c","import os,sys; p=sys.argv[1]; assert not os.listdir(p); os.chmod(p,0o700); os.chown(p,1000,1000)",target)
+    key=secrets.token_hex(32)
+    print("::add-mask::"+key,flush=True)
+    owner_env=dict(env,V3_GAMMA_N8N_GUARD_TOKEN=key,V3_N8N_RETAIN_STATE="1",
+                   V3_N8N_RETAINED_EVENT_ID="INSTALLED1",V3_N8N_RETAINED_RUN_ID=rid,
+                   V3_CLIENT_SOURCE_SHA=source,AIOPS_N8N_REAL_MODEL_LAB="1",
+                   GITHUB_ACTIONS="true",RUNNER_ENVIRONMENT="github-hosted")
+    names=("V3_GAMMA_N8N_GUARD_TOKEN","V3_N8N_RETAIN_STATE","V3_N8N_RETAINED_EVENT_ID",
+           "V3_N8N_RETAINED_RUN_ID","V3_CLIENT_SOURCE_SHA","V3_LAB_TOKEN","V3_DB_PASSWORD",
+           "AIOPS_N8N_REAL_MODEL_LAB","GITHUB_ACTIONS","RUNNER_ENVIRONMENT")
+    args=[a for n in names for a in ("-e",n)]
+    report_path=out/"n8n-retained-owner.json"
+    try:
+        raw=cmd("run","--name",OWNER,"--network",NETWORK,*SECURE,
+                "--tmpfs","/tmp:rw,noexec,nosuid,nodev,size=128m",*args,
+                "--mount",f"type=volume,source={JOURNAL},target=/state/n8n-journal",
+                "--mount",f"type=volume,source={GUARD},target=/state/n8n-guard",
+                "--entrypoint","python",owner_image,"/lab/qa/n8n_source_integrated_diagnosis.py",
+                env=owner_env,timeout=240)
+        report=json.loads(raw)
+    except subprocess.CalledProcessError as e:
+        # Owner emits a bounded receipt; never publish raw logs or credentials.
+        try:
+            failure=json.loads(e.output)
+            if failure.get("source_sha")==source and failure.get("result")=="FAIL":
+                with report_path.open("x") as f:json.dump(failure,f,sort_keys=True)
+        except (ValueError,TypeError):pass
+        raise RuntimeError("retained owner failed") from None
+    with report_path.open("x") as f:json.dump(report,f,sort_keys=True)
+    require(report["source_sha"]==source and report["result"]=="PASS_INTEGRATED_REAL_MODEL_PAIR"
+            and report["admission_source"]=="EXISTING_CANONICAL_N8N_RUN"
+            and report["gateway_receipt"] is None and report["retained_owner_state"] is True
+            and report["gamma"]["run_id"]==rid and report["gamma"]["incident_id"]==iid
+            and report["gamma"]["persisted_evidence_count"]==4
+            and report["gamma"]["action_eligible_evidence_count"]==0
+            and report["worker_executions"]==0,"retained owner receipt")
+    require(inspect("container",OWNER)["State"]["Status"]=="exited","owner must stop")
+    overlay=bundle/"compose.gamma-n8n-history-lab.yml"
+    require(overlay.is_file() and not overlay.is_symlink(),"signed historical overlay missing")
+    cenv=dict(env,V3_GAMMA_N8N_RUN_ID=rid,V3_GAMMA_N8N_GUARD_TOKEN=key,
+              V3_GAMMA_N8N_JOURNAL_VOLUME=JOURNAL,V3_GAMMA_N8N_GUARD_VOLUME=GUARD)
+    compose=["compose","--project-name",PROJECT,"-f",str(bundle/"compose.yml"),
+             "-f",str(bundle/"compose.consoles.yml"),"-f",str(overlay)]
+    cfg=json.loads(cmd(*compose,"config","--format","json",env=cenv))
+    g=cfg["services"]["gamma"]
+    require(g["image"]==images["gamma"]["reference"] and "build" not in g
+            and not g.get("privileged") and g.get("read_only") is True
+            and all(p["host_ip"]=="127.0.0.1" for p in g.get("ports",[]))
+            and {v["target"]:v.get("read_only",False) for v in g["volumes"]
+                 if v["target"].startswith("/state/n8n-")}==
+                 {"/state/n8n-journal":True,"/state/n8n-guard":False},"resolved GAMMA profile")
+    cmd(*compose,"up","-d","--no-deps","--no-build","--pull","never","--force-recreate","gamma",env=cenv)
+    cid=cmd(*compose,"ps","-q","gamma",env=cenv).decode().strip()
+    require(re.fullmatch(r"[a-f0-9]{12,64}",cid),"GAMMA container identity")
+    row=inspect("container",cid)
+    require(row["Image"]==images["gamma"]["engine_image_id"] and row["HostConfig"]["ReadonlyRootfs"]
+            and not row["HostConfig"]["Privileged"],"installed GAMMA image")
+    # Use local namespace and the actual trusted origin, not a bypass header.
+    reader="""import json,sys,urllib.request
+url='http://127.0.0.1:18080/api/v1/n8n-referral?run_id='+sys.argv[1]
+with urllib.request.urlopen(url,timeout=8) as r:
+    assert r.status==200
+    print(json.dumps(json.load(r)))
+"""
+    for i in range(30):
+        try:
+            dossier=json.loads(cmd("exec",cid,"python","-c",reader,rid,timeout=12))
+            break
+        except subprocess.CalledProcessError:
+            if i==29:raise RuntimeError("historical GAMMA unavailable") from None
+            time.sleep(2)
+    require(dossier==report["gamma"],"installed dossier differs from original")
+    with (out/"n8n-retained-gamma.json").open("x") as f:json.dump(dossier,f,sort_keys=True)
+    return cid,dossier
