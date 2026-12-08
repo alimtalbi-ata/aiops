@@ -1,4 +1,4 @@
-"""Independent cold receiver for exact console producer 47424226909, no builds."""
+"""Independent cold receiver for explicitly pinned signed console producer, no builds."""
 import base64,hashlib,json,os,pathlib,re,secrets,subprocess,sys,time
 from urllib.parse import urlencode,urlsplit
 from urllib.request import build_opener,ProxyHandler,HTTPRedirectHandler,Request
@@ -16,6 +16,7 @@ DAEMON="4652cd30-72c1-44b6-baec-b0b0cf859eb0"
 BOM="sha256:f7eb5b0c9fab86fef478632b80e6f65580c0fd529b352e571ca5147dc3a8769e"
 ARCHIVE="sha256:41856b3f043e54d9318a4e21c030b1447a910d1166178052528fa62830c4e6c8"
 SERVICES=set("postgres core twin evidence policy temporal-postgres temporal worker gamma temporal-ui prometheus grafana alertmanager".split())
+SCRAPE_JOBS=frozenset(('v3-core','v3-twin','v3-evidence','v3-policy','v3-worker'))
 ROOT=pathlib.Path("/tmp/aiops-v3-rootless-ci")
 
 def require(ok,msg):
@@ -42,6 +43,35 @@ def get(origin,path,headers=None,parse=True):
         raw=r.read(4194305)
         require(r.status==200 and len(raw)<=4194304,"bounded HTTP")
         return json.loads(raw) if parse else raw
+
+def scrape_diagnostics(rows):
+    """Fixed role names and error categories only; no target URLs or raw error text."""
+    result={name:{"count":0,"health":"MISSING","error":"NONE"} for name in sorted(SCRAPE_JOBS)}
+    foreign=0
+    for row in rows:
+        if not isinstance(row,dict) or not isinstance(row.get("labels"),dict):
+            foreign+=1;continue
+        job=row["labels"].get("job")
+        if not isinstance(job,str) or job not in result:
+            foreign+=1;continue
+        item=result[job]
+        item["count"]+=1
+        if item["count"]!=1:
+            item.update(health="AMBIGUOUS",error="DUPLICATE");continue
+        health=row.get("health")
+        error=row.get("lastError","")
+        error=error.lower() if isinstance(error,str) else "unknown"
+        item["health"]=health.upper() if health in ("up","down","unknown") else "UNKNOWN"
+        if not error: category="NONE"
+        elif "content-type" in error or "content type" in error or "text format" in error or "parse" in error: category="EXPOSITION_FORMAT"
+        elif re.search(r"\\b(?:401|403|404|429|500|502|503|504)\\b",error):
+            category="HTTP_"+re.search(r"\\b(?:401|403|404|429|500|502|503|504)\\b",error).group()
+        elif "timeout" in error or "deadline" in error: category="TIMEOUT"
+        elif "connection refused" in error or "no such host" in error or "network is unreachable" in error: category="CONNECTIVITY"
+        else: category="OTHER"
+        item["error"]=category
+    return {"targets":result,"foreign_or_malformed_count":foreign}
+
 
 def dashboard_contract(doc):
     """Compare query-bearing panel identity, not Grafana-managed metadata."""
@@ -227,22 +257,34 @@ def main():
         am=endpoint("alertmanager",9093);ui=endpoint("temporal-ui",8080);gamma=endpoint("gamma",18080)
         headers={"Authorization":"Basic "+base64.b64encode(("admin:"+env["V3_GRAFANA_PASSWORD"]).encode()).decode()}
         for i in range(60):
+            phase="SCRAPE_TARGETS"
+            targets=[]
             try:
                 targets=get(prom,"/api/v1/targets")["data"]["activeTargets"]
-                require(len(targets)==5 and {x["labels"]["job"] for x in targets}=={"v3-core","v3-twin","v3-evidence","v3-policy","v3-worker"} and all(x["health"]=="up" for x in targets),"scrapes")
+                require(len(targets)==5 and {x["labels"]["job"] for x in targets}==SCRAPE_JOBS and all(x["health"]=="up" for x in targets),"scrapes")
+                phase="CORE_SQL_METRIC_COMPARISON"
                 for name,val in expected.items():
                     q="?"+urlencode({"query":name+'{job="v3-core"}'})
                     for origin,prefix,h in ((prom,"/api/v1/query",None),(graf,"/api/datasources/proxy/uid/v3-lab-prometheus/api/v1/query",headers)):
                         series=get(origin,prefix+q,h)["data"]["result"]
                         require(len(series)==1 and float(series[0]["value"][1])==val,"metric "+name)
+                phase="GRAFANA_DASHBOARD"
                 actual_dashboard=dashboard_contract(get(graf,"/api/dashboards/uid/aiops-v3-lab",headers)["dashboard"])
                 require(actual_dashboard==expected_dashboard,"dashboard signed panel/query mismatch")
+                phase="ALERTMANAGER_BASELINE"
                 require(not get(am,"/api/v2/alerts/groups"),"active alerts")
+                phase="TEMPORAL_UI"
                 require(b"<html" in get(ui,"/",parse=False).lower() or b"<!doctype html" in get(ui,"/",parse=False).lower(),"Temporal UI")
+                phase="GAMMA_HTTP"
                 require(bool(get(gamma,"/",parse=False)),"GAMMA")
                 break
             except Exception:
-                if i==59: raise
+                if i==59:
+                    write(out/"console-check-failure.json",{"classification":"V3_COLD_CONSOLE_CHECK_FAILURE_ONLY",
+                        "source_sha":SOURCE,"producer_run":producer_run,"receiver_daemon":cold,
+                        "phase":phase,"scrapes":scrape_diagnostics(targets if isinstance(targets,list) else []),
+                        "production_authorized":False,"runtime_qualified":False})
+                    raise
                 time.sleep(2)
         require(counts()==expected,"SQL changed on consultation")
         write(out/"dashboard.json",{"classification":"SIGNED_DASHBOARD_QUERY_READBACK",
