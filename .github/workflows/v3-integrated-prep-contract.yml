@@ -1,0 +1,34 @@
+name: V3 integrated preparation narrow contract
+on:
+  push:
+    branches: [archive/v3-enterprise-integrated-prep-20261208]
+    paths:
+      - '.github/workflows/v3-integrated-prep-contract.yml'
+      - 'v3-spike/kit/release-lab/business-addon-build.sh'
+      - 'v3-spike/kit/release-lab/test_e32_native_receiver_reconcile.py'
+      - 'v3-spike/kit/release-lab/e32_native_receiver_reconcile.py'
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Validate recovered contracts without OCI build or action
+        run: |
+          bash -n v3-spike/kit/release-lab/business-addon-build.sh
+          bash -n v3-spike/kit/release-lab/run_e32_signed_cache_action_ci.sh
+          python3 -m unittest discover -s v3-spike/kit/release-lab -p test_e32_native_receiver_reconcile.py -v
+          python3 - <<'PY'
+          import ast,pathlib
+          p=pathlib.Path("v3-spike/kit/release-lab/e32_native_receiver_reconcile.py")
+          tree=ast.parse(p.read_text())
+          for n in ast.walk(tree):
+              if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=="code" for t in n.targets):
+                  compile(ast.literal_eval(n.value),"<embedded reader>","exec")
+          print("PASS: embedded reader syntax; not runtime qualification")
+          PY
