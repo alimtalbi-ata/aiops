@@ -19,7 +19,7 @@ result="$V3_ROOT/e32-action-proof"
 scripts=$(cd "$(dirname "$0")" && pwd)
 private=$(mktemp -d "$V3_ROOT/e32-action-private.XXXXXX")
 cleanup_private(){
-  rm -f -- "$private/"{overlay,plan,ready,driver,owner,joined,canonical,reconciled}.json
+  rm -f -- "$private/"{overlay,plan,ready,driver,owner,joined,canonical,reconciled,core-terminal-readback}.json
   rmdir -- "$private" 2>/dev/null || true
 }
 trap cleanup_private EXIT
@@ -206,6 +206,7 @@ install -m 0600 "$private/canonical.json" "$result/canonical-cache-receipt.json"
 # Separate job receives Core DB authority; the completed action owner never does.
 python3 "$scripts/e32_native_receiver_reconcile.py" "$V3_ROOT" "$private" > "$private/reconciled.json"
 install -m 0600 "$private/reconciled.json" "$result/core-reconciliation-receipt.json"
+install -m 0600 "$private/core-terminal-readback.json" "$result/core-terminal-readback.json"
 # Retain a validated non-recovery as evidence, but fail the recovery exercise.
 python3 - "$result/joined-cache-receipt.json" <<'PY'
 import json,sys
