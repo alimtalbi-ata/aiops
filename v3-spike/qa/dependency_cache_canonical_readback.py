@@ -12,13 +12,51 @@ import sys
 from dependency_cache_canonical_snapshot import FILENAME, open_for_join
 from dependency_cache_policy_driver import CACHE_RESOURCE
 from dependency_component_archive import digest, require
+from dependency_preaction_evidence import SOURCE as OBSERVATION_SOURCE
+from dependency_preaction_review_binding import SOURCE as REVIEW_SOURCE
+from ingestion_demo import ingest
 from policy.lab_authority import checked_dependency_context, e32_cache_readers, request_json
 from worker.v3_autonomous_contract import match
 
 IDENTITY = ("run_id", "incident_id", "review_id", "target_id", "plan_sha256")
 
 
-def canonical_after_join(joined, review, prepared, source_sha, read_run, read_evidence):
+def verify_ingestion_batch(items, refs, incident_id, expected_batch_sha256):
+    """Rebuild the original three-event batch with the existing ingestion codec.
+
+    Call only on the exact Evidence rows already verified by Policy's readback.
+    The full expected SHA comes from Core's own database, never from Evidence.
+    """
+    require(match(expected_batch_sha256, r"[a-f0-9]{64}")
+            and incident_id == "INC-CI-INGEST-" + expected_batch_sha256[:32],
+            "foreign Core ingestion batch")
+    aliases = ("O001", "O002", "O003")
+    require(type(items) is list and len(items) == 3, "missing original Evidence")
+    by_id = {item["evidence_id"]:item["payload"] for item in items}
+    require(len(by_id) == 3, "duplicate original Evidence")
+    records, payloads = [], []
+    for alias, severity, source in zip(aliases, ("warning", "critical", "critical"),
+                                      (OBSERVATION_SOURCE, OBSERVATION_SOURCE, REVIEW_SOURCE)):
+        doc = by_id[refs[alias]["evidence_id"]]
+        sig = doc["signal"]
+        require(sig["source"] == "event:" + source and doc["resource"] == CACHE_RESOURCE,
+                "unexpected E32 signal role")
+        payloads.append(doc)
+        records.append({"id":sig["event_id"],"kind":"event","source":source,
+                        "resource":CACHE_RESOURCE,"tenant":"synthetic-demo",
+                        "synthetic":True,"severity":severity,"enterprise":sig["enterprise"]})
+    incidents = ingest(records)["incidents"]
+    require(len(incidents) == 1, "ambiguous E32 ingestion")
+    incident, = incidents
+    require(incident["evidence"] == sorted((doc["signal"] for doc in payloads),
+                                          key=lambda sig:sig["event_id"])
+            and all(doc["correlation_id"] == incident["id"] for doc in payloads)
+            and digest(incident) == expected_batch_sha256, "E32 ingestion batch mismatch")
+    return expected_batch_sha256
+
+
+def canonical_after_join(joined, review, prepared, source_sha, read_run, read_evidence,
+                         *, expected_batch_sha256=None):
     """Match independently re-read original signals to a trusted joined LAB receipt."""
     require(type(joined) is dict and type(review) is dict and type(prepared) is dict
             and match(source_sha, r"[a-f0-9]{40}") and joined.get("source_sha") == source_sha
@@ -33,6 +71,17 @@ def canonical_after_join(joined, review, prepared, source_sha, read_run, read_ev
             "foreign or incomplete joined E32 receipt")
     require(all(joined.get(k) == prepared.get(k) for k in IDENTITY if k != "plan_sha256")
             and joined.get("plan_sha256") == digest(prepared), "review plan does not bind joined receipt")
+    if expected_batch_sha256 is not None:
+        # Keep the original three rows from the one authenticated Evidence read.
+        original_reader = read_evidence
+        items = None
+
+        def read_evidence(rid):
+            nonlocal items
+            snapshot = original_reader(rid)
+            items = snapshot["items"]
+            return snapshot
+
     canonical = checked_dependency_context(review, prepared, read_run, read_evidence)
     require(canonical.get("classification") == "E32_POLICY_CANONICAL_READBACK_ONLY"
             and canonical.get("evidence_count") == 3 and canonical.get("resource") == CACHE_RESOURCE
@@ -40,8 +89,11 @@ def canonical_after_join(joined, review, prepared, source_sha, read_run, read_ev
             and all(canonical.get(k) == joined[k] for k in IDENTITY),
             "canonical context does not bind joined receipt")
     refs = review["binding"]["bindings"]
+    batch = ({} if expected_batch_sha256 is None else
+             {"canonical_batch_sha256":verify_ingestion_batch(
+                 items, refs, canonical["incident_id"], expected_batch_sha256)})
     return {"classification": "E32_CACHE_ORIGINAL_SIGNALS_READBACK_ONLY",
-            "source_sha": source_sha, **{k: canonical[k] for k in IDENTITY},
+            "source_sha": source_sha, **{k: canonical[k] for k in IDENTITY}, **batch,
             "incident_type": "CACHE_CONNECTION_FAILURE", "resource": CACHE_RESOURCE,
             "original_signals": {alias: {"evidence_id": refs[alias]["evidence_id"],
                                           "payload_hash": refs[alias]["payload_hash"]}
