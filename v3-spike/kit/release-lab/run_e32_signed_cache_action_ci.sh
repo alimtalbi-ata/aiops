@@ -197,7 +197,7 @@ PY
 }
 join_input | docker run --rm -i --network none --pull never --user 1000:1000 --cap-drop ALL \
     --security-opt no-new-privileges --read-only --entrypoint python "$owner" -B -c \
-    'import json,sys; from dependency_cache_receipt_join import join; a,b=json.load(sys.stdin); assert a["recipe_expected_verdict"]==sys.argv[2]; joined=join(a,b,sys.argv[1],sys.argv[2]); assert sys.argv[2]!="NOT_RECOVERED" or joined["probe_successes"]=={"baseline":5,"incident":0,"after":0}; print(json.dumps(joined,sort_keys=True))' \
+    'import json,sys; from dependency_cache_receipt_join import join; a,b=json.load(sys.stdin); assert a["recipe_expected_verdict"]==sys.argv[2]; joined=join(a,b,sys.argv[1],sys.argv[2]); assert joined["probe_successes"]=={"baseline":5,"incident":0,"after":5 if sys.argv[2]=="RECOVERED" else 0}; print(json.dumps(joined,sort_keys=True))' \
     "$E32_SIGNED_EXPECTED_SOURCE_SHA" "$E32_SIGNED_EXPECTED_VERDICT" > "$private/joined.json"
 install -m 0600 "$private/joined.json" "$result/joined-cache-receipt.json"
 # This is a separate, read-only recheck. Keep the joined action/Verify receipt
@@ -227,5 +227,5 @@ assert j["component_verdict"]==r["component_verdict"]==v["component_verdict"]==e
 assert r["status"]==v["status"]==status and v["reconcile_stage"]==stage
 assert all(j[k]==r[k]==v[k] for k in ("run_id","incident_id","temporal_run_id","source_sha"))
 assert all(x["production_authorized"] is False and x["learn_eligible"] is False for x in (j,r,v))
-assert expected!="NOT_RECOVERED" or j["probe_successes"]=={"baseline":5,"incident":0,"after":0}
+assert j["probe_successes"]=={"baseline":5,"incident":0,"after":5 if expected=="RECOVERED" else 0}
 PY
