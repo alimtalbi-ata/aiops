@@ -55,7 +55,8 @@ def bind_snapshot_source(*, installation, run_id, incident_id,
                 "foreign E32 installation")
         current = read_canonical_run(run_id, incident_id)
         require(type(current) is CanonicalRun and current.run_id == run_id
-                and current.incident_id == incident_id, "foreign native Run/incident")
+                and current.incident_id == incident_id
+                and matches(current.batch_sha256, r"[a-f0-9]{64}"), "foreign native Run/incident batch")
         result = acquire(current)
         require(type(result) is ProducerReadback and type(result.installation) is Installation
                 and result.installation == pinned and result.run_id == run_id
@@ -64,6 +65,13 @@ def bind_snapshot_source(*, installation, run_id, incident_id,
         require(type(result.candidates) is tuple and len(result.candidates) == 1
                 and type(result.candidates[0]) is ReceiptSet, "missing or ambiguous E32 receipts")
         receipts = deepcopy(result.candidates)
+        # The acquisition envelope can echo the requested batch. Require the
+        # Evidence reader itself to have recomputed and returned the same pin.
+        evidence = receipts[0].canonical
+        require(type(evidence) is dict
+                and matches(evidence.get("canonical_batch_sha256"), r"[a-f0-9]{64}")
+                and evidence["canonical_batch_sha256"] == current.batch_sha256,
+                "missing or foreign E32 Evidence batch proof")
         checked = attest()
         require(type(checked) is Installation and checked == pinned,
                 "E32 installation changed during acquisition")

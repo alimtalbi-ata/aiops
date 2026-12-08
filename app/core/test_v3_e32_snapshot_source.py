@@ -15,7 +15,7 @@ class NativeComposition(unittest.TestCase):
         self.run = CanonicalRun(r["run_id"], r["incident_id"], r["version"], "b" * 64)
         self.receipts = source.ProducerReadback(
             self.pin, self.run.run_id, self.run.incident_id, self.run.batch_sha256,
-            (ReceiptSet(j, c, o),))
+            (ReceiptSet(j, {**c, "canonical_batch_sha256": self.run.batch_sha256}, o),))
         self.attest = Mock(return_value=self.pin)
         self.acquire = Mock(return_value=self.receipts)
 
@@ -64,6 +64,26 @@ class NativeComposition(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "changed during"):
                 self.bind()(self.run.run_id)
         self.acquire.assert_called_once()
+
+    def test_correct_envelope_never_substitutes_for_the_evidence_batch_proof(self):
+        candidate = self.receipts.candidates[0]
+        for field in (None, "b" * 63 + "c", 1):
+            canonical = dict(candidate.canonical)
+            if field is None:
+                del canonical["canonical_batch_sha256"]
+            else:
+                canonical["canonical_batch_sha256"] = field
+            self.acquire.return_value = replace(self.receipts, candidates=(
+                replace(candidate, canonical=canonical),))
+            with self.subTest(field=field), patch.object(source, "read_canonical_run", return_value=self.run):
+                with self.assertRaisesRegex(ValueError, "Evidence batch proof"):
+                    self.bind()(self.run.run_id)
+
+    def test_invalid_native_batch_is_refused_before_acquisition(self):
+        with patch.object(source, "read_canonical_run", return_value=replace(self.run, batch_sha256="b")):
+            with self.assertRaisesRegex(ValueError, "native Run/incident batch"):
+                self.bind()(self.run.run_id)
+        self.acquire.assert_not_called()
 
     def test_fails_closed_for_wrong_or_ambiguous_acquisition(self):
         for result in ({"candidates": self.receipts.candidates},
