@@ -80,17 +80,7 @@ class CacheOwnerAttempts:
             row = db.execute(f"SELECT receipt, receipt_digest, run_id, policy_digest FROM {_TABLE} "
                              "WHERE admission_id=?", (admission_id,)).fetchone()
         require(row is not None and type(row[0]) is str and _digest(row[0]) == row[1])
-        result = json.loads(row[0])
-        require(type(result) is dict and result.get("admission_id") == admission_id
-                and type(result.get("binding")) is dict
-                and result["binding"].get("run_id") == row[2]
-                and result.get("policy_readback_sha256") == row[3]
-                and result.get("status") == "FIXTURE_ACTION_COMPLETED"
-                and result.get("production_authorized") is False
-                and result.get("executed_on_host") is False
-                and result.get("worker_action_verified") is False
-                and result.get("learn_eligible") is False)
-        return result
+        return _completed_scope(row[0], admission_id, row[2], row[3])
 
     def store_verify(self, witness, verification):
         """One immutable observation, linked under the write lock to the action."""
@@ -121,20 +111,52 @@ class CacheOwnerAttempts:
 
     def read_verify(self, admission_id):
         """Read stored evidence without probing or reauthorizing any action."""
+        return self._read_verify_join(admission_id)[1]
+
+    def read_verified_pair(self, admission_id, *, run_id, incident_id, expected_action_sha256):
+        """Read the action and stored measurement from one owner SQLite snapshot.
+
+        Identifiers are taken from the calling server job; this does not attest
+        an installation or read any Core, Policy or Temporal state.
+        """
+        require(match(run_id, r"RUN-[A-F0-9]{16}")
+                and type(incident_id) is str and 0 < len(incident_id) <= 128
+                and match(expected_action_sha256, r"[a-f0-9]{64}"))
+        action, saved = self._read_verify_join(admission_id)
+        require(action["binding"]["run_id"] == run_id
+                and action["binding"]["incident_id"] == incident_id
+                and saved["record"]["verification"]["action_receipt_sha256"] == expected_action_sha256)
+        return action, saved
+
+    def _read_verify_join(self, admission_id):
         require(match(admission_id, r"LAB-[a-f0-9]{32}") and self._path.is_file())
         with closing(sqlite3.connect(self._path.as_uri() + "?mode=ro", uri=True)) as db:
             db.execute("PRAGMA query_only=ON")
             require(db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
                                (_VERIFY_TABLE,)).fetchone() is not None)
-            row = db.execute(f"""SELECT v.payload, v.payload_digest, a.receipt, a.receipt_digest, a.run_id
+            row = db.execute(f"""SELECT v.payload, v.payload_digest, a.receipt, a.receipt_digest, a.run_id, a.policy_digest
                 FROM {_VERIFY_TABLE} v JOIN {_TABLE} a USING (admission_id) WHERE v.admission_id=?""",
                 (admission_id,)).fetchone()
         require(row is not None and type(row[0]) is str and _digest(row[0]) == row[1]
                 and type(row[2]) is str and _digest(row[2]) == row[3])
-        record, action = json.loads(row[0]), json.loads(row[2])
-        require(action["admission_id"] == admission_id)
+        record = json.loads(row[0])
+        action = _completed_scope(row[2], admission_id, row[4], row[5])
         _verify_scope(record, action, row[3], row[4])
-        return {"record":record,"record_sha256":row[1]}
+        return action, {"record":record,"record_sha256":row[1]}
+
+
+def _completed_scope(encoded, admission_id, run_id, policy_digest):
+    result = json.loads(encoded)
+    require(type(result) is dict and result.get("admission_id") == admission_id
+            and type(result.get("binding")) is dict
+            and result["binding"].get("run_id") == run_id
+            and result.get("policy_readback_sha256") == policy_digest
+            and result.get("status") == "FIXTURE_ACTION_COMPLETED"
+            and result.get("production_authorized") is False
+            and result.get("executed_on_host") is False
+            and result.get("worker_action_verified") is False
+            and result.get("learn_eligible") is False)
+    return result
 
 
 def _verify_scope(record, action, receipt_digest, run_id):

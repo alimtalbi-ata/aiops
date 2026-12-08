@@ -100,6 +100,38 @@ class CacheOwnerVerifyTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             CacheOwnerAttempts(self.db).read_verify(aid)
 
+    def test_verified_pair_reopens_same_snapshot_and_keeps_non_recovery(self):
+        action = self.complete()
+        with self.target.server.state_lock:
+            self.target.server.failed = True
+        saved = record_cache_owner_verify(self.adapter)["verification"]
+        self.target.probe = lambda: self.fail("readback must not probe")
+        reader = CacheOwnerAttempts(self.db)
+        scope = {"run_id":self.run["run_id"],"incident_id":action["binding"]["incident_id"],
+                 "expected_action_sha256":digest(action)}
+        aid = self.request["admission_id"]
+        self.assertEqual(reader.read_verified_pair(aid, **scope), (action, saved))
+        self.assertEqual(saved["record"]["verification"]["component_verdict"], "NOT_RECOVERED")
+        self.assertEqual(self.target.attempts, 1)
+        for changed in ({"run_id":"RUN-"+"0"*16}, {"incident_id":"INC-OTHER"},
+                        {"expected_action_sha256":"0"*64}):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                reader.read_verified_pair(aid, **(scope | changed))
+
+    def test_verified_pair_refuses_missing_verify_and_changed_policy_binding(self):
+        action = self.complete()
+        aid = self.request["admission_id"]
+        scope = {"run_id":self.run["run_id"],"incident_id":action["binding"]["incident_id"],
+                 "expected_action_sha256":digest(action)}
+        reader = CacheOwnerAttempts(self.db)
+        with self.assertRaises(ValueError):
+            reader.read_verified_pair(aid, **scope)
+        record_cache_owner_verify(self.adapter)
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE e32_cache_owner_attempt SET policy_digest=?", ("0"*64,))
+        with self.assertRaises(ValueError):
+            reader.read_verified_pair(aid, **scope)
+
     def test_no_completion_witness_creates_no_verify_record(self):
         self.assertEqual(record_cache_owner_verify(self.adapter),
                          {"status":"NO_COMPLETION_WITNESS","verification":None})
