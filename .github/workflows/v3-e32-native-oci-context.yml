@@ -1,0 +1,43 @@
+name: V3 E32 native owner OCI context
+on:
+  push:
+    branches: [archive/v3-e32-native-oci-context-20261208]
+    paths:
+      - '.github/workflows/v3-e32-native-oci-context.yml'
+      - 'v3-spike/kit/enterprise-proxy-client-lab.Dockerfile'
+      - 'v3-spike/kit/release-lab/enterprise-console-appliances.sh'
+permissions:
+  contents: read
+jobs:
+  owner-context:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Build only the existing Worker parent and owner appliance
+        run: |
+          set -euo pipefail
+          docker build --pull --platform linux/amd64 -f app/worker/Dockerfile -t aiops-e32-worker-context:ci app
+          kit=v3-spike/kit
+          # Derive the archive selection from the actual producer line, not a second list.
+          python3 - "$kit" <<'PY'
+          import pathlib,re,shlex,subprocess,sys
+          kit=pathlib.Path(sys.argv[1])
+          producer=(kit/"release-lab/enterprise-console-appliances.sh").read_text()
+          lines=[line for line in producer.splitlines() if line.startswith("git archive ") and 'enterprise-proxy-client-lab.Dockerfile' in line]
+          if len(lines)!=1: raise ValueError("ambiguous owner archive")
+          args=shlex.split(lines[0].split("|")[0])
+          if args[:5]!=["git","archive","--format=tar","$GITHUB_SHA","--"]: raise ValueError("unexpected archive recipe")
+          paths=[str(kit)+p[len("$kit"):] if p.startswith("$kit/") else p for p in args[5:]]
+          import os
+          with open(os.path.join(os.environ["RUNNER_TEMP"],"owner-context.tar"),"wb") as stream:
+              subprocess.run(["git","archive","--format=tar",os.environ["GITHUB_SHA"],"--",*paths],stdout=stream,check=True)
+          PY
+          docker build --network none --pull=false --platform linux/amd64 --build-arg WORKER_BASE=aiops-e32-worker-context:ci --build-arg SOURCE_SHA="$GITHUB_SHA" -f "$kit/enterprise-proxy-client-lab.Dockerfile" -t aiops-e32-owner-context:ci - < "$RUNNER_TEMP/owner-context.tar"
+      - name: Check packaged modules without network or database credentials
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint python aiops-e32-owner-context:ci -B -c 'import os, pathlib, sys; from dependency_component_archive import require; require(os.getuid()==1000 and not os.getenv("DATABASE_URL") and not os.getenv("AIOPS_INTERNAL_TOKEN"), "unexpected default authority"); require(pathlib.Path("/lab/source-sha").read_text().strip()==sys.argv[1],"foreign source"); import dependency_cache_native_snapshot; from core.v3_e32_native_reconcile import reconcile_native; os.environ["AIOPS_INTERNAL_TOKEN"]="synthetic-import-check-only"; from core.main import persist_e32_reconciliation; require(callable(reconcile_native) and callable(persist_e32_reconciliation),"missing composition"); print("PASS_E32_NATIVE_OWNER_OCI_IMPORT_ONLY")' "$GITHUB_SHA"
