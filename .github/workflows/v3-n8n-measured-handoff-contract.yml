@@ -7,6 +7,8 @@ on:
       - 'app/core/main.py'
       - 'app/core/v3_n8n_admission.py'
       - 'app/core/test_v3_n8n_admission.py'
+      - 'v3-spike/vertical/n8n_measured_handoff.py'
+      - 'v3-spike/vertical/test_n8n_measured_handoff.py'
 permissions:
   contents: read
 jobs:
@@ -14,7 +16,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     env:
-      PYTHONPATH: app
+      PYTHONPATH: app:v3-spike/vertical
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -22,4 +24,4 @@ jobs:
       - run: python3 .github/scripts/verify_v3_ci_checkout.py
       - run: python3 -m pip install --disable-pip-version-check -r app/requirements.txt
       - name: Test canonical handoff and Core refusal before Worker submission
-        run: python3 -m unittest -v core.test_v3_n8n_admission
+        run: python3 -m unittest -v core.test_v3_n8n_admission test_n8n_measured_handoff
