@@ -1,7 +1,7 @@
 name: V3 spike qualification
 on:
   push:
-    branches: [v3-spike/central-integration, v3-spike/po-e32-compose-inventory-fix-20261203]
+    branches: [v3-spike/central-integration, v3-spike/po-e32-compose-inventory-fix-20261203, archive/v3-e32-central-compose-gate-20261208]
     paths:
       - 'v3-spike/kit/**'
       - 'v3-spike/contracts/**'
@@ -489,7 +489,7 @@ jobs:
           retention-days: 14
 
   compose-static:
-    if: github.ref == 'refs/heads/v3-spike/central-integration' || github.event_name == 'pull_request' || github.ref == 'refs/heads/v3-spike/po-e32-compose-inventory-fix-20261203'
+    if: github.ref == 'refs/heads/v3-spike/central-integration' || github.event_name == 'pull_request' || github.ref == 'refs/heads/v3-spike/po-e32-compose-inventory-fix-20261203' || github.ref == 'refs/heads/archive/v3-e32-central-compose-gate-20261208'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -512,14 +512,14 @@ jobs:
           set -eu
           docker compose version
           # The fixture remains canonical; specialized LAB/integration overlays coexist.
-          expected=$(printf '%s\n' compose.capacity-lab.yml compose.dependency-lab.yml compose.e17-autonomous-ci.yml compose.e17-browser-ci.yml compose.e17-product-ci.yml compose.gamma-ci.yml compose.poc-source.yml docker-compose.yml glpi-native.compose.yml mattermost-native.compose.yml | LC_ALL=C sort)
+          expected=$(printf '%s\n' compose.capacity-lab.yml compose.dependency-lab.yml compose.e17-autonomous-ci.yml compose.e17-browser-ci.yml compose.e17-product-ci.yml compose.enterprise-proxy-lab.yml compose.gamma-ci.yml compose.gamma-history-lab.yml compose.poc-source.yml docker-compose.yml glpi-native.compose.yml mattermost-native.compose.yml | LC_ALL=C sort)
           actual=$(find . -maxdepth 1 \( -name '*compose*.yml' -o -name '*compose*.yaml' \) -printf '%f\n' | LC_ALL=C sort)
           if [ "$actual" != "$expected" ]; then
             printf 'Expected Compose inventory:\n%s\nActual Compose inventory:\n%s\n' "$expected" "$actual"
             exit 1
           fi
           while IFS= read -r name; do test -f "$name" && test ! -L "$name"; done <<< "$expected"
-          echo "PASS canonical fixture and ten-file Compose inventory"
+          echo "PASS canonical fixture and twelve-file Compose inventory"
           # The E32 overlay changes only the disposable Worker's environment.
           # Fail closed on new keys, services, ports, mounts or target changes.
           python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
@@ -547,6 +547,23 @@ jobs:
           if actual != expected:
               raise ValueError("E32 LAB overlay differs from reviewed worker-only contract")
           print("PASS E32 worker-only LAB overlay")
+          proxy = {"services": {"worker": {"environment": {
+              "AIOPS_LAB_AUTONOMY_PROFILE": "ENTERPRISE_DISPOSABLE_PROXY_LAB_V1",
+              "AIOPS_V3_ENTERPRISE_PROXY_TARGET": "http://enterprise-proxy-target:818",
+              "V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN": "${V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN:?required}",
+              "V3_ENTERPRISE_PROXY_READBACK_TOKEN": "${V3_ENTERPRISE_PROXY_READBACK_TOKEN:?required}",
+          }}}}
+          history = {"services": {"gamma": {"environment": {
+              "AIOPS_V3_GAMMA_HISTORY_LAB": "1",
+              "V3_GAMMA_HISTORY_SOURCE_SHA": "${V3_GAMMA_HISTORY_SOURCE_SHA:?exact historical source SHA required}",
+          }, "volumes": ["gamma-history-state:/state"]}},
+              "volumes": {"gamma-history-state": {"external": True,
+                  "name": "${V3_GAMMA_HISTORY_VOLUME:?existing private historical volume required}"}}}
+          for filename, contract in (("compose.enterprise-proxy-lab.yml",proxy),
+                                     ("compose.gamma-history-lab.yml",history)):
+              if yaml.load(pathlib.Path(filename).read_text(), Loader=UniqueLoader) != contract:
+                  raise ValueError("unreviewed LAB overlay: "+filename)
+          print("PASS exact enterprise proxy and historical GAMMA LAB overlays")
           PY
           mkdir -p reports
           for profile in default demo; do

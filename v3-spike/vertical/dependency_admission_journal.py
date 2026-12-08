@@ -34,6 +34,8 @@ class DependencyAdmissionJournal(AdmissionJournal):
         self._read_context=read_context
         self._guard=publication_guard
         self._ledger=ledger
+        # Volatile completion witness; a reopened journal is historical only.
+        self._live_completion=None
         super().__init__(connect,self._prepare,enabled)
 
     def _prepare(self,review_id):
@@ -129,6 +131,7 @@ class DependencyAdmissionJournal(AdmissionJournal):
                     and time.monotonic_ns()<deadline,"expired or changed fixture")
             owner._target.restore(target_id=prepared["target_id"])
             require(owner._target.attempts==1 and owner._target.state=="RESTORED","fixture action incomplete")
+            completed_ns=time.monotonic_ns()
             receipt={**args,"classification":"SYNTHETIC_E32_LOCAL_FIXTURE_ACTION",
                      "status":"FIXTURE_ACTION_COMPLETED","binding":used["binding"],
                      "policy_readback_sha256":digest(used),"consumed_at":used["consumed_at"],
@@ -145,8 +148,16 @@ class DependencyAdmissionJournal(AdmissionJournal):
                     (args["admission_id"],)).fetchone()
                 require(row is not None and json.loads(row[0])==receipt and row[1]==digest(receipt),
                         "fixture receipt persistence failed")
+            self._live_completion=(args["admission_id"],digest(receipt),completed_ns)
             return receipt
 
+    def require_live_fixture_window(self,admission_id,action_sha256):
+        """Fail closed without a same-instance monotonic completion witness."""
+        witness=self._live_completion
+        require(witness is not None and witness[:2]==(admission_id,action_sha256),
+                "missing live completion witness")
+        require(0<=time.monotonic_ns()-witness[2]<=60_000_000_000,
+                "monotonic post-action measurement window expired")
 
     def read_fixture_action(self,admission_id):
         """Read a persisted local completion only; never consume or restore."""
@@ -200,11 +211,13 @@ class DependencyAdmissionJournal(AdmissionJournal):
                     and state["record"]["binding"]["plan_sha256"]==args["plan_sha256"]
                     and state["record"]["binding"]["observation_sha256"]==result["observation_sha256"],
                     "action or admission changed before Verify commit")
+            self.require_live_fixture_window(args["admission_id"],result["action_receipt_sha256"])
             age=(datetime.now(timezone.utc)-datetime.fromisoformat(json.loads(row[0])["completed_at"])).total_seconds()
             require(0<=age<=60,"Verify persistence window expired")
             require(db.execute("INSERT OR IGNORE INTO dependency_fixture_verify VALUES(?,?,?)",
                 (args["admission_id"],json.dumps(record,sort_keys=True,separators=(",",":")),digest(record))).rowcount==1,
                 "Verify already recorded")
+            self.require_live_fixture_window(args["admission_id"],result["action_receipt_sha256"])
         readback=self.read_fixture_verify(args["admission_id"])
         require(readback["record"]==record,"Verify readback mismatch")
         return readback

@@ -1,0 +1,37 @@
+name: V3 E32 monotonic historical Verify successor
+on:
+  push:
+    branches: [archive/v3-e32-central-monotonic-successor-20261208]
+    paths:
+      - '.github/workflows/v3-e32-central-monotonic-successor.yml'
+      - 'v3-spike/vertical/dependency_admission_journal.py'
+      - 'v3-spike/vertical/recovery_verify.py'
+      - 'v3-spike/vertical/test_dependency_policy_preflight.py'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Prove exact donor blobs and preserve all other runtime code
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:v3-spike/vertical/dependency_admission_journal.py)" = 060dfd8d50e1b893142374217bf4539952a8269a
+          test "$(git rev-parse HEAD:v3-spike/vertical/recovery_verify.py)" = 28e5960617a80c035fc406c88ad26f1f9215d0d0
+          test "$(git rev-parse HEAD:v3-spike/vertical/test_dependency_policy_preflight.py)" = 91c927ec5d6096b15dfd587f12c33f85cdef16e5
+          git diff --exit-code 107287a5e85be0cc2aaf7cee838cf4a03210333e HEAD -- app v3-spike ':!v3-spike/vertical/dependency_admission_journal.py' ':!v3-spike/vertical/recovery_verify.py' ':!v3-spike/vertical/test_dependency_policy_preflight.py'
+      - name: Install existing pinned application dependencies
+        run: python3 -m pip install -r app/requirements.txt
+      - name: Reuse the existing monotonic Verify regression only
+        run: |
+          python3 -B -m unittest -v test_dependency_policy_preflight
+          python3 -O -B -m unittest -v test_dependency_policy_preflight

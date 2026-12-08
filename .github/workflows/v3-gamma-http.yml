@@ -1,7 +1,7 @@
 name: V3 connected GAMMA synthetic browser
 on:
   push:
-    branches: [v3-spike/p0-gamma-incidents-20261125, v3-spike/central-integration, v3-spike/po-b-twin-expanded-20261202, v3-spike/po-studio-queue-first-20261202, v3-spike/po-twin-durable-proof-20261202, v3-spike/po-legacy-coverage-20261202, v3-spike/po-dependency-verify-adversarial-20261202, v3-spike/po-dependency-ai-review-20261202, v3-spike/po-e31-gamma-readback-20261202, v3-spike/po-gamma-unified-readback-20261203, v3-spike/po-e32-gamma-consolidated-20261203]
+    branches: [v3-spike/p0-gamma-incidents-20261125, v3-spike/central-integration, v3-spike/po-b-twin-expanded-20261202, v3-spike/po-studio-queue-first-20261202, v3-spike/po-twin-durable-proof-20261202, v3-spike/po-legacy-coverage-20261202, v3-spike/po-dependency-verify-adversarial-20261202, v3-spike/po-dependency-ai-review-20261202, v3-spike/po-e31-gamma-readback-20261202, v3-spike/po-gamma-unified-readback-20261203, v3-spike/po-e32-gamma-consolidated-20261203, v3-spike/po-gamma-desktop-evidence-layout-20261203, v3-spike/po-gamma-catalog-twin-link-20261204, v3-spike/po-gamma-all-modeled-twin-links-20261204, archive/v3-e32-central-monotonic-successor-20261208]
   pull_request:
     branches: [v3-spike/central-integration]
 permissions:
@@ -11,7 +11,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
       - run: python3 -m pip install playwright==1.51.0
       - run: python3 -m playwright install --with-deps chromium
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_gamma_http.py -v

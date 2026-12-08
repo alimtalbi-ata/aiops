@@ -150,8 +150,11 @@ class GammaHttpTests(unittest.TestCase):
         import os
         from pathlib import Path
         from copy import deepcopy
+        from test_enterprise_datacenter_scenarios import graph
         from playwright.sync_api import sync_playwright,expect
-        with server() as http:
+        g=graph()
+        raw={"nodes":list(g.nodes.values()),"edges":[{"source_id":a,"target_id":b,"relation_type":r} for a,b,r in g.edges]}
+        with server(core_config=(18001,"unused","unused"),context_config=(18101,18102,"NODE-CI-ROOT","unused")) as http,patch("http_demo.get",return_value=raw):
             thread=threading.Thread(target=http.serve_forever,daemon=True);thread.start()
             try:
                 with sync_playwright() as pw:
@@ -168,11 +171,45 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#discovery-status")).to_contain_text("72 reference types")
                         expect(page.locator("#discovery-coverage")).to_contain_text("24/24 modeled scenario links")
                         expect(page.locator("#discovery-rows tr")).to_have_count(72)
+                        page.locator("#discovery-mapped-only").check()
+                        mapped_rows=page.locator("#discovery-rows tr")
+                        expect(mapped_rows.first).to_be_visible()
+                        self.assertLess(mapped_rows.count(),72)
+                        self.assertEqual(mapped_rows.filter(has_text="No mapped scenario").count(),0)
+                        page.locator("#discovery-mapped-only").uncheck()
+                        expect(mapped_rows).to_have_count(72)
                         page.locator("#discovery-domain").select_option("cache")
                         expect(page.locator("#discovery-rows tr")).to_have_count(2)
                         expect(page.locator("#discovery-rows")).to_contain_text("ENTERPRISE_EXPANDED_V2 / CACHE_EVICTION")
+                        page.get_by_role("button",name="Open modeled Twin scenario CACHE_EVICTION",exact=True).click()
+                        expect(page.locator("#inventory-root")).to_have_value("NODE-CI-ENT-CACHE-PAY")
+                        expect(page.locator("#inventory-graph")).to_contain_text("Payments Redis cache")
+                        expect(page.locator("#inventory-impact")).to_be_enabled()
                         page.locator("#discovery-domain").select_option("virtualization")
                         expect(page.locator("#discovery-rows")).to_contain_text("ENTERPRISE_DATACENTER_V3 / ESXI_HOST_DOWN")
+                        page.get_by_role("button",name="Open modeled Twin asset NODE-CI-ENT-ESXI-PAR",exact=True).click()
+                        expect(page.locator("#inventory-root")).to_have_value("NODE-CI-ENT-ESXI-PAR")
+                        expect(page.locator("#inventory-graph")).to_contain_text("Paris ESXi host")
+                        expect(page.locator("#inventory-impact")).to_be_enabled()
+                        from enterprise_datacenter_scenarios import batch
+                        from enterprise_clock import model
+                        from ingestion_demo import ingest
+                        rid="RUN-"+"A"*16
+                        iid="INC-CI-INGEST-"+"a"*32
+                        records=batch("ESXI_HOST_DOWN",7,model(7)["simulated_at"])
+                        core={"classification":"SYNTHETIC_CANONICAL_RUN","production_authorized":False,"policy":"DENY","rca":"UNKNOWN","run":{"run_id":rid,"incident_id":iid,"mode":"DEMO","status":"CREATED"}}
+                        refs=[{"evidence_id":"EVD-"+format(i,"016X"),"payload_hash":"a"*64} for i in range(1,5)]
+                        with patch("http_demo.create_and_persist",return_value={"core":core,"stored_evidence":refs,"correlation":ingest(records),"production_authorized":False}) as publish:
+                            page.locator("#discovery-tick").fill("7")
+                            page.get_by_role("button",name="Create modeled incident ESXI_HOST_DOWN",exact=True).click()
+                            expect(page.locator("#dynamic-result")).to_contain_text(rid)
+                            expect(page.locator("#dynamic-result")).to_contain_text("MODEL_GENERATED")
+                            expect(page.locator("#load-enterprise")).to_be_enabled()
+                            self.assertEqual(publish.call_args.args[0],records)
+                            self.assertEqual(publish.call_count,1)
+                            response=page.request.post(base+"/api/v1/ingest/create",data={"campaign":"ENTERPRISE_DATACENTER_V3","scenario_id":"UNREGISTERED","tick":7},headers={"Origin":base,"Content-Type":"application/json"})
+                            self.assertFalse(response.ok)
+                            self.assertEqual(publish.call_count,1)
                         target=os.environ.get("GAMMA_MODELED_SCREENSHOTS")
                         if target:
                             Path(target).mkdir(parents=True,exist_ok=True)
@@ -184,6 +221,7 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#discovery-status")).to_contain_text("UNKNOWN / DENY")
                         expect(page.locator("#discovery-rows")).to_be_empty()
                         expect(page.locator("#discovery-domain")).to_be_disabled()
+                        expect(page.locator("#discovery-mapped-only")).to_be_disabled()
                         expect(page.locator("#discovery-coverage")).to_contain_text("No verified scenario links")
                     finally:browser.close()
             finally:http.shutdown();thread.join(5)
@@ -319,7 +357,7 @@ class GammaHttpTests(unittest.TestCase):
                 with sync_playwright() as pw:
                     browser = pw.chromium.launch(headless=True)
                     try:
-                        for width,height in ((390,800),(1280,800),(1440,900),(1920,1080)):
+                        for width,height in ((390,800),(1280,800),(1366,768),(1440,900),(1600,1000),(1920,1080)):
                             with self.subTest(width=width,height=height):
                                 page = browser.new_page(viewport={"width": width, "height": height})
                                 try:
@@ -593,7 +631,7 @@ class GammaHttpTests(unittest.TestCase):
         self._verify_chart(390,800)
 
     def test_desktop_verify_chart(self):
-        for width,height in ((1440,900),(1920,1080)):
+        for width,height in ((1366,768),(1440,900),(1600,1000),(1920,1080)):
             with self.subTest(width=width,height=height):
                 self._verify_chart(width,height)
 
@@ -728,7 +766,7 @@ class GammaHttpTests(unittest.TestCase):
         self._e17_operator_controls(390,800)
 
     def test_desktop_e17_operator_controls(self):
-        for width,height in ((1440,900),(1920,1080)):
+        for width,height in ((1366,768),(1440,900),(1600,1000),(1920,1080)):
             with self.subTest(width=width,height=height):
                 self._e17_operator_controls(width,height)
 
@@ -848,7 +886,7 @@ class GammaHttpTests(unittest.TestCase):
         self._persisted_catalog_selection_fence(390, 800)
 
     def test_operations_studio_desktop_catalog_and_selection_fence(self):
-        for width, height in ((1440, 900), (1600, 1000), (1920, 1080)):
+        for width, height in ((1366, 768), (1440, 900), (1600, 1000), (1920, 1080)):
             with self.subTest(width=width, height=height):
                 self._persisted_catalog_selection_fence(width, height)
 
