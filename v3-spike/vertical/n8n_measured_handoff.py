@@ -83,3 +83,33 @@ def measure_only(port,token,rid):
     result["live_freshness_attested"]=False
     result["binding_sha256"]=digest(result)
     return result
+
+def review_only(port,token,rid,analyst_provider,critic_provider,*,timeout_seconds=60):
+    """Bounded diagnostic review, no publication or execution.
+
+    No durable attempt ledger yet: never expose as a retryable service.
+    """
+    from ai_runtime import provider_pair
+    from enterprise_proxy_preaction_review import review
+    from enterprise_proxy_preaction_binding import validate
+    a,c=provider_pair({"analyst":analyst_provider,"critic":critic_provider},(port,))
+    require(type(timeout_seconds) is int and 1<=timeout_seconds<=60,"bounded timeout required")
+    with open_measured_handoff(port,token,rid) as (owner,receipt,binding):
+        result=review(owner,receipt,a,c,timeout_seconds=timeout_seconds)
+        _,_,checked=validate(receipt,result)
+        require(digest(read_admission(port,token,rid))==binding["core_admission_sha256"],"canonical Run changed")
+        owner.read_for_review(receipt)
+        owner.admission_deadline(receipt)
+        out={"classification":"V3_N8N_MEASURED_MODEL_REVIEW_ONLY",
+             "run_id":rid,"incident_id":binding["incident_id"],"family":binding["family"],
+             "core_admission_sha256":binding["core_admission_sha256"],
+             "measurement_binding_sha256":digest(binding),
+             "observation":receipt,"review_bundle":result,
+             "state":checked["state"],"root_cause":"UNKNOWN",
+             "model_transport_invocations":len(checked["invocations"]),
+             "persisted_evidence":False,"durable_review_persisted":False,
+             "action_authorized":False,"execution_submitted":False,
+             "learn_eligible":False,"operational_decision":"DENY","production_authorized":False}
+    out["live_freshness_attested"]=False
+    out["receipt_sha256"]=digest(out)
+    return out
