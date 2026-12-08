@@ -1,0 +1,81 @@
+name: V3 product V2 current E17 evidence crosswalk
+on:
+  push:
+    branches: [archive/v3-product-v2-current-e17-crosswalk-20261208]
+    paths: ['.github/workflows/v3-product-v2-current-e17-crosswalk.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  crosswalk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Retrieve exact original E17 qualification receipts, never the large OCI payload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          dest="$RUNNER_TEMP/v2-input"
+          mkdir -m 700 "$dest"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48092364962" > "$dest/run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48092364962/artifacts?per_page=100" > "$dest/artifacts.json"
+          python3 - "$dest" <<'PY'
+          import json, pathlib, sys
+          p=pathlib.Path(sys.argv[1])
+          r=json.loads((p/"run.json").read_text())
+          assert r["id"]==48092364962 and r["head_sha"]=="107287a5e85be0cc2aaf7cee838cf4a03210333e" and r["conclusion"]=="success" and r["event"]=="pull_request"
+          rows=json.loads((p/"artifacts.json").read_text())["artifacts"]
+          pins=[["v3-e17-target-bom",16181364618,3563628,"4d48d5a9bb397ebac7b487007ea6b6c3d354a9de912b91f821bcdd614cd05df0","producer"],["v3-e17-signed-distribution",16184275366,2925173,"6d1f52e9b4b9a0499a757e86eb2c5af662977dd46cd6edcaa35fe770e7a5e2a2","signed"],["v3-e17-cold-runner",16186070261,9165123,"6e570a232dcaa44f318a1d64a591a6e38b0329792f8727a01db4d3b68ff429be","cold"],["v3-e17-runtime-support",16183197221,105651,"f61284334de7e13b3bc574db4eb97e41e7033f4ff7394e8709c6a75805bc849d","support"]]
+          for name, aid, size, digest, local in pins:
+              a,=[v for v in rows if v["id"]==aid]
+              assert a["name"]==name and a["size_in_bytes"]==size and a["digest"]=="sha256:"+digest and a["expired"] is False
+          PY
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16181364618/zip" > "$dest/producer.zip"
+          echo "4d48d5a9bb397ebac7b487007ea6b6c3d354a9de912b91f821bcdd614cd05df0  $dest/producer.zip" | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16184275366/zip" > "$dest/signed.zip"
+          echo "6d1f52e9b4b9a0499a757e86eb2c5af662977dd46cd6edcaa35fe770e7a5e2a2  $dest/signed.zip" | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16186070261/zip" > "$dest/cold.zip"
+          echo "6e570a232dcaa44f318a1d64a591a6e38b0329792f8727a01db4d3b68ff429be  $dest/cold.zip" | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16183197221/zip" > "$dest/support.zip"
+          echo "f61284334de7e13b3bc574db4eb97e41e7033f4ff7394e8709c6a75805bc849d  $dest/support.zip" | sha256sum -c -
+      - name: Reuse reviewed topology V2 and Compose crosswalk
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check PyYAML==6.0.2
+          d="$RUNNER_TEMP/v2-input"
+          o="$RUNNER_TEMP/v2-proof"
+          mkdir -m 700 "$o"
+          kit=v3-spike/kit/release-lab
+          git cat-file -e '9f2cc31ac2a7ce964f9a85a9b8483a804d505a68^{commit}'
+          test "$(git rev-parse 9f2cc31ac2a7ce964f9a85a9b8483a804d505a68:$kit/compose.template.yml)" = "$(git rev-parse HEAD:$kit/compose.template.yml)"
+          python3 "$kit/product_topology_candidate.py" "$d/producer.zip" "$d/signed.zip" "$d/cold.zip" --source 9f2cc31ac2a7ce964f9a85a9b8483a804d505a68 > "$o/topology.json"
+          python3 "$kit/product_topology_compose.py" "$d/producer.zip" "$d/signed.zip" "$d/cold.zip" "$d/support.zip" --source 9f2cc31ac2a7ce964f9a85a9b8483a804d505a68 > "$o/compose.json"
+          python3 - "$d" "$o" <<'PY'
+          import json,pathlib,sys,zipfile,hashlib
+          d,o=map(pathlib.Path,sys.argv[1:])
+          t=json.loads((o/"topology.json").read_text()); c=json.loads((o/"compose.json").read_text())
+          assert t["result"]=="PASS_LAB_CROSSWALK_ONLY" and c["result"]=="PASS_STATIC_ONLY"
+          assert t["runtime_image_count"]==9 and t["qualification_image_count"]==2 and len(c["runtime_services"])==9
+          assert t["capabilities"]["hitl"]=="gamma" and t["source_sha"]==c["source_sha"]=="9f2cc31ac2a7ce964f9a85a9b8483a804d505a68"
+          assert all(x["product_bom"]=="NOT_QUALIFIED" and x["production_authorized"] is False for x in (t,c))
+          report={"classification":"V3_PRODUCT_V2_CURRENT_E17_CROSSWALK_ONLY","source_sha":"9f2cc31ac2a7ce964f9a85a9b8483a804d505a68","pr_head":"107287a5e85be0cc2aaf7cee838cf4a03210333e","run_id":48092364962,
+                  "input_zip_sha256":{p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in d.glob("*.zip")},
+                  "runtime_services":c["runtime_services"],"state_volumes":c["state_volumes"],"hitl_host":c["hitl_host"],
+                  "package_entries":t["package_entries"],"product_bom":"NOT_QUALIFIED","production_authorized":False,"result":"PASS"}
+          (o/"receipt.json").write_text(json.dumps(report,indent=2,sort_keys=True)+"\n")
+          print(json.dumps(report,sort_keys=True))
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: success()
+        with:
+          name: v3-product-v2-current-e17-crosswalk
+          path: ${{ runner.temp }}/v2-proof/
+          if-no-files-found: error
+          retention-days: 14
