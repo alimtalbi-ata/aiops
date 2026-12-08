@@ -1,0 +1,67 @@
+name: V3 retained n8n release preflight
+on:
+  push:
+    branches: [archive/v3-n8n-gamma-relay-prep-20261208]
+    paths:
+      - '.github/workflows/v3-n8n-retained-release-preflight.yml'
+      - 'v3-spike/kit/release-lab/full-enterprise-support.py'
+      - 'v3-spike/kit/compose.gamma-n8n-history-lab.yml'
+      - 'v3-spike/qa/n8n_source_integrated_diagnosis.py'
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - run: python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
+      - name: Validate actual release overlay and installed owner entrypoint
+        run: |
+          set -euo pipefail
+          PYTHONPATH=v3-spike/kit/release-lab python3 - <<'PY'
+          from importlib import import_module
+          from pathlib import Path
+          import json,os,ast,yaml
+          mod=import_module("full-enterprise-support")
+          overlay=mod.historical_n8n_profile()
+          doc=json.loads(overlay)
+          assert doc==yaml.safe_load((mod.KIT/"compose.gamma-n8n-history-lab.yml").read_bytes())
+          assert set(doc["services"])=={"gamma"}
+          assert set(doc["services"]["gamma"])=={"environment","volumes"}
+          Path(os.environ["RUNNER_TEMP"],"gamma-history.json").write_bytes(overlay)
+          # Exercise the actual release reader against one altered mount.
+          import tempfile
+          from unittest.mock import patch
+          with tempfile.TemporaryDirectory() as d:
+              folder=Path(d)
+              (folder/"compose.gamma-n8n-history-lab.yml").write_text(overlay.decode().replace("/state/n8n-journal:ro","/state/n8n-journal:rw"))
+              with patch.object(mod,"KIT",folder):
+                  try:mod.historical_n8n_profile()
+                  except ValueError:pass
+                  else:raise AssertionError("altered overlay accepted")
+          for p in ("v3-spike/qa/n8n_source_integrated_diagnosis.py","v3-spike/kit/gamma-container.py"):
+              ast.parse(Path(p).read_text(),filename=p)
+          print("PASS validated overlay / signed-support input / mutation rejected / Python syntax")
+          PY
+          # Actual Compose parser, no build, no Docker daemon operations.
+          cat > "$RUNNER_TEMP/base.json" <<'JSON'
+          {"services":{"gamma":{"image":"example.invalid/gamma@sha256:0000000000000000000000000000000000000000000000000000000000000000","read_only":true,"ports":["127.0.0.1:18080:18080"]}}}
+          JSON
+          export V3_GAMMA_N8N_RUN_ID=RUN-0123456789ABCDEF
+          export V3_GAMMA_N8N_GUARD_TOKEN="$(printf 'a%.0s' {1..64})"
+          export V3_GAMMA_N8N_JOURNAL_VOLUME=fixture-journal V3_GAMMA_N8N_GUARD_VOLUME=fixture-guard
+          docker compose -f "$RUNNER_TEMP/base.json" -f "$RUNNER_TEMP/gamma-history.json" config --format json > "$RUNNER_TEMP/resolved.json"
+          python3 - "$RUNNER_TEMP/resolved.json" <<'PY'
+          import json,sys
+          c=json.load(open(sys.argv[1]));g=c["services"]["gamma"]
+          assert g["read_only"] is True and "build" not in g
+          assert g["ports"][0]["host_ip"]=="127.0.0.1"
+          assert {v["target"]:v.get("read_only",False) for v in g["volumes"]}=={"/state/n8n-journal":True,"/state/n8n-guard":False}
+          assert all(v["external"] for v in c["volumes"].values())
+          assert g["environment"]["V3_GAMMA_N8N_RUN_ID"]=="RUN-0123456789ABCDEF"
+          print("PASS Compose interpolation / loopback / original external volumes")
+          PY
