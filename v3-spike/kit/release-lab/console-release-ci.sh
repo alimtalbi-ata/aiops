@@ -4,7 +4,7 @@ umask 077
 test "$GITHUB_ACTIONS" = true
 test "$RUNNER_ENVIRONMENT" = github-hosted
 case "${V3_CONSOLE_PROFILE:-technical}" in
- full-enterprise) test "$GITHUB_REF_NAME" = archive/v3-enterprise-integrated-prep-20261208 ;;
+ full-enterprise) case "$GITHUB_REF_NAME" in archive/v3-enterprise-integrated-prep-20261208|archive/v3-n8n-gamma-relay-prep-20261208) ;; *) exit 2 ;; esac ;;
  *) test "$GITHUB_REF_NAME" = archive/v3-e32-central-native-confirmation-20261208 ;;
 esac
 test "$(id -u)" != 0
