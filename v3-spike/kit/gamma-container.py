@@ -13,7 +13,7 @@ import threading
 
 sys.path.insert(0,"/lab/vertical")
 from enterprise_clock import EnterpriseClock
-from http_demo import server
+from http_demo import server, ContainerLabHandler
 
 TOKEN=os.environ["AIOPS_INTERNAL_TOKEN"]
 PORTS={
@@ -44,6 +44,14 @@ class Relay(BaseHTTPRequestHandler):
             allowed=routes.get(method,r"(?!)")
             if history_only and host=="core":
                 allowed=r"/api/noc/(?:incident-catalog|runs/RUN-[A-F0-9]{16}(?:\?include_ingestion_scenario=true)?)"
+            n8n_run=getattr(self.server,"n8n_run",None)
+            if n8n_run is not None:
+                exact={"core":"/api/noc/runs/"+n8n_run+"/n8n-admission",
+                       "twin":"/api/twin/graph",
+                       "evidence":"/api/evidence?run_id="+n8n_run+"&limit=20"}
+                if method!="GET" or exact.get(host)!=self.path:
+                    raise ValueError("n8n historical relay is read only and Run scoped")
+                allowed=re.escape(exact[host])
             if not re.fullmatch(allowed,self.path): raise ValueError("unsupported route")
             stage="authentication"
             headers={"Accept":"application/json","Content-Type":"application/json"}
@@ -80,15 +88,89 @@ class Relay(BaseHTTPRequestHandler):
             self.reply(503,b'{"policy":"DENY"}')
 
 @contextmanager
-def relay(port, *, history_only=False):
+def relay(port, *, history_only=False, n8n_run=None):
     with ThreadingHTTPServer(("127.0.0.1",port),Relay) as http:
         http.history_only=history_only
+        http.n8n_run=n8n_run
         t=threading.Thread(target=http.serve_forever)
         t.start()
         try: yield
         finally:
             http.shutdown()
             t.join(5)
+
+class N8nDossierHandler(ContainerLabHandler):
+    """Fixed, Run-scoped historical LAB surface; no mutation endpoints."""
+    def do_GET(self):
+        if (not self.trusted_origin() or self.path not in
+                ("/","/api/v1/n8n-referral?run_id="+self.server.n8n_run)):
+            self.reply(403,b'{"policy":"DENY","production_authorized":false}')
+            return
+        super().do_GET()
+
+    def do_POST(self):
+        self.reply(403,b'{"policy":"DENY","production_authorized":false}')
+
+
+def private_path(path, *, directory=False):
+    info=path.lstat()
+    if (path.resolve(strict=True)!=path or info.st_uid!=os.getuid() or info.st_mode&0o077
+            or not (stat.S_ISDIR(info.st_mode) if directory else
+                    stat.S_ISREG(info.st_mode) and info.st_nlink==1)):
+        raise ValueError("existing private n8n state required")
+    return path
+
+
+def serve_n8n_dossier():
+    """Deployment supplies the original, quiescent journal and guard stores.
+    The guard volume needs SQLite locking; this does not attest independent
+    restore domains. No provisioning, inference, Policy write or Worker."""
+    from bounded_http_transport import get_json
+    from enterprise_context import Graph
+    from enterprise_proxy_archive import ROOTS
+    from n8n_measured_handoff import read_admission
+    from n8n_guarded_evidence import N8nEvidenceReadback
+    from n8n_gamma_referral import project
+    from ai_invocation_ledger import InvocationLedger
+    rid=os.environ.get("V3_GAMMA_N8N_RUN_ID","")
+    key=os.environ.get("V3_GAMMA_N8N_GUARD_TOKEN","")
+    if (not re.fullmatch(r"RUN-[A-F0-9]{16}",rid)
+            or not re.fullmatch(r"[a-f0-9]{64}",key)
+            or hmac.compare_digest(key,TOKEN)
+            or any(k in os.environ for k in ("V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN",
+                "V3_ENTERPRISE_PROXY_READBACK_TOKEN","ENTERPRISE_PROXY_OWNER_INTERNAL_LAB"))):
+        raise ValueError("explicit separate n8n historical LAB identity required")
+    journal=private_path(Path("/state/n8n-journal"),directory=True)
+    guard_dir=private_path(Path("/state/n8n-guard"),directory=True)
+    if journal.samefile(guard_dir):
+        raise ValueError("separate journal and guard stores required")
+    authority=private_path(guard_dir/"authority.db")
+    witness=private_path(guard_dir/"witness.db")
+    if authority.samefile(witness):
+        raise ValueError("distinct guard stores required")
+    clock=EnterpriseClock.open_historical(journal)
+    if InvocationLedger.n8n_evidence_attempt_state(clock,rid)!="COMPLETED":
+        raise ValueError("completed guarded Evidence required")
+    with ExitStack() as stack:
+        for port in (18110,18111,18112):
+            stack.enter_context(relay(port,n8n_run=rid))
+        admission=read_admission(18110,TOKEN,rid)
+        resource=ROOTS[admission["family"]]
+        graph=Graph(get_json(18111,TOKEN,"/api/twin/graph"))
+        config=N8nEvidenceReadback(authority,witness,("synthetic-demo",resource,"COLLECTOR-n8n-proxy"),key,0,graph,18112)
+        # Reuse the full guarded historical projection at startup; never repair.
+        with config.open() as guard:
+            dossier=project(clock,18110,TOKEN,rid,guard=guard,evidence_port=18112)
+        if (dossier["run_id"]!=rid or dossier["persisted_evidence_count"]!=4
+                or dossier["action_eligible_evidence_count"]!=0
+                or dossier["operational_decision"]!="DENY" or dossier["action_authorized"] is not False):
+            raise ValueError("unverified n8n dossier")
+        with server(port=18080,core_config=(18110,TOKEN,rid),
+                    enterprise_clock=clock,container_lab=True,n8n_evidence_readback=config) as gamma_http:
+            gamma_http.n8n_run=rid
+            gamma_http.RequestHandlerClass=N8nDossierHandler
+            gamma_http.serve_forever()
+
 
 if __name__=="__main__":
     root=Path("/audit")
@@ -98,8 +180,14 @@ if __name__=="__main__":
         or not stat.S_ISDIR(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode&0o077):
         raise SystemExit("private nonroot synthetic GAMMA profile required")
     history=os.getenv("AIOPS_V3_GAMMA_HISTORY_LAB","0")
-    if history not in ("0","1"):
+    n8n_history=os.getenv("AIOPS_V3_GAMMA_N8N_HISTORY_LAB","0")
+    if history not in ("0","1") or n8n_history not in ("0","1"):
         raise SystemExit("invalid GAMMA LAB profile")
+    if n8n_history=="1":
+        if history!="0" or os.getenv("AIOPS_V3_GAMMA_E32_ARCHIVE_LAB","0")!="0":
+            raise SystemExit("separate historical profiles required")
+        serve_n8n_dossier()
+        sys.exit(0)
     if history=="1":
         if os.getenv("AIOPS_V3_GAMMA_E32_ARCHIVE_LAB","0")!="0":
             raise SystemExit("separate historical profiles required")
