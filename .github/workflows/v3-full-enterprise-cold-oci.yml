@@ -5,7 +5,7 @@ on:
   push:
     branches: ['archive/v3-full-enterprise-retained-receiver-prep-20261208']
     paths:
-      - '.github/lab-pins/full-enterprise-9d24b344.json'
+      - '.github/lab-pins/full-enterprise-b812ad4b.json'
 permissions:
   contents: read
   actions: read
@@ -27,7 +27,7 @@ jobs:
           sparse-checkout: |
             v3-spike/kit/release-lab
             v3-spike/kit/poc-image-bom.py
-            .github/lab-pins/full-enterprise-9d24b344.json
+            .github/lab-pins/full-enterprise-b812ad4b.json
           sparse-checkout-cone-mode: false
       - name: Check exact receiver checkout and reviewed pins
         shell: bash
@@ -38,8 +38,8 @@ jobs:
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test ! -e app
-          test -f .github/lab-pins/full-enterprise-9d24b344.json
-          test ! -L .github/lab-pins/full-enterprise-9d24b344.json
+          test -f .github/lab-pins/full-enterprise-b812ad4b.json
+          test ! -L .github/lab-pins/full-enterprise-b812ad4b.json
           python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
       - name: Admit corrected isolated CLI and credential contracts before OCI transfer
         working-directory: v3-spike/kit/release-lab
@@ -55,13 +55,13 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          pins=.github/lab-pins/full-enterprise-9d24b344.json
+          pins=.github/lab-pins/full-enterprise-b812ad4b.json
           inbox="$RUNNER_TEMP/e32-producer"
           mkdir -m 0700 "$inbox"
           rid="$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1]))["producer_run"]; print(v if type(v) is int else "")' "$pins")"
           [[ "$rid" =~ ^[1-9][0-9]{0,15}$ ]]
-          test "$rid" = 48167565913
-          python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); s="9d24b344759d7cf4d028c17110d77086a9621e82"; sys.exit(0 if p.get("source_sha")==p.get("producer_checkout_sha")==s else 1)' "$pins"
+          test "$rid" = 48168782921
+          python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); s="b812ad4b412b55571aadc262c4fdd3e6d490e252"; sys.exit(0 if p.get("source_sha")==p.get("producer_checkout_sha")==s else 1)' "$pins"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid" > "$inbox/run.json"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid/artifacts?per_page=100" > "$inbox/artifacts.json"
           python3 v3-spike/kit/release-lab/full_enterprise_producer_pins.py \
@@ -170,7 +170,7 @@ jobs:
           set -euo pipefail
           inbox="$RUNNER_TEMP/e32-producer"
           python3 v3-spike/kit/release-lab/full_enterprise_receiver_stage.py \
-            .github/lab-pins/full-enterprise-9d24b344.json \
+            .github/lab-pins/full-enterprise-b812ad4b.json \
             "$inbox/run.json" "$inbox/artifacts.json" "$inbox" "$V3_ROOT" > "$inbox/staged.json"
           cmp "$inbox/bytes.json" "$inbox/staged.json"
           python3 - "$inbox/staged.json" <<'PY'
@@ -183,7 +183,7 @@ jobs:
           if len(args) != 7:
               raise SystemExit("invalid tuple")
           source, producer, key, daemon, bom, tar, run = args
-          if source != producer or run != "48167565913":
+          if source != producer or run != "48168782921":
               raise SystemExit("foreign producer")
           subprocess.run(["python3", "v3-spike/kit/release-lab/full-enterprise-cold-oci.py",
                           key, daemon, bom, tar], check=True)
@@ -202,7 +202,7 @@ jobs:
           p=json.load(open(sys.argv[1]))
           assert p["stage"]=="ZIP_BYTES_VERIFIED" and p["signature_verified"] is False
           source, producer, key, daemon, bom, tar, run=p["cold_receiver_tuple"]
-          assert source==producer=="9d24b344759d7cf4d028c17110d77086a9621e82" and run==48167565913
+          assert source==producer=="b812ad4b412b55571aadc262c4fdd3e6d490e252" and run==48168782921
           subprocess.run(["python3","v3-spike/kit/release-lab/full-enterprise-combined-startup.py",
                           key,daemon,bom,tar],check=True)
           PY
