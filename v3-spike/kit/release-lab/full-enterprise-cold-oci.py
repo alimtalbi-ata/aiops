@@ -1,0 +1,127 @@
+"""Full Enterprise cold OCI readback, not a service installer or campaign.
+
+Run only after trusted producer metadata and original ZIPs have been staged.
+All expected identities are independently supplied; never infer trust from inbox.
+"""
+import argparse
+import importlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+from urllib.request import build_opener, ProxyHandler
+from distribution_manifest import verify, FULL_ENTERPRISE_CLASSIFICATION, read_regular
+from oci_transport import read_bom, digest, require, FULL_ENTERPRISE_PROFILE, FULL_ENTERPRISE_SERVICES
+from oci_envelope import unpack
+from oci_import import restore
+from sbom_contract import verify as verify_sbom
+
+ROOT=Path("/tmp/aiops-v3-rootless-ci")
+BRANCH="archive/v3-full-enterprise-cold-prep-20261208"
+SOURCE="45ea8d4739f650340368b5499e2ace7bb49a69b6"
+PRODUCER_RUN=48122914856
+support=importlib.import_module("verify-full-enterprise-support")
+
+def docker(*args):
+    return subprocess.check_output(["docker",*args],timeout=300,text=True,stderr=subprocess.PIPE).strip()
+
+def write(path,value):
+    with path.open("x") as f:
+        json.dump(value,f,sort_keys=True,indent=2);f.write("\n")
+
+def admit(root,args):
+    inbox=root/"receiver-inbox";proof=inbox/"proof";bundle=inbox/"bundle"
+    require(all(p.is_file() or p.is_dir() for p in inbox.rglob("*"))
+            and all(not p.is_symlink() for p in inbox.rglob("*")),"unsafe inbox")
+    auth=proof/"auth"
+    signed=verify(auth/"manifest.json",auth/"manifest.sig",auth/"public.der",
+                  args.key_sha,SOURCE,args.producer_daemon,classification=FULL_ENTERPRISE_CLASSIFICATION)
+    doc=signed["statement"]
+    require(doc["bom_sha256"]==args.bom_sha and doc["archive_sha256"]==args.archive_sha,"foreign tuple")
+    checked=support.validate(bundle,proof/"full-enterprise-support.py",auth/"manifest.json",
+                             auth/"manifest.sig",auth/"public.der",args.key_sha,SOURCE,args.producer_daemon)
+    require(checked["images"]==24 and checked["bom_sha256"]==args.bom_sha,"wrong support scope")
+    raw=read_regular(proof/"image-bom.json",1024**2)
+    require(digest(raw)==args.bom_sha and raw==read_regular(bundle/"full-enterprise-bom.json",1024**2),"BOM binding")
+    bom=read_bom(raw)
+    require(bom["source_sha"]==SOURCE and bom["classification"]==FULL_ENTERPRISE_PROFILE
+            and set(bom["images"])==FULL_ENTERPRISE_SERVICES,"wrong full inventory")
+    receipt=json.loads(read_regular(proof/"receipt.json",8192))
+    require(receipt["classification"]=="V3_FULL_ENTERPRISE_SIGNED_PRODUCER_ONLY"
+            and receipt["source_sha"]==receipt["producer_checkout_sha"]==SOURCE
+            and receipt["result"]=="PASS" and receipt["images"]==24
+            and receipt["bom_sha256"]==args.bom_sha and receipt["archive_sha256"]==args.archive_sha
+            and receipt["public_key_sha256"]==args.key_sha
+            and receipt["production_authorized"] is receipt["runtime_qualified"] is False,"producer receipt")
+    require(digest(read_regular(proof/"sbom/index.json",64*1024**2))==doc["sbom_index_sha256"],"foreign SBOM")
+    sbom=verify_sbom(proof/"image-bom.json",proof/"sbom")
+    require(set(sbom["images"])==FULL_ENTERPRISE_SERVICES,"SBOM inventory")
+    return signed,checked,bom,sbom
+
+def main(args):
+    os.umask(0o077)
+    require(os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted"
+            and os.environ.get("GITHUB_REF_NAME")==BRANCH and os.getuid()!=0
+            and os.environ.get("V3_ROOT")==str(ROOT)
+            and os.environ.get("DOCKER_HOST")==f"unix:///run/user/{os.getuid()}/docker.sock","isolated CI only")
+    require(ROOT.resolve()==ROOT and ROOT.stat().st_uid==os.getuid() and ROOT.stat().st_mode & 0o777==0o700,"private receiver root")
+    require("name=rootless" in docker("info","--format","{{json .SecurityOptions}}")
+            and docker("info","--format","{{.DockerRootDir}}")==str(ROOT/"docker-data"),"wrong daemon")
+    cold=docker("info","--format","{{.ID}}")
+    require(cold!=args.producer_daemon and all(not docker(*a) for a in
+            (("image","ls","-aq"),("container","ls","-aq"),("volume","ls","-q"))),"receiver not cold")
+    signed,checked,bom,sbom=admit(ROOT,args)
+    out=ROOT/"full-receiver-proof";out.mkdir(mode=0o700)
+    write(out/"signature.json",signed);write(out/"support.json",checked);write(out/"sbom.json",sbom)
+    content=ROOT/"full-receiver-content"
+    unpacked=unpack(ROOT/"receiver-archive"/"content.tar",content,args.archive_sha,args.bom_sha)
+    require(unpacked["source_sha"]==SOURCE and unpacked["images"]==24,"archive scope")
+    write(out/"unpack.json",unpacked)
+    reg=signed["statement"]["registry_reference"]
+    require(re.fullmatch(r"docker\.io/library/registry@sha256:[a-f0-9]{64}",reg),"registry reference")
+    docker("pull","--platform","linux/amd64",reg)
+    cid=docker("run","-d","--pull","never","--name","v3-full-enterprise-cold-registry","-p","127.0.0.1:15080:5000",reg)
+    require(re.fullmatch(r"[a-f0-9]{64}",cid),"registry identity")
+    try:
+        for i in range(30):
+            try:
+                with build_opener(ProxyHandler({})).open("http://127.0.0.1:15080/v2/",timeout=3) as response:
+                    require(response.status==200,"registry not ready")
+                break
+            except OSError:
+                if i==29: raise
+                time.sleep(1)
+        restored=restore(content,args.bom_sha,port=15080)
+        require(restored["manifests"]=={k:v["manifest_digest"] for k,v in bom["images"].items()},"restored manifest closure")
+        write(out/"restore.json",restored)
+        # Reuse platform_config from the trusted receiver checkout, not from downloaded support.
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+        reader=importlib.import_module("poc-image-bom").platform_config
+        images={}
+        for name,row in sorted(bom["images"].items()):
+            ref=row["reference"]
+            require(subprocess.run(["docker","image","inspect",ref],stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL).returncode!=0,"not a cold pull")
+            docker("pull","--platform","linux/amd64",ref)
+            info,=json.loads(docker("image","inspect",ref))
+            require((info["Os"],info["Architecture"])==("linux","amd64")
+                    and ref in info["RepoDigests"] and reader(ref,ROOT)==row["config_digest"],"foreign platform image")
+            images[name]={"reference":ref,"config_digest":row["config_digest"],"engine_image_id":info["Id"]}
+        require(set(images)==FULL_ENTERPRISE_SERVICES and docker("info","--format","{{.ID}}")==cold,"receiver identity")
+        write(out/"cold-images.json",images)
+    finally:
+        docker("rm","-f",cid)
+    write(out/"receipt.json",{"classification":"V3_FULL_ENTERPRISE_COLD_OCI_READBACK_ONLY",
+        "result":"PASS","source_sha":SOURCE,"producer_run":PRODUCER_RUN,"producer_daemon":args.producer_daemon,
+        "receiver_daemon":cold,"bom_sha256":args.bom_sha,"archive_sha256":args.archive_sha,
+        "images":24,"restored_manifests":24,"application_containers_started":0,"product_build":False,
+        "signature_verified":True,"support_verified":True,"sbom_verified":True,
+        "runtime_qualified":False,"cold_install_qualified":False,"production_authorized":False})
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser(description=__doc__)
+    for name in ("key_sha","producer_daemon","bom_sha","archive_sha"): p.add_argument(name)
+    main(p.parse_args())
