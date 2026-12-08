@@ -145,6 +145,75 @@ class DurableApprovalGate(ApprovalGate):
         return {"record":record,"receipt_sha256":row[1]}
 
 
+    def refer_n8n_review(self,run_id,core_port,token,policy_port):
+        """Record a human-review referral, never an approval or execution lease.
+
+        The trusted deployment reads its own completed ledger and canonical Core;
+        no caller supplies a review, decision, Evidence IDs or action.
+        """
+        from contextlib import closing
+        from ai_invocation_ledger import InvocationLedger
+        from n8n_measured_handoff import read_admission
+        from policy_demo import n8n_review_disposition
+        from datetime import datetime,timezone
+        if core_port==policy_port:
+            raise ValueError("distinct isolated service ports required")
+        with self.lock:
+            snapshot=InvocationLedger.n8n_review_snapshot(self.clock,run_id)
+            review=snapshot["review"]
+            admission=read_admission(core_port,token,run_id)
+            if (admission["incident_id"]!=snapshot["incident_id"] or self._hash(admission)!=review["core_admission_sha256"]):
+                raise ValueError("canonical admission changed")
+            with closing(self.clock.connect()) as db,db:
+                db.execute("CREATE TABLE IF NOT EXISTS hitl_n8n_referrals(run_id TEXT PRIMARY KEY, payload TEXT NOT NULL, payload_hash TEXT NOT NULL)")
+                old=db.execute("SELECT payload,payload_hash FROM hitl_n8n_referrals WHERE run_id=?",(run_id,)).fetchone()
+            if old is not None:
+                return self.read_n8n_referral(run_id)
+            policy=n8n_review_disposition(policy_port,token)
+            if read_admission(core_port,token,run_id)!=admission or InvocationLedger.n8n_review_snapshot(self.clock,run_id)!=snapshot:
+                raise ValueError("referral context changed")
+            reason={"DISPUTED":"MODEL_DISAGREEMENT","UNKNOWN":"DIAGNOSIS_UNCERTAIN",
+                    "OBSERVATION_SUPPORTED":"PERSISTED_EVIDENCE_REQUIRED"}[review["state"]]
+            record={"classification":"V3_N8N_HITL_REVIEW_REFERRAL_ONLY",
+                    "run_id":run_id,"incident_id":snapshot["incident_id"],
+                    "review_record_sha256":snapshot["record_sha256"],"review_state":review["state"],
+                    "reason_code":reason,"policy":policy,"referral_state":"AWAITING_HUMAN_REVIEW",
+                    "recorded_at":datetime.now(timezone.utc).isoformat(),
+                    "root_cause":"UNKNOWN","evidence_count":0,"hitl_approval_verified":False,
+                    "action_authorized":False,"execution_submitted":False,
+                    "operational_decision":"DENY","production_authorized":False}
+            with closing(self.clock.connect()) as db,db:
+                db.execute("BEGIN IMMEDIATE")
+                if db.execute("SELECT COUNT(*) FROM hitl_n8n_referrals").fetchone()[0]>=10000:
+                    raise ValueError("referral ledger full")
+                db.execute("INSERT INTO hitl_n8n_referrals VALUES(?,?,?)",
+                           (run_id,json.dumps(record,sort_keys=True),self._hash(record)))
+            return self.read_n8n_referral(run_id)
+
+    def read_n8n_referral(self,run_id):
+        """Historical audit read only. No pending approval token or live grant."""
+        from contextlib import closing
+        from ai_invocation_ledger import InvocationLedger
+        snap=InvocationLedger.n8n_review_snapshot(self.clock,run_id)
+        with closing(self.clock.connect()) as db:
+            db.execute("PRAGMA query_only=ON")
+            row=db.execute("SELECT payload,payload_hash FROM hitl_n8n_referrals WHERE run_id=?",(run_id,)).fetchone()
+        if row is None:
+            raise KeyError("referral unavailable")
+        record=json.loads(row[0])
+        if (self._hash(record)!=row[1] or record.get("classification")!="V3_N8N_HITL_REVIEW_REFERRAL_ONLY"
+                or record.get("run_id")!=run_id or record.get("incident_id")!=snap["incident_id"]
+                or record.get("review_record_sha256")!=snap["record_sha256"]
+                or record.get("review_state")!=snap["review"]["state"]
+                or record.get("referral_state")!="AWAITING_HUMAN_REVIEW"
+                or record.get("root_cause")!="UNKNOWN" or record.get("operational_decision")!="DENY"
+                or record.get("evidence_count")!=0 or record["policy"]["request"]["evidence_count"]!=0
+                or record["policy"]["response"]["decision"]!="HUMAN_APPROVAL"
+                or record["policy"]["response"]["state"]!="UNKNOWN"
+                or any(record.get(k) is not False for k in ("hitl_approval_verified","action_authorized","execution_submitted","production_authorized"))):
+            raise ValueError("unverified referral")
+        return {"record":record,"referral_sha256":row[1]}
+
     def reserve_lab_action(self,receipt_id,receipt_sha256,incident,run,evidence,
                            lab_action,workflow_id,policy_port):
         """Internal pre-execution reservation only, no action and no capability.

@@ -13,6 +13,9 @@ on:
       - 'v3-spike/vertical/test_n8n_review_transport.py'
       - 'v3-spike/vertical/ai_invocation_ledger.py'
       - 'v3-spike/vertical/test_n8n_review_ledger.py'
+      - 'v3-spike/vertical/hitl_demo.py'
+      - 'v3-spike/vertical/policy_demo.py'
+      - 'v3-spike/vertical/test_n8n_review_referral.py'
 permissions:
   contents: read
 jobs:
@@ -28,4 +31,4 @@ jobs:
       - run: python3 .github/scripts/verify_v3_ci_checkout.py
       - run: python3 -m pip install --disable-pip-version-check -r app/requirements.txt
       - name: Test canonical handoff and Core refusal before Worker submission
-        run: python3 -m unittest -v core.test_v3_n8n_admission test_n8n_measured_handoff test_n8n_review_transport test_n8n_review_ledger
+        run: python3 -m unittest -v core.test_v3_n8n_admission test_n8n_measured_handoff test_n8n_review_transport test_n8n_review_ledger test_n8n_review_referral
