@@ -183,7 +183,16 @@ def business_services(args, technical_project, technical_env, *, intake_probe=Fa
         if intake_probe:
             n8n_probe=importlib.import_module("full-enterprise-n8n-intake")
             intake=n8n_probe.run_once(commands["n8n"],env,bundle,result["n8n-intake"]["container_id"],
-                                     cold.SOURCE,daemon,args.bom_sha,args.archive_sha)
+                                     cold.SOURCE,daemon,args.bom_sha,args.archive_sha,
+                                     out/"n8n-installed-failure.json")
+            for i in range(60):
+                try:
+                    execute(*commands["n8n"],"exec","-T","n8n","node","-e",probe,env=env,timeout=15)
+                    break
+                except RuntimeError:
+                    if i==59: raise
+                    time.sleep(2)
+            require(inspect("n8n","n8n","n8n")==result["n8n"],"n8n server identity changed")
             cold.write(out/"n8n-installed-intake.json",intake)
             glpi_mode=os.getenv("V3_FULL_INSTALLED_GLPI_TICKET","0")
             require(glpi_mode in ("0","1"),"explicit GLPI mode")

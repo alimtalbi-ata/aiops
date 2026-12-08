@@ -62,16 +62,41 @@ def validate_result(before,after,receipt):
                      "action_authorized":False,"production_authorized":False},"foreign gateway receipt")
     return row
 
-def run_once(command,env,bundle,gateway_id,source,daemon,bom,archive):
+def cli_args(command,kind):
+    args=[*command,"run","--rm","--no-deps","-T","--pull","never"]
+    if kind in ("credentials","workflow"):
+        return [*args,"--entrypoint","sh","n8n","-c",
+                'umask 077; f=$(mktemp); trap "rm -f $f" EXIT; cat > "$f"; n8n import:'+kind+' --input="$f"']
+    require(kind=="execute","unsupported CLI operation")
+    return [*args,"n8n","execute","--id="+WORKFLOW,"--rawOutput"]
+
+def failure_category(raw):
+    # Return only fixed labels, never CLI output, input, credentials or URLs.
+    raw=(raw or b"").lower()
+    for markers,label in (
+        ((b"sqlite_busy",b"database is locked"),"SQLITE_LOCK"),
+        ((b"workflow not found",b"could not find workflow",b"workflow with id"),"WORKFLOW_LOOKUP"),
+        ((b"could not decrypt",b"credentials could not be decrypted",b"encryption key"),"CREDENTIAL_DECRYPTION"),
+        ((b"econnrefused",b"enotfound",b"eai_again"),"NETWORK_OR_DNS"),
+        ((b"403",b"forbidden"),"HTTP_403_HINT"),
+        ((b"503",b"service unavailable"),"HTTP_503_HINT")):
+        if any(m in raw for m in markers): return label
+    return "UNKNOWN"
+
+def run_once(command,env,bundle,gateway_id,source,daemon,bom,archive,diagnostic_path):
     # Caller already verified the full signed support and same-daemon startup.
     manifest=json.loads((bundle/"console-distribution-manifest.json").read_bytes())
     template=(bundle/"n8n-incident-to-run.json").read_bytes()
     require(digest(template)=="sha256:"+manifest["files"]["n8n-incident-to-run.json"],"template changed")
     credentials,workflow=imports(template,env["V3_N8N_INTAKE_TOKEN"])
+    last_failure={}
     def invoke(args,input=None,timeout=120):
         try:
             return subprocess.check_output(["docker",*args],input=input,env=env,stderr=subprocess.PIPE,timeout=timeout)
-        except (subprocess.CalledProcessError,subprocess.TimeoutExpired):
+        except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as exc:
+            last_failure.update(exit_code=exc.returncode if isinstance(exc,subprocess.CalledProcessError) else None,
+                                timeout=isinstance(exc,subprocess.TimeoutExpired),
+                                category=failure_category((exc.stderr or b"")+(exc.output or b"")))
             raise RuntimeError("installed n8n operation failed; no automatic replay") from None
     def sql():
         raw=invoke([*command,"exec","-T","postgres","psql","-qAt","-v","ON_ERROR_STOP=1","-U","aiops","-d","aiops"],SQL.encode())
@@ -85,18 +110,50 @@ def run_once(command,env,bundle,gateway_id,source,daemon,bom,archive):
         return [json.loads(x[len(PREFIX):]) for x in lines]
     before=sql()
     require(before["matches"]==[] and receipts()==[],"fresh intake required")
-    # Same isolated CLI import pattern as the qualified source campaign.
-    for kind,raw in (("credentials",credentials),("workflow",workflow)):
-        invoke([*command,"exec","-T","n8n","sh","-c",
-                'umask 077; f=$(mktemp); trap "rm -f $f" EXIT; cat > "$f"; n8n import:'+kind+' --input="$f"'],raw)
-    del credentials
-    invoke([*command,"exec","-T","n8n","n8n","execute","--id="+WORKFLOW,"--rawOutput"])
-    for i in range(10):
-        observed=receipts()
-        if len(observed)==1: break
-        require(not observed and i<9,"gateway receipt count")
-        time.sleep(1)
-    row=validate_result(before,sql(),observed[0])
+    # Reuse the qualified disposable one-shot CLI pattern. The long-lived n8n
+    # service has already passed health checks; stop it while the CLI owns
+    # its existing volume, leaving the gateway and technical services live.
+    phase="STOP_SERVER"
+    stopped=False
+    try:
+        invoke([*command,"stop","n8n"])
+        stopped=True
+        for kind,raw in (("credentials",credentials),("workflow",workflow)):
+            phase="IMPORT_"+kind.upper()
+            invoke(cli_args(command,kind),raw)
+        del credentials
+        phase="EXECUTE"
+        invoke(cli_args(command,"execute"))
+        phase="GATEWAY_RECEIPT"
+        for i in range(10):
+            observed=receipts()
+            if len(observed)==1: break
+            require(not observed and i<9,"gateway receipt count")
+            time.sleep(1)
+        phase="CANONICAL_SQL"
+        row=validate_result(before,sql(),observed[0])
+    except Exception:
+        diagnostic={"classification":"V3_INSTALLED_N8N_FAILURE_ONLY","result":"FAIL",
+                    "source_sha":source,"receiver_daemon":daemon,"bom_sha256":bom,"archive_sha256":archive,
+                    "phase":phase,"cli":dict(last_failure),"automatic_execution_replayed":False,
+                    "production_authorized":False,"runtime_qualified":False}
+        try:
+            seen=receipts()
+            diagnostic["gateway_receipt_count"]=len(seen)
+        except Exception:
+            diagnostic["gateway_receipt_count"]=None
+        try:
+            after=sql()
+            diagnostic["canonical_delta"]={"runs":after["runs_total"]-before["runs_total"],
+                                           "incidents":after["incidents_total"]-before["incidents_total"],
+                                           "matching_runs":len(after["matches"])}
+        except Exception:
+            diagnostic["canonical_delta"]=None
+        with diagnostic_path.open("x") as f: json.dump(diagnostic,f,sort_keys=True)
+        raise
+    finally:
+        if stopped:
+            invoke([*command,"start","n8n"])
     return {"classification":"V3_FULL_ENTERPRISE_INSTALLED_N8N_INTAKE_ONLY","result":"PASS",
             "source_sha":source,"receiver_daemon":daemon,"bom_sha256":bom,"archive_sha256":archive,
             "workflow_id":WORKFLOW,"family":FAMILY,"canonical":row,"gateway_receipt":observed[0],

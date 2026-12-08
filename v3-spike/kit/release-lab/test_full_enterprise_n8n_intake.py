@@ -23,3 +23,13 @@ class InstalledIntakeContract(unittest.TestCase):
             with self.subTest(key=key),self.assertRaises(ValueError): m.validate_result(before,altered,receipt)
         with self.assertRaises(ValueError): m.validate_result(before,after,dict(receipt,action_authorized=True))
         with self.assertRaises(ValueError): m.validate_result(before,after,dict(receipt,run_id="RUN-"+"B"*16))
+
+    def test_isolated_cli_and_sanitized_failure(self):
+        cmd=["compose","--project-name","v3-full-technical-ci"]
+        prefix=cmd+["run","--rm","--no-deps","-T","--pull","never"]
+        self.assertEqual(m.cli_args(cmd,"execute"),prefix+["n8n","execute","--id="+m.WORKFLOW,"--rawOutput"])
+        for kind in ("credentials","workflow"):
+            self.assertEqual(m.cli_args(cmd,kind)[:len(prefix)+4],prefix+["--entrypoint","sh","n8n","-c"])
+        with self.assertRaises(ValueError): m.cli_args(cmd,"other")
+        self.assertEqual(m.failure_category(b"SQLITE_BUSY secret-value"),"SQLITE_LOCK")
+        self.assertEqual(m.failure_category(b"secret-value"),"UNKNOWN")
