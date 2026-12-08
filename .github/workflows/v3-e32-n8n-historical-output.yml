@@ -1,7 +1,7 @@
 name: V3 E32 n8n historical native output
 on:
   push:
-    branches: [qa/v3-convergence-e32-receipt-20261207]
+    branches: [archive/v3-e32-demo-readiness-20261208]
     paths: ['.github/workflows/v3-e32-n8n-historical-output.yml']
 permissions:
   contents: read
@@ -23,8 +23,8 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16046873955/zip" > "$RUNNER_TEMP/e32-n8n-original.zip"
-          echo "83ff7e474130dbfbe990240577be3a7a901c2933f2d2b428593e049bc21d027a  $RUNNER_TEMP/e32-n8n-original.zip" | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16163033766/zip" > "$RUNNER_TEMP/e32-n8n-original.zip"
+          echo "593173605c0dde757a8d99d00c59cafc0702f521fb81dac795435ec47b9e4e49  $RUNNER_TEMP/e32-n8n-original.zip" | sha256sum -c -
       - name: Start isolated rootless daemon
         run: |
           sudo install -m 0755 -d /etc/apt/keyrings
@@ -122,16 +122,20 @@ jobs:
           import importlib,json,os,pathlib,sys,uuid
           sys.path.insert(0,"v3-spike/kit/multiconsole")
           root=pathlib.Path(os.environ["RUNNER_TEMP"])
-          p=importlib.import_module("e32-cache-demo-projection").project(root/"e32-n8n-original.zip")
+          p=importlib.import_module("e32-cache-demo-projection").project_native(root/"e32-n8n-original.zip")
           c=p["case"]
           values={"scope":"HISTORICAL LAB - NOT LIVE","run_id":c["run_id"],"incident_id":c["incident_id"],
               "target":c["resource"],"incident_type":c["incident_type"],"physical_verdict":c["component_verdict"],
               "baseline":str(c["probe_successes"]["baseline"])+"/5","incident":str(c["probe_successes"]["incident"])+"/5",
               "after":str(c["probe_successes"]["after"])+"/5","root_cause":"UNKNOWN","operational_decision":"DENY",
-              "learn":"NOT ELIGIBLE","archive_sha256":p["archive_sha256"]}
+              "learn":"NOT ELIGIBLE","archive_sha256":p["archive_sha256"],
+              "recorded_core_status":c["recorded_core_status"],"recorded_core_version":str(c["recorded_core_version"]),
+              "temporal_run_id":c["temporal_run_id"],"reconcile":c["recorded_reconcile_stage"]}
           for alias,e in sorted(c["original_signals"].items()):
               values[alias]=e["evidence_id"]
-          assert len(values)==16 and values["run_id"]=="RUN-2EE074F2FDE95DAB"
+          assert len(values)==20 and values["run_id"]=="RUN-F2C64DBC2B2868E5"
+          assert values["recorded_core_status"]=="RESOLVED" and values["recorded_core_version"]=="4" and values["reconcile"]=="PASS"
+          assert values["temporal_run_id"]=="01a2556c-ece9-7797-aa56-52f9e5f6fdac"
           assert (values["baseline"],values["incident"],values["after"])==("5/5","0/5","5/5")
           assignments=[{"id":str(uuid.uuid5(uuid.NAMESPACE_URL,"aiops-e32:"+k)),"name":k,"value":v,"type":"string"} for k,v in values.items()]
           w={"id":"V3N8NWORKFLOW001","name":"E32 historical Cache receipt - read only","active":False,
@@ -264,7 +268,7 @@ jobs:
                       output = page.locator('[data-test-id="output-panel"]')
                       output.wait_for(timeout=15000)
                       stage = "native-historical-output"
-                      for value in (expected["run_id"],expected["physical_verdict"],expected["operational_decision"],expected["incident"]):
+                      for value in (expected["run_id"],expected["physical_verdict"],expected["operational_decision"],expected["incident"],expected["recorded_core_status"],expected["temporal_run_id"]):
                           output.get_by_text(value,exact=True).first.wait_for(timeout=30000)
                       png=page.screenshot(animations="disabled")
                       capture.require(png[:8]==b"\x89PNG\r\n\x1a\n" and int.from_bytes(png[16:20],"big")==1920 and int.from_bytes(png[20:24],"big")==1080,"output dimensions")
@@ -285,7 +289,7 @@ jobs:
           capture.require(visible_output, "native output did not visibly show the original historical fields")
           capture.require(metrics["trusted_canvas_click"] == metrics["native_post_forwarded"] == 1,
                           "exactly one trusted canvas activation and forwarded native request required")
-          receipt={"classification":"V3_E32_N8N_HISTORICAL_NATIVE_OUTPUT_ONLY","result":"PASS","source_sha":os.environ["GITHUB_SHA"],"image":os.environ["DIAG_IMAGE"],"workflow_id":WID,"run_id":expected["run_id"],"archive_sha256":expected["archive_sha256"],"native_local_executions":1,"business_requests_forwarded":0,"historical_only":True,"live_runtime_bound":False,"production_authorized":False,"captures":{name:hashlib.sha256((dest/name).read_bytes()).hexdigest() for name in ("n8n-workflow.png","n8n-result.png")},"viewport":[1920,1080]}
+          receipt={"classification":"V3_E32_N8N_HISTORICAL_NATIVE_OUTPUT_ONLY","result":"PASS","source_sha":os.environ["GITHUB_SHA"],"image":os.environ["DIAG_IMAGE"],"workflow_id":WID,"run_id":expected["run_id"],"archive_sha256":expected["archive_sha256"],"recorded_core_status":expected["recorded_core_status"],"recorded_core_version":int(expected["recorded_core_version"]),"temporal_run_id":expected["temporal_run_id"],"native_local_executions":1,"business_requests_forwarded":0,"historical_only":True,"live_runtime_bound":False,"production_authorized":False,"captures":{name:hashlib.sha256((dest/name).read_bytes()).hexdigest() for name in ("n8n-workflow.png","n8n-result.png")},"viewport":[1920,1080]}
           (dest/"receipt.json").write_text(json.dumps(receipt,sort_keys=True,indent=2)+"\n")
           PY
 
@@ -293,7 +297,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: v3-e32-n8n-historical-native
+          name: v3-e32-native-signed-n8n-historical
           path: ${{ runner.temp }}/n8n-e32-proof/
           if-no-files-found: warn
           retention-days: 14
