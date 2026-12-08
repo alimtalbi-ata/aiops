@@ -47,6 +47,22 @@ jobs:
           python3 -m unittest -v \
             test_full_enterprise_business_startup.StartupContract.test_generated_technical_credentials_admitted \
             test_full_enterprise_n8n_intake.InstalledIntakeContract.test_isolated_cli_and_sanitized_failure
+      - name: Check retained receiver and embedded browser entrypoint before transfer
+        working-directory: v3-spike/kit/release-lab
+        run: |
+          python3 - <<'PY'
+          import ast, pathlib
+          for name in ("full-enterprise-retained-dossier.py","full-enterprise-combined-startup.py",
+                       "full-enterprise-cold-oci.py","full_enterprise_producer_pins.py"):
+              tree=ast.parse(pathlib.Path(name).read_text(),filename=name)
+              if name=="full-enterprise-retained-dossier.py":
+                  scripts=[n.value.value for n in ast.walk(tree) if isinstance(n,ast.Assign)
+                           and any(isinstance(t,ast.Name) and t.id=="script" for t in n.targets)
+                           and isinstance(n.value,ast.Constant) and isinstance(n.value.value,str)]
+                  assert len(scripts)==1
+                  compile(scripts[0],"retained-browser-entrypoint","exec")
+          print("PASS retained receiver syntax and browser entrypoint")
+          PY
       - name: Verify the reviewed producer tuple and fetch the two original ZIPs by ID
         timeout-minutes: 70
         shell: bash
