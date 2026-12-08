@@ -117,3 +117,96 @@ def validate_capacity_result(receipt,run,args,consumed):
 
 CAPACITY_WORKFLOW="CapacityAutonomousRecoveryWorkflow"
 CAPACITY_ACTIVITY="v3_capacity_autonomous_restore"
+
+
+# E32 private input validation only. Never register or invoke an activity here.
+DEPENDENCY_PROFILE="E32_DISPOSABLE_DEPENDENCY_LAB_V1"
+DEPENDENCY_SCOPES={
+    "CACHE_CONNECTION_FAILURE":("RESTORE_LAB_CACHE_PROXY","NODE-CI-ENT-CACHE-PAY"),
+    "BROKER_CONSUMER_FAILURE":("RESUME_LAB_BROKER_PROXY","NODE-CI-ENT-QUEUE-CRM"),
+}
+
+def validate_dependency_consumption(run,args,consumed,prepared,kind):
+    """Match independent Core, Policy and owner inputs before future E32 work.
+
+    The monotonic deadline belongs to the target owner's process. This
+    validator compares identity, not remote clocks or live freshness. A
+    separate owner check at the action boundary is mandatory. A successful
+    validation is neither execution authority nor a recovery receipt.
+    """
+    import hashlib,json
+    require(type(args) is dict and set(args)==FIELDS
+            and match(args["admission_id"],r"LAB-[a-f0-9]{32}")
+            and match(args["review_id"],r"PAI-[a-f0-9]{32}")
+            and all(match(args[k],r"[a-f0-9]{64}") for k in ("admission_sha256","plan_sha256")))
+    require(type(run) is dict and run.get("mode")=="DEMO" and run.get("scenario_id")=="CI-INGEST"
+            and run.get("status")=="CREATED" and match(run.get("run_id"),r"RUN-[A-F0-9]{16}")
+            and match(run.get("incident_id"),r"INC-CI-INGEST-[a-f0-9]{32}"))
+    require(type(prepared) is dict and set(prepared)=={
+        "classification","review_id","run_id","incident_id","target_id","binding_sha256",
+        "receipt_sha256","observation_sha256","deadline_monotonic_ns","max_attempts",
+        "action_authorized","production_authorized","operational_decision"}
+        and prepared["classification"]=="E32_PRIVATE_ADMISSION_INPUT_ONLY"
+        and prepared["review_id"]==args["review_id"] and prepared["run_id"]==run["run_id"]
+        and prepared["incident_id"]==run["incident_id"] and match(prepared["target_id"],r"[a-f0-9]{32}")
+        and all(match(prepared[k],r"[a-f0-9]{64}") for k in ("binding_sha256","receipt_sha256","observation_sha256"))
+        and type(prepared["deadline_monotonic_ns"]) is int and prepared["deadline_monotonic_ns"]>0
+        and type(prepared["max_attempts"]) is int and prepared["max_attempts"]==0
+        and prepared["action_authorized"] is False and prepared["production_authorized"] is False
+        and prepared["operational_decision"]=="DENY")
+    require(hashlib.sha256(json.dumps(prepared,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()==args["plan_sha256"])
+    require(type(consumed) is dict and set(consumed)=={
+        "classification","admission_id","admission_sha256","binding","consumed_at",
+        "execution_status","production_authorized","operational_decision","executed_on_host"}
+        and consumed["classification"]=="LAB_POLICY_ADMISSION_CONSUMED"
+        and consumed["admission_id"]==args["admission_id"] and consumed["admission_sha256"]==args["admission_sha256"]
+        and consumed["execution_status"]=="NOT_EXECUTED" and consumed["production_authorized"] is False
+        and consumed["executed_on_host"] is False and consumed["operational_decision"]=="DENY")
+    require(type(kind) is str and kind in DEPENDENCY_SCOPES)
+    action,resource=DEPENDENCY_SCOPES[kind]
+    expected={"review_id":args["review_id"],"run_id":run["run_id"],"incident_id":run["incident_id"],
+        "workflow_id":run["run_id"],"plan_sha256":args["plan_sha256"],"context_sha256":prepared["binding_sha256"],
+        "review_receipt_sha256":prepared["receipt_sha256"],"observation_sha256":prepared["observation_sha256"],
+        "deadline_monotonic_ns":prepared["deadline_monotonic_ns"],
+        "lab_action":{"action":action,"resource":resource,"target_id":prepared["target_id"]},
+        "rule":DEPENDENCY_PROFILE,"profile":DEPENDENCY_PROFILE,"incident_type":kind,"max_attempts":1}
+    binding=consumed["binding"]
+    require(type(binding) is dict and binding==expected and type(binding["max_attempts"]) is int
+            and type(binding["deadline_monotonic_ns"]) is int)
+    require(type(consumed["consumed_at"]) is str)
+    used=datetime.fromisoformat(consumed["consumed_at"])
+    require(used.utcoffset()==timezone.utc.utcoffset(None))
+
+
+def validate_dependency_result(receipt,run,args,consumed,prepared,kind):
+    """Validate a completed local E32 fixture receipt, not recovery.
+
+    The caller must independently read Policy consumption and the persisted
+    action receipt. Owner freshness is enforced before the action, not by
+    replaying a historical monotonic deadline here. This contract does not
+    qualify a Temporal activity, physical recovery, or Learn.
+    """
+    import hashlib,json
+    validate_dependency_consumption(run,args,consumed,prepared,kind)
+    require(type(receipt) is dict and set(receipt)==FIELDS|{
+        "classification","status","binding","policy_readback_sha256",
+        "consumed_at","completed_at","worker_action_verified","learn_eligible",
+        "production_authorized","executed_on_host","operational_decision"}
+        and all(receipt[k]==args[k] for k in FIELDS)
+        and receipt["classification"]=="SYNTHETIC_E32_LOCAL_FIXTURE_ACTION"
+        and receipt["status"]=="FIXTURE_ACTION_COMPLETED"
+        and receipt["binding"]==consumed["binding"]
+        and type(receipt["binding"]["max_attempts"]) is int
+        and type(receipt["binding"]["deadline_monotonic_ns"]) is int
+        and receipt["consumed_at"]==consumed["consumed_at"]
+        and receipt["worker_action_verified"] is False
+        and receipt["learn_eligible"] is False
+        and receipt["production_authorized"] is False
+        and receipt["executed_on_host"] is False
+        and receipt["operational_decision"]=="DENY")
+    digest=hashlib.sha256(json.dumps(consumed,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()
+    require(receipt["policy_readback_sha256"]==digest)
+    require(type(receipt["completed_at"]) is str)
+    used,done=(datetime.fromisoformat(receipt[k]) for k in ("consumed_at","completed_at"))
+    require(used.utcoffset()==done.utcoffset()==timezone.utc.utcoffset(None)
+            and 0<=(done-used).total_seconds()<=60)

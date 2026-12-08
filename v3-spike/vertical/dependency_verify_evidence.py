@@ -1,0 +1,86 @@
+"""Publish historical E32 local Verify through the existing ingestion contract.
+
+No execution, fresh authorization or Worker/Learn proof. The deployment owns
+both publication and readers. A comparison Run is never the original Run.
+"""
+from copy import deepcopy
+from datetime import datetime, timezone
+from dependency_component_archive import ROOTS, STATUS, digest, encode, require
+from evidence_retrieval import index_references
+from ingestion_demo import ingest
+
+SOURCE="lab-dependency-verify"
+
+def comparison_rows(journal,admission_id):
+    """Derive a deterministic batch only from the verified durable journal."""
+    readback=journal.read_fixture_verify(admission_id)
+    record=readback["record"]
+    v=record["verification"]
+    h=readback["record_sha256"]
+    root=ROOTS[v["incident_type"]]
+    stamp=datetime.fromisoformat(record["recorded_at"]).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    messages=[
+        {"h":h,"p":"binding","a":admission_id,"r":v["run_id"],"t":v["target_id"]},
+        {"h":h,"p":"receipt","a":v["action_receipt_sha256"],"o":v["observation_sha256"]},
+        {"h":h,"p":"after","s":[[STATUS.index(s["status"]),s["elapsed_ns"]] for s in v["measurements"]["after"]["samples"]]},
+    ]
+    rows=[]
+    for msg in messages:
+        message=encode(msg)
+        require(len(message)<=256,"Verify event bound exceeded")
+        rows.append({"id":f"depverify-{h[:32]}-{msg['p']}","kind":"event","source":SOURCE,
+                     "resource":root,"tenant":"synthetic-demo","synthetic":True,"severity":"warning",
+                     "enterprise":{"asset_id":root,"occurred_at":stamp,"message":message}})
+    return readback,rows
+
+def bind_comparison(journal,admission_id,comparison_run_id,read_context):
+    history,rows=comparison_rows(journal,admission_id)
+    v=history["record"]["verification"]
+    original_run_id=v["run_id"]
+    require(comparison_run_id!=original_run_id and callable(read_context),"distinct comparison required")
+    old_core,old_ctx=deepcopy(read_context(original_run_id))
+    core,ctx=deepcopy(read_context(comparison_run_id))
+    original=old_core["run"]
+    run=core["run"]
+    root=ROOTS[v["incident_type"]]
+    for c,x,rid in ((old_core,old_ctx,original_run_id),(core,ctx,comparison_run_id)):
+        require(c["production_authorized"] is False and c["run"]["mode"]=="DEMO"
+                and c["run"]["run_id"]==rid and x["run_id"]==rid
+                and x["classification"]=="SYNTHETIC_LAB_CONTEXT"
+                and x["policy"]=="DENY" and x["production_authorized"] is False
+                and x["root"]==root,"foreign comparison context")
+    require(original["incident_id"]==v["incident_id"] and run["incident_id"]!=original["incident_id"],
+            "foreign source or reused incident")
+    expected=ingest(rows)["incidents"][0]
+    require(run["incident_id"]=="INC-CI-INGEST-"+digest(expected)[:32],"comparison incident mismatch")
+    old_refs=index_references(old_ctx["evidence"])
+    new_refs=index_references(ctx["evidence"])
+    require(len(old_refs)==3 and len(new_refs)==3 and not set(old_refs)&set(new_refs)
+            and index_references(old_ctx["verified_signals"])==old_refs
+            and index_references(ctx["verified_signals"])==new_refs,"invalid Evidence references")
+    # Bind the original review to the immutable persisted guarded publication.
+    source=journal._ledger.read_preaction(v["review_id"],read_context,original_run_id)
+    journal._guard.verify_committed(source,read_context)
+    require(source["binding"]["observation_sha256"]==v["observation_sha256"]
+            and source["binding"]["target_id"]==v["target_id"]
+            and index_references(list(source["binding"]["bindings"].values()))==old_refs,"original review mismatch")
+    require(sorted((item["signal"] for item in ctx["verified_signals"]),key=lambda x:x["event_id"])==expected["evidence"],
+            "comparison signals mismatch")
+    require(deepcopy(read_context(original_run_id))==(old_core,old_ctx)
+            and deepcopy(read_context(comparison_run_id))==(core,ctx)
+            and journal.read_fixture_verify(admission_id)==history,"comparison changed during binding")
+    return {"classification":"SYNTHETIC_E32_HISTORICAL_VERIFY_EVIDENCE",
+            "original_run_id":original_run_id,"comparison_run_id":comparison_run_id,
+            "original_evidence":[old_refs[k] for k in sorted(old_refs)],
+            "comparison_evidence":[new_refs[k] for k in sorted(new_refs)],
+            "verify_record_sha256":history["record_sha256"],"action_receipt_sha256":v["action_receipt_sha256"],
+            "component_verdict":v["component_verdict"],"live_freshness_attested":False,
+            "worker_action_verified":False,"learn_eligible":False,"causality_established":False,
+            "production_authorized":False,"action_authorized":False,"operational_decision":"DENY"}
+
+def publish_comparison(journal,admission_id,publish_records,read_context):
+    """Use the existing idempotent Core/Evidence publisher supplied by deployment."""
+    require(callable(publish_records),"deployment publisher required")
+    _,rows=comparison_rows(journal,admission_id)
+    rid=publish_records(deepcopy(rows))
+    return bind_comparison(journal,admission_id,rid,read_context)

@@ -390,3 +390,78 @@ def verify_capacity_action(*,read_context,read_receipt,read_policy,original_run_
         result["worker_history_sha256"]=canonical_digest(history)
         result["worker_identity_attested"]=False
     return result
+
+
+def verify_dependency_fixture(*,journal,args,prepared):
+    """Measure a fresh post-action LAB proxy, not a Temporal/Worker attestation.
+
+    Private in-process deployment adapter. Reuses the existing fixture probe,
+    immutable owner observation and independent verdict algorithm. No endpoint,
+    action, admission, or Learn is created. The result is not persisted here.
+    """
+    from datetime import timezone
+    from dependency_admission_journal import DependencyAdmissionJournal
+    from dependency_component_archive import digest as canonical_digest, require
+    from worker.v3_autonomous_contract import validate_dependency_result
+    from lab_service_dependency_fixtures import verify_component, KINDS
+
+    require(type(journal) is DependencyAdmissionJournal,"private journal required")
+    args,prepared=deepcopy(args),deepcopy(prepared)
+    owner=journal._owner
+    with owner._lock:
+        original=deepcopy(journal._receipt)
+        require(original==owner._receipt and canonical_digest(original["observation"])==original["observation_sha256"],
+                "foreign owner observation")
+        obs=original["observation"]
+        kind=obs["incident_type"]
+        target=owner._target
+        def scope():
+            require(target.target_id==owner._target_id==obs["target_id"]==prepared["target_id"]
+                    and target.kind==owner._kind==kind and target.state=="RESTORED"
+                    and type(target.attempts) is int and target.attempts==1,
+                    "foreign or incomplete local target")
+        scope()
+        require(prepared["observation_sha256"]==original["observation_sha256"],"foreign observation")
+        def read():
+            state=journal.read(args["admission_id"])
+            require(state["consumed_at"] is not None
+                    and state["admission_sha256"]==args["admission_sha256"],"missing consumed admission")
+            consumed={"classification":"LAB_POLICY_ADMISSION_CONSUMED",
+                      "admission_id":args["admission_id"],"admission_sha256":state["admission_sha256"],
+                      "binding":state["record"]["binding"],"consumed_at":state["consumed_at"],
+                      "execution_status":"NOT_EXECUTED","production_authorized":False,
+                      "operational_decision":"DENY","executed_on_host":False}
+            core,ctx=deepcopy(journal._read_context(journal._run_id))
+            require(core["production_authorized"] is False and core["run"]["run_id"]==journal._run_id
+                    and ctx["production_authorized"] is False and ctx["policy"]=="DENY"
+                    and ctx["root"]==obs["resource"],"foreign Core context")
+            action=journal.read_fixture_action(args["admission_id"])
+            validate_dependency_result(action,core["run"],args,consumed,prepared,kind)
+            return state,core,ctx,action
+        initial=read()
+        action=initial[3]
+        completed=datetime.fromisoformat(action["completed_at"])
+        def age():
+            require(0<=(datetime.now(timezone.utc)-completed).total_seconds()<=60,
+                    "post-action measurement window expired")
+        age()
+        after=target.probe()
+        scope()
+        age()
+        require(all(0<s["elapsed_ns"]<=60_000_000_000 for s in after["samples"]),"unbounded probe")
+        verdict=verify_component(kind,obs["baseline"],obs["incident"],after)
+        require(read()==initial,"receipt or context changed during Verify")
+        scope()
+        age()
+        return {"classification":"SYNTHETIC_E32_LOCAL_FIXTURE_VERIFY",
+                "run_id":prepared["run_id"],"incident_id":prepared["incident_id"],
+                "incident_type":kind,"target_id":prepared["target_id"],
+                "measurement_classification":KINDS[kind],
+                "review_id":args["review_id"],"admission_id":args["admission_id"],
+                "action_receipt_sha256":canonical_digest(action),
+                "observation_sha256":original["observation_sha256"],
+                "component_verdict":verdict,
+                "measurements":{"baseline":obs["baseline"],"incident":obs["incident"],"after":after},
+                "fresh_post_action_observation":True,"worker_action_verified":False,
+                "learn_eligible":False,"causality_established":False,"production_authorized":False,
+                "action_authorized":False,"operational_decision":"DENY"}

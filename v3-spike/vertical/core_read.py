@@ -5,14 +5,17 @@ from bounded_http_transport import get_json
 
 IDENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{1,95}")
 
-def read_run(port, token, run_id):
+def read_run(port, token, run_id, *, include_ingestion_scenario=False):
+    if type(include_ingestion_scenario) is not bool:
+        raise ValueError("invalid scenario projection")
     if type(port) is not int or not 1024 <= port <= 65535 or port in {7770,7777,7790}:
         raise ValueError("invalid isolated lab port")
     if not isinstance(token, str) or not 32 <= len(token) <= 256 or not token.isascii() or any(c.isspace() or ord(c)<33 or ord(c)>126 for c in token):
         raise ValueError("invalid internal token")
     if not isinstance(run_id, str) or not IDENT.fullmatch(run_id):
         raise ValueError("invalid run identity")
-    data = get_json(port, token, "/api/noc/runs/" + run_id)
+    data = get_json(port, token, "/api/noc/runs/" + run_id +
+                    ("?include_ingestion_scenario=true" if include_ingestion_scenario else ""))
     run = data.get("run")
     if (type(run) is not dict
         or data.get("data_classification") != "SYNTHETIC_CANONICAL_RUN"
@@ -25,8 +28,14 @@ def read_run(port, token, run_id):
         or not IDENT.fullmatch(run["incident_id"])
         or not isinstance(run.get("status"),str) or not run["status"]):
         raise ValueError("unverified synthetic Core run")
+    fields=("run_id","incident_id","mode","status")
+    if include_ingestion_scenario:
+        if (run.get("scenario_id")!="CI-INGEST" or run["mode"]!="DEMO"
+                or not re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}",run["incident_id"])):
+            raise ValueError("unverified ingestion scenario")
+        fields+=("scenario_id",)
     return {"classification":"SYNTHETIC_CANONICAL_RUN",
-            "run": {k:run[k] for k in ("run_id","incident_id","mode","status")},
+            "run": {k:run[k] for k in fields},
             "tenant_acl_qualified":False, "policy":"DENY",
             "rca":"UNKNOWN", "production_authorized":False}
 

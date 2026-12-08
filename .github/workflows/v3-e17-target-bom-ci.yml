@@ -11,6 +11,7 @@ on:
       - v3-spike/c-oci-datacenter-order-20261202
       - v3-spike/po-studio-queue-first-20261202
       - v3-spike/po-demo-installed-journey-20261203
+      - v3-spike/po-e32-gamma-consolidated-20261203
     paths:
       - 'app/**'
       - 'db/migrations/**'
@@ -18,6 +19,7 @@ on:
       - 'v3-spike/vertical/**'
       - 'v3-spike/qa/**'
       - '.github/workflows/v3-e17-target-bom-ci.yml'
+      - '.github/workflows/v3-e32-product-worker.yml'
   pull_request:
     branches: [v3-spike/central-integration, v3-spike/po-e17-product-pg-restore-20261127, v3-spike/prep-l4-measured-observations-20261128, v3-spike/qa-multidomain-release-book-20261130]
     paths:
@@ -39,6 +41,8 @@ on:
       - 'v3-spike/kit/release-lab/test_oci_transport.py'
       - 'v3-spike/kit/release-lab/stage-e17-target.py'
       - 'v3-spike/kit/release-lab/test_stage_e17_support_isolation.py'
+      - 'v3-spike/kit/release-lab/verify-e17-image-imports.py'
+      - 'v3-spike/kit/release-lab/test_e17_image_imports.py'
       - 'v3-spike/kit/release-lab/capacity_oci_probe.py'
       - 'v3-spike/kit/release-lab/capacity_oci_idle.py'
       - 'v3-spike/kit/release-lab/capacity_oci_campaign.py'
@@ -211,7 +215,7 @@ jobs:
           python3 v3-spike/kit/poc-image-bom.py extend-e17 "$V3_ROOT/bom" "$V3_ROOT/target-bom" "$V3_ROOT/e17-bom" "$GITHUB_SHA"
           target=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["images"]["e17-target"]["reference"])' "$V3_ROOT/e17-bom/image-bom.json")
           python3 -c 'import json,runpy,sys; runpy.run_path("v3-spike/kit/release-lab/stage-e17-target.py")["validate_report"](json.load(open(sys.argv[1])))' "$V3_ROOT/e17-context-report.json"
-          docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint python "$target" -I -B -c 'import os,sys,ast,pathlib,json,hashlib,importlib; assert os.getuid()==1000; p=pathlib.Path("/lab"); expected={k:v for k,v in json.load(sys.stdin)["files"].items() if k.endswith(".py")}; files={str(f.relative_to(p)):f for f in p.rglob("*.py")}; assert expected and set(files)==set(expected); assert all(not f.is_symlink() and hashlib.sha256(f.read_bytes()).hexdigest()==expected[k] for k,f in files.items()); [ast.parse(f.read_bytes()) for f in files.values()]; sys.path.insert(0,str(p/"vertical")); modules=[importlib.import_module(f.stem) for f in files.values() if f.parent==p/"vertical"]; assert len(modules)==sum(k.startswith("vertical/") for k in expected) and all(pathlib.Path(m.__file__).resolve()==p/"vertical"/(m.__name__+".py") for m in modules); import temporalio; print("E17_TARGET_IMAGE_MANIFEST_AND_IMPORTS_PASS")' < "$V3_ROOT/e17-context-report.json"
+          docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint python "$target" -I -B -c "$(cat v3-spike/kit/release-lab/verify-e17-image-imports.py)" < "$V3_ROOT/e17-context-report.json"
       - name: Publish prebuilt capacity runner into signed LAB transport profile
         run: |
           set -euo pipefail
