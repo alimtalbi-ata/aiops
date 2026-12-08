@@ -11,7 +11,13 @@ CAPACITY_SERVICES = SERVICES | {'capacity-client'}
 ENTERPRISE_SERVICES = CAPACITY_SERVICES | {'enterprise-owner', 'enterprise-browser'}
 CONSOLE_SERVICES = (SERVICES - {'e17-target'}) | {'temporal-ui','prometheus','grafana','alertmanager'}
 ENTERPRISE_CONSOLE_SERVICES = ENTERPRISE_SERVICES | CONSOLE_SERVICES
-PROFILES = {'DISPOSABLE_POC_ENTERPRISE_CONSOLE_IMAGE_BOM': ENTERPRISE_CONSOLE_SERVICES,
+BUSINESS_SERVICES = {'glpi','glpi-db','n8n','n8n-intake','mattermost','mattermost-db','mattermost-callback'}
+FULL_ENTERPRISE_SERVICES = ENTERPRISE_CONSOLE_SERVICES | BUSINESS_SERVICES
+BUSINESS_PROFILE = 'DISPOSABLE_POC_BUSINESS_ADDON_IMAGE_BOM'
+FULL_ENTERPRISE_PROFILE = 'DISPOSABLE_POC_FULL_ENTERPRISE_IMAGE_BOM'
+PROFILES = {BUSINESS_PROFILE: BUSINESS_SERVICES,
+            FULL_ENTERPRISE_PROFILE: FULL_ENTERPRISE_SERVICES,
+            'DISPOSABLE_POC_ENTERPRISE_CONSOLE_IMAGE_BOM': ENTERPRISE_CONSOLE_SERVICES,
             'DISPOSABLE_POC_CONSOLE_IMAGE_BOM': CONSOLE_SERVICES,
             'DISPOSABLE_POC_E17_IMAGE_BOM': SERVICES,
             'DISPOSABLE_POC_E17_CAPACITY_IMAGE_BOM': CAPACITY_SERVICES,
@@ -69,6 +75,21 @@ def merge_enterprise_console(enterprise_raw, console_raw):
     merged = dict(enterprise, classification='DISPOSABLE_POC_ENTERPRISE_CONSOLE_IMAGE_BOM',
                   images={**enterprise['images'], **console['images']})
     return read_bom(json.dumps(merged, sort_keys=True).encode())
+
+
+def merge_full_enterprise(technical_raw, business_raw):
+    """Same-source 17+7 inventory, not a signature or runtime qualification."""
+    technical, business = read_bom(technical_raw), read_bom(business_raw)
+    require(technical['classification']=='DISPOSABLE_POC_ENTERPRISE_CONSOLE_IMAGE_BOM'
+            and business['classification']==BUSINESS_PROFILE, 'wrong input profiles')
+    require(technical['source_sha']==business['source_sha'], 'different candidate sources')
+    require(not set(technical['images']) & set(business['images']), 'overlapping image roles')
+    for b in (technical,business):
+        require(set(b)=={'schema_version','classification','source_sha','production_authorized','images'}, 'unexpected BOM fields')
+    merged=dict(technical,classification=FULL_ENTERPRISE_PROFILE,
+                images={**technical['images'],**business['images']})
+    return read_bom(json.dumps(merged,sort_keys=True).encode())
+
 
 
 def descriptor(row, media, limit):
@@ -171,6 +192,8 @@ if __name__ == '__main__':
         result = export(Path(first), Path(second))
     elif mode == 'verify':
         result = verify(Path(first), second)
+    elif mode == 'merge-full':
+        result = merge_full_enterprise(Path(first).read_bytes(), Path(second).read_bytes())
     else:
-        raise SystemExit('export BOM NEW_ROOT | verify ROOT sha256:EXPECTED_BOM')
+        raise SystemExit('export BOM NEW_ROOT | verify ROOT sha256:EXPECTED_BOM | merge-full TECHNICAL_BOM BUSINESS_BOM')
     print(json.dumps(result, sort_keys=True))

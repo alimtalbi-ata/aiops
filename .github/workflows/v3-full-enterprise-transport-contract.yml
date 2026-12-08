@@ -1,0 +1,23 @@
+name: V3 full Enterprise OCI transport contract
+on:
+  push:
+    branches: [archive/v3-enterprise-integrated-prep-20261208]
+    paths:
+      - '.github/workflows/v3-full-enterprise-transport-contract.yml'
+      - 'v3-spike/kit/release-lab/oci_transport.py'
+      - 'v3-spike/kit/release-lab/test_oci_transport.py'
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Validate new 24 role transport and previous 17 role boundary
+        working-directory: v3-spike/kit/release-lab
+        run: |
+          python3 -m unittest -v test_oci_transport.TransportTests.test_full_enterprise_roundtrip_and_reject_mismatch test_oci_transport.TransportTests.test_unified_roundtrip_and_conflict_rejection

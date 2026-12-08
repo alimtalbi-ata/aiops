@@ -125,6 +125,38 @@ class TransportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             merge_enterprise_console(encoded(enterprise), encoded(foreign))
 
+    def test_full_enterprise_roundtrip_and_reject_mismatch(self):
+        from oci_transport import BUSINESS_SERVICES, BUSINESS_PROFILE, FULL_ENTERPRISE_PROFILE, merge_full_enterprise
+        from oci_envelope import pack, unpack
+        technical=merge_enterprise_console(encoded(self.enterprise_bom()),encoded(self.console_bom()))
+        business=dict(schema_version=1,classification=BUSINESS_PROFILE,source_sha=technical['source_sha'],
+                      production_authorized=False,images={role:dict(self.bom['images']['worker'],
+                        reference='127.0.0.1:15080/aiops-v3/'+role+'@'+self.md) for role in BUSINESS_SERVICES})
+        self.assertEqual(len(read_bom(encoded(business))['images']),7)
+        merged=merge_full_enterprise(encoded(technical),encoded(business))
+        self.assertEqual(merged['classification'],FULL_ENTERPRISE_PROFILE)
+        self.assertEqual(len(merged['images']),24)
+        self.assertEqual(set(merged['images']),ENTERPRISE_CONSOLE_SERVICES|BUSINESS_SERVICES)
+        self.bom_path.write_bytes(encoded(merged))
+        result=self.run_export()
+        self.assertEqual((result['images'],result['blobs'],len(self.requests)),(24,3,3))
+        self.assertEqual(self.verify_bundle(),result)
+        expected=digest(self.bom_path.read_bytes())
+        archive=self.root/'full.tar'
+        receipt=pack(self.bundle,archive,expected)
+        restored=unpack(archive,self.root/'restored',receipt['archive_sha256'],expected)
+        self.assertEqual(receipt,restored)
+        self.assertEqual(restored['images'],24)
+        for mutation in ('source','role','reference','scope','field'):
+            foreign=copy.deepcopy(business)
+            if mutation=='source': foreign['source_sha']='b'*40
+            elif mutation=='role': del foreign['images']['n8n']
+            elif mutation=='reference': foreign['images']['n8n']['reference']=foreign['images']['glpi']['reference']
+            elif mutation=='scope': foreign['production_authorized']=True
+            else: foreign['runtime_qualified']=True
+            with self.subTest(mutation=mutation),self.assertRaises(ValueError):
+                merge_full_enterprise(encoded(technical),encoded(foreign))
+
     def test_enterprise_roundtrip(self):
         self.bom_path.write_bytes(encoded(self.enterprise_bom()))
         r = self.run_export()
