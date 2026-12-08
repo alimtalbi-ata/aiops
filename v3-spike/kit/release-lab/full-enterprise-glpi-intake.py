@@ -11,7 +11,7 @@ from urllib.error import URLError
 from glpi_rest import LabGLPI
 from oci_transport import require, digest
 
-SOURCE="45ea8d4739f650340368b5499e2ace7bb49a69b6"
+SOURCE="b812ad4b412b55571aadc262c4fdd3e6d490e252"
 INCIDENT="INC-N8N-LAB-VCENTER_API_DOWN-INSTALLED1"
 
 def project(intake,daemon,bom,archive):
@@ -52,7 +52,7 @@ def create_ticket(client,fields):
 
 def run_once(command,env,intake_path,glpi_identity,daemon,bom,archive):
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
-            and os.getenv("GITHUB_REF_NAME")=="archive/v3-full-enterprise-cold-prep-20261208"
+            and os.getenv("GITHUB_REF_NAME")=="archive/v3-full-enterprise-retained-receiver-prep-20261208"
             and os.getuid()!=0 and os.getenv("DOCKER_HOST")==f"unix:///run/user/{os.getuid()}/docker.sock","isolated CI only")
     require(command[:3]==["compose","--project-name","v3-full-glpi-ci"],"private GLPI project")
     raw=intake_path.read_bytes()
