@@ -282,6 +282,19 @@ def main(args):
                 gamma_cid,dossier=module.run_once(bundle,out,images,env,intake,SOURCE)
                 require(counts()==after and dossier["run_id"]==intake["canonical"]["run_id"],
                         "diagnosis changed run inventory")
+                ticket=json.loads((out/"glpi-installed-ticket.json").read_bytes())
+                require(ticket["run_id"]==dossier["run_id"] and ticket["incident_id"]==dossier["incident_id"]
+                        and ticket["source_sha"]==SOURCE and ticket["receiver_daemon"]==cold
+                        and ticket["bom_sha256"]==args.bom_sha and ticket["archive_sha256"]==args.archive_sha
+                        and ticket["intake_receipt_sha256"]==digest(intake_path),"foreign native GLPI ticket")
+                try:
+                    glpi_capture=importlib.import_module("full-enterprise-retained-glpi-browser")
+                    glpi_capture.capture(result["glpi"],images,out,ticket,dossier["run_id"])
+                except (ValueError,RuntimeError,AssertionError,subprocess.SubprocessError,OSError) as exc:
+                    write(out/"glpi-retained-capture-failure.json",{
+                        "result":"FAIL","source_sha":SOURCE,"run_id":dossier["run_id"],
+                        "ticket_id":ticket["ticket_id"],"error_type":type(exc).__name__,"production_authorized":False})
+                    print("Native GLPI capture not qualified; retained dossier evidence preserved",flush=True)
                 metric_counts=sql("select json_build_object('aiops_runs_total',(select count(*) from aiops.runs),'aiops_twin_nodes',(select count(*) from aiops.twin_nodes),'aiops_evidence_total',(select count(*) from aiops.evidence))")
                 try:
                     capture_module=importlib.import_module("full-enterprise-retained-observability")
