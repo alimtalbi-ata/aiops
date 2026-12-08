@@ -9,7 +9,7 @@ from temporalio import activity
 from worker.v3_e17_activity import read_json
 from worker.v3_autonomous_contract import DEPENDENCY_PROFILE,require,match
 from worker.v3_dependency_transport import execute_dependency_transport,validate_dependency_args
-from worker.v3_e32_policy_transport import execute_e32_policy_transport,OWNER_PREFIX
+from worker.v3_e32_policy_transport import execute_e32_policy_transport,OWNER_PREFIX,TEMPORAL_RUN_ID
 
 WORKFLOW="DependencyAutonomousRecoveryWorkflow"
 ACTIVITY="v3_dependency_autonomous_restore"
@@ -81,7 +81,8 @@ async def dependency_restore(args:dict)->dict:
             and info.task_queue=="aiops-v3-boundary")
     validate_dependency_args(args)
     if os.environ.get("AIOPS_V3_E32_CACHE_POLICY_WORKER")=="1":
-        require(e32_policy_worker_enabled())
+        require(e32_policy_worker_enabled() and match(info.workflow_run_id, TEMPORAL_RUN_ID))
         return await asyncio.to_thread(execute_e32_policy_transport,info.workflow_id,args,
-                                       dependency_run,e32_cache_owner_request,e32_policy_consume)
+                                       dependency_run,e32_cache_owner_request,e32_policy_consume,
+                                       temporal_run_id=info.workflow_run_id)
     return await asyncio.to_thread(execute_dependency_transport,info.workflow_id,args,dependency_run,dependency_request)

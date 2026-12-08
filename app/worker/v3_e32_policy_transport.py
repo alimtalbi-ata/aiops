@@ -16,7 +16,11 @@ CACHE_KIND = "CACHE_CONNECTION_FAILURE"
 OWNER_PREFIX = "/internal/e32-cache/"
 
 
-def execute_e32_policy_transport(rid, args, read_core, owner_request, policy_consume):
+TEMPORAL_RUN_ID = r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"
+
+
+def execute_e32_policy_transport(rid, args, read_core, owner_request, policy_consume, *, temporal_run_id=None):
+    require(temporal_run_id is None or match(temporal_run_id, TEMPORAL_RUN_ID))
     args = deepcopy(args)
     validate_dependency_args(args)
     require(match(rid, r"RUN-[A-F0-9]{16}") and all(callable(f) for f in
@@ -41,7 +45,10 @@ def execute_e32_policy_transport(rid, args, read_core, owner_request, policy_con
     require(read_core(rid) == run)
     # Pass identity, not a purported Policy receipt supplied by the Worker.
     # The owner must load the actual consumption record through its own role.
-    receipt = owner_request("POST", OWNER_PREFIX+"restore", {"workflow_id":rid, **args})
+    body = {"workflow_id":rid, **args}
+    if temporal_run_id is not None:
+        body["temporal_run_id"] = temporal_run_id
+    receipt = owner_request("POST", OWNER_PREFIX+"restore", body)
     stored = owner_request("GET", OWNER_PREFIX+"receipt/"+aid, None)
     validate_dependency_result(stored, run, args, consumed, prepared, CACHE_KIND)
     require(receipt == stored and read_core(rid) == run)

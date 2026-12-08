@@ -16,9 +16,12 @@ from worker.v3_autonomous_contract import (
     match, require, validate_dependency_consumption, validate_dependency_result,
 )
 
+from worker.v3_e32_policy_transport import TEMPORAL_RUN_ID
+
 CACHE = "CACHE_CONNECTION_FAILURE"
 _TABLE = "e32_cache_owner_attempt"
 _VERIFY_TABLE = "e32_cache_owner_verify"
+_PIN_TABLE = "e32_cache_owner_temporal_pin"
 
 
 def _encode(value):
@@ -38,7 +41,8 @@ class CacheOwnerAttempts:
     def _connect(self):
         return sqlite3.connect(self._path)
 
-    def reserve(self, run, args, consumed, prepared):
+    def reserve(self, run, args, consumed, prepared, *, temporal_run_id=None):
+        require(temporal_run_id is None or match(temporal_run_id, TEMPORAL_RUN_ID))
         validate_dependency_consumption(run, args, consumed, prepared, CACHE)
         try:
             with closing(self._connect()) as db, db:
@@ -54,6 +58,15 @@ class CacheOwnerAttempts:
                 )""")
                 db.execute(f"INSERT INTO {_TABLE} (admission_id, run_id, policy_digest) VALUES (?, ?, ?)",
                            (args["admission_id"], run["run_id"], _digest(_encode(consumed))))
+                if temporal_run_id is not None:
+                    db.execute(f"""CREATE TABLE IF NOT EXISTS {_PIN_TABLE} (
+                        admission_id TEXT PRIMARY KEY NOT NULL,
+                        temporal_run_id TEXT UNIQUE NOT NULL,
+                        binding_digest TEXT NOT NULL)""")
+                    binding_digest = _pin_digest(args["admission_id"], run["run_id"],
+                        run["incident_id"], _digest(_encode(consumed)), temporal_run_id)
+                    db.execute(f"INSERT INTO {_PIN_TABLE} VALUES (?, ?, ?)",
+                               (args["admission_id"], temporal_run_id, binding_digest))
         except sqlite3.IntegrityError as exc:
             raise ValueError("E32 cache attempt already reserved") from exc
 
@@ -113,7 +126,8 @@ class CacheOwnerAttempts:
         """Read stored evidence without probing or reauthorizing any action."""
         return self._read_verify_join(admission_id)[1]
 
-    def read_verified_pair(self, admission_id, *, run_id, incident_id, expected_action_sha256):
+    def read_verified_pair(self, admission_id, *, run_id, incident_id, expected_action_sha256,
+                           require_temporal_pin=False):
         """Read the action and stored measurement from one owner SQLite snapshot.
 
         Identifiers are taken from the calling server job; this does not attest
@@ -122,27 +136,45 @@ class CacheOwnerAttempts:
         require(match(run_id, r"RUN-[A-F0-9]{16}")
                 and type(incident_id) is str and 0 < len(incident_id) <= 128
                 and match(expected_action_sha256, r"[a-f0-9]{64}"))
-        action, saved = self._read_verify_join(admission_id)
+        require(type(require_temporal_pin) is bool)
+        readback = self._read_verify_join(admission_id, require_temporal_pin=require_temporal_pin)
+        action, saved = readback[:2]
         require(action["binding"]["run_id"] == run_id
                 and action["binding"]["incident_id"] == incident_id
                 and saved["record"]["verification"]["action_receipt_sha256"] == expected_action_sha256)
-        return action, saved
+        return readback
 
-    def _read_verify_join(self, admission_id):
+    def _read_verify_join(self, admission_id, *, require_temporal_pin=False):
         require(match(admission_id, r"LAB-[a-f0-9]{32}") and self._path.is_file())
         with closing(sqlite3.connect(self._path.as_uri() + "?mode=ro", uri=True)) as db:
             db.execute("PRAGMA query_only=ON")
             require(db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
                                (_VERIFY_TABLE,)).fetchone() is not None)
-            row = db.execute(f"""SELECT v.payload, v.payload_digest, a.receipt, a.receipt_digest, a.run_id, a.policy_digest
-                FROM {_VERIFY_TABLE} v JOIN {_TABLE} a USING (admission_id) WHERE v.admission_id=?""",
+            columns = join = ""
+            if require_temporal_pin:
+                require(db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                                   (_PIN_TABLE,)).fetchone() is not None)
+                columns = ", t.temporal_run_id, t.binding_digest"
+                join = f" JOIN {_PIN_TABLE} t USING (admission_id)"
+            row = db.execute(f"""SELECT v.payload, v.payload_digest, a.receipt, a.receipt_digest, a.run_id, a.policy_digest{columns}
+                FROM {_VERIFY_TABLE} v JOIN {_TABLE} a USING (admission_id){join} WHERE v.admission_id=?""",
                 (admission_id,)).fetchone()
         require(row is not None and type(row[0]) is str and _digest(row[0]) == row[1]
                 and type(row[2]) is str and _digest(row[2]) == row[3])
         record = json.loads(row[0])
         action = _completed_scope(row[2], admission_id, row[4], row[5])
         _verify_scope(record, action, row[3], row[4])
-        return action, {"record":record,"record_sha256":row[1]}
+        saved = {"record":record,"record_sha256":row[1]}
+        if require_temporal_pin:
+            require(match(row[6], TEMPORAL_RUN_ID)
+                    and row[7] == _pin_digest(admission_id, row[4], action["binding"]["incident_id"], row[5], row[6]))
+            return action, saved, row[6]
+        return action, saved
+
+
+def _pin_digest(admission_id, run_id, incident_id, policy_digest, temporal_run_id):
+    return _digest(_encode(["E32_CACHE_OWNER_TEMPORAL_PIN_V1", admission_id, run_id,
+                           incident_id, policy_digest, temporal_run_id]))
 
 
 def _completed_scope(encoded, admission_id, run_id, policy_digest):

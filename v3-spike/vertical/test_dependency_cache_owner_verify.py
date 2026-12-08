@@ -14,8 +14,8 @@ import test_dependency_cache_policy_owner as fixture
 class CacheOwnerVerifyTest(unittest.TestCase):
     setUp = fixture.CachePolicyOwnerTest.setUp
 
-    def complete(self):
-        action = self.adapter.restore(self.request)
+    def complete(self, **fields):
+        action = self.adapter.restore(self.request | fields)
         def context(_):
             return {"run":deepcopy(self.run),"production_authorized":False}, {
                 "run_id":self.run["run_id"],"classification":"SYNTHETIC_LAB_CONTEXT",
@@ -111,6 +111,8 @@ class CacheOwnerVerifyTest(unittest.TestCase):
                  "expected_action_sha256":digest(action)}
         aid = self.request["admission_id"]
         self.assertEqual(reader.read_verified_pair(aid, **scope), (action, saved))
+        with self.assertRaises(ValueError):
+            reader.read_verified_pair(aid, **scope, require_temporal_pin=True)
         self.assertEqual(saved["record"]["verification"]["component_verdict"], "NOT_RECOVERED")
         self.assertEqual(self.target.attempts, 1)
         for changed in ({"run_id":"RUN-"+"0"*16}, {"incident_id":"INC-OTHER"},
@@ -131,6 +133,30 @@ class CacheOwnerVerifyTest(unittest.TestCase):
             db.execute("UPDATE e32_cache_owner_attempt SET policy_digest=?", ("0"*64,))
         with self.assertRaises(ValueError):
             reader.read_verified_pair(aid, **scope)
+
+    def test_native_pin_survives_reopen_but_is_not_a_recovery_verdict(self):
+        pin = "f1f741a1-7683-4f30-9e23-455d858f691e"
+        action = self.complete(temporal_run_id=pin)
+        aid = self.request["admission_id"]
+        scope = {"run_id":self.run["run_id"],"incident_id":action["binding"]["incident_id"],
+                 "expected_action_sha256":digest(action),"require_temporal_pin":True}
+        with self.assertRaises(ValueError):
+            CacheOwnerAttempts(self.db).read_verified_pair(aid, **scope)
+        with self.target.server.state_lock:
+            self.target.server.failed = True
+        saved = record_cache_owner_verify(self.adapter)["verification"]
+        self.target.probe = lambda: self.fail("readback must not probe")
+        self.adapter._completed_action_witness = None
+        self.assertNotIn("temporal_run_id",action)
+        reader = CacheOwnerAttempts(self.db)
+        self.assertEqual(reader.read_verified_pair(aid, **scope), (action, saved, pin))
+        self.assertEqual(saved["record"]["verification"]["component_verdict"], "NOT_RECOVERED")
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE e32_cache_owner_temporal_pin SET temporal_run_id=?",
+                       ("182741a1-7683-4f30-9e23-455d858f691e",))
+        with self.assertRaises(ValueError):
+            reader.read_verified_pair(aid, **scope)
+        self.assertEqual(self.target.attempts,1)
 
     def test_no_completion_witness_creates_no_verify_record(self):
         self.assertEqual(record_cache_owner_verify(self.adapter),

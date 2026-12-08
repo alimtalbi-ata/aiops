@@ -4,6 +4,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 import json
+import sqlite3
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 from tempfile import TemporaryDirectory
@@ -155,7 +156,16 @@ class CachePolicyOwnerTest(unittest.TestCase):
                 self.assertEqual(body["workflow_id"], rid)
                 self.used = consumed
                 return deepcopy(self.used)
-            result = execute_e32_policy_transport(rid,args,lambda _:deepcopy(self.run),call,consume)
+            pin = "f1f741a1-7683-4f30-9e23-455d858f691e"
+            with self.assertRaises(ValueError):
+                execute_e32_policy_transport(rid,args,lambda _:deepcopy(self.run),call,consume,
+                                             temporal_run_id=rid)
+            result = execute_e32_policy_transport(rid,args,lambda _:deepcopy(self.run),call,consume,
+                                                 temporal_run_id=pin)
+            with sqlite3.connect(self.db) as db:
+                self.assertEqual(db.execute("SELECT admission_id,temporal_run_id FROM "
+                                            "e32_cache_owner_temporal_pin").fetchall(),
+                                 [(args["admission_id"],pin)])
             self.assertEqual(call("GET",OWNER_PREFIX+"receipt/"+args["admission_id"]),result)
             with self.assertRaises(HTTPError) as err:
                 call("POST",OWNER_PREFIX+"restore",self.request)

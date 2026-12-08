@@ -15,6 +15,7 @@ from dependency_policy_preflight import guarded_readback_bundle
 from dependency_preaction import PreactionOwner
 from worker.v3_autonomous_contract import match, validate_dependency_issuance
 from worker.v3_dependency_transport import validate_dependency_args
+from worker.v3_e32_policy_transport import TEMPORAL_RUN_ID
 
 CACHE = "CACHE_CONNECTION_FAILURE"
 RESOURCE = "NODE-CI-ENT-CACHE-PAY"
@@ -66,13 +67,18 @@ class CachePolicyOwner:
         require(self._enabled() is True and type(body) is dict, "disabled owner")
         args = dict(body)
         require(args.pop("workflow_id", None) == self._run_id, "foreign workflow")
+        if "temporal_run_id" in args:
+            temporal_run_id = args.pop("temporal_run_id")
+            require(match(temporal_run_id, TEMPORAL_RUN_ID), "invalid native Temporal execution")
+        else:
+            temporal_run_id = None
         validate_dependency_args(args)
         require(args["review_id"] == self._review_id, "foreign review")
         run = self._run()
         prepared = self.preflight(self._review_id)["prepared"]
         used = verified_owner_consumption(self._policy, run, args, prepared)
         require(self._enabled() is True, "disabled owner")
-        self._attempts.reserve(run, args, used, prepared)
+        self._attempts.reserve(run, args, used, prepared, temporal_run_id=temporal_run_id)
         owner = self._owner
         with owner._lock:
             require(self._run() == run and self.preflight(self._review_id)["prepared"] == prepared,
