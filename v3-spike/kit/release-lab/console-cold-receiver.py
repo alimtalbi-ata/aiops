@@ -64,8 +64,8 @@ def scrape_diagnostics(rows):
         item["health"]=health.upper() if health in ("up","down","unknown") else "UNKNOWN"
         if not error: category="NONE"
         elif "content-type" in error or "content type" in error or "text format" in error or "parse" in error: category="EXPOSITION_FORMAT"
-        elif re.search(r"\\b(?:401|403|404|429|500|502|503|504)\\b",error):
-            category="HTTP_"+re.search(r"\\b(?:401|403|404|429|500|502|503|504)\\b",error).group()
+        elif re.search(r"(?<![0-9])(?:401|403|404|429|500|502|503|504)(?![0-9])",error):
+            category="HTTP_"+re.search(r"(?<![0-9])(?:401|403|404|429|500|502|503|504)(?![0-9])",error).group()
         elif "timeout" in error or "deadline" in error: category="TIMEOUT"
         elif "connection refused" in error or "no such host" in error or "network is unreachable" in error: category="CONNECTIVITY"
         else: category="OTHER"
