@@ -83,6 +83,9 @@ def main():
     if enterprise: sys.argv.pop(1)
     n8n=enterprise and len(sys.argv)>1 and sys.argv[1]=='--n8n'
     if n8n: sys.argv.pop(1)
+    common_startup=enterprise and len(sys.argv)>1 and sys.argv[1]=='--common-startup'
+    if common_startup: sys.argv.pop(1)
+    require(not (common_startup and n8n), 'common startup must not replay intake')
     business=enterprise and len(sys.argv)>1 and sys.argv[1]=='--business'
     if business: sys.argv.pop(1)
     require(not enterprise or len(sys.argv)==9,'enterprise requires explicit tuple')
@@ -233,6 +236,12 @@ def main():
           "product_source_checkout":False,"business_campaign_executed":False,"signature_scope":"EPHEMERAL_LAB",
           "vulnerability_scan":"NOT_RUN","production_authorized":False}
         write(out/"receipt.json",receipt);print(json.dumps(receipt,sort_keys=True))
+        if common_startup:
+            require(not business,"common startup must not replay business")
+            workspace=pathlib.Path(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True)
+            subprocess.run(["bash",str(workspace/"v3-spike/kit/release-lab/common-startup-ci.sh")],
+                cwd=workspace,env={**env,"V3_ROOT":str(ROOT)},check=True,timeout=1200)
+            require((pathlib.Path(os.environ["RUNNER_TEMP"])/"common-startup-proof/receipt.json").is_file(),"common startup receipt")
         if n8n:
             # Run only the existing intake recipe, after the signed base is live.
             workspace=pathlib.Path(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True)
