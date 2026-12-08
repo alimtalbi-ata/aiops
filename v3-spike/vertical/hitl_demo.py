@@ -159,6 +159,8 @@ class DurableApprovalGate(ApprovalGate):
         if core_port==policy_port:
             raise ValueError("distinct isolated service ports required")
         with self.lock:
+            if InvocationLedger.n8n_evidence_attempt_state(self.clock,run_id) is not None:
+                raise ValueError("integrated Evidence referral requires guarded readback")
             snapshot=InvocationLedger.n8n_review_snapshot(self.clock,run_id)
             review=snapshot["review"]
             admission=read_admission(core_port,token,run_id)

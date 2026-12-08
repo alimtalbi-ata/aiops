@@ -189,16 +189,11 @@ class InvocationLedger:
             db.execute("CREATE TABLE IF NOT EXISTS ai_enterprise_preaction_attempts(target_id TEXT PRIMARY KEY,observation_sha256 TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS ai_preaction_attempts(target_id TEXT PRIMARY KEY, observation_sha256 TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS ai_n8n_review_attempts(run_id TEXT PRIMARY KEY, incident_id TEXT NOT NULL, admission_sha256 TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('RESERVED','COMPLETED')), payload TEXT, payload_hash TEXT)")
-    def execute_n8n_review(self,port,token,run_id,analyst_provider,critic_provider,*,timeout_seconds=60):
-        """Reserve a canonical Run before any inference. Incomplete attempts need reconciliation."""
-        from n8n_measured_handoff import read_admission,review_only
-        from ai_runtime import provider_pair
+            db.execute("CREATE TABLE IF NOT EXISTS ai_n8n_evidence_attempts(run_id TEXT PRIMARY KEY, state TEXT NOT NULL CHECK(state IN ('RESERVED','COMPLETED')), payload TEXT, payload_hash TEXT)")
+
+    def _reserve_n8n_review(self,admission,*,publication=False):
         from lab_enterprise_component_proxies import digest as proxy_digest
-        a,c=provider_pair({"analyst":analyst_provider,"critic":critic_provider},(port,))
-        if type(timeout_seconds) is not int or not 1<=timeout_seconds<=60:
-            raise ValueError("invalid review timeout")
-        admission=read_admission(port,token,run_id)
-        iid=admission["incident_id"];h=proxy_digest(admission)
+        run_id=admission["run_id"];iid=admission["incident_id"];h=proxy_digest(admission)
         with closing(self.clock.connect()) as db,db:
             db.execute("BEGIN IMMEDIATE")
             if db.execute("SELECT COUNT(*) FROM ai_n8n_review_attempts").fetchone()[0]>=MAX_RECORDS:
@@ -206,7 +201,12 @@ class InvocationLedger:
             if db.execute("SELECT 1 FROM ai_n8n_review_attempts WHERE run_id=?",(run_id,)).fetchone():
                 raise ValueError("previous n8n review attempt requires readback or reconciliation")
             db.execute("INSERT INTO ai_n8n_review_attempts VALUES(?,?,?,'RESERVED',NULL,NULL)",(run_id,iid,h))
-        record=review_only(port,token,run_id,a,c,timeout_seconds=timeout_seconds)
+            if publication:
+                db.execute("INSERT INTO ai_n8n_evidence_attempts VALUES(?,'RESERVED',NULL,NULL)",(run_id,))
+        return iid,h
+
+    def _complete_n8n_review(self,record,run_id,iid,h):
+        from lab_enterprise_component_proxies import digest as proxy_digest
         self._validate_n8n_review(record,run_id,iid,h)
         raw=json.dumps(record,sort_keys=True,separators=(",",":"),allow_nan=False)
         with closing(self.clock.connect()) as db,db:
@@ -214,7 +214,84 @@ class InvocationLedger:
             if db.execute("UPDATE ai_n8n_review_attempts SET state='COMPLETED',payload=?,payload_hash=? WHERE run_id=? AND incident_id=? AND admission_sha256=? AND state='RESERVED' AND payload IS NULL",
                           (raw,proxy_digest(record),run_id,iid,h)).rowcount!=1:
                 raise ValueError("n8n reservation changed")
+
+    def execute_n8n_review(self,port,token,run_id,analyst_provider,critic_provider,*,timeout_seconds=60):
+        """Reserve a canonical Run before any inference. Incomplete attempts need reconciliation."""
+        from n8n_measured_handoff import read_admission,review_only
+        from ai_runtime import provider_pair
+        a,c=provider_pair({"analyst":analyst_provider,"critic":critic_provider},(port,))
+        if type(timeout_seconds) is not int or not 1<=timeout_seconds<=60:
+            raise ValueError("invalid review timeout")
+        iid,h=self._reserve_n8n_review(read_admission(port,token,run_id))
+        record=review_only(port,token,run_id,a,c,timeout_seconds=timeout_seconds)
+        self._complete_n8n_review(record,run_id,iid,h)
         return self.n8n_review_snapshot(self.clock,run_id)
+
+    def execute_n8n_review_with_evidence(self,port,token,run_id,analyst_provider,critic_provider,
+                                         *,guard,evidence_port,timeout_seconds=60):
+        """One private owned review/publication; durable diagnostic before any Evidence write."""
+        from n8n_measured_handoff import read_admission,open_review_handoff
+        from ai_runtime import provider_pair
+        from n8n_guarded_evidence import publish_existing_run,verify_existing_run
+        from enterprise_proxy_guarded_publication import GuardedEnterpriseProxyPublisher
+        from enterprise_proxy_archive import ROOTS
+        from lab_enterprise_component_proxies import digest as proxy_digest
+        a,c=provider_pair({"analyst":analyst_provider,"critic":critic_provider},(port,evidence_port))
+        if (type(timeout_seconds) is not int or not 1<=timeout_seconds<=60
+            or type(guard) is not GuardedEnterpriseProxyPublisher or port==evidence_port
+            or type(evidence_port) is not int or not 1024<=evidence_port<=65535 or evidence_port in (7770,7777,7790)):
+            raise ValueError("invalid publication scope")
+        admission=read_admission(port,token,run_id)
+        if guard.scope[:2]!=("synthetic-demo",ROOTS[admission["family"]]):
+            raise ValueError("foreign publication scope")
+        iid,h=self._reserve_n8n_review(admission,publication=True)
+        with open_review_handoff(port,token,run_id,a,c,timeout_seconds=timeout_seconds) as (owner,receipt,bundle,record):
+            self._complete_n8n_review(record,run_id,iid,h)
+            binding=publish_existing_run(guard,owner,receipt,bundle,port,token,evidence_port,run_id)
+        if verify_existing_run(guard,receipt,bundle,port,token,evidence_port,run_id)!=binding:
+            raise ValueError("publication readback changed")
+        joined={"classification":"V3_N8N_DURABLE_EVIDENCE_JOURNAL_ONLY","run_id":run_id,"incident_id":iid,
+                "review_record_sha256":proxy_digest(record),"binding":binding,"historical_only":True,
+                "live_freshness_attested":False,"action_authorized":False,"production_authorized":False}
+        with closing(self.clock.connect()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("UPDATE ai_n8n_evidence_attempts SET state='COMPLETED',payload=?,payload_hash=? WHERE run_id=? AND state='RESERVED' AND payload IS NULL",
+                          (json.dumps(joined,sort_keys=True,separators=(",",":"),allow_nan=False),proxy_digest(joined),run_id)).rowcount!=1:
+                raise ValueError("publication reservation changed")
+        return self.n8n_evidence_snapshot(self.clock,run_id,guard,port,token,evidence_port)
+
+    @staticmethod
+    def n8n_evidence_attempt_state(clock,run_id):
+        """Legacy worlds without the new table have no integrated publication attempt."""
+        if type(clock) is not EnterpriseClock or not isinstance(run_id,str) or not re.fullmatch(r"RUN-[A-F0-9]{16}",run_id):
+            raise ValueError("invalid publication scope")
+        with closing(clock.connect()) as db:
+            db.execute("PRAGMA query_only=ON")
+            if db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='ai_n8n_evidence_attempts'").fetchone() is None:
+                return None
+            row=db.execute("SELECT state FROM ai_n8n_evidence_attempts WHERE run_id=?",(run_id,)).fetchone()
+        return row[0] if row is not None else None
+
+    @staticmethod
+    def n8n_evidence_snapshot(clock,run_id,guard,port,token,evidence_port):
+        """Require complete journal, guarded product readback, and unchanged original review."""
+        from n8n_guarded_evidence import verify_existing_run
+        from lab_enterprise_component_proxies import digest as proxy_digest
+        snap=InvocationLedger.n8n_review_snapshot(clock,run_id)
+        if InvocationLedger.n8n_evidence_attempt_state(clock,run_id)!="COMPLETED":
+            raise ValueError("publication incomplete or absent; reconciliation required")
+        with closing(clock.connect()) as db:
+            db.execute("PRAGMA query_only=ON")
+            row=db.execute("SELECT payload,payload_hash FROM ai_n8n_evidence_attempts WHERE run_id=? AND state='COMPLETED'",(run_id,)).fetchone()
+        if row is None:raise ValueError("publication changed")
+        record=json.loads(row[0]);review=snap["review"]
+        binding=verify_existing_run(guard,review["observation"],review["review_bundle"],port,token,evidence_port,run_id)
+        expected={"classification":"V3_N8N_DURABLE_EVIDENCE_JOURNAL_ONLY","run_id":run_id,"incident_id":snap["incident_id"],
+                  "review_record_sha256":snap["record_sha256"],"binding":binding,"historical_only":True,
+                  "live_freshness_attested":False,"action_authorized":False,"production_authorized":False}
+        if record!=expected or proxy_digest(record)!=row[1] or InvocationLedger.n8n_review_snapshot(clock,run_id)!=snap:
+            raise ValueError("publication journal mismatch")
+        return {"record":record,"record_sha256":row[1]}
 
     @staticmethod
     def _validate_n8n_review(record,run_id,iid,admission_sha256):

@@ -16,7 +16,7 @@ import n8n_measured_handoff as handoff
 import n8n_guarded_evidence as m
 
 class GuardedEvidenceContract(unittest.TestCase):
-    def exercise(self,partial=False):
+    def exercise(self,partial=False,integrated=False):
         admission=project_admission(RID,ROW)
         with tempfile.TemporaryDirectory() as root,ExitStack() as stack:
             authority=stack.enter_context(closing(sqlite3.connect(Path(root)/"authority.db")))
@@ -45,6 +45,27 @@ class GuardedEvidenceContract(unittest.TestCase):
             post=stack.enter_context(patch.object(m,"post_legacy_evidence_json",side_effect=write))
             a,ar=stack.enter_context(provider("fixture-a","SELECT_CANDIDATE"))
             c,cr=stack.enter_context(provider("fixture-c","CHALLENGE_CANDIDATE"))
+            if integrated:
+                from ai_invocation_ledger import InvocationLedger
+                from enterprise_clock import EnterpriseClock
+                from hitl_demo import DurableApprovalGate
+                ledger=InvocationLedger(Path(root))
+                def run():return ledger.execute_n8n_review_with_evidence(18110,TOKEN,RID,a,c,guard=guard,evidence_port=18112)
+                if partial:
+                    with self.assertRaises(ValueError):run()
+                    self.assertEqual(InvocationLedger.n8n_evidence_attempt_state(ledger.clock,RID),"RESERVED")
+                    self.assertEqual(witness.execute("SELECT state FROM guard").fetchone()[0],"BUSY")
+                else:
+                    joined=run()
+                    self.assertEqual(joined["record"]["binding"]["persisted_evidence_count"],4)
+                    self.assertEqual(InvocationLedger.n8n_evidence_attempt_state(ledger.clock,RID),"COMPLETED")
+                    self.assertEqual(joined,InvocationLedger.n8n_evidence_snapshot(EnterpriseClock.open_historical(Path(root)),RID,guard,18110,TOKEN,18112))
+                snap=InvocationLedger.n8n_review_snapshot(ledger.clock,RID)
+                self.assertEqual(snap["review"]["state"],"DISPUTED")
+                with self.assertRaises(ValueError):run()
+                with self.assertRaises(ValueError):DurableApprovalGate(ledger.clock).refer_n8n_review(RID,18110,TOKEN,18113)
+                self.assertEqual((len(ar),len(cr),post.call_count),(1,1,2 if partial else 4))
+                return
             with handoff.open_measured_handoff(18110,TOKEN,RID) as (owner,receipt,_):
                 bundle=review(owner,receipt,a,c)
                 if partial:
@@ -66,3 +87,5 @@ class GuardedEvidenceContract(unittest.TestCase):
             with self.assertRaises(ValueError):m.verify_existing_run(guard,receipt,bundle,18110,TOKEN,18112,RID)
     def test_exact_run_and_historical_readback(self):self.exercise()
     def test_partial_write_blocks_replay(self):self.exercise(partial=True)
+    def test_integrated_journal_readback(self):self.exercise(integrated=True)
+    def test_integrated_partial_preserves_diagnosis(self):self.exercise(partial=True,integrated=True)

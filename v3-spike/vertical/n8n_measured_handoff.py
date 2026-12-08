@@ -84,11 +84,9 @@ def measure_only(port,token,rid):
     result["binding_sha256"]=digest(result)
     return result
 
-def review_only(port,token,rid,analyst_provider,critic_provider,*,timeout_seconds=60):
-    """Bounded diagnostic review, no publication or execution.
-
-    No durable attempt ledger yet: never expose as a retryable service.
-    """
+@contextmanager
+def open_review_handoff(port,token,rid,analyst_provider,critic_provider,*,timeout_seconds=60):
+    """Private owner lifetime for a single bounded diagnostic and publication."""
     from ai_runtime import provider_pair
     from enterprise_proxy_preaction_review import review
     from enterprise_proxy_preaction_binding import validate
@@ -110,6 +108,11 @@ def review_only(port,token,rid,analyst_provider,critic_provider,*,timeout_second
              "persisted_evidence":False,"durable_review_persisted":False,
              "action_authorized":False,"execution_submitted":False,
              "learn_eligible":False,"operational_decision":"DENY","production_authorized":False}
-    out["live_freshness_attested"]=False
-    out["receipt_sha256"]=digest(out)
-    return out
+        out["live_freshness_attested"]=False
+        out["receipt_sha256"]=digest(out)
+        yield owner,deepcopy(receipt),deepcopy(result),deepcopy(out)
+
+def review_only(port,token,rid,analyst_provider,critic_provider,*,timeout_seconds=60):
+    """Diagnostic only; no durable reservation or automatic retry."""
+    with open_review_handoff(port,token,rid,analyst_provider,critic_provider,timeout_seconds=timeout_seconds) as (_,__,___,out):
+        return out
