@@ -1,0 +1,68 @@
+name: V3 GAMMA retained dossier screen smoke
+on:
+  push:
+    branches: [archive/v3-n8n-gamma-relay-prep-20261208]
+    paths:
+      - '.github/workflows/v3-gamma-n8n-dossier-screen.yml'
+      - 'v3-spike/vertical/n8n_dossier_page.py'
+      - 'v3-spike/vertical/operator.html'
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Render actual dedicated page and validate its exact DOM and script
+        run: |
+          set -euo pipefail
+          PYTHONPATH=v3-spike/vertical python3 - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          import os,re
+          from n8n_dossier_page import render_page, PANEL_START
+          rid="RUN-0123456789ABCDEF"
+          page=render_page(rid).decode("utf-8")
+          class Parser(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.ids={}
+                  self.scripts=[]
+                  self.in_script=False
+              def handle_starttag(self,tag,attrs):
+                  attrs=dict(attrs)
+                  if "id" in attrs:
+                      assert attrs["id"] not in self.ids
+                      self.ids[attrs["id"]]=(tag,attrs)
+                  if tag=="script":
+                      self.in_script=True
+                      self.scripts.append("")
+              def handle_endtag(self,tag):
+                  if tag=="script": self.in_script=False
+              def handle_data(self,data):
+                  if self.in_script:self.scripts[-1]+=data
+          p=Parser();p.feed(page)
+          assert len(p.ids)==13 and len(p.scripts)==2
+          tag,attrs=p.ids["n8n-referral-run"]
+          assert tag=="input" and "readonly" in attrs and attrs["value"]==rid
+          assert "http-sim" not in p.ids and "overview-persisted" not in p.ids
+          assert set(re.findall(r'by\("([^"]+)"\)',p.scripts[0]))<=set(p.ids)
+          assert 'fetch("/api/v1/n8n-referral?run_id="' in p.scripts[0]
+          assert "requestSubmit()" in p.scripts[1]
+          assert "method:" not in p.scripts[0]
+          for i,script in enumerate(p.scripts):
+              Path(os.environ["RUNNER_TEMP"],f"dossier-{i}.js").write_text(script)
+          source=Path("v3-spike/vertical/operator.html").read_text()
+          for value,html in ((rid,source.replace(PANEL_START,"missing")),
+                             (rid,source+PANEL_START),("RUN-foreign",source)):
+              try:render_page(value,html)
+              except ValueError:pass
+              else:raise AssertionError("invalid input accepted")
+          print("PASS actual Python renderer / 13 DOM IDs / fixed Run / 2 scripts / 3 invalid inputs")
+          PY
+          node --check "$RUNNER_TEMP/dossier-0.js"
+          node --check "$RUNNER_TEMP/dossier-1.js"
