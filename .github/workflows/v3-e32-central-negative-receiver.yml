@@ -53,8 +53,8 @@ jobs:
           mkdir -m 0700 "$inbox"
           rid="$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1]))["producer_run"]; print(v if type(v) is int else "")' "$pins")"
           [[ "$rid" =~ ^[1-9][0-9]{0,15}$ ]]
-          test "$rid" = 48075799156
-          python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); s="348a99993e73345af3b9072718ac59fb890e310e"; sys.exit(0 if p.get("source_sha")==p.get("producer_checkout_sha")==s else 1)' "$pins"
+          test "$rid" = 48081593202
+          python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); s="107287a5e85be0cc2aaf7cee838cf4a03210333e"; sys.exit(0 if p.get("source_sha")==p.get("producer_checkout_sha")==s else 1)' "$pins"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid" > "$inbox/run.json"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid/artifacts?per_page=100" > "$inbox/artifacts.json"
           python3 v3-spike/kit/release-lab/e32_cache_producer_pins.py \
