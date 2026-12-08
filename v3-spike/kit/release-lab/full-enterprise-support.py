@@ -34,6 +34,29 @@ def pinned_profile(source, roles, images):
             require(isinstance(port,str) and port.startswith("127.0.0.1:"),"nonprivate port")
     return json.dumps(doc,sort_keys=True,indent=2)+"\n"
 
+def historical_n8n_profile():
+    """Only the fixed optional overlay; no new image or exposed listener."""
+    path=KIT/"compose.gamma-n8n-history-lab.yml"
+    raw=path.read_bytes()
+    doc=yaml.safe_load(raw)
+    require(doc=={
+        "services":{"gamma":{
+            "environment":{
+                "AIOPS_V3_GAMMA_N8N_HISTORY_LAB":"1",
+                "V3_GAMMA_N8N_RUN_ID":"${V3_GAMMA_N8N_RUN_ID:?exact canonical Run required}",
+                "V3_GAMMA_N8N_GUARD_TOKEN":"${V3_GAMMA_N8N_GUARD_TOKEN:?existing guard identity required}"},
+            "volumes":["n8n-history-journal:/state/n8n-journal:ro",
+                       "n8n-history-guard:/state/n8n-guard:rw"]}},
+        "volumes":{
+            "n8n-history-journal":{"external":True,
+                "name":"${V3_GAMMA_N8N_JOURNAL_VOLUME:?existing private journal volume required}"},
+            "n8n-history-guard":{"external":True,
+                "name":"${V3_GAMMA_N8N_GUARD_VOLUME:?existing private guard volume required}"}}}, 
+        "unexpected n8n historical overlay")
+    # Sign the validated projection, not untrusted duplicate YAML keys.
+    return (json.dumps(doc,sort_keys=True,indent=2)+"\n").encode()
+
+
 def main(bundle,business_path,source):
     require(re.fullmatch(r"[a-f0-9]{40}",source) is not None,"source")
     p=bundle/"console-distribution-manifest.json"
@@ -47,12 +70,18 @@ def main(bundle,business_path,source):
     assets={name:pinned_profile(path,roles,merged["images"]).encode() for name,path,roles in SPECS}
     assets["full-enterprise-bom.json"]=(json.dumps(merged,sort_keys=True,indent=2)+"\n").encode()
     assets["business-addon-bom.json"]=business_path.read_bytes()
+    assets["compose.gamma-n8n-history-lab.yml"]=historical_n8n_profile()
     assets["n8n-incident-to-run.json"]=(REPO/"integration/n8n/v3/incident-to-run.json").read_bytes()
     assets["BUSINESS-PROFILES.md"]=(
         "# Full Enterprise LAB business profiles\n\n"
         "The signed producer covers image transport and these support files, not installation. "
         "Use n8n with compose.yml and compose.consoles.yml; GLPI and Mattermost have separate project namespaces. "
         "The Mattermost real-backend private relay and command binding must be provisioned by a qualified receiver. "
+        "Optional compose.gamma-n8n-history-lab.yml extends the signed GAMMA service for one retained Run. "
+        "It requires original private, quiescent external journal and guard volumes and the original deployment guard identity; "
+        "never combine it with the active owner or another historical profile. "
+        "The journal is read-only and the guard allows SQLite transactional locking, not independent restore attestation. "
+        "No state or credentials are provisioned by this overlay. "
         "Generate fresh isolated LAB credentials; never use customer data. "
         "No automatic action or production authorization is granted.\n").encode()
     require(not set(assets)&set(original),"support collision")
