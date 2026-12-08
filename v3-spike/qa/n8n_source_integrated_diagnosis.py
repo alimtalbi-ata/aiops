@@ -37,7 +37,7 @@ def local_relays(real_models=False):
             stack.callback(server.shutdown)
         yield
 
-import tempfile,sqlite3,secrets
+import tempfile,sqlite3,secrets,stat,hmac
 from contextlib import closing
 from http.client import HTTPConnection
 from ai_invocation_ledger import InvocationLedger
@@ -87,6 +87,63 @@ def gamma_read(clock,config,token,rid):
         finally:
             conn.close();http.shutdown();t.join(2)
 
+@contextmanager
+def state_paths(core_token):
+    """Default disposable recipe, or explicitly owned empty retained LAB stores.
+
+    Retention is not product installation qualification. Never reopen a failed
+    or completed owner store for publication. The deployment holds the original
+    guard credential separately; it must not enter the artifact.
+    """
+    retained=os.getenv("V3_N8N_RETAIN_STATE","0")
+    require(retained in ("0","1"),"invalid retention profile")
+    if retained=="0":
+        with tempfile.TemporaryDirectory(prefix="n8n-integrated-") as directory:
+            root=Path(directory)
+            yield root,root,secrets.token_hex(32),"INTEGRATED1",False
+        return
+    require(os.getuid()==1000,"retained LAB owner UID")
+    key=os.environ.get("V3_GAMMA_N8N_GUARD_TOKEN","")
+    event=os.environ.get("V3_N8N_RETAINED_EVENT_ID","")
+    require(re.fullmatch(r"[a-f0-9]{64}",key) and not hmac.compare_digest(key,core_token)
+            and re.fullmatch(r"[A-Z0-9]{1,32}",event) and event!="INTEGRATED1",
+            "explicit retained LAB identity")
+    journal=Path("/state/n8n-journal")
+    guard=Path("/state/n8n-guard")
+    for root in (journal,guard):
+        info=root.lstat()
+        require(root.resolve(strict=True)==root and stat.S_ISDIR(info.st_mode)
+                and info.st_uid==os.getuid() and not info.st_mode&0o077
+                and not any(root.iterdir()),"empty private retained volume required")
+    require(not journal.samefile(guard),"separate retained volumes required")
+    # Permanent exclusive first-use reservations in both volumes. Partial
+    # startup remains quarantined, even when no business Run was admitted.
+    for root in (journal,guard):
+        fd=os.open(root/"owner.reserved",os.O_CREAT|os.O_EXCL|os.O_WRONLY|os.O_NOFOLLOW,0o600)
+        os.close(fd)
+    for name in ("authority.db","witness.db"):
+        fd=os.open(guard/name,os.O_CREAT|os.O_EXCL|os.O_WRONLY|os.O_NOFOLLOW,0o600)
+        os.close(fd)
+    yield journal,guard,key,event,True
+
+
+def seal_retained_dossier(root,report):
+    """Completion marker written only after verified SQL, GAMMA and READY."""
+    value={"classification":"V3_N8N_RETAINED_DOSSIER_READY",
+           "source_sha":report["source_sha"],"run_id":report["gamma"]["run_id"],
+           "dossier_sha256":digest(report["gamma"])}
+    path=root/"dossier.ready.json"
+    fd=os.open(path,os.O_CREAT|os.O_EXCL|os.O_WRONLY|os.O_NOFOLLOW,0o600)
+    with os.fdopen(fd,"w",encoding="utf-8") as stream:
+        json.dump(value,stream,sort_keys=True)
+        stream.flush()
+        os.fsync(stream.fileno())
+    # If the directory fsync fails, fail closed; operator must inspect original.
+    fd=os.open(root,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    try:os.fsync(fd)
+    finally:os.close(fd)
+
+
 def main():
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
             and os.getenv("AIOPS_N8N_REAL_MODEL_LAB")=="1" and os.getuid()!=0,"disposable CI only")
@@ -102,19 +159,19 @@ def main():
             "independent_restore_domain_attested":False,"production_authorized":False,"action_authorized":False,
             "worker_executions":0,"phase":"GATEWAY"}
     try:
-        raw=json.dumps({"event_id":"INTEGRATED1","family":"VCENTER_API_DOWN","synthetic":True,"tenant":"synthetic-demo"}).encode()
-        receipt=gateway.admit(raw,lambda *args:gateway.core_call(token,*args))
-        rid=receipt["run_id"];iid=receipt["incident_id"];report["gateway_receipt"]=receipt
-        with tempfile.TemporaryDirectory(prefix="n8n-integrated-") as directory,local_relays(real_models=True),ExitStack() as stack:
-            root=Path(directory);report["phase"]="ADMISSION_TWIN"
+        with state_paths(token) as (root,guard_root,key,event_id,retained),local_relays(real_models=True),ExitStack() as stack:
+            report["retained_owner_state"]=retained
+            raw=json.dumps({"event_id":event_id,"family":"VCENTER_API_DOWN","synthetic":True,"tenant":"synthetic-demo"}).encode()
+            receipt=gateway.admit(raw,lambda *args:gateway.core_call(token,*args))
+            rid=receipt["run_id"];iid=receipt["incident_id"];report["gateway_receipt"]=receipt
+            report["phase"]="ADMISSION_TWIN"
             admission=read_admission(18110,token,rid);report["canonical_admission"]=admission
             graph=Graph(get_json(18111,token,"/api/twin/graph"))
             resource=ROOTS[admission["family"]]
             report["twin"]={"resource":resource,"node_count":len(graph.nodes),"edge_count":len(graph.edges),
                             "potential_exposure":graph.synthetic_exposure(resource),"graph_sha256":digest({"nodes":graph.nodes,"edges":sorted(graph.edges)})}
             scope=("synthetic-demo",resource,"COLLECTOR-n8n-proxy")
-            key=secrets.token_hex(32)
-            authority_path=root/"authority.db";witness_path=root/"witness.db"
+            authority_path=guard_root/"authority.db";witness_path=guard_root/"witness.db"
             authority=stack.enter_context(closing(sqlite3.connect(authority_path)))
             witness=stack.enter_context(closing(sqlite3.connect(witness_path)))
             initialize(authority);provision(authority,scope,key);provision_witness(authority,witness)
@@ -151,6 +208,8 @@ def main():
             report["witness_state"]=witness.execute("select state from guard").fetchone()[0]
             require(report["witness_state"]=="READY","publication not committed")
             report["result"]="PASS_INTEGRATED_REAL_MODEL_PAIR" if len(calls)==2 and all(c["status"]=="VALIDATED" for c in calls) else "INCOMPLETE_MODEL_PAIR"
+            if retained and report["result"]=="PASS_INTEGRATED_REAL_MODEL_PAIR":
+                seal_retained_dossier(root,report)
             report["phase"]="COMPLETE"
         print(json.dumps(report,sort_keys=True),flush=True)
         return 0 if report["result"]=="PASS_INTEGRATED_REAL_MODEL_PAIR" else 1
