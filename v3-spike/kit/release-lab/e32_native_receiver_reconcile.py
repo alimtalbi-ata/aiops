@@ -158,6 +158,69 @@ ROLLBACK;
             "matches_core_api":True,"production_authorized":False,"learn_eligible":False}
 
 
+
+def terminal_temporal_readback(identity, ref, result, driver):
+    """Read the exact completed execution in the signed LAB, never submit/replay."""
+    history = driver["temporal_history"]
+    rid, pin = result["run_id"], result["temporal_run_id"]
+    require(history["workflow_id"]==rid and history["temporal_run_id"]==pin
+            and driver["source_sha"]==result["source_sha"]==identity.source_sha
+            and driver["incident_id"]==result["incident_id"])
+    code = """
+import asyncio,json,sys
+from pathlib import Path
+from temporalio.client import Client
+from dependency_cache_temporal_readback import verify_execution,temporal_history_proof
+from dependency_component_archive import digest,require
+from worker.v3_autonomous_contract import match
+
+async def main():
+    raw=sys.stdin.buffer.read(32769)
+    require(0<len(raw)<=32768,"bounded pins")
+    p=json.loads(raw)
+    rid,pin=p["run_id"],p["temporal_run_id"]
+    require(match(rid,r"RUN-[A-F0-9]{16}")
+            and match(pin,r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
+            and Path("/lab/source-sha").read_text().strip()==p["source_sha"],"foreign pins")
+    client=await asyncio.wait_for(Client.connect("temporal:7233"),timeout=10)
+    handle=client.get_workflow_handle(rid,run_id=pin)
+    history=await asyncio.wait_for(handle.fetch_history(),timeout=10)
+    verify_execution(history,rid,pin)
+    action=await asyncio.wait_for(handle.result(follow_runs=False),timeout=10)
+    require(digest(action)==p["action_sha256"],"foreign action")
+    proof={**temporal_history_proof(rid,action,history),"temporal_run_id":pin}
+    require(proof==p["history"],"changed native history")
+    rows=[]
+    for event in history.events:
+        enum=event.DESCRIPTOR.fields_by_name["event_type"].enum_type
+        rows.append({"event_id":event.event_id,
+                     "event_type":enum.values_by_number[event.event_type].name,
+                     "event_time_utc":event.event_time.ToJsonString()})
+    require(len(rows)==proof["history_event_count"],"history size")
+    print(json.dumps({"history":proof,"events":rows},sort_keys=True))
+
+asyncio.run(main())
+"""
+    pins={"run_id":rid,"temporal_run_id":pin,"source_sha":identity.source_sha,
+          "action_sha256":driver["action_sha256"],"history":history}
+    cmd=["docker","run","--rm","-i","--network",NETWORK,"--pull","never",
+         "--user","1000:1000","--read-only","--cap-drop","ALL",
+         "--security-opt","no-new-privileges","--entrypoint","python",ref,"-B","-c",code]
+    proc=subprocess.run(cmd,input=json.dumps(pins).encode(),stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,timeout=40,check=True)
+    require(0<len(proc.stdout)<=65536)
+    data=json.loads(proc.stdout)
+    require(data["history"]==history and len(data["events"])==history["history_event_count"]
+            and [e["event_id"] for e in data["events"]]==sorted({e["event_id"] for e in data["events"]})
+            and all(set(e)=={"event_id","event_type","event_time_utc"} for e in data["events"]))
+    return {"classification":"E32_TEMPORAL_NATIVE_EVENT_METADATA_READBACK_ONLY",
+            "source_sha":identity.source_sha,"producer_run":identity.producer_run,
+            "receiver_daemon":identity.daemon_id,"bom_sha256":identity.bom_sha256,
+            "incident_id":result["incident_id"],"run_id":rid,"temporal_run_id":pin,
+            "history":history,"events":data["events"],"raw_payload_exported":False,
+            "native_ui_capture":False,"production_authorized":False,"learn_eligible":False}
+
+
 def read_core_view(identity, rid):
     require(re.fullmatch(r"RUN-[A-F0-9]{16}",rid) is not None)
     core_id, = [row[1] for row in identity.containers if row[0]=="core"]
@@ -254,6 +317,11 @@ def run(root, private):
     require_same_runtime(before,observe(cold,sealed,source,producer))
     with (private/"postgres-terminal-readback.json").open("x") as stream:
         json.dump(sql_proof,stream,sort_keys=True)
+        stream.write("\n")
+    temporal_proof = terminal_temporal_readback(before,ref,result,driver)
+    require_same_runtime(before,observe(cold,sealed,source,producer))
+    with (private/"temporal-terminal-readback.json").open("x") as stream:
+        json.dump(temporal_proof,stream,sort_keys=True)
         stream.write("\n")
     with (private/"core-terminal-readback.json").open("x") as stream:
         json.dump(proof,stream,sort_keys=True)
