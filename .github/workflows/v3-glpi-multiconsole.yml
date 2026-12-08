@@ -1,7 +1,7 @@
-name: V3 isolated native GLPI canonical readback
+name: V3 E32 negative native GLPI historical readback
 on:
   push:
-    branches: ['archive/v3-e32-demo-readiness-20261208']
+    branches: ['archive/v3-e32-central-negative-glpi-20261208']
     paths:
       - '.github/workflows/v3-glpi-multiconsole.yml'
       - 'v3-spike/kit/multiconsole/glpi-*'
@@ -64,19 +64,19 @@ jobs:
             -o "$RUNNER_TEMP/enterprise-historical.zip"
           echo "b67a1676ae4d2deb0aa899d40c1add80e5659b99ceffd38f7482a7b2a36415e5  $RUNNER_TEMP/enterprise-historical.zip" | sha256sum -c -
       - name: Retrieve exact E32 proof without replay
-        if: github.ref == 'refs/heads/archive/v3-e32-demo-readiness-20261208'
+        if: github.ref == 'refs/heads/archive/v3-e32-central-negative-glpi-20261208'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           umask 077
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16163033766/zip" > "$RUNNER_TEMP/enterprise-historical.zip"
-          echo "593173605c0dde757a8d99d00c59cafc0702f521fb81dac795435ec47b9e4e49  $RUNNER_TEMP/enterprise-historical.zip" | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16178558750/zip" > "$RUNNER_TEMP/enterprise-historical.zip"
+          echo "470436d25d0ae351f9f8c5c845b956b2f0854e56d84f03f28a3e8fb6c01fc536  $RUNNER_TEMP/enterprise-historical.zip" | sha256sum -c -
       - name: Qualify native GLPI and capture the actual synthetic ticket
         run: |
           export PATH="$RUNNER_TEMP/console-browser/bin:$PATH"
           export V3_CAPTURE_CONSOLES=1
-          if [[ "$GITHUB_REF_NAME" == v3-spike/po-shared-runtime-20261204 || "$GITHUB_REF_NAME" == archive/v3-e32-demo-readiness-20261208 ]]; then
+          if [[ "$GITHUB_REF_NAME" == v3-spike/po-shared-runtime-20261204 || "$GITHUB_REF_NAME" == archive/v3-e32-central-negative-glpi-20261208 ]]; then
             export V3_GLPI_MEASURED_ARCHIVE="$RUNNER_TEMP/enterprise-historical.zip"
           fi
           bash v3-spike/kit/multiconsole/glpi-ci.sh
@@ -91,7 +91,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Preserve qualified GLPI browser capture
-        if: success() && github.ref != 'refs/heads/v3-spike/po-shared-runtime-20261204' && github.ref != 'refs/heads/archive/v3-e32-demo-readiness-20261208'
+        if: success() && github.ref != 'refs/heads/v3-spike/po-shared-runtime-20261204' && github.ref != 'refs/heads/archive/v3-e32-central-negative-glpi-20261208'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: v3-glpi-ticket-capture
@@ -100,7 +100,7 @@ jobs:
           retention-days: 14
 
       - name: Preserve native measured historical GLPI dossiers
-        if: always() && (github.ref == 'refs/heads/v3-spike/po-shared-runtime-20261204' || github.ref == 'refs/heads/archive/v3-e32-demo-readiness-20261208')
+        if: always() && (github.ref == 'refs/heads/v3-spike/po-shared-runtime-20261204' || github.ref == 'refs/heads/archive/v3-e32-central-negative-glpi-20261208')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: v3-glpi-measured-historical-dossiers

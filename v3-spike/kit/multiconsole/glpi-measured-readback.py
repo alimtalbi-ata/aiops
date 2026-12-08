@@ -8,17 +8,17 @@ from glpi_rest import LabGLPI
 
 def main(source,out):
     assert os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
-    native=os.getenv("GITHUB_REF_NAME")=="archive/v3-e32-demo-readiness-20261208"
+    native=os.getenv("GITHUB_REF_NAME")=="archive/v3-e32-central-negative-glpi-20261208"
     e32=native or os.getenv("GITHUB_REF_NAME")=="qa/v3-convergence-e32-receipt-20261207"
     assert (e32 or os.getenv("GITHUB_REF_NAME")=="v3-spike/po-shared-runtime-20261204") and os.getuid()!=0
     assert source==Path(os.environ["RUNNER_TEMP"])/"glpi-proof/historical-dossiers.json"
     d=json.loads(source.read_text())
     campaign=os.getenv("V3_GLPI_MEASURED_CAMPAIGN")=="1"
-    assert d["classification"]==("V3_E32_NATIVE_SIGNED_HISTORICAL_CONSOLE_DOSSIERS" if native else "V3_E32_CACHE_HISTORICAL_CONSOLE_DOSSIERS" if e32 else ("V3_MEASURED_CAMPAIGN_CONSOLE_DOSSIERS" if campaign else "V3_MEASURED_HISTORICAL_CONSOLE_DOSSIERS"))
+    assert d["classification"]==("V3_E32_NATIVE_NEGATIVE_SIGNED_HISTORICAL_CONSOLE_DOSSIERS" if native else "V3_E32_CACHE_HISTORICAL_CONSOLE_DOSSIERS" if e32 else ("V3_MEASURED_CAMPAIGN_CONSOLE_DOSSIERS" if campaign else "V3_MEASURED_HISTORICAL_CONSOLE_DOSSIERS"))
     if native:
-        assert not campaign and d["source_sha"]=="d07a13e9d71990e5db9a064f3936f2c718828897" and d["archive_sha256"]=="593173605c0dde757a8d99d00c59cafc0702f521fb81dac795435ec47b9e4e49"
-        assert d["cases"][0]["run_id"]=="RUN-F2C64DBC2B2868E5" and len(d["cases"][0]["evidence"])==3
-        assert d["recorded_core_status"]=="RESOLVED" and d["recorded_core_version"]==4 and d["temporal_run_id"]=="01a2556c-ece9-7797-aa56-52f9e5f6fdac"
+        assert not campaign and d["source_sha"]=="107287a5e85be0cc2aaf7cee838cf4a03210333e" and d["archive_sha256"]=="sha256:470436d25d0ae351f9f8c5c845b956b2f0854e56d84f03f28a3e8fb6c01fc536"
+        assert d["cases"][0]["run_id"]=="RUN-DA1D95B8378918DE" and d["cases"][0]["incident_id"]=="INC-CI-INGEST-bde0b81656fbfc00eb36fb25996e3640" and d["cases"][0]["verdict"]=="NOT_RECOVERED" and len(d["cases"][0]["evidence"])==3
+        assert d["recorded_core_status"]=="BLOCKED" and d["recorded_core_version"]==4 and d["temporal_run_id"]=="01a25629-0442-72f8-b3b2-67780835bf6e"
     elif e32:
         assert not campaign and d["source_sha"]=="559d6863cefb941b1b184ed08600509214844cbf" and d["archive_sha256"]=="83ff7e474130dbfbe990240577be3a7a901c2933f2d2b428593e049bc21d027a"
         assert d["cases"][0]["run_id"]=="RUN-2EE074F2FDE95DAB" and len(d["cases"][0]["evidence"])==3

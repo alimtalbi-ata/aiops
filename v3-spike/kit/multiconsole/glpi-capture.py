@@ -21,7 +21,7 @@ def main():
             os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted" and os.getuid()!=0,
             "disposable nonroot CI required")
     root=Path(os.environ["RUNNER_TEMP"])/"glpi-proof"
-    native=os.getenv("GITHUB_REF_NAME")=="archive/v3-e32-demo-readiness-20261208"
+    native=os.getenv("GITHUB_REF_NAME")=="archive/v3-e32-central-negative-glpi-20261208"
     e32=native or os.getenv("GITHUB_REF_NAME")=="qa/v3-convergence-e32-receipt-20261207"
     e12=sys.argv[1:]==["--e12"]
     historical=sys.argv[1:]==["--historical"]
@@ -118,7 +118,7 @@ def main():
                     for value in (item["run_id"],item["incident_id"],item["verdict"],("HISTORICAL LAB" if e32 else "HISTORICAL MEASURED LAB"),"Operational decision: DENY"):
                         page.wait_for_function("value => document.body.innerText.includes(value)",arg=value,timeout=30000)
                     if native:
-                        for value in ("Recorded Core status: RESOLVED / version 4",proof["temporal_run_id"],"Native owner and canonical receipts: NOT EXPORTED"):
+                        for value in ("Core terminal state: BLOCKED","Core version: 4",proof["temporal_run_id"],"AFTER: 0/5","Learn: NOT ELIGIBLE"):
                             page.wait_for_function("value => document.body.innerText.includes(value)",arg=value,timeout=30000)
                     captures["glpi-history-"+item["run_id"]+".png"]=page.screenshot(animations="disabled")
                 require(not forwarded_read_phase_writes,"read-only history")
