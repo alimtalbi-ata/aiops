@@ -97,7 +97,7 @@ def main():
         SOURCE,PRODUCER,KEY,DAEMON,BOM,ARCHIVE=source,producer,key,daemon,bom_hash,archive_hash
         producer_run=int(run)
     require(os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted"
-        and os.environ.get("GITHUB_REF_NAME")=="qa/v3-e32-cache-action-installed-20261207" and enterprise and not business and os.getuid()!=0
+        and os.environ.get("GITHUB_REF_NAME")=="archive/v3-e32-native-oci-receiver-20261208" and enterprise and not business and os.getuid()!=0
         and os.environ["DOCKER_HOST"]==f"unix:///run/user/{os.getuid()}/docker.sock","isolated CI only")
     require(ROOT.resolve()==ROOT and ROOT.stat().st_uid==os.getuid() and not ROOT.stat().st_mode & 0o077,"private root")
     require("name=rootless" in docker("info","--format","{{json .SecurityOptions}}")
