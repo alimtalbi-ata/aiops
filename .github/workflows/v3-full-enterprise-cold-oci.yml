@@ -1,6 +1,6 @@
 # Dedicated LAB receiver; verified producer pins required before installation.
 # Exact original signed producer: complementary positive LAB recipe; no rebuild.
-name: V3 full Enterprise installed n8n and GLPI intake
+name: V3 full Enterprise installed isolated n8n and GLPI intake
 on:
   push:
     branches: ['archive/v3-full-enterprise-cold-prep-20261208']
@@ -42,9 +42,12 @@ jobs:
           test -f .github/lab-pins/full-enterprise-45ea8d47.json
           test ! -L .github/lab-pins/full-enterprise-45ea8d47.json
           python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
-      - name: Check shared credential contract before any OCI transfer
+      - name: Admit corrected isolated CLI and credential contracts before OCI transfer
         working-directory: v3-spike/kit/release-lab
-        run: python3 -m unittest -v test_full_enterprise_business_startup.StartupContract.test_generated_technical_credentials_admitted
+        run: |
+          python3 -m unittest -v \
+            test_full_enterprise_business_startup.StartupContract.test_generated_technical_credentials_admitted \
+            test_full_enterprise_n8n_intake.InstalledIntakeContract.test_isolated_cli_and_sanitized_failure
       - name: Verify the reviewed producer tuple and fetch the two original ZIPs by ID
         timeout-minutes: 70
         shell: bash
