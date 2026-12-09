@@ -120,7 +120,7 @@ def main():
             require(digest(raw)==cold["bom_sha256"],"foreign full BOM")
             full=read_bom(raw)
             require(full["source_sha"]==expected_source,"foreign companion source")
-            roles=("temporal-ui","enterprise-browser","prometheus","grafana")
+            roles=("temporal-ui","enterprise-browser","prometheus","grafana","glpi","glpi-db","n8n")
             selected.update({name:full["images"][name] for name in roles})
             signed_console_images={name:{k:full["images"][name][k] for k in ("reference","engine_image_id")}
                                    for name in roles}
@@ -321,6 +321,23 @@ FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND te
                     "producer_run":NAMED_RUN,"receiver_daemon":daemon,"bom_sha256":cold["bom_sha256"],
                     "run_id":rid,"images":{k:signed_console_images[k] for k in ("prometheus","grafana","enterprise-browser")},
                     "result":"PASS","production_authorized":False})
+                from named_e17_glpi_native import run_once as create_glpi
+                glpi=create_glpi(core_readback,report,expected_source,sql,
+                    signed_images={k:signed_console_images[k] for k in ("glpi","glpi-db","enterprise-browser")},
+                    support_sha=statement["support_manifest_sha256"])
+                require(glpi["run_id"]==rid and glpi["native_rest_created"] is True,"signed GLPI ticket mismatch")
+                from named_e17_n8n_handoff import run_once as handoff
+                handoff(docker,ROOT,expected_source,episode,core_readback,report,sql,emit,
+                    signed_images={k:signed_console_images[k] for k in ("n8n","enterprise-browser")})
+                n8n=json.loads((ROOT/"named-n8n-handoff.json").read_text())
+                require(n8n["result"]=="PASS" and n8n["receipt"]["run_id"]==rid
+                        and n8n["native_cli_executions"]==n8n["gateway_reads"]==1,"signed n8n handoff mismatch")
+                emit("named-signed-business-consoles.json",{
+                    "classification":"V3_E17_SIGNED_GLPI_N8N_CONSOLES","source_sha":expected_source,
+                    "receiver_sha":os.environ["GITHUB_SHA"],"producer_run":NAMED_RUN,
+                    "receiver_daemon":daemon,"bom_sha256":cold["bom_sha256"],"run_id":rid,
+                    "images":{k:signed_console_images[k] for k in ("glpi","glpi-db","n8n","enterprise-browser")},
+                    "ticket_id":glpi["ticket_id"],"native_n8n_reads":1,"result":"PASS","production_authorized":False})
             return
         # The installed verdict is retained even if a separate read-only capture fails.
         try:

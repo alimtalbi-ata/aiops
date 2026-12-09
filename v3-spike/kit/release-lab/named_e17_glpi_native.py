@@ -75,9 +75,10 @@ def submit_verified(draft, source_sha, journal, result_path, client, create_tick
     return receipt
 
 
-def run_once(core,report,source_sha,live_sql):
+def run_once(core,report,source_sha,live_sql,*,signed_images=None,support_sha=None):
+    from named_e17_signed_companion import source_allowed,admit_images,signed_asset
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
-            and os.getenv("GITHUB_REF_NAME")==BRANCH and os.getenv("GITHUB_SHA")==source_sha
+            and source_allowed(source_sha,signed_images is not None)
             and os.getuid()!=0 and os.getenv("DOCKER_HOST")==f"unix:///run/user/{os.getuid()}/docker.sock"
             and ROOT.resolve()==ROOT and ROOT.stat().st_uid==os.getuid()
             and ROOT.stat().st_mode&0o777==0o700,"isolated CI only")
@@ -112,19 +113,30 @@ COMMIT;"""
     for key in ("GLPI_LAB_DB_PASSWORD","GLPI_LAB_ROOT_PASSWORD","AIOPS_GLPI_APP_TOKEN","AIOPS_GLPI_USER_TOKEN"):
         env[key]=secrets.token_hex(24)
         print("::add-mask::"+env[key],flush=True)
-    env.update(GLPI_LAB_IMAGE=GLPI,GLPI_LAB_PORT=business.available_port(),AIOPS_GLPI_DISPOSABLE=PROJECT)
-    execute("pull","--platform","linux/amd64",GLPI)
-    execute("pull","--platform","linux/amd64","mariadb:10.11")
-    def image(ref):
-        row,=json.loads(execute("image","inspect",ref))
-        require(row["Os"]=="linux" and row["Architecture"]=="amd64","foreign image platform")
-        return row
-    db=image("mariadb:10.11")
-    refs=[x for x in db["RepoDigests"] if re.fullmatch(r"mariadb@sha256:[a-f0-9]{64}",x)]
-    require(len(refs)==1,"unambiguous MariaDB digest required")
-    images={"glpi":{"reference":GLPI,"engine_image_id":image(GLPI)["Id"]},
-            "glpi-db":{"reference":refs[0],"engine_image_id":db["Id"]}}
-    config=yaml.safe_load((KIT/"glpi-native.compose.yml").read_text())
+    if signed_images is None:
+        env.update(GLPI_LAB_IMAGE=GLPI,GLPI_LAB_PORT=business.available_port(),AIOPS_GLPI_DISPOSABLE=PROJECT)
+        execute("pull","--platform","linux/amd64",GLPI)
+        execute("pull","--platform","linux/amd64","mariadb:10.11")
+        def image(ref):
+            row,=json.loads(execute("image","inspect",ref))
+            require(row["Os"]=="linux" and row["Architecture"]=="amd64","foreign image platform")
+            return row
+        db=image("mariadb:10.11")
+        refs=[x for x in db["RepoDigests"] if re.fullmatch(r"mariadb@sha256:[a-f0-9]{64}",x)]
+        require(len(refs)==1,"unambiguous MariaDB digest required")
+        images={"glpi":{"reference":GLPI,"engine_image_id":image(GLPI)["Id"]},
+                "glpi-db":{"reference":refs[0],"engine_image_id":db["Id"]}}
+        config=yaml.safe_load((KIT/"glpi-native.compose.yml").read_text())
+        browser_pin=None
+    else:
+        admitted=admit_images(execute,signed_images,("glpi","glpi-db","enterprise-browser"),source_sha)
+        images={k:admitted[k] for k in ("glpi","glpi-db")}
+        browser_pin=admitted["enterprise-browser"]
+        env.update(GLPI_LAB_IMAGE=images["glpi"]["reference"],GLPI_LAB_PORT=business.available_port(),AIOPS_GLPI_DISPOSABLE=PROJECT)
+        config=yaml.safe_load(signed_asset(ROOT/"receiver-inbox/bundle",support_sha,"compose.glpi.yml",source_sha))
+        require(set(config["services"])=={"db","glpi"} and all(
+            config["services"][name]["image"]==images[role]["reference"]
+            for name,role in (("db","glpi-db"),("glpi","glpi"))),"foreign signed GLPI compose")
     for name,role in (("db","glpi-db"),("glpi","glpi")):
         config["services"][name].update(image=images[role]["reference"],pull_policy="never",platform="linux/amd64")
     cfg=ROOT/"named-glpi-companion.json"
@@ -236,7 +248,7 @@ COMMIT;"""
                                     check_live,check_companion,images)
             from named_e17_glpi_capture import capture
             try:
-                proof=capture(execute,ROOT,source_sha,draft,receipt,cid,images,client,check_live,check_companion)
+                proof=capture(execute,ROOT,source_sha,draft,receipt,cid,images,client,check_live,check_companion,browser_pin=browser_pin)
             except Exception as exc:
                 allowed={"ValueError","RuntimeError","KeyError","TypeError","OSError","TimeoutError"}
                 write_once(ROOT/"named-glpi-capture.json",{"classification":"V3_E17_GLPI_NATIVE_CAPTURE",
