@@ -120,7 +120,7 @@ def main():
             require(digest(raw)==cold["bom_sha256"],"foreign full BOM")
             full=read_bom(raw)
             require(full["source_sha"]==expected_source,"foreign companion source")
-            roles=("temporal-ui","enterprise-browser")
+            roles=("temporal-ui","enterprise-browser","prometheus","grafana")
             selected.update({name:full["images"][name] for name in roles})
             signed_console_images={name:{k:full["images"][name][k] for k in ("reference","engine_image_id")}
                                    for name in roles}
@@ -215,7 +215,13 @@ def main():
         measured_mode=os.getenv("E17_NATIVE_MEASURED","0")
         require(obs_mode in ("0","1") and measured_mode in ("0","1")
                 and (measured_mode=="0" or obs_mode=="1"),"explicit native observability mode")
-        if obs_mode=="1":
+        if signed_console_images is not None:
+            from named_e17_observability import observe_episode
+            statement=json.loads((restored/"signature.json").read_text())["statement"]
+            observe=observers.enter_context(observe_episode(docker,ROOT,expected_source,sql,emit,measured=True,
+                signed_images={k:signed_console_images[k] for k in ("prometheus","grafana","enterprise-browser")},
+                support_sha=statement["support_manifest_sha256"]))
+        elif obs_mode=="1":
             from named_e17_observability import observe_episode
             observe=observers.enter_context(observe_episode(docker,ROOT,bom["source_sha"],sql,emit,measured=measured_mode=="1"))
         run("start","e17-target")
@@ -292,18 +298,28 @@ FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND te
                 "external_idp_reference":IDP,"external_idp_in_signed_bom":False,
                 "companion_consoles_replayed":False,"production_authorized":False})
             if signed_console_images is not None:
+                ui_images={k:signed_console_images[k] for k in ("temporal-ui","enterprise-browser")}
                 capture_consoles(docker,ROOT,NETWORK,emit,episode,report,expected_source,
-                                 gamma=check_identity("gamma"),signed_images=signed_console_images)
+                                 gamma=check_identity("gamma"),signed_images=ui_images)
                 captures=json.loads((ROOT/"named-console-capture.json").read_text())
                 require(captures["result"]=="PASS" and captures["run_id"]==rid
-                        and captures["signed_console_images"]==signed_console_images,
+                        and captures["signed_console_images"]==ui_images,
                         "signed console capture mismatch")
                 emit("named-signed-console-result.json",{
                     "classification":"V3_E17_SIGNED_GAMMA_TEMPORAL_CONSOLES",
                     "source_sha":expected_source,"receiver_sha":os.environ["GITHUB_SHA"],
                     "producer_run":NAMED_RUN,"receiver_daemon":daemon,
                     "bom_sha256":cold["bom_sha256"],"run_id":rid,
-                    "images":signed_console_images,"captures":captures["captures"],
+                    "images":ui_images,"captures":captures["captures"],
+                    "result":"PASS","production_authorized":False})
+                measured_finish=observe(episode)
+                require(callable(measured_finish),"missing signed measured companion")
+                measured_finish(core_readback,report)
+                emit("named-signed-observability-result.json",{
+                    "classification":"V3_E17_SIGNED_OBSERVABILITY_CONSOLES",
+                    "source_sha":expected_source,"receiver_sha":os.environ["GITHUB_SHA"],
+                    "producer_run":NAMED_RUN,"receiver_daemon":daemon,"bom_sha256":cold["bom_sha256"],
+                    "run_id":rid,"images":{k:signed_console_images[k] for k in ("prometheus","grafana","enterprise-browser")},
                     "result":"PASS","production_authorized":False})
             return
         # The installed verdict is retained even if a separate read-only capture fails.
