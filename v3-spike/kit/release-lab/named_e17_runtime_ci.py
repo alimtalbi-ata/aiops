@@ -240,6 +240,9 @@ FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND te
         if n8n_mode=="1":
             from named_e17_n8n_handoff import run_once as handoff
             handoff(docker,ROOT,bom["source_sha"],episode,core_readback,report,sql,emit)
+        from named_e17_postgres_console import capture as capture_postgres
+        capture_postgres(run,ROOT,bom["source_sha"],episode,report,native,
+                         check_identity("postgres")["Image"],emit)
     except Exception:
         # Capture only allowlisted phase/type/source coordinates before teardown.
         phases={"PREFLIGHT","KIT_IMPORTS","AUDIT_INIT","RELAYS","MEASURED_OWNED_INGESTION",

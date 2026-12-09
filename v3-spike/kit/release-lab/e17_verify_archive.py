@@ -29,6 +29,8 @@ MEASURED = {'named-e17-measured-assets.json','named-e17-measured-prometheus.json
 OPTIONAL |= MEASURED
 PROMETHEUS_CAPTURE = {'named-e17-prometheus-capture.json','prometheus-e17-targets-1920x1080.png'}
 OPTIONAL |= PROMETHEUS_CAPTURE
+POSTGRES_CONSOLE = {'named-postgres-console.json','postgres-e17-runs.csv'}
+OPTIONAL |= POSTGRES_CONSOLE
 ROLES = set('postgres core twin evidence policy temporal-postgres temporal worker gamma'.split())
 
 def require(ok, label):
@@ -470,10 +472,26 @@ def audit(path, expected_sha, source):
                 and struct.unpack('>II',png[16:24])==(1920,1080),'native Prometheus target capture mismatch')
         verify_png_chunks(png)
         prometheus_capture='NATIVE_TARGETS_CAPTURE_CROSSCHECK_PASS'
+    postgres_console='NOT_PRESENT'
+    if names & POSTGRES_CONSOLE:
+        require(POSTGRES_CONSOLE <= names and native=='CROSSCHECK_PASS',
+                'psql console needs native readback')
+        from named_e17_postgres_console import HEADER, FILE, validate as validate_console
+        db=get('named-postgres-console.json');raw=b[FILE]
+        rows=validate_console(raw,pg['snapshot'])
+        require(db['classification']=='V3_E17_NATIVE_POSTGRES_CONSOLE'
+                and db['source_sha']==source and db['run_id']==rid and db['comparison_run_id']==other
+                and db['snapshot_sha256']==pg['snapshot_sha256']
+                and db['postgres_image_id']==base['images']['postgres']['engine_image_id']
+                and db['file']==FILE and db['sha256']==sha(raw) and db['columns']==HEADER
+                and db['rows']==rows and db['read_only'] is True and db['native_psql'] is True
+                and db['production_authorized'] is False and db['result']=='PASS',
+                'psql console receipt differs')
+        postgres_console='NATIVE_PSQL_CONSOLE_CROSSCHECK_PASS'
     capture, verified_png_count = verify_capture_receipts(
         b, get('named-console-capture.json') if 'named-console-capture.json' in names else None,
         source, rid, other, digest(action), temporal if native == 'CROSSCHECK_PASS' else None)
-    return {'source_sha':source,'archive_sha256':expected_sha,'members':len(names),'run_id':rid,'comparison_run_id':other,'functional':'ARCHIVED_PASS','native':native,'reconciliation':reconciliation,'glpi_draft':glpi_draft,'glpi_native':glpi_native,'glpi_capture':glpi_capture,'observability':observability,'n8n_handoff':n8n_handoff,'measured_snapshot':measured,'prometheus_capture':prometheus_capture,'captures':capture,'verified_png_count':verified_png_count,'evidence':len(allrefs),'history_events':report['history_events'],'production_authorized':False}
+    return {'source_sha':source,'archive_sha256':expected_sha,'members':len(names),'run_id':rid,'comparison_run_id':other,'functional':'ARCHIVED_PASS','native':native,'reconciliation':reconciliation,'glpi_draft':glpi_draft,'glpi_native':glpi_native,'glpi_capture':glpi_capture,'observability':observability,'n8n_handoff':n8n_handoff,'measured_snapshot':measured,'prometheus_capture':prometheus_capture,'postgres_console':postgres_console,'captures':capture,'verified_png_count':verified_png_count,'evidence':len(allrefs),'history_events':report['history_events'],'production_authorized':False}
 
 if __name__ == '__main__':
     if len(sys.argv) != 4:
