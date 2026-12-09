@@ -1,0 +1,9 @@
+# E17 : le jeton opérateur partagé ne prouve pas une identité
+
+Sur [b812ad4b](https://github.com/alimtalbi-ata/aiops/commit/b812ad4b412b55571aadc262c4fdd3e6d490e252), le portail classique comporte un [contrôle de rôle DEMO](https://github.com/alimtalbi-ata/aiops/blob/b812ad4b412b55571aadc262c4fdd3e6d490e252/app/portal/portal_command_auth.py). Une valeur partagée permet de distinguer opérateur, lecteur et service interne. Six refus ont été reproduits hors ligne, notamment lecteur, service interne et rôles configurés avec le même jeton. L'appel autorisé ne renvoie ni identité nominative, ni session, ni tenant.
+
+L'[image GAMMA](https://github.com/alimtalbi-ata/aiops/blob/b812ad4b412b55571aadc262c4fdd3e6d490e252/v3-spike/kit/gamma.Dockerfile) ne copie pas ce module du portail. Son [service signé](https://github.com/alimtalbi-ata/aiops/blob/b812ad4b412b55571aadc262c4fdd3e6d490e252/v3-spike/kit/release-lab/compose.template.yml) reçoit le jeton interne de service, pas les deux valeurs de rôle. **Ne pas recycler l'un de ces jetons pour attester une approbation par une personne.**
+
+Pour le raccord A/B : fournir à GAMMA une identité de session validée côté serveur, avec décision autorisée sur le tenant et l'incident précis. Refuser si la session, l'identité ou le droit manque. Le test négatif doit distinguer absence de session, lecteur seul, jeton interne et opérateur hors tenant. Le test positif doit lier la décision au même Run, au reçu d'autorisation Policy et au résultat Verify. Pas de nouvel octroi de droits, de session fabriquée ni de changement du périmètre de l'ancien port de recette.
+
+Ce contrôle ne choisit pas un fournisseur de session et ne prouve pas qu'aucune installation extérieure n'en possède un. Il élimine le contrôle partagé examiné comme source d'identité humaine dans le paquet exact.
