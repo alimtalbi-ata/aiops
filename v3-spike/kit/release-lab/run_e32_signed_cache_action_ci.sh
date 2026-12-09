@@ -12,6 +12,19 @@ test "$(id -u)" != 0
 test ! -d app
 test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
 docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+# Full Enterprise is wired to admission only until the native reconciler
+# supports the same tuple. Never fall through to the legacy action path.
+case "${1:-}" in
+  --full24-preflight-only)
+    test "$#" = 1
+    test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+    test "$GITHUB_REF_NAME" = archive/v3-full-enterprise-retained-receiver-prep-20261208
+    scripts=$(cd "$(dirname "$0")" && pwd)
+    exec python3 -O "$scripts/e32_full_launch_context.py"
+    ;;
+  "") test "$#" = 0 ;;
+  *) exit 2 ;;
+esac
 [[ "$E32_SIGNED_EXPECTED_SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]]
 [[ "$E32_SIGNED_EXPECTED_PRODUCER_RUN" =~ ^[1-9][0-9]{0,15}$ ]]
 case "$E32_SIGNED_EXPECTED_VERDICT" in
