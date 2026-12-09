@@ -94,7 +94,19 @@ jobs:
           mkdir "$V3_ROOT/target-bom"
           python3 v3-spike/kit/poc-image-bom.py create-e17-target "$V3_ROOT/target-bom" "$GITHUB_SHA"
           target=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["images"]["e17-target"]["reference"])' "$V3_ROOT/target-bom/image-bom.json")
-          docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges -e AIOPS_INTERNAL_TOKEN=synthetic-ci-import-only-never-production --entrypoint python "$target" -I -B -c "$(cat v3-spike/kit/release-lab/verify-e17-image-imports.py)" < "$V3_ROOT/e17-context-report.json"
+          verify_named_imports=$(cat <<'PY'
+          import sys
+          import importlib.util
+          from pathlib import Path
+          # -I drops PYTHONPATH. This fixed path is baked into the digest-pinned Worker base.
+          sys.path.append("/app")
+          spec = importlib.util.find_spec("shared.db")
+          if spec is None or spec.origin is None or Path(spec.origin).resolve(strict=True) != Path("/app/shared/db.py"):
+              raise ValueError("unexpected Worker shared.db import origin")
+          PY
+          cat v3-spike/kit/release-lab/verify-e17-image-imports.py
+          )
+          docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges -e AIOPS_INTERNAL_TOKEN=synthetic-ci-import-only-never-production --entrypoint python "$target" -I -B -c "$verify_named_imports" < "$V3_ROOT/e17-context-report.json"
           docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint python "$target" -I -B -c 'import cryptography; from cryptography.hazmat.primitives.asymmetric import rsa,padding; from cryptography.hazmat.primitives import hashes; assert cryptography.__version__=="46.0.4"; k=rsa.generate_private_key(public_exponent=65537,key_size=2048); s=k.sign(b"LAB",padding.PKCS1v15(),hashes.SHA256()); k.public_key().verify(s,b"LAB",padding.PKCS1v15(),hashes.SHA256()); print("NAMED_E17_OFFLINE_RSA_PASS")'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
