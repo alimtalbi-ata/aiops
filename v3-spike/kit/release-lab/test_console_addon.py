@@ -50,6 +50,32 @@ class Tests(unittest.TestCase):
         self.assertFalse(receipt["runtime_qualified"])
         self.assertFalse(receipt["production_authorized"])
         self.assertFalse(receipt["signed_distribution_qualified"])
+    def test_named_e17_schema(self):
+        source="c"*40
+        bom=json.loads(self.bom.read_text())
+        bom["source_sha"]=source
+        self.bom.write_text(json.dumps(bom))
+        named=self.root/"named"
+        assemble_base(self.bom,named,named_e17_schema=True)
+        with self.assertRaises(ValueError):
+            addon.assemble(named,self.out,expected_source=source)
+        receipt=addon.assemble(named,self.out,expected_source=source,named_e17_schema=True)
+        self.assertTrue(receipt["named_e17_schema"])
+        self.assertFalse(receipt["signed_distribution_qualified"])
+        self.assertFalse(receipt["runtime_qualified"])
+        for name in ("010_e17_lab_ownership.sql","011_e17_lab_decision_grants.sql"):
+            self.assertEqual((self.out/"sql"/name).read_bytes(),(named/"sql"/name).read_bytes())
+            self.assertIn("./sql/"+name+":/docker-entrypoint-initdb.d/"+name+":ro",
+                          (self.out/"compose.yml").read_text())
+        # Recomputed manifest is not a license to substitute a migration.
+        modified=named/"sql"/"010_e17_lab_ownership.sql"
+        modified.write_text("-- foreign migration\n")
+        mpath=named/"manifest.json"
+        m=json.loads(mpath.read_text())
+        m["files"]["sql/"+modified.name]=addon.digest(modified)
+        mpath.write_text(json.dumps(m))
+        with self.assertRaises(ValueError):
+            addon.assemble(named,self.root/"tampered",expected_source=source,named_e17_schema=True)
     def test_tamper(self):
         (self.base/"compose.yml").write_text("services: {}\n")
         with self.assertRaises(ValueError):addon.assemble(self.base,self.out)

@@ -7,6 +7,15 @@ case "${V3_CONSOLE_PROFILE:-technical}" in
  full-enterprise) test "$GITHUB_REF_NAME" = archive/v3-enterprise-integrated-prep-20261208 ;;
  *) test "$GITHUB_REF_NAME" = archive/v3-e32-central-native-confirmation-20261208 ;;
 esac
+# Keep existing branch and disposable-runner guards. The named schema is
+# an explicit full-Enterprise producer opt-in, never a transferred PASS.
+schema_args=()
+case "${V3_NAMED_E17_SCHEMA:-0}" in
+  0) ;;
+  1) test "${V3_CONSOLE_PROFILE:-technical}" = full-enterprise
+     schema_args+=(--named-e17-schema) ;;
+  *) exit 2 ;;
+esac
 test "$(id -u)" != 0
 test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
 test "$DOCKER_HOST" = "unix:///run/user/$(id -u)/docker.sock"
@@ -51,10 +60,10 @@ PY
  docker tag postgres:16-alpine 127.0.0.1:15080/aiops-v3/temporal-postgres:ci
  docker tag temporalio/auto-setup:1.29.7 127.0.0.1:15080/aiops-v3/temporal:ci
  python3 v3-spike/kit/poc-image-bom.py create-gamma "$root/base-bom" "$source_sha"
- python3 v3-spike/kit/release-lab/assemble.py "$root/base-bom/image-bom.json" "$root/base" --validate-v2
+ python3 v3-spike/kit/release-lab/assemble.py "$root/base-bom/image-bom.json" "$root/base" --validate-v2 "${schema_args[@]}"
 )
 kit=v3-spike/kit/release-lab
-python3 "$kit/assemble-console-addon.py" "$root/base" "$root/bundle" --source "$source_sha"
+python3 "$kit/assemble-console-addon.py" "$root/base" "$root/bundle" --source "$source_sha" "${schema_args[@]}"
 python3 - "$root/vendor-refs.txt" <<'PY'
 import json,sys,pathlib
 p=pathlib.Path(sys.argv[1])

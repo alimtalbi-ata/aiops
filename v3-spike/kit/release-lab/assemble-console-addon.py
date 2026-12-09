@@ -1,11 +1,12 @@
 """Static technical-console addon for an exact new OCI base, never a runtime grant."""
+import argparse
 import hashlib
 import json
 from pathlib import Path
 import re
 import shutil
 import sys
-from assemble import SERVICES
+from assemble import SERVICES, NAMED_SQL
 
 KIT=Path(__file__).resolve().parent.parent
 SOURCE="5d2c44a6fbf96bd6f5b4ebcd6042f69cd201c9a6"
@@ -81,13 +82,23 @@ def overlay():
      "networks":{"observability":{"internal":True},"observability_edge":{}},
      "volumes":{k:{} for k in ("v3-prometheus-data","v3-grafana-data","v3-alertmanager-data")}}
 
-def assemble(base,out,expected_source=SOURCE):
+def assemble(base,out,expected_source=SOURCE,*,named_e17_schema=False):
     base=base.absolute(); out=out.absolute()
     require(not out.exists() and not out.is_symlink() and out.parent.is_dir() and base not in out.parents,"new separate output")
     original=validate_base(base,expected_source)
-    if expected_source!=SOURCE:
+    require(type(named_e17_schema) is bool,"explicit named E17 schema option")
+    named_files={"sql/"+name for name in NAMED_SQL}
+    if named_e17_schema:
+        require(expected_source!=SOURCE and named_files<=set(original),"named E17 schema missing")
+        for name in NAMED_SQL:
+            require(original["sql/"+name]==digest(KIT.parents[1]/"db"/"migrations"/name),
+                    "named E17 migration differs from exact source")
+    else:
+        require(not named_files&set(original),"named E17 schema requires explicit opt-in")
+    if expected_source!=SOURCE or named_e17_schema:
         from product_topology_compose import validate
-        validate((base/'compose.yml').read_text(),json.loads((base/'image-bom.json').read_text())['images'])
+        validate((base/'compose.yml').read_text(),json.loads((base/'image-bom.json').read_text())['images'],
+                 named_e17_schema=named_e17_schema)
     shutil.copytree(base,out)
     for name in ASSETS:
         p=out/name
@@ -106,12 +117,18 @@ def assemble(base,out,expected_source=SOURCE):
         "base_manifest_sha256":original["manifest.json"],"images":IMAGES,"provenance":PROOFS if expected_source==SOURCE else {},
         "files":files(out),"runtime_qualified":False,"cold_install_qualified":False,
         "signed_distribution_qualified":False,"production_authorized":False}
+    if named_e17_schema:
+        manifest["named_e17_schema"]=True
     (out/"console-addon.json").write_text(json.dumps(manifest,sort_keys=True,indent=2)+"\n")
     return manifest
 
 if __name__=="__main__":
-    if len(sys.argv) not in (3,5) or (len(sys.argv)==5 and sys.argv[3]!="--source"):
-        raise SystemExit("assemble-console-addon.py BASE_BUNDLE NEW_BUNDLE [--source SHA]")
-    result=assemble(Path(sys.argv[1]),Path(sys.argv[2]),sys.argv[4] if len(sys.argv)==5 else SOURCE)
+    parser=argparse.ArgumentParser()
+    parser.add_argument("base",type=Path)
+    parser.add_argument("out",type=Path)
+    parser.add_argument("--source",default=SOURCE)
+    parser.add_argument("--named-e17-schema",action="store_true")
+    args=parser.parse_args()
+    result=assemble(args.base,args.out,args.source,named_e17_schema=args.named_e17_schema)
     print(json.dumps({"result":"ASSEMBLED_ONLY","services":13,"addon_images":4,"files":len(result["files"]),
                       "production_authorized":False,"runtime_qualified":False},sort_keys=True))

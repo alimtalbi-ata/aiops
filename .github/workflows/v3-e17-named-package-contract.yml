@@ -1,0 +1,26 @@
+name: V3 named E17 signed packaging preflight
+on:
+  push:
+    branches: [archive/v3-e17-measured-grafana-prep-20261209]
+    paths:
+      - '.github/workflows/v3-e17-named-package-contract.yml'
+      - 'v3-spike/kit/release-lab/assemble-console-addon.py'
+      - 'v3-spike/kit/release-lab/test_console_addon.py'
+      - 'v3-spike/kit/release-lab/console-release-ci.sh'
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
+      - name: Validate named schema and preserve existing candidate compatibility
+        run: |
+          set -euo pipefail
+          bash -n v3-spike/kit/release-lab/console-release-ci.sh
+          cd v3-spike/kit/release-lab
+          python3 -B -m unittest -v test_console_addon.Tests.test_explicit_candidate test_console_addon.Tests.test_named_e17_schema
