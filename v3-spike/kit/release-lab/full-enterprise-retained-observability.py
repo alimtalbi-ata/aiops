@@ -10,7 +10,25 @@ from importlib import import_module
 retained=import_module("full-enterprise-retained-dossier")
 
 
-def capture(grafana_cid,images,env,out,rid,expected):
+def capture(grafana_cid,images,env,out,rid,expected,*,source_sha=None):
+    """Reuse the native dashboard journey for a same-source named LAB.
+
+    Legacy signed receiver retains its existing browser reference. A named
+    E17 caller must supply the actual source SHA and a locally built browser
+    image whose revision label and engine ID match that SHA.
+    """
+    source=retained.SOURCE if source_sha is None else source_sha
+    require(type(source) is str and re.fullmatch(r"[a-f0-9]{40}",source),"source identity")
+    browser=images["enterprise-browser"]
+    browser_ref=browser["reference"]
+    browser_id=browser["engine_image_id"]
+    require(re.fullmatch(r"sha256:[a-f0-9]{64}",browser_id),"browser engine identity")
+    if source_sha is not None:
+        require(browser_ref==browser_id,"named browser must use immutable local engine ID")
+        pinned=retained.inspect("image",browser_ref)
+        require(pinned["Id"]==browser_id
+                and pinned["Config"]["Labels"]["org.opencontainers.image.revision"]==source,
+                "named browser source identity")
     require(re.fullmatch(r"[a-f0-9]{12,64}",grafana_cid)
             and re.fullmatch(r"RUN-[A-F0-9]{16}",rid),"exact capture identity")
     require(set(expected)=={"aiops_runs_total","aiops_twin_nodes","aiops_evidence_total"}
@@ -66,9 +84,9 @@ with sync_playwright() as p:
     retained.cmd("create","--name",name,"--network","container:"+grafana_cid,*retained.SECURE,
                  "--shm-size","256m","--tmpfs","/tmp:rw,nosuid,nodev,size=512m",
                  "-e","HOME=/tmp","-e","V3_GRAFANA_PASSWORD","--entrypoint","python",
-                 images["enterprise-browser"]["reference"],"-c",script,json.dumps(expected,sort_keys=True),env=env)
+                 browser_ref,"-c",script,json.dumps(expected,sort_keys=True),env=env)
     row=retained.inspect("container",name)
-    require(row["Image"]==images["enterprise-browser"]["engine_image_id"]
+    require(row["Image"]==browser_id
             and row["HostConfig"]["NetworkMode"]=="container:"+grafana_cid
             and row["HostConfig"]["ReadonlyRootfs"] and not row["HostConfig"]["Privileged"]
             and not any(m["Type"]=="bind" for m in row["Mounts"]),"browser scope")
@@ -84,7 +102,7 @@ with sync_playwright() as p:
             and struct.unpack(">II",raw[16:24])==(1920,1080),"desktop PNG")
     filename="grafana-retained-1920x1080.png"
     with (out/filename).open("xb") as f:f.write(raw)
-    result={"result":"PASS","source_sha":retained.SOURCE,"run_id":rid,
+    result={"result":"PASS","source_sha":source,"run_id":rid,
             "dashboard_uid":"aiops-v3-lab","metrics":expected,"aggregate_only":True,
             "grafana_image_id":grafana["Image"],"browser_image_id":row["Image"],
             "capture":filename,"sha256":hashlib.sha256(raw).hexdigest(),
