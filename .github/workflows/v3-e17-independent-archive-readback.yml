@@ -10,19 +10,19 @@ on:
       artifact_id:
         description: Original E17 evidence artifact ID
         required: true
-        default: '16333603090'
+        default: '16334896682'
       archive_sha256:
         description: Expected ZIP SHA-256 (without prefix)
         required: true
-        default: 'ccefb0bb9795ae389aa8f4b65918fabfe1e443ddf9c070434d3f1e14d4e76c5e'
+        default: '7317344a60cba0427ece157c46665dc0dc803753790adb77d2f2ce345073717b'
       source_sha:
         description: Expected runtime source commit
         required: true
-        default: 'fd8b7290ad0ffe899cf1ae8495ecaf7d000d0923'
+        default: '1abb1ffd255471be69780e46adb74c5014f89b92'
       run_id:
         description: Expected E17 business Run ID
         required: true
-        default: 'RUN-518B9AD2F37FF5DE'
+        default: 'RUN-12AA6A51528E05A1'
       expected_scope:
         description: Required native evidence scope
         required: true
@@ -31,7 +31,7 @@ on:
           - n8n-cli
           - n8n-canvas
           - measured-grafana
-        default: n8n-canvas
+        default: measured-grafana
 permissions:
   contents: read
   actions: read
@@ -81,11 +81,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          ARTIFACT_ID: ${{ inputs.artifact_id || '16333603090' }}
-          ARCHIVE_SHA: ${{ inputs.archive_sha256 || 'ccefb0bb9795ae389aa8f4b65918fabfe1e443ddf9c070434d3f1e14d4e76c5e' }}
-          SOURCE_SHA: ${{ inputs.source_sha || 'fd8b7290ad0ffe899cf1ae8495ecaf7d000d0923' }}
-          RUN_ID: ${{ inputs.run_id || 'RUN-518B9AD2F37FF5DE' }}
-          EXPECTED_SCOPE: ${{ inputs.expected_scope || 'n8n-canvas' }}
+          ARTIFACT_ID: ${{ inputs.artifact_id || '16334896682' }}
+          ARCHIVE_SHA: ${{ inputs.archive_sha256 || '7317344a60cba0427ece157c46665dc0dc803753790adb77d2f2ce345073717b' }}
+          SOURCE_SHA: ${{ inputs.source_sha || '1abb1ffd255471be69780e46adb74c5014f89b92' }}
+          RUN_ID: ${{ inputs.run_id || 'RUN-12AA6A51528E05A1' }}
+          EXPECTED_SCOPE: ${{ inputs.expected_scope || 'measured-grafana' }}
         shell: bash
         run: |
           set -euo pipefail
