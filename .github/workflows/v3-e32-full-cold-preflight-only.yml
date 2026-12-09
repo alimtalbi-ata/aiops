@@ -1,0 +1,226 @@
+# Dedicated LAB receiver; verified producer pins required before installation.
+# E32 admission proof only: no application, workflow, image build or incident.
+name: V3 E32 full 24-image cold preflight only
+on:
+  push:
+    branches: ['archive/v3-full-enterprise-retained-receiver-prep-20261208']
+    paths:
+      - '.github/lab-pins/e32-b812ad4b-cold-preflight-activate.json'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: v3-e32-full-cold-preflight-only
+  cancel-in-progress: false
+jobs:
+  receiver:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      V3_ROOT: /tmp/aiops-v3-rootless-ci
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            v3-spike/kit/release-lab
+            v3-spike/kit/poc-image-bom.py
+            .github/lab-pins/full-enterprise-b812ad4b-capture-fix.json
+            .github/lab-pins/e32-b812ad4b-cold-preflight-activate.json
+          sparse-checkout-cone-mode: false
+      - name: Check exact receiver checkout and reviewed pins
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+          test "$GITHUB_REF_NAME" = archive/v3-full-enterprise-retained-receiver-prep-20261208
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test ! -e app
+          cmp .github/lab-pins/full-enterprise-b812ad4b-capture-fix.json .github/lab-pins/e32-b812ad4b-cold-preflight-activate.json
+          test -f .github/lab-pins/full-enterprise-b812ad4b-capture-fix.json
+          test ! -L .github/lab-pins/full-enterprise-b812ad4b-capture-fix.json
+          python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
+      - name: Check E32 preflight contracts
+        working-directory: v3-spike/kit/release-lab
+        run: python3 -O -m unittest -v test_e32_full_cold_metadata_preflight test_e32_full_cold_readback
+      - name: Verify the reviewed producer tuple and fetch the two original ZIPs by ID
+        timeout-minutes: 70
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          pins=.github/lab-pins/full-enterprise-b812ad4b-capture-fix.json
+          inbox="$RUNNER_TEMP/e32-producer"
+          mkdir -m 0700 "$inbox"
+          rid="$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1]))["producer_run"]; print(v if type(v) is int else "")' "$pins")"
+          [[ "$rid" =~ ^[1-9][0-9]{0,15}$ ]]
+          test "$rid" = 48168782921
+          python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); s="b812ad4b412b55571aadc262c4fdd3e6d490e252"; sys.exit(0 if p.get("source_sha")==p.get("producer_checkout_sha")==s else 1)' "$pins"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid" > "$inbox/run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid/artifacts?per_page=100" > "$inbox/artifacts.json"
+          python3 v3-spike/kit/release-lab/full_enterprise_producer_pins.py \
+            "$pins" "$inbox/run.json" "$inbox/artifacts.json" > "$inbox/metadata.json"
+          for name in v3-full-enterprise-release-signed-producer v3-full-enterprise-release-oci-content; do
+            id="$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); print(m["artifact_ids"][sys.argv[2]] if m["stage"]=="METADATA_VERIFIED_ONLY" else "")' \
+              "$inbox/metadata.json" "$name")"
+            [[ "$id" =~ ^[1-9][0-9]{0,15}$ ]]
+            expected="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["artifacts"][sys.argv[2]]["size_in_bytes"])' "$pins" "$name")"
+            [[ "$expected" =~ ^[1-9][0-9]{0,15}$ ]]
+            part="$inbox/$name.zip.part"
+            echo "Download original artifact $id ($expected bytes)"
+            # Keep partial bytes across transient failures. Obtain a fresh signed
+            # redirect from the exact artifact endpoint on each attempt.
+            # curl checks resume ranges; never append an unverified 200 response.
+            complete=false
+            restarted=false
+            for attempt in 1 2 3; do
+              offset=0
+              if [[ -f "$part" ]]; then offset="$(stat -c %s "$part")"; fi
+              test "$offset" -le "$expected"
+              resume=()
+              if (( offset > 0 )); then resume=(--continue-at -); fi
+              started="$(date +%s)"
+              rc=0
+              curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+                --connect-timeout 20 --max-time 1200 --speed-time 90 --speed-limit 1024 \
+                --max-filesize "$expected" "${resume[@]}" --header "Authorization: Bearer $GH_TOKEN" \
+                --header 'Accept: application/vnd.github+json' \
+                --output "$part" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" || rc=$?
+              received=0
+              if [[ -f "$part" ]]; then received="$(stat -c %s "$part")"; fi
+              elapsed="$(( $(date +%s) - started ))"
+              printf 'artifact=%s attempt=%s offset_bytes=%s expected_bytes=%s received_bytes=%s elapsed_seconds=%s curl_exit=%s\n' \
+                "$id" "$attempt" "$offset" "$expected" "$received" "$elapsed" "$rc" | tee -a "$inbox/download-status.txt"
+              test "$received" -le "$expected"
+              if [[ "$rc" = 0 && "$received" = "$expected" ]]; then
+                complete=true
+                break
+              fi
+              # A complete ZIP after a late connection failure may only be
+              # accepted after the same pinned digest check as the final gate.
+              if [[ "$received" = "$expected" && "$rc" != 63 ]]; then
+                want="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["artifacts"][sys.argv[2]]["digest"])' "$pins" "$name")"
+                got="sha256:$(sha256sum "$part" | cut -d' ' -f1)"
+                test "$got" = "$want"
+                complete=true
+                break
+              fi
+              case "$rc" in
+                0|6|7|18|28|35|52|55|56) ;;
+                33)
+                  # Some storage endpoints do not support resume. Allow one
+                  # clean restart, never concatenate a non-range response.
+                  test "$offset" -gt 0 && test "$restarted" = false
+                  rm -- "$part"
+                  restarted=true ;;
+                *) exit 1 ;;
+              esac
+              if [[ "$attempt" != 3 ]]; then sleep 5; fi
+            done
+            test "$complete" = true
+            mv -- "$part" "$inbox/$name.zip"
+          done
+          python3 v3-spike/kit/release-lab/full_enterprise_producer_pins.py \
+            "$pins" "$inbox/run.json" "$inbox/artifacts.json" "$inbox" > "$inbox/bytes.json"
+      - name: Start isolated rootless daemon
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          # Only Ubuntu and Docker repositories are required by this disposable runner.
+          # Scope APT for the disposable rootless daemon.
+          # Do not modify the original source files or relax signature verification.
+          apt_sources=/etc/apt/v3-e17-ci-sources
+          apt_conf=/etc/apt/apt.conf.d/99v3e17-ci-sources
+          test ! -e "$apt_sources"
+          test ! -e "$apt_conf"
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo install -m 0755 -d "$apt_sources" /etc/apt/keyrings
+          sudo install -m 0644 /etc/apt/sources.list.d/ubuntu.sources "$apt_sources/ubuntu.sources"
+          sudo curl -fsSL --connect-timeout 15 --max-time 60 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee "$apt_sources/docker.list"
+          printf 'Dir::Etc::sourcelist "/dev/null";\nDir::Etc::sourceparts "%s";\nAPT::Get::List-Cleanup "false";\n' "$apt_sources" | sudo tee "$apt_conf"
+          apt-config dump | grep -F 'Dir::Etc::sourceparts "/etc/apt/v3-e17-ci-sources";'
+          # Bound mirror/network stalls; retain mandatory signed index validation.
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # Disposable runner only: provision dedicated daemon storage before starting Docker.
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Stage original bytes and restore exact OCI inventory on cold daemon
+        shell: bash
+        run: |
+          set -euo pipefail
+          inbox="$RUNNER_TEMP/e32-producer"
+          python3 v3-spike/kit/release-lab/full_enterprise_receiver_stage.py \
+            .github/lab-pins/full-enterprise-b812ad4b-capture-fix.json \
+            "$inbox/run.json" "$inbox/artifacts.json" "$inbox" "$V3_ROOT" > "$inbox/staged.json"
+          cmp "$inbox/bytes.json" "$inbox/staged.json"
+          python3 - "$inbox/staged.json" <<'PY'
+          import json, subprocess, sys
+          with open(sys.argv[1]) as f:
+              staged = json.load(f)
+          if staged["stage"] != "ZIP_BYTES_VERIFIED" or staged["signature_verified"] is not False:
+              raise SystemExit("stage boundary")
+          args = [str(x) for x in staged["cold_receiver_tuple"]]
+          if len(args) != 7:
+              raise SystemExit("invalid tuple")
+          source, producer, key, daemon, bom, tar, run = args
+          if source != producer or run != "48168782921":
+              raise SystemExit("foreign producer")
+          subprocess.run(["python3", "v3-spike/kit/release-lab/full-enterprise-cold-oci.py",
+                          key, daemon, bom, tar], check=True)
+          PY
+      - name: Verify the native 24-image E32 gate before any application starts
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -O - "$RUNNER_TEMP/e32-producer/staged.json" "$V3_ROOT/full-receiver-proof/e32-preflight.json" <<'PY'
+          import json, pathlib, subprocess, sys
+          staged, out = map(pathlib.Path, sys.argv[1:])
+          p = json.loads(staged.read_bytes())
+          if p["stage"] != "ZIP_BYTES_VERIFIED" or p["signature_verified"] is not False:
+              raise SystemExit("stage boundary")
+          source, producer, key, daemon, bom, tar, run = p["cold_receiver_tuple"]
+          if source != producer or source != "b812ad4b412b55571aadc262c4fdd3e6d490e252" or run != 48168782921:
+              raise SystemExit("foreign producer")
+          raw = subprocess.check_output(
+              ["python3","-O","v3-spike/kit/release-lab/e32-full-cold-readback.py",key,daemon,bom,tar],
+              timeout=400)
+          result = json.loads(raw)
+          if (result["classification"] != "V3_E32_FULL_COLD_METADATA_PREFLIGHT_ONLY"
+                  or result["images"] != 24 or result["action_authorized"] is not False
+                  or result["runtime_qualified"] is not False
+                  or result["production_authorized"] is not False):
+              raise SystemExit("invalid E32 preflight scope")
+          with out.open("xb") as receipt:
+              receipt.write(raw)
+          PY
+      - name: Preserve cold-only proof without raw archive
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-e32-full-cold-preflight-only-proof
+          path: |
+            /tmp/aiops-v3-rootless-ci/full-receiver-proof/
+            ${{ runner.temp }}/e32-producer/download-status.txt
+          if-no-files-found: warn
+          retention-days: 14
