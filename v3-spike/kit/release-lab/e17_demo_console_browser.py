@@ -25,6 +25,9 @@ CAPTURES=[]
 BLOCKED=[]
 WRITES=[]
 ERRORS=[]
+MODE=None
+PINS={}
+NAVIGATION_CODE=None
 
 
 def phase(value):
@@ -33,6 +36,7 @@ def phase(value):
 
 
 def main():
+    global MODE,PINS,NAVIGATION_CODE
     raw=sys.stdin.buffer.read(65537)
     require(0<len(raw)<=65536,"bounded proof required")
     p=json.loads(raw)
@@ -40,7 +44,11 @@ def main():
     rid,other,native=p["run_id"],p["comparison_run_id"],p["temporal"]["temporal_run_id"]
     require(all(re.fullmatch(r"RUN-[A-F0-9]{16}",v) for v in (rid,other)) and rid!=other
             and re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",native),"foreign proof identity")
-    host="e17-native-temporal-ui"
+    MODE=p["console"]
+    require(MODE in ("gamma","temporal"),"explicit console required")
+    PINS={"source_sha":p["source_sha"],"run_id":rid}
+    # Each Chromium process owns the exact loopback of its verified service.
+    host="127.0.0.1"
     origin="http://"+host+":8080"
     # Preserve the installed ContainerLabHandler Host/Origin fence.
     gamma="http://127.0.0.1:18080"
@@ -73,15 +81,17 @@ def main():
         require(not history.get("nextPageToken") and rows==[(e["event_id"],norm(e["event_type"])) for e in p["temporal"]["events"]],
                 "UI history differs from native SDK projection")
 
-    phase("TEMPORAL_API_PRECHECK")
-    for attempt in range(25):
-        try:
-            verify_temporal()
-            break
-        except (OSError,ValueError,KeyError):
-            if attempt==24:
-                raise
-            time.sleep(2)
+    if MODE=="temporal":
+        phase("TEMPORAL_API_PRECHECK")
+        for attempt in range(25):
+            try:
+                verify_temporal()
+                break
+            except (OSError,ValueError,KeyError):
+                if attempt==24:
+                    raise
+                time.sleep(2)
+    
 
     captures,blocked,writes,errors=CAPTURES,BLOCKED,WRITES,ERRORS
     phase("CHROMIUM_LAUNCH")
@@ -93,7 +103,7 @@ def main():
             def fence(route):
                 q=route.request
                 u=urlsplit(q.url)
-                local=(u.scheme,u.netloc) in (("http","127.0.0.1:18080"),("http",host+":8080"))
+                local=(u.scheme,u.netloc)==("http","127.0.0.1:"+("18080" if MODE=="gamma" else "8080"))
                 if local and q.method in ("GET","HEAD"):
                     route.continue_()
                 else:
@@ -114,71 +124,81 @@ def main():
                 captures.append({"file":name,"viewport":[page.viewport_size["width"],page.viewport_size["height"]],
                                  "png":base64.b64encode(png).decode()})
 
-            phase("GAMMA_NAVIGATION")
-            # Exact loopback Host must work; the service DNS Host must remain denied.
-            conn=http.client.HTTPConnection("127.0.0.1",18080,timeout=5)
-            try:
-                conn.request("GET","/",headers={"Host":"gamma:18080"})
-                denied=conn.getresponse()
-                require(denied.status==403,"GAMMA Host guard not enforced")
-                denied.read(4096)
-            finally:
-                conn.close()
-            response=page.goto(gamma,wait_until="domcontentloaded",timeout=30000)
-            require(response is not None and response.ok,"GAMMA unavailable")
-            phase("GAMMA_CATALOGUE")
-            page.locator("#overview-persisted-refresh").click()
-            expect(page.locator("#overview-persisted-status")).to_contain_text("persisted DEMO runs",timeout=30000)
-            page.locator("#overview-persisted").select_option(rid)
-            page.locator("#overview-persisted-open").click()
-            expect(page.locator("#overview-content")).to_be_visible(timeout=30000)
-            phase("GAMMA_CONTEXT")
-            for identity in (rid,p["incident_id"]):
-                expect(page.locator("#overview-identity")).to_contain_text(identity)
-            for ref in p["original_evidence"]:
-                expect(page.locator("#overview-evidence")).to_contain_text(ref["evidence_id"]+" · "+ref["payload_hash"])
-            page.get_by_text("Evidence identifiers and SHA-256",exact=True).evaluate("(e)=>e.parentElement.open=true")
-            phase("GAMMA_CONTEXT_CAPTURE")
-            capture("gamma-context-1920x1080.png","#overview-content")
-            phase("GAMMA_VERIFY_SELECTION")
-            page.locator("#overview-verify-open").click()
-            expect(page.locator("#e17-original")).to_have_value(rid)
-            page.locator("#e17-catalog-read").click()
-            expect(page.locator("#e17-catalog-state")).to_contain_text("distinct candidates",timeout=30000)
-            page.locator("#e17-catalog-choice").select_option(other)
-            expect(page.locator("#e17-comparison")).to_have_value(other)
-            phase("GAMMA_VERIFY_READBACK")
-            with page.expect_response(lambda r:"/api/v1/e17/recovery?" in r.url,timeout=45000) as reply:
-                page.locator("#e17-read").click()
-            response=reply.value
-            require(response.status==200 and response.json()["worker"]["action_receipt_sha256"]==p["action_receipt_sha256"],
-                    "GAMMA receipt mismatch")
-            expect(page.locator("#e17-state")).to_have_text("RECOVERED — server-verified synthetic lab measurements / DENY",timeout=45000)
-            for field,key in (("baseline","baseline_ms"),("incident","incident_ms"),("after","recovery_ms")):
-                expect(page.locator("#e17-"+field)).to_have_text(f"{p['measurements'][key]:.3f} ms")
-            for value in (rid,other,p["action_receipt_id"],p["action_receipt_sha256"]):
-                expect(page.locator("#e17-proof")).to_contain_text(value)
-            expect(page.locator("#e17-chart")).to_be_visible()
-            phase("GAMMA_VERIFY_CAPTURE")
-            capture("gamma-verify-1920x1080.png","#e17-recovery")
-            page.set_viewport_size({"width":1440,"height":900})
-            capture("gamma-verify-1440x900.png","#e17-recovery")
-            page.set_viewport_size({"width":1920,"height":1080})
-            phase("TEMPORAL_UI_NAVIGATION")
-            path="/namespaces/default/workflows/"+rid+"/"+native+"/history"
-            response=page.goto(origin+path,wait_until="domcontentloaded",timeout=30000)
-            require(response is not None and response.ok and urlsplit(page.url).path==path,"foreign native UI")
-            page.wait_for_function("wid => {const t=document.body.innerText; return t.includes(wid) && /workflow[ _-]*execution[ _-]*completed/i.test(t)}",
-                                   arg=rid,timeout=30000)
-            phase("TEMPORAL_UI_CAPTURE")
-            capture("temporal-history-1920x1080.png")
+            if MODE=="gamma":
+                phase("GAMMA_NAVIGATION")
+                # Exact loopback Host must work; the service DNS Host must remain denied.
+                conn=http.client.HTTPConnection("127.0.0.1",18080,timeout=5)
+                try:
+                    conn.request("GET","/",headers={"Host":"gamma:18080"})
+                    denied=conn.getresponse()
+                    require(denied.status==403,"GAMMA Host guard not enforced")
+                    denied.read(4096)
+                finally:
+                    conn.close()
+                response=page.goto(gamma,wait_until="domcontentloaded",timeout=30000)
+                require(response is not None and response.ok,"GAMMA unavailable")
+                phase("GAMMA_CATALOGUE")
+                page.locator("#overview-persisted-refresh").click()
+                expect(page.locator("#overview-persisted-status")).to_contain_text("persisted DEMO runs",timeout=30000)
+                page.locator("#overview-persisted").select_option(rid)
+                page.locator("#overview-persisted-open").click()
+                expect(page.locator("#overview-content")).to_be_visible(timeout=30000)
+                phase("GAMMA_CONTEXT")
+                for identity in (rid,p["incident_id"]):
+                    expect(page.locator("#overview-identity")).to_contain_text(identity)
+                for ref in p["original_evidence"]:
+                    expect(page.locator("#overview-evidence")).to_contain_text(ref["evidence_id"]+" · "+ref["payload_hash"])
+                page.get_by_text("Evidence identifiers and SHA-256",exact=True).evaluate("(e)=>e.parentElement.open=true")
+                phase("GAMMA_CONTEXT_CAPTURE")
+                capture("gamma-context-1920x1080.png","#overview-content")
+                phase("GAMMA_VERIFY_SELECTION")
+                page.locator("#overview-verify-open").click()
+                expect(page.locator("#e17-original")).to_have_value(rid)
+                page.locator("#e17-catalog-read").click()
+                expect(page.locator("#e17-catalog-state")).to_contain_text("distinct candidates",timeout=30000)
+                page.locator("#e17-catalog-choice").select_option(other)
+                expect(page.locator("#e17-comparison")).to_have_value(other)
+                phase("GAMMA_VERIFY_READBACK")
+                with page.expect_response(lambda r:"/api/v1/e17/recovery?" in r.url,timeout=45000) as reply:
+                    page.locator("#e17-read").click()
+                response=reply.value
+                require(response.status==200 and response.json()["worker"]["action_receipt_sha256"]==p["action_receipt_sha256"],
+                        "GAMMA receipt mismatch")
+                expect(page.locator("#e17-state")).to_have_text("RECOVERED — server-verified synthetic lab measurements / DENY",timeout=45000)
+                for field,key in (("baseline","baseline_ms"),("incident","incident_ms"),("after","recovery_ms")):
+                    expect(page.locator("#e17-"+field)).to_have_text(f"{p['measurements'][key]:.3f} ms")
+                for value in (rid,other,p["action_receipt_id"],p["action_receipt_sha256"]):
+                    expect(page.locator("#e17-proof")).to_contain_text(value)
+                expect(page.locator("#e17-chart")).to_be_visible()
+                phase("GAMMA_VERIFY_CAPTURE")
+                capture("gamma-verify-1920x1080.png","#e17-recovery")
+                page.set_viewport_size({"width":1440,"height":900})
+                capture("gamma-verify-1440x900.png","#e17-recovery")
+                page.set_viewport_size({"width":1920,"height":1080})
+            else:
+                phase("TEMPORAL_UI_NAVIGATION")
+                path="/namespaces/default/workflows/"+rid+"/"+native+"/history"
+                try:
+                    response=page.goto(origin+path,wait_until="domcontentloaded",timeout=30000)
+                except Exception as exc:
+                    match=re.search(r"net::(ERR_[A-Z0-9_]+)",str(exc))
+                    allowed={"ERR_ABORTED","ERR_CONNECTION_REFUSED","ERR_CONNECTION_RESET","ERR_NAME_NOT_RESOLVED","ERR_TIMED_OUT","ERR_FAILED","ERR_BLOCKED_BY_CLIENT","ERR_EMPTY_RESPONSE","ERR_ADDRESS_UNREACHABLE"}
+                    NAVIGATION_CODE=match[1] if match and match[1] in allowed else "OTHER"
+                    raise
+                NAVIGATION_CODE="HTTP_"+str(response.status) if response is not None else "NO_RESPONSE"
+                require(response is not None and response.ok and urlsplit(page.url).path==path,"foreign native UI")
+                page.wait_for_function("wid => {const t=document.body.innerText; return t.includes(wid) && /workflow[ _-]*execution[ _-]*completed/i.test(t)}",
+                                       arg=rid,timeout=30000)
+                phase("TEMPORAL_UI_CAPTURE")
+                capture("temporal-history-1920x1080.png")
             require(not writes and not errors,"browser write or page error")
         finally:
             browser.close()
     phase("FINAL_READBACK")
-    verify_temporal()
-    print(json.dumps({"result":"PASS","phase":"FINAL_READBACK","captures":captures,"same_origin_write_attempts":len(writes),
-                      "blocked_background_requests":len(blocked),"gamma_origin":gamma,"production_authorized":False}))
+    if MODE=="temporal":
+        verify_temporal()
+    print(json.dumps({"result":"PASS","phase":"FINAL_READBACK","console":MODE,**PINS,"captures":captures,"same_origin_write_attempts":len(writes),
+                      "blocked_background_requests":len(blocked),"navigation_code":NAVIGATION_CODE,"production_authorized":False}))
 
 
 if __name__=="__main__":
@@ -190,7 +210,7 @@ if __name__=="__main__":
         kind=type(exc).__name__
         if kind not in {"ValueError","AssertionError","TimeoutError","Error","OSError","KeyError","TypeError","RuntimeError","ConnectionRefusedError"}:
             kind="OTHER"
-        print(json.dumps({"result":"FAIL","phase":PHASE,"error_type":kind,
+        print(json.dumps({"result":"FAIL","phase":PHASE,"error_type":kind,"console":MODE,**PINS,"navigation_code":NAVIGATION_CODE,
                           "captures":CAPTURES if not WRITES and not ERRORS else [],
                           "same_origin_write_attempts":len(WRITES),
                           "blocked_background_requests":len(BLOCKED),
