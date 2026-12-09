@@ -7,6 +7,7 @@ import stat
 import struct
 import sys
 import zipfile
+import zlib
 
 BASE = {'e17-context-report.json', 'target-bom/image-bom.json', 'bom/image-bom.json',
         'named-profile/named-profile.json', 'named-base-ready.json', 'named-episode-proof.json',
@@ -34,6 +35,62 @@ def unique(pairs):
         require(key not in out, 'duplicate JSON key')
         out[key] = value
     return out
+
+def verify_capture_receipts(blobs, receipt, source, rid, other, action_sha, temporal):
+    """Check all retained PNGs, including partial captures on an overall FAIL.
+
+    This proves archive consistency, not screenshot provenance by itself.
+    The CI browser remains the source of the capture.
+    """
+    names = set(blobs) & set(PNG)
+    if receipt is None:
+        require(not names, 'unreceipted PNG')
+        return 'NOT_PRESENT', 0
+    require(receipt.get('source_sha') == source and receipt.get('run_id') == rid
+            and receipt.get('production_authorized') is False, 'capture identity mismatch')
+    status = receipt.get('result')
+    require(status in ('PASS', 'FAIL'), 'capture verdict')
+    captures = receipt.get('captures', [])
+    require(type(captures) is list and all(type(i) is dict and i.get('file') in PNG for i in captures)
+            and len(captures) == len(names) and {i['file'] for i in captures} == names,
+            'PNG inventory differs from capture receipt')
+    if status == 'PASS':
+        require(names == set(PNG), 'incomplete successful capture')
+    if names:
+        require(temporal is not None and receipt.get('comparison_run_id') == other
+                and receipt.get('temporal_run_id') == temporal['temporal_run_id']
+                and receipt.get('action_receipt_sha256') == action_sha
+                and receipt.get('temporal_event_projection_sha256') == temporal['event_projection_sha256']
+                and type(receipt.get('same_origin_write_attempts')) is int
+                and receipt['same_origin_write_attempts'] == 0, 'capture dossier mismatch')
+    for item in captures:
+        name = item['file']
+        png = blobs[name]
+        require(len(png) > 24 and png[:16] == b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR'
+                and list(struct.unpack('>II', png[16:24])) == item['viewport'] == PNG[name]
+                and item['run_id'] == rid and item['source_sha'] == source
+                and sha(png) == item['sha256'], 'PNG binding mismatch')
+        # Validate the actual PNG chunk stream, not just its header.
+        offset = 8
+        chunks = []
+        while offset < len(png):
+            require(offset + 12 <= len(png), 'truncated PNG chunk')
+            size = struct.unpack_from('>I', png, offset)[0]
+            end = offset + 12 + size
+            require(end <= len(png), 'truncated PNG payload')
+            tag = png[offset+4:offset+8]
+            require(re.fullmatch(rb'[A-Za-z]{4}', tag) is not None
+                    and zlib.crc32(png[offset+4:end-4]) & 0xffffffff == struct.unpack_from('>I', png, end-4)[0],
+                    'PNG chunk CRC mismatch')
+            chunks.append(tag)
+            if tag == b'IEND':
+                require(size == 0 and end == len(png), 'PNG trailing bytes')
+            offset = end
+        require(chunks[0] == b'IHDR' and chunks.count(b'IHDR') == 1
+                and b'IDAT' in chunks and chunks[-1] == b'IEND'
+                and chunks.count(b'IEND') == 1, 'incomplete PNG stream')
+    return ('CROSSCHECK_PASS' if status == 'PASS' else 'FAIL'), len(captures)
+
 
 def audit(path, expected_sha, source):
     require(re.fullmatch(r'[a-f0-9]{64}', expected_sha) and re.fullmatch(r'[a-f0-9]{40}', source), 'invalid pins')
@@ -91,18 +148,10 @@ def audit(path, expected_sha, source):
                 and s=={'events':[{k:v for k,v in q.items() if k!='idempotent'}],'stage':'PASS','learn':'PENDING','commands':2}
                 and rec['native_sha256']==digest(s),'native reconciliation mismatch')
         reconciliation='CROSSCHECK_PASS'
-    if 'named-console-capture.json' in names:
-        c = get('named-console-capture.json')
-        require(c['source_sha'] == source and c['run_id'] == rid, 'capture identity mismatch')
-        capture = c['result']
-        require(capture in ('PASS','FAIL'), 'capture verdict')
-        if capture == 'PASS':
-            require(native == 'CROSSCHECK_PASS' and set(PNG) <= names and len(c['captures']) == len(PNG) and {i['file'] for i in c['captures']} == set(PNG) and c['comparison_run_id'] == other and c['temporal_run_id'] == temporal['temporal_run_id'] and c['action_receipt_sha256'] == digest(action) and c['temporal_event_projection_sha256'] == temporal['event_projection_sha256'] and c['same_origin_write_attempts'] == 0, 'capture dossier mismatch')
-            for i in c['captures']:
-                png = b[i['file']]
-                require(png[:16] == b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR' and list(struct.unpack('>II',png[16:24])) == i['viewport'] == PNG[i['file']] and i['run_id'] == rid and i['source_sha'] == source and sha(png) == i['sha256'], 'PNG binding mismatch')
-            capture = 'CROSSCHECK_PASS'
-    return {'source_sha':source,'archive_sha256':expected_sha,'members':len(names),'run_id':rid,'comparison_run_id':other,'functional':'ARCHIVED_PASS','native':native,'reconciliation':reconciliation,'captures':capture,'evidence':len(allrefs),'history_events':report['history_events'],'production_authorized':False}
+    capture, verified_png_count = verify_capture_receipts(
+        b, get('named-console-capture.json') if 'named-console-capture.json' in names else None,
+        source, rid, other, digest(action), temporal if native == 'CROSSCHECK_PASS' else None)
+    return {'source_sha':source,'archive_sha256':expected_sha,'members':len(names),'run_id':rid,'comparison_run_id':other,'functional':'ARCHIVED_PASS','native':native,'reconciliation':reconciliation,'captures':capture,'verified_png_count':verified_png_count,'evidence':len(allrefs),'history_events':report['history_events'],'production_authorized':False}
 
 if __name__ == '__main__':
     if len(sys.argv) != 4:
