@@ -63,13 +63,16 @@ class LabRecoveryTarget(HTTPServer):
             self.delay=CONFIGS[0][-1]
             self._state="DEGRADED"
 
-    def bind(self,gate,incident,run,evidence,*,read_context,policy_port):
+    def bind(self,gate,incident,run,evidence,*,read_context,policy_port,named_permission_reader=None):
         from lab_target_fence import LabTargetFence
         from hitl_demo import DurableApprovalGate
         if (not isinstance(gate,DurableApprovalGate) or not callable(read_context)
             or type(policy_port) is not int or not 1024<=policy_port<=65535
             or policy_port in (7770,7777,7790)):
             raise ValueError("server-owned durable gate, context reader and lab Policy required")
+        if ((gate.require_named is True and not callable(named_permission_reader))
+                or (gate.require_named is False and named_permission_reader is not None)):
+            raise ValueError("explicit matching named target configuration required")
         with self._action_lock:
             if self._state!="DEGRADED" or self._fence is not None:
                 raise ValueError("target cannot be rebound")
@@ -79,6 +82,7 @@ class LabRecoveryTarget(HTTPServer):
             self._read_context=read_context
             self._policy_port=policy_port
             self._gate=gate
+            self._named_permission_reader=named_permission_reader
             self._incident=incident
             self._run=run
             self._evidence=json.loads(json.dumps(evidence))
@@ -106,9 +110,13 @@ class LabRecoveryTarget(HTTPServer):
             if self._state!="DEGRADED":
                 return {"status":"UNKNOWN_BLOCKED","production_authorized":False}
             fresh=self._check_context(self._read_context,self._gate,self._incident,self._run,self._evidence)
-            reservation=self._gate.reserve_lab_action(
-                receipt_id,receipt_sha256,self._incident,self._run,fresh,
-                self._fence.scope(),workflow_id,self._policy_port)
+            reserve_args=(receipt_id,receipt_sha256,self._incident,self._run,fresh,
+                          self._fence.scope(),workflow_id,self._policy_port)
+            if self._gate.require_named:
+                reservation=self._gate.reserve_named_lab_action(
+                    *reserve_args,read_permission=self._named_permission_reader)
+            else:
+                reservation=self._gate.reserve_lab_action(*reserve_args)
             claim=self._fence.claim(reservation)
             if claim["status"]!="CLAIMED_NO_EXECUTION":
                 self._state="UNKNOWN_BLOCKED"
@@ -131,6 +139,8 @@ class LabRecoveryTarget(HTTPServer):
         with self._action_lock:
             if self._fence is None or workflow_id!=self._run or self._state!="DEGRADED":
                 raise ValueError("unbound or consumed autonomous target")
+            if self._gate.require_named:
+                raise ValueError("autonomous path disabled for named-only episode")
             self._check_context(self._read_context,self._gate,self._incident,self._run,self._evidence)
             self._state="UNKNOWN_BLOCKED"
             consumed=[]
