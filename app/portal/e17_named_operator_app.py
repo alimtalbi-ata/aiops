@@ -11,7 +11,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 from e17_operator_http import PREFIX, ROUTES, _unique, _receipt, _project
-from portal import oidc_session
+import portal.oidc_session as oidc_session
 from portal.e17_named_owner import NamedEpisode
 from portal.e17_named_decision import NamedDecision
 

@@ -4,6 +4,7 @@ on:
     branches: [archive/v3-e17-installed-boundary-reuse-20261209]
     paths:
       - 'v3-spike/kit/release-lab/stage-e17-target.py'
+      - 'app/portal/e17_named_operator_app.py'
       - 'v3-spike/kit/release-lab/test_e17_named_target_context.py'
       - '.github/workflows/v3-e17-named-target-context.yml'
 permissions:
