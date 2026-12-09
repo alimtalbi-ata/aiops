@@ -23,6 +23,24 @@ def validate_cold_readback(*, receipt, admitted_bom, sealed, live_images,
     live_images maps each admitted role to a read-only Docker inspect row.
     containers and volumes are the complete lists on the disposable daemon.
     """
+    require(type(containers) in (list, tuple) and not containers
+            and type(volumes) in (list, tuple) and not volumes, "not a fresh application environment")
+    images = validate_cold_identity(
+        receipt=receipt, admitted_bom=admitted_bom, sealed=sealed, live_images=live_images,
+        source=source, producer_run=producer_run, producer_daemon=producer_daemon,
+        bom_digest=bom_digest, archive_digest=archive_digest,
+        daemon_before=daemon_before, daemon_after=daemon_after)
+    return {"classification": "V3_E32_FULL_COLD_METADATA_PREFLIGHT_ONLY",
+            "source_sha": source, "producer_run": producer_run,
+            "receiver_daemon": daemon_before, "images": len(images),
+            "application_containers_started": 0, "action_authorized": False,
+            "runtime_qualified": False, "production_authorized": False}
+
+
+def validate_cold_identity(*, receipt, admitted_bom, sealed, live_images,
+                           source, producer_run, producer_daemon, bom_digest,
+                           archive_digest, daemon_before, daemon_after):
+    """Check original cold provenance, not current app or volume emptiness."""
     require(type(source) is str and SOURCE.fullmatch(source)
             and type(producer_run) is int and producer_run > 0
             and all(type(d) is str and SHA256.fullmatch(d)
@@ -30,8 +48,6 @@ def validate_cold_readback(*, receipt, admitted_bom, sealed, live_images,
     require(all(type(s) is str and s and s == s.strip()
                 for s in (producer_daemon, daemon_before, daemon_after))
             and producer_daemon != daemon_before == daemon_after, "not the same cold daemon")
-    require(type(containers) in (list, tuple) and not containers
-            and type(volumes) in (list, tuple) and not volumes, "not a fresh application environment")
     require(type(receipt) is dict, "malformed cold receipt")
     exact = {"classification": CLASSIFICATION, "result": "PASS",
              "source_sha": source, "producer_run": producer_run,
@@ -69,8 +85,4 @@ def validate_cold_readback(*, receipt, admitted_bom, sealed, live_images,
         require(local.get("Id") == image_id and local.get("Os") == "linux"
                 and local.get("Architecture") == "amd64" and type(digests) is list
                 and ref in digests, "local image identity changed")
-    return {"classification": "V3_E32_FULL_COLD_METADATA_PREFLIGHT_ONLY",
-            "source_sha": source, "producer_run": producer_run,
-            "receiver_daemon": daemon_before, "images": len(images),
-            "application_containers_started": 0, "action_authorized": False,
-            "runtime_qualified": False, "production_authorized": False}
+    return images

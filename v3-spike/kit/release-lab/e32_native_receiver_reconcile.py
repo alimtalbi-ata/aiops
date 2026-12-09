@@ -47,7 +47,7 @@ def inspect_one(identifier):
     return row
 
 
-def observe(cold, sealed, source, producer):
+def observe(cold, sealed, source, producer, *, profile="legacy17"):
     rows = {}
     for role in ROLES:
         ids = docker("ps", "--no-trunc", "-q",
@@ -62,7 +62,7 @@ def observe(cold, sealed, source, producer):
     require(docker("network","inspect","--format","{{.Internal}}",NETWORK).strip()=="true")
     return runtime_identity(cold=cold,sealed_images=sealed,live=rows,
         daemon_id=docker("info","--format","{{.ID}}").strip(),
-        source_sha=source,producer_run=producer)
+        source_sha=source,producer_run=producer,profile=profile)
 
 
 def terminal_readback(result, view):
@@ -363,7 +363,7 @@ def read_core_view(identity, rid):
     return json.loads(raw)
 
 
-def run(root, private):
+def run(root, private, *, profile="legacy17"):
     expected=os.environ["E32_SIGNED_EXPECTED_VERDICT"]
     require(expected in ("RECOVERED","NOT_RECOVERED"))
     source=os.environ["E32_SIGNED_EXPECTED_SOURCE_SHA"]
@@ -380,18 +380,25 @@ def run(root, private):
             and private.parent==root and private.resolve()==private
             and private.name.startswith("e32-action-private.")
             and private.stat().st_uid==os.getuid() and private.stat().st_mode & 0o777==0o700)
-    cold=read(root/"receiver-proof/receipt.json")
-    sealed=read(root/"receiver-proof/cold-images.json")
+    require(profile in ("legacy17", "full24"))
     claim=read(root/"e32-action-claimed/tuple.json")
-    require(claim["source_sha"]==source and claim["producer_run"]==producer
-            and claim["receiver_daemon"]==cold["receiver_daemon"]
-            and claim["expected_verdict"]==expected
-            and claim["production_authorized"] is False)
-    bom=read(root/"receiver-inbox/bundle/enterprise-console-bom.json")
+    if profile == "full24":
+        from e32_full_reconcile_context import load_full_context
+        pins = Path(__file__).resolve().parents[3] / ".github/lab-pins/full-enterprise-b812ad4b-capture-fix.json"
+        cold, sealed, bom = load_full_context(root, private, pins, claim,
+                                             source=source, producer=producer, expected=expected)
+    else:
+        cold=read(root/"receiver-proof/receipt.json")
+        sealed=read(root/"receiver-proof/cold-images.json")
+        require(claim["source_sha"]==source and claim["producer_run"]==producer
+                and claim["receiver_daemon"]==cold["receiver_daemon"]
+                and claim["expected_verdict"]==expected
+                and claim["production_authorized"] is False)
+        bom=read(root/"receiver-inbox/bundle/enterprise-console-bom.json")
     ref=bom["images"]["enterprise-owner"]["reference"]
     require(re.fullmatch(r"[^\s]+@sha256:[a-f0-9]{64}",ref) is not None
             and bom["source_sha"]==source and bom["production_authorized"] is False)
-    before=observe(cold,sealed,source,producer)
+    before=observe(cold,sealed,source,producer,profile=profile)
     owner_container=inspect_one("dependency-target")
     require(owner_container["Image"]==sealed["enterprise-owner"]["engine_image_id"]
             and owner_container["State"]["Running"] is False
@@ -418,7 +425,7 @@ def run(root, private):
     keys=("AIOPS_V3_E32_NATIVE_RECONCILE_JOB","V3_CLIENT_SOURCE_SHA",
         "V3_E32_INSTALLATION_ID","V3_E32_RUN_ID","V3_E32_INCIDENT_ID",
         "V3_E32_TEMPORAL_RUN_ID","V3_E32_EXPECTED_VERDICT","AIOPS_INTERNAL_TOKEN","V3_LAB_TOKEN","DATABASE_URL")
-    require_same_runtime(before,observe(cold,sealed,source,producer))
+    require_same_runtime(before,observe(cold,sealed,source,producer,profile=profile))
     cmd=["docker","run","--rm","-i","--network",NETWORK,"--pull","never",
         "--user","1000:1000","--read-only","--cap-drop","ALL",
         "--security-opt","no-new-privileges","--mount",
@@ -429,7 +436,7 @@ def run(root, private):
     # Re-observe the actual runtime on this host after the private job acquires
     # receipts and before it receives permission to enter Core's writer.
     def confirm_runtime():
-        require_same_runtime(before,observe(cold,sealed,source,producer))
+        require_same_runtime(before,observe(cold,sealed,source,producer,profile=profile))
         return True
     output=exchange(cmd,json.dumps([owner,driver]).encode(),env=env,
                     confirm_runtime=confirm_runtime,timeout=120)
@@ -441,14 +448,14 @@ def run(root, private):
             and result["status"]==("RESOLVED" if expected=="RECOVERED" else "BLOCKED")
             and result["production_authorized"] is False and result["learn_eligible"] is False)
     proof = terminal_readback(result,read_core_view(before,rid))
-    require_same_runtime(before,observe(cold,sealed,source,producer))
+    require_same_runtime(before,observe(cold,sealed,source,producer,profile=profile))
     sql_proof = terminal_sql_readback(before,result,proof)
-    require_same_runtime(before,observe(cold,sealed,source,producer))
+    require_same_runtime(before,observe(cold,sealed,source,producer,profile=profile))
     with (private/"postgres-terminal-readback.json").open("x") as stream:
         json.dump(sql_proof,stream,sort_keys=True)
         stream.write("\n")
     temporal_proof = terminal_temporal_readback(before,ref,result,driver)
-    require_same_runtime(before,observe(cold,sealed,source,producer))
+    require_same_runtime(before,observe(cold,sealed,source,producer,profile=profile))
     with (private/"temporal-terminal-readback.json").open("x") as stream:
         json.dump(temporal_proof,stream,sort_keys=True)
         stream.write("\n")
@@ -464,7 +471,7 @@ def run(root, private):
             ui_proof={"classification":"E32_NATIVE_TEMPORAL_UI_CAPTURE_ONLY","result":"FAIL",
                       "source_sha":source,"run_id":rid,"temporal_run_id":pin,
                       "error_type":type(exc).__name__,"production_authorized":False}
-        require_same_runtime(before,observe(cold,sealed,source,producer))
+        require_same_runtime(before,observe(cold,sealed,source,producer,profile=profile))
         with (private/"temporal-ui-receipt.json").open("x") as stream:
             json.dump(ui_proof,stream,sort_keys=True)
             stream.write("\n")

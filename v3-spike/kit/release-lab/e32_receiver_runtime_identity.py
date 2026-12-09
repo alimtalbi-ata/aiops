@@ -40,7 +40,7 @@ class _RuntimeIdentity:
         _require(len({row[1] for row in self.containers}) == len(ROLES))
 
 
-def runtime_identity(*, cold, sealed_images, live, daemon_id, source_sha, producer_run):
+def runtime_identity(*, cold, sealed_images, live, daemon_id, source_sha, producer_run, profile="legacy17"):
     """cold and sealed_images are verified earlier by the signed receiver.
 
     live maps the exact Compose role to Docker inspect on the private daemon.
@@ -48,9 +48,14 @@ def runtime_identity(*, cold, sealed_images, live, daemon_id, source_sha, produc
     The immutable result excludes credentials, environment and mount paths.
     It is not a substitute for the trusted receiver sourcing these observations.
     """
+    classification = {
+        "legacy17": "V3_ENTERPRISE_CONSOLE_COLD_RECEIVER",
+        "full24": "V3_FULL_ENTERPRISE_COLD_OCI_READBACK_ONLY",
+    }.get(profile)
+    _require(classification is not None)
     _require(_match(daemon_id, _UUID) and _match(source_sha, r"[a-f0-9]{40}")
              and type(producer_run) is int and producer_run > 0
-             and cold["classification"] == "V3_ENTERPRISE_CONSOLE_COLD_RECEIVER"
+             and cold["classification"] == classification
              and cold["result"] == "PASS"
              and cold["production_authorized"] is False
              and cold["receiver_daemon"] == daemon_id
