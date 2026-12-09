@@ -86,5 +86,71 @@ class SubmitVerified(unittest.TestCase):
         self.post.assert_not_called()
         self.assertFalse(self.journal.exists())
 
+
+class CaptureEnvelope(unittest.TestCase):
+    """Reuse the submission fixture; this is not browser qualification."""
+    def setUp(self):
+        SubmitVerified.setUp(self)
+        import base64
+        import struct
+        import zlib
+        from named_e17_glpi_capture import capture
+        self.capture=capture
+        self.browser="sha256:"+"1"*64
+        self.cid="2"*64
+        self.images["glpi"]["engine_image_id"]="sha256:"+"3"*64
+        (self.root/"named-demo-images.json").write_text(json.dumps({
+            "browser_id":self.browser,"source_sha":SOURCE,"production_authorized":False}))
+        self.receipt=SubmitVerified.call(self)
+        self.live.reset_mock()
+        self.identity.reset_mock()
+        self.client.read_ticket.reset_mock()
+        def chunk(tag, data):
+            return struct.pack(">I",len(data))+tag+data+struct.pack(">I",zlib.crc32(tag+data)&0xffffffff)
+        # Actual structurally valid synthetic PNG, never exported as evidence.
+        self.png=b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",1920,1080,8,2,0,0,0))+chunk(
+            b"IDAT",zlib.compress((b"\0"+b"\0"*(1920*3))*1080))+chunk(b"IEND",b"")
+        self.envelope={"ticket_id":1,"run_id":RID,"blocked_requests":0,
+                       "png":base64.b64encode(self.png).decode()}
+        def execute(*args,**kwargs):
+            if args[:2]==("image","inspect"):
+                return json.dumps([{"Id":self.browser,"Config":{"Labels":{"org.opencontainers.image.revision":SOURCE}}}]).encode()
+            if args[0]=="ps":
+                return b""
+            if args[:2]==("inspect","--type"):
+                return json.dumps([{"Image":self.browser,"HostConfig":{
+                    "NetworkMode":"container:"+self.cid,"ReadonlyRootfs":True,
+                    "Privileged":False,"PortBindings":None},"Mounts":[]}]).encode()
+            if args[:2]==("start","-a"):
+                return json.dumps(self.envelope).encode()
+            return b""
+        self.execute=Mock(side_effect=execute)
+
+    def capture_once(self):
+        return self.capture(self.execute,self.root,SOURCE,self.draft,self.receipt,
+                            self.cid,self.images,self.client,self.live,self.identity)
+
+    def test_capture_png_signature_and_exact_receipt(self):
+        import hashlib
+        proof=self.capture_once()
+        self.assertEqual(proof["sha256"],hashlib.sha256(self.png).hexdigest())
+        self.assertEqual((self.root/proof["capture"]).read_bytes(),self.png)
+        self.assertTrue(proof["ticket_readback_unchanged"])
+        self.assertEqual(self.client.read_ticket.call_count,2)
+        self.assertEqual(self.live.call_count,2)
+        self.assertEqual(self.identity.call_count,2)
+        self.post.assert_called_once()
+
+    def test_capture_rejects_bad_png_and_changed_ticket(self):
+        import base64
+        self.envelope["png"]=base64.b64encode(b"\\x89PNG"+self.png[5:]).decode()
+        with self.assertRaises(ValueError): self.capture_once()
+        self.assertFalse((self.root/"glpi-e17-ticket-1920x1080.png").exists())
+        self.envelope["png"]=base64.b64encode(self.png).decode()
+        self.client.read_ticket.side_effect=[(self.ticket,[]),({**self.ticket,"status":2},[])]
+        with self.assertRaises(ValueError): self.capture_once()
+        self.assertFalse((self.root/"glpi-e17-ticket-1920x1080.png").exists())
+        self.post.assert_called_once()
+
 if __name__=="__main__":
     unittest.main()
