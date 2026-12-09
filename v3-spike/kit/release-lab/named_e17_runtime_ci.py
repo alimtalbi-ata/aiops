@@ -60,6 +60,9 @@ def main():
     mode=os.getenv("E17_SIGNED_COLD","0")
     require(mode in ("0","1"),"explicit signed-cold mode")
     cold_mode=mode=="1"
+    console_mode=os.getenv("E17_SIGNED_CONSOLES","0")
+    require(console_mode in ("0","1") and (console_mode=="0" or cold_mode),"explicit signed console mode")
+    signed_console_images=None
     if cold_mode:
         from full_enterprise_producer_pins import NAMED_SOURCE, NAMED_RUN, NAMED_RECEIVER
         require(os.getenv("GITHUB_REF_NAME")==NAMED_RECEIVER
@@ -110,7 +113,18 @@ def main():
     target=images["e17-target"]["reference"]
     if cold_mode:
         inventory=json.loads((restored/"cold-images.json").read_text())
-        for name,row in images.items():
+        selected=dict(images)
+        if console_mode=="1":
+            from oci_transport import read_bom, digest
+            raw=(ROOT/"receiver-inbox/bundle/full-enterprise-bom.json").read_bytes()
+            require(digest(raw)==cold["bom_sha256"],"foreign full BOM")
+            full=read_bom(raw)
+            require(full["source_sha"]==expected_source,"foreign companion source")
+            roles=("temporal-ui","enterprise-browser","prometheus","grafana","glpi","glpi-db","n8n")
+            selected.update({name:full["images"][name] for name in roles})
+            signed_console_images={name:{k:full["images"][name][k] for k in ("reference","engine_image_id")}
+                                   for name in roles}
+        for name,row in selected.items():
             require(inventory[name]=={k:row[k] for k in ("reference","config_digest","engine_image_id")},
                     "restored image differs from signed BOM")
             observed,=json.loads(docker("image","inspect",row["reference"]))
@@ -201,7 +215,13 @@ def main():
         measured_mode=os.getenv("E17_NATIVE_MEASURED","0")
         require(obs_mode in ("0","1") and measured_mode in ("0","1")
                 and (measured_mode=="0" or obs_mode=="1"),"explicit native observability mode")
-        if obs_mode=="1":
+        if signed_console_images is not None:
+            from named_e17_observability import observe_episode
+            statement=json.loads((restored/"signature.json").read_text())["statement"]
+            observe=observers.enter_context(observe_episode(docker,ROOT,expected_source,sql,emit,measured=True,
+                signed_images={k:signed_console_images[k] for k in ("prometheus","grafana","enterprise-browser")},
+                support_sha=statement["support_manifest_sha256"]))
+        elif obs_mode=="1":
             from named_e17_observability import observe_episode
             observe=observers.enter_context(observe_episode(docker,ROOT,bom["source_sha"],sql,emit,measured=measured_mode=="1"))
         run("start","e17-target")
@@ -277,6 +297,47 @@ FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND te
                 "product_build":False,"application_images_from_signed_archive":len(images),
                 "external_idp_reference":IDP,"external_idp_in_signed_bom":False,
                 "companion_consoles_replayed":False,"production_authorized":False})
+            if signed_console_images is not None:
+                ui_images={k:signed_console_images[k] for k in ("temporal-ui","enterprise-browser")}
+                capture_consoles(docker,ROOT,NETWORK,emit,episode,report,expected_source,
+                                 gamma=check_identity("gamma"),signed_images=ui_images)
+                captures=json.loads((ROOT/"named-console-capture.json").read_text())
+                require(captures["result"]=="PASS" and captures["run_id"]==rid
+                        and captures["signed_console_images"]==ui_images,
+                        "signed console capture mismatch")
+                emit("named-signed-console-result.json",{
+                    "classification":"V3_E17_SIGNED_GAMMA_TEMPORAL_CONSOLES",
+                    "source_sha":expected_source,"receiver_sha":os.environ["GITHUB_SHA"],
+                    "producer_run":NAMED_RUN,"receiver_daemon":daemon,
+                    "bom_sha256":cold["bom_sha256"],"run_id":rid,
+                    "images":ui_images,"captures":captures["captures"],
+                    "result":"PASS","production_authorized":False})
+                measured_finish=observe(episode)
+                require(callable(measured_finish),"missing signed measured companion")
+                measured_finish(core_readback,report)
+                emit("named-signed-observability-result.json",{
+                    "classification":"V3_E17_SIGNED_OBSERVABILITY_CONSOLES",
+                    "source_sha":expected_source,"receiver_sha":os.environ["GITHUB_SHA"],
+                    "producer_run":NAMED_RUN,"receiver_daemon":daemon,"bom_sha256":cold["bom_sha256"],
+                    "run_id":rid,"images":{k:signed_console_images[k] for k in ("prometheus","grafana","enterprise-browser")},
+                    "result":"PASS","production_authorized":False})
+                from named_e17_glpi_native import run_once as create_glpi
+                glpi=create_glpi(core_readback,report,expected_source,sql,
+                    signed_images={k:signed_console_images[k] for k in ("glpi","glpi-db","enterprise-browser")},
+                    support_sha=statement["support_manifest_sha256"])
+                require(glpi["run_id"]==rid and glpi["native_rest_created"] is True,"signed GLPI ticket mismatch")
+                from named_e17_n8n_handoff import run_once as handoff
+                handoff(docker,ROOT,expected_source,episode,core_readback,report,sql,emit,
+                    signed_images={k:signed_console_images[k] for k in ("n8n","enterprise-browser")})
+                n8n=json.loads((ROOT/"named-n8n-handoff.json").read_text())
+                require(n8n["result"]=="PASS" and n8n["receipt"]["run_id"]==rid
+                        and n8n["native_cli_executions"]==n8n["gateway_reads"]==1,"signed n8n handoff mismatch")
+                emit("named-signed-business-consoles.json",{
+                    "classification":"V3_E17_SIGNED_GLPI_N8N_CONSOLES","source_sha":expected_source,
+                    "receiver_sha":os.environ["GITHUB_SHA"],"producer_run":NAMED_RUN,
+                    "receiver_daemon":daemon,"bom_sha256":cold["bom_sha256"],"run_id":rid,
+                    "images":{k:signed_console_images[k] for k in ("glpi","glpi-db","n8n","enterprise-browser")},
+                    "ticket_id":glpi["ticket_id"],"native_n8n_reads":1,"result":"PASS","production_authorized":False})
             return
         # The installed verdict is retained even if a separate read-only capture fails.
         try:

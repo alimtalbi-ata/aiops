@@ -11,25 +11,46 @@ def require(ok,reason):
     if not ok:
         raise ValueError(reason)
 
-def capture(docker,root,network,emit,episode,report,source_sha,*,gamma):
+def console_images(docker,root,source_sha,*,signed_images=None):
+    """Use only previously admitted signed roles in installed mode."""
+    if signed_images is None:
+        images=json.loads((root/"named-demo-images.json").read_text())
+        require(images["source_sha"]==source_sha and images["production_authorized"] is False,
+                "foreign demo image manifest")
+        ui=images["temporal_ui"]
+        browser=images["browser_id"]
+        require(re.fullmatch(r"temporalio/ui@sha256:[a-f0-9]{64}",ui)
+                and re.fullmatch(r"sha256:[a-f0-9]{64}",browser),"immutable demo images required")
+        expected_ui=None
+    else:
+        require(set(signed_images)=={"temporal-ui","enterprise-browser"},"exact signed console roles")
+        for role,row in signed_images.items():
+            require(re.fullmatch(r"127[.]0[.]0[.]1:15080/aiops-v3/"+role+r"@sha256:[a-f0-9]{64}",row["reference"])
+                    and re.fullmatch(r"sha256:[a-f0-9]{64}",row["engine_image_id"]),
+                    "immutable signed console image required")
+        ui=signed_images["temporal-ui"]["reference"]
+        browser=signed_images["enterprise-browser"]["engine_image_id"]
+        expected_ui=signed_images["temporal-ui"]["engine_image_id"]
+        inspected,=json.loads(docker("image","inspect",signed_images["enterprise-browser"]["reference"]))
+        require(inspected["Id"]==browser and signed_images["enterprise-browser"]["reference"] in inspected["RepoDigests"],
+                "foreign restored browser image")
+    inspect=lambda ref:json.loads(docker("image","inspect",ref))[0]
+    ui_image=inspect(ui)
+    browser_image=inspect(browser)
+    require(ui in ui_image["RepoDigests"] and browser_image["Id"]==browser
+            and (expected_ui is None or ui_image["Id"]==expected_ui)
+            and browser_image["Config"]["Labels"]["org.opencontainers.image.revision"]==source_sha,"demo image identity")
+    return ui,browser,ui_image
+
+
+def capture(docker,root,network,emit,episode,report,source_sha,*,gamma,signed_images=None):
     # Reuse the pinned private GAMMA network namespace, like retained GLPI.
     gamma_id=gamma['Id']
     require(re.fullmatch(r'[a-f0-9]{64}',gamma_id) and gamma['State']['Running'] is True
             and set(gamma['NetworkSettings']['Networks'])=={network}
             and not gamma['HostConfig']['PortBindings'] and not gamma['HostConfig']['Privileged'],
             'unverified GAMMA namespace')
-    images=json.loads((root/"named-demo-images.json").read_text())
-    require(images["source_sha"]==source_sha and images["production_authorized"] is False,
-            "foreign demo image manifest")
-    ui=images["temporal_ui"]
-    browser=images["browser_id"]
-    require(re.fullmatch(r"temporalio/ui@sha256:[a-f0-9]{64}",ui)
-            and re.fullmatch(r"sha256:[a-f0-9]{64}",browser),"immutable demo images required")
-    inspect=lambda ref:json.loads(docker("image","inspect",ref))[0]
-    ui_image=inspect(ui)
-    browser_image=inspect(browser)
-    require(ui in ui_image["RepoDigests"] and browser_image["Id"]==browser
-            and browser_image["Config"]["Labels"]["org.opencontainers.image.revision"]==source_sha,"demo image identity")
+    ui,browser,ui_image=console_images(docker,root,source_sha,signed_images=signed_images)
     name="e17-native-temporal-ui"
     require(not docker("ps","-aq","--filter","name=^/"+name+"$").strip(),"existing UI")
     temporal=json.loads((root/"named-temporal-native.json").read_text())
@@ -133,6 +154,7 @@ def capture(docker,root,network,emit,episode,report,source_sha,*,gamma):
              "temporal_run_id":temporal["temporal_run_id"],"action_receipt_sha256":pins["action_receipt_sha256"],
              "temporal_event_projection_sha256":temporal["event_projection_sha256"],
              "captures":receipts,"browser_id":browser,"temporal_ui":ui,"same_origin_write_attempts":total_writes,
+             **({"signed_console_images":signed_images} if signed_images is not None else {}),
              "blocked_background_requests":total_blocked,
              "gamma_container_id":gamma_id,"gamma_origin":"http://127.0.0.1:18080",
              "temporal_ui_container_id":cid,"temporal_origin":"http://127.0.0.1:8080",

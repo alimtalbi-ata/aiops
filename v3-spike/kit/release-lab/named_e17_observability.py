@@ -19,18 +19,38 @@ JOBS={"v3-core":"core:810","v3-twin":"twin:811","v3-evidence":"evidence:812",
 NETWORK="v3-e17-named-installed-ci_backend"
 
 
-def render(root, source, images, *, network=NETWORK, measured=False):
+def signed_assets(bundle, support_sha):
+    from runtime_payload import sha, read_regular, safe_path, safe_root, json_unique
+    safe_root(bundle)
+    raw=read_regular(safe_path(bundle,"console-distribution-manifest.json"))
+    require(sha(raw)==support_sha,"foreign signed support manifest")
+    manifest=json_unique(raw)
+    require(manifest["classification"]=="V3_FULL_ENTERPRISE_BUNDLE_CONTENT"
+            and manifest["production_authorized"] is False,"signed support scope")
+    result={}
+    for name in ("multiconsole/alert-prometheus.yml","observability/grafana-datasource.yml",
+                 "observability/grafana-provider.yml","observability/grafana-dashboard.json"):
+        data=read_regular(safe_path(bundle,name))
+        require(sha(data)=="sha256:"+manifest["files"][name],"unsigned observability asset")
+        result[name]=data.decode()
+    return result
+
+
+def render(root, source, images, *, network=NETWORK, measured=False, sealed_assets=None):
     require(re.fullmatch(r"[a-f0-9]{40}",source) and network==NETWORK,
             "exact named LAB identity required")
     require(root.is_dir() and not root.is_symlink() and not (root/"e17-observability").exists(),
             "fresh companion directory")
     for role,repository in (("prometheus","prom/prometheus"),("grafana","grafana/grafana")):
         row=images[role]
-        require(re.fullmatch(r"(?:docker[.]io/)?"+repository+r"@sha256:[a-f0-9]{64}",row["reference"])
+        pattern=(r"(?:docker[.]io/)?"+repository if sealed_assets is None else
+                 r"127[.]0[.]0[.]1:15080/aiops-v3/"+role)
+        require(re.fullmatch(pattern+r"@sha256:[a-f0-9]{64}",row["reference"])
                 and re.fullmatch(r"sha256:[a-f0-9]{64}",row["engine_image_id"]),
                 "immutable companion image required")
-    src=KIT/"multiconsole/alert-prometheus.yml"
-    original=yaml.safe_load(src.read_text())
+    def asset(name):
+        return (KIT/name).read_text() if sealed_assets is None else sealed_assets[name]
+    original=yaml.safe_load(asset("multiconsole/alert-prometheus.yml"))
     # Reuse the same native five-scrape configuration; alerting is outside
     # this two-service companion and must not reference an absent service.
     config={k:original[k] for k in ("global","scrape_configs")}
@@ -46,7 +66,7 @@ def render(root, source, images, *, network=NETWORK, measured=False):
     require(actual==JOBS,"unexpected scrape target")
     dest=root/"e17-observability"
     assets={"prometheus.yml":yaml.safe_dump(config,sort_keys=False),
-            **{name:(KIT/"observability"/name).read_text() for name in
+            **{name:asset("observability/"+name) for name in
                ("grafana-datasource.yml","grafana-provider.yml","grafana-dashboard.json")}}
     ds=yaml.safe_load(assets["grafana-datasource.yml"])["datasources"]
     require(len(ds)==1 and ds[0]["uid"]=="v3-lab-prometheus"
@@ -104,16 +124,23 @@ def render(root, source, images, *, network=NETWORK, measured=False):
 
 
 @contextmanager
-def observe_episode(docker, root, source, sql, emit, *, measured=False):
+def observe_episode(docker, root, source, sql, emit, *, measured=False,
+                    signed_images=None, support_sha=None):
     """Keep the same native collector alive from baseline to terminal readback."""
     import os
     import secrets
     from importlib import import_module
 
     project="v3-e17-observability-ci"
+    if signed_images is None:
+        source_ok=(os.getenv("GITHUB_REF_NAME")=="archive/v3-e17-glpi-native-live-20261209"
+                   and os.getenv("GITHUB_SHA")==source and support_sha is None)
+    else:
+        from full_enterprise_producer_pins import NAMED_SOURCE, NAMED_RECEIVER
+        source_ok=(os.getenv("GITHUB_REF_NAME")==NAMED_RECEIVER and source==NAMED_SOURCE
+                   and os.getenv("E17_SIGNED_COLD")=="1" and os.getenv("E17_SIGNED_CONSOLES")=="1")
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
-            and os.getenv("GITHUB_REF_NAME")=="archive/v3-e17-glpi-native-live-20261209"
-            and os.getenv("GITHUB_SHA")==source and os.getuid()!=0
+            and source_ok and os.getuid()!=0
             and os.getenv("DOCKER_HOST")==f"unix:///run/user/{os.getuid()}/docker.sock"
             and root==Path("/tmp/aiops-v3-rootless-ci")
             and root.stat().st_uid==os.getuid() and not root.stat().st_mode&0o077
@@ -127,23 +154,44 @@ def observe_episode(docker, root, source, sql, emit, *, measured=False):
                            "--filter","label=com.docker.compose.project="+project).strip(),"existing companion")
     browser_name="v3-retained-observability-browser"
     require(not docker("ps","-aq","--filter","name=^/"+browser_name+"$").strip(),"existing capture browser")
-    images={}
-    # Resolve the previously used LAB image versions, then run only their immutable digest.
-    for role,repository,tag in (("prometheus","prom/prometheus","v3.14.0"),("grafana","grafana/grafana","13.2.2")):
-        tagged=repository+":"+tag
-        docker("pull","--platform","linux/amd64",tagged,timeout=420)
-        row,=json.loads(docker("image","inspect",tagged))
-        refs=[v for v in row["RepoDigests"] if re.fullmatch(r"(?:docker[.]io/)?"+repository+r"@sha256:[a-f0-9]{64}",v)]
-        require(len(refs)==1 and row["Os"]=="linux" and row["Architecture"]=="amd64","companion image identity")
-        pinned,=json.loads(docker("image","inspect",refs[0]))
-        require(pinned["Id"]==row["Id"],"resolved image changed")
-        images[role]={"reference":refs[0],"engine_image_id":row["Id"]}
-    demo=json.loads((root/"named-demo-images.json").read_text())
-    require(demo["source_sha"]==source and demo["production_authorized"] is False,"foreign browser manifest")
-    browser=demo["browser_id"]
-    require(re.fullmatch(r"sha256:[a-f0-9]{64}",browser),"browser engine identity")
-    images["enterprise-browser"]={"reference":browser,"engine_image_id":browser}
-    path,receipt=render(root,source,images,measured=measured)
+    if signed_images is None:
+        images={}
+        # Resolve the previously used LAB image versions, then run only their immutable digest.
+        for role,repository,tag in (("prometheus","prom/prometheus","v3.14.0"),("grafana","grafana/grafana","13.2.2")):
+            tagged=repository+":"+tag
+            docker("pull","--platform","linux/amd64",tagged,timeout=420)
+            row,=json.loads(docker("image","inspect",tagged))
+            refs=[v for v in row["RepoDigests"] if re.fullmatch(r"(?:docker[.]io/)?"+repository+r"@sha256:[a-f0-9]{64}",v)]
+            require(len(refs)==1 and row["Os"]=="linux" and row["Architecture"]=="amd64","companion image identity")
+            pinned,=json.loads(docker("image","inspect",refs[0]))
+            require(pinned["Id"]==row["Id"],"resolved image changed")
+            images[role]={"reference":refs[0],"engine_image_id":row["Id"]}
+        demo=json.loads((root/"named-demo-images.json").read_text())
+        require(demo["source_sha"]==source and demo["production_authorized"] is False,"foreign browser manifest")
+        browser=demo["browser_id"]
+        require(re.fullmatch(r"sha256:[a-f0-9]{64}",browser),"browser engine identity")
+        images["enterprise-browser"]={"reference":browser,"engine_image_id":browser}
+        sealed_assets=None
+    else:
+        require(set(signed_images)=={"prometheus","grafana","enterprise-browser"},"exact observability roles")
+        require(re.fullmatch(r"sha256:[a-f0-9]{64}",support_sha or ""),"signed support digest required")
+        images={}
+        for role,expected in signed_images.items():
+            ref=expected["reference"]
+            require(re.fullmatch(r"127[.]0[.]0[.]1:15080/aiops-v3/"+role+r"@sha256:[a-f0-9]{64}",ref),
+                    "foreign companion reference")
+            row,=json.loads(docker("image","inspect",ref))
+            require(ref in row["RepoDigests"] and row["Id"]==expected["engine_image_id"]
+                    and row["Os"]=="linux" and row["Architecture"]=="amd64","foreign restored companion")
+            images[role]=dict(expected)
+            if role=="enterprise-browser":
+                require(row["Config"]["Labels"]["org.opencontainers.image.revision"]==source,"foreign browser source")
+        browser=images["enterprise-browser"]["engine_image_id"]
+        images["enterprise-browser"]["reference"]=browser
+        sealed_assets=signed_assets(root/"receiver-inbox/bundle",support_sha)
+    path,receipt=render(root,source,images,measured=measured,sealed_assets=sealed_assets)
+    if signed_images is not None:
+        receipt.update(signed_images=signed_images,support_manifest_sha256=support_sha)
     emit("named-observability-render.json",receipt)
     env={k:v for k,v in os.environ.items() if not k.startswith(("COMPOSE_","V3_"))}
     env["V3_GRAFANA_PASSWORD"]=secrets.token_hex(32)

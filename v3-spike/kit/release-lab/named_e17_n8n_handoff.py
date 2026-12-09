@@ -102,7 +102,7 @@ def validate_readback(receipt,observed,before,after):
             "canonical_unchanged":True,"production_authorized":False}
 
 
-def run_once(docker, root, source, episode, core, report, sql, emit):
+def run_once(docker, root, source, episode, core, report, sql, emit,*,signed_images=None):
     """Run one native n8n CLI workflow on a separate internal network."""
     import inspect
     import os
@@ -110,9 +110,9 @@ def run_once(docker, root, source, episode, core, report, sql, emit):
     import secrets
     from named_e17_native_readback import pins, sql_query, validate_sql
 
+    from named_e17_signed_companion import source_allowed,admit_images
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
-            and os.getenv("GITHUB_REF_NAME")=="archive/v3-e17-glpi-native-live-20261209"
-            and os.getenv("GITHUB_SHA")==source and os.getuid()!=0
+            and source_allowed(source,signed_images is not None) and os.getuid()!=0
             and os.getenv("DOCKER_HOST")==f"unix:///run/user/{os.getuid()}/docker.sock"
             and root==Path("/tmp/aiops-v3-rootless-ci")
             and root.stat().st_uid==os.getuid() and not root.stat().st_mode&0o077
@@ -142,21 +142,28 @@ SELECT json_build_object('runs',(SELECT count(*) FROM aiops.runs),
 COMMIT;"""))
         return {"owned":native,"totals":counts}
     before=snapshot()
-    demo=json.loads((root/"named-demo-images.json").read_text())
-    browser=demo["browser_id"]
-    require(demo["source_sha"]==source and demo["production_authorized"] is False
-            and re.fullmatch(r"sha256:[a-f0-9]{64}",browser),"foreign gateway appliance")
-    b,=json.loads(docker("image","inspect",browser))
-    require(b["Id"]==browser and b["Config"]["Labels"]["org.opencontainers.image.revision"]==source,
-            "gateway appliance identity")
-    tag="n8nio/n8n:2.40.6"
-    docker("pull","--platform","linux/amd64",tag,timeout=420)
-    image,=json.loads(docker("image","inspect",tag))
-    refs=[v for v in image["RepoDigests"] if re.fullmatch(r"(?:docker[.]io/)?n8nio/n8n@sha256:[a-f0-9]{64}",v)]
-    require(len(refs)==1 and image["Os"]=="linux" and image["Architecture"]=="amd64","immutable n8n image")
-    ref=refs[0]
-    pinned,=json.loads(docker("image","inspect",ref))
-    require(pinned["Id"]==image["Id"],"n8n image identity")
+    if signed_images is None:
+        demo=json.loads((root/"named-demo-images.json").read_text())
+        browser=demo["browser_id"]
+        require(demo["source_sha"]==source and demo["production_authorized"] is False
+                and re.fullmatch(r"sha256:[a-f0-9]{64}",browser),"foreign gateway appliance")
+        b,=json.loads(docker("image","inspect",browser))
+        require(b["Id"]==browser and b["Config"]["Labels"]["org.opencontainers.image.revision"]==source,
+                "gateway appliance identity")
+        tag="n8nio/n8n:2.40.6"
+        docker("pull","--platform","linux/amd64",tag,timeout=420)
+        image,=json.loads(docker("image","inspect",tag))
+        refs=[v for v in image["RepoDigests"] if re.fullmatch(r"(?:docker[.]io/)?n8nio/n8n@sha256:[a-f0-9]{64}",v)]
+        require(len(refs)==1 and image["Os"]=="linux" and image["Architecture"]=="amd64","immutable n8n image")
+        ref=refs[0]
+        pinned,=json.loads(docker("image","inspect",ref))
+        require(pinned["Id"]==image["Id"],"n8n image identity")
+    else:
+        admitted=admit_images(docker,signed_images,("n8n","enterprise-browser"),source)
+        browser=admitted["enterprise-browser"]["engine_image_id"]
+        ref=admitted["n8n"]["reference"]
+        image,=json.loads(docker("image","inspect",ref))
+        require(image["Id"]==admitted["n8n"]["engine_image_id"],"restored n8n identity")
     private=root/"e17-n8n-private"
     private.mkdir(mode=0o700)
     def envfile(name,rows):
