@@ -182,7 +182,15 @@ jobs:
           subprocess.run(["python3", "v3-spike/kit/release-lab/full-enterprise-cold-oci.py",
                           key, daemon, bom, tar, "--named-e17"], check=True)
           PY
-      - name: Preserve cold transport and named render receipts
+      - name: Execute one E17 functional episode on restored signed images
+        timeout-minutes: 20
+        env:
+          E17_SIGNED_COLD: '1'
+        run: |
+          set -euo pipefail
+          python3 -B v3-spike/kit/release-lab/named_e17_runtime_ci.py
+          test -f "$V3_ROOT/named-signed-cold-functional.json"
+      - name: Preserve cold transport, render and functional receipts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -191,6 +199,19 @@ jobs:
             /tmp/aiops-v3-rootless-ci/full-receiver-proof/
             /tmp/aiops-v3-rootless-ci/named-receiver-profile/receipt.json
             /tmp/aiops-v3-rootless-ci/named-receiver-profile/profile/named-profile.json
+            /tmp/aiops-v3-rootless-ci/named-signed-cold-functional.json
+            /tmp/aiops-v3-rootless-ci/named-base-ready.json
+            /tmp/aiops-v3-rootless-ci/named-episode-proof.json
+            /tmp/aiops-v3-rootless-ci/named-denial-proof.json
+            /tmp/aiops-v3-rootless-ci/named-submission-proof.json
+            /tmp/aiops-v3-rootless-ci/named-verification.json
+            /tmp/aiops-v3-rootless-ci/named-postgres-native.json
+            /tmp/aiops-v3-rootless-ci/named-temporal-native.json
+            /tmp/aiops-v3-rootless-ci/named-core-reconciliation.json
+            /tmp/aiops-v3-rootless-ci/named-installed-result.json
+            /tmp/aiops-v3-rootless-ci/named-postgres-console.json
+            /tmp/aiops-v3-rootless-ci/postgres-e17-runs.csv
+            /tmp/aiops-v3-rootless-ci/named-failure-diagnostic.json
             ${{ runner.temp }}/named-e17-producer/download-status.txt
           if-no-files-found: warn
           retention-days: 14

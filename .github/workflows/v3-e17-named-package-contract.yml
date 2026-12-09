@@ -13,6 +13,8 @@ on:
       - 'v3-spike/kit/release-lab/full_enterprise_producer_pins.py'
       - 'v3-spike/kit/release-lab/full_enterprise_receiver_stage.py'
       - 'v3-spike/kit/release-lab/full-enterprise-cold-oci.py'
+      - 'v3-spike/kit/release-lab/named_e17_runtime_ci.py'
+      - '.github/workflows/v3-e17-named-signed-cold.yml'
 permissions:
   contents: read
 jobs:
@@ -30,5 +32,5 @@ jobs:
           bash -n v3-spike/kit/release-lab/console-release-ci.sh
           bash -n v3-spike/kit/release-lab/enterprise-console-appliances.sh
           cd v3-spike/kit/release-lab
-          python3 -m py_compile full_enterprise_producer_pins.py full_enterprise_receiver_stage.py full-enterprise-cold-oci.py
+          python3 -m py_compile full_enterprise_producer_pins.py full_enterprise_receiver_stage.py full-enterprise-cold-oci.py named_e17_runtime_ci.py
           python3 -B -m unittest -v test_console_addon.Tests.test_explicit_candidate test_console_addon.Tests.test_named_e17_schema test_named_e17_signed_render.Tests

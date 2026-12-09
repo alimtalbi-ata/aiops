@@ -57,19 +57,69 @@ def main():
     for kind in ("container","volume","network"):
         require(not docker(kind,"ls","-aq" if kind=="container" else "-q","--filter","label=com.docker.compose.project="+PROJECT).strip(),"existing project")
     require(not docker("ps","-aq","--filter","name=^/e17-idp-installed-ci$").strip(),"existing IdP")
-    bom_path=ROOT/"bom/image-bom.json"
-    target_path=ROOT/"target-bom/image-bom.json"
-    context=ROOT/"e17-context-report.json"
+    mode=os.getenv("E17_SIGNED_COLD","0")
+    require(mode in ("0","1"),"explicit signed-cold mode")
+    cold_mode=mode=="1"
+    if cold_mode:
+        from full_enterprise_producer_pins import NAMED_SOURCE, NAMED_RUN, NAMED_RECEIVER
+        require(os.getenv("GITHUB_REF_NAME")==NAMED_RECEIVER
+                and all(os.getenv(k,"0")=="0" for k in ("E17_NATIVE_OBSERVABILITY",
+                    "E17_NATIVE_MEASURED","E17_NATIVE_GLPI","E17_NATIVE_N8N_HANDOFF")),
+                "dedicated signed receiver; no companion replay")
+        restored=ROOT/"full-receiver-proof"
+        received=ROOT/"named-receiver-profile"
+        cold=json.loads((restored/"receipt.json").read_text())
+        sealed=json.loads((received/"receipt.json").read_text())
+        daemon=docker("info","--format","{{.ID}}").decode().strip()
+        require(cold["classification"]=="V3_FULL_ENTERPRISE_COLD_OCI_READBACK_ONLY"
+                and cold["result"]=="PASS" and cold["source_sha"]==NAMED_SOURCE
+                and cold["producer_run"]==NAMED_RUN and cold["receiver_daemon"]==daemon
+                and cold["producer_daemon"]!=daemon and cold["images"]==cold["restored_manifests"]==24
+                and cold["application_containers_started"]==0 and cold["product_build"] is False
+                and cold["signature_verified"] is cold["support_verified"] is cold["sbom_verified"] is True
+                and cold["production_authorized"] is False,"signed cold transport required")
+        require(sealed["classification"]=="V3_E17_SIGNED_NAMED_RENDER_ONLY"
+                and sealed["result"]=="PASS" and sealed["source_sha"]==NAMED_SOURCE
+                and sealed["bom_sha256"]==cold["bom_sha256"]
+                and sealed["production_authorized"] is False,"sealed profile required")
+        bundle=received/"base"
+        profile=received/"profile"
+        bom_path=bundle/"image-bom.json"
+        target_path=ROOT/"receiver-inbox/bundle/named-e17-target-bom.json"
+        context=ROOT/"receiver-inbox/bundle/named-e17-context-report.json"
+        require(sha((bundle/"manifest.json").read_bytes())==sealed["base_manifest_sha256"]
+                and sha(target_path.read_bytes())==sealed["target_bom_sha256"]
+                and sha(context.read_bytes())==sealed["target_context_sha256"]
+                and sha((profile/"compose.named.json").read_bytes())==sealed["profile_sha256"],
+                "sealed profile bytes changed")
+        base_manifest=json.loads((bundle/"manifest.json").read_text())
+        require(all(sha((bundle/name).read_bytes())=="sha256:"+digest
+                    for name,digest in base_manifest["files"].items()),"base bytes changed")
+        expected_source=NAMED_SOURCE
+    else:
+        bom_path=ROOT/"bom/image-bom.json"
+        target_path=ROOT/"target-bom/image-bom.json"
+        context=ROOT/"e17-context-report.json"
+        bundle=ROOT/"named-bundle"
+        profile=ROOT/"named-profile"
+        expected_source=os.environ["GITHUB_SHA"]
     bom=json.loads(bom_path.read_text())
     target_bom=json.loads(target_path.read_text())
-    require(bom["source_sha"]==target_bom["source_sha"]==os.environ["GITHUB_SHA"],"foreign build")
+    require(bom["source_sha"]==target_bom["source_sha"]==expected_source,"foreign build")
     images={**bom["images"],**target_bom["images"]}
     target=images["e17-target"]["reference"]
-    bundle=ROOT/"named-bundle"
-    assemble(bom_path,bundle,named_e17_schema=True)
-    profile=ROOT/"named-profile"
-    render(bundle,target_path,context,profile,sha((bundle/"manifest.json").read_bytes()),
-           sha(target_path.read_bytes()),sha(context.read_bytes()))
+    if cold_mode:
+        inventory=json.loads((restored/"cold-images.json").read_text())
+        for name,row in images.items():
+            require(inventory[name]=={k:row[k] for k in ("reference","config_digest","engine_image_id")},
+                    "restored image differs from signed BOM")
+            observed,=json.loads(docker("image","inspect",row["reference"]))
+            require(observed["Id"]==row["engine_image_id"] and row["reference"] in observed["RepoDigests"],
+                    "missing exact restored image")
+    else:
+        assemble(bom_path,bundle,named_e17_schema=True)
+        render(bundle,target_path,context,profile,sha((bundle/"manifest.json").read_bytes()),
+               sha(target_path.read_bytes()),sha(context.read_bytes()))
     material=ROOT/"named-idp-material"
     generate(material)
     account=json.loads((material/"operator/login.json").read_text())
@@ -212,6 +262,22 @@ FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND te
              "production_authorized":False,"learn_qualified":False,"browser_qualified":False})
         # GLPI draft is derived from the just-validated live readback, not imported evidence.
         emit("named-glpi-draft.json",project_glpi(core_readback,report,bom["source_sha"]))
+        if cold_mode:
+            # One fresh functional episode after restore. Existing companion
+            # captures are evidence of a separate qualified build, not replayed.
+            from named_e17_postgres_console import capture as capture_postgres
+            capture_postgres(run,ROOT,bom["source_sha"],episode,report,native,
+                             check_identity("postgres")["Image"],emit)
+            emit("named-signed-cold-functional.json",{
+                "classification":"V3_E17_SIGNED_COLD_FUNCTIONAL_LAB",
+                "source_sha":expected_source,"receiver_sha":os.environ["GITHUB_SHA"],
+                "producer_run":NAMED_RUN,"receiver_daemon":daemon,
+                "bom_sha256":cold["bom_sha256"],"profile_sha256":sealed["profile_sha256"],
+                "run_id":rid,"result":"PASS","verification":"RECOVERED",
+                "product_build":False,"application_images_from_signed_archive":len(images),
+                "external_idp_reference":IDP,"external_idp_in_signed_bom":False,
+                "companion_consoles_replayed":False,"production_authorized":False})
+            return
         # The installed verdict is retained even if a separate read-only capture fails.
         try:
             capture_consoles(docker,ROOT,NETWORK,emit,episode,report,bom["source_sha"],
