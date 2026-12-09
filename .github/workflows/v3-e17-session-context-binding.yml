@@ -1,0 +1,28 @@
+name: V3 E17 session context binding
+on:
+  push:
+    branches: [archive/v3-e17-installed-boundary-reuse-20261209]
+    paths:
+      - 'app/portal/e17_identity_binding.py'
+      - 'tests/test_e17_identity_binding.py'
+      - '.github/workflows/v3-e17-session-context-binding.yml'
+permissions:
+  contents: read
+jobs:
+  binding:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: app:v3-spike/vertical
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Confirm unchanged OIDC and E17 scope validator
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD:app/portal/oidc_identity.py)" = c55debb51f4569980c3c4dd65b58a939ef1a7c3b
+          test "$(git rev-parse HEAD:app/portal/oidc_session.py)" = 70b9deca94b89aed6a71be00646fd64fbf38545d
+      - run: python3 -m pip install fastapi==0.116.1 httpx==0.28.1 -r app/portal/requirements-oidc-ci.txt
+      - run: python3 -B -m unittest discover -s tests -p test_e17_identity_binding.py -v

@@ -1,0 +1,69 @@
+"""Bind a live server OIDC session to a server-resolved E17 LAB context.
+
+Identity binding only: this module cannot authorize a command or mutate HITL.
+The resolver is supplied by the private runtime, never by browser data.
+"""
+from dataclasses import dataclass, field
+import re
+import time
+
+from portal.oidc_identity import PortalActorContext
+from portal.oidc_session import _session_from_cookie
+from hitl_demo import DurableApprovalGate
+
+
+@dataclass(frozen=True)
+class E17IdentityBinding:
+    run_id: str
+    incident_id: str
+    resource: str
+    target_id: str
+    action: str
+    _session: object = field(repr=False, compare=False)
+
+
+def _live_session(request):
+    session = _session_from_cookie(request)
+    now = int(time.time())
+    if (session is None or type(session.identity) is not PortalActorContext
+            or not session.identity.subject or not session.identity.roles
+            or session.identity.tenant_acl_qualified is not False
+            or not now < min(session.expires, session.identity.expires_at)):
+        return None
+    return session
+
+
+def bind(request, run_id, resolve_scope):
+    """Return private context or None. Never treat this as ACL or approval."""
+    try:
+        session = _live_session(request)
+        if session is None or type(run_id) is not str or not re.fullmatch(r"RUN-[A-F0-9]{16}", run_id):
+            return None
+        context = resolve_scope(run_id)
+        if (type(context) is not dict or set(context) !=
+                {"tenant_id", "run_id", "incident_id", "mode", "lab_action"}
+                or context["mode"] != "DEMO" or context["run_id"] != run_id
+                or context["tenant_id"] != session.identity.tenant_id
+                or type(context["incident_id"]) is not str
+                or not re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}", context["incident_id"])):
+            return None
+        scope = DurableApprovalGate.action_scope(context["lab_action"])
+        if scope is None or _live_session(request) is not session:
+            return None
+        return E17IdentityBinding(run_id, context["incident_id"], scope["resource"],
+                                  scope["target_id"], scope["action"], session)
+    except Exception:
+        return None
+
+
+def revalidate(request, binding, resolve_scope):
+    """Re-read session and context before a separate authorization consumer.
+
+    This is not atomic with later action execution. The target must still
+    enforce its independent Policy/HITL admission and one-attempt fence.
+    """
+    if type(binding) is not E17IdentityBinding:
+        return False
+    current = bind(request, binding.run_id, resolve_scope)
+    return (current is not None and current._session is binding._session
+            and current == binding)
