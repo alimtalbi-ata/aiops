@@ -95,22 +95,37 @@ async def terminal_receipt(history_receipt,rid,approval):
     return receipt,events
 
 
+PHASE="PREFLIGHT"
+
+
+def phase(value):
+    global PHASE
+    PHASE=value
+    print(json.dumps({"classification":"E17_OWNER_PHASE","phase":value,"production_authorized":False}),flush=True)
+
+
 def main():
+    phase("PREFLIGHT")
     tenant,token=preflight()
+    phase("KIT_IMPORTS")
     # runpy.run_path on a file does not add its directory to sys.path.
     sys.path.insert(0,str(KIT))
     helpers=runpy.run_path(str(KIT/"poc-e17-product-worker-smoke.py"))
     temporal=runpy.run_path(str(KIT/"poc-temporal-e17-smoke.py"))
     fixture=temporal["fixture"]
+    phase("AUDIT_INIT")
     audit=helpers["audit_root"]()
     require(not any(audit.iterdir()),"fresh private audit volume required")
     clock=EnterpriseClock(audit)
     with ExitStack() as stack:
+        phase("RELAYS")
         for port in helpers["PORTS"]:
             stack.enter_context(helpers["serve"](("127.0.0.1",port),helpers["Relay"]))
+        phase("MEASURED_OWNED_INGESTION")
         live=stack.enter_context(prepare_measured_episode(fixture=fixture,clock=clock,
             tenant=tenant,token=token,core_port=18110,twin_port=18111,evidence_port=18112,
             policy_port=18113,post=helpers["post"]))
+        phase("PRIVATE_TLS")
         rid=live.episode.run_id
         stack.enter_context(helpers["serve"](("0.0.0.0",816),helpers["Reset"],target=live.target,rid=rid))
         server=uvicorn.Server(uvicorn.Config(live.operator_app,host="0.0.0.0",port=443,
@@ -131,8 +146,11 @@ def main():
         write_report(audit,"named-episode.json",{"classification":"V3_E17_NAMED_EPISODE_READY",
             "run_id":rid,"incident_id":args[0],"tenant_id":tenant,"lab_action":scope,
             "context_sha256":digest,"production_authorized":False})
+        phase("WAIT_SUBMISSION")
         approval=wait_submission(clock,rid,server,thread)
+        phase("TEMPORAL_READBACK")
         receipt,events=asyncio.run(terminal_receipt(temporal["history_receipt"],rid,approval))
+        phase("VERIFY")
         report=finish_measured_episode(live,receipt,fixture=fixture,tenant=tenant,token=token,
                   core_port=18110,twin_port=18111,evidence_port=18112)
         write_report(audit,"named-verification.json",{"classification":"V3_E17_NAMED_RUNTIME_READBACK",
@@ -141,4 +159,14 @@ def main():
 
 
 if __name__=="__main__":
-    main()
+    try:
+        main()
+    except Exception as exc:
+        # Never publish exception messages, environment, request bodies or tokens.
+        import traceback
+        frames=[{"file":Path(f.filename).name,"line":f.lineno} for f in traceback.extract_tb(exc.__traceback__)
+                if f.filename.startswith(("/lab/","/app/"))][-8:]
+        print(json.dumps({"classification":"E17_OWNER_FAILURE","phase":PHASE,
+                          "error_type":type(exc).__name__,"frames":frames,
+                          "production_authorized":False}),flush=True)
+        raise SystemExit(1) from None

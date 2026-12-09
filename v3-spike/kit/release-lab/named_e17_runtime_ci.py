@@ -183,6 +183,44 @@ FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND te
              "source_sha":bom["source_sha"],"result":"PASS","run_id":rid,"target":target,
              "idp":IDP,"verification":report["verification"]["verification"]["status"],
              "production_authorized":False,"learn_qualified":False,"browser_qualified":False})
+    except Exception:
+        # Capture only allowlisted phase/type/source coordinates before teardown.
+        phases={"PREFLIGHT","KIT_IMPORTS","AUDIT_INIT","RELAYS","MEASURED_OWNED_INGESTION",
+                "PRIVATE_TLS","WAIT_SUBMISSION","TEMPORAL_READBACK","VERIFY"}
+        allowed_types={"ValueError","RuntimeError","AssertionError","TimeoutError","PermissionError",
+                       "FileNotFoundError","OSError","ModuleNotFoundError","ImportError","KeyError",
+                       "TypeError","OperationalError","IdentityUnavailable","IdentityRejected",
+                       "HTTPError","URLError","ConnectionError","SSLError","ApplicationError"}
+        diagnostic={"classification":"E17_INSTALLED_FAILURE_DIAGNOSTIC","production_authorized":False,
+                    "owner_state":"UNAVAILABLE","exit_code":None,"events":[]}
+        try:
+            row=check_identity("e17-target")
+            diagnostic["owner_state"]=row["State"]["Status"]
+            diagnostic["exit_code"]=row["State"]["ExitCode"]
+            raw=run("logs","--no-color","--tail","100","e17-target",timeout=10)
+            for line in raw.decode("utf-8",errors="replace").splitlines():
+                try:
+                    record=json.loads(line.split("|",1)[-1].strip())
+                except ValueError:
+                    continue
+                if type(record) is not dict or record.get("phase") not in phases:
+                    continue
+                kind=record.get("classification")
+                if kind not in ("E17_OWNER_PHASE","E17_OWNER_FAILURE"):
+                    continue
+                event={"classification":kind,"phase":record["phase"]}
+                if kind=="E17_OWNER_FAILURE":
+                    event["error_type"]=record.get("error_type") if record.get("error_type") in allowed_types else "OTHER"
+                    event["frames"]=[{"file":f["file"],"line":f["line"]}
+                        for f in record.get("frames",[]) if type(f) is dict
+                        and isinstance(f.get("file"),str) and re.fullmatch(r"[A-Za-z0-9_-]+[.]py",f["file"])
+                        and type(f.get("line")) is int and 1<=f["line"]<=20000][:8]
+                diagnostic["events"].append(event)
+        except Exception:
+            pass
+        emit("named-failure-diagnostic.json",diagnostic)
+        print(json.dumps(diagnostic,sort_keys=True),flush=True)
+        raise
     finally:
         try:
             docker("rm","-f","e17-idp-installed-ci")

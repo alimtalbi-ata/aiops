@@ -9,6 +9,7 @@ on:
       - 'app/portal/oidc_session.py'
       - 'app/portal/requirements-oidc-ci.txt'
       - 'app/portal/e17_*.py'
+      - 'v3-spike/kit/poc-e17-product-worker-smoke.py'
       - 'v3-spike/kit/release-lab/stage-e17-target.py'
       - '.github/workflows/v3-e17-named-owner-image.yml'
 permissions:
@@ -152,6 +153,7 @@ jobs:
             /tmp/aiops-v3-rootless-ci/named-submission-proof.json
             /tmp/aiops-v3-rootless-ci/named-verification.json
             /tmp/aiops-v3-rootless-ci/named-installed-result.json
+            /tmp/aiops-v3-rootless-ci/named-failure-diagnostic.json
           if-no-files-found: warn
           retention-days: 14
       - name: Remove disposable registry only
