@@ -1,0 +1,35 @@
+name: V3 E17 named runtime launcher preflight
+on:
+  push:
+    branches: [archive/v3-e17-installed-boundary-reuse-20261209]
+    paths:
+      - 'app/portal/e17_named_runtime.py'
+      - 'app/portal/e17_measured_episode.py'
+      - 'v3-spike/kit/poc-multiasset-observed.py'
+      - 'v3-spike/kit/poc-temporal-e17-smoke.py'
+      - 'v3-spike/vertical/core_ingest.py'
+      - 'app/portal/e17_core_permission_source.py'
+      - 'db/migrations/011_e17_lab_decision_grants.sql'
+      - 'tests/test_e17_named_runtime.py'
+      - '.github/workflows/v3-e17-named-runtime.yml'
+permissions:
+  contents: read
+jobs:
+  native-permission:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: app:v3-spike/vertical:tests
+      DATABASE_URL: postgresql:///aiops_e17_grants
+      AIOPS_INTERNAL_TOKEN: synthetic-ci-local-only-never-production
+      AIOPS_ADMIN_TOKEN: synthetic-ci-twin-only-never-production
+      POLICY_URL: http://127.0.0.1:1813
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/named-runtime"
+          "$RUNNER_TEMP/named-runtime/bin/pip" install --disable-pip-version-check -r app/requirements.txt -r app/portal/requirements-oidc-ci.txt
+          "$RUNNER_TEMP/named-runtime/bin/python" -B -m unittest discover -s tests -p test_e17_named_runtime.py -v

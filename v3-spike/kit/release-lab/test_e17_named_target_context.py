@@ -40,7 +40,7 @@ class NamedTargetContext(unittest.TestCase):
                 self.assertEqual((named/"vertical"/name).read_bytes(),raw)
                 self.assertEqual(report["files"]["vertical/"+name],hashlib.sha256(raw).hexdigest())
             docker=(named/"Dockerfile").read_text()
-            self.assertIn("Named owner launcher not integrated",docker)
+            self.assertIn('CMD ["-m", "portal.e17_named_runtime"]',docker)
             self.assertIn("USER 1000:1000",docker)
             self.assertIn("requirements-oidc-ci.txt",docker)
             # Stand-in for the shared modules supplied by the Worker base.

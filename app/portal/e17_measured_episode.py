@@ -22,6 +22,8 @@ class MeasuredEpisode:
     target: object
     rows: tuple
     evidence: tuple
+    metric: object
+    event: object
 
 
 @contextmanager
@@ -63,9 +65,44 @@ def prepare_measured_episode(*, fixture, clock, tenant, token, core_port,
                 incident_id=run["incident_id"],evidence=refs,read_context=read_context,
                 policy_port=policy_port,post=post)
             yield MeasuredEpisode(episode,compose_operator_app(episode),target,
-                                  tuple(rows),tuple(refs))
+                                  tuple(rows),tuple(refs),metric,event)
         finally:
             target.shutdown()
             thread.join(5)
             if thread.is_alive():
                 raise RuntimeError("private E17 target leaked")
+
+
+def finish_measured_episode(live, persisted, *, fixture, tenant, token, core_port,
+                            twin_port, evidence_port):
+    """Read back the product Worker receipt, then independently measure Verify."""
+    from recovery_verify import digest
+    from e17_readback import read_worker_receipt, dynamic_recovery
+    from core.v3_e17_lab_ownership import read_tenant
+    rid=live.episode.run_id
+    if (persisted["binding"]["run_id"]!=rid
+            or persisted["binding"]["incident_id"]!=live.episode.incident_id
+            or persisted!=live.target.read_action_result(persisted["receipt_id"])):
+        raise ValueError("foreign or changed target receipt")
+    if read_tenant(live.episode.incident_id,rid)!=tenant:
+        raise ValueError("changed original owner")
+    worker=read_worker_receipt(core_port,token,rid)
+    receipt_hash=digest(persisted)
+    if (worker.get("action_receipt")!=persisted
+            or worker.get("action_receipt_sha256")!=receipt_hash):
+        raise ValueError("independent Worker receipt mismatch")
+    action=live.event("action","Temporal lab action receipt "+receipt_hash+"; original run "+rid)
+    time.sleep(1.1)
+    recovery=live.metric("recovery",fixture["measure"](live.target))
+    if len(live.target.records)!=15:
+        raise ValueError("unexpected HTTP measurement cardinality")
+    comparison=publish_owned(list(live.rows)+[action,recovery],tenant=tenant,
+                              core_port=core_port,token=token,evidence_port=evidence_port)
+    other=comparison["core"]["run"]
+    if other["run_id"]==rid or read_tenant(other["incident_id"],other["run_id"])!=tenant:
+        raise ValueError("unverified comparison owner")
+    report=dynamic_recovery(core_port,token,twin_port,evidence_port,
+                            fixture["CONFIGS"][0][0],rid,other["run_id"])
+    if report["worker"]["action_receipt"]!=persisted or report["worker"]["action_receipt_sha256"]!=receipt_hash:
+        raise ValueError("Worker readback changed")
+    return report

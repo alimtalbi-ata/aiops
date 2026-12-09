@@ -93,7 +93,7 @@ PRIVATE = (
     "portal/e17_identity_binding.py", "portal/e17_decision_permission.py",
     "portal/e17_named_decision.py", "portal/e17_core_permission_source.py",
     "portal/e17_named_owner.py", "portal/e17_owned_ingestion.py",
-    "portal/e17_named_operator_app.py", "portal/e17_measured_episode.py",
+    "portal/e17_named_operator_app.py", "portal/e17_measured_episode.py", "portal/e17_named_runtime.py",
     "portal/requirements-oidc-ci.txt",
     "core/v3_e17_lab_ownership.py", "core/main.py",
     "core/v3_e32_select.py", "core/v3_e32_reconcile.py",
@@ -186,8 +186,8 @@ def stage(source, out, worker, *, named_owner=False):
                   "USER 1000:1000\n"
                   'ENTRYPOINT ["python", "/lab/kit/poc-e17-product-worker-smoke.py"]\n')
     if named_owner:
-        # The existing anonymous campaign is not the named owner launcher.
-        # Deliberately fail closed until the installed composition is supplied.
+        # Named runtime is separate and requires the explicit disposable profile.
+        # The legacy entrypoint is never used for the named image.
         dockerfile = ("FROM "+worker+"\n"
                       "USER 0:0\n"
                       "COPY --chown=1000:1000 kit/ /lab/kit/\n"
@@ -196,7 +196,7 @@ def stage(source, out, worker, *, named_owner=False):
                       "ENV PYTHONPATH=/lab/vertical:/app PYTHONDONTWRITEBYTECODE=1\n"
                       "USER 1000:1000\n"
                       'ENTRYPOINT ["python"]\n'
-                      'CMD ["-c", "raise SystemExit(\\\"Named owner launcher not integrated\\\")"]\n')
+                      'CMD ["-m", "portal.e17_named_runtime"]\n')
     (out/"Dockerfile").write_text(dockerfile)
     files["Dockerfile"] = dockerfile.encode()
     report = {"classification":NAMED if named_owner else LEGACY, "worker_base":worker,
