@@ -1,0 +1,96 @@
+"""Offline E17 evidence cross-check; never execute a workflow or unpack a ZIP."""
+import hashlib
+import json
+from pathlib import Path
+import re
+import stat
+import struct
+import sys
+import zipfile
+
+BASE = {'e17-context-report.json', 'target-bom/image-bom.json', 'bom/image-bom.json',
+        'named-profile/named-profile.json', 'named-base-ready.json', 'named-episode-proof.json',
+        'named-denial-proof.json', 'named-submission-proof.json', 'named-verification.json',
+        'named-installed-result.json'}
+NATIVE = {'named-postgres-native.json', 'named-temporal-native.json'}
+PNG = {'gamma-context-1920x1080.png': [1920,1080], 'gamma-verify-1920x1080.png': [1920,1080],
+       'gamma-verify-1440x900.png': [1440,900], 'temporal-history-1920x1080.png': [1920,1080]}
+OPTIONAL = NATIVE | set(PNG) | {'named-demo-images.json', 'named-console-capture.json', 'named-failure-diagnostic.json'}
+ROLES = set('postgres core twin evidence policy temporal-postgres temporal worker gamma'.split())
+
+def require(ok, label):
+    if not ok:
+        raise ValueError(label)
+
+def sha(raw):
+    return hashlib.sha256(raw).hexdigest()
+
+def digest(value):
+    return sha(json.dumps(value, sort_keys=True, separators=(',', ':'), allow_nan=False).encode())
+
+def unique(pairs):
+    out = {}
+    for key, value in pairs:
+        require(key not in out, 'duplicate JSON key')
+        out[key] = value
+    return out
+
+def audit(path, expected_sha, source):
+    require(re.fullmatch(r'[a-f0-9]{64}', expected_sha) and re.fullmatch(r'[a-f0-9]{40}', source), 'invalid pins')
+    require(path.is_file() and not path.is_symlink() and 0 < path.stat().st_size <= 32*1024*1024, 'archive bound')
+    raw = path.read_bytes()
+    require(sha(raw) == expected_sha, 'archive digest mismatch')
+    with zipfile.ZipFile(path) as z:
+        infos = z.infolist()
+        names = {i.filename for i in infos}
+        require(len(names) == len(infos) and BASE <= names <= BASE|OPTIONAL, 'archive inventory')
+        require(sum(i.file_size for i in infos) <= 32*1024*1024 and all(
+            not i.is_dir() and not stat.S_ISLNK(i.external_attr >> 16) and i.file_size <= 4*1024*1024 for i in infos), 'archive member bound')
+        require(z.testzip() is None, 'archive CRC')
+        b = {name: z.read(name) for name in names}
+    def get(name):
+        value = json.loads(b[name], object_pairs_hook=unique)
+        require(type(value) is dict and value.get('production_authorized') is False, 'invalid LAB receipt')
+        return value
+    base, target, context, profile, ready = map(get, ('bom/image-bom.json','target-bom/image-bom.json','e17-context-report.json','named-profile/named-profile.json','named-base-ready.json'))
+    result, episode, denial, submission, report = map(get, ('named-installed-result.json','named-episode-proof.json','named-denial-proof.json','named-submission-proof.json','named-verification.json'))
+    require(all(x['source_sha'] == source for x in (base,target,profile,ready,result)), 'source mismatch')
+    require(set(base['images']) == ROLES and set(target['images']) == {'e17-target'} and set(ready['services']) == ROLES and ready['migrations'] == 2, 'runtime inventory')
+    require(profile['target_bom_sha256'] == 'sha256:'+sha(b['target-bom/image-bom.json']) and profile['target_context_sha256'] == 'sha256:'+sha(b['e17-context-report.json']) and profile['published_host_ports'] == 0, 'profile digest or port mismatch')
+    require(profile['target'] == result['target'] == target['images']['e17-target']['reference'] and profile['worker_base'] == context['worker_base'] == base['images']['worker']['reference'], 'image binding mismatch')
+    projection = report['verification']; worker = projection['worker']; verify = projection['verification']; action = worker['action_receipt']; binding = action['binding']; approval = submission['approval']
+    rid, other = episode['run_id'], verify['comparison_run_id']
+    require(rid != other and all(re.fullmatch(r'RUN-[A-F0-9]{16}', v) for v in (rid,other)) and rid == result['run_id'] == denial['run_id'] == submission['run_id'] == report['run_id'] == worker['run_id'] == verify['original_run_id'] == binding['run_id'] == binding['workflow_id'] == approval['run_id'], 'run mismatch')
+    require(episode['incident_id'] == binding['incident_id'] and episode['lab_action'] == binding['lab_action'] and episode['context_sha256'] == binding['context_sha256'] and all(approval[k] == binding[k] for k in ('receipt_id','receipt_sha256')), 'approval binding mismatch')
+    require(denial['anonymous_refused'] is True and denial['without_grant_refused'] is True and submission['identity'] is True and submission['explicit_refusal'] is True and approval['decision'] == 'SIMULATE_ONLY' and submission['submission']['state'] == 'SUBMITTED' and submission['submission']['automatic_retry'] is False, 'authorization evidence mismatch')
+    require(all(x.get('production_authorized') is False and x.get('operational_decision') == 'DENY' for x in (projection,worker,verify,action,approval,submission['submission'])), 'authority mismatch')
+    require(result['result'] == 'PASS' and result['verification'] == verify['status'] == 'RECOVERED' and action['status'] == 'SIMULATED' and action['executed_on_host'] is False and verify['causality_established'] is False and worker['activities_completed'] == 1 and worker['history_events'] == report['history_events'] and 5 <= report['history_events'] <= 64 and worker['action_receipt_sha256'] == verify['action_receipt_sha256'] == digest(action) and action['receipt_id'] == verify['action_receipt_id'], 'recovery mismatch')
+    refs = {rid: verify['original_evidence'], other: verify['comparison_evidence']}
+    allrefs = [r for rows in refs.values() for r in rows]
+    require(all(1 <= len(rows) <= 20 for rows in refs.values()) and len({r['evidence_id'] for r in allrefs}) == len(allrefs) and all(re.fullmatch(r'EVD-[A-F0-9]{16}', r['evidence_id']) and re.fullmatch(r'[a-f0-9]{64}', r['payload_hash']) for r in allrefs), 'Evidence binding mismatch')
+    native = 'NOT_PRESENT'; capture = 'NOT_PRESENT'
+    if NATIVE <= names:
+        pg, temporal = map(get, sorted(NATIVE))
+        require(pg['source_sha'] == temporal['source_sha'] == source and pg['run_id'] == temporal['workflow_id'] == rid and pg['comparison_run_id'] == other and pg['snapshot_sha256'] == digest(pg['snapshot']), 'native identity mismatch')
+        require(sorted(pg['snapshot']['evidence'], key=lambda x:(x['run_id'],x['evidence_id'])) == sorted([{'run_id':k,**r} for k,rows in refs.items() for r in rows], key=lambda x:(x['run_id'],x['evidence_id'])), 'native Evidence mismatch')
+        require(temporal['action_receipt_sha256'] == digest(action) and temporal['history_events'] == report['history_events'] == len(temporal['events']) and temporal['activity_attempt'] == 1 and temporal['event_projection_sha256'] == digest(temporal['events']) and [e['event_id'] for e in temporal['events']] == list(range(1,report['history_events']+1)), 'native history mismatch')
+        native = 'CROSSCHECK_PASS'
+    elif names & NATIVE:
+        native = 'INCOMPLETE'
+    if 'named-console-capture.json' in names:
+        c = get('named-console-capture.json')
+        require(c['source_sha'] == source and c['run_id'] == rid, 'capture identity mismatch')
+        capture = c['result']
+        require(capture in ('PASS','FAIL'), 'capture verdict')
+        if capture == 'PASS':
+            require(native == 'CROSSCHECK_PASS' and set(PNG) <= names and len(c['captures']) == len(PNG) and {i['file'] for i in c['captures']} == set(PNG) and c['comparison_run_id'] == other and c['temporal_run_id'] == temporal['temporal_run_id'] and c['action_receipt_sha256'] == digest(action) and c['temporal_event_projection_sha256'] == temporal['event_projection_sha256'] and c['same_origin_write_attempts'] == 0, 'capture dossier mismatch')
+            for i in c['captures']:
+                png = b[i['file']]
+                require(png[:16] == b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR' and list(struct.unpack('>II',png[16:24])) == i['viewport'] == PNG[i['file']] and i['run_id'] == rid and i['source_sha'] == source and sha(png) == i['sha256'], 'PNG binding mismatch')
+            capture = 'CROSSCHECK_PASS'
+    return {'source_sha':source,'archive_sha256':expected_sha,'members':len(names),'run_id':rid,'comparison_run_id':other,'functional':'ARCHIVED_PASS','native':native,'captures':capture,'evidence':len(allrefs),'history_events':report['history_events'],'production_authorized':False}
+
+if __name__ == '__main__':
+    if len(sys.argv) != 4:
+        raise SystemExit('e17_verify_archive.py ZIP EXPECTED_SHA256 SOURCE_SHA')
+    print(json.dumps(audit(Path(sys.argv[1]), *sys.argv[2:]), sort_keys=True))
