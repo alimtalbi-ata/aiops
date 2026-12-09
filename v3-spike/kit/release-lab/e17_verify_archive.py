@@ -220,7 +220,7 @@ def audit(path, expected_sha, source):
                 and re.fullmatch(r'mariadb@sha256:[a-f0-9]{64}',ticket['glpi_db_image'])
                 and ticket['native_rest_created'] is True and ticket['native_rest_readback'] is True
                 and ticket['entity_mapping_qualified'] is False and ticket['action_authorized'] is False
-                and ticket['automatic_retry'] is False,'native GLPI receipt mismatch')
+                and ticket['automatic_retry'] is False and ticket['production_authorized'] is False,'native GLPI receipt mismatch')
         glpi_native='RECEIPT_CROSSCHECK_PASS'
     capture, verified_png_count = verify_capture_receipts(
         b, get('named-console-capture.json') if 'named-console-capture.json' in names else None,

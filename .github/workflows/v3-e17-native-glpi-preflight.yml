@@ -1,0 +1,22 @@
+name: V3 E17 native GLPI submission preflight
+on:
+  push:
+    branches: [archive/v3-e17-glpi-native-live-20261209]
+    paths:
+      - 'v3-spike/kit/release-lab/named_e17_glpi_native.py'
+      - 'v3-spike/kit/release-lab/test_named_e17_glpi_native.py'
+      - '.github/workflows/v3-e17-native-glpi-preflight.yml'
+permissions:
+  contents: read
+jobs:
+  submission:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - run: |
+          python3 -m pip install --disable-pip-version-check PyYAML==6.0.2
+          python3 -B -m unittest discover -s v3-spike/kit/release-lab -p test_named_e17_glpi_native.py -v

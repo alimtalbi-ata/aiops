@@ -38,6 +38,43 @@ def write_once(path,value):
         os.close(fd)
 
 
+def submit_verified(draft, source_sha, journal, result_path, client, create_ticket,
+                    check_live, check_identity, images):
+    """Single native POST; an immutable UNKNOWN fence prevents automatic replay."""
+    require(draft["classification"]=="V3_E17_GLPI_DRAFT_ONLY"
+            and draft["source_sha"]==source_sha
+            and draft["draft_sha256"]==digest(draft["draft"])
+            and draft["ticket_id"] is None and draft["native_rest_created"] is False
+            and draft["action_authorized"] is False and draft["production_authorized"] is False,
+            "foreign draft")
+    require(not journal.exists() and not result_path.exists(),"prior attempt; no replay")
+    check_live()
+    check_identity()
+    fields={**draft["draft"],"entities_id":0,"status":1}
+    write_once(journal,{"classification":"V3_E17_GLPI_NATIVE_ATTEMPT","source_sha":source_sha,
+        "run_id":draft["run_id"],"draft_sha256":draft["draft_sha256"],"state":"UNKNOWN",
+        "automatic_retry":False,"production_authorized":False})
+    tid=create_ticket(client,fields)
+    require(type(tid) is int and tid>0,"invalid ticket identity")
+    ticket,followups=client.read_ticket(tid)
+    require(ticket["id"]==tid and ticket["name"]==fields["name"]
+            and int(ticket["status"])==1 and int(ticket["entities_id"])==0
+            and followups==[] and all(line in ticket["content"] for line in fields["content"].splitlines()),
+            "native GLPI readback differs")
+    check_live()
+    check_identity()
+    receipt={"classification":"V3_E17_GLPI_NATIVE_TICKET_READBACK","result":"PASS",
+        "source_sha":source_sha,"run_id":draft["run_id"],"incident_id":draft["incident_id"],
+        "draft_sha256":draft["draft_sha256"],"core_readback_sha256":draft["core_readback_sha256"],
+        "ticket_id":tid,"ticket_status":1,"entity_id":0,"native_ticket_sha256":digest([ticket,followups]),
+        "verified_fields_sha256":digest(fields),"followup_count":0,
+        "glpi_image":images["glpi"]["reference"],"glpi_db_image":images["glpi-db"]["reference"],
+        "native_rest_created":True,"native_rest_readback":True,"automatic_retry":False,
+        "entity_mapping_qualified":False,"action_authorized":False,"production_authorized":False}
+    write_once(result_path,receipt)
+    return receipt
+
+
 def run_once(core,report,source_sha,live_sql):
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
             and os.getenv("GITHUB_REF_NAME")==BRANCH and os.getenv("GITHUB_SHA")==source_sha
@@ -113,8 +150,11 @@ COMMIT;"""
                 and row["Config"]["Image"]==images[role]["reference"]
                 and row["Config"]["Labels"]["com.docker.compose.project"]==PROJECT
                 and not row["HostConfig"]["Privileged"]
-                and not any(m["Type"]=="bind" for m in row["Mounts"]),"foreign companion")
-        for bindings in (row["HostConfig"].get("PortBindings") or {}).values():
+                and not any(m["Type"]=="bind" for m in row["Mounts"])
+                and set(row["NetworkSettings"]["Networks"])=={PROJECT+"_"+n for n in resolved["services"][name]["networks"]},"foreign companion")
+        bindings_map=row["HostConfig"].get("PortBindings") or {}
+        require(set(bindings_map)==({"80/tcp"} if name=="glpi" else set()),"unexpected port bindings")
+        for bindings in bindings_map.values():
             require(name=="glpi" and all(x["HostIp"]=="127.0.0.1" and x["HostPort"]==env["GLPI_LAB_PORT"]
                                         for x in bindings),"public or foreign port")
         return cid
@@ -148,30 +188,10 @@ COMMIT;"""
                 if i==59: raise RuntimeError("GLPI REST readiness failed") from None
                 time.sleep(2)
         try:
-            check_live()
-            fields={**draft["draft"],"entities_id":0,"status":1}
-            # A single durable fence BEFORE the only native ticket POST.
-            write_once(journal,{"classification":"V3_E17_GLPI_NATIVE_ATTEMPT","source_sha":source_sha,
-                "run_id":rid,"draft_sha256":draft["draft_sha256"],"state":"UNKNOWN",
-                "automatic_retry":False,"production_authorized":False})
-            tid=intake.create_ticket(client,fields)
-            ticket,followups=client.read_ticket(tid)
-            require(ticket["name"]==fields["name"] and int(ticket["status"])==1
-                    and int(ticket["entities_id"])==0 and not followups
-                    and all(line in ticket["content"] for line in fields["content"].splitlines()),
-                    "native GLPI readback differs")
-            check_live()
-            require(identity("glpi","glpi")==cid and identity("db","glpi-db")==dbid,"companion changed")
-            receipt={"classification":"V3_E17_GLPI_NATIVE_TICKET_READBACK","result":"PASS",
-                "source_sha":source_sha,"run_id":rid,"incident_id":draft["incident_id"],
-                "draft_sha256":draft["draft_sha256"],"core_readback_sha256":draft["core_readback_sha256"],
-                "ticket_id":tid,"ticket_status":1,"entity_id":0,"native_ticket_sha256":digest([ticket,followups]),
-                "verified_fields_sha256":digest(fields),"followup_count":0,
-                "glpi_image":images["glpi"]["reference"],"glpi_db_image":images["glpi-db"]["reference"],
-                "native_rest_created":True,"native_rest_readback":True,"automatic_retry":False,
-                "entity_mapping_qualified":False,"action_authorized":False,"production_authorized":False}
-            write_once(result_path,receipt)
-            return receipt
+            def check_companion():
+                require(identity("glpi","glpi")==cid and identity("db","glpi-db")==dbid,"companion changed")
+            return submit_verified(draft,source_sha,journal,result_path,client,intake.create_ticket,
+                                   check_live,check_companion,images)
         finally:
             client.__exit__(None,None,None)
     finally:
