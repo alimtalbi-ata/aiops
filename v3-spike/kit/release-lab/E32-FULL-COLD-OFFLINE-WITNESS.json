@@ -1,0 +1,13 @@
+{
+  "action_authorized": false,
+  "adapter_commit": "b0691e62405cdc6b8e837b3f0bb301e2f98c493b",
+  "altered_signature_rejected": true,
+  "classification": "AUTHENTIC_SUPPORT_OFFLINE_CONTRACT_ONLY",
+  "docker_observations_modeled": true,
+  "images": 24,
+  "original_support_sha256": "be58eb7c85daf69f2c48593efd60ef102e2540c31211a339b39f277f460bb890",
+  "production_authorized": false,
+  "receiver_proof_sha256": "abead9fe16d720a81671875cc1fa87bfb1fc9d9c886044cff73430fa5ba58450",
+  "runtime_qualified": false,
+  "signed_support_pass": true
+}
