@@ -1,0 +1,41 @@
+{
+  "activity_attempt": 1,
+  "archive_sha256": "7e8fd841123635d11408b2d80638df57d6df54b2d43cad5d6a18ed6fb77c2014",
+  "artifact_id": 16339019815,
+  "classification": "V3_E32_NAMED_SIGNED_RECOVERY_ARCHIVE_CROSSCHECK_ONLY",
+  "component_verdict": "RECOVERED",
+  "core_status": "RESOLVED",
+  "core_version": 4,
+  "history_events": 11,
+  "incident_id": "INC-CI-INGEST-aa42d9a09a5661612d404839bdd48042",
+  "learn_eligible": false,
+  "members": 14,
+  "native_sql_readback": "PASS",
+  "native_temporal_readback": "PASS",
+  "native_ui_capture": false,
+  "original_evidence_ids": [
+    "EVD-5960B93A1BFFC15F",
+    "EVD-B5EF9AEEE831A940",
+    "EVD-DC4F99B4C2182A25"
+  ],
+  "probe_successes": {
+    "after": 5,
+    "baseline": 5,
+    "incident": 0
+  },
+  "producer_run": 48410245342,
+  "production_authorized": false,
+  "raw_model_receipts_exported": false,
+  "receiver_run": 48416847027,
+  "receiver_sha": "748028698b9211aaf455976d8e56cecc3959ddff",
+  "restored_blobs": 238,
+  "restored_images": 24,
+  "result": "PASS",
+  "run_id": "RUN-25426F7D042AC947",
+  "runtime_reexecuted": false,
+  "sealed_files": 41,
+  "signature_verified_independently": true,
+  "source_sha": "b0cc99568df55d2bbeb26403e9010f0700d33540",
+  "temporal_run_id": "01a25ce0-dcd4-776f-a48d-90b1fea1d7a6",
+  "worker_identity_attested": false
+}
