@@ -34,7 +34,7 @@ def configure(config, provider):
                  "scrape_timeout":"3s","file_sd_configs":[{"files":[SD_PATH],"refresh_interval":"5s"}]})
     provider["providers"].append({"name":PROVIDER,"folder":"AIOPS V3 LAB","type":"file",
         "disableDeletion":True,"allowUiUpdates":False,
-        "updateIntervalSeconds":5,"options":{"path":DASH_PATH}})
+        "updateIntervalSeconds":15,"options":{"path":DASH_PATH}})
     return config,provider
 
 
@@ -43,7 +43,10 @@ def atomic_new(path, raw):
     temp=path.with_name(path.name+".tmp")
     fd=os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o644)
     try:
-        with os.fdopen(fd,"wb") as f: f.write(raw)
+        with os.fdopen(fd,"wb") as f:
+            f.write(raw)
+            # Public synthetic metrics/dashboard only; reproducible despite runner umask.
+            os.fchmod(f.fileno(),0o644)
         os.replace(temp,path)
     finally:
         temp.unlink(missing_ok=True)
