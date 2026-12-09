@@ -35,3 +35,25 @@ def read_grant(scope):
 def compose_named_decision(scoped):
     """Only for the private owner composition, never an exposed GAMMA route."""
     return NamedDecision(scoped, read_tenant, read_grant)
+
+
+def read_receipt_permission(record):
+    """Owner-only native grant readback from a verified stored named receipt.
+
+    This checks a current decision right, not a session or Worker authority.
+    It is not a distributed lock with the subsequent target reservation.
+    """
+    from portal.e17_decision_permission import _valid
+    try:
+        if (type(record) is not dict or record.get("decision") != "SIMULATE_ONLY"
+                or record.get("decision_permission") != "e17:decide"
+                or record.get("production_authorized") is not False):
+            return False
+        actor, action = record["named_actor"], record["lab_action"]
+        scope = DecisionScope(actor["issuer"], actor["audience"], actor["subject"],
+            actor["tenant"], record["run_id"], record["incident_id"],
+            action["resource"], action["target_id"], action["action"],
+            record["context_sha256"])
+        return _valid(read_grant(scope), scope)
+    except Exception:
+        return False

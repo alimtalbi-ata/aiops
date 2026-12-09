@@ -187,6 +187,25 @@ class DurableApprovalGate(ApprovalGate):
 
     def reserve_lab_action(self,receipt_id,receipt_sha256,incident,run,evidence,
                            lab_action,workflow_id,policy_port):
+        """Legacy anonymous LAB reservation; named receipts are never admitted."""
+        return self._reserve_lab_action(receipt_id,receipt_sha256,incident,run,evidence,
+                                        lab_action,workflow_id,policy_port)
+
+    def reserve_named_lab_action(self,receipt_id,receipt_sha256,incident,run,evidence,
+                                 lab_action,workflow_id,policy_port,*,read_permission):
+        """Private owner entry only: verify independent current named grant.
+
+        No session or claimed actor is accepted from Worker input. No action.
+        The trusted owner must supply the permission reader, never HTTP JSON.
+        """
+        if self.require_named is not True or not callable(read_permission):
+            raise ValueError("named target owner required")
+        return self._reserve_lab_action(receipt_id,receipt_sha256,incident,run,evidence,
+                                        lab_action,workflow_id,policy_port,
+                                        read_permission=read_permission)
+
+    def _reserve_lab_action(self,receipt_id,receipt_sha256,incident,run,evidence,
+                            lab_action,workflow_id,policy_port,*,read_permission=None):
         """Internal pre-execution reservation only, no action and no capability.
 
         Caller must supply a server-owned, freshly verified context and target.
@@ -216,13 +235,22 @@ class DurableApprovalGate(ApprovalGate):
             receipt=self._read_receipt(db,receipt_id)
             record=receipt["record"]
             age=(datetime.now(timezone.utc)-datetime.fromisoformat(record["recorded_at"])).total_seconds()
-            if (self.require_named or 'named_actor' in record or 'decision_permission' in record
+            named=self.require_named is True and read_permission is not None
+            if (self.require_named != named
+                or ('named_actor' in record) != named
+                or ('decision_permission' in record) != named
                 or not secrets.compare_digest(receipt["receipt_sha256"],receipt_sha256)
                 or record["decision"]!="SIMULATE_ONLY" or record.get("lab_action")!=scope
                 or record["run_id"]!=run or record["incident_id"]!=incident
                 or record["context_sha256"]!=context or record["evaluated_context_sha256"]!=context
                 or not 0<=age<=300):
                 raise ValueError("receipt not admissible")
+            if named:
+                from copy import deepcopy
+                if read_permission(deepcopy(record)) is not True:
+                    raise ValueError("named decision permission no longer valid")
+                if not 0<=(datetime.now(timezone.utc)-datetime.fromisoformat(record["recorded_at"])).total_seconds()<=300:
+                    raise ValueError("named receipt expired during permission read")
             db.execute("""CREATE TABLE IF NOT EXISTS hitl_lab_reservations
                        (run_id TEXT PRIMARY KEY, receipt_id TEXT NOT NULL UNIQUE,
                         target_id TEXT NOT NULL UNIQUE, payload TEXT NOT NULL, payload_hash TEXT NOT NULL)""")
