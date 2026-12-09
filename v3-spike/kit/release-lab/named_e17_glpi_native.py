@@ -173,10 +173,33 @@ COMMIT;"""
         flags=[x for k in keys for x in ("-e",k)]
         # Keep the same proven bootstrap and do not expose credentials in argv.
         import subprocess
-        raw=subprocess.check_output(["docker",*command,"exec","-T","-u","www-data",*flags,"glpi","php"],
+        # Never publish PHP exception text: it can include fixture credentials.
+        # Export only a bounded allowlisted failure classification.
+        proc=subprocess.run(["docker",*command,"exec","-T","-u","www-data",*flags,"glpi","php",
+                             "-d","display_errors=stderr","-d","log_errors=0"],
                     input=(HERE/"full-enterprise-glpi-bootstrap.php").read_bytes(),
-                    env=env,stderr=subprocess.PIPE,timeout=60)
-        require(json.loads(raw)=={"api_ready":True,"tickets_created":0},"bootstrap receipt")
+                    env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=60,check=False)
+        if proc.returncode:
+            diagnostic=proc.stderr+b"\n"+proc.stdout
+            signatures=(
+                (b"Disposable CI database required","CI_GUARD"),
+                (b"Invalid fixture token","TOKEN_GUARD"),
+                (b"Unexpected GLPI version","VERSION_GUARD"),
+                (b"Default fixture user not installed","FIXTURE_USER"),
+                (b"Fixture user update failed","FIXTURE_USER_UPDATE"),
+                (b"mysqli_sql_exception","DATABASE_ERROR"),
+                (b"Failed opening required","AUTOLOAD_ERROR"),
+                (b"Class ","PHP_CLASS_ERROR"),
+                (b"Permission denied","PERMISSION_ERROR"),
+                (b"Parse error","PHP_PARSE_ERROR"),
+            )
+            reason=next((code for marker,code in signatures if marker in diagnostic),
+                        "UNCLASSIFIED_BOOTSTRAP_ERROR")
+            print(json.dumps({"classification":"V3_E17_GLPI_BOOTSTRAP_FAILURE",
+                "source_sha":source_sha,"run_id":rid,"exit_code":proc.returncode,
+                "reason":reason,"production_authorized":False}),flush=True)
+            raise RuntimeError("GLPI bootstrap failed: "+reason)
+        require(json.loads(proc.stdout)=={"api_ready":True,"tickets_created":0},"bootstrap receipt")
         invoke("restart","glpi",timeout=120)
         require(identity("glpi","glpi")==cid and identity("db","glpi-db")==dbid,"companion changed")
         for i in range(60):
