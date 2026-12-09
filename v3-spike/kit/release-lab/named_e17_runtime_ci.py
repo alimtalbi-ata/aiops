@@ -18,6 +18,7 @@ from named_e17_compose import main as render
 from runtime_payload import sha, require, safe_root
 from e17_lab_idp_material import generate
 from named_e17_native_readback import collect as collect_native
+from named_e17_console_capture import capture as capture_consoles
 
 ROOT=Path("/tmp/aiops-v3-rootless-ci")
 PROJECT="v3-e17-named-installed-ci"
@@ -185,6 +186,13 @@ FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND te
              "source_sha":bom["source_sha"],"result":"PASS","run_id":rid,"target":target,
              "idp":IDP,"verification":report["verification"]["verification"]["status"],
              "production_authorized":False,"learn_qualified":False,"browser_qualified":False})
+        # The installed verdict is retained even if a separate read-only capture fails.
+        try:
+            capture_consoles(docker,ROOT,NETWORK,emit,episode,report,bom["source_sha"])
+        except Exception:
+            emit("named-console-capture.json",{"classification":"V3_E17_NATIVE_CONSOLE_CAPTURE",
+                "result":"FAIL","source_sha":bom["source_sha"],"run_id":rid,"production_authorized":False})
+            raise
     except Exception:
         # Capture only allowlisted phase/type/source coordinates before teardown.
         phases={"PREFLIGHT","KIT_IMPORTS","AUDIT_INIT","RELAYS","MEASURED_OWNED_INGESTION",

@@ -1,9 +1,11 @@
-name: V3 E17 named installed private LAB
+name: V3 E17 named native multiconsole LAB
 on:
   push:
-    branches: [archive/v3-e17-installed-boundary-reuse-20261209]
+    branches: [archive/v3-e17-named-demo-native-proof-20261209]
     paths:
       - 'v3-spike/kit/release-lab/named_e17_runtime_ci.py'
+      - 'v3-spike/kit/release-lab/named_e17_console_capture.py'
+      - 'v3-spike/kit/release-lab/e17_demo_console_browser.py'
       - 'v3-spike/kit/release-lab/named_e17_native_readback.py'
       - 'v3-spike/kit/release-lab/e17_native_temporal_probe.py'
       - 'v3-spike/kit/release-lab/e17_installed_operator_probe.py'
@@ -136,6 +138,22 @@ jobs:
           )
           docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges -e AIOPS_INTERNAL_TOKEN=synthetic-ci-import-only-never-production --entrypoint python "$target" -I -B -c "$verify_named_imports" < "$V3_ROOT/e17-context-report.json"
           docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint python "$target" -I -B -c 'import cryptography; from cryptography.hazmat.primitives.asymmetric import rsa,padding; from cryptography.hazmat.primitives import hashes; assert cryptography.__version__=="46.0.4"; k=rsa.generate_private_key(public_exponent=65537,key_size=2048); s=k.sign(b"LAB",padding.PKCS1v15(),hashes.SHA256()); k.public_key().verify(s,b"LAB",padding.PKCS1v15(),hashes.SHA256()); print("NAMED_E17_OFFLINE_RSA_PASS")'
+      - name: Prepare reviewed browser and Temporal UI on immutable image identities
+        run: |
+          set -euo pipefail
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          docker pull --platform linux/amd64 mcr.microsoft.com/playwright/python:v1.51.0-noble
+          docker pull --platform linux/amd64 temporalio/ui:2.56.4
+          base=$(docker image inspect mcr.microsoft.com/playwright/python:v1.51.0-noble --format '{{json .RepoDigests}}' | python3 -c 'import json,re,sys; v=[x for x in json.load(sys.stdin) if re.fullmatch(r"mcr.microsoft.com/playwright/python@sha256:[a-f0-9]{64}",x)]; assert len(v)==1; print(v[0])')
+          ui=$(docker image inspect temporalio/ui:2.56.4 --format '{{json .RepoDigests}}' | python3 -c 'import json,re,sys; v=[x for x in json.load(sys.stdin) if re.fullmatch(r"temporalio/ui@sha256:[a-f0-9]{64}",x)]; assert len(v)==1; print(v[0])')
+          docker build --platform linux/amd64 -f v3-spike/kit/Dockerfile.enterprise-proxy-browser --build-arg BROWSER_BASE="$base" --build-arg SOURCE_SHA="$GITHUB_SHA" -t e17-native-demo-browser:ci .
+          browser=$(docker image inspect e17-native-demo-browser:ci --format '{{.Id}}')
+          python3 - "$V3_ROOT/named-demo-images.json" "$base" "$ui" "$browser" "$GITHUB_SHA" <<'PY'
+          import json,sys
+          with open(sys.argv[1],"x") as f:
+              json.dump(dict(browser_base=sys.argv[2],temporal_ui=sys.argv[3],browser_id=sys.argv[4],source_sha=sys.argv[5],production_authorized=False),f)
+          PY
       - name: Execute real installed named episode
         run: |
           python3 -m pip install PyYAML==6.0.2
@@ -157,6 +175,12 @@ jobs:
             /tmp/aiops-v3-rootless-ci/named-postgres-native.json
             /tmp/aiops-v3-rootless-ci/named-temporal-native.json
             /tmp/aiops-v3-rootless-ci/named-installed-result.json
+            /tmp/aiops-v3-rootless-ci/named-demo-images.json
+            /tmp/aiops-v3-rootless-ci/named-console-capture.json
+            /tmp/aiops-v3-rootless-ci/gamma-context-1920x1080.png
+            /tmp/aiops-v3-rootless-ci/gamma-verify-1920x1080.png
+            /tmp/aiops-v3-rootless-ci/gamma-verify-1440x900.png
+            /tmp/aiops-v3-rootless-ci/temporal-history-1920x1080.png
             /tmp/aiops-v3-rootless-ci/named-failure-diagnostic.json
           if-no-files-found: warn
           retention-days: 14
