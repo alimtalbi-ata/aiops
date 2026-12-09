@@ -25,18 +25,20 @@ class RecoveryClaimTest(unittest.TestCase):
         self.cold = SimpleNamespace(ROOT=self.root, SOURCE="a"*40, PRODUCER_RUN=123,
                                     docker=lambda *args: "receiver")
         self.plan = {"cold_preflight":{"receiver_daemon":"receiver"},
-                     "compose_overlay":{"services":{}}, "bom_sha256":"bom", "archive_sha256":"tar"}
+                     "compose_overlay":{"services":{}}, "signed_support_sha256":"support", "bom_sha256":"bom", "archive_sha256":"tar"}
 
     def claim(self, verdict="RECOVERED"):
         return claim_lab_recovery(self.cold,self.pins,self.marker,self.private,source=self.cold.SOURCE,
                                   producer=123,expected=verdict)
 
     def test_exact_plan_claimed_only_once_and_has_no_authority(self):
-        with patch("e32_full_launch_context._pinned_plan", return_value=self.plan) as admitted:
+        with patch("e32_full_launch_context._pinned_plan", return_value=self.plan) as admitted, \
+             patch("e32_full_launch_context.prepare_signed_sql_binds") as sql:
             self.assertEqual(self.claim(),"receiver")
             with self.assertRaisesRegex(ValueError,"already claimed"):
                 self.claim()
             admitted.assert_called_once()
+            sql.assert_called_once_with(self.root/"receiver-inbox"/"bundle","support")
         raw = (self.private/"plan.json").read_bytes()
         j = json.loads((self.root/"e32-action-claimed/tuple.json").read_bytes())
         self.assertEqual(j["classification"],CLAIM)

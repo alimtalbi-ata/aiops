@@ -64,6 +64,46 @@ def launcher_preflight(cold, pins_path):
     }
 
 
+_SQL_BIND_INPUTS = (
+    "sql/001_schema.sql",
+    "sql/004_operational_model.sql",
+    "sql/008_event_idempotency.sql",
+    "sql/poc-execution-receipts.sql",
+)
+
+
+def prepare_signed_sql_binds(bundle, expected_support):
+    """Match the qualified full receiver's modes for the four signed SQL binds."""
+    from contextlib import ExitStack
+    import os
+    import stat
+    from distribution_manifest import read_regular
+    from oci_transport import digest, parse
+
+    raw = read_regular(bundle / "console-distribution-manifest.json", 16 * 1024**2)
+    require(digest(raw) == expected_support, "foreign signed bind manifest")
+    manifest = parse(raw)["files"]
+    require(bundle.resolve() == bundle, "foreign bundle path")
+    with ExitStack() as opened:
+        files = []
+        for name in _SQL_BIND_INPUTS:
+            p = bundle / name
+            require(p.resolve() == p, "foreign signed SQL path")
+            fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            opened.callback(os.close, fd)
+            st = os.fstat(fd)
+            require(stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid()
+                    and st.st_nlink == 1 and 0 < st.st_size <= 16 * 1024**2,
+                    "foreign signed SQL file")
+            with os.fdopen(os.dup(fd), "rb") as stream:
+                contents = stream.read(16 * 1024**2 + 1)
+            require(digest(contents) == "sha256:"+manifest[name], "foreign signed SQL digest")
+            files.append(fd)
+        # Match full-enterprise-combined-startup.py; do not broaden any directory.
+        for fd in files:
+            os.fchmod(fd, 0o644)
+
+
 def claim_lab_recovery(cold, pins_path, marker_path, private, *, source, producer, expected):
     """Prepare a one-shot synthetic LAB claim; never issue a Policy grant."""
     import json
@@ -88,6 +128,7 @@ def claim_lab_recovery(cold, pins_path, marker_path, private, *, source, produce
     require(cold.docker("info", "--format", "{{.ID}}") == daemon, "receiver changed before reservation")
     raw = json.dumps(plan, sort_keys=True).encode()
     claim_dir.mkdir(mode=0o700)
+    prepare_signed_sql_binds(root / "receiver-inbox" / "bundle", plan["signed_support_sha256"])
     # A partial claim is terminal for this isolated receiver.
     with (private / "plan.json").open("xb") as out:
         out.write(raw)
@@ -114,7 +155,7 @@ if __name__ == "__main__":
     if len(sys.argv) == 1:
         print(json.dumps(launcher_preflight(cold, pins_path), sort_keys=True))
     elif len(sys.argv) == 3 and sys.argv[1] == "--claim-lab-recovery":
-        marker_path = pins_path.with_name("e32-b812ad4b-recovered-activate.json")
+        marker_path = pins_path.with_name("e32-b812ad4b-recovered-bindfix-activate.json")
         print(claim_lab_recovery(cold, pins_path, marker_path, Path(sys.argv[2]),
               source=os.environ["E32_SIGNED_EXPECTED_SOURCE_SHA"],
               producer=int(os.environ["E32_SIGNED_EXPECTED_PRODUCER_RUN"]),

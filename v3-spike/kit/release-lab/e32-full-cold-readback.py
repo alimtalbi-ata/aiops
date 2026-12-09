@@ -95,6 +95,7 @@ def full_overlay(args, cold, *, probe_owner=False):
         "classification": "E32_FULL_SIGNED_RECEIVER_LOCAL_OVERLAY_ONLY",
         "cold_preflight": witness,
         "signed_compose_sha256": sha(compose),
+        "signed_support_sha256": sha(support),
         "bom_sha256": args.bom_sha,
         "archive_sha256": args.archive_sha,
         "action_authorized": False,

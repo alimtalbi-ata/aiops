@@ -5,7 +5,7 @@ on:
   push:
     branches: ['archive/v3-full-enterprise-retained-receiver-prep-20261208']
     paths:
-      - '.github/lab-pins/e32-b812ad4b-recovered-activate.json'
+      - '.github/lab-pins/e32-b812ad4b-recovered-bindfix-activate.json'
 permissions:
   contents: read
   actions: read
@@ -28,7 +28,7 @@ jobs:
             v3-spike/kit/release-lab
             v3-spike/kit/poc-image-bom.py
             .github/lab-pins/full-enterprise-b812ad4b-capture-fix.json
-            .github/lab-pins/e32-b812ad4b-recovered-activate.json
+            .github/lab-pins/e32-b812ad4b-recovered-bindfix-activate.json
           sparse-checkout-cone-mode: false
       - name: Check exact receiver checkout and reviewed pins
         shell: bash
@@ -39,13 +39,13 @@ jobs:
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test ! -e app
-          cmp .github/lab-pins/full-enterprise-b812ad4b-capture-fix.json .github/lab-pins/e32-b812ad4b-recovered-activate.json
+          cmp .github/lab-pins/full-enterprise-b812ad4b-capture-fix.json .github/lab-pins/e32-b812ad4b-recovered-bindfix-activate.json
           test -f .github/lab-pins/full-enterprise-b812ad4b-capture-fix.json
           test ! -L .github/lab-pins/full-enterprise-b812ad4b-capture-fix.json
           python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
       - name: Check E32 preflight contracts
         working-directory: v3-spike/kit/release-lab
-        run: python3 -O -m unittest -v test_e32_full_cold_metadata_preflight test_e32_full_cold_readback test_e32_full_owner_imports test_e32_full_launch_context test_e32_full_launcher_entry test_e32_full_reconcile_context test_e32_full_recovery_claim test_e32_native_receiver_reconcile
+        run: python3 -O -m unittest -v test_e32_full_cold_metadata_preflight test_e32_full_cold_readback test_e32_full_owner_imports test_e32_full_launch_context test_e32_full_launcher_entry test_e32_full_reconcile_context test_e32_full_recovery_claim test_e32_native_receiver_reconcile test_e32_signed_sql_binds
       - name: Verify the reviewed producer tuple and fetch the two original ZIPs by ID
         timeout-minutes: 70
         shell: bash
@@ -208,6 +208,7 @@ jobs:
             /tmp/aiops-v3-rootless-ci/full-receiver-proof/cold-images.json
             /tmp/aiops-v3-rootless-ci/full-receiver-proof/signature.json
             /tmp/aiops-v3-rootless-ci/e32-action-claimed/tuple.json
+            /tmp/aiops-v3-rootless-ci/e32-action-proof/startup-states.txt
             /tmp/aiops-v3-rootless-ci/e32-action-proof/joined-cache-receipt.json
             /tmp/aiops-v3-rootless-ci/e32-action-proof/core-terminal-readback.json
             /tmp/aiops-v3-rootless-ci/e32-action-proof/postgres-terminal-readback.json

@@ -140,7 +140,27 @@ docker run --rm --network none --pull never --cap-drop ALL --security-opt no-new
    --entrypoint python "$owner" -B -c 'import pathlib,sys; assert pathlib.Path("/lab/source-sha").read_text().strip()==sys.argv[1]; import dependency_cache_receipt_join, dependency_cache_owner_bootstrap, dependency_cache_native_job' "$E32_SIGNED_EXPECTED_SOURCE_SHA"
 mapfile -t selected < <(python3 -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))["start_services"]))' "$private/plan.json")
 test "${#selected[@]}" = 8
-"${compose[@]}" up -d --no-build --pull never --wait --wait-timeout 300 "${selected[@]}"
+if "${compose[@]}" up -d --no-build --pull never --wait --wait-timeout 300 "${selected[@]}"; then
+  :
+elif [[ "$profile" = full24 ]]; then
+  # The entrypoint can print credential-bearing logs; retain only Docker state.
+  {
+    for role in "${selected[@]}"; do
+      id=$("${compose[@]}" ps -a -q "$role" 2>/dev/null || true)
+      if [[ "$id" =~ ^[0-9a-f]{12,64}$ ]]; then
+        state=$(docker inspect --format '{{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}' "$id" 2>/dev/null || true)
+        if [[ "$state" =~ ^(created|running|paused|restarting|removing|exited|dead)\ [0-9]{1,3}\ (true|false)$ ]]; then
+          printf '%s %s\n' "$role" "$state"
+          continue
+        fi
+      fi
+      printf '%s UNKNOWN\n' "$role"
+    done
+  } > "$result/startup-states.txt"
+  exit 1
+else
+  exit 1
+fi
 test "$(docker network inspect --format '{{.Internal}}' "$net")" = true
 for role in "${selected[@]}"; do
   id=$("${compose[@]}" ps -q "$role")
