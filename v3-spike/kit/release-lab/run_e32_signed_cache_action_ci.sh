@@ -14,7 +14,25 @@ test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
 docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
 # Full Enterprise uses an explicit LAB-only mode and never falls back to legacy admission.
 profile=legacy17
+# Ignore inherited named-mode settings; only explicit named modes activate them.
+export E32_SIGNED_NAMED_RELEASE=0
 case "${1:-}" in
+  --named24-preflight-only|--named24-recovered-lab|--named24-nonrecovered-lab)
+    test "$#" = 1
+    test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+    test "$GITHUB_REF_NAME" = archive/v3-e17-named-signed-receiver-20261209
+    test "$E32_SIGNED_EXPECTED_SOURCE_SHA" = b0cc99568df55d2bbeb26403e9010f0700d33540
+    test "$E32_SIGNED_EXPECTED_PRODUCER_RUN" = 48410245342
+    export E32_SIGNED_NAMED_RELEASE=1
+    case "$1" in
+      --named24-preflight-only)
+        scripts=$(cd "$(dirname "$0")" && pwd)
+        exec python3 -O "$scripts/e32_full_launch_context.py" ;;
+      --named24-recovered-lab) test "$E32_SIGNED_EXPECTED_VERDICT" = RECOVERED ;;
+      --named24-nonrecovered-lab) test "$E32_SIGNED_EXPECTED_VERDICT" = NOT_RECOVERED ;;
+    esac
+    profile=full24
+    ;;
   --full24-preflight-only)
     test "$#" = 1
     test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops

@@ -1,0 +1,28 @@
+name: V3 E32 named release receiver contract
+on:
+  push:
+    branches: ['archive/v3-e17-measured-grafana-prep-20261209']
+    paths:
+      - '.github/workflows/v3-e32-named-release-contract.yml'
+      - 'v3-spike/kit/release-lab/e32_named_release_context.py'
+      - 'v3-spike/kit/release-lab/e32_full_launch_context.py'
+      - 'v3-spike/kit/release-lab/e32_full_reconcile_context.py'
+      - 'v3-spike/kit/release-lab/e32_native_receiver_reconcile.py'
+      - 'v3-spike/kit/release-lab/run_e32_signed_cache_action_ci.sh'
+      - 'v3-spike/kit/release-lab/test_e32_named_release_context.py'
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 -m pip install --disable-pip-version-check PyYAML==6.0.2
+      - working-directory: v3-spike/kit/release-lab
+        run: |
+          bash -n run_e32_signed_cache_action_ci.sh
+          python3 -m py_compile e32_named_release_context.py e32_full_launch_context.py e32_full_reconcile_context.py e32_native_receiver_reconcile.py
+          python3 -B -m unittest -v test_e32_named_release_context test_e32_full_launch_context test_e32_full_launcher_entry test_e32_full_recovery_claim test_e32_signed_sql_binds test_e32_full_reconcile_context
