@@ -1,0 +1,54 @@
+name: V3 E17 independent archive readback
+on:
+  push:
+    branches: [archive/v3-e17-measured-grafana-prep-20261209]
+    paths:
+      - '.github/workflows/v3-e17-independent-archive-readback.yml'
+      - 'v3-spike/kit/release-lab/e17_verify_archive.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify the original qualified E17 n8n CLI archive without runtime replay
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GH_REPO" = alimtalbi-ata/aiops
+          umask 077
+          archive="$RUNNER_TEMP/e17-independent-16330146223.zip"
+          gh api --method GET "repos/$GH_REPO/actions/artifacts/16330146223/zip" > "$archive"
+          test "$(wc -c < "$archive")" -eq 1343010
+          printf '%s  %s\n' 67a25b4484ec20acd878a6a2b71292f9b1db0825c5c4888a57f5157b4aa96321 "$archive" | sha256sum --check
+          python3 -B v3-spike/kit/release-lab/e17_verify_archive.py "$archive" \
+            67a25b4484ec20acd878a6a2b71292f9b1db0825c5c4888a57f5157b4aa96321 \
+            03cb1ef67cc174f1d0fb03aa6ab1708fbe4d1fb9 > "$RUNNER_TEMP/e17-independent-result.json"
+          python3 - "$RUNNER_TEMP/e17-independent-result.json" <<'PY'
+          import json, sys
+          from pathlib import Path
+          r=json.loads(Path(sys.argv[1]).read_text())
+          assert r['run_id']=='RUN-8A8C8FB95731CCDC'
+          assert r['functional']=='ARCHIVED_PASS'
+          assert r['native']=='CROSSCHECK_PASS'
+          assert r['reconciliation']=='CROSSCHECK_PASS'
+          assert r['observability']=='LIVE_HISTORY_RECEIPT_CROSSCHECK_PASS'
+          assert r['n8n_handoff']=='READ_ONLY_RECEIPT_CROSSCHECK_PASS'
+          assert r['production_authorized'] is False
+          print(json.dumps(r,sort_keys=True))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65e75b540449e92b4886f43607fa02
+        with:
+          name: e17-independent-archive-readback
+          path: ${{ runner.temp }}/e17-independent-result.json
+          if-no-files-found: error
+          retention-days: 14
