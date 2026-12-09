@@ -101,6 +101,36 @@ PRIVATE = (
 PRIVATE_MODULES = {p[:-3].replace("/", ".") for p in PRIVATE if p.endswith(".py")}
 LEGACY = "V3_E17_TARGET_BUILD_CONTEXT"
 NAMED = "V3_E17_NAMED_TARGET_BUILD_CONTEXT"
+WHEEL_VERSIONS = {"cryptography":"46.0.4","cffi":"2.0.0","pycparser":"2.23"}
+
+
+def wheel_names(names):
+    found = {}
+    for name in names:
+        match = re.fullmatch(r"([a-z]+)-([0-9.]+)-[A-Za-z0-9_.-]+\\.whl", name)
+        if not match or WHEEL_VERSIONS.get(match[1]) != match[2] or match[1] in found:
+            raise ValueError("unexpected named owner wheel")
+        found[match[1]] = name
+    if set(found) != set(WHEEL_VERSIONS):
+        raise ValueError("incomplete named owner wheelhouse")
+    return found
+
+
+def wheel_payload(root):
+    if root is None or not root.is_dir() or root.resolve()!=root.absolute():
+        raise ValueError("explicit wheelhouse required")
+    found=wheel_names([p.name for p in root.iterdir()])
+    files={}
+    lock=[]
+    for name,filename in sorted(found.items()):
+        path=root/filename
+        if not path.is_file() or path.resolve()!=path.absolute() or not 0<path.stat().st_size<=20*1024*1024:
+            raise ValueError("invalid wheel file")
+        raw=path.read_bytes()
+        files["wheels/"+filename]=raw
+        lock.append(name+"=="+WHEEL_VERSIONS[name]+" --hash=sha256:"+hashlib.sha256(raw).hexdigest())
+    files["wheels/requirements.lock"]=("\n".join(lock)+"\n").encode()
+    return files
 
 
 def validate_report(report, *, named_owner=False):
@@ -112,7 +142,12 @@ def validate_report(report, *, named_owner=False):
     } | {"vertical/policy/" + name + ".py" for name in POLICY} | {"Dockerfile"}
     if named_owner:
         expected |= {"vertical/" + name for name in PRIVATE}
-    if (len(expected) != len(KIT) + len(VERTICAL) + len(POLICY) + 1 + (len(PRIVATE) if named_owner else 0)
+        if type(report) is not dict or type(report.get("files")) is not dict:
+            raise ValueError("missing named wheel inventory")
+        found=wheel_names([name.removeprefix("wheels/") for name in report["files"]
+                           if name.startswith("wheels/") and name!="wheels/requirements.lock"])
+        expected |= {"wheels/"+name for name in found.values()} | {"wheels/requirements.lock"}
+    if (len(expected) != len(KIT) + len(VERTICAL) + len(POLICY) + 1 + (len(PRIVATE)+len(WHEEL_VERSIONS)+1 if named_owner else 0)
             or type(report) is not dict
             or report.get("classification") != (NAMED if named_owner else LEGACY)
             or report.get("production_authorized") is not False
@@ -125,7 +160,7 @@ def validate_report(report, *, named_owner=False):
     return report
 
 
-def stage(source, out, worker, *, named_owner=False):
+def stage(source, out, worker, *, named_owner=False, wheelhouse=None):
     if type(named_owner) is not bool:
         raise ValueError("explicit owner profile required")
     if not re.fullmatch(r"127\.0\.0\.1:15080/aiops-v3/worker@sha256:[a-f0-9]{64}", worker):
@@ -174,6 +209,10 @@ def stage(source, out, worker, *, named_owner=False):
     if unreviewed:
         raise ValueError("unreviewed local dependencies: " + "; ".join(
             f"{source_file} -> {name}" for source_file, name in sorted(unreviewed)))
+    if named_owner:
+        files.update(wheel_payload(wheelhouse))
+    elif wheelhouse is not None:
+        raise ValueError("legacy context cannot accept wheelhouse")
     out.mkdir(mode=0o700)
     for name, raw in files.items():
         dest = out/name
@@ -192,7 +231,8 @@ def stage(source, out, worker, *, named_owner=False):
                       "USER 0:0\n"
                       "COPY --chown=1000:1000 kit/ /lab/kit/\n"
                       "COPY --chown=1000:1000 vertical/ /lab/vertical/\n"
-                      "RUN python -m pip install --no-cache-dir -r /lab/vertical/portal/requirements-oidc-ci.txt\n"
+                      "COPY --chown=1000:1000 wheels/ /opt/e17-wheels/\n"
+                      "RUN python -m pip install --no-cache-dir --no-index --find-links=/opt/e17-wheels --require-hashes --no-deps -r /opt/e17-wheels/requirements.lock && python -m pip check\n"
                       "ENV PYTHONPATH=/lab/vertical:/app PYTHONDONTWRITEBYTECODE=1\n"
                       "USER 1000:1000\n"
                       'ENTRYPOINT ["python"]\n'
@@ -207,6 +247,10 @@ def stage(source, out, worker, *, named_owner=False):
     return report
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (4,5) or (len(sys.argv)==5 and sys.argv[4]!="--named-owner"):
-        raise SystemExit("stage-e17-target.py V3_SPIKE NEW_CONTEXT WORKER_DIGEST [--named-owner]")
-    stage(Path(sys.argv[1]),Path(sys.argv[2]),sys.argv[3],named_owner=len(sys.argv)==5)
+    if len(sys.argv)==4:
+        stage(Path(sys.argv[1]),Path(sys.argv[2]),sys.argv[3])
+    elif len(sys.argv)==6 and sys.argv[4]=="--named-owner":
+        stage(Path(sys.argv[1]),Path(sys.argv[2]),sys.argv[3],
+              named_owner=True,wheelhouse=Path(sys.argv[5]))
+    else:
+        raise SystemExit("stage-e17-target.py V3_SPIKE NEW_CONTEXT WORKER_DIGEST [--named-owner WHEELHOUSE]")

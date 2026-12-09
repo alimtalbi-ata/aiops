@@ -28,9 +28,10 @@ class NamedTargetContext(unittest.TestCase):
             named=root/"named"
             with contextlib.redirect_stdout(io.StringIO()):
                 legacy=stage.stage(REPO/"v3-spike",old,REF)
-                report=stage.stage(REPO/"v3-spike",named,REF,named_owner=True)
+                report=stage.stage(REPO/"v3-spike",named,REF,named_owner=True,
+                                   wheelhouse=Path(os.environ["E17_WHEELHOUSE"]))
             self.assertEqual(set(report["files"])-set(legacy["files"]),
-                             {"vertical/"+n for n in stage.PRIVATE})
+                             {"vertical/"+n for n in stage.PRIVATE} | {"wheels/"+p.name for p in Path(os.environ["E17_WHEELHOUSE"]).iterdir()} | {"wheels/requirements.lock"})
             self.assertEqual(stage.validate_report(report,named_owner=True),report)
             with self.assertRaises(ValueError):
                 stage.validate_report(report)
@@ -42,7 +43,13 @@ class NamedTargetContext(unittest.TestCase):
             docker=(named/"Dockerfile").read_text()
             self.assertIn('CMD ["-m", "portal.e17_named_runtime"]',docker)
             self.assertIn("USER 1000:1000",docker)
-            self.assertIn("requirements-oidc-ci.txt",docker)
+            self.assertIn("--no-index",docker)
+            self.assertIn("--require-hashes",docker)
+            for name in report["files"]:
+                if name.startswith("wheels/"):
+                    self.assertEqual(hashlib.sha256((named/name).read_bytes()).hexdigest(),report["files"][name])
+            with self.assertRaises(ValueError):
+                stage.stage(REPO/"v3-spike",root/"missing-wheelhouse",REF,named_owner=True)
             # Stand-in for the shared modules supplied by the Worker base.
             # Import only from the staged context and this detached base copy.
             base=root/"base"

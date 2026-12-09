@@ -1,0 +1,107 @@
+name: V3 E17 named owner offline image
+on:
+  push:
+    branches: [archive/v3-e17-installed-boundary-reuse-20261209]
+    paths:
+      - 'v3-spike/kit/release-lab/stage-e17-target.py'
+      - '.github/workflows/v3-e17-named-owner-image.yml'
+permissions:
+  contents: read
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      V3_ROOT: /tmp/aiops-v3-rootless-ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Start isolated rootless daemon
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          # Only Ubuntu and Docker repositories are required by this disposable runner.
+          # Scope APT for the entire job, including Playwright's dependency bootstrap.
+          # Do not modify the original source files or relax signature verification.
+          apt_sources=/etc/apt/v3-e17-ci-sources
+          apt_conf=/etc/apt/apt.conf.d/99v3e17-ci-sources
+          test ! -e "$apt_sources"
+          test ! -e "$apt_conf"
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo install -m 0755 -d "$apt_sources" /etc/apt/keyrings
+          sudo install -m 0644 /etc/apt/sources.list.d/ubuntu.sources "$apt_sources/ubuntu.sources"
+          sudo curl -fsSL --connect-timeout 15 --max-time 60 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee "$apt_sources/docker.list"
+          printf 'Dir::Etc::sourcelist "/dev/null";\nDir::Etc::sourceparts "%s";\nAPT::Get::List-Cleanup "false";\n' "$apt_sources" | sudo tee "$apt_conf"
+          apt-config dump | grep -F 'Dir::Etc::sourceparts "/etc/apt/v3-e17-ci-sources";'
+          # Bound mirror/network stalls; retain mandatory signed index validation.
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # Disposable runner only: provision dedicated daemon storage before starting Docker.
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Build Worker base and named target with offline wheelhouse
+        run: |
+          set -euo pipefail
+          umask 077
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          docker run -d --name v3-lab-kit-registry -p 127.0.0.1:15080:5000 registry:2
+          curl --fail --silent --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:15080/v2/
+          docker build --platform linux/amd64 -f app/worker/Dockerfile -t 127.0.0.1:15080/aiops-v3/worker:ci app
+          docker push --platform linux/amd64 127.0.0.1:15080/aiops-v3/worker:ci
+          worker=$(docker image inspect 127.0.0.1:15080/aiops-v3/worker:ci --format '{{json .RepoDigests}}' | python3 -c 'import json,sys,re; a=[x for x in json.load(sys.stdin) if re.fullmatch(r"127[.]0[.]0[.]1:15080/aiops-v3/worker@sha256:[a-f0-9]{64}",x)]; assert len(a)==1; print(a[0])')
+          docker pull --platform linux/amd64 "$worker"
+          mkdir "$V3_ROOT/wheels"
+          docker run --rm --platform linux/amd64 --entrypoint python -v "$V3_ROOT/wheels:/wheels" "$worker" -m pip download --only-binary=:all: --no-deps --dest /wheels cryptography==46.0.4 cffi==2.0.0 pycparser==2.23
+          python3 v3-spike/kit/release-lab/stage-e17-target.py v3-spike "$V3_ROOT/e17-context" "$worker" --named-owner "$V3_ROOT/wheels" > "$V3_ROOT/e17-context-report.json"
+          python3 - "$V3_ROOT/e17-context" "$V3_ROOT/e17-context-report.json" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          root=Path(sys.argv[1]); report=json.load(open(sys.argv[2]))
+          actual={p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in root.rglob("*") if p.is_file()}
+          assert actual==report["files"]
+          PY
+          docker build --network none --pull --platform linux/amd64 -t 127.0.0.1:15080/aiops-v3/e17-target:ci "$V3_ROOT/e17-context"
+          mkdir "$V3_ROOT/target-bom"
+          python3 v3-spike/kit/poc-image-bom.py create-e17-target "$V3_ROOT/target-bom" "$GITHUB_SHA"
+          target=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["images"]["e17-target"]["reference"])' "$V3_ROOT/target-bom/image-bom.json")
+          docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges -e AIOPS_INTERNAL_TOKEN=synthetic-ci-import-only-never-production --entrypoint python "$target" -I -B -c "$(cat v3-spike/kit/release-lab/verify-e17-image-imports.py)" < "$V3_ROOT/e17-context-report.json"
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint python "$target" -I -B -c 'import cryptography; from cryptography.hazmat.primitives.asymmetric import rsa,padding; from cryptography.hazmat.primitives import hashes; assert cryptography.__version__=="46.0.4"; k=rsa.generate_private_key(public_exponent=65537,key_size=2048); s=k.sign(b"LAB",padding.PKCS1v15(),hashes.SHA256()); k.public_key().verify(s,b"LAB",padding.PKCS1v15(),hashes.SHA256()); print("NAMED_E17_OFFLINE_RSA_PASS")'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: e17-named-image-build-proof
+          path: |
+            /tmp/aiops-v3-rootless-ci/e17-context-report.json
+            /tmp/aiops-v3-rootless-ci/target-bom/image-bom.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Remove disposable registry only
+        if: always()
+        run: |
+          if docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless && test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"; then
+            docker rm -f v3-lab-kit-registry || true
+          fi
+      - name: Restore disposable APT selection
+        if: always()
+        run: |
+          set -eu
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          sudo rm -f /etc/apt/apt.conf.d/99v3e17-ci-sources /etc/apt/v3-e17-ci-sources/ubuntu.sources /etc/apt/v3-e17-ci-sources/docker.list
+          if test -d /etc/apt/v3-e17-ci-sources; then sudo rmdir /etc/apt/v3-e17-ci-sources; fi

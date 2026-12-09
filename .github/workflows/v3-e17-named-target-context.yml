@@ -21,5 +21,8 @@ jobs:
       - run: |
           python3 -m venv "$RUNNER_TEMP/named-context"
           "$RUNNER_TEMP/named-context/bin/pip" install --disable-pip-version-check -r app/requirements.txt -r app/portal/requirements-oidc-ci.txt
+          mkdir "$RUNNER_TEMP/e17-wheels"
+          "$RUNNER_TEMP/named-context/bin/pip" download --only-binary=:all: --no-deps --dest "$RUNNER_TEMP/e17-wheels" cryptography==46.0.4 cffi==2.0.0 pycparser==2.23
+          echo "E17_WHEELHOUSE=$RUNNER_TEMP/e17-wheels" >> "$GITHUB_ENV"
       - run: '"$RUNNER_TEMP/named-context/bin/python" -B -m unittest discover -s v3-spike/kit/release-lab -p test_e17_named_target_context.py -v'
       - run: 'python3 -B -m unittest discover -s v3-spike/kit/release-lab -p test_stage_e17_support_isolation.py -v'
