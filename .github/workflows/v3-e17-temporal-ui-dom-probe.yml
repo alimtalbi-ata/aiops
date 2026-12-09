@@ -1,0 +1,148 @@
+name: V3 E17 isolated Temporal UI DOM probe
+on:
+  push:
+    branches: [archive/v3-e17-temporal-ui-dom-probe-20261209]
+    paths:
+      - 'v3-spike/kit/release-lab/e17_demo_console_browser.py'
+      - 'v3-spike/kit/release-lab/e17_temporal_ui_fixture.py'
+      - '.github/workflows/v3-e17-temporal-ui-dom-probe.yml'
+permissions:
+  contents: read
+jobs:
+  native-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      V3_ROOT: /tmp/aiops-v3-rootless-ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Start isolated rootless daemon
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          # Only Ubuntu and Docker repositories are required by this disposable runner.
+          # Scope APT for the entire job, including Playwright's dependency bootstrap.
+          # Do not modify the original source files or relax signature verification.
+          apt_sources=/etc/apt/v3-e17-ci-sources
+          apt_conf=/etc/apt/apt.conf.d/99v3e17-ci-sources
+          test ! -e "$apt_sources"
+          test ! -e "$apt_conf"
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo install -m 0755 -d "$apt_sources" /etc/apt/keyrings
+          sudo install -m 0644 /etc/apt/sources.list.d/ubuntu.sources "$apt_sources/ubuntu.sources"
+          sudo curl -fsSL --connect-timeout 15 --max-time 60 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee "$apt_sources/docker.list"
+          printf 'Dir::Etc::sourcelist "/dev/null";\nDir::Etc::sourceparts "%s";\nAPT::Get::List-Cleanup "false";\n' "$apt_sources" | sudo tee "$apt_conf"
+          apt-config dump | grep -F 'Dir::Etc::sourceparts "/etc/apt/v3-e17-ci-sources";'
+          # Bound mirror/network stalls; retain mandatory signed index validation.
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # Disposable runner only: provision dedicated daemon storage before starting Docker.
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Start only Temporal and browser fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test -z "$(docker ps -aq)"
+          base=mcr.microsoft.com/playwright/python@sha256:885e4d785085ec83d4dbfcd36c0870e076d926fc76bd52c7e424545782e98e73
+          ui=temporalio/ui@sha256:6cd528352cbb5cc298c8f308010f6e34dcd6fe3512c7ccab1d165133c9fc3de9
+          docker pull --platform linux/amd64 "$base"
+          docker pull --platform linux/amd64 "$ui"
+          docker pull --platform linux/amd64 postgres:16-alpine
+          docker pull --platform linux/amd64 temporalio/auto-setup:1.29.7
+          pg=$(docker image inspect postgres:16-alpine --format '{{.Id}}')
+          temporal=$(docker image inspect temporalio/auto-setup:1.29.7 --format '{{.Id}}')
+          docker build --platform linux/amd64 -f v3-spike/kit/Dockerfile.enterprise-proxy-browser --build-arg BROWSER_BASE="$base" --build-arg SOURCE_SHA="$GITHUB_SHA" -t e17-ui-fixture-browser:ci .
+          browser=$(docker image inspect e17-ui-fixture-browser:ci --format '{{.Id}}')
+          mkdir -m 0700 "$V3_ROOT/ui-fixture"
+          out="$V3_ROOT/ui-fixture"
+          docker network create --internal e17-ui-fixture-net
+          password=$(openssl rand -hex 24)
+          echo "::add-mask::$password"
+          export POSTGRES_PASSWORD="$password" POSTGRES_PWD="$password"
+          docker run -d --name temporal-postgres --network e17-ui-fixture-net --pull never \
+            -e POSTGRES_DB=temporal -e POSTGRES_USER=temporal -e POSTGRES_PASSWORD "$pg"
+          for i in $(seq 1 60); do
+            if docker exec temporal-postgres pg_isready -U temporal -d temporal >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          docker exec temporal-postgres pg_isready -U temporal -d temporal
+          docker run -d --name temporal --network e17-ui-fixture-net --pull never \
+            -e DB=postgres12 -e DB_PORT=5432 -e POSTGRES_USER=temporal -e POSTGRES_PWD -e POSTGRES_SEEDS=temporal-postgres "$temporal"
+          unset POSTGRES_PASSWORD POSTGRES_PWD password
+          for i in $(seq 1 90); do
+            if docker exec temporal temporal operator namespace describe --address 127.0.0.1:7233 --namespace default >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          docker exec temporal temporal operator namespace describe --address 127.0.0.1:7233 --namespace default >/dev/null
+          cid=$(docker run -d --name e17-native-temporal-ui --network e17-ui-fixture-net --pull never \
+             --cap-drop ALL --security-opt no-new-privileges -e TEMPORAL_ADDRESS=temporal:7233 \
+             -e TEMPORAL_UI_PORT=8080 -e TEMPORAL_DISABLE_WRITE_ACTIONS=true "$ui")
+          secure=(--rm -i --pull never --user 1000:1000 --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,nosuid,nodev,size=512m,mode=1777 --shm-size 256m -e HOME=/tmp --entrypoint python)
+          timeout 90s docker run --network e17-ui-fixture-net "${secure[@]}" "$browser" -B -c "$(cat v3-spike/kit/release-lab/e17_temporal_ui_fixture.py)" > "$out/fixture-pins.json"
+          timeout 210s docker run --network "container:$cid" "${secure[@]}" "$browser" -B -c "$(cat v3-spike/kit/release-lab/e17_demo_console_browser.py)" < "$out/fixture-pins.json" > "$out/private-browser.json"
+          python3 - "$out" "$GITHUB_SHA" "$ui" "$browser" <<'PY'
+          import base64, hashlib, json, pathlib, struct, sys
+          root=pathlib.Path(sys.argv[1])
+          pins=json.loads((root/"fixture-pins.json").read_text())
+          got=json.loads((root/"private-browser.json").read_text())
+          assert pins["classification"]=="TEMPORAL_UI_FIXTURE_ONLY"
+          assert got["console"]=="temporal" and got["source_sha"]==pins["source_sha"]==sys.argv[2]
+          assert got["run_id"]==pins["run_id"] and got["production_authorized"] is False
+          receipt={k:got.get(k) for k in ("result","phase","error_type","navigation_code","run_id","source_sha","same_origin_write_attempts")}
+          receipt.update(classification="TEMPORAL_UI_FIXTURE_ONLY",temporal_ui=sys.argv[3],browser_image=sys.argv[4],production_authorized=False)
+          if got["result"]=="PASS":
+              assert got["same_origin_write_attempts"]==0 and len(got["captures"])==1
+              c=got["captures"][0]
+              png=base64.b64decode(c["png"],validate=True)
+              assert c["file"]=="temporal-history-1920x1080.png" and c["viewport"]==[1920,1080]
+              assert png[:8]==b"\x89PNG\r\n\x1a\n" and struct.unpack(">II",png[16:24])==(1920,1080)
+              (root/"fixture-temporal-history.png").write_bytes(png)
+              receipt["fixture_png_sha256"]=hashlib.sha256(png).hexdigest()
+          (root/"fixture-result.json").write_text(json.dumps(receipt,sort_keys=True))
+          print(json.dumps(receipt,sort_keys=True))
+          assert got["result"]=="PASS","fixture DOM capture failed"
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: temporal-ui-dom-fixture-only
+          path: |
+            /tmp/aiops-v3-rootless-ci/ui-fixture/fixture-pins.json
+            /tmp/aiops-v3-rootless-ci/ui-fixture/fixture-result.json
+            /tmp/aiops-v3-rootless-ci/ui-fixture/fixture-temporal-history.png
+          if-no-files-found: warn
+      - name: Remove disposable fixture containers
+        if: always()
+        run: |
+          if [ -n "${DOCKER_HOST:-}" ] && docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless; then
+            docker rm -f e17-native-temporal-ui temporal temporal-postgres 2>/dev/null || true
+            docker network rm e17-ui-fixture-net 2>/dev/null || true
+          fi
+      - name: Restore disposable APT selection
+        if: always()
+        run: |
+          sudo rm -f /etc/apt/apt.conf.d/99v3e17-ci-sources
+          sudo rm -rf /etc/apt/v3-e17-ci-sources
