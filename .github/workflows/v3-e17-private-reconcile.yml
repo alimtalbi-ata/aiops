@@ -1,0 +1,37 @@
+name: V3 E17 private atomic reconciliation
+on:
+  push:
+    branches: [archive/v3-e17-named-reconcile-20261209]
+    paths:
+      - 'app/core/v3_e17_reconcile.py'
+      - 'app/core/test_v3_e17_reconcile.py'
+      - '.github/workflows/v3-e17-private-reconcile.yml'
+permissions:
+  contents: read
+jobs:
+  native-postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: app
+      DATABASE_URL: postgresql:///aiops_e17_reconcile
+      AIOPS_INTERNAL_TOKEN: synthetic-ci-local-only-never-production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Prepare disposable native database
+        run: |
+          set -euo pipefail
+          sudo systemctl start postgresql
+          sudo -u postgres createuser "$USER"
+          sudo -u postgres createdb -O "$USER" aiops_e17_reconcile
+          for sql in 001_schema.sql 004_operational_model.sql 008_event_idempotency.sql 010_e17_lab_ownership.sql 011_e17_lab_decision_grants.sql; do
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "db/migrations/$sql"
+          done
+          python3 -m venv "$RUNNER_TEMP/e17-reconcile"
+          "$RUNNER_TEMP/e17-reconcile/bin/pip" install --disable-pip-version-check -r app/requirements.txt
+      - name: Verify native atomic transaction only
+        run: |
+          "$RUNNER_TEMP/e17-reconcile/bin/python" -B -m unittest -v core.test_v3_e17_reconcile
