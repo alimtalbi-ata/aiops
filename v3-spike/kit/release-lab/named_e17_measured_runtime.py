@@ -231,5 +231,9 @@ def run_once(docker, root, source, core, report, dirs, images, prom, graf, netwo
                  "capture":filename,"sha256":hashlib.sha256(png).hexdigest(),"width":1920,"height":1080,
                  "snapshot_only":True,"historical_samples":False,"production_authorized":False,"result":"PASS"})
         finally:docker("rm","-f",browser_name,timeout=30)
+        # Capture the native collector only after the terminal Grafana proof.
+        # Its six-target API inventory is checked separately from visible rows.
+        from named_e17_prometheus_capture import capture as capture_targets
+        capture_targets(docker,root,source,prom,browser,images,spec,staged["metrics_sha256"],emit)
     finally:
         if exporter is not None:docker("rm","-f",name,timeout=30)

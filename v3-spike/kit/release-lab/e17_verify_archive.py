@@ -27,6 +27,8 @@ OPTIONAL |= N8N_HANDOFF
 MEASURED = {'named-e17-measured-assets.json','named-e17-measured-prometheus.json',
             'named-e17-measured-grafana.json','grafana-e17-measured-1920x1080.png'}
 OPTIONAL |= MEASURED
+PROMETHEUS_CAPTURE = {'named-e17-prometheus-capture.json','prometheus-e17-targets-1920x1080.png'}
+OPTIONAL |= PROMETHEUS_CAPTURE
 ROLES = set('postgres core twin evidence policy temporal-postgres temporal worker gamma'.split())
 
 def require(ok, label):
@@ -444,10 +446,34 @@ def audit(path, expected_sha, source):
             measured='NATIVE_SNAPSHOT_CAPTURE_CROSSCHECK_PASS'
         require(('grafana-e17-measured-1920x1080.png' in names)==
                 (measured=='NATIVE_SNAPSHOT_CAPTURE_CROSSCHECK_PASS'),'unreceipted measured PNG')
+    prometheus_capture='NOT_PRESENT'
+    if names & PROMETHEUS_CAPTURE:
+        require(PROMETHEUS_CAPTURE <= names and measured=='NATIVE_SNAPSHOT_CAPTURE_CROSSCHECK_PASS',
+                'Prometheus targets capture needs measured companion')
+        pc=get('named-e17-prometheus-capture.json')
+        name='prometheus-e17-targets-1920x1080.png';png=b[name]
+        targets=pc['target_inventory'];visible=pc['visible_jobs']
+        expected_targets={**jobs,JOB:TARGET}
+        require(pc['classification']=='V3_E17_NATIVE_PROMETHEUS_TARGETS_CAPTURE'
+                and pc['result']=='PASS' and pc['source_sha']==source and pc['run_id']==rid
+                and pc['metrics_sha256']==a['metrics_sha256'] and pc['snapshot_job']==JOB
+                and pc['snapshot_target']==TARGET and pc['native_targets_page'] is True
+                and type(targets) is list and len(targets)==len(expected_targets)
+                and all(type(t) is dict and set(t)=={'job','instance','health'} and t['health']=='up' for t in targets)
+                and {t['job']:t['instance'] for t in targets}==expected_targets
+                and type(visible) is list and visible==sorted(set(visible))
+                and JOB in visible and set(visible)<=set(expected_targets)
+                and pc['prometheus_image_id']==images['prometheus']['engine_image_id']
+                and pc['browser_image_id']==browser_id and pc['capture']==name
+                and pc['sha256']==sha(png) and pc['width']==1920 and pc['height']==1080
+                and png[:16]==bytes.fromhex('89504e470d0a1a0a0000000d49484452')
+                and struct.unpack('>II',png[16:24])==(1920,1080),'native Prometheus target capture mismatch')
+        verify_png_chunks(png)
+        prometheus_capture='NATIVE_TARGETS_CAPTURE_CROSSCHECK_PASS'
     capture, verified_png_count = verify_capture_receipts(
         b, get('named-console-capture.json') if 'named-console-capture.json' in names else None,
         source, rid, other, digest(action), temporal if native == 'CROSSCHECK_PASS' else None)
-    return {'source_sha':source,'archive_sha256':expected_sha,'members':len(names),'run_id':rid,'comparison_run_id':other,'functional':'ARCHIVED_PASS','native':native,'reconciliation':reconciliation,'glpi_draft':glpi_draft,'glpi_native':glpi_native,'glpi_capture':glpi_capture,'observability':observability,'n8n_handoff':n8n_handoff,'measured_snapshot':measured,'captures':capture,'verified_png_count':verified_png_count,'evidence':len(allrefs),'history_events':report['history_events'],'production_authorized':False}
+    return {'source_sha':source,'archive_sha256':expected_sha,'members':len(names),'run_id':rid,'comparison_run_id':other,'functional':'ARCHIVED_PASS','native':native,'reconciliation':reconciliation,'glpi_draft':glpi_draft,'glpi_native':glpi_native,'glpi_capture':glpi_capture,'observability':observability,'n8n_handoff':n8n_handoff,'measured_snapshot':measured,'prometheus_capture':prometheus_capture,'captures':capture,'verified_png_count':verified_png_count,'evidence':len(allrefs),'history_events':report['history_events'],'production_authorized':False}
 
 if __name__ == '__main__':
     if len(sys.argv) != 4:
