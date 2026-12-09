@@ -1,0 +1,23 @@
+name: V3 E17 named decision permission preflight
+on:
+  push:
+    branches: [archive/v3-e17-installed-boundary-reuse-20261209]
+    paths:
+      - 'app/portal/e17_decision_permission.py'
+      - 'tests/test_e17_decision_permission.py'
+      - '.github/workflows/v3-e17-decision-permission.yml'
+permissions:
+  contents: read
+jobs:
+  permission:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: app:v3-spike/vertical
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - run: python3 -m pip install fastapi==0.116.1 httpx==0.28.1 -r app/portal/requirements-oidc-ci.txt
+      - run: python3 -B -m unittest discover -s tests -p test_e17_decision_permission.py -v
