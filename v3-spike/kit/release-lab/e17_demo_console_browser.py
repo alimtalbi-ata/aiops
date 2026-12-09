@@ -42,7 +42,8 @@ def main():
             and re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",native),"foreign proof identity")
     host="e17-native-temporal-ui"
     origin="http://"+host+":8080"
-    gamma="http://gamma:18080"
+    # Preserve the installed ContainerLabHandler Host/Origin fence.
+    gamma="http://127.0.0.1:18080"
     prefix="/api/v1/namespaces/default/workflows/"+rid
 
     def get(path):
@@ -92,7 +93,7 @@ def main():
             def fence(route):
                 q=route.request
                 u=urlsplit(q.url)
-                local=(u.scheme,u.netloc) in (("http","gamma:18080"),("http",host+":8080"))
+                local=(u.scheme,u.netloc) in (("http","127.0.0.1:18080"),("http",host+":8080"))
                 if local and q.method in ("GET","HEAD"):
                     route.continue_()
                 else:
@@ -114,6 +115,15 @@ def main():
                                  "png":base64.b64encode(png).decode()})
 
             phase("GAMMA_NAVIGATION")
+            # Exact loopback Host must work; the service DNS Host must remain denied.
+            conn=http.client.HTTPConnection("127.0.0.1",18080,timeout=5)
+            try:
+                conn.request("GET","/",headers={"Host":"gamma:18080"})
+                denied=conn.getresponse()
+                require(denied.status==403,"GAMMA Host guard not enforced")
+                denied.read(4096)
+            finally:
+                conn.close()
             response=page.goto(gamma,wait_until="domcontentloaded",timeout=30000)
             require(response is not None and response.ok,"GAMMA unavailable")
             phase("GAMMA_CATALOGUE")
@@ -168,7 +178,7 @@ def main():
     phase("FINAL_READBACK")
     verify_temporal()
     print(json.dumps({"result":"PASS","phase":"FINAL_READBACK","captures":captures,"same_origin_write_attempts":len(writes),
-                      "blocked_background_requests":len(blocked),"production_authorized":False}))
+                      "blocked_background_requests":len(blocked),"gamma_origin":gamma,"production_authorized":False}))
 
 
 if __name__=="__main__":

@@ -11,7 +11,13 @@ def require(ok,reason):
     if not ok:
         raise ValueError(reason)
 
-def capture(docker,root,network,emit,episode,report,source_sha):
+def capture(docker,root,network,emit,episode,report,source_sha,*,gamma):
+    # Reuse the pinned private GAMMA network namespace, like retained GLPI.
+    gamma_id=gamma['Id']
+    require(re.fullmatch(r'[a-f0-9]{64}',gamma_id) and gamma['State']['Running'] is True
+            and set(gamma['NetworkSettings']['Networks'])=={network}
+            and not gamma['HostConfig']['PortBindings'] and not gamma['HostConfig']['Privileged'],
+            'unverified GAMMA namespace')
     images=json.loads((root/"named-demo-images.json").read_text())
     require(images["source_sha"]==source_sha and images["production_authorized"] is False,
             "foreign demo image manifest")
@@ -43,7 +49,7 @@ def capture(docker,root,network,emit,episode,report,source_sha):
         require(row["Image"]==ui_image["Id"] and set(row["NetworkSettings"]["Networks"])=={network}
                 and not row["HostConfig"]["PortBindings"] and not row["HostConfig"]["Privileged"]
                 and "TEMPORAL_DISABLE_WRITE_ACTIONS=true" in row["Config"]["Env"],"UI confinement")
-        raw=docker("run","--rm","-i","--network",network,"--pull","never","--user","1000:1000","--read-only",
+        raw=docker("run","--rm","-i","--network","container:"+gamma_id,"--pull","never","--user","1000:1000","--read-only",
                    "--cap-drop","ALL","--security-opt","no-new-privileges",
                    "--tmpfs","/tmp:rw,nosuid,nodev,size=512m,mode=1777","--shm-size","256m",
                    "-e","HOME=/tmp","--entrypoint","python",browser,"-B","-c",
@@ -79,6 +85,7 @@ def capture(docker,root,network,emit,episode,report,source_sha):
              "temporal_event_projection_sha256":temporal["event_projection_sha256"],
              "captures":receipts,"browser_id":browser,"temporal_ui":ui,"same_origin_write_attempts":data["same_origin_write_attempts"],
              "blocked_background_requests":data["blocked_background_requests"],
+             "gamma_container_id":gamma_id,"gamma_origin":"http://127.0.0.1:18080",
              "named_operator_browser_qualified":False,"production_authorized":False})
         require(status=="PASS","browser phase failed: "+data["phase"])
     finally:

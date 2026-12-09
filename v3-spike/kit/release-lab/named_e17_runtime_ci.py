@@ -200,7 +200,8 @@ FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND te
              "production_authorized":False,"learn_qualified":False,"browser_qualified":False})
         # The installed verdict is retained even if a separate read-only capture fails.
         try:
-            capture_consoles(docker,ROOT,NETWORK,emit,episode,report,bom["source_sha"])
+            capture_consoles(docker,ROOT,NETWORK,emit,episode,report,bom["source_sha"],
+                             gamma=check_identity("gamma"))
         except Exception:
             if not (ROOT/"named-console-capture.json").exists():
                 emit("named-console-capture.json",{"classification":"V3_E17_NATIVE_CONSOLE_CAPTURE",
