@@ -3,6 +3,8 @@ import hashlib
 import json
 from pathlib import Path
 import tempfile
+import subprocess
+import sys
 import unittest
 import assemble
 import runtime_payload as support
@@ -46,6 +48,20 @@ class NamedSchemaKit(unittest.TestCase):
         receipt=support.stage(assemble.REPO,dest,SOURCE,named_e17_schema=True)
         self.assertEqual(support.verify(dest,receipt["manifest_sha256"],SOURCE,named_e17_schema=True),receipt)
         with self.assertRaises(ValueError): support.verify(dest,receipt["manifest_sha256"],SOURCE)
+        # Execute the existing assembler from the verified export itself,
+        # not from the source checkout. No image build or runtime startup.
+        bundle=self.root/"from-support"
+        subprocess.run([sys.executable,"-B",str(dest/support.LAB/"assemble.py"),
+                        str(self.bom),str(bundle),"--named-e17-schema"],
+                       cwd=self.root,check=True)
+        manifest=json.loads((bundle/"manifest.json").read_text())
+        for name in assemble.NAMED_SQL:
+            source=dest/"db/migrations"/name
+            packaged=bundle/"sql"/name
+            self.assertEqual(source.read_bytes(),packaged.read_bytes())
+            self.assertEqual(manifest["files"]["sql/"+name],
+                             hashlib.sha256(source.read_bytes()).hexdigest())
+        self.assertEqual(support.verify(dest,receipt["manifest_sha256"],SOURCE,named_e17_schema=True),receipt)
         path=dest/"db/migrations/011_e17_lab_decision_grants.sql"
         path.write_text("changed")
         with self.assertRaises(ValueError): support.verify(dest,receipt["manifest_sha256"],SOURCE,named_e17_schema=True)

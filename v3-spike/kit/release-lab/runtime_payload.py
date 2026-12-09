@@ -124,7 +124,7 @@ def stage(source, root, source_sha, *, named_e17_schema=False):
     safe_root(root.parent)
     data = {}
     total = 0
-    for name in sorted(FILES):
+    for name in sorted(inventory):
         data[name] = read_regular(safe_path(source, name))
         total += len(data[name])
         require(total <= MAX_TOTAL, 'support payload exceeds limit')
