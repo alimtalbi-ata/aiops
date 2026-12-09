@@ -75,13 +75,15 @@ jobs:
           WORKDIR /probe
           COPY oidc.txt .
           RUN pip install --no-cache-dir -r oidc.txt fastapi==0.116.1 uvicorn==0.35.0 requests==2.32.4
-          COPY portal/ portal/
-          COPY probe.py .
+          COPY --chown=1000:1000 portal/ portal/
+          COPY --chown=1000:1000 probe.py .
+          RUN chmod 0755 /probe /probe/portal && chmod 0644 /probe/probe.py /probe/portal/*.py
           ENV PYTHONDONTWRITEBYTECODE=1
           USER 1000:1000
           ENTRYPOINT ["python","-B","/probe/probe.py"]
           DOCKER
           docker build --platform linux/amd64 -t e17-oidc-probe:ci "$V3_ROOT/probe"
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint python e17-oidc-probe:ci -B -c 'import os,runpy; assert os.getuid()==1000; assert os.access("/probe/probe.py",os.R_OK); runpy.run_path("/probe/probe.py",run_name="e17_import_only"); print("E17_NONROOT_PROBE_IMPORT_PASS")'
           docker network create --internal e17-oidc-ci
           docker run -d --name e17-idp-ci --network e17-oidc-ci --network-alias e17-idp.lab.test \
             --sysctl net.ipv4.ip_unprivileged_port_start=443 --cap-drop ALL --security-opt no-new-privileges \
