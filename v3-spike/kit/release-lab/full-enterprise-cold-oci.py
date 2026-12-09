@@ -18,6 +18,7 @@ from oci_transport import read_bom, digest, require, FULL_ENTERPRISE_PROFILE, FU
 from oci_envelope import unpack
 from oci_import import restore
 from sbom_contract import verify as verify_sbom
+from full_enterprise_producer_pins import NAMED_SOURCE, NAMED_RUN, NAMED_RECEIVER
 
 ROOT=Path("/tmp/aiops-v3-rootless-ci")
 BRANCH="archive/v3-full-enterprise-retained-receiver-prep-20261208"
@@ -32,26 +33,26 @@ def write(path,value):
     with path.open("x") as f:
         json.dump(value,f,sort_keys=True,indent=2);f.write("\n")
 
-def admit(root,args):
+def admit(root,args,*,source=SOURCE,named_e17=False):
     inbox=root/"receiver-inbox";proof=inbox/"proof";bundle=inbox/"bundle"
     require(all(p.is_file() or p.is_dir() for p in inbox.rglob("*"))
             and all(not p.is_symlink() for p in inbox.rglob("*")),"unsafe inbox")
     auth=proof/"auth"
     signed=verify(auth/"manifest.json",auth/"manifest.sig",auth/"public.der",
-                  args.key_sha,SOURCE,args.producer_daemon,classification=FULL_ENTERPRISE_CLASSIFICATION)
+                  args.key_sha,source,args.producer_daemon,classification=FULL_ENTERPRISE_CLASSIFICATION)
     doc=signed["statement"]
     require(doc["bom_sha256"]==args.bom_sha and doc["archive_sha256"]==args.archive_sha,"foreign tuple")
     checked=support.validate(bundle,proof/"full-enterprise-support.py",auth/"manifest.json",
-                             auth/"manifest.sig",auth/"public.der",args.key_sha,SOURCE,args.producer_daemon)
+                             auth/"manifest.sig",auth/"public.der",args.key_sha,source,args.producer_daemon)
     require(checked["images"]==24 and checked["bom_sha256"]==args.bom_sha,"wrong support scope")
     raw=read_regular(proof/"image-bom.json",1024**2)
     require(digest(raw)==args.bom_sha and raw==read_regular(bundle/"full-enterprise-bom.json",1024**2),"BOM binding")
     bom=read_bom(raw)
-    require(bom["source_sha"]==SOURCE and bom["classification"]==FULL_ENTERPRISE_PROFILE
+    require(bom["source_sha"]==source and bom["classification"]==FULL_ENTERPRISE_PROFILE
             and set(bom["images"])==FULL_ENTERPRISE_SERVICES,"wrong full inventory")
     receipt=json.loads(read_regular(proof/"receipt.json",8192))
     require(receipt["classification"]=="V3_FULL_ENTERPRISE_SIGNED_PRODUCER_ONLY"
-            and receipt["source_sha"]==receipt["producer_checkout_sha"]==SOURCE
+            and receipt["source_sha"]==receipt["producer_checkout_sha"]==source
             and receipt["result"]=="PASS" and receipt["images"]==24
             and receipt["bom_sha256"]==args.bom_sha and receipt["archive_sha256"]==args.archive_sha
             and receipt["public_key_sha256"]==args.key_sha
@@ -59,12 +60,18 @@ def admit(root,args):
     require(digest(read_regular(proof/"sbom/index.json",64*1024**2))==doc["sbom_index_sha256"],"foreign SBOM")
     sbom=verify_sbom(proof/"image-bom.json",proof/"sbom")
     require(set(sbom["images"])==FULL_ENTERPRISE_SERVICES,"SBOM inventory")
+    if named_e17:
+        require(receipt.get("named_e17_schema") is True
+                and receipt.get("named_migrations_sealed") is True
+                and receipt.get("named_target_context_sealed") is True,"missing named producer proofs")
     return signed,checked,bom,sbom
 
 def main(args):
+    named_e17=args.named_e17
+    source,producer_run,branch=(NAMED_SOURCE,NAMED_RUN,NAMED_RECEIVER) if named_e17 else (SOURCE,PRODUCER_RUN,BRANCH)
     os.umask(0o077)
     require(os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted"
-            and os.environ.get("GITHUB_REF_NAME")==BRANCH and os.getuid()!=0
+            and os.environ.get("GITHUB_REF_NAME")==branch and os.getuid()!=0
             and os.environ.get("V3_ROOT")==str(ROOT)
             and os.environ.get("DOCKER_HOST")==f"unix:///run/user/{os.getuid()}/docker.sock","isolated CI only")
     require(ROOT.resolve()==ROOT and ROOT.stat().st_uid==os.getuid() and ROOT.stat().st_mode & 0o777==0o700,"private receiver root")
@@ -73,12 +80,18 @@ def main(args):
     cold=docker("info","--format","{{.ID}}")
     require(cold!=args.producer_daemon and all(not docker(*a) for a in
             (("image","ls","-aq"),("container","ls","-aq"),("volume","ls","-q"))),"receiver not cold")
-    signed,checked,bom,sbom=admit(ROOT,args)
+    signed,checked,bom,sbom=admit(ROOT,args,source=source,named_e17=named_e17)
     out=ROOT/"full-receiver-proof";out.mkdir(mode=0o700)
     write(out/"signature.json",signed);write(out/"support.json",checked);write(out/"sbom.json",sbom)
+    if named_e17:
+        from named_e17_signed_render import main as render
+        inbox=ROOT/"receiver-inbox";proof=inbox/"proof";auth=proof/"auth"
+        render(inbox/"bundle",proof/"full-enterprise-support.py",auth/"manifest.json",
+               auth/"manifest.sig",auth/"public.der",args.key_sha,source,args.producer_daemon,
+               ROOT/"named-receiver-profile")
     content=ROOT/"full-receiver-content"
     unpacked=unpack(ROOT/"receiver-archive"/"content.tar",content,args.archive_sha,args.bom_sha)
-    require(unpacked["source_sha"]==SOURCE and unpacked["images"]==24,"archive scope")
+    require(unpacked["source_sha"]==source and unpacked["images"]==24,"archive scope")
     write(out/"unpack.json",unpacked)
     reg=signed["statement"]["registry_reference"]
     require(re.fullmatch(r"docker\.io/library/registry@sha256:[a-f0-9]{64}",reg),"registry reference")
@@ -115,7 +128,7 @@ def main(args):
     finally:
         docker("rm","-f","-v",cid)
     write(out/"receipt.json",{"classification":"V3_FULL_ENTERPRISE_COLD_OCI_READBACK_ONLY",
-        "result":"PASS","source_sha":SOURCE,"producer_run":PRODUCER_RUN,"producer_daemon":args.producer_daemon,
+        "result":"PASS","source_sha":source,"producer_run":producer_run,"producer_daemon":args.producer_daemon,
         "receiver_daemon":cold,"bom_sha256":args.bom_sha,"archive_sha256":args.archive_sha,
         "images":24,"restored_manifests":24,"application_containers_started":0,"product_build":False,
         "signature_verified":True,"support_verified":True,"sbom_verified":True,
@@ -124,4 +137,5 @@ def main(args):
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for name in ("key_sha","producer_daemon","bom_sha","archive_sha"): p.add_argument(name)
+    p.add_argument("--named-e17",action="store_true")
     main(p.parse_args())

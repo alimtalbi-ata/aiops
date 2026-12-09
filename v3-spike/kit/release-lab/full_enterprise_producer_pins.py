@@ -12,6 +12,10 @@ REPOSITORY = "alimtalbi-ata/aiops"
 REPOSITORY_ID = 1424325332
 WORKFLOW = ".github/workflows/v3-full-enterprise-release.yml"
 BRANCH = "archive/v3-n8n-gamma-relay-prep-20261208"
+NAMED_SOURCE = "b0cc99568df55d2bbeb26403e9010f0700d33540"
+NAMED_RUN = 48410245342
+NAMED_PRODUCER = "archive/v3-e17-named-signed-product-20261209"
+NAMED_RECEIVER = "archive/v3-e17-named-signed-receiver-20261209"
 NAMES = ("v3-full-enterprise-release-signed-producer",
          "v3-full-enterprise-release-oci-content")
 TUPLE = ("source_sha", "producer_checkout_sha", "public_der_sha256",
@@ -70,14 +74,18 @@ def check_zip(path, record):
                 and record["digest"] == "sha256:" + digest.hexdigest(), "ZIP digest")
 
 
-def verify(pins, run, listing, *, zip_dir=None, now=None):
+def verify(pins, run, listing, *, zip_dir=None, now=None, named_e17=False):
+    require(type(named_e17) is bool,"explicit profile")
+    expected_source, expected_run, expected_branch = (
+        (NAMED_SOURCE,NAMED_RUN,NAMED_PRODUCER) if named_e17 else
+        ("b812ad4b412b55571aadc262c4fdd3e6d490e252",48168782921,BRANCH))
     now = datetime.now(timezone.utc) if now is None else now
     require(type(pins) is dict and set(pins) == {*TUPLE, "artifacts"}, "pin fields")
     sid = pins["source_sha"]
     rid = pins["producer_run"]
     require(matches(r"[a-f0-9]{40}", sid) and pins["producer_checkout_sha"] == sid
-            and sid == "b812ad4b412b55571aadc262c4fdd3e6d490e252"
-            and rid == 48168782921, "checkout or run pin")
+            and sid == expected_source
+            and rid == expected_run, "checkout or run pin")
     require(all(matches(r"sha256:[a-f0-9]{64}", pins[k]) for k in
                 ("public_der_sha256", "bom_sha256", "content_tar_sha256")), "inner digests")
     require(matches(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", pins["producer_daemon_id"]),
@@ -93,7 +101,7 @@ def verify(pins, run, listing, *, zip_dir=None, now=None):
     require(pins["content_tar_sha256"] != expected[NAMES[1]]["digest"], "TAR digest is not ZIP digest")
 
     require(positive(run["id"]) and run["id"] == rid and run["head_sha"] == sid
-            and run["head_branch"] == BRANCH and run["path"] == WORKFLOW
+            and run["head_branch"] == expected_branch and run["path"] == WORKFLOW
             and run["event"] == "push" and run.get("run_attempt") == 1 and run["status"] == "completed"
             and run["conclusion"] == "success", "foreign or unsuccessful producer run")
     for name in ("repository", "head_repository"):
@@ -111,7 +119,7 @@ def verify(pins, run, listing, *, zip_dir=None, now=None):
         parent = row["workflow_run"]
         require(parent["id"] == rid and parent["repository_id"] == REPOSITORY_ID
                 and parent["head_repository_id"] == REPOSITORY_ID
-                and parent["head_branch"] == BRANCH and parent["head_sha"] == sid,
+                and parent["head_branch"] == expected_branch and parent["head_sha"] == sid,
                 "foreign artifact origin")
     if zip_dir is not None:
         for name in NAMES:
@@ -123,11 +131,14 @@ def verify(pins, run, listing, *, zip_dir=None, now=None):
 
 
 def main():
-    if len(sys.argv) not in (4, 5):
-        raise SystemExit("usage: e32_cache_producer_pins.py PINS RUN ARTIFACTS [ZIP_DIR]")
+    args=sys.argv[1:]
+    named_e17=bool(args and args[-1]=="--named-e17")
+    if named_e17: args=args[:-1]
+    if len(args) not in (3,4):
+        raise SystemExit("usage: full_enterprise_producer_pins.py PINS RUN ARTIFACTS [ZIP_DIR] [--named-e17]")
     try:
-        values = [read_json(Path(path)) for path in sys.argv[1:4]]
-        result = verify(*values, zip_dir=Path(sys.argv[4]) if len(sys.argv) == 5 else None)
+        values = [read_json(Path(path)) for path in args[:3]]
+        result = verify(*values,zip_dir=Path(args[3]) if len(args)==4 else None,named_e17=named_e17)
     except (OSError, ValueError, TypeError, KeyError):
         # Keep raw JSON, paths and external exception content out of the workflow log.
         raise SystemExit("FULL_ENTERPRISE_PRODUCER_PINS_REJECTED") from None
