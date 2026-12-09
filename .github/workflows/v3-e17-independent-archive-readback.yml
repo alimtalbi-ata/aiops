@@ -31,6 +31,8 @@ on:
           - n8n-cli
           - n8n-canvas
           - measured-grafana
+          - prometheus-targets
+          - multiconsole-postgres
         default: measured-grafana
 permissions:
   contents: read
@@ -96,7 +98,7 @@ jobs:
           [[ "$ARCHIVE_SHA" =~ ^[a-f0-9]{64}$ ]]
           [[ "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]]
           [[ "$RUN_ID" =~ ^RUN-[A-F0-9]{16}$ ]]
-          case "$EXPECTED_SCOPE" in n8n-cli|n8n-canvas|measured-grafana) ;; *) exit 1 ;; esac
+          case "$EXPECTED_SCOPE" in n8n-cli|n8n-canvas|measured-grafana|prometheus-targets|multiconsole-postgres) ;; *) exit 1 ;; esac
           archive="$RUNNER_TEMP/e17-independent-${ARTIFACT_ID}.zip"
           gh api --method GET "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID" > "$RUNNER_TEMP/e17-artifact-meta.json"
           python3 - "$RUNNER_TEMP/e17-artifact-meta.json" <<'PY'
@@ -128,8 +130,12 @@ jobs:
               assert r['n8n_handoff'] in ('READ_ONLY_RECEIPT_CROSSCHECK_PASS','NATIVE_CANVAS_CROSSCHECK_PASS')
           else:
               assert r['n8n_handoff']=='NATIVE_CANVAS_CROSSCHECK_PASS'
-          if scope=='measured-grafana':
+          if scope in ('measured-grafana','prometheus-targets','multiconsole-postgres'):
               assert r['measured_snapshot']=='NATIVE_SNAPSHOT_CAPTURE_CROSSCHECK_PASS'
+          if scope in ('prometheus-targets','multiconsole-postgres'):
+              assert r['prometheus_capture']=='NATIVE_TARGETS_CAPTURE_CROSSCHECK_PASS'
+          if scope=='multiconsole-postgres':
+              assert r['postgres_console']=='NATIVE_PSQL_CONSOLE_CROSSCHECK_PASS'
           assert r['production_authorized'] is False
           print(json.dumps(r,sort_keys=True))
           PY
