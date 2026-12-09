@@ -7,6 +7,7 @@ on:
       - 'v3-spike/kit/release-lab/assemble-console-addon.py'
       - 'v3-spike/kit/release-lab/test_console_addon.py'
       - 'v3-spike/kit/release-lab/console-release-ci.sh'
+      - 'v3-spike/kit/release-lab/enterprise-console-appliances.sh'
 permissions:
   contents: read
 jobs:
@@ -22,5 +23,6 @@ jobs:
         run: |
           set -euo pipefail
           bash -n v3-spike/kit/release-lab/console-release-ci.sh
+          bash -n v3-spike/kit/release-lab/enterprise-console-appliances.sh
           cd v3-spike/kit/release-lab
           python3 -B -m unittest -v test_console_addon.Tests.test_explicit_candidate test_console_addon.Tests.test_named_e17_schema

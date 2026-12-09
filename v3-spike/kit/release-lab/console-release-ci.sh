@@ -115,6 +115,37 @@ PY
    if [[ "$profile" == full-enterprise ]]; then
      bash "$kit/business-addon-build.sh" "$root/business-bom"
      python3 "$kit/full-enterprise-support.py" "$root/bundle" "$root/business-bom/image-bom.json" "$source_sha"
+     if [[ "${V3_NAMED_E17_SCHEMA:-0}" == 1 ]]; then
+       # Bind exact named-target build context and its original BOM to the
+       # signed support inventory. No runtime verdict is inherited.
+       python3 - "$root" "$kit" "$source_sha" <<'PY'
+import hashlib,json,pathlib,runpy,sys
+from importlib import import_module
+root=pathlib.Path(sys.argv[1]); kit=pathlib.Path(sys.argv[2]); source=sys.argv[3]
+sys.path.insert(0,str(kit))
+bundle=root/"bundle"; appliances=root/"appliances"
+addon=import_module("assemble-console-addon")
+manifest_path=bundle/"console-distribution-manifest.json"
+manifest=json.loads(manifest_path.read_text())
+assert manifest["source_sha"]==source and manifest["production_authorized"] is False
+assert manifest["files"]=={k:v for k,v in addon.files(bundle).items() if k!=manifest_path.name}
+context=(appliances/"e17-context-report.json").read_bytes()
+report=json.loads(context)
+runpy.run_path(str(kit/"stage-e17-target.py"))["validate_report"](report,named_owner=True)
+target=(appliances/"target-bom/image-bom.json").read_bytes()
+target_doc=json.loads(target)
+full=json.loads((bundle/"full-enterprise-bom.json").read_bytes())
+assert target_doc["source_sha"]==full["source_sha"]==source
+assert target_doc["production_authorized"] is full["production_authorized"] is False
+assert target_doc["images"]=={"e17-target":full["images"]["e17-target"]}
+assert report["worker_base"]==full["images"]["worker"]["reference"]
+for name,data in (("named-e17-context-report.json",context),("named-e17-target-bom.json",target)):
+    with (bundle/name).open("xb") as f:f.write(data)
+manifest["files"]={k:v for k,v in addon.files(bundle).items() if k!=manifest_path.name}
+manifest_path.write_text(json.dumps(manifest,sort_keys=True,indent=2)+"\n")
+print("Named target context and BOM sealed: PASS")
+PY
+     fi
      bom="$root/bundle/full-enterprise-bom.json"
      signature_suffix=full-enterprise
    fi ;;
@@ -182,6 +213,7 @@ p=pathlib.Path(sys.argv[1]);r={"classification":"V3_FULL_ENTERPRISE_SIGNED_PRODU
 if os.environ.get("V3_NAMED_E17_SCHEMA","0")=="1":
     r["named_e17_schema"]=True
     r["named_migrations_sealed"]=True
+    r["named_target_context_sealed"]=True
 (p/"proof"/"receipt.json").write_text(json.dumps(r,sort_keys=True,indent=2)+"\n")
 print(json.dumps(r,sort_keys=True))
 PY
