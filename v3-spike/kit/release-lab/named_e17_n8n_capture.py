@@ -1,4 +1,4 @@
-"""Native n8n canvas only. Reuse the private owner setup/login journey.
+"""Native n8n canvas only, with a fresh disposable owner after CLI execution.
 
 No second manual execution, no pinData or injected execution result.
 CLI proof is separate; the screenshot proves the imported workflow.
@@ -13,7 +13,7 @@ from named_e17_glpi_projection import require
 SCRIPT=r"""import base64,json,os,sys,time
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
-mode,wid,rid,title,reader=sys.argv[1:]
+wid,rid,title,reader=sys.argv[1:]
 origin="http://127.0.0.1:5678"
 host="127.0.0.1:5678"
 password=os.environ["E17_N8N_OWNER_PASSWORD"]
@@ -31,69 +31,67 @@ with sync_playwright() as pw:
         except Exception:pass
         time.sleep(2)
     else: raise RuntimeError("n8n settings readiness")
-    if mode=="setup":
-        phase("OWNER_SETUP")
-        response=ctx.request.post(origin+"/rest/owner/setup",data={"email":email,
-            "firstName":"AIOPS","lastName":"LAB","password":password},timeout=30000,max_redirects=0)
-        if not response.ok:
-            phase("OWNER_SETUP_HTTP_"+str(response.status))
-            raise RuntimeError("native owner setup rejected")
-        print(json.dumps({"setup":True}))
-    else:
-        phase("OWNER_LOGIN")
-        response=ctx.request.post(origin+"/rest/login",data={"emailOrLdapLoginId":email,"password":password},
-                                  timeout=30000,max_redirects=0)
-        if not response.ok:
-            phase("OWNER_LOGIN_HTTP_"+str(response.status))
-            raise RuntimeError("native owner login rejected")
-        blocked=[]
-        def fence(route):
-            q=route.request;u=urlsplit(q.url)
-            if (u.scheme,u.netloc)==("http",host) and q.method in ("GET","HEAD"):
-                route.continue_()
-            else:
-                blocked.append(q.method);route.abort()
-        ctx.route("**/*",fence)
-        def push_fence(ws):
-            u=urlsplit(ws.url)
-            if (u.scheme,u.netloc,u.path)!=("ws",host,"/rest/push"):
-                ws.close();return
-            ws.on_message(lambda message:None)
-            ws.connect_to_server()
-        phase("PUSH_FENCE")
-        ctx.route_web_socket("**/*",push_fence)
-        phase("WORKFLOW_API")
-        response=ctx.request.get(origin+"/rest/workflows/"+wid,timeout=10000,max_redirects=0)
-        assert response.ok,"workflow native API"
-        data=response.json()["data"]
-        phase("WORKFLOW_IDENTITY")
-        assert data["id"]==wid and data["name"]==title and data["active"] is False
-        phase("NODE_INVENTORY")
-        nodes=data["nodes"]
-        assert len(nodes)==2 and {n["name"] for n in nodes}=={"Manual LAB trigger",reader}
-        node=next(n for n in nodes if n["name"]==reader)
-        phase("READ_NODE_CONTRACT")
-        # GET is the native HTTP Request node default; import may omit it.
-        assert node["parameters"].get("method","GET")=="GET" and node["parameters"]["url"]=="http://e17-handoff:8188/v3/lab/runs/"+rid
-        phase("NAVIGATION")
-        page=ctx.new_page()
-        response=page.goto(origin+"/workflow/"+wid,wait_until="domcontentloaded")
-        assert response is not None and response.ok and urlsplit(page.url).netloc==host
-        phase("TRIGGER_VISIBLE")
-        page.get_by_text("Manual LAB trigger",exact=True).first.wait_for(state="visible",timeout=45000)
-        phase("READER_VISIBLE")
-        page.get_by_text(reader,exact=True).first.wait_for(state="visible",timeout=30000)
-        phase("PAGE_IDENTITY")
-        assert urlsplit(page.url).path=="/workflow/"+wid
-        phase("SCREENSHOT")
-        raw=page.screenshot(animations="disabled",full_page=False)
-        print(json.dumps({"workflow_id":wid,"run_id":rid,"blocked_requests":len(blocked),
-                          "png":base64.b64encode(raw).decode("ascii")}))
+    # This database has never had a configured UI owner. The CLI has already
+    # finished; use the native bootstrap response in this same context.
+    phase("OWNER_SETUP")
+    response=ctx.request.post(origin+"/rest/owner/setup",data={"email":email,
+        "firstName":"AIOPS","lastName":"LAB","password":password},timeout=30000,max_redirects=0)
+    if not response.ok:
+        phase("OWNER_SETUP_HTTP_"+str(response.status))
+        raise RuntimeError("native owner setup rejected")
+    phase("OWNER_SESSION")
+    # Require the native authenticated session. Do not retry credentials or
+    # use a bypass if bootstrap did not establish the normal owner cookie.
+    assert any(cookie["name"]=="n8n-auth" and cookie.get("value")
+               for cookie in ctx.cookies(origin)),"native owner session missing"
+    blocked=[]
+    def fence(route):
+        q=route.request;u=urlsplit(q.url)
+        if (u.scheme,u.netloc)==("http",host) and q.method in ("GET","HEAD"):
+            route.continue_()
+        else:
+            blocked.append(q.method);route.abort()
+    ctx.route("**/*",fence)
+    def push_fence(ws):
+        u=urlsplit(ws.url)
+        if (u.scheme,u.netloc,u.path)!=("ws",host,"/rest/push"):
+            ws.close();return
+        ws.on_message(lambda message:None)
+        ws.connect_to_server()
+    phase("PUSH_FENCE")
+    ctx.route_web_socket("**/*",push_fence)
+    phase("WORKFLOW_API")
+    response=ctx.request.get(origin+"/rest/workflows/"+wid,timeout=10000,max_redirects=0)
+    assert response.ok,"workflow native API"
+    data=response.json()["data"]
+    phase("WORKFLOW_IDENTITY")
+    assert data["id"]==wid and data["name"]==title and data["active"] is False
+    phase("NODE_INVENTORY")
+    nodes=data["nodes"]
+    assert len(nodes)==2 and {n["name"] for n in nodes}=={"Manual LAB trigger",reader}
+    node=next(n for n in nodes if n["name"]==reader)
+    phase("READ_NODE_CONTRACT")
+    # GET is the native HTTP Request node default; import may omit it.
+    assert node["parameters"].get("method","GET")=="GET" and node["parameters"]["url"]=="http://e17-handoff:8188/v3/lab/runs/"+rid
+    phase("NAVIGATION")
+    page=ctx.new_page()
+    response=page.goto(origin+"/workflow/"+wid,wait_until="domcontentloaded")
+    assert response is not None and response.ok and urlsplit(page.url).netloc==host
+    phase("TRIGGER_VISIBLE")
+    page.get_by_text("Manual LAB trigger",exact=True).first.wait_for(state="visible",timeout=45000)
+    phase("READER_VISIBLE")
+    page.get_by_text(reader,exact=True).first.wait_for(state="visible",timeout=30000)
+    phase("PAGE_IDENTITY")
+    assert urlsplit(page.url).path=="/workflow/"+wid
+    phase("SCREENSHOT")
+    raw=page.screenshot(animations="disabled",full_page=False)
+    print(json.dumps({"workflow_id":wid,"run_id":rid,"blocked_requests":len(blocked),
+                      "png":base64.b64encode(raw).decode("ascii")}))
     browser.close()
 """
 
-def journey(docker, root, cid, browser, owner_env, receipt, workflow, mode):
-    require(mode in ("setup","capture") and re.fullmatch(r"[a-f0-9]{64}",cid),"native UI identity")
+def journey(docker, root, cid, browser, owner_env, receipt, workflow):
+    require(re.fullmatch(r"[a-f0-9]{64}",cid),"native UI identity")
     wid=workflow["id"];rid=receipt["run_id"];title=workflow["name"]
     row,=json.loads(docker("inspect","--type","container",cid))
     require(row["State"]["Running"] and not row["HostConfig"]["PortBindings"]
@@ -104,13 +102,13 @@ def journey(docker, root, cid, browser, owner_env, receipt, workflow, mode):
            "--read-only","--cap-drop","ALL","--security-opt","no-new-privileges:true",
            "--shm-size","256m","--tmpfs","/tmp:rw,nosuid,nodev,size=512m,mode=1777","-e","HOME=/tmp",
            "--env-file",owner_env,"--entrypoint","python",browser,"-B","-c",SCRIPT,
-           mode,wid,rid,title,workflow["nodes"][1]["name"])
+           wid,rid,title,workflow["nodes"][1]["name"])
     try:
         b,=json.loads(docker("inspect","--type","container",name))
         require(b["Image"]==browser and b["HostConfig"]["NetworkMode"]=="container:"+cid
                 and b["HostConfig"]["ReadonlyRootfs"] and not b["HostConfig"]["Privileged"]
                 and not any(m["Type"]=="bind" for m in b["Mounts"]),"browser scope")
-        allowed={"PLAYWRIGHT","SETTINGS","OWNER_SETUP","OWNER_LOGIN","PUSH_FENCE",
+        allowed={"PLAYWRIGHT","SETTINGS","OWNER_SETUP","OWNER_SESSION","PUSH_FENCE",
                  "WORKFLOW_API","WORKFLOW_IDENTITY","NODE_INVENTORY","READ_NODE_CONTRACT",
                  "NAVIGATION","TRIGGER_VISIBLE","READER_VISIBLE","PAGE_IDENTITY","SCREENSHOT"}
         def stages(raw):
@@ -126,19 +124,16 @@ def journey(docker, root, cid, browser, owner_env, receipt, workflow, mode):
             last=markers[-1] if markers else "PROCESS_START"
             diagnostic={"classification":"V3_E17_N8N_BROWSER_FAILURE",
                         "source_sha":receipt["source_sha"],"run_id":rid,
-                        "mode":mode,"phase":last,"production_authorized":False}
+                        "mode":"capture","phase":last,"production_authorized":False}
             print(json.dumps(diagnostic,sort_keys=True),flush=True)
             raise RuntimeError("native n8n browser unavailable: "+last) from None
         require(0<len(raw)<=6*1024*1024,"bounded canvas envelope")
         markers=stages(raw)
-        require(markers and markers[-1]==("OWNER_SETUP" if mode=="setup" else "SCREENSHOT"),
+        require(markers and markers[-1]=="SCREENSHOT",
                 "native browser phase sequence")
         lines=[line for line in raw.splitlines() if not line.startswith(b"E17_N8N_UI_PHASE:")]
         require(len(lines)==1,"one native browser envelope")
         got=json.loads(lines[0])
-        if mode=="setup":
-            require(got=={"setup":True},"owner setup receipt")
-            return None
         require(got["workflow_id"]==wid and got["run_id"]==rid
                 and type(got["blocked_requests"]) is int and got["blocked_requests"]>=0,"foreign canvas")
         png=base64.b64decode(got["png"],validate=True)
