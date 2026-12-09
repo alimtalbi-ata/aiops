@@ -68,7 +68,8 @@ class ScopedSubmission:
         receipt = self.gate.read_receipt(receipt_id)
         record = receipt['record']
         age = (datetime.now(timezone.utc) - datetime.fromisoformat(record['recorded_at'])).total_seconds()
-        if (not hmac.compare_digest(receipt['receipt_sha256'], digest)
+        if (getattr(self.gate, 'require_named', False) is True or 'named_actor' in record or 'decision_permission' in record
+                or not hmac.compare_digest(receipt['receipt_sha256'], digest)
                 or record.get('receipt_id') != receipt_id or record.get('decision') != 'SIMULATE_ONLY'
                 or record.get('incident_id') != args[0] or record.get('run_id') != run_id
                 or record.get('lab_action') != scope or record.get('context_sha256') != binding

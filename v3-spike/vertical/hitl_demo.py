@@ -33,8 +33,11 @@ class DurableApprovalGate(ApprovalGate):
     evidence, NOT a capability, an execution lease or permission for a Worker.
     No raw request token, prompts or external target is persisted.
     """
-    def __init__(self, clock):
+    def __init__(self, clock, *, require_named=False):
         import threading
+        if type(require_named) is not bool:
+            raise ValueError('invalid named mode')
+        self.require_named=require_named
         self.clock=clock
         self.lock=threading.Lock()
         super().__init__()
@@ -68,9 +71,20 @@ class DurableApprovalGate(ApprovalGate):
             raise ValueError("invalid confined lab action scope")
         return dict(scope)
 
-    def request(self, incident, run, evidence, *, lab_action=None):
+    @staticmethod
+    def _named_actor(actor):
+        if (type(actor) is not dict or set(actor)!={'issuer','audience','subject','tenant'}
+            or any(type(v) is not str or not 1<=len(v)<=255 or not v.isascii()
+                   or not v.isprintable() for v in actor.values())):
+            raise ValueError('verified named actor required')
+        return dict(actor)
+
+    def request(self, incident, run, evidence, *, lab_action=None, named_actor=None):
         binding=self.binding(incident,run,evidence)
         scope=self.action_scope(lab_action)
+        actor=self._named_actor(named_actor) if self.require_named else None
+        if (self.require_named and scope is None) or (not self.require_named and named_actor is not None):
+            raise ValueError('invalid named request mode')
         with self.lock:
             now=time.monotonic()
             self.pending={k:v for k,v in self.pending.items() if v[1]>=now}
@@ -78,22 +92,32 @@ class DurableApprovalGate(ApprovalGate):
                 raise ValueError("Demo queue full")
             self._prepare_storage()
             key=secrets.token_urlsafe(24)
-            self.pending[key]=(binding,time.monotonic()+300,incident,run,scope)
+            self.pending[key]=(binding,time.monotonic()+300,incident,run,scope,actor)
         return {"request_id":key,"decision":"HUMAN_APPROVAL","operational_decision":"DENY"}
 
     @staticmethod
     def _hash(record):
         return hashlib.sha256(json.dumps(record,sort_keys=True,separators=(",",":")).encode()).hexdigest()
 
-    def decide(self,key,incident,run,evidence,approved,*,lab_action=None):
+    def decide(self,key,incident,run,evidence,approved,*,lab_action=None,named_actor=None,recheck=None):
         from contextlib import closing
         from datetime import datetime,timezone
         import uuid
         result={"decision":"DENY","classification":"SYNTHETIC_HITL_DEMO",
                 "operational_decision":"DENY","executed_on_host":False,"production_authorized":False}
         with self.lock:
-            entry=self.pending.pop(key,None) if isinstance(key,str) else None
+            entry=self.pending.get(key) if isinstance(key,str) else None
             if entry is None:
+                return result
+            actor=entry[5]
+            if self.require_named:
+                try:
+                    if (actor is None or self._named_actor(named_actor)!=actor
+                        or not callable(recheck) or type(approved) is not bool):
+                        return result
+                except ValueError:
+                    return result
+            elif named_actor is not None or recheck is not None or actor is not None:
                 return result
             try:
                 current=self.binding(incident,run,evidence)
@@ -103,6 +127,15 @@ class DurableApprovalGate(ApprovalGate):
                 scope=None
             valid=(entry[1]>=time.monotonic() and current is not None
                    and secrets.compare_digest(entry[0],current) and scope==entry[4])
+            if self.require_named:
+                if not valid:
+                    return result
+                try:
+                    if recheck()!=actor or entry[1]<time.monotonic():
+                        return result
+                except Exception:
+                    return result
+            self.pending.pop(key)
             decision="SIMULATE_ONLY" if valid and approved is True else "DENY"
             record={"classification":"SYNTHETIC_HITL_DECISION_RECEIPT",
                     "receipt_id":"HITL-"+uuid.uuid4().hex,"incident_id":entry[2],
@@ -113,6 +146,9 @@ class DurableApprovalGate(ApprovalGate):
                     "executed_on_host":False,"production_authorized":False}
             if entry[4] is not None:
                 record["lab_action"]=entry[4]
+            if actor is not None:
+                record['named_actor']=actor
+                record['decision_permission']='e17:decide'
             digest=self._hash(record)
             with closing(self.clock.connect()) as db,db:
                 db.execute("BEGIN IMMEDIATE")
@@ -142,6 +178,10 @@ class DurableApprovalGate(ApprovalGate):
             or record.get("production_authorized") is not False
             or record.get("decision") not in ("DENY","SIMULATE_ONLY")):
             raise ValueError("invalid HITL receipt")
+        if 'named_actor' in record or 'decision_permission' in record:
+            self._named_actor(record.get('named_actor'))
+            if record.get('decision_permission')!='e17:decide' or record.get('lab_action') is None:
+                raise ValueError('invalid named receipt')
         return {"record":record,"receipt_sha256":row[1]}
 
 
@@ -176,7 +216,8 @@ class DurableApprovalGate(ApprovalGate):
             receipt=self._read_receipt(db,receipt_id)
             record=receipt["record"]
             age=(datetime.now(timezone.utc)-datetime.fromisoformat(record["recorded_at"])).total_seconds()
-            if (not secrets.compare_digest(receipt["receipt_sha256"],receipt_sha256)
+            if (self.require_named or 'named_actor' in record or 'decision_permission' in record
+                or not secrets.compare_digest(receipt["receipt_sha256"],receipt_sha256)
                 or record["decision"]!="SIMULATE_ONLY" or record.get("lab_action")!=scope
                 or record["run_id"]!=run or record["incident_id"]!=incident
                 or record["context_sha256"]!=context or record["evaluated_context_sha256"]!=context
