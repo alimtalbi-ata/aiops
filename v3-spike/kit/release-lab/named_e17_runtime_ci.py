@@ -202,7 +202,9 @@ FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND te
         # GLPI draft is derived from the just-validated live readback, not imported evidence.
         emit("named-glpi-draft.json",project_glpi(core_readback,report,bom["source_sha"]))
         # Explicit successor-only opt-in, after live native reconciliation.
-        if os.getenv("E17_NATIVE_GLPI","0")=="1":
+        glpi_mode=os.getenv("E17_NATIVE_GLPI","0")
+        require(glpi_mode in ("0","1"),"explicit native GLPI mode")
+        if glpi_mode=="1":
             from named_e17_glpi_native import run_once as create_glpi
             create_glpi(core_readback,report,bom["source_sha"],sql)
         # The installed verdict is retained even if a separate read-only capture fails.

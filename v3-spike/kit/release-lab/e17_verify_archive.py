@@ -18,7 +18,7 @@ BASE = {'e17-context-report.json', 'target-bom/image-bom.json', 'bom/image-bom.j
 NATIVE = {'named-postgres-native.json', 'named-temporal-native.json'}
 PNG = {'gamma-context-1920x1080.png': [1920,1080], 'gamma-verify-1920x1080.png': [1920,1080],
        'gamma-verify-1440x900.png': [1440,900], 'temporal-history-1920x1080.png': [1920,1080]}
-OPTIONAL = NATIVE | set(PNG) | {'named-demo-images.json', 'named-console-capture.json', 'named-failure-diagnostic.json', 'named-core-reconciliation.json', 'named-glpi-draft.json'}
+OPTIONAL = NATIVE | set(PNG) | {'named-demo-images.json', 'named-console-capture.json', 'named-failure-diagnostic.json', 'named-core-reconciliation.json', 'named-glpi-draft.json', 'named-glpi-native-attempt.json', 'named-glpi-native-ticket.json'}
 ROLES = set('postgres core twin evidence policy temporal-postgres temporal worker gamma'.split())
 
 def require(ok, label):
@@ -198,10 +198,34 @@ def audit(path, expected_sha, source):
         draft=get('named-glpi-draft.json')
         require(draft==project(rec,report,source), 'GLPI draft differs from canonical readback')
         glpi_draft='CROSSCHECK_PASS_DRAFT_ONLY'
+    glpi_native='NOT_PRESENT'
+    if 'named-glpi-native-attempt.json' in names:
+        require(glpi_draft=='CROSSCHECK_PASS_DRAFT_ONLY','GLPI attempt requires canonical draft')
+        attempt=get('named-glpi-native-attempt.json')
+        require(attempt=={'classification':'V3_E17_GLPI_NATIVE_ATTEMPT','source_sha':source,
+                'run_id':rid,'draft_sha256':draft['draft_sha256'],'state':'UNKNOWN',
+                'automatic_retry':False,'production_authorized':False},'GLPI attempt fence mismatch')
+        glpi_native='OUTCOME_UNVERIFIED_NO_REPLAY'
+    if 'named-glpi-native-ticket.json' in names:
+        require(glpi_native=='OUTCOME_UNVERIFIED_NO_REPLAY','missing GLPI attempt fence')
+        ticket=get('named-glpi-native-ticket.json')
+        require(ticket['classification']=='V3_E17_GLPI_NATIVE_TICKET_READBACK' and ticket['result']=='PASS'
+                and ticket['source_sha']==source and ticket['run_id']==rid and ticket['incident_id']==draft['incident_id']
+                and ticket['draft_sha256']==draft['draft_sha256'] and ticket['core_readback_sha256']==draft['core_readback_sha256']
+                and type(ticket['ticket_id']) is int and ticket['ticket_id']>0
+                and ticket['ticket_status']==1 and ticket['entity_id']==0 and ticket['followup_count']==0
+                and ticket['verified_fields_sha256']==digest({**draft['draft'],'entities_id':0,'status':1})
+                and re.fullmatch(r'[a-f0-9]{64}',ticket['native_ticket_sha256'])
+                and re.fullmatch(r'glpi/glpi@sha256:[a-f0-9]{64}',ticket['glpi_image'])
+                and re.fullmatch(r'mariadb@sha256:[a-f0-9]{64}',ticket['glpi_db_image'])
+                and ticket['native_rest_created'] is True and ticket['native_rest_readback'] is True
+                and ticket['entity_mapping_qualified'] is False and ticket['action_authorized'] is False
+                and ticket['automatic_retry'] is False,'native GLPI receipt mismatch')
+        glpi_native='RECEIPT_CROSSCHECK_PASS'
     capture, verified_png_count = verify_capture_receipts(
         b, get('named-console-capture.json') if 'named-console-capture.json' in names else None,
         source, rid, other, digest(action), temporal if native == 'CROSSCHECK_PASS' else None)
-    return {'source_sha':source,'archive_sha256':expected_sha,'members':len(names),'run_id':rid,'comparison_run_id':other,'functional':'ARCHIVED_PASS','native':native,'reconciliation':reconciliation,'glpi_draft':glpi_draft,'captures':capture,'verified_png_count':verified_png_count,'evidence':len(allrefs),'history_events':report['history_events'],'production_authorized':False}
+    return {'source_sha':source,'archive_sha256':expected_sha,'members':len(names),'run_id':rid,'comparison_run_id':other,'functional':'ARCHIVED_PASS','native':native,'reconciliation':reconciliation,'glpi_draft':glpi_draft,'glpi_native':glpi_native,'captures':capture,'verified_png_count':verified_png_count,'evidence':len(allrefs),'history_events':report['history_events'],'production_authorized':False}
 
 if __name__ == '__main__':
     if len(sys.argv) != 4:

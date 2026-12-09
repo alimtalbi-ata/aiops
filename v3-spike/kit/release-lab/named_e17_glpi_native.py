@@ -4,7 +4,6 @@ Reuse the native GLPI 12 bootstrap, legacy REST client and ticket POST from
 the existing enterprise receiver. No archive input, deployment API, retry
 of ticket creation, customer GLPI, or claim of entity ACL qualification.
 """
-from contextlib import contextmanager
 import importlib
 import json
 import os
@@ -98,11 +97,13 @@ COMMIT;"""
         return execute(*command,*args,env=env,timeout=timeout)
     resolved=json.loads(invoke("config","--format","json"))
     business.validate_config("glpi",resolved,images,ROOT,ROOT/"not-used")
+    ports=resolved["services"]["glpi"].get("ports",[])
     require(set(resolved["services"]["db"]["networks"])=={"backend"}
             and set(resolved["services"]["glpi"]["networks"])=={"backend","edge"}
             and not resolved["services"]["db"].get("ports")
-            and resolved["services"]["glpi"]["ports"]==[{"mode":"ingress","host_ip":"127.0.0.1",
-                  "target":80,"published":env["GLPI_LAB_PORT"],"protocol":"tcp"}],"private GLPI topology")
+            and len(ports)==1 and ports[0].get("host_ip")=="127.0.0.1"
+            and ports[0].get("target")==80 and str(ports[0].get("published"))==env["GLPI_LAB_PORT"]
+            and ports[0].get("protocol","tcp")=="tcp","private GLPI topology")
     def identity(name,role):
         cid=invoke("ps","-q",name).decode().strip()
         require(re.fullmatch(r"[a-f0-9]{64}",cid),"missing GLPI companion")
@@ -165,6 +166,7 @@ COMMIT;"""
                 "source_sha":source_sha,"run_id":rid,"incident_id":draft["incident_id"],
                 "draft_sha256":draft["draft_sha256"],"core_readback_sha256":draft["core_readback_sha256"],
                 "ticket_id":tid,"ticket_status":1,"entity_id":0,"native_ticket_sha256":digest([ticket,followups]),
+                "verified_fields_sha256":digest(fields),"followup_count":0,
                 "glpi_image":images["glpi"]["reference"],"glpi_db_image":images["glpi-db"]["reference"],
                 "native_rest_created":True,"native_rest_readback":True,"automatic_retry":False,
                 "entity_mapping_qualified":False,"action_authorized":False,"production_authorized":False}
