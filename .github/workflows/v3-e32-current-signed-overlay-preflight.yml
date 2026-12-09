@@ -1,0 +1,77 @@
+name: V3 E32 current signed overlay preflight only
+on:
+  push:
+    branches: ['archive/v3-e17-measured-grafana-prep-20261209']
+    paths:
+      - '.github/workflows/v3-e32-current-signed-overlay-preflight.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Fetch exact small signed metadata archive only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          umask 077
+          mkdir -m 0700 "$RUNNER_TEMP/e32-signed"
+          gh api repos/alimtalbi-ata/aiops/actions/runs/48410245342 > "$RUNNER_TEMP/e32-signed/run.json"
+          python3 - "$RUNNER_TEMP/e32-signed/run.json" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1]))
+          assert r["id"]==48410245342 and r["head_sha"]=="b0cc99568df55d2bbeb26403e9010f0700d33540"
+          assert r["head_branch"]=="archive/v3-e17-named-signed-product-20261209" and r["conclusion"]=="success"
+          PY
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 120 --max-filesize 8889000 --header "Authorization: Bearer $GH_TOKEN" --output "$RUNNER_TEMP/e32-signed/metadata.zip" https://api.github.com/repos/alimtalbi-ata/aiops/actions/artifacts/16339375232/zip
+          test "$(stat -c %s "$RUNNER_TEMP/e32-signed/metadata.zip")" = 8889000
+          echo "96e4dffcbeb7424879b2f52b99fbae3e352513603a2b0618746bd02c5055e94b  $RUNNER_TEMP/e32-signed/metadata.zip" | sha256sum -c
+          python3 -m pip install --disable-pip-version-check PyYAML==6.0.2
+      - name: Authenticate support and render the existing E32 overlay without execution
+        working-directory: v3-spike/kit/release-lab
+        run: |
+          python3 - "$RUNNER_TEMP/e32-signed" <<'PY'
+          import json,sys
+          from pathlib import Path
+          import yaml
+          from oci_transport import read_bom,require,digest
+          from e32_cache_receiver_overlay import render_overlay
+          from full_enterprise_receiver_stage import extract
+          from distribution_manifest import verify,FULL_ENTERPRISE_CLASSIFICATION
+          from importlib import import_module
+          root=Path(sys.argv[1]); dest=root/"metadata"
+          extract(root/"metadata.zip",dest,oci=False)
+          proof=dest/"proof"; bundle=dest/"bundle"; auth=proof/"auth"
+          source="b0cc99568df55d2bbeb26403e9010f0700d33540"
+          key="sha256:11612008ca012990204e9d06fa3413bfd4fec9aac7fcd6c9cc2cbd80376d48cc"
+          daemon="ef55d088-748b-47d4-bf8d-a6de9008c080"
+          sig=verify(auth/"manifest.json",auth/"manifest.sig",auth/"public.der",key,source,daemon,classification=FULL_ENTERPRISE_CLASSIFICATION)
+          statement=sig["statement"]
+          checked=import_module("verify-full-enterprise-support").validate(bundle,proof/"full-enterprise-support.py",auth/"manifest.json",auth/"manifest.sig",auth/"public.der",key,source,daemon)
+          raw=(bundle/"full-enterprise-bom.json").read_bytes()
+          require(digest(raw)==statement["bom_sha256"],"wrong signed BOM")
+          bom=read_bom(raw)
+          require(bom["source_sha"]==source and len(bom["images"])==24,"wrong signed inventory")
+          support=json.loads((bundle/"console-distribution-manifest.json").read_bytes())
+          compose=(bundle/"compose.yml").read_bytes()
+          require(digest(compose)=="sha256:"+support["files"]["compose.yml"],"wrong stock compose")
+          overlay=render_overlay(yaml.safe_load(compose),bom,source_sha=source,producer_run=48410245342)
+          require(overlay["runtime_qualified"] is overlay["production_authorized"] is False,"unsafe overlay verdict")
+          result={"classification":"V3_E32_CURRENT_SIGNED_OVERLAY_PREFLIGHT_ONLY","result":"PASS","source_sha":source,"producer_run":48410245342,"bom_sha256":statement["bom_sha256"],"owner_image":bom["images"]["enterprise-owner"]["reference"],"support_verified":True,"overlay":overlay,"runtime_qualified":False,"action_authorized":False,"production_authorized":False,"application_containers_started":0}
+          (root/"result.json").write_text(json.dumps(result,sort_keys=True,indent=2)+"\n")
+          print(json.dumps({k:v for k,v in result.items() if k!="overlay"},sort_keys=True))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v3-e32-current-signed-overlay-preflight
+          path: ${{ runner.temp }}/e32-signed/result.json
+          if-no-files-found: error
+          retention-days: 14

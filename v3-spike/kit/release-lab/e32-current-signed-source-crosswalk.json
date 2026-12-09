@@ -1,0 +1,93 @@
+{
+  "classification": "V3_E32_SIGNED_SUCCESSOR_SOURCE_CROSSWALK_ONLY",
+  "source_sha": "b0cc99568df55d2bbeb26403e9010f0700d33540",
+  "prior_source_sha": "107287a5e85be0cc2aaf7cee838cf4a03210333e",
+  "prior_demo_run": 48101959634,
+  "prior_demo_artifact": 16186206962,
+  "prior_demo_incident_run": "RUN-6CF107DEE703CBBB",
+  "successor_regression_run": 48285157234,
+  "producer_run": 48410245342,
+  "metadata_artifact": 16339375232,
+  "rows": [
+    {
+      "path": "v3-spike/qa/dependency_cache_receipt_join.py",
+      "old_blob": "cee78c269754c191fda2795492e2e1f27a355503",
+      "current_blob": "cee78c269754c191fda2795492e2e1f27a355503",
+      "identical": true
+    },
+    {
+      "path": "v3-spike/vertical/dependency_cache_owner_bootstrap.py",
+      "old_blob": "7cdeed5e252c77eb8d61db7fe62e3bced7ce6030",
+      "current_blob": "7cdeed5e252c77eb8d61db7fe62e3bced7ce6030",
+      "identical": true
+    },
+    {
+      "path": "v3-spike/qa/dependency_cache_native_job.py",
+      "old_blob": "fb241b6a3579c6b86cbdb55e568d5b7b0aee1595",
+      "current_blob": "fb241b6a3579c6b86cbdb55e568d5b7b0aee1595",
+      "identical": true
+    },
+    {
+      "path": "v3-spike/qa/dependency_cache_policy_driver.py",
+      "old_blob": "fc47d710f9105108a6ad116000c916298e77282d",
+      "current_blob": "fc47d710f9105108a6ad116000c916298e77282d",
+      "identical": true
+    },
+    {
+      "path": "v3-spike/qa/dependency_cache_canonical_readback.py",
+      "old_blob": "c7b0e9650f043b213e4bc40d1f2cc707ad38e6c7",
+      "current_blob": "c7b0e9650f043b213e4bc40d1f2cc707ad38e6c7",
+      "identical": true
+    },
+    {
+      "path": "app/core/v3_e32_reconcile.py",
+      "old_blob": "bc3fccf4a43007d5002ec6e0031e4aa5c7d26aed",
+      "current_blob": "bc3fccf4a43007d5002ec6e0031e4aa5c7d26aed",
+      "identical": true
+    },
+    {
+      "path": "app/core/v3_e32_select.py",
+      "old_blob": "876843d3c7b1a9ac386cfb6c3d1c1f957114f748",
+      "current_blob": "876843d3c7b1a9ac386cfb6c3d1c1f957114f748",
+      "identical": true
+    },
+    {
+      "path": "app/core/v3_e32_run_source.py",
+      "old_blob": "6c991b781fdce980cde0edfab704e43d142b7341",
+      "current_blob": "6c991b781fdce980cde0edfab704e43d142b7341",
+      "identical": true
+    },
+    {
+      "path": "app/core/v3_e32_native_reconcile.py",
+      "old_blob": "b1bc43385898e1e9cc3ff6b482e01d52186f73",
+      "current_blob": "b1bc43385898e1e9cc3ff6b482e01d52186f73",
+      "identical": true
+    },
+    {
+      "path": "app/core/main.py",
+      "old_blob": "0c23c51711bb81f750de293a9d7a26f606c96685",
+      "current_blob": "b0fb6718fe5c9f9672993db98658d851f3f8a9b8",
+      "identical": false
+    },
+    {
+      "path": "v3-spike/kit/enterprise-proxy-client-lab.Dockerfile",
+      "old_blob": "069e60f1cc249d3b7570df4100938a9e865c4dc2",
+      "current_blob": "069e60f1cc249d3b7570df4100938a9e865c4dc2",
+      "identical": true
+    },
+    {
+      "path": "v3-spike/kit/release-lab/e32_cache_receiver_overlay.py",
+      "old_blob": "792b2010ab7dabe2d938db4b2eb44d7b5dd67bf7",
+      "current_blob": "da66d492a8a3b42d882650ffae12efca22665061",
+      "identical": false
+    },
+    {
+      "path": "v3-spike/kit/release-lab/run_e32_signed_cache_action_ci.sh",
+      "old_blob": "5e55441c678b26bb53588a0a4d7f3270968b8be9",
+      "current_blob": "d6828b207b8c85303fd00a44b26edb12e24d345c",
+      "identical": false
+    }
+  ],
+  "production_authorized": false,
+  "runtime_qualified": false
+}
