@@ -1,0 +1,177 @@
+"""Fresh private GLPI companion for the live, reconciled named E17 episode.
+
+Reuse the native GLPI 12 bootstrap, legacy REST client and ticket POST from
+the existing enterprise receiver. No archive input, deployment API, retry
+of ticket creation, customer GLPI, or claim of entity ACL qualification.
+"""
+from contextlib import contextmanager
+import importlib
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import sys
+import time
+import yaml
+
+from named_e17_glpi_projection import project, digest, require
+
+HERE=Path(__file__).resolve().parent
+KIT=HERE.parent
+ROOT=Path("/tmp/aiops-v3-rootless-ci")
+PROJECT="v3-full-glpi-ci"
+BRANCH="archive/v3-e17-glpi-native-live-20261209"
+GLPI="glpi/glpi@sha256:6bebc8758e2b8dbc1d9d197378ac8b89c2f312ca064f3b28df9d2b3842865900"
+
+
+def write_once(path,value):
+    fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+    with os.fdopen(fd,"w") as f:
+        json.dump(value,f,sort_keys=True)
+        f.write("\n")
+        f.flush()
+        os.fsync(f.fileno())
+    fd=os.open(path.parent,os.O_RDONLY|os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def run_once(core,report,source_sha,live_sql):
+    require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
+            and os.getenv("GITHUB_REF_NAME")==BRANCH and os.getenv("GITHUB_SHA")==source_sha
+            and os.getuid()!=0 and os.getenv("DOCKER_HOST")==f"unix:///run/user/{os.getuid()}/docker.sock"
+            and ROOT.resolve()==ROOT and ROOT.stat().st_uid==os.getuid()
+            and ROOT.stat().st_mode&0o777==0o700,"isolated CI only")
+    sys.path.insert(0,str(KIT.parent/"vertical"))
+    intake=importlib.import_module("full-enterprise-glpi-intake")
+    business=importlib.import_module("full-enterprise-business-startup")
+    execute=business.execute
+    require(b"name=rootless" in execute("info","--format","{{json .SecurityOptions}}")
+            and execute("info","--format","{{.DockerRootDir}}").decode().strip()==str(ROOT/"docker-data"),
+            "wrong Docker daemon")
+    draft=project(core,report,source_sha)
+    rid=draft["run_id"]
+    # Re-read the canonical live database, not a caller-supplied archived
+    # verdict. The caller is the private installed runtime harness.
+    def check_live():
+        query=f"""BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SELECT json_build_object('run',(SELECT json_build_array(status,version) FROM aiops.runs WHERE run_id='{rid}'),
+ 'events',(SELECT json_agg(payload) FROM aiops.run_events WHERE run_id='{rid}' AND event_type='E17_OUTCOME_RECONCILED'));
+COMMIT;"""
+        require(json.loads(live_sql(query))=={"run":["RESOLVED",4],"events":core["native"]["events"]},
+                "live Core changed")
+    check_live()
+    journal=ROOT/"named-glpi-native-attempt.json"
+    result_path=ROOT/"named-glpi-native-ticket.json"
+    require(not journal.exists() and not result_path.exists(),"prior attempt; no replay")
+    # Use the established disposable GLPI project name required by bootstrap.
+    for kind in ("container","network","volume"):
+        require(not execute(kind,"ls","-aq" if kind=="container" else "-q",
+                    "--filter","label=com.docker.compose.project="+PROJECT).strip(),"existing GLPI project")
+    require(not execute("ps","-aq","--filter","name=^/"+PROJECT+"-glpi-1$").strip(),"existing GLPI")
+    env={k:v for k,v in os.environ.items() if not k.startswith(("COMPOSE_","GLPI_","AIOPS_GLPI_","V3_"))}
+    for key in ("GLPI_LAB_DB_PASSWORD","GLPI_LAB_ROOT_PASSWORD","AIOPS_GLPI_APP_TOKEN","AIOPS_GLPI_USER_TOKEN"):
+        env[key]=secrets.token_hex(24)
+        print("::add-mask::"+env[key],flush=True)
+    env.update(GLPI_LAB_IMAGE=GLPI,GLPI_LAB_PORT=business.available_port(),AIOPS_GLPI_DISPOSABLE=PROJECT)
+    execute("pull","--platform","linux/amd64",GLPI)
+    execute("pull","--platform","linux/amd64","mariadb:10.11")
+    def image(ref):
+        row,=json.loads(execute("image","inspect",ref))
+        require(row["Os"]=="linux" and row["Architecture"]=="amd64","foreign image platform")
+        return row
+    db=image("mariadb:10.11")
+    refs=[x for x in db["RepoDigests"] if re.fullmatch(r"mariadb@sha256:[a-f0-9]{64}",x)]
+    require(len(refs)==1,"unambiguous MariaDB digest required")
+    images={"glpi":{"reference":GLPI,"engine_image_id":image(GLPI)["Id"]},
+            "glpi-db":{"reference":refs[0],"engine_image_id":db["Id"]}}
+    config=yaml.safe_load((KIT/"glpi-native.compose.yml").read_text())
+    for name,role in (("db","glpi-db"),("glpi","glpi")):
+        config["services"][name].update(image=images[role]["reference"],pull_policy="never",platform="linux/amd64")
+    cfg=ROOT/"named-glpi-companion.json"
+    write_once(cfg,config)
+    command=["compose","--project-name",PROJECT,"--project-directory",str(ROOT),"-f",str(cfg)]
+    def invoke(*args,timeout=300):
+        return execute(*command,*args,env=env,timeout=timeout)
+    resolved=json.loads(invoke("config","--format","json"))
+    business.validate_config("glpi",resolved,images,ROOT,ROOT/"not-used")
+    require(set(resolved["services"]["db"]["networks"])=={"backend"}
+            and set(resolved["services"]["glpi"]["networks"])=={"backend","edge"}
+            and not resolved["services"]["db"].get("ports")
+            and resolved["services"]["glpi"]["ports"]==[{"mode":"ingress","host_ip":"127.0.0.1",
+                  "target":80,"published":env["GLPI_LAB_PORT"],"protocol":"tcp"}],"private GLPI topology")
+    def identity(name,role):
+        cid=invoke("ps","-q",name).decode().strip()
+        require(re.fullmatch(r"[a-f0-9]{64}",cid),"missing GLPI companion")
+        row,=json.loads(execute("inspect","--type","container",cid))
+        require(row["Id"]==cid and row["State"]["Running"] is True
+                and row["Image"]==images[role]["engine_image_id"]
+                and row["Config"]["Image"]==images[role]["reference"]
+                and row["Config"]["Labels"]["com.docker.compose.project"]==PROJECT
+                and not row["HostConfig"]["Privileged"]
+                and not any(m["Type"]=="bind" for m in row["Mounts"]),"foreign companion")
+        for bindings in (row["HostConfig"].get("PortBindings") or {}).values():
+            require(name=="glpi" and all(x["HostIp"]=="127.0.0.1" and x["HostPort"]==env["GLPI_LAB_PORT"]
+                                        for x in bindings),"public or foreign port")
+        return cid
+    try:
+        invoke("up","-d","--no-build","--pull","never","--wait","--wait-timeout","300","db","glpi",timeout=420)
+        cid=identity("glpi","glpi")
+        dbid=identity("db","glpi-db")
+        for i in range(90):
+            try:
+                invoke("exec","-T","glpi","test","-f","/var/glpi/config/config_db.php",timeout=10)
+                break
+            except RuntimeError:
+                if i==89: raise
+                time.sleep(2)
+        keys=("AIOPS_GLPI_DISPOSABLE","AIOPS_GLPI_APP_TOKEN","AIOPS_GLPI_USER_TOKEN")
+        flags=[x for k in keys for x in ("-e",k)]
+        # Keep the same proven bootstrap and do not expose credentials in argv.
+        import subprocess
+        raw=subprocess.check_output(["docker",*command,"exec","-T","-u","www-data",*flags,"glpi","php"],
+                    input=(HERE/"full-enterprise-glpi-bootstrap.php").read_bytes(),
+                    env=env,stderr=subprocess.PIPE,timeout=60)
+        require(json.loads(raw)=={"api_ready":True,"tickets_created":0},"bootstrap receipt")
+        invoke("restart","glpi",timeout=120)
+        require(identity("glpi","glpi")==cid and identity("db","glpi-db")==dbid,"companion changed")
+        for i in range(60):
+            client=intake.LabGLPI(int(env["GLPI_LAB_PORT"]),env["AIOPS_GLPI_APP_TOKEN"],env["AIOPS_GLPI_USER_TOKEN"])
+            try:
+                client.__enter__()
+                break
+            except (OSError,ValueError,KeyError):
+                if i==59: raise RuntimeError("GLPI REST readiness failed") from None
+                time.sleep(2)
+        try:
+            check_live()
+            fields={**draft["draft"],"entities_id":0,"status":1}
+            # A single durable fence BEFORE the only native ticket POST.
+            write_once(journal,{"classification":"V3_E17_GLPI_NATIVE_ATTEMPT","source_sha":source_sha,
+                "run_id":rid,"draft_sha256":draft["draft_sha256"],"state":"UNKNOWN",
+                "automatic_retry":False,"production_authorized":False})
+            tid=intake.create_ticket(client,fields)
+            ticket,followups=client.read_ticket(tid)
+            require(ticket["name"]==fields["name"] and int(ticket["status"])==1
+                    and int(ticket["entities_id"])==0 and not followups
+                    and all(line in ticket["content"] for line in fields["content"].splitlines()),
+                    "native GLPI readback differs")
+            check_live()
+            require(identity("glpi","glpi")==cid and identity("db","glpi-db")==dbid,"companion changed")
+            receipt={"classification":"V3_E17_GLPI_NATIVE_TICKET_READBACK","result":"PASS",
+                "source_sha":source_sha,"run_id":rid,"incident_id":draft["incident_id"],
+                "draft_sha256":draft["draft_sha256"],"core_readback_sha256":draft["core_readback_sha256"],
+                "ticket_id":tid,"ticket_status":1,"entity_id":0,"native_ticket_sha256":digest([ticket,followups]),
+                "glpi_image":images["glpi"]["reference"],"glpi_db_image":images["glpi-db"]["reference"],
+                "native_rest_created":True,"native_rest_readback":True,"automatic_retry":False,
+                "entity_mapping_qualified":False,"action_authorized":False,"production_authorized":False}
+            write_once(result_path,receipt)
+            return receipt
+        finally:
+            client.__exit__(None,None,None)
+    finally:
+        # Only the fresh CI companion, never the canonical AIOPS project.
+        invoke("down","--volumes",timeout=120)

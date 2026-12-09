@@ -181,6 +181,8 @@ jobs:
             /tmp/aiops-v3-rootless-ci/named-temporal-native.json
             /tmp/aiops-v3-rootless-ci/named-core-reconciliation.json
             /tmp/aiops-v3-rootless-ci/named-glpi-draft.json
+            /tmp/aiops-v3-rootless-ci/named-glpi-native-attempt.json
+            /tmp/aiops-v3-rootless-ci/named-glpi-native-ticket.json
             /tmp/aiops-v3-rootless-ci/named-installed-result.json
             /tmp/aiops-v3-rootless-ci/named-demo-images.json
             /tmp/aiops-v3-rootless-ci/named-console-capture.json
