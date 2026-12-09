@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import runpy
 import ssl
+import sys
 import threading
 import time
 import uvicorn
@@ -96,6 +97,8 @@ async def terminal_receipt(history_receipt,rid,approval):
 
 def main():
     tenant,token=preflight()
+    # runpy.run_path on a file does not add its directory to sys.path.
+    sys.path.insert(0,str(KIT))
     helpers=runpy.run_path(str(KIT/"poc-e17-product-worker-smoke.py"))
     temporal=runpy.run_path(str(KIT/"poc-temporal-e17-smoke.py"))
     fixture=temporal["fixture"]

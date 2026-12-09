@@ -1,0 +1,190 @@
+"""Single disposable rootless CI installation and real E17 named episode.
+
+Reuses the assembled kit, pinned images, existing IdP provisioner, owner
+launcher, native grant schema and independent Verify. Never touches a live LAB.
+The explicit synthetic grant is a CI fixture written separately from the owner.
+No browser capture, Learn qualification or product distribution signature.
+"""
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import subprocess
+import sys
+import time
+from assemble import SERVICES, main as assemble
+from named_e17_compose import main as render
+from runtime_payload import sha, require, safe_root
+from e17_lab_idp_material import generate
+
+ROOT=Path("/tmp/aiops-v3-rootless-ci")
+PROJECT="v3-e17-named-installed-ci"
+IDP="quay.io/keycloak/keycloak@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43"
+HERE=Path(__file__).resolve().parent
+NETWORK=PROJECT+"_backend"
+
+
+def main():
+    require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
+            and os.getuid()!=0 and os.getenv("DOCKER_HOST")==f"unix:///run/user/{os.getuid()}/docker.sock",
+            "dedicated rootless runner required")
+    safe_root(ROOT)
+    require(ROOT.stat().st_uid==os.getuid() and not ROOT.stat().st_mode&0o077,"private CI root required")
+    env={k:v for k,v in os.environ.items() if not k.startswith(("COMPOSE_","V3_"))}
+    def call(args,data=None,timeout=600):
+        p=subprocess.run(args,input=data,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=env,cwd=ROOT,timeout=timeout)
+        if p.returncode:
+            raise RuntimeError("fixed CI command failed: "+str(args[0])+" / "+str(args[1])+" / "+str(p.returncode))
+        return p.stdout
+    def docker(*args,**kw):
+        return call(["docker",*args],**kw)
+    require(b"name=rootless" in docker("info","--format","{{json .SecurityOptions}}")
+            and docker("info","--format","{{.DockerRootDir}}").decode().strip()==str(ROOT/"docker-data"),
+            "wrong Docker daemon")
+    for kind in ("container","volume","network"):
+        require(not docker(kind,"ls","-aq" if kind=="container" else "-q","--filter","label=com.docker.compose.project="+PROJECT).strip(),"existing project")
+    require(not docker("ps","-aq","--filter","name=^/e17-idp-installed-ci$").strip(),"existing IdP")
+    bom_path=ROOT/"bom/image-bom.json"
+    target_path=ROOT/"target-bom/image-bom.json"
+    context=ROOT/"e17-context-report.json"
+    bom=json.loads(bom_path.read_text())
+    target_bom=json.loads(target_path.read_text())
+    require(bom["source_sha"]==target_bom["source_sha"]==os.environ["GITHUB_SHA"],"foreign build")
+    images={**bom["images"],**target_bom["images"]}
+    target=images["e17-target"]["reference"]
+    bundle=ROOT/"named-bundle"
+    assemble(bom_path,bundle,named_e17_schema=True)
+    profile=ROOT/"named-profile"
+    render(bundle,target_path,context,profile,sha((bundle/"manifest.json").read_bytes()),
+           sha(target_path.read_bytes()),sha(context.read_bytes()))
+    material=ROOT/"named-idp-material"
+    generate(material)
+    account=json.loads((material/"operator/login.json").read_text())
+    password=secrets.token_hex(24)
+    token=secrets.token_hex(32)
+    activity=secrets.token_hex(32)
+    secret=ROOT/"named-runtime.env"
+    def credentials(jwks):
+        fd=os.open(secret,os.O_WRONLY|os.O_CREAT|os.O_TRUNC|os.O_NOFOLLOW,0o600)
+        with os.fdopen(fd,"w") as f:
+            f.write("V3_DB_PASSWORD="+password+"\nV3_LAB_TOKEN="+token+"\nV3_E17_ACTIVITY_TOKEN="+activity+
+                "\nV3_E17_LAB_TENANT=ACME\nV3_E17_TLS_DIR="+str(material/"operator")+
+                "\nV3_E17_JWKS_JSON='"+json.dumps(jwks,separators=(",",":"))+"'"+
+                "\nV3_E17_TENANT_GROUP_MAP_JSON='{\"e17-tenant\":\"ACME\"}'"+
+                "\nV3_E17_ROLE_GROUP_MAP_JSON='{\"e17-n2\":\"N2\"}'\n")
+    credentials({})
+    compose=["docker","compose","--project-name",PROJECT,"--project-directory",str(bundle),
+             "--env-file",str(secret),"-f",str(profile/"compose.named.json")]
+    def run(*args,**kw):
+        return call([*compose,*args],**kw)
+    def sql(statement):
+        return run("exec","-T","postgres","psql","-X","-qAt","-v","ON_ERROR_STOP=1","-U","aiops","-d","aiops",data=statement.encode()).decode().strip()
+    def client(mode,*args):
+        mounts=["--mount",f"type=bind,source={material/'operator/ca.pem'},target=/probe/ca.pem,readonly"]
+        if mode!="jwks":
+            mounts+=["--mount",f"type=bind,source={material/'operator/login.json'},target=/probe/login.json,readonly"]
+        return json.loads(docker("run","--rm","-i","--network",NETWORK,"--read-only","--cap-drop","ALL",
+            "--security-opt","no-new-privileges",*mounts,"--entrypoint","python",target,"-I","-B","-",mode,*args,
+            data=(HERE/"e17_installed_operator_probe.py").read_bytes(),timeout=180))
+    def emit(name,value):
+        (ROOT/name).write_text(json.dumps(value,sort_keys=True,indent=2)+"\n")
+    def check_identity(name):
+        cid=run("ps","-a","-q",name).decode().strip()
+        require(re.fullmatch(r"[a-f0-9]{12,64}",cid),"missing container")
+        row=json.loads(docker("inspect","--type","container",cid))[0]
+        require(row["Config"]["Image"]==images[name]["reference"] and row["Image"]==images[name]["engine_image_id"]
+                and not row["HostConfig"]["PortBindings"] and row["Config"]["Labels"]["com.docker.compose.project"]==PROJECT,
+                "unpinned or exposed container")
+        return row
+    try:
+        # Resolve all configuration without logging secrets; no host ports.
+        cfg=json.loads(run("config","--format","json"))
+        require(set(cfg["services"])==set(images) and cfg["networks"]["backend"]["internal"]
+                and all(not row.get("ports") and row["image"]==images[name]["reference"] for name,row in cfg["services"].items()),
+                "private pinned topology mismatch")
+        docker("pull","--platform","linux/amd64",IDP)
+        run("up","-d","--no-build","--pull","never","--wait","--wait-timeout","300",*SERVICES)
+        for name in SERVICES:
+            require(check_identity(name)["State"]["Health"]["Status"]=="healthy","base service not healthy")
+        require(docker("network","inspect",NETWORK,"--format","{{.Internal}}").strip()==b"true","nonprivate backend")
+        run("exec","-T","postgres","psql","-v","ON_ERROR_STOP=1","-U","aiops","-d","aiops",data=(bundle/"sql/poc-seed.sql").read_bytes())
+        require(sql("SELECT count(*) FROM aiops.e17_lab_ownership; SELECT count(*) FROM aiops.e17_lab_decision_grants;")=="0\n0","nonempty named schema")
+        emit("named-base-ready.json",{"source_sha":bom["source_sha"],"services":list(SERVICES),"migrations":2,"production_authorized":False})
+        docker("run","-d","--name","e17-idp-installed-ci","--network",NETWORK,"--network-alias","e17-idp.lab.test",
+            "--sysctl","net.ipv4.ip_unprivileged_port_start=443","--cap-drop","ALL","--security-opt","no-new-privileges",
+            *[arg for name,dest in (("e17-realm.json","/opt/keycloak/data/import/e17-realm.json"),("tls.crt","/run/e17-tls/tls.crt"),("tls.key","/run/e17-tls/tls.key"))
+              for arg in ("--mount",f"type=bind,source={material/'idp'/name},target={dest},readonly")],
+            IDP,"start-dev","--import-realm","--hostname=https://e17-idp.lab.test","--http-enabled=false","--https-port=443",
+            "--https-certificate-file=/run/e17-tls/tls.crt","--https-certificate-key-file=/run/e17-tls/tls.key")
+        require(not docker("port","e17-idp-installed-ci").strip(),"IdP port published")
+        credentials(client("jwks"))
+        run("create","--no-build","--pull","never","--no-deps","e17-target")
+        row=check_identity("e17-target")
+        mounts=[m for m in row["Mounts"] if m["Destination"]=="/audit"]
+        require(len(mounts)==1 and mounts[0]["Type"]=="volume" and mounts[0]["Name"]==PROJECT+"_e17-audit","wrong audit volume")
+        docker("run","--rm","--network","none","--user","0:0","--cap-drop","ALL","--cap-add","CHOWN",
+            "--security-opt","no-new-privileges","--mount",f"type=volume,source={mounts[0]['Name']},target=/audit",
+            "--entrypoint","python",target,"-c",'import os; assert not os.listdir("/audit"); os.chmod("/audit",0o700); os.chown("/audit",1000,1000)')
+        run("start","e17-target")
+        for _ in range(90):
+            row=check_identity("e17-target")
+            require(row["State"]["Running"],"owner exited before ready")
+            try:
+                episode=json.loads(run("exec","-T","e17-target","cat","/audit/named-episode.json",timeout=5))
+                break
+            except (RuntimeError,ValueError):
+                time.sleep(1)
+        else:
+            raise RuntimeError("owner readiness timeout")
+        rid,iid=episode["run_id"],episode["incident_id"]
+        action=episode["lab_action"]
+        digest=episode["context_sha256"]
+        require(episode["classification"]=="V3_E17_NAMED_EPISODE_READY" and episode["tenant_id"]=="ACME"
+            and episode["production_authorized"] is False
+            and re.fullmatch(r"RUN-[A-F0-9]{16}",rid) and re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}",iid)
+            and action["action"]=="RESET_LAB_HTTP_DELAY" and re.fullmatch(r"NODE-CI-[A-Z0-9-]{1,80}",action["resource"])
+            and re.fullmatch(r"[a-f0-9]{32}",action["target_id"]) and re.fullmatch(r"[a-f0-9]{64}",digest)
+            and re.fullmatch(r"[a-f0-9-]{36}",account["subject"]),"invalid owner episode")
+        emit("named-episode-proof.json",episode)
+        emit("named-denial-proof.json",client("deny",rid))
+        # Explicit qualification fixture: no grant writer in the deployed owner.
+        # All interpolated values above are validated against bounded alphabets.
+        require(sql("SELECT count(*) FROM aiops.e17_lab_decision_grants;")=="0","unexpected grant")
+        insert=f"""INSERT INTO aiops.e17_lab_decision_grants
+(run_id,incident_id,tenant_id,issuer,audience,subject,resource,target_id,action,context_sha256,permission,expires_at)
+SELECT run_id,incident_id,tenant_id,'https://e17-idp.lab.test/realms/e17','aiops-e17-lab','{account["subject"]}',
+'{action["resource"]}','{action["target_id"]}','RESET_LAB_HTTP_DELAY','{digest}','e17:decide',
+extract(epoch from clock_timestamp())::bigint+300
+FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND tenant_id='ACME' RETURNING run_id;"""
+        require(sql(insert)==rid,"explicit synthetic grant failed")
+        submitted=client("execute",rid)
+        emit("named-submission-proof.json",submitted)
+        for _ in range(120):
+            row=check_identity("e17-target")
+            if not row["State"]["Running"]:
+                require(row["State"]["ExitCode"]==0,"owner terminal failure")
+                break
+            time.sleep(1)
+        else:
+            raise RuntimeError("owner terminal timeout")
+        raw=run("cp","e17-target:/audit/named-verification.json",str(ROOT/"named-verification.json"))
+        report=json.loads((ROOT/"named-verification.json").read_text())
+        require(report["run_id"]==rid and report["production_authorized"] is False
+                and report["verification"]["verification"]["status"]=="RECOVERED"
+                and report["verification"]["worker"]["action_receipt"]["binding"]["receipt_id"]==submitted["approval"]["receipt_id"],
+                "named installed Verify failed")
+        emit("named-installed-result.json",{"classification":"V3_E17_NAMED_INSTALLED_LAB",
+             "source_sha":bom["source_sha"],"result":"PASS","run_id":rid,"target":target,
+             "idp":IDP,"verification":report["verification"]["verification"]["status"],
+             "production_authorized":False,"learn_qualified":False,"browser_qualified":False})
+    finally:
+        try:
+            docker("rm","-f","e17-idp-installed-ci")
+        except RuntimeError:
+            pass
+        run("down","--volumes","--remove-orphans",timeout=180)
+
+
+if __name__=="__main__":
+    main()

@@ -1,8 +1,10 @@
-name: V3 E17 named owner offline image
+name: V3 E17 named installed private LAB
 on:
   push:
     branches: [archive/v3-e17-installed-boundary-reuse-20261209]
     paths:
+      - 'v3-spike/kit/release-lab/named_e17_runtime_ci.py'
+      - 'v3-spike/kit/release-lab/e17_installed_operator_probe.py'
       - 'app/portal/oidc_identity.py'
       - 'app/portal/oidc_session.py'
       - 'app/portal/requirements-oidc-ci.txt'
@@ -14,7 +16,7 @@ permissions:
 jobs:
   image:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       V3_ROOT: /tmp/aiops-v3-rootless-ci
     steps:
@@ -58,32 +60,51 @@ jobs:
           dockerd-rootless-setuptool.sh install --force
           systemctl --user start docker
           echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
-      - name: Build Worker base and named target with offline wheelhouse
+      - name: Prepare actual nine-image immutable BOM
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_ACTIONS" = true
+          test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
+          test "$(id -u)" != 0
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          export V3_DB_PASSWORD="$(openssl rand -hex 24)"
+          export V3_LAB_TOKEN="$(openssl rand -hex 32)"
+          echo "::add-mask::$V3_DB_PASSWORD"
+          echo "::add-mask::$V3_LAB_TOKEN"
+          mkdir -p "$V3_ROOT/data/postgres" "$V3_ROOT/data/temporal-postgres" "$V3_ROOT/bom"
+          printf 'V3_DB_PASSWORD=%s\nV3_LAB_TOKEN=%s\n' "$V3_DB_PASSWORD" "$V3_LAB_TOKEN" > "$V3_ROOT/poc.env"
+          out="$V3_ROOT/bom"
+          base=v3-spike/kit/compose.poc-source.yml
+          compose=(docker compose --env-file "$V3_ROOT/poc.env" -f "$base" -f v3-spike/kit/compose.gamma-ci.yml --profile orchestration)
+          docker run -d --name v3-lab-kit-registry -p 127.0.0.1:15080:5000 registry:2
+          for i in $(seq 1 30); do
+            if curl -fsS --max-time 2 http://127.0.0.1:15080/v2/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS --max-time 5 http://127.0.0.1:15080/v2/ >/dev/null
+          python3 -m py_compile v3-spike/kit/poc-image-bom.py
+          python3 - "$V3_ROOT/build.json" <<'PY'
+          import json,sys
+          names=("core","twin","evidence","policy","worker","gamma")
+          with open(sys.argv[1],"x") as f:
+              json.dump({"services":{s:{"image":"127.0.0.1:15080/aiops-v3/"+s+":ci"} for s in names}},f)
+          PY
+          "${compose[@]}" -f "$V3_ROOT/build.json" build core twin evidence policy worker gamma
+          "${compose[@]}" pull postgres temporal
+          docker tag postgres:16-alpine 127.0.0.1:15080/aiops-v3/postgres:ci
+          docker tag postgres:16-alpine 127.0.0.1:15080/aiops-v3/temporal-postgres:ci
+          docker tag temporalio/auto-setup:1.29.7 127.0.0.1:15080/aiops-v3/temporal:ci
+          python3 v3-spike/kit/poc-image-bom.py create-gamma "$out" "$(git rev-parse HEAD)"
+      - name: Build named target on exact Worker from base BOM
         run: |
           set -euo pipefail
           umask 077
           docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
           test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
-          docker run -d --name v3-lab-kit-registry -p 127.0.0.1:15080:5000 registry:2
-          curl --fail --silent --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:15080/v2/
-          docker build --platform linux/amd64 -f app/worker/Dockerfile -t 127.0.0.1:15080/aiops-v3/worker:ci app
-          docker push --platform linux/amd64 127.0.0.1:15080/aiops-v3/worker:ci
-          worker=$(python3 - "$V3_ROOT" <<'PY'
-          import runpy
-          import subprocess
-          import sys
-          from pathlib import Path
-          bom=runpy.run_path("v3-spike/kit/poc-image-bom.py")
-          tag="127.0.0.1:15080/aiops-v3/worker:ci"
-          out=Path(sys.argv[1])
-          config=bom["platform_config"](tag,out)
-          ref=bom["registry_manifest"]("worker",config)
-          subprocess.run(["docker","pull","--platform","linux/amd64",ref],check=True,stdout=sys.stderr)
-          if bom["platform_config"](ref,out)!=config:
-              raise ValueError("Worker manifest readback differs from build")
-          print(ref)
-          PY
-          )
+          worker=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["images"]["worker"]["reference"])' "$V3_ROOT/bom/image-bom.json")
           mkdir "$V3_ROOT/wheels"
           docker run --rm --platform linux/amd64 --entrypoint python -v "$V3_ROOT/wheels:/wheels" "$worker" -m pip download --only-binary=:all: --no-deps --dest /wheels cryptography==46.0.4 cffi==2.0.0 pycparser==2.23
           python3 v3-spike/kit/release-lab/stage-e17-target.py v3-spike "$V3_ROOT/e17-context" "$worker" --named-owner "$V3_ROOT/wheels" > "$V3_ROOT/e17-context-report.json"
@@ -112,13 +133,25 @@ jobs:
           )
           docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges -e AIOPS_INTERNAL_TOKEN=synthetic-ci-import-only-never-production --entrypoint python "$target" -I -B -c "$verify_named_imports" < "$V3_ROOT/e17-context-report.json"
           docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint python "$target" -I -B -c 'import cryptography; from cryptography.hazmat.primitives.asymmetric import rsa,padding; from cryptography.hazmat.primitives import hashes; assert cryptography.__version__=="46.0.4"; k=rsa.generate_private_key(public_exponent=65537,key_size=2048); s=k.sign(b"LAB",padding.PKCS1v15(),hashes.SHA256()); k.public_key().verify(s,b"LAB",padding.PKCS1v15(),hashes.SHA256()); print("NAMED_E17_OFFLINE_RSA_PASS")'
+      - name: Execute real installed named episode
+        run: |
+          python3 -m pip install PyYAML==6.0.2
+          python3 -B v3-spike/kit/release-lab/named_e17_runtime_ci.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: e17-named-image-build-proof
+          name: e17-named-installed-proof
           path: |
             /tmp/aiops-v3-rootless-ci/e17-context-report.json
             /tmp/aiops-v3-rootless-ci/target-bom/image-bom.json
+            /tmp/aiops-v3-rootless-ci/bom/image-bom.json
+            /tmp/aiops-v3-rootless-ci/named-profile/named-profile.json
+            /tmp/aiops-v3-rootless-ci/named-base-ready.json
+            /tmp/aiops-v3-rootless-ci/named-episode-proof.json
+            /tmp/aiops-v3-rootless-ci/named-denial-proof.json
+            /tmp/aiops-v3-rootless-ci/named-submission-proof.json
+            /tmp/aiops-v3-rootless-ci/named-verification.json
+            /tmp/aiops-v3-rootless-ci/named-installed-result.json
           if-no-files-found: warn
           retention-days: 14
       - name: Remove disposable registry only
