@@ -1,7 +1,7 @@
 name: V3 E17 named native multiconsole LAB
 on:
   push:
-    branches: [archive/v3-e17-named-reconcile-20261209]
+    branches: [archive/v3-e17-glpi-same-run-projection-20261209]
     paths:
       - 'v3-spike/kit/release-lab/named_e17_runtime_ci.py'
       - 'v3-spike/kit/release-lab/named_e17_glpi_projection.py'
@@ -145,10 +145,13 @@ jobs:
           set -euo pipefail
           docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
           test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
-          docker pull --platform linux/amd64 mcr.microsoft.com/playwright/python:v1.51.0-noble
-          docker pull --platform linux/amd64 temporalio/ui:2.56.4
-          base=$(docker image inspect mcr.microsoft.com/playwright/python:v1.51.0-noble --format '{{json .RepoDigests}}' | python3 -c 'import json,re,sys; v=[x for x in json.load(sys.stdin) if re.fullmatch(r"mcr.microsoft.com/playwright/python@sha256:[a-f0-9]{64}",x)]; assert len(v)==1; print(v[0])')
-          ui=$(docker image inspect temporalio/ui:2.56.4 --format '{{json .RepoDigests}}' | python3 -c 'import json,re,sys; v=[x for x in json.load(sys.stdin) if re.fullmatch(r"temporalio/ui@sha256:[a-f0-9]{64}",x)]; assert len(v)==1; print(v[0])')
+          # Exact UI and browser base used by the successful isolated DOM probe.
+          base=mcr.microsoft.com/playwright/python@sha256:885e4d785085ec83d4dbfcd36c0870e076d926fc76bd52c7e424545782e98e73
+          ui=temporalio/ui@sha256:6cd528352cbb5cc298c8f308010f6e34dcd6fe3512c7ccab1d165133c9fc3de9
+          docker pull --platform linux/amd64 "$base"
+          docker pull --platform linux/amd64 "$ui"
+          docker image inspect "$base" --format '{{json .RepoDigests}}' | python3 -c 'import json,sys; assert sys.argv[1] in json.load(sys.stdin)' "$base"
+          docker image inspect "$ui" --format '{{json .RepoDigests}}' | python3 -c 'import json,sys; assert sys.argv[1] in json.load(sys.stdin)' "$ui"
           docker build --platform linux/amd64 -f v3-spike/kit/Dockerfile.enterprise-proxy-browser --build-arg BROWSER_BASE="$base" --build-arg SOURCE_SHA="$GITHUB_SHA" -t e17-native-demo-browser:ci .
           browser=$(docker image inspect e17-native-demo-browser:ci --format '{{.Id}}')
           python3 - "$V3_ROOT/named-demo-images.json" "$base" "$ui" "$browser" "$GITHUB_SHA" <<'PY'

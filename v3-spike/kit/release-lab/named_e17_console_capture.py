@@ -55,7 +55,8 @@ def capture(docker,root,network,emit,episode,report,source_sha,*,gamma):
             "temporal":{"temporal-history-1920x1080.png":[1920,1080]}}
         phase_names={"INPUT","TEMPORAL_API_PRECHECK","CHROMIUM_LAUNCH","GAMMA_NAVIGATION","GAMMA_CATALOGUE",
                      "GAMMA_CONTEXT","GAMMA_CONTEXT_CAPTURE","GAMMA_VERIFY_SELECTION","GAMMA_VERIFY_READBACK",
-                     "GAMMA_VERIFY_CAPTURE","TEMPORAL_UI_NAVIGATION","TEMPORAL_UI_CAPTURE","FINAL_READBACK",
+                     "GAMMA_VERIFY_CAPTURE","TEMPORAL_UI_NAVIGATION","TEMPORAL_UI_DOM_IDENTITY","TEMPORAL_UI_DOM_TERMINAL",
+                     "TEMPORAL_UI_CAPTURE","FINAL_READBACK",
                      "PROCESS_OR_ENVELOPE"}
         errors={"ValueError","AssertionError","TimeoutError","Error","OSError","KeyError","TypeError","RuntimeError",
                 "ConnectionRefusedError","OTHER"}

@@ -187,8 +187,13 @@ def main():
                     raise
                 NAVIGATION_CODE="HTTP_"+str(response.status) if response is not None else "NO_RESPONSE"
                 require(response is not None and response.ok and urlsplit(page.url).path==path,"foreign native UI")
-                page.wait_for_function("wid => {const t=document.body.innerText; return t.includes(wid) && /workflow[ _-]*execution[ _-]*completed/i.test(t)}",
-                                       arg=rid,timeout=30000)
+                # Native Playwright locators, not an injected page evaluation.
+                phase("TEMPORAL_UI_DOM_IDENTITY")
+                expect(page.locator("body")).to_contain_text(rid,use_inner_text=True,timeout=30000)
+                phase("TEMPORAL_UI_DOM_TERMINAL")
+                expect(page.locator("body")).to_contain_text(
+                    re.compile(r"workflow[\s_-]*execution[\s_-]*completed",re.IGNORECASE),
+                    use_inner_text=True,timeout=30000)
                 phase("TEMPORAL_UI_CAPTURE")
                 capture("temporal-history-1920x1080.png")
             require(not writes and not errors,"browser write or page error")
