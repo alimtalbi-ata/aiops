@@ -46,7 +46,7 @@ jobs:
           assert r['production_authorized'] is False
           print(json.dumps(r,sort_keys=True))
           PY
-      - uses: actions/upload-artifact@ea165f8d65e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: e17-independent-archive-readback
           path: ${{ runner.temp }}/e17-independent-result.json
