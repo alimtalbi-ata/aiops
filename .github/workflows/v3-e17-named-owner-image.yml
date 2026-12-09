@@ -4,6 +4,8 @@ on:
     branches: [archive/v3-e17-installed-boundary-reuse-20261209]
     paths:
       - 'v3-spike/kit/release-lab/named_e17_runtime_ci.py'
+      - 'v3-spike/kit/release-lab/named_e17_native_readback.py'
+      - 'v3-spike/kit/release-lab/e17_native_temporal_probe.py'
       - 'v3-spike/kit/release-lab/e17_installed_operator_probe.py'
       - 'app/portal/oidc_identity.py'
       - 'app/portal/oidc_session.py'
@@ -152,6 +154,8 @@ jobs:
             /tmp/aiops-v3-rootless-ci/named-denial-proof.json
             /tmp/aiops-v3-rootless-ci/named-submission-proof.json
             /tmp/aiops-v3-rootless-ci/named-verification.json
+            /tmp/aiops-v3-rootless-ci/named-postgres-native.json
+            /tmp/aiops-v3-rootless-ci/named-temporal-native.json
             /tmp/aiops-v3-rootless-ci/named-installed-result.json
             /tmp/aiops-v3-rootless-ci/named-failure-diagnostic.json
           if-no-files-found: warn

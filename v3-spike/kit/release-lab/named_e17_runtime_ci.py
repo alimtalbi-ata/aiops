@@ -17,6 +17,7 @@ from assemble import SERVICES, main as assemble
 from named_e17_compose import main as render
 from runtime_payload import sha, require, safe_root
 from e17_lab_idp_material import generate
+from named_e17_native_readback import collect as collect_native
 
 ROOT=Path("/tmp/aiops-v3-rootless-ci")
 PROJECT="v3-e17-named-installed-ci"
@@ -179,6 +180,7 @@ FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND te
                 and report["verification"]["verification"]["status"]=="RECOVERED"
                 and report["verification"]["worker"]["action_receipt"]["binding"]["receipt_id"]==submitted["approval"]["receipt_id"],
                 "named installed Verify failed")
+        collect_native(run,sql,emit,episode,report,bom["source_sha"])
         emit("named-installed-result.json",{"classification":"V3_E17_NAMED_INSTALLED_LAB",
              "source_sha":bom["source_sha"],"result":"PASS","run_id":rid,"target":target,
              "idp":IDP,"verification":report["verification"]["verification"]["status"],
