@@ -19,6 +19,9 @@ NATIVE = {'named-postgres-native.json', 'named-temporal-native.json'}
 PNG = {'gamma-context-1920x1080.png': [1920,1080], 'gamma-verify-1920x1080.png': [1920,1080],
        'gamma-verify-1440x900.png': [1440,900], 'temporal-history-1920x1080.png': [1920,1080]}
 OPTIONAL = NATIVE | set(PNG) | {'named-demo-images.json', 'named-console-capture.json', 'named-failure-diagnostic.json', 'named-core-reconciliation.json', 'named-glpi-draft.json', 'named-glpi-native-attempt.json', 'named-glpi-native-ticket.json', 'named-glpi-capture.json', 'glpi-e17-ticket-1920x1080.png'}
+OBSERVABILITY = {'named-observability-render.json','named-prometheus-native.json','grafana-retained-capture.json',
+                 'grafana-retained-1920x1080.png','named-observability-result.json'}
+OPTIONAL |= OBSERVABILITY
 ROLES = set('postgres core twin evidence policy temporal-postgres temporal worker gamma'.split())
 
 def require(ok, label):
@@ -248,10 +251,67 @@ def audit(path, expected_sha, source):
             verify_png_chunks(png)
             glpi_capture='CROSSCHECK_PASS'
     require(('glpi-e17-ticket-1920x1080.png' in names)==(glpi_capture=='CROSSCHECK_PASS'),'unreceipted GLPI PNG')
+    observability='NOT_PRESENT'
+    if names & OBSERVABILITY:
+        require(reconciliation=='CROSSCHECK_PASS','observability requires native reconciliation')
+        require('named-observability-render.json' in names,'missing observability render')
+        render=get('named-observability-render.json')
+        jobs={'v3-core':'core:810','v3-twin':'twin:811','v3-evidence':'evidence:812',
+              'v3-policy':'policy:813','v3-worker':'worker:815'}
+        require(render['classification']=='V3_E17_OBSERVABILITY_COMPANION_RENDERED'
+                and render['source_sha']==source and render['network']=='v3-e17-named-installed-ci_backend'
+                and render['scrape_targets']==jobs and render['published_host_ports']==0
+                and render['runtime_qualified'] is False
+                and re.fullmatch(r'[a-f0-9]{64}',render['compose_sha256']),'observability topology mismatch')
+        observability='RENDER_ONLY'
+        if 'named-prometheus-native.json' in names:
+            prom=get('named-prometheus-native.json')
+            require(prom['classification']=='V3_E17_NATIVE_PROMETHEUS_READBACK' and prom['result']=='PASS'
+                    and prom['source_sha']==source and prom['run_id']==rid and prom['incident_id']==episode['incident_id']
+                    and prom['targets']==sorted(jobs) and prom['aggregate_only'] is True
+                    and set(prom['metrics'])=={'aiops_runs_total','aiops_twin_nodes','aiops_evidence_total'}
+                    and all(type(v) is int and v>=0 for v in prom['metrics'].values())
+                    and prom['metrics']['aiops_runs_total']>=len(pg['snapshot']['runs'])
+                    and prom['metrics']['aiops_evidence_total']>=len(pg['snapshot']['evidence']),
+                    'Prometheus aggregate receipt mismatch')
+            images=prom['images']; browser_id=get('named-demo-images.json')['browser_id']
+            require(set(images)=={'prometheus','grafana','enterprise-browser'}
+                    and images['enterprise-browser']=={'reference':browser_id,'engine_image_id':browser_id}
+                    and re.fullmatch(r'sha256:[a-f0-9]{64}',browser_id),'observability browser mismatch')
+            for role,repository in (('prometheus','prom/prometheus'),('grafana','grafana/grafana')):
+                require(re.fullmatch(r'(?:docker[.]io/)?'+repository+r'@sha256:[a-f0-9]{64}',images[role]['reference'])
+                        and re.fullmatch(r'sha256:[a-f0-9]{64}',images[role]['engine_image_id']),
+                        'observability image mismatch')
+            observability='PROMETHEUS_RECEIPT_CROSSCHECK_PASS'
+        if 'grafana-retained-capture.json' in names:
+            require(observability=='PROMETHEUS_RECEIPT_CROSSCHECK_PASS','Grafana requires Prometheus receipt')
+            g=get('grafana-retained-capture.json'); name='grafana-retained-1920x1080.png'
+            png=b[name]
+            require(g['result']=='PASS' and g['source_sha']==source and g['run_id']==rid
+                    and g['dashboard_uid']=='aiops-v3-lab' and g['metrics']==prom['metrics']
+                    and g['aggregate_only'] is True and g['browser_image_id']==browser_id
+                    and g['grafana_image_id']==images['grafana']['engine_image_id']
+                    and g['capture']==name and g['sha256']==sha(png)
+                    and g['width']==1920 and g['height']==1080
+                    and png[:16]==bytes.fromhex('89504e470d0a1a0a0000000d49484452')
+                    and struct.unpack('>II',png[16:24])==(1920,1080),'Grafana PNG mismatch')
+            verify_png_chunks(png)
+            observability='GRAFANA_CAPTURE_CROSSCHECK_PASS'
+        require(('grafana-retained-1920x1080.png' in names)==
+                (observability=='GRAFANA_CAPTURE_CROSSCHECK_PASS'),'unreceipted Grafana PNG')
+        if 'named-observability-result.json' in names:
+            require(observability=='GRAFANA_CAPTURE_CROSSCHECK_PASS','incomplete observability proof')
+            o=get('named-observability-result.json')
+            require(o['classification']=='V3_E17_OBSERVABILITY_COMPANION' and o['result']=='PASS'
+                    and o['source_sha']==source and o['run_id']==rid and o['incident_id']==episode['incident_id']
+                    and o['metrics']==prom['metrics'] and o['grafana_capture_sha256']==g['sha256']
+                    and o['aggregate_only'] is True and o['incident_latency_qualified'] is False,
+                    'observability terminal receipt mismatch')
+            observability='AGGREGATE_CROSSCHECK_PASS'
     capture, verified_png_count = verify_capture_receipts(
         b, get('named-console-capture.json') if 'named-console-capture.json' in names else None,
         source, rid, other, digest(action), temporal if native == 'CROSSCHECK_PASS' else None)
-    return {'source_sha':source,'archive_sha256':expected_sha,'members':len(names),'run_id':rid,'comparison_run_id':other,'functional':'ARCHIVED_PASS','native':native,'reconciliation':reconciliation,'glpi_draft':glpi_draft,'glpi_native':glpi_native,'glpi_capture':glpi_capture,'captures':capture,'verified_png_count':verified_png_count,'evidence':len(allrefs),'history_events':report['history_events'],'production_authorized':False}
+    return {'source_sha':source,'archive_sha256':expected_sha,'members':len(names),'run_id':rid,'comparison_run_id':other,'functional':'ARCHIVED_PASS','native':native,'reconciliation':reconciliation,'glpi_draft':glpi_draft,'glpi_native':glpi_native,'glpi_capture':glpi_capture,'observability':observability,'captures':capture,'verified_png_count':verified_png_count,'evidence':len(allrefs),'history_events':report['history_events'],'production_authorized':False}
 
 if __name__ == '__main__':
     if len(sys.argv) != 4:
