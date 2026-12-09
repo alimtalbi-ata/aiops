@@ -86,16 +86,34 @@ VERTICAL = ("core_ingest", "enterprise_clock", "hitl_demo", "lab_context",
 # Explicit source-owned Policy helpers only; no server or endpoint code.
 # Worker contracts remain supplied by the digest-pinned Worker base image.
 POLICY = ("lab_admission_journal", "lab_autonomy")
+# Explicit private owner closure. No old Portal application, UI, secrets or
+# credentials. Shared and Worker modules come from the digest-bound base.
+PRIVATE = (
+    "portal/oidc_identity.py", "portal/oidc_session.py",
+    "portal/e17_identity_binding.py", "portal/e17_decision_permission.py",
+    "portal/e17_named_decision.py", "portal/e17_core_permission_source.py",
+    "portal/e17_named_owner.py", "portal/e17_owned_ingestion.py",
+    "portal/requirements-oidc-ci.txt",
+    "core/v3_e17_lab_ownership.py", "core/main.py",
+    "core/v3_e32_select.py", "core/v3_e32_reconcile.py",
+)
+PRIVATE_MODULES = {p[:-3].replace("/", ".") for p in PRIVATE if p.endswith(".py")}
+LEGACY = "V3_E17_TARGET_BUILD_CONTEXT"
+NAMED = "V3_E17_NAMED_TARGET_BUILD_CONTEXT"
 
 
-def validate_report(report):
+def validate_report(report, *, named_owner=False):
+    if type(named_owner) is not bool:
+        raise ValueError("explicit owner profile required")
     """Check the build report against the reviewed source allowlist, not a stale count."""
     expected = {"kit/" + name for name in KIT} | {
         "vertical/" + name + ".py" for name in VERTICAL
     } | {"vertical/policy/" + name + ".py" for name in POLICY} | {"Dockerfile"}
-    if (len(expected) != len(KIT) + len(VERTICAL) + len(POLICY) + 1
+    if named_owner:
+        expected |= {"vertical/" + name for name in PRIVATE}
+    if (len(expected) != len(KIT) + len(VERTICAL) + len(POLICY) + 1 + (len(PRIVATE) if named_owner else 0)
             or type(report) is not dict
-            or report.get("classification") != "V3_E17_TARGET_BUILD_CONTEXT"
+            or report.get("classification") != (NAMED if named_owner else LEGACY)
             or report.get("production_authorized") is not False
             or report.get("runtime") != "NOT_RUN"
             or type(report.get("files")) is not dict
@@ -106,7 +124,9 @@ def validate_report(report):
     return report
 
 
-def stage(source, out, worker):
+def stage(source, out, worker, *, named_owner=False):
+    if type(named_owner) is not bool:
+        raise ValueError("explicit owner profile required")
     if not re.fullmatch(r"127\.0\.0\.1:15080/aiops-v3/worker@sha256:[a-f0-9]{64}", worker):
         raise ValueError("verified disposable Worker digest reference required")
     if out.exists() or out.is_symlink() or not out.parent.is_dir():
@@ -114,15 +134,23 @@ def stage(source, out, worker):
     paths = [Path("kit") / n for n in KIT] + [Path("vertical") / (n+".py") for n in VERTICAL]
     policy_paths = {Path("vertical/policy") / (name + ".py"): source.parent / "app" / "policy" / (name + ".py") for name in POLICY}
     paths += list(policy_paths)
+    private_paths = {Path("vertical") / name: source.parent / "app" / name
+                     for name in PRIVATE} if named_owner else {}
+    paths += list(private_paths)
     available = {p.stem for p in (source/"vertical").glob("*.py")}
     included = {p.stem for p in paths}
     files = {}
     unreviewed = set()
     for rel in paths:
-        p = policy_paths.get(rel, source/rel)
+        p = private_paths.get(rel, policy_paths.get(rel, source/rel))
         if not p.is_file() or p.resolve() != p.absolute():
             raise ValueError("missing or linked source: "+str(rel))
         raw = p.read_bytes()
+        if rel.suffix != ".py":
+            if raw != b"# Explicit Portal-only RSA/JWKS test dependency. Shared quality.yml is architect-owned.\ncryptography==46.0.4\n":
+                raise ValueError("unreviewed OIDC dependency pin")
+            files[rel.as_posix()] = raw
+            continue
         for node in ast.walk(ast.parse(raw, filename=str(rel))):
             names = ([node.module] if isinstance(node, ast.ImportFrom) else
                      [a.name for a in node.names] if isinstance(node, ast.Import) else [])
@@ -131,6 +159,9 @@ def stage(source, out, worker):
                     unreviewed.add((rel.as_posix(), name))
                 if name and name.startswith("policy.") and name.split(".")[1] not in POLICY:
                     unreviewed.add((rel.as_posix(), name))
+                if name and name.split(".")[0] in ("core", "portal"):
+                    if not named_owner or name not in PRIVATE_MODULES:
+                        unreviewed.add((rel.as_posix(), name))
                 if name == "policy":
                     for alias in node.names:
                         if alias.name not in POLICY:
@@ -153,16 +184,28 @@ def stage(source, out, worker):
                   "ENV PYTHONDONTWRITEBYTECODE=1\n"
                   "USER 1000:1000\n"
                   'ENTRYPOINT ["python", "/lab/kit/poc-e17-product-worker-smoke.py"]\n')
+    if named_owner:
+        # The existing anonymous campaign is not the named owner launcher.
+        # Deliberately fail closed until the installed composition is supplied.
+        dockerfile = ("FROM "+worker+"\n"
+                      "USER 0:0\n"
+                      "COPY --chown=1000:1000 kit/ /lab/kit/\n"
+                      "COPY --chown=1000:1000 vertical/ /lab/vertical/\n"
+                      "RUN python -m pip install --no-cache-dir -r /lab/vertical/portal/requirements-oidc-ci.txt\n"
+                      "ENV PYTHONPATH=/lab/vertical:/app PYTHONDONTWRITEBYTECODE=1\n"
+                      "USER 1000:1000\n"
+                      'ENTRYPOINT ["python"]\n'
+                      'CMD ["-c", "raise SystemExit(\\\"Named owner launcher not integrated\\\")"]\n')
     (out/"Dockerfile").write_text(dockerfile)
     files["Dockerfile"] = dockerfile.encode()
-    report = {"classification":"V3_E17_TARGET_BUILD_CONTEXT", "worker_base":worker,
+    report = {"classification":NAMED if named_owner else LEGACY, "worker_base":worker,
               "files":{name:hashlib.sha256(raw).hexdigest() for name,raw in sorted(files.items())},
               "production_authorized":False,"runtime":"NOT_RUN"}
-    validate_report(report)
+    validate_report(report, named_owner=named_owner)
     print(json.dumps(report,sort_keys=True))
     return report
 
 if __name__ == "__main__":
-    if len(sys.argv)!=4:
-        raise SystemExit("stage-e17-target.py V3_SPIKE NEW_CONTEXT WORKER_DIGEST")
-    stage(Path(sys.argv[1]),Path(sys.argv[2]),sys.argv[3])
+    if len(sys.argv) not in (4,5) or (len(sys.argv)==5 and sys.argv[4]!="--named-owner"):
+        raise SystemExit("stage-e17-target.py V3_SPIKE NEW_CONTEXT WORKER_DIGEST [--named-owner]")
+    stage(Path(sys.argv[1]),Path(sys.argv[2]),sys.argv[3],named_owner=len(sys.argv)==5)
