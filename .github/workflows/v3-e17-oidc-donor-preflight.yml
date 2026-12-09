@@ -1,4 +1,4 @@
-name: V3 E17 historical OIDC donor preflight
+name: V3 E17 OIDC candidate regression
 on:
   push:
     branches: [archive/v3-e17-installed-boundary-reuse-20261209]
@@ -18,13 +18,15 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 .github/scripts/verify_v3_ci_checkout.py
-      - name: Confirm exact donor blobs
+      - name: Confirm reviewed OIDC successor and unchanged donor dependencies
         run: |
           set -eu
-          test "$(git rev-parse HEAD:app/portal/oidc_identity.py)" = c55debb51f4569980c3c4dd65b58a939ef1a7c3b
+          # Original donor proof remains on 1796c421 / run 48286392799.
+          # Reviewed Keycloak successor: cef3c78b / real callback job 148410130402.
+          test "$(git rev-parse HEAD:app/portal/oidc_identity.py)" = ca06a9a8819dd45e3c808a2f3c118bcbcc14beaa
           test "$(git rev-parse HEAD:app/portal/oidc_session.py)" = 70b9deca94b89aed6a71be00646fd64fbf38545d
           test "$(git rev-parse HEAD:app/portal/requirements-oidc-ci.txt)" = a6b20cfa52d23e98eef7627cdac6bd83192b936d
-          test "$(git rev-parse HEAD:tests/test_portal_oidc_identity.py)" = ab011d426ef856e97fd2e0bb61f15c7e59f4d63a
+          test "$(git rev-parse HEAD:tests/test_portal_oidc_identity.py)" = 6158739175a961f048b55945ea5fd5d131ea2bcc
       - name: Install only identity test dependencies
         run: python3 -m pip install fastapi==0.116.1 httpx==0.28.1 -r app/portal/requirements-oidc-ci.txt
       - name: Reuse historical identity and isolated callback tests

@@ -3,6 +3,10 @@ on:
   push:
     branches: [archive/v3-e17-installed-boundary-reuse-20261209]
     paths:
+      - 'app/portal/oidc_identity.py'
+      - 'app/portal/oidc_session.py'
+      - 'app/portal/requirements-oidc-ci.txt'
+      - 'app/portal/e17_*.py'
       - 'v3-spike/kit/release-lab/stage-e17-target.py'
       - '.github/workflows/v3-e17-named-owner-image.yml'
 permissions:
