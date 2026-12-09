@@ -22,6 +22,8 @@ OPTIONAL = NATIVE | set(PNG) | {'named-demo-images.json', 'named-console-capture
 OBSERVABILITY = {'named-observability-render.json','named-observability-baseline.json','named-prometheus-native.json','grafana-retained-capture.json',
                  'grafana-retained-1920x1080.png','named-observability-result.json'}
 OPTIONAL |= OBSERVABILITY
+N8N_HANDOFF = {'named-n8n-handoff-attempt.json','named-n8n-handoff.json','named-n8n-handoff-failure.json'}
+OPTIONAL |= N8N_HANDOFF
 ROLES = set('postgres core twin evidence policy temporal-postgres temporal worker gamma'.split())
 
 def require(ok, label):
@@ -332,10 +334,53 @@ def audit(path, expected_sha, source):
                                     and type(v['minimum_points']) is int and v['minimum_points']>=2
                                     for v in checks),'historical queries')
                 observability='LIVE_HISTORY_RECEIPT_CROSSCHECK_PASS'
+    n8n_handoff='NOT_PRESENT'
+    if names & N8N_HANDOFF:
+        from named_e17_n8n_handoff import prepare, WORKFLOW
+        require(reconciliation=='CROSSCHECK_PASS','n8n requires native reconciliation')
+        # Reconstruct the exact public dossier. Dummy token is never used,
+        # exported, or submitted; only the pure terminal projection is compared.
+        expected,_,_=prepare(rec,report,source,'0'*64)
+        if 'named-n8n-handoff-attempt.json' in names:
+            attempt=get('named-n8n-handoff-attempt.json')
+            require(attempt=={'classification':'V3_E17_N8N_HANDOFF_ATTEMPT',
+                    'source_sha':source,'run_id':rid,'handoff_sha256':expected['handoff_sha256'],
+                    'state':'UNKNOWN','automatic_retry':False,'production_authorized':False},
+                    'foreign n8n attempt')
+            n8n_handoff='OUTCOME_UNVERIFIED_NO_REPLAY'
+        if 'named-n8n-handoff-failure.json' in names:
+            failure=get('named-n8n-handoff-failure.json')
+            require(failure['classification']=='V3_E17_N8N_HANDOFF_FAILURE'
+                    and failure['source_sha']==source and failure['run_id']==rid
+                    and failure['phase'] in ('NETWORK','GATEWAY','IMPORT_CREDENTIALS','IMPORT_WORKFLOW','EXECUTE','READBACK')
+                    and failure['automatic_retry'] is False,'foreign n8n failure')
+            n8n_handoff='FAIL_NO_REPLAY'
+        if 'named-n8n-handoff.json' in names:
+            require(n8n_handoff=='OUTCOME_UNVERIFIED_NO_REPLAY','missing attempt or contradictory n8n outcome')
+            n=get('named-n8n-handoff.json')
+            require(n['classification']=='V3_E17_N8N_HANDOFF_RECEIPT_CROSSCHECK' and n['result']=='PASS'
+                    and n['source_sha']==source and n['run_id']==rid and n['workflow_id']==WORKFLOW
+                    and n['receipt']==expected and n['handoff_sha256']==expected['handoff_sha256']
+                    and n['canonical_unchanged'] is True and n['automatic_retry'] is False
+                    and n['native_cli_executions']==1 and n['gateway_reads']==1
+                    and n['browser_qualified'] is False
+                    and re.fullmatch(r'(?:docker[.]io/)?n8nio/n8n@sha256:[a-f0-9]{64}',n['n8n_image'])
+                    and re.fullmatch(r'sha256:[a-f0-9]{64}',n['n8n_image_id'])
+                    and n['gateway_image_id']==get('named-demo-images.json')['browser_id'],
+                    'n8n native receipt mismatch')
+            totals=n['sql_totals_before']
+            require(totals==n['sql_totals_after']
+                    and set(totals)=={'runs','incidents','evidence','commands','events','executions'}
+                    and all(type(v) is int and v>=0 for v in totals.values())
+                    and totals['runs']>=len(pg['snapshot']['runs'])
+                    and totals['evidence']>=len(pg['snapshot']['evidence'])
+                    and n['sql_before_sha256']==n['sql_after_sha256']==digest({'owned':pg['snapshot'],'totals':totals}),
+                    'n8n canonical SQL changed or foreign snapshot')
+            n8n_handoff='READ_ONLY_RECEIPT_CROSSCHECK_PASS'
     capture, verified_png_count = verify_capture_receipts(
         b, get('named-console-capture.json') if 'named-console-capture.json' in names else None,
         source, rid, other, digest(action), temporal if native == 'CROSSCHECK_PASS' else None)
-    return {'source_sha':source,'archive_sha256':expected_sha,'members':len(names),'run_id':rid,'comparison_run_id':other,'functional':'ARCHIVED_PASS','native':native,'reconciliation':reconciliation,'glpi_draft':glpi_draft,'glpi_native':glpi_native,'glpi_capture':glpi_capture,'observability':observability,'captures':capture,'verified_png_count':verified_png_count,'evidence':len(allrefs),'history_events':report['history_events'],'production_authorized':False}
+    return {'source_sha':source,'archive_sha256':expected_sha,'members':len(names),'run_id':rid,'comparison_run_id':other,'functional':'ARCHIVED_PASS','native':native,'reconciliation':reconciliation,'glpi_draft':glpi_draft,'glpi_native':glpi_native,'glpi_capture':glpi_capture,'observability':observability,'n8n_handoff':n8n_handoff,'captures':capture,'verified_png_count':verified_png_count,'evidence':len(allrefs),'history_events':report['history_events'],'production_authorized':False}
 
 if __name__ == '__main__':
     if len(sys.argv) != 4:
