@@ -4,7 +4,11 @@ umask 077
 test "$GITHUB_ACTIONS" = true
 test "$RUNNER_ENVIRONMENT" = github-hosted
 case "${V3_CONSOLE_PROFILE:-technical}" in
- full-enterprise) test "$GITHUB_REF_NAME" = archive/v3-enterprise-integrated-prep-20261208 ;;
+ full-enterprise)
+   case "${V3_NAMED_E17_SCHEMA:-0}:$GITHUB_REF_NAME" in
+     0:archive/v3-enterprise-integrated-prep-20261208|1:archive/v3-e17-named-signed-product-20261209) ;;
+     *) exit 2 ;;
+   esac ;;
  *) test "$GITHUB_REF_NAME" = archive/v3-e32-central-native-confirmation-20261208 ;;
 esac
 # Keep existing branch and disposable-runner guards. The named schema is
@@ -132,6 +136,29 @@ tar -xzf "$dir/syft.tar.gz" -C "$dir" syft
 GITHUB_SHA="$source_sha" python3 "$kit/sbom_contract.py" scan "$bom" "$root/proof/sbom" "$dir/syft" > "$root/proof/sbom-scan.json"
 python3 "$kit/sbom_contract.py" verify "$bom" "$root/proof/sbom" > "$root/proof/sbom-verify.json"
 docker compose -f "$root/bundle/compose.yml" -f "$root/bundle/compose.consoles.yml" config --format json | python3 -c 'import json,sys; c=json.load(sys.stdin);b=json.load(open(sys.argv[1]));assert set(c["services"])==set(b["images"])-{"e17-target","capacity-client","enterprise-owner","enterprise-browser"};assert c["networks"]["backend"]["internal"] and c["networks"]["observability"]["internal"];assert all(r["image"]==b["images"][k]["reference"] and "build" not in r and not r.get("privileged") and all(p.get("host_ip")=="127.0.0.1" for p in r.get("ports",[])) for k,r in c["services"].items())' "$root/$(if [[ "$profile" == full-enterprise ]]; then echo bundle/enterprise-console-bom.json; elif [[ "$profile" == enterprise ]]; then echo bundle/enterprise-console-bom.json; else echo combined/image-bom.json; fi)"
+if [[ "${V3_NAMED_E17_SCHEMA:-0}" == 1 ]]; then
+  # Prove the named migration bytes are present in the final sealed inventory,
+  # after all console/business assembly steps, before signature creation.
+  python3 - "$root/bundle" "$source_sha" "$kit" <<'PY'
+import hashlib,json,pathlib,sys
+bundle=pathlib.Path(sys.argv[1]); source=sys.argv[2]
+sys.path.insert(0,sys.argv[3])
+from assemble import NAMED_SQL
+from product_topology_compose import validate
+manifest=json.loads((bundle/"console-distribution-manifest.json").read_text())
+assert manifest["classification"]=="V3_FULL_ENTERPRISE_BUNDLE_CONTENT"
+assert manifest["source_sha"]==source and manifest["production_authorized"] is False
+base=json.loads((bundle/"image-bom.json").read_text())
+assert base["source_sha"]==source
+validate((bundle/"compose.yml").read_text(),base["images"],named_e17_schema=True)
+for name in NAMED_SQL:
+    path="sql/"+name
+    data=(bundle/path).read_bytes()
+    assert manifest["files"][path]==hashlib.sha256(data).hexdigest()
+    assert data==pathlib.Path("db/migrations",name).read_bytes()
+print("Final named E17 migration closure: PASS")
+PY
+fi
 support="sha256:$(sha256sum "$root/bundle/console-distribution-manifest.json" | cut -d' ' -f1)"
 verifier_file="$kit/console-release-bind.py"
 if [[ "$profile" == full-enterprise ]]; then verifier_file="$kit/full-enterprise-support.py"; fi
@@ -152,6 +179,9 @@ cp "$verifier_file" "$root/proof/"
 python3 - "$root" "$source_sha" "$expected" "$archive" "$keysha" <<'PY'
 import json,os,pathlib,sys
 p=pathlib.Path(sys.argv[1]);r={"classification":"V3_FULL_ENTERPRISE_SIGNED_PRODUCER_ONLY" if (p/"bundle/full-enterprise-bom.json").exists() else ("V3_ENTERPRISE_CONSOLE_SIGNED_PRODUCER_ONLY" if (p/"bundle/enterprise-console-bom.json").exists() else "V3_TECHNICAL_CONSOLE_SIGNED_PRODUCER_ONLY"),"source_sha":sys.argv[2],"producer_checkout_sha":os.environ["GITHUB_SHA"],"result":"PASS","images":len(json.loads((p/"proof/image-bom.json").read_text())["images"]),"bom_sha256":sys.argv[3],"archive_sha256":sys.argv[4],"public_key_sha256":sys.argv[5],"foreign_signature_scope_rejected":True,"signature_scope":"EPHEMERAL_LAB","runtime_qualified":False,"cold_install_qualified":False,"vulnerability_scan":"NOT_RUN","production_authorized":False}
+if os.environ.get("V3_NAMED_E17_SCHEMA","0")=="1":
+    r["named_e17_schema"]=True
+    r["named_migrations_sealed"]=True
 (p/"proof"/"receipt.json").write_text(json.dumps(r,sort_keys=True,indent=2)+"\n")
 print(json.dumps(r,sort_keys=True))
 PY
