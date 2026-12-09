@@ -200,6 +200,7 @@ jobs:
             /tmp/aiops-v3-rootless-ci/gamma-verify-1440x900.png
             /tmp/aiops-v3-rootless-ci/temporal-history-1920x1080.png
             /tmp/aiops-v3-rootless-ci/named-observability-render.json
+            /tmp/aiops-v3-rootless-ci/named-observability-baseline.json
             /tmp/aiops-v3-rootless-ci/named-prometheus-native.json
             /tmp/aiops-v3-rootless-ci/grafana-retained-capture.json
             /tmp/aiops-v3-rootless-ci/grafana-retained-1920x1080.png

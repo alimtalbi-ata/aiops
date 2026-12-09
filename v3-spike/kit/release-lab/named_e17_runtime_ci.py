@@ -109,6 +109,9 @@ def main():
                 and not row["HostConfig"]["PortBindings"] and row["Config"]["Labels"]["com.docker.compose.project"]==PROJECT,
                 "unpinned or exposed container")
         return row
+    from contextlib import ExitStack
+    observers=ExitStack()
+    observe=None
     try:
         # Resolve all configuration without logging secrets; no host ports.
         cfg=json.loads(run("config","--format","json"))
@@ -143,6 +146,11 @@ def main():
             "--entrypoint","python",target,"-c",'import os; assert not os.listdir("/audit"); os.chmod("/audit",0o700); os.chown("/audit",1000,1000)')
         for name in SERVICES:
             require(check_identity(name)["State"]["Health"]["Status"]=="healthy","base service changed during owner create")
+        obs_mode=os.getenv("E17_NATIVE_OBSERVABILITY","0")
+        require(obs_mode in ("0","1"),"explicit native observability mode")
+        if obs_mode=="1":
+            from named_e17_observability import observe_episode
+            observe=observers.enter_context(observe_episode(docker,ROOT,bom["source_sha"],sql,emit))
         run("start","e17-target")
         for _ in range(90):
             row=check_identity("e17-target")
@@ -217,11 +225,8 @@ FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND te
         if glpi_mode=="1":
             from named_e17_glpi_native import run_once as create_glpi
             create_glpi(core_readback,report,bom["source_sha"],sql)
-        obs_mode=os.getenv("E17_NATIVE_OBSERVABILITY","0")
-        require(obs_mode in ("0","1"),"explicit native observability mode")
-        if obs_mode=="1":
-            from named_e17_observability import run_once as observe
-            observe(docker,ROOT,bom["source_sha"],episode,sql,emit)
+        if observe is not None:
+            observe(episode)
     except Exception:
         # Capture only allowlisted phase/type/source coordinates before teardown.
         phases={"PREFLIGHT","KIT_IMPORTS","AUDIT_INIT","RELAYS","MEASURED_OWNED_INGESTION",
@@ -262,10 +267,13 @@ FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND te
         raise
     finally:
         try:
-            docker("rm","-f","e17-idp-installed-ci")
-        except RuntimeError:
-            pass
-        run("down","--volumes","--remove-orphans",timeout=180)
+            observers.close()
+        finally:
+            try:
+                docker("rm","-f","e17-idp-installed-ci")
+            except RuntimeError:
+                pass
+            run("down","--volumes","--remove-orphans",timeout=180)
 
 
 if __name__=="__main__":

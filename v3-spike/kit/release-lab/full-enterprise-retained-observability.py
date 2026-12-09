@@ -10,7 +10,7 @@ from importlib import import_module
 retained=import_module("full-enterprise-retained-dossier")
 
 
-def capture(grafana_cid,images,env,out,rid,expected,*,source_sha=None):
+def capture(grafana_cid,images,env,out,rid,expected,*,source_sha=None,history_start=None):
     """Reuse the native dashboard journey for a same-source named LAB.
 
     Legacy signed receiver retains its existing browser reference. A named
@@ -37,9 +37,10 @@ def capture(grafana_cid,images,env,out,rid,expected,*,source_sha=None):
     require(grafana["State"]["Running"] and grafana["Image"]==images["grafana"]["engine_image_id"],
             "foreign Grafana")
     script=r"""import base64,json,os,re,sys,time
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit,urlencode
 from playwright.sync_api import sync_playwright
 counts=json.loads(sys.argv[1])
+history_start=json.loads(sys.argv[2])
 origin="http://127.0.0.1:3000"
 password=os.environ["V3_GRAFANA_PASSWORD"]
 jobs={"aiops_runs_total":"v3-core","aiops_twin_nodes":"v3-twin","aiops_evidence_total":"v3-evidence"}
@@ -101,10 +102,32 @@ with sync_playwright() as p:
         if set(metrics)==set(counts):break
         time.sleep(2)
     assert set(metrics)==set(counts),"Grafana proxy does not reflect SQL counts"
+    history={}
+    window="orgId=1&from=now-15m&to=now"
+    if history_start is not None:
+        phase("HISTORY_RANGE")
+        end=int(time.time())
+        assert 10<=end-history_start<=1800,"bounded live interval"
+        for panel in document["dashboard"]["panels"]:
+            if panel["type"]!="timeseries":continue
+            checks=[]
+            for target in panel["targets"]:
+                response=context.request.get(origin+"/api/datasources/proxy/uid/v3-lab-prometheus/api/v1/query_range",
+                    params={"query":target["expr"],"start":history_start,"end":end,"step":10})
+                assert response.ok,"native range query"
+                doc=response.json()
+                assert doc["status"]=="success" and doc["data"]["resultType"]=="matrix"
+                rows=doc["data"]["result"]
+                assert rows and all(len(row["values"])>=2 for row in rows),"empty native history"
+                checks.append({"refId":target["refId"],"series":len(rows),
+                               "minimum_points":min(len(row["values"]) for row in rows)})
+            history[str(panel["id"])]=checks
+        assert set(history)=={"7","8","9","10"},"historical panel inventory"
+        window=urlencode({"orgId":1,"from":history_start*1000,"to":end*1000})
     phase("NAVIGATION")
     # Use the API-returned canonical URL. Avoid kiosk mode until the normal
     # native dashboard is visibly qualified; do not inject or alter the DOM.
-    response=page.goto(origin+canonical+"?orgId=1&from=now-15m&to=now",wait_until="domcontentloaded")
+    response=page.goto(origin+canonical+"?"+window,wait_until="domcontentloaded")
     phase("PAGE_IDENTITY")
     assert response is not None and response.ok,"dashboard navigation response"
     page.wait_for_url(lambda url:urlsplit(url).netloc=="127.0.0.1:3000"
@@ -122,16 +145,25 @@ with sync_playwright() as p:
             panel.get_by_text(str(counts[name]),exact=True).first.wait_for(state="visible",timeout=30000)
         else:
             raise AssertionError("stat panel locator unavailable")
+    if history_start is not None:
+        phase("HISTORY_DOM")
+        for panel in document["dashboard"]["panels"]:
+            if panel["type"]!="timeseries":continue
+            title=page.get_by_text(panel["title"],exact=True).first
+            title.scroll_into_view_if_needed(timeout=30000)
+            title.wait_for(state="visible",timeout=30000)
+        page.get_by_text("No data",exact=True).first.wait_for(state="hidden",timeout=30000)
+        page.evaluate("window.scrollTo(0,0)")
     phase("SCREENSHOT")
     raw=page.screenshot(full_page=False)
     browser.close()
-    print(json.dumps({"metrics":metrics,"png":base64.b64encode(raw).decode("ascii")}))
+    print(json.dumps({"metrics":metrics,"png":base64.b64encode(raw).decode("ascii"),"history":history}))
 """
     name="v3-retained-observability-browser"
     retained.cmd("create","--name",name,"--network","container:"+grafana_cid,*retained.SECURE,
                  "--shm-size","256m","--tmpfs","/tmp:rw,nosuid,nodev,size=512m",
                  "-e","HOME=/tmp","-e","V3_GRAFANA_PASSWORD","--entrypoint","python",
-                 browser_ref,"-c",script,json.dumps(expected,sort_keys=True),env=env)
+                 browser_ref,"-c",script,json.dumps(expected,sort_keys=True),json.dumps(history_start),env=env)
     row=retained.inspect("container",name)
     require(row["Image"]==browser_id
             and row["HostConfig"]["NetworkMode"]=="container:"+grafana_cid
@@ -144,7 +176,7 @@ with sync_playwright() as p:
         raw_error=exc.stderr or b""
         allowed={"PLAYWRIGHT","HEALTH","LOGIN","DASHBOARD_API","DATASOURCE_PROXY","NAVIGATION",
                  "PAGE_IDENTITY","TITLE_RUNS","TITLE_TWIN","TITLE_EVIDENCE","TITLE_LIFECYCLE",
-                 "PANEL_TITLES","STAT_AIOPS_RUNS_TOTAL","STAT_AIOPS_TWIN_NODES",
+                 "HISTORY_RANGE","HISTORY_DOM","PANEL_TITLES","STAT_AIOPS_RUNS_TOTAL","STAT_AIOPS_TWIN_NODES",
                  "STAT_AIOPS_EVIDENCE_TOTAL","SCREENSHOT"}
         phases=[m.decode("ascii") for m in re.findall(rb"(?m)^GRAFANA_PHASE:([A-Z_]+)\r?$",raw_error)
                 if m.decode("ascii") in allowed]
@@ -155,7 +187,8 @@ with sync_playwright() as p:
         raise RuntimeError("native Grafana browser capture unavailable: "+phase) from None
     require(len(data)<=8*1024*1024,"bounded native screenshot")
     parsed=json.loads(data)
-    require(set(parsed)=={"metrics","png"} and parsed["metrics"]==expected,"metric identity")
+    require(set(parsed)=={"metrics","png","history"} and parsed["metrics"]==expected
+            and (history_start is None or set(parsed["history"])=={"7","8","9","10"}),"metric identity")
     raw=base64.b64decode(parsed["png"],validate=True)
     require(len(raw)<=6*1024*1024 and raw[:8]==b"\x89PNG\r\n\x1a\n"
             and struct.unpack(">II",raw[16:24])==(1920,1080),"desktop PNG")
@@ -165,6 +198,7 @@ with sync_playwright() as p:
             "dashboard_uid":"aiops-v3-lab","metrics":expected,"aggregate_only":True,
             "grafana_image_id":grafana["Image"],"browser_image_id":row["Image"],
             "capture":filename,"sha256":hashlib.sha256(raw).hexdigest(),
-            "width":1920,"height":1080,"production_authorized":False}
+            "width":1920,"height":1080,"production_authorized":False,
+            "history":parsed["history"],"history_start":history_start}
     with (out/"grafana-retained-capture.json").open("x") as f:json.dump(result,f,sort_keys=True)
     return result

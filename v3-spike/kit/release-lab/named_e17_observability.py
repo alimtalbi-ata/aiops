@@ -5,6 +5,8 @@ qualified nine-image base. Reuse the repository's existing scrape/dashboard
 definitions. The caller must admit immutable images and the live network.
 """
 import json
+import time
+from contextlib import contextmanager
 from pathlib import Path
 import re
 import yaml
@@ -89,13 +91,13 @@ def render(root, source, images, *, network=NETWORK):
     return path,receipt
 
 
-def run_once(docker, root, source, episode, sql, emit):
-    """Read live terminal aggregate metrics in the same disposable E17 LAB."""
+@contextmanager
+def observe_episode(docker, root, source, sql, emit):
+    """Keep the same native collector alive from baseline to terminal readback."""
     import os
     import secrets
     from importlib import import_module
 
-    rid=episode["run_id"]
     project="v3-e17-observability-ci"
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
             and os.getenv("GITHUB_REF_NAME")=="archive/v3-e17-glpi-native-live-20261209"
@@ -106,8 +108,7 @@ def run_once(docker, root, source, episode, sql, emit):
             and b"name=rootless" in docker("info","--format","{{json .SecurityOptions}}")
             and docker("info","--format","{{.DockerRootDir}}").decode().strip()==str(root/"docker-data"),
             "disposable source-bound E17 LAB required")
-    require(re.fullmatch(r"RUN-[A-F0-9]{16}",rid)
-            and docker("network","inspect",NETWORK,"--format","{{.Internal}}").strip()==b"true",
+    require(docker("network","inspect",NETWORK,"--format","{{.Internal}}").strip()==b"true",
             "private incident network")
     for kind in ("container","volume","network"):
         require(not docker(kind,"ls","-aq" if kind=="container" else "-q",
@@ -191,24 +192,41 @@ for i in range(60):
         if i==59: raise RuntimeError('native scrape readback failed') from None
         time.sleep(2)
 """
-        got=json.loads(docker("run","--rm","--network","container:"+prom,"--pull","never",
-            "--user","1000:1000","--read-only","--cap-drop","ALL","--security-opt","no-new-privileges",
-            "--entrypoint","python",browser,"-B","-c",probe,json.dumps(expected),json.dumps(JOBS),timeout=200))
-        require(got=={"targets":sorted(JOBS),"metrics":expected},"native metric mismatch")
-        emit("named-prometheus-native.json",{"classification":"V3_E17_NATIVE_PROMETHEUS_READBACK",
-             "result":"PASS","source_sha":source,"run_id":rid,"incident_id":episode["incident_id"],
-             "images":images,"metrics":expected,"targets":got["targets"],"aggregate_only":True,
-             "production_authorized":False})
-        # The retained journey checks Grafana's native proxy and visible values.
-        capture=import_module("full-enterprise-retained-observability").capture
-        proof=capture(graf,images,env,root,rid,expected,source_sha=source)
-        require(proof["metrics"]==expected and counts()==expected
-                and identity("prometheus")==prom and identity("grafana")==graf,
-                "live metric or companion changed")
-        emit("named-observability-result.json",{"classification":"V3_E17_OBSERVABILITY_COMPANION",
-             "result":"PASS","source_sha":source,"run_id":rid,"incident_id":episode["incident_id"],
-             "metrics":expected,"grafana_capture_sha256":proof["sha256"],"aggregate_only":True,
-             "incident_latency_qualified":False,"production_authorized":False})
+        def read_native(expected):
+            got=json.loads(docker("run","--rm","--network","container:"+prom,"--pull","never",
+                "--user","1000:1000","--read-only","--cap-drop","ALL","--security-opt","no-new-privileges",
+                "--entrypoint","python",browser,"-B","-c",probe,json.dumps(expected),json.dumps(JOBS),timeout=200))
+            require(got=={"targets":sorted(JOBS),"metrics":expected},"native metric mismatch")
+            return got
+        baseline=expected
+        baseline_read=read_native(baseline)
+        baseline_at=int(time.time())
+        emit("named-observability-baseline.json",{"classification":"V3_E17_OBSERVABILITY_BASELINE",
+             "source_sha":source,"metrics":baseline,"targets":baseline_read["targets"],
+             "observed_at":baseline_at,"production_authorized":False})
+        def finish(episode):
+            rid=episode["run_id"]
+            require(re.fullmatch(r"RUN-[A-F0-9]{16}",rid),"exact incident identity")
+            require(identity("prometheus")==prom and identity("grafana")==graf,
+                    "companion changed since baseline")
+            expected=counts()
+            got=read_native(expected)
+            emit("named-prometheus-native.json",{"classification":"V3_E17_NATIVE_PROMETHEUS_READBACK",
+                 "result":"PASS","source_sha":source,"run_id":rid,"incident_id":episode["incident_id"],
+                 "images":images,"metrics":expected,"targets":got["targets"],"aggregate_only":True,
+                 "production_authorized":False})
+            # The retained journey checks Grafana's native proxy and visible values.
+            capture=import_module("full-enterprise-retained-observability").capture
+            proof=capture(graf,images,env,root,rid,expected,source_sha=source,history_start=baseline_at)
+            require(proof["metrics"]==expected and counts()==expected
+                    and identity("prometheus")==prom and identity("grafana")==graf,
+                    "live metric or companion changed")
+            emit("named-observability-result.json",{"classification":"V3_E17_OBSERVABILITY_COMPANION",
+                 "result":"PASS","source_sha":source,"run_id":rid,"incident_id":episode["incident_id"],
+                 "metrics":expected,"grafana_capture_sha256":proof["sha256"],"aggregate_only":True,
+                 "incident_latency_qualified":False,"production_authorized":False,
+                 "baseline_at":baseline_at,"baseline_metrics":baseline,"history_required":True})
+        yield finish
     finally:
         try:
             if docker("ps","-aq","--filter","name=^/"+browser_name+"$").strip():
