@@ -8,6 +8,8 @@ import struct
 import sys
 import zipfile
 import zlib
+from datetime import datetime
+from named_e17_native_readback import pins, validate_sql
 
 BASE = {'e17-context-report.json', 'target-bom/image-bom.json', 'bom/image-bom.json',
         'named-profile/named-profile.json', 'named-base-ready.json', 'named-episode-proof.json',
@@ -92,6 +94,37 @@ def verify_capture_receipts(blobs, receipt, source, rid, other, action_sha, temp
     return ('CROSSCHECK_PASS' if status == 'PASS' else 'FAIL'), len(captures)
 
 
+def verify_native_history(temporal):
+    """Check the semantic terminal event sequence and nanosecond order offline."""
+    require(temporal.get('classification') == 'V3_E17_TEMPORAL_NATIVE_READBACK'
+            and temporal.get('workflow_type') == 'E17ProductRecoveryWorkflow'
+            and temporal.get('activity_type') == 'v3_e17_reset_lab_http_delay'
+            and temporal.get('raw_payload_exported') is False
+            and re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}', temporal['temporal_run_id'])
+            and type(temporal['activity_attempt']) is int
+            and temporal['activity_attempt'] == 1, 'native workflow type mismatch')
+    events = temporal['events']
+    require(type(events) is list and 5 <= len(events) <= 64
+            and all(type(e) is dict and set(e) == {'event_id','event_type','event_time_utc'} for e in events),
+            'native event inventory')
+    kinds = [e['event_type'] for e in events]
+    needed = ['EVENT_TYPE_WORKFLOW_EXECUTION_STARTED','EVENT_TYPE_ACTIVITY_TASK_SCHEDULED',
+              'EVENT_TYPE_ACTIVITY_TASK_STARTED','EVENT_TYPE_ACTIVITY_TASK_COMPLETED',
+              'EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED']
+    permitted = set(needed) | {'EVENT_TYPE_WORKFLOW_TASK_SCHEDULED',
+                               'EVENT_TYPE_WORKFLOW_TASK_STARTED','EVENT_TYPE_WORKFLOW_TASK_COMPLETED'}
+    require(all(k in permitted for k in kinds) and all(kinds.count(k) == 1 for k in needed)
+            and kinds[0] == needed[0] and kinds[-1] == needed[-1]
+            and [kinds.index(k) for k in needed] == sorted(kinds.index(k) for k in needed),
+            'native terminal event sequence mismatch')
+    times = []
+    for e in events:
+        m = re.fullmatch(r'(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?Z', e['event_time_utc'])
+        require(m is not None, 'invalid native event timestamp')
+        times.append((datetime.fromisoformat(m[1]), int((m[2] or '').ljust(9, '0'))))
+    require(times == sorted(times), 'native event time order mismatch')
+
+
 def audit(path, expected_sha, source):
     require(re.fullmatch(r'[a-f0-9]{64}', expected_sha) and re.fullmatch(r'[a-f0-9]{40}', source), 'invalid pins')
     require(path.is_file() and not path.is_symlink() and 0 < path.stat().st_size <= 32*1024*1024, 'archive bound')
@@ -131,6 +164,9 @@ def audit(path, expected_sha, source):
         require(pg['source_sha'] == temporal['source_sha'] == source and pg['run_id'] == temporal['workflow_id'] == rid and pg['comparison_run_id'] == other and pg['snapshot_sha256'] == digest(pg['snapshot']), 'native identity mismatch')
         require(sorted(pg['snapshot']['evidence'], key=lambda x:(x['run_id'],x['evidence_id'])) == sorted([{'run_id':k,**r} for k,rows in refs.items() for r in rows], key=lambda x:(x['run_id'],x['evidence_id'])), 'native Evidence mismatch')
         require(temporal['action_receipt_sha256'] == digest(action) and temporal['history_events'] == report['history_events'] == len(temporal['events']) and temporal['activity_attempt'] == 1 and temporal['event_projection_sha256'] == digest(temporal['events']) and [e['event_id'] for e in temporal['events']] == list(range(1,report['history_events']+1)), 'native history mismatch')
+        require(pg.get('classification') == 'V3_E17_POSTGRES_NATIVE_READBACK', 'native SQL classification')
+        validate_sql(pg['snapshot'], pins(episode, report))
+        verify_native_history(temporal)
         native = 'CROSSCHECK_PASS'
     elif names & NATIVE:
         native = 'INCOMPLETE'
@@ -139,6 +175,13 @@ def audit(path, expected_sha, source):
         rec=get('named-core-reconciliation.json')
         q=rec['receipt']; s=rec['native']
         require(native=='CROSSCHECK_PASS' and rec['source_sha']==source and rec['run_id']==q['run_id']==rid
+                and rec.get('classification')=='V3_E17_CORE_NATIVE_RECONCILIATION_READBACK'
+                and q.get('classification')=='V3_E17_CORE_RECONCILIATION_RECORDED'
+                and q['incident_id']==episode['incident_id'] and q['tenant']==episode['tenant_id']
+                and q['evidence']=={k:sorted(v,key=lambda x:x['evidence_id']) for k,v in refs.items()}
+                and q['component_verdict']=='RECOVERED' and q['expected_version']==1
+                and q['reconciliation_only'] is True and q['core_business_stages_qualified'] is False
+                and q['causality_established'] is False and re.fullmatch(r'[a-f0-9]{64}',q['reservation_sha256'])
                 and q['comparison_run_id']==other and q['status']=='RESOLVED' and q['final_version']==4
                 and q['temporal_run_id']==temporal['temporal_run_id'] and q['temporal_history_sha256']==temporal['event_projection_sha256']
                 and q['action_receipt_sha256']==digest(action) and q['verify_sha256']==digest(verify)
