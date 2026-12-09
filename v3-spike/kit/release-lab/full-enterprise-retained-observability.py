@@ -36,7 +36,8 @@ def capture(grafana_cid,images,env,out,rid,expected,*,source_sha=None):
     grafana=retained.inspect("container",grafana_cid)
     require(grafana["State"]["Running"] and grafana["Image"]==images["grafana"]["engine_image_id"],
             "foreign Grafana")
-    script=r"""import base64,json,os,sys,time
+    script=r"""import base64,json,os,re,sys,time
+from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 counts=json.loads(sys.argv[1])
 origin="http://127.0.0.1:3000"
@@ -47,7 +48,18 @@ def phase(name):
 phase("PLAYWRIGHT")
 with sync_playwright() as p:
     browser=p.chromium.launch(args=["--no-sandbox"])
-    context=browser.new_context(viewport={"width":1920,"height":1080},device_scale_factor=1)
+    context=browser.new_context(viewport={"width":1920,"height":1080},device_scale_factor=1,
+                                locale="en-US",timezone_id="UTC",service_workers="block")
+    def fence(route):
+        req=route.request
+        u=urlsplit(req.url)
+        if (u.scheme,u.netloc)==("http","127.0.0.1:3000") and (
+                req.method in ("GET","HEAD") or (req.method=="POST" and u.path in ("/login","/api/ds/query"))):
+            route.continue_()
+        else:
+            route.abort()
+    context.route("**/*",fence)
+    page=context.new_page()
     phase("HEALTH")
     for i in range(45):
         try:
@@ -59,11 +71,22 @@ with sync_playwright() as p:
     else: raise RuntimeError("Grafana health not ready")
     phase("LOGIN")
     # Native login uses the existing LAB account; no password in URL or output.
-    login=context.request.post(origin+"/login",data={"user":"admin","password":password})
-    assert login.ok,"Grafana native login"
+    # Reuse the native browser login journey from history-grafana.py.
+    page.goto(origin+"/login",wait_until="domcontentloaded")
+    page.locator('input[name="user"]').fill("admin")
+    page.locator('input[name="password"]').fill(password)
+    page.get_by_role("button",name=re.compile("log in|sign in",re.I)).click()
+    page.wait_for_url(lambda url: urlsplit(url).netloc=="127.0.0.1:3000"
+                      and urlsplit(url).path!="/login",timeout=30000)
     phase("DASHBOARD_API")
     d=context.request.get(origin+"/api/dashboards/uid/aiops-v3-lab")
     assert d.ok and d.json()["dashboard"]["uid"]=="aiops-v3-lab"
+    document=d.json()
+    canonical=document["meta"]["url"]
+    assert re.fullmatch(r"/d/aiops-v3-lab(?:/[A-Za-z0-9_-]+)?",canonical),"canonical dashboard path"
+    required_titles=("Runs Total","Twin Nodes","Evidence","Run lifecycle — historical counts")
+    actual_titles=[panel["title"] for panel in document["dashboard"]["panels"]]
+    assert all(actual_titles.count(title)==1 for title in required_titles),"dashboard panel inventory"
     phase("DATASOURCE_PROXY")
     metrics={}
     for i in range(24):
@@ -79,10 +102,15 @@ with sync_playwright() as p:
         time.sleep(2)
     assert set(metrics)==set(counts),"Grafana proxy does not reflect SQL counts"
     phase("NAVIGATION")
-    page=context.new_page()
-    page.goto(origin+"/d/aiops-v3-lab?orgId=1&from=now-15m&to=now&kiosk",wait_until="domcontentloaded")
-    phase("PANEL_TITLES")
-    for title in ("Runs Total","Twin Nodes","Evidence","Run lifecycle — historical counts"):
+    # Use the API-returned canonical URL. Avoid kiosk mode until the normal
+    # native dashboard is visibly qualified; do not inject or alter the DOM.
+    response=page.goto(origin+canonical+"?orgId=1&from=now-15m&to=now",wait_until="domcontentloaded")
+    phase("PAGE_IDENTITY")
+    assert response is not None and response.ok,"dashboard navigation response"
+    page.wait_for_url(lambda url:urlsplit(url).netloc=="127.0.0.1:3000"
+                      and urlsplit(url).path==canonical,timeout=30000)
+    for title,marker in zip(required_titles,("TITLE_RUNS","TITLE_TWIN","TITLE_EVIDENCE","TITLE_LIFECYCLE")):
+        phase(marker)
         page.get_by_text(title,exact=True).first.wait_for(state="visible",timeout=30000)
     # Wait until all three stat values are present in the native panels.
     for title,name in (("Runs Total","aiops_runs_total"),("Twin Nodes","aiops_twin_nodes"),("Evidence","aiops_evidence_total")):
@@ -115,6 +143,7 @@ with sync_playwright() as p:
         # Keep only phase markers from the fixed browser script, never raw logs.
         raw_error=exc.stderr or b""
         allowed={"PLAYWRIGHT","HEALTH","LOGIN","DASHBOARD_API","DATASOURCE_PROXY","NAVIGATION",
+                 "PAGE_IDENTITY","TITLE_RUNS","TITLE_TWIN","TITLE_EVIDENCE","TITLE_LIFECYCLE",
                  "PANEL_TITLES","STAT_AIOPS_RUNS_TOTAL","STAT_AIOPS_TWIN_NODES",
                  "STAT_AIOPS_EVIDENCE_TOTAL","SCREENSHOT"}
         phases=[m.decode("ascii") for m in re.findall(rb"(?m)^GRAFANA_PHASE:([A-Z_]+)\r?$",raw_error)
