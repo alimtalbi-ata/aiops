@@ -57,12 +57,18 @@ def incident(x:IncidentIn,authorization:str|None=Header(default=None)):
 def create(x:RunIn,authorization:str|None=Header(default=None)):
     auth(bearer(authorization))
     with db() as c:
-        row=c.execute('select run_id,mode,scenario_id,status,version from aiops.runs where idempotency_key=%s',(x.idempotency_key,)).fetchone()
-        if row:return dict(zip(['run_id','mode','scenario_id','status','version'],row))
-        rid=new('RUN'); c.execute('insert into aiops.runs(run_id,incident_id,mode,scenario_id,status,idempotency_key) values(%s,%s,%s,%s,%s,%s)',(rid,x.incident_id,x.mode,x.scenario_id,'CREATED',x.idempotency_key))
-        for stage in STAGES:c.execute('insert into aiops.run_stage_state(run_id,stage,state) values(%s,%s,\'PENDING\')',(rid,stage))
-        append_event(c,rid,'INGEST','RUN_CREATED','CREATED',payload={'mode':x.mode,'scenario_id':x.scenario_id},event_key='run-created')
-        return {'run_id':rid,'status':'CREATED','version':1,'mode':x.mode,'scenario_id':x.scenario_id}
+        return _create_run(c,x)
+
+
+def _create_run(c,x):
+    """Existing Run creation, inside a caller-owned transaction."""
+    row=c.execute('select run_id,mode,scenario_id,status,version from aiops.runs where idempotency_key=%s',(x.idempotency_key,)).fetchone()
+    if row:return dict(zip(['run_id','mode','scenario_id','status','version'],row))
+    rid=new('RUN'); c.execute('insert into aiops.runs(run_id,incident_id,mode,scenario_id,status,idempotency_key) values(%s,%s,%s,%s,%s,%s)',(rid,x.incident_id,x.mode,x.scenario_id,'CREATED',x.idempotency_key))
+    for stage in STAGES:c.execute('insert into aiops.run_stage_state(run_id,stage,state) values(%s,%s,\'PENDING\')',(rid,stage))
+    append_event(c,rid,'INGEST','RUN_CREATED','CREATED',payload={'mode':x.mode,'scenario_id':x.scenario_id},event_key='run-created')
+    return {'run_id':rid,'status':'CREATED','version':1,'mode':x.mode,'scenario_id':x.scenario_id}
+
 def apply_run_command(c,rid,x):
     """Existing canonical command transaction; caller owns the database transaction."""
     row=c.execute('select status,version,mode from aiops.runs where run_id=%s for update',(rid,)).fetchone()

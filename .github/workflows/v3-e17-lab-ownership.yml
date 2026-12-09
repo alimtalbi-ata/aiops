@@ -1,0 +1,36 @@
+name: V3 E17 Core LAB ownership transaction
+on:
+  push:
+    branches: [archive/v3-e17-installed-boundary-reuse-20261209]
+    paths:
+      - 'app/core/main.py'
+      - 'app/core/*e17_lab_ownership.py'
+      - 'db/migrations/010_e17_lab_ownership.sql'
+      - '.github/workflows/v3-e17-lab-ownership.yml'
+permissions:
+  contents: read
+jobs:
+  ownership:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: app
+      DATABASE_URL: postgresql:///aiops_e17_ownership
+      AIOPS_INTERNAL_TOKEN: synthetic-ci-local-only-never-production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Prepare disposable PostgreSQL
+        run: |
+          set -euo pipefail
+          sudo systemctl start postgresql
+          sudo -u postgres createuser "$USER"
+          sudo -u postgres createdb -O "$USER" aiops_e17_ownership
+          for sql in 001_schema.sql 004_operational_model.sql 008_event_idempotency.sql 010_e17_lab_ownership.sql; do
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "db/migrations/$sql"
+          done
+          python3 -m venv "$RUNNER_TEMP/e17-owner-venv"
+          "$RUNNER_TEMP/e17-owner-venv/bin/pip" install --disable-pip-version-check -r app/requirements.txt
+      - run: '"$RUNNER_TEMP/e17-owner-venv/bin/python" -B -m unittest -v core.test_v3_e17_lab_ownership'
