@@ -233,11 +233,9 @@ sys.exit(1)
             return docker("run","--rm","-i",*common,"--env-file",n8n_env,
                    "--mount",f"type=volume,source={volume},target=/home/node/.n8n",*args,
                    data=data,timeout=timeout)
-        phase="UI_SETUP"
-        try:
-            ui=start_ui()
-            journey(docker,root,ui,browser,owner_env,receipt,workflow[0],"setup")
-        finally: stop_ui()
+        # Preserve the qualified CLI-first lifecycle. Initialize the owner only
+        # after the single native execution, with no later CLI process touching
+        # the owner account or its authenticated browser session.
         for kind,payload in (("credentials",credentials),("workflow",workflow)):
             phase="IMPORT_"+kind.upper()
             script='umask 077; f=$(mktemp); trap "rm -f $f" EXIT; cat > "$f"; n8n import:'+kind+' --input="$f"'
@@ -264,7 +262,7 @@ sys.exit(1)
         phase="UI_CAPTURE"
         try:
             ui=start_ui()
-            capture=journey(docker,root,ui,browser,owner_env,receipt,workflow[0],"capture")
+            capture=journey(docker,root,ui,browser,owner_env,receipt,workflow[0])
             require(snapshot()==after and docker("logs",cid,timeout=15)==raw,
                     "canvas changed canonical state or triggered additional handoff")
             emit("named-n8n-capture.json",{**capture,"gateway_reads_unchanged":True,
