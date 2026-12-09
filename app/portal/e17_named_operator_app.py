@@ -8,7 +8,7 @@ import json
 import re
 from urllib.parse import urlsplit
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 from e17_operator_http import PREFIX, ROUTES, _unique, _receipt, _project
 import portal.oidc_session as oidc_session
@@ -44,6 +44,28 @@ def compose_operator_app(episode):
         response.headers["X-Content-Type-Options"]="nosniff"
         response.headers["X-Frame-Options"]="DENY"
         return response
+
+
+    @app.get("/", include_in_schema=False)
+    async def landing(request: Request):
+        """Post-login landing only; identity never authorizes incident data."""
+        has_session = oidc_session._session_from_cookie(request) is not None
+        if has_session:
+            heading = "Session reconnue"
+            detail = "<p>Aucun dossier n’est affiché. Le droit de lecture doit être vérifié séparément.</p>"
+        else:
+            heading = "Connexion requise"
+            detail = '<p><a href="/auth/oidc/login">Se connecter au LAB</a></p>'
+        return HTMLResponse(
+            '<!doctype html><html lang="fr"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            '<title>AIOPS V3 · LAB E17</title></head><body><main>'
+            '<p>AIOPS V3 · LAB E17</p><h1>' + heading + '</h1>' + detail
+            + '</main></body></html>',
+            status_code=200 if has_session else 401,
+            headers={"Content-Security-Policy":
+                     "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"},
+        )
 
     @app.post(PREFIX+"{command}", include_in_schema=False)
     async def command(request: Request, command: str):
