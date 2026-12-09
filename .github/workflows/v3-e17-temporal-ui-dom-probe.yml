@@ -74,8 +74,6 @@ jobs:
           docker pull --platform linux/amd64 temporalio/auto-setup:1.29.7
           pg=$(docker image inspect postgres:16-alpine --format '{{.Id}}')
           temporal=$(docker image inspect temporalio/auto-setup:1.29.7 --format '{{.Id}}')
-          docker build --platform linux/amd64 -f v3-spike/kit/Dockerfile.enterprise-proxy-browser --build-arg BROWSER_BASE="$base" --build-arg SOURCE_SHA="$GITHUB_SHA" -t e17-ui-fixture-browser:ci .
-          browser=$(docker image inspect e17-ui-fixture-browser:ci --format '{{.Id}}')
           mkdir -m 0700 "$V3_ROOT/ui-fixture"
           out="$V3_ROOT/ui-fixture"
           docker network create --internal e17-ui-fixture-net
@@ -84,11 +82,33 @@ jobs:
           export POSTGRES_PASSWORD="$password" POSTGRES_PWD="$password"
           docker run -d --name temporal-postgres --network e17-ui-fixture-net --pull never \
             -e POSTGRES_DB=temporal -e POSTGRES_USER=temporal -e POSTGRES_PASSWORD "$pg"
-          for i in $(seq 1 60); do
-            if docker exec temporal-postgres pg_isready -U temporal -d temporal >/dev/null 2>&1; then break; fi
-            sleep 1
+          # The official image starts a temporary Unix-socket-only server
+          # while initializing the database. Require authenticated TCP to the
+          # final server, never accept that transient startup phase.
+          pg_ready() {
+            docker exec temporal-postgres sh -ec 'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U temporal -d temporal -X -Atqc "SELECT 1"' 2>/dev/null | grep -qx 1
+          }
+          ready=false
+          for i in $(seq 1 90); do
+            if pg_ready; then
+              sleep 2
+              if pg_ready; then ready=true; break; fi
+            fi
+            sleep 2
           done
-          docker exec temporal-postgres pg_isready -U temporal -d temporal
+          if [ "$ready" != true ]; then
+            python3 - "$out/fixture-startup.json" "$GITHUB_SHA" <<'PY'
+          import json, pathlib, subprocess, sys
+          state=json.loads(subprocess.check_output(["docker","inspect","--format","{{json .State}}","temporal-postgres"],timeout=10))
+          result={"classification":"TEMPORAL_UI_FIXTURE_STARTUP_ONLY","result":"FAIL","source_sha":sys.argv[2],
+                  "phase":"POSTGRES_TCP_READINESS","running":state["Running"],"exit_code":state["ExitCode"],
+                  "oom_killed":state["OOMKilled"],"production_authorized":False}
+          pathlib.Path(sys.argv[1]).write_text(json.dumps(result,sort_keys=True))
+          print(json.dumps(result,sort_keys=True))
+          PY
+            exit 1
+          fi
+          echo "POSTGRES_AUTHENTICATED_TCP_READY"
           docker run -d --name temporal --network e17-ui-fixture-net --pull never \
             -e DB=postgres12 -e DB_PORT=5432 -e POSTGRES_USER=temporal -e POSTGRES_PWD -e POSTGRES_SEEDS=temporal-postgres \
             -e BIND_ON_IP=0.0.0.0 "$temporal"
@@ -105,13 +125,13 @@ jobs:
           def cmd(*args):
               return subprocess.run(["docker",*args],capture_output=True,timeout=10).stdout
           state=json.loads(cmd("inspect","--format","{{json .State}}","temporal"))
-          raw=cmd("logs","--tail","120","temporal").lower()
+          raw=subprocess.run(["docker","logs","--tail","120","temporal"],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=10).stdout.lower()
           labels={"DATABASE_CONNECT":(b"connection refused",b"unable to connect",b"failed to connect"),
                   "SCHEMA_SETUP":(b"schema version",b"schema setup",b"schema update"),
                   "BIND_FAILURE":(b"address already in use",b"bind:",b"cannot assign requested address"),
                   "CONFIG_FAILURE":(b"invalid configuration",b"failed to load config")}
           result={"classification":"TEMPORAL_UI_FIXTURE_STARTUP_ONLY","result":"FAIL","source_sha":sys.argv[2],
-                  "running":state["Running"],"exit_code":state["ExitCode"],"oom_killed":state["OOMKilled"],
+                  "phase":"TEMPORAL_CLUSTER_READINESS","running":state["Running"],"exit_code":state["ExitCode"],"oom_killed":state["OOMKilled"],
                   "failure_hints":[k for k,markers in labels.items() if any(m in raw for m in markers)],
                   "production_authorized":False}
           pathlib.Path(sys.argv[1]).write_text(json.dumps(result,sort_keys=True))
@@ -123,6 +143,8 @@ jobs:
           cid=$(docker run -d --name e17-native-temporal-ui --network e17-ui-fixture-net --pull never \
              --cap-drop ALL --security-opt no-new-privileges -e TEMPORAL_ADDRESS=temporal:7233 \
              -e TEMPORAL_UI_PORT=8080 -e TEMPORAL_DISABLE_WRITE_ACTIONS=true "$ui")
+          docker build --platform linux/amd64 -f v3-spike/kit/Dockerfile.enterprise-proxy-browser --build-arg BROWSER_BASE="$base" --build-arg SOURCE_SHA="$GITHUB_SHA" -t e17-ui-fixture-browser:ci .
+          browser=$(docker image inspect e17-ui-fixture-browser:ci --format '{{.Id}}')
           secure=(--rm -i --pull never --user 1000:1000 --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,nosuid,nodev,size=512m,mode=1777 --shm-size 256m -e HOME=/tmp --entrypoint python)
           timeout 90s docker run --network e17-ui-fixture-net "${secure[@]}" "$browser" -B -c "$(cat v3-spike/kit/release-lab/e17_temporal_ui_fixture.py)" > "$out/fixture-pins.json"
           timeout 210s docker run --network "container:$cid" "${secure[@]}" "$browser" -B -c "$(cat v3-spike/kit/release-lab/e17_demo_console_browser.py)" < "$out/fixture-pins.json" > "$out/private-browser.json"
