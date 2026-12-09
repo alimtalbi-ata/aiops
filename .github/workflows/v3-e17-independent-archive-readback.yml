@@ -43,6 +43,39 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Compile native E17 companions and their embedded Python scripts
+        shell: bash
+        run: |
+          python3 -B - <<'PY'
+          import ast
+          from pathlib import Path
+          root=Path('v3-spike/kit/release-lab')
+          specs={
+              'named_e17_measured_assets.py': {'EXPORTER'},
+              'named_e17_measured_runtime.py': {'PROBE','BROWSER'},
+              'named_e17_n8n_capture.py': {'SCRIPT'},
+              'named_e17_n8n_handoff.py': set(),
+              'named_e17_observability.py': set(),
+              'named_e17_runtime_ci.py': set(),
+              'e17_verify_archive.py': set(),
+          }
+          for filename, scripts in specs.items():
+              source=(root/filename).read_text()
+              compile(source,filename,'exec')
+              tree=ast.parse(source)
+              definitions=[n.name for n in tree.body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef))]
+              assert len(definitions)==len(set(definitions)), filename+': duplicate top-level functions'
+              seen=set()
+              for node in tree.body:
+                  if isinstance(node,ast.Assign):
+                      for target in node.targets:
+                          if isinstance(target,ast.Name) and target.id in scripts:
+                              assert target.id not in seen
+                              compile(ast.literal_eval(node.value),filename+':'+target.id,'exec')
+                              seen.add(target.id)
+              assert seen==scripts,(filename,seen,scripts)
+              print(filename+': PASS')
+          PY
       - name: Verify pinned E17 evidence without runtime replay
         env:
           GH_TOKEN: ${{ github.token }}

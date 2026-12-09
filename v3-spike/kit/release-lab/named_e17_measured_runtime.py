@@ -121,7 +121,11 @@ with sync_playwright() as pw:
     for key in ('baseline','incident','recovery'):
         panel.get_by_text(key.upper(),exact=True).first.wait_for(state='visible',timeout=30000)
         formatted=f"{values[key]:.3f}"
-        panel.get_by_text(re.compile(r'^'+re.escape(formatted)+r'\s*(?:ms)?(animations='disabled',full_page=False)
+        panel.get_by_text(re.compile(r'^'+re.escape(formatted)+r'\s*(?:ms)?$')).first.wait_for(state='visible',timeout=30000)
+    assert panel.get_by_text('No data',exact=True).count()==0
+    assert urlsplit(page.url).path==canonical
+    phase('SCREENSHOT')
+    png=page.screenshot(animations='disabled',full_page=False)
     browser.close()
     print(json.dumps({'values':values,'png':base64.b64encode(png).decode('ascii')}))
 """
@@ -212,100 +216,6 @@ def run_once(docker, root, source, core, report, dirs, images, prom, graf, netwo
             lines=[line for line in raw.splitlines() if not line.startswith(b"E17_MEASURED_PHASE:")]
             require(len(lines)==1,"one native measured screenshot envelope")
             capture=json.loads(lines[0])
-            require(set(capture)=={"values","png"} and capture["values"]==receipt["median_ms"],
-                    "Grafana proxy mismatch")
-            png=base64.b64decode(capture["png"],validate=True)
-            require(24<len(png)<=4*1024*1024 and png[:16]==bytes.fromhex("89504e470d0a1a0a0000000d49484452")
-                    and struct.unpack(">II",png[16:24])==(1920,1080),"desktop PNG")
-            check_services()
-            filename="grafana-e17-measured-1920x1080.png"
-            with (root/filename).open("xb") as f:f.write(png)
-            emit("named-e17-measured-grafana.json",{"classification":"V3_E17_MEASURED_NATIVE_GRAFANA",
-                 "source_sha":source,"run_id":rid,"dashboard_uid":UID,"dashboard_sha256":staged["dashboard_sha256"],
-                 "metrics_sha256":staged["metrics_sha256"],"median_ms":capture["values"],
-                 "grafana_image_id":images["grafana"]["engine_image_id"],"browser_image_id":browser,
-                 "capture":filename,"sha256":hashlib.sha256(png).hexdigest(),"width":1920,"height":1080,
-                 "snapshot_only":True,"historical_samples":False,"production_authorized":False,"result":"PASS"})
-        finally:docker("rm","-f",browser_name,timeout=30)
-    finally:
-        if exporter is not None:docker("rm","-f",name,timeout=30)
-)).first.wait_for(state='visible',timeout=30000)
-    assert panel.get_by_text('No data',exact=True).count()==0
-    assert urlsplit(page.url).path==canonical
-    phase('SCREENSHOT')
-    png=page.screenshot(animations='disabled',full_page=False)
-    browser.close()
-    print(json.dumps({'values':values,'png':base64.b64encode(png).decode('ascii')}))
-"""
-
-
-def run_once(docker, root, source, core, report, dirs, images, prom, graf, network, envfile, emit):
-    """Reuse the companion's pinned image identities and private network."""
-    require(re.fullmatch(r"[a-f0-9]{40}",source) and network=="v3-e17-observability-ci_observability",
-            "source-bound measured companion")
-    require(docker("network","inspect",network,"--format","{{.Internal}}").strip()==b"true","private network")
-    browser=images["enterprise-browser"]["engine_image_id"]
-    require(images["enterprise-browser"]["reference"]==browser
-            and re.fullmatch(r"sha256:[a-f0-9]{64}",browser),"immutable browser")
-    b,=json.loads(docker("image","inspect",browser))
-    require(b["Id"]==browser and b["Config"]["Labels"]["org.opencontainers.image.revision"]==source,
-            "browser revision")
-    def check_services():
-        for role,cid in (("prometheus",prom),("grafana",graf)):
-            require(re.fullmatch(r"[a-f0-9]{64}",cid),"companion container")
-            row,=json.loads(docker("inspect","--type","container",cid))
-            require(row["State"]["Running"] and row["Image"]==images[role]["engine_image_id"]
-                    and network in row["NetworkSettings"]["Networks"]
-                    and not row["HostConfig"]["PortBindings"] and not row["HostConfig"]["Privileged"],
-                    "foreign companion")
-    check_services()
-    name="e17-verified-snapshot"
-    require(not docker("ps","-aq","--filter","name=^/"+name+"$").strip(),"existing snapshot exporter")
-    staged=stage(dirs,core,report,source)
-    receipt=staged["measurement"]
-    rid=receipt["run_id"]
-    exporter=None
-    browser_name="v3-e17-measured-browser"
-    require(not docker("ps","-aq","--filter","name=^/"+browser_name+"$").strip(),"existing measured browser")
-    common=("--pull","never","--user","1000:1000","--read-only","--cap-drop","ALL",
-            "--security-opt","no-new-privileges:true")
-    try:
-        exporter=docker("run","-d","--name",name,"--network",network,*common,
-            "--mount",f"type=bind,source={dirs['exporter'].resolve()},target=/snapshot,readonly",
-            "--entrypoint","python",browser,"-B","-c",EXPORTER).decode().strip()
-        row,=json.loads(docker("inspect","--type","container",exporter))
-        require(row["Image"]==browser and row["State"]["Running"]
-                and set(row["NetworkSettings"]["Networks"])=={network}
-                and not row["HostConfig"]["PortBindings"] and row["HostConfig"]["ReadonlyRootfs"]
-                and not row["HostConfig"]["Privileged"]
-                and len(row["Mounts"])==1 and row["Mounts"][0]["Destination"]=="/snapshot"
-                and row["Mounts"][0]["RW"] is False,"exporter isolation")
-        activated=activate(dirs,staged)
-        emit("named-e17-measured-assets.json",activated)
-        dashboard=json.loads((dirs["dashboards"]/"e17-measured.json").read_text())
-        panel,=dashboard["panels"]
-        spec={"source_sha":source,"run_id":rid,"uid":UID,"job":JOB,"target":TARGET,
-              "values":receipt["median_ms"],"panel_title":panel["title"],"targets":panel["targets"],
-              "jobs":["v3-core","v3-twin","v3-evidence","v3-policy","v3-worker",JOB],
-              "selector":METRIC+'{run_id="'+rid+'",source_sha="'+source+'",job="'+JOB+'"}'}
-        got=json.loads(docker("run","--rm","--network","container:"+prom,*common,
-            "--entrypoint","python",browser,"-B","-c",PROBE,json.dumps(spec),timeout=200))
-        require(got=={"values":receipt["median_ms"],"targets":sorted(spec["jobs"])},"native scrape mismatch")
-        emit("named-e17-measured-prometheus.json",{"classification":"V3_E17_MEASURED_NATIVE_PROMETHEUS",
-             "source_sha":source,"run_id":rid,"median_ms":got["values"],"targets":got["targets"],
-             "metrics_sha256":staged["metrics_sha256"],"snapshot_only":True,
-             "historical_samples":False,"production_authorized":False,"result":"PASS"})
-        docker("create","--name",browser_name,"--network","container:"+graf,*common,
-               "--shm-size","256m","--tmpfs","/tmp:rw,nosuid,nodev,size=512m,mode=1777","-e","HOME=/tmp",
-               "--env-file",str(envfile),"--entrypoint","python",browser,"-B","-c",BROWSER,json.dumps(spec))
-        try:
-            row,=json.loads(docker("inspect","--type","container",browser_name))
-            require(row["Image"]==browser and row["HostConfig"]["NetworkMode"]=="container:"+graf
-                    and row["HostConfig"]["ReadonlyRootfs"] and not row["HostConfig"]["Privileged"]
-                    and not any(m["Type"]=="bind" for m in row["Mounts"]),"measured browser scope")
-            raw=docker("start","-a",browser_name,timeout=300)
-            require(0<len(raw)<=6*1024*1024,"bounded screenshot envelope")
-            capture=json.loads(raw)
             require(set(capture)=={"values","png"} and capture["values"]==receipt["median_ms"],
                     "Grafana proxy mismatch")
             png=base64.b64decode(capture["png"],validate=True)
