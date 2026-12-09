@@ -119,13 +119,18 @@ def main():
             "--https-certificate-file=/run/e17-tls/tls.crt","--https-certificate-key-file=/run/e17-tls/tls.key")
         require(not docker("port","e17-idp-installed-ci").strip(),"IdP port published")
         credentials(client("jwks"))
-        run("create","--no-build","--pull","never","--no-deps","e17-target")
+        # create does not support --no-deps; up --no-start creates only the
+        # selected owner without starting or recreating its running dependencies.
+        run("up","--no-start","--no-deps","--no-build","--pull","never","e17-target")
         row=check_identity("e17-target")
+        require(row["State"]["Status"]=="created","owner must not start before audit initialization")
         mounts=[m for m in row["Mounts"] if m["Destination"]=="/audit"]
         require(len(mounts)==1 and mounts[0]["Type"]=="volume" and mounts[0]["Name"]==PROJECT+"_e17-audit","wrong audit volume")
         docker("run","--rm","--network","none","--user","0:0","--cap-drop","ALL","--cap-add","CHOWN",
             "--security-opt","no-new-privileges","--mount",f"type=volume,source={mounts[0]['Name']},target=/audit",
             "--entrypoint","python",target,"-c",'import os; assert not os.listdir("/audit"); os.chmod("/audit",0o700); os.chown("/audit",1000,1000)')
+        for name in SERVICES:
+            require(check_identity(name)["State"]["Health"]["Status"]=="healthy","base service changed during owner create")
         run("start","e17-target")
         for _ in range(90):
             row=check_identity("e17-target")
