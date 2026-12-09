@@ -12,6 +12,7 @@ import yaml
 
 from distribution_manifest import read_regular, sha
 from e32_cache_receiver_overlay import render_overlay
+from e32_full_owner_imports import check_owner
 from e32_full_cold_metadata_preflight import validate_cold_readback
 from oci_transport import parse, require
 
@@ -78,7 +79,7 @@ def readback(args, cold):
     return admitted_readback(args, cold)[0]
 
 
-def full_overlay(args, cold):
+def full_overlay(args, cold, *, probe_owner=False):
     """Produce a local plan from the live preflight, not from a standalone receipt."""
     witness, signed, bom = admitted_readback(args, cold)
     bundle = cold.ROOT / "receiver-inbox" / "bundle"
@@ -90,7 +91,7 @@ def full_overlay(args, cold):
             "signed Compose changed after admission")
     result = render_overlay(yaml.safe_load(compose), bom,
                             source_sha=witness["source_sha"], producer_run=witness["producer_run"])
-    return result | {
+    result |= {
         "classification": "E32_FULL_SIGNED_RECEIVER_LOCAL_OVERLAY_ONLY",
         "cold_preflight": witness,
         "signed_compose_sha256": sha(compose),
@@ -99,13 +100,22 @@ def full_overlay(args, cold):
         "action_authorized": False,
     }
 
+    if probe_owner:
+        result["owner_import_only"] = check_owner(cold.docker, result, bom)
+    return result
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("key_sha", "producer_daemon", "bom_sha", "archive_sha"):
         parser.add_argument(name)
-    parser.add_argument("--plan-overlay", action="store_true", help="Render only the verified local LAB overlay")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check-owner-and-plan", action="store_true", help="Probe imports in the admitted Owner and emit the plan")
+    mode.add_argument("--plan-overlay", action="store_true", help="Render only the verified local LAB overlay")
     args = parser.parse_args()
     cold = import_module("full-enterprise-cold-oci")
-    operation = full_overlay if args.plan_overlay else readback
-    print(json.dumps(operation(args, cold), sort_keys=True))
+    if args.plan_overlay or args.check_owner_and_plan:
+        result = full_overlay(args, cold, probe_owner=args.check_owner_and_plan)
+    else:
+        result = readback(args, cold)
+    print(json.dumps(result, sort_keys=True))
