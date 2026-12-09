@@ -13,6 +13,10 @@ CLAIM = "E32_FULL_SIGNED_CACHE_RECIPE_CLAIMED"
 
 def load_full_context(root, private, pins_path, claim, *, source, producer, expected):
     cold = import_module("full-enterprise-cold-oci")
+    from e32_named_release_context import selected,bind,PINS_NAME
+    if selected():
+        require(pins_path.name==PINS_NAME,"foreign named receiver pins")
+        cold=bind(cold)
     reader = import_module("e32-full-cold-readback")
     require(root == cold.ROOT and private.parent == root, "foreign receiver workspace")
     reader.require_isolated_ci(root, cold.docker)

@@ -72,7 +72,7 @@ _SQL_BIND_INPUTS = (
 )
 
 
-def prepare_signed_sql_binds(bundle, expected_support):
+def prepare_signed_sql_binds(bundle, expected_support, *, named_release=False):
     """Match the qualified full receiver's modes for the four signed SQL binds."""
     from contextlib import ExitStack
     import os
@@ -84,9 +84,14 @@ def prepare_signed_sql_binds(bundle, expected_support):
     require(digest(raw) == expected_support, "foreign signed bind manifest")
     manifest = parse(raw)["files"]
     require(bundle.resolve() == bundle, "foreign bundle path")
+    require(type(named_release) is bool,"explicit SQL profile")
+    inputs=_SQL_BIND_INPUTS
+    if named_release:
+        from assemble import NAMED_SQL
+        inputs=inputs+tuple("sql/"+name for name in NAMED_SQL)
     with ExitStack() as opened:
         files = []
-        for name in _SQL_BIND_INPUTS:
+        for name in inputs:
             p = bundle / name
             require(p.resolve() == p, "foreign signed SQL path")
             fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -110,7 +115,7 @@ _EXERCISE_MARKERS = {
 }
 
 
-def claim_lab_recovery(cold, pins_path, marker_path, private, *, source, producer, expected):
+def claim_lab_recovery(cold, pins_path, marker_path, private, *, source, producer, expected, named_release=False):
     """Prepare a one-shot synthetic LAB claim; never issue a Policy grant."""
     import json
     from os import getuid
@@ -119,9 +124,15 @@ def claim_lab_recovery(cold, pins_path, marker_path, private, *, source, produce
     from oci_transport import digest
 
     root = cold.ROOT
-    require(expected in _EXERCISE_MARKERS and source == cold.SOURCE and producer == cold.PRODUCER_RUN,
+    require(type(named_release) is bool,"explicit release profile")
+    markers=_EXERCISE_MARKERS
+    if named_release:
+        from e32_named_release_context import MARKERS, selected, NAMED_SOURCE, NAMED_RUN
+        require(selected() and source==NAMED_SOURCE and producer==NAMED_RUN,"named claim tuple")
+        markers=MARKERS
+    require(expected in markers and source == cold.SOURCE and producer == cold.PRODUCER_RUN,
             "only the pinned single E32 exercise is allowed")
-    require(marker_path == pins_path.with_name(_EXERCISE_MARKERS[expected]),
+    require(marker_path == pins_path.with_name(markers[expected]),
             "foreign marker for the E32 verdict")
     require(private.parent == root and private.resolve() == private
             and private.name.startswith("e32-action-private."), "foreign claim directory")
@@ -136,7 +147,10 @@ def claim_lab_recovery(cold, pins_path, marker_path, private, *, source, produce
     require(cold.docker("info", "--format", "{{.ID}}") == daemon, "receiver changed before reservation")
     raw = json.dumps(plan, sort_keys=True).encode()
     claim_dir.mkdir(mode=0o700)
-    prepare_signed_sql_binds(root / "receiver-inbox" / "bundle", plan["signed_support_sha256"])
+    if named_release:
+        prepare_signed_sql_binds(root/"receiver-inbox"/"bundle",plan["signed_support_sha256"],named_release=True)
+    else:
+        prepare_signed_sql_binds(root/"receiver-inbox"/"bundle",plan["signed_support_sha256"])
     # A partial claim is terminal for this isolated receiver.
     with (private / "plan.json").open("xb") as out:
         out.write(raw)
@@ -159,16 +173,21 @@ if __name__ == "__main__":
 
     root = Path(__file__).resolve().parents[3]
     cold = import_module("full-enterprise-cold-oci")
-    pins_path = root / ".github/lab-pins/full-enterprise-b812ad4b-capture-fix.json"
+    from e32_named_release_context import selected, bind, PINS_NAME, MARKERS
+    named_release=selected()
+    if named_release:
+        cold=bind(cold)
+    pins_path=root/".github/lab-pins"/(PINS_NAME if named_release else "full-enterprise-b812ad4b-capture-fix.json")
+    markers=MARKERS if named_release else _EXERCISE_MARKERS
     if len(sys.argv) == 1:
         print(json.dumps(launcher_preflight(cold, pins_path), sort_keys=True))
     elif len(sys.argv) == 3 and sys.argv[1] == "--claim-lab-recovery":
         expected = os.environ["E32_SIGNED_EXPECTED_VERDICT"]
-        require(expected in _EXERCISE_MARKERS, "unknown E32 verdict")
-        marker_path = pins_path.with_name(_EXERCISE_MARKERS[expected])
+        require(expected in markers, "unknown E32 verdict")
+        marker_path = pins_path.with_name(markers[expected])
         print(claim_lab_recovery(cold, pins_path, marker_path, Path(sys.argv[2]),
               source=os.environ["E32_SIGNED_EXPECTED_SOURCE_SHA"],
               producer=int(os.environ["E32_SIGNED_EXPECTED_PRODUCER_RUN"]),
-              expected=os.environ["E32_SIGNED_EXPECTED_VERDICT"]))
+              expected=os.environ["E32_SIGNED_EXPECTED_VERDICT"],named_release=named_release))
     else:
         raise SystemExit(2)
