@@ -24,6 +24,9 @@ OBSERVABILITY = {'named-observability-render.json','named-observability-baseline
 OPTIONAL |= OBSERVABILITY
 N8N_HANDOFF = {'named-n8n-handoff-attempt.json','named-n8n-handoff.json','named-n8n-handoff-failure.json','named-n8n-capture.json','named-n8n-capture-failure.json','n8n-e17-workflow-1920x1080.png'}
 OPTIONAL |= N8N_HANDOFF
+MEASURED = {'named-e17-measured-assets.json','named-e17-measured-prometheus.json',
+            'named-e17-measured-grafana.json','grafana-e17-measured-1920x1080.png'}
+OPTIONAL |= MEASURED
 ROLES = set('postgres core twin evidence policy temporal-postgres temporal worker gamma'.split())
 
 def require(ok, label):
@@ -397,10 +400,54 @@ def audit(path, expected_sha, source):
             verify_png_chunks(png)
             n8n_handoff='NATIVE_CANVAS_CROSSCHECK_PASS'
         require(('n8n-e17-workflow-1920x1080.png' in names)==(n8n_handoff=='NATIVE_CANVAS_CROSSCHECK_PASS'),'unreceipted n8n PNG')
+    measured='NOT_PRESENT'
+    if names & MEASURED:
+        from named_e17_measured_dashboard import prepare as prepare_measured
+        from named_e17_measured_assets import UID, JOB, TARGET
+        require(observability=='LIVE_HISTORY_RECEIPT_CROSSCHECK_PASS'
+                and 'named-e17-measured-assets.json' in names,'measured snapshot needs historical receipt')
+        expected_measurement,metric_text,panel=prepare_measured(rec,report,source)
+        panel["gridPos"]={"x":0,"y":0,"w":24,"h":12}
+        dashboard={"uid":UID,"title":"E17 measured HTTP latency - "+rid,"schemaVersion":39,
+                   "version":1,"editable":False,"tags":["AIOPS V3 LAB","verified snapshot"],
+                   "time":{"from":"now-5m","to":"now"},"refresh":"","timezone":"utc","panels":[panel]}
+        a=get('named-e17-measured-assets.json')
+        require(a['classification']=='V3_E17_MEASURED_ASSETS_STAGED' and a['source_sha']==source
+                and a['run_id']==rid and a['measurement']==expected_measurement and a['dashboard_uid']==UID
+                and a['metrics_sha256']==sha(metric_text.encode('ascii'))
+                and a['dashboard_sha256']==digest(dashboard) and a['collector_activated'] is True
+                and a['discovery_sha256']==digest([{'targets':[TARGET],'labels':{'snapshot_scope':'terminal_lab'}}]),
+                'measured asset binding')
+        measured='ACTIVATED_ASSETS_CROSSCHECK_PASS'
+        if 'named-e17-measured-prometheus.json' in names:
+            m=get('named-e17-measured-prometheus.json')
+            require(m['classification']=='V3_E17_MEASURED_NATIVE_PROMETHEUS' and m['result']=='PASS'
+                    and m['source_sha']==source and m['run_id']==rid
+                    and m['median_ms']==expected_measurement['median_ms']
+                    and m['targets']==sorted([*jobs,JOB]) and m['metrics_sha256']==a['metrics_sha256']
+                    and m['snapshot_only'] is True and m['historical_samples'] is False,
+                    'measured Prometheus receipt')
+            measured='PROMETHEUS_SNAPSHOT_CROSSCHECK_PASS'
+        if 'named-e17-measured-grafana.json' in names:
+            require(measured=='PROMETHEUS_SNAPSHOT_CROSSCHECK_PASS','measured Grafana needs Prometheus')
+            g2=get('named-e17-measured-grafana.json');name='grafana-e17-measured-1920x1080.png';png=b[name]
+            require(g2['classification']=='V3_E17_MEASURED_NATIVE_GRAFANA' and g2['result']=='PASS'
+                    and g2['source_sha']==source and g2['run_id']==rid and g2['dashboard_uid']==UID
+                    and g2['dashboard_sha256']==a['dashboard_sha256'] and g2['metrics_sha256']==a['metrics_sha256']
+                    and g2['median_ms']==expected_measurement['median_ms'] and g2['snapshot_only'] is True
+                    and g2['historical_samples'] is False and g2['browser_image_id']==browser_id
+                    and g2['grafana_image_id']==images['grafana']['engine_image_id']
+                    and g2['capture']==name and g2['sha256']==sha(png) and g2['width']==1920 and g2['height']==1080
+                    and png[:16]==bytes.fromhex('89504e470d0a1a0a0000000d49484452')
+                    and struct.unpack('>II',png[16:24])==(1920,1080),'measured Grafana screenshot')
+            verify_png_chunks(png)
+            measured='NATIVE_SNAPSHOT_CAPTURE_CROSSCHECK_PASS'
+        require(('grafana-e17-measured-1920x1080.png' in names)==
+                (measured=='NATIVE_SNAPSHOT_CAPTURE_CROSSCHECK_PASS'),'unreceipted measured PNG')
     capture, verified_png_count = verify_capture_receipts(
         b, get('named-console-capture.json') if 'named-console-capture.json' in names else None,
         source, rid, other, digest(action), temporal if native == 'CROSSCHECK_PASS' else None)
-    return {'source_sha':source,'archive_sha256':expected_sha,'members':len(names),'run_id':rid,'comparison_run_id':other,'functional':'ARCHIVED_PASS','native':native,'reconciliation':reconciliation,'glpi_draft':glpi_draft,'glpi_native':glpi_native,'glpi_capture':glpi_capture,'observability':observability,'n8n_handoff':n8n_handoff,'captures':capture,'verified_png_count':verified_png_count,'evidence':len(allrefs),'history_events':report['history_events'],'production_authorized':False}
+    return {'source_sha':source,'archive_sha256':expected_sha,'members':len(names),'run_id':rid,'comparison_run_id':other,'functional':'ARCHIVED_PASS','native':native,'reconciliation':reconciliation,'glpi_draft':glpi_draft,'glpi_native':glpi_native,'glpi_capture':glpi_capture,'observability':observability,'n8n_handoff':n8n_handoff,'measured_snapshot':measured,'captures':capture,'verified_png_count':verified_png_count,'evidence':len(allrefs),'history_events':report['history_events'],'production_authorized':False}
 
 if __name__ == '__main__':
     if len(sys.argv) != 4:

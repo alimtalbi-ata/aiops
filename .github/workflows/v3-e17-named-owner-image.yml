@@ -7,6 +7,9 @@ on:
       - 'v3-spike/kit/release-lab/named_e17_glpi_projection.py'
       - 'v3-spike/kit/release-lab/named_e17_glpi_native.py'
       - 'v3-spike/kit/release-lab/named_e17_observability.py'
+      - 'v3-spike/kit/release-lab/named_e17_measured_dashboard.py'
+      - 'v3-spike/kit/release-lab/named_e17_measured_assets.py'
+      - 'v3-spike/kit/release-lab/named_e17_measured_runtime.py'
       - 'v3-spike/kit/release-lab/named_e17_n8n_handoff.py'
       - 'v3-spike/kit/release-lab/named_e17_n8n_capture.py'
       - 'v3-spike/kit/release-lab/full-enterprise-retained-observability.py'
@@ -169,6 +172,7 @@ jobs:
         env:
           E17_NATIVE_GLPI: '1'
           E17_NATIVE_OBSERVABILITY: '1'
+          E17_NATIVE_MEASURED: '1'
           E17_NATIVE_N8N_HANDOFF: '1'
         run: |
           python3 -m pip install PyYAML==6.0.2
@@ -208,6 +212,10 @@ jobs:
             /tmp/aiops-v3-rootless-ci/grafana-retained-capture.json
             /tmp/aiops-v3-rootless-ci/grafana-retained-1920x1080.png
             /tmp/aiops-v3-rootless-ci/named-observability-result.json
+            /tmp/aiops-v3-rootless-ci/named-e17-measured-assets.json
+            /tmp/aiops-v3-rootless-ci/named-e17-measured-prometheus.json
+            /tmp/aiops-v3-rootless-ci/named-e17-measured-grafana.json
+            /tmp/aiops-v3-rootless-ci/grafana-e17-measured-1920x1080.png
             /tmp/aiops-v3-rootless-ci/named-n8n-handoff-attempt.json
             /tmp/aiops-v3-rootless-ci/named-n8n-handoff.json
             /tmp/aiops-v3-rootless-ci/named-n8n-handoff-failure.json

@@ -112,6 +112,7 @@ def main():
     from contextlib import ExitStack
     observers=ExitStack()
     observe=None
+    measured_finish=None
     try:
         # Resolve all configuration without logging secrets; no host ports.
         cfg=json.loads(run("config","--format","json"))
@@ -147,10 +148,12 @@ def main():
         for name in SERVICES:
             require(check_identity(name)["State"]["Health"]["Status"]=="healthy","base service changed during owner create")
         obs_mode=os.getenv("E17_NATIVE_OBSERVABILITY","0")
-        require(obs_mode in ("0","1"),"explicit native observability mode")
+        measured_mode=os.getenv("E17_NATIVE_MEASURED","0")
+        require(obs_mode in ("0","1") and measured_mode in ("0","1")
+                and (measured_mode=="0" or obs_mode=="1"),"explicit native observability mode")
         if obs_mode=="1":
             from named_e17_observability import observe_episode
-            observe=observers.enter_context(observe_episode(docker,ROOT,bom["source_sha"],sql,emit))
+            observe=observers.enter_context(observe_episode(docker,ROOT,bom["source_sha"],sql,emit,measured=measured_mode=="1"))
         run("start","e17-target")
         for _ in range(90):
             row=check_identity("e17-target")
@@ -226,12 +229,14 @@ FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND te
             from named_e17_glpi_native import run_once as create_glpi
             create_glpi(core_readback,report,bom["source_sha"],sql)
         if observe is not None:
-            observe(episode)
+            measured_finish=observe(episode)
         n8n_mode=os.getenv("E17_NATIVE_N8N_HANDOFF","0")
         require(n8n_mode in ("0","1"),"explicit native n8n handoff mode")
         if n8n_mode=="1":
             from named_e17_n8n_handoff import run_once as handoff
             handoff(docker,ROOT,bom["source_sha"],episode,core_readback,report,sql,emit)
+        if measured_finish is not None:
+            measured_finish(core_readback,report)
     except Exception:
         # Capture only allowlisted phase/type/source coordinates before teardown.
         phases={"PREFLIGHT","KIT_IMPORTS","AUDIT_INIT","RELAYS","MEASURED_OWNED_INGESTION",

@@ -19,7 +19,7 @@ JOBS={"v3-core":"core:810","v3-twin":"twin:811","v3-evidence":"evidence:812",
 NETWORK="v3-e17-named-installed-ci_backend"
 
 
-def render(root, source, images, *, network=NETWORK):
+def render(root, source, images, *, network=NETWORK, measured=False):
     require(re.fullmatch(r"[a-f0-9]{40}",source) and network==NETWORK,
             "exact named LAB identity required")
     require(root.is_dir() and not root.is_symlink() and not (root/"e17-observability").exists(),
@@ -54,6 +54,12 @@ def render(root, source, images, *, network=NETWORK):
             "unexpected Grafana datasource")
     require(json.loads(assets["grafana-dashboard.json"])["uid"]=="aiops-v3-lab","dashboard UID")
     dest.mkdir(mode=0o755)
+    if measured:
+        from named_e17_measured_assets import configure, initialize
+        configured,provider=configure(config,yaml.safe_load(assets["grafana-provider.yml"]))
+        assets["prometheus.yml"]=yaml.safe_dump(configured,sort_keys=False)
+        assets["grafana-provider.yml"]=yaml.safe_dump(provider,sort_keys=False)
+        initialize(dest)
     for name,value in assets.items():
         path=dest/name
         with path.open("x") as f: f.write(value)
@@ -83,6 +89,12 @@ def render(root, source, images, *, network=NETWORK):
                        {"type":"volume","source":"grafana-data","target":"/var/lib/grafana"}]}},
         "networks":{"backend":{"external":True,"name":network},"observability":{"internal":True}},
         "volumes":{"prometheus-data":{},"grafana-data":{}}}
+    if measured:
+        from named_e17_measured_assets import DASH_PATH, SD_PATH
+        compose["services"]["prometheus"]["volumes"].append(
+            mount("measured-discovery",str(Path(SD_PATH).parent)))
+        compose["services"]["grafana"]["volumes"].append(
+            mount("measured-dashboards",DASH_PATH))
     path=dest/"compose.json"
     with path.open("x") as f: json.dump(compose,f,sort_keys=True,indent=2)
     receipt={"classification":"V3_E17_OBSERVABILITY_COMPANION_RENDERED","source_sha":source,
@@ -92,7 +104,7 @@ def render(root, source, images, *, network=NETWORK):
 
 
 @contextmanager
-def observe_episode(docker, root, source, sql, emit):
+def observe_episode(docker, root, source, sql, emit, *, measured=False):
     """Keep the same native collector alive from baseline to terminal readback."""
     import os
     import secrets
@@ -131,7 +143,7 @@ def observe_episode(docker, root, source, sql, emit):
     browser=demo["browser_id"]
     require(re.fullmatch(r"sha256:[a-f0-9]{64}",browser),"browser engine identity")
     images["enterprise-browser"]={"reference":browser,"engine_image_id":browser}
-    path,receipt=render(root,source,images)
+    path,receipt=render(root,source,images,measured=measured)
     emit("named-observability-render.json",receipt)
     env={k:v for k,v in os.environ.items() if not k.startswith(("COMPOSE_","V3_"))}
     env["V3_GRAFANA_PASSWORD"]=secrets.token_hex(32)
@@ -226,6 +238,16 @@ for i in range(60):
                  "metrics":expected,"grafana_capture_sha256":proof["sha256"],"aggregate_only":True,
                  "incident_latency_qualified":False,"production_authorized":False,
                  "baseline_at":baseline_at,"baseline_metrics":baseline,"history_required":True})
+            if measured:
+                def finish_measured(core,report):
+                    from named_e17_measured_runtime import run_once
+                    dirs={role:path.parent/name for role,name in (("discovery","measured-discovery"),
+                            ("dashboards","measured-dashboards"),("exporter","measured-exporter"))}
+                    run_once(docker,root,source,core,report,dirs,images,prom,graf,
+                             project+"_observability",envfile,emit)
+                    require(counts()==expected and identity("prometheus")==prom
+                            and identity("grafana")==graf,"measured companion changed canonical counts")
+                return finish_measured
         yield finish
     finally:
         try:
