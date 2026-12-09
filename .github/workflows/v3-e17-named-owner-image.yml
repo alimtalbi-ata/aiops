@@ -1,7 +1,7 @@
 name: V3 E17 named native multiconsole LAB
 on:
   push:
-    branches: [archive/v3-e17-named-demo-native-proof-20261209]
+    branches: [archive/v3-e17-named-reconcile-20261209]
     paths:
       - 'v3-spike/kit/release-lab/named_e17_runtime_ci.py'
       - 'v3-spike/kit/release-lab/named_e17_console_capture.py'
@@ -13,6 +13,7 @@ on:
       - 'app/portal/oidc_session.py'
       - 'app/portal/requirements-oidc-ci.txt'
       - 'app/portal/e17_*.py'
+      - 'app/core/v3_e17_reconcile.py'
       - 'v3-spike/kit/poc-e17-product-worker-smoke.py'
       - 'v3-spike/kit/release-lab/stage-e17-target.py'
       - '.github/workflows/v3-e17-named-owner-image.yml'
