@@ -42,14 +42,29 @@ counts=json.loads(sys.argv[1])
 origin="http://127.0.0.1:3000"
 password=os.environ["V3_GRAFANA_PASSWORD"]
 jobs={"aiops_runs_total":"v3-core","aiops_twin_nodes":"v3-twin","aiops_evidence_total":"v3-evidence"}
+def phase(name):
+    print("GRAFANA_PHASE:"+name,file=sys.stderr,flush=True)
+phase("PLAYWRIGHT")
 with sync_playwright() as p:
     browser=p.chromium.launch(args=["--no-sandbox"])
     context=browser.new_context(viewport={"width":1920,"height":1080},device_scale_factor=1)
+    phase("HEALTH")
+    for i in range(45):
+        try:
+            h=context.request.get(origin+"/api/health",timeout=3000)
+            if h.ok and h.json().get("database")=="ok":break
+        except Exception:
+            pass
+        time.sleep(2)
+    else: raise RuntimeError("Grafana health not ready")
+    phase("LOGIN")
     # Native login uses the existing LAB account; no password in URL or output.
     login=context.request.post(origin+"/login",data={"user":"admin","password":password})
     assert login.ok,"Grafana native login"
+    phase("DASHBOARD_API")
     d=context.request.get(origin+"/api/dashboards/uid/aiops-v3-lab")
     assert d.ok and d.json()["dashboard"]["uid"]=="aiops-v3-lab"
+    phase("DATASOURCE_PROXY")
     metrics={}
     for i in range(24):
         metrics={}
@@ -63,12 +78,15 @@ with sync_playwright() as p:
         if set(metrics)==set(counts):break
         time.sleep(2)
     assert set(metrics)==set(counts),"Grafana proxy does not reflect SQL counts"
+    phase("NAVIGATION")
     page=context.new_page()
     page.goto(origin+"/d/aiops-v3-lab?orgId=1&from=now-15m&to=now&kiosk",wait_until="domcontentloaded")
+    phase("PANEL_TITLES")
     for title in ("Runs Total","Twin Nodes","Evidence","Run lifecycle — historical counts"):
         page.get_by_text(title,exact=True).first.wait_for(state="visible",timeout=30000)
     # Wait until all three stat values are present in the native panels.
     for title,name in (("Runs Total","aiops_runs_total"),("Twin Nodes","aiops_twin_nodes"),("Evidence","aiops_evidence_total")):
+        phase("STAT_"+name.upper())
         panel=page.get_by_text(title,exact=True).first.locator("xpath=ancestor::*[@data-panelid][1]")
         if panel.count()!=1:
             panel=page.get_by_text(title,exact=True).first.locator("xpath=ancestor::*[@data-testid and contains(@data-testid,'Panel')][last()]")
@@ -76,6 +94,7 @@ with sync_playwright() as p:
             panel.get_by_text(str(counts[name]),exact=True).first.wait_for(state="visible",timeout=30000)
         else:
             raise AssertionError("stat panel locator unavailable")
+    phase("SCREENSHOT")
     raw=page.screenshot(full_page=False)
     browser.close()
     print(json.dumps({"metrics":metrics,"png":base64.b64encode(raw).decode("ascii")}))
@@ -92,8 +111,19 @@ with sync_playwright() as p:
             and not any(m["Type"]=="bind" for m in row["Mounts"]),"browser scope")
     try:
         data=retained.cmd("start","-a",name,timeout=240)
-    except (subprocess.CalledProcessError,subprocess.TimeoutExpired):
-        raise RuntimeError("native Grafana browser capture unavailable") from None
+    except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as exc:
+        # Keep only phase markers from the fixed browser script, never raw logs.
+        raw_error=exc.stderr or b""
+        allowed={"PLAYWRIGHT","HEALTH","LOGIN","DASHBOARD_API","DATASOURCE_PROXY","NAVIGATION",
+                 "PANEL_TITLES","STAT_AIOPS_RUNS_TOTAL","STAT_AIOPS_TWIN_NODES",
+                 "STAT_AIOPS_EVIDENCE_TOTAL","SCREENSHOT"}
+        phases=[m.decode("ascii") for m in re.findall(rb"(?m)^GRAFANA_PHASE:([A-Z_]+)\r?$",raw_error)
+                if m.decode("ascii") in allowed]
+        phase=phases[-1] if phases else "PROCESS_START"
+        print(json.dumps({"classification":"V3_E17_GRAFANA_CAPTURE_FAILURE","source_sha":source,
+              "run_id":rid,"phase":phase,"timeout":isinstance(exc,subprocess.TimeoutExpired),
+              "production_authorized":False}),flush=True)
+        raise RuntimeError("native Grafana browser capture unavailable: "+phase) from None
     require(len(data)<=8*1024*1024,"bounded native screenshot")
     parsed=json.loads(data)
     require(set(parsed)=={"metrics","png"} and parsed["metrics"]==expected,"metric identity")
