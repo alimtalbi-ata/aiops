@@ -45,6 +45,8 @@ class RuntimeGate(unittest.TestCase):
             clock=EnterpriseClock(Path(tmp).resolve())
             journal=SubmissionJournal(clock)
             gate=DurableApprovalGate(clock,require_named=True)
+            # Initialize via the existing owner storage helper, not a second schema.
+            gate._prepare_storage()
             rid="RUN-"+"A"*16
             iid="INC-CI-INGEST-"+"a"*32
             scope={"action":"RESET_LAB_HTTP_DELAY","resource":"NODE-CI-ROOT","target_id":"b"*32}
