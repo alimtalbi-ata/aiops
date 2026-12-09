@@ -38,6 +38,28 @@ def unique(pairs):
         out[key] = value
     return out
 
+def verify_png_chunks(png):
+    # Validate the actual PNG chunk stream, not just its header.
+    offset = 8
+    chunks = []
+    while offset < len(png):
+        require(offset + 12 <= len(png), 'truncated PNG chunk')
+        size = struct.unpack_from('>I', png, offset)[0]
+        end = offset + 12 + size
+        require(end <= len(png), 'truncated PNG payload')
+        tag = png[offset+4:offset+8]
+        require(re.fullmatch(rb'[A-Za-z]{4}', tag) is not None
+                and zlib.crc32(png[offset+4:end-4]) & 0xffffffff == struct.unpack_from('>I', png, end-4)[0],
+                'PNG chunk CRC mismatch')
+        chunks.append(tag)
+        if tag == b'IEND':
+            require(size == 0 and end == len(png), 'PNG trailing bytes')
+        offset = end
+    require(chunks[0] == b'IHDR' and chunks.count(b'IHDR') == 1
+            and b'IDAT' in chunks and chunks[-1] == b'IEND'
+            and chunks.count(b'IEND') == 1, 'incomplete PNG stream')
+
+
 def verify_capture_receipts(blobs, receipt, source, rid, other, action_sha, temporal):
     """Check all retained PNGs, including partial captures on an overall FAIL.
 
@@ -72,25 +94,7 @@ def verify_capture_receipts(blobs, receipt, source, rid, other, action_sha, temp
                 and list(struct.unpack('>II', png[16:24])) == item['viewport'] == PNG[name]
                 and item['run_id'] == rid and item['source_sha'] == source
                 and sha(png) == item['sha256'], 'PNG binding mismatch')
-        # Validate the actual PNG chunk stream, not just its header.
-        offset = 8
-        chunks = []
-        while offset < len(png):
-            require(offset + 12 <= len(png), 'truncated PNG chunk')
-            size = struct.unpack_from('>I', png, offset)[0]
-            end = offset + 12 + size
-            require(end <= len(png), 'truncated PNG payload')
-            tag = png[offset+4:offset+8]
-            require(re.fullmatch(rb'[A-Za-z]{4}', tag) is not None
-                    and zlib.crc32(png[offset+4:end-4]) & 0xffffffff == struct.unpack_from('>I', png, end-4)[0],
-                    'PNG chunk CRC mismatch')
-            chunks.append(tag)
-            if tag == b'IEND':
-                require(size == 0 and end == len(png), 'PNG trailing bytes')
-            offset = end
-        require(chunks[0] == b'IHDR' and chunks.count(b'IHDR') == 1
-                and b'IDAT' in chunks and chunks[-1] == b'IEND'
-                and chunks.count(b'IEND') == 1, 'incomplete PNG stream')
+        verify_png_chunks(png)
     return ('CROSSCHECK_PASS' if status == 'PASS' else 'FAIL'), len(captures)
 
 
@@ -241,6 +245,7 @@ def audit(path, expected_sha, source):
                     and gc['sha256']==sha(png) and gc['width']==1920 and gc['height']==1080
                     and png[:16]==b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR'
                     and struct.unpack('>II',png[16:24])==(1920,1080),'GLPI PNG mismatch')
+            verify_png_chunks(png)
             glpi_capture='CROSSCHECK_PASS'
     require(('glpi-e17-ticket-1920x1080.png' in names)==(glpi_capture=='CROSSCHECK_PASS'),'unreceipted GLPI PNG')
     capture, verified_png_count = verify_capture_receipts(
