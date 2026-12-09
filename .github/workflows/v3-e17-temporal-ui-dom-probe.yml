@@ -90,13 +90,36 @@ jobs:
           done
           docker exec temporal-postgres pg_isready -U temporal -d temporal
           docker run -d --name temporal --network e17-ui-fixture-net --pull never \
-            -e DB=postgres12 -e DB_PORT=5432 -e POSTGRES_USER=temporal -e POSTGRES_PWD -e POSTGRES_SEEDS=temporal-postgres "$temporal"
+            -e DB=postgres12 -e DB_PORT=5432 -e POSTGRES_USER=temporal -e POSTGRES_PWD -e POSTGRES_SEEDS=temporal-postgres \
+            -e BIND_ON_IP=0.0.0.0 "$temporal"
           unset POSTGRES_PASSWORD POSTGRES_PWD password
           for i in $(seq 1 90); do
             if docker exec temporal temporal operator namespace describe --address 127.0.0.1:7233 --namespace default >/dev/null 2>&1; then break; fi
             sleep 2
           done
-          docker exec temporal temporal operator namespace describe --address 127.0.0.1:7233 --namespace default >/dev/null
+          if ! docker exec temporal temporal operator cluster health --address 127.0.0.1:7233 >/dev/null 2>&1 ||
+             ! docker exec temporal temporal operator namespace describe --address 127.0.0.1:7233 --namespace default >/dev/null 2>&1; then
+            # Keep only allowlisted failure classes and process state, never env or raw logs.
+            python3 - "$out/fixture-startup.json" "$GITHUB_SHA" <<'PY'
+          import json, pathlib, subprocess, sys
+          def cmd(*args):
+              return subprocess.run(["docker",*args],capture_output=True,timeout=10).stdout
+          state=json.loads(cmd("inspect","--format","{{json .State}}","temporal"))
+          raw=cmd("logs","--tail","120","temporal").lower()
+          labels={"DATABASE_CONNECT":(b"connection refused",b"unable to connect",b"failed to connect"),
+                  "SCHEMA_SETUP":(b"schema version",b"schema setup",b"schema update"),
+                  "BIND_FAILURE":(b"address already in use",b"bind:",b"cannot assign requested address"),
+                  "CONFIG_FAILURE":(b"invalid configuration",b"failed to load config")}
+          result={"classification":"TEMPORAL_UI_FIXTURE_STARTUP_ONLY","result":"FAIL","source_sha":sys.argv[2],
+                  "running":state["Running"],"exit_code":state["ExitCode"],"oom_killed":state["OOMKilled"],
+                  "failure_hints":[k for k,markers in labels.items() if any(m in raw for m in markers)],
+                  "production_authorized":False}
+          pathlib.Path(sys.argv[1]).write_text(json.dumps(result,sort_keys=True))
+          print(json.dumps(result,sort_keys=True))
+          PY
+            exit 1
+          fi
+          printf '{"classification":"TEMPORAL_UI_FIXTURE_STARTUP_ONLY","result":"PASS","source_sha":"%s","production_authorized":false}\n' "$GITHUB_SHA" > "$out/fixture-startup.json"
           cid=$(docker run -d --name e17-native-temporal-ui --network e17-ui-fixture-net --pull never \
              --cap-drop ALL --security-opt no-new-privileges -e TEMPORAL_ADDRESS=temporal:7233 \
              -e TEMPORAL_UI_PORT=8080 -e TEMPORAL_DISABLE_WRITE_ACTIONS=true "$ui")
@@ -130,6 +153,7 @@ jobs:
         with:
           name: temporal-ui-dom-fixture-only
           path: |
+            /tmp/aiops-v3-rootless-ci/ui-fixture/fixture-startup.json
             /tmp/aiops-v3-rootless-ci/ui-fixture/fixture-pins.json
             /tmp/aiops-v3-rootless-ci/ui-fixture/fixture-result.json
             /tmp/aiops-v3-rootless-ci/ui-fixture/fixture-temporal-history.png
