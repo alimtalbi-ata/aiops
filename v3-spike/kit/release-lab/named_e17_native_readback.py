@@ -154,6 +154,8 @@ SELECT json_build_object(
 COMMIT;"""))
     require(snapshot=={"events":[{k:v for k,v in receipt.items() if k!="idempotent"}],
                        "stage":"PASS","learn":"PENDING","commands":2},"native reconciliation event differs")
-    emit("named-core-reconciliation.json",{"classification":"V3_E17_CORE_NATIVE_RECONCILIATION_READBACK",
+    readback={"classification":"V3_E17_CORE_NATIVE_RECONCILIATION_READBACK",
          "source_sha":source_sha,"run_id":rid,"receipt":receipt,"native":snapshot,
-         "native_sha256":digest(snapshot),"production_authorized":False})
+         "native_sha256":digest(snapshot),"production_authorized":False}
+    emit("named-core-reconciliation.json",readback)
+    return readback

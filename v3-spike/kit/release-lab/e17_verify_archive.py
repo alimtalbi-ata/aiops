@@ -18,7 +18,7 @@ BASE = {'e17-context-report.json', 'target-bom/image-bom.json', 'bom/image-bom.j
 NATIVE = {'named-postgres-native.json', 'named-temporal-native.json'}
 PNG = {'gamma-context-1920x1080.png': [1920,1080], 'gamma-verify-1920x1080.png': [1920,1080],
        'gamma-verify-1440x900.png': [1440,900], 'temporal-history-1920x1080.png': [1920,1080]}
-OPTIONAL = NATIVE | set(PNG) | {'named-demo-images.json', 'named-console-capture.json', 'named-failure-diagnostic.json', 'named-core-reconciliation.json'}
+OPTIONAL = NATIVE | set(PNG) | {'named-demo-images.json', 'named-console-capture.json', 'named-failure-diagnostic.json', 'named-core-reconciliation.json', 'named-glpi-draft.json'}
 ROLES = set('postgres core twin evidence policy temporal-postgres temporal worker gamma'.split())
 
 def require(ok, label):
@@ -191,10 +191,17 @@ def audit(path, expected_sha, source):
                 and s=={'events':[{k:v for k,v in q.items() if k!='idempotent'}],'stage':'PASS','learn':'PENDING','commands':2}
                 and rec['native_sha256']==digest(s),'native reconciliation mismatch')
         reconciliation='CROSSCHECK_PASS'
+    glpi_draft='NOT_PRESENT'
+    if 'named-glpi-draft.json' in names:
+        from named_e17_glpi_projection import project
+        require(reconciliation=='CROSSCHECK_PASS', 'GLPI draft requires verified reconciliation')
+        draft=get('named-glpi-draft.json')
+        require(draft==project(rec,report,source), 'GLPI draft differs from canonical readback')
+        glpi_draft='CROSSCHECK_PASS_DRAFT_ONLY'
     capture, verified_png_count = verify_capture_receipts(
         b, get('named-console-capture.json') if 'named-console-capture.json' in names else None,
         source, rid, other, digest(action), temporal if native == 'CROSSCHECK_PASS' else None)
-    return {'source_sha':source,'archive_sha256':expected_sha,'members':len(names),'run_id':rid,'comparison_run_id':other,'functional':'ARCHIVED_PASS','native':native,'reconciliation':reconciliation,'captures':capture,'verified_png_count':verified_png_count,'evidence':len(allrefs),'history_events':report['history_events'],'production_authorized':False}
+    return {'source_sha':source,'archive_sha256':expected_sha,'members':len(names),'run_id':rid,'comparison_run_id':other,'functional':'ARCHIVED_PASS','native':native,'reconciliation':reconciliation,'glpi_draft':glpi_draft,'captures':capture,'verified_png_count':verified_png_count,'evidence':len(allrefs),'history_events':report['history_events'],'production_authorized':False}
 
 if __name__ == '__main__':
     if len(sys.argv) != 4:

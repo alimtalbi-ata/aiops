@@ -19,6 +19,7 @@ from runtime_payload import sha, require, safe_root
 from e17_lab_idp_material import generate
 from named_e17_native_readback import collect as collect_native, verify_reconciliation
 from named_e17_console_capture import capture as capture_consoles
+from named_e17_glpi_projection import project as project_glpi
 
 ROOT=Path("/tmp/aiops-v3-rootless-ci")
 PROJECT="v3-e17-named-installed-ci"
@@ -193,11 +194,13 @@ FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND te
         native,temporal=collect_native(run,sql,emit,episode,report,bom["source_sha"])
         run("cp","e17-target:/audit/named-core-reconciliation.json",str(ROOT/"named-owner-reconciliation.json"))
         receipt=json.loads((ROOT/"named-owner-reconciliation.json").read_text())
-        verify_reconciliation(sql,emit,receipt,episode,report,bom["source_sha"],native,temporal)
+        core_readback=verify_reconciliation(sql,emit,receipt,episode,report,bom["source_sha"],native,temporal)
         emit("named-installed-result.json",{"classification":"V3_E17_NAMED_INSTALLED_LAB",
              "source_sha":bom["source_sha"],"result":"PASS","run_id":rid,"target":target,
              "idp":IDP,"verification":report["verification"]["verification"]["status"],
              "production_authorized":False,"learn_qualified":False,"browser_qualified":False})
+        # GLPI draft is derived from the just-validated live readback, not imported evidence.
+        emit("named-glpi-draft.json",project_glpi(core_readback,report,bom["source_sha"]))
         # The installed verdict is retained even if a separate read-only capture fails.
         try:
             capture_consoles(docker,ROOT,NETWORK,emit,episode,report,bom["source_sha"],

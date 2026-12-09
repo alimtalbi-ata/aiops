@@ -4,6 +4,7 @@ on:
     branches: [archive/v3-e17-named-reconcile-20261209]
     paths:
       - 'v3-spike/kit/release-lab/named_e17_runtime_ci.py'
+      - 'v3-spike/kit/release-lab/named_e17_glpi_projection.py'
       - 'v3-spike/kit/release-lab/named_e17_console_capture.py'
       - 'v3-spike/kit/release-lab/e17_demo_console_browser.py'
       - 'v3-spike/kit/release-lab/named_e17_native_readback.py'
@@ -176,6 +177,7 @@ jobs:
             /tmp/aiops-v3-rootless-ci/named-postgres-native.json
             /tmp/aiops-v3-rootless-ci/named-temporal-native.json
             /tmp/aiops-v3-rootless-ci/named-core-reconciliation.json
+            /tmp/aiops-v3-rootless-ci/named-glpi-draft.json
             /tmp/aiops-v3-rootless-ci/named-installed-result.json
             /tmp/aiops-v3-rootless-ci/named-demo-images.json
             /tmp/aiops-v3-rootless-ci/named-console-capture.json
