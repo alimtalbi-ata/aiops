@@ -190,8 +190,20 @@ COMMIT;"""
         try:
             def check_companion():
                 require(identity("glpi","glpi")==cid and identity("db","glpi-db")==dbid,"companion changed")
-            return submit_verified(draft,source_sha,journal,result_path,client,intake.create_ticket,
-                                   check_live,check_companion,images)
+            receipt=submit_verified(draft,source_sha,journal,result_path,client,intake.create_ticket,
+                                    check_live,check_companion,images)
+            from named_e17_glpi_capture import capture
+            try:
+                proof=capture(execute,ROOT,source_sha,draft,receipt,cid,images,client,check_live,check_companion)
+            except Exception as exc:
+                allowed={"ValueError","RuntimeError","KeyError","TypeError","OSError","TimeoutError"}
+                write_once(ROOT/"named-glpi-capture.json",{"classification":"V3_E17_GLPI_NATIVE_CAPTURE",
+                    "result":"FAIL","source_sha":source_sha,"run_id":rid,"incident_id":draft["incident_id"],
+                    "ticket_id":receipt["ticket_id"],"error_type":type(exc).__name__ if type(exc).__name__ in allowed else "OTHER",
+                    "production_authorized":False})
+                raise
+            write_once(ROOT/"named-glpi-capture.json",proof)
+            return receipt
         finally:
             client.__exit__(None,None,None)
     finally:

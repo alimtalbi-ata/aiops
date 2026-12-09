@@ -18,7 +18,7 @@ BASE = {'e17-context-report.json', 'target-bom/image-bom.json', 'bom/image-bom.j
 NATIVE = {'named-postgres-native.json', 'named-temporal-native.json'}
 PNG = {'gamma-context-1920x1080.png': [1920,1080], 'gamma-verify-1920x1080.png': [1920,1080],
        'gamma-verify-1440x900.png': [1440,900], 'temporal-history-1920x1080.png': [1920,1080]}
-OPTIONAL = NATIVE | set(PNG) | {'named-demo-images.json', 'named-console-capture.json', 'named-failure-diagnostic.json', 'named-core-reconciliation.json', 'named-glpi-draft.json', 'named-glpi-native-attempt.json', 'named-glpi-native-ticket.json'}
+OPTIONAL = NATIVE | set(PNG) | {'named-demo-images.json', 'named-console-capture.json', 'named-failure-diagnostic.json', 'named-core-reconciliation.json', 'named-glpi-draft.json', 'named-glpi-native-attempt.json', 'named-glpi-native-ticket.json', 'named-glpi-capture.json', 'glpi-e17-ticket-1920x1080.png'}
 ROLES = set('postgres core twin evidence policy temporal-postgres temporal worker gamma'.split())
 
 def require(ok, label):
@@ -222,10 +222,31 @@ def audit(path, expected_sha, source):
                 and ticket['entity_mapping_qualified'] is False and ticket['action_authorized'] is False
                 and ticket['automatic_retry'] is False and ticket['production_authorized'] is False,'native GLPI receipt mismatch')
         glpi_native='RECEIPT_CROSSCHECK_PASS'
+    glpi_capture='NOT_PRESENT'
+    if 'named-glpi-capture.json' in names:
+        require(glpi_native=='RECEIPT_CROSSCHECK_PASS','GLPI capture requires native receipt')
+        gc=get('named-glpi-capture.json')
+        require(gc['classification']=='V3_E17_GLPI_NATIVE_CAPTURE' and gc['source_sha']==source
+                and gc['run_id']==rid and gc['incident_id']==ticket['incident_id']
+                and gc['ticket_id']==ticket['ticket_id'] and gc['result'] in ('PASS','FAIL'),'foreign GLPI capture')
+        glpi_capture=gc['result']
+        if gc['result']=='PASS':
+            name='glpi-e17-ticket-1920x1080.png'
+            png=b[name]
+            require(gc['capture']==name and gc['native_ticket_sha256']==ticket['native_ticket_sha256']
+                    and gc['draft_sha256']==ticket['draft_sha256'] and gc['ticket_readback_unchanged'] is True
+                    and gc['browser_image_id']==get('named-demo-images.json')['browser_id']
+                    and re.fullmatch(r'sha256:[a-f0-9]{64}',gc['glpi_image_id'])
+                    and type(gc['blocked_requests']) is int and gc['blocked_requests']>=0
+                    and gc['sha256']==sha(png) and gc['width']==1920 and gc['height']==1080
+                    and png[:16]==b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR'
+                    and struct.unpack('>II',png[16:24])==(1920,1080),'GLPI PNG mismatch')
+            glpi_capture='CROSSCHECK_PASS'
+    require(('glpi-e17-ticket-1920x1080.png' in names)==(glpi_capture=='CROSSCHECK_PASS'),'unreceipted GLPI PNG')
     capture, verified_png_count = verify_capture_receipts(
         b, get('named-console-capture.json') if 'named-console-capture.json' in names else None,
         source, rid, other, digest(action), temporal if native == 'CROSSCHECK_PASS' else None)
-    return {'source_sha':source,'archive_sha256':expected_sha,'members':len(names),'run_id':rid,'comparison_run_id':other,'functional':'ARCHIVED_PASS','native':native,'reconciliation':reconciliation,'glpi_draft':glpi_draft,'glpi_native':glpi_native,'captures':capture,'verified_png_count':verified_png_count,'evidence':len(allrefs),'history_events':report['history_events'],'production_authorized':False}
+    return {'source_sha':source,'archive_sha256':expected_sha,'members':len(names),'run_id':rid,'comparison_run_id':other,'functional':'ARCHIVED_PASS','native':native,'reconciliation':reconciliation,'glpi_draft':glpi_draft,'glpi_native':glpi_native,'glpi_capture':glpi_capture,'captures':capture,'verified_png_count':verified_png_count,'evidence':len(allrefs),'history_events':report['history_events'],'production_authorized':False}
 
 if __name__ == '__main__':
     if len(sys.argv) != 4:

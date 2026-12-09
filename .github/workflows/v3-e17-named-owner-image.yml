@@ -1,10 +1,12 @@
 name: V3 E17 named native multiconsole LAB
 on:
   push:
-    branches: [archive/v3-e17-glpi-same-run-projection-20261209]
+    branches: [archive/v3-e17-glpi-native-live-20261209]
     paths:
       - 'v3-spike/kit/release-lab/named_e17_runtime_ci.py'
       - 'v3-spike/kit/release-lab/named_e17_glpi_projection.py'
+      - 'v3-spike/kit/release-lab/named_e17_glpi_native.py'
+      - 'v3-spike/kit/release-lab/named_e17_glpi_capture.py'
       - 'v3-spike/kit/release-lab/named_e17_console_capture.py'
       - 'v3-spike/kit/release-lab/e17_demo_console_browser.py'
       - 'v3-spike/kit/release-lab/named_e17_native_readback.py'
@@ -160,6 +162,8 @@ jobs:
               json.dump(dict(browser_base=sys.argv[2],temporal_ui=sys.argv[3],browser_id=sys.argv[4],source_sha=sys.argv[5],production_authorized=False),f)
           PY
       - name: Execute real installed named episode
+        env:
+          E17_NATIVE_GLPI: '1'
         run: |
           python3 -m pip install PyYAML==6.0.2
           python3 -B v3-spike/kit/release-lab/named_e17_runtime_ci.py
@@ -183,6 +187,8 @@ jobs:
             /tmp/aiops-v3-rootless-ci/named-glpi-draft.json
             /tmp/aiops-v3-rootless-ci/named-glpi-native-attempt.json
             /tmp/aiops-v3-rootless-ci/named-glpi-native-ticket.json
+            /tmp/aiops-v3-rootless-ci/named-glpi-capture.json
+            /tmp/aiops-v3-rootless-ci/glpi-e17-ticket-1920x1080.png
             /tmp/aiops-v3-rootless-ci/named-installed-result.json
             /tmp/aiops-v3-rootless-ci/named-demo-images.json
             /tmp/aiops-v3-rootless-ci/named-console-capture.json
