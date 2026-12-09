@@ -64,8 +64,22 @@ jobs:
           curl --fail --silent --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:15080/v2/
           docker build --platform linux/amd64 -f app/worker/Dockerfile -t 127.0.0.1:15080/aiops-v3/worker:ci app
           docker push --platform linux/amd64 127.0.0.1:15080/aiops-v3/worker:ci
-          worker=$(docker image inspect 127.0.0.1:15080/aiops-v3/worker:ci --format '{{json .RepoDigests}}' | python3 -c 'import json,sys,re; a=[x for x in json.load(sys.stdin) if re.fullmatch(r"127[.]0[.]0[.]1:15080/aiops-v3/worker@sha256:[a-f0-9]{64}",x)]; assert len(a)==1; print(a[0])')
-          docker pull --platform linux/amd64 "$worker"
+          worker=$(python3 - "$V3_ROOT" <<'PY'
+          import runpy
+          import subprocess
+          import sys
+          from pathlib import Path
+          bom=runpy.run_path("v3-spike/kit/poc-image-bom.py")
+          tag="127.0.0.1:15080/aiops-v3/worker:ci"
+          out=Path(sys.argv[1])
+          config=bom["platform_config"](tag,out)
+          ref=bom["registry_manifest"]("worker",config)
+          subprocess.run(["docker","pull","--platform","linux/amd64",ref],check=True,stdout=sys.stderr)
+          if bom["platform_config"](ref,out)!=config:
+              raise ValueError("Worker manifest readback differs from build")
+          print(ref)
+          PY
+          )
           mkdir "$V3_ROOT/wheels"
           docker run --rm --platform linux/amd64 --entrypoint python -v "$V3_ROOT/wheels:/wheels" "$worker" -m pip download --only-binary=:all: --no-deps --dest /wheels cryptography==46.0.4 cffi==2.0.0 pycparser==2.23
           python3 v3-spike/kit/release-lab/stage-e17-target.py v3-spike "$V3_ROOT/e17-context" "$worker" --named-owner "$V3_ROOT/wheels" > "$V3_ROOT/e17-context-report.json"

@@ -107,7 +107,7 @@ WHEEL_VERSIONS = {"cryptography":"46.0.4","cffi":"2.0.0","pycparser":"2.23"}
 def wheel_names(names):
     found = {}
     for name in names:
-        match = re.fullmatch(r"([a-z]+)-([0-9.]+)-[A-Za-z0-9_.-]+\\.whl", name)
+        match = re.fullmatch(r"([a-z]+)-([0-9.]+)-[A-Za-z0-9_.-]+\.whl", name)
         if not match or WHEEL_VERSIONS.get(match[1]) != match[2] or match[1] in found:
             raise ValueError("unexpected named owner wheel")
         found[match[1]] = name
