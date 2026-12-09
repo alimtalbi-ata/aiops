@@ -1,0 +1,9 @@
+# E17 named human approval — acceptance gate
+
+Exact signed producer b0cc99568df55d2bbeb26403e9010f0700d33540 / 48410245342; independent baseline 48412494031; signed multiconsole 48415321660. Both successful episodes used the scripted operator, not a human. Do not replay either.
+
+The signed private owner has OIDC plus three POST endpoints (request, decide, submit), no human decision page, no public port, and a 300-second owner wait. The next dedicated LAB session needs a real operator on an isolated browser with the trusted LAB CA and IdP, a separately provisioned scoped grant, and an explicit human decision. No public exposure, forwarding bypass, automatic approval or scripted login. The human interface/handoff and accessible private LAB are not available in the current GitHub-hosted session; do not activate an unattended action for this gate.
+
+A/B: establish the manual access and independent grant; record the exact same Run, incident, context, actor and decision. Before any decision, collect native SQLite snapshot using e17_hitl_boundary_snapshot.py and independently prove no Temporal workflow/activity or action. After the one explicit decision and submission, collect the same snapshot from the same owner volume, reconcile with native Temporal single activity (attempt 1), physical Verify and Core/PostgreSQL. Snapshot comparison cannot attest human presence; D must additionally witness actual browser login and explicit decision, record trusted session evidence without credentials or raw session tokens, and verify exact image and Run identities. No automatic retry on timeout or ambiguity. Do not use global GO as incident approval.
+
+L4 HOLD until human session proof is independently checked. Production DENY. No new OCI build for this read-only collector. The signed target currently has no manual decision UI; implementation of a safe private browser handoff is a separate required delta.
