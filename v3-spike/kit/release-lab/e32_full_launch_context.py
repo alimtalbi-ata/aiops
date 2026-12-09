@@ -32,7 +32,7 @@ def prepare_launch_context(args, cold, *, source, producer_run, receiver_daemon)
     return plan
 
 
-def launcher_preflight(cold, pins_path):
+def _pinned_plan(cold, pins_path):
     """Load pins from the receiver checkout, not from downloaded support or CLI inputs."""
     from types import SimpleNamespace
     from distribution_manifest import read_regular
@@ -48,8 +48,12 @@ def launcher_preflight(cold, pins_path):
     args = SimpleNamespace(key_sha=pins["public_der_sha256"],
                            producer_daemon=pins["producer_daemon_id"],
                            bom_sha=pins["bom_sha256"], archive_sha=pins["content_tar_sha256"])
-    plan = prepare_launch_context(args, cold, source=source, producer_run=pins["producer_run"],
+    return prepare_launch_context(args, cold, source=source, producer_run=pins["producer_run"],
                                   receiver_daemon=cold_receipt["receiver_daemon"])
+
+
+def launcher_preflight(cold, pins_path):
+    plan = _pinned_plan(cold, pins_path)
     return {k: plan[k] for k in ("classification", "source_sha", "producer_run",
                                  "bom_sha256", "archive_sha256",
                                  "signed_compose_sha256", "start_services",
@@ -60,11 +64,60 @@ def launcher_preflight(cold, pins_path):
     }
 
 
+def claim_lab_recovery(cold, pins_path, marker_path, private, *, source, producer, expected):
+    """Prepare a one-shot synthetic LAB claim; never issue a Policy grant."""
+    import json
+    from os import getuid
+    from distribution_manifest import read_regular
+    from e32_full_reconcile_context import CLAIM
+    from oci_transport import digest
+
+    root = cold.ROOT
+    require(expected == "RECOVERED" and source == cold.SOURCE and producer == cold.PRODUCER_RUN,
+            "only the pinned single recovery exercise is allowed")
+    require(private.parent == root and private.resolve() == private
+            and private.name.startswith("e32-action-private."), "foreign claim directory")
+    st = private.stat()
+    require(st.st_uid == getuid() and st.st_mode & 0o777 == 0o700, "claim directory not private")
+    require(read_regular(marker_path, 8192) == read_regular(pins_path, 8192),
+            "missing or foreign one-shot activation marker")
+    claim_dir = root / "e32-action-claimed"
+    require(not claim_dir.exists() and not claim_dir.is_symlink(), "receiver already claimed")
+    plan = _pinned_plan(cold, pins_path)
+    daemon = plan["cold_preflight"]["receiver_daemon"]
+    require(cold.docker("info", "--format", "{{.ID}}") == daemon, "receiver changed before reservation")
+    raw = json.dumps(plan, sort_keys=True).encode()
+    claim_dir.mkdir(mode=0o700)
+    # A partial claim is terminal for this isolated receiver.
+    with (private / "plan.json").open("xb") as out:
+        out.write(raw)
+    with (private / "overlay.json").open("x") as out:
+        json.dump(plan["compose_overlay"], out, sort_keys=True)
+    with (claim_dir / "tuple.json").open("x") as out:
+        json.dump({"classification":CLAIM, "source_sha":source, "producer_run":producer,
+                   "receiver_daemon":daemon, "expected_verdict":expected,
+                   "plan_sha256":digest(raw), "bom_sha256":plan["bom_sha256"],
+                   "archive_sha256":plan["archive_sha256"], "action_execution_attested":False,
+                   "production_authorized":False}, out, sort_keys=True)
+    return daemon
+
+
 if __name__ == "__main__":
     import json
+    import os
+    import sys
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[3]
     cold = import_module("full-enterprise-cold-oci")
     pins_path = root / ".github/lab-pins/full-enterprise-b812ad4b-capture-fix.json"
-    print(json.dumps(launcher_preflight(cold, pins_path), sort_keys=True))
+    if len(sys.argv) == 1:
+        print(json.dumps(launcher_preflight(cold, pins_path), sort_keys=True))
+    elif len(sys.argv) == 3 and sys.argv[1] == "--claim-lab-recovery":
+        marker_path = pins_path.with_name("e32-b812ad4b-recovered-activate.json")
+        print(claim_lab_recovery(cold, pins_path, marker_path, Path(sys.argv[2]),
+              source=os.environ["E32_SIGNED_EXPECTED_SOURCE_SHA"],
+              producer=int(os.environ["E32_SIGNED_EXPECTED_PRODUCER_RUN"]),
+              expected=os.environ["E32_SIGNED_EXPECTED_VERDICT"]))
+    else:
+        raise SystemExit(2)

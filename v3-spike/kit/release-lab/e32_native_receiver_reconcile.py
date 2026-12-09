@@ -480,8 +480,12 @@ def run(root, private, *, profile="legacy17"):
 
 if __name__=="__main__":
     try:
-        require(len(sys.argv)==3)
-        result=run(Path(sys.argv[1]),Path(sys.argv[2]))
+        require(len(sys.argv) == 3 or (len(sys.argv) == 4 and sys.argv[3] == "--full24"))
+        profile = "full24" if len(sys.argv) == 4 else "legacy17"
+        if profile == "full24":
+            require(os.environ.get("GITHUB_REPOSITORY") == "alimtalbi-ata/aiops"
+                    and os.environ.get("GITHUB_REF_NAME") == "archive/v3-full-enterprise-retained-receiver-prep-20261208")
+        result=run(Path(sys.argv[1]),Path(sys.argv[2]),profile=profile)
     except Exception:
         raise SystemExit("E32_NATIVE_RECEIVER_RECONCILIATION_REJECTED") from None
     print(json.dumps(result,sort_keys=True))

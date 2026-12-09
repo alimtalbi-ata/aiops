@@ -12,8 +12,8 @@ test "$(id -u)" != 0
 test ! -d app
 test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
 docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
-# Full Enterprise is wired to admission only until the native reconciler
-# supports the same tuple. Never fall through to the legacy action path.
+# Full Enterprise uses an explicit LAB-only mode and never falls back to legacy admission.
+profile=legacy17
 case "${1:-}" in
   --full24-preflight-only)
     test "$#" = 1
@@ -21,6 +21,13 @@ case "${1:-}" in
     test "$GITHUB_REF_NAME" = archive/v3-full-enterprise-retained-receiver-prep-20261208
     scripts=$(cd "$(dirname "$0")" && pwd)
     exec python3 -O "$scripts/e32_full_launch_context.py"
+    ;;
+  --full24-recovered-lab)
+    test "$#" = 1
+    test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+    test "$GITHUB_REF_NAME" = archive/v3-full-enterprise-retained-receiver-prep-20261208
+    test "$E32_SIGNED_EXPECTED_VERDICT" = RECOVERED
+    profile=full24
     ;;
   "") test "$#" = 0 ;;
   *) exit 2 ;;
@@ -42,6 +49,12 @@ cleanup_private(){
   rmdir -- "$private" 2>/dev/null || true
 }
 trap cleanup_private EXIT
+if [[ "$profile" = full24 ]]; then
+  admitted_daemon=$(python3 -O "$scripts/e32_full_launch_context.py" --claim-lab-recovery "$private")
+  [[ "$admitted_daemon" =~ ^[0-9a-f-]{36}$ ]]
+  image_bom="$bundle/full-enterprise-bom.json"
+else
+  image_bom="$bundle/enterprise-console-bom.json"
 python3 - "$V3_ROOT" "$bundle" "$scripts" "$private" <<'PY'
 import hashlib,json,os,pathlib,subprocess,sys,yaml
 r,b,s,d=map(pathlib.Path,sys.argv[1:])
@@ -82,6 +95,7 @@ with (claim/"tuple.json").open("x") as f:
                "expected_verdict":os.environ["E32_SIGNED_EXPECTED_VERDICT"],
                "action_execution_attested":False,"production_authorized":False},f,sort_keys=True)
 PY
+fi
 mkdir -m 0700 "$result"
 project=v3-e32-signed-action
 net="${project}_backend"
@@ -94,7 +108,7 @@ for kind in container volume network; do
 done
 for name in dependency-target v3-e32-a v3-e32-c; do ! docker container inspect "$name" >/dev/null 2>&1 || exit 1; done
 for volume in "$owner_state" "$policy_state"; do ! docker volume inspect "$volume" >/dev/null 2>&1 || exit 1; done
-ref() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["images"][sys.argv[2]]["reference"])' "$bundle/enterprise-console-bom.json" "$1"; }
+ref() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["images"][sys.argv[2]]["reference"])' "$image_bom" "$1"; }
 # Keep role lists out of the signed stock and use fresh, private credentials.
 for key in V3_DB_PASSWORD V3_LAB_TOKEN V3_DEPENDENCY_ACTIVITY_TOKEN V3_DEPENDENCY_READBACK_TOKEN \
            V3_DEPENDENCY_POLICY_READBACK_TOKEN V3_E32_CACHE_ISSUER_TOKEN \
@@ -111,6 +125,9 @@ cleanup(){
   cleanup_private
 }
 trap cleanup EXIT
+if [[ "$profile" = full24 ]]; then
+  test "$(docker info --format '{{.ID}}')" = "$admitted_daemon"
+fi
 owner=$(ref enterprise-owner)
 docker volume create --label io.aiops.scope=e32-cache-action "$owner_state" >/dev/null
 docker volume create --label "com.docker.compose.project=$project" --label com.docker.compose.volume=e32-policy-state "$policy_state" >/dev/null
@@ -224,7 +241,12 @@ timeout 35s docker run --rm -i --network "$net" --pull never --user 1000:1000 \
 install -m 0600 "$private/canonical.json" "$result/canonical-cache-receipt.json"
 # Reconcile on the same living signed LAB before owner state or services are destroyed.
 # Separate job receives Core DB authority; the completed action owner never does.
-python3 "$scripts/e32_native_receiver_reconcile.py" "$V3_ROOT" "$private" > "$private/reconciled.json"
+if [[ "$profile" = full24 ]]; then
+  test "$(docker info --format '{{.ID}}')" = "$admitted_daemon"
+  python3 "$scripts/e32_native_receiver_reconcile.py" "$V3_ROOT" "$private" --full24 > "$private/reconciled.json"
+else
+  python3 "$scripts/e32_native_receiver_reconcile.py" "$V3_ROOT" "$private" > "$private/reconciled.json"
+fi
 install -m 0600 "$private/reconciled.json" "$result/core-reconciliation-receipt.json"
 install -m 0600 "$private/core-terminal-readback.json" "$result/core-terminal-readback.json"
 install -m 0600 "$private/postgres-terminal-readback.json" "$result/postgres-terminal-readback.json"
