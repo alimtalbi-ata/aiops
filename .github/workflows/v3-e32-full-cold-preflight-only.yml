@@ -1,11 +1,11 @@
 # Dedicated LAB receiver; verified producer pins required before installation.
-# One synthetic cache availability recovery on the original signed LAB images.
-name: V3 E32 full 24-image signed LAB cache recovery
+# One synthetic cache non-recovery on the original signed LAB images.
+name: V3 E32 full 24-image signed LAB cache non-recovery
 on:
   push:
     branches: ['archive/v3-full-enterprise-retained-receiver-prep-20261208']
     paths:
-      - '.github/lab-pins/e32-b812ad4b-recovered-bindfix-activate.json'
+      - '.github/lab-pins/e32-b812ad4b-nonrecovered-activate.json'
 permissions:
   contents: read
   actions: read
@@ -28,7 +28,7 @@ jobs:
             v3-spike/kit/release-lab
             v3-spike/kit/poc-image-bom.py
             .github/lab-pins/full-enterprise-b812ad4b-capture-fix.json
-            .github/lab-pins/e32-b812ad4b-recovered-bindfix-activate.json
+            .github/lab-pins/e32-b812ad4b-nonrecovered-activate.json
           sparse-checkout-cone-mode: false
       - name: Check exact receiver checkout and reviewed pins
         shell: bash
@@ -39,7 +39,7 @@ jobs:
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test ! -e app
-          cmp .github/lab-pins/full-enterprise-b812ad4b-capture-fix.json .github/lab-pins/e32-b812ad4b-recovered-bindfix-activate.json
+          cmp .github/lab-pins/full-enterprise-b812ad4b-capture-fix.json .github/lab-pins/e32-b812ad4b-nonrecovered-activate.json
           test -f .github/lab-pins/full-enterprise-b812ad4b-capture-fix.json
           test ! -L .github/lab-pins/full-enterprise-b812ad4b-capture-fix.json
           python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
@@ -188,21 +188,21 @@ jobs:
                           key, daemon, bom, tar], check=True)
           PY
 
-      - name: Run one synthetic cache recovery using the pinned full receiver
+      - name: Verify one blocked outcome on the pinned full receiver
         timeout-minutes: 30
         shell: bash
         env:
           E32_SIGNED_EXPECTED_SOURCE_SHA: b812ad4b412b55571aadc262c4fdd3e6d490e252
           E32_SIGNED_EXPECTED_PRODUCER_RUN: '48168782921'
-          E32_SIGNED_EXPECTED_VERDICT: RECOVERED
+          E32_SIGNED_EXPECTED_VERDICT: NOT_RECOVERED
         run: |
           set -euo pipefail
-          bash v3-spike/kit/release-lab/run_e32_signed_cache_action_ci.sh --full24-recovered-lab
+          bash v3-spike/kit/release-lab/run_e32_signed_cache_action_ci.sh --full24-nonrecovered-lab
       - name: Preserve narrow native readbacks without raw state or configuration
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: v3-e32-full-signed-recovery-proof
+          name: v3-e32-full-signed-nonrecovery-proof
           path: |
             /tmp/aiops-v3-rootless-ci/full-receiver-proof/receipt.json
             /tmp/aiops-v3-rootless-ci/full-receiver-proof/cold-images.json

@@ -104,6 +104,12 @@ def prepare_signed_sql_binds(bundle, expected_support):
             os.fchmod(fd, 0o644)
 
 
+_EXERCISE_MARKERS = {
+    "RECOVERED": "e32-b812ad4b-recovered-bindfix-activate.json",
+    "NOT_RECOVERED": "e32-b812ad4b-nonrecovered-activate.json",
+}
+
+
 def claim_lab_recovery(cold, pins_path, marker_path, private, *, source, producer, expected):
     """Prepare a one-shot synthetic LAB claim; never issue a Policy grant."""
     import json
@@ -113,8 +119,10 @@ def claim_lab_recovery(cold, pins_path, marker_path, private, *, source, produce
     from oci_transport import digest
 
     root = cold.ROOT
-    require(expected == "RECOVERED" and source == cold.SOURCE and producer == cold.PRODUCER_RUN,
-            "only the pinned single recovery exercise is allowed")
+    require(expected in _EXERCISE_MARKERS and source == cold.SOURCE and producer == cold.PRODUCER_RUN,
+            "only the pinned single E32 exercise is allowed")
+    require(marker_path == pins_path.with_name(_EXERCISE_MARKERS[expected]),
+            "foreign marker for the E32 verdict")
     require(private.parent == root and private.resolve() == private
             and private.name.startswith("e32-action-private."), "foreign claim directory")
     st = private.stat()
@@ -155,7 +163,9 @@ if __name__ == "__main__":
     if len(sys.argv) == 1:
         print(json.dumps(launcher_preflight(cold, pins_path), sort_keys=True))
     elif len(sys.argv) == 3 and sys.argv[1] == "--claim-lab-recovery":
-        marker_path = pins_path.with_name("e32-b812ad4b-recovered-bindfix-activate.json")
+        expected = os.environ["E32_SIGNED_EXPECTED_VERDICT"]
+        require(expected in _EXERCISE_MARKERS, "unknown E32 verdict")
+        marker_path = pins_path.with_name(_EXERCISE_MARKERS[expected])
         print(claim_lab_recovery(cold, pins_path, marker_path, Path(sys.argv[2]),
               source=os.environ["E32_SIGNED_EXPECTED_SOURCE_SHA"],
               producer=int(os.environ["E32_SIGNED_EXPECTED_PRODUCER_RUN"]),

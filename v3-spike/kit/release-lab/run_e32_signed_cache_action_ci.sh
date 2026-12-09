@@ -22,11 +22,14 @@ case "${1:-}" in
     scripts=$(cd "$(dirname "$0")" && pwd)
     exec python3 -O "$scripts/e32_full_launch_context.py"
     ;;
-  --full24-recovered-lab)
+  --full24-recovered-lab|--full24-nonrecovered-lab)
     test "$#" = 1
     test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
     test "$GITHUB_REF_NAME" = archive/v3-full-enterprise-retained-receiver-prep-20261208
-    test "$E32_SIGNED_EXPECTED_VERDICT" = RECOVERED
+    case "$1" in
+      --full24-recovered-lab) test "$E32_SIGNED_EXPECTED_VERDICT" = RECOVERED ;;
+      --full24-nonrecovered-lab) test "$E32_SIGNED_EXPECTED_VERDICT" = NOT_RECOVERED ;;
+    esac
     profile=full24
     ;;
   "") test "$#" = 0 ;;
@@ -289,5 +292,6 @@ assert j["component_verdict"]==r["component_verdict"]==v["component_verdict"]==e
 assert r["status"]==v["status"]==status and v["reconcile_stage"]==stage
 assert all(j[k]==r[k]==v[k] for k in ("run_id","incident_id","temporal_run_id","source_sha"))
 assert all(x["production_authorized"] is False and x["learn_eligible"] is False for x in (j,r,v))
-assert expected!="NOT_RECOVERED" or j["probe_successes"]=={"baseline":5,"incident":0,"after":0}
+if expected=="NOT_RECOVERED" and j["probe_successes"]!={"baseline":5,"incident":0,"after":0}:
+    raise SystemExit("NOT_RECOVERED requires original measured 5/0/0")
 PY

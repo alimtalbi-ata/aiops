@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from e32_full_launch_context import claim_lab_recovery
+from e32_full_launch_context import claim_lab_recovery, _EXERCISE_MARKERS
 from e32_full_reconcile_context import CLAIM
 from oci_transport import digest
 
@@ -20,7 +20,7 @@ class RecoveryClaimTest(unittest.TestCase):
         self.private.mkdir(mode=0o700)
         self.pins = self.root / "pins.json"
         self.pins.write_bytes(b"fixture")
-        self.marker = self.root / "marker.json"
+        self.marker = self.root / _EXERCISE_MARKERS["RECOVERED"]
         self.marker.write_bytes(self.pins.read_bytes())
         self.cold = SimpleNamespace(ROOT=self.root, SOURCE="a"*40, PRODUCER_RUN=123,
                                     docker=lambda *args: "receiver")
@@ -51,10 +51,19 @@ class RecoveryClaimTest(unittest.TestCase):
         with patch("e32_full_launch_context._pinned_plan") as probe:
             with self.assertRaisesRegex(ValueError,"activation marker"):
                 self.claim()
-            with self.assertRaisesRegex(ValueError,"single recovery"):
+            with self.assertRaisesRegex(ValueError,"foreign marker"):
                 self.claim("NOT_RECOVERED")
             probe.assert_not_called()
         self.assertFalse((self.root/"e32-action-claimed").exists())
+
+    def test_nonrecovery_has_its_own_marker_and_claim(self):
+        self.marker = self.root / _EXERCISE_MARKERS["NOT_RECOVERED"]
+        self.marker.write_bytes(self.pins.read_bytes())
+        with patch("e32_full_launch_context._pinned_plan", return_value=self.plan), \
+             patch("e32_full_launch_context.prepare_signed_sql_binds"):
+            self.assertEqual(self.claim("NOT_RECOVERED"), "receiver")
+        j = json.loads((self.root/"e32-action-claimed/tuple.json").read_bytes())
+        self.assertEqual(j["expected_verdict"], "NOT_RECOVERED")
 
     def test_live_daemon_switch_refuses_reservation(self):
         self.cold.docker = lambda *args: "foreign"
