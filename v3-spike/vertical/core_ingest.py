@@ -29,12 +29,17 @@ def create_run(records,port,token):
     return {"core":verified,"correlation":result,"production_authorized":False}
 
 def create_and_persist(records,core_port,token,evidence_port):
-    from ingestion_store import persist
     # Match the existing Policy and dynamic context bound before any writes.
     checked=ingest(records)
     if len(checked["incidents"])!=1 or not 1<=len(checked["incidents"][0]["evidence"])<=20:
         raise ValueError("One bounded correlated incident required")
     result=create_run(records,core_port,token)
+    return _persist_publication(records,core_port,token,evidence_port,result)
+
+
+def _persist_publication(records,core_port,token,evidence_port,result):
+    """Common publication tail; caller must resolve the canonical Run first."""
+    from ingestion_store import persist
     run=result["core"]["run"]
     stored=persist(records,evidence_port,run["run_id"],core_config=(core_port,token))
     result["stored_evidence"]=stored["stored_evidence"]
