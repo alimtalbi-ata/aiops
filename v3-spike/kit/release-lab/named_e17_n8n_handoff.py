@@ -56,7 +56,7 @@ def prepare(core,report,source,token):
     return receipt,credentials,[workflow]
 
 
-def handler(receipt,token):
+def handler(receipt,token,audit=None):
     """Serve a frozen terminal projection on one exact path. No Core client."""
     require(type(token) is str and re.fullmatch(r"[a-f0-9]{64}",token),"isolated read token")
     require(receipt["classification"]=="V3_E17_N8N_TERMINAL_HANDOFF"
@@ -87,6 +87,7 @@ def handler(receipt,token):
                 self.deny()
                 return
             self.reply(200,raw)
+            if audit is not None: audit(receipt)
         do_POST=do_PUT=do_PATCH=do_DELETE=do_HEAD=do_OPTIONS=do_TRACE=do_CONNECT=deny
     return Handler
 
@@ -99,3 +100,157 @@ def validate_readback(receipt,observed,before,after):
             "source_sha":receipt["source_sha"],"run_id":receipt["run_id"],
             "handoff_sha256":receipt["handoff_sha256"],"workflow_id":WORKFLOW,
             "canonical_unchanged":True,"production_authorized":False}
+
+
+def run_once(docker, root, source, episode, core, report, sql, emit):
+    """Run one native n8n CLI workflow on a separate internal network."""
+    import inspect
+    import os
+    from pathlib import Path
+    import secrets
+    from named_e17_native_readback import pins, sql_query, validate_sql
+
+    require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
+            and os.getenv("GITHUB_REF_NAME")=="archive/v3-e17-glpi-native-live-20261209"
+            and os.getenv("GITHUB_SHA")==source and os.getuid()!=0
+            and os.getenv("DOCKER_HOST")==f"unix:///run/user/{os.getuid()}/docker.sock"
+            and root==Path("/tmp/aiops-v3-rootless-ci")
+            and root.stat().st_uid==os.getuid() and not root.stat().st_mode&0o077
+            and b"name=rootless" in docker("info","--format","{{json .SecurityOptions}}")
+            and docker("info","--format","{{.DockerRootDir}}").decode().strip()==str(root/"docker-data"),
+            "disposable source-bound E17 LAB required")
+    net="v3-e17-n8n-readonly-ci"
+    gateway="e17-handoff"
+    volume=net+"-data"
+    for kind,name in (("network",net),("volume",volume),("container",gateway)):
+        require(not docker(kind,"ls","-q","--filter","name=^"+name+"$").strip(),"existing n8n companion")
+    token=secrets.token_hex(32)
+    encryption=secrets.token_hex(32)
+    for secret in (token,encryption): print("::add-mask::"+secret,flush=True)
+    receipt,credentials,workflow=prepare(core,report,source,token)
+    require(receipt["run_id"]==episode["run_id"],"foreign terminal dossier")
+    p=pins(episode,report)
+    def snapshot():
+        native=validate_sql(json.loads(sql(sql_query(p))),p)
+        counts=json.loads(sql("""BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SELECT json_build_object('runs',(SELECT count(*) FROM aiops.runs),
+'incidents',(SELECT count(*) FROM aiops.incidents),
+'evidence',(SELECT count(*) FROM aiops.evidence),
+'commands',(SELECT count(*) FROM aiops.command_receipts),
+'events',(SELECT count(*) FROM aiops.run_events),
+'executions',(SELECT count(*) FROM aiops.execution_receipts));
+COMMIT;"""))
+        return {"owned":native,"totals":counts}
+    before=snapshot()
+    demo=json.loads((root/"named-demo-images.json").read_text())
+    browser=demo["browser_id"]
+    require(demo["source_sha"]==source and demo["production_authorized"] is False
+            and re.fullmatch(r"sha256:[a-f0-9]{64}",browser),"foreign gateway appliance")
+    b,=json.loads(docker("image","inspect",browser))
+    require(b["Id"]==browser and b["Config"]["Labels"]["org.opencontainers.image.revision"]==source,
+            "gateway appliance identity")
+    tag="n8nio/n8n:2.40.6"
+    docker("pull","--platform","linux/amd64",tag,timeout=420)
+    image,=json.loads(docker("image","inspect",tag))
+    refs=[v for v in image["RepoDigests"] if re.fullmatch(r"(?:docker[.]io/)?n8nio/n8n@sha256:[a-f0-9]{64}",v)]
+    require(len(refs)==1 and image["Os"]=="linux" and image["Architecture"]=="amd64","immutable n8n image")
+    ref=refs[0]
+    pinned,=json.loads(docker("image","inspect",ref))
+    require(pinned["Id"]==image["Id"],"n8n image identity")
+    private=root/"e17-n8n-private"
+    private.mkdir(mode=0o700)
+    def envfile(name,rows):
+        path=private/name
+        fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+        with os.fdopen(fd,"w") as f:
+            for k,v in rows.items(): f.write(k+"="+v+"\n")
+        return str(path)
+    gateway_env=envfile("gateway.env",{"E17_HANDOFF_TOKEN":token,
+        "E17_HANDOFF_JSON":json.dumps(receipt,separators=(",",":"))})
+    n8n_env=envfile("n8n.env",{"N8N_ENCRYPTION_KEY":encryption,"N8N_DIAGNOSTICS_ENABLED":"false",
+        "N8N_VERSION_NOTIFICATIONS_ENABLED":"false","N8N_TEMPLATES_ENABLED":"false",
+        "N8N_BLOCK_ENV_ACCESS_IN_NODE":"true","N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS":"true",
+        "N8N_LOG_LEVEL":"error","EXECUTIONS_DATA_SAVE_ON_SUCCESS":"none",
+        "EXECUTIONS_DATA_SAVE_ON_ERROR":"none","EXECUTIONS_DATA_SAVE_MANUAL_EXECUTIONS":"false"})
+    # Assemble the exact reviewed handler and helpers, not a second implementation.
+    server="import hmac,json,re,hashlib,os\nfrom http.server import BaseHTTPRequestHandler,ThreadingHTTPServer\n"
+    server+="\n".join(inspect.getsource(fn) for fn in (require,digest,handler))
+    server+="\nreceipt=json.loads(os.environ['E17_HANDOFF_JSON'])\n"
+    server+="def audit(row): print('E17_HANDOFF_RECEIPT '+json.dumps(row,sort_keys=True),flush=True)\n"
+    server+="ThreadingHTTPServer(('0.0.0.0',8188),handler(receipt,os.environ['E17_HANDOFF_TOKEN'],audit)).serve_forever()\n"
+    compile(server,"<e17-handoff>","exec")
+    common=("--network",net,"--pull","never","--user","1000:1000","--cap-drop","ALL",
+            "--security-opt","no-new-privileges:true")
+    made_net=made_vol=made_gateway=False
+    phase="NETWORK"
+    try:
+        docker("network","create","--internal",net)
+        made_net=True
+        require(docker("network","inspect",net,"--format","{{.Internal}}").strip()==b"true","private n8n network")
+        docker("volume","create",volume)
+        made_vol=True
+        phase="GATEWAY"
+        cid=docker("run","-d","--name",gateway,*common,"--read-only","--env-file",gateway_env,
+                   "--entrypoint","python",browser,"-B","-c",server).decode().strip()
+        made_gateway=True
+        row,=json.loads(docker("inspect","--type","container",cid))
+        require(row["Image"]==browser and set(row["NetworkSettings"]["Networks"])=={net}
+                and not row["HostConfig"]["PortBindings"] and row["HostConfig"]["ReadonlyRootfs"]
+                and not row["HostConfig"]["Privileged"],"gateway isolation")
+        # Confirm listener readiness and refusal without the token. No audit entry.
+        ready="""import time,urllib.request,urllib.error,sys
+for i in range(40):
+    try:
+        urllib.request.urlopen('http://127.0.0.1:8188/health',timeout=2)
+    except urllib.error.HTTPError as e:
+        if e.code==403:sys.exit(0)
+    except OSError:pass
+    time.sleep(1)
+sys.exit(1)
+"""
+        docker("exec",cid,"python","-B","-c",ready,timeout=100)
+        require(not docker("logs",cid,timeout=10).strip(),"unexpected handoff receipt")
+        def cli(*args,data=None,timeout=120):
+            return docker("run","--rm","-i",*common,"--env-file",n8n_env,
+                   "--mount",f"type=volume,source={volume},target=/home/node/.n8n",*args,
+                   data=data,timeout=timeout)
+        for kind,payload in (("credentials",credentials),("workflow",workflow)):
+            phase="IMPORT_"+kind.upper()
+            script='umask 077; f=$(mktemp); trap "rm -f $f" EXIT; cat > "$f"; n8n import:'+kind+' --input="$f"'
+            cli("--entrypoint","sh",ref,"-c",script,data=json.dumps(payload).encode())
+        phase="EXECUTE"
+        emit("named-n8n-handoff-attempt.json",{"classification":"V3_E17_N8N_HANDOFF_ATTEMPT",
+             "source_sha":source,"run_id":receipt["run_id"],"handoff_sha256":receipt["handoff_sha256"],
+             "state":"UNKNOWN","automatic_retry":False,"production_authorized":False})
+        cli("--entrypoint","n8n",ref,"execute","--id="+WORKFLOW,"--rawOutput",timeout=180)
+        phase="READBACK"
+        raw=docker("logs",cid,timeout=15)
+        lines=raw.decode().splitlines()
+        prefix="E17_HANDOFF_RECEIPT "
+        require(len(raw)<=16384 and len(lines)==1 and lines[0].startswith(prefix),"exactly one native readback")
+        observed=json.loads(lines[0][len(prefix):])
+        after=snapshot()
+        result=validate_readback(receipt,observed,before,after)
+        emit("named-n8n-handoff.json",{**result,"result":"PASS","receipt":receipt,
+             "n8n_image":ref,"n8n_image_id":image["Id"],"gateway_image_id":browser,
+             "sql_before_sha256":digest(before),"sql_after_sha256":digest(after),
+             "sql_totals_before":before["totals"],"sql_totals_after":after["totals"],
+             "native_cli_executions":1,"gateway_reads":1,"browser_qualified":False,
+             "automatic_retry":False})
+    except Exception:
+        emit("named-n8n-handoff-failure.json",{"classification":"V3_E17_N8N_HANDOFF_FAILURE",
+             "source_sha":source,"run_id":receipt["run_id"],"phase":phase,
+             "automatic_retry":False,"production_authorized":False})
+        raise
+    finally:
+        try:
+            if made_gateway: docker("rm","-f",gateway,timeout=30)
+        finally:
+            try:
+                if made_vol: docker("volume","rm",volume,timeout=30)
+            finally:
+                try:
+                    if made_net: docker("network","rm",net,timeout=30)
+                finally:
+                    for f in private.iterdir(): f.unlink()
+                    private.rmdir()
