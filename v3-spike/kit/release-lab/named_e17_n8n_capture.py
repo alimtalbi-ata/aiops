@@ -35,13 +35,17 @@ with sync_playwright() as pw:
         phase("OWNER_SETUP")
         response=ctx.request.post(origin+"/rest/owner/setup",data={"email":email,
             "firstName":"AIOPS","lastName":"LAB","password":password},timeout=30000,max_redirects=0)
-        assert response.ok,"native owner setup"
+        if not response.ok:
+            phase("OWNER_SETUP_HTTP_"+str(response.status))
+            raise RuntimeError("native owner setup rejected")
         print(json.dumps({"setup":True}))
     else:
         phase("OWNER_LOGIN")
         response=ctx.request.post(origin+"/rest/login",data={"emailOrLdapLoginId":email,"password":password},
                                   timeout=30000,max_redirects=0)
-        assert response.ok,"native owner login"
+        if not response.ok:
+            phase("OWNER_LOGIN_HTTP_"+str(response.status))
+            raise RuntimeError("native owner login rejected")
         blocked=[]
         def fence(route):
             q=route.request;u=urlsplit(q.url)
@@ -110,8 +114,8 @@ def journey(docker, root, cid, browser, owner_env, receipt, workflow, mode):
                  "WORKFLOW_API","WORKFLOW_IDENTITY","NODE_INVENTORY","READ_NODE_CONTRACT",
                  "NAVIGATION","TRIGGER_VISIBLE","READER_VISIBLE","PAGE_IDENTITY","SCREENSHOT"}
         def stages(raw):
-            return [m.decode("ascii") for m in re.findall(rb"(?m)^E17_N8N_UI_PHASE:([A-Z_]+)\r?$",raw)
-                    if m.decode("ascii") in allowed]
+            return [m.decode("ascii") for m in re.findall(rb"(?m)^E17_N8N_UI_PHASE:([A-Z_0-9]+)\r?$",raw)
+                    if m.decode("ascii") in allowed or re.fullmatch(rb"OWNER_(?:SETUP|LOGIN)_HTTP_[1-5][0-9]{2}",m)]
         try:
             raw=docker("start","-a",name,timeout=300)
         except Exception:

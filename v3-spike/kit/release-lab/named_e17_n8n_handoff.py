@@ -190,6 +190,7 @@ COMMIT;"""))
     from named_e17_n8n_capture import journey
     def start_ui():
         cid=docker("run","-d","--name",ui_name,*common,"--env-file",n8n_env,
+                   "-e","N8N_SECURE_COOKIE=false","-e","N8N_PERSONALIZATION_ENABLED=false",
                    "--mount",f"type=volume,source={volume},target=/home/node/.n8n",ref).decode().strip()
         row,=json.loads(docker("inspect","--type","container",cid))
         require(row["Image"]==image["Id"] and set(row["NetworkSettings"]["Networks"])=={net}
@@ -197,7 +198,9 @@ COMMIT;"""))
         return cid
     def stop_ui():
         if docker("ps","-aq","--filter","name=^/"+ui_name+"$").strip():
-            docker("rm","-f",ui_name,timeout=30)
+            # Allow native n8n shutdown to flush its private SQLite store.
+            docker("stop","--time","20",ui_name,timeout=40)
+            docker("rm",ui_name,timeout=30)
     phase="NETWORK"
     try:
         docker("network","create","--internal",net)
