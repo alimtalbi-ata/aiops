@@ -115,20 +115,7 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
     def read_context(rid):
         return dynamic_context(core,token,rid,twin,evidence,resource,
                                include_signals=True,multiasset=True)
-    identity=uuid.uuid4().hex
-    base=dict(resource=resource,source="measured-recovery-ci",tenant="synthetic-demo",
-              synthetic=True,severity="critical")
-    scope=dict(asset_id=asset,application_id=application)
-    def metric(phase,samples):
-        return dict(base,id=identity+"-"+phase,kind="metric",
-                    enterprise=dict(scope,occurred_at=now(),measurement={
-                        "classification":"MEASURED_SYNTHETIC_LAB",
-                        "method":"HTTP_MONOTONIC_MEDIAN_5","samples_ms":samples}),
-                    observation=dict(metric="latency_ms",phase=phase,
-                                     value=round(statistics.median(samples),3)))
-    def event(name,message,kind="event"):
-        return dict(base,id=identity+"-"+name,kind=kind,
-                    enterprise=dict(scope,occurred_at=now(),message=message))
+    identity,metric,event=fixture["measured_signal_factory"]()
     def publish(rows):
         result=create_and_persist(rows,core,token,evidence)
         if guarded is None:

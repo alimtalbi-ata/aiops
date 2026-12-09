@@ -1,0 +1,59 @@
+name: V3 E17 measured owned episode composition
+on:
+  push:
+    branches: [archive/v3-e17-installed-boundary-reuse-20261209]
+    paths:
+      - 'app/portal/e17_measured_episode.py'
+      - 'v3-spike/kit/poc-multiasset-observed.py'
+      - 'v3-spike/kit/poc-temporal-e17-smoke.py'
+      - 'v3-spike/vertical/core_ingest.py'
+      - 'app/portal/e17_core_permission_source.py'
+      - 'db/migrations/011_e17_lab_decision_grants.sql'
+      - 'tests/test_e17_measured_episode.py'
+      - '.github/workflows/v3-e17-measured-episode.yml'
+permissions:
+  contents: read
+jobs:
+  native-permission:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: app:v3-spike/vertical:tests
+      DATABASE_URL: postgresql:///aiops_e17_grants
+      AIOPS_INTERNAL_TOKEN: synthetic-ci-local-only-never-production
+      AIOPS_ADMIN_TOKEN: synthetic-ci-twin-only-never-production
+      POLICY_URL: http://127.0.0.1:1813
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Prepare disposable PostgreSQL
+        run: |
+          set -euo pipefail
+          sudo systemctl start postgresql
+          sudo -u postgres createuser "$USER"
+          sudo -u postgres createdb -O "$USER" aiops_e17_grants
+          for sql in 001_schema.sql 004_operational_model.sql 008_event_idempotency.sql 010_e17_lab_ownership.sql 011_e17_lab_decision_grants.sql; do
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "db/migrations/$sql"
+          done
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f v3-spike/kit/poc-seed.sql
+          python3 -m venv "$RUNNER_TEMP/e17-grants-venv"
+          "$RUNNER_TEMP/e17-grants-venv/bin/pip" install --disable-pip-version-check -r app/requirements.txt -r app/portal/requirements-oidc-ci.txt httpx==0.28.1
+      - name: Real private HTTP services and owned ingestion
+        run: |
+          set -euo pipefail
+          py="$RUNNER_TEMP/e17-grants-venv/bin/python"
+          "$py" -m uvicorn policy.main:app --host 127.0.0.1 --port 1813 >"$RUNNER_TEMP/e17-policy.log" 2>&1 &
+          policy=$!
+          "$py" -m uvicorn evidence.main:app --host 127.0.0.1 --port 1815 >"$RUNNER_TEMP/e17-evidence.log" 2>&1 &
+          evidence=$!
+          "$py" -m uvicorn core.main:app --host 127.0.0.1 --port 1810 >"$RUNNER_TEMP/e17-core.log" 2>&1 &
+          core=$!
+          "$py" -m uvicorn twin.main:app --host 127.0.0.1 --port 1811 >"$RUNNER_TEMP/e17-twin.log" 2>&1 &
+          twin=$!
+          trap 'kill "$core" "$evidence" "$policy" "$twin" 2>/dev/null || true' EXIT
+          for port in 1810 1811 1813 1815; do
+            curl --fail --silent --retry 20 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$port/health"
+          done
+          "$py" -B -m unittest discover -s tests -p test_e17_measured_episode.py -v

@@ -93,7 +93,7 @@ PRIVATE = (
     "portal/e17_identity_binding.py", "portal/e17_decision_permission.py",
     "portal/e17_named_decision.py", "portal/e17_core_permission_source.py",
     "portal/e17_named_owner.py", "portal/e17_owned_ingestion.py",
-    "portal/e17_named_operator_app.py",
+    "portal/e17_named_operator_app.py", "portal/e17_measured_episode.py",
     "portal/requirements-oidc-ci.txt",
     "core/v3_e17_lab_ownership.py", "core/main.py",
     "core/v3_e32_select.py", "core/v3_e32_reconcile.py",

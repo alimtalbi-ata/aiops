@@ -22,6 +22,25 @@ CONFIGS=(
 def now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
+def measured_signal_factory():
+    """Common E17 signal construction for measured recovery campaigns."""
+    resource,asset,application,*_=CONFIGS[0]
+    identity=uuid.uuid4().hex
+    base=dict(resource=resource,source="measured-recovery-ci",tenant="synthetic-demo",
+              synthetic=True,severity="critical")
+    scope=dict(asset_id=asset,application_id=application)
+    def metric(phase,samples):
+        return dict(base,id=identity+"-"+phase,kind="metric",
+                    enterprise=dict(scope,occurred_at=now(),measurement={
+                        "classification":"MEASURED_SYNTHETIC_LAB",
+                        "method":"HTTP_MONOTONIC_MEDIAN_5","samples_ms":samples}),
+                    observation=dict(metric="latency_ms",phase=phase,
+                                     value=round(statistics.median(samples),3)))
+    def event(name,message,kind="event"):
+        return dict(base,id=identity+"-"+name,kind=kind,
+                    enterprise=dict(scope,occurred_at=now(),message=message))
+    return identity,metric,event
+
 class App(BaseHTTPRequestHandler):
     def log_message(self,*args): pass
     def do_GET(self):
