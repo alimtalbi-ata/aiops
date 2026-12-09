@@ -18,3 +18,9 @@ Independent local audit of both original ZIPs, OpenSSL Ed25519 verification, sea
 | PostgreSQL native CSV | postgres-e17-runs.csv |
 
 Baseline 10.535 ms, incident 120.895 ms, recovery 10.517 ms; observed reduction 91.30%, within baseline tolerance. Comparison RUN-87237B2F15B8906A. Core RESOLVED v4, ten Evidence, eleven Temporal events, one activity attempt. GLPI one native ticket; n8n one gateway read and one CLI execution, canvas read-only, no extra execution. The measured dashboard is a terminal snapshot, not historical phase samples. The native CSV is not a GUI screenshot. No human operator browser identity qualification; fixture LAB approval only, root cause UNKNOWN, Learn PENDING, operational DENY, production_authorized=false. Keycloak external; Mattermost and remaining signed roles not exercised. No E32 verdict transfer. Previous video references a different Run and must not be presented as this one.
+
+## Actual signed product montage — 9 December 2026
+
+Generated from the exact receiver archive 16340157939 after recomputing its ZIP digest, rerunning the OpenSSL/receipt crosscheck and checking all nine PNG digests and resolutions. File `AIOPS-V3-E17-5668CBAE-demo-signee.mp4`: 4,205,194 bytes, SHA-256 `ae85159f6a6cd7baae97badf8cd951c28e9a64caa24e3425ad2223d7c5269508`, H.264, 1920x1080, 8 fps, 126 seconds, complete FFmpeg decode without errors. Eight original screenshots are presented with captions and margins; the ninth scene is a clearly marked presentation of original PostgreSQL CSV (not a GUI screenshot). The 1440x900 alternative PNG remains in the original archive. No audio narration, no live interactive browsing. MP4 is a local chat deliverable, not stored in GitHub.
+
+French SRT SHA-256 `fd3e4fbc084b12fd3c7b9d9a95566b79697d91d70bd20e3089773d5feef1636a`; original CSV SHA-256 `c9c020e244dc3f64ff350adebb6bb0a78671530c6e8f47f03a0b8ddd72ddfec7`. No new incident run or OCI build for this montage.
