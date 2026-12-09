@@ -230,13 +230,16 @@ FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND te
             create_glpi(core_readback,report,bom["source_sha"],sql)
         if observe is not None:
             measured_finish=observe(episode)
+        # Qualify the terminal measurements immediately after the historical
+        # five-target readback. The independent n8n canvas must not prevent
+        # these native Grafana receipts from being collected.
+        if measured_finish is not None:
+            measured_finish(core_readback,report)
         n8n_mode=os.getenv("E17_NATIVE_N8N_HANDOFF","0")
         require(n8n_mode in ("0","1"),"explicit native n8n handoff mode")
         if n8n_mode=="1":
             from named_e17_n8n_handoff import run_once as handoff
             handoff(docker,ROOT,bom["source_sha"],episode,core_readback,report,sql,emit)
-        if measured_finish is not None:
-            measured_finish(core_readback,report)
     except Exception:
         # Capture only allowlisted phase/type/source coordinates before teardown.
         phases={"PREFLIGHT","KIT_IMPORTS","AUDIT_INIT","RELAYS","MEASURED_OWNED_INGESTION",
