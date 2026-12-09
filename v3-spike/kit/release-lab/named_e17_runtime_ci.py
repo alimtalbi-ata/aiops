@@ -60,6 +60,9 @@ def main():
     mode=os.getenv("E17_SIGNED_COLD","0")
     require(mode in ("0","1"),"explicit signed-cold mode")
     cold_mode=mode=="1"
+    console_mode=os.getenv("E17_SIGNED_CONSOLES","0")
+    require(console_mode in ("0","1") and (console_mode=="0" or cold_mode),"explicit signed console mode")
+    signed_console_images=None
     if cold_mode:
         from full_enterprise_producer_pins import NAMED_SOURCE, NAMED_RUN, NAMED_RECEIVER
         require(os.getenv("GITHUB_REF_NAME")==NAMED_RECEIVER
@@ -110,7 +113,18 @@ def main():
     target=images["e17-target"]["reference"]
     if cold_mode:
         inventory=json.loads((restored/"cold-images.json").read_text())
-        for name,row in images.items():
+        selected=dict(images)
+        if console_mode=="1":
+            from oci_transport import read_bom, digest
+            raw=(ROOT/"receiver-inbox/bundle/full-enterprise-bom.json").read_bytes()
+            require(digest(raw)==cold["bom_sha256"],"foreign full BOM")
+            full=read_bom(raw)
+            require(full["source_sha"]==expected_source,"foreign companion source")
+            roles=("temporal-ui","enterprise-browser")
+            selected.update({name:full["images"][name] for name in roles})
+            signed_console_images={name:{k:full["images"][name][k] for k in ("reference","engine_image_id")}
+                                   for name in roles}
+        for name,row in selected.items():
             require(inventory[name]=={k:row[k] for k in ("reference","config_digest","engine_image_id")},
                     "restored image differs from signed BOM")
             observed,=json.loads(docker("image","inspect",row["reference"]))
@@ -277,6 +291,20 @@ FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND te
                 "product_build":False,"application_images_from_signed_archive":len(images),
                 "external_idp_reference":IDP,"external_idp_in_signed_bom":False,
                 "companion_consoles_replayed":False,"production_authorized":False})
+            if signed_console_images is not None:
+                capture_consoles(docker,ROOT,NETWORK,emit,episode,report,expected_source,
+                                 gamma=check_identity("gamma"),signed_images=signed_console_images)
+                captures=json.loads((ROOT/"named-console-capture.json").read_text())
+                require(captures["result"]=="PASS" and captures["run_id"]==rid
+                        and captures["signed_console_images"]==signed_console_images,
+                        "signed console capture mismatch")
+                emit("named-signed-console-result.json",{
+                    "classification":"V3_E17_SIGNED_GAMMA_TEMPORAL_CONSOLES",
+                    "source_sha":expected_source,"receiver_sha":os.environ["GITHUB_SHA"],
+                    "producer_run":NAMED_RUN,"receiver_daemon":daemon,
+                    "bom_sha256":cold["bom_sha256"],"run_id":rid,
+                    "images":signed_console_images,"captures":captures["captures"],
+                    "result":"PASS","production_authorized":False})
             return
         # The installed verdict is retained even if a separate read-only capture fails.
         try:
