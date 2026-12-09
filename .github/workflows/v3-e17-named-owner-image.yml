@@ -6,6 +6,8 @@ on:
       - 'v3-spike/kit/release-lab/named_e17_runtime_ci.py'
       - 'v3-spike/kit/release-lab/named_e17_glpi_projection.py'
       - 'v3-spike/kit/release-lab/named_e17_glpi_native.py'
+      - 'v3-spike/kit/release-lab/named_e17_observability.py'
+      - 'v3-spike/kit/release-lab/full-enterprise-retained-observability.py'
       - 'v3-spike/kit/release-lab/named_e17_glpi_capture.py'
       - 'v3-spike/kit/release-lab/named_e17_console_capture.py'
       - 'v3-spike/kit/release-lab/e17_demo_console_browser.py'
@@ -164,6 +166,7 @@ jobs:
       - name: Execute real installed named episode
         env:
           E17_NATIVE_GLPI: '1'
+          E17_NATIVE_OBSERVABILITY: '1'
         run: |
           python3 -m pip install PyYAML==6.0.2
           python3 -B v3-spike/kit/release-lab/named_e17_runtime_ci.py
@@ -196,6 +199,11 @@ jobs:
             /tmp/aiops-v3-rootless-ci/gamma-verify-1920x1080.png
             /tmp/aiops-v3-rootless-ci/gamma-verify-1440x900.png
             /tmp/aiops-v3-rootless-ci/temporal-history-1920x1080.png
+            /tmp/aiops-v3-rootless-ci/named-observability-render.json
+            /tmp/aiops-v3-rootless-ci/named-prometheus-native.json
+            /tmp/aiops-v3-rootless-ci/grafana-retained-capture.json
+            /tmp/aiops-v3-rootless-ci/grafana-retained-1920x1080.png
+            /tmp/aiops-v3-rootless-ci/named-observability-result.json
             /tmp/aiops-v3-rootless-ci/named-failure-diagnostic.json
           if-no-files-found: warn
           retention-days: 14
