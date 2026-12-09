@@ -10,6 +10,7 @@ import time
 from portal.oidc_identity import PortalActorContext
 from portal.oidc_session import _session_from_cookie
 from hitl_demo import DurableApprovalGate
+from e17_scoped_submission import ScopedSubmission
 
 
 @dataclass(frozen=True)
@@ -19,6 +20,7 @@ class E17IdentityBinding:
     resource: str
     target_id: str
     action: str
+    context_sha256: str
     _session: object = field(repr=False, compare=False)
 
 
@@ -41,9 +43,11 @@ def bind(request, run_id, resolve_scope):
             return None
         context = resolve_scope(run_id)
         if (type(context) is not dict or set(context) !=
-                {"tenant_id", "run_id", "incident_id", "mode", "lab_action"}
+                {"tenant_id", "run_id", "incident_id", "mode", "lab_action", "context_sha256"}
                 or context["mode"] != "DEMO" or context["run_id"] != run_id
                 or context["tenant_id"] != session.identity.tenant_id
+                or type(context["context_sha256"]) is not str
+                or not re.fullmatch(r"[a-f0-9]{64}", context["context_sha256"])
                 or type(context["incident_id"]) is not str
                 or not re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}", context["incident_id"])):
             return None
@@ -51,7 +55,7 @@ def bind(request, run_id, resolve_scope):
         if scope is None or _live_session(request) is not session:
             return None
         return E17IdentityBinding(run_id, context["incident_id"], scope["resource"],
-                                  scope["target_id"], scope["action"], session)
+                                  scope["target_id"], scope["action"], context["context_sha256"], session)
     except Exception:
         return None
 
@@ -67,3 +71,29 @@ def revalidate(request, binding, resolve_scope):
     current = bind(request, binding.run_id, resolve_scope)
     return (current is not None and current._session is binding._session
             and current == binding)
+
+
+def scoped_resolver(scoped, resolve_tenant):
+    """Reuse the scoped E17 owner's read-only context and canonical digest.
+
+    resolve_tenant(incident_id, run_id) must be an independently configured
+    authoritative ownership lookup. Legacy Core readback is not such a
+    lookup. No tenant from OIDC, headers or a default tenant is accepted.
+    """
+    if type(scoped) is not ScopedSubmission or not callable(resolve_tenant):
+        raise ValueError("private E17 context and ownership resolver required")
+
+    def snapshot(run_id):
+        args, scope, digest = scoped._context(run_id, check_policy=False)
+        return args[0], args[1], scope, digest
+
+    def resolve(run_id):
+        incident, rid, scope, digest = snapshot(run_id)
+        tenant = resolve_tenant(incident, rid)
+        if type(tenant) is not str or not tenant or len(tenant) > 128:
+            raise ValueError("unknown tenant ownership")
+        if snapshot(run_id) != (incident, rid, scope, digest):
+            raise ValueError("context changed during tenant lookup")
+        return {"tenant_id": tenant, "run_id": rid, "incident_id": incident,
+                "mode": "DEMO", "lab_action": scope, "context_sha256": digest}
+    return resolve
