@@ -1,11 +1,11 @@
 # Dedicated LAB receiver; verified producer pins required before installation.
-# E32 import and plan only: no application service, action, image build or incident.
-name: V3 E32 full 24-image Owner import and plan
+# One synthetic cache availability recovery on the original signed LAB images.
+name: V3 E32 full 24-image signed LAB cache recovery
 on:
   push:
     branches: ['archive/v3-full-enterprise-retained-receiver-prep-20261208']
     paths:
-      - '.github/lab-pins/e32-b812ad4b-owner-import-activate.json'
+      - '.github/lab-pins/e32-b812ad4b-recovered-activate.json'
 permissions:
   contents: read
   actions: read
@@ -28,7 +28,7 @@ jobs:
             v3-spike/kit/release-lab
             v3-spike/kit/poc-image-bom.py
             .github/lab-pins/full-enterprise-b812ad4b-capture-fix.json
-            .github/lab-pins/e32-b812ad4b-owner-import-activate.json
+            .github/lab-pins/e32-b812ad4b-recovered-activate.json
           sparse-checkout-cone-mode: false
       - name: Check exact receiver checkout and reviewed pins
         shell: bash
@@ -39,13 +39,13 @@ jobs:
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test ! -e app
-          cmp .github/lab-pins/full-enterprise-b812ad4b-capture-fix.json .github/lab-pins/e32-b812ad4b-owner-import-activate.json
+          cmp .github/lab-pins/full-enterprise-b812ad4b-capture-fix.json .github/lab-pins/e32-b812ad4b-recovered-activate.json
           test -f .github/lab-pins/full-enterprise-b812ad4b-capture-fix.json
           test ! -L .github/lab-pins/full-enterprise-b812ad4b-capture-fix.json
           python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
       - name: Check E32 preflight contracts
         working-directory: v3-spike/kit/release-lab
-        run: python3 -O -m unittest -v test_e32_full_cold_metadata_preflight test_e32_full_cold_readback test_e32_full_owner_imports
+        run: python3 -O -m unittest -v test_e32_full_cold_metadata_preflight test_e32_full_cold_readback test_e32_full_owner_imports test_e32_full_launch_context test_e32_full_launcher_entry test_e32_full_reconcile_context test_e32_full_recovery_claim test_e32_native_receiver_reconcile
       - name: Verify the reviewed producer tuple and fetch the two original ZIPs by ID
         timeout-minutes: 70
         shell: bash
@@ -187,49 +187,31 @@ jobs:
           subprocess.run(["python3", "v3-spike/kit/release-lab/full-enterprise-cold-oci.py",
                           key, daemon, bom, tar], check=True)
           PY
-      - name: Verify the signed Owner imports and E32 plan on the same daemon
-        timeout-minutes: 8
+
+      - name: Run one synthetic cache recovery using the pinned full receiver
+        timeout-minutes: 30
         shell: bash
+        env:
+          E32_SIGNED_EXPECTED_SOURCE_SHA: b812ad4b412b55571aadc262c4fdd3e6d490e252
+          E32_SIGNED_EXPECTED_PRODUCER_RUN: '48168782921'
+          E32_SIGNED_EXPECTED_VERDICT: RECOVERED
         run: |
           set -euo pipefail
-          umask 077
-          python3 -O - "$RUNNER_TEMP/e32-producer/staged.json" "$V3_ROOT/full-receiver-proof/e32-owner-and-plan.json" <<'PY'
-          import json, pathlib, subprocess, sys
-          staged, out = map(pathlib.Path, sys.argv[1:])
-          p = json.loads(staged.read_bytes())
-          if p["stage"] != "ZIP_BYTES_VERIFIED" or p["signature_verified"] is not False:
-              raise SystemExit("stage boundary")
-          source, producer, key, daemon, bom, tar, run = p["cold_receiver_tuple"]
-          if source != producer or source != "b812ad4b412b55571aadc262c4fdd3e6d490e252" or run != 48168782921:
-              raise SystemExit("foreign producer")
-          raw = subprocess.check_output(
-              ["python3","-O","v3-spike/kit/release-lab/e32-full-cold-readback.py","--check-owner-and-plan",key,daemon,bom,tar],
-              timeout=400)
-          result = json.loads(raw)
-          witness, owner = result["cold_preflight"], result["owner_import_only"]
-          if (result["classification"] != "E32_FULL_SIGNED_RECEIVER_LOCAL_OVERLAY_ONLY"
-                  or witness["images"] != 24 or witness["source_sha"] != source
-                  or owner["classification"] != "V3_E32_FULL_OWNER_IMPORT_ONLY"
-                  or owner["source_sha"] != source or owner["producer_run"] != run
-                  or owner["receiver_daemon"] != witness["receiver_daemon"]
-                  or len(owner["modules"]) != 5 or len(result["start_services"]) != 8
-                  or owner["service_started"] is not False
-                  or any(result[k] is not False for k in (
-                      "action_authorized", "runtime_qualified", "production_authorized"))):
-              raise SystemExit("invalid E32 Owner/plan scope")
-          fields = ("classification", "source_sha", "producer_run", "signed_compose_sha256",
-                    "bom_sha256", "archive_sha256", "start_services", "action_authorized",
-                    "runtime_qualified", "production_authorized", "cold_preflight", "owner_import_only")
-          with out.open("xb") as receipt:
-              receipt.write(json.dumps({k:result[k] for k in fields}, sort_keys=True).encode()+b"\n")
-          PY
-      - name: Preserve import and plan receipt without raw archive
+          bash v3-spike/kit/release-lab/run_e32_signed_cache_action_ci.sh --full24-recovered-lab
+      - name: Preserve narrow native readbacks without raw state or configuration
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: v3-e32-full-owner-and-plan-proof
+          name: v3-e32-full-signed-recovery-proof
           path: |
-            /tmp/aiops-v3-rootless-ci/full-receiver-proof/
+            /tmp/aiops-v3-rootless-ci/full-receiver-proof/receipt.json
+            /tmp/aiops-v3-rootless-ci/full-receiver-proof/cold-images.json
+            /tmp/aiops-v3-rootless-ci/full-receiver-proof/signature.json
+            /tmp/aiops-v3-rootless-ci/e32-action-claimed/tuple.json
+            /tmp/aiops-v3-rootless-ci/e32-action-proof/joined-cache-receipt.json
+            /tmp/aiops-v3-rootless-ci/e32-action-proof/core-terminal-readback.json
+            /tmp/aiops-v3-rootless-ci/e32-action-proof/postgres-terminal-readback.json
+            /tmp/aiops-v3-rootless-ci/e32-action-proof/temporal-terminal-readback.json
             ${{ runner.temp }}/e32-producer/download-status.txt
           if-no-files-found: warn
           retention-days: 14
