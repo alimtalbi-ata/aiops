@@ -51,7 +51,7 @@ def capture(execute,root,source,draft,receipt,cid,images,client,check_live,check
         require(got["ticket_id"]==tid and got["run_id"]==rid and type(got["blocked_requests"]) is int
                 and got["blocked_requests"]>=0,"capture identity")
         png=base64.b64decode(got["png"],validate=True)
-        require(24<len(png)<=4*1024*1024 and png[:16]==b"\\x89PNG\\r\\n\\x1a\\n\\x00\\x00\\x00\\rIHDR"
+        require(24<len(png)<=4*1024*1024 and png[:16]==bytes.fromhex("89504e470d0a1a0a0000000d49484452")
                 and struct.unpack(">II",png[16:24])==(1920,1080),"desktop PNG")
         after=client.read_ticket(tid)
         require(digest(list(after))==receipt["native_ticket_sha256"],"ticket changed during capture")
