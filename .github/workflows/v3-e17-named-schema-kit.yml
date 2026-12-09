@@ -1,0 +1,24 @@
+name: V3 E17 named schema kit preflight
+on:
+  push:
+    branches: [archive/v3-e17-installed-boundary-reuse-20261209]
+    paths:
+      - 'v3-spike/kit/release-lab/assemble.py'
+      - 'v3-spike/kit/release-lab/runtime_payload.py'
+      - 'v3-spike/kit/release-lab/product_topology_compose.py'
+      - 'v3-spike/kit/release-lab/test_e17_named_schema_kit.py'
+      - '.github/workflows/v3-e17-named-schema-kit.yml'
+permissions:
+  contents: read
+jobs:
+  kit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - run: python3 -m pip install PyYAML==6.0.2
+      - run: python3 -B -m unittest discover -s v3-spike/kit/release-lab -p test_e17_named_schema_kit.py -v
+      - run: python3 -B -m unittest discover -s v3-spike/kit/release-lab -p test_runtime_payload.py -v

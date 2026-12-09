@@ -6,6 +6,7 @@ import re
 import shutil
 import sys
 
+NAMED_SQL=("010_e17_lab_ownership.sql","011_e17_lab_decision_grants.sql")
 SERVICES=("postgres","core","twin","evidence","policy","temporal-postgres","temporal","worker","gamma")
 HERE=Path(__file__).resolve().parent
 KIT=HERE.parent
@@ -13,7 +14,8 @@ REPO=KIT.parents[1]
 def sha(path): return hashlib.sha256(path.read_bytes()).hexdigest()
 def require(ok,msg):
     if not ok: raise ValueError(msg)
-def main(bom_path,out,validate_v2=False):
+def main(bom_path,out,validate_v2=False,*,named_e17_schema=False):
+    require(type(named_e17_schema) is bool,"explicit named schema profile required")
     require(not out.exists() and out.parent.is_dir(),"new bundle directory required")
     bom=json.loads(bom_path.read_text())
     require(bom["classification"]=="DISPOSABLE_POC_IMAGE_BOM" and bom["production_authorized"] is False
@@ -28,23 +30,30 @@ def main(bom_path,out,validate_v2=False):
         require(compose.count(marker)==1,"invalid template")
         compose=compose.replace(marker,row["reference"])
     require("@IMAGE_" not in compose and "build:" not in compose,"unresolved image")
+    if named_e17_schema:
+        anchor="      - ./sql/poc-execution-receipts.sql:/docker-entrypoint-initdb.d/009_poc_execution_receipts.sql:ro"
+        require(compose.count(anchor)==1,"invalid SQL mount anchor")
+        compose=compose.replace(anchor,anchor+"".join("\n      - ./sql/"+name+":/docker-entrypoint-initdb.d/"+name+":ro" for name in NAMED_SQL))
+        for name in NAMED_SQL:
+            path=REPO/"db"/"migrations"/name
+            require(path.is_file() and path.resolve()==path,"missing or linked named migration")
     # Candidate-only opt-in: reuse the existing V2 validator before writing
     # any bundle files. The historical installer remains unchanged.
-    if validate_v2:
+    if validate_v2 or named_e17_schema:
         from product_topology_compose import validate
-        topology=validate(compose,bom["images"])
+        topology=validate(compose,bom["images"],named_e17_schema=named_e17_schema)
         require(set(topology["runtime_services"])==set(SERVICES)
                 and topology["hitl_host"]=="gamma","V2 topology mismatch")
     out.mkdir(mode=0o700)
     (out/"sql").mkdir()
     (out/"compose.yml").write_text(compose)
     (out/"image-bom.json").write_text(json.dumps(bom,sort_keys=True,indent=2)+"\n")
-    for name in ("001_schema.sql","004_operational_model.sql","008_event_idempotency.sql"):
+    for name in ("001_schema.sql","004_operational_model.sql","008_event_idempotency.sql")+ (NAMED_SQL if named_e17_schema else ()):
         shutil.copyfile(REPO/"db"/"migrations"/name,out/"sql"/name)
     for name in ("poc-execution-receipts.sql","poc-seed.sql","poc-seed-expanded.sql","poc-seed-datacenter.sql"):
         shutil.copyfile(KIT/name,out/"sql"/name)
     # Public synthetic init SQL must remain readable after PostgreSQL drops privileges.
-    for name in ("001_schema.sql","004_operational_model.sql","008_event_idempotency.sql","poc-execution-receipts.sql"):
+    for name in ("001_schema.sql","004_operational_model.sql","008_event_idempotency.sql","poc-execution-receipts.sql")+(NAMED_SQL if named_e17_schema else ()):
         sql=out/"sql"/name
         sql.chmod(0o644)
         require(sql.stat().st_mode & 0o777 == 0o644,"invalid init SQL mode")
@@ -60,6 +69,8 @@ def main(bom_path,out,validate_v2=False):
                       "production_authorized":False},sort_keys=True))
 
 if __name__=="__main__":
-    if len(sys.argv) not in (3,4) or (len(sys.argv)==4 and sys.argv[3]!="--validate-v2"):
-        raise SystemExit("assemble.py BOM NEW_BUNDLE [--validate-v2]")
-    main(Path(sys.argv[1]),Path(sys.argv[2]),validate_v2=len(sys.argv)==4)
+    flags=sys.argv[3:]
+    if len(sys.argv)<3 or len(flags)!=len(set(flags)) or set(flags)-{"--validate-v2","--named-e17-schema"}:
+        raise SystemExit("assemble.py BOM NEW_BUNDLE [--validate-v2] [--named-e17-schema]")
+    main(Path(sys.argv[1]),Path(sys.argv[2]),validate_v2="--validate-v2" in flags,
+         named_e17_schema="--named-e17-schema" in flags)

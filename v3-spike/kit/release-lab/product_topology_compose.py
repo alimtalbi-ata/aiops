@@ -32,7 +32,8 @@ def render(template, images):
     return text
 
 
-def validate(text, images):
+def validate(text, images, *, named_e17_schema=False):
+    require(type(named_e17_schema) is bool, "explicit named schema profile required")
     doc = yaml.load(text, Loader=UniqueLoader)
     require(set(doc) == {'services', 'networks', 'volumes'}, 'unexpected compose section')
     services = doc['services']
@@ -48,6 +49,9 @@ def validate(text, images):
         'temporal-postgres': ['temporal-data:/var/lib/postgresql/data'],
         'gamma': ['gamma-audit:/audit'],
     }
+    if named_e17_schema:
+        mounts['postgres'] += ['./sql/'+name+':/docker-entrypoint-initdb.d/'+name+':ro' for name in
+                               ('010_e17_lab_ownership.sql','011_e17_lab_decision_grants.sql')]
     allowed = {'image','environment','volumes','healthcheck','networks','depends_on','cap_drop','security_opt','command','user','read_only','tmpfs','ports'}
     for name, service in services.items():
         require(isinstance(service, dict) and set(service) <= allowed, 'unsupported service configuration: '+name)

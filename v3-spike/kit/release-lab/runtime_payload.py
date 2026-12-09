@@ -28,6 +28,8 @@ FILES = frozenset([
     'v3-spike/qa/capacity_navigation_contract.py',
     'v3-spike/qa/capacity_oci_browser.py',
 ])
+NAMED_FILES = FILES | frozenset(('db/migrations/010_e17_lab_ownership.sql',
+    'db/migrations/011_e17_lab_decision_grants.sql', LAB+'product_topology_compose.py', LAB+'product_topology_candidate.py'))
 MANIFEST = 'runtime-manifest.json'
 MAX_FILE = 8 * 1024**2
 MAX_TOTAL = 32 * 1024**2
@@ -73,11 +75,13 @@ def safe_path(root, name):
     return path
 
 
-def verify(root, expected_manifest, expected_source):
+def verify(root, expected_manifest, expected_source, *, named_e17_schema=False):
+    require(type(named_e17_schema) is bool, 'explicit named schema profile required')
+    inventory = NAMED_FILES if named_e17_schema else FILES
     require(re.fullmatch(r'sha256:[a-f0-9]{64}', expected_manifest) is not None
             and re.fullmatch(r'[a-f0-9]{40}', expected_source) is not None, 'expected identities required')
     safe_root(root)
-    expected_dirs = {str(parent) for name in FILES for parent in Path(name).parents if str(parent) != '.'}
+    expected_dirs = {str(parent) for name in inventory for parent in Path(name).parents if str(parent) != '.'}
     files, dirs = set(), set()
     for path in root.rglob('*'):
         name = path.relative_to(root).as_posix()
@@ -88,7 +92,7 @@ def verify(root, expected_manifest, expected_source):
             files.add(name)
         else:
             raise ValueError('unsupported payload entry')
-    require(files == FILES | {MANIFEST} and dirs == expected_dirs, 'unexpected payload inventory')
+    require(files == inventory | {MANIFEST} and dirs == expected_dirs, 'unexpected payload inventory')
     raw = read_regular(root / MANIFEST)
     require(sha(raw) == expected_manifest, 'manifest digest mismatch')
     manifest = json_unique(raw)
@@ -96,9 +100,9 @@ def verify(root, expected_manifest, expected_source):
             and manifest['classification'] == 'V3_E17_RUNTIME_SUPPORT'
             and manifest['source_sha'] == expected_source
             and manifest['production_authorized'] is False
-            and set(manifest['files']) == FILES, 'invalid support manifest')
+            and set(manifest['files']) == inventory, 'invalid support manifest')
     total = 0
-    for name in sorted(FILES):
+    for name in sorted(inventory):
         item = manifest['files'][name]
         data = read_regular(safe_path(root, name))
         require(set(item) == {'sha256', 'bytes'} and type(item['bytes']) is int
@@ -107,10 +111,12 @@ def verify(root, expected_manifest, expected_source):
         require(total <= MAX_TOTAL, 'support payload exceeds limit')
     return {'classification': 'V3_E17_RUNTIME_SUPPORT', 'result': 'PASS',
             'source_sha': expected_source, 'manifest_sha256': expected_manifest,
-            'files': len(FILES), 'bytes': total, 'production_authorized': False}
+            'files': len(inventory), 'bytes': total, 'production_authorized': False}
 
 
-def stage(source, root, source_sha):
+def stage(source, root, source_sha, *, named_e17_schema=False):
+    require(type(named_e17_schema) is bool, 'explicit named schema profile required')
+    inventory = NAMED_FILES if named_e17_schema else FILES
     safe_root(source)
     require(re.fullmatch(r'[a-f0-9]{40}', source_sha) is not None, 'source identity required')
     require(root.absolute() == root.resolve() and source.resolve() not in root.resolve().parents,
@@ -137,7 +143,7 @@ def stage(source, root, source_sha):
         fd = os.open(root / MANIFEST, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, 'wb') as f:
             f.write(raw)
-        return verify(root, sha(raw), source_sha)
+        return verify(root, sha(raw), source_sha, named_e17_schema=named_e17_schema)
     except BaseException:
         shutil.rmtree(root)
         raise
@@ -145,10 +151,11 @@ def stage(source, root, source_sha):
 
 if __name__ == '__main__':
     mode, *args = sys.argv[1:]
-    if mode == 'stage' and len(args) == 3:
-        result = stage(Path(args[0]), Path(args[1]), args[2])
-    elif mode == 'verify' and len(args) == 3:
-        result = verify(Path(args[0]), args[1], args[2])
+    named = mode in ('stage-named-schema','verify-named-schema')
+    if mode in ('stage','stage-named-schema') and len(args) == 3:
+        result = stage(Path(args[0]), Path(args[1]), args[2], named_e17_schema=named)
+    elif mode in ('verify','verify-named-schema') and len(args) == 3:
+        result = verify(Path(args[0]), args[1], args[2], named_e17_schema=named)
     else:
-        raise SystemExit('stage SOURCE NEW_ROOT SOURCE_SHA | verify ROOT EXPECTED_MANIFEST SOURCE_SHA')
+        raise SystemExit('stage[-named-schema] SOURCE NEW_ROOT SOURCE_SHA | verify[-named-schema] ROOT EXPECTED_MANIFEST SOURCE_SHA')
     print(json.dumps(result, sort_keys=True))
