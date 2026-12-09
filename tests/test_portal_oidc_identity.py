@@ -207,6 +207,38 @@ class PortalOIDCIdentityTests(unittest.TestCase):
         with self.assertRaises(identity.IdentityRejected):
             identity.verify_server_oidc_assertion(
                 signed, env=settings, now=NOW, expected_nonce="server-bound-nonce")
+        # Real RSA Keycloak-compatible ID token with nbf absent, not null.
+        lab = {**settings,
+               "AIOPS_V3_E17_NAMED_PROFILE":"E17_NAMED_DISPOSABLE_LAB_V1",
+               "GITHUB_ACTIONS":"true",
+               "AIOPS_PORTAL_OIDC_ISSUER":"https://e17-idp.lab.test/realms/e17",
+               "AIOPS_PORTAL_OIDC_AUDIENCE":"aiops-e17-lab",
+               "AIOPS_PORTAL_OIDC_REDIRECT_URI":"https://e17-operator.lab.test/auth/oidc/callback"}
+        h, p, _ = token(nonce_payload).split(".")
+        claims = json.loads(base64.urlsafe_b64decode(p + "="*(-len(p)%4)))
+        del claims["nbf"]
+        claims.update(iss=lab["AIOPS_PORTAL_OIDC_ISSUER"],aud=lab["AIOPS_PORTAL_OIDC_AUDIENCE"])
+        def signed_claims(values):
+            raw=h+"."+b64(json.dumps(values).encode())
+            return raw+"."+b64(private.sign(raw.encode("ascii"),padding.PKCS1v15(),hashes.SHA256()))
+        compatible=signed_claims(claims)
+        actor=identity.verify_server_oidc_assertion(compatible,env=lab,now=NOW,
+                                                   expected_nonce="server-bound-nonce")
+        self.assertEqual(actor.subject,"operator-123")
+        self.assertFalse(actor.tenant_acl_qualified)
+        for override in ({"nbf":None},{"nbf":True},{"nbf":NOW+40},
+                         {"iat":None},{"iat":NOW+40},{"iat":NOW-4000},{"exp":NOW},
+                         {"nonce":"foreign"},{"groups":["acme-tenant","other-tenant","noc-n2"]}):
+            with self.subTest(override=override), self.assertRaises(identity.IdentityRejected):
+                identity.verify_server_oidc_assertion(signed_claims({**claims,**override}),
+                    env=lab,now=NOW,expected_nonce="server-bound-nonce")
+        for override in ({"AIOPS_V3_E17_NAMED_PROFILE":""},{"GITHUB_ACTIONS":"false"},
+                         {"AIOPS_PORTAL_OIDC_REDIRECT_URI":"https://other.example.test/auth/oidc/callback"}):
+            with self.subTest(override=override), self.assertRaises(identity.IdentityRejected):
+                identity.verify_server_oidc_assertion(compatible,env={**lab,**override},now=NOW,
+                                                      expected_nonce="server-bound-nonce")
+        with self.assertRaises(identity.IdentityRejected):
+            identity.verify_server_oidc_assertion(compatible,env=lab,now=NOW)
         rotated = json.loads(settings["AIOPS_PORTAL_OIDC_JWKS_JSON"])
         rotated["keys"][0]["kid"] = "rotated-key"
         with self.assertRaises(identity.IdentityRejected):

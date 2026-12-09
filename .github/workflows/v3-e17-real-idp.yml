@@ -3,6 +3,8 @@ on:
   push:
     branches: [archive/v3-e17-installed-boundary-reuse-20261209]
     paths:
+      - 'app/portal/oidc_identity.py'
+      - 'tests/test_portal_oidc_identity.py'
       - 'v3-spike/kit/release-lab/e17_lab_idp_material.py'
       - 'v3-spike/kit/release-lab/e17_real_idp_probe.py'
       - '.github/workflows/v3-e17-real-idp.yml'
@@ -19,6 +21,11 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Verify RSA and bounded named LAB claim compatibility
+        run: |
+          python3 -m venv "$RUNNER_TEMP/oidc-claims"
+          "$RUNNER_TEMP/oidc-claims/bin/pip" install --disable-pip-version-check -r app/portal/requirements-oidc-ci.txt
+          "$RUNNER_TEMP/oidc-claims/bin/python" -B -m unittest discover -s tests -p test_portal_oidc_identity.py -v
       - name: Start isolated rootless daemon
         timeout-minutes: 12
         run: |

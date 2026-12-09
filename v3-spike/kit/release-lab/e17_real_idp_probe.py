@@ -60,6 +60,7 @@ def main():
         jwks=client.get(discovery["jwks_uri"],timeout=5,allow_redirects=False)
         require(jwks.status_code==200,"JWKS unavailable")
         os.environ.update({
+            "AIOPS_V3_E17_NAMED_PROFILE":"E17_NAMED_DISPOSABLE_LAB_V1",
             "AIOPS_PORTAL_OIDC_ISSUER":ISSUER,"AIOPS_PORTAL_OIDC_AUTHORIZATION_ENDPOINT":discovery["authorization_endpoint"],
             "AIOPS_PORTAL_OIDC_TOKEN_ENDPOINT":discovery["token_endpoint"],"AIOPS_PORTAL_OIDC_CLIENT_ID":CLIENT,
             "AIOPS_PORTAL_OIDC_AUDIENCE":CLIENT,"AIOPS_PORTAL_OIDC_REDIRECT_URI":ORIGIN+"/auth/oidc/callback",
@@ -90,7 +91,7 @@ def main():
                      "tenant_acl_qualified":False,"production_authorized":False}
         server=uvicorn.Server(uvicorn.Config(app,host="0.0.0.0",port=443,
             ssl_certfile=str(TLS/"tls.crt"),ssl_keyfile=str(TLS/"tls.key"),
-            proxy_headers=False,access_log=False))
+            proxy_headers=False,access_log=False,timeout_graceful_shutdown=3))
         thread=threading.Thread(target=server.run,daemon=True)
         thread.start()
         try:
@@ -119,6 +120,7 @@ def main():
             print("E17_REAL_HTTPS_OIDC_PKCE_PASS",flush=True)
         finally:
             oidc_session._exchange=original
+            client.close()
             server.should_exit=True
             thread.join(10)
             require(not thread.is_alive(),"probe TLS listener leaked")

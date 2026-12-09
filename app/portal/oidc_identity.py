@@ -169,6 +169,20 @@ def verify_server_oidc_assertion(token: str, *,
     _verify_rs256(signing_input, _decode(signature_part), kid, jwks)
     clock = int(time.time()) if now is None else int(now)
     exp, nbf, iat = payload.get("exp"), payload.get("nbf"), payload.get("iat")
+    # RFC 7519 §4.1.5: nbf is optional; OIDC Core §2 requires exp and iat.
+    # Preserve the historical strict contract outside the dedicated E17
+    # LAB issuer/client/profile. Never accept null or invalid explicit nbf.
+    named_lab = (
+        settings.get("AIOPS_V3_E17_NAMED_PROFILE") == "E17_NAMED_DISPOSABLE_LAB_V1"
+        and settings.get("GITHUB_ACTIONS") == "true"
+        and issuer == "https://e17-idp.lab.test/realms/e17"
+        and audience == "aiops-e17-lab"
+        and settings.get("AIOPS_PORTAL_OIDC_REDIRECT_URI") ==
+            "https://e17-operator.lab.test/auth/oidc/callback"
+        and isinstance(expected_nonce, str) and bool(expected_nonce)
+    )
+    if named_lab and "nbf" not in payload:
+        nbf = iat  # signed issue time remains the lower validity boundary
     if (payload.get("iss") != issuer or payload.get("aud") != audience
             or type(exp) is not int or type(nbf) is not int or type(iat) is not int
             or exp <= clock or nbf > clock + _CLOCK_SKEW
