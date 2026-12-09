@@ -1,0 +1,32 @@
+{
+  "classification": "V3_E17_SIGNED_COLD_ARCHIVE_CROSSCHECK_ONLY",
+  "result": "PASS",
+  "source_sha": "b0cc99568df55d2bbeb26403e9010f0700d33540",
+  "producer_run": 48410245342,
+  "receiver_run": 48412494031,
+  "receiver_sha": "6e72c62191a769cd81372471129542adbd4ddd2d",
+  "archive_sha256": "8e42d226af6a23062e965151929cd95327a6ba8a2d3f6bada64a9c868e160799",
+  "members": 22,
+  "run_id": "RUN-0DDFE196A5168A0A",
+  "comparison_run_id": "RUN-65E23244D209F3F8",
+  "restored_images": 24,
+  "restored_blobs": 238,
+  "runtime_images": 10,
+  "sbom_images": 24,
+  "sbom_package_entries": 8139,
+  "sealed_files": 41,
+  "evidence": 10,
+  "history_events": 11,
+  "measurements_ms": {
+    "baseline_ms": 10.503,
+    "incident_ms": 121.044,
+    "recovery_ms": 10.496
+  },
+  "reduction_pct": 91.33,
+  "signature_verified": true,
+  "native_crosscheck": "PASS",
+  "learn": "PENDING",
+  "production_authorized": false,
+  "companion_consoles_replayed": false,
+  "external_idp_in_signed_bom": false
+}
