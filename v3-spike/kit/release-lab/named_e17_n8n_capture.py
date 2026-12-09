@@ -18,10 +18,13 @@ origin="http://127.0.0.1:5678"
 host="127.0.0.1:5678"
 password=os.environ["E17_N8N_OWNER_PASSWORD"]
 email="owner@example.com"
+def phase(name):print("E17_N8N_UI_PHASE:"+name,flush=True)
+phase("PLAYWRIGHT")
 with sync_playwright() as pw:
     browser=pw.chromium.launch(args=["--no-sandbox"])
     ctx=browser.new_context(viewport={"width":1920,"height":1080},device_scale_factor=1,
                            locale="en-US",timezone_id="UTC",service_workers="block",accept_downloads=False)
+    phase("SETTINGS")
     for i in range(60):
         try:
             if ctx.request.get(origin+"/rest/settings",timeout=3000,max_redirects=0).ok:break
@@ -29,11 +32,13 @@ with sync_playwright() as pw:
         time.sleep(2)
     else: raise RuntimeError("n8n settings readiness")
     if mode=="setup":
+        phase("OWNER_SETUP")
         response=ctx.request.post(origin+"/rest/owner/setup",data={"email":email,
             "firstName":"AIOPS","lastName":"LAB","password":password},timeout=30000,max_redirects=0)
         assert response.ok,"native owner setup"
         print(json.dumps({"setup":True}))
     else:
+        phase("OWNER_LOGIN")
         response=ctx.request.post(origin+"/rest/login",data={"emailOrLdapLoginId":email,"password":password},
                                   timeout=30000,max_redirects=0)
         assert response.ok,"native owner login"
@@ -51,21 +56,32 @@ with sync_playwright() as pw:
                 ws.close();return
             ws.on_message(lambda message:None)
             ws.connect_to_server()
+        phase("PUSH_FENCE")
         ctx.route_web_socket("**/*",push_fence)
+        phase("WORKFLOW_API")
         response=ctx.request.get(origin+"/rest/workflows/"+wid,timeout=10000,max_redirects=0)
         assert response.ok,"workflow native API"
         data=response.json()["data"]
+        phase("WORKFLOW_IDENTITY")
         assert data["id"]==wid and data["name"]==title and data["active"] is False
+        phase("NODE_INVENTORY")
         nodes=data["nodes"]
         assert len(nodes)==2 and {n["name"] for n in nodes}=={"Manual LAB trigger",reader}
         node=next(n for n in nodes if n["name"]==reader)
-        assert node["parameters"]["method"]=="GET" and node["parameters"]["url"]=="http://e17-handoff:8188/v3/lab/runs/"+rid
+        phase("READ_NODE_CONTRACT")
+        # GET is the native HTTP Request node default; import may omit it.
+        assert node["parameters"].get("method","GET")=="GET" and node["parameters"]["url"]=="http://e17-handoff:8188/v3/lab/runs/"+rid
+        phase("NAVIGATION")
         page=ctx.new_page()
         response=page.goto(origin+"/workflow/"+wid,wait_until="domcontentloaded")
         assert response is not None and response.ok and urlsplit(page.url).netloc==host
+        phase("TRIGGER_VISIBLE")
         page.get_by_text("Manual LAB trigger",exact=True).first.wait_for(state="visible",timeout=45000)
+        phase("READER_VISIBLE")
         page.get_by_text(reader,exact=True).first.wait_for(state="visible",timeout=30000)
+        phase("PAGE_IDENTITY")
         assert urlsplit(page.url).path=="/workflow/"+wid
+        phase("SCREENSHOT")
         raw=page.screenshot(animations="disabled",full_page=False)
         print(json.dumps({"workflow_id":wid,"run_id":rid,"blocked_requests":len(blocked),
                           "png":base64.b64encode(raw).decode("ascii")}))
@@ -90,9 +106,32 @@ def journey(docker, root, cid, browser, owner_env, receipt, workflow, mode):
         require(b["Image"]==browser and b["HostConfig"]["NetworkMode"]=="container:"+cid
                 and b["HostConfig"]["ReadonlyRootfs"] and not b["HostConfig"]["Privileged"]
                 and not any(m["Type"]=="bind" for m in b["Mounts"]),"browser scope")
-        raw=docker("start","-a",name,timeout=300)
+        allowed={"PLAYWRIGHT","SETTINGS","OWNER_SETUP","OWNER_LOGIN","PUSH_FENCE",
+                 "WORKFLOW_API","WORKFLOW_IDENTITY","NODE_INVENTORY","READ_NODE_CONTRACT",
+                 "NAVIGATION","TRIGGER_VISIBLE","READER_VISIBLE","PAGE_IDENTITY","SCREENSHOT"}
+        def stages(raw):
+            return [m.decode("ascii") for m in re.findall(rb"(?m)^E17_N8N_UI_PHASE:([A-Z_]+)\r?$",raw)
+                    if m.decode("ascii") in allowed]
+        try:
+            raw=docker("start","-a",name,timeout=300)
+        except Exception:
+            # The fixed Docker adapter suppresses stderr. Inspect only fixed
+            # markers from stdout, never raw browser logs, credentials or body.
+            try: markers=stages(docker("logs",name,timeout=10))
+            except Exception: markers=[]
+            last=markers[-1] if markers else "PROCESS_START"
+            diagnostic={"classification":"V3_E17_N8N_BROWSER_FAILURE",
+                        "source_sha":receipt["source_sha"],"run_id":rid,
+                        "mode":mode,"phase":last,"production_authorized":False}
+            print(json.dumps(diagnostic,sort_keys=True),flush=True)
+            raise RuntimeError("native n8n browser unavailable: "+last) from None
         require(0<len(raw)<=6*1024*1024,"bounded canvas envelope")
-        got=json.loads(raw)
+        markers=stages(raw)
+        require(markers and markers[-1]==("OWNER_SETUP" if mode=="setup" else "SCREENSHOT"),
+                "native browser phase sequence")
+        lines=[line for line in raw.splitlines() if not line.startswith(b"E17_N8N_UI_PHASE:")]
+        require(len(lines)==1,"one native browser envelope")
+        got=json.loads(lines[0])
         if mode=="setup":
             require(got=={"setup":True},"owner setup receipt")
             return None
