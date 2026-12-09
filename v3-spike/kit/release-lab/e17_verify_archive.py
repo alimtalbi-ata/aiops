@@ -22,7 +22,7 @@ OPTIONAL = NATIVE | set(PNG) | {'named-demo-images.json', 'named-console-capture
 OBSERVABILITY = {'named-observability-render.json','named-observability-baseline.json','named-prometheus-native.json','grafana-retained-capture.json',
                  'grafana-retained-1920x1080.png','named-observability-result.json'}
 OPTIONAL |= OBSERVABILITY
-N8N_HANDOFF = {'named-n8n-handoff-attempt.json','named-n8n-handoff.json','named-n8n-handoff-failure.json'}
+N8N_HANDOFF = {'named-n8n-handoff-attempt.json','named-n8n-handoff.json','named-n8n-handoff-failure.json','named-n8n-capture.json','named-n8n-capture-failure.json','n8n-e17-workflow-1920x1080.png'}
 OPTIONAL |= N8N_HANDOFF
 ROLES = set('postgres core twin evidence policy temporal-postgres temporal worker gamma'.split())
 
@@ -352,7 +352,7 @@ def audit(path, expected_sha, source):
             failure=get('named-n8n-handoff-failure.json')
             require(failure['classification']=='V3_E17_N8N_HANDOFF_FAILURE'
                     and failure['source_sha']==source and failure['run_id']==rid
-                    and failure['phase'] in ('NETWORK','GATEWAY','IMPORT_CREDENTIALS','IMPORT_WORKFLOW','EXECUTE','READBACK')
+                    and failure['phase'] in ('NETWORK','GATEWAY','UI_SETUP','IMPORT_CREDENTIALS','IMPORT_WORKFLOW','EXECUTE','READBACK')
                     and failure['automatic_retry'] is False,'foreign n8n failure')
             n8n_handoff='FAIL_NO_REPLAY'
         if 'named-n8n-handoff.json' in names:
@@ -377,6 +377,26 @@ def audit(path, expected_sha, source):
                     and n['sql_before_sha256']==n['sql_after_sha256']==digest({'owned':pg['snapshot'],'totals':totals}),
                     'n8n canonical SQL changed or foreign snapshot')
             n8n_handoff='READ_ONLY_RECEIPT_CROSSCHECK_PASS'
+        if 'named-n8n-capture-failure.json' in names:
+            f=get('named-n8n-capture-failure.json')
+            require(n8n_handoff=='READ_ONLY_RECEIPT_CROSSCHECK_PASS' and f['source_sha']==source
+                    and f['run_id']==rid and f['phase']=='UI_CAPTURE' and f['automatic_retry'] is False
+                    and 'named-n8n-capture.json' not in names,'foreign canvas failure')
+        if 'named-n8n-capture.json' in names:
+            require(n8n_handoff=='READ_ONLY_RECEIPT_CROSSCHECK_PASS','canvas requires native receipt')
+            z=get('named-n8n-capture.json');name='n8n-e17-workflow-1920x1080.png';png=b[name]
+            require(z['classification']=='V3_E17_N8N_NATIVE_CANVAS' and z['result']=='PASS'
+                    and z['source_sha']==source and z['run_id']==rid and z['workflow_id']==WORKFLOW
+                    and z['handoff_sha256']==expected['handoff_sha256'] and z['n8n_image_id']==n['n8n_image_id']
+                    and z['browser_image_id']==n['gateway_image_id'] and z['canvas_only'] is True
+                    and z['execution_result_visible'] is False and z['additional_execution'] is False
+                    and z['gateway_reads_unchanged'] is True and z['canonical_unchanged'] is True
+                    and z['capture']==name and z['sha256']==sha(png) and z['width']==1920 and z['height']==1080
+                    and png[:16]==bytes.fromhex('89504e470d0a1a0a0000000d49484452')
+                    and struct.unpack('>II',png[16:24])==(1920,1080),'native n8n canvas mismatch')
+            verify_png_chunks(png)
+            n8n_handoff='NATIVE_CANVAS_CROSSCHECK_PASS'
+        require(('n8n-e17-workflow-1920x1080.png' in names)==(n8n_handoff=='NATIVE_CANVAS_CROSSCHECK_PASS'),'unreceipted n8n PNG')
     capture, verified_png_count = verify_capture_receipts(
         b, get('named-console-capture.json') if 'named-console-capture.json' in names else None,
         source, rid, other, digest(action), temporal if native == 'CROSSCHECK_PASS' else None)

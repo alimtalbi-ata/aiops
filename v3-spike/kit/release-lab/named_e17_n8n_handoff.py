@@ -41,7 +41,7 @@ def prepare(core,report,source,token):
                   "data":{"name":"Authorization","value":"Bearer "+token}}]
     # The reviewed native intake uses the same manualTrigger/httpRequest pair.
     # This separate workflow deliberately uses GET and cannot call Core.
-    workflow={"id":WORKFLOW,"name":NAME,"active":False,
+    workflow={"id":WORKFLOW,"name":NAME+" — "+rid,"active":False,
               "nodes":[{"parameters":{},"id":"e17-trigger","name":TRIGGER,
                         "type":"n8n-nodes-base.manualTrigger","typeVersion":1,"position":[0,0]},
                        {"parameters":{"method":"GET","url":"http://e17-handoff:8188/v3/lab/runs/"+rid,
@@ -182,6 +182,22 @@ COMMIT;"""))
     common=("--network",net,"--pull","never","--user","1000:1000","--cap-drop","ALL",
             "--security-opt","no-new-privileges:true")
     made_net=made_vol=made_gateway=False
+    ui_name="v3-e17-n8n-ui"
+    require(not docker("ps","-aq","--filter","name=^/"+ui_name+"$").strip(),"existing n8n UI")
+    owner="V3Lab!"+secrets.token_hex(24)
+    print("::add-mask::"+owner,flush=True)
+    owner_env=envfile("owner.env",{"E17_N8N_OWNER_PASSWORD":owner})
+    from named_e17_n8n_capture import journey
+    def start_ui():
+        cid=docker("run","-d","--name",ui_name,*common,"--env-file",n8n_env,
+                   "--mount",f"type=volume,source={volume},target=/home/node/.n8n",ref).decode().strip()
+        row,=json.loads(docker("inspect","--type","container",cid))
+        require(row["Image"]==image["Id"] and set(row["NetworkSettings"]["Networks"])=={net}
+                and not row["HostConfig"]["PortBindings"] and not row["HostConfig"]["Privileged"],"n8n UI identity")
+        return cid
+    def stop_ui():
+        if docker("ps","-aq","--filter","name=^/"+ui_name+"$").strip():
+            docker("rm","-f",ui_name,timeout=30)
     phase="NETWORK"
     try:
         docker("network","create","--internal",net)
@@ -214,6 +230,11 @@ sys.exit(1)
             return docker("run","--rm","-i",*common,"--env-file",n8n_env,
                    "--mount",f"type=volume,source={volume},target=/home/node/.n8n",*args,
                    data=data,timeout=timeout)
+        phase="UI_SETUP"
+        try:
+            ui=start_ui()
+            journey(docker,root,ui,browser,owner_env,receipt,workflow[0],"setup")
+        finally: stop_ui()
         for kind,payload in (("credentials",credentials),("workflow",workflow)):
             phase="IMPORT_"+kind.upper()
             script='umask 077; f=$(mktemp); trap "rm -f $f" EXIT; cat > "$f"; n8n import:'+kind+' --input="$f"'
@@ -237,8 +258,18 @@ sys.exit(1)
              "sql_totals_before":before["totals"],"sql_totals_after":after["totals"],
              "native_cli_executions":1,"gateway_reads":1,"browser_qualified":False,
              "automatic_retry":False})
+        phase="UI_CAPTURE"
+        try:
+            ui=start_ui()
+            capture=journey(docker,root,ui,browser,owner_env,receipt,workflow[0],"capture")
+            require(snapshot()==after and docker("logs",cid,timeout=15)==raw,
+                    "canvas changed canonical state or triggered additional handoff")
+            emit("named-n8n-capture.json",{**capture,"gateway_reads_unchanged":True,
+                                        "canonical_unchanged":True})
+        finally: stop_ui()
     except Exception:
-        emit("named-n8n-handoff-failure.json",{"classification":"V3_E17_N8N_HANDOFF_FAILURE",
+        failure_name="named-n8n-capture-failure.json" if phase=="UI_CAPTURE" else "named-n8n-handoff-failure.json"
+        emit(failure_name,{"classification":"V3_E17_N8N_HANDOFF_FAILURE",
              "source_sha":source,"run_id":receipt["run_id"],"phase":phase,
              "automatic_retry":False,"production_authorized":False})
         raise

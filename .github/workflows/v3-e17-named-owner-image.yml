@@ -8,6 +8,7 @@ on:
       - 'v3-spike/kit/release-lab/named_e17_glpi_native.py'
       - 'v3-spike/kit/release-lab/named_e17_observability.py'
       - 'v3-spike/kit/release-lab/named_e17_n8n_handoff.py'
+      - 'v3-spike/kit/release-lab/named_e17_n8n_capture.py'
       - 'v3-spike/kit/release-lab/full-enterprise-retained-observability.py'
       - 'v3-spike/kit/release-lab/named_e17_glpi_capture.py'
       - 'v3-spike/kit/release-lab/named_e17_console_capture.py'
@@ -210,6 +211,9 @@ jobs:
             /tmp/aiops-v3-rootless-ci/named-n8n-handoff-attempt.json
             /tmp/aiops-v3-rootless-ci/named-n8n-handoff.json
             /tmp/aiops-v3-rootless-ci/named-n8n-handoff-failure.json
+            /tmp/aiops-v3-rootless-ci/named-n8n-capture.json
+            /tmp/aiops-v3-rootless-ci/named-n8n-capture-failure.json
+            /tmp/aiops-v3-rootless-ci/n8n-e17-workflow-1920x1080.png
             /tmp/aiops-v3-rootless-ci/named-failure-diagnostic.json
           if-no-files-found: warn
           retention-days: 14
