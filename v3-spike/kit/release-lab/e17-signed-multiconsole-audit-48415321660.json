@@ -1,0 +1,111 @@
+{
+  "classification": "V3_E17_SIGNED_MULTICONSOLE_ARCHIVE_CROSSCHECK_ONLY",
+  "result": "PASS",
+  "source_sha": "b0cc99568df55d2bbeb26403e9010f0700d33540",
+  "producer_run": 48410245342,
+  "receiver_run": 48415321660,
+  "receiver_sha": "2d28cc0fca461803cdc47bb99d01a722f1ae308f",
+  "archive_sha256": "64f0782c42cb9a96b4045828519128a030c8ae0723b6bcf67c5ff51f7b6cd0ea",
+  "members": 51,
+  "run_id": "RUN-5668CBAE75E0B727",
+  "comparison_run_id": "RUN-87237B2F15B8906A",
+  "restored_images": 24,
+  "restored_blobs": 238,
+  "runtime_images": 10,
+  "sbom_images": 24,
+  "sbom_package_entries": 8139,
+  "sealed_files": 41,
+  "evidence": 10,
+  "history_events": 11,
+  "measurements_ms": {
+    "baseline_ms": 10.535,
+    "incident_ms": 120.895,
+    "recovery_ms": 10.517
+  },
+  "reduction_pct": 91.3,
+  "signature_verified": true,
+  "native_crosscheck": "PASS",
+  "learn": "PENDING",
+  "production_authorized": false,
+  "companion_consoles_replayed": true,
+  "external_idp_in_signed_bom": false,
+  "verified_png_count": 9,
+  "captures": {
+    "gamma-context-1920x1080.png": {
+      "sha256": "1280e643ab6528300869fbc9a0108e074395eef2e61c4f55b36fd16bdd080692",
+      "viewport": [
+        1920,
+        1080
+      ]
+    },
+    "gamma-verify-1920x1080.png": {
+      "sha256": "5f9305d628dc4a99c30197c45c36f3e980a24cc28dbb76a45fdd8b0eb1902b1e",
+      "viewport": [
+        1920,
+        1080
+      ]
+    },
+    "gamma-verify-1440x900.png": {
+      "sha256": "0e9e20e6e33ed6861f4145b761c132b0f21e1e1194bd80ce3ca7f9a5b851e49d",
+      "viewport": [
+        1440,
+        900
+      ]
+    },
+    "temporal-history-1920x1080.png": {
+      "sha256": "12a161b745ffa3514706176fdfdddeeb602e4170de3cba18aadbb0382d3df7d7",
+      "viewport": [
+        1920,
+        1080
+      ]
+    },
+    "grafana-retained-1920x1080.png": {
+      "sha256": "d02fce55ba44aa6625e4abc72445f47728c669d5ca5aef7015de1c71f4ea900b",
+      "viewport": [
+        1920,
+        1080
+      ]
+    },
+    "grafana-e17-measured-1920x1080.png": {
+      "sha256": "d8be44a61dc6724946b4f8d989682f3686ad09792fad03e6d89ae41362053091",
+      "viewport": [
+        1920,
+        1080
+      ]
+    },
+    "prometheus-e17-targets-1920x1080.png": {
+      "sha256": "6b77b62d94d64ede13e4bb64811a892321683ee466a9a6982b71aff0f83fca1d",
+      "viewport": [
+        1920,
+        1080
+      ]
+    },
+    "glpi-e17-ticket-1920x1080.png": {
+      "sha256": "07ffe91c5f9de1f031143228e9ddcc96a28202415e7b41f6fb059d6eedb20701",
+      "viewport": [
+        1920,
+        1080
+      ]
+    },
+    "n8n-e17-workflow-1920x1080.png": {
+      "sha256": "3b2ec140f5cba239970c85ba9431fc478132fb0a273b29ce0493e4909a5cbee8",
+      "viewport": [
+        1920,
+        1080
+      ]
+    }
+  },
+  "signed_companion_roles": [
+    "enterprise-browser",
+    "glpi",
+    "glpi-db",
+    "grafana",
+    "n8n",
+    "prometheus",
+    "temporal-ui"
+  ],
+  "prometheus_targets_up": 6,
+  "glpi_ticket_id": 1,
+  "n8n_gateway_reads": 1,
+  "companion_capture_crosscheck": "PASS"
+}
