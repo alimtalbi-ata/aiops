@@ -47,14 +47,20 @@ def capture(docker,root,network,emit,episode,report,source_sha):
                    "--cap-drop","ALL","--security-opt","no-new-privileges",
                    "--tmpfs","/tmp:rw,nosuid,nodev,size=512m,mode=1777","--shm-size","256m",
                    "-e","HOME=/tmp","--entrypoint","python",browser,"-B","-c",
-                   (HERE/"e17_demo_console_browser.py").read_text(),data=json.dumps(pins).encode(),timeout=210)
+                   (HERE/"e17_demo_console_browser.py").read_text(),data=json.dumps(pins).encode(),timeout=210,diagnostic=True)
         require(0<len(raw)<=14000000,"invalid screenshot envelope")
         data=json.loads(raw)
         expected={"gamma-context-1920x1080.png":[1920,1080],"gamma-verify-1920x1080.png":[1920,1080],
                   "gamma-verify-1440x900.png":[1440,900],"temporal-history-1920x1080.png":[1920,1080]}
-        require(data["same_origin_write_attempts"]==0 and data["production_authorized"] is False
-                and len(data["captures"])==len(expected)
-                and {c["file"] for c in data["captures"]}==set(expected),"unexpected browser evidence")
+        phase_names={"INPUT","TEMPORAL_API_PRECHECK","CHROMIUM_LAUNCH","GAMMA_NAVIGATION","GAMMA_CATALOGUE",
+                     "GAMMA_CONTEXT","GAMMA_CONTEXT_CAPTURE","GAMMA_VERIFY_SELECTION","GAMMA_VERIFY_READBACK",
+                     "GAMMA_VERIFY_CAPTURE","TEMPORAL_UI_NAVIGATION","TEMPORAL_UI_CAPTURE","FINAL_READBACK"}
+        status=data["result"]
+        names={c["file"] for c in data["captures"]}
+        require(status in ("PASS","FAIL") and data["phase"] in phase_names and data["production_authorized"] is False
+                and len(names)==len(data["captures"]) and names<=set(expected)
+                and (data["same_origin_write_attempts"]==0 or not names)
+                and (status!="PASS" or (names==set(expected) and data["same_origin_write_attempts"]==0 and data["phase"]=="FINAL_READBACK")), "unexpected browser evidence")
         receipts=[]
         for item in data["captures"]:
             name=item["file"]
@@ -66,12 +72,14 @@ def capture(docker,root,network,emit,episode,report,source_sha):
                 f.write(png)
             receipts.append({"file":name,"viewport":size,"sha256":hashlib.sha256(png).hexdigest(),
                              "run_id":pins["run_id"],"source_sha":source_sha})
-        emit("named-console-capture.json",{"classification":"V3_E17_NATIVE_CONSOLE_CAPTURE","result":"PASS",
+        emit("named-console-capture.json",{"classification":"V3_E17_NATIVE_CONSOLE_CAPTURE","result":status,"phase":data["phase"],
+             "error_type":data.get("error_type") if data.get("error_type") in {"ValueError","AssertionError","TimeoutError","Error","OSError","KeyError","TypeError","RuntimeError","ConnectionRefusedError","OTHER"} else None,
              "source_sha":source_sha,"run_id":pins["run_id"],"comparison_run_id":pins["comparison_run_id"],
              "temporal_run_id":temporal["temporal_run_id"],"action_receipt_sha256":pins["action_receipt_sha256"],
              "temporal_event_projection_sha256":temporal["event_projection_sha256"],
-             "captures":receipts,"browser_id":browser,"temporal_ui":ui,"same_origin_write_attempts":0,
+             "captures":receipts,"browser_id":browser,"temporal_ui":ui,"same_origin_write_attempts":data["same_origin_write_attempts"],
              "blocked_background_requests":data["blocked_background_requests"],
              "named_operator_browser_qualified":False,"production_authorized":False})
+        require(status=="PASS","browser phase failed: "+data["phase"])
     finally:
         docker("rm","-f",cid,timeout=30)

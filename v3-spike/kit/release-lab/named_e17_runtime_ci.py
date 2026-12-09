@@ -34,9 +34,18 @@ def main():
     safe_root(ROOT)
     require(ROOT.stat().st_uid==os.getuid() and not ROOT.stat().st_mode&0o077,"private CI root required")
     env={k:v for k,v in os.environ.items() if not k.startswith(("COMPOSE_","V3_"))}
-    def call(args,data=None,timeout=600):
+    def call(args,data=None,timeout=600,diagnostic=False):
         p=subprocess.run(args,input=data,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=env,cwd=ROOT,timeout=timeout)
         if p.returncode:
+            if diagnostic:
+                # Only this credential-free Chromium invocation opts in.
+                err=p.stderr.lower()
+                labels=((b"permission denied","PERMISSION"),(b"operation not permitted","PERMISSION"),
+                        (b"no such file","FILE_NOT_FOUND"),(b"modulenotfounderror","IMPORT"),
+                        (b"executable doesn","BROWSER_EXECUTABLE"),(b"no sandbox","BROWSER_SANDBOX"),
+                        (b"invalid mount","MOUNT"),(b"network","NETWORK"))
+                category=next((label for marker,label in labels if marker in err),"UNKNOWN")
+                print(json.dumps({"classification":"E17_CAPTURE_PROCESS_FAILURE","category":category,"exit_code":p.returncode,"production_authorized":False}),flush=True)
             raise RuntimeError("fixed CI command failed: "+str(args[0])+" / "+str(args[1])+" / "+str(p.returncode))
         return p.stdout
     def docker(*args,**kw):
@@ -190,8 +199,10 @@ FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND te
         try:
             capture_consoles(docker,ROOT,NETWORK,emit,episode,report,bom["source_sha"])
         except Exception:
-            emit("named-console-capture.json",{"classification":"V3_E17_NATIVE_CONSOLE_CAPTURE",
-                "result":"FAIL","source_sha":bom["source_sha"],"run_id":rid,"production_authorized":False})
+            if not (ROOT/"named-console-capture.json").exists():
+                emit("named-console-capture.json",{"classification":"V3_E17_NATIVE_CONSOLE_CAPTURE",
+                    "result":"FAIL","phase":"PROCESS_OR_ENVELOPE","source_sha":bom["source_sha"],
+                    "run_id":rid,"production_authorized":False})
             raise
     except Exception:
         # Capture only allowlisted phase/type/source coordinates before teardown.

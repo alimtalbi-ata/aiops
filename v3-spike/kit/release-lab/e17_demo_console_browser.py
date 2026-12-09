@@ -20,6 +20,18 @@ def require(ok,reason):
         raise ValueError(reason)
 
 
+PHASE="INPUT"
+CAPTURES=[]
+BLOCKED=[]
+WRITES=[]
+ERRORS=[]
+
+
+def phase(value):
+    global PHASE
+    PHASE=value
+
+
 def main():
     raw=sys.stdin.buffer.read(65537)
     require(0<len(raw)<=65536,"bounded proof required")
@@ -60,6 +72,7 @@ def main():
         require(not history.get("nextPageToken") and rows==[(e["event_id"],norm(e["event_type"])) for e in p["temporal"]["events"]],
                 "UI history differs from native SDK projection")
 
+    phase("TEMPORAL_API_PRECHECK")
     for attempt in range(25):
         try:
             verify_temporal()
@@ -69,10 +82,8 @@ def main():
                 raise
             time.sleep(2)
 
-    captures=[]
-    blocked=[]
-    writes=[]
-    errors=[]
+    captures,blocked,writes,errors=CAPTURES,BLOCKED,WRITES,ERRORS
+    phase("CHROMIUM_LAUNCH")
     with sync_playwright() as pw:
         browser=pw.chromium.launch(headless=True)
         try:
@@ -102,25 +113,31 @@ def main():
                 captures.append({"file":name,"viewport":[page.viewport_size["width"],page.viewport_size["height"]],
                                  "png":base64.b64encode(png).decode()})
 
+            phase("GAMMA_NAVIGATION")
             response=page.goto(gamma,wait_until="domcontentloaded",timeout=30000)
             require(response is not None and response.ok,"GAMMA unavailable")
+            phase("GAMMA_CATALOGUE")
             page.locator("#overview-persisted-refresh").click()
             expect(page.locator("#overview-persisted-status")).to_contain_text("persisted DEMO runs",timeout=30000)
             page.locator("#overview-persisted").select_option(rid)
             page.locator("#overview-persisted-open").click()
             expect(page.locator("#overview-content")).to_be_visible(timeout=30000)
+            phase("GAMMA_CONTEXT")
             for identity in (rid,p["incident_id"]):
                 expect(page.locator("#overview-identity")).to_contain_text(identity)
             for ref in p["original_evidence"]:
                 expect(page.locator("#overview-evidence")).to_contain_text(ref["evidence_id"]+" · "+ref["payload_hash"])
             page.get_by_text("Evidence identifiers and SHA-256",exact=True).evaluate("(e)=>e.parentElement.open=true")
+            phase("GAMMA_CONTEXT_CAPTURE")
             capture("gamma-context-1920x1080.png","#overview-content")
+            phase("GAMMA_VERIFY_SELECTION")
             page.locator("#overview-verify-open").click()
             expect(page.locator("#e17-original")).to_have_value(rid)
             page.locator("#e17-catalog-read").click()
             expect(page.locator("#e17-catalog-state")).to_contain_text("distinct candidates",timeout=30000)
             page.locator("#e17-catalog-choice").select_option(other)
             expect(page.locator("#e17-comparison")).to_have_value(other)
+            phase("GAMMA_VERIFY_READBACK")
             with page.expect_response(lambda r:"/api/v1/e17/recovery?" in r.url,timeout=45000) as reply:
                 page.locator("#e17-read").click()
             response=reply.value
@@ -132,23 +149,39 @@ def main():
             for value in (rid,other,p["action_receipt_id"],p["action_receipt_sha256"]):
                 expect(page.locator("#e17-proof")).to_contain_text(value)
             expect(page.locator("#e17-chart")).to_be_visible()
+            phase("GAMMA_VERIFY_CAPTURE")
             capture("gamma-verify-1920x1080.png","#e17-recovery")
             page.set_viewport_size({"width":1440,"height":900})
             capture("gamma-verify-1440x900.png","#e17-recovery")
             page.set_viewport_size({"width":1920,"height":1080})
+            phase("TEMPORAL_UI_NAVIGATION")
             path="/namespaces/default/workflows/"+rid+"/"+native+"/history"
             response=page.goto(origin+path,wait_until="domcontentloaded",timeout=30000)
             require(response is not None and response.ok and urlsplit(page.url).path==path,"foreign native UI")
             page.wait_for_function("wid => {const t=document.body.innerText; return t.includes(wid) && /workflow[ _-]*execution[ _-]*completed/i.test(t)}",
                                    arg=rid,timeout=30000)
+            phase("TEMPORAL_UI_CAPTURE")
             capture("temporal-history-1920x1080.png")
             require(not writes and not errors,"browser write or page error")
         finally:
             browser.close()
+    phase("FINAL_READBACK")
     verify_temporal()
-    print(json.dumps({"captures":captures,"same_origin_write_attempts":len(writes),
+    print(json.dumps({"result":"PASS","phase":"FINAL_READBACK","captures":captures,"same_origin_write_attempts":len(writes),
                       "blocked_background_requests":len(blocked),"production_authorized":False}))
 
 
 if __name__=="__main__":
-    main()
+    try:
+        main()
+    except Exception as exc:
+        # Never publish exception messages or raw browser output. Partial PNGs
+        # are retained only if the read-only fence held and no page error occurred.
+        kind=type(exc).__name__
+        if kind not in {"ValueError","AssertionError","TimeoutError","Error","OSError","KeyError","TypeError","RuntimeError","ConnectionRefusedError"}:
+            kind="OTHER"
+        print(json.dumps({"result":"FAIL","phase":PHASE,"error_type":kind,
+                          "captures":CAPTURES if not WRITES and not ERRORS else [],
+                          "same_origin_write_attempts":len(WRITES),
+                          "blocked_background_requests":len(BLOCKED),
+                          "production_authorized":False}),flush=True)
