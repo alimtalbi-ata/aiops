@@ -79,6 +79,11 @@ def plan(receipt, raw_bom, compose, *, source_sha, producer_run):
     require(bom.get("source_sha") == source_sha and bom.get("production_authorized") is False
             and type(bom.get("images")) is dict and len(bom["images"]) == 17
             and "enterprise-owner" in bom["images"], "unexpected signed image inventory")
+    return render_overlay(compose, bom, source_sha=source_sha, producer_run=producer_run)
+
+
+def render_overlay(compose, bom, *, source_sha, producer_run):
+    """Render from an admitted profile; this is not a receipt admission function."""
     verify_safe_stock(compose,bom)
     read = {"AIOPS_V3_E32_POLICY_READBACK":"1"}
     profile = {"AIOPS_LAB_AUTONOMY_PROFILE":PROFILE}

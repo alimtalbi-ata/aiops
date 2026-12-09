@@ -8,9 +8,12 @@ from importlib import import_module
 import json
 import os
 
-from distribution_manifest import read_regular
+import yaml
+
+from distribution_manifest import read_regular, sha
+from e32_cache_receiver_overlay import render_overlay
 from e32_full_cold_metadata_preflight import validate_cold_readback
-from oci_transport import require
+from oci_transport import parse, require
 
 
 def read_json(path, limit):
@@ -41,11 +44,11 @@ def require_isolated_ci(root, docker):
             "wrong daemon")
 
 
-def readback(args, cold):
+def admitted_readback(args, cold):
     root, docker = cold.ROOT, cold.docker
     require_isolated_ci(root, docker)
     daemon_before = docker("info", "--format", "{{.ID}}")
-    _, _, bom, _ = cold.admit(root, args)
+    signed, _, bom, _ = cold.admit(root, args)
     out = root / "full-receiver-proof"
     require(out.resolve() == out and out.is_dir(), "private receipt directory")
     receipt = read_json(out / "receipt.json", 8192)
@@ -61,17 +64,48 @@ def readback(args, cold):
     seen_containers += docker("container", "ls", "-aq").splitlines()
     seen_volumes += docker("volume", "ls", "-q").splitlines()
     daemon_after = docker("info", "--format", "{{.ID}}")
-    return validate_cold_readback(
+    witness = validate_cold_readback(
         receipt=receipt, admitted_bom=bom, sealed=sealed, live_images=local,
         source=cold.SOURCE, producer_run=cold.PRODUCER_RUN, producer_daemon=args.producer_daemon,
         bom_digest=args.bom_sha, archive_digest=args.archive_sha,
         daemon_before=daemon_before, daemon_after=daemon_after,
         containers=seen_containers, volumes=seen_volumes)
 
+    return witness, signed, bom
+
+
+def readback(args, cold):
+    return admitted_readback(args, cold)[0]
+
+
+def full_overlay(args, cold):
+    """Produce a local plan from the live preflight, not from a standalone receipt."""
+    witness, signed, bom = admitted_readback(args, cold)
+    bundle = cold.ROOT / "receiver-inbox" / "bundle"
+    support = read_regular(bundle / "console-distribution-manifest.json", 16 * 1024**2)
+    require(sha(support) == signed["statement"]["support_manifest_sha256"],
+            "support manifest changed after admission")
+    compose = read_regular(bundle / "compose.yml", 16 * 1024**2)
+    require(sha(compose) == "sha256:" + parse(support)["files"]["compose.yml"],
+            "signed Compose changed after admission")
+    result = render_overlay(yaml.safe_load(compose), bom,
+                            source_sha=witness["source_sha"], producer_run=witness["producer_run"])
+    return result | {
+        "classification": "E32_FULL_SIGNED_RECEIVER_LOCAL_OVERLAY_ONLY",
+        "cold_preflight": witness,
+        "signed_compose_sha256": sha(compose),
+        "bom_sha256": args.bom_sha,
+        "archive_sha256": args.archive_sha,
+        "action_authorized": False,
+    }
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("key_sha", "producer_daemon", "bom_sha", "archive_sha"):
         parser.add_argument(name)
+    parser.add_argument("--plan-overlay", action="store_true", help="Render only the verified local LAB overlay")
+    args = parser.parse_args()
     cold = import_module("full-enterprise-cold-oci")
-    print(json.dumps(readback(parser.parse_args(), cold), sort_keys=True))
+    operation = full_overlay if args.plan_overlay else readback
+    print(json.dumps(operation(args, cold), sort_keys=True))
