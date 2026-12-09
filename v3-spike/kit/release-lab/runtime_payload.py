@@ -30,7 +30,7 @@ FILES = frozenset([
 ])
 NAMED_FILES = FILES | frozenset(('db/migrations/010_e17_lab_ownership.sql',
     'db/migrations/011_e17_lab_decision_grants.sql', LAB+'product_topology_compose.py', LAB+'product_topology_candidate.py',
-    LAB+'named_e17_compose.py', LAB+'stage-e17-target.py'))
+    LAB+'named_e17_compose.py', LAB+'stage-e17-target.py', LAB+'e17_lab_idp_material.py'))
 MANIFEST = 'runtime-manifest.json'
 MAX_FILE = 8 * 1024**2
 MAX_TOTAL = 32 * 1024**2
