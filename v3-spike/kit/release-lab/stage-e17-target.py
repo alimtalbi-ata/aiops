@@ -88,12 +88,14 @@ VERTICAL = ("core_ingest", "enterprise_clock", "hitl_demo", "lab_context",
 POLICY = ("lab_admission_journal", "lab_autonomy")
 # Explicit private owner closure. No old Portal application, UI, secrets or
 # credentials. Shared and Worker modules come from the digest-bound base.
+NAMED_KIT = ("release-lab/e17_native_temporal_probe.py",)
 PRIVATE = (
     "portal/oidc_identity.py", "portal/oidc_session.py",
     "portal/e17_identity_binding.py", "portal/e17_decision_permission.py",
     "portal/e17_named_decision.py", "portal/e17_core_permission_source.py",
     "portal/e17_named_owner.py", "portal/e17_owned_ingestion.py",
     "portal/e17_named_operator_app.py", "portal/e17_measured_episode.py", "portal/e17_named_runtime.py",
+    "portal/e17_live_reconcile.py", "core/v3_e17_reconcile.py",
     "portal/requirements-oidc-ci.txt",
     "core/v3_e17_lab_ownership.py", "core/main.py",
     "core/v3_e32_select.py", "core/v3_e32_reconcile.py",
@@ -141,13 +143,13 @@ def validate_report(report, *, named_owner=False):
         "vertical/" + name + ".py" for name in VERTICAL
     } | {"vertical/policy/" + name + ".py" for name in POLICY} | {"Dockerfile"}
     if named_owner:
-        expected |= {"vertical/" + name for name in PRIVATE}
+        expected |= {"vertical/" + name for name in PRIVATE} | {"kit/" + name for name in NAMED_KIT}
         if type(report) is not dict or type(report.get("files")) is not dict:
             raise ValueError("missing named wheel inventory")
         found=wheel_names([name.removeprefix("wheels/") for name in report["files"]
                            if name.startswith("wheels/") and name!="wheels/requirements.lock"])
         expected |= {"wheels/"+name for name in found.values()} | {"wheels/requirements.lock"}
-    if (len(expected) != len(KIT) + len(VERTICAL) + len(POLICY) + 1 + (len(PRIVATE)+len(WHEEL_VERSIONS)+1 if named_owner else 0)
+    if (len(expected) != len(KIT) + len(VERTICAL) + len(POLICY) + 1 + (len(PRIVATE)+len(NAMED_KIT)+len(WHEEL_VERSIONS)+1 if named_owner else 0)
             or type(report) is not dict
             or report.get("classification") != (NAMED if named_owner else LEGACY)
             or report.get("production_authorized") is not False
@@ -173,6 +175,8 @@ def stage(source, out, worker, *, named_owner=False, wheelhouse=None):
     private_paths = {Path("vertical") / name: source.parent / "app" / name
                      for name in PRIVATE} if named_owner else {}
     paths += list(private_paths)
+    if named_owner:
+        paths += [Path("kit") / name for name in NAMED_KIT]
     available = {p.stem for p in (source/"vertical").glob("*.py")}
     included = {p.stem for p in paths}
     files = {}

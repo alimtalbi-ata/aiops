@@ -15,7 +15,7 @@ BASE = {'e17-context-report.json', 'target-bom/image-bom.json', 'bom/image-bom.j
 NATIVE = {'named-postgres-native.json', 'named-temporal-native.json'}
 PNG = {'gamma-context-1920x1080.png': [1920,1080], 'gamma-verify-1920x1080.png': [1920,1080],
        'gamma-verify-1440x900.png': [1440,900], 'temporal-history-1920x1080.png': [1920,1080]}
-OPTIONAL = NATIVE | set(PNG) | {'named-demo-images.json', 'named-console-capture.json', 'named-failure-diagnostic.json'}
+OPTIONAL = NATIVE | set(PNG) | {'named-demo-images.json', 'named-console-capture.json', 'named-failure-diagnostic.json', 'named-core-reconciliation.json'}
 ROLES = set('postgres core twin evidence policy temporal-postgres temporal worker gamma'.split())
 
 def require(ok, label):
@@ -77,6 +77,20 @@ def audit(path, expected_sha, source):
         native = 'CROSSCHECK_PASS'
     elif names & NATIVE:
         native = 'INCOMPLETE'
+    reconciliation = 'NOT_PRESENT'
+    if 'named-core-reconciliation.json' in names:
+        rec=get('named-core-reconciliation.json')
+        q=rec['receipt']; s=rec['native']
+        require(native=='CROSSCHECK_PASS' and rec['source_sha']==source and rec['run_id']==q['run_id']==rid
+                and q['comparison_run_id']==other and q['status']=='RESOLVED' and q['final_version']==4
+                and q['temporal_run_id']==temporal['temporal_run_id'] and q['temporal_history_sha256']==temporal['event_projection_sha256']
+                and q['action_receipt_sha256']==digest(action) and q['verify_sha256']==digest(verify)
+                and q['hitl_receipt_sha256']==binding['receipt_sha256'] and q['production_authorized'] is False
+                and q['action_authorized'] is False and q['learn_eligible'] is False and q['idempotent'] is False
+                and {r['run_id']:(r['status'],r['version']) for r in pg['snapshot']['runs']}=={rid:('RESOLVED',4),other:('CREATED',1)}
+                and s=={'events':[{k:v for k,v in q.items() if k!='idempotent'}],'stage':'PASS','learn':'PENDING','commands':2}
+                and rec['native_sha256']==digest(s),'native reconciliation mismatch')
+        reconciliation='CROSSCHECK_PASS'
     if 'named-console-capture.json' in names:
         c = get('named-console-capture.json')
         require(c['source_sha'] == source and c['run_id'] == rid, 'capture identity mismatch')
@@ -88,7 +102,7 @@ def audit(path, expected_sha, source):
                 png = b[i['file']]
                 require(png[:16] == b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR' and list(struct.unpack('>II',png[16:24])) == i['viewport'] == PNG[i['file']] and i['run_id'] == rid and i['source_sha'] == source and sha(png) == i['sha256'], 'PNG binding mismatch')
             capture = 'CROSSCHECK_PASS'
-    return {'source_sha':source,'archive_sha256':expected_sha,'members':len(names),'run_id':rid,'comparison_run_id':other,'functional':'ARCHIVED_PASS','native':native,'captures':capture,'evidence':len(allrefs),'history_events':report['history_events'],'production_authorized':False}
+    return {'source_sha':source,'archive_sha256':expected_sha,'members':len(names),'run_id':rid,'comparison_run_id':other,'functional':'ARCHIVED_PASS','native':native,'reconciliation':reconciliation,'captures':capture,'evidence':len(allrefs),'history_events':report['history_events'],'production_authorized':False}
 
 if __name__ == '__main__':
     if len(sys.argv) != 4:

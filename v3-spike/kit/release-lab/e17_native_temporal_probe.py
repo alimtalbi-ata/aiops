@@ -18,7 +18,7 @@ def digest(value):
                                      allow_nan=False).encode()).hexdigest()
 
 
-async def main(rid,receipt_id,receipt_sha,action_sha,count):
+async def read_history(rid,receipt_id,receipt_sha,action_sha,count):
     require(re.fullmatch(r"RUN-[A-F0-9]{16}",rid)
             and re.fullmatch(r"HITL-[a-f0-9]{32}",receipt_id)
             and all(re.fullmatch(r"[a-f0-9]{64}",v) for v in (receipt_sha,action_sha))
@@ -66,12 +66,12 @@ async def main(rid,receipt_id,receipt_sha,action_sha,count):
         rows.append({"event_id":e.event_id,"event_type":enum.values_by_number[e.event_type].name,
                      "event_time_utc":e.event_time.ToJsonString()})
     require([e["event_id"] for e in rows]==list(range(1,len(rows)+1)),"event sequence mismatch")
-    print(json.dumps({"classification":"V3_E17_TEMPORAL_NATIVE_READBACK","workflow_id":rid,
+    return {"classification":"V3_E17_TEMPORAL_NATIVE_READBACK","workflow_id":rid,
         "temporal_run_id":native_id,"workflow_type":s.workflow_type.name,"activity_type":a.activity_type.name,
         "activity_attempt":w.attempt,"history_events":len(rows),"events":rows,
         "event_projection_sha256":digest(rows),"action_receipt_sha256":action_sha,
-        "raw_payload_exported":False,"production_authorized":False},sort_keys=True))
+        "raw_payload_exported":False,"production_authorized":False}
 
 
 if __name__=="__main__":
-    asyncio.run(main(*sys.argv[1:]))
+    print(json.dumps(asyncio.run(read_history(*sys.argv[1:])),sort_keys=True))

@@ -1,7 +1,7 @@
 name: V3 E17 private owner build context
 on:
   push:
-    branches: [archive/v3-e17-installed-boundary-reuse-20261209]
+    branches: [archive/v3-e17-named-reconcile-20261209]
     paths:
       - 'v3-spike/kit/release-lab/stage-e17-target.py'
       - 'app/portal/e17_named_operator_app.py'

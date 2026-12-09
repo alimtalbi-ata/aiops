@@ -31,7 +31,7 @@ class NamedTargetContext(unittest.TestCase):
                 report=stage.stage(REPO/"v3-spike",named,REF,named_owner=True,
                                    wheelhouse=Path(os.environ["E17_WHEELHOUSE"]))
             self.assertEqual(set(report["files"])-set(legacy["files"]),
-                             {"vertical/"+n for n in stage.PRIVATE} | {"wheels/"+p.name for p in Path(os.environ["E17_WHEELHOUSE"]).iterdir()} | {"wheels/requirements.lock"})
+                             {"vertical/"+n for n in stage.PRIVATE} | {"kit/"+n for n in stage.NAMED_KIT} | {"wheels/"+p.name for p in Path(os.environ["E17_WHEELHOUSE"]).iterdir()} | {"wheels/requirements.lock"})
             self.assertEqual(stage.validate_report(report,named_owner=True),report)
             with self.assertRaises(ValueError):
                 stage.validate_report(report)
@@ -40,6 +40,8 @@ class NamedTargetContext(unittest.TestCase):
                 raw=(REPO/"app"/name).read_bytes()
                 self.assertEqual((named/"vertical"/name).read_bytes(),raw)
                 self.assertEqual(report["files"]["vertical/"+name],hashlib.sha256(raw).hexdigest())
+            for name in stage.NAMED_KIT:
+                self.assertEqual((named/"kit"/name).read_bytes(),(REPO/"v3-spike/kit"/name).read_bytes())
             docker=(named/"Dockerfile").read_text()
             self.assertIn('CMD ["-m", "portal.e17_named_runtime"]',docker)
             self.assertIn("USER 1000:1000",docker)

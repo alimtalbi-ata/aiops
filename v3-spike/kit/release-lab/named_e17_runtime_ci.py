@@ -17,7 +17,7 @@ from assemble import SERVICES, main as assemble
 from named_e17_compose import main as render
 from runtime_payload import sha, require, safe_root
 from e17_lab_idp_material import generate
-from named_e17_native_readback import collect as collect_native
+from named_e17_native_readback import collect as collect_native, verify_reconciliation
 from named_e17_console_capture import capture as capture_consoles
 
 ROOT=Path("/tmp/aiops-v3-rootless-ci")
@@ -190,7 +190,10 @@ FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND te
                 and report["verification"]["verification"]["status"]=="RECOVERED"
                 and report["verification"]["worker"]["action_receipt"]["binding"]["receipt_id"]==submitted["approval"]["receipt_id"],
                 "named installed Verify failed")
-        collect_native(run,sql,emit,episode,report,bom["source_sha"])
+        native,temporal=collect_native(run,sql,emit,episode,report,bom["source_sha"])
+        run("cp","e17-target:/audit/named-core-reconciliation.json",str(ROOT/"named-owner-reconciliation.json"))
+        receipt=json.loads((ROOT/"named-owner-reconciliation.json").read_text())
+        verify_reconciliation(sql,emit,receipt,episode,report,bom["source_sha"],native,temporal)
         emit("named-installed-result.json",{"classification":"V3_E17_NAMED_INSTALLED_LAB",
              "source_sha":bom["source_sha"],"result":"PASS","run_id":rid,"target":target,
              "idp":IDP,"verification":report["verification"]["verification"]["status"],
@@ -207,7 +210,7 @@ FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND te
     except Exception:
         # Capture only allowlisted phase/type/source coordinates before teardown.
         phases={"PREFLIGHT","KIT_IMPORTS","AUDIT_INIT","RELAYS","MEASURED_OWNED_INGESTION",
-                "PRIVATE_TLS","WAIT_SUBMISSION","TEMPORAL_READBACK","VERIFY"}
+                "PRIVATE_TLS","WAIT_SUBMISSION","TEMPORAL_READBACK","VERIFY","RECONCILE"}
         allowed_types={"ValueError","RuntimeError","AssertionError","TimeoutError","PermissionError",
                        "FileNotFoundError","OSError","ModuleNotFoundError","ImportError","KeyError",
                        "TypeError","OperationalError","IdentityUnavailable","IdentityRejected",

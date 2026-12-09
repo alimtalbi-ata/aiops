@@ -22,6 +22,7 @@ from temporalio.api.enums.v1 import EventType
 from enterprise_clock import EnterpriseClock
 from portal.e17_measured_episode import prepare_measured_episode, finish_measured_episode
 import portal.oidc_session as oidc_session
+from portal.e17_live_reconcile import reconcile_live
 
 PROFILE="E17_NAMED_DISPOSABLE_LAB_V1"
 KIT=Path("/lab/kit")
@@ -156,6 +157,13 @@ def main():
         write_report(audit,"named-verification.json",{"classification":"V3_E17_NAMED_RUNTIME_READBACK",
             "run_id":rid,"history_events":events,"verification":report,
             "production_authorized":False})
+        # Freeze the operator boundary before terminal Core state changes.
+        stop()
+        phase("RECONCILE")
+        native_reader=runpy.run_path(str(KIT/"release-lab/e17_native_temporal_probe.py"))["read_history"]
+        native=asyncio.run(native_reader(rid,*approval,report["worker"]["action_receipt_sha256"],str(events)))
+        reconciled=reconcile_live(live,report,native)
+        write_report(audit,"named-core-reconciliation.json",reconciled)
 
 
 if __name__=="__main__":

@@ -1,9 +1,10 @@
 name: V3 E17 named runtime launcher preflight
 on:
   push:
-    branches: [archive/v3-e17-installed-boundary-reuse-20261209]
+    branches: [archive/v3-e17-named-reconcile-20261209]
     paths:
       - 'app/portal/e17_named_runtime.py'
+      - 'app/portal/e17_live_reconcile.py'
       - 'app/portal/e17_measured_episode.py'
       - 'v3-spike/kit/poc-multiasset-observed.py'
       - 'v3-spike/kit/poc-temporal-e17-smoke.py'

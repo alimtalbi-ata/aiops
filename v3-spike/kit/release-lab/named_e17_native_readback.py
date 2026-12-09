@@ -123,3 +123,37 @@ def collect(run,sql,emit,episode,report,source_sha):
             and result["event_projection_sha256"]==digest(result["events"])
             and result["production_authorized"] is False,"native Temporal mismatch")
     emit("named-temporal-native.json",{"source_sha":source_sha,**result})
+    return native,result
+
+
+def verify_reconciliation(sql,emit,receipt,episode,report,source_sha,native,temporal):
+    p=pins(episode,report)
+    rid,other=p["run_id"],p["comparison_run_id"]
+    require(receipt["classification"]=="V3_E17_CORE_RECONCILIATION_RECORDED"
+            and receipt["run_id"]==rid and receipt["incident_id"]==episode["incident_id"]
+            and receipt["comparison_run_id"]==other and receipt["tenant"]==episode["tenant_id"]
+            and receipt["status"]=="RESOLVED" and receipt["component_verdict"]=="RECOVERED"
+            and receipt["expected_version"]==1 and receipt["final_version"]==4
+            and receipt["temporal_run_id"]==temporal["temporal_run_id"]
+            and receipt["temporal_history_sha256"]==temporal["event_projection_sha256"]
+            and receipt["action_receipt_sha256"]==p["action_receipt_sha256"]
+            and receipt["hitl_receipt_sha256"]==p["action_receipt"]["binding"]["receipt_sha256"]
+            and receipt["verify_sha256"]==digest(report["verification"]["verification"])
+            and receipt["evidence"]==p["refs"] and receipt["idempotent"] is False
+            and receipt["production_authorized"] is False and receipt["learn_eligible"] is False
+            and receipt["action_authorized"] is False and receipt["causality_established"] is False,
+            "foreign Core reconciliation receipt")
+    require({row["run_id"]:(row["status"],row["version"]) for row in native["runs"]}
+            =={rid:("RESOLVED",4),other:("CREATED",1)},"native terminal states differ")
+    snapshot=json.loads(sql(f"""BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SELECT json_build_object(
+ 'events',(SELECT json_agg(payload) FROM aiops.run_events WHERE run_id='{rid}' AND event_type='E17_OUTCOME_RECONCILED'),
+ 'stage',(SELECT state FROM aiops.run_stage_state WHERE run_id='{rid}' AND stage='RECONCILE'),
+ 'learn',(SELECT state FROM aiops.run_stage_state WHERE run_id='{rid}' AND stage='LEARN'),
+ 'commands',(SELECT count(*) FROM aiops.command_receipts WHERE run_id='{rid}' AND command IN ('START','RESOLVE')));
+COMMIT;"""))
+    require(snapshot=={"events":[{k:v for k,v in receipt.items() if k!="idempotent"}],
+                       "stage":"PASS","learn":"PENDING","commands":2},"native reconciliation event differs")
+    emit("named-core-reconciliation.json",{"classification":"V3_E17_CORE_NATIVE_RECONCILIATION_READBACK",
+         "source_sha":source_sha,"run_id":rid,"receipt":receipt,"native":snapshot,
+         "native_sha256":digest(snapshot),"production_authorized":False})
