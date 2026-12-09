@@ -19,7 +19,7 @@ NATIVE = {'named-postgres-native.json', 'named-temporal-native.json'}
 PNG = {'gamma-context-1920x1080.png': [1920,1080], 'gamma-verify-1920x1080.png': [1920,1080],
        'gamma-verify-1440x900.png': [1440,900], 'temporal-history-1920x1080.png': [1920,1080]}
 OPTIONAL = NATIVE | set(PNG) | {'named-demo-images.json', 'named-console-capture.json', 'named-failure-diagnostic.json', 'named-core-reconciliation.json', 'named-glpi-draft.json', 'named-glpi-native-attempt.json', 'named-glpi-native-ticket.json', 'named-glpi-capture.json', 'glpi-e17-ticket-1920x1080.png'}
-OBSERVABILITY = {'named-observability-render.json','named-prometheus-native.json','grafana-retained-capture.json',
+OBSERVABILITY = {'named-observability-render.json','named-observability-baseline.json','named-prometheus-native.json','grafana-retained-capture.json',
                  'grafana-retained-1920x1080.png','named-observability-result.json'}
 OPTIONAL |= OBSERVABILITY
 ROLES = set('postgres core twin evidence policy temporal-postgres temporal worker gamma'.split())
@@ -264,6 +264,16 @@ def audit(path, expected_sha, source):
                 and render['runtime_qualified'] is False
                 and re.fullmatch(r'[a-f0-9]{64}',render['compose_sha256']),'observability topology mismatch')
         observability='RENDER_ONLY'
+        baseline=None
+        if 'named-observability-baseline.json' in names:
+            baseline=get('named-observability-baseline.json')
+            require(baseline['classification']=='V3_E17_OBSERVABILITY_BASELINE'
+                    and baseline['source_sha']==source and baseline['targets']==sorted(jobs)
+                    and type(baseline['observed_at']) is int and baseline['observed_at']>0
+                    and set(baseline['metrics'])=={'aiops_runs_total','aiops_twin_nodes','aiops_evidence_total'}
+                    and all(type(v) is int and v>=0 for v in baseline['metrics'].values())
+                    and baseline['production_authorized'] is False,'baseline receipt mismatch')
+            observability='BASELINE_RECEIPT_CROSSCHECK_PASS'
         if 'named-prometheus-native.json' in names:
             prom=get('named-prometheus-native.json')
             require(prom['classification']=='V3_E17_NATIVE_PROMETHEUS_READBACK' and prom['result']=='PASS'
@@ -308,6 +318,20 @@ def audit(path, expected_sha, source):
                     and o['aggregate_only'] is True and o['incident_latency_qualified'] is False,
                     'observability terminal receipt mismatch')
             observability='AGGREGATE_CROSSCHECK_PASS'
+            if baseline is not None or o.get('history_required') is True:
+                require(baseline is not None and o.get('history_required') is True
+                        and o['baseline_at']==baseline['observed_at']==g['history_start']
+                        and o['baseline_metrics']==baseline['metrics'],'history baseline binding')
+                history=g['history']
+                expected_refs={'7':['A'],'8':['A','B','C','D'],'9':['A','B','C','D'],'10':['A']}
+                require(set(history)==set(expected_refs),'historical panels')
+                for panel,refs in expected_refs.items():
+                    checks=history[panel]
+                    require([v['refId'] for v in checks]==refs
+                            and all(type(v['series']) is int and v['series']>0
+                                    and type(v['minimum_points']) is int and v['minimum_points']>=2
+                                    for v in checks),'historical queries')
+                observability='LIVE_HISTORY_RECEIPT_CROSSCHECK_PASS'
     capture, verified_png_count = verify_capture_receipts(
         b, get('named-console-capture.json') if 'named-console-capture.json' in names else None,
         source, rid, other, digest(action), temporal if native == 'CROSSCHECK_PASS' else None)
