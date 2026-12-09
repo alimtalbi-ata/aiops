@@ -1,7 +1,7 @@
 name: V3 E32 monotonic historical Verify successor
 on:
   push:
-    branches: [archive/v3-e32-central-monotonic-successor-20261208]
+    branches: [archive/v3-e32-successor-exact-gate-20261209]
     paths:
       - '.github/workflows/v3-e32-central-monotonic-successor.yml'
       - 'v3-spike/vertical/dependency_admission_journal.py'
@@ -22,13 +22,16 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - run: python3 .github/scripts/verify_v3_ci_checkout.py
-      - name: Prove exact donor blobs and preserve all other runtime code
+      - name: Prove exact integrated successor and preserve runtime code
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD:v3-spike/vertical/dependency_admission_journal.py)" = 060dfd8d50e1b893142374217bf4539952a8269a
           test "$(git rev-parse HEAD:v3-spike/vertical/recovery_verify.py)" = 28e5960617a80c035fc406c88ad26f1f9215d0d0
           test "$(git rev-parse HEAD:v3-spike/vertical/test_dependency_policy_preflight.py)" = 91c927ec5d6096b15dfd587f12c33f85cdef16e5
-          git diff --exit-code 107287a5e85be0cc2aaf7cee838cf4a03210333e HEAD -- app v3-spike ':!v3-spike/vertical/dependency_admission_journal.py' ':!v3-spike/vertical/recovery_verify.py' ':!v3-spike/vertical/test_dependency_policy_preflight.py'
+          test "$(git rev-parse HEAD:v3-spike/vertical/operator.html)" = 4d25c54a4c56f43517acdeda95d3d9fbf876df08
+          test "$(git rev-parse HEAD:v3-spike/vertical/test_gamma_http.py)" = d602e57f2700434baa563873c7b2b55f4568ad5d
+          git diff --exit-code 65ddc15a1f56f6d24e739ef381aea6a09cb7919f HEAD -- app v3-spike
+          git diff --exit-code 107287a5e85be0cc2aaf7cee838cf4a03210333e HEAD -- app v3-spike ':!v3-spike/vertical/dependency_admission_journal.py' ':!v3-spike/vertical/recovery_verify.py' ':!v3-spike/vertical/test_dependency_policy_preflight.py' ':!v3-spike/vertical/operator.html' ':!v3-spike/vertical/test_gamma_http.py'
       - name: Install existing pinned application dependencies
         run: python3 -m pip install -r app/requirements.txt
       - name: Reuse the existing monotonic Verify regression only
