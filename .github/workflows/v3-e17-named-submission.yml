@@ -1,0 +1,40 @@
+name: V3 E17 named one-attempt submission
+on:
+  push:
+    branches: [archive/v3-e17-installed-boundary-reuse-20261209]
+    paths:
+      - 'app/portal/e17_named_decision.py'
+      - 'v3-spike/vertical/e17_submission_journal.py'
+      - 'app/portal/e17_core_permission_source.py'
+      - 'db/migrations/011_e17_lab_decision_grants.sql'
+      - 'tests/test_e17_named_submission.py'
+      - '.github/workflows/v3-e17-named-submission.yml'
+permissions:
+  contents: read
+jobs:
+  native-permission:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: app:v3-spike/vertical:tests
+      DATABASE_URL: postgresql:///aiops_e17_grants
+      AIOPS_INTERNAL_TOKEN: synthetic-ci-local-only-never-production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Prepare disposable PostgreSQL
+        run: |
+          set -euo pipefail
+          sudo systemctl start postgresql
+          sudo -u postgres createuser "$USER"
+          sudo -u postgres createdb -O "$USER" aiops_e17_grants
+          for sql in 001_schema.sql 004_operational_model.sql 008_event_idempotency.sql 010_e17_lab_ownership.sql 011_e17_lab_decision_grants.sql; do
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "db/migrations/$sql"
+          done
+          python3 -m venv "$RUNNER_TEMP/e17-grants-venv"
+          "$RUNNER_TEMP/e17-grants-venv/bin/pip" install --disable-pip-version-check -r app/requirements.txt -r app/portal/requirements-oidc-ci.txt httpx==0.28.1
+      - run: '"$RUNNER_TEMP/e17-grants-venv/bin/python" -B -m unittest discover -s tests -p test_e17_named_submission.py -v'
+
+      - run: '"$RUNNER_TEMP/e17-grants-venv/bin/python" -B -m unittest discover -s v3-spike/vertical -p test_e17_submission_journal.py -v'

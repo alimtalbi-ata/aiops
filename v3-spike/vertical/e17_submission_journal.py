@@ -37,8 +37,10 @@ class SubmissionJournal:
                 'operational_decision': 'DENY', 'production_authorized': False,
                 'automatic_retry': False}
 
-    def submit(self, post, run_id, approval):
+    def submit(self, post, run_id, approval, *, recheck=None):
         binding = self._binding(run_id, approval)
+        if recheck is not None and (not callable(recheck) or recheck() is not True):
+            raise PermissionError('submission recheck refused')
         with closing(self.clock.connect()) as db, db:
             db.execute('BEGIN IMMEDIATE')
             rows = db.execute('SELECT run_id,receipt_id,receipt_sha256,state '
