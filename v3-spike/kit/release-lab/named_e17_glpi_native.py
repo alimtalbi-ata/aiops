@@ -162,13 +162,25 @@ COMMIT;"""
         invoke("up","-d","--no-build","--pull","never","--wait","--wait-timeout","300","db","glpi",timeout=420)
         cid=identity("glpi","glpi")
         dbid=identity("db","glpi-db")
+        # The config file alone can appear during the initial schema install.
+        # Wait for the native HTTP listener as well as both installation files.
+        # This is read-only readiness; the credential bootstrap still runs once.
+        import http.client
         for i in range(90):
+            conn=None
             try:
-                invoke("exec","-T","glpi","test","-f","/var/glpi/config/config_db.php",timeout=10)
+                invoke("exec","-T","glpi","test","-s","/var/glpi/config/config_db.php",timeout=10)
+                invoke("exec","-T","glpi","test","-s","/var/glpi/config/glpicrypt.key",timeout=10)
+                conn=http.client.HTTPConnection("127.0.0.1",int(env["GLPI_LAB_PORT"]),timeout=3)
+                conn.request("GET","/")
+                with conn.getresponse() as response:
+                    require(response.status in (200,301,302,303,307,308),"GLPI HTTP not ready")
                 break
-            except RuntimeError:
-                if i==89: raise
+            except (RuntimeError,ValueError,OSError,http.client.HTTPException):
+                if i==89: raise RuntimeError("GLPI installation readiness failed") from None
                 time.sleep(2)
+            finally:
+                if conn is not None: conn.close()
         keys=("AIOPS_GLPI_DISPOSABLE","AIOPS_GLPI_APP_TOKEN","AIOPS_GLPI_USER_TOKEN")
         flags=[x for k in keys for x in ("-e",k)]
         # Keep the same proven bootstrap and do not expose credentials in argv.
@@ -187,6 +199,13 @@ COMMIT;"""
                 (b"Unexpected GLPI version","VERSION_GUARD"),
                 (b"Default fixture user not installed","FIXTURE_USER"),
                 (b"Fixture user update failed","FIXTURE_USER_UPDATE"),
+                (b"Unknown column","DATABASE_SCHEMA_COLUMN"),
+                (b"doesn't exist","DATABASE_SCHEMA_OBJECT"),
+                (b"Access denied for user","DATABASE_ACCESS_DENIED"),
+                (b"Connection refused","DATABASE_CONNECTION_REFUSED"),
+                (b"Duplicate entry","DATABASE_DUPLICATE"),
+                (b"cannot be null","DATABASE_NULL_CONSTRAINT"),
+                (b"doesn't have a default value","DATABASE_REQUIRED_FIELD"),
                 (b"mysqli_sql_exception","DATABASE_ERROR"),
                 (b"Failed opening required","AUTOLOAD_ERROR"),
                 (b"Class ","PHP_CLASS_ERROR"),
