@@ -87,3 +87,132 @@ def render(root, source, images, *, network=NETWORK):
              "network":network,"scrape_targets":actual,"published_host_ports":0,
              "compose_sha256":digest(compose),"runtime_qualified":False,"production_authorized":False}
     return path,receipt
+
+
+def run_once(docker, root, source, episode, sql, emit):
+    """Read live terminal aggregate metrics in the same disposable E17 LAB."""
+    import os
+    import secrets
+    from importlib import import_module
+
+    rid=episode["run_id"]
+    project="v3-e17-observability-ci"
+    require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
+            and os.getenv("GITHUB_REF_NAME")=="archive/v3-e17-glpi-native-live-20261209"
+            and os.getenv("GITHUB_SHA")==source and os.getuid()!=0
+            and os.getenv("DOCKER_HOST")==f"unix:///run/user/{os.getuid()}/docker.sock"
+            and root==Path("/tmp/aiops-v3-rootless-ci")
+            and root.stat().st_uid==os.getuid() and not root.stat().st_mode&0o077
+            and b"name=rootless" in docker("info","--format","{{json .SecurityOptions}}")
+            and docker("info","--format","{{.DockerRootDir}}").decode().strip()==str(root/"docker-data"),
+            "disposable source-bound E17 LAB required")
+    require(re.fullmatch(r"RUN-[A-F0-9]{16}",rid)
+            and docker("network","inspect",NETWORK,"--format","{{.Internal}}").strip()==b"true",
+            "private incident network")
+    for kind in ("container","volume","network"):
+        require(not docker(kind,"ls","-aq" if kind=="container" else "-q",
+                           "--filter","label=com.docker.compose.project="+project).strip(),"existing companion")
+    browser_name="v3-retained-observability-browser"
+    require(not docker("ps","-aq","--filter","name=^/"+browser_name+"$").strip(),"existing capture browser")
+    images={}
+    # Resolve the previously used LAB image versions, then run only their immutable digest.
+    for role,repository,tag in (("prometheus","prom/prometheus","v3.14.0"),("grafana","grafana/grafana","13.2.2")):
+        tagged=repository+":"+tag
+        docker("pull","--platform","linux/amd64",tagged,timeout=420)
+        row,=json.loads(docker("image","inspect",tagged))
+        refs=[v for v in row["RepoDigests"] if re.fullmatch(r"(?:docker[.]io/)?"+repository+r"@sha256:[a-f0-9]{64}",v)]
+        require(len(refs)==1 and row["Os"]=="linux" and row["Architecture"]=="amd64","companion image identity")
+        pinned,=json.loads(docker("image","inspect",refs[0]))
+        require(pinned["Id"]==row["Id"],"resolved image changed")
+        images[role]={"reference":refs[0],"engine_image_id":row["Id"]}
+    demo=json.loads((root/"named-demo-images.json").read_text())
+    require(demo["source_sha"]==source and demo["production_authorized"] is False,"foreign browser manifest")
+    browser=demo["browser_id"]
+    require(re.fullmatch(r"sha256:[a-f0-9]{64}",browser),"browser engine identity")
+    images["enterprise-browser"]={"reference":browser,"engine_image_id":browser}
+    path,receipt=render(root,source,images)
+    emit("named-observability-render.json",receipt)
+    env={k:v for k,v in os.environ.items() if not k.startswith(("COMPOSE_","V3_"))}
+    env["V3_GRAFANA_PASSWORD"]=secrets.token_hex(32)
+    print("::add-mask::"+env["V3_GRAFANA_PASSWORD"],flush=True)
+    # Compose receives the password through a private env file, never argv.
+    envfile=path.parent/"private.env"
+    fd=os.open(envfile,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+    with os.fdopen(fd,"w") as f: f.write("V3_GRAFANA_PASSWORD="+env["V3_GRAFANA_PASSWORD"]+"\n")
+    args=("compose","--project-name",project,"--env-file",str(envfile),"-f",str(path))
+    def run(*a,**kw): return docker(*args,*a,**kw)
+    def identity(role):
+        cid=run("ps","-q",role).decode().strip()
+        require(re.fullmatch(r"[a-f0-9]{64}",cid),"missing companion")
+        row,=json.loads(docker("inspect","--type","container",cid))
+        nets={project+"_observability"}|({NETWORK} if role=="prometheus" else set())
+        require(row["State"]["Running"] is True and row["Image"]==images[role]["engine_image_id"]
+                and row["Config"]["Image"]==images[role]["reference"]
+                and row["Config"]["Labels"]["com.docker.compose.project"]==project
+                and set(row["NetworkSettings"]["Networks"])==nets and not row["HostConfig"]["PortBindings"]
+                and not row["HostConfig"]["Privileged"],"foreign companion")
+        return cid
+    def counts():
+        q="""BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SELECT json_build_object('aiops_runs_total',(select count(*) from aiops.runs),
+'aiops_twin_nodes',(select count(*) from aiops.twin_nodes),
+'aiops_evidence_total',(select count(*) from aiops.evidence));
+COMMIT;"""
+        return json.loads(sql(q))
+    expected=counts()
+    try:
+        run("up","-d","--no-build","--pull","never",timeout=180)
+        prom,graf=identity("prometheus"),identity("grafana")
+        require(docker("network","inspect",project+"_observability","--format","{{.Internal}}").strip()==b"true","nonprivate companion")
+        # Use the same immutable browser appliance for a read-only native API probe.
+        probe="""import json,sys,time
+from urllib.request import urlopen
+from urllib.parse import urlencode
+expected=json.loads(sys.argv[1])
+jobs=json.loads(sys.argv[2])
+metric_jobs={'aiops_runs_total':'v3-core','aiops_twin_nodes':'v3-twin','aiops_evidence_total':'v3-evidence'}
+def get(path):
+    with urlopen('http://127.0.0.1:9090'+path,timeout=5) as r:
+        return json.loads(r.read(4194305))
+for i in range(60):
+    try:
+        rows=get('/api/v1/targets')['data']['activeTargets']
+        assert len(rows)==len(jobs) and {r['labels']['job'] for r in rows}==set(jobs)
+        assert all(r['health']=='up' for r in rows)
+        actual={}
+        for name,value in expected.items():
+            r=get('/api/v1/query?'+urlencode({'query':name+'{job="'+metric_jobs[name]+'"}'}))
+            series=r['data']['result']
+            assert r['status']=='success' and len(series)==1 and float(series[0]['value'][1])==value
+            actual[name]=value
+        print(json.dumps({'targets':sorted(jobs),'metrics':actual}))
+        break
+    except Exception:
+        if i==59: raise RuntimeError('native scrape readback failed') from None
+        time.sleep(2)
+"""
+        got=json.loads(docker("run","--rm","--network","container:"+prom,"--pull","never",
+            "--user","1000:1000","--read-only","--cap-drop","ALL","--security-opt","no-new-privileges",
+            "--entrypoint","python",browser,"-B","-c",probe,json.dumps(expected),json.dumps(JOBS),timeout=200))
+        require(got=={"targets":sorted(JOBS),"metrics":expected},"native metric mismatch")
+        emit("named-prometheus-native.json",{"classification":"V3_E17_NATIVE_PROMETHEUS_READBACK",
+             "result":"PASS","source_sha":source,"run_id":rid,"incident_id":episode["incident_id"],
+             "images":images,"metrics":expected,"targets":got["targets"],"aggregate_only":True,
+             "production_authorized":False})
+        # The retained journey checks Grafana's native proxy and visible values.
+        capture=import_module("full-enterprise-retained-observability").capture
+        proof=capture(graf,images,env,root,rid,expected,source_sha=source)
+        require(proof["metrics"]==expected and counts()==expected
+                and identity("prometheus")==prom and identity("grafana")==graf,
+                "live metric or companion changed")
+        emit("named-observability-result.json",{"classification":"V3_E17_OBSERVABILITY_COMPANION",
+             "result":"PASS","source_sha":source,"run_id":rid,"incident_id":episode["incident_id"],
+             "metrics":expected,"grafana_capture_sha256":proof["sha256"],"aggregate_only":True,
+             "incident_latency_qualified":False,"production_authorized":False})
+    finally:
+        try:
+            if docker("ps","-aq","--filter","name=^/"+browser_name+"$").strip():
+                docker("rm","-f",browser_name,timeout=30)
+        finally:
+            run("down","--volumes",timeout=120)
+            envfile.unlink(missing_ok=True)
