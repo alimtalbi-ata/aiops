@@ -10,19 +10,19 @@ on:
       artifact_id:
         description: Original E17 evidence artifact ID
         required: true
-        default: '16334973288'
+        default: '16336856624'
       archive_sha256:
         description: Expected ZIP SHA-256 (without prefix)
         required: true
-        default: '775af28b912bb6c2efa8307ad547d236a184e868e67e6f13bf8f104e2fb0e07d'
+        default: 'c08f87f9ae99801e6bc3711dd8175e47484a8587cae0b7e8c6958bc93edd737c'
       source_sha:
         description: Expected runtime source commit
         required: true
-        default: '999642905f78fc8996a71a624356216f63dc50ca'
+        default: '5a3e8c625e87ff3734d4add450c8b44c3f30d6df'
       run_id:
         description: Expected E17 business Run ID
         required: true
-        default: 'RUN-C357F2F481ECCEB9'
+        default: 'RUN-BD454F1229FFBEA0'
       expected_scope:
         description: Required native evidence scope
         required: true
@@ -33,7 +33,7 @@ on:
           - measured-grafana
           - prometheus-targets
           - multiconsole-postgres
-        default: prometheus-targets
+        default: multiconsole-postgres
 permissions:
   contents: read
   actions: read
@@ -84,11 +84,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          ARTIFACT_ID: ${{ inputs.artifact_id || '16334973288' }}
-          ARCHIVE_SHA: ${{ inputs.archive_sha256 || '775af28b912bb6c2efa8307ad547d236a184e868e67e6f13bf8f104e2fb0e07d' }}
-          SOURCE_SHA: ${{ inputs.source_sha || '999642905f78fc8996a71a624356216f63dc50ca' }}
-          RUN_ID: ${{ inputs.run_id || 'RUN-C357F2F481ECCEB9' }}
-          EXPECTED_SCOPE: ${{ inputs.expected_scope || 'prometheus-targets' }}
+          ARTIFACT_ID: ${{ inputs.artifact_id || '16336856624' }}
+          ARCHIVE_SHA: ${{ inputs.archive_sha256 || 'c08f87f9ae99801e6bc3711dd8175e47484a8587cae0b7e8c6958bc93edd737c' }}
+          SOURCE_SHA: ${{ inputs.source_sha || '5a3e8c625e87ff3734d4add450c8b44c3f30d6df' }}
+          RUN_ID: ${{ inputs.run_id || 'RUN-BD454F1229FFBEA0' }}
+          EXPECTED_SCOPE: ${{ inputs.expected_scope || 'multiconsole-postgres' }}
         shell: bash
         run: |
           set -euo pipefail
