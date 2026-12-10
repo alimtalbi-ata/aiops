@@ -60,8 +60,12 @@ def main():
     mode=os.getenv("E17_SIGNED_COLD","0")
     require(mode in ("0","1"),"explicit signed-cold mode")
     cold_mode=mode=="1"
+    read_mode=os.getenv("E17_SIGNED_READ_ONLY","0")
+    require(read_mode in ("0","1") and (read_mode=="0" or cold_mode),"explicit installed read mode")
+    read_only=read_mode=="1"
     console_mode=os.getenv("E17_SIGNED_CONSOLES","0")
     require(console_mode in ("0","1") and (console_mode=="0" or cold_mode),"explicit signed console mode")
+    require(not read_only or console_mode=="0","no companion replay during read-only witness")
     signed_console_images=None
     if cold_mode:
         from full_enterprise_producer_pins import NAMED_SOURCE, NAMED_RUN, NAMED_RECEIVER
@@ -190,7 +194,9 @@ def main():
         require(docker("network","inspect",NETWORK,"--format","{{.Internal}}").strip()==b"true","nonprivate backend")
         run("exec","-T","postgres","psql","-v","ON_ERROR_STOP=1","-U","aiops","-d","aiops",data=(bundle/"sql/poc-seed.sql").read_bytes())
         require(sql("SELECT count(*) FROM aiops.e17_lab_ownership; SELECT count(*) FROM aiops.e17_lab_decision_grants;")=="0\n0","nonempty named schema")
-        emit("named-base-ready.json",{"source_sha":bom["source_sha"],"services":list(SERVICES),"migrations":2,"production_authorized":False})
+        if read_only:
+            require(sql("SELECT count(*) FROM aiops.e17_lab_read_grants;")=="0","nonempty read schema")
+        emit("named-base-ready.json",{"source_sha":bom["source_sha"],"services":list(SERVICES),"migrations":3 if read_only else 2,"production_authorized":False})
         docker("run","-d","--name","e17-idp-installed-ci","--network",NETWORK,"--network-alias","e17-idp.lab.test",
             "--sysctl","net.ipv4.ip_unprivileged_port_start=443","--cap-drop","ALL","--security-opt","no-new-privileges",
             *[arg for name,dest in (("e17-realm.json","/opt/keycloak/data/import/e17-realm.json"),("tls.crt","/run/e17-tls/tls.crt"),("tls.key","/run/e17-tls/tls.key"))
@@ -245,6 +251,38 @@ def main():
             and re.fullmatch(r"[a-f0-9]{32}",action["target_id"]) and re.fullmatch(r"[a-f0-9]{64}",digest)
             and re.fullmatch(r"[a-f0-9-]{36}",account["subject"]),"invalid owner episode")
         emit("named-episode-proof.json",episode)
+        if read_only:
+            def observe_read(mode,expected):
+                record=client(mode,rid,iid)
+                require(record=={"classification":"E17_INSTALLED_READ_HTTP_OBSERVATION",
+                        "run_id":rid,"incident_id":iid,"anonymous_http":401,"authenticated_http":expected,
+                        "scripted_login":True,"browser_verified":False,"command_attempts":0,
+                        "production_authorized":False},"unbound read witness")
+                return record
+            emit("named-read-only-phase.json",{"phase":"WITHOUT_READ_GRANT","production_authorized":False})
+            denied=observe_read("read-empty",403)
+            ins=f"""INSERT INTO aiops.e17_lab_read_grants
+(run_id,incident_id,tenant_id,issuer,audience,subject,context_sha256,permission,expires_at)
+SELECT run_id,incident_id,tenant_id,'https://e17-idp.lab.test/realms/e17','aiops-e17-lab',
+'{account["subject"]}','{digest}','e17:read',extract(epoch from clock_timestamp())::bigint+180
+FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND tenant_id='ACME' RETURNING run_id;"""
+            require(sql(ins)==rid,"explicit synthetic read grant failed")
+            emit("named-read-only-phase.json",{"phase":"WITH_READ_GRANT","production_authorized":False})
+            allowed=observe_read("read-granted",200)
+            revoke=f"""UPDATE aiops.e17_lab_read_grants SET revoked=true
+WHERE run_id='{rid}' AND incident_id='{iid}' AND subject='{account["subject"]}' AND NOT revoked RETURNING run_id;"""
+            require(sql(revoke)==rid,"read grant revocation failed")
+            emit("named-read-only-phase.json",{"phase":"AFTER_REVOCATION","production_authorized":False})
+            revoked=observe_read("read-empty",403)
+            require(sql("SELECT count(*) FROM aiops.e17_lab_decision_grants;")=="0","unexpected decision grant")
+            emit("named-signed-read-only.json",{"classification":"V3_E17_SIGNED_INSTALLED_READ_ONLY",
+                 "result":"PASS","source_sha":expected_source,"run_id":rid,"incident_id":iid,
+                 "producer_run":cold["producer_run"],"bom_sha256":cold["bom_sha256"],
+                 "read_migration_applied":True,"scripted_login":True,"browser_verified":False,
+                 "authenticated_human_approval":False,"decision_grants":0,"command_attempts":0,
+                 "witnesses":{"before":denied,"with_grant":allowed,"revoked":revoked},
+                 "production_authorized":False})
+            return
         emit("named-denial-proof.json",client("deny",rid))
         # Explicit qualification fixture: no grant writer in the deployed owner.
         # All interpolated values above are validated against bounded alphabets.
