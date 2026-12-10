@@ -10,13 +10,39 @@ from urllib.request import Request
 from urllib.error import URLError
 from glpi_rest import LabGLPI
 from oci_transport import require, digest
+from full_enterprise_producer_pins import NAMED_SOURCE, RETAINED_NAMED_PINS_SHA256, read_json
 
 SOURCE="b812ad4b412b55571aadc262c4fdd3e6d490e252"
 INCIDENT="INC-N8N-LAB-VCENTER_API_DOWN-INSTALLED1"
 
 def project(intake,daemon,bom,archive):
+    """Preserve the previously qualified historical projection."""
+    return _project(intake,daemon,bom,archive,SOURCE)
+
+
+def project_retained_named(intake, daemon, expected_run):
+    """Build fields only for the current signed LAB tuple, not a ticket or permission.
+
+    The caller must pass the Run and daemon from the same verified installation.
+    This does not start the historical bootstrap, open a session or make writes.
+    """
+    repo = Path(__file__).resolve().parents[3]
+    pins = read_json(repo / ".github/lab-pins/e17-named-ab91c2c9.json")
+    canonical = json.dumps(pins, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    require(hashlib.sha256(canonical.encode()).hexdigest() == RETAINED_NAMED_PINS_SHA256,
+            "foreign retained pins")
+    require(type(daemon) is str and re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", daemon)
+            and daemon != pins["producer_daemon_id"]
+            and type(expected_run) is str and re.fullmatch(r"RUN-[A-F0-9]{16}", expected_run),
+            "foreign daemon or Run")
+    fields = _project(intake, daemon, pins["bom_sha256"], pins["content_tar_sha256"], NAMED_SOURCE)
+    require(intake["canonical"]["run_id"] == expected_run, "unexpected Run in ticket projection")
+    return fields
+
+
+def _project(intake,daemon,bom,archive,source):
     require(intake["classification"]=="V3_FULL_ENTERPRISE_INSTALLED_N8N_INTAKE_ONLY"
-            and intake["result"]=="PASS" and intake["source_sha"]==SOURCE
+            and intake["result"]=="PASS" and intake["source_sha"]==source
             and intake["receiver_daemon"]==daemon and intake["bom_sha256"]==bom
             and intake["archive_sha256"]==archive and intake["executions"]==1
             and intake["execution_receipts"]==0 and intake["action_authorized"] is False
