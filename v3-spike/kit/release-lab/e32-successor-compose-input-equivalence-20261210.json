@@ -1,0 +1,48 @@
+{
+  "classification": "V3_E32_SUCCESSOR_COMPOSE_INPUT_EQUIVALENCE_ONLY",
+  "source_sha": "65ddc15a1f56f6d24e739ef381aea6a09cb7919f",
+  "pr": 1039,
+  "blocked_predecessor": "107287a5e85be0cc2aaf7cee838cf4a03210333e",
+  "blocked_pr": 1038,
+  "failed_run": 48092365005,
+  "failed_job": 147569134572,
+  "failed_checkout_sha": "9f2cc31ac2a7ce964f9a85a9b8483a804d505a68",
+  "failure": "exact inventory expected ten files, actual twelve; stopped before default/demo config",
+  "donor_sha": "2067fc60758031c8aa9a8eff0135c6fd98e119be",
+  "donor_run": 48092898719,
+  "donor_job": 147571055578,
+  "donor_conclusion": "success",
+  "workflow_path": ".github/workflows/v3-spike-qualification.yml",
+  "predecessor_workflow_blob": "ad66afe7a21ad18da1d65994604a22410187d6e2",
+  "donor_and_successor_workflow_blob": "38b0cef79f1231572c6484798151fe3d1c062966",
+  "compare": {
+    "status": "ahead",
+    "ahead_by": 2,
+    "behind_by": 0,
+    "changed_paths": [
+      ".github/workflows/v3-e32-central-monotonic-successor.yml",
+      ".github/workflows/v3-gamma-http.yml",
+      "v3-spike/vertical/dependency_admission_journal.py",
+      "v3-spike/vertical/operator.html",
+      "v3-spike/vertical/recovery_verify.py",
+      "v3-spike/vertical/test_dependency_policy_preflight.py",
+      "v3-spike/vertical/test_gamma_http.py"
+    ],
+    "kit_changes": 0
+  },
+  "donor_observed": [
+    "PASS canonical fixture and twelve-file Compose inventory",
+    "PASS E32 worker-only LAB overlay",
+    "PASS exact enterprise proxy and historical GAMMA LAB overlays",
+    "PASS compose-static profile=default services=['core', 'gamma']",
+    "PASS compose-static profile=demo services=['core', 'demo', 'gamma']",
+    "PASS Compose static JUnit default/demo"
+  ],
+  "successor_compose_inputs_identical": true,
+  "successor_new_compose_execution": false,
+  "successor_pr_check": "NOT_ATTESTED_BY_THIS_CROSSCHECK",
+  "runtime_qualified": false,
+  "production_authorized": false,
+  "independent_D_GO": false,
+  "recommendation": "Reuse donor evidence as input equivalence only; ask CENTRAL/D to resolve required PR checks on exact integrated candidate; no rerun of donor, no fusion, no parallel train."
+}
