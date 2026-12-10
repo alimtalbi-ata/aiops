@@ -30,9 +30,8 @@ fi
 # Fail before hashing the large OCI archive if the signed support is invalid.
 python3 "$kit/check_named_e17_signed_support.py" "$pins" \
   "$archives/v3-full-enterprise-release-signed-producer.zip"
-mkdir -m 700 -- "$stage"
 # Stage already verifies both original ZIPs; do not hash them twice.
 python3 "$kit/full_enterprise_receiver_stage.py" "$pins" \
   "$delivery/run.json" "$delivery/artifacts.json" "$archives" "$stage" \
-  --named-e17 --retained
+  --named-e17 --retained --new-receiver
 printf 'Receiver prepared: %s\nNo OCI restoration or application startup performed.\n' "$stage"

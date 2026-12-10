@@ -87,6 +87,41 @@ class RetainedDelivery(unittest.TestCase):
             receiver.stage(self.pins, self.run, self.listing,
                            self.files, self.root, named_e17=True, retained=True)
 
+    def test_new_receiver_only_created_after_both_originals_extract(self):
+        target = self.root / "new"
+
+        def run():
+            return receiver.stage(self.pins, self.run, self.listing, self.files, target,
+                                  named_e17=True, retained=True, new_receiver=True)
+
+        oci = self.files / (gate.NAMES[1] + ".zip")
+        original = oci.read_bytes()
+        oci.unlink()
+        with self.assertRaises(FileNotFoundError):
+            run()
+        self.assertEqual(list(self.root.iterdir()), [])
+        oci.write_bytes(original[:-1] + bytes((original[-1] ^ 1,)))
+        with self.assertRaises(ValueError):
+            run()
+        self.assertEqual(list(self.root.iterdir()), [])
+        oci.write_bytes(original)
+        extract = receiver.extract
+
+        def no_space_after_support(src, dest, *, oci):
+            if oci:
+                raise OSError(28, "No space left on device")
+            extract(src, dest, oci=oci)
+
+        with patch.object(receiver, "extract", side_effect=no_space_after_support):
+            with self.assertRaises(OSError):
+                run()
+        self.assertEqual(list(self.root.iterdir()), [])
+        self.assertEqual(run()["stage"], "ZIP_BYTES_VERIFIED")
+        self.assertEqual(target.stat().st_mode & 0o777, 0o700)
+        with self.assertRaisesRegex(ValueError, "new receiver path required"):
+            run()
+        self.assertEqual(set(target.iterdir()), {target / "receiver-inbox", target / "receiver-archive"})
+
     def test_retained_refuses_metadata_only_and_other_profiles(self):
         for opts in ({"zip_dir": None}, {"named_e17": False}):
             with self.subTest(opts=opts), self.assertRaisesRegex(ValueError, "requires named E17"):

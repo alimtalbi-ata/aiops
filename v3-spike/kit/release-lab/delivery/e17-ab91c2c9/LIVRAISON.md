@@ -86,7 +86,7 @@ Depuis la racine du dépôt, sur Linux avec un compte LAB non root, Python 3 et 
 bash v3-spike/kit/release-lab/prepare_retained_e17.sh archives ./recepteur-e17
 ```
 
-Le dossier parent doit exister et le dossier récepteur doit être absent. Le script contrôle d’abord le support signé, puis vérifie et extrait les deux originaux via le récepteur existant. En cas d’échec après création du dossier, inspecter celui-ci et choisir un nouveau chemin ; aucun nettoyage automatique ni écrasement n’est effectué. Cette commande prépare les fichiers uniquement : elle n’installe pas les images et n’autorise aucun démarrage. Préparation exécutée avec succès dans les recettes exactes référencées ci-dessus.
+Le dossier parent doit exister et le dossier récepteur doit être absent. Le script contrôle d’abord le support signé, puis vérifie et extrait les deux originaux via le récepteur existant. Si un ZIP est absent, altéré ou si l’extraction échoue, le chemin du récepteur n’est pas créé ; corriger le problème puis réutiliser ce chemin. Si un dossier est déjà présent, rien n’est écrasé. Cette commande prépare les fichiers uniquement : elle n’installe pas les images et n’autorise aucun démarrage. Préparation exécutée avec succès dans les recettes exactes référencées ci-dessus.
 
 ## Vérifier et préparer les fichiers, sans démarrer Docker
 
