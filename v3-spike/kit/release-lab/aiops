@@ -10,22 +10,51 @@ Usage:
   bash aiops {start|stop|restart} RECEIVER PROJECT --authorized-lab
   bash aiops status RECEIVER PROJECT
   bash aiops modules
+  bash aiops preflight
 Linux amd64, non-root, dedicated rootless Docker, Compose v2, Python 3.11+
 with PyYAML, OpenSSL and the exact signed registry image preprovisioned.
 Synthetic LAB base only. No production, named operator or optional modules.
 EOF
 }
 if [[ $# == 0 || "$1" == "--help" || "$1" == help ]]; then usage; exit 0; fi
+preflight() {
+  local failed=0 uid socket
+  uid="$(id -u)"
+  socket="/run/user/$uid/docker.sock"
+  check() {
+    local label="$1"; shift
+    if "$@" >/dev/null 2>&1; then
+      printf 'PASS %s\n' "$label"
+    else
+      printf 'FAIL %s\n' "$label" >&2
+      failed=1
+    fi
+  }
+  check 'Linux amd64' test "$(uname -s):$(uname -m)" = Linux:x86_64
+  check 'Non-root account' test "$uid" != 0
+  check 'Python 3.11+ and PyYAML' python3 -c 'import sys,yaml; sys.exit(0 if sys.version_info >= (3,11) else 1)'
+  check 'OpenSSL' openssl version
+  check 'Local rootless socket' test -S "$socket"
+  check 'Socket ownership' test "$(stat -c %u "$socket" 2>/dev/null || true)" = "$uid"
+  check 'Docker Compose' env -u DOCKER_CONTEXT -u DOCKER_HOST docker --host "unix://$socket" compose version
+  check 'Docker rootless engine' bash -c 'set -o pipefail; env -u DOCKER_CONTEXT -u DOCKER_HOST docker --host "unix://$1" info --format "{{json .SecurityOptions}}" | grep -q "name=rootless"' _ "$socket"
+  if (( failed )); then
+    printf '%s\n' 'Resolve failed prerequisites before installation. No changes made.' >&2
+    return 1
+  fi
+  printf '%s\n' 'Host prerequisites PASS. Signed archives, registry identity and capacity are checked separately or must be provisioned.'
+}
 op="$1"; shift
 case "$op" in
+  preflight)
+    [[ $# == 0 ]] || { usage >&2; exit 2; }
+    preflight
+    ;;
   install)
     [[ $# == 4 && "$4" == --authorized-lab ]] || { usage >&2; exit 2; }
     archives="$1"; receiver="$2"; project="$3"
     [[ "$project" =~ ^v3-lab-[a-z0-9][a-z0-9-]{0,40}$ ]] || exit 2
-    [[ "$(id -u)" != 0 ]] || exit 2
-    command -v docker >/dev/null
-    command -v openssl >/dev/null
-    python3 -c 'import sys,yaml; assert sys.version_info >= (3,11)'
+    preflight
     bash "$kit/prepare_retained_e17.sh" "$archives" "$receiver"
     python3 "$kit/verify_prepared_e17.py" "$receiver"
     python3 "$kit/import_prepared_e17.py" "$receiver" --authorized-lab
