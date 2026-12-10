@@ -1,0 +1,18 @@
+{
+  "id": 48478999083,
+  "head_sha": "ab91c2c9e84a390145c46cb45c00e7cd3ccccb3f",
+  "head_branch": "archive/v3-e17-named-signed-product-read-20261210",
+  "path": ".github/workflows/v3-full-enterprise-release.yml",
+  "event": "push",
+  "run_attempt": 1,
+  "status": "completed",
+  "conclusion": "success",
+  "repository": {
+    "id": 1424325332,
+    "full_name": "alimtalbi-ata/aiops"
+  },
+  "head_repository": {
+    "id": 1424325332,
+    "full_name": "alimtalbi-ata/aiops"
+  }
+}

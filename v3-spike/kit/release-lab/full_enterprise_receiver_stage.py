@@ -66,12 +66,13 @@ def extract(source, dest, *, oci):
                     shutil.copyfileobj(inp, out, length=1024**2)
 
 
-def stage(pins, run, listing, zip_dir, root, *, named_e17=False):
+def stage(pins, run, listing, zip_dir, root, *, named_e17=False, retained=False):
     root_stat = root.stat()
     require(root.resolve() == root and stat.S_ISDIR(root_stat.st_mode)
             and root_stat.st_uid == os.getuid() and stat.S_IMODE(root_stat.st_mode) == 0o700,
             "private absolute receiver root required")
-    result = verify(pins, run, listing, zip_dir=zip_dir,named_e17=named_e17)
+    result = verify(pins, run, listing, zip_dir=zip_dir, named_e17=named_e17,
+                    retained=retained)
     targets = ("receiver-inbox", "receiver-archive")
     require(all(not os.path.lexists(root / name) for name in targets), "receiver already staged")
     with tempfile.TemporaryDirectory(dir=root, prefix="e32-stage.") as tmp:
@@ -85,14 +86,17 @@ def stage(pins, run, listing, zip_dir, root, *, named_e17=False):
 
 def main():
     args=sys.argv[1:]
+    retained = bool(args and args[-1] == "--retained")
+    if retained:
+        args = args[:-1]
     named_e17=bool(args and args[-1]=="--named-e17")
     if named_e17: args=args[:-1]
     if len(args)!=5:
-        raise SystemExit("usage: full_enterprise_receiver_stage.py PINS RUN ARTIFACTS ZIP_DIR ROOT [--named-e17]")
+        raise SystemExit("usage: full_enterprise_receiver_stage.py PINS RUN ARTIFACTS ZIP_DIR ROOT [--named-e17 [--retained]]")
     os.umask(0o077)
     try:
         values = [read_json(Path(path)) for path in args[:3]]
-        result = stage(*values,*(Path(path) for path in args[3:]),named_e17=named_e17)
+        result = stage(*values,*(Path(path) for path in args[3:]),named_e17=named_e17, retained=retained)
     except (OSError, ValueError, TypeError, KeyError, zipfile.BadZipFile, NotImplementedError):
         raise SystemExit("FULL_ENTERPRISE_RECEIVER_STAGING_REJECTED") from None
     print(json.dumps(result, sort_keys=True))

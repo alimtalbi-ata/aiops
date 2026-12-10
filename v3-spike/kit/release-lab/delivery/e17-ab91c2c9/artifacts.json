@@ -1,0 +1,35 @@
+{
+  "total_count": 2,
+  "artifacts": [
+    {
+      "id": 16370596241,
+      "name": "v3-full-enterprise-release-oci-content",
+      "size_in_bytes": 3523788936,
+      "digest": "sha256:2f80b01fddc7a0ce4de8644a3195e616316aa69222c3b96defdb6d84626d0255",
+      "expires_at": "2026-12-24T05:35:32Z",
+      "expired": false,
+      "workflow_run": {
+        "id": 48478999083,
+        "repository_id": 1424325332,
+        "head_repository_id": 1424325332,
+        "head_branch": "archive/v3-e17-named-signed-product-read-20261210",
+        "head_sha": "ab91c2c9e84a390145c46cb45c00e7cd3ccccb3f"
+      }
+    },
+    {
+      "id": 16370271704,
+      "name": "v3-full-enterprise-release-signed-producer",
+      "size_in_bytes": 8889837,
+      "digest": "sha256:fefdb050d54e63852c346a6808ea4fb0595ba7a4912120e2942652fbb7f62a17",
+      "expires_at": "2026-12-24T05:35:30Z",
+      "expired": false,
+      "workflow_run": {
+        "id": 48478999083,
+        "repository_id": 1424325332,
+        "head_repository_id": 1424325332,
+        "head_branch": "archive/v3-e17-named-signed-product-read-20261210",
+        "head_sha": "ab91c2c9e84a390145c46cb45c00e7cd3ccccb3f"
+      }
+    }
+  ]
+}

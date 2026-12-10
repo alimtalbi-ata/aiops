@@ -1,0 +1,45 @@
+# AIOps V3 · Remise développeur et kit OCI E17
+
+**LAB isolé uniquement. Ce dossier n’autorise ni production ni déploiement.**
+
+## Choisir la bonne version
+
+| Vous voulez… | Référence exacte | Niveau de preuve |
+|---|---|---|
+| Restaurer les images du kit LAB validé | Producteur signé `ab91c2c9`, [recette à froid](https://github.com/alimtalbi-ata/aiops/actions/runs/48482842181/artifacts/16372130500) | 24/24 images restaurées sur un second démon rootless ; aucun service applicatif lancé durant cette recette |
+| Vérifier le dossier privé E17 installé | [Récepteur Chromium](https://github.com/alimtalbi-ata/aiops/actions/runs/48499492036/artifacts/16380688168), même producteur | Lecture et révocation ; connexion de test automatisée, aucune décision ni exécution |
+| Reprendre le développement GAMMA | [Source `4d08d13a`](https://github.com/alimtalbi-ata/aiops/commit/4d08d13a5dc56db98b2dd6bc1b414e3995a94517) | Panneau câblé aux routes existantes ; trois tests Python et deux tests Node locaux, pas de qualification sur OCI |
+| Fusionner les trains existants | [#1038](https://github.com/alimtalbi-ata/aiops/pull/1038), [#1039](https://github.com/alimtalbi-ata/aiops/pull/1039) | Brouillons séparés : ne pas leur transférer les preuves E17 ni présumer du verdict de D |
+
+L’accueil, la lecture et la décision restent séparés. Le code le plus récent du panneau **n’est pas dans l’image du kit signé**. Pour le livrer, former un candidat exact avec le profil opérateur LAB proposé par C, faire vérifier d’abord le rendu et les refus sur ce candidat, puis conditionner une seule fois après stabilisation. La qualification humaine restera une recette distincte : même Run et incident, décision nominative, soumission séparée, une seule activité et Verify physique indépendant. C intègre ; D statue sur le SHA exact. Aucun GO transféré.
+
+## Conserver les deux originaux avant expiration
+
+| Archive, nom local attendu | Octets | SHA-256 |
+|---|---:|---|
+| [Métadonnées, signatures et SBOM](https://github.com/alimtalbi-ata/aiops/actions/runs/48478999083/artifacts/16370271704) : `v3-full-enterprise-release-signed-producer.zip` | 8 889 837 | `fefdb050d54e63852c346a6808ea4fb0595ba7a4912120e2942652fbb7f62a17` |
+| [Images OCI](https://github.com/alimtalbi-ata/aiops/actions/runs/48478999083/artifacts/16370596241) : `v3-full-enterprise-release-oci-content.zip` | 3 523 788 936 | `2f80b01fddc7a0ce4de8644a3195e616316aa69222c3b96defdb6d84626d0255` |
+
+Expiration GitHub : **24 décembre 2026 à 06 h 35, heure de Paris**. Copier les deux originaux dans un stockage privé approuvé ; ne pas les réemballer. Garder ces fichiers d’origine même après vérification. Le dossier de remise n'inclut ni les ZIP GitHub ni les images ; le snapshot d’acquisition ne remplace jamais leurs octets.
+
+## Vérifier et préparer les fichiers, sans démarrer Docker
+
+Exécuter sur un poste Linux LAB non root muni de Python 3, avec les ZIP dans `archives/`. S’assurer d’avoir de la place pour les originaux et leurs extraits (au moins deux copies de la charge OCI avant même de compter le stockage Docker). Les scripts ne téléchargent rien.
+
+Depuis la racine du dossier de remise :
+
+```bash
+python3 full_enterprise_producer_pins.py e17-named-ab91c2c9.json \
+  run.json artifacts.json archives --named-e17 --retained
+
+# Facultatif : préparer les fichiers du récepteur ; choisir un dossier neuf.
+umask 077
+stage="$PWD/recepteur-e17"
+mkdir -m 700 -- "$stage"
+python3 full_enterprise_receiver_stage.py e17-named-ab91c2c9.json \
+  run.json artifacts.json archives "$stage" --named-e17 --retained
+```
+
+Dans le dépôt, les deux scripts sont dans `v3-spike/kit/release-lab/`, le fichier d’épinglage dans `.github/lab-pins/` et les snapshots dans ce dossier. Le mode normal conserve le contrôle d’expiration en ligne. `--retained` exige les deux ZIP, le snapshot d’acquisition et l’épinglage exact ancré dans le code. Il ne valide ni une autre recette ni un téléchargement expiré. Un hash ou une taille divergente arrête le traitement avant extraction. Le récepteur n’écrase jamais un dossier déjà préparé.
+
+**Ce que le résultat signifie :** `ZIP_BYTES_VERIFIED` atteste les octets transportés, pas la signature interne ni une installation. Réutiliser ensuite le récepteur signé existant, [verrouillé au bac à sable CI](https://github.com/alimtalbi-ata/aiops/blob/27d0275b6077a8bceaf3b3f438b229458ca0538b/v3-spike/kit/release-lab/full-enterprise-cold-oci.py#L69-L83), qui contrôle Ed25519, le BOM, le SBOM, l’archive interne et l’identité des images restaurées. Ne pas assouplir ce verrou pour l’exécuter sur un autre hôte. Le nouveau profil d’installation opérateur hors CI, le BOM produit et la qualification L4 ne sont pas livrés par ce dossier.

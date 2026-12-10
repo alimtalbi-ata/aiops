@@ -21,6 +21,7 @@ NAMES = ("v3-full-enterprise-release-signed-producer",
 TUPLE = ("source_sha", "producer_checkout_sha", "public_der_sha256",
          "producer_daemon_id", "bom_sha256", "content_tar_sha256", "producer_run")
 ARTIFACT_FIELDS = ("id", "size_in_bytes", "digest", "expires_at")
+RETAINED_NAMED_PINS_SHA256 = "403a125de21393dec641418d080300f3bb486a9a4b2f60915b167d81209d3066"
 
 
 def require(ok, reason):
@@ -74,8 +75,14 @@ def check_zip(path, record):
                 and record["digest"] == "sha256:" + digest.hexdigest(), "ZIP digest")
 
 
-def verify(pins, run, listing, *, zip_dir=None, now=None, named_e17=False):
-    require(type(named_e17) is bool,"explicit profile")
+def verify(pins, run, listing, *, zip_dir=None, now=None, named_e17=False,
+           retained=False):
+    require(type(named_e17) is bool and type(retained) is bool, "explicit profile")
+    if retained:
+        require(named_e17 and zip_dir is not None, "retained mode requires named E17 and both ZIPs")
+        canonical = json.dumps(pins, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+        require(hashlib.sha256(canonical.encode()).hexdigest() == RETAINED_NAMED_PINS_SHA256,
+                "retained mode requires reviewed pins")
     expected_source, expected_run, expected_branch = (
         (NAMED_SOURCE,NAMED_RUN,NAMED_PRODUCER) if named_e17 else
         ("b812ad4b412b55571aadc262c4fdd3e6d490e252",48168782921,BRANCH))
@@ -96,7 +103,8 @@ def verify(pins, run, listing, *, zip_dir=None, now=None, named_e17=False):
         require(type(record) is dict and set(record) == set(ARTIFACT_FIELDS)
                 and positive(record["id"]) and positive(record["size_in_bytes"])
                 and matches(r"sha256:[a-f0-9]{64}", record["digest"])
-                and expiry(record["expires_at"]) > now, "artifact pin invalid or expired")
+                and (expiry(record["expires_at"]) > now or retained),
+                "artifact pin invalid or expired")
     require(len({expected[n]["id"] for n in NAMES}) == 2, "artifact IDs must be different")
     require(pins["content_tar_sha256"] != expected[NAMES[1]]["digest"], "TAR digest is not ZIP digest")
 
@@ -124,21 +132,27 @@ def verify(pins, run, listing, *, zip_dir=None, now=None, named_e17=False):
     if zip_dir is not None:
         for name in NAMES:
             check_zip(zip_dir / (name + ".zip"), expected[name])
-    return {"scope": "LAB", "production_authorized": False, "signature_verified": False,
+    result = {"scope": "LAB", "production_authorized": False, "signature_verified": False,
             "stage": "ZIP_BYTES_VERIFIED" if zip_dir is not None else "METADATA_VERIFIED_ONLY",
             "cold_receiver_tuple": [pins[key] for key in TUPLE],
             "artifact_ids": {n: expected[n]["id"] for n in NAMES}}
+    if retained:
+        result["retained_originals"] = True
+    return result
 
 
 def main():
     args=sys.argv[1:]
+    retained = bool(args and args[-1] == "--retained")
+    if retained:
+        args = args[:-1]
     named_e17=bool(args and args[-1]=="--named-e17")
     if named_e17: args=args[:-1]
     if len(args) not in (3,4):
-        raise SystemExit("usage: full_enterprise_producer_pins.py PINS RUN ARTIFACTS [ZIP_DIR] [--named-e17]")
+        raise SystemExit("usage: full_enterprise_producer_pins.py PINS RUN ARTIFACTS [ZIP_DIR] [--named-e17 [--retained]]")
     try:
         values = [read_json(Path(path)) for path in args[:3]]
-        result = verify(*values,zip_dir=Path(args[3]) if len(args)==4 else None,named_e17=named_e17)
+        result = verify(*values,zip_dir=Path(args[3]) if len(args)==4 else None, named_e17=named_e17, retained=retained)
     except (OSError, ValueError, TypeError, KeyError):
         # Keep raw JSON, paths and external exception content out of the workflow log.
         raise SystemExit("FULL_ENTERPRISE_PRODUCER_PINS_REJECTED") from None
