@@ -45,6 +45,10 @@ bash "$kit/aiops" status-html ./receiver v3-lab-enterprise ./enterprise-status.h
 
 Le récepteur et le fichier HTML doivent être absents avant création. La page est une photographie locale, pas une intégration native GAMMA. Le projet GLPI a son propre cycle de vie : `aiops glpi {start|stop|status} RECEIVER PROJECT --authorized-lab`. Les commandes générales start/stop ne pilotent que le projet principal. Ne pas activer Mattermost sans relais privé réel qualifié. En cas d'échec, conserver l'état pour diagnostic; ne pas relancer l'installation sur un récepteur partiel.
 
+### Vérifier les liens de console
+
+`aiops enterprise-status` compare l’adresse de GLPI et Mattermost au port local réellement publié par le conteneur inspecté. Si le lien est absent ou le module `UNVERIFIED`, contrôler l’état du module et son port local avant d’ouvrir la console ; les autres liens vérifiés restent affichés. Un port valide ne prouve ni disponibilité HTTP ni fonctionnement métier. Si le moteur Docker change pendant la collecte, la photographie est refusée.
+
 En cas d’échec d’une étape de `aiops deploy`, le reçu `V3_ENTERPRISE_LAB_DEPLOY_STOPPED` (stderr) indique le module en échec, les commandes déjà terminées et les modules non tentés. « Commande terminée » ne veut pas dire « service sain » : inspecter `aiops enterprise-status` si le récepteur existe. Rien n’est relancé automatiquement ; ne pas relancer `deploy` sur un récepteur partiel.
 
 ## Choisir la bonne version
