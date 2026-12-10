@@ -128,3 +128,82 @@ class CapacityAdmissionJournal(AdmissionJournal):
                 "context_sha256":p["target_context_sha256"],"lab_action":p["lab_action"],
                 "rule":CAPACITY_RULE,"profile":CAPACITY_PROFILE,"incident_type":p["incident_type"],
                 "max_attempts":1}
+
+
+class N8nEnterpriseAdmissionJournal(AdmissionJournal):
+    """Private E33 journal using the existing unique Run/target constraints.
+
+    The deployment must supply an independent live preflight loader AND a
+    verified authorization reader. No HTTP route or action execution here.
+    The authorization reader is not a request-owned boolean or model verdict.
+    """
+    PROFILE="ENTERPRISE_DISPOSABLE_PROXY_LAB_V1"
+    SCOPES={
+        "NETWORK_PACKET_LOSS":("RESTORE_LAB_UDP_ECHO_PROXY","NODE-CI-ENT-NET-PAR"),
+        "VCENTER_API_DOWN":("RESTORE_LAB_HTTP_MANAGEMENT_PROXY","NODE-CI-ENT-ESXI-PAR"),
+        "NAS_PROTOCOL_UNAVAILABLE":("RESTORE_LAB_FILE_READ_PROXY","NODE-CI-ENT-NAS-LYO"),
+    }
+
+    def __init__(self,connect,load_verified,enabled,read_authorization):
+        if not all(callable(f) for f in (connect,load_verified,enabled,read_authorization)):
+            raise ValueError("private deployment readers required")
+        self._read_authorization=read_authorization
+        super().__init__(connect,load_verified,enabled)
+
+    def _eligible(self,review_id):
+        from copy import deepcopy
+        import time
+        if self._enabled() is not True or not matches(review_id,r"N8N-[a-f0-9]{32}"):
+            raise ValueError("disabled or invalid E33 review")
+        p=deepcopy(self._load(review_id))
+        fields={"classification","profile","run_id","incident_id","target_id","owner_id",
+                "incident_type","lab_action","review_record_sha256","evidence_record_sha256",
+                "binding_sha256","observation_sha256","deadline_monotonic_ns","max_attempts",
+                "action_authorized","production_authorized","operational_decision"}
+        if (type(p) is not dict or set(p)!=fields
+                or p["classification"]!="N8N_ENTERPRISE_PROXY_PRIVATE_PREFLIGHT_ONLY"
+                or p["profile"]!=self.PROFILE
+                or not matches(p["run_id"],r"RUN-[A-F0-9]{16}")
+                or p["incident_type"] not in self.SCOPES
+                or not matches(p["incident_id"],r"INC-N8N-LAB-"+p["incident_type"]+r"-[A-Z0-9]{1,32}")
+                or not all(matches(p[k],r"[a-f0-9]{32}") for k in ("target_id","owner_id"))
+                or not all(matches(p[k],r"[a-f0-9]{64}") for k in
+                           ("review_record_sha256","evidence_record_sha256","binding_sha256","observation_sha256"))
+                or review_id!="N8N-"+digest([p["run_id"],p["review_record_sha256"]])[:32]
+                or type(p["deadline_monotonic_ns"]) is not int
+                or not 0<p["deadline_monotonic_ns"]-time.monotonic_ns()<=60*10**9
+                or type(p["max_attempts"]) is not int or p["max_attempts"]!=0
+                or p["action_authorized"] is not False or p["production_authorized"] is not False
+                or p["operational_decision"]!="DENY"):
+            raise ValueError("unverified E33 preflight")
+        action,resource=self.SCOPES[p["incident_type"]]
+        scope={"action":action,"resource":resource,"target_id":p["target_id"]}
+        if p["lab_action"]!=scope:
+            raise ValueError("foreign E33 action")
+        plan_sha=digest(p)
+        # A distinct trusted reader must independently establish authorization
+        # and its binding to this exact plan. There is deliberately no default
+        # reader, no synthesized approval and no service wiring in this class.
+        auth=deepcopy(self._read_authorization(review_id))
+        expected={"classification":"VERIFIED_N8N_LAB_AUTHORIZATION_ONLY",
+                  "review_id":review_id,"run_id":p["run_id"],"plan_sha256":plan_sha,
+                  "decision":"APPROVED_LAB_ONLY","production_authorized":False}
+        if (type(auth) is not dict or set(auth)!=set(expected)|{"authorization_sha256"}
+                or any(auth[k]!=v for k,v in expected.items())
+                or auth["production_authorized"] is not False
+                or auth["authorization_sha256"]!=digest(expected)):
+            raise ValueError("independent E33 authorization missing")
+        return {"review_id":review_id,"run_id":p["run_id"],"incident_id":p["incident_id"],
+                "workflow_id":p["run_id"],"plan_sha256":plan_sha,
+                "context_sha256":p["binding_sha256"],"review_receipt_sha256":p["review_record_sha256"],
+                "evidence_record_sha256":p["evidence_record_sha256"],
+                "observation_sha256":p["observation_sha256"],"owner_id":p["owner_id"],
+                "authorization_sha256":auth["authorization_sha256"],
+                "deadline_monotonic_ns":p["deadline_monotonic_ns"],"lab_action":scope,
+                "rule":self.PROFILE,"profile":self.PROFILE,"incident_type":p["incident_type"],
+                "max_attempts":1}
+
+    def _check_commit_boundary(self,binding):
+        import time
+        if self._enabled() is not True or time.monotonic_ns()>=binding["deadline_monotonic_ns"]:
+            raise ValueError("E33 admission expired or disabled")
