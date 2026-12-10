@@ -26,21 +26,24 @@ Expiration GitHub : **24 décembre 2026 à 06 h 35, heure de Paris**. Copier les
 
 Exécuter sur un poste Linux LAB non root muni de Python 3, avec les ZIP dans `archives/`. S’assurer d’avoir de la place pour les originaux et leurs extraits (au moins deux copies de la charge OCI avant même de compter le stockage Docker). Les scripts ne téléchargent rien.
 
-Depuis la racine du dossier de remise :
+Depuis la racine du dépôt, sur cette branche de livraison, avec les deux ZIP originaux dans `archives/` à la racine :
 
 ```bash
-python3 full_enterprise_producer_pins.py e17-named-ab91c2c9.json \
-  run.json artifacts.json archives --named-e17 --retained
+kit=v3-spike/kit/release-lab
+delivery="$kit/delivery/e17-ab91c2c9"
+pins=.github/lab-pins/e17-named-ab91c2c9.json
+python3 "$kit/full_enterprise_producer_pins.py" "$pins" \
+  "$delivery/run.json" "$delivery/artifacts.json" archives --named-e17 --retained
 
 # Facultatif : préparer les fichiers du récepteur ; choisir un dossier neuf.
 umask 077
 stage="$PWD/recepteur-e17"
-mkdir -m 700 -- "$stage"
-python3 full_enterprise_receiver_stage.py e17-named-ab91c2c9.json \
-  run.json artifacts.json archives "$stage" --named-e17 --retained
+mkdir -m 700 -- "$stage" && \
+python3 "$kit/full_enterprise_receiver_stage.py" "$pins" \
+  "$delivery/run.json" "$delivery/artifacts.json" archives "$stage" --named-e17 --retained
 ```
 
-Dans le dépôt, les deux scripts sont dans `v3-spike/kit/release-lab/`, le fichier d’épinglage dans `.github/lab-pins/` et les snapshots dans ce dossier. Le mode normal conserve le contrôle d’expiration en ligne. `--retained` exige les deux ZIP, le snapshot d’acquisition et l’épinglage exact ancré dans le code. Il ne valide ni une autre recette ni un téléchargement expiré. Un hash ou une taille divergente arrête le traitement avant extraction. Le récepteur n’écrase jamais un dossier déjà préparé.
+Le mode normal conserve le contrôle d’expiration en ligne. `--retained` exige les deux ZIP, le snapshot d’acquisition et l’épinglage exact ancré dans le code. Il ne valide ni une autre recette ni un téléchargement expiré. Un hash ou une taille divergente arrête le traitement avant extraction. Le récepteur n’écrase jamais un dossier déjà préparé.
 
 **Ce que le résultat signifie :** `ZIP_BYTES_VERIFIED` atteste les octets transportés, pas la signature interne ni une installation. Réutiliser ensuite le récepteur signé existant, [verrouillé au bac à sable CI](https://github.com/alimtalbi-ata/aiops/blob/27d0275b6077a8bceaf3b3f438b229458ca0538b/v3-spike/kit/release-lab/full-enterprise-cold-oci.py#L69-L83), qui contrôle Ed25519, le BOM, le SBOM, l’archive interne et l’identité des images restaurées. Ne pas assouplir ce verrou pour l’exécuter sur un autre hôte. Le nouveau profil d’installation opérateur hors CI, le BOM produit et la qualification L4 ne sont pas livrés par ce dossier.
 
