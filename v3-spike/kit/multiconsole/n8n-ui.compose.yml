@@ -1,0 +1,13 @@
+# Disposable UI overlay only. n8n remains isolated from product backend.
+services:
+  n8n:
+    environment:
+      N8N_SECURE_COOKIE: "false"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+    ports:
+      - "127.0.0.1:${V3_N8N_FIXED_PORT:-}:5678"
+    networks: [n8n_integration, n8n_ui_edge]
+networks:
+  n8n_ui_edge: {}
