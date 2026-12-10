@@ -149,7 +149,7 @@ class PrivateLandingTests(unittest.TestCase):
             self.assertEqual(r.status_code, 200)
             self.assertEqual(r.headers["cache-control"], "no-store")
             self.assertIn("form-action 'none'", r.headers["content-security-policy"])
-            for expected in (RUN, INCIDENT, ">P1<"):
+            for expected in (RUN, INCIDENT, ">P1<", 'href="/decision"'):
                 self.assertIn(expected, r.text)
             for absent in ("operator-123", "ACME", "RESET_LAB_HTTP_DELAY", "<form", "<script"):
                 self.assertNotIn(absent, r.text)
@@ -186,6 +186,7 @@ class PrivateLandingTests(unittest.TestCase):
 
     def test_decision_entry_requires_explicit_live_grant_and_never_acts(self):
         from portal.e17_decision_permission import DecisionGrant
+        from portal.e17_read_permission import ReadGrant
 
         context = {"tenant_id": "ACME", "run_id": RUN, "incident_id": INCIDENT,
                    "mode": "DEMO", "context_sha256": "b" * 64,
@@ -194,6 +195,11 @@ class PrivateLandingTests(unittest.TestCase):
         resolve = Mock(side_effect=lambda run: dict(context))
         command = Mock(side_effect=no_command)
         grant = Mock(return_value=None)
+        read = Mock(return_value=None)
+        modules = patch.dict(sys.modules, {"portal.e17_core_read_source":
+                                          types.SimpleNamespace(read_grant=read)})
+        modules.start()
+        self.addCleanup(modules.stop)
         owner = donor.PortalOIDCCallbackTests("test_login_pkce_nonce_state_and_secure_cookie")
         owner.setUp()
         self.addCleanup(owner.tearDown)
@@ -223,6 +229,25 @@ class PrivateLandingTests(unittest.TestCase):
         for private in (RUN, INCIDENT, "operator-123", "ACME", "<script", "<form"):
             self.assertNotIn(private, r.text)
         self.assertEqual(owner.client.post("/decision", headers={"Origin": ORIGIN}).status_code, 405)
+
+        # Only the operator with both rights gets controls, exact context
+        # and a script whose bytes are authorized by its CSP hash.
+        from base64 import b64encode
+        from hashlib import sha256
+        read.side_effect = lambda scope: ReadGrant(scope, "e17:read", expiry, False)
+        panel = owner.client.get("/decision")
+        self.assertEqual(panel.status_code, 200)
+        for tag in ('id="request" disabled', 'id="approve" disabled',
+                    'id="refuse" disabled', 'id="submit" disabled', RUN, INCIDENT,
+                    'RESET_LAB_HTTP_DELAY', 'NODE-CI-E17-TEST'):
+            self.assertIn(tag, panel.text)
+        js = panel.text.split("<script>", 1)[1].split("</script>", 1)[0].encode("utf-8")
+        digest = b64encode(sha256(js).digest()).decode("ascii")
+        policy = panel.headers["content-security-policy"]
+        self.assertIn("script-src 'sha256-" + digest + "'", policy)
+        self.assertIn("connect-src 'self'", policy)
+        self.assertNotIn("unsafe-inline", policy)
+        self.assertNotIn("operator-123", panel.text)
 
         answers = iter((allowed, lambda scope: None))
         grant.side_effect = lambda scope: next(answers)(scope)
