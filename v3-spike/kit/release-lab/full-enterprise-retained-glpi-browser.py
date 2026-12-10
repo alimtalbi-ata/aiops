@@ -5,6 +5,8 @@ The existing freshly installed LAB fixture uses the default local administrator.
 """
 import base64,hashlib,json,re,struct,subprocess
 from importlib import import_module
+from inspect import getsource
+from glpi_ticket_playwright import capture_bound_page, render_ticket
 from oci_transport import require
 
 retained=import_module("full-enterprise-retained-dossier")
@@ -25,7 +27,7 @@ def capture(glpi_identity,images,out,receipt,run_id):
     require(glpi["State"]["Running"] and glpi["Image"]==images["glpi"]["engine_image_id"]
             and glpi["Config"]["Labels"]["com.docker.compose.project"]=="v3-full-glpi-ci",
             "private GLPI fixture only")
-    script=r"""import base64,json,sys
+    script=getsource(render_ticket)+"\n"+r"""import base64,json,sys
 from playwright.sync_api import sync_playwright
 tid,rid,iid=sys.argv[1:]
 origin="http://127.0.0.1"
@@ -40,13 +42,7 @@ with sync_playwright() as p:
     password.first.fill("glpi")
     password.first.press("Enter")
     page.wait_for_load_state("domcontentloaded")
-    page.goto(origin+"/front/ticket.form.php?id="+tid,wait_until="domcontentloaded")
-    page.get_by_text("[SYNTHETIC] VCENTER_API_DOWN — "+rid,exact=True).first.wait_for(state="visible",timeout=30000)
-    body=page.locator("body").inner_text()
-    assert rid in body and iid in body and "Operational decision: DENY" in body
-    assert "Root cause: UNKNOWN" in body
-    assert not page.locator('input[type="password"]').is_visible()
-    raw=page.screenshot(full_page=False)
+    raw=render_ticket(page,origin,int(tid),rid,iid,"[SYNTHETIC] VCENTER_API_DOWN — "+rid)
     browser.close()
     print(json.dumps({"ticket_id":int(tid),"run_id":rid,"png":base64.b64encode(raw).decode("ascii")}))
 """
@@ -81,3 +77,18 @@ with sync_playwright() as p:
            "width":1920,"height":1080,"production_authorized":False}
     with (out/"glpi-retained-capture.json").open("x") as f:json.dump(proof,f,sort_keys=True)
     return proof
+
+
+def capture_retained_page(page, intake_raw, ticket_raw, verified_daemon, run_id):
+    """Join original receipts and drive the existing renderer on a trusted page."""
+    binding = import_module("verify-retained-glpi-capture-input").verify(
+        intake_raw, ticket_raw, verified_daemon, run_id)
+    raw = capture_bound_page(page, binding)
+    require(24 <= len(raw) <= 6 * 1024 * 1024 and raw[:8] == b"\x89PNG\r\n\x1a\n"
+            and struct.unpack(">II", raw[16:24]) == (1920, 1080), "desktop PNG")
+    binding.pop("live_readback_performed")
+    return raw, {**binding, "classification": "V3_RETAINED_GLPI_BROWSER_CAPTURE",
+                 "capture_performed": True, "browser_identity_visible": True,
+                 "live_rest_readback_performed": False,
+                 "png_sha256": hashlib.sha256(raw).hexdigest(),
+                 "width": 1920, "height": 1080}
