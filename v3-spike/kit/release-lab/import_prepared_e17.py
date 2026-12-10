@@ -106,14 +106,27 @@ def run(root):
         require(result["manifests"] == {k:v["manifest_digest"] for k,v in bom["images"].items()},
                 "manifest closure mismatch")
         PHASE = "image-pull-and-identity"
-        for row in bom["images"].values():
+        # Docker's engine Id is not necessarily the platform config digest.
+        # Reuse the same platform readback as the qualified cold receiver.
+        import sys
+        reader = Path(__file__).resolve().parents[1] / "poc-image-bom.py"
+        reader_env = dict(env, DOCKER_HOST="unix://" + str(sock))
+        for service, row in sorted(bom["images"].items()):
+            PHASE = "image-pull-and-identity:" + service
             ref = row["reference"]
             docker("pull", "--platform", "linux/amd64", ref)
             actual, = json.loads(docker("image", "inspect", ref))
-            require(ref in actual["RepoDigests"] and
-                    actual["Id"] == row["engine_image_id"] == row["config_digest"] and
+            require(ref in (actual.get("RepoDigests") or ()) and
+                    actual["Id"] == row["engine_image_id"] and
                     (actual["Os"], actual["Architecture"]) == ("linux", "amd64"),
-                    "restored image identity mismatch")
+                    "restored engine identity mismatch")
+            PHASE = "platform-config-readback:" + service
+            config = subprocess.check_output(
+                [sys.executable, "-c",
+                 "import runpy,sys,pathlib; print(runpy.run_path(sys.argv[1])['platform_config'](sys.argv[2],pathlib.Path(sys.argv[3])))",
+                 str(reader), ref, str(root)], env=reader_env, text=True,
+                stderr=subprocess.PIPE, timeout=300).strip()
+            require(config == row["config_digest"], "restored platform config mismatch")
     finally:
         if docker("info", "--format", "{{.ID}}") == daemon:
             docker("rm", "-f", "-v", cid)
