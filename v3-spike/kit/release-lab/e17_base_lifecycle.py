@@ -101,7 +101,7 @@ def operate(args):
         project_base(inbox / "bundle", bundle, NAMED_SOURCE, bom, files)
         with secret.open("x") as f:
             f.write("V3_DB_PASSWORD=" + secrets.token_hex(24) +
-                    "\\nV3_LAB_TOKEN=" + secrets.token_hex(32) + "\\n")
+                    "\nV3_LAB_TOKEN=" + secrets.token_hex(32) + "\n")
         with binding.open("x") as f:
             json.dump(identity, f, sort_keys=True)
     else:
