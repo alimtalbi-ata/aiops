@@ -1,9 +1,11 @@
 """GET-only E17 private landing test with synthetic RSA identity and no commands."""
+from dataclasses import dataclass
 import importlib.util
 import sys
+import time
 import types
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
 import test_portal_oidc_session as donor
@@ -11,17 +13,23 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 ORIGIN = "https://portal.example.test"
+RUN = "RUN-AAAAAAAAAAAAAAAA"
+INCIDENT = "INC-CI-INGEST-" + "a" * 32
 
 
 def no_command(*args, **kwargs):
     raise AssertionError("GET-only diagnostic touched a command collaborator")
 
 
-def private_app():
+def private_app(resolve=None, command=None):
     class NamedDecision:
-        pass
+        def __init__(self):
+            self.resolve = resolve
+            self.request = self.decide = self.submit = command
 
     class NamedEpisode:
+        run_id = RUN
+        incident_id = INCIDENT
         decision = NamedDecision()
 
     def stub(name, **values):
@@ -89,6 +97,90 @@ def test_private_landing_has_no_implicit_authority():
 class PrivateLandingTests(unittest.TestCase):
     def test_read_only_arrival(self):
         test_private_landing_has_no_implicit_authority()
+
+    def test_dossier_checks_explicit_right_after_projection_without_commands(self):
+        from portal.e17_read_permission import ReadGrant
+
+        @dataclass(frozen=True)
+        class DossierSummary:
+            run_id: str
+            incident_id: str
+            severity: str
+
+        context = {"tenant_id": "ACME", "run_id": RUN, "incident_id": INCIDENT,
+                   "mode": "DEMO", "context_sha256": "b" * 64,
+                   "lab_action": {"action": "RESET_LAB_HTTP_DELAY",
+                                  "resource": "NODE-CI-E17-TEST", "target_id": "0"*32}}
+        resolve = Mock(side_effect=lambda run: dict(context))
+        command = Mock(side_effect=no_command)
+        grant = Mock(return_value=None)
+        summary = Mock(return_value=DossierSummary(RUN, INCIDENT, "P1"))
+        reader = types.SimpleNamespace(DossierSummary=DossierSummary,
+                                       read_grant=grant, read_dossier=summary)
+        owner = donor.PortalOIDCCallbackTests("test_login_pkce_nonce_state_and_secure_cookie")
+        owner.setUp()
+        self.addCleanup(owner.tearDown)
+        owner.client.close()
+        owner.client = TestClient(private_app(resolve, command), base_url=ORIGIN,
+                                  follow_redirects=False)
+        with patch.dict(sys.modules, {"portal.e17_core_read_source": reader}):
+            self.assertEqual(owner.client.get("/dossier").status_code, 401)
+            resolve.assert_not_called()
+            _, query = owner.login()
+            self.assertEqual(owner.callback(query)[0].status_code, 303)
+            self.assertIn('href="/dossier"', owner.client.get("/").text)
+            self.assertEqual(owner.client.get("/dossier?run_id=foreign").status_code, 400)
+            resolve.assert_not_called()
+
+            def get_valid(scope):
+                return ReadGrant(scope, "e17:read", int(time.time()) + 600, False)
+
+            for unauthorized in (None, lambda s: ReadGrant(s, "e17:decide", int(time.time())+600, False)):
+                with self.subTest(permission=unauthorized is not None):
+                    grant.side_effect = unauthorized
+                    r = owner.client.get("/dossier")
+                    self.assertEqual(r.status_code, 403)
+                    self.assertNotIn(INCIDENT, r.text)
+            summary.assert_not_called()
+
+            grant.side_effect = get_valid
+            r = owner.client.get("/dossier")
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.headers["cache-control"], "no-store")
+            self.assertIn("form-action 'none'", r.headers["content-security-policy"])
+            for expected in (RUN, INCIDENT, ">P1<"):
+                self.assertIn(expected, r.text)
+            for absent in ("operator-123", "ACME", "RESET_LAB_HTTP_DELAY", "<form", "<script"):
+                self.assertNotIn(absent, r.text)
+            self.assertEqual(owner.client.post("/dossier", headers={"Origin": ORIGIN}).status_code, 405)
+
+            def revoked_after_projection(scope):
+                grant.side_effect = None
+                return DossierSummary(RUN, INCIDENT, "P1")
+
+            def changed_context_after_projection(scope):
+                context["context_sha256"] = "c" * 64
+                return DossierSummary(RUN, INCIDENT, "P1")
+
+            def signed_out_after_projection(scope):
+                with donor.oidc_session._lock:
+                    donor.oidc_session._sessions.clear()
+                return DossierSummary(RUN, INCIDENT, "P1")
+
+            for projection in (revoked_after_projection, changed_context_after_projection,
+                               signed_out_after_projection):
+                with self.subTest(case=projection.__name__):
+                    grant.side_effect = get_valid
+                    summary.side_effect = projection
+                    r = owner.client.get("/dossier")
+                    self.assertEqual(r.status_code, 403)
+                    self.assertNotIn(RUN, r.text)
+
+            _, query = owner.login()
+            self.assertEqual(owner.callback(query)[0].status_code, 303)
+            grant.side_effect = OSError("database unavailable")
+            self.assertEqual(owner.client.get("/dossier").status_code, 503)
+        command.assert_not_called()
 
 
 if __name__ == "__main__":

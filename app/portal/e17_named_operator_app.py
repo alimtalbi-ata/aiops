@@ -4,6 +4,7 @@ No generic API proxy, browser bearer, caller-supplied tenant or target.
 The deployment must provide a dedicated HTTPS origin and one owner process.
 The existing OIDC router and E17 command schema/projection remain authoritative.
 """
+from html import escape
 import json
 import re
 from urllib.parse import urlsplit
@@ -53,6 +54,7 @@ def compose_operator_app(episode):
         if has_session:
             heading = "Session reconnue"
             detail = "<p>Aucun dossier n’est affiché. Le droit de lecture doit être vérifié séparément.</p>"
+            detail += '<p><a href="/dossier">Consulter le dossier E17</a></p>'
         else:
             heading = "Connexion requise"
             detail = '<p><a href="/auth/oidc/login">Se connecter au LAB</a></p>'
@@ -65,6 +67,64 @@ def compose_operator_app(episode):
             status_code=200 if has_session else 401,
             headers={"Content-Security-Policy":
                      "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"},
+        )
+
+    @app.get("/dossier", include_in_schema=False)
+    async def dossier(request: Request):
+        """Show the one server-owned dossier, never a caller-selected scope."""
+        if request.url.query:
+            return deny(400)
+        session = oidc_session._session_from_cookie(request)
+        if session is None:
+            return deny(401)
+
+        def project():
+            from portal.e17_core_read_source import DossierSummary, read_dossier, read_grant
+            from portal.e17_read_permission import ReadOutcome, check_read_permission
+
+            def check():
+                return check_read_permission(request, episode.run_id,
+                                             episode.decision.resolve, read_grant)
+
+            verdict, scope = check()
+            if verdict is not ReadOutcome.ALLOWED:
+                return 503 if verdict is ReadOutcome.UNAVAILABLE else 403, None
+            if (scope.run_id != episode.run_id or scope.incident_id != episode.incident_id):
+                return 403, None
+            summary = read_dossier(scope)
+            if (type(summary) is not DossierSummary
+                    or (summary.run_id, summary.incident_id) != (scope.run_id, scope.incident_id)
+                    or summary.severity not in ("P1", "P3")):
+                return 403, None
+
+            # Render before the final authorization, so returning the body is
+            # the only work left after checking the original session and scope.
+            body = ('<!doctype html><html lang="fr"><head><meta charset="utf-8">'
+                    '<meta name="viewport" content="width=device-width, initial-scale=1">'
+                    '<title>Dossier E17 · AIOPS V3 LAB</title></head><body><main>'
+                    '<h1>Dossier E17 · lecture seule</h1><dl><dt>Run</dt><dd>'
+                    + escape(summary.run_id) + '</dd><dt>Incident</dt><dd>'
+                    + escape(summary.incident_id) + '</dd><dt>Gravité</dt><dd>'
+                    + escape(summary.severity) + '</dd></dl></main></body></html>')
+            final, live_scope = check()
+            if final is ReadOutcome.UNAVAILABLE:
+                return 503, None
+            if (final is not ReadOutcome.ALLOWED or live_scope != scope
+                    or oidc_session._session_from_cookie(request) is not session):
+                return 403, None
+            return 200, body
+
+        try:
+            status, body = await run_in_threadpool(project)
+        except Exception:
+            return deny(503)
+        if status != 200:
+            return deny(status)
+        if oidc_session._session_from_cookie(request) is not session:
+            return deny()
+        return HTMLResponse(
+            body, headers={"Content-Security-Policy":
+                           "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"},
         )
 
     @app.post(PREFIX+"{command}", include_in_schema=False)

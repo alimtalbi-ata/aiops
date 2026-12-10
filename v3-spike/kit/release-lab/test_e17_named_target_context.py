@@ -32,6 +32,10 @@ class NamedTargetContext(unittest.TestCase):
                                    wheelhouse=Path(os.environ["E17_WHEELHOUSE"]))
             self.assertEqual(set(report["files"])-set(legacy["files"]),
                              {"vertical/"+n for n in stage.PRIVATE} | {"kit/"+n for n in stage.NAMED_KIT} | {"wheels/"+p.name for p in Path(os.environ["E17_WHEELHOUSE"]).iterdir()} | {"wheels/requirements.lock"})
+            required_read = {"vertical/portal/e17_read_permission.py",
+                             "vertical/portal/e17_core_read_source.py"}
+            self.assertLessEqual(required_read,set(report["files"]))
+            self.assertTrue(required_read.isdisjoint(legacy["files"]))
             self.assertEqual(stage.validate_report(report,named_owner=True),report)
             with self.assertRaises(ValueError):
                 stage.validate_report(report)

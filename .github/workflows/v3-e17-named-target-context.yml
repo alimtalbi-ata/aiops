@@ -1,10 +1,12 @@
 name: V3 E17 private owner build context
 on:
   push:
-    branches: [archive/v3-e17-named-reconcile-20261209]
+    branches: [archive/v3-e17-named-reconcile-20261209, archive/v3-e17-private-owner-context-20261210]
     paths:
       - 'v3-spike/kit/release-lab/stage-e17-target.py'
       - 'app/portal/e17_named_operator_app.py'
+      - 'app/portal/e17_read_permission.py'
+      - 'app/portal/e17_core_read_source.py'
       - 'v3-spike/kit/release-lab/test_e17_named_target_context.py'
       - '.github/workflows/v3-e17-named-target-context.yml'
 permissions:

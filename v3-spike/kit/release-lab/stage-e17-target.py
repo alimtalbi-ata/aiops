@@ -92,6 +92,7 @@ NAMED_KIT = ("release-lab/e17_native_temporal_probe.py",)
 PRIVATE = (
     "portal/oidc_identity.py", "portal/oidc_session.py",
     "portal/e17_identity_binding.py", "portal/e17_decision_permission.py",
+    "portal/e17_read_permission.py", "portal/e17_core_read_source.py",
     "portal/e17_named_decision.py", "portal/e17_core_permission_source.py",
     "portal/e17_named_owner.py", "portal/e17_owned_ingestion.py",
     "portal/e17_named_operator_app.py", "portal/e17_measured_episode.py", "portal/e17_named_runtime.py",
