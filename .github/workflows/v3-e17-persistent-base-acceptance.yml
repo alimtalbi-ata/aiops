@@ -82,7 +82,7 @@ jobs:
           [[ "$reg" =~ ^docker\.io/library/registry@sha256:[a-f0-9]{64}$ ]]
           docker pull --platform linux/amd64 "$reg"
           python3 "$k/import_prepared_e17.py" "$r" --authorized-lab
-      - name: Install stop restart and check persistence
+      - name: Qualify persistent restart without container recreation
         run: |
           set -euo pipefail
           k=v3-spike/kit/release-lab
@@ -94,9 +94,26 @@ jobs:
           cid=$(docker ps -q --filter "label=com.docker.compose.project=$p" --filter label=com.docker.compose.service=postgres)
           test -n "$cid"
           docker exec "$cid" psql -v ON_ERROR_STOP=1 -U aiops -d aiops -c "CREATE TABLE public.lab_acceptance_marker (id text primary key); INSERT INTO public.lab_acceptance_marker VALUES ('retained-e17');"
+          # Check the whole project identity, not only the PostgreSQL marker.
+          project_ids() {
+            docker ps -aq --no-trunc --filter "label=com.docker.compose.project=$p" | sort
+          }
+          project_volumes() {
+            docker volume ls -q --filter "label=com.docker.compose.project=$p" | sort
+          }
+          before_ids=$(project_ids)
+          before_volumes=$(project_volumes)
+          test "$(printf '%s\n' "$before_ids" | wc -l)" -eq 9
+          test "$(printf '%s\n' "$before_volumes" | wc -l)" -eq 3
           bash "$k/aiops" stop "$r" "$p" --authorized-lab
+          test -z "$(docker ps -q --filter "label=com.docker.compose.project=$p")"
+          test "$(project_ids)" = "$before_ids"
+          test "$(project_volumes)" = "$before_volumes"
           bash "$k/aiops" start "$r" "$p" --authorized-lab
           bash "$k/aiops" status "$r" "$p"
+          test "$(project_ids)" = "$before_ids"
+          test "$(project_volumes)" = "$before_volumes"
+          printf 'Restart preserved 9 container IDs and 3 volume names\n'
           test "$(docker exec "$cid" psql -U aiops -d aiops -Atc 'SELECT id FROM public.lab_acceptance_marker')" = retained-e17
           curl --fail --silent --max-time 10 http://127.0.0.1:18080/ >/dev/null
           printf 'Persistent synthetic base acceptance PASS\n'
