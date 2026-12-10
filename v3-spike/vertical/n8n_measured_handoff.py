@@ -50,6 +50,7 @@ def open_owned_proxy(port,token,rid):
         target.inject()
         receipt=owner.observe()
         require(read_admission(port,token,rid)==admission,"canonical Run changed")
+        owner._n8n_admission_sha256=digest(admission)
         yield owner,deepcopy(receipt),deepcopy(admission)
 
 @contextmanager
@@ -60,6 +61,7 @@ def _owned_scope(port,token,rid,owned):
         return
     owner,receipt,admission=owned
     require(type(owner) is EnterprisePreactionOwner
+            and getattr(owner,"_n8n_admission_sha256",None)==digest(admission)
             and read_admission(port,token,rid)==admission,
             "foreign owned proxy scope")
     owner.read_for_review(receipt)
