@@ -1,0 +1,117 @@
+name: V3 signed LAB early registry preflight
+on:
+  push:
+    branches: ['archive/v3-oci-local-registry-preflight-20261210']
+    paths: ['.github/workflows/v3-e17-local-registry-early-acceptance.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  acceptance:
+    if: github.run_attempt == 1 && github.ref == 'refs/heads/archive/v3-oci-local-registry-preflight-20261210'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    env:
+      V3_ROOT: /tmp/aiops-v3-rootless-ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Check registry entrypoint syntax and unit tests
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
+          k=v3-spike/kit/release-lab
+          bash -n "$k/aiops"
+          python3 -m unittest discover -s "$k" -p test_signed_registry_preflight.py -v
+      - name: Start isolated rootless daemon
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          # Only Ubuntu and Docker repositories are required by this disposable runner.
+          # Scope APT for the entire job, including Playwright's dependency bootstrap.
+          # Do not modify the original source files or relax signature verification.
+          apt_sources=/etc/apt/v3-e17-ci-sources
+          apt_conf=/etc/apt/apt.conf.d/99v3e17-ci-sources
+          test ! -e "$apt_sources"
+          test ! -e "$apt_conf"
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo install -m 0755 -d "$apt_sources" /etc/apt/keyrings
+          sudo install -m 0644 /etc/apt/sources.list.d/ubuntu.sources "$apt_sources/ubuntu.sources"
+          sudo curl -fsSL --connect-timeout 15 --max-time 60 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee "$apt_sources/docker.list"
+          printf 'Dir::Etc::sourcelist "/dev/null";\nDir::Etc::sourceparts "%s";\nAPT::Get::List-Cleanup "false";\n' "$apt_sources" | sudo tee "$apt_conf"
+          apt-config dump | grep -F 'Dir::Etc::sourceparts "/etc/apt/v3-e17-ci-sources";'
+          # Bound mirror/network stalls; retain mandatory signed index validation.
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # Disposable runner only: provision dedicated daemon storage before starting Docker.
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Acquire only original signed support
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir "$RUNNER_TEMP/archives"
+          gh api repos/alimtalbi-ata/aiops/actions/artifacts/16370271704/zip > "$RUNNER_TEMP/archives/v3-full-enterprise-release-signed-producer.zip"
+      - name: Refuse missing registry before payload, then attest exact bootstrap
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          umask 077
+          k=v3-spike/kit/release-lab
+          archives="$RUNNER_TEMP/archives"
+          receiver="$RUNNER_TEMP/receiver-not-staged"
+          pins=".github/lab-pins/e17-named-ab91c2c9.json"
+          # The CLI must stop before staging even though the full OCI ZIP is intentionally absent.
+          if bash "$k/aiops" install "$archives" "$receiver" v3-lab-registry-preflight --authorized-lab > "$RUNNER_TEMP/early.log" 2>&1; then
+            echo "Install did not reject missing registry"; exit 1
+          fi
+          grep -Fx 'V3_E17_REGISTRY_PREFLIGHT_REJECTED phase=local-registry; no OCI staging' "$RUNNER_TEMP/early.log"
+          test ! -e "$receiver"
+          test "$(docker image ls -aq | wc -l)" -eq 0
+
+          python3 "$k/check_named_e17_signed_support.py" "$pins" "$archives/v3-full-enterprise-release-signed-producer.zip" > "$RUNNER_TEMP/support.json"
+          ref=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["registry_reference"])' "$RUNNER_TEMP/support.json")
+          [[ "$ref" =~ ^docker\.io/library/registry@sha256:[a-f0-9]{64}$ ]]
+          docker pull --platform linux/amd64 "$ref"
+          python3 "$k/import_prepared_e17.py" "$archives" --registry-preflight --authorized-lab > "$RUNNER_TEMP/registry-preflight.json"
+          test ! -e "$receiver"
+          test -z "$(docker ps -aq)"
+          test -z "$(docker volume ls -q)"
+          test "$(find "$archives" -maxdepth 1 -type f | wc -l)" -eq 1
+          python3 - "$RUNNER_TEMP/registry-preflight.json" <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          path = Path(sys.argv[1])
+          data = json.loads(path.read_text())
+          if data != {"stage":"SIGNED_REGISTRY_LOCAL_READY","oci_payload_staged":False,"production_authorized":False}:
+              raise SystemExit("unexpected preflight receipt")
+          data.update(candidate_sha=os.environ["GITHUB_SHA"], producer_run=48478999083,
+                      missing_registry_rejected=True, application_containers_started=0,
+                      oci_payload_acquired=False, result="PASS")
+          path.write_text(json.dumps(data,sort_keys=True)+"\n")
+          print(json.dumps(data,sort_keys=True))
+          PY
+      - name: Preserve early registry receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-e17-early-registry-preflight-only
+          path: ${{ runner.temp }}/registry-preflight.json
+          if-no-files-found: error
+          retention-days: 7
