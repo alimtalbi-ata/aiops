@@ -3,8 +3,8 @@ import importlib.util,json,os,re,sys
 from pathlib import Path
 from contextlib import contextmanager,ExitStack
 import select,socket,socketserver,threading
-from n8n_measured_handoff import read_admission
-from lab_enterprise_component_proxies import digest,require
+from n8n_measured_handoff import read_admission,open_owned_proxy
+from lab_enterprise_component_proxies import digest,require,count
 from worker.v3_e17_activity import read_json
 
 @contextmanager
@@ -137,7 +137,9 @@ def main():
             ledger=InvocationLedger(root)
             report["phase"]="REVIEW_AND_EVIDENCE"
             try:
-                joined=ledger.execute_n8n_review_with_evidence(18110,token,rid,*providers,guard=guard,evidence_port=18112)
+                owned=stack.enter_context(open_owned_proxy(18110,token,rid))
+                owner,observation,_=owned
+                joined=ledger.execute_n8n_review_with_evidence(18110,token,rid,*providers,guard=guard,evidence_port=18112,owned=owned)
             except Exception:
                 try:report["review_journal"]=InvocationLedger.n8n_review_snapshot(ledger.clock,rid)
                 except Exception:pass
@@ -160,6 +162,18 @@ def main():
                     and dossier["persisted_evidence_count"]==4 and dossier["action_eligible_evidence_count"]==0
                     and dossier["policy_decision"]=="HUMAN_APPROVAL" and dossier["action_authorized"] is False
                     and dossier["referral_sha256"]==referral["referral_sha256"],"GAMMA binding")
+            report["phase"]="OWNER_CONTINUITY"
+            # This is a new physical reading, not an extension of the diagnostic lease.
+            # No action, no restored state, and no new authority is produced.
+            target=owner._target
+            require(target.state=="FAULT" and target.target_id==observation["observation"]["target_id"]
+                    ==snap["review"]["observation"]["observation"]["target_id"],"foreign or closed target")
+            current=target.probe()
+            require(count(current,"UNAVAILABLE")==0 and target.state=="FAULT","target no longer faulty")
+            report["owner_continuity"]={"classification":"SAME_LOCAL_PROXY_READ_ONLY",
+                "target_id":target.target_id,"run_id":rid,"measurement":current,
+                "successes":0,"lease_renewed":False,"action_authorized":False,
+                "production_authorized":False}
             report["phase"]="SQL_READBACK"
             report["sql"]=sql_readback(rid,iid,dossier["evidence_references"])
             require(read_admission(18110,token,rid)==admission,"canonical state changed")
