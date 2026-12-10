@@ -3,6 +3,7 @@ import argparse
 import json
 from pathlib import Path
 import re
+import subprocess
 from runtime_payload import json_unique, read_regular, require
 from oci_size_report import GROUPS
 
@@ -45,11 +46,47 @@ def plan(doc):
             "steps": steps, "image_roles": sorted(roles), "image_count": len(roles),
             "execution_performed": False, "production_authorized": False}
 
+def deploy(doc, archives, receiver):
+    result = plan(doc)
+    project = result["project"]
+    kit = Path(__file__).resolve().parent
+    if doc["modules"]["mattermost"]:
+        from mattermost_binding_preflight import inspect
+        inspect(Path(doc["mattermost_binding_dir"]))
+    require(archives.is_dir() and archives.resolve() == archives.absolute(), "real archive directory required")
+    require(not receiver.exists() and not receiver.is_symlink(), "fresh receiver required")
+    for step in result["steps"]:
+        module = step["module"]
+        if module == "core":
+            args = ["install", str(archives.absolute()), str(receiver.absolute()), project]
+        else:
+            args = ["enable", module, str(receiver.absolute()), project]
+            if "port" in step:
+                args.append(str(step["port"]))
+            if module == "mattermost":
+                args.append(doc["mattermost_binding_dir"])
+        print(json.dumps({"phase": module, "state": "STARTING"}), flush=True)
+        subprocess.run(["bash", str(kit / "aiops"), *args, "--authorized-lab"], check=True)
+        print(json.dumps({"phase": module, "state": "COMMAND_SUCCEEDED"}), flush=True)
+    return {**result, "classification": "V3_ENTERPRISE_LAB_DEPLOY_COMMANDS_COMPLETED",
+            "execution_performed": True, "functional_qualification": False}
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("config", type=Path)
+    p.add_argument("--deploy", action="store_true")
+    p.add_argument("--archives", type=Path)
+    p.add_argument("--receiver", type=Path)
+    p.add_argument("--authorized-lab", action="store_true")
     try:
         args = p.parse_args()
-        print(json.dumps(plan(json_unique(read_regular(args.config, 65536))), sort_keys=True, indent=2))
-    except (OSError, ValueError, TypeError, KeyError) as error:
+        doc = json_unique(read_regular(args.config, 65536))
+        if args.deploy:
+            require(args.authorized_lab and args.archives is not None and args.receiver is not None, "explicit LAB authorization and paths required")
+            result = deploy(doc, args.archives, args.receiver)
+        else:
+            require(not args.authorized_lab and args.archives is None and args.receiver is None, "unexpected plan options")
+            result = plan(doc)
+        print(json.dumps(result, sort_keys=True, indent=2))
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as error:
         raise SystemExit("V3_ENTERPRISE_CONFIG_REJECTED: " + type(error).__name__) from None
