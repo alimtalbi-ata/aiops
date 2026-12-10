@@ -1,0 +1,44 @@
+name: V3 retained E17 receiver failure recovery
+on:
+  push:
+    branches: ['archive/v3-oci-clean-staging-20261210']
+    paths: ['.github/workflows/v3-e17-clean-staging-acceptance.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  no-orphan:
+    if: github.run_attempt == 1 && github.ref == 'refs/heads/archive/v3-oci-clean-staging-20261210'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Authenticate original support and exercise the real preparation entrypoint
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          k=v3-spike/kit/release-lab
+          parent="$RUNNER_TEMP/clean-staging-check"
+          archives="$parent/archives"
+          receivers="$parent/receivers"
+          mkdir -p "$archives" "$receivers"
+          support="$archives/v3-full-enterprise-release-signed-producer.zip"
+          gh api repos/alimtalbi-ata/aiops/actions/artifacts/16370271704/zip > "$support"
+          echo "fefdb050d54e63852c346a6808ea4fb0595ba7a4912120e2942652fbb7f62a17  $support" | sha256sum -c
+          for variant in missing truncated; do
+            if [[ "$variant" = truncated ]]; then
+              printf 'not an OCI archive' > "$archives/v3-full-enterprise-release-oci-content.zip"
+            fi
+            if bash "$k/prepare_retained_e17.sh" "$archives" "$receivers/e17" > "$parent/$variant.out" 2> "$parent/$variant.err"; then
+              echo "Invalid OCI input unexpectedly accepted"; exit 1
+            fi
+            grep -F '"signature_verified": true' "$parent/$variant.out"
+            grep -Fx 'FULL_ENTERPRISE_RECEIVER_STAGING_REJECTED' "$parent/$variant.err"
+            test -z "$(find "$receivers" -mindepth 1 -maxdepth 1 -print -quit)"
+          done
+          printf '%s\n' '{"support_authenticated":true,"missing_oci_rejected":true,"truncated_oci_rejected":true,"same_receiver_path_remained_available":true,"application_started":false,"production_authorized":false}'
