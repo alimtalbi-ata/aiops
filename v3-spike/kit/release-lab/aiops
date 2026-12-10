@@ -74,6 +74,7 @@ case "$op" in
     archives="$1"; receiver="$2"; project="$3"
     [[ "$project" =~ ^v3-lab-[a-z0-9][a-z0-9-]{0,40}$ ]] || exit 2
     preflight
+    python3 "$kit/import_prepared_e17.py" "$archives" --registry-preflight --authorized-lab
     bash "$kit/prepare_retained_e17.sh" "$archives" "$receiver"
     python3 "$kit/verify_prepared_e17.py" "$receiver"
     python3 "$kit/import_prepared_e17.py" "$receiver" --authorized-lab

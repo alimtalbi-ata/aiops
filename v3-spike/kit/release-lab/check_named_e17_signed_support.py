@@ -56,6 +56,7 @@ def check(pin_path, original):
             "source_sha": NAMED_SOURCE, "producer_run": NAMED_RUN,
             "support_zip_sha256": row["digest"],
             "statement_sha256": signed["statement_sha256"],
+            "registry_reference": signed["statement"]["registry_reference"],
             "bom_sha256": support["bom_sha256"],
             "images_in_bom": len(bom["images"]), "images_in_saved_sbom": len(sbom["images"]),
             "signature_verified": True, "saved_sbom_verified": True,
