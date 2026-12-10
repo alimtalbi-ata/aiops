@@ -64,8 +64,14 @@ def run(root):
             "invalid registry bootstrap")
     PHASE = "registry-image"
     image, = json.loads(docker("image", "inspect", reg))
-    require(reg in image["RepoDigests"] and (image["Os"], image["Architecture"]) ==
-            ("linux", "amd64"), "pre-provisioned signed registry required")
+    # Docker can display Docker Hub official images without the canonical prefix.
+    # Accept only equivalent names with the exact signed digest, never a tag.
+    digest = reg.split("@", 1)[1]
+    aliases = {name + "@" + digest for name in
+               ("registry", "library/registry", "docker.io/library/registry", "docker.io/registry")}
+    require(bool(aliases.intersection(image.get("RepoDigests") or ())) and
+            (image["Os"], image["Architecture"]) == ("linux", "amd64"),
+            "pre-provisioned signed registry required")
     PHASE = "engine-image-inventory"
     require(set(docker("image", "ls", "-aq", "--no-trunc").splitlines()) == {image["Id"]},
             "foreign images on dedicated engine")
