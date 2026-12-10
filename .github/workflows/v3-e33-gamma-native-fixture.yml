@@ -34,5 +34,5 @@ jobs:
           set -euo pipefail
           python3 -m venv "$RUNNER_TEMP/e33-permission-pg"
           py="$RUNNER_TEMP/e33-permission-pg/bin/python"
-          "$py" -m pip install --disable-pip-version-check -r app/requirements.txt -r app/portal/requirements-oidc-ci.txt
+          "$py" -m pip install --disable-pip-version-check -r app/requirements.txt -r app/portal/requirements-oidc-ci.txt 'httpx==0.28.1'
           "$py" -B -m unittest discover -s tests -p test_e33_gamma_native_fixture.py -v
