@@ -1,0 +1,87 @@
+{
+  "classification": "V3_E17_SIGNED_RELEASE_TRANSITION_CROSSCHECK_ONLY",
+  "result": "PASS",
+  "old_source_sha": "b0cc99568df55d2bbeb26403e9010f0700d33540",
+  "new_source_sha": "ab91c2c9e84a390145c46cb45c00e7cd3ccccb3f",
+  "producer_runs": [
+    48410245342,
+    48478999083
+  ],
+  "receiver_runs": [
+    48415321660,
+    48416847027,
+    48486854748
+  ],
+  "artifact_zip_sha256": {
+    "16339019815": "7e8fd841123635d11408b2d80638df57d6df54b2d43cad5d6a18ed6fb77c2014",
+    "16339375232": "96e4dffcbeb7424879b2f52b99fbae3e352513603a2b0618746bd02c5055e94b",
+    "16340157939": "64f0782c42cb9a96b4045828519128a030c8ae0723b6bcf67c5ff51f7b6cd0ea",
+    "16370271704": "fefdb050d54e63852c346a6808ea4fb0595ba7a4912120e2942652fbb7f62a17",
+    "16374735634": "66e636789cb48019474d68272d62d4c728d3b314a0fb42a8ac25bb5bf0c9e63d"
+  },
+  "signature_verified_independently": true,
+  "old_e17_e32_inventory_identical": true,
+  "changed_roles": [
+    "capacity-client",
+    "core",
+    "e17-target",
+    "enterprise-browser",
+    "enterprise-owner",
+    "evidence",
+    "gamma",
+    "mattermost-callback",
+    "n8n-intake",
+    "policy",
+    "twin",
+    "worker"
+  ],
+  "unchanged_roles": [
+    "alertmanager",
+    "glpi",
+    "glpi-db",
+    "grafana",
+    "mattermost",
+    "mattermost-db",
+    "n8n",
+    "postgres",
+    "prometheus",
+    "temporal",
+    "temporal-postgres",
+    "temporal-ui"
+  ],
+  "support_added": [
+    "sql/012_e17_lab_read_grants.sql"
+  ],
+  "support_removed": [],
+  "support_changed": [
+    "business-addon-bom.json",
+    "compose.mattermost.yml",
+    "compose.n8n.yml",
+    "compose.yml",
+    "console-addon-source.json",
+    "console-distribution-bom.json",
+    "enterprise-console-bom.json",
+    "full-enterprise-bom.json",
+    "image-bom.json",
+    "manifest.json",
+    "named-e17-context-report.json",
+    "named-e17-target-bom.json"
+  ],
+  "support_files_old": 41,
+  "support_files_new": 42,
+  "read_run_id": "RUN-3C1F0797A0D58A7F",
+  "read_http": {
+    "before": 403,
+    "revoked": 403,
+    "with_grant": 200
+  },
+  "read_command_attempts": 0,
+  "read_decision_grants": 0,
+  "human_approval_verified": false,
+  "browser_verified": false,
+  "new_release_e17_multiconsole_qualified": false,
+  "new_release_e32_recovery_qualified": false,
+  "runtime_reexecuted": false,
+  "production_authorized": false,
+  "decision": "Preserve old E17 multiconsole and E32 recovery as historical exact kit evidence. New release read-only proof is verified; do not transfer verdicts for changed images or full functional episodes. Coordinate A/B/C/D on current WIP, no extra producer or historical replay."
+}
