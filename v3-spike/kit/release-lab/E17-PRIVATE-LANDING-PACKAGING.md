@@ -1,0 +1,9 @@
+# E17 : périmètre de conditionnement de la page privée
+
+[Reçu différentiel local](./e17-private-landing-stage-delta.json) : **134 blobs source Git vérifiés** sur `b0cc9956`, staging répété avec le [correctif](https://github.com/alimtalbi-ata/aiops/commit/b99587184a9db8fd9b051ad8db5df0c405863db6) seul. L’inventaire contient 139 membres de chaque côté ; un seul contenu change, `vertical/portal/e17_named_operator_app.py`. Le Dockerfile et le manifeste de noms restent identiques. Le correctif n’ajoute ni fichier embarqué ni dépendance locale à autoriser. Le test de régression reste hors image.
+
+Le [stageur exact](https://github.com/alimtalbi-ata/aiops/blob/b0cc99568df55d2bbeb26403e9010f0700d33540/v3-spike/kit/release-lab/stage-e17-target.py#L225-L247) copie ce chemin dans l’image du rôle **e17-target**. Cette page ne se greffe donc pas par une modification du seul frontal GAMMA ni par un changement du seul récepteur OCI. L’image signée existante garde l’ancien fichier et son ancien digest. Ne pas monter un fichier modifié sur cette image puis qualifier le résultat de signé.
+
+Pour **C** : attendre la revue A et le raccord B de lecture autorisée avant de générer un seul nouveau tuple signé. Réutiliser le chemin de staging du rôle e17-target et la fermeture du manifeste avec identités exactes ; ne pas supposer que le workflow complet sait réutiliser toutes les autres images. Après la revue, premier essai navigateur en lecture seule avec la CA et les deux origines LAB. L’épisode de décision réelle reste un gate distinct avec D.
+
+Limites : comparaison de staging hors réseau, identifiant Worker de fixture et fichiers de roues de fixture, jamais installés. Aucun Docker, image construite, nouvelle signature, CI ou runtime. Ce reçu ne qualifie ni l’installation, ni la connexion humaine, ni la lecture du dossier.

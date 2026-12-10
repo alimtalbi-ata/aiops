@@ -1,0 +1,17 @@
+{
+  "after_sha256": "185c655efad78d485b55d77ee82337f1bea9d279245e816a4089510ce652a9ff",
+  "baseline_source": "b0cc99568df55d2bbeb26403e9010f0700d33540",
+  "before_sha256": "7ede40f905c1a0afdd65e614c290e2394224bcd7b64552075831e12d2e19d726",
+  "candidate": "b99587184a9db8fd9b051ad8db5df0c405863db6",
+  "changed_member": "vertical/portal/e17_named_operator_app.py",
+  "classification": "E17_NAMED_STAGE_OFFLINE_DIFFERENTIAL_ONLY",
+  "dockerfile_unchanged": true,
+  "images_built": 0,
+  "production_authorized": false,
+  "result": "PASS",
+  "runtime": "NOT_RUN",
+  "stage_blob": "2692961acd27ca988f9b5101d00bf9c50a89502b",
+  "staged_members": 139,
+  "verified_baseline_source_blobs": 134,
+  "worker_base_and_wheels_are_fixtures": true
+}
