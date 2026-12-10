@@ -228,8 +228,12 @@ class InvocationLedger:
         return self.n8n_review_snapshot(self.clock,run_id)
 
     def execute_n8n_review_with_evidence(self,port,token,run_id,analyst_provider,critic_provider,
-                                         *,guard,evidence_port,timeout_seconds=60):
-        """One private owned review/publication; durable diagnostic before any Evidence write."""
+                                         *,guard,evidence_port,timeout_seconds=60,owned=None):
+        """One private owned review/publication; durable diagnostic before any Evidence write.
+
+        An optional trusted in-process owner remains under its outer controller.
+        The persisted result is still historical only and never action authority.
+        """
         from n8n_measured_handoff import read_admission,open_review_handoff
         from ai_runtime import provider_pair
         from n8n_guarded_evidence import publish_existing_run,verify_existing_run
@@ -245,7 +249,7 @@ class InvocationLedger:
         if guard.scope[:2]!=("synthetic-demo",ROOTS[admission["family"]]):
             raise ValueError("foreign publication scope")
         iid,h=self._reserve_n8n_review(admission,publication=True)
-        with open_review_handoff(port,token,run_id,a,c,timeout_seconds=timeout_seconds) as (owner,receipt,bundle,record):
+        with open_review_handoff(port,token,run_id,a,c,timeout_seconds=timeout_seconds,owned=owned) as (owner,receipt,bundle,record):
             self._complete_n8n_review(record,run_id,iid,h)
             binding=publish_existing_run(guard,owner,receipt,bundle,port,token,evidence_port,run_id)
         if verify_existing_run(guard,receipt,bundle,port,token,evidence_port,run_id)!=binding:
