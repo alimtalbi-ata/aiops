@@ -5,8 +5,12 @@ from urllib.parse import urlsplit
 
 def render_ticket(page, origin, ticket_id, run_id, incident_id, expected_title):
     from urllib.parse import urlsplit
+    from playwright.sync_api import Error as PlaywrightError
     target = origin + "/front/ticket.form.php?id=" + str(ticket_id)
-    response = page.goto(target, wait_until="domcontentloaded")
+    try:
+        response = page.goto(target, wait_until="domcontentloaded", timeout=30000)
+    except PlaywrightError:
+        raise ValueError("GLPI ticket page unavailable or redirected") from None
     if response is None or response.status != 200 or urlsplit(page.url) != urlsplit(target):
         raise ValueError("GLPI ticket page unavailable or redirected")
     title = page.get_by_text(expected_title, exact=True).first
