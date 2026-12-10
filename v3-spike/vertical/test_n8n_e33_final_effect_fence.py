@@ -141,3 +141,30 @@ class FinalFence(unittest.TestCase):
                 self.assertEqual(len(before), 1)
                 reopened.policy.consume.assert_not_called()
                 target.restore.assert_not_called()
+
+    def prepare_consume_time(self, owner, args, stamp):
+        used = owner.policy.consume.return_value
+        used["consumed_at"] = stamp
+        record = {"admission_sha256":args["admission_sha256"],"record":{"binding":used["binding"]}}
+        owner.policy.read.side_effect = [{**record,"consumed_at":None},{**record,"consumed_at":stamp}]
+
+    def test_future_consumption_never_invokes_restore(self):
+        owner, args, _, target = self.episode()
+        self.prepare_consume_time(owner, args, "2099-01-01T00:00:00Z")
+        with patch.object(m.time, "monotonic_ns", return_value=99):
+            self.assert_blocked(owner, args, target, "consumption must precede")
+
+    def test_boundary_timestamp_is_in_persisted_receipt(self):
+        owner, args, _, target = self.episode()
+        stamp = "2020-01-01T00:00:00+00:00"
+        self.prepare_consume_time(owner, args, stamp)
+        target.state = "RESTORED"
+        with patch.object(m.time, "monotonic_ns", return_value=99):
+            result = owner.execute(args, workflow_id=owner.run_id)
+        target.restore.assert_called_once_with(target_id="a"*32)
+        self.assertLess(m.datetime.fromisoformat(stamp), m.datetime.fromisoformat(result["effect_invoked_at"]))
+        self.assertLessEqual(m.datetime.fromisoformat(result["effect_invoked_at"]),
+                             m.datetime.fromisoformat(result["completed_at"]))
+        with owner.connect() as db:
+            state, raw, sha = db.execute("SELECT state,payload,payload_hash FROM n8n_e33_action_attempts").fetchone()
+        self.assertEqual((state, json.loads(raw), sha), ("COMPLETED", result, digest(result)))

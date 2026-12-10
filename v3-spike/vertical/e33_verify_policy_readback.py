@@ -21,8 +21,9 @@ def read_consumption(journal, *, action, run_id, target_id):
     require(state["consumed_at"] is not None, "Policy admission not consumed")
     issued = timestamp(record["issued_at"])
     consumed = timestamp(state["consumed_at"])
+    invoked = timestamp(action.get("effect_invoked_at"))
     completed = timestamp(action["completed_at"])
-    require(0 <= (consumed - issued).total_seconds() <= TTL_SECONDS and consumed <= completed,
+    require(0 <= (consumed - issued).total_seconds() <= TTL_SECONDS and consumed < invoked <= completed,
             "Policy consumption timestamp mismatch")
     profile = N8nEnterpriseAdmissionJournal.PROFILE
     family = binding.get("incident_type")
@@ -52,7 +53,8 @@ def bind_from_journals(result, *, journal, policy_journal, run_id, target_id, ad
                               admission_id=admission_id, temporal_run_id=temporal_run_id)
     sha = read_consumption(policy_journal, action=result["effect"], run_id=run_id, target_id=target_id)
     return {**proof,"policy_consumption_sha256":sha,
-            "incident_id":result["effect"]["binding"]["incident_id"]}
+            "incident_id":result["effect"]["binding"]["incident_id"],
+            "effect_invoked_at":result["effect"]["effect_invoked_at"]}
 
 
 async def read_verify_input(client, *, namespace, run_id, target_id, temporal_run_id, args,

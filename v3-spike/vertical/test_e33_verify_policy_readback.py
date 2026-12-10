@@ -45,7 +45,7 @@ class PolicyReadback(unittest.TestCase):
         effect = self.row["effect"]
         now = datetime.now(timezone.utc).isoformat()
         effect.update(binding=used["binding"], args={**grant,"review_id":r,"plan_sha256":digest(p)},
-                      completed_at=now, policy_readback_sha256=digest(used))
+                      effect_invoked_at=now, completed_at=now, policy_readback_sha256=digest(used))
         self.row["readback"].update(admission_id=self.admission_id,action_sha256=digest(effect))
         self.row["readback"]["probe"]["observed_at"] = now
         with closing(sqlite3.connect(self.action_db)) as db, db:
@@ -88,6 +88,12 @@ class PolicyReadback(unittest.TestCase):
             read_consumption(self.policy_db, action=effect, run_id=RUN, target_id="9"*32)
         with self.assertRaisesRegex(ValueError, "durable Policy"):
             read_consumption(self.policy_db, action={**effect,"policy_readback_sha256":"1"*64},
+                             run_id=RUN,target_id=TARGET)
+        with self.assertRaisesRegex(ValueError, "missing timestamp"):
+            read_consumption(self.policy_db, action={k:v for k,v in effect.items() if k != "effect_invoked_at"},
+                             run_id=RUN,target_id=TARGET)
+        with self.assertRaisesRegex(ValueError, "timestamp"):
+            read_consumption(self.policy_db, action={**effect,"effect_invoked_at":"2020-01-01T00:00:00Z"},
                              run_id=RUN,target_id=TARGET)
         with closing(sqlite3.connect(self.policy_db)) as db, db:
             db.execute("UPDATE lab_admissions SET consumed_at='2099-01-01T00:00:00Z'")
