@@ -127,6 +127,36 @@ def compose_operator_app(episode):
                            "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"},
         )
 
+    @app.get("/decision", include_in_schema=False)
+    async def decision_entry(request: Request):
+        """Read-only authorization gate; it does not request or grant a decision."""
+        if request.url.query:
+            return deny(400)
+        session = oidc_session._session_from_cookie(request)
+        if session is None:
+            return deny(401)
+
+        from portal.e17_decision_permission import check_decision_permission
+
+        scope = await run_in_threadpool(
+            check_decision_permission, request, episode.run_id,
+            episode.decision.resolve, episode.decision.read_grant,
+        )
+        if (scope is None or (scope.run_id, scope.incident_id) !=
+                (episode.run_id, episode.incident_id)
+                or oidc_session._session_from_cookie(request) is not session):
+            return deny()
+        return HTMLResponse(
+            '<!doctype html><html lang="fr"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            '<title>Espace décision E17 · AIOPS V3 LAB</title></head><body><main>'
+            '<h1>Espace décision E17</h1><p>Droit de décision vérifié.</p>'
+            '<p>Aucune décision enregistrée. Aucune action déclenchée.</p>'
+            '</main></body></html>',
+            headers={"Content-Security-Policy":
+                     "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"},
+        )
+
     @app.post(PREFIX+"{command}", include_in_schema=False)
     async def command(request: Request, command: str):
         path=PREFIX+command

@@ -21,10 +21,11 @@ def no_command(*args, **kwargs):
     raise AssertionError("GET-only diagnostic touched a command collaborator")
 
 
-def private_app(resolve=None, command=None):
+def private_app(resolve=None, command=None, decision_grant=None):
     class NamedDecision:
         def __init__(self):
             self.resolve = resolve
+            self.read_grant = decision_grant
             self.request = self.decide = self.submit = command
 
     class NamedEpisode:
@@ -180,6 +181,55 @@ class PrivateLandingTests(unittest.TestCase):
             self.assertEqual(owner.callback(query)[0].status_code, 303)
             grant.side_effect = OSError("database unavailable")
             self.assertEqual(owner.client.get("/dossier").status_code, 503)
+        command.assert_not_called()
+
+
+    def test_decision_entry_requires_explicit_live_grant_and_never_acts(self):
+        from portal.e17_decision_permission import DecisionGrant
+
+        context = {"tenant_id": "ACME", "run_id": RUN, "incident_id": INCIDENT,
+                   "mode": "DEMO", "context_sha256": "b" * 64,
+                   "lab_action": {"action": "RESET_LAB_HTTP_DELAY",
+                                  "resource": "NODE-CI-E17-TEST", "target_id": "0"*32}}
+        resolve = Mock(side_effect=lambda run: dict(context))
+        command = Mock(side_effect=no_command)
+        grant = Mock(return_value=None)
+        owner = donor.PortalOIDCCallbackTests("test_login_pkce_nonce_state_and_secure_cookie")
+        owner.setUp()
+        self.addCleanup(owner.tearDown)
+        owner.client.close()
+        owner.client = TestClient(private_app(resolve, command, grant), base_url=ORIGIN,
+                                  follow_redirects=False)
+        self.assertEqual(owner.client.get("/decision").status_code, 401)
+        resolve.assert_not_called()
+        _, query = owner.login()
+        self.assertEqual(owner.callback(query)[0].status_code, 303)
+        self.assertEqual(owner.client.get("/decision?run_id=foreign").status_code, 400)
+        resolve.assert_not_called()
+
+        expiry = int(time.time()) + 600
+
+        def allowed(scope):
+            return DecisionGrant(scope, "e17:decide", expiry, False)
+
+        self.assertEqual(owner.client.get("/decision").status_code, 403)
+        grant.side_effect = lambda s: DecisionGrant(s, "e17:read", int(time.time()) + 600, False)
+        self.assertEqual(owner.client.get("/decision").status_code, 403)
+        grant.side_effect = allowed
+        r = owner.client.get("/decision")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.headers["cache-control"], "no-store")
+        self.assertIn("form-action 'none'", r.headers["content-security-policy"])
+        for private in (RUN, INCIDENT, "operator-123", "ACME", "<script", "<form"):
+            self.assertNotIn(private, r.text)
+        self.assertEqual(owner.client.post("/decision", headers={"Origin": ORIGIN}).status_code, 405)
+
+        answers = iter((allowed, lambda scope: None))
+        grant.side_effect = lambda scope: next(answers)(scope)
+        self.assertEqual(owner.client.get("/decision").status_code, 403)
+        grant.side_effect = allowed
+        context["incident_id"] = "INC-CI-INGEST-" + "c" * 32
+        self.assertEqual(owner.client.get("/decision").status_code, 403)
         command.assert_not_called()
 
 
