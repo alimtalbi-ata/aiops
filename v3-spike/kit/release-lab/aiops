@@ -14,6 +14,7 @@ Usage:
   bash aiops {glpi|mattermost} {start|stop|status} RECEIVER PROJECT --authorized-lab
   bash aiops status RECEIVER PROJECT
   bash aiops enterprise-status RECEIVER PROJECT
+  bash aiops status-html RECEIVER PROJECT NEW_HTML
   bash aiops modules
   bash aiops plan core [observability] [business] [lab_qa]
   bash aiops config-plan CONFIG
@@ -148,6 +149,10 @@ print(json.dumps({
                 for name, roles in GROUPS.items()}
 }, indent=2, sort_keys=True))
 PY
+    ;;
+  status-html)
+    [[ $# == 3 ]] || { usage >&2; exit 2; }
+    python3 "$kit/enterprise_status_html.py" "$1" "$2" "$3"
     ;;
   enterprise-status)
     [[ $# == 2 ]] || { usage >&2; exit 2; }
