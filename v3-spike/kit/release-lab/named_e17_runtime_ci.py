@@ -46,6 +46,9 @@ def main():
                         (b"executable doesn","BROWSER_EXECUTABLE"),(b"no sandbox","BROWSER_SANDBOX"),
                         (b"invalid mount","MOUNT"),(b"network","NETWORK"))
                 category=next((label for marker,label in labels if marker in err),"UNKNOWN")
+                safe=re.search(rb"e17 private browser witness failed: ([a-z]{3,30})",err)
+                if safe:
+                    category="PRIVATE_BROWSER_"+safe.group(1).decode().upper()
                 print(json.dumps({"classification":"E17_CAPTURE_PROCESS_FAILURE","category":category,"exit_code":p.returncode,"production_authorized":False}),flush=True)
             raise RuntimeError("fixed CI command failed: "+str(args[0])+" / "+str(args[1])+" / "+str(p.returncode))
         return p.stdout
@@ -63,6 +66,10 @@ def main():
     read_mode=os.getenv("E17_SIGNED_READ_ONLY","0")
     require(read_mode in ("0","1") and (read_mode=="0" or cold_mode),"explicit installed read mode")
     read_only=read_mode=="1"
+    browser_mode=os.getenv("E17_SIGNED_READ_BROWSER","0")
+    require(browser_mode in ("0","1") and (browser_mode=="0" or read_only),"explicit private browser mode")
+    browser_only=browser_mode=="1"
+    browser_row=None
     console_mode=os.getenv("E17_SIGNED_CONSOLES","0")
     require(console_mode in ("0","1") and (console_mode=="0" or cold_mode),"explicit signed console mode")
     require(not read_only or console_mode=="0","no companion replay during read-only witness")
@@ -118,6 +125,14 @@ def main():
     if cold_mode:
         inventory=json.loads((restored/"cold-images.json").read_text())
         selected=dict(images)
+        if browser_only:
+            from oci_transport import read_bom, digest
+            raw=(ROOT/"receiver-inbox/bundle/full-enterprise-bom.json").read_bytes()
+            require(digest(raw)==cold["bom_sha256"],"foreign browser BOM")
+            full=read_bom(raw)
+            require(full["source_sha"]==expected_source,"foreign browser source")
+            browser_row=full["images"]["enterprise-browser"]
+            selected["enterprise-browser"]=browser_row
         if console_mode=="1":
             from oci_transport import read_bom, digest
             raw=(ROOT/"receiver-inbox/bundle/full-enterprise-bom.json").read_bytes()
@@ -141,6 +156,17 @@ def main():
     material=ROOT/"named-idp-material"
     generate(material)
     account=json.loads((material/"operator/login.json").read_text())
+    if browser_only:
+        nss=ROOT/"private-browser-nss"
+        nss.mkdir(mode=0o755)
+        nss.chmod(0o755)
+        db_path="sql:"+str(nss)
+        call(["certutil","-N","-d",db_path,"--empty-password"],timeout=15)
+        call(["certutil","-A","-d",db_path,"-n","E17 LAB CA","-t","C,,",
+              "-i",str(material/"operator/ca.pem")],timeout=15)
+        for f in nss.iterdir():
+            require(f.is_file() and not f.is_symlink(),"unexpected NSS file")
+            f.chmod(0o644)
     password=secrets.token_hex(24)
     token=secrets.token_hex(32)
     activity=secrets.token_hex(32)
@@ -167,6 +193,18 @@ def main():
         return json.loads(docker("run","--rm","-i","--network",NETWORK,"--read-only","--cap-drop","ALL",
             "--security-opt","no-new-privileges",*mounts,"--entrypoint","python",target,"-I","-B","-",mode,*args,
             data=(HERE/"e17_installed_operator_probe.py").read_bytes(),timeout=180))
+    def browser_client(mode,rid,iid):
+        launch='set -eu; mkdir -m 700 -p "$HOME/.pki/nssdb"; cp /trust/* "$HOME/.pki/nssdb/"; exec python -I -B - "$@"'
+        raw=docker("run","--rm","-i","--network",NETWORK,"--pull","never",
+                   "--user","1000:1000","--read-only","--cap-drop","ALL",
+                   "--security-opt","no-new-privileges","--tmpfs","/tmp:rw,nosuid,nodev,mode=1777,size=192m",
+                   "-e","HOME=/tmp/e17-browser-home",
+                   "--mount",f"type=bind,source={nss},target=/trust,readonly",
+                   "--mount",f"type=bind,source={material/'operator/login.json'},target=/probe/login.json,readonly",
+                   "--entrypoint","/bin/sh",browser_row["reference"],"-c",launch,"e17-browser",mode,rid,iid,
+                   data=(HERE/"e17_private_dossier_browser.py").read_bytes(),timeout=90,diagnostic=True)
+        require(0<len(raw)<=12_000_000,"oversized browser witness")
+        return json.loads(raw)
     def emit(name,value):
         (ROOT/name).write_text(json.dumps(value,sort_keys=True,indent=2)+"\n")
     def check_identity(name):
@@ -253,6 +291,23 @@ def main():
         emit("named-episode-proof.json",episode)
         if read_only:
             def observe_read(mode,expected):
+                if browser_only:
+                    import base64
+                    from e17_private_dossier_browser import checked_png
+                    record=browser_client(mode,rid,iid)
+                    capture=record.pop("capture")
+                    require(record=={"classification":"E17_PRIVATE_PLAYWRIGHT_READ_WITNESS","mode":mode,
+                         "run_id":rid,"incident_id":iid,"anonymous_http":401,"authenticated_http":expected,
+                         "scripted_login":True,"browser_verified":True,"authenticated_human_approval":False,
+                         "command_attempts":0,"production_authorized":False},"unbound browser witness")
+                    if expected==200:
+                        png=base64.b64decode(capture["png_base64"],validate=True)
+                        require(checked_png(png)==capture,"browser capture integrity")
+                        (ROOT/"e17-private-dossier-1920x1080.png").write_bytes(png)
+                        record["capture"]={k:capture[k] for k in ("size","sha256")}
+                    else:
+                        require(capture is None,"refused page must not be captured")
+                    return record
                 record=client(mode,rid,iid)
                 require(record=={"classification":"E17_INSTALLED_READ_HTTP_OBSERVATION",
                         "run_id":rid,"incident_id":iid,"anonymous_http":401,"authenticated_http":expected,
@@ -278,7 +333,8 @@ WHERE run_id='{rid}' AND incident_id='{iid}' AND subject='{account["subject"]}' 
             emit("named-signed-read-only.json",{"classification":"V3_E17_SIGNED_INSTALLED_READ_ONLY",
                  "result":"PASS","source_sha":expected_source,"run_id":rid,"incident_id":iid,
                  "producer_run":cold["producer_run"],"bom_sha256":cold["bom_sha256"],
-                 "read_migration_applied":True,"scripted_login":True,"browser_verified":False,
+                 "read_migration_applied":True,"scripted_login":True,"browser_verified":browser_only,
+                 "browser_image":browser_row["reference"] if browser_only else None,
                  "authenticated_human_approval":False,"decision_grants":0,"command_attempts":0,
                  "witnesses":{"before":denied,"with_grant":allowed,"revoked":revoked},
                  "production_authorized":False})

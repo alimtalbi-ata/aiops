@@ -15,7 +15,7 @@ BRANCH = "archive/v3-n8n-gamma-relay-prep-20261208"
 NAMED_SOURCE = "ab91c2c9e84a390145c46cb45c00e7cd3ccccb3f"
 NAMED_RUN = 48478999083
 NAMED_PRODUCER = "archive/v3-e17-named-signed-product-read-20261210"
-NAMED_RECEIVER = "archive/v3-e17-named-installed-read-20261210"
+NAMED_RECEIVER = "archive/v3-e17-named-browser-read-20261210"
 NAMES = ("v3-full-enterprise-release-signed-producer",
          "v3-full-enterprise-release-oci-content")
 TUPLE = ("source_sha", "producer_checkout_sha", "public_der_sha256",

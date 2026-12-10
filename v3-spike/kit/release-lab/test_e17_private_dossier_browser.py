@@ -1,6 +1,7 @@
 """Offline contract checks only; these tests do not attest a browser run."""
 import struct
 import unittest
+import zlib
 
 import e17_private_dossier_browser as probe
 
@@ -22,13 +23,16 @@ class BrowserWitnessContract(unittest.TestCase):
             self.assertFalse(probe.allowed(method,url))
 
     def test_screenshot_envelope_rejects_mismatched_viewport(self):
-        prefix=b"\x89PNG\r\n\x1a\n"+struct.pack(">I",13)+b"IHDR"
-        with self.assertRaises(ValueError):
-            probe.checked_png(prefix+struct.pack(">II",1440,900))
-        png=prefix+struct.pack(">II",1920,1080)
-        self.assertEqual(probe.checked_png(png)["size"],[1920,1080])
-        with self.assertRaises(ValueError):
-            probe.checked_png(b"not png")
+        def chunk(name,data):
+            return struct.pack(">I",len(data))+name+data+struct.pack(">I",zlib.crc32(name+data))
+        def png(w,h):
+            return (b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",w,h,8,2,0,0,0))
+                    +chunk(b"IDAT",zlib.compress(bytes((1+w*3)*h)))+chunk(b"IEND",b""))
+        raw=png(1920,1080)
+        self.assertEqual(probe.checked_png(raw)["size"],[1920,1080])
+        for bad in (png(1440,900),raw[:24],raw[:-1],raw+b"x",raw[:-1]+bytes([raw[-1]^1])):
+            with self.assertRaises((ValueError,zlib.error)):
+                probe.checked_png(bad)
 
 if __name__=="__main__":
     unittest.main()

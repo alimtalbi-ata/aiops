@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import struct
 import sys
+import zlib
 from urllib.parse import urlsplit
 
 PORTAL = "https://e17-operator.lab.test"
@@ -45,12 +46,41 @@ def allowed(method, url):
 
 
 def checked_png(raw):
-    require(type(raw) is bytes and 24 <= len(raw) <= 8_000_000
-            and raw[:8] == b"\x89PNG\r\n\x1a\n" and raw[12:16] == b"IHDR"
-            and struct.unpack(">II", raw[16:24]) == SIZE,"invalid screenshot envelope")
+    require(type(raw) is bytes and 57 <= len(raw) <= 8_000_000
+            and raw[:8] == b"\x89PNG\r\n\x1a\n","invalid screenshot envelope")
+    offset, channels, parts, complete = 8, None, [], False
+    for _ in range(512):
+        require(offset+12<=len(raw),"truncated PNG chunk")
+        length=struct.unpack_from(">I",raw,offset)[0]
+        end=offset+12+length
+        require(end<=len(raw),"truncated PNG payload")
+        kind=raw[offset+4:offset+8]
+        payload=raw[offset+8:end-4]
+        expected=struct.unpack_from(">I",raw,end-4)[0]
+        require(zlib.crc32(kind+payload)==expected,"PNG CRC mismatch")
+        if offset==8:
+            require(kind==b"IHDR" and length==13,"invalid PNG header")
+            width,height,depth,color,*methods=struct.unpack(">IIBBBBB",payload)
+            require((width,height)==SIZE and depth==8 and color in (2,6)
+                    and methods==[0,0,0],"unsupported PNG viewport or encoding")
+            channels=3 if color==2 else 4
+        elif kind==b"IDAT":
+            parts.append(payload)
+        elif kind==b"IEND":
+            complete=(length==0 and end==len(raw))
+            break
+        else:
+            require(not parts and bool(kind[0] & 32),"unexpected PNG chunk")
+        offset=end
+    require(complete and channels is not None and parts,"incomplete PNG")
+    stride=1+SIZE[0]*channels
+    bound=stride*SIZE[1]
+    decoder=zlib.decompressobj()
+    decoded=decoder.decompress(b"".join(parts),bound+1)
+    require(decoder.eof and not decoder.unused_data and not decoder.unconsumed_tail
+            and len(decoded)==bound and all(f<=4 for f in decoded[::stride]),"invalid PNG scanlines")
     return {"size": list(SIZE),"sha256":hashlib.sha256(raw).hexdigest(),
             "png_base64":base64.b64encode(raw).decode("ascii")}
-
 
 def receipt(mode, rid, iid, login, status, image):
     return {"classification":"E17_PRIVATE_PLAYWRIGHT_READ_WITNESS","mode":mode,
