@@ -8,6 +8,8 @@ on:
       - 'tests/test_e33_native_postgres.py'
       - 'app/portal/e33_*.py'
       - 'app/core/v3_n8n_admission.py'
+      - 'v3-spike/qa/qa_e33_temporal_fixture_smoke.py'
+      - 'v3-spike/vertical/n8n_e33_temporal.py'
 permissions:
   contents: read
 jobs:
@@ -41,3 +43,8 @@ jobs:
           py="$RUNNER_TEMP/e33-permission-pg/bin/python"
           "$py" -m pip install --disable-pip-version-check -r app/requirements.txt -r app/portal/requirements-oidc-ci.txt
           "$py" -B -m unittest discover -s tests -p test_e33_native_postgres.py -v
+
+      - name: Verify native Temporal history with inert activities only
+        run: |
+          set -euo pipefail
+          timeout 150s "$RUNNER_TEMP/e33-permission-pg/bin/python" -B v3-spike/qa/qa_e33_temporal_fixture_smoke.py
