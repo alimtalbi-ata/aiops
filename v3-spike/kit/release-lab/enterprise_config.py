@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 from runtime_payload import json_unique, read_regular, require
 from oci_size_report import GROUPS
 
@@ -55,7 +56,8 @@ def deploy(doc, archives, receiver):
         inspect(Path(doc["mattermost_binding_dir"]))
     require(archives.is_dir() and archives.resolve() == archives.absolute(), "real archive directory required")
     require(not receiver.exists() and not receiver.is_symlink(), "fresh receiver required")
-    for step in result["steps"]:
+    completed = []
+    for index, step in enumerate(result["steps"]):
         module = step["module"]
         if module == "core":
             args = ["install", str(archives.absolute()), str(receiver.absolute()), project]
@@ -66,7 +68,23 @@ def deploy(doc, archives, receiver):
             if module == "mattermost":
                 args.append(doc["mattermost_binding_dir"])
         print(json.dumps({"phase": module, "state": "STARTING"}), flush=True)
-        subprocess.run(["bash", str(kit / "aiops"), *args, "--authorized-lab"], check=True)
+        try:
+            subprocess.run(["bash", str(kit / "aiops"), *args, "--authorized-lab"], check=True)
+        except (OSError, subprocess.SubprocessError) as error:
+            print(json.dumps({
+                "classification": "V3_ENTERPRISE_LAB_DEPLOY_STOPPED",
+                "project": project,
+                "failed_phase": module,
+                "error_type": type(error).__name__,
+                "exit_code": error.returncode if isinstance(error, subprocess.CalledProcessError) else None,
+                "command_succeeded": completed,
+                "not_attempted": [row["module"] for row in result["steps"][index+1:]],
+                "automatic_retry": False,
+                "functional_qualification": False,
+                "production_authorized": False,
+            }, sort_keys=True), file=sys.stderr, flush=True)
+            raise
+        completed.append(module)
         print(json.dumps({"phase": module, "state": "COMMAND_SUCCEEDED"}), flush=True)
     return {**result, "classification": "V3_ENTERPRISE_LAB_DEPLOY_COMMANDS_COMPLETED",
             "execution_performed": True, "functional_qualification": False}
