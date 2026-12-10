@@ -1,19 +1,20 @@
 name: V3 full Enterprise signed OCI producer
 on:
   push:
-    branches: ['archive/v3-enterprise-integrated-prep-20261208', 'archive/v3-e17-named-signed-product-20261209']
+    branches: ['archive/v3-enterprise-integrated-prep-20261208', 'archive/v3-e17-named-signed-product-20261209', 'archive/v3-e17-named-signed-product-read-20261210']
     paths:
       - '.github/workflows/v3-full-enterprise-release.yml'
 permissions:
   contents: read
 jobs:
   producer:
+    if: github.ref_name != 'archive/v3-e17-named-signed-product-read-20261210' || github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
       V3_ROOT: /tmp/aiops-v3-rootless-ci
       V3_CONSOLE_PROFILE: full-enterprise
-      V3_NAMED_E17_SCHEMA: ${{ github.ref_name == 'archive/v3-e17-named-signed-product-20261209' && '1' || '0' }}
+      V3_NAMED_E17_SCHEMA: ${{ (github.ref_name == 'archive/v3-e17-named-signed-product-20261209' || github.ref_name == 'archive/v3-e17-named-signed-product-read-20261210') && '1' || '0' }}
       GLPI_LAB_IMAGE: glpi/glpi@sha256:6bebc8758e2b8dbc1d9d197378ac8b89c2f312ca064f3b28df9d2b3842865900
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -24,6 +25,9 @@ jobs:
       - name: Materialize exact candidate source tree
         run: |
           git cat-file -e "$GITHUB_SHA^{commit}"
+          if [[ "$GITHUB_REF_NAME" == archive/v3-e17-named-signed-product-read-20261210 ]]; then
+            test "$(git rev-parse "$GITHUB_SHA^")" = 5d92e2ee02ac98cb3ce7767e521ff9206c339211
+          fi
           git worktree add --detach "$RUNNER_TEMP/console-source" "$GITHUB_SHA"
       - name: Install existing V2 validator dependency
         run: python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
@@ -83,7 +87,20 @@ jobs:
           assert r["production_authorized"] is False
           if os.environ["V3_NAMED_E17_SCHEMA"]=="1":
               assert r["named_e17_schema"] is True and r["named_migrations_sealed"] is True
+              assert r["named_target_context_sealed"] is True
               assert r["cold_install_qualified"] is False
+          if os.environ["GITHUB_REF_NAME"]=="archive/v3-e17-named-signed-product-read-20261210":
+              import hashlib
+              bundle=p/"bundle"
+              seal=json.loads((bundle/"console-distribution-manifest.json").read_text())
+              migration="012_e17_lab_read_grants.sql"
+              raw=(bundle/"sql"/migration).read_bytes()
+              assert raw==pathlib.Path("db/migrations",migration).read_bytes()
+              assert seal["files"]["sql/"+migration]==hashlib.sha256(raw).hexdigest()
+              staged=json.loads((bundle/"named-e17-context-report.json").read_text())["files"]
+              for name in ("e17_named_operator_app.py","e17_read_permission.py","e17_core_read_source.py"):
+                  raw=pathlib.Path("app/portal",name).read_bytes()
+                  assert staged["vertical/portal/"+name]==hashlib.sha256(raw).hexdigest()
           PY
       - name: Preserve signed producer proof and build-free bundle
         if: success()
