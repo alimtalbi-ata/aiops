@@ -9,11 +9,12 @@ Le kit original signé est conservé sans reconstruction ni réduction de taille
 - [Socle persistant](RECETTE-SOCLE-PERSISTANT.md) : 9 services, run 48548824527.
 - [Observabilité](RECETTE-OBSERVABILITE.md) : 13 services, run 48553349909.
 - [Activation métier](RECETTE-METIER-ACTIVATION.md) : 17 services, run 48555592607.
-- Installateur unique et statut Enterprise : [recette 48558871646](https://github.com/alimtalbi-ata/aiops/actions/runs/48558871646), en cours au moment de cette mise à jour.
+- Installateur unique et statut Enterprise : [recette 48558871646](https://github.com/alimtalbi-ata/aiops/actions/runs/48558871646) réussie sur `ff30a45b` (Core, observabilité, n8n et GLPI ; 17 conteneurs).
+- Création et relecture d’un ticket GLPI via n8n sur le même kit signé : [recette 48580117690](https://github.com/alimtalbi-ata/aiops/actions/runs/48580117690) réussie sur `afaadfaf`, `RUN-5F047D01265A4697` ; aucun Worker, ni diagnostic ou remédiation qualifiés par cette recette.
 
-Les preuves attestent le candidat exact indiqué dans chaque document. Elles ne constituent ni une qualification des parcours métier n8n/GLPI, ni une qualification Mattermost, ni un GO L4.
+Les preuves attestent le candidat exact indiqué dans chaque document. Elles ne constituent ni une qualification de la remédiation, ni une qualification Mattermost, ni un GO L4.
 
-## Installation centralisée — candidat en qualification
+## Installation centralisée — parcours LAB vérifié sur le candidat de recette
 
 Sur un hôte LAB isolé conforme aux prérequis ci-dessous, conserver les deux archives originales et préprovisionner uniquement l'image registry exacte du manifeste signé. Réserver les ports loopback 15080, 18080 et le port choisi pour GLPI. Depuis la racine du dépôt, créer un fichier enterprise.json contenant :
 
@@ -74,6 +75,8 @@ bash "$kit/aiops" preflight --retained ./archives --authorized-lab
 ```
 
 La commande vérifie l’hôte et le support signé (signature, BOM, SBOM), puis contrôle l’image du registre et l’état du démon par des lectures locales. Elle ne télécharge rien, ne prépare aucun récepteur et ne démarre aucun service. En cas de succès, la sortie standard contient uniquement le reçu JSON `SIGNED_REGISTRY_LOCAL_READY`. Les diagnostics sont sur stderr. Un échec `phase=signed-support` demande de vérifier le ZIP de support ; `phase=local-registry` demande de contrôler le démon dédié, son inventaire et l’image exacte. Ne pas nettoyer un démon partagé pour le faire correspondre. Après ce contrôle, récupérer la charge OCI et reprendre l’installation centralisée. Ce reçu ne valide ni la charge OCI, ni l’installation, ni la production.
+
+La [recette Docker rootless du prévol](https://github.com/alimtalbi-ata/aiops/actions/runs/48601624589/artifacts/16432156231) a validé sur `d48c7932` le refus sans registre ou sans accord LAB, puis le succès avec l’image exacte. Le ZIP OCI était absent ; aucun récepteur n’a été créé.
 
 ## Préparation en une commande
 
