@@ -15,7 +15,8 @@ from full_enterprise_producer_pins import (
 )
 from assemble import SERVICES
 from named_e17_signed_render import project_base
-from runtime_payload import read_regular, sha
+from runtime_payload import read_regular, sha, safe_path
+from oci_size_report import GROUPS
 from product_topology_compose import validate
 
 HERE = Path(__file__).resolve().parent
@@ -23,7 +24,7 @@ VOLUMES = {"postgres-data", "temporal-data", "gamma-audit"}
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("install", "start", "stop"))
+    parser.add_argument("operation", choices=("install", "start", "stop", "enable-observability"))
     parser.add_argument("receiver", type=Path)
     parser.add_argument("project")
     parser.add_argument("--authorized-lab", action="store_true", required=True)
@@ -84,6 +85,9 @@ def operate(args):
         st = path.lstat()
         require(stat.S_ISREG(st.st_mode) and st.st_uid == uid
                 and stat.S_IMODE(st.st_mode) == 0o600, "private state file required")
+    overlay = bundle / "compose.consoles.yml"
+    obs_secret = state / "observability.env"
+    obs_roles = GROUPS["observability"]
     if args.operation == "install":
         require(not os.path.lexists(state), "existing state")
         require(not any(resources(k) for k in ("container", "volume", "network")),
@@ -118,10 +122,38 @@ def operate(args):
                 "base file changed")
     images = {name: bom["images"][name] for name in SERVICES}
     validate(read_regular(bundle / "compose.yml").decode(), images, named_e17_schema=True)
+    enabling = args.operation == "enable-observability"
+    active = os.path.lexists(overlay)
+    require(not enabling or not active, "observability already staged; inspect state")
     compose = ("compose", "--project-name", args.project, "--project-directory", str(bundle),
                "--env-file", str(secret), "-f", str(bundle / "compose.yml"))
+    if enabling or active:
+        from observability_preflight import inspect as inspect_overlay
+        proof = inspect_overlay(root)
+        source = inbox / "bundle"
+        names = {"compose.consoles.yml": proof["profile_sha256"], **proof["assets"]}
+        payload = {}
+        for name, digest in names.items():
+            raw = read_regular(safe_path(source, name))
+            require(sha(raw) == digest and sha(raw)[7:] == files[name], "overlay changed")
+            payload[name] = raw
+        for name in obs_roles:
+            item = bom["images"][name]
+            actual, = json.loads(docker("image", "inspect", item["reference"]))
+            require(actual["Id"] == item["engine_image_id"] and
+                    item["reference"] in actual["RepoDigests"], "missing observability image")
+        if enabling:
+            require(not os.path.lexists(obs_secret), "existing observability secret")
+            for name in names:
+                require(not os.path.lexists(bundle / name), "existing overlay asset")
+        else:
+            private_file(obs_secret)
+            for name, raw in payload.items():
+                require(read_regular(safe_path(bundle, name)) == raw, "local overlay changed")
+            compose += ("--env-file", str(obs_secret), "-f", str(overlay))
+            images.update({name: bom["images"][name] for name in obs_roles})
     cfg = json.loads(docker(*compose, "config", "--format", "json"))
-    require(set(cfg["services"]) == set(SERVICES), "unexpected services")
+    require(set(cfg["services"]) == set(images), "unexpected services")
     for name, row in cfg["services"].items():
         require(row["image"] == images[name]["reference"] and not row.get("build")
                 and not row.get("privileged") and not row.get("network_mode"), "unsafe topology")
@@ -129,7 +161,9 @@ def operate(args):
         require((name == "gamma" and len(ports) == 1
                  and ports[0]["host_ip"] == "127.0.0.1"
                  and str(ports[0]["published"]) == "18080")
-                or (name != "gamma" and not ports), "unexpected exposure")
+                or (name in obs_roles and len(ports) == 1
+                    and ports[0].get("host_ip") == "127.0.0.1")
+                or (name != "gamma" and name not in obs_roles and not ports), "unexpected exposure")
     seen = set()
     for cid in resources("container"):
         row, = json.loads(docker("inspect", "--type", "container", cid))
@@ -141,9 +175,34 @@ def operate(args):
                 and row["Config"]["Image"] == images[name]["reference"], "foreign container")
         seen.add(name)
     if args.operation != "install":
-        require(seen == set(SERVICES), "incomplete existing project; inspect manually")
+        require(seen == set(images), "incomplete existing project; inspect manually")
     require(docker("info", "--format", "{{.ID}}") == daemon, "daemon changed")
-    if args.operation == "install":
+    if enabling:
+        # Stage only after the existing project passes its original validation.
+        for name, raw in payload.items():
+            destination = safe_path(bundle, name)
+            destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with destination.open("xb") as f:
+                f.write(raw)
+            if name != "compose.consoles.yml":
+                destination.chmod(0o644)
+        with obs_secret.open("x") as f:
+            f.write("V3_GRAFANA_PASSWORD=" + secrets.token_hex(32) + "\n")
+        compose += ("--env-file", str(obs_secret), "-f", str(overlay))
+        merged = json.loads(docker(*compose, "config", "--format", "json"))
+        require(set(merged["services"]) == set(SERVICES) | obs_roles, "unexpected merged services")
+        require(all(merged["services"][n] == cfg["services"][n] for n in SERVICES),
+                "extension changes core service configuration")
+        for name in obs_roles:
+            row = merged["services"][name]
+            require(row["image"] == bom["images"][name]["reference"] and
+                    not row.get("build") and not row.get("privileged") and
+                    not row.get("network_mode") and len(row.get("ports", [])) == 1 and
+                    row["ports"][0].get("host_ip") == "127.0.0.1", "unsafe console topology")
+        require(docker("info", "--format", "{{.ID}}") == daemon, "daemon changed")
+        docker(*compose, "up", "-d", "--no-recreate", "--no-build",
+               "--pull", "never", "--wait", "--wait-timeout", "300", timeout=600)
+    elif args.operation == "install":
         docker(*compose, "up", "-d", "--no-build", "--pull", "never",
                "--wait", "--wait-timeout", "300", timeout=600)
     elif args.operation == "start":
@@ -155,6 +214,7 @@ def operate(args):
         docker(*compose, "stop", timeout=180)
     print(json.dumps({"classification": "V3_SYNTHETIC_BASE_LIFECYCLE",
                       "operation": args.operation, "project": args.project,
+                      "observability_staged": enabling or active,
                       "source_sha": NAMED_SOURCE, "volumes_removed": False,
                       "named_owner_started": False, "runtime_qualified": False,
                       "production_authorized": False}, sort_keys=True))
