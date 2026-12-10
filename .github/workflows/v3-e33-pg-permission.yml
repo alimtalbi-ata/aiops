@@ -10,13 +10,15 @@ on:
       - 'app/core/v3_n8n_admission.py'
       - 'v3-spike/qa/qa_e33_temporal_fixture_smoke.py'
       - 'v3-spike/vertical/n8n_e33_temporal.py'
+      - 'v3-spike/qa/qa_e33_physical_temporal.py'
+      - 'v3-spike/vertical/n8n_enterprise_execution_owner.py'
 permissions:
   contents: read
 jobs:
   e33-grant:
     if: github.run_attempt == 1 && github.ref_name == 'archive/v3-e17-oci-delivery-20261210'
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 12
     env:
       PYTHONPATH: app:v3-spike/vertical:tests
       DATABASE_URL: postgresql:///aiops_e33_permission_ci
@@ -48,3 +50,8 @@ jobs:
         run: |
           set -euo pipefail
           timeout 150s "$RUNNER_TEMP/e33-permission-pg/bin/python" -B v3-spike/qa/qa_e33_temporal_fixture_smoke.py
+
+      - name: Verify native Temporal with real disposable HTTP proxy
+        run: |
+          set -euo pipefail
+          timeout 150s "$RUNNER_TEMP/e33-permission-pg/bin/python" -B v3-spike/qa/qa_e33_physical_temporal.py
