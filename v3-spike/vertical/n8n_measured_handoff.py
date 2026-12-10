@@ -53,8 +53,21 @@ def open_owned_proxy(port,token,rid):
         yield owner,deepcopy(receipt),deepcopy(admission)
 
 @contextmanager
-def open_measured_handoff(port,token,rid):
-    with open_owned_proxy(port,token,rid) as (owner,receipt,admission):
+def _owned_scope(port,token,rid,owned):
+    if owned is None:
+        with open_owned_proxy(port,token,rid) as scope:
+            yield scope
+        return
+    owner,receipt,admission=owned
+    require(type(owner) is EnterprisePreactionOwner
+            and read_admission(port,token,rid)==admission,
+            "foreign owned proxy scope")
+    owner.read_for_review(receipt)
+    yield owner,deepcopy(receipt),deepcopy(admission)
+
+@contextmanager
+def open_measured_handoff(port,token,rid,*,owned=None):
+    with _owned_scope(port,token,rid,owned) as (owner,receipt,admission):
         kind=admission["family"]
         target=owner._target
         body=receipt["observation"]
@@ -96,14 +109,14 @@ def measure_only(port,token,rid):
     return result
 
 @contextmanager
-def open_review_handoff(port,token,rid,analyst_provider,critic_provider,*,timeout_seconds=60):
+def open_review_handoff(port,token,rid,analyst_provider,critic_provider,*,timeout_seconds=60,owned=None):
     """Private owner lifetime for a single bounded diagnostic and publication."""
     from ai_runtime import provider_pair
     from enterprise_proxy_preaction_review import review
     from enterprise_proxy_preaction_binding import validate
     a,c=provider_pair({"analyst":analyst_provider,"critic":critic_provider},(port,))
     require(type(timeout_seconds) is int and 1<=timeout_seconds<=60,"bounded timeout required")
-    with open_measured_handoff(port,token,rid) as (owner,receipt,binding):
+    with open_measured_handoff(port,token,rid,owned=owned) as (owner,receipt,binding):
         result=review(owner,receipt,a,c,timeout_seconds=timeout_seconds)
         _,_,checked=validate(receipt,result)
         require(digest(read_admission(port,token,rid))==binding["core_admission_sha256"],"canonical Run changed")
