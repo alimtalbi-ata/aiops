@@ -88,6 +88,8 @@ bash v3-spike/kit/release-lab/prepare_retained_e17.sh archives ./recepteur-e17
 
 Le dossier parent doit exister et le dossier récepteur doit être absent. Le script contrôle d’abord le support signé, puis vérifie et extrait les deux originaux via le récepteur existant. Si un ZIP est absent, altéré ou si l’extraction échoue, le chemin du récepteur n’est pas créé ; corriger le problème puis réutiliser ce chemin. Si un dossier est déjà présent, rien n’est écrasé. Cette commande prépare les fichiers uniquement : elle n’installe pas les images et n’autorise aucun démarrage. Préparation exécutée avec succès dans les recettes exactes référencées ci-dessus.
 
+La [recette de préparation 48615239013](https://github.com/alimtalbi-ata/aiops/actions/runs/48615239013/job/149398161421) a utilisé le support signé original. La commande a refusé un ZIP OCI absent puis tronqué au même chemin, sans créer de récepteur. Ce résultat ne qualifie pas une nouvelle restauration des 24 images.
+
 ## Vérifier et préparer les fichiers, sans démarrer Docker
 
 Exécuter sur un poste Linux LAB non root muni de Python 3, avec les ZIP dans `archives/`. S’assurer d’avoir de la place pour les originaux et leurs extraits (au moins deux copies de la charge OCI avant même de compter le stockage Docker). Les scripts ne téléchargent rien.
