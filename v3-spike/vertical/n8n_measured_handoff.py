@@ -38,14 +38,25 @@ def read_admission(port,token,rid):
     return deepcopy(data)
 
 @contextmanager
-def open_measured_handoff(port,token,rid):
+def open_owned_proxy(port,token,rid):
+    """Keep a single disposable target alive for a trusted in-process LAB controller.
+
+    Neither the owner nor its expired diagnostic receipt grants action authority.
+    No remote target, external address, action endpoint or lease renewal.
+    """
     admission=read_admission(port,token,rid)
-    kind=admission["family"]
-    # Fixed local disposable resource, never an address or target supplied by a caller.
-    with EnterpriseProxy(kind) as target:
+    with EnterpriseProxy(admission["family"]) as target:
         owner=EnterprisePreactionOwner(target)
         target.inject()
         receipt=owner.observe()
+        require(read_admission(port,token,rid)==admission,"canonical Run changed")
+        yield owner,deepcopy(receipt),deepcopy(admission)
+
+@contextmanager
+def open_measured_handoff(port,token,rid):
+    with open_owned_proxy(port,token,rid) as (owner,receipt,admission):
+        kind=admission["family"]
+        target=owner._target
         body=receipt["observation"]
         require(body["incident_type"]==kind and body["resource"]==ROOTS[kind]
                 and body["target_id"]==target.target_id
