@@ -285,3 +285,74 @@ def validate_enterprise_proxy_consumption(run,args,consumed,prepared):
     require(type(consumed["consumed_at"]) is str)
     used=datetime.fromisoformat(consumed["consumed_at"])
     require(used.utcoffset()==timezone.utc.utcoffset(None))
+
+
+def validate_n8n_enterprise_consumption(run,args,consumed,prepared,authorization):
+    """Private n8n E33 binding check. No activity registration or authority.
+
+    All inputs except args come from deployment-owned readers. The live
+    owner must additionally fence the physical effect and recheck freshness.
+    """
+    import hashlib,json
+    def sha(v):
+        return hashlib.sha256(json.dumps(v,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()
+    require(type(args) is dict and set(args)==FIELDS
+            and match(args["admission_id"],r"LAB-[a-f0-9]{32}")
+            and match(args["review_id"],r"N8N-[a-f0-9]{32}")
+            and all(match(args[k],r"[a-f0-9]{64}") for k in ("admission_sha256","plan_sha256")))
+    require(type(run) is dict and run.get("classification")=="V3_N8N_CANONICAL_MEASURED_HANDOFF_ONLY"
+            and run.get("mode")=="DEMO" and run.get("scenario_id")=="N8N-SYNTHETIC-INTAKE"
+            and run.get("core_status")=="CREATED" and run.get("source")=="n8n-lab"
+            and run.get("synthetic") is True and run.get("production_authorized") is False
+            and run.get("action_authorized") is False and run.get("execution_submitted") is False
+            and run.get("operational_decision")=="DENY"
+            and match(run.get("run_id"),r"RUN-[A-F0-9]{16}"))
+    require(type(prepared) is dict and set(prepared)=={
+        "classification","profile","run_id","incident_id","target_id","owner_id",
+        "incident_type","lab_action","review_record_sha256","evidence_record_sha256",
+        "binding_sha256","observation_sha256","deadline_monotonic_ns","max_attempts",
+        "action_authorized","production_authorized","operational_decision"}
+        and prepared["classification"]=="N8N_ENTERPRISE_PROXY_PRIVATE_PREFLIGHT_ONLY"
+        and prepared["profile"]==ENTERPRISE_PROXY_PROFILE
+        and prepared["run_id"]==run["run_id"] and prepared["incident_id"]==run["incident_id"]
+        and prepared["incident_type"]==run["family"] and run["family"] in ENTERPRISE_PROXY_SCOPES
+        and match(run["incident_id"],r"INC-N8N-LAB-"+run["family"]+r"-[A-Z0-9]{1,32}")
+        and all(match(prepared[k],r"[a-f0-9]{32}") for k in ("target_id","owner_id"))
+        and all(match(prepared[k],r"[a-f0-9]{64}") for k in ("review_record_sha256","evidence_record_sha256","binding_sha256","observation_sha256"))
+        and type(prepared["deadline_monotonic_ns"]) is int and prepared["deadline_monotonic_ns"]>0
+        and type(prepared["max_attempts"]) is int and prepared["max_attempts"]==0
+        and prepared["action_authorized"] is False and prepared["production_authorized"] is False
+        and prepared["operational_decision"]=="DENY"
+        and args["review_id"]=="N8N-"+sha([run["run_id"],prepared["review_record_sha256"]])[:32]
+        and sha(prepared)==args["plan_sha256"])
+    action,resource=ENTERPRISE_PROXY_SCOPES[run["family"]]
+    scope={"action":action,"resource":resource,"target_id":prepared["target_id"]}
+    require(prepared["lab_action"]==scope)
+    auth={"classification":"VERIFIED_N8N_LAB_AUTHORIZATION_ONLY",
+          "review_id":args["review_id"],"run_id":run["run_id"],"plan_sha256":args["plan_sha256"],
+          "decision":"APPROVED_LAB_ONLY","production_authorized":False}
+    require(type(authorization) is dict and authorization==dict(auth,authorization_sha256=sha(auth))
+            and authorization["production_authorized"] is False)
+    require(type(consumed) is dict and set(consumed)=={
+        "classification","admission_id","admission_sha256","binding","consumed_at",
+        "execution_status","production_authorized","operational_decision","executed_on_host"}
+        and consumed["classification"]=="LAB_POLICY_ADMISSION_CONSUMED"
+        and consumed["admission_id"]==args["admission_id"]
+        and consumed["admission_sha256"]==args["admission_sha256"]
+        and consumed["execution_status"]=="NOT_EXECUTED"
+        and consumed["production_authorized"] is False and consumed["executed_on_host"] is False
+        and consumed["operational_decision"]=="DENY")
+    expected={"review_id":args["review_id"],"run_id":run["run_id"],"incident_id":run["incident_id"],
+        "workflow_id":run["run_id"],"plan_sha256":args["plan_sha256"],
+        "context_sha256":prepared["binding_sha256"],"review_receipt_sha256":prepared["review_record_sha256"],
+        "evidence_record_sha256":prepared["evidence_record_sha256"],"observation_sha256":prepared["observation_sha256"],
+        "owner_id":prepared["owner_id"],"authorization_sha256":authorization["authorization_sha256"],
+        "deadline_monotonic_ns":prepared["deadline_monotonic_ns"],"lab_action":scope,
+        "rule":ENTERPRISE_PROXY_PROFILE,"profile":ENTERPRISE_PROXY_PROFILE,
+        "incident_type":run["family"],"max_attempts":1}
+    binding=consumed["binding"]
+    require(type(binding) is dict and binding==expected and type(binding["max_attempts"]) is int
+            and type(binding["deadline_monotonic_ns"]) is int)
+    require(type(consumed["consumed_at"]) is str)
+    used=datetime.fromisoformat(consumed["consumed_at"])
+    require(used.utcoffset()==timezone.utc.utcoffset(None))
