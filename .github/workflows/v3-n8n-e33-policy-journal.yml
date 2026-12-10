@@ -6,6 +6,8 @@ on:
       - '.github/workflows/v3-n8n-e33-policy-journal.yml'
       - 'app/policy/lab_admission_journal.py'
       - 'app/policy/test_n8n_enterprise_admission_journal.py'
+      - 'v3-spike/vertical/n8n_measured_handoff.py'
+      - 'v3-spike/vertical/test_n8n_owned_proxy.py'
 permissions:
   contents: read
 jobs:
@@ -19,3 +21,5 @@ jobs:
       - run: python3 .github/scripts/verify_v3_ci_checkout.py
       - name: Verify single-use E33 journal
         run: PYTHONPATH=app python3 -m unittest policy.test_n8n_enterprise_admission_journal -v
+      - name: Verify real E33 proxy lifetime and Run isolation
+        run: PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/vertical -p test_n8n_owned_proxy.py -v
