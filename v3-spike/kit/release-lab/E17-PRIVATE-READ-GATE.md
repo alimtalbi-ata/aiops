@@ -1,0 +1,9 @@
+# E17 : droit distinct de lecture du dossier, tranche isolée
+
+Le [module privé](../../../app/portal/e17_read_permission.py) réutilise la liaison identité de session / Run côté serveur et n’accepte qu’un droit explicite `e17:read` sur l’issuer, l’audience, le sujet, le tenant, le Run, l’incident et l’empreinte du contexte. Expiration, révocation, changement du droit/contexte/session ou absence de liaison ne restituent aucune portée. Une panne du lecteur des droits ne lève pas le refus. `e17:decide` ne confère pas `e17:read` et le nouveau module ne délivre aucun droit de décision.
+
+**Frontière** : le résolveur et le lecteur sont fournis par le serveur de confiance, jamais par le navigateur. Les deux lectures du droit ne constituent pas une transaction avec une lecture de dossier ultérieure. Le raccord doit projeter le même contexte dans une lecture liée au propriétaire et répéter les contrôles si la lecture est dissociée. Ne jamais sérialiser la portée privée.
+
+**Livré** : six tests unitaires locaux normal et optimisé. Les dépendances d’identité et de stockage sont simulées, la route GET n’est pas branchée. Aucun PostgreSQL, OIDC réel, Worker, CI, migration ni publication de port. L’ancienne base `011_e17_lab_decision_grants.sql` ne peut pas porter ce droit : sa contrainte n’admet que `e17:decide`. Ne pas élargir cette table ou interpréter un droit de décision comme un droit de lecture.
+
+**Relais** : B fournit un lecteur natif d’un droit indépendant et revient avec les tests PostgreSQL ciblés ; A raccorde seulement après cette preuve une projection minimale côté serveur, sans commande. C ajoute au prochain staging les nouveaux fichiers et migrations effectivement retenus, puis vérifie la session privée. D observe l’essai séparé avec un vrai opérateur. Aucune autorisation de production ou de fusion.
