@@ -71,7 +71,7 @@ jobs:
           mkdir "$RUNNER_TEMP/archives"
           gh api repos/alimtalbi-ata/aiops/actions/artifacts/16370271704/zip > "$RUNNER_TEMP/archives/v3-full-enterprise-release-signed-producer.zip"
           gh api repos/alimtalbi-ata/aiops/actions/artifacts/16370596241/zip > "$RUNNER_TEMP/archives/v3-full-enterprise-release-oci-content.zip"
-      - name: Verify prepare import and install with phase diagnostics
+      - name: Verify prepare and import with canonical registry digest admission
         run: |
           set -euo pipefail
           k=v3-spike/kit/release-lab
