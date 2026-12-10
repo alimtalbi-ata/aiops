@@ -12,6 +12,7 @@ from temporalio.exceptions import ApplicationError, WorkflowAlreadyStartedError
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
+from e33_verify_temporal_history import read_exact_history
 from n8n_e33_temporal import ACTION, VERIFY, E33PrivateFixtureWorkflow, task_queue
 
 
@@ -79,6 +80,45 @@ async def main():
             require(row["readback"]["state"] == "NOT_RECOVERED"
                     and row["canonical_verify"] is False, "misleading recovery outcome")
             require(await history(handle) == [ACTION, VERIFY], "unexpected positive history")
+            options = {"namespace": env.client.namespace, "run_id": positive,
+                       "temporal_run_id": handle.first_execution_run_id, "args": make_args("a")}
+            native = await read_exact_history(env.client, **options)
+            require(native == row, "wrong terminal history")
+            async def refused(client, **overrides):
+                try:
+                    await read_exact_history(client, **{**options, **overrides})
+                except ValueError:
+                    return
+                raise RuntimeError("foreign or inconsistent history accepted")
+            await refused(env.client, namespace="foreign")
+            await refused(env.client, args=make_args("e"))
+            from copy import deepcopy
+            from types import SimpleNamespace
+            pinned = env.client.get_workflow_handle(positive, run_id=handle.first_execution_run_id)
+            records = (await pinned.fetch_history()).events
+            def mutated_client(change):
+                async def fetch_history_events(**kwargs):
+                    for event in deepcopy(records):
+                        change(event)
+                        yield event
+                return SimpleNamespace(namespace=env.client.namespace,
+                    data_converter=env.client.data_converter,
+                    get_workflow_handle=lambda *a, **k: SimpleNamespace(fetch_history_events=fetch_history_events))
+            def retry(event):
+                if event.HasField("activity_task_started_event_attributes"):
+                    event.activity_task_started_event_attributes.attempt = 2
+            def foreign_parent(event):
+                if event.HasField("activity_task_completed_event_attributes"):
+                    event.activity_task_completed_event_attributes.started_event_id = 1
+            def new_run(event):
+                if event.HasField("workflow_execution_completed_event_attributes"):
+                    event.workflow_execution_completed_event_attributes.new_execution_run_id = options["temporal_run_id"]
+            bad_terminal = await env.client.data_converter.encode_wrapper([{**row, "readback": {}}])
+            def terminal_disagrees(event):
+                if event.HasField("workflow_execution_completed_event_attributes"):
+                    event.workflow_execution_completed_event_attributes.result.CopyFrom(bad_terminal)
+            for change in (retry, foreign_parent, new_run, terminal_disagrees):
+                await refused(mutated_client(change))
             try:
                 await submit(positive, "a", task_queue(positive))
             except WorkflowAlreadyStartedError:
@@ -97,6 +137,8 @@ async def main():
             else:
                 raise RuntimeError("failed effect accepted")
             require(await history(handle) == [ACTION], "failed effect scheduled readback or retried")
+            await refused(env.client, run_id=failed, temporal_run_id=handle.first_execution_run_id,
+                          args=make_args("b"))
 
         require(seen == Counter({(positive,"effect"):1, (positive,"readback"):1, (failed,"effect"):1}),
                 "unexpected activity execution count")
@@ -104,7 +146,8 @@ async def main():
                       "positive_effect_attempts": 1, "positive_readback_attempts": 1,
                       "failed_effect_attempts": 1, "failed_readback_attempts": 0,
                       "duplicate_rejected": True, "approval_simulated": False,
-                      "business_effects": 0, "canonical_verify": False,
+                      "business_effects": 0, "history_join_verified": True,
+                      "foreign_or_altered_history_rejected": 7, "canonical_verify": False,
                       "production_authorized": False, "result": "PASS"}, sort_keys=True))
 
 
