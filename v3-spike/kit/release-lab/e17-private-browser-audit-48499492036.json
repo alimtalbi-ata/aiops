@@ -1,0 +1,41 @@
+{
+  "archive_sha256": {
+    "16370271704": "fefdb050d54e63852c346a6808ea4fb0595ba7a4912120e2942652fbb7f62a17",
+    "16380688168": "80f4176b9312162c2ea1866b046b7d48627621d8f9d56f2cf5baa485f3e33c90"
+  },
+  "bom_sha256": "sha256:fadb8cc44ac40ccf754843cb68e0a425435bf4fb9b9f7cb0beb9fa3e5f8a63ff",
+  "browser_image": "127.0.0.1:15080/aiops-v3/enterprise-browser@sha256:5d547015e2d074c2cb35288b669159db4720a5d04dc323df832ceac03d083a7d",
+  "browser_verified": true,
+  "capture": {
+    "sha256": "e5052cb709ede929827d326d20834b92bf17b35e07efc2f28e297fbe5f3ca700",
+    "size": [
+      1920,
+      1080
+    ]
+  },
+  "classification": "V3_E17_PRIVATE_BROWSER_ARCHIVE_CROSSCHECK_ONLY",
+  "command_attempts": 0,
+  "decision_grants": 0,
+  "http": {
+    "anonymous": 401,
+    "before": 403,
+    "revoked": 403,
+    "with_grant": 200
+  },
+  "human_approval_verified": false,
+  "incident_id": "INC-CI-INGEST-c0bc5eb8bc00947423b8b29da23238cf",
+  "members": 14,
+  "producer_run": 48478999083,
+  "production_authorized": false,
+  "receiver_run": 48499492036,
+  "receiver_sha": "27d0275b6077a8bceaf3b3f438b229458ca0538b",
+  "restored_images": 24,
+  "result": "PASS",
+  "reusable_operator_session": false,
+  "run_id": "RUN-CF97FBB3B5D01446",
+  "runtime_reexecuted": false,
+  "scripted_login": true,
+  "sealed_files": 42,
+  "signature_verified_independently": true,
+  "source_sha": "ab91c2c9e84a390145c46cb45c00e7cd3ccccb3f"
+}
