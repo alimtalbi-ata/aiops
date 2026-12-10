@@ -15,6 +15,8 @@ Usage:
   bash aiops status RECEIVER PROJECT
   bash aiops modules
   bash aiops plan core [observability] [business] [lab_qa]
+  bash aiops config-plan CONFIG
+  bash aiops deploy CONFIG ARCHIVES NEW_RECEIVER --authorized-lab
   bash aiops preflight
 Linux amd64, non-root, dedicated rootless Docker, Compose v2, Python 3.11+
 with PyYAML, OpenSSL and the exact signed registry image preprovisioned.
@@ -51,6 +53,14 @@ preflight() {
 }
 op="$1"; shift
 case "$op" in
+  config-plan)
+    [[ $# == 1 ]] || { usage >&2; exit 2; }
+    python3 "$kit/enterprise_config.py" "$1"
+    ;;
+  deploy)
+    [[ $# == 4 && "$4" == --authorized-lab ]] || { usage >&2; exit 2; }
+    python3 "$kit/enterprise_config.py" "$1" --deploy --archives "$2" --receiver "$3" --authorized-lab
+    ;;
   preflight)
     [[ $# == 0 ]] || { usage >&2; exit 2; }
     preflight
