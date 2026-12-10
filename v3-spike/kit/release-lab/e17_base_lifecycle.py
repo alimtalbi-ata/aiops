@@ -147,7 +147,10 @@ def operate(args):
         docker(*compose, "up", "-d", "--no-build", "--pull", "never",
                "--wait", "--wait-timeout", "300", timeout=600)
     elif args.operation == "start":
-        docker(*compose, "start", "--wait", "--wait-timeout", "300", timeout=600)
+        # Reuse the already validated Compose up/wait path, but never recreate
+        # a container or pull/build an image during a persistent restart.
+        docker(*compose, "up", "-d", "--no-recreate", "--no-build",
+               "--pull", "never", "--wait", "--wait-timeout", "300", timeout=600)
     else:
         docker(*compose, "stop", timeout=180)
     print(json.dumps({"classification": "V3_SYNTHETIC_BASE_LIFECYCLE",
