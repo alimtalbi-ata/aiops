@@ -8,7 +8,7 @@ usage() {
 Usage:
   bash aiops install ARCHIVES NEW_RECEIVER PROJECT --authorized-lab
   bash aiops {start|stop|restart} RECEIVER PROJECT --authorized-lab
-  bash aiops enable observability RECEIVER PROJECT --authorized-lab
+  bash aiops enable {observability|n8n} RECEIVER PROJECT --authorized-lab
   bash aiops status RECEIVER PROJECT
   bash aiops modules
   bash aiops plan core [observability] [business] [lab_qa]
@@ -63,8 +63,8 @@ case "$op" in
     python3 "$kit/e17_base_lifecycle.py" install "$receiver" "$project" --authorized-lab
     ;;
   enable)
-    [[ $# == 4 && "$1" == observability && "$4" == --authorized-lab ]] || { usage >&2; exit 2; }
-    python3 "$kit/e17_base_lifecycle.py" enable-observability "$2" "$3" --authorized-lab
+    [[ $# == 4 && ( "$1" == observability || "$1" == n8n ) && "$4" == --authorized-lab ]] || { usage >&2; exit 2; }
+    python3 "$kit/e17_base_lifecycle.py" "enable-$1" "$2" "$3" --authorized-lab
     ;;
   start|stop|restart)
     [[ $# == 3 && "$3" == --authorized-lab ]] || { usage >&2; exit 2; }
