@@ -1,4 +1,4 @@
-"""Verify and unpack the exact prepared E17 payload; no Docker or deployment."""
+"""Verify the prepared E17 payload and render its signed profile; no Docker."""
 import argparse
 import hashlib
 from importlib import import_module
@@ -40,17 +40,26 @@ def main():
         cold.admit(root, expected, source=NAMED_SOURCE, named_e17=True)
         content = root / "full-receiver-content"
         require(not os.path.lexists(content), "content already exists")
+        require(not os.path.lexists(root / "named-receiver-profile"), "profile already exists")
         result = unpack(root / "receiver-archive/content.tar", content,
                         expected.archive_sha, expected.bom_sha)
         require(result["source_sha"] == NAMED_SOURCE and result["images"] == 24,
                 "wrong payload scope")
+        from named_e17_signed_render import main as render
+        inbox = root / "receiver-inbox"
+        proof = inbox / "proof"
+        auth = proof / "auth"
+        render(inbox / "bundle", proof / "full-enterprise-support.py",
+               auth / "manifest.json", auth / "manifest.sig", auth / "public.der",
+               expected.key_sha, NAMED_SOURCE, expected.producer_daemon,
+               root / "named-receiver-profile")
     except (OSError, ValueError, TypeError, KeyError):
         raise SystemExit("V3_E17_PREPARED_PAYLOAD_REJECTED") from None
     print(json.dumps({"stage": "SIGNED_OCI_PAYLOAD_VERIFIED_OFFLINE",
                       "source_sha": NAMED_SOURCE, "producer_run": NAMED_RUN,
                       "images": 24, "archive_sha256": expected.archive_sha,
                       "bom_sha256": expected.bom_sha, "signature_verified": True,
-                      "oci_payload_verified": True, "application_containers_started": 0,
+                      "oci_payload_verified": True, "named_profile_rendered": True, "application_containers_started": 0,
                       "cold_install_qualified": False, "production_authorized": False},
                      sort_keys=True))
 
