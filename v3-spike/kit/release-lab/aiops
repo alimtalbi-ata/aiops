@@ -9,6 +9,7 @@ Usage:
   bash aiops install ARCHIVES NEW_RECEIVER PROJECT --authorized-lab
   bash aiops {start|stop|restart} RECEIVER PROJECT --authorized-lab
   bash aiops status RECEIVER PROJECT
+  bash aiops modules
 Linux amd64, non-root, dedicated rootless Docker, Compose v2, Python 3.11+
 with PyYAML, OpenSSL and the exact signed registry image preprovisioned.
 Synthetic LAB base only. No production, named operator or optional modules.
@@ -37,6 +38,15 @@ case "$op" in
       op=start
     fi
     python3 "$kit/e17_base_lifecycle.py" "$op" "$1" "$2" --authorized-lab
+    ;;
+  modules)
+    [[ $# == 0 ]] || { usage >&2; exit 2; }
+    printf '%s\n' \
+      'Core: 9 images; install command implemented; acceptance pending' \
+      'Observability: 4 images; bundled; activation not integrated' \
+      'Business: 7 images; bundled; activation not integrated' \
+      'LAB/QA: 4 images; bundled; separate qualification profiles' \
+      'Inventory only: not a live health report. LAB only.'
     ;;
   status)
     [[ $# == 2 ]] || { usage >&2; exit 2; }
