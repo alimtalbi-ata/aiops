@@ -1,14 +1,14 @@
-name: V3 signed LAB early registry preflight
+name: V3 signed LAB operator preflight
 on:
   push:
-    branches: ['archive/v3-oci-local-registry-preflight-20261210']
+    branches: ['archive/v3-oci-operator-preflight-20261210']
     paths: ['.github/workflows/v3-e17-local-registry-early-acceptance.yml']
 permissions:
   contents: read
   actions: read
 jobs:
   acceptance:
-    if: github.run_attempt == 1 && github.ref == 'refs/heads/archive/v3-oci-local-registry-preflight-20261210'
+    if: github.run_attempt == 1 && github.ref == 'refs/heads/archive/v3-oci-operator-preflight-20261210'
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     env:
@@ -83,6 +83,11 @@ jobs:
             echo "Install did not reject missing registry"; exit 1
           fi
           grep -Fx 'V3_E17_REGISTRY_PREFLIGHT_REJECTED phase=local-registry; no OCI staging' "$RUNNER_TEMP/early.log"
+          if bash "$k/aiops" preflight --retained "$archives" --authorized-lab > "$RUNNER_TEMP/standalone.out" 2> "$RUNNER_TEMP/standalone.err"; then
+            echo "Operator preflight accepted a missing registry"; exit 1
+          fi
+          test ! -s "$RUNNER_TEMP/standalone.out"
+          grep -Fx 'V3_E17_REGISTRY_PREFLIGHT_REJECTED phase=local-registry; no OCI staging' "$RUNNER_TEMP/standalone.err"
           test ! -e "$receiver"
           test "$(docker image ls -aq | wc -l)" -eq 0
 
@@ -90,7 +95,13 @@ jobs:
           ref=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["registry_reference"])' "$RUNNER_TEMP/support.json")
           [[ "$ref" =~ ^docker\.io/library/registry@sha256:[a-f0-9]{64}$ ]]
           docker pull --platform linux/amd64 "$ref"
-          python3 "$k/import_prepared_e17.py" "$archives" --registry-preflight --authorized-lab > "$RUNNER_TEMP/registry-preflight.json"
+          # Validate the public CLI with and without explicit LAB scope.
+          if bash "$k/aiops" preflight --retained "$archives" > "$RUNNER_TEMP/no-scope.log" 2>&1; then
+            echo "Retained preflight accepted a missing LAB scope"; exit 1
+          else
+            test "$?" -eq 2
+          fi
+          bash "$k/aiops" preflight --retained "$archives" --authorized-lab > "$RUNNER_TEMP/registry-preflight.json"
           test ! -e "$receiver"
           test -z "$(docker ps -aq)"
           test -z "$(docker volume ls -q)"

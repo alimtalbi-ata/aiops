@@ -22,6 +22,7 @@ Usage:
   bash aiops config-plan CONFIG
   bash aiops deploy CONFIG ARCHIVES NEW_RECEIVER --authorized-lab
   bash aiops preflight
+  bash aiops preflight --retained ARCHIVES --authorized-lab
 Linux amd64, non-root, dedicated rootless Docker, Compose v2, Python 3.11+
 with PyYAML, OpenSSL and the exact signed registry image preprovisioned.
 Synthetic LAB only. Observability activation candidate; no production or named operator.
@@ -66,8 +67,13 @@ case "$op" in
     python3 "$kit/enterprise_config.py" "$1" --deploy --archives "$2" --receiver "$3" --authorized-lab
     ;;
   preflight)
-    [[ $# == 0 ]] || { usage >&2; exit 2; }
-    preflight
+    if [[ $# == 0 ]]; then
+      preflight
+    else
+      [[ $# == 3 && "$1" == --retained && "$3" == --authorized-lab ]] || { usage >&2; exit 2; }
+      preflight >&2
+      python3 "$kit/import_prepared_e17.py" "$2" --registry-preflight --authorized-lab
+    fi
     ;;
   install)
     [[ $# == 4 && "$4" == --authorized-lab ]] || { usage >&2; exit 2; }

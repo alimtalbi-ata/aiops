@@ -64,6 +64,17 @@ L’accueil, la lecture et la décision restent séparés. Le code le plus réce
 
 Expiration GitHub : **24 décembre 2026 à 06 h 35, heure de Paris**. Copier les deux originaux dans un stockage privé approuvé ; ne pas les réemballer. Garder ces fichiers d’origine même après vérification. Le dossier de remise n'inclut ni les ZIP GitHub ni les images ; le snapshot d’acquisition ne remplace jamais leurs octets.
 
+## Vérifier l’hôte et le registre avant de récupérer la charge OCI
+
+Sur un **moteur Docker rootless dédié et vide**, il suffit d’abord de placer le ZIP de support original dans `archives/` (nom exact dans le tableau) et de préprovisionner l’image de registre au digest du manifeste signé. La charge OCI de 3,52 Go n’est pas nécessaire à ce stade.
+
+```bash
+kit=v3-spike/kit/release-lab
+bash "$kit/aiops" preflight --retained ./archives --authorized-lab
+```
+
+La commande vérifie l’hôte et le support signé (signature, BOM, SBOM), puis contrôle l’image du registre et l’état du démon par des lectures locales. Elle ne télécharge rien, ne prépare aucun récepteur et ne démarre aucun service. En cas de succès, la sortie standard contient uniquement le reçu JSON `SIGNED_REGISTRY_LOCAL_READY`. Les diagnostics sont sur stderr. Un échec `phase=signed-support` demande de vérifier le ZIP de support ; `phase=local-registry` demande de contrôler le démon dédié, son inventaire et l’image exacte. Ne pas nettoyer un démon partagé pour le faire correspondre. Après ce contrôle, récupérer la charge OCI et reprendre l’installation centralisée. Ce reçu ne valide ni la charge OCI, ni l’installation, ni la production.
+
 ## Préparation en une commande
 
 Depuis la racine du dépôt, sur Linux avec un compte LAB non root, Python 3 et OpenSSL :
