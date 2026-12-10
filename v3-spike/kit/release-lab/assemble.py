@@ -6,7 +6,8 @@ import re
 import shutil
 import sys
 
-NAMED_SQL=("010_e17_lab_ownership.sql","011_e17_lab_decision_grants.sql")
+NAMED_SQL=("010_e17_lab_ownership.sql","011_e17_lab_decision_grants.sql",
+           "012_e17_lab_read_grants.sql")
 SERVICES=("postgres","core","twin","evidence","policy","temporal-postgres","temporal","worker","gamma")
 HERE=Path(__file__).resolve().parent
 KIT=HERE.parent

@@ -33,6 +33,9 @@ class NamedSchemaKit(unittest.TestCase):
         old=json.loads((legacy/"manifest.json").read_text())
         new=json.loads((named/"manifest.json").read_text())
         self.assertEqual(set(new["files"])-set(old["files"]),{"sql/"+n for n in assemble.NAMED_SQL})
+        read_sql = "012_e17_lab_read_grants.sql"
+        self.assertIn("sql/"+read_sql,new["files"])
+        self.assertNotIn("sql/"+read_sql,old["files"])
         for n in assemble.NAMED_SQL:
             f=named/"sql"/n
             self.assertEqual(f.read_bytes(),(assemble.REPO/"db"/"migrations"/n).read_bytes())
@@ -41,6 +44,12 @@ class NamedSchemaKit(unittest.TestCase):
         text=(named/"compose.yml").read_text()
         with self.assertRaises(ValueError): validate(text,self.images)
         with self.assertRaises(ValueError): validate(text.replace("011_e17_lab_decision_grants.sql:ro","011_e17_lab_decision_grants.sql:rw"),self.images,named_e17_schema=True)
+        mount = "      - ./sql/"+read_sql+":/docker-entrypoint-initdb.d/"+read_sql+":ro\n"
+        self.assertEqual(text.count(mount),1)
+        with self.assertRaises(ValueError):
+            validate(text.replace(mount,""),self.images,named_e17_schema=True)
+        with self.assertRaises(ValueError):
+            validate(text.replace(mount,mount.replace(":ro",":rw")),self.images,named_e17_schema=True)
         validate(text,self.images,named_e17_schema=True)
 
     def test_support_inventory_explicit_and_digest_bound(self):
@@ -62,6 +71,12 @@ class NamedSchemaKit(unittest.TestCase):
             self.assertEqual(manifest["files"]["sql/"+name],
                              hashlib.sha256(source.read_bytes()).hexdigest())
         self.assertEqual(support.verify(dest,receipt["manifest_sha256"],SOURCE,named_e17_schema=True),receipt)
-        path=dest/"db/migrations/011_e17_lab_decision_grants.sql"
-        path.write_text("changed")
-        with self.assertRaises(ValueError): support.verify(dest,receipt["manifest_sha256"],SOURCE,named_e17_schema=True)
+        for name in ("011_e17_lab_decision_grants.sql","012_e17_lab_read_grants.sql"):
+            path=dest/"db/migrations"/name
+            exact=path.read_bytes()
+            try:
+                path.write_bytes(exact+b"\n-- changed\n")
+                with self.assertRaises(ValueError):
+                    support.verify(dest,receipt["manifest_sha256"],SOURCE,named_e17_schema=True)
+            finally:
+                path.write_bytes(exact)
