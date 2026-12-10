@@ -10,6 +10,7 @@ Usage:
   bash aiops {start|stop|restart} RECEIVER PROJECT --authorized-lab
   bash aiops status RECEIVER PROJECT
   bash aiops modules
+  bash aiops plan core [observability] [business] [lab_qa]
   bash aiops preflight
 Linux amd64, non-root, dedicated rootless Docker, Compose v2, Python 3.11+
 with PyYAML, OpenSSL and the exact signed registry image preprovisioned.
@@ -68,9 +69,10 @@ case "$op" in
     fi
     python3 "$kit/e17_base_lifecycle.py" "$op" "$1" "$2" --authorized-lab
     ;;
-  modules)
-    [[ $# == 0 ]] || { usage >&2; exit 2; }
-    python3 - "$kit" <<'PY'
+  modules|plan)
+    if [[ "$op" == modules && $# != 0 ]]; then usage >&2; exit 2; fi
+    if [[ "$op" == plan && $# == 0 ]]; then usage >&2; exit 2; fi
+    python3 - "$kit" "$op" "$@" <<'PY'
 import json
 import sys
 sys.path.insert(0, sys.argv[1])
@@ -87,6 +89,24 @@ if set(GROUPS) != set(states) or set(GROUPS["core"]) != set(SERVICES):
 all_roles = set().union(*GROUPS.values())
 if len(all_roles) != 24 or sum(map(len, GROUPS.values())) != len(all_roles):
     raise SystemExit("Module inventory mismatch")
+if sys.argv[2] == "plan":
+    selected = sys.argv[3:]
+    if len(set(selected)) != len(selected) or not set(selected) <= set(GROUPS):
+        raise SystemExit("Unknown or duplicate module; use aiops modules")
+    if "core" not in selected:
+        raise SystemExit("Core is mandatory for every LAB deployment plan")
+    ordered = [name for name in GROUPS if name in selected]
+    roles = set().union(*(GROUPS[name] for name in ordered))
+    print(json.dumps({
+        "classification": "V3_LAB_MODULE_SELECTION_PLAN_ONLY",
+        "modules": ordered,
+        "image_roles": sorted(roles),
+        "image_count": len(roles),
+        "activation_pending": [name for name in ordered if name != "core"],
+        "execution_performed": False,
+        "production_authorized": False,
+    }, indent=2, sort_keys=True))
+    sys.exit(0)
 print(json.dumps({
     "classification": "V3_LAB_MODULE_CATALOG_ONLY",
     "total_images": len(all_roles),
