@@ -1,6 +1,6 @@
 <?php
 // CI-only credential bootstrap derived from signed-source GLPI fixture. Never run on deployed data.
-if (PHP_SAPI !== 'cli' || getenv('AIOPS_GLPI_DISPOSABLE') !== 'v3-full-glpi-ci'
+if (PHP_SAPI !== 'cli' || !in_array(getenv('AIOPS_GLPI_DISPOSABLE'), ['v3-full-glpi-ci', 'v3-lab-glpi-ticket-glpi'], true)
     || getenv('GLPI_DB_HOST') !== 'db' || getenv('GLPI_DB_NAME') !== 'glpi'
     || getenv('GLPI_DB_USER') !== 'glpi') {
     throw new RuntimeException('Disposable CI database required');

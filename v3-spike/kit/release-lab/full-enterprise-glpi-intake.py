@@ -76,15 +76,37 @@ def create_ticket(client,fields):
     require(type(created.get("id")) is int and created["id"]>0,"ticket identity")
     return created["id"]
 
+RETAINED_TICKET_BRANCH = "archive/v3-glpi-retained-projection-20261210"
+RETAINED_TICKET_PROJECT = "v3-lab-glpi-ticket-glpi"
+
+
 def run_once(command,env,intake_path,glpi_identity,daemon,bom,archive):
+    """Unchanged historical entry and scope."""
+    return _run_once(command,env,intake_path,glpi_identity,daemon,bom,archive,
+                     "archive/v3-full-enterprise-retained-receiver-prep-20261208",
+                     "v3-full-glpi-ci", SOURCE, None)
+
+
+def run_retained_once(command,env,intake_path,glpi_identity,daemon,bom,archive,expected_run):
+    """Single fresh synthetic ticket in the exact disposable retained LAB."""
+    return _run_once(command,env,intake_path,glpi_identity,daemon,bom,archive,
+                     RETAINED_TICKET_BRANCH, RETAINED_TICKET_PROJECT, NAMED_SOURCE, expected_run)
+
+
+def _run_once(command,env,intake_path,glpi_identity,daemon,bom,archive,branch,project_name,source,expected_run):
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
-            and os.getenv("GITHUB_REF_NAME")=="archive/v3-full-enterprise-retained-receiver-prep-20261208"
+            and os.getenv("GITHUB_REF_NAME")==branch
             and os.getuid()!=0 and os.getenv("DOCKER_HOST")==f"unix:///run/user/{os.getuid()}/docker.sock","isolated CI only")
-    require(command[:3]==["compose","--project-name","v3-full-glpi-ci"],"private GLPI project")
+    require(command[:3]==["compose","--project-name",project_name],"private GLPI project")
     raw=intake_path.read_bytes()
     intake=json.loads(raw)
-    fields=project(intake,daemon,bom,archive)
-    private={**env,"AIOPS_GLPI_DISPOSABLE":"v3-full-glpi-ci",
+    if source == NAMED_SOURCE:
+        fields = project_retained_named(intake, daemon, expected_run)
+        require(intake["bom_sha256"] == bom and intake["archive_sha256"] == archive,
+                "foreign retained ticket context")
+    else:
+        fields = project(intake,daemon,bom,archive)
+    private={**env,"AIOPS_GLPI_DISPOSABLE":project_name,
              "AIOPS_GLPI_APP_TOKEN":secrets.token_hex(24),"AIOPS_GLPI_USER_TOKEN":secrets.token_hex(24)}
     for k in ("AIOPS_GLPI_APP_TOKEN","AIOPS_GLPI_USER_TOKEN"):
         print("::add-mask::"+private[k],flush=True)
@@ -99,8 +121,12 @@ def run_once(command,env,intake_path,glpi_identity,daemon,bom,archive):
         info,=json.loads(invoke(["inspect",cid]))
         require(info["Id"]==glpi_identity["container_id"] and info["Image"]==glpi_identity["image_id"]
                 and info["State"]["Running"] is True
-                and info["Config"]["Labels"]["com.docker.compose.project"]=="v3-full-glpi-ci","foreign GLPI")
+                and info["Config"]["Labels"]["com.docker.compose.project"]==project_name,"foreign GLPI")
     identity()
+    if source == NAMED_SOURCE:
+        require(intake_path.name == "n8n-installed-intake.json", "unexpected retained receipt name")
+        with intake_path.with_name("glpi-ticket-attempt.json").open("x") as f:
+            json.dump({"state": "RESERVED", "run_id": expected_run}, f, sort_keys=True)
     for i in range(90):
         try:
             invoke([*command,"exec","-T","glpi","test","-f","/var/glpi/config/config_db.php"],timeout=10)
@@ -139,7 +165,7 @@ def run_once(command,env,intake_path,glpi_identity,daemon,bom,archive):
     identity()
     require(intake_path.read_bytes()==raw,"intake receipt changed")
     return {"classification":"V3_FULL_ENTERPRISE_NATIVE_GLPI_INTAKE_PROJECTION_ONLY",
-            "result":"PASS","source_sha":SOURCE,"receiver_daemon":daemon,"bom_sha256":bom,"archive_sha256":archive,
+            "result":"PASS","source_sha":source,"receiver_daemon":daemon,"bom_sha256":bom,"archive_sha256":archive,
             "intake_receipt_sha256":digest(raw),"run_id":intake["canonical"]["run_id"],"incident_id":INCIDENT,
             "ticket_id":tid,"ticket_status":1,"native_ticket_sha256":canonical,"native_rest_created":True,
             "native_rest_readback":True,"root_cause":"UNKNOWN","action_authorized":False,
