@@ -125,9 +125,13 @@ if __name__=="__main__":
         sys.exit(0)
     from e32_archive_portal import deployment_page
     archive_page=deployment_page()
+    enterprise_status=os.getenv("AIOPS_V3_GAMMA_ENTERPRISE_STATUS","0")
+    if enterprise_status not in ("0","1"):
+        raise SystemExit("invalid Enterprise status profile")
     with ExitStack() as stack:
         for port in PORTS: stack.enter_context(relay(port))
         with server(port=18080,core_config=(18110,TOKEN,"RUN-CI-CONTEXT"),
                     context_config=(18111,18112,"NODE-CI-ROOT","INC-CI-CONTEXT"),
-                    policy_port=18113,enterprise_clock=EnterpriseClock(root),container_lab=True,e32_archive_html=archive_page) as gamma_http:
+                    policy_port=18113,enterprise_clock=EnterpriseClock(root),container_lab=True,e32_archive_html=archive_page,
+                    enterprise_status_enabled=enterprise_status=="1") as gamma_http:
             gamma_http.serve_forever()
