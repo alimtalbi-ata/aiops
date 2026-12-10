@@ -356,6 +356,9 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(503,b'{"error":"REQUEST_UNVERIFIED","policy":"DENY"}')
 
     def do_GET(self):
+        from enterprise_status_portal import dispatch as enterprise_dispatch, with_link as enterprise_link
+        if enterprise_dispatch(self):
+            return
         from e32_archive_portal import dispatch as archive_dispatch, with_link
         page = getattr(self.server, "e32_archive_html", None)
         if archive_dispatch(self, page):
@@ -364,8 +367,10 @@ class Handler(BaseHTTPRequestHandler):
         if dispatch_read(self, getattr(self.server, 'e17_operator', None)):
             return
         if self.path == "/":
-            self.reply(200, with_link(Path(__file__).with_name("operator.html").read_bytes(), page),
-                       "text/html; charset=utf-8")
+            operator = with_link(Path(__file__).with_name("operator.html").read_bytes(), page)
+            if getattr(self.server, "enterprise_status_enabled", False):
+                operator = enterprise_link(operator)
+            self.reply(200, operator, "text/html; charset=utf-8")
         elif self.path in ("/api/v1/demo", "/api/v1/demo?simulate=1"):
             result = execute(EVENT, approved=self.path.endswith("?simulate=1"))
             self.reply(200, json.dumps(result).encode())
@@ -793,7 +798,9 @@ class HistoricalLabHandler(Handler):
         super().do_POST()
 
 
-def server(port=0, core_config=None, context_config=None, policy_port=None, mattermost_config=None, enterprise_clock=None, enterprise_collector=None, technical_collector=None, ai_providers=None, *, container_lab=False, collector_guard=None, e17_operator=None, enterprise_proxy_history=None, historical_container_lab=False, e32_archive_html=None):
+def server(port=0, core_config=None, context_config=None, policy_port=None, mattermost_config=None, enterprise_clock=None, enterprise_collector=None, technical_collector=None, ai_providers=None, *, container_lab=False, collector_guard=None, e17_operator=None, enterprise_proxy_history=None, historical_container_lab=False, e32_archive_html=None, enterprise_status_enabled=False):
+    if type(enterprise_status_enabled) is not bool or (enterprise_status_enabled and (not container_lab or historical_container_lab or enterprise_proxy_history is not None)):
+        raise ValueError("enterprise status requires explicit synthetic container profile")
     if e32_archive_html is not None:
         from e32_archive_portal import checked
         if not container_lab or historical_container_lab or enterprise_proxy_history is not None:
@@ -864,6 +871,7 @@ def server(port=0, core_config=None, context_config=None, policy_port=None, matt
     if guarded_config is not None and (http.server_port in ports or http.server_port in (7770, 7777, 7790)):
         http.server_close()
         raise ValueError('unverified collector listener port')
+    http.enterprise_status_enabled = enterprise_status_enabled
     http.e32_archive_html = e32_archive_html
     http.enterprise_proxy_history = enterprise_proxy_history
     http.e17_operator = e17_operator
