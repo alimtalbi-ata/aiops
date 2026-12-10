@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Unified operator entrypoint for the retained synthetic LAB base.
+set -euo pipefail
+umask 077
+kit="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+usage() {
+  cat <<'EOF'
+Usage:
+  bash aiops install ARCHIVES NEW_RECEIVER PROJECT --authorized-lab
+  bash aiops {start|stop|restart} RECEIVER PROJECT --authorized-lab
+  bash aiops status RECEIVER PROJECT
+Linux amd64, non-root, dedicated rootless Docker, Compose v2, Python 3.11+
+with PyYAML, OpenSSL and the exact signed registry image preprovisioned.
+Synthetic LAB base only. No production, named operator or optional modules.
+EOF
+}
+if [[ $# == 0 || "$1" == "--help" || "$1" == help ]]; then usage; exit 0; fi
+op="$1"; shift
+case "$op" in
+  install)
+    [[ $# == 4 && "$4" == --authorized-lab ]] || { usage >&2; exit 2; }
+    archives="$1"; receiver="$2"; project="$3"
+    [[ "$project" =~ ^v3-lab-[a-z0-9][a-z0-9-]{0,40}$ ]] || exit 2
+    [[ "$(id -u)" != 0 ]] || exit 2
+    command -v docker >/dev/null
+    command -v openssl >/dev/null
+    python3 -c 'import sys,yaml; assert sys.version_info >= (3,11)'
+    bash "$kit/prepare_retained_e17.sh" "$archives" "$receiver"
+    python3 "$kit/verify_prepared_e17.py" "$receiver"
+    python3 "$kit/import_prepared_e17.py" "$receiver" --authorized-lab
+    python3 "$kit/e17_base_lifecycle.py" install "$receiver" "$project" --authorized-lab
+    ;;
+  start|stop|restart)
+    [[ $# == 3 && "$3" == --authorized-lab ]] || { usage >&2; exit 2; }
+    if [[ "$op" == restart ]]; then
+      python3 "$kit/e17_base_lifecycle.py" stop "$1" "$2" --authorized-lab
+      op=start
+    fi
+    python3 "$kit/e17_base_lifecycle.py" "$op" "$1" "$2" --authorized-lab
+    ;;
+  status)
+    [[ $# == 2 ]] || { usage >&2; exit 2; }
+    unset DOCKER_CONTEXT
+    export DOCKER_HOST="unix:///run/user/$(id -u)/docker.sock"
+    python3 "$kit/e17_lab_status.py" "$1" "$2"
+    ;;
+  *) usage >&2; exit 2 ;;
+esac
