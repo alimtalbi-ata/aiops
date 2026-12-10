@@ -363,6 +363,9 @@ class Handler(BaseHTTPRequestHandler):
         page = getattr(self.server, "e32_archive_html", None)
         if archive_dispatch(self, page):
             return
+        from n8n_gamma_referral import dispatch as n8n_referral_dispatch
+        if n8n_referral_dispatch(self):
+            return
         from e17_operator_http import dispatch_read
         if dispatch_read(self, getattr(self.server, 'e17_operator', None)):
             return
@@ -798,7 +801,13 @@ class HistoricalLabHandler(Handler):
         super().do_POST()
 
 
-def server(port=0, core_config=None, context_config=None, policy_port=None, mattermost_config=None, enterprise_clock=None, enterprise_collector=None, technical_collector=None, ai_providers=None, *, container_lab=False, collector_guard=None, e17_operator=None, enterprise_proxy_history=None, historical_container_lab=False, e32_archive_html=None, enterprise_status_enabled=False):
+def server(port=0, core_config=None, context_config=None, policy_port=None, mattermost_config=None, enterprise_clock=None, enterprise_collector=None, technical_collector=None, ai_providers=None, *, container_lab=False, collector_guard=None, e17_operator=None, enterprise_proxy_history=None, historical_container_lab=False, e32_archive_html=None, enterprise_status_enabled=False, n8n_evidence_readback=None):
+    if n8n_evidence_readback is not None:
+        from n8n_guarded_evidence import N8nEvidenceReadback
+        if (type(n8n_evidence_readback) is not N8nEvidenceReadback or core_config is None
+            or enterprise_clock is None or historical_container_lab or enterprise_proxy_history is not None
+            or n8n_evidence_readback.evidence_port==core_config[0]):
+            raise ValueError("explicit synthetic guarded readback required")
     if type(enterprise_status_enabled) is not bool or (enterprise_status_enabled and (not container_lab or historical_container_lab or enterprise_proxy_history is not None)):
         raise ValueError("enterprise status requires explicit synthetic container profile")
     if e32_archive_html is not None:
@@ -871,6 +880,7 @@ def server(port=0, core_config=None, context_config=None, policy_port=None, matt
     if guarded_config is not None and (http.server_port in ports or http.server_port in (7770, 7777, 7790)):
         http.server_close()
         raise ValueError('unverified collector listener port')
+    http.n8n_evidence_readback = n8n_evidence_readback
     http.enterprise_status_enabled = enterprise_status_enabled
     http.e32_archive_html = e32_archive_html
     http.enterprise_proxy_history = enterprise_proxy_history
