@@ -1,0 +1,32 @@
+name: V3 installed GLPI receipt to Playwright view
+on:
+  push:
+    branches: ['archive/v3-glpi-bound-playwright-20261210']
+    paths: ['.github/workflows/v3-glpi-bound-playwright-fixture.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  signed-receipt-local-ui-fixture:
+    if: github.run_attempt == 1 && github.ref == 'refs/heads/archive/v3-glpi-bound-playwright-20261210'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Install same Playwright pin as the browser appliance
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check 'playwright==1.51.0'
+          python3 -m playwright install chromium
+      - name: Original installed receipts, intercepted UI only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export GLPI_PROOF_ZIP="$RUNNER_TEMP/n8n-glpi-proof.zip"
+          gh api repos/alimtalbi-ata/aiops/actions/artifacts/16422124327/zip > "$GLPI_PROOF_ZIP"
+          python3 -O -m unittest discover -s v3-spike/kit/release-lab -p test_glpi_ticket_playwright_fixture.py -v
