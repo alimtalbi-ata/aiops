@@ -102,12 +102,27 @@ def main():
             "independent_restore_domain_attested":False,"production_authorized":False,"action_authorized":False,
             "worker_executions":0,"phase":"GATEWAY"}
     try:
-        raw=json.dumps({"event_id":"INTEGRATED1","family":"VCENTER_API_DOWN","synthetic":True,"tenant":"synthetic-demo"}).encode()
-        receipt=gateway.admit(raw,lambda *args:gateway.core_call(token,*args))
-        rid=receipt["run_id"];iid=receipt["incident_id"];report["gateway_receipt"]=receipt
+        existing_run=os.environ.get("V3_N8N_EXISTING_RUN")
+        if existing_run is not None:
+            require(re.fullmatch(r"RUN-[A-F0-9]{16}",existing_run),"invalid existing Run identity")
+            # Read the canonical existing Run; never create or retry intake in this mode.
+            with local_relays():
+                existing=read_admission(18110,token,existing_run)
+            require(existing["family"]=="VCENTER_API_DOWN"
+                    and existing["incident_id"]=="INC-N8N-LAB-VCENTER_API_DOWN-DEMO1",
+                    "unexpected native n8n scenario")
+            rid=existing_run;iid=existing["incident_id"]
+            report["intake_mode"]="EXISTING_CANONICAL_NATIVE_SCENARIO"
+            report["existing_admission"]=existing
+        else:
+            raw=json.dumps({"event_id":"INTEGRATED1","family":"VCENTER_API_DOWN","synthetic":True,"tenant":"synthetic-demo"}).encode()
+            receipt=gateway.admit(raw,lambda *args:gateway.core_call(token,*args))
+            rid=receipt["run_id"];iid=receipt["incident_id"];report["gateway_receipt"]=receipt
+            report["intake_mode"]="DIRECT_GATEWAY_SOURCE_RECIPE"
         with tempfile.TemporaryDirectory(prefix="n8n-integrated-") as directory,local_relays(real_models=True),ExitStack() as stack:
             root=Path(directory);report["phase"]="ADMISSION_TWIN"
             admission=read_admission(18110,token,rid);report["canonical_admission"]=admission
+            if existing_run is not None:require(admission==existing,"existing admission changed")
             graph=Graph(get_json(18111,token,"/api/twin/graph"))
             resource=ROOTS[admission["family"]]
             report["twin"]={"resource":resource,"node_count":len(graph.nodes),"edge_count":len(graph.edges),
