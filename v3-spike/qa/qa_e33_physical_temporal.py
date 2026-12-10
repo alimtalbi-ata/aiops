@@ -87,10 +87,10 @@ async def main():
                     require(policy.read(args["admission_id"])["consumed_at"] is not None,"admission not consumed")
                     with closing(execution.connect()) as db:
                         require(db.execute("SELECT state FROM n8n_e33_action_attempts").fetchall()==[("COMPLETED",)],"unexpected attempt journal")
-                        persisted=db.execute("SELECT payload_hash FROM n8n_e33_action_attempts WHERE admission_id=? AND run_id=? AND target_id=?",(args["admission_id"],rid,o["target_id"])).fetchone()
-                    require(persisted is not None,"missing independent action hash")
-                    from e33_verify_measurement import bind
-                    proof=bind(result,run_id=rid,target_id=o["target_id"],temporal_run_id=history.run_id,persisted_action_sha256=persisted[0])
+                    from e33_verify_journal_readback import bind_from_journal
+                    proof=bind_from_journal(result,journal=Path(tmp)/"attempts.db",
+                        run_id=rid,target_id=o["target_id"],admission_id=args["admission_id"],
+                        temporal_run_id=history.run_id)
                     require(proof["measured_verdict"]=="RECOVERED" and proof["measured_successes"]==5,"Verify input mismatch")
                     scheduled=[e.activity_task_scheduled_event_attributes.activity_type.name for e in history.events
                                if e.HasField("activity_task_scheduled_event_attributes")]
