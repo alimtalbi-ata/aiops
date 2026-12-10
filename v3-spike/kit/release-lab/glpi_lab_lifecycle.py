@@ -15,6 +15,7 @@ from full_enterprise_producer_pins import (
 )
 from runtime_payload import read_regular, safe_path, sha
 from e17_lab_status import status as base_status
+from glpi_http_probe import probe_glpi_http
 from mattermost_binding_preflight import inspect as inspect_binding
 
 HERE = Path(__file__).resolve().parent
@@ -31,6 +32,9 @@ def operate(args):
             and re.fullmatch(r"v3-lab-[a-z0-9][a-z0-9-]{0,40}", args.project),
             "private LAB receiver required")
     module = args.module
+    verify_http = getattr(args, "verify_http", False)
+    require(not verify_http or (module == "glpi" and args.operation == "status"),
+            "HTTP probe is only available for read-only GLPI status")
     roles = PROFILES[module]
     profile_name = "compose." + module + ".yml"
     project = args.project + "-" + module
@@ -157,6 +161,12 @@ def operate(args):
             image = bom["images"][roles[service]]
             require(row["Image"] == image["engine_image_id"]
                     and row["Config"]["Image"] == image["reference"], "foreign image")
+            if verify_http and service == "glpi" and row["State"]["Status"] == "running":
+                published = {p: bindings for p, bindings in row["NetworkSettings"]["Ports"].items()
+                             if bindings}
+                require(published == {
+                    "80/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(port)}],
+                }, "live GLPI loopback port does not match the signed profile")
             rows[service] = {"id": row["Id"], "state": row["State"]["Status"],
                              "health": row["State"].get("Health", {}).get("Status", "UNKNOWN")}
         return rows
@@ -176,9 +186,15 @@ def operate(args):
     require(not prior or all(prior[n]["id"] == after[n]["id"] for n in roles), "container recreation")
     require(set(resources("container", args.project)) == before, "core container inventory changed")
     require(docker("info", "--format", "{{.ID}}") == daemon, "daemon changed")
+    http = None
+    if verify_http:
+        http = (probe_glpi_http(port) if after["glpi"]["state"] == "running"
+                else {"status": None, "state": "CONTAINER_NOT_RUNNING", "http_verified": False})
     print(json.dumps({"classification": "V3_GLPI_LAB_LIFECYCLE" if module == "glpi" else "V3_MATTERMOST_LAB_LIFECYCLE", "operation": args.operation,
         "project": project, "url": "http://127.0.0.1:" + str(port), "services": after,
-        "http_verified": False, "ticket_verified": False, "persistence_qualified": False,
+        "http_verified": http["http_verified"] if http is not None else False,
+        **({"http_probe": http} if http is not None else {}),
+        "ticket_verified": False, "persistence_qualified": False,
         "relay_authenticated": False,
         "production_authorized": False}, sort_keys=True))
 
@@ -190,6 +206,8 @@ def main():
     parser.add_argument("--module", choices=tuple(PROFILES), default="glpi")
     parser.add_argument("--binding-dir", type=Path)
     parser.add_argument("--port", type=int)
+    parser.add_argument("--verify-http", action="store_true",
+                        help="read-only GLPI HTTP reachability, no ticket verification")
     parser.add_argument("--authorized-lab", action="store_true", required=True)
     args = parser.parse_args()
     os.umask(0o077)
