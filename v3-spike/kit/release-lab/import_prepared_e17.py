@@ -1,0 +1,120 @@
+"""Import the exact signed E17 OCI inventory; no application startup."""
+import argparse
+import hashlib
+from importlib import import_module
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import stat
+import subprocess
+import time
+from types import SimpleNamespace
+from urllib.request import build_opener, ProxyHandler
+from full_enterprise_producer_pins import (
+    NAMED_SOURCE, RETAINED_NAMED_PINS_SHA256, read_json, require,
+)
+from oci_import import restore
+
+def run(root):
+    uid = os.getuid()
+    st = root.stat()
+    require(uid != 0 and root.resolve() == root and stat.S_ISDIR(st.st_mode)
+            and st.st_uid == uid and stat.S_IMODE(st.st_mode) == 0o700,
+            "private non-root LAB receiver required")
+    sock = Path(f"/run/user/{uid}/docker.sock")
+    require(stat.S_ISSOCK(sock.lstat().st_mode) and sock.stat().st_uid == uid,
+            "local rootless socket required")
+    env = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"],
+           "XDG_RUNTIME_DIR": str(sock.parent)}
+    def docker(*cmd, timeout=300):
+        return subprocess.check_output(
+            ["docker", "--host", "unix://" + str(sock), *cmd],
+            env=env, stderr=subprocess.PIPE, text=True, timeout=timeout).strip()
+    require("name=rootless" in docker("info", "--format", "{{json .SecurityOptions}}"),
+            "rootless engine required")
+    daemon = docker("info", "--format", "{{.ID}}")
+    pins = read_json(Path(__file__).resolve().parents[3] /
+                     ".github/lab-pins/e17-named-ab91c2c9.json")
+    canonical = json.dumps(pins, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    require(hashlib.sha256(canonical.encode()).hexdigest() == RETAINED_NAMED_PINS_SHA256
+            and daemon != pins["producer_daemon_id"], "foreign pins or producer daemon")
+    expected = SimpleNamespace(key_sha=pins["public_der_sha256"],
+                               producer_daemon=pins["producer_daemon_id"],
+                               bom_sha=pins["bom_sha256"], archive_sha=pins["content_tar_sha256"])
+    require((root / "receiver-inbox").is_dir() and not (root / "receiver-inbox").is_symlink(),
+            "private inbox required")
+    signed, _, bom, _ = import_module("full-enterprise-cold-oci").admit(
+        root, expected, source=NAMED_SOURCE, named_e17=True)
+    # This first import is limited to a dedicated empty engine apart from its
+    # already provisioned signed registry bootstrap image.
+    require(not any(docker(*cmd) for cmd in
+                    (("container", "ls", "-aq"), ("volume", "ls", "-q"))),
+            "dedicated unused LAB engine required")
+    reg = signed["statement"]["registry_reference"]
+    require(re.fullmatch(r"docker\.io/library/registry@sha256:[a-f0-9]{64}", reg),
+            "invalid registry bootstrap")
+    image, = json.loads(docker("image", "inspect", reg))
+    require(reg in image["RepoDigests"] and (image["Os"], image["Architecture"]) ==
+            ("linux", "amd64"), "pre-provisioned signed registry required")
+    require(set(docker("image", "ls", "-aq", "--no-trunc").splitlines()) == {image["Id"]},
+            "foreign images on dedicated engine")
+    content = root / "full-receiver-content"
+    from oci_transport import verify
+    verify(content, expected.bom_sha)
+    report = root / "lab-import-receipt.json"
+    require(not os.path.lexists(report), "existing import receipt")
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 15080))
+    require(docker("info", "--format", "{{.ID}}") == daemon, "daemon changed")
+    cid = docker("run", "-d", "--pull", "never", "--name", "v3-lab-oci-bootstrap",
+                 "-p", "127.0.0.1:15080:5000", reg)
+    require(re.fullmatch(r"[a-f0-9]{64}", cid), "invalid registry container")
+    try:
+        for i in range(30):
+            try:
+                with build_opener(ProxyHandler({})).open("http://127.0.0.1:15080/v2/",
+                                                       timeout=3) as response:
+                    require(response.status == 200, "registry unavailable")
+                break
+            except OSError:
+                if i == 29:
+                    raise
+                time.sleep(1)
+        result = restore(content, expected.bom_sha, port=15080)
+        require(result["manifests"] == {k:v["manifest_digest"] for k,v in bom["images"].items()},
+                "manifest closure mismatch")
+        for row in bom["images"].values():
+            ref = row["reference"]
+            docker("pull", "--platform", "linux/amd64", ref)
+            actual, = json.loads(docker("image", "inspect", ref))
+            require(ref in actual["RepoDigests"] and
+                    actual["Id"] == row["engine_image_id"] == row["config_digest"] and
+                    (actual["Os"], actual["Architecture"]) == ("linux", "amd64"),
+                    "restored image identity mismatch")
+    finally:
+        if docker("info", "--format", "{{.ID}}") == daemon:
+            docker("rm", "-f", "-v", cid)
+    require(docker("info", "--format", "{{.ID}}") == daemon, "daemon changed")
+    receipt = {"classification": "V3_E17_LAB_IMPORT_ONLY", "source_sha": NAMED_SOURCE,
+               "bom_sha256": expected.bom_sha, "receiver_daemon": daemon,
+               "images": len(bom["images"]), "application_containers_started": 0,
+               "runtime_qualified": False, "production_authorized": False}
+    with report.open("x") as f:
+        json.dump(receipt, f, sort_keys=True)
+    print(json.dumps(receipt, sort_keys=True))
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("receiver", type=Path)
+    parser.add_argument("--authorized-lab", action="store_true", required=True)
+    args = parser.parse_args()
+    os.umask(0o077)
+    try:
+        run(args.receiver.absolute())
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
+        raise SystemExit("V3_E17_LAB_IMPORT_REJECTED; inspect dedicated engine; no automatic retry") from None
+
+if __name__ == "__main__":
+    main()
