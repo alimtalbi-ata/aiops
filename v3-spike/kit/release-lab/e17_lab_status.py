@@ -1,4 +1,4 @@
-"""Read-only status of the nine-service E17 LAB base; never starts services."""
+"""Read-only status of modular E17 LAB; never starts services."""
 import argparse
 import hashlib
 from importlib import import_module
@@ -43,7 +43,7 @@ def status(root, project):
     expected = SimpleNamespace(key_sha=pins["public_der_sha256"],
                                producer_daemon=pins["producer_daemon_id"],
                                bom_sha=pins["bom_sha256"], archive_sha=pins["content_tar_sha256"])
-    _, _, bom, _ = import_module("full-enterprise-cold-oci").admit(
+    signed, _, bom, _ = import_module("full-enterprise-cold-oci").admit(
         root, expected, source=NAMED_SOURCE, named_e17=True)
     require("name=rootless" in docker("info", "--format", "{{json .SecurityOptions}}"),
             "rootless daemon required")
@@ -69,6 +69,18 @@ def status(root, project):
         for name, digest in {"compose.consoles.yml": proof["profile_sha256"], **proof["assets"]}.items():
             require(sha(read_regular(safe_path(bundle, name))) == digest, "local overlay changed")
         roles |= GROUPS["observability"]
+    n8n_roles = {"n8n", "n8n-intake"}
+    n8n_active = os.path.lexists(bundle / "compose.n8n.yml")
+    if n8n_active:
+        require(active and n8n_roles <= GROUPS["business"], "unexpected n8n profile")
+        source = root / "receiver-inbox" / "bundle"
+        raw = read_regular(safe_path(source, "console-distribution-manifest.json"))
+        require(sha(raw) == signed["statement"]["support_manifest_sha256"], "support changed")
+        files = json.loads(raw)["files"]
+        for name in ("compose.n8n.yml", "n8n-incident-to-run.json"):
+            require(sha(read_regular(safe_path(bundle, name)))[7:] == files[name],
+                    "local n8n asset changed")
+        roles |= n8n_roles
     ids = docker("container", "ls", "-aq", "--filter",
                  "label=com.docker.compose.project=" + project).splitlines()
     rows = {name: {"state": "ABSENT", "health": "UNKNOWN", "image_matches": False}
@@ -104,10 +116,15 @@ def status(root, project):
     module_status = {"core": "HEALTHY" if ready else "NOT_READY",
                      "observability": ("RUNNING_UNVERIFIED_HTTP" if obs_running else "NOT_READY")
                                       if active else "NOT_ENABLED"}
+    n8n_running = n8n_active and all(rows[n]["state"] == "running"
+                                     and rows[n]["image_matches"] for n in n8n_roles)
+    module_status["n8n"] = ("RUNNING_UNVERIFIED_WORKFLOW" if n8n_running else "NOT_READY") if n8n_active else "NOT_ENABLED"
     return {"classification": "V3_E17_BASE_STATUS_ONLY", "source_sha": NAMED_SOURCE,
             "project": project, "services": rows, "base_ready": ready,
             "modules": module_status, "observability_enabled": active,
             "observability_processes_running": obs_running, "http_readiness_checked": False,
+            "n8n_enabled": n8n_active, "n8n_processes_running": n8n_running,
+            "n8n_workflow_verified": False,
             "runtime_qualified": False, "production_authorized": False}
 
 def main():
@@ -121,7 +138,8 @@ def main():
         raise SystemExit("V3_E17_BASE_STATUS_REJECTED") from None
     print(json.dumps(result, sort_keys=True))
     raise SystemExit(0 if result["base_ready"] and (not result["observability_enabled"]
-                         or result["observability_processes_running"]) else 1)
+                         or result["observability_processes_running"])
+                         and (not result["n8n_enabled"] or result["n8n_processes_running"]) else 1)
 
 if __name__ == "__main__":
     main()
