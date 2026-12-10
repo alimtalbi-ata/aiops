@@ -98,3 +98,46 @@ class FinalFence(unittest.TestCase):
         owner.approval.read_authorization.side_effect = [auth, auth, {"decision":"revoked-fixture"}]
         with patch.object(m.time, "monotonic_ns", return_value=99):
             self.assert_blocked(owner,args,target,"approval changed before physical effect")
+
+
+    def test_reserved_effect_cannot_be_retried_on_a_reopened_owner(self):
+        for stop in ("revocation", "expiry"):
+            with self.subTest(stop=stop):
+                owner, args, auth, target = self.episode()
+                if stop == "revocation":
+                    owner.approval.read_authorization.side_effect = [
+                        auth, auth, {"decision": "revoked-fixture"}]
+                    with patch.object(m.time, "monotonic_ns", return_value=99):
+                        self.assert_blocked(owner, args, target, "approval changed before physical effect")
+                else:
+                    with patch.object(m.time, "monotonic_ns", side_effect=[99, 100]):
+                        self.assert_blocked(owner, args, target, "deadline expired before physical effect")
+
+                # Rebuild the caller and reconnect to the same persisted SQLite journal.
+                # Make the other fixture dependencies permissive; the point is to
+                # isolate the consumed Policy receipt and the durable reservation.
+                reopened = object.__new__(m.N8nExecutionOwner)
+                reopened.__dict__.update(owner.__dict__)
+                reopened._completion = None
+                reopened.approval = SimpleNamespace(read_authorization=Mock(return_value=auth))
+                binding = {"run_id": owner.run_id, "plan_sha256": args["plan_sha256"]}
+                record = {"record": {"binding": binding}}
+                reopened.policy = SimpleNamespace(read=Mock(return_value={
+                    **record, "admission_sha256": args["admission_sha256"], "consumed_at": "once"
+                }), consume=Mock())
+                with reopened.connect() as db:
+                    before = db.execute("SELECT * FROM n8n_e33_action_attempts").fetchall()
+
+                with self.assertRaisesRegex(ValueError, "unavailable Policy admission"):
+                    reopened.execute(args, workflow_id=owner.run_id)
+                replacement = {**args, "admission_id": "LAB-" + "0"*32, "admission_sha256": "1"*64}
+                reopened.policy.read.return_value = {
+                    **record, "admission_sha256": replacement["admission_sha256"], "consumed_at": None
+                }
+                with self.assertRaisesRegex(sqlite3.IntegrityError, "UNIQUE constraint failed"):
+                    reopened.execute(replacement, workflow_id=owner.run_id)
+                with reopened.connect() as db:
+                    self.assertEqual(db.execute("SELECT * FROM n8n_e33_action_attempts").fetchall(), before)
+                self.assertEqual(len(before), 1)
+                reopened.policy.consume.assert_not_called()
+                target.restore.assert_not_called()
