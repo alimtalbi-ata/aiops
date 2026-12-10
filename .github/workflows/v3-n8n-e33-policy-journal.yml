@@ -13,6 +13,8 @@ on:
       - 'v3-spike/vertical/e33_private_episode.py'
       - 'v3-spike/vertical/test_e33_private_episode.py'
       - 'app/portal/e33_*.py'
+      - 'v3-spike/vertical/e33_verify_measurement.py'
+      - 'v3-spike/vertical/test_e33_verify_measurement.py'
 permissions:
   contents: read
 jobs:
@@ -34,3 +36,6 @@ jobs:
 
       - name: Verify private episode composition guards
         run: PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/vertical -p test_e33_private_episode.py -v
+
+      - name: Reject contradictory E33 physical Verify measurements
+        run: PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/vertical -p test_e33_verify_measurement.py -v
