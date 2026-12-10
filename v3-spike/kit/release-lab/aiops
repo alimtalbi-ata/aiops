@@ -9,6 +9,8 @@ Usage:
   bash aiops install ARCHIVES NEW_RECEIVER PROJECT --authorized-lab
   bash aiops {start|stop|restart} RECEIVER PROJECT --authorized-lab
   bash aiops enable {observability|n8n} RECEIVER PROJECT --authorized-lab
+  bash aiops enable glpi RECEIVER PROJECT PORT --authorized-lab
+  bash aiops glpi {start|stop|status} RECEIVER PROJECT --authorized-lab
   bash aiops status RECEIVER PROJECT
   bash aiops modules
   bash aiops plan core [observability] [business] [lab_qa]
@@ -63,8 +65,16 @@ case "$op" in
     python3 "$kit/e17_base_lifecycle.py" install "$receiver" "$project" --authorized-lab
     ;;
   enable)
+    if [[ $# == 5 && "$1" == glpi && "$5" == --authorized-lab ]]; then
+      python3 "$kit/glpi_lab_lifecycle.py" enable "$2" "$3" --port "$4" --authorized-lab
+      exit
+    fi
     [[ $# == 4 && ( "$1" == observability || "$1" == n8n ) && "$4" == --authorized-lab ]] || { usage >&2; exit 2; }
     python3 "$kit/e17_base_lifecycle.py" "enable-$1" "$2" "$3" --authorized-lab
+    ;;
+  glpi)
+    [[ $# == 4 && ( "$1" == start || "$1" == stop || "$1" == status ) && "$4" == --authorized-lab ]] || { usage >&2; exit 2; }
+    python3 "$kit/glpi_lab_lifecycle.py" "$1" "$2" "$3" --authorized-lab
     ;;
   start|stop|restart)
     [[ $# == 3 && "$3" == --authorized-lab ]] || { usage >&2; exit 2; }
@@ -86,7 +96,7 @@ from assemble import SERVICES
 states = {
     "core": "INSTALL_IMPLEMENTED_ACCEPTANCE_PENDING",
     "observability": "ACTIVATION_IMPLEMENTED_ACCEPTANCE_PENDING",
-    "business": "BUNDLED_ACTIVATION_NOT_INTEGRATED",
+    "business": "N8N_GLPI_ACTIVATION_IMPLEMENTED_ACCEPTANCE_PENDING",
     "lab_qa": "SEPARATE_QUALIFICATION_PROFILES",
 }
 if set(GROUPS) != set(states) or set(GROUPS["core"]) != set(SERVICES):
