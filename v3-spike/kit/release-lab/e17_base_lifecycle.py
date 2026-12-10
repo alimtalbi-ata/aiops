@@ -1,0 +1,160 @@
+"""Persistent nine-service synthetic LAB only; no named E17 owner or grants."""
+import argparse
+import hashlib
+from importlib import import_module
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import stat
+import subprocess
+from types import SimpleNamespace
+from full_enterprise_producer_pins import (
+    NAMED_SOURCE, RETAINED_NAMED_PINS_SHA256, read_json, require,
+)
+from assemble import SERVICES
+from named_e17_signed_render import project_base
+from runtime_payload import read_regular, sha
+from product_topology_compose import validate
+
+HERE = Path(__file__).resolve().parent
+VOLUMES = {"postgres-data", "temporal-data", "gamma-audit"}
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("operation", choices=("install", "start", "stop"))
+    parser.add_argument("receiver", type=Path)
+    parser.add_argument("project")
+    parser.add_argument("--authorized-lab", action="store_true", required=True)
+    args = parser.parse_args()
+    os.umask(0o077)
+    try:
+        operate(args)
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
+        raise SystemExit("V3_BASE_LIFECYCLE_REJECTED; inspect private LAB state; no automatic cleanup") from None
+
+def operate(args):
+    uid = os.getuid()
+    require(uid != 0 and re.fullmatch(r"v3-lab-[a-z0-9][a-z0-9-]{0,40}", args.project),
+            "explicit non-root LAB project required")
+    root = args.receiver.absolute()
+    info = root.stat()
+    require(root.resolve() == root and stat.S_ISDIR(info.st_mode)
+            and info.st_uid == uid and stat.S_IMODE(info.st_mode) == 0o700,
+            "private receiver required")
+    # Explicit local rootless socket; do not inherit remote Docker or Compose selection.
+    socket = Path(f"/run/user/{uid}/docker.sock")
+    require(stat.S_ISSOCK(socket.stat().st_mode) and socket.stat().st_uid == uid,
+            "local rootless socket required")
+    env = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"],
+           "XDG_RUNTIME_DIR": str(socket.parent)}
+    def docker(*cmd, timeout=60):
+        return subprocess.check_output(
+            ["docker", "--host", "unix://" + str(socket), *cmd],
+            env=env, stderr=subprocess.PIPE, timeout=timeout, text=True).strip()
+    require("name=rootless" in docker("info", "--format", "{{json .SecurityOptions}}"),
+            "rootless engine required")
+    daemon = docker("info", "--format", "{{.ID}}")
+    pins = read_json(HERE.parents[2] / ".github/lab-pins/e17-named-ab91c2c9.json")
+    canonical = json.dumps(pins, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    require(hashlib.sha256(canonical.encode()).hexdigest() == RETAINED_NAMED_PINS_SHA256
+            and daemon != pins["producer_daemon_id"], "foreign pins or producer daemon")
+    expected = SimpleNamespace(key_sha=pins["public_der_sha256"],
+                               producer_daemon=pins["producer_daemon_id"],
+                               bom_sha=pins["bom_sha256"], archive_sha=pins["content_tar_sha256"])
+    inbox = root / "receiver-inbox"
+    require(inbox.is_dir() and not inbox.is_symlink(), "private inbox required")
+    signed, _, bom, _ = import_module("full-enterprise-cold-oci").admit(
+        root, expected, source=NAMED_SOURCE, named_e17=True)
+    support = read_regular(inbox / "bundle/console-distribution-manifest.json")
+    require(sha(support) == signed["statement"]["support_manifest_sha256"], "support changed")
+    files = json.loads(support)["files"]
+    state = root / ("base-" + args.project)
+    bundle = state / "bundle"
+    secret = state / "lab.env"
+    binding = state / "binding.json"
+    identity = {"project": args.project, "daemon": daemon, "source_sha": NAMED_SOURCE,
+                "bom_sha256": expected.bom_sha}
+    def resources(kind):
+        flag = "-aq" if kind == "container" else "-q"
+        return docker(kind, "ls", flag, "--filter",
+                      "label=com.docker.compose.project=" + args.project).splitlines()
+    def private_file(path):
+        st = path.lstat()
+        require(stat.S_ISREG(st.st_mode) and st.st_uid == uid
+                and stat.S_IMODE(st.st_mode) == 0o600, "private state file required")
+    if args.operation == "install":
+        require(not os.path.lexists(state), "existing state")
+        require(not any(resources(k) for k in ("container", "volume", "network")),
+                "existing project resources")
+        for volume in VOLUMES:
+            require(args.project + "_" + volume not in docker("volume", "ls", "-q").splitlines(),
+                    "existing volume")
+        # No pull/build: the signed images must already be present on this daemon.
+        for name in SERVICES:
+            image = bom["images"][name]
+            actual, = json.loads(docker("image", "inspect", image["reference"]))
+            require(actual["Id"] == image["engine_image_id"]
+                    and image["reference"] in actual["RepoDigests"], "missing or foreign image")
+        state.mkdir(mode=0o700)
+        project_base(inbox / "bundle", bundle, NAMED_SOURCE, bom, files)
+        with secret.open("x") as f:
+            f.write("V3_DB_PASSWORD=" + secrets.token_hex(24) +
+                    "\\nV3_LAB_TOKEN=" + secrets.token_hex(32) + "\\n")
+        with binding.open("x") as f:
+            json.dump(identity, f, sort_keys=True)
+    else:
+        require(state.resolve() == state and state.is_dir()
+                and state.stat().st_uid == uid and stat.S_IMODE(state.stat().st_mode) == 0o700,
+                "private existing state required")
+        private_file(binding)
+        private_file(secret)
+        require(read_json(binding) == identity, "foreign project binding")
+    manifest = read_regular(bundle / "manifest.json")
+    require(sha(manifest)[7:] == files["manifest.json"], "base manifest changed")
+    for name, digest in json.loads(manifest)["files"].items():
+        require(sha(read_regular(bundle / name))[7:] == digest == files[name],
+                "base file changed")
+    images = {name: bom["images"][name] for name in SERVICES}
+    validate(read_regular(bundle / "compose.yml").decode(), images, named_e17_schema=True)
+    compose = ("compose", "--project-name", args.project, "--project-directory", str(bundle),
+               "--env-file", str(secret), "-f", str(bundle / "compose.yml"))
+    cfg = json.loads(docker(*compose, "config", "--format", "json"))
+    require(set(cfg["services"]) == set(SERVICES), "unexpected services")
+    for name, row in cfg["services"].items():
+        require(row["image"] == images[name]["reference"] and not row.get("build")
+                and not row.get("privileged") and not row.get("network_mode"), "unsafe topology")
+        ports = row.get("ports", [])
+        require((name == "gamma" and len(ports) == 1
+                 and ports[0]["host_ip"] == "127.0.0.1"
+                 and str(ports[0]["published"]) == "18080")
+                or (name != "gamma" and not ports), "unexpected exposure")
+    seen = set()
+    for cid in resources("container"):
+        row, = json.loads(docker("inspect", "--type", "container", cid))
+        labels = row["Config"]["Labels"]
+        name = labels.get("com.docker.compose.service")
+        require(name in images and name not in seen
+                and labels.get("com.docker.compose.project") == args.project
+                and row["Image"] == images[name]["engine_image_id"]
+                and row["Config"]["Image"] == images[name]["reference"], "foreign container")
+        seen.add(name)
+    if args.operation != "install":
+        require(seen == set(SERVICES), "incomplete existing project; inspect manually")
+    require(docker("info", "--format", "{{.ID}}") == daemon, "daemon changed")
+    if args.operation == "install":
+        docker(*compose, "up", "-d", "--no-build", "--pull", "never",
+               "--wait", "--wait-timeout", "300", timeout=600)
+    elif args.operation == "start":
+        docker(*compose, "start", "--wait", "--wait-timeout", "300", timeout=600)
+    else:
+        docker(*compose, "stop", timeout=180)
+    print(json.dumps({"classification": "V3_SYNTHETIC_BASE_LIFECYCLE",
+                      "operation": args.operation, "project": args.project,
+                      "source_sha": NAMED_SOURCE, "volumes_removed": False,
+                      "named_owner_started": False, "runtime_qualified": False,
+                      "production_authorized": False}, sort_keys=True))
+
+if __name__ == "__main__":
+    main()
