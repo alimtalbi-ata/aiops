@@ -53,6 +53,34 @@ def read_snapshot():
             raise ValueError("unverified local console required")
     return doc
 
+MODULE_LABELS = {"core":"Socle AIOPS","observability":"Observabilité","n8n":"n8n",
+                 "glpi":"GLPI","mattermost":"Mattermost"}
+STATUS_LABELS = {"HEALTHY":"Conteneurs sains","NOT_READY":"Pas prêt","NOT_ENABLED":"Non activé",
+                 "UNVERIFIED":"État ou accès non confirmé","UNVERIFIED_RESOURCES":"Ressources non vérifiées",
+                 "RUNNING_UNVERIFIED_HTTP":"Actif · HTTP non vérifié",
+                 "RUNNING_UNVERIFIED_WORKFLOW":"Actif · workflows non vérifiés"}
+CONSOLE_LABELS = {"gamma":"GAMMA","grafana":"Grafana","prometheus":"Prometheus","alertmanager":"Alertmanager",
+                  "temporal-ui":"Temporal","glpi":"GLPI","mattermost":"Mattermost"}
+PAGE_START = ("<!doctype html><html lang='fr'><head><meta charset='utf-8'>"
+              "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+              "<title>GAMMA Enterprise</title></head><body><main>"
+              "<h1>Administration Enterprise</h1><p><a href='/'>Retour à Operations Studio</a></p>")
+PAGE_END = "</main></body></html>"
+HTML = "text/html; charset=utf-8"
+
+
+def wants_html(header):
+    for part in header.lower().split(","):
+        media, *params = part.split(";")
+        if media.strip() == "text/html":
+            try:
+                quality = next((p.strip()[2:] for p in params if p.strip().startswith("q=")), "1")
+                return 0 < float(quality) <= 1
+            except ValueError:
+                return False
+    return False
+
+
 def with_link(operator):
     if operator.count(b"</header>") != 1:
         raise ValueError("operator header mismatch")
@@ -70,16 +98,27 @@ def dispatch(handler):
         return True
     try:
         doc = read_snapshot()
-        rows = "".join("<tr><th>" + escape(name) + "</th><td>" + escape(row["state"])
-                       + "</td></tr>" for name,row in sorted(doc["modules"].items()))
-        links = "".join('<li><a href="' + escape(row["url"], quote=True) + '">' + escape(name)
-                        + "</a> — HTTP non vérifié</li>" for name,row in sorted(doc["consoles"].items()))
-        html = ("<!doctype html><html lang='fr'><meta charset='utf-8'><title>GAMMA Enterprise</title>"
-                "<h1>Administration Enterprise</h1><a href='/'>Operations Studio</a>"
-                "<p>LAB isolé — photographie horodatée, qualification métier non établie.</p><p>"
-                + escape(doc["project"]) + " · " + escape(doc["collected_at"])
-                + "</p><table>" + rows + "</table><h2>Consoles locales</h2><ul>" + links + "</ul></html>")
-        handler.reply(200, html.encode(), "text/html; charset=utf-8")
+        rows = "".join("<tr><th scope='row'>" + MODULE_LABELS[name] + "</th><td>"
+                       + STATUS_LABELS[row["state"]] + "</td></tr>" for name,row in sorted(doc["modules"].items()))
+        links = "".join('<li><a href="' + escape(row["url"], quote=True) + '">' + CONSOLE_LABELS[name]
+                        + "</a> · HTTP non vérifié</li>" for name,row in sorted(doc["consoles"].items()))
+        listed = "<ul>" + links + "</ul>" if links else "<p>Aucune adresse locale confirmée.</p>"
+        html = (PAGE_START + "<p>LAB isolé · qualification métier non établie.</p><p>"
+                + escape(doc["project"]) + " · Collecté le "
+                + "<time datetime='" + escape(doc["collected_at"], quote=True) + "'>"
+                + escape(doc["collected_at"]) + "</time></p>"
+                + "<table><caption>État des modules</caption><thead><tr>"
+                + "<th scope='col'>Module</th><th scope='col'>État</th></tr></thead><tbody>"
+                + rows + "</tbody></table><h2>Consoles locales</h2>"
+                + "<p>Ces liens s’ouvrent depuis le poste LAB. Un lien absent ne justifie pas un redémarrage.</p>"
+                + listed + PAGE_END)
+        handler.reply(200, html.encode(), HTML)
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
-        handler.reply(503, b'{"error":"ENTERPRISE_STATUS_UNVERIFIED","production_authorized":false}')
+        if wants_html(handler.headers.get("Accept", "")):
+            page = (PAGE_START + "<p>Le statut des modules n’est pas disponible ou a expiré.</p>"
+                    "<p>Depuis le poste LAB, effectuer une nouvelle collecte du statut Enterprise avant "
+                    "d’utiliser un lien de console. Aucun service n’a été redémarré.</p>" + PAGE_END)
+            handler.reply(503, page.encode(), HTML)
+        else:
+            handler.reply(503, b'{"error":"ENTERPRISE_STATUS_UNVERIFIED","production_authorized":false}')
     return True
