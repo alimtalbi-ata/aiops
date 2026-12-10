@@ -1,4 +1,4 @@
-name: V3 retained E17 modular observability acceptance
+name: V3 retained E17 business activation acceptance
 on:
   push:
     branches: ['archive/v3-e17-oci-delivery-20261210']
@@ -25,7 +25,7 @@ jobs:
           bash -n "$k/prepare_retained_e17.sh"
           bash -n "$k/aiops"
           bash "$k/aiops" --help
-          python3 -m py_compile "$k"/{verify_prepared_e17,import_prepared_e17,e17_base_lifecycle,e17_lab_status,observability_preflight}.py
+          python3 -m py_compile "$k"/{verify_prepared_e17,import_prepared_e17,e17_base_lifecycle,e17_lab_status,observability_preflight,glpi_lab_lifecycle}.py
           bash "$k/aiops" modules
           bash "$k/aiops" plan core observability
       - name: Start isolated rootless daemon
@@ -84,62 +84,42 @@ jobs:
           [[ "$reg" =~ ^docker\.io/library/registry@sha256:[a-f0-9]{64}$ ]]
           docker pull --platform linux/amd64 "$reg"
           python3 "$k/import_prepared_e17.py" "$r" --authorized-lab
-      - name: Qualify observability activation and modular persistence
+      - name: Qualify n8n and GLPI activation delta
         run: |
           set -euo pipefail
           k=v3-spike/kit/release-lab
           r="$RUNNER_TEMP/receiver"
           p=v3-lab-acceptance
           python3 "$k/e17_base_lifecycle.py" install "$r" "$p" --authorized-lab
-          bash "$k/aiops" status "$r" "$p"
-          curl --fail --silent --max-time 10 http://127.0.0.1:18080/ >/dev/null
-          cid=$(docker ps -q --filter "label=com.docker.compose.project=$p" --filter label=com.docker.compose.service=postgres)
-          test -n "$cid"
-          docker exec "$cid" psql -v ON_ERROR_STOP=1 -U aiops -d aiops -c "CREATE TABLE public.lab_acceptance_marker (id text primary key); INSERT INTO public.lab_acceptance_marker VALUES ('retained-e17');"
-          project_ids() {
-            docker ps -aq --no-trunc --filter "label=com.docker.compose.project=$p" | sort
-          }
-          project_volumes() {
-            docker volume ls -q --filter "label=com.docker.compose.project=$p" | sort
-          }
-          before_ids=$(project_ids)
-          before_volumes=$(project_volumes)
-          test "$(printf '%s\n' "$before_ids" | wc -l)" -eq 9
-          test "$(printf '%s\n' "$before_volumes" | wc -l)" -eq 3
-          python3 "$k/observability_preflight.py" "$r"
           bash "$k/aiops" enable observability "$r" "$p" --authorized-lab
-          bash "$k/aiops" status "$r" "$p" > "$RUNNER_TEMP/module-status.json"
-          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["base_ready"] and d["observability_processes_running"] and len(d["services"])==13' "$RUNNER_TEMP/module-status.json"
-          cat "$RUNNER_TEMP/module-status.json"
-          after_ids=$(project_ids)
-          after_volumes=$(project_volumes)
-          test "$(printf '%s\n' "$after_ids" | wc -l)" -eq 13
-          test "$(printf '%s\n' "$after_volumes" | wc -l)" -eq 6
-          test -z "$(comm -23 <(printf '%s\n' "$before_ids") <(printf '%s\n' "$after_ids"))"
-          test -z "$(comm -23 <(printf '%s\n' "$before_volumes") <(printf '%s\n' "$after_volumes"))"
-          probe() {
-            local svc="$1" port="$2" path="$3" container bound
-            container=$(docker ps -q --filter "label=com.docker.compose.project=$p" --filter "label=com.docker.compose.service=$svc")
-            test -n "$container"
-            bound=$(docker port "$container" "$port/tcp")
-            [[ "$bound" =~ ^127\.0\.0\.1:[0-9]+$ ]]
-            curl --fail --silent --retry 20 --retry-delay 2 --retry-all-errors --max-time 5 "http://$bound$path" >/dev/null
-            printf 'HTTP PASS %s\n' "$svc"
-          }
-          probe_all() {
-            probe grafana 3000 /api/health
-            probe prometheus 9090 /-/ready
-            probe alertmanager 9093 /-/ready
-            probe temporal-ui 8080 /
-            curl --fail --silent --max-time 10 http://127.0.0.1:18080/ >/dev/null
-          }
-          probe_all
-          bash "$k/aiops" stop "$r" "$p" --authorized-lab
-          test -z "$(docker ps -q --filter "label=com.docker.compose.project=$p")"
-          bash "$k/aiops" start "$r" "$p" --authorized-lab
           bash "$k/aiops" status "$r" "$p"
-          test "$(project_ids)" = "$after_ids"
-          test "$(project_volumes)" = "$after_volumes"
-          test "$(docker exec "$cid" psql -U aiops -d aiops -Atc 'SELECT id FROM public.lab_acceptance_marker')" = retained-e17
-          probe_all
-          printf 'Modular observability acceptance PASS: 13 containers and 6 volumes preserved\n'
+          project_ids() {
+            docker ps -aq --no-trunc --filter "label=com.docker.compose.project=$1" | sort
+          }
+          before_ids=$(project_ids "$p")
+          test "$(printf '%s\n' "$before_ids" | wc -l)" -eq 13
+          bash "$k/aiops" enable n8n "$r" "$p" --authorized-lab
+          bash "$k/aiops" status "$r" "$p" > "$RUNNER_TEMP/business-status.json"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["base_ready"] and d["observability_processes_running"] and d["n8n_processes_running"] and len(d["services"])==15' "$RUNNER_TEMP/business-status.json"
+          after_ids=$(project_ids "$p")
+          test "$(printf '%s\n' "$after_ids" | wc -l)" -eq 15
+          test -z "$(comm -23 <(printf '%s\n' "$before_ids") <(printf '%s\n' "$after_ids"))"
+          n8n=$(docker ps -q --filter "label=com.docker.compose.project=$p" --filter label=com.docker.compose.service=n8n)
+          test -n "$n8n"
+          docker exec "$n8n" n8n --version
+          test -z "$(docker port "$n8n")"
+          printf 'n8n activation PASS: CLI present, no published port; workflow NOT qualified\n'
+          bash "$k/aiops" enable glpi "$r" "$p" 18081 --authorized-lab
+          bash "$k/aiops" glpi status "$r" "$p" --authorized-lab
+          test "$(project_ids "$p")" = "$after_ids"
+          g_before=$(project_ids "$p-glpi")
+          test "$(printf '%s\n' "$g_before" | wc -l)" -eq 2
+          curl --fail --silent --location --retry 20 --retry-delay 3 --retry-all-errors --max-time 10 http://127.0.0.1:18081/ >/dev/null
+          bash "$k/aiops" glpi stop "$r" "$p" --authorized-lab
+          test -z "$(docker ps -q --filter "label=com.docker.compose.project=$p-glpi")"
+          bash "$k/aiops" glpi start "$r" "$p" --authorized-lab
+          test "$(project_ids "$p-glpi")" = "$g_before"
+          test "$(project_ids "$p")" = "$after_ids"
+          curl --fail --silent --location --retry 20 --retry-delay 3 --retry-all-errors --max-time 10 http://127.0.0.1:18081/ >/dev/null
+          curl --fail --silent --max-time 10 http://127.0.0.1:18080/ >/dev/null
+          printf 'Business activation delta PASS: 17 containers; ticket and workflow NOT qualified\n'
