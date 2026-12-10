@@ -1,0 +1,27 @@
+name: V3 enterprise status source contract
+on:
+  push:
+    branches: ['archive/v3-e17-oci-delivery-20261210']
+    paths:
+      - '.github/workflows/v3-enterprise-status-source.yml'
+      - 'v3-spike/vertical/enterprise_status_portal.py'
+      - 'v3-spike/vertical/test_enterprise_status_portal.py'
+      - 'v3-spike/vertical/http_demo.py'
+      - 'v3-spike/kit/gamma-container.py'
+permissions:
+  contents: read
+jobs:
+  source-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Validate changed entrypoints
+        run: |
+          python3 -m py_compile v3-spike/kit/gamma-container.py v3-spike/vertical/http_demo.py v3-spike/vertical/enterprise_status_portal.py v3-spike/kit/release-lab/enterprise_status_publish.py
+      - name: Native status contract
+        working-directory: v3-spike/vertical
+        run: python3 -m unittest -v test_enterprise_status_portal
