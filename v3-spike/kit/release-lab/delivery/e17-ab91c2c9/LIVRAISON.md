@@ -68,3 +68,29 @@ python3 v3-spike/kit/release-lab/check_named_e17_signed_support.py \
 ```
 
 `SIGNED_SUPPORT_VERIFIED_ONLY` confirme la signature Ed25519, le support, le BOM et les rapports SBOM des 24 images. Le [reçu sur l’original](support-verifie.json) ne confirme ni la charge OCI ni une nouvelle restauration. Une archive dont un octet a été modifié, un fichier d’épinglage altéré ou un lien symbolique sont rejetés.
+
+## Recette intégrée du nouveau socle persistant (candidat non qualifié)
+
+Utiliser exclusivement un hôte LAB isolé autorisé, Linux amd64, un compte non root, Python 3.11+ avec PyYAML, OpenSSL, Docker rootless et Compose v2. Le démon doit être dédié, sans conteneur ni volume et avec uniquement l'image registry exacte préprovisionnée (référence dans la déclaration signée). Les ports loopback 15080 et 18080 doivent être libres. Prévoir le stockage des ZIP, du TAR, des blobs extraits et des images importées. Ne pas utiliser un démon partagé ou de production.
+
+Depuis la racine du dépôt, après préparation réussie des archives dans un dossier neuf :
+
+```bash
+set -e
+kit=v3-spike/kit/release-lab
+receiver="$PWD/recepteur-e17"
+project=v3-lab-demo
+python3 "$kit/verify_prepared_e17.py" "$receiver"
+python3 "$kit/import_prepared_e17.py" "$receiver" --authorized-lab
+python3 "$kit/e17_base_lifecycle.py" install "$receiver" "$project" --authorized-lab
+export DOCKER_HOST="unix:///run/user/$(id -u)/docker.sock"
+python3 "$kit/e17_lab_status.py" "$receiver" "$project"
+# Vérifier GAMMA sur http://127.0.0.1:18080 depuis le poste LAB.
+python3 "$kit/e17_base_lifecycle.py" stop "$receiver" "$project" --authorized-lab
+python3 "$kit/e17_base_lifecycle.py" start "$receiver" "$project" --authorized-lab
+python3 "$kit/e17_lab_status.py" "$receiver" "$project"
+```
+
+Critères de recette : 24 images importées avec identité signée, neuf services sains, trois volumes conservés, accès GAMMA local, conservation d'un enregistrement synthétique identifié avant/après arrêt et redémarrage. Le contrôle de santé seul ne prouve pas la persistance : comparer cet enregistrement dans le même projet et conserver les résultats sans secrets. En cas d'échec, arrêter la recette, inspecter l'état privé et ne pas supprimer automatiquement les volumes. Ne pas relancer l'import sur un moteur partiellement alimenté.
+
+Cette procédure ne démarre pas le propriétaire E17 nominatif ni les consoles complémentaires. Aucun PASS de la recette CI historique n'est transféré au nouveau cycle de vie. Le candidat doit être exécuté et contrôlé indépendamment avant toute qualification.
