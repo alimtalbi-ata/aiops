@@ -23,6 +23,8 @@ jobs:
           python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
           k=v3-spike/kit/release-lab
           bash -n "$k/prepare_retained_e17.sh"
+          bash -n "$k/aiops"
+          bash "$k/aiops" --help
           python3 -m py_compile "$k"/{verify_prepared_e17,import_prepared_e17,e17_base_lifecycle,e17_lab_status}.py
       - name: Start isolated rootless daemon
         timeout-minutes: 12
@@ -69,7 +71,7 @@ jobs:
           mkdir "$RUNNER_TEMP/archives"
           gh api repos/alimtalbi-ata/aiops/actions/artifacts/16370271704/zip > "$RUNNER_TEMP/archives/v3-full-enterprise-release-signed-producer.zip"
           gh api repos/alimtalbi-ata/aiops/actions/artifacts/16370596241/zip > "$RUNNER_TEMP/archives/v3-full-enterprise-release-oci-content.zip"
-      - name: Prepare and import signed OCI
+      - name: Verify prepare import and install with phase diagnostics
         run: |
           set -euo pipefail
           k=v3-spike/kit/release-lab
@@ -87,14 +89,14 @@ jobs:
           r="$RUNNER_TEMP/receiver"
           p=v3-lab-acceptance
           python3 "$k/e17_base_lifecycle.py" install "$r" "$p" --authorized-lab
-          python3 "$k/e17_lab_status.py" "$r" "$p"
+          bash "$k/aiops" status "$r" "$p"
           curl --fail --silent --max-time 10 http://127.0.0.1:18080/ >/dev/null
           cid=$(docker ps -q --filter "label=com.docker.compose.project=$p" --filter label=com.docker.compose.service=postgres)
           test -n "$cid"
           docker exec "$cid" psql -v ON_ERROR_STOP=1 -U aiops -d aiops -c "CREATE TABLE public.lab_acceptance_marker (id text primary key); INSERT INTO public.lab_acceptance_marker VALUES ('retained-e17');"
-          python3 "$k/e17_base_lifecycle.py" stop "$r" "$p" --authorized-lab
-          python3 "$k/e17_base_lifecycle.py" start "$r" "$p" --authorized-lab
-          python3 "$k/e17_lab_status.py" "$r" "$p"
+          bash "$k/aiops" stop "$r" "$p" --authorized-lab
+          bash "$k/aiops" start "$r" "$p" --authorized-lab
+          bash "$k/aiops" status "$r" "$p"
           test "$(docker exec "$cid" psql -U aiops -d aiops -Atc 'SELECT id FROM public.lab_acceptance_marker')" = retained-e17
           curl --fail --silent --max-time 10 http://127.0.0.1:18080/ >/dev/null
           printf 'Persistent synthetic base acceptance PASS\n'
