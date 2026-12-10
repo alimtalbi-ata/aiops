@@ -2,7 +2,10 @@ name: V3 installed GLPI receipt to Playwright view
 on:
   push:
     branches: ['archive/v3-glpi-bound-playwright-20261210']
-    paths: ['.github/workflows/v3-glpi-bound-playwright-fixture.yml']
+    paths:
+      - '.github/workflows/v3-glpi-bound-playwright-fixture.yml'
+      - 'v3-spike/kit/release-lab/glpi_ticket_playwright.py'
+      - 'v3-spike/kit/release-lab/test_glpi_ticket_playwright_fixture.py'
 permissions:
   contents: read
   actions: read
