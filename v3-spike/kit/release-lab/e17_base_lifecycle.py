@@ -24,7 +24,7 @@ VOLUMES = {"postgres-data", "temporal-data", "gamma-audit"}
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("install", "start", "stop", "enable-observability"))
+    parser.add_argument("operation", choices=("install", "start", "stop", "enable-observability", "enable-n8n"))
     parser.add_argument("receiver", type=Path)
     parser.add_argument("project")
     parser.add_argument("--authorized-lab", action="store_true", required=True)
@@ -152,6 +152,34 @@ def operate(args):
                 require(read_regular(safe_path(bundle, name)) == raw, "local overlay changed")
             compose += ("--env-file", str(obs_secret), "-f", str(overlay))
             images.update({name: bom["images"][name] for name in obs_roles})
+    n8n_overlay = bundle / "compose.n8n.yml"
+    n8n_secret = state / "n8n.env"
+    n8n_roles = {"n8n", "n8n-intake"}
+    n8n_active = os.path.lexists(n8n_overlay)
+    n8n_enabling = args.operation == "enable-n8n"
+    require(not n8n_enabling or (active and not n8n_active), "enable observability first; n8n must be fresh")
+    if n8n_active or n8n_enabling:
+        require(n8n_roles <= GROUPS["business"], "foreign n8n roles")
+        n8n_payload = {}
+        for name in ("compose.n8n.yml", "n8n-incident-to-run.json"):
+            raw = read_regular(safe_path(inbox / "bundle", name))
+            require(sha(raw)[7:] == files[name], "unsealed n8n asset")
+            n8n_payload[name] = raw
+        for name in n8n_roles:
+            item = bom["images"][name]
+            actual, = json.loads(docker("image", "inspect", item["reference"]))
+            require(actual["Id"] == item["engine_image_id"] and
+                    item["reference"] in actual["RepoDigests"], "missing n8n image")
+        if n8n_active:
+            private_file(n8n_secret)
+            for name, raw in n8n_payload.items():
+                require(read_regular(safe_path(bundle, name)) == raw, "local n8n asset changed")
+            compose += ("--env-file", str(n8n_secret), "-f", str(n8n_overlay), "--profile", "n8n-lab")
+            images.update({name: bom["images"][name] for name in n8n_roles})
+        else:
+            require(not os.path.lexists(n8n_secret) and
+                    all(not os.path.lexists(bundle / name) for name in n8n_payload),
+                    "existing n8n staging")
     cfg = json.loads(docker(*compose, "config", "--format", "json"))
     require(set(cfg["services"]) == set(images), "unexpected services")
     for name, row in cfg["services"].items():
@@ -177,7 +205,27 @@ def operate(args):
     if args.operation != "install":
         require(seen == set(images), "incomplete existing project; inspect manually")
     require(docker("info", "--format", "{{.ID}}") == daemon, "daemon changed")
-    if enabling:
+    if n8n_enabling:
+        for name, raw in n8n_payload.items():
+            with safe_path(bundle, name).open("xb") as f:
+                f.write(raw)
+        with n8n_secret.open("x") as f:
+            f.write("V3_N8N_ENCRYPTION_KEY=" + secrets.token_hex(32) + "\n" +
+                    "V3_N8N_INTAKE_TOKEN=" + secrets.token_hex(32) + "\n")
+        compose += ("--env-file", str(n8n_secret), "-f", str(n8n_overlay), "--profile", "n8n-lab")
+        merged = json.loads(docker(*compose, "config", "--format", "json"))
+        require(set(merged["services"]) == set(images) | n8n_roles, "unexpected n8n topology")
+        require(all(merged["services"][n] == cfg["services"][n] for n in images),
+                "n8n changes existing service configuration")
+        for name in n8n_roles:
+            row = merged["services"][name]
+            require(row["image"] == bom["images"][name]["reference"] and
+                    not row.get("build") and not row.get("privileged") and
+                    not row.get("network_mode") and not row.get("ports"), "unsafe n8n topology")
+        require(docker("info", "--format", "{{.ID}}") == daemon, "daemon changed")
+        docker(*compose, "up", "-d", "--no-recreate", "--no-build",
+               "--pull", "never", "--wait", "--wait-timeout", "300", timeout=600)
+    elif enabling:
         # Stage only after the existing project passes its original validation.
         for name, raw in payload.items():
             destination = safe_path(bundle, name)
@@ -215,6 +263,8 @@ def operate(args):
     print(json.dumps({"classification": "V3_SYNTHETIC_BASE_LIFECYCLE",
                       "operation": args.operation, "project": args.project,
                       "observability_staged": enabling or active,
+                      "n8n_staged": n8n_enabling or n8n_active,
+                      "n8n_workflow_registered": False,
                       "source_sha": NAMED_SOURCE, "volumes_removed": False,
                       "named_owner_started": False, "runtime_qualified": False,
                       "production_authorized": False}, sort_keys=True))
