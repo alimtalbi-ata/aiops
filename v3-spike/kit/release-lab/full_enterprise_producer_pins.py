@@ -12,10 +12,10 @@ REPOSITORY = "alimtalbi-ata/aiops"
 REPOSITORY_ID = 1424325332
 WORKFLOW = ".github/workflows/v3-full-enterprise-release.yml"
 BRANCH = "archive/v3-n8n-gamma-relay-prep-20261208"
-NAMED_SOURCE = "b0cc99568df55d2bbeb26403e9010f0700d33540"
-NAMED_RUN = 48410245342
-NAMED_PRODUCER = "archive/v3-e17-named-signed-product-20261209"
-NAMED_RECEIVER = "archive/v3-e17-named-signed-receiver-20261209"
+NAMED_SOURCE = "ab91c2c9e84a390145c46cb45c00e7cd3ccccb3f"
+NAMED_RUN = 48478999083
+NAMED_PRODUCER = "archive/v3-e17-named-signed-product-read-20261210"
+NAMED_RECEIVER = "archive/v3-e17-named-signed-receiver-read-20261210"
 NAMES = ("v3-full-enterprise-release-signed-producer",
          "v3-full-enterprise-release-oci-content")
 TUPLE = ("source_sha", "producer_checkout_sha", "public_der_sha256",

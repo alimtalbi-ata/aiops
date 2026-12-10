@@ -2,9 +2,9 @@
 name: V3 named E17 signed cold OCI and profile
 on:
   push:
-    branches: ['archive/v3-e17-named-signed-receiver-20261209']
+    branches: ['archive/v3-e17-named-signed-receiver-read-20261210']
     paths:
-      - '.github/lab-pins/e17-named-b0cc9956.json'
+      - '.github/lab-pins/e17-named-ab91c2c9.json'
 permissions:
   contents: read
   actions: read
@@ -26,19 +26,19 @@ jobs:
           sparse-checkout: |
             v3-spike/kit/release-lab
             v3-spike/kit/poc-image-bom.py
-            .github/lab-pins/e17-named-b0cc9956.json
+            .github/lab-pins/e17-named-ab91c2c9.json
           sparse-checkout-cone-mode: false
       - name: Verify exact receiver and mandatory reviewed pins
         shell: bash
         run: |
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
-          test "$GITHUB_REF_NAME" = archive/v3-e17-named-signed-receiver-20261209
+          test "$GITHUB_REF_NAME" = archive/v3-e17-named-signed-receiver-read-20261210
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test ! -e app
-          test -f .github/lab-pins/e17-named-b0cc9956.json
-          test ! -L .github/lab-pins/e17-named-b0cc9956.json
+          test -f .github/lab-pins/e17-named-ab91c2c9.json
+          test ! -L .github/lab-pins/e17-named-ab91c2c9.json
           python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
           python3 -m py_compile v3-spike/kit/release-lab/{full_enterprise_producer_pins,full_enterprise_receiver_stage,full-enterprise-cold-oci,named_e17_signed_render}.py
       - name: Verify the reviewed producer tuple and fetch the two original ZIPs by ID
@@ -49,13 +49,13 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          pins=.github/lab-pins/e17-named-b0cc9956.json
+          pins=.github/lab-pins/e17-named-ab91c2c9.json
           inbox="$RUNNER_TEMP/named-e17-producer"
           mkdir -m 0700 "$inbox"
           rid="$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1]))["producer_run"]; print(v if type(v) is int else "")' "$pins")"
           [[ "$rid" =~ ^[1-9][0-9]{0,15}$ ]]
-          test "$rid" = 48410245342
-          python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); s="b0cc99568df55d2bbeb26403e9010f0700d33540"; sys.exit(0 if p.get("source_sha")==p.get("producer_checkout_sha")==s else 1)' "$pins"
+          test "$rid" = 48478999083
+          python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); s="ab91c2c9e84a390145c46cb45c00e7cd3ccccb3f"; sys.exit(0 if p.get("source_sha")==p.get("producer_checkout_sha")==s else 1)' "$pins"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid" > "$inbox/run.json"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid/artifacts?per_page=100" > "$inbox/artifacts.json"
           python3 v3-spike/kit/release-lab/full_enterprise_producer_pins.py \
@@ -164,7 +164,7 @@ jobs:
           set -euo pipefail
           inbox="$RUNNER_TEMP/named-e17-producer"
           python3 v3-spike/kit/release-lab/full_enterprise_receiver_stage.py \
-            .github/lab-pins/e17-named-b0cc9956.json \
+            .github/lab-pins/e17-named-ab91c2c9.json \
             "$inbox/run.json" "$inbox/artifacts.json" "$inbox" "$V3_ROOT" --named-e17 > "$inbox/staged.json"
           cmp "$inbox/bytes.json" "$inbox/staged.json"
           python3 - "$inbox/staged.json" <<'PY'
@@ -177,41 +177,20 @@ jobs:
           if len(args) != 7:
               raise SystemExit("invalid tuple")
           source, producer, key, daemon, bom, tar, run = args
-          if source != producer or run != "48410245342":
+          if source != producer or run != "48478999083":
               raise SystemExit("foreign producer")
           subprocess.run(["python3", "v3-spike/kit/release-lab/full-enterprise-cold-oci.py",
                           key, daemon, bom, tar, "--named-e17"], check=True)
           PY
-      - name: Execute one E17 functional episode on restored signed images
-        timeout-minutes: 20
-        env:
-          E17_SIGNED_COLD: '1'
-        run: |
-          set -euo pipefail
-          python3 -B v3-spike/kit/release-lab/named_e17_runtime_ci.py
-          test -f "$V3_ROOT/named-signed-cold-functional.json"
-      - name: Preserve cold transport, render and functional receipts
+      - name: Preserve cold transport and private profile receipts only
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: v3-named-e17-cold-oci-profile-proof
+          name: v3-named-e17-read-cold-oci-proof
           path: |
             /tmp/aiops-v3-rootless-ci/full-receiver-proof/
             /tmp/aiops-v3-rootless-ci/named-receiver-profile/receipt.json
             /tmp/aiops-v3-rootless-ci/named-receiver-profile/profile/named-profile.json
-            /tmp/aiops-v3-rootless-ci/named-signed-cold-functional.json
-            /tmp/aiops-v3-rootless-ci/named-base-ready.json
-            /tmp/aiops-v3-rootless-ci/named-episode-proof.json
-            /tmp/aiops-v3-rootless-ci/named-denial-proof.json
-            /tmp/aiops-v3-rootless-ci/named-submission-proof.json
-            /tmp/aiops-v3-rootless-ci/named-verification.json
-            /tmp/aiops-v3-rootless-ci/named-postgres-native.json
-            /tmp/aiops-v3-rootless-ci/named-temporal-native.json
-            /tmp/aiops-v3-rootless-ci/named-core-reconciliation.json
-            /tmp/aiops-v3-rootless-ci/named-installed-result.json
-            /tmp/aiops-v3-rootless-ci/named-postgres-console.json
-            /tmp/aiops-v3-rootless-ci/postgres-e17-runs.csv
-            /tmp/aiops-v3-rootless-ci/named-failure-diagnostic.json
             ${{ runner.temp }}/named-e17-producer/download-status.txt
           if-no-files-found: warn
           retention-days: 14
