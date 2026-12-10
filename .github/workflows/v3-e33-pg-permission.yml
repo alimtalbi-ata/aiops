@@ -1,0 +1,38 @@
+name: V3 isolated E33 PostgreSQL permission source
+on:
+  push:
+    branches: [archive/v3-e33-postgres-named-grants-20261210]
+    paths: ['.github/workflows/v3-e33-pg-permission.yml']
+permissions:
+  contents: read
+jobs:
+  e33-grant:
+    if: github.run_attempt == 1 && github.ref_name == 'archive/v3-e33-postgres-named-grants-20261210'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      PYTHONPATH: app:v3-spike/vertical:tests
+      DATABASE_URL: postgresql:///aiops_e33_permission_ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Apply exact schema to a disposable database
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          sudo systemctl start postgresql
+          sudo -u postgres createuser "$USER"
+          sudo -u postgres createdb -O "$USER" aiops_e33_permission_ci
+          for sql in 001_schema.sql 004_operational_model.sql 006_execution_receipts.sql 013_e33_lab_decision_grants.sql; do
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "db/migrations/$sql"
+          done
+      - name: Check native grant scope, no default grant, revocation and expiry
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/e33-permission-pg"
+          py="$RUNNER_TEMP/e33-permission-pg/bin/python"
+          "$py" -m pip install --disable-pip-version-check -r app/requirements.txt -r app/portal/requirements-oidc-ci.txt
+          "$py" -B -m unittest discover -s tests -p test_e33_native_postgres.py -v

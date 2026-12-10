@@ -7,7 +7,11 @@ from shared.ids import new
 from shared.domain import transition,STAGES
 from shared.tenant_scope import reject_unqualified_tenant_scope
 from shared.demo_policy_gate_read_model import project_demo_policy_gate
-from core.v3_n8n_admission import SCENARIO as N8N_INTAKE_SCENARIO, project_admission as project_n8n_admission
+from core.v3_n8n_admission import (
+    SCENARIO as N8N_INTAKE_SCENARIO,
+    project_admission as project_n8n_admission,
+    read_admission_row as read_n8n_admission_row,
+)
 app=FastAPI(title='ACME AioOps Core',version='2.0.0')
 POLICY=os.getenv('POLICY_URL','http://aiops2-policy:813'); WORKER=os.getenv('WORKER_URL','http://aiops2-worker:815')
 ADMIN=os.getenv('AIOPS_INTERNAL_TOKEN') or os.getenv('ADMIN_TOKEN')
@@ -500,14 +504,7 @@ def noc_read_n8n_admission(rid: str, authorization: str | None = Header(default=
     try:
         # Single canonical snapshot; no caller-supplied diagnosis, target or evidence.
         with db() as c:
-            row = c.execute(
-                "select r.run_id,r.incident_id,r.mode,r.scenario_id,r.status,r.version,"
-                "i.synthetic,i.source,i.severity,i.external_id,i.payload,"
-                "(select count(*) from aiops.execution_receipts e where e.run_id=r.run_id),"
-                "(select count(*) from aiops.gates g where g.run_id=r.run_id),"
-                "(select count(*) from aiops.run_stage_state s where s.run_id=r.run_id and s.state<>'PENDING') "
-                "from aiops.runs r join aiops.incidents i on i.incident_id=r.incident_id where r.run_id=%s",(rid,)
-            ).fetchone()
+            row = read_n8n_admission_row(c, rid)
         return _noc_core_response(project_n8n_admission(rid,row))
     except Exception:
         return _noc_core_response({"detail":"n8n_admission_unavailable_or_unverified"},503)
