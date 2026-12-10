@@ -17,7 +17,10 @@ from full_enterprise_producer_pins import (
 )
 from oci_import import restore
 
+PHASE = "receiver-preflight"
+
 def run(root):
+    global PHASE
     uid = os.getuid()
     st = root.stat()
     require(uid != 0 and root.resolve() == root and stat.S_ISDIR(st.st_mode)
@@ -32,9 +35,11 @@ def run(root):
         return subprocess.check_output(
             ["docker", "--host", "unix://" + str(sock), *cmd],
             env=env, stderr=subprocess.PIPE, text=True, timeout=timeout).strip()
+    PHASE = "docker-rootless"
     require("name=rootless" in docker("info", "--format", "{{json .SecurityOptions}}"),
             "rootless engine required")
     daemon = docker("info", "--format", "{{.ID}}")
+    PHASE = "signed-pins"
     pins = read_json(Path(__file__).resolve().parents[3] /
                      ".github/lab-pins/e17-named-ab91c2c9.json")
     canonical = json.dumps(pins, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
@@ -45,33 +50,41 @@ def run(root):
                                bom_sha=pins["bom_sha256"], archive_sha=pins["content_tar_sha256"])
     require((root / "receiver-inbox").is_dir() and not (root / "receiver-inbox").is_symlink(),
             "private inbox required")
+    PHASE = "signed-admission"
     signed, _, bom, _ = import_module("full-enterprise-cold-oci").admit(
         root, expected, source=NAMED_SOURCE, named_e17=True)
     # This first import is limited to a dedicated empty engine apart from its
     # already provisioned signed registry bootstrap image.
+    PHASE = "empty-engine"
     require(not any(docker(*cmd) for cmd in
                     (("container", "ls", "-aq"), ("volume", "ls", "-q"))),
             "dedicated unused LAB engine required")
     reg = signed["statement"]["registry_reference"]
     require(re.fullmatch(r"docker\.io/library/registry@sha256:[a-f0-9]{64}", reg),
             "invalid registry bootstrap")
+    PHASE = "registry-image"
     image, = json.loads(docker("image", "inspect", reg))
     require(reg in image["RepoDigests"] and (image["Os"], image["Architecture"]) ==
             ("linux", "amd64"), "pre-provisioned signed registry required")
+    PHASE = "engine-image-inventory"
     require(set(docker("image", "ls", "-aq", "--no-trunc").splitlines()) == {image["Id"]},
             "foreign images on dedicated engine")
+    PHASE = "payload-verification"
     content = root / "full-receiver-content"
     from oci_transport import verify
     verify(content, expected.bom_sha)
     report = root / "lab-import-receipt.json"
     require(not os.path.lexists(report), "existing import receipt")
+    PHASE = "loopback-port"
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 15080))
     require(docker("info", "--format", "{{.ID}}") == daemon, "daemon changed")
+    PHASE = "registry-start"
     cid = docker("run", "-d", "--pull", "never", "--name", "v3-lab-oci-bootstrap",
                  "-p", "127.0.0.1:15080:5000", reg)
     require(re.fullmatch(r"[a-f0-9]{64}", cid), "invalid registry container")
     try:
+        PHASE = "registry-readiness"
         for i in range(30):
             try:
                 with build_opener(ProxyHandler({})).open("http://127.0.0.1:15080/v2/",
@@ -82,9 +95,11 @@ def run(root):
                 if i == 29:
                     raise
                 time.sleep(1)
+        PHASE = "registry-restore"
         result = restore(content, expected.bom_sha, port=15080)
         require(result["manifests"] == {k:v["manifest_digest"] for k,v in bom["images"].items()},
                 "manifest closure mismatch")
+        PHASE = "image-pull-and-identity"
         for row in bom["images"].values():
             ref = row["reference"]
             docker("pull", "--platform", "linux/amd64", ref)
@@ -113,8 +128,8 @@ def main():
     os.umask(0o077)
     try:
         run(args.receiver.absolute())
-    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
-        raise SystemExit("V3_E17_LAB_IMPORT_REJECTED; inspect dedicated engine; no automatic retry") from None
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as error:
+        raise SystemExit(f"V3_E17_LAB_IMPORT_REJECTED phase={PHASE} type={type(error).__name__}; no automatic retry") from None
 
 if __name__ == "__main__":
     main()
