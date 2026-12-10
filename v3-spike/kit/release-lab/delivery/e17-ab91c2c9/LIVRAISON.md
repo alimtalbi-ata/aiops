@@ -43,3 +43,15 @@ python3 full_enterprise_receiver_stage.py e17-named-ab91c2c9.json \
 Dans le dépôt, les deux scripts sont dans `v3-spike/kit/release-lab/`, le fichier d’épinglage dans `.github/lab-pins/` et les snapshots dans ce dossier. Le mode normal conserve le contrôle d’expiration en ligne. `--retained` exige les deux ZIP, le snapshot d’acquisition et l’épinglage exact ancré dans le code. Il ne valide ni une autre recette ni un téléchargement expiré. Un hash ou une taille divergente arrête le traitement avant extraction. Le récepteur n’écrase jamais un dossier déjà préparé.
 
 **Ce que le résultat signifie :** `ZIP_BYTES_VERIFIED` atteste les octets transportés, pas la signature interne ni une installation. Réutiliser ensuite le récepteur signé existant, [verrouillé au bac à sable CI](https://github.com/alimtalbi-ata/aiops/blob/27d0275b6077a8bceaf3b3f438b229458ca0538b/v3-spike/kit/release-lab/full-enterprise-cold-oci.py#L69-L83), qui contrôle Ed25519, le BOM, le SBOM, l’archive interne et l’identité des images restaurées. Ne pas assouplir ce verrou pour l’exécuter sur un autre hôte. Le nouveau profil d’installation opérateur hors CI, le BOM produit et la qualification L4 ne sont pas livrés par ce dossier.
+
+## Contrôler la signature avant de transférer les images
+
+Le vérificateur de cette branche réutilise le contrôle d’admission du récepteur, sans Docker ni téléchargement. Depuis la racine du dépôt, avec Python 3 et OpenSSL sur Linux :
+
+```bash
+python3 v3-spike/kit/release-lab/check_named_e17_signed_support.py \
+  .github/lab-pins/e17-named-ab91c2c9.json \
+  archives/v3-full-enterprise-release-signed-producer.zip
+```
+
+`SIGNED_SUPPORT_VERIFIED_ONLY` confirme la signature Ed25519, le support, le BOM et les rapports SBOM des 24 images. Le [reçu sur l’original](support-verifie.json) ne confirme ni la charge OCI ni une nouvelle restauration. Une archive dont un octet a été modifié, un fichier d’épinglage altéré ou un lien symbolique sont rejetés.
