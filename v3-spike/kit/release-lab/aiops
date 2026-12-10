@@ -8,13 +8,14 @@ usage() {
 Usage:
   bash aiops install ARCHIVES NEW_RECEIVER PROJECT --authorized-lab
   bash aiops {start|stop|restart} RECEIVER PROJECT --authorized-lab
+  bash aiops enable observability RECEIVER PROJECT --authorized-lab
   bash aiops status RECEIVER PROJECT
   bash aiops modules
   bash aiops plan core [observability] [business] [lab_qa]
   bash aiops preflight
 Linux amd64, non-root, dedicated rootless Docker, Compose v2, Python 3.11+
 with PyYAML, OpenSSL and the exact signed registry image preprovisioned.
-Synthetic LAB base only. No production, named operator or optional modules.
+Synthetic LAB only. Observability activation candidate; no production or named operator.
 EOF
 }
 if [[ $# == 0 || "$1" == "--help" || "$1" == help ]]; then usage; exit 0; fi
@@ -61,6 +62,10 @@ case "$op" in
     python3 "$kit/import_prepared_e17.py" "$receiver" --authorized-lab
     python3 "$kit/e17_base_lifecycle.py" install "$receiver" "$project" --authorized-lab
     ;;
+  enable)
+    [[ $# == 4 && "$1" == observability && "$4" == --authorized-lab ]] || { usage >&2; exit 2; }
+    python3 "$kit/e17_base_lifecycle.py" enable-observability "$2" "$3" --authorized-lab
+    ;;
   start|stop|restart)
     [[ $# == 3 && "$3" == --authorized-lab ]] || { usage >&2; exit 2; }
     if [[ "$op" == restart ]]; then
@@ -80,7 +85,7 @@ from oci_size_report import GROUPS
 from assemble import SERVICES
 states = {
     "core": "INSTALL_IMPLEMENTED_ACCEPTANCE_PENDING",
-    "observability": "BUNDLED_ACTIVATION_NOT_INTEGRATED",
+    "observability": "ACTIVATION_IMPLEMENTED_ACCEPTANCE_PENDING",
     "business": "BUNDLED_ACTIVATION_NOT_INTEGRATED",
     "lab_qa": "SEPARATE_QUALIFICATION_PROFILES",
 }
