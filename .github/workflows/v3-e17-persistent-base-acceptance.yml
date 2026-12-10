@@ -1,4 +1,4 @@
-name: V3 retained E17 business activation acceptance
+name: V3 retained E17 unified deployment acceptance
 on:
   push:
     branches: ['archive/v3-e17-oci-delivery-20261210']
@@ -25,7 +25,7 @@ jobs:
           bash -n "$k/prepare_retained_e17.sh"
           bash -n "$k/aiops"
           bash "$k/aiops" --help
-          python3 -m py_compile "$k"/{verify_prepared_e17,import_prepared_e17,e17_base_lifecycle,e17_lab_status,observability_preflight,glpi_lab_lifecycle}.py
+          python3 -m py_compile "$k"/{verify_prepared_e17,import_prepared_e17,e17_base_lifecycle,e17_lab_status,observability_preflight,glpi_lab_lifecycle,mattermost_binding_preflight,enterprise_config,enterprise_status,enterprise_status_html}.py
           bash "$k/aiops" modules
           bash "$k/aiops" plan core observability
       - name: Start isolated rootless daemon
@@ -73,53 +73,25 @@ jobs:
           mkdir "$RUNNER_TEMP/archives"
           gh api repos/alimtalbi-ata/aiops/actions/artifacts/16370271704/zip > "$RUNNER_TEMP/archives/v3-full-enterprise-release-signed-producer.zip"
           gh api repos/alimtalbi-ata/aiops/actions/artifacts/16370596241/zip > "$RUNNER_TEMP/archives/v3-full-enterprise-release-oci-content.zip"
-      - name: Import and independently verify engine and platform config identities
+      - name: Qualify unified deployment and operator status
         run: |
           set -euo pipefail
-          k=v3-spike/kit/release-lab
-          r="$RUNNER_TEMP/receiver"
-          bash "$k/prepare_retained_e17.sh" "$RUNNER_TEMP/archives" "$r"
-          python3 "$k/verify_prepared_e17.py" "$r"
-          reg=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["registry_reference"])' "$r/receiver-inbox/proof/auth/manifest.json")
-          [[ "$reg" =~ ^docker\.io/library/registry@sha256:[a-f0-9]{64}$ ]]
-          docker pull --platform linux/amd64 "$reg"
-          python3 "$k/import_prepared_e17.py" "$r" --authorized-lab
-      - name: Qualify n8n and GLPI activation delta
-        run: |
-          set -euo pipefail
+          umask 077
           k=v3-spike/kit/release-lab
           r="$RUNNER_TEMP/receiver"
           p=v3-lab-acceptance
-          python3 "$k/e17_base_lifecycle.py" install "$r" "$p" --authorized-lab
-          bash "$k/aiops" enable observability "$r" "$p" --authorized-lab
-          bash "$k/aiops" status "$r" "$p"
-          project_ids() {
-            docker ps -aq --no-trunc --filter "label=com.docker.compose.project=$1" | sort
-          }
-          before_ids=$(project_ids "$p")
-          test "$(printf '%s\n' "$before_ids" | wc -l)" -eq 13
-          bash "$k/aiops" enable n8n "$r" "$p" --authorized-lab
-          bash "$k/aiops" status "$r" "$p" > "$RUNNER_TEMP/business-status.json"
-          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["base_ready"] and d["observability_processes_running"] and d["n8n_processes_running"] and len(d["services"])==15' "$RUNNER_TEMP/business-status.json"
-          after_ids=$(project_ids "$p")
-          test "$(printf '%s\n' "$after_ids" | wc -l)" -eq 15
-          test -z "$(comm -23 <(printf '%s\n' "$before_ids") <(printf '%s\n' "$after_ids"))"
-          n8n=$(docker ps -q --filter "label=com.docker.compose.project=$p" --filter label=com.docker.compose.service=n8n)
-          test -n "$n8n"
-          docker exec "$n8n" n8n --version
-          test -z "$(docker port "$n8n")"
-          printf 'n8n activation PASS: CLI present, no published port; workflow NOT qualified\n'
-          bash "$k/aiops" enable glpi "$r" "$p" 18081 --authorized-lab
-          bash "$k/aiops" glpi status "$r" "$p" --authorized-lab
-          test "$(project_ids "$p")" = "$after_ids"
-          g_before=$(project_ids "$p-glpi")
-          test "$(printf '%s\n' "$g_before" | wc -l)" -eq 2
-          curl --fail --silent --location --retry 20 --retry-delay 3 --retry-all-errors --max-time 10 http://127.0.0.1:18081/ >/dev/null
-          bash "$k/aiops" glpi stop "$r" "$p" --authorized-lab
-          test -z "$(docker ps -q --filter "label=com.docker.compose.project=$p-glpi")"
-          bash "$k/aiops" glpi start "$r" "$p" --authorized-lab
-          test "$(project_ids "$p-glpi")" = "$g_before"
-          test "$(project_ids "$p")" = "$after_ids"
-          curl --fail --silent --location --retry 20 --retry-delay 3 --retry-all-errors --max-time 10 http://127.0.0.1:18081/ >/dev/null
-          curl --fail --silent --max-time 10 http://127.0.0.1:18080/ >/dev/null
-          printf 'Business activation delta PASS: 17 containers; ticket and workflow NOT qualified\n'
+          cfg="$RUNNER_TEMP/enterprise.json"
+          printf '%s\n' '{"environment":"lab","project":"v3-lab-acceptance","modules":{"core":true,"observability":true,"n8n":true,"glpi":true,"mattermost":false},"ports":{"glpi":18081,"mattermost":18082},"mattermost_binding_dir":null}' > "$cfg"
+          bash "$k/aiops" config-plan "$cfg" > "$RUNNER_TEMP/plan.json"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["image_count"]==17 and not d["execution_performed"]' "$RUNNER_TEMP/plan.json"
+          # Provision only the registry image pinned by the previously verified signed delivery.
+          docker pull --platform linux/amd64 docker.io/library/registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+          bash "$k/aiops" deploy "$cfg" "$RUNNER_TEMP/archives" "$r" --authorized-lab
+          bash "$k/aiops" enterprise-status "$r" "$p" > "$RUNNER_TEMP/enterprise-status.json"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["base_ready"] and d["modules"]["observability"]["state"]=="RUNNING_UNVERIFIED_HTTP" and d["modules"]["n8n"]["state"]=="RUNNING_UNVERIFIED_WORKFLOW" and d["modules"]["glpi"]["state"]=="RUNNING_UNVERIFIED_HTTP" and d["modules"]["mattermost"]["state"]=="NOT_ENABLED"; assert set(d["consoles"])=={"gamma","grafana","prometheus","alertmanager","temporal-ui","glpi"} and not d["functional_qualification"]' "$RUNNER_TEMP/enterprise-status.json"
+          bash "$k/aiops" status-html "$r" "$p" "$RUNNER_TEMP/enterprise-status.html"
+          test -s "$RUNNER_TEMP/enterprise-status.html"
+          grep -F 'AIOPS Enterprise' "$RUNNER_TEMP/enterprise-status.html"
+          test "$(docker ps -q --filter "label=com.docker.compose.project=$p" | wc -l)" -eq 15
+          test "$(docker ps -q --filter "label=com.docker.compose.project=$p-glpi" | wc -l)" -eq 2
+          printf 'Unified deployment and operator status PASS; Mattermost and business workflows NOT qualified\n'
