@@ -1,0 +1,17 @@
+{
+  "approval_simulated": false,
+  "business_effects": 0,
+  "canonical_verify": false,
+  "duplicate_rejected": true,
+  "failed_effect_attempts": 1,
+  "failed_readback_attempts": 0,
+  "positive_effect_attempts": 1,
+  "positive_readback_attempts": 1,
+  "production_authorized": false,
+  "result": "PASS",
+  "scope": "REAL_TEMPORAL_WITH_INERT_ACTIVITY_STUBS_ONLY",
+  "source_candidate_sha": "e8d1db2c6d03fa579fe3e5d96b12e5fd2ca95d7e",
+  "adapter_blob_sha": "495fe0ffaa79d301b2f5490672cf29aa07c58f4a",
+  "smoke_file_sha256": "2519deb728f6510482bdb86679a7352db31c9de4c467a9f9803ac2883fddaee0",
+  "temporal_python_sdk": "1.17.0"
+}
