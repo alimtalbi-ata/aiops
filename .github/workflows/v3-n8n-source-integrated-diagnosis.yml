@@ -5,6 +5,9 @@ on:
     paths:
       - '.github/workflows/v3-n8n-source-integrated-diagnosis.yml'
       - 'v3-spike/qa/n8n_source_integrated_diagnosis.py'
+      - 'v3-spike/vertical/dual_model_advisory.py'
+      - 'app/core/v3_n8n_admission.py'
+      - 'app/core/main.py'
 permissions:
   contents: read
 concurrency:
