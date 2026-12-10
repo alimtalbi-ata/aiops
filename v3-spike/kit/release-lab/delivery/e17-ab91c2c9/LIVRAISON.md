@@ -22,6 +22,16 @@ L’accueil, la lecture et la décision restent séparés. Le code le plus réce
 
 Expiration GitHub : **24 décembre 2026 à 06 h 35, heure de Paris**. Copier les deux originaux dans un stockage privé approuvé ; ne pas les réemballer. Garder ces fichiers d’origine même après vérification. Le dossier de remise n'inclut ni les ZIP GitHub ni les images ; le snapshot d’acquisition ne remplace jamais leurs octets.
 
+## Préparation en une commande
+
+Depuis la racine du dépôt, sur Linux avec un compte LAB non root, Python 3 et OpenSSL :
+
+```bash
+bash v3-spike/kit/release-lab/prepare_retained_e17.sh archives ./recepteur-e17
+```
+
+Le dossier parent doit exister et le dossier récepteur doit être absent. Le script contrôle d’abord le support signé, puis vérifie et extrait les deux originaux via le récepteur existant. En cas d’échec après création du dossier, inspecter celui-ci et choisir un nouveau chemin ; aucun nettoyage automatique ni écrasement n’est effectué. Cette commande prépare les fichiers uniquement : elle n’installe pas les images et n’autorise aucun démarrage. Qualification du nouveau script sur les archives réelles : non effectuée.
+
 ## Vérifier et préparer les fichiers, sans démarrer Docker
 
 Exécuter sur un poste Linux LAB non root muni de Python 3, avec les ZIP dans `archives/`. S’assurer d’avoir de la place pour les originaux et leurs extraits (au moins deux copies de la charge OCI avant même de compter le stockage Docker). Les scripts ne téléchargent rien.
