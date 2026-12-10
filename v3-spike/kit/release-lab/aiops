@@ -70,12 +70,33 @@ case "$op" in
     ;;
   modules)
     [[ $# == 0 ]] || { usage >&2; exit 2; }
-    printf '%s\n' \
-      'Core: 9 images; install command implemented; acceptance pending' \
-      'Observability: 4 images; bundled; activation not integrated' \
-      'Business: 7 images; bundled; activation not integrated' \
-      'LAB/QA: 4 images; bundled; separate qualification profiles' \
-      'Inventory only: not a live health report. LAB only.'
+    python3 - "$kit" <<'PY'
+import json
+import sys
+sys.path.insert(0, sys.argv[1])
+from oci_size_report import GROUPS
+from assemble import SERVICES
+states = {
+    "core": "INSTALL_IMPLEMENTED_ACCEPTANCE_PENDING",
+    "observability": "BUNDLED_ACTIVATION_NOT_INTEGRATED",
+    "business": "BUNDLED_ACTIVATION_NOT_INTEGRATED",
+    "lab_qa": "SEPARATE_QUALIFICATION_PROFILES",
+}
+if set(GROUPS) != set(states) or set(GROUPS["core"]) != set(SERVICES):
+    raise SystemExit("Module contract mismatch")
+all_roles = set().union(*GROUPS.values())
+if len(all_roles) != 24 or sum(map(len, GROUPS.values())) != len(all_roles):
+    raise SystemExit("Module inventory mismatch")
+print(json.dumps({
+    "classification": "V3_LAB_MODULE_CATALOG_ONLY",
+    "total_images": len(all_roles),
+    "live_status": False,
+    "production_authorized": False,
+    "modules": {name: {"images": sorted(roles), "count": len(roles),
+                       "activation": states[name]}
+                for name, roles in GROUPS.items()}
+}, indent=2, sort_keys=True))
+PY
     ;;
   status)
     [[ $# == 2 ]] || { usage >&2; exit 2; }
