@@ -94,6 +94,10 @@ class N8nExecutionOwner:
                     and self.enabled() is True and time.monotonic_ns()<deadline,
                     "target changed or deadline expired")
             count(live["fresh_probe"],"UNAVAILABLE")
+            require(self.approval.read_authorization(args["review_id"]) == auth,
+                    "named LAB approval changed before physical effect")
+            require(self.enabled() is True and time.monotonic_ns() < deadline,
+                    "owner disabled or deadline expired before physical effect")
             self.owner._target.restore(target_id=p["target_id"])
             require(self.owner._target.state=="RESTORED","incomplete local effect")
             result={"classification":"N8N_E33_LOCAL_FIXTURE_ACTION_ONLY",
