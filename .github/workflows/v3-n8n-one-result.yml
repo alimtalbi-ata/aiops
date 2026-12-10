@@ -1,4 +1,4 @@
-name: V3 n8n one operator result
+name: V3 n8n native intake and E33 diagnosis
 on:
   push:
     branches: ['archive/v3-e17-oci-delivery-20261210']
@@ -8,9 +8,10 @@ permissions:
 jobs:
   intake:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 50
     env:
       V3_ROOT: /tmp/aiops-v3-rootless-ci
+      OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -54,6 +55,86 @@ jobs:
           export PATH="$RUNNER_TEMP/console-browser/bin:$PATH"
           export V3_CAPTURE_CONSOLES=1
           bash v3-spike/kit/n8n/run-one-result-ci.sh
+      - name: Bind exact native Run and seed shared Twin
+        run: |
+          set -euo pipefail
+          project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
+          test "$(docker network inspect --format '{{.Internal}}' "${project}_backend")" = true
+          rid=$(python3 - <<'PY'
+          import json,os,re
+          from pathlib import Path
+          p=Path(os.environ["RUNNER_TEMP"])/"n8n-proof"
+          a=json.loads((p/"receipt.json").read_text())
+          b=json.loads((p/"capture/receipt.json").read_text())
+          c,=a["cases"]
+          assert a["source_sha"]==b["source_sha"]==os.environ["GITHUB_SHA"]
+          assert a["result"]==b["result"]=="PASS" and b["gateway_replay_verified"] is True
+          assert c["run_id"]==b["run_id"] and re.fullmatch(r"RUN-[A-F0-9]{16}",c["run_id"])
+          assert c["incident_id"]=="INC-N8N-LAB-VCENTER_API_DOWN-DEMO1"
+          print(c["run_id"])
+          PY
+          )
+          for key in V3_DB_PASSWORD V3_LAB_TOKEN; do
+            value=$(sed -n "s/^${key}=//p" "$V3_ROOT/poc.env")
+            [[ "$value" =~ ^[a-f0-9]{48}$|^[a-f0-9]{64}$ ]]
+            echo "::add-mask::$value"
+            printf '%s=%s\n' "$key" "$value" >> "$GITHUB_ENV"
+          done
+          printf 'V3_PROJECT=%s\nV3_PROJECT_BACKEND=%s_backend\nV3_N8N_EXISTING_RUN=%s\n' "$project" "$project" "$rid" >> "$GITHUB_ENV"
+          compose=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml)
+          for seed in poc-seed.sql poc-seed-expanded.sql poc-seed-datacenter.sql; do
+            "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < "v3-spike/kit/$seed"
+          done
+      - name: Run existing model pair on isolated backend and warm before observation
+        run: |
+          set -euo pipefail
+          timeout 420s docker pull --platform linux/amd64 "$OLLAMA_IMAGE"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$OLLAMA_IMAGE")" = linux/amd64
+          docker image inspect --format '{{json .RepoDigests}}' "$OLLAMA_IMAGE" | python3 -c 'import os,json,sys; assert os.environ["OLLAMA_IMAGE"] in json.load(sys.stdin)'
+          mkdir -p "$RUNNER_TEMP/n8n-model-proof"
+          for role in a c; do
+            name="v3-enterprise-$role"
+            docker run -d --name "$name" --network bridge --pull never --cap-drop ALL --security-opt no-new-privileges -e OLLAMA_NUM_PARALLEL=1 -e OLLAMA_MAX_LOADED_MODELS=1 -e OLLAMA_CONTEXT_LENGTH=4096 -e OLLAMA_KEEP_ALIVE=10m "$OLLAMA_IMAGE"
+            ready=0
+            for i in $(seq 1 60); do
+              if docker exec "$name" ollama list >/dev/null 2>&1; then ready=1; break; fi
+              sleep 1
+            done
+            test "$ready" = 1
+            if [[ "$role" == a ]]; then model=qwen2.5:0.5b-instruct; else model=qwen2.5:7b-instruct; fi
+            timeout 420s docker exec "$name" ollama pull "$model"
+            docker exec "$name" ollama list > "$RUNNER_TEMP/n8n-model-proof/model-$role.txt"
+            docker network connect --alias "$name" $V3_PROJECT_BACKEND "$name"
+            docker network disconnect bridge "$name"
+            docker inspect "$name" | python3 -c 'import json,sys; r,=json.load(sys.stdin); assert set(r["NetworkSettings"]["Networks"])=={__import__("os").environ["V3_PROJECT_BACKEND"]} and not r["HostConfig"]["PortBindings"] and not r["HostConfig"]["Privileged"]'
+            timeout 120s docker exec "$name" ollama run "$model" "Reply only OK" >/dev/null
+          done
+      - name: Diagnose the existing native n8n Run
+        run: |
+          set -euo pipefail
+          core=$(docker compose --project-name "$V3_PROJECT" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml ps -q core)
+          test -n "$core"
+          image=$(docker inspect --format '{{.Image}}' "$core")
+          export V3_CLIENT_SOURCE_SHA="$GITHUB_SHA"
+          status=0
+          timeout 210s docker run --rm --network $V3_PROJECT_BACKEND --pull never --user 1000:1000 \
+            --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
+            -e GITHUB_ACTIONS=true -e RUNNER_ENVIRONMENT=github-hosted -e AIOPS_N8N_REAL_MODEL_LAB=1 \
+            -e V3_CLIENT_SOURCE_SHA -e V3_N8N_EXISTING_RUN -e V3_LAB_TOKEN -e V3_DB_PASSWORD -e PYTHONDONTWRITEBYTECODE=1 \
+            -e PYTHONPATH=/src/app:/src/v3-spike/vertical:/src/v3-spike/qa \
+            -v "$GITHUB_WORKSPACE:/src:ro" --entrypoint python "$image" \
+            /src/v3-spike/qa/n8n_source_integrated_diagnosis.py > "$RUNNER_TEMP/n8n-model-proof/review.json" || status=$?
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(json.dumps({k:d.get(k) for k in ("phase","result","error_type")},sort_keys=True))' "$RUNNER_TEMP/n8n-model-proof/review.json"
+          exit "$status"
+      - name: Preserve bounded model review receipt even on failure
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v3-n8n-source-integrated-diagnosis
+          path: ${{ runner.temp }}/n8n-model-proof/
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Preserve synthetic intake proof
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
