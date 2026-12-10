@@ -1,0 +1,5 @@
+# E17 : stockage et projection minimale en lecture seule
+
+Le candidat ajoute une table vide dédiée à `e17:read` et un adaptateur privé. Il ne modifie pas la table `e17:decide`, ne crée aucun droit et ne publie aucune route. Le droit porte sur l’identité nominative, le tenant, le Run, l’incident et l’empreinte du contexte. Révocation et expiration sont filtrées par la requête ; un dossier est projeté dans le même instantané PostgreSQL que sa vérification de propriété et de droit. La projection est limitée à trois champs : Run, incident, gravité. Le raccord HTTP devra encore vérifier que la session et le contexte serveur n’ont pas changé avant d’émettre cette projection.
+
+Trois tests Python locaux normal et optimisé passent sur un double du client SQL. La migration 012 n’est pas branchée au provisionnement et n’a pas été exécutée sur PostgreSQL. Prochaine vérification B : appliquer 010/011/012 dans une base de recette jetable et éprouver droit absent, propriétaire différent, révocation, expiration et projection valide. Ensuite A raccorde seulement le GET privé et C scelle le candidat collectif. Aucun Worker, rejeu, build, fusion ni droit de décision.
