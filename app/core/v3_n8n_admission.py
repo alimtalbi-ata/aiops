@@ -31,3 +31,15 @@ def project_admission(rid,row):
             "root_cause":"UNKNOWN","target_node_id":None,"evidence_ids":[],
             "operational_decision":"DENY","action_authorized":False,"execution_submitted":False,
             "tenant_acl_qualified":False,"production_authorized":False}
+
+def read_admission_row(connection, run_id):
+    """Reuse the exact canonical SQL projection across private readers."""
+    return connection.execute(
+        "select r.run_id,r.incident_id,r.mode,r.scenario_id,r.status,r.version,"
+        "i.synthetic,i.source,i.severity,i.external_id,i.payload,"
+        "(select count(*) from aiops.execution_receipts e where e.run_id=r.run_id),"
+        "(select count(*) from aiops.gates g where g.run_id=r.run_id),"
+        "(select count(*) from aiops.run_stage_state s where s.run_id=r.run_id and s.state<>'PENDING') "
+        "from aiops.runs r join aiops.incidents i on i.incident_id=r.incident_id where r.run_id=%s",
+        (run_id,),
+    ).fetchone()
