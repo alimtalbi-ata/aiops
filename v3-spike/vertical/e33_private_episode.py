@@ -56,6 +56,12 @@ def compose_episode(*, gate, owner, receipt, ledger, guard, run_id, review_id,
             require(Path(verify_storage[key]).is_absolute(), "absolute private journal path required")
         require(Path(verify_storage["journal"]) != Path(verify_storage["policy_journal"]),
                 "distinct journals required")
+    # The named runtime crosses request and activity threads. Only the
+    # deployment-owned configuration may cross these boundaries, not an
+    # already-open SQLite connection.
+    from n8n_guarded_evidence import N8nEvidenceReadback
+    require(type(guard) is N8nEvidenceReadback and guard.evidence_port == evidence_port,
+            "thread-local private Evidence configuration required")
     receipt = deepcopy(receipt)
     origin = _config().origin
     host = urlsplit(origin).netloc
