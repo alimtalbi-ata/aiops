@@ -1,8 +1,8 @@
-name: V3 NAS native CLI diagnostic archive readback
+name: V3 NAS CLI diagnostic GAMMA browser proof
 on:
   push:
-    branches: ['archive/v3-nas-cli-dossier-20261211']
-    paths: ['v3-spike/vertical/nas_cli_archive.py', 'v3-spike/qa/nas_cli_dossier_readback.py', '.github/workflows/v3-nas-cli-dossier.yml']
+    branches: ['archive/v3-nas-cli-gamma-20261211']
+    paths: ['v3-spike/vertical/operator.html', 'v3-spike/qa/nas_cli_gamma_browser.py', '.github/workflows/v3-nas-cli-dossier.yml']
 permissions:
   contents: read
   actions: read
@@ -10,7 +10,7 @@ jobs:
   readback:
     if: github.run_attempt == 1
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 15
     env:
       V3_ROOT: /tmp/aiops-nas-cli-ci
       V3_DB_PASSWORD: synthetic-nas-cli-ci-only
@@ -33,7 +33,11 @@ jobs:
             -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16516934125/zip" -o "$RUNNER_TEMP/nas-native.zip"
           python -c 'from pathlib import Path; import sys; from nas_cli_dossier_readback import read_plan; read_plan(Path(sys.argv[1]))' "$RUNNER_TEMP/nas-native.zip"
-      - name: Read back measured CLI archive in existing Core Evidence and Verify
+      - name: Reuse the qualified Chromium version
+        run: |
+          python -m pip install --disable-pip-version-check playwright==1.51.0
+          python -m playwright install --with-deps chromium
+      - name: Read measured CLI diagnostics through GAMMA
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
@@ -48,10 +52,11 @@ jobs:
           for seed in poc-seed.sql poc-seed-expanded.sql; do
             "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < "v3-spike/kit/$seed"
           done
-          python v3-spike/qa/nas_cli_dossier_readback.py "$RUNNER_TEMP/nas-native.zip" | tee "$RUNNER_TEMP/nas-cli-dossiers.json"
+          python v3-spike/qa/nas_cli_dossier_readback.py "$RUNNER_TEMP/nas-native.zip" "$RUNNER_TEMP/nas-cli-gamma" > "$RUNNER_TEMP/nas-cli-dossiers.json"
+          mv "$RUNNER_TEMP/nas-cli-dossiers.json" "$RUNNER_TEMP/nas-cli-gamma/"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: nas-cli-diagnostic-dossiers
-          path: ${{ runner.temp }}/nas-cli-dossiers.json
+          name: nas-cli-diagnostic-gamma-chromium
+          path: ${{ runner.temp }}/nas-cli-gamma
           if-no-files-found: error
           retention-days: 14

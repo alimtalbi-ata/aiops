@@ -80,7 +80,7 @@ def read_plan(path):
     return plan
 
 
-def run(plan):
+def run(plan, capture_output=None):
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
             and os.getenv("V3_ROOT")=="/tmp/aiops-nas-cli-ci"
             and subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()==os.getenv("GITHUB_SHA"),
@@ -125,6 +125,9 @@ def run(plan):
                 require(e.code==503 and json.load(e)["error"]=="COMPONENT_VERIFY_UNVERIFIED","wrong foreign Run outcome")
             else:
                 raise ValueError("simulator Run passed as Core Run")
+            if capture_output is not None:
+                from nas_cli_gamma_browser import capture
+                capture(origin,reports,capture_output,os.environ["GITHUB_SHA"])
         finally:
             gamma.shutdown();thread.join(5)
     require(len({x["run_id"] for x in reports})==3,"Core identity collision")
@@ -133,5 +136,5 @@ def run(plan):
 
 
 if __name__=="__main__":
-    require(len(sys.argv)==2,"original CI archive required")
-    print(json.dumps(run(read_plan(Path(sys.argv[1]))),sort_keys=True))
+    require(len(sys.argv) in (2,3),"original CI archive and optional capture path")
+    print(json.dumps(run(read_plan(Path(sys.argv[1])),sys.argv[2] if len(sys.argv)==3 else None),sort_keys=True))
