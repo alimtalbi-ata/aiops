@@ -37,12 +37,7 @@ jobs:
           sudo systemctl start postgresql
           sudo -u postgres createuser "$USER"
           sudo -u postgres createdb -O "$USER" aiops_e33_permission_ci
-          # Discover the existing schema migration by its DDL, not a guessed filename.
-          mapfile -t event_migrations < <(grep -ilE 'add[[:space:]]+column.*event_key' db/migrations/*.sql | sort)
-          printf 'Existing event-key migrations: %s\n' "${event_migrations[@]}"
-          test "${#event_migrations[@]}" -ge 1
-          mapfile -t schema < <(printf '%s\n' 001_schema.sql 004_operational_model.sql 006_execution_receipts.sql 013_e33_lab_decision_grants.sql "${event_migrations[@]##*/}" | sort -u)
-          for sql in "${schema[@]}"; do
+          for sql in 001_schema.sql 004_operational_model.sql 006_execution_receipts.sql 008_event_idempotency.sql 013_e33_lab_decision_grants.sql; do
             psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "db/migrations/$sql"
           done
       - name: Check native grant scope, no default grant, revocation and expiry
