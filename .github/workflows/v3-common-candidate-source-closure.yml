@@ -1,0 +1,22 @@
+name: Common candidate exact OCI source closure
+on:
+  push:
+    branches: ['archive/v3-oci-common-source-closure-20261211']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Validate source closure without Docker
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 v3-spike/kit/release-lab/stage-e17-target.py --check-source v3-spike --named-owner
+          python3 v3-spike/kit/release-lab/stage-e17-target.py --check-source v3-spike
+          cd v3-spike/kit/release-lab
+          python3 -m unittest -v test_v2_n8n_glpi_business test_stage_gamma_v2_retained
