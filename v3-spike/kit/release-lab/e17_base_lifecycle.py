@@ -33,11 +33,12 @@ def main():
     except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
         raise SystemExit("V3_BASE_LIFECYCLE_REJECTED; inspect private LAB state; no automatic cleanup") from None
 
-def operate(args, *, v2_pins=None, v2_observability=False, v2_n8n=False, common_pins=None):
-    require(common_pins is None or (v2_pins is None and not v2_observability and not v2_n8n),
-            "common candidate permits base only")
-    require(not v2_observability or v2_pins is not None, "explicit V2 pins required")
-    require(not v2_n8n or (v2_observability and v2_pins is not None), "explicit V2 n8n scope required")
+def operate(args, *, v2_pins=None, v2_observability=False, v2_n8n=False, common_pins=None, common_business=False):
+    require(not common_business or common_pins is not None, "business pins required")
+    require(common_pins is None or (v2_pins is None and (common_business or not (v2_observability or v2_n8n))),
+            "ambiguous candidate or module scope")
+    require(not v2_observability or v2_pins is not None or common_business, "explicit signed pins required")
+    require(not v2_n8n or (v2_observability and (v2_pins is not None or common_business)), "explicit V2 n8n scope required")
     uid = os.getuid()
     require(uid != 0 and re.fullmatch(r"v3-lab-[a-z0-9][a-z0-9-]{0,40}", args.project),
             "explicit non-root LAB project required")
@@ -61,7 +62,7 @@ def operate(args, *, v2_pins=None, v2_observability=False, v2_n8n=False, common_
     daemon = docker("info", "--format", "{{.ID}}")
     if common_pins is not None:
         from common_oci_cold_receiver import base_identity
-        source_sha,expected=base_identity(*common_pins)
+        source_sha,expected=base_identity(*common_pins,business=common_business)
     else:
         from gamma_v2_base_identity import base_identity
         source_sha,expected=base_identity(HERE.parents[2] / ".github/lab-pins/e17-named-ab91c2c9.json",v2_pins=v2_pins)
@@ -143,7 +144,7 @@ def operate(args, *, v2_pins=None, v2_observability=False, v2_n8n=False, common_
                "--env-file", str(secret), "-f", str(bundle / "compose.yml"))
     if enabling or active:
         from observability_preflight import inspect as inspect_overlay
-        proof = inspect_overlay(root, v2_pins=v2_pins)
+        proof = inspect_overlay(root, v2_pins=v2_pins, common_pins=common_pins if common_business else None)
         source = inbox / "bundle"
         names = {"compose.consoles.yml": proof["profile_sha256"], **proof["assets"]}
         payload = {}

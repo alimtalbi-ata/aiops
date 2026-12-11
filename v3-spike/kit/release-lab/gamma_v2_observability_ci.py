@@ -89,28 +89,31 @@ def signals(prom, grafana, auth):
     raise ValueError("Grafana, datasource, or five scrape targets not ready")
 
 
-def run(pins_path):
+def run(pins_path, *, common_pins=None):
+    from common_oci_cold_receiver import BUSINESS_BRANCH, IDENTITY as COMMON, exact_pins
+    branch,identity=(BUSINESS_BRANCH,COMMON) if common_pins else (RECEIVER_BRANCH,IDENTITY)
     root = COLD.ROOT
     require(os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted"
             and os.getenv("GITHUB_REPOSITORY") == "alimtalbi-ata/aiops"
-            and os.getenv("GITHUB_REF_NAME") == RECEIVER_BRANCH and os.getenv("GITHUB_RUN_ATTEMPT") == "1"
+            and os.getenv("GITHUB_REF_NAME") == branch and os.getenv("GITHUB_RUN_ATTEMPT") == "1"
             and subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, timeout=10).strip()
             == os.getenv("GITHUB_SHA") and os.getenv("V3_ROOT") == str(root), "exact C job required")
-    pins = pinned_document(pins_path)
+    pins = exact_pins(*common_pins)[0] if common_pins else pinned_document(pins_path)
     cold = read_json(root / "full-receiver-proof/receipt.json")
     images = read_json(root / "full-receiver-proof/cold-images.json")
     daemon = docker("info", "--format", "{{.ID}}")
-    require(cold["source_sha"] == IDENTITY[0] == pins["source_sha"] and cold["producer_run"] == IDENTITY[1]
+    require(cold["source_sha"] == identity[0] == pins["source_sha"] and cold["producer_run"] == identity[1]
             and cold["bom_sha256"] == pins["bom_sha256"] and cold["receiver_daemon"] == daemon
             and cold["application_containers_started"] == 0 and cold["signature_verified"] is True
             and cold["images"] == cold["restored_manifests"] == len(images) == 24
             and docker("info", "--format", "{{.DockerRootDir}}") == str(root / "docker-data"),
             "foreign cold restore")
-    pre = inspect(root, v2_pins=pins_path)
+    pre = inspect(root, v2_pins=None if common_pins else pins_path,common_pins=common_pins)
     require(set(pre["services"]) == set(PORTS), "foreign overlay services")
     def lifecycle(op):
         operate(SimpleNamespace(operation=op, receiver=root, project=PROJECT),
-                v2_pins=pins_path, v2_observability=True)
+                v2_pins=None if common_pins else pins_path, v2_observability=True,
+                common_pins=common_pins,common_business=common_pins is not None)
     base = set(SERVICES)
     lifecycle("install")
     before = snapshot(images, base, daemon)
@@ -123,7 +126,7 @@ def run(pins_path):
     auth = "Basic " + base64.b64encode(("admin:" + pwd).encode()).decode()
     jobs = signals(after["prometheus"][1], after["grafana"][1], auth)
     require(after == snapshot(images, base | set(PORTS), daemon), "project identity changed")
-    out = {"classification": "V3_SIGNED_OBSERVABILITY_READINESS_ONLY", "source_sha": IDENTITY[0],
+    out = {"classification": "V3_SIGNED_OBSERVABILITY_READINESS_ONLY", "source_sha": identity[0],
            "profile_sha256": pre["profile_sha256"], "receiver_daemon": daemon,
            "base_containers_preserved": len(base), "services": sorted(PORTS),
            "scrape_targets": jobs, "grafana_health": "ok", "grafana_datasource_health": "OK",

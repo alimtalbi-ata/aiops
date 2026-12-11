@@ -31,13 +31,13 @@ def secure(path, uid, mode):
             and stat.S_IMODE(info.st_mode) == mode, "private LAB state required")
 
 
-def qualify_candidate(root,out,pin_path,daemon,bom,archive,rid):
+def qualify_candidate(root,out,pin_path,daemon,bom,archive,rid,*,identity=IDENTITY):
     cold=root/"full-receiver-proof"/"receipt.json"
     documents=(cold, root/"gamma-v2-observability-receipt.json",
                root/"gamma-v2-n8n-readiness-receipt.json",root/"gamma-v2-glpi-readiness-receipt.json",
                out/"n8n-installed-intake.json",out/"glpi-installed-ticket.json")
     rows=[read_json(x) for x in documents]
-    require(all(v["receiver_daemon"]==daemon and v["source_sha"]==IDENTITY[0]
+    require(all(v["receiver_daemon"]==daemon and v["source_sha"]==identity[0]
                 and v["production_authorized"] is False for v in rows),"cross-installation proof refused")
     c,o,n,g,i,t=rows
     require(c["archive_sha256"]==i["archive_sha256"]==t["archive_sha256"]==archive
@@ -57,9 +57,9 @@ def qualify_candidate(root,out,pin_path,daemon,bom,archive,rid):
     active=snapshot(files,set(SERVICES)|set(PORTS)|N8N,daemon)
     require(len(active)==15,"incomplete common runtime")
     require(pin_path.is_file(),"missing reviewed pin")
-    report={"classification":"V3_COMMON_SIGNED_CANDIDATE_INTAKE_ONLY","source_sha":IDENTITY[0],
+    report={"classification":"V3_COMMON_SIGNED_CANDIDATE_INTAKE_ONLY","source_sha":identity[0],
             "receiver_sha":os.getenv("GITHUB_SHA"),"receiver_daemon":daemon,
-            "producer_run":IDENTITY[1],"archive_sha256":archive,"bom_sha256":bom,
+            "producer_run":identity[1],"archive_sha256":archive,"bom_sha256":bom,
             "reviewed_pins_sha256":hashlib.sha256(pin_path.read_bytes()).hexdigest(),
             "run_id":rid,"incident_id":t["incident_id"],"ticket_id":t["ticket_id"],
             "restored_images":24,"readiness_services":17,"n8n_workflow_executions":1,
@@ -73,19 +73,24 @@ def qualify_candidate(root,out,pin_path,daemon,bom,archive,rid):
     print(json.dumps(report,sort_keys=True))
 
 
-def main(pins_path):
+def main(pins_path,digest=None):
+    from common_oci_cold_receiver import BUSINESS_BRANCH, IDENTITY as COMMON
+    from common_oci_business_scope import common_profile
+    common_pins=(pins_path,digest) if digest is not None else None
+    historical=None if common_pins else pins_path
+    branch,identity=(BUSINESS_BRANCH,COMMON) if common_pins else (BRANCH,IDENTITY)
     uid = os.getuid()
     socket = Path(f"/run/user/{uid}/docker.sock")
     require(os.getenv("GITHUB_ACTIONS") == "true"
             and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted"
-            and os.getenv("GITHUB_REF_NAME") == BRANCH and os.getenv("GITHUB_RUN_ATTEMPT") == "1"
+            and os.getenv("GITHUB_REF_NAME") == branch and os.getenv("GITHUB_RUN_ATTEMPT") == "1"
             and uid != 0 and os.getenv("DOCKER_HOST") == "unix://" + str(socket)
             and stat.S_ISSOCK(socket.lstat().st_mode) and socket.stat().st_uid == uid,
             "fresh isolated CI only")
     tmp = Path(os.environ["RUNNER_TEMP"]).resolve()
     root = COLD.ROOT
     secure(root, uid, 0o700)
-    run_glpi(pins_path)
+    run_glpi(historical,common_pins=common_pins)
     env = {"HOME": os.environ["HOME"], "PATH": os.environ["PATH"],
            "DOCKER_HOST": "unix://" + str(socket), "XDG_RUNTIME_DIR": str(socket.parent)}
     def invoke(args, timeout=300):
@@ -96,8 +101,8 @@ def main(pins_path):
             and docker("info", "--format", "{{.DockerRootDir}}").decode().strip()
             == "/tmp/aiops-v3-rootless-ci/docker-data", "foreign daemon root")
     daemon = docker("info", "--format", "{{.ID}}").decode().strip()
-    source, expected_pins=base_identity(HERE.parents[2]/".github/lab-pins/e17-named-ab91c2c9.json",v2_pins=pins_path)
-    require(source==IDENTITY[0] and daemon!=expected_pins.producer_daemon,"foreign V2 daemon or pins")
+    source, expected_pins=common_profile(common_pins) if common_pins else base_identity(HERE.parents[2]/".github/lab-pins/e17-named-ab91c2c9.json",v2_pins=pins_path)
+    require(source==identity[0] and daemon!=expected_pins.producer_daemon,"foreign V2 daemon or pins")
     bom,archive=expected_pins.bom_sha,expected_pins.archive_sha
     base = root / ("base-" + PROJECT)
     business = root / ("business-" + GLPI)
@@ -109,9 +114,10 @@ def main(pins_path):
         if project == GLPI:
             expected.update(base_project=PROJECT, port=18081)
         require(read_json(binding) == expected, "foreign project binding")
-    base_status=status(root,PROJECT,v2_pins=pins_path,v2_modules=True)
+    base_status=status(root,PROJECT,v2_pins=historical,v2_modules=True,common_pins=common_pins,
+                       common_business=common_pins is not None)
     glpi_status=operate(SimpleNamespace(receiver=root,project=PROJECT,module="glpi",binding_dir=None,
-                                     port=None,operation="status"),v2_pins=pins_path)
+                                     port=None,operation="status"),v2_pins=historical,common_pins=common_pins)
     require(base_status["base_ready"] is True and base_status["n8n_processes_running"] is True
             and glpi_status["project"] == GLPI and glpi_status["services"]["glpi"]["state"] == "running",
             "installed services not ready")
@@ -141,27 +147,28 @@ def main(pins_path):
     out = tmp / "glpi-ticket-proof"
     out.mkdir(mode=0o700)
     with (out/"n8n-workflow-attempt.json").open("x") as f:
-        json.dump({"state":"RESERVED","event_id":"V2FIRST1"},f,sort_keys=True)
+        json.dump({"state":"RESERVED","event_id":"COMOCI1" if common_pins else "V2FIRST1"},f,sort_keys=True)
     print("SYNTHETIC_N8N_INTAKE", flush=True)
     n = import_module("full-enterprise-n8n-intake")
     g = import_module("full-enterprise-glpi-intake")
     intake = n.run_once(n8n, {**env, "V3_N8N_INTAKE_TOKEN": tokens[0]},
                         root / "receiver-inbox" / "bundle", gateway, source,
-                        daemon, bom, archive, out / "n8n-failure.json",event=n.V2_EVENT)
+                        daemon, bom, archive, out / "n8n-failure.json",event=n.COMMON_EVENT if common_pins else n.V2_EVENT)
     receipt = out / "n8n-installed-intake.json"
     with receipt.open("x") as f:
         json.dump(intake, f, sort_keys=True)
     rid = intake["canonical"]["run_id"]
     print("NATIVE_GLPI_TICKET_AND_READBACK", flush=True)
-    ticket = g.run_v2_once(glpi, {**env, "GLPI_LAB_PORT": "18081"}, receipt,
+    create=g.run_common_once if common_pins else g.run_v2_once
+    ticket = create(glpi, {**env, "GLPI_LAB_PORT": "18081"}, receipt,
                                  {"container_id": glpi_id, "image_id": row["Image"]},
-                                 daemon, bom, archive, rid,pins_path)
+                                 daemon, bom, archive, rid,common_pins if common_pins else pins_path)
     require(ticket["run_id"] == rid and ticket["action_authorized"] is False
             and docker("info", "--format", "{{.ID}}").decode().strip() == daemon,
             "ticket or receiver changed")
     with (out / "glpi-installed-ticket.json").open("x") as f:
         json.dump(ticket, f, sort_keys=True)
-    qualify_candidate(root,out,pins_path,daemon,bom,archive,rid)
+    qualify_candidate(root,out,pins_path,daemon,bom,archive,rid,identity=identity)
     print(json.dumps({"result": "PASS", "run_id": rid, "ticket_id": ticket["ticket_id"],
                       "native_rest_readback": True, "production_authorized": False}, sort_keys=True))
 
@@ -169,10 +176,11 @@ def main(pins_path):
 if __name__ == "__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pins",type=Path)
+    parser.add_argument("--common-pins-sha")
     parser.add_argument("--authorized-lab",action="store_true",required=True)
     args=parser.parse_args()
     os.umask(0o077)
     try:
-        main(args.pins)
+        main(args.pins,args.common_pins_sha)
     except Exception as error:
         raise SystemExit("V3_SIGNED_GLPI_TICKET_REJECTED: " + type(error).__name__) from None

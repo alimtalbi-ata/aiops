@@ -24,9 +24,10 @@ def docker(*args):
     return subprocess.check_output(["docker", "--host", "unix://" + str(socket), *args],
                                    env=env, timeout=30, stderr=subprocess.PIPE, text=True).strip()
 
-def status(root, project, *, v2_pins=None, v2_modules=False, common_pins=None):
-    require(common_pins is None or (v2_pins is None and not v2_modules), "common candidate permits base only")
-    require(not v2_modules or v2_pins is not None, "explicit V2 pins required")
+def status(root, project, *, v2_pins=None, v2_modules=False, common_pins=None, common_business=False):
+    require(not common_business or common_pins is not None, "business pins required")
+    require(common_pins is None or (v2_pins is None and (common_business or not v2_modules)), "ambiguous candidate or module scope")
+    require(not v2_modules or v2_pins is not None or common_business, "explicit V2 pins required")
     require(os.getuid() != 0, "non-root LAB account required")
     require(re.fullmatch(r"v3-lab-[a-z0-9][a-z0-9-]{0,40}", project),
             "explicit LAB project required")
@@ -36,7 +37,7 @@ def status(root, project, *, v2_pins=None, v2_modules=False, common_pins=None):
             "private receiver required")
     if common_pins is not None:
         from common_oci_cold_receiver import base_identity
-        source_sha,expected=base_identity(*common_pins)
+        source_sha,expected=base_identity(*common_pins,business=common_business)
     else:
         from gamma_v2_base_identity import base_identity
         source_sha,expected=base_identity(Path(__file__).resolve().parents[3] /
@@ -65,7 +66,7 @@ def status(root, project, *, v2_pins=None, v2_modules=False, common_pins=None):
     roles = set(SERVICES)
     if active:
         from observability_preflight import inspect as inspect_overlay
-        proof = inspect_overlay(root, v2_pins=v2_pins)
+        proof = inspect_overlay(root, v2_pins=v2_pins, common_pins=common_pins if common_business else None)
         for name, digest in {"compose.consoles.yml": proof["profile_sha256"], **proof["assets"]}.items():
             require(sha(read_regular(safe_path(bundle, name))) == digest, "local overlay changed")
         roles |= GROUPS["observability"]

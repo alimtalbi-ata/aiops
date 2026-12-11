@@ -118,14 +118,38 @@ def run_v2_once(command,env,intake_path,glpi_identity,daemon,bom,archive,expecte
                      RECEIVER_BRANCH,PROJECT+"-glpi",IDENTITY[0],expected_run,v2_pins=pins)
 
 
-def _run_once(command,env,intake_path,glpi_identity,daemon,bom,archive,branch,project_name,source,expected_run,*,v2_pins=None):
+def project_common(intake,daemon,expected_run,pins,source,bom,archive):
+    from common_oci_business_scope import common_profile
+    actual,expected=common_profile(pins)
+    n=import_module("full-enterprise-n8n-intake")
+    require(source==actual and type(daemon) is str
+            and re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",daemon)
+            and daemon!=expected.producer_daemon and bom==expected.bom_sha and archive==expected.archive_sha
+            and intake["canonical"]["run_id"]==expected_run,"foreign common GLPI context")
+    return _project(intake,daemon,bom,archive,source,n.event_incident(n.COMMON_EVENT))
+
+
+def run_common_once(command,env,intake_path,glpi_identity,daemon,bom,archive,expected_run,pins):
+    from common_oci_cold_receiver import BUSINESS_BRANCH, IDENTITY as COMMON
+    from common_oci_business_scope import common_profile
+    from gamma_v2_observability_ci import PROJECT
+    source,_=common_profile(pins)
+    require(source==COMMON[0],"foreign common source")
+    return _run_once(command,env,intake_path,glpi_identity,daemon,bom,archive,
+                     BUSINESS_BRANCH,PROJECT+"-glpi",source,expected_run,common_pins=pins)
+
+
+def _run_once(command,env,intake_path,glpi_identity,daemon,bom,archive,branch,project_name,source,expected_run,*,v2_pins=None,common_pins=None):
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
             and os.getenv("GITHUB_REF_NAME")==branch
             and os.getuid()!=0 and os.getenv("DOCKER_HOST")==f"unix:///run/user/{os.getuid()}/docker.sock","isolated CI only")
     require(command[:3]==["compose","--project-name",project_name],"private GLPI project")
     raw=intake_path.read_bytes()
     intake=json.loads(raw)
-    if v2_pins is not None:
+    if common_pins is not None:
+        require(v2_pins is None,"ambiguous ticket projection")
+        fields=project_common(intake,daemon,expected_run,common_pins,source,bom,archive)
+    elif v2_pins is not None:
         fields=project_v2(intake,daemon,expected_run,v2_pins)
         require(intake["bom_sha256"]==bom and intake["archive_sha256"]==archive,"foreign V2 context")
     elif source == NAMED_SOURCE:
@@ -151,7 +175,7 @@ def _run_once(command,env,intake_path,glpi_identity,daemon,bom,archive,branch,pr
                 and info["State"]["Running"] is True
                 and info["Config"]["Labels"]["com.docker.compose.project"]==project_name,"foreign GLPI")
     identity()
-    if source == NAMED_SOURCE or v2_pins is not None:
+    if source == NAMED_SOURCE or v2_pins is not None or common_pins is not None:
         require(intake_path.name == "n8n-installed-intake.json", "unexpected retained receipt name")
         with intake_path.with_name("glpi-ticket-attempt.json").open("x") as f:
             json.dump({"state": "RESERVED", "run_id": expected_run}, f, sort_keys=True)
@@ -181,11 +205,11 @@ def _run_once(command,env,intake_path,glpi_identity,daemon,bom,archive,branch,pr
     try:
         try:
             headers={"Session-Token":client.session}
-            if v2_pins is not None:
+            if v2_pins is not None or common_pins is not None:
                 require(client._get("Ticket?range=0-9",headers)==[],"fresh GLPI required")
             tid=create_ticket(client,fields)
             ticket,followups=client.read_ticket(tid)
-            if v2_pins is not None:
+            if v2_pins is not None or common_pins is not None:
                 listed=client._get("Ticket?range=0-9",headers)
                 require(type(listed) is list and len(listed)==1 and listed[0].get("id")==tid,"expected exactly one native GLPI ticket")
         except (OSError,ValueError,KeyError):

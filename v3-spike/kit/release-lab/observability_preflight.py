@@ -13,12 +13,14 @@ from oci_size_report import GROUPS
 HERE = Path(__file__).resolve().parent
 ASSETS = import_module("assemble-console-addon").ASSETS
 
-def inspect(root, *, v2_pins=None):
+def inspect(root, *, v2_pins=None, common_pins=None):
     st = root.stat()
     require(os.getuid() != 0 and root.resolve() == root and stat.S_ISDIR(st.st_mode)
             and st.st_uid == os.getuid() and stat.S_IMODE(st.st_mode) == 0o700,
             "private non-root LAB receiver required")
-    source, expected = base_identity(HERE.parents[2] / ".github/lab-pins/e17-named-ab91c2c9.json", v2_pins=v2_pins)
+    from common_oci_business_scope import common_profile
+    require(common_pins is None or v2_pins is None,"ambiguous profile")
+    source, expected = common_profile(common_pins) if common_pins else base_identity(HERE.parents[2] / ".github/lab-pins/e17-named-ab91c2c9.json", v2_pins=v2_pins)
     signed, _, bom, _ = import_module("full-enterprise-cold-oci").admit(
         root, expected, source=source, named_e17=True)
     bundle = root / "receiver-inbox" / "bundle"

@@ -5,6 +5,7 @@ from oci_transport import digest, require
 FAMILY="VCENTER_API_DOWN"
 EVENT="INSTALLED1"
 V2_EVENT="V2FIRST1"
+COMMON_EVENT="COMOCI1"
 INCIDENT="INC-N8N-LAB-"+FAMILY+"-"+EVENT
 WORKFLOW="V3N8NWORKFLOW001"
 CREDENTIAL="V3N8NCRED0000001"
@@ -26,7 +27,7 @@ COMMIT;
 """
 
 def event_incident(event):
-    require(event in (EVENT,V2_EVENT),"unaudited synthetic event")
+    require(event in (EVENT,V2_EVENT,COMMON_EVENT),"unaudited synthetic event")
     return "INC-N8N-LAB-"+FAMILY+"-"+event
 
 

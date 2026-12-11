@@ -22,6 +22,7 @@ IDENTITY=("1b71a83499a1c7b82c5dd70e3c406034cc13e8db",48851448499,
 WORKFLOW=".github/workflows/v3-common-candidate-oci-producer.yml"
 RECEIVER_BRANCH="archive/v3-oci-common-candidate-cold-20261211"
 RUNTIME_BRANCH="archive/v3-oci-common-candidate-runtime-20261211"
+BUSINESS_BRANCH="archive/v3-oci-common-candidate-business-20261211"
 LINEAGE="v3-common-oci-build-lineage"
 PRODUCER_TREE="08ddc935c5c17afbb6f768fb1402de48e9bdf049"
 SOURCE_PARENT="2a823c715d066a0ddbd1dc3f9ff85b7567ee68bc"
@@ -96,18 +97,19 @@ def require_disposable(branch):
             and os.getenv("GITHUB_REF_NAME")==branch and os.getenv("GITHUB_RUN_ATTEMPT")=="1"
             and subprocess.check_output(["git","rev-parse","HEAD"],text=True,timeout=10).strip()
             ==os.getenv("GITHUB_SHA"),"exact disposable receiver required")
-    require(branch in (RECEIVER_BRANCH,RUNTIME_BRANCH),"unknown receiver scope")
+    require(branch in (RECEIVER_BRANCH,RUNTIME_BRANCH,BUSINESS_BRANCH),"unknown receiver scope")
 
 
-def base_identity(path,digest):
-    require_disposable(RUNTIME_BRANCH)
+def base_identity(path,digest,*,business=False):
+    require_disposable(BUSINESS_BRANCH if business else RUNTIME_BRANCH)
     p,_=exact_pins(path,digest)
     return IDENTITY[0],SimpleNamespace(key_sha=p["public_der_sha256"],producer_daemon=p["producer_daemon_id"],
              bom_sha=p["bom_sha256"],archive_sha=p["content_tar_sha256"])
 
 
-def cold(pins,digest,*,runtime=False):
-    branch=RUNTIME_BRANCH if runtime else RECEIVER_BRANCH
+def cold(pins,digest,*,runtime=False,business=False):
+    require(not (runtime and business),"ambiguous receiver mode")
+    branch=BUSINESS_BRANCH if business else RUNTIME_BRANCH if runtime else RECEIVER_BRANCH
     require_disposable(branch)
     p,_=exact_pins(pins,digest)
     return COLD.readback(SimpleNamespace(key_sha=p["public_der_sha256"],producer_daemon=p["producer_daemon_id"],
@@ -121,7 +123,9 @@ if __name__=="__main__":
     s=p.add_subparsers(dest="op",required=True)
     stage_args=s.add_parser("stage")
     cold_args=s.add_parser("cold")
-    cold_args.add_argument("--for-runtime",action="store_true")
+    modes=cold_args.add_mutually_exclusive_group()
+    modes.add_argument("--for-runtime",action="store_true")
+    modes.add_argument("--for-business",action="store_true")
     for child in (stage_args,cold_args):
         child.add_argument("pins",type=Path)
         child.add_argument("digest")
@@ -133,6 +137,6 @@ if __name__=="__main__":
         if a.op=="stage":
             print(json.dumps(stage(a.pins,a.digest,a.run,a.artifacts,a.zip_dir,a.root),sort_keys=True))
         else:
-            cold(a.pins,a.digest,runtime=a.for_runtime)
+            cold(a.pins,a.digest,runtime=a.for_runtime,business=a.for_business)
     except (OSError,ValueError,TypeError,KeyError,BadZipFile,subprocess.SubprocessError):
         raise SystemExit("V3_COMMON_COLD_RECEIVER_REJECTED") from None

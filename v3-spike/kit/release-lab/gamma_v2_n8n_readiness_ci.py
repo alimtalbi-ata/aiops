@@ -37,8 +37,10 @@ TCP_JS="""const s=require('node:net').createConnection(8188,'n8n-intake');
   s.on('error',()=>{process.exitCode=1});"""
 
 
-def admit(root, pins):
-    source, expected=base_identity(HERE.parents[2]/".github/lab-pins/e17-named-ab91c2c9.json",v2_pins=pins)
+def admit(root, pins, *, common_pins=None):
+    from common_oci_business_scope import common_profile
+    require(common_pins is None or pins is None,"ambiguous profile")
+    source, expected=common_profile(common_pins) if common_pins else base_identity(HERE.parents[2]/".github/lab-pins/e17-named-ab91c2c9.json",v2_pins=pins)
     signed,_,bom,_=COLD.admit(root,expected,source=source,named_e17=True)
     inbox=root/"receiver-inbox"/"bundle"
     raw=read_regular(safe_path(inbox,"console-distribution-manifest.json"))
@@ -80,17 +82,20 @@ def probe(cid, script, expected):
     raise ValueError("internal n8n readiness or gateway listener unavailable")
 
 
-def run(pins):
+def run(pins, *, common_pins=None):
+    from common_oci_cold_receiver import IDENTITY as COMMON
+    identity=COMMON if common_pins else IDENTITY
+    historical=None if common_pins else pins
     root=COLD.ROOT
-    assets=admit(root,pins)
-    run_observability(pins)  # keeps its exact existing receiver/rootless guard
+    assets=admit(root,historical,common_pins=common_pins)
+    run_observability(historical,common_pins=common_pins)  # keeps its exact existing receiver/rootless guard
     cold=read_json(root/"full-receiver-proof"/"receipt.json")
     images=read_json(root/"full-receiver-proof"/"cold-images.json")
     daemon=cold["receiver_daemon"]
     prior=set(SERVICES)|set(PORTS)
     before=snapshot(images,prior,daemon)
     before_counts=counts(before["postgres"][0])
-    operate(SimpleNamespace(operation="enable-n8n",receiver=root,project=PROJECT),v2_pins=pins,
+    operate(SimpleNamespace(operation="enable-n8n",receiver=root,project=PROJECT),v2_pins=historical,common_pins=common_pins,common_business=common_pins is not None,
             v2_observability=True,v2_n8n=True)
     after=snapshot(images,prior|ROLES,daemon)
     require(all(before[n]==after[n] for n in prior),"existing service recreated")
@@ -99,7 +104,7 @@ def run(pins):
     require(after==snapshot(images,prior|ROLES,daemon),"service identity changed")
     current=counts(after["postgres"][0])
     require(current==before_counts,"unexpected Core database writes")
-    report={"classification":"V3_SIGNED_N8N_READINESS_ONLY","source_sha":IDENTITY[0],
+    report={"classification":"V3_SIGNED_N8N_READINESS_ONLY","source_sha":identity[0],
             "receiver_daemon":daemon,"same_receiver":True,"services":sorted(ROLES),
             "signed_assets":assets,"previous_containers_preserved":len(prior),
             "n8n_readiness_http":200,"intake_listener":True,"host_ports":0,

@@ -19,8 +19,9 @@ PROFILES = {"glpi": {"db": "glpi-db", "glpi": "glpi"},
             "mattermost": {"db": "mattermost-db", "mattermost": "mattermost",
                            "callback": "mattermost-callback"}}
 
-def operate(args, *, v2_pins=None):
-    require(v2_pins is None or args.module == "glpi", "V2 GLPI scope only")
+def operate(args, *, v2_pins=None, common_pins=None):
+    require(common_pins is None or v2_pins is None,"ambiguous profile")
+    require((v2_pins is None and common_pins is None) or args.module == "glpi", "GLPI scope only")
     uid = os.getuid()
     root = args.receiver.absolute()
     st = root.lstat()
@@ -42,7 +43,8 @@ def operate(args, *, v2_pins=None):
             env=env, text=True, stderr=subprocess.PIPE, timeout=timeout).strip()
     require("name=rootless" in docker("info", "--format", "{{json .SecurityOptions}}"), "rootless required")
     daemon = docker("info", "--format", "{{.ID}}")
-    source_sha, expected = base_identity(HERE.parents[2] / ".github/lab-pins/e17-named-ab91c2c9.json", v2_pins=v2_pins)
+    from common_oci_business_scope import common_profile
+    source_sha, expected = common_profile(common_pins) if common_pins else base_identity(HERE.parents[2] / ".github/lab-pins/e17-named-ab91c2c9.json", v2_pins=v2_pins)
     require(daemon != expected.producer_daemon, "producer daemon refused")
     signed, _, bom, _ = import_module("full-enterprise-cold-oci").admit(
         root, expected, source=source_sha, named_e17=True)
@@ -83,7 +85,8 @@ def operate(args, *, v2_pins=None):
             require(args.binding_dir is None, "unexpected binding")
         require(args.port is not None and 1024 <= args.port <= 65535 and args.port != 18080,
                 "explicit private GLPI port required")
-        require(base_status(root, args.project, v2_pins=v2_pins, v2_modules=v2_pins is not None)["base_ready"], "healthy core required")
+        require(base_status(root, args.project, v2_pins=v2_pins, v2_modules=v2_pins is not None or common_pins is not None,
+                            common_pins=common_pins, common_business=common_pins is not None)["base_ready"], "healthy core required")
         require(not os.path.lexists(state) and not any(resources(k) for k in ("container", "volume", "network")),
                 "existing GLPI state or resources")
         state.mkdir(mode=0o700)

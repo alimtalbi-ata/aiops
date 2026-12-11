@@ -24,8 +24,10 @@ PORT=18081
 ROLES={"db":"glpi-db","glpi":"glpi"}
 
 
-def admit(root,pins):
-    source,expected=base_identity(HERE.parents[2]/".github/lab-pins/e17-named-ab91c2c9.json",v2_pins=pins)
+def admit(root, pins, *, common_pins=None):
+    from common_oci_business_scope import common_profile
+    require(common_pins is None or pins is None,"ambiguous profile")
+    source,expected=common_profile(common_pins) if common_pins else base_identity(HERE.parents[2]/".github/lab-pins/e17-named-ab91c2c9.json",v2_pins=pins)
     signed,_,bom,_=COLD.admit(root,expected,source=source,named_e17=True)
     inbox=root/"receiver-inbox"/"bundle"
     raw=read_regular(safe_path(inbox,"console-distribution-manifest.json"))
@@ -59,10 +61,13 @@ def confirm_binding(report,images):
                     "foreign GLPI host binding")
 
 
-def run(pins):
+def run(pins, *, common_pins=None):
+    from common_oci_cold_receiver import IDENTITY as COMMON
+    identity=COMMON if common_pins else IDENTITY
+    historical=None if common_pins else pins
     root=COLD.ROOT
-    profile=admit(root,pins)
-    run_n8n(pins)  # includes the exact official branch, CI and same-daemon gate
+    profile=admit(root,historical,common_pins=common_pins)
+    run_n8n(historical,common_pins=common_pins)  # includes the exact official branch, CI and same-daemon gate
     cold=read_json(root/"full-receiver-proof"/"receipt.json")
     images=read_json(root/"full-receiver-proof"/"cold-images.json")
     daemon=cold["receiver_daemon"]
@@ -71,7 +76,7 @@ def run(pins):
     before_counts=counts(before["postgres"][0])
     def lifecycle(op,port=None):
         return operate(SimpleNamespace(operation=op,receiver=root,project=PROJECT,module="glpi",
-                                       port=port,binding_dir=None),v2_pins=pins)
+                                       port=port,binding_dir=None),v2_pins=historical,common_pins=common_pins)
     starts=lifecycle("enable",PORT)
     confirm_binding(starts,images)
     cutoff=monotonic()+80
@@ -89,7 +94,7 @@ def run(pins):
     require(before==snapshot(images,roles,daemon),"existing container changed")
     after_counts=counts(before["postgres"][0])
     require(after_counts==before_counts,"unexpected Core database writes")
-    report={"classification":"V3_SIGNED_GLPI_HTTP_REACHABILITY_ONLY","source_sha":IDENTITY[0],
+    report={"classification":"V3_SIGNED_GLPI_HTTP_REACHABILITY_ONLY","source_sha":identity[0],
             "receiver_daemon":daemon,"profile_sha256":profile,"http":http,
             "loopback_only":True,"database_host_ports":0,"previous_containers_preserved":len(roles),
             "glpi_containers_preserved":len(ROLES),"core_counts_before":before_counts,
