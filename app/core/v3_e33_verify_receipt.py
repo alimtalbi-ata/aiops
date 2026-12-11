@@ -107,7 +107,21 @@ def project_lab_verify_receipt(conn, run_id, *, authorized_tenant):
         or not 0 <= proof["measured_successes"] <= 5
         or proof.get("measured_verdict") != ("RECOVERED" if proof["measured_successes"] == 5 else "NOT_RECOVERED")):
         raise ValueError("inconsistent historical LAB receipt")
-    return {"classification":"V3_E33_LAB_VERIFY_OPERATOR_PROJECTION_ONLY",
+    event = conn.execute(
+        "select payload from aiops.run_events where run_id=%s and event_key=%s",
+        (run_id,"e33-lab-measurement:"+run_id),
+    ).fetchone()
+    if event is not None:
+        expected = {"classification":"E33_LAB_MEASUREMENT_RECORDED_ONLY",
+                    "run_id":run_id,"incident_id":core["incident_id"],
+                    "receipt_sha256":receipt["receipt_sha256"],
+                    "measured_successes":proof["measured_successes"],"sample_count":5,
+                    "measured_verdict":proof["measured_verdict"],
+                    "canonical_verify":False,"learn_authorized":False,"production_authorized":False}
+        if event[0] != expected:
+            raise ValueError("inconsistent measurement timeline")
+    return {"timeline_recorded":event is not None,
+            "classification":"V3_E33_LAB_VERIFY_OPERATOR_PROJECTION_ONLY",
             "run_id":run_id,"incident_id":core["incident_id"],
             "measured_successes":proof["measured_successes"],"sample_count":5,
             "measured_verdict":proof["measured_verdict"],
