@@ -10,6 +10,8 @@ on:
       - 'v3-spike/vertical/e33_verify_*.py'
       - 'v3-spike/vertical/test_e33_verify_*.py'
       - 'app/core/v3_n8n_admission.py'
+      - 'app/core/v3_e33_verify_receipt.py'
+      - 'db/migrations/008_event_idempotency.sql'
       - 'v3-spike/qa/qa_e33_temporal_fixture_smoke.py'
       - 'v3-spike/vertical/n8n_e33_temporal.py'
       - 'v3-spike/qa/qa_e33_physical_temporal.py'
