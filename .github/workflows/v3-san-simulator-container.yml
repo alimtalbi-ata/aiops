@@ -1,0 +1,39 @@
+name: V3 isolated SAN simulator container
+on:
+  push:
+    branches: ['archive/v3-san-simulator-container-20261211']
+    paths: ['v3-spike/kit/san-sim/**', '.github/workflows/v3-san-simulator-container.yml']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: v3-spike/kit/san-sim
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build and verify the isolated Compose service
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          umask 077
+          mkdir .secrets
+          openssl rand -hex 32 > .secrets/sim_observer
+          openssl rand -hex 32 > .secrets/sim_controller
+          chmod 0444 .secrets/sim_observer .secrets/sim_controller
+          project=v3-san-sim-ci
+          trap 'docker compose -p "$project" down --remove-orphans' EXIT
+          docker compose -p "$project" up -d --build --wait --wait-timeout 60
+          cid="$(docker compose -p "$project" ps -q san-sim)"
+          test -n "$cid"
+          test "$(docker inspect --format '{{.Config.User}}' "$cid")" = '1000:1000'
+          test "$(docker inspect --format '{{.HostConfig.Privileged}} {{.HostConfig.ReadonlyRootfs}} {{json .HostConfig.CapDrop}}' "$cid")" = 'false true ["ALL"]'
+          test "$(docker inspect --format '{{len .HostConfig.PortBindings}}' "$cid")" = '0'
+          test "$(docker network inspect --format '{{.Internal}}' "${project}_sim")" = true
+          docker compose -p "$project" exec -T san-sim node --input-type=module < smoke.mjs

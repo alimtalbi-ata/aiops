@@ -1,0 +1,202 @@
+import { createServer } from 'node:http';
+import { timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { createOperationsWorkspace, ACADEMY_DEVICES } from './vendor/storagecraft/academy-operations.js';
+import { executeAcademyCommand, loadAcademyScenario } from './vendor/storagecraft/network-academy-engine.js';
+import { setFabricState, topologyHealth } from './vendor/storagecraft/academy-topology.js';
+
+const RUN = /^RUN-[A-F0-9]{16}$/;
+const HEX = /^[0-9a-f]{64}$/;
+const MAX_RUNS = 32;
+const MAX_BODY = 1024;
+const PORTAL = '198.51.100.21:3260'; // RFC 5737; a value in the model, never a socket.
+const CLI = Object.freeze({
+  brocade: Object.freeze({ ports: 'switchshow', errors: 'porterrshow', port: 'portshow 0' }),
+  cisco: Object.freeze({ ports: 'show interface brief', errors: 'show interface counters errors',
+                         logins: 'show flogi database', logging: 'show logging last 20' }),
+  iscsi: Object.freeze({ paths: 'multipath show', sessions: 'sessions', targets: 'show targets' }),
+});
+
+class Rejected extends Error {
+  constructor(status, code) { super(code); this.status = status; }
+}
+const deny = (status, code) => { throw new Rejected(status, code); };
+function exactly(body, key) {
+  if (!body || Object.getPrototypeOf(body) !== Object.prototype ||
+      Object.keys(body).length !== 1 || !Object.hasOwn(body, key)) deny(400, 'invalid_body');
+  return body[key];
+}
+async function jsonBody(req) {
+  if (req.headers['content-type'] !== 'application/json') deny(415, 'json_required');
+  if (Number(req.headers['content-length']) > MAX_BODY) deny(413, 'body_too_large');
+  let size = 0;
+  let body = '';
+  req.setEncoding('utf8');
+  for await (const chunk of req) {
+    size += Buffer.byteLength(chunk);
+    if (size > MAX_BODY) deny(413, 'body_too_large');
+    body += chunk;
+  }
+  try { return JSON.parse(body); } catch { deny(400, 'invalid_json'); }
+}
+function tokenMatches(req, token) {
+  const x = req.headers.authorization;
+  if (typeof x !== 'string' || !/^Bearer [0-9a-f]{64}$/.test(x)) return false;
+  return timingSafeEqual(Buffer.from(x.slice(7)), Buffer.from(token));
+}
+
+function measure(run) {
+  if (run.profile === 'fc') {
+    const { A, B } = topologyHealth(run.workspace.topology).paths;
+    return { A, B, active_paths: Number(A) + Number(B) };
+  }
+  const state = run.workspace.sessions['iscsi-gw1'].state;
+  const portals = state.initiators.host1.sessions[0].portals;
+  const [A, B] = portals.map(portal => !state.failedPaths.includes(portal));
+  return { A, B, active_paths: Number(A) + Number(B) };
+}
+function view(run) {
+  const paths = measure(run);
+  return { source: 'SAN_SIMULATOR_LAB', simulated: true, physical_io_verified: false,
+           production_authorized: false, scenario_type: 'SAN_MULTIPATH_DEGRADED',
+           run_id: run.id, profile: run.profile, revision: run.revision, phase: run.phase,
+           target: run.profile === 'fc' ? 'array-01' : 'iscsi-gw1', ...paths,
+           redundant: paths.active_paths === 2 };
+}
+function record(run, event) {
+  const snapshot = view(run);
+  const severity = event === 'PATH_LOST' ? 'warning' : 'info';
+  const actor = run.profile === 'fc' ? 'fabric-a' : 'iscsi-gw1';
+  const time = new Date().toISOString();
+  const msg = time + ' SAN_SIM severity=' + severity + ' event=' + event +
+      ' run=' + run.id + ' target=' + snapshot.target + ' source=' + actor +
+      ' paths=' + snapshot.active_paths + ' revision=' + snapshot.revision;
+  run.events.push({ observed_at: time, severity, code: event, line: msg, ...snapshot });
+  if (run.profile === 'fc') run.workspace.sessions['cisco-a2'].state.logs.push(msg);
+}
+function initialRun(id, profile) {
+  if (!['fc', 'iscsi'].includes(profile)) deny(400, 'unknown_profile');
+  const workspace = createOperationsWorkspace();
+  if (profile === 'iscsi') {
+    const session = workspace.sessions['iscsi-gw1'];
+    loadAcademyScenario(session, 'path-loss');
+    const result = executeAcademyCommand(session, 'path restore ' + PORTAL);
+    if (!result.ok || !result.changed) throw Error('iSCSI baseline failed');
+  }
+  const run = { id, profile, workspace, phase: 'BASELINE', revision: 1, events: [] };
+  if (measure(run).active_paths !== 2) throw Error('baseline is not redundant');
+  record(run, 'BASELINE');
+  return run;
+}
+function transition(run, operation, revision) {
+  if (!Number.isSafeInteger(revision) || revision !== run.revision) deny(409, 'stale_revision');
+  const fault = operation === 'fault';
+  if (run.phase !== (fault ? 'BASELINE' : 'DEGRADED')) deny(409, 'invalid_transition');
+  const next = structuredClone(run);
+  if (next.profile === 'fc') {
+    next.workspace.topology = setFabricState(next.workspace.topology, 'A', fault ? 'down' : 'up');
+    const brocade = next.workspace.sessions['brocade-a1'];
+    const mds = next.workspace.sessions['cisco-a2'];
+    Object.assign(brocade.state.ports[0], { enabled: !fault, state: fault ? 'Disabled' : 'Online' });
+    Object.assign(mds.state.interfaces['fc1/1'], { enabled: !fault, state: fault ? 'down' : 'up' });
+  } else {
+    const session = next.workspace.sessions['iscsi-gw1'];
+    const result = executeAcademyCommand(session, 'path ' + (fault ? 'fail ' : 'restore ') + PORTAL);
+    if (!result.ok || !result.changed) throw Error('iSCSI transition failed');
+  }
+  if (measure(next).active_paths !== (fault ? 1 : 2)) throw Error('inconsistent fixture');
+  next.revision++;
+  next.phase = fault ? 'DEGRADED' : 'RESTORED';
+  record(next, fault ? 'PATH_LOST' : 'PATH_RESTORED');
+  return next;
+}
+function cli(run, target, probe) {
+  if (!Object.hasOwn(ACADEMY_DEVICES, target)) deny(404, 'unknown_device');
+  const { profile } = ACADEMY_DEVICES[target];
+  if ((run.profile === 'iscsi') !== (profile === 'iscsi')) deny(404, 'unknown_device');
+  if (!Object.hasOwn(CLI[profile], probe)) deny(404, 'unknown_read_probe');
+  const command = CLI[profile][probe];
+  const result = executeAcademyCommand(structuredClone(run.workspace.sessions[target]), command);
+  if (!result.ok || result.changed || typeof result.output !== 'string') throw Error('invalid read probe');
+  return { ...view(run), device: target, command, stdout: result.output, stderr: '', exit_code: 0 };
+}
+function prometheus(runs) {
+  const lines = [
+    '# HELP aiops_san_sim_active_paths Modelled active paths in the disposable LAB.',
+    '# TYPE aiops_san_sim_active_paths gauge',
+    '# HELP aiops_san_sim_revision Model revision for the same run.',
+    '# TYPE aiops_san_sim_revision gauge',
+  ];
+  for (const run of runs.values()) {
+    const labels = '{run_id="' + run.id + '",profile="' + run.profile + '"}';
+    lines.push('aiops_san_sim_active_paths' + labels + ' ' + measure(run).active_paths,
+               'aiops_san_sim_revision' + labels + ' ' + run.revision);
+  }
+  return lines.join('\n') + '\n';
+}
+
+function serve({ observer, controller }) {
+  if (!HEX.test(observer) || !HEX.test(controller) || observer === controller) throw Error('two distinct tokens required');
+  const runs = new Map();
+  return createServer(async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    function send(status, value, type = 'application/json') {
+      res.writeHead(status, { 'Content-Type': type });
+      res.end(type === 'application/json' ? JSON.stringify(value) + '\n' : value);
+    }
+    try {
+      const path = req.url;
+      const read = req.method === 'GET';
+      if (read && path === '/healthz') return send(200, { status: 'ok', simulated: true });
+      if (!tokenMatches(req, read ? observer : controller)) deny(401, 'unauthorized');
+      if (read && path === '/metrics') return send(200, prometheus(runs), 'text/plain; version=0.0.4');
+      if (read && path === '/v1/catalog') {
+        return send(200, { simulated: true, physical_io_verified: false,
+                           profiles: { fc: ['brocade-fos-style', 'cisco-mds-style'], iscsi: ['iscsi-model'] },
+                           devices: ACADEMY_DEVICES, read_probes: CLI });
+      }
+      const m = /^\/v1\/runs\/([^/]+)(?:\/(events|fault|restore|cli\/([a-z0-9-]+)\/([a-z]+)))?$/.exec(path);
+      if (!m || !RUN.test(m[1])) deny(404, 'unknown_resource');
+      const [, id, tail, target, probe] = m;
+      if (req.method === 'PUT' && !tail) {
+        const profile = exactly(await jsonBody(req), 'profile');
+        const prior = runs.get(id);
+        if (prior) {
+          if (prior.profile !== profile) deny(409, 'profile_conflict');
+          return send(200, view(prior)); // idempotent and never resets an existing run
+        }
+        if (runs.size >= MAX_RUNS) deny(409, 'run_limit');
+        const run = initialRun(id, profile);
+        runs.set(id, run);
+        return send(201, view(run));
+      }
+      if (!runs.has(id)) deny(404, 'unknown_run');
+      if (req.method === 'POST' && ['fault', 'restore'].includes(tail)) {
+        const revision = exactly(await jsonBody(req), 'revision');
+        const next = transition(runs.get(id), tail, revision);
+        runs.set(id, next);
+        return send(200, view(next));
+      }
+      const run = runs.get(id);
+      if (read && !tail) return send(200, view(run));
+      if (read && tail === 'events') return send(200, { ...view(run), events: run.events });
+      if (read && target) return send(200, cli(run, target, probe));
+      deny(405, 'method_not_allowed');
+    } catch (error) {
+      if (!res.destroyed) send(error instanceof Rejected ? error.status : 500,
+                              { error: error instanceof Rejected ? error.message : 'simulator_error' });
+    }
+  }).setTimeout(5000, socket => socket.destroy());
+}
+const port = Number(process.env.SIM_PORT ?? 8080);
+if (!Number.isSafeInteger(port) || port < 1024 || port > 65535) throw Error('invalid SIM_PORT');
+const secret = (name) => readFileSync((process.env.SIM_SECRET_DIRECTORY ?? '/run/secrets') + '/' + name, 'utf8').trim();
+const server = serve({
+  observer: secret('sim_observer'),
+  controller: secret('sim_controller'),
+});
+server.requestTimeout = 5000;
+server.headersTimeout = 5000;
+server.listen(port, '0.0.0.0');
+process.once('SIGTERM', () => server.close());

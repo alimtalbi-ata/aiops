@@ -1,0 +1,7 @@
+*
+!package.json
+!server.mjs
+!vendor/
+!vendor/storagecraft/
+!vendor/storagecraft/*.js
+!vendor/storagecraft/LICENSE
