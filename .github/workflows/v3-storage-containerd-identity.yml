@@ -81,7 +81,7 @@ jobs:
           mapfile -t tags < <(python3 -c 'import json,sys; print("\n".join(sorted(json.load(open(sys.argv[1]))["images"])))' "$dir/manifest.json")
           test "${#tags[@]}" = 8
           docker image save --platform linux/amd64 -o "$RUNNER_TEMP/from-containerd.tar" "${tags[@]}"
-          docker image inspect --platform linux/amd64 "${tags[@]}" > "$RUNNER_TEMP/containerd-inspect.json"
+          docker image inspect "${tags[@]}" > "$RUNNER_TEMP/containerd-inspect.json"
           test -z "$(docker ps -aq)"
           mkdir -m 700 "$RUNNER_TEMP/storage-receipts"
           python3 - "$dir" "$RUNNER_TEMP" <<'PY' > "$RUNNER_TEMP/storage-receipts/containerd-identity.json"
