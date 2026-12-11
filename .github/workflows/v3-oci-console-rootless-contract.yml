@@ -133,7 +133,7 @@ jobs:
                       def replace_after_inspection(r, p):
                           global replacement
                           fresh = lab.status(r, p)
-                          lab.docker("rm", "-f", original)
+                          lab.docker("rm", "-fv", original)
                           replacement = start(project + "-replacement")
                           return fresh
                       with patch.object(enterprise, "status", side_effect=replace_after_inspection):
@@ -146,9 +146,9 @@ jobs:
           finally:
               for cid in (replacement, original):
                   if cid and cid in lab.docker("ps", "-aq", "--no-trunc").splitlines():
-                      lab.docker("rm", "-f", cid)
+                      lab.docker("rm", "-fv", cid)
           if lab.docker("ps", "-aq") or lab.docker("volume", "ls", "-q"):
-              raise RuntimeError("fixture not cleaned")
+              raise RuntimeError("fixture left containers or volumes after cleanup")
           print(json.dumps({"result":"PASS","checkout":os.environ["GITHUB_SHA"],
               "rootless_docker":True,"replacement_refused":True,"http_verified":False,
               "signed_support_checked":True,"application_started":False,
