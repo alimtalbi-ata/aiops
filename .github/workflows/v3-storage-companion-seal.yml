@@ -1,0 +1,83 @@
+name: V3 Storage signed support companion
+on:
+  push:
+    branches: ['v3-spike/po-enterprise-convergence-20261211']
+    paths: ['.github/workflows/v3-storage-companion-seal.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  receiver:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Admit exact original archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(id -u)" != 0
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/48868859876 > "$RUNNER_TEMP/storage-producer.json"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["head_sha"]=="16c2ab56a81f48a77866c1433eee5c65a4100982" and d["conclusion"]=="success" and d["run_attempt"]==1' "$RUNNER_TEMP/storage-producer.json"
+          gh api repos/"$GITHUB_REPOSITORY"/actions/artifacts/16565957390/zip > "$RUNNER_TEMP/storage.zip"
+          echo "c728abae6592dea174c9d90b4ce7c021256facc621d0e8acc8bf3ee3113ede84  $RUNNER_TEMP/storage.zip" | sha256sum -c -
+          mkdir -m 700 "$RUNNER_TEMP/storage"
+          unzip -q "$RUNNER_TEMP/storage.zip" -d "$RUNNER_TEMP/storage"
+      - name: Seal original archive and exact source-free support
+        run: |
+          set -euo pipefail
+          umask 077
+          export SUPPORT="$RUNNER_TEMP/storage-support"
+          export ARCHIVE="$RUNNER_TEMP/storage"
+          mkdir "$SUPPORT"
+          python3 - <<'PY'
+          import hashlib,importlib.util,json,os,pathlib,shutil
+          root=pathlib.Path("v3-spike")
+          spec=importlib.util.spec_from_file_location("seal",root/"kit/release-lab/storage-companion-seal.py")
+          seal=importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(seal)
+          support=pathlib.Path(os.environ["SUPPORT"])
+          archive=pathlib.Path(os.environ["ARCHIVE"])
+          pin=seal.digest(archive/"manifest.json")
+          assert pin=="df16d03914c0d04aea813da668d73761aa5d28c609f275132b5b5aca9ef486cf"
+          image_hash=seal.digest(archive/"storage-images.tar")
+          assert image_hash==json.loads((archive/"manifest.json").read_text())["archive_sha256"]
+          files={}
+          for name in sorted(seal.FILES):
+              destination=support/name
+              destination.parent.mkdir(parents=True,exist_ok=True)
+              shutil.copyfile(root/name,destination)
+              files[name]=seal.digest(destination)
+          statement={"classification":"STORAGE_LAB_EPHEMERAL_ED25519_SUPPORT_V1",
+                     "archive_source":"16c2ab56a81f48a77866c1433eee5c65a4100982",
+                     "support_source":os.environ["GITHUB_SHA"],
+                     "archive_manifest_sha256":pin,"archive_sha256":image_hash,
+                     "files":files,"production_authorized":False}
+          (support/"storage-seal.json").write_text(json.dumps(statement,sort_keys=True,indent=2)+"\n")
+          PY
+          key="$RUNNER_TEMP/storage-key.pem"
+          trap 'rm -f "$key"' EXIT
+          openssl genpkey -algorithm ED25519 -out "$key"
+          openssl pkey -in "$key" -pubout -out "$SUPPORT/public.pem"
+          openssl pkeyutl -sign -inkey "$key" -rawin -in "$SUPPORT/storage-seal.json" -out "$SUPPORT/storage-seal.sig"
+          pin=$(sha256sum "$SUPPORT/public.pem" | cut -d' ' -f1)
+          printf 'LAB_EPHEMERAL_PUBLIC_KEY_SHA256=%s\n' "$pin"
+          verifier="$SUPPORT/kit/release-lab/storage-companion-seal.py"
+          python3 "$verifier" "$SUPPORT" "$ARCHIVE" --trusted-key-sha256 "$pin" | tee "$SUPPORT/verification.json"
+          if python3 "$verifier" "$SUPPORT" "$ARCHIVE" --trusted-key-sha256 "$(printf '%064d' 0)"; then exit 1; fi
+          cp "$SUPPORT/storage-seal.json" "$RUNNER_TEMP/original-seal.json"
+          printf '\n' >> "$SUPPORT/storage-seal.json"
+          if python3 "$verifier" "$SUPPORT" "$ARCHIVE" --trusted-key-sha256 "$pin"; then exit 1; fi
+          mv "$RUNNER_TEMP/original-seal.json" "$SUPPORT/storage-seal.json"
+          python3 "$verifier" "$SUPPORT" "$ARCHIVE" --trusted-key-sha256 "$pin"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-storage-ephemeral-signed-support
+          path: ${{ runner.temp }}/storage-support/
+          if-no-files-found: error
+          retention-days: 14
