@@ -1,0 +1,25 @@
+name: V2 fresh synthetic n8n Core GLPI offline contracts
+on:
+  push:
+    branches: ['archive/v3-oci-v2-n8n-core-glpi-business-prep-20261211']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            v3-spike/kit/release-lab
+            .github/lab-pins
+          sparse-checkout-cone-mode: false
+      - name: Verify the original adapters and the fresh V2 contract without starting services
+        run: |
+          set -euo pipefail
+          cd v3-spike/kit/release-lab
+          python3 -m py_compile gamma-v2-n8n-glpi-business-ci.py full-enterprise-glpi-intake.py full-enterprise-n8n-intake.py
+          php -l full-enterprise-glpi-bootstrap.php
+          python3 -m unittest -v test_full_enterprise_glpi_intake test_full_enterprise_n8n_intake test_v2_n8n_glpi_business
