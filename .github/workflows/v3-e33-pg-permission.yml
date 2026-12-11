@@ -7,7 +7,11 @@ on:
       - 'db/migrations/013_e33_lab_decision_grants.sql'
       - 'tests/test_e33_native_postgres.py'
       - 'app/portal/e33_*.py'
+      - 'v3-spike/vertical/e33_verify_*.py'
+      - 'v3-spike/vertical/test_e33_verify_*.py'
       - 'app/core/v3_n8n_admission.py'
+      - 'app/core/v3_e33_verify_receipt.py'
+      - 'db/migrations/008_event_idempotency.sql'
       - 'v3-spike/qa/qa_e33_temporal_fixture_smoke.py'
       - 'v3-spike/vertical/n8n_e33_temporal.py'
       - 'v3-spike/qa/qa_e33_physical_temporal.py'
@@ -35,7 +39,7 @@ jobs:
           sudo systemctl start postgresql
           sudo -u postgres createuser "$USER"
           sudo -u postgres createdb -O "$USER" aiops_e33_permission_ci
-          for sql in 001_schema.sql 004_operational_model.sql 006_execution_receipts.sql 013_e33_lab_decision_grants.sql; do
+          for sql in 001_schema.sql 004_operational_model.sql 006_execution_receipts.sql 008_event_idempotency.sql 013_e33_lab_decision_grants.sql; do
             psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "db/migrations/$sql"
           done
       - name: Check native grant scope, no default grant, revocation and expiry
@@ -55,3 +59,8 @@ jobs:
         run: |
           set -euo pipefail
           timeout 150s "$RUNNER_TEMP/e33-permission-pg/bin/python" -B v3-spike/qa/qa_e33_physical_temporal.py
+
+      - name: Check integrated Verify context against durable journals
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/e33-permission-pg/bin/python" -B -m unittest discover -s v3-spike/vertical -p 'test_e33_verify_*readback.py' -v

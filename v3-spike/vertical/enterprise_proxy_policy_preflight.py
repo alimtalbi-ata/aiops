@@ -78,6 +78,15 @@ def prepare(ledger,owner,receipt,review_id,run_id,read_context,*,publication_gua
 
 def prepare_n8n(ledger,owner,receipt,run_id,core_port,token,evidence_port,*,publication_guard,enabled=False):
     """Private read-only n8n preflight; never issue or consume an admission."""
+    from n8n_guarded_evidence import N8nEvidenceReadback
+    # Reopen the existing authority and witness in the calling thread.
+    # No new stores, publication or authorization are created here.
+    if type(publication_guard) is N8nEvidenceReadback:
+        require(enabled is True and publication_guard.evidence_port == evidence_port,
+                "private Evidence configuration mismatch")
+        with publication_guard.open() as local_guard:
+            return prepare_n8n(ledger,owner,receipt,run_id,core_port,token,evidence_port,
+                               publication_guard=local_guard,enabled=enabled)
     from n8n_measured_handoff import read_admission
     from enterprise_proxy_preaction_binding import validate
     require(enabled is True and type(ledger) is InvocationLedger
