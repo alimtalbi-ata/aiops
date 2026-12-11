@@ -1,7 +1,7 @@
 name: V3 full Enterprise signed OCI producer
 on:
   push:
-    branches: ['archive/v3-enterprise-integrated-prep-20261208', 'archive/v3-e17-named-signed-product-20261209', 'archive/v3-e17-named-signed-product-read-20261210', 'archive/v3-oci-named-gamma-status-producer-20261211']
+    branches: ['archive/v3-enterprise-integrated-prep-20261208', 'archive/v3-e17-named-signed-product-20261209', 'archive/v3-e17-named-signed-product-read-20261210', 'archive/v3-oci-named-gamma-status-producer-20261211', 'v3-spike/po-enterprise-convergence-20261211']
     paths:
       - '.github/workflows/v3-full-enterprise-release.yml'
 permissions:
@@ -14,7 +14,7 @@ jobs:
     env:
       V3_ROOT: /tmp/aiops-v3-rootless-ci
       V3_CONSOLE_PROFILE: full-enterprise
-      V3_NAMED_E17_SCHEMA: ${{ (github.ref_name == 'archive/v3-e17-named-signed-product-20261209' || github.ref_name == 'archive/v3-e17-named-signed-product-read-20261210' || github.ref_name == 'archive/v3-oci-named-gamma-status-producer-20261211') && '1' || '0' }}
+      V3_NAMED_E17_SCHEMA: ${{ (github.ref_name == 'archive/v3-e17-named-signed-product-20261209' || github.ref_name == 'archive/v3-e17-named-signed-product-read-20261210' || github.ref_name == 'archive/v3-oci-named-gamma-status-producer-20261211' || github.ref_name == 'v3-spike/po-enterprise-convergence-20261211') && '1' || '0' }}
       GLPI_LAB_IMAGE: glpi/glpi@sha256:6bebc8758e2b8dbc1d9d197378ac8b89c2f312ca064f3b28df9d2b3842865900
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -107,7 +107,7 @@ jobs:
               for name in ("e17_named_operator_app.py","e17_read_permission.py","e17_core_read_source.py"):
                   raw=pathlib.Path("app/portal",name).read_bytes()
                   assert staged["vertical/portal/"+name]==hashlib.sha256(raw).hexdigest()
-          if os.environ["GITHUB_REF_NAME"]=="archive/v3-oci-named-gamma-status-producer-20261211":
+          if os.environ["GITHUB_REF_NAME"] in ("archive/v3-oci-named-gamma-status-producer-20261211","v3-spike/po-enterprise-convergence-20261211"):
               import hashlib,yaml
               bundle=p/"bundle"
               raw=(bundle/"compose.yml").read_bytes()
