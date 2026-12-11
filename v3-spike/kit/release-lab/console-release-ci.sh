@@ -6,7 +6,7 @@ test "$RUNNER_ENVIRONMENT" = github-hosted
 case "${V3_CONSOLE_PROFILE:-technical}" in
  full-enterprise)
    case "${V3_NAMED_E17_SCHEMA:-0}:$GITHUB_REF_NAME" in
-     0:archive/v3-enterprise-integrated-prep-20261208|1:archive/v3-e17-named-signed-product-20261209|1:archive/v3-e17-named-signed-product-read-20261210|1:archive/v3-oci-named-gamma-status-producer-20261211) ;;
+     0:archive/v3-enterprise-integrated-prep-20261208|1:archive/v3-e17-named-signed-product-20261209|1:archive/v3-e17-named-signed-product-read-20261210|1:archive/v3-oci-named-gamma-status-producer-20261211|1:archive/v3-oci-named-gamma-status-producer-v2-20261211) ;;
      *) exit 2 ;;
    esac ;;
  *) test "$GITHUB_REF_NAME" = archive/v3-e32-central-native-confirmation-20261208 ;;

@@ -1,20 +1,20 @@
 name: V3 full Enterprise signed OCI producer
 on:
   push:
-    branches: ['archive/v3-enterprise-integrated-prep-20261208', 'archive/v3-e17-named-signed-product-20261209', 'archive/v3-e17-named-signed-product-read-20261210', 'archive/v3-oci-named-gamma-status-producer-20261211']
+    branches: ['archive/v3-enterprise-integrated-prep-20261208', 'archive/v3-e17-named-signed-product-20261209', 'archive/v3-e17-named-signed-product-read-20261210', 'archive/v3-oci-named-gamma-status-producer-20261211', 'archive/v3-oci-named-gamma-status-producer-v2-20261211']
     paths:
       - '.github/workflows/v3-full-enterprise-release.yml'
 permissions:
   contents: read
 jobs:
   producer:
-    if: (github.ref_name != 'archive/v3-e17-named-signed-product-read-20261210' && github.ref_name != 'archive/v3-oci-named-gamma-status-producer-20261211') || github.run_attempt == 1
+    if: (github.ref_name != 'archive/v3-e17-named-signed-product-read-20261210' && github.ref_name != 'archive/v3-oci-named-gamma-status-producer-20261211' && github.ref_name != 'archive/v3-oci-named-gamma-status-producer-v2-20261211') || github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
       V3_ROOT: /tmp/aiops-v3-rootless-ci
       V3_CONSOLE_PROFILE: full-enterprise
-      V3_NAMED_E17_SCHEMA: ${{ (github.ref_name == 'archive/v3-e17-named-signed-product-20261209' || github.ref_name == 'archive/v3-e17-named-signed-product-read-20261210' || github.ref_name == 'archive/v3-oci-named-gamma-status-producer-20261211') && '1' || '0' }}
+      V3_NAMED_E17_SCHEMA: ${{ (github.ref_name == 'archive/v3-e17-named-signed-product-20261209' || github.ref_name == 'archive/v3-e17-named-signed-product-read-20261210' || github.ref_name == 'archive/v3-oci-named-gamma-status-producer-20261211' || github.ref_name == 'archive/v3-oci-named-gamma-status-producer-v2-20261211') && '1' || '0' }}
       GLPI_LAB_IMAGE: glpi/glpi@sha256:6bebc8758e2b8dbc1d9d197378ac8b89c2f312ca064f3b28df9d2b3842865900
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -31,6 +31,10 @@ jobs:
           if [[ "$GITHUB_REF_NAME" == archive/v3-oci-named-gamma-status-producer-20261211 ]]; then
             test "$(git rev-parse "$GITHUB_SHA^")" = d7bc14312cf69deddc5ac86a0f3c163706f05977
           fi
+          if [[ "$GITHUB_REF_NAME" == archive/v3-oci-named-gamma-status-producer-v2-20261211 ]]; then
+            test "$(git rev-parse "$GITHUB_SHA^")" = ca7dd199ca16b1cea8cd85f73e36fbb565ae62a8
+            test "$(git diff --name-only "$GITHUB_SHA^" "$GITHUB_SHA")" = "$(printf '%s\n' .github/workflows/v3-full-enterprise-release.yml v3-spike/kit/release-lab/console-release-ci.sh)"
+          fi
           git worktree add --detach "$RUNNER_TEMP/console-source" "$GITHUB_SHA"
       - name: Install existing V2 validator dependency
         run: python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
@@ -42,6 +46,11 @@ jobs:
           python3 -m py_compile v3-spike/kit/release-lab/full-enterprise-support.py
           if [[ "$GITHUB_REF_NAME" == archive/v3-oci-named-gamma-status-producer-20261211 ]]; then
             python3 -m unittest discover -s v3-spike/kit/release-lab -p test_assemble_gamma_enterprise_status.py -v
+          fi
+          if [[ "$GITHUB_REF_NAME" == archive/v3-oci-named-gamma-status-producer-v2-20261211 ]]; then
+            source="$RUNNER_TEMP/console-source/v3-spike"
+            python3 "$source/kit/release-lab/stage-e17-target.py" --check-source "$source" --named-owner
+            python3 -m unittest discover -s "$source/kit/release-lab" -p test_assemble_gamma_enterprise_status.py -v
           fi
           df -h "$RUNNER_TEMP" /tmp
       - name: Start isolated rootless daemon
@@ -107,7 +116,7 @@ jobs:
               for name in ("e17_named_operator_app.py","e17_read_permission.py","e17_core_read_source.py"):
                   raw=pathlib.Path("app/portal",name).read_bytes()
                   assert staged["vertical/portal/"+name]==hashlib.sha256(raw).hexdigest()
-          if os.environ["GITHUB_REF_NAME"]=="archive/v3-oci-named-gamma-status-producer-20261211":
+          if os.environ["GITHUB_REF_NAME"] in ("archive/v3-oci-named-gamma-status-producer-20261211", "archive/v3-oci-named-gamma-status-producer-v2-20261211"):
               import hashlib,yaml
               bundle=p/"bundle"
               raw=(bundle/"compose.yml").read_bytes()
