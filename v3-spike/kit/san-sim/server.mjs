@@ -5,6 +5,9 @@ import { createOperationsWorkspace, ACADEMY_DEVICES } from './vendor/storagecraf
 import { executeAcademyCommand, loadAcademyScenario } from './vendor/storagecraft/network-academy-engine.js';
 import { setFabricState, topologyHealth } from './vendor/storagecraft/academy-topology.js';
 
+import { ARRAY_PROFILES, ARRAY_CASES, ARRAY_CLI, arrayCase, arrayBaseline,
+         arraySignals, arrayTransition, arrayCli } from './array-model.mjs';
+
 const RUN = /^RUN-[A-F0-9]{16}$/;
 const HEX = /^[0-9a-f]{64}$/;
 const MAX_RUNS = 32;
@@ -46,6 +49,7 @@ function tokenMatches(req, token) {
 }
 
 function measure(run) {
+  if (run.array) return { ...run.array.paths, active_paths: arraySignals(run.array).active_paths };
   if (run.profile === 'fc') {
     const { A, B } = topologyHealth(run.workspace.topology).paths;
     return { A, B, active_paths: Number(A) + Number(B) };
@@ -58,19 +62,25 @@ function measure(run) {
 function view(run) {
   const paths = measure(run);
   return { source: 'SAN_SIMULATOR_LAB', simulated: true, physical_io_verified: false,
-           production_authorized: false, scenario_type: 'SAN_MULTIPATH_DEGRADED',
+           production_authorized: false,
+           scenario_type: run.array ? arrayCase(run.profile, run.scenario) : 'SAN_MULTIPATH_DEGRADED',
+           ...(run.array ? { scenario: run.scenario, array: run.array, ...arraySignals(run.array) } : {}),
            run_id: run.id, profile: run.profile, revision: run.revision, phase: run.phase,
-           target: run.profile === 'fc' ? 'array-01' : 'iscsi-gw1', ...paths,
+           target: run.array ? 'lab-array-01' : run.profile === 'fc' ? 'array-01' : 'iscsi-gw1', ...paths,
            redundant: paths.active_paths === 2 };
 }
 function record(run, event) {
   const snapshot = view(run);
-  const severity = event === 'PATH_LOST' ? 'warning' : 'info';
-  const actor = run.profile === 'fc' ? 'fabric-a' : 'iscsi-gw1';
+  const severity = ['DEGRADED', 'CATCHING_UP'].includes(run.phase) ? 'warning' : 'info';
+  const actor = run.array ? 'lab-array-01' : run.profile === 'fc' ? 'fabric-a' : 'iscsi-gw1';
   const time = new Date().toISOString();
   const msg = time + ' SAN_SIM severity=' + severity + ' event=' + event +
       ' run=' + run.id + ' target=' + snapshot.target + ' source=' + actor +
-      ' paths=' + snapshot.active_paths + ' revision=' + snapshot.revision;
+      ' paths=' + snapshot.active_paths + ' revision=' + snapshot.revision +
+      (run.array ? ' scenario=' + run.scenario + ' free_bytes=' + snapshot.pool_free_bytes +
+       ' replication_link_up=' + snapshot.replication_link_up +
+       ' replication_lag_s=' + snapshot.replication_lag_seconds +
+       ' snapshot_ok=' + snapshot.snapshot_ok + ' snapshot_copy_lag_s=' + snapshot.snapshot_copy_lag_seconds : '');
   run.events.push({ observed_at: time, severity, code: event, line: msg, ...snapshot });
   if (run.profile === 'fc') run.workspace.sessions['cisco-a2'].state.logs.push(msg);
 }
@@ -88,8 +98,31 @@ function initialRun(id, profile) {
   record(run, 'BASELINE');
   return run;
 }
+function newRun(id, body) {
+  if (body && Object.hasOwn(body, 'profile') && ARRAY_PROFILES.includes(body.profile)) {
+    if (Object.getPrototypeOf(body) !== Object.prototype || Object.keys(body).length !== 2 ||
+        !Object.hasOwn(body, 'scenario') || !ARRAY_CASES.includes(body.scenario)) deny(400, 'invalid_array_scenario');
+    const run = { id, profile: body.profile, scenario: body.scenario,
+                  array: arrayBaseline(), phase: 'BASELINE', revision: 1, events: [] };
+    record(run, 'BASELINE');
+    return run;
+  }
+  return initialRun(id, exactly(body, 'profile'));
+}
 function transition(run, operation, revision) {
   if (!Number.isSafeInteger(revision) || revision !== run.revision) deny(409, 'stale_revision');
+  if (run.array) {
+    const allowed = { fault: 'BASELINE', restore: 'DEGRADED', converge: 'CATCHING_UP' };
+    if (run.phase !== allowed[operation]) deny(409, 'invalid_transition');
+    const next = structuredClone(run);
+    const outcome = arrayTransition(next.array, next.scenario, operation);
+    next.array = outcome.data;
+    next.phase = outcome.phase;
+    next.revision++;
+    record(next, outcome.event);
+    return next;
+  }
+  if (operation === 'converge') deny(409, 'invalid_transition');
   const fault = operation === 'fault';
   if (run.phase !== (fault ? 'BASELINE' : 'DEGRADED')) deny(409, 'invalid_transition');
   const next = structuredClone(run);
@@ -111,6 +144,12 @@ function transition(run, operation, revision) {
   return next;
 }
 function cli(run, target, probe) {
+  if (run.array) {
+    if (target !== 'lab-array-01') deny(404, 'unknown_device');
+    if (!Object.hasOwn(ARRAY_CLI, probe)) deny(404, 'unknown_read_probe');
+    return { ...view(run), device: target, dialect: 'simulator-neutral',
+             command: ARRAY_CLI[probe], stdout: arrayCli(run.array, probe), stderr: '', exit_code: 0 };
+  }
   if (!Object.hasOwn(ACADEMY_DEVICES, target)) deny(404, 'unknown_device');
   const { profile } = ACADEMY_DEVICES[target];
   if ((run.profile === 'iscsi') !== (profile === 'iscsi')) deny(404, 'unknown_device');
@@ -127,10 +166,31 @@ function prometheus(runs) {
     '# HELP aiops_san_sim_revision Model revision for the same run.',
     '# TYPE aiops_san_sim_revision gauge',
   ];
+  const gauges = {
+    pool_free_bytes: 'Usable bytes free in the modelled pool.',
+    pool_min_free_bytes: 'Minimum healthy free bytes for this fixture.',
+    replication_link_up: 'Modelled replication link availability (1 or 0).',
+    replication_lag_seconds: 'Modelled replication lag in seconds.',
+    replication_rpo_seconds: 'Objective for maximum modelled lag in seconds.',
+    snapshot_ok: 'Modelled local snapshot job state (1 or 0).',
+    snapshot_age_seconds: 'Age of most recent successful modelled snapshot.',
+    snapshot_copy_ok: 'Modelled remote snapshot copy synced (1 or 0).',
+    snapshot_copy_lag_seconds: 'Modelled remote snapshot copy lag in seconds.',
+    target_within_rpo: 'Target has caught up for volume and snapshot copy (1 or 0).',
+  };
+  if ([...runs.values()].some(run => run.array)) {
+    for (const [k, help] of Object.entries(gauges)) {
+      lines.push('# HELP aiops_san_sim_' + k + ' ' + help, '# TYPE aiops_san_sim_' + k + ' gauge');
+    }
+  }
   for (const run of runs.values()) {
     const labels = '{run_id="' + run.id + '",profile="' + run.profile + '"}';
     lines.push('aiops_san_sim_active_paths' + labels + ' ' + measure(run).active_paths,
                'aiops_san_sim_revision' + labels + ' ' + run.revision);
+    if (run.array) {
+      const signals = arraySignals(run.array);
+      for (const k of Object.keys(gauges)) lines.push('aiops_san_sim_' + k + labels + ' ' + Number(signals[k]));
+    }
   }
   return lines.join('\n') + '\n';
 }
@@ -154,25 +214,26 @@ function serve({ observer, controller }) {
       if (read && path === '/v1/catalog') {
         return send(200, { simulated: true, physical_io_verified: false,
                            profiles: { fc: ['brocade-fos-style', 'cisco-mds-style'], iscsi: ['iscsi-model'] },
-                           devices: ACADEMY_DEVICES, read_probes: CLI });
+                           devices: ACADEMY_DEVICES, read_probes: CLI,
+                           arrays: { profiles: ARRAY_PROFILES, scenarios: ARRAY_CASES,
+                                     device: 'lab-array-01', read_probes: ARRAY_CLI } });
       }
-      const m = /^\/v1\/runs\/([^/]+)(?:\/(events|fault|restore|cli\/([a-z0-9-]+)\/([a-z]+)))?$/.exec(path);
+      const m = /^\/v1\/runs\/([^/]+)(?:\/(events|fault|restore|converge|cli\/([a-z0-9-]+)\/([a-z]+)))?$/.exec(path);
       if (!m || !RUN.test(m[1])) deny(404, 'unknown_resource');
       const [, id, tail, target, probe] = m;
       if (req.method === 'PUT' && !tail) {
-        const profile = exactly(await jsonBody(req), 'profile');
+        const requested = newRun(id, await jsonBody(req));
         const prior = runs.get(id);
         if (prior) {
-          if (prior.profile !== profile) deny(409, 'profile_conflict');
+          if (prior.profile !== requested.profile || prior.scenario !== requested.scenario) deny(409, 'profile_conflict');
           return send(200, view(prior)); // idempotent and never resets an existing run
         }
         if (runs.size >= MAX_RUNS) deny(409, 'run_limit');
-        const run = initialRun(id, profile);
-        runs.set(id, run);
-        return send(201, view(run));
+        runs.set(id, requested);
+        return send(201, view(requested));
       }
       if (!runs.has(id)) deny(404, 'unknown_run');
-      if (req.method === 'POST' && ['fault', 'restore'].includes(tail)) {
+      if (req.method === 'POST' && ['fault', 'restore', 'converge'].includes(tail)) {
         const revision = exactly(await jsonBody(req), 'revision');
         const next = transition(runs.get(id), tail, revision);
         runs.set(id, next);

@@ -1,10 +1,11 @@
 # Simulateur SAN AIOPS V3 · LAB uniquement
 
 Un service séparé et facultatif, hors du kit OCI signé. Trois profils de
-simulation : commandes de style Brocade FOS et Cisco MDS sur un modèle
+simulation SAN : commandes de style Brocade FOS et Cisco MDS sur un modèle
 de double fabric A/B, plus chemins iSCSI modélisés. Le moteur StorageCraft
 est épinglé, sans dépendance npm et sans firmware constructeur. Le service
 ne contacte ni équipement, ni cible iSCSI réelle, ni API d'un tiers.
+Le même conteneur inclut des scénarios de baie pour quatre profils modélisés.
 
 ## Démarrer sur un hôte Docker Compose dédié au LAB
 
@@ -18,12 +19,14 @@ openssl rand -hex 32 > .secrets/sim_controller
 chmod 0444 .secrets/sim_observer .secrets/sim_controller
 docker compose -p v3-san-sim-lab up --build -d --wait
 docker compose -p v3-san-sim-lab exec -T san-sim node --input-type=module < smoke.mjs
+docker compose -p v3-san-sim-lab exec -T san-sim node --input-type=module < array-smoke.mjs
 ```
 
 Le dossier secret reste en 0700 ; les fichiers sont lisibles dans le
 conteneur non-root et exclus du contexte de build. Ne les recopier ni dans
 Git ni dans les journaux. Le smoke est à lancer une fois sur une instance
-vide ; il réserve deux Run de recette préfixés `RUN-1A10`.
+vide ; la première recette utilise deux Run préfixés `RUN-1A10`,
+la recette des baies six Run préfixés `RUN-1A20`.
 Pas de port hôte, pas de socket Docker, racine en lecture seule et réseau
 Compose interne. Les états sont en mémoire : un redémarrage les efface ;
 jusqu'à 32 Run sur une instance. Rien n'est ajouté au runtime standard.
@@ -57,10 +60,35 @@ de son état. Un lecteur Verify peut mesurer à nouveau le modèle :
 **2→1→2** après restauration et **2→1→1** en cas de refus ou d'absence
 de restauration. Ce n'est pas une validation physique d'I/O.
 
+## Scénarios de baie
+
+Créer un Run avec `{"profile":"powermax","scenario":"replication-link"}`.
+Profils du modèle : `powermax`, `powerstore`, `flasharray`, `ontap`.
+Les sorties CLI sont explicitement neutres (`lab-array`), pas des
+réponses natives de ces marques. La cible de lecture est `lab-array-01`.
+
+| Scénario | Sonde CLI | Condition à vérifier |
+|---|---|---|
+| `capacity` | `capacity` | Relire les octets libres et le seuil, pas seulement la fin de l'intervention |
+| `path-loss` | `paths` | Deux chemins à nouveau actifs |
+| `replication-link` | `replication`, `copies` | Lien restauré, puis retard effectivement revenu dans le RPO |
+| `replication-lag` | `replication` | Le lien reste disponible, le retard redescend sous le RPO |
+| `snapshot-failure` | `snapshots` | Nouveau snapshot local réussi et âge de la dernière réussite remis à jour |
+| `snapshot-copy-lag` | `snapshots`, `copies` | Snapshot local réussi possible alors que la copie distante est hors RPO |
+
+Pour les scénarios de réplication, `restore` ne réduit pas le retard : le
+Run passe à `CATCHING_UP`. Le contrôleur LAB appelle ensuite
+`POST /v1/runs/{run}/converge` avec la révision courante pour simuler la
+fin du rattrapage. Une lecture séparée peut alors confirmer le retour
+dans le RPO. Les compteurs, sorties CLI et journaux portent le même Run
+et la même révision. `scenario_type: null` indique l'absence de
+correspondance canonique vérifiée, pas la création d'un identifiant
+AIOPS supplémentaire.
+
 ## Pas dans cette livraison
 
 Simulate ONTAP et Cisco CML sont des environnements externes à brancher
-séparément avec leurs images/licences officielles. PowerMax, PowerStore et
-FlashArray nécessitent des adaptateurs REST/CLI spécifiques ; ils ne sont
-pas annoncés comme disponibles. Pas de SSH exposé, ni de faux endpoint
-constructeur. Aucun kit OCI signé ou incident métier n'est rejoué.
+séparément avec leurs images/licences officielles. Aucun backend, CLI ou
+SDK constructeur n'est exécuté pour les quatre profils de baie. Pas de SSH
+exposé, ni de faux endpoint constructeur. Aucun kit OCI signé ou incident
+métier n'est rejoué.
