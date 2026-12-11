@@ -38,7 +38,7 @@ def graph_binding(g):
 
 def context_binding(output, expected_run, expected, graph_hash, *, modeled):
     root=MODELED_ROOT if modeled else ROOT
-    context, core, twin=output["context"],output["core"]["run"],output["enterprise"]
+    context, core, twin=output["context"],output["core"]["run"],output["enterprise_context"]
     require(core==expected_run and core["mode"]=="DEMO" and core["run_id"]==context["run_id"]==twin["run_id"]
             and core["incident_id"]==twin["incident_id"] and output["production_authorized"] is False
             and context["policy"]=="DENY" and context["root"]==twin["root"]==root
