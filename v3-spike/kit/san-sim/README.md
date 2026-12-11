@@ -107,3 +107,24 @@ docker compose -p v3-san-sim-lab -f compose.yml -f compose.mock.yml up --build -
 Le moteur reste sur le réseau interne sim ; la façade est la seule à
 rejoindre aussi collector. Elle ne reçoit pas le jeton contrôleur.
 Voir [contrat API](MOCK-API.md) et [plan de raccordement](PLAN-INTEGRATION-AIOPS.md).
+
+## Lecteur AIOPS LAB, à invoquer explicitement
+
+Le fichier `compose.observer.yml` ajoute un lecteur éphémère au **seul**
+réseau collector, avec le seul secret `mock_api_reader`. Il émet un reçu
+JSON de collecte (SHA-256 du paquet lu, Run, instance, révision, signaux
+et type d'incident candidat ou null) ; aucune écriture Core/Evidence
+et aucune remédiation. À utiliser sur le stack mock déjà lancé :
+
+```bash
+docker compose -p v3-san-sim-lab -f compose.yml -f compose.mock.yml -f compose.observer.yml \
+  --profile collect build storage-observer
+docker compose -p v3-san-sim-lab -f compose.yml -f compose.mock.yml -f compose.observer.yml \
+  --profile collect run --rm --no-deps -T storage-observer PROFILE RUN INSTANCE REVISION
+```
+
+Récupérer INSTANCE et REVISION dans le bundle de la façade. En cas de
+réponse invalide, de révision périmée ou de redémarrage du moteur, la
+commande échoue sans émettre de reçu. Ce reçu de LAB n'est pas encore
+une Evidence Core ; le raccord au catalogue et à l'ingestion est une
+étape séparée. Aucun port hôte supplémentaire ni démarrage par défaut.

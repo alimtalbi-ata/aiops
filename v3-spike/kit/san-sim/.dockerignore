@@ -9,3 +9,4 @@
 !mock-api.mjs
 !mock-projections.mjs
 !vendor-fixtures.mjs
+!storage-observer.mjs

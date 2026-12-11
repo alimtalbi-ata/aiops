@@ -1,7 +1,7 @@
 name: V3 isolated SAN simulator container
 on:
   push:
-    branches: ['archive/v3-storage-vendor-fixtures-20261211']
+    branches: ['archive/v3-storage-observer-20261211']
     paths: ['v3-spike/kit/san-sim/**', '.github/workflows/v3-san-simulator-container.yml']
 permissions:
   contents: read
@@ -29,7 +29,7 @@ jobs:
           openssl rand -hex 32 > .secrets/mock_api_reader
           chmod 0444 .secrets/sim_observer .secrets/sim_controller .secrets/mock_api_reader
           project=v3-storage-mock-ci
-          compose=(docker compose -p "$project" -f compose.yml -f compose.mock.yml)
+          compose=(docker compose -p "$project" -f compose.yml -f compose.mock.yml -f compose.observer.yml)
           trap '"${compose[@]}" down --remove-orphans' EXIT
           "${compose[@]}" up -d --build --wait --wait-timeout 60
           cid="$("${compose[@]}" ps -q san-sim)"
@@ -72,3 +72,28 @@ jobs:
           test "$("${compose[@]}" ps -q storage-mock-api)" = "$observer"
           "${compose[@]}" exec -T san-sim node --input-type=module < mock-seed.mjs
           "${compose[@]}" exec -T -e MOCK_PAST_INSTANCE="$previous" storage-mock-api node --input-type=module < vendor-smoke.mjs
+
+          current="$("${compose[@]}" exec -T storage-mock-api node --input-type=module < vendor-smoke.mjs)"
+          instance="$(printf '%s' "$current" | python3 -c 'import json,sys; print(json.load(sys.stdin)["simulator_instance"])')"
+          "${compose[@]}" --profile collect build storage-observer
+          function observe() {
+            "${compose[@]}" --profile collect run --rm --no-deps -T storage-observer "$@"
+          }
+          readback=$(observe powermax RUN-1A30000000000001 "$instance" 3)
+          unmapped=$(observe flasharray RUN-1A30000000000003 "$instance" 2)
+          if observe powermax RUN-1A30000000000001 "$previous" 3 >"$RUNNER_TEMP/storage-rejected-record.json"; then exit 1; fi
+          test ! -s "$RUNNER_TEMP/storage-rejected-record.json"
+          if observe powermax RUN-1A30000000000001 "$instance" 2 >"$RUNNER_TEMP/storage-rejected-record.json"; then exit 1; fi
+          test ! -s "$RUNNER_TEMP/storage-rejected-record.json"
+          python3 - "$readback" "$unmapped" <<'PYTHON'
+          import json,re,sys
+          r,s=map(json.loads,sys.argv[1:])
+          assert r["candidate_incident_type"]=="SAN_REPLICATION_LAG" and r["revision"]==3
+          assert r["signals"]["replication_link_up"] and not r["signals"]["target_within_rpo"]
+          assert s["candidate_incident_type"] is None and s["signals"]["snapshot_job_state"]=="READY"
+          assert s["signals"]["snapshot_copy_state"]=="LAGGING"
+          assert all(re.fullmatch(r"[a-f0-9]{64}", x["input_sha256"]) for x in (r,s))
+          assert all(x[k] is False for x in (r,s) for k in ("core_written","evidence_written","action_authorized","production_authorized"))
+          print(json.dumps({"result":"STORAGE_OBSERVER_PASS","receipts":2,"stale_instance_rejected":True,
+                            "stale_revision_rejected":True,"evidence_written":False},separators=(",",":")))
+          PYTHON

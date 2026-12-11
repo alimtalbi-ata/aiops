@@ -49,7 +49,7 @@ export function projection(s, profile, runId, resource) {
     api_version: 'aiops-storage-mock/v1', profile, run_id: runId,
     simulator_instance: s.simulator_instance, revision: s.revision, target: s.target,
     simulated: true, vendor_api_compatible: false, production_authorized: false,
-    physical_io_verified: false, resource,
+    physical_io_verified: false, resource, scenario: s.scenario, scenario_type: s.scenario_type,
     data: resource === 'bundle' ? views : views[resource],
   };
 }
