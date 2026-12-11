@@ -51,7 +51,7 @@ def snapshot(images, expected, daemon):
                 and name not in result and row["State"]["Running"] is True
                 and row["Image"] == images[name]["engine_image_id"]
                 and row["Config"]["Image"] == images[name]["reference"], "foreign or inactive service")
-        exposed = {k: v for k, v in row["NetworkSettings"]["Ports"].items() if v}
+        exposed = {k: v for k, v in (row["NetworkSettings"]["Ports"] or {}).items() if v}
         port = None
         if name in PORTS or name == "gamma":
             internal = PORTS[name] if name != "gamma" else 8080
@@ -64,7 +64,7 @@ def snapshot(images, expected, daemon):
             require(address["HostIp"] == "127.0.0.1" and address["HostPort"].isdigit(),
                     "non-loopback publish")
             port = int(address["HostPort"])
-            require(1 <= port <= 65535, "invalid bound port")
+            require(1 <= port <= 65535 and (name != "gamma" or port == 18080), "invalid bound port")
         else:
             require(not exposed, "unexpected base port")
         result[name] = (cid, port)
