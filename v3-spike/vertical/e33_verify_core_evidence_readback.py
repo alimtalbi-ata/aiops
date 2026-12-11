@@ -102,5 +102,13 @@ async def persist_verified_context(client, *, connect_core, **scope):
     """
     from core.v3_e33_verify_receipt import persist_lab_verify_receipt
     proof = await read_verify_context(client, **scope)
+    from core.main import record_e33_lab_measurement_event_on_connection
     with connect_core() as conn:
-        return persist_lab_verify_receipt(conn, proof)
+        with conn.transaction():
+            receipt = persist_lab_verify_receipt(conn, proof)
+            event = record_e33_lab_measurement_event_on_connection(conn, proof["run_id"])
+            if event["receipt_sha256"] != receipt["receipt_sha256"]:
+                raise ValueError("measurement timeline receipt mismatch")
+            return {"receipt": receipt, "event": event,
+                    "canonical_verify": False, "learn_authorized": False,
+                    "production_authorized": False}
