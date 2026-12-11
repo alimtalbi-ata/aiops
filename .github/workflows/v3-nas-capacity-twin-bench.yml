@@ -1,0 +1,57 @@
+name: V3 NAS SMB capacity Twin and Core bench
+on:
+  push:
+    branches: ['archive/v3-nas-capacity-twin-bench-20261211']
+    paths: ['v3-spike/qa/nas_capacity_twin_bench.py', '.github/workflows/v3-nas-capacity-twin-bench.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  readback:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      V3_ROOT: /tmp/aiops-nas-capacity-twin-bench
+      V3_DB_PASSWORD: synthetic-nas-cli-ci-only
+      PYTHONPATH: v3-spike/vertical:v3-spike/qa
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Admit exact measured source archive without replay
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          umask 077
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48779607520" |
+            jq -e '.head_sha=="e7e75a98cf75b404707285fa8b004794bc3086dc" and .run_attempt==1 and .conclusion=="success"' >/dev/null
+          curl --fail --silent --show-error --location --max-time 120 \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16520280373/zip" -o "$RUNNER_TEMP/nas-capacity-native.zip"
+          python -c 'from pathlib import Path; import sys; from nas_capacity_twin_bench import rows_from; rows_from(Path(sys.argv[1]))' "$RUNNER_TEMP/nas-capacity-native.zip"
+      - name: Bounded native Twin and Core inspection bench
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT/data/postgres"
+          V3_LAB_TOKEN="$(openssl rand -hex 32)"
+          echo "::add-mask::$V3_LAB_TOKEN"
+          export V3_LAB_TOKEN
+          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml)
+          trap '"${compose[@]}" down -v --remove-orphans' EXIT
+          "${compose[@]}" up -d --build --wait --wait-timeout 90 postgres core twin evidence policy
+          for seed in poc-seed.sql poc-seed-expanded.sql poc-seed-datacenter.sql; do
+            "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < "v3-spike/kit/$seed"
+          done
+          python v3-spike/qa/nas_capacity_twin_bench.py "$RUNNER_TEMP/nas-capacity-native.zip" | tee "$RUNNER_TEMP/nas-capacity-twin-bench.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nas-capacity-twin-core-bench
+          path: ${{ runner.temp }}/nas-capacity-twin-bench.json
+          if-no-files-found: error
+          retention-days: 14
