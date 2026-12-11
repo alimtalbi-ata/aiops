@@ -60,3 +60,30 @@ def publish_measurement(conn, run_id, *, evidence_port, enabled=False):
             "run_id": run_id, "receipt_sha256": receipt["receipt_sha256"],
             "evidence": ref, "canonical_verify": False,
             "learn_authorized": False, "production_authorized": False}
+
+
+def reconcile_persisted_measurement(connect_core, run_id, *, evidence_port, enabled=False):
+    """Resume publication only, without invoking Temporal, Policy or a Worker.
+
+    Require a committed Core receipt and matching measurement timeline before
+    attempting any Evidence write. Serialize concurrent reconciliations on
+    the existing Run row. A failed publication may be reconciled again by
+    reading the same immutable receipt; never replay the physical effect.
+    """
+    require(enabled is True and callable(connect_core), "private LAB reconciliation disabled")
+    import re
+    from core.v3_e33_verify_receipt import project_lab_verify_receipt
+    require(type(run_id) is str and re.fullmatch(r"RUN-[A-F0-9]{16}", run_id),
+            "canonical LAB Run required")
+    with connect_core() as conn:
+        with conn.transaction():
+            locked = conn.execute("select run_id from aiops.runs where run_id=%s for update",
+                                  (run_id,)).fetchone()
+            require(locked is not None, "unknown Run")
+            projection = project_lab_verify_receipt(conn, run_id, authorized_tenant="synthetic-demo")
+            require(projection is not None and projection["timeline_recorded"] is True,
+                    "committed measurement timeline required")
+            result = publish_measurement(conn, run_id, evidence_port=evidence_port, enabled=True)
+            require(result["receipt_sha256"] == projection["receipt_sha256"],
+                    "reconciliation receipt mismatch")
+            return result
