@@ -12,11 +12,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - name: Record exact candidate and keep the older signed package out of its verdict
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git show -s --format=%P HEAD)" = "d02b9c84b75049a3f6eed980cec2e489a3555103 315e8548bbc6a61580065c457d4572ff6ca3796b 537426c88f4cd3d7e17adac1a763b444937faa9c"
+          freeze="$(git rev-parse HEAD^)"
+          test "$(git diff --name-only "$freeze" HEAD)" = ".github/workflows/v3-common-candidate-source-gate.yml"
+          test "$(git cat-file -p "$freeze" | sed -n 's/^parent //p' | paste -sd ' ' -)" = "d02b9c84b75049a3f6eed980cec2e489a3555103 315e8548bbc6a61580065c457d4572ff6ca3796b 537426c88f4cd3d7e17adac1a763b444937faa9c"
           jq -e --arg head "$GITHUB_SHA" '.retained_producer.source!=$head and
                .retained_producer.reuse_as_current_build==false and
                .exact_oci_build=="NOT_STARTED" and .production_authorized==false' \
