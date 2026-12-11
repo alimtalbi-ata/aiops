@@ -13,26 +13,43 @@ from runtime_payload import require
 
 SNAPSHOT_MAX_SECONDS = 300  # Must agree with the GAMMA snapshot reader.
 
-WRITER = """
-import os,stat,sys,tempfile
-root='/audit'
-st=os.lstat(root)
-if os.getuid()!=1000 or not stat.S_ISDIR(st.st_mode) or st.st_uid!=os.getuid() or st.st_mode&0o077:
-    raise SystemExit('private audit volume required')
-raw=sys.stdin.buffer.read(16385)
-if not 0<len(raw)<=16384:
-    raise SystemExit('invalid snapshot size')
-fd,name=tempfile.mkstemp(prefix='.enterprise-status-',dir=root)
-try:
-    with os.fdopen(fd,'wb') as f:
-        f.write(raw)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(name,root+'/enterprise-status.json')
-finally:
-    if os.path.exists(name):
-        os.unlink(name)
+WRITER_BODY = """
+from datetime import datetime, timezone
+import json,os,stat,sys,tempfile
+
+def _fresh(observed_at):
+    age = (datetime.now(timezone.utc) - observed_at).total_seconds()
+    if not 0 <= age < SNAPSHOT_WINDOW:
+        raise SystemExit('status expired inside GAMMA')
+
+def _write_snapshot(root, owner):
+    st=os.lstat(root)
+    if os.getuid()!=owner or not stat.S_ISDIR(st.st_mode) or st.st_uid!=owner or st.st_mode&0o077:
+        raise SystemExit('private audit volume required')
+    raw=sys.stdin.buffer.read(16385)
+    if not 0<len(raw)<=16384:
+        raise SystemExit('invalid snapshot size')
+    try:
+        observed_at=datetime.fromisoformat(json.loads(raw)['collected_at'])
+        if observed_at.utcoffset()!=timezone.utc.utcoffset(None):
+            raise ValueError('UTC timestamp required')
+    except (ValueError,TypeError,KeyError):
+        raise SystemExit('invalid collection timestamp') from None
+    _fresh(observed_at)
+    fd,name=tempfile.mkstemp(prefix='.enterprise-status-',dir=root)
+    try:
+        with os.fdopen(fd,'wb') as f:
+            f.write(raw)
+            f.flush()
+            os.fsync(f.fileno())
+        _fresh(observed_at)
+        os.replace(name,root+'/enterprise-status.json')
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
 """
+WRITER = f"SNAPSHOT_WINDOW={SNAPSHOT_MAX_SECONDS}\n" + WRITER_BODY + "\n_write_snapshot('/audit', 1000)\n"
+
 
 def publish(root, project):
     data, cid, daemon, observed_at, started = collect_bound(root, project)

@@ -2,7 +2,9 @@
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 import importlib
+from io import BytesIO
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -161,6 +163,34 @@ class ConsoleStatus(unittest.TestCase):
                             self.assertNotIn(GAMMA,json.dumps(public))
                             self.assertEqual(public["collected_at"],initial.isoformat())
                             self.assertEqual(public["consoles"]["gamma"]["url"],"http://127.0.0.1:18080")
+
+    def test_writer_keeps_previous_private_snapshot_when_expiry_crosses_fsync(self):
+        timestamp = datetime(2026,12,11,2,tzinfo=timezone.utc)
+        path = self.root / "enterprise-status.json"
+        raw = json.dumps({"collected_at":timestamp.isoformat()}).encode()
+        with self.collector() as (_module,_render):
+            sys.modules.pop("enterprise_status_publish",None)
+            publisher = importlib.import_module("enterprise_status_publish")
+            self.addCleanup(sys.modules.pop,"enterprise_status_publish",None)
+            compile(publisher.WRITER,"published-writer","exec")
+            body = {"SNAPSHOT_WINDOW":publisher.SNAPSHOT_MAX_SECONDS}
+            exec(publisher.WRITER_BODY,body)
+            for before, after in ((299,299),(299,301),(301,301)):
+                with self.subTest(before=before,after=after):
+                    path.write_bytes(b"previous")
+                    clock = iter((before,after))
+                    body["datetime"] = SimpleNamespace(fromisoformat=datetime.fromisoformat,
+                        now=lambda tz:timestamp + timedelta(seconds=next(clock)))
+                    with patch.object(body["sys"],"stdin",SimpleNamespace(buffer=BytesIO(raw))):
+                        if after >= 300:
+                            with self.assertRaisesRegex(SystemExit,"status expired inside GAMMA"):
+                                body["_write_snapshot"](str(self.root),os.getuid())
+                            self.assertEqual(path.read_bytes(),b"previous")
+                        else:
+                            body["_write_snapshot"](str(self.root),os.getuid())
+                            self.assertEqual(path.read_bytes(),raw)
+                            self.assertEqual(path.stat().st_mode & 0o777,0o600)
+                    self.assertFalse(list(self.root.glob(".enterprise-status-*")))
 
     def test_daemon_change_refuses_whole_snapshot(self):
         self.daemons = iter(["daemon","foreign"])
