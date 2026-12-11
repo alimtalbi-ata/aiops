@@ -1,7 +1,7 @@
 name: V3 isolated SAN simulator container
 on:
   push:
-    branches: ['archive/v3-storage-observer-20261211']
+    branches: ['archive/v3-storage-test-matrix-20261211']
     paths: ['v3-spike/kit/san-sim/**', '.github/workflows/v3-san-simulator-container.yml']
 permissions:
   contents: read
@@ -97,3 +97,5 @@ jobs:
           print(json.dumps({"result":"STORAGE_OBSERVER_PASS","receipts":2,"stale_instance_rejected":True,
                             "stale_revision_rejected":True,"evidence_written":False},separators=(",",":")))
           PYTHON
+          "${compose[@]}" exec -T san-sim node --input-type=module < matrix-smoke.mjs
+          "${compose[@]}" --profile collect run --rm --no-deps -T --entrypoint node storage-observer --input-type=module < observer-negative.mjs

@@ -128,3 +128,23 @@ réponse invalide, de révision périmée ou de redémarrage du moteur, la
 commande échoue sans émettre de reçu. Ce reçu de LAB n'est pas encore
 une Evidence Core ; le raccord au catalogue et à l'ingestion est une
 étape séparée. Aucun port hôte supplémentaire ni démarrage par défaut.
+
+## Recette élargie, sans équipement réel
+
+La CI déroule quatre profils de baie × six familles de pannes en parallèle.
+Chaque cas vérifie le changement attendu, le refus d'une écriture par
+l'observateur, l'absence de mutation après un refus, et le retour à l'état
+attendu. La réplication et la copie distante restent en rattrapage tant
+que le modèle n'a pas reçu la transition distincte de convergence. Une
+course de quatre injections sur la même révision accepte exactement une
+mutation. À 32 Run, une création supplémentaire est refusée.
+
+La recette lance aussi un faux serveur HTTP jetable en loopback du lecteur
+pour contrôler douze réponses invalides (source étrangère ou ancienne,
+RPO/capacité/chemins contradictoires, HTTP indisponible, redirection,
+JSON invalide et réponse trop volumineuse). Aucune ne doit émettre de
+reçu et le lecteur ne suit aucune redirection.
+
+`matrix-smoke.mjs` suppose une instance jetable qui contient seulement les
+cinq Run créés par `mock-seed.mjs`. Ne pas le lancer sur un LAB en cours
+de démonstration ; la recette utilise délibérément les 32 emplacements.
