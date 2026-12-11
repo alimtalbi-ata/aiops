@@ -36,6 +36,7 @@ def collect(root, project):
               "functional_qualification": False}
     for module, state in base["modules"].items():
         result["modules"][module] = {"state": state}
+    base_ready = base["base_ready"]
     for name, port in PORTS.items():
         row = base["services"].get(name, {})
         if row.get("state") != "running" or row.get("image_matches") is not True:
@@ -43,9 +44,12 @@ def collect(root, project):
         try:
             ids = docker("ps", "--no-trunc", "-q", "--filter", "label=com.docker.compose.project=" + project,
                          "--filter", "label=com.docker.compose.service=" + name).splitlines()
-            require(len(ids) == 1, "ambiguous console")
-            result["consoles"][name] = {"url": console_url(ids[0], port), "http_verified": False}
+            cid = row.get("id")
+            require(len(ids) == 1 and ids[0] == cid, "console changed after image verification")
+            result["consoles"][name] = {"url": console_url(cid, port), "http_verified": False}
         except UNVERIFIED_ERRORS:
+            if name == "gamma":
+                base_ready = False
             result["modules"]["core" if name == "gamma" else "observability"] = {"state": "UNVERIFIED"}
     for module, port in BUSINESS_PORTS.items():
         child_project = project + "-" + module
@@ -75,7 +79,7 @@ def collect(root, project):
         except UNVERIFIED_ERRORS:
             result["modules"][module] = {"state": "UNVERIFIED"}
     require(docker("info", "--format", "{{.ID}}") == daemon, "receiver daemon changed")
-    result["base_ready"] = base["base_ready"]
+    result["base_ready"] = base_ready
     return result
 
 if __name__ == "__main__":

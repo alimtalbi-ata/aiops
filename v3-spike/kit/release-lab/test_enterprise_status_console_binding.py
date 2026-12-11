@@ -27,7 +27,9 @@ class ConsoleStatus(unittest.TestCase):
         (self.root / ("business-" + PROJECT + "-glpi")).mkdir()
         self.base = {"source_sha":"1"*40,"base_ready":True,
                      "modules":{"core":"HEALTHY","observability":"RUNNING_UNVERIFIED_HTTP","n8n":"NOT_ENABLED"},
-                     "services":{n:{"state":"running","image_matches":True} for n in ("gamma","grafana")}}
+                     "services":{n:{"id":cid,"state":"running","image_matches":True}
+                                 for n,cid in (("gamma",GAMMA),("grafana",GRAFANA))}}
+        self.live_ids = {"gamma":GAMMA,"grafana":GRAFANA}
         self.receipt = {"classification":"V3_GLPI_LAB_LIFECYCLE","operation":"status",
                         "project":PROJECT+"-glpi","url":"http://127.0.0.1:18081","http_verified":False,
                         "production_authorized":False,
@@ -42,7 +44,7 @@ class ConsoleStatus(unittest.TestCase):
         if args[0]=="ps":
             if args[1]=="-aq":
                 return ""
-            return {"gamma":GAMMA,"grafana":GRAFANA}[args[-1].split("=")[-1]]
+            return self.live_ids[args[-1].split("=")[-1]]
         if args[0]=="port":
             self.assertEqual(args[2],{GAMMA:"18080/tcp",GRAFANA:"3000/tcp",GLPI:"80/tcp",MATTERMOST:"8065/tcp"}[args[1]])
             data = self.bindings[args[1]]
@@ -97,6 +99,20 @@ class ConsoleStatus(unittest.TestCase):
         self.assertEqual(set(result["consoles"]),{"gamma"})
         self.assertEqual(result["modules"]["glpi"]["state"],"UNVERIFIED")
         self.assertEqual(result["modules"]["observability"]["state"],"UNVERIFIED")
+
+    def test_replaced_console_never_inherits_the_verified_image(self):
+        for name, unrelated, affected_module in (("gamma","grafana","core"),
+                ("grafana","gamma","observability")):
+            with self.subTest(name=name):
+                self.daemons = iter(["daemon","daemon"])
+                original = self.live_ids[name]
+                self.live_ids[name] = "0"*64
+                with self.collector() as (module,_):
+                    result = module.collect(self.root,PROJECT)
+                self.live_ids[name] = original
+                self.assertEqual(set(result["consoles"]),{unrelated,"glpi"})
+                self.assertEqual(result["modules"][affected_module]["state"],"UNVERIFIED")
+                self.assertEqual(result["base_ready"],name != "gamma")
 
     def test_daemon_change_refuses_whole_snapshot(self):
         self.daemons = iter(["daemon","foreign"])

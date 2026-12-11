@@ -81,14 +81,15 @@ def status(root, project):
             require(sha(read_regular(safe_path(bundle, name)))[7:] == files[name],
                     "local n8n asset changed")
         roles |= n8n_roles
-    ids = docker("container", "ls", "-aq", "--filter",
+    ids = docker("container", "ls", "-aq", "--no-trunc", "--filter",
                  "label=com.docker.compose.project=" + project).splitlines()
     rows = {name: {"state": "ABSENT", "health": "UNKNOWN", "image_matches": False}
             for name in sorted(roles)}
     seen = set()
     for cid in ids:
-        require(re.fullmatch(r"[a-f0-9]{12,64}", cid), "invalid container ID")
+        require(re.fullmatch(r"[a-f0-9]{64}", cid), "invalid container ID")
         row, = json.loads(docker("inspect", "--type", "container", cid))
+        require(row["Id"] == cid, "inspect returned a foreign container ID")
         labels = row["Config"]["Labels"]
         name = labels.get("com.docker.compose.service")
         require(labels.get("com.docker.compose.project") == project
@@ -97,6 +98,7 @@ def status(root, project):
         image = bom["images"][name]
         state = row["State"]
         rows[name] = {
+            "id": cid,
             "state": state["Status"] if state["Status"] in
                      ("created", "running", "paused", "restarting", "removing", "exited", "dead")
                      else "UNKNOWN",
