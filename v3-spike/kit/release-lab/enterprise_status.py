@@ -1,11 +1,13 @@
 """Read-only unified local LAB status; no Docker socket exposure to GAMMA."""
 import argparse
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+from time import monotonic
 from e17_lab_status import status, docker
 from runtime_payload import require
 
@@ -26,6 +28,8 @@ def console_url(cid, port):
 
 def collect_bound(root, project):
     """Return display data and private publication identity from one collection."""
+    started = monotonic()
+    observed_at = datetime.now(timezone.utc)
     from glpi_lab_lifecycle import PROFILES
 
     daemon = docker("info", "--format", "{{.ID}}")
@@ -84,7 +88,7 @@ def collect_bound(root, project):
             result["modules"][module] = {"state": "UNVERIFIED"}
     require(docker("info", "--format", "{{.ID}}") == daemon, "receiver daemon changed")
     result["base_ready"] = base_ready
-    return result, gamma_id, daemon
+    return result, gamma_id, daemon, observed_at, started
 
 
 def collect(root, project):

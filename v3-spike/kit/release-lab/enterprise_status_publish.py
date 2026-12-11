@@ -6,9 +6,12 @@ import os
 from pathlib import Path
 import re
 import subprocess
+from time import monotonic
 from enterprise_status import collect_bound
 from e17_lab_status import docker
 from runtime_payload import require
+
+SNAPSHOT_MAX_SECONDS = 300  # Must agree with the GAMMA snapshot reader.
 
 WRITER = """
 import os,stat,sys,tempfile
@@ -32,7 +35,7 @@ finally:
 """
 
 def publish(root, project):
-    data, cid, daemon = collect_bound(root, project)
+    data, cid, daemon, observed_at, started = collect_bound(root, project)
     require(cid is not None, "no verified GAMMA for publication")
     require(data["production_authorized"] is False and data["functional_qualification"] is False,
             "unexpected qualification")
@@ -58,12 +61,17 @@ def publish(root, project):
             and volume["Labels"]["com.docker.compose.volume"]=="gamma-audit",
             "foreign audit volume")
     require(docker("info","--format","{{.ID}}")==daemon,"daemon changed")
-    data["collected_at"]=datetime.now(timezone.utc).isoformat()
+    # Never reset freshness to the end of a long scan or slow Docker lookup.
+    data["collected_at"] = observed_at.isoformat()
     raw=json.dumps(data,sort_keys=True,separators=(",",":")).encode()
     require(0<len(raw)<=16384,"snapshot too large")
     uid=os.getuid()
     socket=Path(f"/run/user/{uid}/docker.sock")
     env={"PATH":os.environ["PATH"],"HOME":os.environ["HOME"],"XDG_RUNTIME_DIR":str(socket.parent)}
+    wall_age = (datetime.now(timezone.utc) - observed_at).total_seconds()
+    require(0 <= wall_age < SNAPSHOT_MAX_SECONDS
+            and 0 <= monotonic() - started < SNAPSHOT_MAX_SECONDS,
+            "status expired before publication")
     subprocess.run(["docker","--host","unix://"+str(socket),"exec","-i","--user","1000:1000",
                     cid,"python","-c",WRITER],input=raw,env=env,check=True,timeout=30,
                    stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)

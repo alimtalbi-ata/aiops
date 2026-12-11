@@ -1,5 +1,6 @@
 """Exercise the actual collector and static operator rendering with inert Docker."""
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 import importlib
 import json
 from pathlib import Path
@@ -114,9 +115,13 @@ class ConsoleStatus(unittest.TestCase):
                 self.assertEqual(result["modules"][affected_module]["state"],"UNVERIFIED")
                 self.assertEqual(result["base_ready"],name != "gamma")
 
-    def test_publisher_does_not_send_verified_snapshot_to_replaced_gamma(self):
-        for replacement in (False,True):
-            with self.subTest(replacement=replacement):
+    def test_publisher_rejects_replaced_gamma_and_stale_or_future_snapshot(self):
+        initial = datetime(2026,12,11,1,tzinfo=timezone.utc)
+        variants = ((False,50,50,None),(True,50,50,'GAMMA changed'),
+                    (False,12,301,'status expired'),(False,301,12,'status expired'),
+                    (False,-1,12,'status expired'))
+        for replacement, wall_s, elapsed_s, error in variants:
+            with self.subTest(replacement=replacement, wall=wall_s, elapsed=elapsed_s):
                 self.daemons = iter(["daemon","daemon","daemon"])
                 with self.collector() as (module,_):
                     sys.modules.pop("enterprise_status_publish",None)
@@ -137,9 +142,14 @@ class ConsoleStatus(unittest.TestCase):
                                 "com.docker.compose.volume":"gamma-audit"}}])
                         return "daemon"
                     with patch.object(publisher,"docker",side_effect=docker), \
-                         patch.object(publisher.subprocess,"run") as writer:
-                        if replacement:
-                            with self.assertRaisesRegex(ValueError,"GAMMA changed"):
+                         patch.object(publisher.subprocess,"run") as writer, \
+                         patch.object(module, "datetime", SimpleNamespace(now=lambda tz:initial)), \
+                         patch.object(module, "monotonic", return_value=100), \
+                         patch.object(publisher, "datetime", SimpleNamespace(
+                             now=lambda tz:initial + timedelta(seconds=wall_s))), \
+                         patch.object(publisher, "monotonic", return_value=100 + elapsed_s):
+                        if error:
+                            with self.assertRaisesRegex(ValueError,error):
                                 publisher.publish(self.root,PROJECT)
                             writer.assert_not_called()
                         else:
@@ -149,6 +159,7 @@ class ConsoleStatus(unittest.TestCase):
                             self.assertIn(GAMMA,command)
                             public=json.loads(writer.call_args.kwargs["input"])
                             self.assertNotIn(GAMMA,json.dumps(public))
+                            self.assertEqual(public["collected_at"],initial.isoformat())
                             self.assertEqual(public["consoles"]["gamma"]["url"],"http://127.0.0.1:18080")
 
     def test_daemon_change_refuses_whole_snapshot(self):
