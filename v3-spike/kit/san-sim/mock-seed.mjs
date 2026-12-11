@@ -11,7 +11,7 @@ async function write(id, path, status, method, body) {
   return r.json();
 }
 for (const [i,profile,scenario] of [[1,'powermax','replication-link'],[2,'powerstore','capacity'],
-     [3,'flasharray','snapshot-copy-lag'],[4,'ontap','snapshot-failure']]) {
+     [3,'flasharray','snapshot-copy-lag'],[4,'ontap','snapshot-failure'],[5,'ontap','replication-lag']]) {
   const initial=await write(i,'',201,'PUT',{profile,scenario});
   const failed=await write(i,'/fault',200,'POST',{revision:initial.revision});
   if (i===1) await write(i,'/restore',200,'POST',{revision:failed.revision});

@@ -3,6 +3,8 @@ import { timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { projection, PROFILES, RUN, INSTANCE, RESOURCES } from './mock-projections.mjs';
 
+import { vendorFixture } from './vendor-fixtures.mjs';
+
 const HEX = /^[0-9a-f]{64}$/;
 const LIMIT = 65536;
 const secretDir = process.env.SIM_SECRET_DIRECTORY ?? '/run/secrets';
@@ -41,9 +43,11 @@ const server = createServer(async (req, res) => {
   if (req.url === '/healthz') return send(200, {status:'ok', simulated:true});
   if (!authorized(req)) return send(401, {error:'unauthorized'});
   const m = /^\/mock\/v1\/([a-z]+)\/runs\/([^/?]+)\/([a-z]+)(?:\?revision=([1-9][0-9]{0,14})&instance=([0-9a-f-]+))?$/.exec(req.url);
-  if (!m || !PROFILES.includes(m[1]) || !RUN.test(m[2]) || !RESOURCES.includes(m[3])
+  if (!m || !PROFILES.includes(m[1]) || !RUN.test(m[2])
       || (m[5] && !INSTANCE.test(m[5]))) return send(404, {error:'unknown_resource'});
   const [, profile, runId, resource, revision, instance] = m;
+  const isVendor = resource === 'vendorcapacity' || (resource === 'vendorreplication' && profile === 'ontap');
+  if (!isVendor && !RESOURCES.includes(resource)) return send(404, {error:'unknown_resource'});
   try {
     const upstream = await fetch(backendOrigin + '/v1/runs/' + runId, {
       method:'GET', redirect:'error', signal:AbortSignal.timeout(2500),
@@ -56,11 +60,11 @@ const server = createServer(async (req, res) => {
     }
     const raw = await boundedJSON(upstream);
     if (raw.run_id === runId && raw.profile !== profile) return send(404, {error:'unknown_run'});
-    const snapshot = projection(raw, profile, runId, resource);
+    const snapshot = projection(raw, profile, runId, isVendor ? 'bundle' : resource);
     if (revision && (snapshot.revision !== Number(revision) || snapshot.simulator_instance !== instance)) {
       return send(409, {error:'stale_simulation'});
     }
-    return send(200, snapshot);
+    return send(200, isVendor ? vendorFixture(snapshot, resource) : snapshot);
   } catch {
     return send(502, {error:'simulator_unavailable_or_invalid'});
   }

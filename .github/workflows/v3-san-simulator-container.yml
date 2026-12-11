@@ -1,7 +1,7 @@
 name: V3 isolated SAN simulator container
 on:
   push:
-    branches: ['archive/v3-storage-mock-api-20261211']
+    branches: ['archive/v3-storage-vendor-fixtures-20261211']
     paths: ['v3-spike/kit/san-sim/**', '.github/workflows/v3-san-simulator-container.yml']
 permissions:
   contents: read
@@ -59,3 +59,16 @@ jobs:
               assert.equal(response.status, 200);
               console.log(JSON.stringify({result:"STORAGE_MOCK_NETWORK_PASS", backend_visible_to_collector:false}));
             '
+
+          first="$("${compose[@]}" exec -T storage-mock-api node --input-type=module < vendor-smoke.mjs)"
+          printf '%s\n' "$first"
+          previous="$(printf '%s' "$first" | python3 -c 'import json,sys; print(json.load(sys.stdin)["simulator_instance"])')"
+          "${compose[@]}" restart san-sim
+          for i in {1..20}; do
+            if test "$(docker inspect --format '{{.State.Health.Status}}' "$cid")" = healthy; then break; fi
+            sleep 1
+          done
+          test "$(docker inspect --format '{{.State.Health.Status}}' "$cid")" = healthy
+          test "$("${compose[@]}" ps -q storage-mock-api)" = "$observer"
+          "${compose[@]}" exec -T san-sim node --input-type=module < mock-seed.mjs
+          "${compose[@]}" exec -T -e MOCK_PAST_INSTANCE="$previous" storage-mock-api node --input-type=module < vendor-smoke.mjs

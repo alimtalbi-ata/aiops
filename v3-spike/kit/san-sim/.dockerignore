@@ -8,3 +8,4 @@
 !vendor/storagecraft/LICENSE
 !mock-api.mjs
 !mock-projections.mjs
+!vendor-fixtures.mjs
