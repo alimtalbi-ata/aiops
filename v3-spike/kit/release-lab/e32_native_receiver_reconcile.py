@@ -18,6 +18,15 @@ from e32_runtime_confirmation_pipe import exchange
 PROJECT = "v3-e32-signed-action"
 NETWORK = PROJECT + "_backend"
 VOLUME = PROJECT + "-owner-state"
+_PHASE = "receiver_guard"
+_WRITER_CONFIRMED = False
+_WRITER_REPLY_PARSED = False
+
+
+def phase(value):
+    global _PHASE
+    _PHASE = value
+
 
 
 def require(ok):
@@ -381,6 +390,7 @@ def run(root, private, *, profile="legacy17"):
             and private.name.startswith("e32-action-private.")
             and private.stat().st_uid==os.getuid() and private.stat().st_mode & 0o777==0o700)
     require(profile in ("legacy17", "full24"))
+    phase("claim_and_signed_context")
     claim=read(root/"e32-action-claimed/tuple.json")
     if profile == "full24":
         from e32_full_reconcile_context import load_full_context
@@ -400,13 +410,16 @@ def run(root, private, *, profile="legacy17"):
     ref=bom["images"]["enterprise-owner"]["reference"]
     require(re.fullmatch(r"[^\s]+@sha256:[a-f0-9]{64}",ref) is not None
             and bom["source_sha"]==source and bom["production_authorized"] is False)
+    phase("live_runtime_identity")
     before=observe(cold,sealed,source,producer,profile=profile)
+    phase("owner_artifact_identity")
     owner_container=inspect_one("dependency-target")
     require(owner_container["Image"]==sealed["enterprise-owner"]["engine_image_id"]
             and owner_container["State"]["Running"] is False
             and owner_container["State"]["ExitCode"]==0
             and any(m["Type"]=="volume" and m["Name"]==VOLUME
                     and m["Destination"]=="/state" for m in owner_container["Mounts"]))
+    phase("owner_driver_receipts")
     ready,owner,driver=(read(private/name) for name in ("ready.json","owner.json","driver.json"))
     rid,incident=ready["run_id"],ready["incident_id"]
     pin=driver["temporal_history"]["temporal_run_id"]
@@ -437,25 +450,36 @@ def run(root, private, *, profile="legacy17"):
     cmd.extend(["--entrypoint","python",ref,"-B","/lab/qa/dependency_cache_native_job.py"])
     # Re-observe the actual runtime on this host after the private job acquires
     # receipts and before it receives permission to enter Core's writer.
+    phase("private_writer_exchange")
     def confirm_runtime():
+        global _WRITER_CONFIRMED
+        phase("writer_host_confirmation")
         require_same_runtime(before,observe(cold,sealed,source,producer,profile=profile))
+        _WRITER_CONFIRMED = True
+        phase("writer_reply_pending")
         return True
     output=exchange(cmd,json.dumps([owner,driver]).encode(),env=env,
                     confirm_runtime=confirm_runtime,timeout=120)
     require(0<len(output)<=65536)
+    global _WRITER_REPLY_PARSED
+    phase("writer_reply_contract")
     result=json.loads(output)
     require(result["run_id"]==rid and result["incident_id"]==incident
             and result["temporal_run_id"]==pin and result["source_sha"]==source
             and result["component_verdict"]==expected
             and result["status"]==("RESOLVED" if expected=="RECOVERED" else "BLOCKED")
             and result["production_authorized"] is False and result["learn_eligible"] is False)
+    _WRITER_REPLY_PARSED = True
+    phase("core_api_terminal_readback")
     proof = terminal_readback(result,read_core_view(before,rid))
     require_same_runtime(before,observe(cold,sealed,source,producer,profile=profile))
+    phase("postgres_terminal_readback")
     sql_proof = terminal_sql_readback(before,result,proof)
     require_same_runtime(before,observe(cold,sealed,source,producer,profile=profile))
     with (private/"postgres-terminal-readback.json").open("x") as stream:
         json.dump(sql_proof,stream,sort_keys=True)
         stream.write("\n")
+    phase("temporal_terminal_readback")
     temporal_proof = terminal_temporal_readback(before,ref,result,driver)
     require_same_runtime(before,observe(cold,sealed,source,producer,profile=profile))
     with (private/"temporal-terminal-readback.json").open("x") as stream:
@@ -489,6 +513,12 @@ if __name__=="__main__":
             require(os.environ.get("GITHUB_REPOSITORY")=="alimtalbi-ata/aiops"
                     and (selected() or os.environ.get("GITHUB_REF_NAME")=="archive/v3-full-enterprise-retained-receiver-prep-20261208"))
         result=run(Path(sys.argv[1]),Path(sys.argv[2]),profile=profile)
-    except Exception:
+    except Exception as exc:
+        # Fixed stage and flags only. Never print data, errors, commands, or credentials.
+        print(json.dumps({"classification":"E32_NATIVE_RECONCILIATION_DIAGNOSTIC_ONLY",
+                          "stage":_PHASE,"error_type":type(exc).__name__,
+                          "writer_confirmation_reached":_WRITER_CONFIRMED,
+                          "writer_reply_contract_passed":_WRITER_REPLY_PARSED,
+                          "production_authorized":False},sort_keys=True),file=sys.stderr)
         raise SystemExit("E32_NATIVE_RECEIVER_RECONCILIATION_REJECTED") from None
     print(json.dumps(result,sort_keys=True))
