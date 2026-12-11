@@ -1,0 +1,23 @@
+name: V3 GAMMA OCI V2 status acceptance evidence guards
+on:
+  push:
+    branches: ['archive/v3-oci-gamma-v2-status-acceptance-20261211']
+permissions:
+  contents: read
+jobs:
+  offline:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git hash-object v3-spike/kit/release-lab/verify_installed_gamma_status.py)" = 39d50a0be57d366cad0ee645f1e5a9e7c5effbe8
+          cd v3-spike/kit/release-lab
+          python3 verify_installed_gamma_status.py --help
+          python3 bind_gamma_v2_status_acceptance.py --help
+          python3 -m unittest -v test_bind_gamma_v2_status_acceptance.py
