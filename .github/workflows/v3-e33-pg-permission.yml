@@ -7,6 +7,8 @@ on:
       - 'db/migrations/013_e33_lab_decision_grants.sql'
       - 'tests/test_e33_native_postgres.py'
       - 'app/portal/e33_*.py'
+      - 'v3-spike/vertical/e33_verify_*.py'
+      - 'v3-spike/vertical/test_e33_verify_*.py'
       - 'app/core/v3_n8n_admission.py'
       - 'v3-spike/qa/qa_e33_temporal_fixture_smoke.py'
       - 'v3-spike/vertical/n8n_e33_temporal.py'
@@ -55,3 +57,8 @@ jobs:
         run: |
           set -euo pipefail
           timeout 150s "$RUNNER_TEMP/e33-permission-pg/bin/python" -B v3-spike/qa/qa_e33_physical_temporal.py
+
+      - name: Check integrated Verify context against durable journals
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/e33-permission-pg/bin/python" -B -m unittest discover -s v3-spike/vertical -p 'test_e33_verify_*readback.py' -v
