@@ -25,6 +25,12 @@ services:
     build:
       context: .
       target: probe
+  trace-probe:
+    <<: *isolated
+    profiles: [trace]
+    build:
+      context: .
+      target: trace
 networks:
   nas-wire:
     internal: true

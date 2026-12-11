@@ -1,0 +1,73 @@
+name: V3 isolated NAS native CLI and metrics
+on:
+  push:
+    branches: ['archive/v3-nas-wire-diagnostics-20261211']
+    paths: ['v3-spike/kit/nas-wire-lab/**', '.github/workflows/v3-nas-wire-diagnostic.yml']
+permissions:
+  contents: read
+jobs:
+  wire:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    defaults:
+      run:
+        working-directory: v3-spike/kit/nas-wire-lab
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Read through NFSv3 and SMB, independently stop and recover each service
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          umask 077
+          compose=(docker compose -p v3-nas-wire-ci --profile probe)
+          trap '"${compose[@]}" down --remove-orphans' EXIT
+          "${compose[@]}" --profile trace build nfs-lab smb-lab probe trace-probe
+          "${compose[@]}" up -d --no-build nfs-lab smb-lab
+          test "$(docker network inspect --format '{{.Internal}}' v3-nas-wire-ci_nas-wire)" = true
+          for name in nfs-lab smb-lab; do
+            cid="$("${compose[@]}" ps -q "$name")"
+            test "$(docker inspect --format '{{.Config.User}} {{.HostConfig.Privileged}} {{.HostConfig.ReadonlyRootfs}} {{len .HostConfig.PortBindings}}' "$cid")" = '1000:1000 false true 0'
+          done
+          probe() { "${compose[@]}" run --rm --no-deps -T probe "$1"; }
+          ready() {
+            local protocol="$1"
+            for i in {1..8}; do
+              if probe "$protocol" > "$RUNNER_TEMP/nas-$protocol.out" 2> "$RUNNER_TEMP/nas-$protocol.err" &&
+                 cmp -s fixture.txt "$RUNNER_TEMP/nas-$protocol.out"; then
+                return 0
+              fi
+              sleep 1
+            done
+            tail -8 "$RUNNER_TEMP/nas-$protocol.err"
+            "${compose[@]}" logs --tail 8 "$protocol-lab"
+            return 1
+          }
+          ready nfs
+          ready smb
+          export NAS_TRACE_OUT="$RUNNER_TEMP/nas-native-trace"
+          bash bound-recipe.sh
+          image=prom/prometheus@sha256:5ce7540c3c00ef4ab0c9d2c995c6a5b9c421f44b4a115d97a2c7af3b1c21cbb0
+          docker pull "$image"
+          tsdb="$RUNNER_TEMP/nas-native-tsdb"
+          mkdir -m 700 "$tsdb"
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" -v "$NAS_TRACE_OUT:/input:ro" -v "$tsdb:/tsdb:rw" \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=32m --entrypoint /bin/promtool "$image" \
+            tsdb create-blocks-from openmetrics /input/wire-observations.om /tsdb
+          python3 - "$tsdb" <<'PY'
+          import json, pathlib, sys
+          counts=[json.loads(p.read_text())["stats"]["numSamples"] for p in pathlib.Path(sys.argv[1]).glob("*/meta.json")]
+          if sum(counts)!=72:
+              raise ValueError("unexpected native TSDB sample count")
+          print('NAS_NATIVE_TSDB_SAMPLES=72')
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nas-native-logs-cli-metrics
+          path: ${{ runner.temp }}/nas-native-trace
+          if-no-files-found: error
+          retention-days: 14

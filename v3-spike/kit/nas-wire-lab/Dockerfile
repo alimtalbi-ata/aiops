@@ -33,3 +33,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends libnfs-utils sm
 COPY probe.sh /opt/probe.sh
 USER 1000:1000
 ENTRYPOINT ["sh","/opt/probe.sh"]
+
+FROM probe AS trace
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends python3 \
+    && rm -rf /var/lib/apt/lists/*
+COPY trace-cli.py /opt/trace-cli.py
+USER 1000:1000
+ENTRYPOINT ["/usr/bin/python3","/opt/trace-cli.py","collect"]
