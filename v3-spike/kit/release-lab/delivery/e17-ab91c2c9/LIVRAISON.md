@@ -44,6 +44,8 @@ bash "$kit/aiops" status-html ./receiver v3-lab-enterprise ./enterprise-status.h
 
 Le récepteur et le fichier HTML doivent être absents avant création. La page est une photographie locale, pas une intégration native GAMMA. Le projet GLPI a son propre cycle de vie : `aiops glpi {start|stop|status} RECEIVER PROJECT --authorized-lab`. Les commandes générales start/stop ne pilotent que le projet principal. Ne pas activer Mattermost sans relais privé réel qualifié. En cas d'échec, conserver l'état pour diagnostic; ne pas relancer l'installation sur un récepteur partiel.
 
+Le statut masque le lien d’un conteneur remplacé après vérification de son image, sans masquer les autres consoles. La publication facultative vers le volume privé GAMMA refuse aussi un remplacement intervenu entre la collecte et l’écriture. Ces garanties concernent une photographie locale ; elles n’attestent pas la disponibilité HTTP. Le [contrôle Docker rootless du collecteur](https://github.com/alimtalbi-ata/aiops/actions/runs/48685460401/job/149646911710) utilisait un conteneur inerte, pas le kit installé.
+
 ## Choisir la bonne version
 
 | Vous voulez… | Référence exacte | Niveau de preuve |

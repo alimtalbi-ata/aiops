@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
-from enterprise_status import collect
+from enterprise_status import collect_bound
 from e17_lab_status import docker
 from runtime_payload import require
 
@@ -32,18 +32,18 @@ finally:
 """
 
 def publish(root, project):
-    daemon = docker("info", "--format", "{{.ID}}")
-    data = collect(root, project)
+    data, cid, daemon = collect_bound(root, project)
+    require(cid is not None, "no verified GAMMA for publication")
     require(data["production_authorized"] is False and data["functional_qualification"] is False,
             "unexpected qualification")
     ids = docker("ps", "--no-trunc", "-q", "--filter",
                  "label=com.docker.compose.project=" + project,
                  "--filter", "label=com.docker.compose.service=gamma").splitlines()
-    require(len(ids)==1 and re.fullmatch(r"[a-f0-9]{64}",ids[0]), "unique GAMMA required")
-    cid = ids[0]
+    require(ids == [cid] and re.fullmatch(r"[a-f0-9]{64}",cid),
+            "GAMMA changed after status collection")
     row, = json.loads(docker("inspect","--type","container",cid))
     labels=row["Config"]["Labels"]
-    require(labels.get("com.docker.compose.project")==project
+    require(row["Id"] == cid and labels.get("com.docker.compose.project")==project
             and labels.get("com.docker.compose.service")=="gamma"
             and row["State"]["Running"] is True
             and row["Config"]["User"]=="1000:1000"
