@@ -13,6 +13,9 @@ class Gate:
 class Owner:
     pass
 
+class EvidenceConfig:
+    evidence_port = 18112
+
 def module(name, **kwargs):
     out = ModuleType(name)
     out.__dict__.update(kwargs)
@@ -24,6 +27,7 @@ worker = AsyncMock()
 policy = Mock()
 reader = Mock(side_effect=ValueError("no named grant"))
 stubs = {
+    "n8n_guarded_evidence":module("n8n_guarded_evidence",N8nEvidenceReadback=EvidenceConfig),
     "hitl_demo":module("hitl_demo",DurableApprovalGate=Gate),
     "n8n_enterprise_execution_owner":module("n8n_enterprise_execution_owner",N8nExecutionOwner=object),
     "n8n_e33_private_worker":module("n8n_e33_private_worker",run_private_fixture=worker),
@@ -59,7 +63,8 @@ class Composition(unittest.IsolatedAsyncioTestCase):
         self.review_id = "N8N-"+"b"*32
 
     def compose(self, enabled=True):
-        return m.compose_episode(gate=Gate(),owner=Owner(),receipt={},ledger=object(),guard=object(),
+        with patch.dict(sys.modules, {"n8n_guarded_evidence":stubs["n8n_guarded_evidence"]}):
+            return m.compose_episode(gate=Gate(),owner=Owner(),receipt={},ledger=object(),guard=EvidenceConfig(),
                                  run_id=self.run_id,review_id=self.review_id,core_port=18110,token="fixture",
                                  evidence_port=18112,connect_policy=lambda:None,connect_attempts=lambda:None,
                                  enabled=lambda:enabled)
@@ -100,7 +105,7 @@ class Composition(unittest.IsolatedAsyncioTestCase):
         target = "d"*32
         proof = {"observation":{"target_id":target}}
         ledger = SimpleNamespace(clock=object())
-        guard = object()
+        guard = EvidenceConfig()
         connect = lambda: None
         storage = {"journal":Path("/tmp/e33-private/action.db"),
                    "policy_journal":Path("/tmp/e33-private/policy.db"),
@@ -131,7 +136,7 @@ class Composition(unittest.IsolatedAsyncioTestCase):
              patch.object(m,"N8nEnterpriseAdmissionJournal",return_value=SimpleNamespace(issue=lambda _:grant)), \
              patch.object(m,"N8nExecutionOwner",return_value=executor), \
              patch.object(m,"run_private_fixture",side_effect=run), \
-             patch.dict(sys.modules,{"e33_verify_core_evidence_readback":module(
+             patch.dict(sys.modules,{"n8n_guarded_evidence":stubs["n8n_guarded_evidence"],"e33_verify_core_evidence_readback":module(
                  "e33_verify_core_evidence_readback",persist_verified_context=persist)}):
             episode=m.compose_episode(gate=Gate(),owner=owner,receipt=proof,ledger=ledger,guard=guard,
                 run_id=self.run_id,review_id=self.review_id,core_port=18110,token="fixture",
