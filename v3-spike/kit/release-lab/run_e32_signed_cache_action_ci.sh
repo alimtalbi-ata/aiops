@@ -15,8 +15,19 @@ docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
 # Full Enterprise uses an explicit LAB-only mode and never falls back to legacy admission.
 profile=legacy17
 # Ignore inherited named-mode settings; only explicit named modes activate them.
-export E32_SIGNED_NAMED_RELEASE=0
+export E32_SIGNED_NAMED_RELEASE=0 E32_SIGNED_COMMON_RELEASE=0
 case "${1:-}" in
+  --common24-recovered-lab)
+    test "$#" = 1
+    test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+    test "$GITHUB_REF_NAME" = archive/v3-oci-common-e32-recovery-20261211
+    test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+    test "$E32_SIGNED_EXPECTED_SOURCE_SHA" = 1b71a83499a1c7b82c5dd70e3c406034cc13e8db
+    test "$E32_SIGNED_EXPECTED_PRODUCER_RUN" = 48851448499
+    test "$E32_SIGNED_EXPECTED_VERDICT" = RECOVERED
+    export E32_SIGNED_COMMON_RELEASE=1
+    profile=full24
+    ;;
   --named24-preflight-only|--named24-recovered-lab|--named24-nonrecovered-lab)
     test "$#" = 1
     test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops

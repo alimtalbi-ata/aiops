@@ -38,6 +38,8 @@ def _pinned_plan(cold, pins_path):
     from distribution_manifest import read_regular
     from oci_transport import parse
 
+    from e32_named_release_context import verify_pins
+    verify_pins(pins_path)
     pins = parse(read_regular(pins_path, 8192))
     source = pins["source_sha"]
     require(source == pins["producer_checkout_sha"] == cold.SOURCE
@@ -127,9 +129,9 @@ def claim_lab_recovery(cold, pins_path, marker_path, private, *, source, produce
     require(type(named_release) is bool,"explicit release profile")
     markers=_EXERCISE_MARKERS
     if named_release:
-        from e32_named_release_context import MARKERS, selected, NAMED_SOURCE, NAMED_RUN
-        require(selected() and source==NAMED_SOURCE and producer==NAMED_RUN,"named claim tuple")
-        markers=MARKERS
+        from e32_named_release_context import markers as reviewed_markers, selected
+        require(selected() and source==cold.SOURCE and producer==cold.PRODUCER_RUN,"named claim tuple")
+        markers=reviewed_markers()
     require(expected in markers and source == cold.SOURCE and producer == cold.PRODUCER_RUN,
             "only the pinned single E32 exercise is allowed")
     require(marker_path == pins_path.with_name(markers[expected]),
@@ -173,12 +175,12 @@ if __name__ == "__main__":
 
     root = Path(__file__).resolve().parents[3]
     cold = import_module("full-enterprise-cold-oci")
-    from e32_named_release_context import selected, bind, PINS_NAME, MARKERS
+    from e32_named_release_context import selected, bind, pins_name, markers as reviewed_markers
     named_release=selected()
     if named_release:
         cold=bind(cold)
-    pins_path=root/".github/lab-pins"/(PINS_NAME if named_release else "full-enterprise-b812ad4b-capture-fix.json")
-    markers=MARKERS if named_release else _EXERCISE_MARKERS
+    pins_path=root/".github/lab-pins"/(pins_name() if named_release else "full-enterprise-b812ad4b-capture-fix.json")
+    markers=reviewed_markers() if named_release else _EXERCISE_MARKERS
     if len(sys.argv) == 1:
         print(json.dumps(launcher_preflight(cold, pins_path), sort_keys=True))
     elif len(sys.argv) == 3 and sys.argv[1] == "--claim-lab-recovery":

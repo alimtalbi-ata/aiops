@@ -1,0 +1,206 @@
+name: V3 common signed candidate E32 isolated cache recovery
+on:
+  push:
+    branches: ['archive/v3-oci-common-e32-recovery-20261211']
+    paths:
+      - '.github/workflows/v3-common-oci-candidate-e32-recovery.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: v3-common-oci-original-e32-recovery
+  cancel-in-progress: false
+jobs:
+  receiver:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      V3_ROOT: /tmp/aiops-v3-rootless-ci
+      PYTHONDONTWRITEBYTECODE: '1'
+      REVIEWED_PINS_SHA256: '75ab91311382a9583dcf8ca608f4782e04256988dbbc5d860ce8ae089b4ed777'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            v3-spike/kit/release-lab
+            v3-spike/kit/poc-image-bom.py
+            .github/lab-pins
+          sparse-checkout-cone-mode: false
+      - name: Verify exact receiver and mandatory reviewed pins
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+          test "$GITHUB_REF_NAME" = archive/v3-oci-common-e32-recovery-20261211
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test ! -e app
+          test -f .github/lab-pins/common-oci-1b71a834.json
+          test ! -L .github/lab-pins/common-oci-1b71a834.json
+          [[ "$REVIEWED_PINS_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          echo "$REVIEWED_PINS_SHA256  .github/lab-pins/common-oci-1b71a834.json" | sha256sum -c
+          python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
+          python3 -m py_compile v3-spike/kit/release-lab/{common_oci_cold_receiver,full-enterprise-cold-oci,common_oci_e32_preflight,e32-full-cold-readback}.py
+          (cd v3-spike/kit/release-lab && python3 -O -m unittest -v test_e32_full_cold_metadata_preflight test_e32_full_cold_readback test_e32_full_owner_imports test_e32_full_launch_context test_e32_named_release_context test_e32_common_recovery_binding)
+      - name: Verify the reviewed producer tuple and fetch both originals and the build lineage ZIP by ID
+        timeout-minutes: 70
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          pins=.github/lab-pins/common-oci-1b71a834.json
+          inbox="$RUNNER_TEMP/common-oci-producer"
+          mkdir -m 0700 "$inbox"
+          rid="$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1]))["producer_run"]; print(v if type(v) is int else "")' "$pins")"
+          [[ "$rid" =~ ^[1-9][0-9]{0,15}$ ]]
+          test "$rid" = 48851448499
+          python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); s="1b71a83499a1c7b82c5dd70e3c406034cc13e8db"; sys.exit(0 if p.get("source_sha")==p.get("producer_checkout_sha")==s else 1)' "$pins"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid" > "$inbox/run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid/artifacts?per_page=100" > "$inbox/artifacts.json"
+          PYTHONPATH=v3-spike/kit/release-lab python3 - "$pins" "$inbox" "$REVIEWED_PINS_SHA256" <<'PY'
+          import json,sys
+          from pathlib import Path
+          from common_oci_cold_receiver import exact_pins, verify, LINEAGE
+          from full_enterprise_producer_pins import read_json
+          path,inbox,digest=sys.argv[1:]
+          inbox=Path(inbox)
+          p,lineage=exact_pins(Path(path),digest)
+          checked=verify(p,lineage,read_json(inbox/"run.json"),read_json(inbox/"artifacts.json"))
+          assert checked["stage"]=="METADATA_VERIFIED_ONLY"
+          (inbox/"metadata.json").write_text(json.dumps({**p["artifacts"],LINEAGE:lineage}))
+          PY
+          for name in v3-full-enterprise-release-signed-producer v3-full-enterprise-release-oci-content v3-common-oci-build-lineage; do
+            id="$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); print(m[sys.argv[2]]["id"])' \
+              "$inbox/metadata.json" "$name")"
+            [[ "$id" =~ ^[1-9][0-9]{0,15}$ ]]
+            expected="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]]["size_in_bytes"])' "$inbox/metadata.json" "$name")"
+            [[ "$expected" =~ ^[1-9][0-9]{0,15}$ ]]
+            part="$inbox/$name.zip.part"
+            echo "Download original artifact $id ($expected bytes)"
+            # Keep partial bytes across transient failures. Obtain a fresh signed
+            # redirect from the exact artifact endpoint on each attempt.
+            # curl checks resume ranges; never append an unverified 200 response.
+            complete=false
+            restarted=false
+            for attempt in 1 2 3; do
+              offset=0
+              if [[ -f "$part" ]]; then offset="$(stat -c %s "$part")"; fi
+              test "$offset" -le "$expected"
+              resume=()
+              if (( offset > 0 )); then resume=(--continue-at -); fi
+              started="$(date +%s)"
+              rc=0
+              curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+                --connect-timeout 20 --max-time 1200 --speed-time 90 --speed-limit 1024 \
+                --max-filesize "$expected" "${resume[@]}" --header "Authorization: Bearer $GH_TOKEN" \
+                --header 'Accept: application/vnd.github+json' \
+                --output "$part" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" || rc=$?
+              received=0
+              if [[ -f "$part" ]]; then received="$(stat -c %s "$part")"; fi
+              elapsed="$(( $(date +%s) - started ))"
+              printf 'artifact=%s attempt=%s offset_bytes=%s expected_bytes=%s received_bytes=%s elapsed_seconds=%s curl_exit=%s\n' \
+                "$id" "$attempt" "$offset" "$expected" "$received" "$elapsed" "$rc" | tee -a "$inbox/download-status.txt"
+              test "$received" -le "$expected"
+              if [[ "$rc" = 0 && "$received" = "$expected" ]]; then
+                complete=true
+                break
+              fi
+              # A complete ZIP after a late connection failure may only be
+              # accepted after the same pinned digest check as the final gate.
+              if [[ "$received" = "$expected" && "$rc" != 63 ]]; then
+                want="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]]["digest"])' "$inbox/metadata.json" "$name")"
+                got="sha256:$(sha256sum "$part" | cut -d' ' -f1)"
+                test "$got" = "$want"
+                complete=true
+                break
+              fi
+              case "$rc" in
+                0|6|7|18|28|35|52|55|56) ;;
+                33)
+                  # Some storage endpoints do not support resume. Allow one
+                  # clean restart, never concatenate a non-range response.
+                  test "$offset" -gt 0 && test "$restarted" = false
+                  rm -- "$part"
+                  restarted=true ;;
+                *) exit 1 ;;
+              esac
+              if [[ "$attempt" != 3 ]]; then sleep 5; fi
+            done
+            test "$complete" = true
+            mv -- "$part" "$inbox/$name.zip"
+          done
+      - name: Start isolated rootless daemon
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          # Only Ubuntu and Docker repositories are required by this disposable runner.
+          # Scope APT for the entire job, including Playwright's dependency bootstrap.
+          # Do not modify the original source files or relax signature verification.
+          apt_sources=/etc/apt/v3-e17-ci-sources
+          apt_conf=/etc/apt/apt.conf.d/99v3e17-ci-sources
+          test ! -e "$apt_sources"
+          test ! -e "$apt_conf"
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo install -m 0755 -d "$apt_sources" /etc/apt/keyrings
+          sudo install -m 0644 /etc/apt/sources.list.d/ubuntu.sources "$apt_sources/ubuntu.sources"
+          sudo curl -fsSL --connect-timeout 15 --max-time 60 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee "$apt_sources/docker.list"
+          printf 'Dir::Etc::sourcelist "/dev/null";\nDir::Etc::sourceparts "%s";\nAPT::Get::List-Cleanup "false";\n' "$apt_sources" | sudo tee "$apt_conf"
+          apt-config dump | grep -F 'Dir::Etc::sourceparts "/etc/apt/v3-e17-ci-sources";'
+          # Bound mirror/network stalls; retain mandatory signed index validation.
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 install -y uidmap dbus-user-session docker-ce-rootless-extras libnss3-tools
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # Disposable runner only: provision dedicated daemon storage before starting Docker.
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Admit original archives and restore the 24 exact images
+        timeout-minutes: 70
+        run: |
+          set -euo pipefail
+          kit=v3-spike/kit/release-lab
+          pins=.github/lab-pins/common-oci-1b71a834.json
+          inbox="$RUNNER_TEMP/common-oci-producer"
+          python3 "$kit/common_oci_cold_receiver.py" --authorized-lab stage "$pins" "$REVIEWED_PINS_SHA256" "$inbox/run.json" "$inbox/artifacts.json" "$inbox" "$V3_ROOT" > "$inbox/staged.json"
+          python3 "$kit/common_oci_cold_receiver.py" --authorized-lab cold "$pins" "$REVIEWED_PINS_SHA256" --for-e32-recovery
+          test -s "$V3_ROOT/full-receiver-proof/receipt.json"
+      - name: Execute one standard recovery and verify same-Run closure
+        env:
+          E32_SIGNED_EXPECTED_SOURCE_SHA: 1b71a83499a1c7b82c5dd70e3c406034cc13e8db
+          E32_SIGNED_EXPECTED_PRODUCER_RUN: '48851448499'
+          E32_SIGNED_EXPECTED_VERDICT: RECOVERED
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          cmp .github/lab-pins/common-oci-1b71a834.json .github/lab-pins/e32-common-1b71a834-recovered-activate.json
+          bash v3-spike/kit/release-lab/run_e32_signed_cache_action_ci.sh --common24-recovered-lab
+      - name: Preserve only verification receipts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-common-candidate-e32-recovery-receipts
+          path: |
+            /tmp/aiops-v3-rootless-ci/full-receiver-proof/
+            /tmp/aiops-v3-rootless-ci/e32-action-claimed/tuple.json
+            /tmp/aiops-v3-rootless-ci/e32-action-proof/*.json
+            /tmp/aiops-v3-rootless-ci/e32-action-proof/startup-states.txt
+            /tmp/aiops-v3-rootless-ci/named-receiver-profile/receipt.json
+            ${{ runner.temp }}/common-oci-producer/staged.json
+            ${{ runner.temp }}/common-oci-producer/download-status.txt
+          if-no-files-found: warn
+          retention-days: 14

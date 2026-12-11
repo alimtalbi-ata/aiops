@@ -384,9 +384,9 @@ def run(root, private, *, profile="legacy17"):
     claim=read(root/"e32-action-claimed/tuple.json")
     if profile == "full24":
         from e32_full_reconcile_context import load_full_context
-        from e32_named_release_context import selected,PINS_NAME
+        from e32_named_release_context import selected,pins_name
         pins = Path(__file__).resolve().parents[3]/".github/lab-pins"/(
-            PINS_NAME if selected() else "full-enterprise-b812ad4b-capture-fix.json")
+            pins_name() if selected() else "full-enterprise-b812ad4b-capture-fix.json")
         cold, sealed, bom = load_full_context(root, private, pins, claim,
                                              source=source, producer=producer, expected=expected)
     else:
