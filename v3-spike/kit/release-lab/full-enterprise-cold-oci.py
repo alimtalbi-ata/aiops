@@ -69,6 +69,11 @@ def admit(root,args,*,source=SOURCE,named_e17=False):
 def main(args):
     named_e17=args.named_e17
     source,producer_run,branch=(NAMED_SOURCE,NAMED_RUN,NAMED_RECEIVER) if named_e17 else (SOURCE,PRODUCER_RUN,BRANCH)
+    readback(args, source=source, producer_run=producer_run, branch=branch, named_e17=named_e17)
+
+
+def readback(args, *, source, producer_run, branch, named_e17):
+    """Reuse the cold receiver after choosing an audited, explicit profile."""
     os.umask(0o077)
     require(os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted"
             and os.environ.get("GITHUB_REF_NAME")==branch and os.getuid()!=0
