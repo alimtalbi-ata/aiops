@@ -119,6 +119,12 @@ async def persist_verified_context(client, *, connect_core, **scope):
             event = record_e33_lab_measurement_event_on_connection(conn, proof["run_id"])
             if event["receipt_sha256"] != receipt["receipt_sha256"]:
                 raise ValueError("measurement timeline receipt mismatch")
-            return {"receipt": receipt, "event": event,
-                    "canonical_verify": False, "learn_authorized": False,
-                    "production_authorized": False}
+    # Publish only after the receipt and timeline transaction has committed.
+    # An ambiguous publication must never trigger another physical action.
+    from e33_post_action_evidence import publish_measurement
+    with connect_core() as conn:
+        post_action = publish_measurement(conn, proof["run_id"],
+                                         evidence_port=scope["evidence_port"], enabled=True)
+    return {"receipt": receipt, "event": event, "post_action_evidence": post_action,
+            "canonical_verify": False, "learn_authorized": False,
+            "production_authorized": False}
