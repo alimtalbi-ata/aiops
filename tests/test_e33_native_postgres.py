@@ -86,9 +86,26 @@ class NativeE33Grant(unittest.TestCase):
             core_admission_sha256=_digest(core),review_record_sha256="d"*64,
             evidence_record_sha256="e"*64,original_evidence=[{"fixture":i} for i in range(4)])
         with db() as c:
-            receipt = persist_lab_verify_receipt(c,proof)
+            # Core requires a configured internal token even for private imports.
+            from unittest.mock import patch
+            with patch.dict(os.environ, {"AIOPS_INTERNAL_TOKEN":"e33-ci-disposable-only"}):
+                from core.main import record_e33_lab_measurement_event_on_connection
+            with self.assertRaisesRegex(RuntimeError,"rollback witness"):
+                with c.transaction():
+                    persist_lab_verify_receipt(c,proof)
+                    record_e33_lab_measurement_event_on_connection(c,rid)
+                    raise RuntimeError("rollback witness")
+            self.assertEqual(c.execute("select count(*) from aiops.command_receipts where run_id=%s",(rid,)).fetchone(),(0,))
+            self.assertEqual(c.execute("select count(*) from aiops.run_events where run_id=%s",(rid,)).fetchone(),(0,))
+            with c.transaction():
+                receipt = persist_lab_verify_receipt(c,proof)
+                event = record_e33_lab_measurement_event_on_connection(c,rid)
+                self.assertEqual(event["receipt_sha256"],receipt["receipt_sha256"])
+                self.assertFalse(event["idempotent"])
         with db() as c:
             self.assertEqual(persist_lab_verify_receipt(c,proof),receipt)
+            self.assertTrue(record_e33_lab_measurement_event_on_connection(c,rid)["idempotent"])
+            self.assertEqual(c.execute("select count(*) from aiops.run_events where run_id=%s",(rid,)).fetchone(),(1,))
             from core.v3_e33_verify_receipt import read_lab_verify_receipt, project_lab_verify_receipt
             self.assertEqual(read_lab_verify_receipt(c,rid),receipt)
             view=project_lab_verify_receipt(c,rid,authorized_tenant="synthetic-demo")
