@@ -183,44 +183,44 @@ def persist_e32_reconciliation(rid, expected_version, joined, canonical, owner, 
         return {**binding,"idempotent":False}
 
 def record_e33_lab_measurement_event(rid):
-    """Private Core reconciliation event, not an incident resolution or Verify gate.
+    """Private Core timeline writer; opens its own transaction."""
+    with db() as c:
+        return record_e33_lab_measurement_event_on_connection(c,rid)
 
-    Consume only the server-persisted receipt. No caller-supplied verdict.
-    Keep the canonical admission unchanged while exposing the measured
-    outcome through the existing operational timeline.
-    """
+
+def record_e33_lab_measurement_event_on_connection(c,rid):
+    """Caller owns transaction; no canonical Verify or Learn authority."""
     from core.v3_e33_verify_receipt import read_lab_verify_receipt, _digest
     from core.v3_n8n_admission import project_admission, read_admission_row
-    with db() as c:
-        if c.execute("select run_id from aiops.runs where run_id=%s for update",(rid,)).fetchone() is None:
-            raise ValueError("unknown Run")
-        core = project_admission(rid, read_admission_row(c,rid))
-        receipt = read_lab_verify_receipt(c,rid)
-        if receipt is None:
-            raise ValueError("missing persisted LAB measurement")
-        proof = receipt["proof"]
-        if proof.get("incident_id") != core["incident_id"] or proof.get("core_admission_sha256") != _digest(core):
-            raise ValueError("foreign measurement context")
-        successes = proof.get("measured_successes")
-        if type(successes) is not int or not 0 <= successes <= 5 or proof.get("sample_count") != 5:
-            raise ValueError("invalid physical measurement")
-        verdict = "RECOVERED" if successes == 5 else "NOT_RECOVERED"
-        if proof.get("measured_verdict") != verdict:
-            raise ValueError("contradictory physical measurement")
-        payload = {"classification":"E33_LAB_MEASUREMENT_RECORDED_ONLY",
-                   "run_id":rid,"incident_id":core["incident_id"],
-                   "receipt_sha256":receipt["receipt_sha256"],
-                   "measured_successes":successes,"sample_count":5,"measured_verdict":verdict,
-                   "canonical_verify":False,"learn_authorized":False,"production_authorized":False}
-        key = "e33-lab-measurement:"+rid
-        old = c.execute("select payload from aiops.run_events where run_id=%s and event_key=%s",(rid,key)).fetchone()
-        if old is not None:
-            if old[0] != payload:
-                raise ValueError("conflicting measurement event")
-            return {**payload,"idempotent":True}
-        append_event(c,rid,"VERIFY","E33_LAB_MEASUREMENT_RECORDED","UNKNOWN",
-                     decision=verdict,payload=payload,event_key=key)
-        return {**payload,"idempotent":False}
+    if c.execute("select run_id from aiops.runs where run_id=%s for update",(rid,)).fetchone() is None:
+        raise ValueError("unknown Run")
+    core = project_admission(rid, read_admission_row(c,rid))
+    receipt = read_lab_verify_receipt(c,rid)
+    if receipt is None:
+        raise ValueError("missing persisted LAB measurement")
+    proof = receipt["proof"]
+    if proof.get("incident_id") != core["incident_id"] or proof.get("core_admission_sha256") != _digest(core):
+        raise ValueError("foreign measurement context")
+    successes = proof.get("measured_successes")
+    if type(successes) is not int or not 0 <= successes <= 5 or proof.get("sample_count") != 5:
+        raise ValueError("invalid physical measurement")
+    verdict = "RECOVERED" if successes == 5 else "NOT_RECOVERED"
+    if proof.get("measured_verdict") != verdict:
+        raise ValueError("contradictory physical measurement")
+    payload = {"classification":"E33_LAB_MEASUREMENT_RECORDED_ONLY",
+               "run_id":rid,"incident_id":core["incident_id"],
+               "receipt_sha256":receipt["receipt_sha256"],
+               "measured_successes":successes,"sample_count":5,"measured_verdict":verdict,
+               "canonical_verify":False,"learn_authorized":False,"production_authorized":False}
+    key = "e33-lab-measurement:"+rid
+    old = c.execute("select payload from aiops.run_events where run_id=%s and event_key=%s",(rid,key)).fetchone()
+    if old is not None:
+        if old[0] != payload:
+            raise ValueError("conflicting measurement event")
+        return {**payload,"idempotent":True}
+    append_event(c,rid,"VERIFY","E33_LAB_MEASUREMENT_RECORDED","UNKNOWN",
+                 decision=verdict,payload=payload,event_key=key)
+    return {**payload,"idempotent":False}
 
 @app.post('/api/scenarios/register')
 def register_scenario(x:dict,authorization:str|None=Header(default=None)):
