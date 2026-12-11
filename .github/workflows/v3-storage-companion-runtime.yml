@@ -1,0 +1,94 @@
+name: V3 Storage build-free module startup
+on:
+  push:
+    branches: ['v3-spike/po-enterprise-convergence-20261211']
+    paths: ['.github/workflows/v3-storage-companion-runtime.yml', 'v3-spike/kit/release-lab/storage-companion-compose.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  receiver:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Admit exact original archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(id -u)" != 0
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/48868859876 > "$RUNNER_TEMP/storage-producer.json"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["head_sha"]=="16c2ab56a81f48a77866c1433eee5c65a4100982" and d["conclusion"]=="success" and d["run_attempt"]==1' "$RUNNER_TEMP/storage-producer.json"
+          gh api repos/"$GITHUB_REPOSITORY"/actions/artifacts/16565957390/zip > "$RUNNER_TEMP/storage.zip"
+          echo "c728abae6592dea174c9d90b4ce7c021256facc621d0e8acc8bf3ee3113ede84  $RUNNER_TEMP/storage.zip" | sha256sum -c -
+          mkdir -m 700 "$RUNNER_TEMP/storage"
+          unzip -q "$RUNNER_TEMP/storage.zip" -d "$RUNNER_TEMP/storage"
+      - name: Validate and load eight original images
+        run: |
+          set -euo pipefail
+          source=16c2ab56a81f48a77866c1433eee5c65a4100982
+          dir="$RUNNER_TEMP/storage"
+          script=v3-spike/kit/release-lab/storage-companion-import.py
+          pin=$(sha256sum "$dir/manifest.json" | cut -d' ' -f1)
+          test -z "$(docker image ls --format '{{.Repository}}' | grep '^aiops-storage/' || true)"
+          test -z "$(docker ps -aq)"
+          mkdir -m 700 "$RUNNER_TEMP/storage-receipts"
+          if python3 "$script" "$dir" --source "$source" --manifest-sha256 "$(printf '%064d' 0)" --authorized-lab --import-images; then exit 1; fi
+          test -z "$(docker image ls --format '{{.Repository}}' | grep '^aiops-storage/' || true)"
+          python3 "$script" "$dir" --source "$source" --manifest-sha256 "$pin" --authorized-lab --import-images | tee "$RUNNER_TEMP/storage-receipts/import.json"
+          test -z "$(docker ps -aq)"
+          cp "$dir/manifest.json" "$RUNNER_TEMP/storage-receipts/"
+      - name: Activate original modules without building or pulling
+        run: |
+          set -euo pipefail
+          source=16c2ab56a81f48a77866c1433eee5c65a4100982
+          dir="$RUNNER_TEMP/storage"
+          pin=$(sha256sum "$dir/manifest.json" | cut -d' ' -f1)
+          for module in san nas capacity; do
+            python3 v3-spike/kit/release-lab/storage-companion-compose.py "$dir" "$RUNNER_TEMP/$module" --module "$module" --source "$source" --manifest-sha256 "$pin" --authorized-lab
+          done
+          san=(docker compose -p storage-san -f "$RUNNER_TEMP/san/compose.json")
+          nas=(docker compose -p storage-nas -f "$RUNNER_TEMP/nas/compose.json")
+          cap=(docker compose -p storage-capacity -f "$RUNNER_TEMP/capacity/compose.json")
+          trap '"${cap[@]}" --profile probe down --remove-orphans; "${nas[@]}" --profile probe down --remove-orphans; "${san[@]}" --profile collect down --remove-orphans' EXIT
+          umask 077
+          mkdir "$RUNNER_TEMP/san/.secrets"
+          for name in sim_observer sim_controller mock_api_reader; do
+            openssl rand -hex 32 > "$RUNNER_TEMP/san/.secrets/$name"
+            chmod 0444 "$RUNNER_TEMP/san/.secrets/$name"
+          done
+          "${san[@]}" up -d --no-build --pull never --wait --wait-timeout 60
+          "${nas[@]}" up -d --no-build --pull never
+          "${cap[@]}" up -d --no-build --pull never
+          for i in {1..10}; do
+            if "${nas[@]}" --profile probe run --rm --no-deps -T --pull never probe nfs > "$RUNNER_TEMP/nfs.out" && "${nas[@]}" --profile probe run --rm --no-deps -T --pull never probe smb > "$RUNNER_TEMP/smb.out"; then break; fi
+            sleep 2
+          done
+          cmp v3-spike/kit/nas-wire-lab/fixture.txt "$RUNNER_TEMP/nfs.out"
+          cmp v3-spike/kit/nas-wire-lab/fixture.txt "$RUNNER_TEMP/smb.out"
+          "${cap[@]}" --profile probe run --rm --no-deps -T --pull never capacity-client baseline > "$RUNNER_TEMP/capacity.out"
+          for service in storage-san storage-nas storage-capacity; do
+            for cid in $(docker ps -q --filter "label=com.docker.compose.project=$service"); do
+              test "$(docker inspect --format '{{.Config.User}} {{.HostConfig.Privileged}} {{.HostConfig.ReadonlyRootfs}} {{len .HostConfig.PortBindings}}' "$cid")" = '1000:1000 false true 0'
+            done
+          done
+          for network in storage-san_sim storage-san_collector storage-nas_nas-wire storage-capacity_capacity; do
+            test "$(docker network inspect --format '{{.Internal}}' "$network")" = true
+          done
+          test "$(docker ps -q | wc -l)" -eq 5
+          "${nas[@]}" down
+          test "$(docker ps -q | wc -l)" -eq 3
+          test "$("${san[@]}" ps -q | wc -l)" -eq 2
+          test "$("${cap[@]}" ps -q | wc -l)" -eq 1
+          printf '%s\n' '{"classification":"STORAGE_LAB_BUILD_FREE_STARTUP","modules":3,"initial_running_services":5,"nfs_readback":true,"smb_readback":true,"capacity_baseline":true,"independent_nas_stop":true,"production_authorized":false}' > "$RUNNER_TEMP/storage-receipts/runtime.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-storage-companion-runtime-receipts
+          path: ${{ runner.temp }}/storage-receipts/
+          if-no-files-found: error
+          retention-days: 14
