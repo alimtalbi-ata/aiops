@@ -1,0 +1,113 @@
+name: V3 Storage independent signed support receiver
+on:
+  push:
+    branches: ['v3-spike/po-enterprise-convergence-20261211']
+    paths: ['.github/workflows/v3-storage-companion-signed-receiver.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  receiver:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      V3_ROOT: /tmp/aiops-v3-storage-rootless-ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Admit exact original archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(id -u)" != 0
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/48868859876 > "$RUNNER_TEMP/storage-producer.json"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["head_sha"]=="16c2ab56a81f48a77866c1433eee5c65a4100982" and d["conclusion"]=="success" and d["run_attempt"]==1' "$RUNNER_TEMP/storage-producer.json"
+          gh api repos/"$GITHUB_REPOSITORY"/actions/artifacts/16565957390/zip > "$RUNNER_TEMP/storage.zip"
+          echo "c728abae6592dea174c9d90b4ce7c021256facc621d0e8acc8bf3ee3113ede84  $RUNNER_TEMP/storage.zip" | sha256sum -c -
+          mkdir -m 700 "$RUNNER_TEMP/storage"
+          unzip -q "$RUNNER_TEMP/storage.zip" -d "$RUNNER_TEMP/storage"
+      - name: Admit exact signed support independently
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/48899970127 > "$RUNNER_TEMP/seal-producer.json"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["head_sha"]=="0a1dc34638f86de85dffc06f4ed433d7a8bf9c65" and d["conclusion"]=="success" and d["run_attempt"]==1' "$RUNNER_TEMP/seal-producer.json"
+          gh api repos/"$GITHUB_REPOSITORY"/actions/artifacts/16582183424/zip > "$RUNNER_TEMP/storage-support.zip"
+          echo "c98960bcbdc3441088b610e375681b044a16bea58d7bf10d008e3a2b7fdbfe9c  $RUNNER_TEMP/storage-support.zip" | sha256sum -c -
+          mkdir -m 700 "$RUNNER_TEMP/storage-support" "$RUNNER_TEMP/storage-receipts"
+          unzip -q "$RUNNER_TEMP/storage-support.zip" -d "$RUNNER_TEMP/storage-support"
+          # Run the reviewed receiver verifier, not executable material from the incoming ZIP.
+          python3 v3-spike/kit/release-lab/storage-companion-seal.py "$RUNNER_TEMP/storage-support" "$RUNNER_TEMP/storage" --trusted-key-sha256 ce9e3e314a79e6118c1eca128c2ab1badf41569ab15047f07ddf4c8c22160158 | tee "$RUNNER_TEMP/storage-receipts/signature.log"
+          cmp v3-spike/kit/release-lab/storage-companion-seal.py "$RUNNER_TEMP/storage-support/kit/release-lab/storage-companion-seal.py"
+      - name: Start isolated rootless daemon
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          # Only Ubuntu and Docker repositories are required by this disposable runner.
+          # Scope APT for the entire job, including Playwright's dependency bootstrap.
+          # Do not modify the original source files or relax signature verification.
+          apt_sources=/etc/apt/v3-e17-ci-sources
+          apt_conf=/etc/apt/apt.conf.d/99v3e17-ci-sources
+          test ! -e "$apt_sources"
+          test ! -e "$apt_conf"
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo install -m 0755 -d "$apt_sources" /etc/apt/keyrings
+          sudo install -m 0644 /etc/apt/sources.list.d/ubuntu.sources "$apt_sources/ubuntu.sources"
+          sudo curl -fsSL --connect-timeout 15 --max-time 60 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee "$apt_sources/docker.list"
+          printf 'Dir::Etc::sourcelist "/dev/null";\nDir::Etc::sourceparts "%s";\nAPT::Get::List-Cleanup "false";\n' "$apt_sources" | sudo tee "$apt_conf"
+          apt-config dump | grep -F 'Dir::Etc::sourceparts "/etc/apt/v3-e17-ci-sources";'
+          # Bound mirror/network stalls; retain mandatory signed index validation.
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # Disposable runner only: provision dedicated daemon storage before starting Docker.
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Activate signed support without repository source or image rebuild
+        run: |
+          set -euo pipefail
+          support="$RUNNER_TEMP/storage-support"
+          archive="$RUNNER_TEMP/storage"
+          destination="$RUNNER_TEMP/signed-nas"
+          source=16c2ab56a81f48a77866c1433eee5c65a4100982
+          pin=df16d03914c0d04aea813da668d73761aa5d28c609f275132b5b5aca9ef486cf
+          test -z "$(docker ps -aq)"
+          cd "$RUNNER_TEMP"
+          python3 "$support/kit/release-lab/storage-companion-enable.py" "$archive" "$destination" v3-lab-signed nas --source "$source" --manifest-sha256 "$pin" --authorized-lab
+          compose=(docker compose -p v3-lab-signed-storage-nas -f "$destination/compose.json")
+          trap '"${compose[@]}" --profile probe down --remove-orphans' EXIT
+          test "$(docker ps -q | wc -l)" -eq 2
+          for i in {1..10}; do
+            if "${compose[@]}" --profile probe run --rm --no-deps -T --pull never probe nfs > "$RUNNER_TEMP/nfs.out" && "${compose[@]}" --profile probe run --rm --no-deps -T --pull never probe smb > "$RUNNER_TEMP/smb.out"; then break; fi
+            sleep 2
+          done
+          test -s "$RUNNER_TEMP/nfs.out"
+          cmp "$RUNNER_TEMP/nfs.out" "$RUNNER_TEMP/smb.out"
+          cmp "$GITHUB_WORKSPACE/v3-spike/kit/nas-wire-lab/fixture.txt" "$RUNNER_TEMP/nfs.out"
+          cp "$destination/activation.json" "$RUNNER_TEMP/storage-receipts/"
+          "${compose[@]}" --profile probe down --remove-orphans
+          test -z "$(docker ps -aq)"
+          printf '%s\n' '{"classification":"STORAGE_SIGNED_SUPPORT_NAS_RECEIVER","signature_verified":true,"nas_services":2,"nfs_readback":true,"smb_readback":true,"production_authorized":false}' > "$RUNNER_TEMP/storage-receipts/receiver.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-storage-signed-receiver-receipts
+          path: ${{ runner.temp }}/storage-receipts/
+          if-no-files-found: error
+          retention-days: 14
