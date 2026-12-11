@@ -32,7 +32,7 @@ jobs:
             jq -e '.id==48766478857 and .run_attempt==1 and .head_sha=="767a89a6082c37828aa1b9868fad0908d2d7f54b" and .conclusion=="success"' >/dev/null
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/48766478857/jobs" |
             jq -e 'any(.jobs[]; .id==149919382971 and .run_id==48766478857 and .head_sha=="767a89a6082c37828aa1b9868fad0908d2d7f54b" and .conclusion=="success")' >/dev/null
-          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/149919382971/logs" > "$RUNNER_TEMP/nas-wire.log"
+          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/149919382971/logs" > "$RUNNER_TEMP/nas-wire.log"
           python -c 'from pathlib import Path; import sys; from nas_wire_verify_readback import build_plan; build_plan(Path(sys.argv[1]).read_text())' "$RUNNER_TEMP/nas-wire.log"
       - name: Reuse the disposable source stack to prove Core Evidence and Verify
         shell: bash
