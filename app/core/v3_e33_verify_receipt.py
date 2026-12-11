@@ -85,3 +85,32 @@ def read_lab_verify_receipt(conn, run_id):
         or receipt.get("receipt_sha256") != _digest(receipt["proof"])):
         raise ValueError("invalid persisted receipt")
     return receipt
+
+
+def project_lab_verify_receipt(conn, run_id, *, authorized_tenant):
+    """Private projection for an already authenticated and authorized LAB reader.
+
+    The tenant argument must come from the trusted authorization layer.
+    No approval grant, action authority, or incident closure is implied.
+    """
+    if authorized_tenant != "synthetic-demo":
+        raise ValueError("LAB tenant required")
+    core = project_admission(run_id, read_admission_row(conn, run_id))
+    receipt = read_lab_verify_receipt(conn, run_id)
+    if receipt is None:
+        return None
+    proof = receipt["proof"]
+    if (proof.get("incident_id") != core["incident_id"]
+        or proof.get("core_admission_sha256") != _digest(core)
+        or proof.get("sample_count") != 5
+        or type(proof.get("measured_successes")) is not int
+        or not 0 <= proof["measured_successes"] <= 5
+        or proof.get("measured_verdict") != ("RECOVERED" if proof["measured_successes"] == 5 else "NOT_RECOVERED")):
+        raise ValueError("inconsistent historical LAB receipt")
+    return {"classification":"V3_E33_LAB_VERIFY_OPERATOR_PROJECTION_ONLY",
+            "run_id":run_id,"incident_id":core["incident_id"],
+            "measured_successes":proof["measured_successes"],"sample_count":5,
+            "measured_verdict":proof["measured_verdict"],
+            "receipt_sha256":receipt["receipt_sha256"],
+            "canonical_verify":False,"learn_authorized":False,
+            "production_authorized":False}
