@@ -3,7 +3,7 @@
     "name": "aiops-debian-readonly",
     "version": "1.0.0"
   },
-  "collected_at": "2026-12-11T18:07:01.953273+00:00",
+  "collected_at": "2026-12-11T18:08:01.517796+00:00",
   "docker": {
     "available": true,
     "containers": [
@@ -578,13 +578,13 @@
       "VERSION_ID": "13"
     },
     "reported_name": "SRV-DEB-05",
-    "uptime": "up 9 weeks, 2 days, 8 hours, 18 minutes"
+    "uptime": "up 9 weeks, 2 days, 8 hours, 19 minutes"
   },
   "resources": {
     "disk_home": {
-      "free_bytes": 128411095040,
+      "free_bytes": 128410824704,
       "total_bytes": 172898033664,
-      "used_bytes": 35629617152
+      "used_bytes": 35629887488
     },
     "disk_root": {
       "free_bytes": 11756621824,
@@ -592,14 +592,14 @@
       "used_bytes": 4246261760
     },
     "load_1_5_15": [
-      0.8203125,
-      0.966796875,
-      0.9677734375
+      0.45361328125,
+      0.84619140625,
+      0.92578125
     ],
     "memory_bytes": {
-      "MemAvailable": 18233962496,
+      "MemAvailable": 18245812224,
       "MemTotal": 25205911552,
-      "SwapFree": 10417725440,
+      "SwapFree": 10418462720,
       "SwapTotal": 10838077440
     }
   },
