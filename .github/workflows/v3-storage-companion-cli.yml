@@ -71,7 +71,10 @@ jobs:
           set -euo pipefail
           source=16c2ab56a81f48a77866c1433eee5c65a4100982
           dir="$RUNNER_TEMP/storage"
-          pin=$(sha256sum "$dir/manifest.json" | cut -d' ' -f1)
+          pin=df16d03914c0d04aea813da668d73761aa5d28c609f275132b5b5aca9ef486cf
+          echo "$pin  $dir/manifest.json" | sha256sum -c -
+          docker version
+          docker info --format '{{.Driver}} {{json .DriverStatus}}'
           cli=v3-spike/kit/release-lab/aiops
           test "$(docker info --format '{{json .SecurityOptions}}' | grep -c name=rootless)" -eq 1
           test -z "$(docker ps -aq)"
