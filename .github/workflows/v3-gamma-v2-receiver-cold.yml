@@ -1,4 +1,4 @@
-name: V3 OCI V2 cold restore and internal n8n readiness
+name: V3 OCI V2 cold restore and loopback GLPI reachability
 on:
   push:
     branches: ['archive/v3-oci-gamma-v2-receiver-stage-20261211']
@@ -165,20 +165,21 @@ jobs:
           python3 "$kit/stage_gamma_v2_originals.py" "$pins" "$inbox/run.json" "$inbox/artifacts.json" "$inbox" "$V3_ROOT" > "$inbox/staged.json"
           python3 "$kit/cold_gamma_v2_receiver.py" "$pins" --authorized-lab
           test -s "$V3_ROOT/full-receiver-proof/receipt.json"
-      - name: Enable signed internal n8n and verify zero workflow or incident creation
+      - name: Enable signed GLPI and verify loopback HTTP without creating a ticket
         timeout-minutes: 24
         run: |
           set -euo pipefail
-          python3 v3-spike/kit/release-lab/gamma_v2_n8n_readiness_ci.py .github/lab-pins/gamma-status-v2-8fd050c6.json --authorized-lab
+          python3 v3-spike/kit/release-lab/gamma_v2_glpi_readiness_ci.py .github/lab-pins/gamma-status-v2-8fd050c6.json --authorized-lab
       - name: Preserve only verification receipts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: v3-gamma-v2-n8n-readiness-receipts
+          name: v3-gamma-v2-glpi-readiness-receipts
           path: |
             /tmp/aiops-v3-rootless-ci/full-receiver-proof/
             /tmp/aiops-v3-rootless-ci/gamma-v2-observability-receipt.json
             /tmp/aiops-v3-rootless-ci/gamma-v2-n8n-readiness-receipt.json
+            /tmp/aiops-v3-rootless-ci/gamma-v2-glpi-readiness-receipt.json
             /tmp/aiops-v3-rootless-ci/named-receiver-profile/receipt.json
             ${{ runner.temp }}/gamma-v2-producer/staged.json
             ${{ runner.temp }}/gamma-v2-producer/download-status.txt
