@@ -103,6 +103,18 @@ def compose_episode(*, gate, owner, receipt, ledger, guard, run_id, review_id,
             core_port=core_port, token=token, evidence_port=evidence_port, policy=policy,
             approval=approval, connect_attempts=connect_attempts, enabled=enabled,
         )
+        if verify_storage is not None:
+            # Fail before issuing an admission if independent verification
+            # storage is unavailable. The execution owner has initialized its
+            # attempt journal; the Policy constructor initializes its journal.
+            from e33_verify_journal_readback import open_private_journal
+            for key in ("journal", "policy_journal"):
+                with open_private_journal(verify_storage[key]) as db:
+                    db.execute("SELECT 1").fetchone()
+            with verify_storage["connect_core"]() as conn:
+                with conn.transaction():
+                    conn.execute("SET TRANSACTION READ ONLY")
+                    conn.execute("SELECT 1").fetchone()
         issued = policy.issue(review_id)
         return execution_owner, {**issued, "review_id":review_id, "plan_sha256":plan_sha256}
 
