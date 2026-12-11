@@ -65,7 +65,7 @@ def validate_result(before,after,receipt,*,event=EVENT):
             and row=={"run_id":rid,"incident_id":incident,"mode":"DEMO","status":"CREATED",
                     "scenario_id":"N8N-SYNTHETIC-INTAKE","synthetic":True,"tenant":"synthetic-demo",
                     "execution_receipts":0,"nonpending_stages":0,"gates":0},"canonical readback")
-    require(receipt=={"classification":"V3_N8N_SYNTHETIC_INTAKE_ONLY","incident_id":INCIDENT,
+    require(receipt=={"classification":"V3_N8N_SYNTHETIC_INTAKE_ONLY","incident_id":incident,
                      "run_id":rid,"core_status":"CREATED","execution_submitted":False,
                      "action_authorized":False,"production_authorized":False},"foreign gateway receipt")
     return row

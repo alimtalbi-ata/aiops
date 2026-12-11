@@ -15,6 +15,7 @@ jobs:
           sparse-checkout: |
             v3-spike/kit/release-lab
             .github/lab-pins
+            integration/n8n/v3
           sparse-checkout-cone-mode: false
       - name: Verify the original adapters and the fresh V2 contract without starting services
         run: |

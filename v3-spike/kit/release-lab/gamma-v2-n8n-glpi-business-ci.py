@@ -1,5 +1,6 @@
 """CI-only join of the existing native n8n and GLPI adapters on signed LAB."""
 from importlib import import_module
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -28,6 +29,48 @@ def secure(path, uid, mode):
     kind = stat.S_ISDIR if mode == 0o700 else stat.S_ISREG
     require(path.resolve() == path and kind(info.st_mode) and info.st_uid == uid
             and stat.S_IMODE(info.st_mode) == mode, "private LAB state required")
+
+
+def qualify_candidate(root,out,pin_path,daemon,bom,archive,rid):
+    cold=root/"full-receiver-proof"/"receipt.json"
+    documents=(cold, root/"gamma-v2-observability-receipt.json",
+               root/"gamma-v2-n8n-readiness-receipt.json",root/"gamma-v2-glpi-readiness-receipt.json",
+               out/"n8n-installed-intake.json",out/"glpi-installed-ticket.json")
+    rows=[read_json(x) for x in documents]
+    require(all(v["receiver_daemon"]==daemon and v["source_sha"]==IDENTITY[0]
+                and v["production_authorized"] is False for v in rows),"cross-installation proof refused")
+    c,o,n,g,i,t=rows
+    require(c["archive_sha256"]==i["archive_sha256"]==t["archive_sha256"]==archive
+            and c["bom_sha256"]==i["bom_sha256"]==t["bom_sha256"]==bom
+            and c["images"]==c["restored_manifests"]==24 and c["signature_verified"] and c["sbom_verified"]
+            and o["base_containers_preserved"]==9 and n["previous_containers_preserved"]==13
+            and g["previous_containers_preserved"]==15 and g["glpi_containers_preserved"]==2
+            and i["canonical"]["run_id"]==t["run_id"]==rid
+            and i["canonical"]["incident_id"]==t["incident_id"]
+            and t["intake_receipt_sha256"]=="sha256:"+hashlib.sha256(documents[-2].read_bytes()).hexdigest()
+            and i["executions"]==1 and i["execution_receipts"]==0 and t["native_rest_readback"] is True,
+            "incoherent V2 candidate receipts")
+    from gamma_v2_observability_ci import snapshot, PORTS
+    from gamma_v2_n8n_readiness_ci import ROLES as N8N
+    from assemble import SERVICES
+    files=read_json(root/"full-receiver-proof"/"cold-images.json")
+    active=snapshot(files,set(SERVICES)|set(PORTS)|N8N,daemon)
+    require(len(active)==15,"incomplete common runtime")
+    require(pin_path.is_file(),"missing reviewed pin")
+    report={"classification":"V3_COMMON_SIGNED_CANDIDATE_INTAKE_ONLY","source_sha":IDENTITY[0],
+            "receiver_sha":os.getenv("GITHUB_SHA"),"receiver_daemon":daemon,
+            "producer_run":IDENTITY[1],"archive_sha256":archive,"bom_sha256":bom,
+            "reviewed_pins_sha256":hashlib.sha256(pin_path.read_bytes()).hexdigest(),
+            "run_id":rid,"incident_id":t["incident_id"],"ticket_id":t["ticket_id"],
+            "restored_images":24,"readiness_services":17,"n8n_workflow_executions":1,
+            "worker_execution_receipts":0,"ticket_count_verified":1,
+            "receipts":{x.name:hashlib.sha256(x.read_bytes()).hexdigest() for x in documents},
+            "root_cause":"UNKNOWN","action_authorized":False,"production_authorized":False,
+            "functional_scope":"ONE_SYNTHETIC_INTAKE_AND_NATIVE_TICKET_ONLY",
+            "operator_approval_qualified":False,"remediation_qualified":False,"l4_qualified":False}
+    with (out/"common-candidate-receipt.json").open("x") as f:
+        json.dump(report,f,sort_keys=True,indent=2)
+    print(json.dumps(report,sort_keys=True))
 
 
 def main(pins_path):
@@ -118,6 +161,7 @@ def main(pins_path):
             "ticket or receiver changed")
     with (out / "glpi-installed-ticket.json").open("x") as f:
         json.dump(ticket, f, sort_keys=True)
+    qualify_candidate(root,out,pins_path,daemon,bom,archive,rid)
     print(json.dumps({"result": "PASS", "run_id": rid, "ticket_id": ticket["ticket_id"],
                       "native_rest_readback": True, "production_authorized": False}, sort_keys=True))
 
