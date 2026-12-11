@@ -1,0 +1,66 @@
+{
+  "schema": "V3_MODULAR_LAB_DELIVERY_LOCK_V1",
+  "production_authorized": false,
+  "combined_runtime_qualified": false,
+  "enterprise": {
+    "source": "1b71a83499a1c7b82c5dd70e3c406034cc13e8db",
+    "producer_run": 48851448499,
+    "images": 24,
+    "artifacts": [
+      {
+        "role": "support",
+        "id": 16558363356,
+        "sha256": "2b6d0c78d9c1dd08f407e4badf3e21a49b4905c53a3b020bca80d7153cef218e"
+      },
+      {
+        "role": "oci",
+        "id": 16559856148,
+        "sha256": "ba40e67b146210e7ef9b6b465e9add5f240f210a512b5c5e54526793c0e5ff66"
+      },
+      {
+        "role": "lineage",
+        "id": 16558958193,
+        "sha256": "1c60eb6168bf933a98388b929c721cf538ad98ad6ca9fed1ed67e7498589bb08"
+      }
+    ],
+    "qualified_runs": [
+      48853971870,
+      48857736554,
+      48862884598,
+      48869041578
+    ]
+  },
+  "storage": {
+    "source": "16c2ab56a81f48a77866c1433eee5c65a4100982",
+    "producer_run": 48868859876,
+    "images": 8,
+    "modules": [
+      "san",
+      "nas",
+      "capacity"
+    ],
+    "artifacts": [
+      {
+        "role": "images",
+        "id": 16565957390,
+        "sha256": "c728abae6592dea174c9d90b4ce7c021256facc621d0e8acc8bf3ee3113ede84"
+      },
+      {
+        "role": "signed_support",
+        "id": 16582183424,
+        "sha256": "c98960bcbdc3441088b610e375681b044a16bea58d7bf10d008e3a2b7fdbfe9c"
+      }
+    ],
+    "support_source": "0a1dc34638f86de85dffc06f4ed433d7a8bf9c65",
+    "support_producer_run": 48899970127,
+    "public_key_sha256": "ce9e3e314a79e6118c1eca128c2ab1badf41569ab15047f07ddf4c8c22160158",
+    "manifest_sha256": "df16d03914c0d04aea813da668d73761aa5d28c609f275132b5b5aca9ef486cf",
+    "qualified_runs": [
+      48899604124,
+      48899604118,
+      48899604229,
+      48899970127
+    ],
+    "signed_receiver_pending": 48900266318
+  }
+}
