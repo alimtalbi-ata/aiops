@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
+import { draftEvidence } from './storage-evidence-draft.mjs';
 const allowed = new Set(['powermax','powerstore','flasharray','ontap']);
 const runShape = /^RUN-[A-F0-9]{16}$/;
 const uuidShape = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -18,7 +19,7 @@ const expectedMap = {
   'snapshot-copy-lag':null,
 };
 
-async function read(profile, runId, instance, revisionText) {
+async function read(profile, runId, instance, revisionText, prepare) {
   demand(allowed.has(profile) && runShape.test(runId) && uuidShape.test(instance) &&
          decimal(revisionText), 'invalid_selection');
   const revision = Number(revisionText);
@@ -68,7 +69,7 @@ async function read(profile, runId, instance, revisionText) {
   demand(c.usable_bytes-c.used_bytes===c.free_bytes && c.below_threshold===(c.free_bytes<c.min_free_bytes) &&
      p.active_paths===Number(p.path_a_available)+Number(p.path_b_available) && r.target_within_rpo===targetGood,
      'inconsistent_signals');
-  return {
+  const receipt = {
     schema:'aiops-lab-storage-observation/v1', classification:'SYNTHETIC_LAB_COLLECTOR_RECEIPT',
     observed_at:new Date().toISOString(), profile, run_id:runId, simulator_instance:instance, revision,
     target:d.target, scenario:d.scenario, candidate_incident_type:mapped,
@@ -84,17 +85,20 @@ async function read(profile, runId, instance, revisionText) {
     core_written:false, evidence_written:false, action_authorized:false,
     physical_io_verified:false, production_authorized:false,
   };
+  return prepare ? draftEvidence(receipt, raw) : receipt;
 }
 const args=process.argv.slice(2);
+const prepare=args.at(-1)==='--prepare-evidence';
+if(prepare) args.pop();
 if (args.length!==4) {
-  console.error('usage: node storage-observer.mjs PROFILE RUN INSTANCE REVISION');
+  console.error('usage: node storage-observer.mjs PROFILE RUN INSTANCE REVISION [--prepare-evidence]');
   process.exitCode=2;
 } else {
-  try { console.log(JSON.stringify(await read(...args))); }
+  try { console.log(JSON.stringify(await read(...args,prepare))); }
   catch(e) {
     const known=['invalid_selection','wrong_origin','invalid_reader_token','stale_simulation','read_rejected',
       'invalid_payload','oversize_payload','elapsed_read','foreign_observation','unknown_scenario',
-      'foreign_catalog_mapping','invalid_signals','inconsistent_signals'];
+      'foreign_catalog_mapping','invalid_signals','inconsistent_signals','invalid_evidence_input'];
     console.error('STORAGE_OBSERVATION_REJECTED: '+(known.includes(e.message)?e.message:'unavailable_or_invalid'));
     process.exitCode=1;
   }

@@ -148,3 +148,19 @@ reçu et le lecteur ne suit aucune redirection.
 `matrix-smoke.mjs` suppose une instance jetable qui contient seulement les
 cinq Run créés par `mock-seed.mjs`. Ne pas le lancer sur un LAB en cours
 de démonstration ; la recette utilise délibérément les 32 emplacements.
+
+## Préparer une preuve Evidence de LAB, sans l'envoyer
+
+Ajouter `--prepare-evidence` à la commande du lecteur. Elle produit un
+paquet `STORAGE_EVIDENCE_DRAFT_ONLY` avec `evidence_request` au format du
+POST Evidence existant, mais **n'effectue aucun POST**. Le paquet conserve
+les octets exacts de la réponse mock en Base64, leur SHA-256, le Run du
+simulateur, l'identité de son instance et la révision. La même lecture
+donne le même identifiant externe et le même payload ; l'heure de collecte
+est séparée du payload. La confiance vaut 1 uniquement pour cette
+observation simulée, sans diagnostic ni preuve d'E/S.
+
+Le Run du simulateur reste `sim_run_id` ; aucun `provenance.run_id`
+Core n'est inventé. Un profil de scénario non mappé conserve un type
+candidat nul. Faire autoriser et vérifier le lien vers un vrai Run
+AIOPS dans une recette LAB séparée avant toute publication.
