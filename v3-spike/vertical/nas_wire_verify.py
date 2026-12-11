@@ -5,7 +5,8 @@ import re
 from datetime import datetime
 
 SOURCE = "lab-nas-wire-archive"
-ROOT = "NODE-CI-ENT-NAS-LYO"
+# Bind to the existing related storage context, not a modeled NAS asset.
+ROOT = "NODE-CI-ENT-STORAGE-LYO"
 KIND = "NAS_PROTOCOL_UNAVAILABLE"
 FIXTURE = "4ae5beef945efd3e9456edce7a6a4d0d001afab95ae2d4bb0ff38d3efe8651f6"
 RUN = r"RUN-[A-F0-9]{16}"
@@ -115,6 +116,7 @@ def read_archive(rows, root):
         require(ids[idx]==f"nas-wire-{h[:32]}-{idx}"
                 and times[idx]==samples[max(0,idx-1)]["a"][:19]+"Z", "NAS archive changed")
     return {"incident_type":KIND, "measurement_classification":"HISTORICAL_NAS_WIRE_LAB",
+            "relationship":"RELATED_LAB_STORAGE_CONTEXT_NOT_ASSET_EQUIVALENCE",
             "receipt_sha256":h, "sim_run_id":meta["r"], "profile":meta["v"], "protocol":meta["p"],
             "timeline":[{"phase":PHASES[s["n"]],"revision":s["r"],"observed_at":s["a"],
                          "nfs_available":s["w"][0],"smb_available":s["w"][1]} for s in samples],
