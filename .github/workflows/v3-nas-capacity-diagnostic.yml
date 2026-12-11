@@ -1,0 +1,35 @@
+name: V3 NAS SMB capacity diagnostic readback
+on:
+  push:
+    branches: ['archive/v3-nas-smb-capacity-diagnostic-20261211']
+    paths: ['v3-spike/qa/nas_capacity_diagnostic.py', '.github/workflows/v3-nas-capacity-diagnostic.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  archived-lab-readback:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          umask 077
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16520280373/zip" > "$RUNNER_TEMP/capacity-native.zip"
+          python3 v3-spike/qa/nas_capacity_diagnostic.py "$RUNNER_TEMP/capacity-native.zip" | tee "$RUNNER_TEMP/nas-capacity-diagnostic.json"
+          printf x >> "$RUNNER_TEMP/capacity-native.zip"
+          if python3 v3-spike/qa/nas_capacity_diagnostic.py "$RUNNER_TEMP/capacity-native.zip" > "$RUNNER_TEMP/foreign.out" 2>"$RUNNER_TEMP/foreign.err"; then exit 1; fi
+          test ! -s "$RUNNER_TEMP/foreign.out"
+          grep -q 'foreign original' "$RUNNER_TEMP/foreign.err"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nas-capacity-diagnostic
+          path: ${{ runner.temp }}/nas-capacity-diagnostic.json
+          if-no-files-found: error
+          retention-days: 14
