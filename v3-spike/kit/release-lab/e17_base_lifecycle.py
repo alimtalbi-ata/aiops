@@ -33,7 +33,9 @@ def main():
     except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
         raise SystemExit("V3_BASE_LIFECYCLE_REJECTED; inspect private LAB state; no automatic cleanup") from None
 
-def operate(args, *, v2_pins=None, v2_observability=False, v2_n8n=False):
+def operate(args, *, v2_pins=None, v2_observability=False, v2_n8n=False, common_pins=None):
+    require(common_pins is None or (v2_pins is None and not v2_observability and not v2_n8n),
+            "common candidate permits base only")
     require(not v2_observability or v2_pins is not None, "explicit V2 pins required")
     require(not v2_n8n or (v2_observability and v2_pins is not None), "explicit V2 n8n scope required")
     uid = os.getuid()
@@ -57,10 +59,14 @@ def operate(args, *, v2_pins=None, v2_observability=False, v2_n8n=False):
     require("name=rootless" in docker("info", "--format", "{{json .SecurityOptions}}"),
             "rootless engine required")
     daemon = docker("info", "--format", "{{.ID}}")
-    from gamma_v2_base_identity import base_identity
-    source_sha,expected=base_identity(HERE.parents[2] / ".github/lab-pins/e17-named-ab91c2c9.json",v2_pins=v2_pins)
+    if common_pins is not None:
+        from common_oci_cold_receiver import base_identity
+        source_sha,expected=base_identity(*common_pins)
+    else:
+        from gamma_v2_base_identity import base_identity
+        source_sha,expected=base_identity(HERE.parents[2] / ".github/lab-pins/e17-named-ab91c2c9.json",v2_pins=v2_pins)
     require(daemon != expected.producer_daemon,"producer daemon refused")
-    if v2_pins is not None:
+    if v2_pins is not None or common_pins is not None:
         allowed = ("install", "start", "stop")
         if v2_observability:
             allowed += ("enable-observability",)

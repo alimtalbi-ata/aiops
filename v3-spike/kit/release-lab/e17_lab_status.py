@@ -24,7 +24,8 @@ def docker(*args):
     return subprocess.check_output(["docker", "--host", "unix://" + str(socket), *args],
                                    env=env, timeout=30, stderr=subprocess.PIPE, text=True).strip()
 
-def status(root, project, *, v2_pins=None, v2_modules=False):
+def status(root, project, *, v2_pins=None, v2_modules=False, common_pins=None):
+    require(common_pins is None or (v2_pins is None and not v2_modules), "common candidate permits base only")
     require(not v2_modules or v2_pins is not None, "explicit V2 pins required")
     require(os.getuid() != 0, "non-root LAB account required")
     require(re.fullmatch(r"v3-lab-[a-z0-9][a-z0-9-]{0,40}", project),
@@ -33,9 +34,13 @@ def status(root, project, *, v2_pins=None, v2_modules=False):
     require(root.resolve() == root and stat.S_ISDIR(info.st_mode)
             and info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) == 0o700,
             "private receiver required")
-    from gamma_v2_base_identity import base_identity
-    source_sha,expected=base_identity(Path(__file__).resolve().parents[3] /
-        ".github/lab-pins/e17-named-ab91c2c9.json",v2_pins=v2_pins)
+    if common_pins is not None:
+        from common_oci_cold_receiver import base_identity
+        source_sha,expected=base_identity(*common_pins)
+    else:
+        from gamma_v2_base_identity import base_identity
+        source_sha,expected=base_identity(Path(__file__).resolve().parents[3] /
+            ".github/lab-pins/e17-named-ab91c2c9.json",v2_pins=v2_pins)
     require(not (root / "receiver-inbox").is_symlink(), "invalid inbox")
     signed, _, bom, _ = import_module("full-enterprise-cold-oci").admit(
         root, expected, source=source_sha, named_e17=True)
@@ -56,7 +61,7 @@ def status(root, project, *, v2_pins=None, v2_modules=False):
             "source_sha": source_sha, "bom_sha256": expected.bom_sha}, "foreign binding")
     bundle = state_dir / "bundle"
     active = os.path.lexists(bundle / "compose.consoles.yml")
-    require(v2_pins is None or v2_modules or not (active or os.path.lexists(bundle / "compose.n8n.yml")), "V2 base only")
+    require((v2_pins is None and common_pins is None) or v2_modules or not (active or os.path.lexists(bundle / "compose.n8n.yml")), "selected base only")
     roles = set(SERVICES)
     if active:
         from observability_preflight import inspect as inspect_overlay
