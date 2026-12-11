@@ -1,6 +1,7 @@
 """Operate signed GLPI or Mattermost LAB profiles in separate projects."""
 import argparse
 import hashlib
+from http.client import HTTPConnection, HTTPException
 from importlib import import_module
 import json
 import os
@@ -13,7 +14,7 @@ from types import SimpleNamespace
 from full_enterprise_producer_pins import (
     NAMED_SOURCE, RETAINED_NAMED_PINS_SHA256, read_json, require,
 )
-from runtime_payload import read_regular, safe_path, sha
+from runtime_payload import json_unique, read_regular, safe_path, sha
 from e17_lab_status import status as base_status
 from mattermost_binding_preflight import inspect as inspect_binding
 
@@ -22,7 +23,31 @@ PROFILES = {"glpi": {"db": "glpi-db", "glpi": "glpi"},
             "mattermost": {"db": "mattermost-db", "mattermost": "mattermost",
                            "callback": "mattermost-callback"}}
 
+def mattermost_http_probe(docker, row, port):
+    cid = row["id"]
+    require(re.fullmatch(r"[a-f0-9]{64}", cid) and row["state"] == "running",
+            "Mattermost container not running")
+    binding = "127.0.0.1:" + str(port)
+    require(docker("port", cid, "8065/tcp") == binding, "Mattermost loopback binding differs")
+    connection = HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        # Basic native ping only: no credentials, callback or enhanced checks.
+        connection.request("GET", "/api/v4/system/ping", headers={"Accept":"application/json"})
+        response = connection.getresponse()
+        payload = response.read(2049)
+        require(response.status == 200 and len(payload) <= 2048
+                and response.getheader("Content-Type","").split(";",1)[0].strip().lower() == "application/json"
+                and json_unique(payload).get("status") == "OK", "Mattermost native ping failed")
+    finally:
+        connection.close()
+    require(docker("port", cid, "8065/tcp") == binding, "Mattermost loopback binding changed")
+    return 200
+
+
 def operate(args):
+    verify_http = getattr(args,"verify_http",False)
+    require(not verify_http or (args.module == "mattermost" and args.operation == "status"),
+            "Mattermost HTTP probe is status-only")
     uid = os.getuid()
     root = args.receiver.absolute()
     st = root.lstat()
@@ -176,9 +201,16 @@ def operate(args):
     require(not prior or all(prior[n]["id"] == after[n]["id"] for n in roles), "container recreation")
     require(set(resources("container", args.project)) == before, "core container inventory changed")
     require(docker("info", "--format", "{{.ID}}") == daemon, "daemon changed")
-    print(json.dumps({"classification": "V3_GLPI_LAB_LIFECYCLE" if module == "glpi" else "V3_MATTERMOST_LAB_LIFECYCLE", "operation": args.operation,
+    http_status = None
+    if verify_http:
+        http_status = mattermost_http_probe(docker, after["mattermost"], port)
+        require(inspect() == after and set(resources("container",args.project)) == before
+                and docker("info","--format","{{.ID}}") == daemon,
+                "business or base project changed during ping")
+    print(json.dumps({**({"http_status":http_status} if verify_http else {}),
+        "classification": "V3_GLPI_LAB_LIFECYCLE" if module == "glpi" else "V3_MATTERMOST_LAB_LIFECYCLE", "operation": args.operation,
         "project": project, "url": "http://127.0.0.1:" + str(port), "services": after,
-        "http_verified": False, "ticket_verified": False, "persistence_qualified": False,
+        "http_verified": http_status == 200, "ticket_verified": False, "persistence_qualified": False,
         "relay_authenticated": False,
         "production_authorized": False}, sort_keys=True))
 
@@ -190,12 +222,13 @@ def main():
     parser.add_argument("--module", choices=tuple(PROFILES), default="glpi")
     parser.add_argument("--binding-dir", type=Path)
     parser.add_argument("--port", type=int)
+    parser.add_argument("--verify-http",action="store_true")
     parser.add_argument("--authorized-lab", action="store_true", required=True)
     args = parser.parse_args()
     os.umask(0o077)
     try:
         operate(args)
-    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as error:
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, HTTPException, subprocess.SubprocessError) as error:
         raise SystemExit("V3_GLPI_LIFECYCLE_REJECTED: " + type(error).__name__
                          + "; inspect private LAB state; no automatic cleanup") from None
 

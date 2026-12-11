@@ -12,6 +12,7 @@ Usage:
   bash aiops enable glpi RECEIVER PROJECT PORT --authorized-lab
   bash aiops enable mattermost RECEIVER PROJECT PORT BINDING_DIR --authorized-lab
   bash aiops {glpi|mattermost} {start|stop|status} RECEIVER PROJECT --authorized-lab
+  bash aiops mattermost status RECEIVER PROJECT --verify-http --authorized-lab
   bash aiops status RECEIVER PROJECT
   bash aiops enterprise-status RECEIVER PROJECT
   bash aiops status-html RECEIVER PROJECT NEW_HTML
@@ -91,6 +92,10 @@ case "$op" in
     python3 "$kit/e17_base_lifecycle.py" "enable-$1" "$2" "$3" --authorized-lab
     ;;
   glpi|mattermost)
+    if [[ "$op" == mattermost && $# == 5 && "$1" == status && "$4" == --verify-http && "$5" == --authorized-lab ]]; then
+      python3 "$kit/glpi_lab_lifecycle.py" status "$2" "$3" --module mattermost --verify-http --authorized-lab
+      exit
+    fi
     [[ $# == 4 && ( "$1" == start || "$1" == stop || "$1" == status ) && "$4" == --authorized-lab ]] || { usage >&2; exit 2; }
     python3 "$kit/glpi_lab_lifecycle.py" "$1" "$2" "$3" --module "$op" --authorized-lab
     ;;
