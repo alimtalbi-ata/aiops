@@ -1,7 +1,7 @@
-name: V3 Storage rootless operator CLI
+name: V3 Storage rootless CLI on classic image store
 on:
   push:
-    branches: ['v3-spike/po-enterprise-convergence-20261211']
+    branches: ['archive/v3-storage-rootless-classic-20261211']
     paths: ['.github/workflows/v3-storage-companion-cli.yml', 'v3-spike/kit/release-lab/storage-companion-enable.py']
 permissions:
   contents: read
@@ -62,7 +62,7 @@ jobs:
           test ! -e "$V3_ROOT"
           install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
           test ! -e "$HOME/.config/docker/daemon.json"
-          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          (umask 077; printf '{"data-root":"%s/docker-data","features":{"containerd-snapshotter":false}}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
           dockerd-rootless-setuptool.sh install --force
           systemctl --user start docker
           echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
@@ -74,6 +74,7 @@ jobs:
           pin=$(sha256sum "$dir/manifest.json" | cut -d' ' -f1)
           cli=v3-spike/kit/release-lab/aiops
           test "$(docker info --format '{{json .SecurityOptions}}' | grep -c name=rootless)" -eq 1
+          docker info --format '{{json .DriverStatus}}' | python3 -c 'import json,sys; rows=json.load(sys.stdin) or []; assert not any("containerd.snapshotter" in str(row) for row in rows), "classic image store required"'
           test -z "$(docker ps -aq)"
           bash -n "$cli"
           python3 -m py_compile v3-spike/kit/release-lab/storage-companion-{enable,compose,import}.py
@@ -96,7 +97,7 @@ jobs:
             docker compose -p "v3-lab-cli-storage-$module" -f "$RUNNER_TEMP/cli-$module/compose.json" down
           done
           test -z "$(docker ps -aq)"
-          printf '%s\n' '{"classification":"STORAGE_ROOTLESS_CLI_ACCEPTANCE","modules":3,"services_started":5,"invalid_pin_rejected":true,"duplicate_project_rejected":true,"cleanup_complete":true,"production_authorized":false}' > "$RUNNER_TEMP/storage-receipts/cli.json"
+          printf '%s\n' '{"classification":"STORAGE_ROOTLESS_CLI_ACCEPTANCE","image_store":"classic","modules":3,"services_started":5,"invalid_pin_rejected":true,"duplicate_project_rejected":true,"cleanup_complete":true,"production_authorized":false}' > "$RUNNER_TEMP/storage-receipts/cli.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: v3-storage-rootless-cli-receipts
