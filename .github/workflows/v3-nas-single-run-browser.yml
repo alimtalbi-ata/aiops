@@ -1,0 +1,77 @@
+name: V3 single-run PowerScale historical browser proof
+on:
+  push:
+    branches: ['archive/v3-nas-one-run-historical-browser-20261211']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    env:
+      PYTHONPATH: v3-spike/vertical:v3-spike/qa
+      PROM_IMAGE: prom/prometheus@sha256:5ce7540c3c00ef4ab0c9d2c995c6a5b9c421f44b4a115d97a2c7af3b1c21cbb0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Admit exact Prometheus artifact and provision historical Grafana data
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          umask 077
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48771964918" |
+            jq -e '.head_sha=="0b7fa950366920a95dc54176ea2954a5ceec512c" and .run_attempt==1 and .conclusion=="success"' >/dev/null
+          curl --fail --silent --show-error --location --max-time 120 \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16515803069/zip" -o "$RUNNER_TEMP/nas-observability.zip"
+          echo "46a9e0f3f54c54b7b05eed7726680870a0002e26b4ecfddd6d2b54c34456ac37  $RUNNER_TEMP/nas-observability.zip" | sha256sum -c
+          mkdir -m 700 "$RUNNER_TEMP/history-export"
+          python - <<'PY'
+          import os,pathlib,zipfile
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])
+          names={"nas-wire.om","receipt.json","native-receipt.json","native-readback.om"}
+          with zipfile.ZipFile(root/"nas-observability.zip") as z:
+              if set(z.namelist())!=names or len(z.infolist())!=4 or z.testzip() is not None:
+                  raise ValueError("foreign native receipt archive")
+              for name in names:
+                  (root/"history-export"/name).write_bytes(z.read(name))
+          PY
+          select="$RUNNER_TEMP/history-export/powerscale-only.om"
+          awk '/^# TYPE / || /^# EOF$/ || /,run_id="RUN-A89D7584FC4D3B36",/' "$RUNNER_TEMP/history-export/nas-wire.om" > "$select"
+          test "$(wc -l < "$select")" = 10
+          test "$(grep -c '^aiops_nas_lab_read_success{' "$select")" = 8
+          docker pull --platform linux/amd64 "$PROM_IMAGE"
+          mkdir -m 700 "$RUNNER_TEMP/history-blocks"
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777 \
+            --user "$(id -u):$(id -g)" -v "$RUNNER_TEMP/history-export:/input:ro" \
+            -v "$RUNNER_TEMP/history-blocks:/blocks:rw" --entrypoint /bin/promtool "$PROM_IMAGE" \
+            tsdb create-blocks-from openmetrics /input/powerscale-only.om /blocks
+      - name: Reuse the native Grafana and Playwright history harness
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/history-browser"
+          "$RUNNER_TEMP/history-browser/bin/python" -m pip install playwright==1.55.0
+          "$RUNNER_TEMP/history-browser/bin/python" -m playwright install chromium
+          export PATH="$RUNNER_TEMP/history-browser/bin:$PATH"
+          bash v3-spike/qa/nas_wire_grafana_ci.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: powerscale-single-run-native-graphic
+          path: |
+            ${{ runner.temp }}/history-export/powerscale-only.om
+            ${{ runner.temp }}/history-export/grafana-query-contract.json
+            ${{ runner.temp }}/history-export/grafana-history-receipt.json
+            ${{ runner.temp }}/history-export/grafana-browser-diagnostics.json
+            ${{ runner.temp }}/history-export/datasource-startup.json
+            ${{ runner.temp }}/history-export/v3-nas-powerscale-retained*.png
+          if-no-files-found: warn
+          retention-days: 14

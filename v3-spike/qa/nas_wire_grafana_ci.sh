@@ -3,8 +3,10 @@ set -euo pipefail
 umask 077
 test "$GITHUB_ACTIONS" = true
 test "$RUNNER_ENVIRONMENT" = github-hosted
+selector=()
 case "$GITHUB_REF_NAME" in
   archive/v3-nas-gamma-grafana-20261211) ;;
+  archive/v3-nas-one-run-historical-browser-20261211) selector=(--retained-powerscale) ;;
   *) exit 1 ;;
 esac
 test "$(id -u)" != 0
@@ -12,11 +14,11 @@ test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 root="$RUNNER_TEMP/history-export"
 config="$RUNNER_TEMP/history-config"
 blocks="$RUNNER_TEMP/history-grafana-blocks"
-python3 v3-spike/qa/nas_wire_grafana.py prepare "$root" "$config"
+python3 v3-spike/qa/nas_wire_grafana.py "${selector[@]}" prepare "$root" "$config"
 cp -a "$RUNNER_TEMP/history-blocks" "$blocks"
 prom=prom/prometheus@sha256:5ce7540c3c00ef4ab0c9d2c995c6a5b9c421f44b4a115d97a2c7af3b1c21cbb0
-docker pull --platform linux/amd64 grafana/grafana:13.2.2
-grafana="$(docker image inspect --format '{{index .RepoDigests 0}}' grafana/grafana:13.2.2)"
+grafana=grafana/grafana@sha256:ac461fb352abc50da10a51c7d02462e9c05488f11f53f14b3ad79a8145f638a0
+docker pull --platform linux/amd64 "$grafana"
 [[ "$grafana" =~ ^(docker.io/)?grafana/grafana@sha256:[a-f0-9]{64}$ ]]
 test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$grafana")" = linux/amd64
 test -z "$(docker ps -aq --filter name='^/history-prometheus$')"
@@ -55,4 +57,4 @@ case "${binding##*:}" in 7770|7777|7790) exit 1 ;; esac
 prom_binding=$(docker port history-prometheus 9090/tcp)
 [[ "$prom_binding" =~ ^127[.]0[.]0[.]1:[0-9]+$ ]]
 case "${prom_binding##*:}" in 7770|7777|7790) exit 1 ;; esac
-python3 v3-spike/qa/nas_wire_grafana.py verify "$root" "http://$binding" "http://$prom_binding"
+python3 v3-spike/qa/nas_wire_grafana.py "${selector[@]}" verify "$root" "http://$binding" "http://$prom_binding"
