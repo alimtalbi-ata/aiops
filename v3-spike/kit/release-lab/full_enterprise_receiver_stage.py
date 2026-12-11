@@ -73,6 +73,11 @@ def stage(pins, run, listing, zip_dir, root, *, named_e17=False, retained=False)
             "private absolute receiver root required")
     result = verify(pins, run, listing, zip_dir=zip_dir, named_e17=named_e17,
                     retained=retained)
+    return _stage_verified(zip_dir, root, result)
+
+
+def _stage_verified(zip_dir, root, result):
+    """Private extraction tail, reached only after an exact transport admission."""
     targets = ("receiver-inbox", "receiver-archive")
     require(all(not os.path.lexists(root / name) for name in targets), "receiver already staged")
     with tempfile.TemporaryDirectory(dir=root, prefix="e32-stage.") as tmp:
