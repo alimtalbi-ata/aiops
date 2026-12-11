@@ -15,6 +15,7 @@ COPY --from=nfs-build /tmp/unfs3-0.11.0/unfsd /usr/local/bin/unfsd
 COPY exports /etc/unfs.exports
 COPY fixture.txt /export/fixture.txt
 USER 1000:1000
+RUN /usr/local/bin/unfsd -T -s -e /etc/unfs.exports
 ENTRYPOINT ["/usr/local/bin/unfsd","-d","-t","-p","-s","-n","2049","-m","2049","-e","/etc/unfs.exports","-i","/tmp/unfsd.pid"]
 
 FROM $LAB_BASE AS smb
