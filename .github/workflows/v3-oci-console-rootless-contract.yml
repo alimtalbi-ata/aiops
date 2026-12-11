@@ -1,0 +1,157 @@
+name: V3 OCI console identity on native Docker
+on:
+  push:
+    branches: ['archive/v3-oci-console-rootless-contract-20261211']
+    paths: ['.github/workflows/v3-oci-console-rootless-contract.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  acceptance:
+    if: github.run_attempt == 1 && github.ref == 'refs/heads/archive/v3-oci-console-rootless-contract-20261211'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    env:
+      V3_ROOT: /tmp/aiops-v3-rootless-ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Check console source contract
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
+          k=v3-spike/kit/release-lab
+          python3 -m unittest discover -s "$k" -p test_enterprise_status_console_binding.py -v
+      - name: Start isolated rootless daemon
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          # Only Ubuntu and Docker repositories are required by this disposable runner.
+          # Scope APT for the entire job, including Playwright's dependency bootstrap.
+          # Do not modify the original source files or relax signature verification.
+          apt_sources=/etc/apt/v3-e17-ci-sources
+          apt_conf=/etc/apt/apt.conf.d/99v3e17-ci-sources
+          test ! -e "$apt_sources"
+          test ! -e "$apt_conf"
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo install -m 0755 -d "$apt_sources" /etc/apt/keyrings
+          sudo install -m 0644 /etc/apt/sources.list.d/ubuntu.sources "$apt_sources/ubuntu.sources"
+          sudo curl -fsSL --connect-timeout 15 --max-time 60 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee "$apt_sources/docker.list"
+          printf 'Dir::Etc::sourcelist "/dev/null";\nDir::Etc::sourceparts "%s";\nAPT::Get::List-Cleanup "false";\n' "$apt_sources" | sudo tee "$apt_conf"
+          apt-config dump | grep -F 'Dir::Etc::sourceparts "/etc/apt/v3-e17-ci-sources";'
+          # Bound mirror/network stalls; retain mandatory signed index validation.
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # Disposable runner only: provision dedicated daemon storage before starting Docker.
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Acquire only original signed support
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir "$RUNNER_TEMP/archives"
+          gh api repos/alimtalbi-ata/aiops/actions/artifacts/16370271704/zip > "$RUNNER_TEMP/archives/v3-full-enterprise-release-signed-producer.zip"
+      - name: Inspect native rootless loopback and refuse replacement
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          umask 077
+          k=v3-spike/kit/release-lab
+          python3 "$k/check_named_e17_signed_support.py" .github/lab-pins/e17-named-ab91c2c9.json "$RUNNER_TEMP/archives/v3-full-enterprise-release-signed-producer.zip" > "$RUNNER_TEMP/support.json"
+          REGISTRY_REF=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["registry_reference"])' "$RUNNER_TEMP/support.json")
+          [[ "$REGISTRY_REF" =~ ^docker\.io/library/registry@sha256:[a-f0-9]{64}$ ]]
+          test -z "$(docker ps -aq)"
+          test -z "$(docker volume ls -q)"
+          docker pull --platform linux/amd64 "$REGISTRY_REF"
+          export REGISTRY_REF PYTHONPATH="$k"
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import tempfile
+          from types import SimpleNamespace
+          from unittest.mock import patch
+          
+          import e17_lab_status as lab
+          import enterprise_status as enterprise
+          import enterprise_status_html as view
+          
+          project = "v3-lab-console-ci"
+          ref = os.environ["REGISTRY_REF"]
+          image_id = lab.docker("image", "inspect", "--format", "{{.Id}}", ref)
+          console_env = ("--label", "com.docker.compose.project=" + project,
+                         "--label", "com.docker.compose.service=gamma",
+                         "--publish", "127.0.0.1::18080")
+          def start(name):
+              return lab.docker("run", "-d", "--name", name, *console_env,
+                                "--entrypoint", "/bin/sh", ref, "-c", "exec sleep 180")
+          
+          original = replacement = None
+          try:
+              original = start(project + "-original")
+              with tempfile.TemporaryDirectory() as tmp:
+                  root = Path(tmp)
+                  local = root / ("base-" + project)
+                  local.mkdir(mode=0o700)
+                  pins = lab.read_json(Path(lab.__file__).resolve().parents[3] /
+                                       ".github/lab-pins/e17-named-ab91c2c9.json")
+                  daemon = lab.docker("info", "--format", "{{.ID}}")
+                  binding = local / "binding.json"
+                  binding.write_text(json.dumps({"project":project, "daemon":daemon,
+                      "source_sha":lab.NAMED_SOURCE, "bom_sha256":pins["bom_sha256"]}))
+                  binding.chmod(0o600)
+                  # Only admission is substituted. The registry image is a disposable
+                  # sleep fixture, not GAMMA; Docker inventory/inspect/ports are native.
+                  fixture = {"images":{"gamma":{"engine_image_id":image_id,"reference":ref}}}
+                  with patch.object(lab, "import_module", return_value=SimpleNamespace(
+                          admit=lambda *a, **k: ({}, None, fixture, None))):
+                      snapshot = lab.status(root, project)
+                      row = snapshot["services"]["gamma"]
+                      if row["id"] != original or row["image_matches"] is not True:
+                          raise RuntimeError("actual inspected identity did not match")
+                      healthy_link = enterprise.collect(root, project)["consoles"]["gamma"]
+                      if healthy_link != {"url": "http://" + lab.docker("port", original, "18080/tcp"),
+                                           "http_verified":False}:
+                          raise RuntimeError("incorrect native loopback link")
+                      def replace_after_inspection(r, p):
+                          global replacement
+                          fresh = lab.status(r, p)
+                          lab.docker("rm", "-f", original)
+                          replacement = start(project + "-replacement")
+                          return fresh
+                      with patch.object(enterprise, "status", side_effect=replace_after_inspection):
+                          replaced = enterprise.collect(root, project)
+                      page = view.render(replaced, "2026-12-11T00:50:00Z")
+                      if (replacement == original or "gamma" in replaced["consoles"]
+                              or replaced["modules"]["core"]["state"] != "UNVERIFIED"
+                              or replaced["base_ready"] is not False or healthy_link["url"] in page):
+                          raise RuntimeError("replacement inherited verified status")
+          finally:
+              for cid in (replacement, original):
+                  if cid and cid in lab.docker("ps", "-aq", "--no-trunc").splitlines():
+                      lab.docker("rm", "-f", cid)
+          if lab.docker("ps", "-aq") or lab.docker("volume", "ls", "-q"):
+              raise RuntimeError("fixture not cleaned")
+          print(json.dumps({"result":"PASS","checkout":os.environ["GITHUB_SHA"],
+              "rootless_docker":True,"replacement_refused":True,"http_verified":False,
+              "signed_support_checked":True,"application_started":False,
+              "full_oci_downloaded":False,"admission_fixture":True,
+              "production_authorized":False},sort_keys=True))
+          PY
