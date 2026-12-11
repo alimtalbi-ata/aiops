@@ -92,3 +92,15 @@ async def read_verify_context(client, *, namespace, run_id, target_id, temporal_
                          read_review=lambda rid: InvocationLedger.n8n_review_snapshot(clock, rid),
                          read_evidence=lambda rid: InvocationLedger.n8n_evidence_snapshot(
                              clock, rid, guard, core_port, token, evidence_port))
+
+
+async def persist_verified_context(client, *, connect_core, **scope):
+    """Private composition: obtain checked context before opening a Core writer.
+
+    The caller owns the trusted Temporal client, journal paths and Core
+    connection factory. Never register this function as an HTTP endpoint.
+    """
+    from core.v3_e33_verify_receipt import persist_lab_verify_receipt
+    proof = await read_verify_context(client, **scope)
+    with connect_core() as conn:
+        return persist_lab_verify_receipt(conn, proof)
