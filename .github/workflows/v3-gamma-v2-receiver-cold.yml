@@ -1,4 +1,4 @@
-name: V3 OCI V2 cold restore and loopback GLPI reachability
+name: V3 common signed OCI candidate and single synthetic intake
 on:
   push:
     branches: ['archive/v3-oci-gamma-v2-receiver-stage-20261211']
@@ -165,21 +165,27 @@ jobs:
           python3 "$kit/stage_gamma_v2_originals.py" "$pins" "$inbox/run.json" "$inbox/artifacts.json" "$inbox" "$V3_ROOT" > "$inbox/staged.json"
           python3 "$kit/cold_gamma_v2_receiver.py" "$pins" --authorized-lab
           test -s "$V3_ROOT/full-receiver-proof/receipt.json"
-      - name: Enable signed GLPI and verify loopback HTTP without creating a ticket
+      - name: Verify one fresh synthetic n8n Core GLPI journey on the common signed candidate
         timeout-minutes: 24
         run: |
           set -euo pipefail
-          python3 v3-spike/kit/release-lab/gamma_v2_glpi_readiness_ci.py .github/lab-pins/gamma-status-v2-8fd050c6.json --authorized-lab
+          python3 v3-spike/kit/release-lab/gamma-v2-n8n-glpi-business-ci.py .github/lab-pins/gamma-status-v2-8fd050c6.json --authorized-lab
       - name: Preserve only verification receipts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: v3-gamma-v2-glpi-readiness-receipts
+          name: v3-common-oci-v2-candidate-evidence
           path: |
             /tmp/aiops-v3-rootless-ci/full-receiver-proof/
             /tmp/aiops-v3-rootless-ci/gamma-v2-observability-receipt.json
             /tmp/aiops-v3-rootless-ci/gamma-v2-n8n-readiness-receipt.json
             /tmp/aiops-v3-rootless-ci/gamma-v2-glpi-readiness-receipt.json
+            ${{ runner.temp }}/glpi-ticket-proof/n8n-workflow-attempt.json
+            ${{ runner.temp }}/glpi-ticket-proof/n8n-installed-intake.json
+            ${{ runner.temp }}/glpi-ticket-proof/n8n-failure.json
+            ${{ runner.temp }}/glpi-ticket-proof/glpi-ticket-attempt.json
+            ${{ runner.temp }}/glpi-ticket-proof/glpi-installed-ticket.json
+            ${{ runner.temp }}/glpi-ticket-proof/common-candidate-receipt.json
             /tmp/aiops-v3-rootless-ci/named-receiver-profile/receipt.json
             ${{ runner.temp }}/gamma-v2-producer/staged.json
             ${{ runner.temp }}/gamma-v2-producer/download-status.txt

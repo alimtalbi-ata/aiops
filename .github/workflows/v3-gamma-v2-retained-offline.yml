@@ -1,0 +1,21 @@
+name: V2 retained OCI offline staging contracts
+on:
+  push:
+    branches: ['archive/v3-oci-v2-offline-retained-admission-20261211']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            v3-spike/kit/release-lab
+            v3-spike/kit/poc-image-bom.py
+            .github/lab-pins
+          sparse-checkout-cone-mode: false
+      - run: |
+          cd v3-spike/kit/release-lab
+          python3 -m unittest -v test_stage_gamma_v2_retained test_stage_gamma_v2_originals

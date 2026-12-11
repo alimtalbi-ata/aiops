@@ -4,6 +4,7 @@ from oci_transport import digest, require
 
 FAMILY="VCENTER_API_DOWN"
 EVENT="INSTALLED1"
+V2_EVENT="V2FIRST1"
 INCIDENT="INC-N8N-LAB-"+FAMILY+"-"+EVENT
 WORKFLOW="V3N8NWORKFLOW001"
 CREDENTIAL="V3N8NCRED0000001"
@@ -24,7 +25,13 @@ select json_build_object(
 COMMIT;
 """
 
-def imports(raw,token):
+def event_incident(event):
+    require(event in (EVENT,V2_EVENT),"unaudited synthetic event")
+    return "INC-N8N-LAB-"+FAMILY+"-"+event
+
+
+def imports(raw,token,*,event=EVENT):
+    event_incident(event)
     require(re.fullmatch(r"[a-f0-9]{64}",token) is not None,"intake token format")
     w=json.loads(raw)
     require(w["active"] is False and len(w["nodes"])==2 and
@@ -43,21 +50,22 @@ def imports(raw,token):
             "saveDataSuccessExecution":"none","saveManualExecutions":False},"workflow persistence")
     w["id"]=WORKFLOW
     node["credentials"]={"httpHeaderAuth":{"id":CREDENTIAL,"name":NAME}}
-    params["jsonBody"]="={{ "+json.dumps({"event_id":EVENT,"family":FAMILY,"synthetic":True,"tenant":"synthetic-demo"})+" }}"
+    params["jsonBody"]="={{ "+json.dumps({"event_id":event,"family":FAMILY,"synthetic":True,"tenant":"synthetic-demo"})+" }}"
     credentials=[{"id":CREDENTIAL,"name":NAME,"type":"httpHeaderAuth",
                   "data":{"name":"Authorization","value":"Bearer "+token}}]
     return json.dumps(credentials).encode(),json.dumps([w]).encode()
 
-def validate_result(before,after,receipt):
+def validate_result(before,after,receipt,*,event=EVENT):
+    incident=event_incident(event)
     require(before["matches"]==[] and after["runs_total"]==before["runs_total"]+1
             and after["incidents_total"]==before["incidents_total"]+1 and len(after["matches"])==1,"canonical delta")
     row,=after["matches"]
     rid=row["run_id"]
     require(re.fullmatch(r"RUN-[A-F0-9]{16}",rid) is not None
-            and row=={"run_id":rid,"incident_id":INCIDENT,"mode":"DEMO","status":"CREATED",
+            and row=={"run_id":rid,"incident_id":incident,"mode":"DEMO","status":"CREATED",
                     "scenario_id":"N8N-SYNTHETIC-INTAKE","synthetic":True,"tenant":"synthetic-demo",
                     "execution_receipts":0,"nonpending_stages":0,"gates":0},"canonical readback")
-    require(receipt=={"classification":"V3_N8N_SYNTHETIC_INTAKE_ONLY","incident_id":INCIDENT,
+    require(receipt=={"classification":"V3_N8N_SYNTHETIC_INTAKE_ONLY","incident_id":incident,
                      "run_id":rid,"core_status":"CREATED","execution_submitted":False,
                      "action_authorized":False,"production_authorized":False},"foreign gateway receipt")
     return row
@@ -83,12 +91,13 @@ def failure_category(raw):
         if any(m in raw for m in markers): return label
     return "UNKNOWN"
 
-def run_once(command,env,bundle,gateway_id,source,daemon,bom,archive,diagnostic_path):
+def run_once(command,env,bundle,gateway_id,source,daemon,bom,archive,diagnostic_path,*,event=EVENT):
     # Caller already verified the full signed support and same-daemon startup.
     manifest=json.loads((bundle/"console-distribution-manifest.json").read_bytes())
     template=(bundle/"n8n-incident-to-run.json").read_bytes()
     require(digest(template)=="sha256:"+manifest["files"]["n8n-incident-to-run.json"],"template changed")
-    credentials,workflow=imports(template,env["V3_N8N_INTAKE_TOKEN"])
+    incident=event_incident(event)
+    credentials,workflow=imports(template,env["V3_N8N_INTAKE_TOKEN"],event=event)
     last_failure={}
     def invoke(args,input=None,timeout=120):
         try:
@@ -99,7 +108,7 @@ def run_once(command,env,bundle,gateway_id,source,daemon,bom,archive,diagnostic_
                                 category=failure_category((exc.stderr or b"")+(exc.output or b"")))
             raise RuntimeError("installed n8n operation failed; no automatic replay") from None
     def sql():
-        raw=invoke([*command,"exec","-T","postgres","psql","-qAt","-v","ON_ERROR_STOP=1","-U","aiops","-d","aiops"],SQL.encode())
+        raw=invoke([*command,"exec","-T","postgres","psql","-qAt","-v","ON_ERROR_STOP=1","-U","aiops","-d","aiops"],SQL.replace(INCIDENT,incident).encode())
         require(len(raw)<=8192,"SQL projection bound")
         return json.loads(raw)
     def receipts():
@@ -131,7 +140,7 @@ def run_once(command,env,bundle,gateway_id,source,daemon,bom,archive,diagnostic_
             require(not observed and i<9,"gateway receipt count")
             time.sleep(1)
         phase="CANONICAL_SQL"
-        row=validate_result(before,sql(),observed[0])
+        row=validate_result(before,sql(),observed[0],event=event)
     except Exception:
         diagnostic={"classification":"V3_INSTALLED_N8N_FAILURE_ONLY","result":"FAIL",
                     "source_sha":source,"receiver_daemon":daemon,"bom_sha256":bom,"archive_sha256":archive,

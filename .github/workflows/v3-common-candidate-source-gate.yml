@@ -1,0 +1,32 @@
+name: Common AIOps V3 source freeze qualification
+on:
+  push:
+    branches: ['archive/v3-oci-common-source-freeze-20261211']
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Record exact candidate and keep the older signed package out of its verdict
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = "d02b9c84b75049a3f6eed980cec2e489a3555103 315e8548bbc6a61580065c457d4572ff6ca3796b 537426c88f4cd3d7e17adac1a763b444937faa9c"
+          jq -e --arg head "$GITHUB_SHA" '.retained_producer.source!=$head and
+               .retained_producer.reuse_as_current_build==false and
+               .exact_oci_build=="NOT_STARTED" and .production_authorized==false' \
+              v3-spike/kit/release-lab/common-source-freeze-v2.json
+      - name: Verify the affected E33, n8n–GLPI, and retained staging contracts
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
+          PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/vertical -p test_e33_verify_policy_readback.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/vertical -p test_e33_verify_core_evidence_readback.py -v
+          cd v3-spike/kit/release-lab
+          python3 -m unittest -v test_full_enterprise_glpi_intake test_full_enterprise_n8n_intake \
+            test_v2_n8n_glpi_business test_stage_gamma_v2_originals test_stage_gamma_v2_retained

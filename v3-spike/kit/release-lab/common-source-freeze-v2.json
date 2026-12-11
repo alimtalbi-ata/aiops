@@ -1,0 +1,28 @@
+{
+  "schema": "aiops-v3-common-source-freeze/1",
+  "scope": "LAB_ONLY",
+  "baseline": "d45b26f236877d7868542825ac9ae84c076ac763",
+  "parents": {
+    "integrated": "d02b9c84b75049a3f6eed980cec2e489a3555103",
+    "receiver": "315e8548bbc6a61580065c457d4572ff6ca3796b",
+    "retained": "537426c88f4cd3d7e17adac1a763b444937faa9c"
+  },
+  "merged_prs": [
+    1040,
+    1041
+  ],
+  "selected_delta_files": {
+    "integration": 92,
+    "receiver": 7,
+    "retained": 4
+  },
+  "exact_source_gate": "REQUIRED",
+  "retained_producer": {
+    "source": "8fd050c67ed059822dc1efcad6e01b79d519ace1",
+    "run": 48757664463,
+    "reuse_as_current_build": false
+  },
+  "exact_oci_build": "NOT_STARTED",
+  "l4_qualified": false,
+  "production_authorized": false
+}
