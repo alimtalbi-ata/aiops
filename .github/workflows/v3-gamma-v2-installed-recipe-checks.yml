@@ -1,0 +1,21 @@
+name: V3 installed GAMMA V2 recipe offline checks
+on:
+  push:
+    branches: ['archive/v3-oci-gamma-v2-installed-recipe-20261211']
+permissions:
+  contents: read
+jobs:
+  offline:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cd v3-spike/kit/release-lab
+          python3 gamma_v2_installed_ci.py --help
+          python3 -m unittest -v test_gamma_v2_installed_ci.py test_cold_gamma_v2_receiver.py test_stage_gamma_v2_originals.py

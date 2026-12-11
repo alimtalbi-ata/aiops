@@ -1,6 +1,5 @@
 """Persistent nine-service synthetic LAB only; no named E17 owner or grants."""
 import argparse
-import hashlib
 from importlib import import_module
 import json
 import os
@@ -9,9 +8,8 @@ import re
 import secrets
 import stat
 import subprocess
-from types import SimpleNamespace
 from full_enterprise_producer_pins import (
-    NAMED_SOURCE, RETAINED_NAMED_PINS_SHA256, read_json, require,
+    read_json, require,
 )
 from assemble import SERVICES
 from named_e17_signed_render import project_base
@@ -35,7 +33,7 @@ def main():
     except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
         raise SystemExit("V3_BASE_LIFECYCLE_REJECTED; inspect private LAB state; no automatic cleanup") from None
 
-def operate(args):
+def operate(args, *, v2_pins=None):
     uid = os.getuid()
     require(uid != 0 and re.fullmatch(r"v3-lab-[a-z0-9][a-z0-9-]{0,40}", args.project),
             "explicit non-root LAB project required")
@@ -57,17 +55,18 @@ def operate(args):
     require("name=rootless" in docker("info", "--format", "{{json .SecurityOptions}}"),
             "rootless engine required")
     daemon = docker("info", "--format", "{{.ID}}")
-    pins = read_json(HERE.parents[2] / ".github/lab-pins/e17-named-ab91c2c9.json")
-    canonical = json.dumps(pins, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-    require(hashlib.sha256(canonical.encode()).hexdigest() == RETAINED_NAMED_PINS_SHA256
-            and daemon != pins["producer_daemon_id"], "foreign pins or producer daemon")
-    expected = SimpleNamespace(key_sha=pins["public_der_sha256"],
-                               producer_daemon=pins["producer_daemon_id"],
-                               bom_sha=pins["bom_sha256"], archive_sha=pins["content_tar_sha256"])
+    from gamma_v2_base_identity import base_identity
+    source_sha,expected=base_identity(HERE.parents[2] / ".github/lab-pins/e17-named-ab91c2c9.json",v2_pins=v2_pins)
+    require(daemon != expected.producer_daemon,"producer daemon refused")
+    if v2_pins is not None:
+        require(args.operation in ("install","start","stop"),"V2 base-only recipe")
+        state_dir=root/("base-"+args.project)/"bundle"
+        require(not any(os.path.lexists(state_dir/x) for x in ("compose.consoles.yml","compose.n8n.yml")),
+                "V2 base must not have optional modules")
     inbox = root / "receiver-inbox"
     require(inbox.is_dir() and not inbox.is_symlink(), "private inbox required")
     signed, _, bom, _ = import_module("full-enterprise-cold-oci").admit(
-        root, expected, source=NAMED_SOURCE, named_e17=True)
+        root, expected, source=source_sha, named_e17=True)
     support = read_regular(inbox / "bundle/console-distribution-manifest.json")
     require(sha(support) == signed["statement"]["support_manifest_sha256"], "support changed")
     files = json.loads(support)["files"]
@@ -75,7 +74,7 @@ def operate(args):
     bundle = state / "bundle"
     secret = state / "lab.env"
     binding = state / "binding.json"
-    identity = {"project": args.project, "daemon": daemon, "source_sha": NAMED_SOURCE,
+    identity = {"project": args.project, "daemon": daemon, "source_sha": source_sha,
                 "bom_sha256": expected.bom_sha}
     def resources(kind):
         flag = "-aq" if kind == "container" else "-q"
@@ -102,7 +101,7 @@ def operate(args):
             require(actual["Id"] == image["engine_image_id"]
                     and image["reference"] in actual["RepoDigests"], "missing or foreign image")
         state.mkdir(mode=0o700)
-        project_base(inbox / "bundle", bundle, NAMED_SOURCE, bom, files)
+        project_base(inbox / "bundle", bundle, source_sha, bom, files)
         with secret.open("x") as f:
             f.write("V3_DB_PASSWORD=" + secrets.token_hex(24) +
                     "\nV3_LAB_TOKEN=" + secrets.token_hex(32) + "\n")
@@ -265,7 +264,7 @@ def operate(args):
                       "observability_staged": enabling or active,
                       "n8n_staged": n8n_enabling or n8n_active,
                       "n8n_workflow_registered": False,
-                      "source_sha": NAMED_SOURCE, "volumes_removed": False,
+                      "source_sha": source_sha, "volumes_removed": False,
                       "named_owner_started": False, "runtime_qualified": False,
                       "production_authorized": False}, sort_keys=True))
 

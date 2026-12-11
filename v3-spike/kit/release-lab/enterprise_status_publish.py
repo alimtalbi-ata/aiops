@@ -51,8 +51,8 @@ def _write_snapshot(root, owner):
 WRITER = f"SNAPSHOT_WINDOW={SNAPSHOT_MAX_SECONDS}\n" + WRITER_BODY + "\n_write_snapshot('/audit', 1000)\n"
 
 
-def publish(root, project):
-    data, cid, daemon, observed_at, started = collect_bound(root, project)
+def publish(root, project, *, collector=None):
+    data, cid, daemon, observed_at, started = (collector or collect_bound)(root, project)
     require(cid is not None, "no verified GAMMA for publication")
     require(data["production_authorized"] is False and data["functional_qualification"] is False,
             "unexpected qualification")

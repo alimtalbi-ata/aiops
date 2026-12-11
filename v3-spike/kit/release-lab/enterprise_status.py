@@ -26,7 +26,7 @@ def console_url(cid, port):
     return "http://" + bound
 
 
-def collect_bound(root, project):
+def collect_bound(root, project, *, base_status=None):
     """Return display data and private publication identity from one collection."""
     started = monotonic()
     observed_at = datetime.now(timezone.utc)
@@ -34,7 +34,7 @@ def collect_bound(root, project):
 
     daemon = docker("info", "--format", "{{.ID}}")
     require(bool(daemon) and "\n" not in daemon, "unverified receiver daemon")
-    base = status(root, project)
+    base = (base_status or status)(root, project)
     result = {"classification": "V3_ENTERPRISE_LAB_STATUS_ONLY",
               "project": project, "source_sha": base["source_sha"],
               "modules": {}, "consoles": {}, "production_authorized": False,

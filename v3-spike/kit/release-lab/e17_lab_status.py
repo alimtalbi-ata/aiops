@@ -1,6 +1,5 @@
 """Read-only status of modular E17 LAB; never starts services."""
 import argparse
-import hashlib
 from importlib import import_module
 import json
 import os
@@ -8,9 +7,8 @@ from pathlib import Path
 import re
 import stat
 import subprocess
-from types import SimpleNamespace
 from full_enterprise_producer_pins import (
-    NAMED_SOURCE, RETAINED_NAMED_PINS_SHA256, read_json, require,
+    require,
 )
 from assemble import SERVICES
 from oci_size_report import GROUPS
@@ -26,7 +24,7 @@ def docker(*args):
     return subprocess.check_output(["docker", "--host", "unix://" + str(socket), *args],
                                    env=env, timeout=30, stderr=subprocess.PIPE, text=True).strip()
 
-def status(root, project):
+def status(root, project, *, v2_pins=None):
     require(os.getuid() != 0, "non-root LAB account required")
     require(re.fullmatch(r"v3-lab-[a-z0-9][a-z0-9-]{0,40}", project),
             "explicit LAB project required")
@@ -34,17 +32,12 @@ def status(root, project):
     require(root.resolve() == root and stat.S_ISDIR(info.st_mode)
             and info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) == 0o700,
             "private receiver required")
-    pins = read_json(Path(__file__).resolve().parents[3] /
-                     ".github/lab-pins/e17-named-ab91c2c9.json")
-    canonical = json.dumps(pins, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-    require(hashlib.sha256(canonical.encode()).hexdigest() == RETAINED_NAMED_PINS_SHA256,
-            "unreviewed delivery pins")
+    from gamma_v2_base_identity import base_identity
+    source_sha,expected=base_identity(Path(__file__).resolve().parents[3] /
+        ".github/lab-pins/e17-named-ab91c2c9.json",v2_pins=v2_pins)
     require(not (root / "receiver-inbox").is_symlink(), "invalid inbox")
-    expected = SimpleNamespace(key_sha=pins["public_der_sha256"],
-                               producer_daemon=pins["producer_daemon_id"],
-                               bom_sha=pins["bom_sha256"], archive_sha=pins["content_tar_sha256"])
     signed, _, bom, _ = import_module("full-enterprise-cold-oci").admit(
-        root, expected, source=NAMED_SOURCE, named_e17=True)
+        root, expected, source=source_sha, named_e17=True)
     require("name=rootless" in docker("info", "--format", "{{json .SecurityOptions}}"),
             "rootless daemon required")
     daemon = docker("info", "--format", "{{.ID}}")
@@ -59,9 +52,10 @@ def status(root, project):
     require(stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid()
             and stat.S_IMODE(st.st_mode) == 0o600, "private binding required")
     require(json.loads(read_regular(binding)) == {"project": project, "daemon": daemon,
-            "source_sha": NAMED_SOURCE, "bom_sha256": expected.bom_sha}, "foreign binding")
+            "source_sha": source_sha, "bom_sha256": expected.bom_sha}, "foreign binding")
     bundle = state_dir / "bundle"
     active = os.path.lexists(bundle / "compose.consoles.yml")
+    require(v2_pins is None or not (active or os.path.lexists(bundle / "compose.n8n.yml")), "V2 base only")
     roles = set(SERVICES)
     if active:
         from observability_preflight import inspect as inspect_overlay
@@ -121,7 +115,7 @@ def status(root, project):
     n8n_running = n8n_active and all(rows[n]["state"] == "running"
                                      and rows[n]["image_matches"] for n in n8n_roles)
     module_status["n8n"] = ("RUNNING_UNVERIFIED_WORKFLOW" if n8n_running else "NOT_READY") if n8n_active else "NOT_ENABLED"
-    return {"classification": "V3_E17_BASE_STATUS_ONLY", "source_sha": NAMED_SOURCE,
+    return {"classification": "V3_E17_BASE_STATUS_ONLY", "source_sha": source_sha,
             "project": project, "services": rows, "base_ready": ready,
             "modules": module_status, "observability_enabled": active,
             "observability_processes_running": obs_running, "http_readiness_checked": False,
