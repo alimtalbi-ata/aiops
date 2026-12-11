@@ -1,0 +1,16 @@
+name: V3 Storage classic import guard
+on:
+  push:
+    branches: ['archive/v3-storage-classic-import-guard-20261212']
+permissions:
+  contents: read
+jobs:
+  guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 -B -m unittest -v test_storage_companion_store
+        working-directory: v3-spike/kit/release-lab

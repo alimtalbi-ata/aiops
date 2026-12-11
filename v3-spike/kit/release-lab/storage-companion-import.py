@@ -42,6 +42,26 @@ def validate(directory, source, expected_manifest):
 def docker(*args):
     return subprocess.check_output(["docker", *args], text=True)
 
+def require_classic_store():
+    """Compare config digests only on the qualified Docker image store."""
+    try:
+        rows = json.loads(docker("info", "--format", "{{json .DriverStatus}}"))
+    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        raise SystemExit("Cannot identify Docker image store; no image was loaded.") from exc
+    if rows is None:
+        rows = []
+    if not isinstance(rows, list) or not all(
+        isinstance(row, list) and len(row) == 2 and all(isinstance(v, str) for v in row)
+        for row in rows
+    ):
+        raise SystemExit("Invalid Docker image-store report; no image was loaded.")
+    if any("io.containerd.snapshotter.v1" in row for row in rows):
+        raise SystemExit(
+            "Storage LAB archive import currently requires a separate Docker daemon "
+            "with the classic image store. Containerd was detected; no image was loaded."
+        )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=pathlib.Path)
@@ -52,6 +72,7 @@ def main():
     args = parser.parse_args()
     archive, images = validate(args.directory, args.source, args.manifest_sha256)
     if args.import_images:
+        require_classic_store()
         # Refuse replacing an existing source-qualified tag with different bytes.
         existing = {row["Repository"] + ":" + row["Tag"]
                     for row in map(json.loads, docker("image", "ls", "--format", "{{json .}}").splitlines())}
