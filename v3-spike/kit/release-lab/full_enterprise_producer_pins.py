@@ -20,6 +20,8 @@ NAMES = ("v3-full-enterprise-release-signed-producer",
          "v3-full-enterprise-release-oci-content")
 TUPLE = ("source_sha", "producer_checkout_sha", "public_der_sha256",
          "producer_daemon_id", "bom_sha256", "content_tar_sha256", "producer_run")
+GAMMA_STATUS_SOURCE = "589ca7522130dcc235e81e2183a32e5b4c72594a"
+GAMMA_STATUS_PRODUCER = "archive/v3-oci-named-gamma-status-producer-20261211"
 ARTIFACT_FIELDS = ("id", "size_in_bytes", "digest", "expires_at")
 RETAINED_NAMED_PINS_SHA256 = "403a125de21393dec641418d080300f3bb486a9a4b2f60915b167d81209d3066"
 
@@ -86,6 +88,19 @@ def verify(pins, run, listing, *, zip_dir=None, now=None, named_e17=False,
     expected_source, expected_run, expected_branch = (
         (NAMED_SOURCE,NAMED_RUN,NAMED_PRODUCER) if named_e17 else
         ("b812ad4b412b55571aadc262c4fdd3e6d490e252",48168782921,BRANCH))
+    return _verify_for_exact_producer(pins, run, listing,
+        (expected_source, expected_run, expected_branch), zip_dir=zip_dir, now=now, retained=retained)
+
+
+def verify_gamma_status_producer(pins, run, listing, *, reviewed_run, zip_dir=None, now=None):
+    """New transport profile; independent of all historical retained modes."""
+    require(positive(reviewed_run), "reviewed producer run required")
+    return _verify_for_exact_producer(pins, run, listing,
+        (GAMMA_STATUS_SOURCE, reviewed_run, GAMMA_STATUS_PRODUCER), zip_dir=zip_dir, now=now)
+
+
+def _verify_for_exact_producer(pins, run, listing, identity, *, zip_dir=None, now=None, retained=False):
+    expected_source, expected_run, expected_branch = identity
     now = datetime.now(timezone.utc) if now is None else now
     require(type(pins) is dict and set(pins) == {*TUPLE, "artifacts"}, "pin fields")
     sid = pins["source_sha"]
