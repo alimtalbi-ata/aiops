@@ -1,7 +1,6 @@
 """Rebind native diagnostic receipts to new Core Runs in a disposable source stack."""
 import base64
 from collections import defaultdict
-from copy import deepcopy
 import hashlib
 import json
 import os
@@ -15,6 +14,7 @@ import zipfile
 
 from nas_cli_archive import ORIGINAL_SHA, ORIGINAL_ARTIFACT, PHASES, WITNESS, ROOT, rows_for, require
 from nas_wire_verify import PROTOCOLS
+from core_ingest import create_and_persist
 from evidence_retrieval import index_references
 from enterprise_context import Graph, normalize
 from http_demo import server
@@ -97,14 +97,15 @@ def run(plan):
         thread=threading.Thread(target=gamma.serve_forever,daemon=True);thread.start()
         origin=f"http://127.0.0.1:{gamma.server_port}"
         opener=build_opener(ProxyHandler({}),NoRedirect())
-        def call(path, rows=None):
-            req=Request(origin+path,data=None if rows is None else json.dumps(rows).encode(),
-                        headers={"Origin":origin,"Content-Type":"application/json"})
+        def call(path):
+            req=Request(origin+path,headers={"Origin":origin})
             with opener.open(req,timeout=30) as reply:
                 return json.load(reply)
         try:
             for sim,symptom,mode,h,rows in plan:
-                publication=call("/api/v1/ingest/create",rows)
+                # The nine enriched records exceed GAMMA's 4 KiB browser POST
+                # budget. Keep that guard; use the existing server-owned LAB publisher.
+                publication=create_and_persist(rows,cp,token,ep)
                 core=publication["core"]["run"]; rid=core["run_id"]
                 path="/api/v1/component-verification?run_id="+rid
                 verified=call(path)
