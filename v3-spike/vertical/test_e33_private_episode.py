@@ -94,3 +94,54 @@ class Composition(unittest.IsolatedAsyncioTestCase):
         reader.assert_called_once()
         policy.assert_not_called()
         worker.assert_not_awaited()
+
+
+    async def test_configured_persistence_is_bound_to_completed_run(self):
+        target = "d"*32
+        proof = {"observation":{"target_id":target}}
+        ledger = SimpleNamespace(clock=object())
+        guard = object()
+        connect = lambda: None
+        storage = {"journal":Path("/tmp/e33-private/action.db"),
+                   "policy_journal":Path("/tmp/e33-private/policy.db"),
+                   "connect_core":connect}
+        plan = {"run_id":self.run_id,"review_record_sha256":"e"*64}
+        admission = {"run_id":self.run_id}
+        owner = Owner()
+        owner._n8n_admission_sha256 = "c"*64
+        grant = {"admission_id":"LAB-"+"f"*32,"admission_sha256":"a"*64}
+        executor = object()
+        persist = AsyncMock(return_value={"receipt":{"receipt_sha256":"1"*64}})
+        async def run(owner_arg,args,**kw):
+            self.assertIs(owner_arg,executor)
+            self.assertEqual(args,{**grant,"review_id":self.review_id,"plan_sha256":"c"*64})
+            callback=kw["persist_outcome"]
+            with self.assertRaises(ValueError):
+                await callback(object(),run_id="RUN-"+"B"*16)
+            persist.assert_not_awaited()
+            return await callback("native-client",namespace="v3-e33-disposable-fixture",
+                run_id=self.run_id,temporal_run_id="7b7e2dfc-8e6a-445e-bc84-44db52813a82",args=args)
+        # Controlled composition only: no named actor, real target or DB.
+        with patch.object(m,"digest",side_effect=lambda x: "b"*64 if isinstance(x,list) else "c"*64), \
+             patch.object(m,"read_admission",return_value=admission), \
+             patch.object(m,"prepare_n8n",return_value=plan), \
+             patch.object(m,"bind_actor_reader",return_value=object()), \
+             patch.object(m,"N8nNamedApproval",return_value=SimpleNamespace(
+                 read_authorization=lambda _:{"run_id":self.run_id,"plan_sha256":"c"*64})), \
+             patch.object(m,"N8nEnterpriseAdmissionJournal",return_value=SimpleNamespace(issue=lambda _:grant)), \
+             patch.object(m,"N8nExecutionOwner",return_value=executor), \
+             patch.object(m,"run_private_fixture",side_effect=run), \
+             patch.dict(sys.modules,{"e33_verify_core_evidence_readback":module(
+                 "e33_verify_core_evidence_readback",persist_verified_context=persist)}):
+            episode=m.compose_episode(gate=Gate(),owner=owner,receipt=proof,ledger=ledger,guard=guard,
+                run_id=self.run_id,review_id=self.review_id,core_port=18110,token="fixture",
+                evidence_port=18112,connect_policy=lambda:None,connect_attempts=lambda:None,
+                enabled=lambda:True,verify_storage=storage)
+            req=SimpleNamespace(method="POST",url=SimpleNamespace(scheme="https",path="/e33/submit",query=""),
+                                headers=Headers(host="e33.example.test",origin="https://e33.example.test"))
+            result=await episode.launch_after_separate_confirmation(req,"c"*64,temporal_port=7233,confirmed=True)
+            self.assertEqual(result,persist.return_value)
+            persist.assert_awaited_once_with("native-client",namespace="v3-e33-disposable-fixture",
+                run_id=self.run_id,temporal_run_id="7b7e2dfc-8e6a-445e-bc84-44db52813a82",
+                args={**grant,"review_id":self.review_id,"plan_sha256":"c"*64},target_id=target,
+                clock=ledger.clock,guard=guard,core_port=18110,token="fixture",evidence_port=18112,**storage)
