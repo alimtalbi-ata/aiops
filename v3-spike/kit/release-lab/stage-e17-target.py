@@ -13,7 +13,7 @@ KIT = ("poc-e17-product-worker-smoke.py", "poc-temporal-e17-smoke.py",
        "poc_temporal_e17_workflow.py", "poc-multiasset-observed.py",
        "e17_application_probe.py")
 VERTICAL = ("core_ingest", "enterprise_clock", "hitl_demo", "lab_context",
-            "recovery_verify", "dependency_ai_review", "dependency_component_archive", "lab_service_dependency_fixtures", "lab_target_fence", "ingestion_demo", "core_read",
+            "recovery_verify", "nas_cli_archive", "nas_wire_verify", "dependency_ai_review", "dependency_component_archive", "lab_service_dependency_fixtures", "lab_target_fence", "ingestion_demo", "core_read",
             "ingestion_store", "enterprise_context", "enterprise_activity",
             "enterprise_corpus", "enterprise_knowledge", "enterprise_hybrid",
             "enterprise_case_knowledge", "enterprise_episodes", "enterprise_triage",
@@ -103,6 +103,7 @@ PRIVATE = (
     "portal/requirements-oidc-ci.txt",
     "core/v3_e17_lab_ownership.py", "core/main.py",
     "core/v3_e32_select.py", "core/v3_e32_reconcile.py", "core/v3_n8n_admission.py",
+    "core/v3_e33_verify_receipt.py",
 )
 PRIVATE_MODULES = {p[:-3].replace("/", ".") for p in PRIVATE if p.endswith(".py")}
 LEGACY = "V3_E17_TARGET_BUILD_CONTEXT"
