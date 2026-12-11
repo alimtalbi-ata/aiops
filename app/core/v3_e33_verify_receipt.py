@@ -59,3 +59,29 @@ def persist_lab_verify_receipt(conn, proof):
         conn.execute("insert into aiops.command_receipts(receipt_id,run_id,idempotency_key,command,response) values (%s,%s,%s,%s,%s::jsonb)",
                      (key, rid, key, "E33_LAB_VERIFY_RECEIPT", json.dumps(response, allow_nan=False)))
     return response
+
+
+def read_lab_verify_receipt(conn, run_id):
+    """Read the persisted measurement for a private operator projection.
+
+    No action authority, stage transition or Learn eligibility is inferred.
+    Caller must enforce tenant access before invoking this reader.
+    """
+    if type(run_id) is not str or not re.fullmatch(r"RUN-[A-F0-9]{16}", run_id):
+        raise ValueError("invalid Run")
+    row = conn.execute(
+        "select run_id,command,response from aiops.command_receipts where idempotency_key=%s",
+        ("E33-LAB-VERIFY:" + run_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    rid, command, receipt = row
+    if (rid != run_id or command != "E33_LAB_VERIFY_RECEIPT"
+        or type(receipt) is not dict
+        or receipt.get("classification") != "V3_E33_PERSISTED_LAB_MEASUREMENT_ONLY"
+        or any(receipt.get(k) is not False for k in ("canonical_verify","learn_authorized","production_authorized"))
+        or type(receipt.get("proof")) is not dict
+        or receipt["proof"].get("run_id") != run_id
+        or receipt.get("receipt_sha256") != _digest(receipt["proof"])):
+        raise ValueError("invalid persisted receipt")
+    return receipt
