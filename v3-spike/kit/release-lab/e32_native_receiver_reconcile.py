@@ -21,6 +21,7 @@ VOLUME = PROJECT + "-owner-state"
 _PHASE = "receiver_guard"
 _WRITER_CONFIRMED = False
 _WRITER_REPLY_PARSED = False
+_ON_FAILURE_READBACK = None
 
 
 def phase(value):
@@ -372,7 +373,29 @@ def read_core_view(identity, rid):
     return json.loads(raw)
 
 
+def bounded_failure_readback(view, rid, incident):
+    """Report only allow-listed terminal metadata; absence is not proof of rollback."""
+    row=view["run"]
+    require(row["run_id"]==rid and row["incident_id"]==incident
+            and row["mode"]=="DEMO" and row["scenario_id"]=="CI-INGEST")
+    allowed={"CREATED","WAITING","RUNNING","BLOCKED","RESOLVED","FAILED","READY","IN_PROGRESS"}
+    require(row["status"] in allowed and type(row["version"]) is int and row["version"]>=0)
+    events=[e for e in view["events"] if e["event_type"]=="E32_OUTCOME_RECONCILED"]
+    require(len(events)<=1)
+    if events:
+        event=events[0]
+        require(event["stage"]=="RECONCILE" and event["status"] in ("PASS","BLOCKED")
+                and event["decision"] in ("RECOVERED","NOT_RECOVERED")
+                and type(event["sequence"]) is int and event["sequence"]>0)
+        return {"result":"OBSERVED","core_status":row["status"],"version":row["version"],
+                "reconciled_events":1,"reconcile_stage":event["status"],"decision":event["decision"]}
+    return {"result":"OBSERVED","core_status":row["status"],"version":row["version"],
+            "reconciled_events":0}
+
+
 def run(root, private, *, profile="legacy17"):
+    global _ON_FAILURE_READBACK
+    _ON_FAILURE_READBACK = None
     expected=os.environ["E32_SIGNED_EXPECTED_VERDICT"]
     require(expected in ("RECOVERED","NOT_RECOVERED"))
     source=os.environ["E32_SIGNED_EXPECTED_SOURCE_SHA"]
@@ -450,6 +473,12 @@ def run(root, private, *, profile="legacy17"):
     cmd.extend(["--entrypoint","python",ref,"-B","/lab/qa/dependency_cache_native_job.py"])
     # Re-observe the actual runtime on this host after the private job acquires
     # receipts and before it receives permission to enter Core's writer.
+    def failure_readback():
+        require_same_runtime(before,observe(cold,sealed,source,producer,profile=profile))
+        status=bounded_failure_readback(read_core_view(before,rid),rid,incident)
+        require_same_runtime(before,observe(cold,sealed,source,producer,profile=profile))
+        return status
+    _ON_FAILURE_READBACK = failure_readback
     phase("private_writer_exchange")
     def confirm_runtime():
         global _WRITER_CONFIRMED
@@ -514,11 +543,18 @@ if __name__=="__main__":
                     and (selected() or os.environ.get("GITHUB_REF_NAME")=="archive/v3-full-enterprise-retained-receiver-prep-20261208"))
         result=run(Path(sys.argv[1]),Path(sys.argv[2]),profile=profile)
     except Exception as exc:
-        # Fixed stage and flags only. Never print data, errors, commands, or credentials.
+        # Fixed stage, flags and a read-only observation, never raw content or errors.
+        observed={"result":"UNAVAILABLE"}
+        if _ON_FAILURE_READBACK is not None:
+            try:
+                observed=_ON_FAILURE_READBACK()
+            except Exception:
+                pass
         print(json.dumps({"classification":"E32_NATIVE_RECONCILIATION_DIAGNOSTIC_ONLY",
                           "stage":_PHASE,"error_type":type(exc).__name__,
                           "writer_confirmation_reached":_WRITER_CONFIRMED,
                           "writer_reply_contract_passed":_WRITER_REPLY_PARSED,
+                          "core_failure_readback":observed,
                           "production_authorized":False},sort_keys=True),file=sys.stderr)
         raise SystemExit("E32_NATIVE_RECEIVER_RECONCILIATION_REJECTED") from None
     print(json.dumps(result,sort_keys=True))
