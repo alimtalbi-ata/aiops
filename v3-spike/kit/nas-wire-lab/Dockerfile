@@ -33,3 +33,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends libnfs-utils sm
 COPY probe.sh /opt/probe.sh
 USER 1000:1000
 ENTRYPOINT ["sh","/opt/probe.sh"]
+
+FROM smb AS smb-capacity
+COPY smb-capacity.py capacity-control.py /opt/
+ENTRYPOINT ["/usr/bin/python3","/opt/smb-capacity.py"]
+
+FROM probe AS capacity-client
+COPY capacity-client.sh /opt/capacity-client.sh
+ENTRYPOINT ["/bin/sh","/opt/capacity-client.sh"]
