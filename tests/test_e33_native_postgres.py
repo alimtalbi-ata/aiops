@@ -89,6 +89,16 @@ class NativeE33Grant(unittest.TestCase):
             receipt = persist_lab_verify_receipt(c,proof)
         with db() as c:
             self.assertEqual(persist_lab_verify_receipt(c,proof),receipt)
+            from core.v3_e33_verify_receipt import read_lab_verify_receipt, project_lab_verify_receipt
+            self.assertEqual(read_lab_verify_receipt(c,rid),receipt)
+            view=project_lab_verify_receipt(c,rid,authorized_tenant="synthetic-demo")
+            self.assertEqual((view["measured_successes"],view["measured_verdict"]),(5,"RECOVERED"))
+            self.assertFalse(view["canonical_verify"])
+            self.assertFalse(view["learn_authorized"])
+            self.assertIsNone(read_lab_verify_receipt(c,"RUN-"+"F"*16))
+            with self.assertRaises(ValueError):
+                project_lab_verify_receipt(c,rid,authorized_tenant="foreign")
+
             self.assertEqual(c.execute("select response from aiops.command_receipts where run_id=%s",(rid,)).fetchall(),[(receipt,)])
             self.assertEqual(project_admission(rid,read_admission_row(c,rid)),core)
         for changed in (dict(core_admission_sha256="0"*64),dict(measured_successes=3),
