@@ -65,7 +65,7 @@ def main():
     # Preserve the prepared directory and diagnostic state on failure; never remove
     # another project's resources or retry an uncertain start automatically.
     subprocess.run(cmd + ["up", "-d", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "60"], check=True)
-    rows = json.loads(compose.storage.docker("ps", "--filter", label, "--format", "{{json .}}").replace("\n", ",").join(["[", "]"]))
+    rows = [json.loads(line) for line in compose.storage.docker("ps", "--filter", label, "--format", "{{json .}}").splitlines()]
     expected = {"san": 2, "nas": 2, "capacity": 1}[args.module]
     if len(rows) != expected:
         raise ValueError("unexpected running service count")
