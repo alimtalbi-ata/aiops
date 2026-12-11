@@ -32,6 +32,10 @@ def main(bom_path,out,validate_v2=False,*,named_e17_schema=False):
         compose=compose.replace(marker,row["reference"])
     require("@IMAGE_" not in compose and "build:" not in compose,"unresolved image")
     if named_e17_schema:
+        # Set the LAB-only portal capability before writing/signing Compose.
+        gamma_anchor = '      AIOPS_V3_GAMMA_CONTAINER_LAB: "1"'
+        require(compose.count(gamma_anchor)==1,"missing GAMMA LAB environment anchor")
+        compose=compose.replace(gamma_anchor,gamma_anchor+'\n      AIOPS_V3_GAMMA_ENTERPRISE_STATUS: "1"')
         anchor="      - ./sql/poc-execution-receipts.sql:/docker-entrypoint-initdb.d/009_poc_execution_receipts.sql:ro"
         require(compose.count(anchor)==1,"invalid SQL mount anchor")
         compose=compose.replace(anchor,anchor+"".join("\n      - ./sql/"+name+":/docker-entrypoint-initdb.d/"+name+":ro" for name in NAMED_SQL))

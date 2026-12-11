@@ -15,3 +15,7 @@ A passing report is evidence for one fresh application/storage installation. Thr
 ## Optional Datacenter inventory
 
 The verified runtime-support tree and assembled bundle now include the two optional modeled CMDB seeds (`poc-seed-expanded.sql` and `poc-seed-datacenter.sql`). The standard installer still loads only the original seed. The isolated cold-runner gate explicitly loads both extensions after the existing E17 checks, checks the GAMMA catalogue, repeats the seeds, restarts services and verifies equality and unchanged business row counts. This qualifies inventory and catalogue portability only, not actual incident publication, AI remediation, customer installation or production authority.
+
+### Native Enterprise status in the named LAB distribution
+
+The new named LAB bundle activates `/enterprise/status` in its signed Compose. The GAMMA image must be built from the same commit, with the native portal import checked during the image build. The activation does not change the ports, mounts or authorization model, and the snapshot is still published separately. Already signed historical bundles do not include this capability; do not edit their Compose, substitute their image, or treat a silent HTTP 404 as a publication failure. Use the plain `aiops enterprise-status` / `aiops status-html` commands for those bundles.

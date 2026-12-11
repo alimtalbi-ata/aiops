@@ -9,6 +9,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/lab/vertical:/lab/c
 RUN mkdir /audit && chown 1000:1000 /audit && chmod 0700 /audit
 USER 1000:1000
 # Fail the image build if the historical reader cannot import its actual contracts.
-RUN python -c 'from enterprise_proxy_gamma_history import deployment_catalog; from worker.v3_autonomous_contract import match; from policy.lab_admission_journal import AdmissionJournal'
+RUN python -c 'from enterprise_proxy_gamma_history import deployment_catalog; from enterprise_status_portal import dispatch; from worker.v3_autonomous_contract import match; from policy.lab_admission_journal import AdmissionJournal'
 EXPOSE 18080
 ENTRYPOINT ["python","/lab/gamma-container.py"]
