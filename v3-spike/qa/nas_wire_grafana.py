@@ -204,12 +204,19 @@ def verify(root,origin,prom_origin=None):
         browser=pw.chromium.launch(headless=True)
         try:
             ctx=browser.new_context(viewport={"width":1920,"height":1080},device_scale_factor=1,locale="en-US",timezone_id="UTC",service_workers="block")
+            blocked_paths=[]
+            def query_path(path):
+                return path=="/api/ds/query" or re.fullmatch(r"/apis/query[.]grafana[.]app/v0alpha1/namespaces/[a-z0-9-]{1,48}/query",path)
             def fence(route):
                 q=route.request; x=urlsplit(q.url)
-                # Login and native datasource queries only; no dashboard modifications.
-                if (x.scheme,x.netloc)==("http",u.netloc) and (q.method in ("GET","HEAD") or (q.method=="POST" and x.path in ("/login","/api/ds/query"))):
+                # Same-origin data requests only, including the native unified query transport.
+                local=(x.scheme,x.netloc)==("http",u.netloc)
+                if local and (q.method in ("GET","HEAD") or (q.method=="POST" and (x.path=="/login" or query_path(x.path)))):
                     route.continue_()
-                else: route.abort()
+                else:
+                    if local and len(blocked_paths)<24 and re.fullmatch(r"/[A-Za-z0-9_./-]{1,120}",x.path):
+                        blocked_paths.append([q.method,x.path])
+                    route.abort()
             ctx.route("**/*",fence)
             page=ctx.new_page()
             page.goto(origin+"/login",wait_until="domcontentloaded")
@@ -219,14 +226,16 @@ def verify(root,origin,prom_origin=None):
             page.wait_for_url(lambda url:"/login" not in urlsplit(url).path,timeout=30000)
             for d in dashboards:
                 uid=d["uid"]
-                diag={"result":"INCOMPLETE","query_responses":[],"query_requests_failed":0}
+                diag={"result":"INCOMPLETE","query_responses":[],"query_requests_failed":0,"blocked_paths":blocked_paths}
+                seen_exact=set()
+                expected_values={x["expr"]:x["expected"] for x in checks}
                 browser_diagnostics[uid]=diag
                 # Only record shape/status from actual Grafana query responses.
                 # Never export tokens, raw responses, query strings or error bodies.
                 expected_expr={t["expr"] for panel in d["panels"] for t in panel["targets"]}
                 def observe(response):
                     x=urlsplit(response.url)
-                    if (x.scheme,x.netloc,x.path)!=("http",u.netloc,"/api/ds/query") or len(diag["query_responses"])>=40:
+                    if (x.scheme,x.netloc)!=("http",u.netloc) or not query_path(x.path) or len(diag["query_responses"])>=40:
                         return
                     item={"http":response.status}
                     try:
@@ -235,6 +244,15 @@ def verify(root,origin,prom_origin=None):
                         item.update(query_count=len(queries),exact_expr_matches=sum(q.get("expr") in expected_expr for q in queries))
                         data=response.json()
                         results=data.get("results",{})
+                        for q in queries:
+                            expr=q.get("expr")
+                            item_result=results.get(q.get("refId"),{})
+                            values=[value for f in item_result.get("frames",[])
+                                    for field, column in zip(f.get("schema",{}).get("fields",[]),f.get("data",{}).get("values",[]))
+                                    if field.get("type")=="number" for value in column]
+                            if expr in expected_expr and not item_result.get("error") and len(values)==1 and values[0]==expected_values[expr]:
+                                seen_exact.add(expr)
+                        diag["exact_numeric_series_verified"]=len(seen_exact)
                         item["results"]=[{"status":v.get("status"),"error_present":bool(v.get("error")),
                             "frames":len(v.get("frames",[])),
                             "non_null_numeric_values":sum(type(value) in (int,float) for frame in v.get("frames",[])
@@ -246,7 +264,7 @@ def verify(root,origin,prom_origin=None):
                     diag["query_responses"].append(item)
                 def failed(request):
                     x=urlsplit(request.url)
-                    if (x.scheme,x.netloc,x.path)==("http",u.netloc,"/api/ds/query"):
+                    if (x.scheme,x.netloc)==("http",u.netloc) and query_path(x.path):
                         diag["query_requests_failed"]+=1
                 page.on("response",observe)
                 page.on("requestfailed",failed)
@@ -260,14 +278,10 @@ def verify(root,origin,prom_origin=None):
                         expect(page.get_by_text(panel["title"],exact=True).first).to_be_visible(timeout=30000)
                     expect(page.get_by_text("LECTURE OK", exact=True).first).to_be_visible(timeout=30000)
                     expect(page.get_by_text("INDISPONIBLE", exact=True).first).to_be_visible(timeout=30000)
-                    def all_frames_match():
-                        exact=sum(q.get("exact_expr_matches",0) for q in diag["query_responses"]
-                                  if q.get("http")==200 and q.get("results") and all(v["non_null_numeric_values"]==1 and not v["error_present"] for v in q["results"]))
-                        return exact>=24
                     for _ in range(60):
-                        if all_frames_match():break
+                        if seen_exact==expected_expr:break
                         page.wait_for_timeout(500)
-                    require(all_frames_match(),"not all native panel queries returned values")
+                    require(seen_exact==expected_expr,"not all native panel queries returned exact values")
                     expect(page.get_by_text("No data",exact=True)).to_have_count(0,timeout=30000)
                     raw=page.screenshot(animations="disabled")
                     require(raw.startswith(bytes.fromhex("89504e470d0a1a0a")) and
