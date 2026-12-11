@@ -121,10 +121,9 @@ async def persist_verified_context(client, *, connect_core, **scope):
                 raise ValueError("measurement timeline receipt mismatch")
     # Publish only after the receipt and timeline transaction has committed.
     # An ambiguous publication must never trigger another physical action.
-    from e33_post_action_evidence import publish_measurement
-    with connect_core() as conn:
-        post_action = publish_measurement(conn, proof["run_id"],
-                                         evidence_port=scope["evidence_port"], enabled=True)
+    from e33_post_action_evidence import reconcile_persisted_measurement
+    post_action = reconcile_persisted_measurement(
+        connect_core, proof["run_id"], evidence_port=scope["evidence_port"], enabled=True)
     return {"receipt": receipt, "event": event, "post_action_evidence": post_action,
             "canonical_verify": False, "learn_authorized": False,
             "production_authorized": False}
