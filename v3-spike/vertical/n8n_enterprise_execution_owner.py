@@ -98,11 +98,17 @@ class N8nExecutionOwner:
                     "named LAB approval changed before physical effect")
             require(self.enabled() is True and time.monotonic_ns() < deadline,
                     "owner disabled or deadline expired before physical effect")
+            consumed_at = datetime.fromisoformat(used["consumed_at"])
+            effect_invoked_at = datetime.now(timezone.utc)
+            require(consumed_at.utcoffset() is not None and consumed_at < effect_invoked_at,
+                    "Policy consumption must precede physical effect")
+            require(time.monotonic_ns() < deadline, "deadline expired at physical effect boundary")
             self.owner._target.restore(target_id=p["target_id"])
             require(self.owner._target.state=="RESTORED","incomplete local effect")
             result={"classification":"N8N_E33_LOCAL_FIXTURE_ACTION_ONLY",
                     "status":"FIXTURE_ACTION_COMPLETED","args":args,
                     "binding":used["binding"],"policy_readback_sha256":digest(used),
+                    "effect_invoked_at":effect_invoked_at.isoformat(),
                     "completed_at":datetime.now(timezone.utc).isoformat(),
                     "worker_action_verified":False,"learn_eligible":False,
                     "production_authorized":False,"executed_on_host":False,
