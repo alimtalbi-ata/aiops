@@ -1,4 +1,4 @@
-"""Validate a single LAB deployment configuration and print a non-executing plan."""
+"""Plan and deploy one isolated LAB, with optional native Mattermost readiness."""
 import argparse
 import json
 from pathlib import Path
@@ -46,8 +46,10 @@ def plan(doc):
             "steps": steps, "image_roles": sorted(roles), "image_count": len(roles),
             "execution_performed": False, "production_authorized": False}
 
-def deploy(doc, archives, receiver):
+def deploy(doc, archives, receiver, *, verify_mattermost_http=False):
     result = plan(doc)
+    require(not verify_mattermost_http or doc["modules"]["mattermost"],
+            "enable Mattermost in the configuration before requesting its HTTP verification")
     project = result["project"]
     kit = Path(__file__).resolve().parent
     if doc["modules"]["mattermost"]:
@@ -68,13 +70,39 @@ def deploy(doc, archives, receiver):
         print(json.dumps({"phase": module, "state": "STARTING"}), flush=True)
         subprocess.run(["bash", str(kit / "aiops"), *args, "--authorized-lab"], check=True)
         print(json.dumps({"phase": module, "state": "COMMAND_SUCCEEDED"}), flush=True)
-    return {**result, "classification": "V3_ENTERPRISE_LAB_DEPLOY_COMMANDS_COMPLETED",
+    verification = {}
+    if verify_mattermost_http:
+        phase = "mattermost_http"
+        print(json.dumps({"phase": phase, "state": "STARTING"}), flush=True)
+        try:
+            completed = subprocess.run(
+                ["bash", str(kit / "aiops"), "mattermost", "status",
+                 str(receiver.absolute()), project, "--verify-http", "--authorized-lab"],
+                check=True, stdout=subprocess.PIPE, timeout=600)
+            receipt = json_unique(completed.stdout)
+            require(isinstance(receipt, dict)
+                    and receipt.get("classification") == "V3_MATTERMOST_LAB_LIFECYCLE"
+                    and receipt.get("operation") == "status"
+                    and receipt.get("project") == project + "-mattermost"
+                    and receipt.get("url") == "http://127.0.0.1:" + str(doc["ports"]["mattermost"])
+                    and receipt.get("http_status") == 200 and receipt.get("http_verified") is True
+                    and receipt.get("relay_authenticated") is False
+                    and receipt.get("production_authorized") is False, "foreign HTTP receipt")
+        except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+            print(json.dumps({"phase": phase, "state": "FAILED",
+                              "receiver_retained": True, "resume_with": "mattermost status --verify-http"}),
+                  flush=True)
+            raise
+        verification = {"mattermost_http_verified": True}
+        print(json.dumps({"phase": phase, "state": "VERIFIED", "http_status": 200}), flush=True)
+    return {**result, **verification, "classification": "V3_ENTERPRISE_LAB_DEPLOY_COMMANDS_COMPLETED",
             "execution_performed": True, "functional_qualification": False}
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("config", type=Path)
     p.add_argument("--deploy", action="store_true")
+    p.add_argument("--verify-mattermost-http", action="store_true")
     p.add_argument("--archives", type=Path)
     p.add_argument("--receiver", type=Path)
     p.add_argument("--authorized-lab", action="store_true")
@@ -83,9 +111,11 @@ if __name__ == "__main__":
         doc = json_unique(read_regular(args.config, 65536))
         if args.deploy:
             require(args.authorized_lab and args.archives is not None and args.receiver is not None, "explicit LAB authorization and paths required")
-            result = deploy(doc, args.archives, args.receiver)
+            result = deploy(doc, args.archives, args.receiver,
+                            verify_mattermost_http=args.verify_mattermost_http)
         else:
-            require(not args.authorized_lab and args.archives is None and args.receiver is None, "unexpected plan options")
+            require(not args.authorized_lab and not args.verify_mattermost_http
+                    and args.archives is None and args.receiver is None, "unexpected plan options")
             result = plan(doc)
         print(json.dumps(result, sort_keys=True, indent=2))
     except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as error:

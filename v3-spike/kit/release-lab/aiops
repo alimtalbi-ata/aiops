@@ -20,7 +20,7 @@ Usage:
   bash aiops modules
   bash aiops plan core [observability] [business] [lab_qa]
   bash aiops config-plan CONFIG
-  bash aiops deploy CONFIG ARCHIVES NEW_RECEIVER --authorized-lab
+  bash aiops deploy CONFIG ARCHIVES NEW_RECEIVER [--verify-mattermost-http] --authorized-lab
   bash aiops preflight
 Linux amd64, non-root, dedicated rootless Docker, Compose v2, Python 3.11+
 with PyYAML, OpenSSL and the exact signed registry image preprovisioned.
@@ -62,8 +62,13 @@ case "$op" in
     python3 "$kit/enterprise_config.py" "$1"
     ;;
   deploy)
-    [[ $# == 4 && "$4" == --authorized-lab ]] || { usage >&2; exit 2; }
-    python3 "$kit/enterprise_config.py" "$1" --deploy --archives "$2" --receiver "$3" --authorized-lab
+    if [[ $# == 5 && "$4" == --verify-mattermost-http && "$5" == --authorized-lab ]]; then
+      python3 "$kit/enterprise_config.py" "$1" --deploy --archives "$2" --receiver "$3" --verify-mattermost-http --authorized-lab
+    elif [[ $# == 4 && "$4" == --authorized-lab ]]; then
+      python3 "$kit/enterprise_config.py" "$1" --deploy --archives "$2" --receiver "$3" --authorized-lab
+    else
+      usage >&2; exit 2
+    fi
     ;;
   preflight)
     [[ $# == 0 ]] || { usage >&2; exit 2; }
