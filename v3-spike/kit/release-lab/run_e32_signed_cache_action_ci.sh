@@ -20,7 +20,7 @@ case "${1:-}" in
   --common24-recovered-lab)
     test "$#" = 1
     test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
-    test "$GITHUB_REF_NAME" = archive/v3-oci-common-e32-recovery-20261211
+    test "$GITHUB_REF_NAME" = archive/v3-oci-common-e32-diagnostic-run-20261211
     test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
     test "$E32_SIGNED_EXPECTED_SOURCE_SHA" = 1b71a83499a1c7b82c5dd70e3c406034cc13e8db
     test "$E32_SIGNED_EXPECTED_PRODUCER_RUN" = 48851448499
@@ -259,6 +259,25 @@ while time.monotonic()<deadline:
     time.sleep(0.35)
 else: sys.exit("E32 readiness window was not reached")
 PY
+if [[ "${E32_SIGNED_COMMON_RELEASE:-0}" == 1 ]]; then
+  # The failed receiver was destroyed. This diagnosis may not reuse that Run or incident.
+  python3 - "$private/ready.json" <<'PY'
+import json,re,sys
+from pathlib import Path
+with Path(sys.argv[1]).open("rb") as f:
+    raw=f.read(16385)
+if not 0<len(raw)<=16384:
+    raise SystemExit("E32 fresh LAB handoff size rejected")
+r=json.loads(raw)
+rid, incident=r.get("run_id"),r.get("incident_id")
+if not (type(rid) is str and re.fullmatch(r"RUN-[A-F0-9]{16}",rid)
+        and rid!="RUN-A0F7E8C400490629"
+        and type(incident) is str and re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}",incident)
+        and incident!="INC-CI-INGEST-d32710f48224c3471a7af3068935b1fd"):
+    raise SystemExit("E32 fresh LAB handoff rejected before Policy")
+print("E32_COMMON_FRESH_LAB_HANDOFF_CONFIRMED")
+PY
+fi
 # The driver can issue via Policy; it never receives the consume or owner-action token.
 timeout 70s docker run --rm -i --network "$net" --pull never --user 1000:1000 --cap-drop ALL \
   --security-opt no-new-privileges --read-only --tmpfs /tmp:mode=1777 "${driver_env[@]}" \
