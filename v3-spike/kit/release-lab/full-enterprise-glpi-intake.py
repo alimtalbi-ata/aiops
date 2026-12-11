@@ -57,7 +57,7 @@ def _project(intake,daemon,bom,archive,source,incident=INCIDENT):
                     scenario_id="N8N-SYNTHETIC-INTAKE",synthetic=True,tenant="synthetic-demo",
                     execution_receipts=0,nonpending_stages=0,gates=0),"canonical identity")
     require(intake["gateway_receipt"]==dict(classification="V3_N8N_SYNTHETIC_INTAKE_ONLY",
-            incident_id=INCIDENT,run_id=rid,core_status="CREATED",execution_submitted=False,
+            incident_id=incident,run_id=rid,core_status="CREATED",execution_submitted=False,
             action_authorized=False,production_authorized=False),"gateway binding")
     title="[SYNTHETIC] VCENTER_API_DOWN — "+rid
     body="\n".join(("AIOPS V3 LAB — native n8n intake","Incident: "+incident,
