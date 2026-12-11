@@ -47,7 +47,7 @@ jobs:
           compose=(docker compose -f v3-spike/kit/compose.poc-source.yml)
           trap '"${compose[@]}" down -v --remove-orphans' EXIT
           "${compose[@]}" up -d --build --wait --wait-timeout 90 postgres core twin evidence
-          for seed in poc-seed.sql poc-seed-expanded.sql; do
+          for seed in poc-seed.sql poc-seed-expanded.sql poc-seed-datacenter.sql; do
             "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < "v3-spike/kit/$seed"
           done
           python v3-spike/qa/nas_wire_verify_readback.py "$RUNNER_TEMP/nas-wire.log"
