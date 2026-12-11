@@ -87,11 +87,21 @@ async def read_verify_context(client, *, namespace, run_id, target_id, temporal_
     proof = bind_from_journals(result, journal=journal, policy_journal=policy_journal,
                                run_id=run_id, target_id=target_id, admission_id=args["admission_id"],
                                temporal_run_id=temporal_run_id)
-    return check_context(result["effect"], proof,
-                         read_core=lambda rid: read_admission(core_port, token, rid),
-                         read_review=lambda rid: InvocationLedger.n8n_review_snapshot(clock, rid),
-                         read_evidence=lambda rid: InvocationLedger.n8n_evidence_snapshot(
-                             clock, rid, guard, core_port, token, evidence_port))
+    from n8n_guarded_evidence import N8nEvidenceReadback
+
+    def checked(local_guard):
+        return check_context(result["effect"], proof,
+                             read_core=lambda rid: read_admission(core_port, token, rid),
+                             read_review=lambda rid: InvocationLedger.n8n_review_snapshot(clock, rid),
+                             read_evidence=lambda rid: InvocationLedger.n8n_evidence_snapshot(
+                                 clock, rid, local_guard, core_port, token, evidence_port))
+
+    if type(guard) is N8nEvidenceReadback:
+        if guard.evidence_port != evidence_port:
+            raise ValueError("private Evidence configuration mismatch")
+        with guard.open() as local_guard:
+            return checked(local_guard)
+    return checked(guard)
 
 
 async def persist_verified_context(client, *, connect_core, **scope):
