@@ -82,7 +82,10 @@ VERTICAL = ("core_ingest", "enterprise_clock", "hitl_demo", "lab_context",
             "enterprise_proxy_preaction_binding", "enterprise_proxy_guarded_publication",
             "enterprise_proxy_policy_preflight", "enterprise_proxy_admission_journal",
             "enterprise_proxy_verify_evidence", "enterprise_proxy_gamma_history",
-            "enterprise_proxy_resolution_memory")
+            "enterprise_proxy_resolution_memory",
+            # Existing imports of GAMMA and its guarded n8n demo handoffs.
+            "enterprise_status_portal", "n8n_guarded_evidence",
+            "n8n_measured_handoff", "n8n_gamma_referral")
 # Explicit source-owned Policy helpers only; no server or endpoint code.
 # Worker contracts remain supplied by the digest-pinned Worker base image.
 POLICY = ("lab_admission_journal", "lab_autonomy")
@@ -99,7 +102,7 @@ PRIVATE = (
     "portal/e17_live_reconcile.py", "core/v3_e17_reconcile.py",
     "portal/requirements-oidc-ci.txt",
     "core/v3_e17_lab_ownership.py", "core/main.py",
-    "core/v3_e32_select.py", "core/v3_e32_reconcile.py",
+    "core/v3_e32_select.py", "core/v3_e32_reconcile.py", "core/v3_n8n_admission.py",
 )
 PRIVATE_MODULES = {p[:-3].replace("/", ".") for p in PRIVATE if p.endswith(".py")}
 LEGACY = "V3_E17_TARGET_BUILD_CONTEXT"
@@ -163,13 +166,9 @@ def validate_report(report, *, named_owner=False):
     return report
 
 
-def stage(source, out, worker, *, named_owner=False, wheelhouse=None):
+def collect_sources(source, *, named_owner=False):
     if type(named_owner) is not bool:
         raise ValueError("explicit owner profile required")
-    if not re.fullmatch(r"127\.0\.0\.1:15080/aiops-v3/worker@sha256:[a-f0-9]{64}", worker):
-        raise ValueError("verified disposable Worker digest reference required")
-    if out.exists() or out.is_symlink() or not out.parent.is_dir():
-        raise ValueError("fresh build context required")
     paths = [Path("kit") / n for n in KIT] + [Path("vertical") / (n+".py") for n in VERTICAL]
     policy_paths = {Path("vertical/policy") / (name + ".py"): source.parent / "app" / "policy" / (name + ".py") for name in POLICY}
     paths += list(policy_paths)
@@ -214,6 +213,17 @@ def stage(source, out, worker, *, named_owner=False, wheelhouse=None):
     if unreviewed:
         raise ValueError("unreviewed local dependencies: " + "; ".join(
             f"{source_file} -> {name}" for source_file, name in sorted(unreviewed)))
+    return files
+
+
+def stage(source, out, worker, *, named_owner=False, wheelhouse=None):
+    if type(named_owner) is not bool:
+        raise ValueError("explicit owner profile required")
+    if not re.fullmatch(r"127\.0\.0\.1:15080/aiops-v3/worker@sha256:[a-f0-9]{64}", worker):
+        raise ValueError("verified disposable Worker digest reference required")
+    if out.exists() or out.is_symlink() or not out.parent.is_dir():
+        raise ValueError("fresh build context required")
+    files = collect_sources(source, named_owner=named_owner)
     if named_owner:
         files.update(wheel_payload(wheelhouse))
     elif wheelhouse is not None:
@@ -252,10 +262,17 @@ def stage(source, out, worker, *, named_owner=False, wheelhouse=None):
     return report
 
 if __name__ == "__main__":
-    if len(sys.argv)==4:
+    if len(sys.argv) in (3, 4) and sys.argv[1] == "--check-source":
+        if len(sys.argv) == 4 and sys.argv[3] != "--named-owner":
+            raise SystemExit("unknown source check option")
+        named = len(sys.argv) == 4
+        files = collect_sources(Path(sys.argv[2]), named_owner=named)
+        print(json.dumps({"result":"SOURCE_CLOSURE_PASS", "named_owner":named,
+                          "source_files":len(files), "runtime":"NOT_RUN"}))
+    elif len(sys.argv)==4:
         stage(Path(sys.argv[1]),Path(sys.argv[2]),sys.argv[3])
     elif len(sys.argv)==6 and sys.argv[4]=="--named-owner":
         stage(Path(sys.argv[1]),Path(sys.argv[2]),sys.argv[3],
               named_owner=True,wheelhouse=Path(sys.argv[5]))
     else:
-        raise SystemExit("stage-e17-target.py V3_SPIKE NEW_CONTEXT WORKER_DIGEST [--named-owner WHEELHOUSE]")
+        raise SystemExit("stage-e17-target.py V3_SPIKE NEW_CONTEXT WORKER_DIGEST [--named-owner WHEELHOUSE] or --check-source V3_SPIKE [--named-owner]")
