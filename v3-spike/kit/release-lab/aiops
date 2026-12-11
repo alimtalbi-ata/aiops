@@ -20,6 +20,7 @@ Usage:
   bash aiops plan core [observability] [business] [lab_qa]
   bash aiops config-plan CONFIG
   bash aiops deploy CONFIG ARCHIVES NEW_RECEIVER --authorized-lab
+  bash aiops storage-enable STORAGE_ARCHIVES NEW_MODULE_DIR PROJECT {san|nas|capacity} --source SHA --manifest-sha256 HASH --authorized-lab
   bash aiops preflight
 Linux amd64, non-root, dedicated rootless Docker, Compose v2, Python 3.11+
 with PyYAML, OpenSSL and the exact signed registry image preprovisioned.
@@ -56,6 +57,9 @@ preflight() {
 }
 op="$1"; shift
 case "$op" in
+  storage-enable)
+    python3 "$kit/storage-companion-enable.py" "$@"
+    ;;
   config-plan)
     [[ $# == 1 ]] || { usage >&2; exit 2; }
     python3 "$kit/enterprise_config.py" "$1"
