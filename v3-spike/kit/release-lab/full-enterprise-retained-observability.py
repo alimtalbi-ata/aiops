@@ -147,12 +147,28 @@ with sync_playwright() as p:
             raise AssertionError("stat panel locator unavailable")
     if history_start is not None:
         phase("HISTORY_DOM")
+        phase_by_id = {7:"HISTORY_AVAILABILITY",8:"HISTORY_RUNS",
+                       9:"HISTORY_TWIN_EVIDENCE",10:"HISTORY_CONTINUITY"}
+        panel_deadline = time.monotonic() + 35
+        def remaining():
+            left = int(1000 * (panel_deadline - time.monotonic()))
+            if left <= 0:
+                raise RuntimeError("native history display timed out")
+            return left
         for panel in document["dashboard"]["panels"]:
             if panel["type"]!="timeseries":continue
+            phase(phase_by_id[panel["id"]])
             title=page.get_by_text(panel["title"],exact=True).first
-            title.scroll_into_view_if_needed(timeout=30000)
-            title.wait_for(state="visible",timeout=30000)
-        page.get_by_text("No data",exact=True).first.wait_for(state="hidden",timeout=30000)
+            title.scroll_into_view_if_needed(timeout=remaining())
+            title.wait_for(state="visible",timeout=remaining())
+            tile=title.locator("xpath=ancestor::*[@data-panelid][1]")
+            if tile.count()!=1:
+                tile=title.locator("xpath=ancestor::*[@data-testid and contains(@data-testid,'Panel')][last()]")
+            if tile.count()!=1:
+                raise RuntimeError("history panel locator unavailable")
+            tile.locator("canvas").first.wait_for(state="visible",timeout=remaining())
+            for message in tile.get_by_text("No data",exact=True).all():
+                message.wait_for(state="hidden",timeout=remaining())
         page.evaluate("window.scrollTo(0,0)")
     phase("SCREENSHOT")
     raw=page.screenshot(full_page=False)
@@ -176,7 +192,8 @@ with sync_playwright() as p:
         raw_error=exc.stderr or b""
         allowed={"PLAYWRIGHT","HEALTH","LOGIN","DASHBOARD_API","DATASOURCE_PROXY","NAVIGATION",
                  "PAGE_IDENTITY","TITLE_RUNS","TITLE_TWIN","TITLE_EVIDENCE","TITLE_LIFECYCLE",
-                 "HISTORY_RANGE","HISTORY_DOM","PANEL_TITLES","STAT_AIOPS_RUNS_TOTAL","STAT_AIOPS_TWIN_NODES",
+                 "HISTORY_RANGE","HISTORY_DOM","HISTORY_AVAILABILITY","HISTORY_RUNS",
+                 "HISTORY_TWIN_EVIDENCE","HISTORY_CONTINUITY","PANEL_TITLES","STAT_AIOPS_RUNS_TOTAL","STAT_AIOPS_TWIN_NODES",
                  "STAT_AIOPS_EVIDENCE_TOTAL","SCREENSHOT"}
         phases=[m.decode("ascii") for m in re.findall(rb"(?m)^GRAFANA_PHASE:([A-Z_]+)\r?$",raw_error)
                 if m.decode("ascii") in allowed]
