@@ -5,9 +5,10 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from zipfile import ZipFile
 
 from common_oci_cold_receiver import (
-    IDENTITY, LINEAGE, NAMES, REPOSITORY_ID, WORKFLOW, exact_pins, verify,
+    IDENTITY, LINEAGE, NAMES, REPOSITORY_ID, WORKFLOW, PRODUCER_TREE, SOURCE_PARENT, checked_lineage, exact_pins, verify,
 )
 from full_enterprise_producer_pins import REPOSITORY
 
@@ -50,3 +51,23 @@ class ProducerScope(unittest.TestCase):
             self.assertEqual(exact_pins(f,hashlib.sha256(raw).hexdigest()),(p,aux))
             f.write_bytes(raw+b"\n")
             with self.assertRaises(ValueError): exact_pins(f,hashlib.sha256(raw).hexdigest())
+
+    def test_lineage_bytes(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            f=root/(LINEAGE+".zip")
+            data={"classification":"V3_COMMON_CANDIDATE_PRODUCER_ONLY","checkout":IDENTITY[0],
+                  "tree":PRODUCER_TREE,"qualified_source_parent":SOURCE_PARENT,
+                  "old_artifact_reused":False,"cold_install_qualified":False,
+                  "operator_approval_qualified":False,"runtime_qualified":False,
+                  "production_authorized":False}
+            def write(doc):
+                with ZipFile(f,"w") as z:
+                    z.writestr("common-oci-build-lineage.json",json.dumps(doc))
+                raw=f.read_bytes()
+                return {"size_in_bytes":len(raw),"digest":"sha256:"+hashlib.sha256(raw).hexdigest()}
+            good=write(data)
+            self.assertEqual(checked_lineage(root,good),data)
+            bad=write({**data,"old_artifact_reused":True})
+            with self.assertRaises(ValueError): checked_lineage(root,bad)
+            with self.assertRaises(ValueError): checked_lineage(root,good)

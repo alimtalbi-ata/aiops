@@ -9,10 +9,10 @@ import re
 import stat
 import subprocess
 from types import SimpleNamespace
-from zipfile import BadZipFile
+from zipfile import BadZipFile, ZipFile
 
 from full_enterprise_producer_pins import (
-    ARTIFACT_FIELDS, NAMES, REPOSITORY_ID, _verify_for_exact_producer, no_duplicates, read_json, require,
+    ARTIFACT_FIELDS, NAMES, REPOSITORY_ID, _verify_for_exact_producer, check_zip, no_duplicates, read_json, require,
 )
 from full_enterprise_receiver_stage import _stage_verified
 from runtime_payload import read_regular
@@ -22,6 +22,8 @@ IDENTITY=("1b71a83499a1c7b82c5dd70e3c406034cc13e8db",48851448499,
 WORKFLOW=".github/workflows/v3-common-candidate-oci-producer.yml"
 RECEIVER_BRANCH="archive/v3-oci-common-candidate-cold-20261211"
 LINEAGE="v3-common-oci-build-lineage"
+PRODUCER_TREE="08ddc935c5c17afbb6f768fb1402de48e9bdf049"
+SOURCE_PARENT="2a823c715d066a0ddbd1dc3f9ff85b7567ee68bc"
 COLD=import_module("full-enterprise-cold-oci")
 
 
@@ -59,12 +61,30 @@ def verify(pins,lineage,run,listing,zip_dir=None,now=None):
                                       IDENTITY,zip_dir=zip_dir,now=now,workflow_path=WORKFLOW)
 
 
+def checked_lineage(zip_dir,record):
+    path=zip_dir/(LINEAGE+".zip")
+    check_zip(path,record)
+    with ZipFile(path) as z:
+        members=z.infolist()
+        require(len(members)==1 and members[0].filename=="common-oci-build-lineage.json"
+                and 0<members[0].file_size<=16384,"lineage ZIP contents")
+        doc=json.loads(z.read(members[0]),object_pairs_hook=no_duplicates)
+    require(doc=={"classification":"V3_COMMON_CANDIDATE_PRODUCER_ONLY","checkout":IDENTITY[0],
+                  "tree":PRODUCER_TREE,"qualified_source_parent":SOURCE_PARENT,
+                  "old_artifact_reused":False,"cold_install_qualified":False,
+                  "operator_approval_qualified":False,"runtime_qualified":False,
+                  "production_authorized":False},"lineage statement differs from reviewed source")
+    return doc
+
+
 def stage(pins,digest,run,artifacts,zip_dir,root):
     info=root.lstat()
     require(os.getuid()!=0 and root.resolve()==root and stat.S_ISDIR(info.st_mode)
             and info.st_uid==os.getuid() and stat.S_IMODE(info.st_mode)==0o700,"private receiver required")
     pinned,lineage=exact_pins(pins,digest)
+    checked_lineage(zip_dir,lineage)
     result=verify(pinned,lineage,read_json(run),read_json(artifacts),zip_dir=zip_dir)
+    result["producer_lineage_verified"]=True
     require(result["stage"]=="ZIP_BYTES_VERIFIED","both original ZIPs required")
     return _stage_verified(zip_dir,root,result)
 
