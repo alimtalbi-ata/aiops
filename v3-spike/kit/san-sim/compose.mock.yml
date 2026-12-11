@@ -1,0 +1,28 @@
+services:
+  storage-mock-api:
+    build:
+      context: .
+      dockerfile: Dockerfile.mock
+    user: "1000:1000"
+    read_only: true
+    init: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    mem_limit: 192m
+    depends_on:
+      san-sim:
+        condition: service_healthy
+    networks: [sim, collector]
+    secrets: [sim_observer, mock_api_reader]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8081/healthz',{signal:AbortSignal.timeout(2000)}).then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 12
+networks:
+  collector:
+    internal: true
+secrets:
+  mock_api_reader:
+    file: ./.secrets/mock_api_reader

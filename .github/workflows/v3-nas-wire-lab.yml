@@ -1,0 +1,51 @@
+name: V3 isolated NFS and SMB wire recipe
+on:
+  push:
+    branches: ['archive/v3-nas-bound-wire-20261211']
+    paths: ['v3-spike/kit/nas-wire-lab/**', '.github/workflows/v3-nas-wire-lab.yml']
+permissions:
+  contents: read
+jobs:
+  wire:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    defaults:
+      run:
+        working-directory: v3-spike/kit/nas-wire-lab
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Read through NFSv3 and SMB, independently stop and recover each service
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          umask 077
+          compose=(docker compose -p v3-nas-wire-ci --profile probe)
+          trap '"${compose[@]}" down --remove-orphans' EXIT
+          "${compose[@]}" build nfs-lab smb-lab probe
+          "${compose[@]}" up -d --no-build nfs-lab smb-lab
+          test "$(docker network inspect --format '{{.Internal}}' v3-nas-wire-ci_nas-wire)" = true
+          for name in nfs-lab smb-lab; do
+            cid="$("${compose[@]}" ps -q "$name")"
+            test "$(docker inspect --format '{{.Config.User}} {{.HostConfig.Privileged}} {{.HostConfig.ReadonlyRootfs}} {{len .HostConfig.PortBindings}}' "$cid")" = '1000:1000 false true 0'
+          done
+          probe() { "${compose[@]}" run --rm --no-deps -T probe "$1"; }
+          ready() {
+            local protocol="$1"
+            for i in {1..8}; do
+              if probe "$protocol" > "$RUNNER_TEMP/nas-$protocol.out" 2> "$RUNNER_TEMP/nas-$protocol.err" &&
+                 cmp -s fixture.txt "$RUNNER_TEMP/nas-$protocol.out"; then
+                return 0
+              fi
+              sleep 1
+            done
+            tail -8 "$RUNNER_TEMP/nas-$protocol.err"
+            "${compose[@]}" logs --tail 8 "$protocol-lab"
+            return 1
+          }
+          ready nfs
+          ready smb
+          bash bound-recipe.sh

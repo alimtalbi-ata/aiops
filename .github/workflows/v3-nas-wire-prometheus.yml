@@ -1,0 +1,63 @@
+name: V3 NAS historical Prometheus readback
+on:
+  push:
+    branches: ['archive/v3-nas-gamma-prometheus-20261211']
+    paths: ['v3-spike/qa/nas_wire_observability.py', '.github/workflows/v3-nas-wire-prometheus.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: v3-spike/vertical:v3-spike/qa
+      PROM_IMAGE: prom/prometheus@sha256:5ce7540c3c00ef4ab0c9d2c995c6a5b9c421f44b4a115d97a2c7af3b1c21cbb0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Bind exact Chromium Run and measured wire receipts without replay
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          umask 077
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48769746805/artifacts" |
+            jq -e 'any(.artifacts[]; .id==16513884033 and .expired==false and .digest=="sha256:378b964fb4af66ee4db0454fda6566392d577b0c527faae239dc5019ba8c8697")' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48766478857" |
+            jq -e '.run_attempt==1 and .head_sha=="767a89a6082c37828aa1b9868fad0908d2d7f54b" and .conclusion=="success"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48766478857/jobs" |
+            jq -e 'any(.jobs[]; .id==149919382971 and .conclusion=="success")' >/dev/null
+          curl --fail --silent --show-error --location --max-time 120 \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16513884033/zip" \
+            -o "$RUNNER_TEMP/nas-gamma.zip"
+          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/149919382971/logs" > "$RUNNER_TEMP/nas-wire.log"
+          python v3-spike/qa/nas_wire_observability.py export "$RUNNER_TEMP/nas-gamma.zip" "$RUNNER_TEMP/nas-wire.log" "$RUNNER_TEMP/nas-observability"
+      - name: Import and compare exact samples in an isolated native Prometheus TSDB
+        run: |
+          set -euo pipefail
+          umask 077
+          docker pull --platform linux/amd64 "$PROM_IMAGE"
+          mkdir -m 700 "$RUNNER_TEMP/nas-tsdb"
+          native() {
+            docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+              --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777 \
+              --user "$(id -u):$(id -g)" -v "$RUNNER_TEMP/nas-observability:/input:ro" \
+              -v "$RUNNER_TEMP/nas-tsdb:/blocks:rw" --entrypoint /bin/promtool "$PROM_IMAGE" "$@"
+          }
+          native tsdb create-blocks-from openmetrics /input/nas-wire.om /blocks
+          install -m 0700 -d "$RUNNER_TEMP/nas-tsdb/wal"
+          native tsdb dump-openmetrics /blocks > "$RUNNER_TEMP/nas-observability/native-readback.om"
+          python v3-spike/qa/nas_wire_observability.py verify "$RUNNER_TEMP/nas-observability" "$RUNNER_TEMP/nas-observability/native-readback.om"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nas-gamma-bound-prometheus
+          path: ${{ runner.temp }}/nas-observability
+          if-no-files-found: error
+          retention-days: 14

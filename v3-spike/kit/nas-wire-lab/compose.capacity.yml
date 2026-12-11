@@ -1,0 +1,29 @@
+x-capacity: &capacity
+  user: "1000:1000"
+  read_only: true
+  init: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 64
+  mem_limit: 192m
+  networks: [capacity]
+services:
+  smb-capacity:
+    <<: *capacity
+    build:
+      context: .
+      target: smb-capacity
+    tmpfs:
+      - "/tmp:size=8m,mode=1777,noexec,nosuid,nodev"
+      - "/lab-capacity:size=1m,uid=1000,gid=1000,mode=0700,noexec,nosuid,nodev"
+  capacity-client:
+    <<: *capacity
+    profiles: [probe]
+    build:
+      context: .
+      target: capacity-client
+    tmpfs:
+      - "/tmp:size=8m,mode=1777,noexec,nosuid,nodev"
+networks:
+  capacity:
+    internal: true

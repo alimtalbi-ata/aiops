@@ -1,0 +1,15 @@
+services:
+  storage-observer:
+    profiles: [collect]
+    build:
+      context: .
+      dockerfile: Dockerfile.observer
+    user: "1000:1000"
+    read_only: true
+    init: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    mem_limit: 128m
+    networks: [collector]
+    secrets: [mock_api_reader]

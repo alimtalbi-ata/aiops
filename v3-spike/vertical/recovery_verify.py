@@ -197,6 +197,27 @@ def verify_component_archive(read_context, run_id):
         raise ValueError("unverified archive scope")
     refs=index_references(ctx["evidence"])
     rows=ctx["verified_signals"]
+    if any(row["signal"].get("source")=="event:lab-nas-cli-archive" for row in rows):
+        from nas_cli_archive import read_archive
+        if len(refs)!=9 or len(rows)!=9 or index_references(rows)!=refs:
+            raise ValueError("incomplete NAS CLI archive")
+        result=read_archive(rows,ctx["root"])
+        if result["sim_run_id"]==run_id or deepcopy(read_context(run_id))!=(core,ctx):
+            raise ValueError("foreign or changed NAS CLI archive binding")
+        return {"classification":"SYNTHETIC_LAB_DIAGNOSTIC_ARCHIVE","run_id":run_id,
+                "incident_id":run["incident_id"], "evidence":[refs[k] for k in sorted(refs)],**result}
+    if any(row["signal"].get("source")=="event:lab-nas-wire-archive" for row in rows):
+        from nas_wire_verify import read_archive
+        if len(refs)!=5 or len(rows)!=5 or index_references(rows)!=refs:
+            raise ValueError("incomplete NAS wire archive")
+        result=read_archive(rows,ctx["root"])
+        if result["sim_run_id"]==run_id or deepcopy(read_context(run_id))!=(core,ctx):
+            raise ValueError("foreign or changed NAS archive binding")
+        return {"classification":"SYNTHETIC_COMPONENT_ARCHIVE_VERIFY", "run_id":run_id,
+                "incident_id":run["incident_id"], "evidence":[refs[k] for k in sorted(refs)], **result,
+                "fresh_post_action_observation":False,"worker_action_verified":False,"learn_eligible":False,
+                "causality_established":False,"action_authorized":False,"production_authorized":False,
+                "operational_decision":"DENY"}
     if len(refs)!=3 or index_references(rows)!=refs:
         raise ValueError("exact three archived phases required")
     from dependency_component_archive import SOURCE as DEP_SOURCE, read_archive

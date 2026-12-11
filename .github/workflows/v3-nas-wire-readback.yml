@@ -1,0 +1,63 @@
+name: V3 NAS historical GAMMA browser proof
+on:
+  push:
+    branches: ['archive/v3-nas-wire-gamma-20261211']
+    paths: ['v3-spike/qa/nas_wire_gamma_browser.py', 'v3-spike/vertical/operator.html', '.github/workflows/v3-nas-wire-readback.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  readback:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      V3_ROOT: /tmp/aiops-nas-verify-ci
+      V3_DB_PASSWORD: synthetic-nas-ci-only
+      PYTHONPATH: v3-spike/vertical:v3-spike/qa
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Admit the exact source log and prevalidate archived wire observations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          umask 077
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48766478857" |
+            jq -e '.id==48766478857 and .run_attempt==1 and .head_sha=="767a89a6082c37828aa1b9868fad0908d2d7f54b" and .conclusion=="success"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48766478857/jobs" |
+            jq -e 'any(.jobs[]; .id==149919382971 and .run_id==48766478857 and .head_sha=="767a89a6082c37828aa1b9868fad0908d2d7f54b" and .conclusion=="success")' >/dev/null
+          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/149919382971/logs" > "$RUNNER_TEMP/nas-wire.log"
+          python -c 'from pathlib import Path; import sys; from nas_wire_verify_readback import build_plan; build_plan(Path(sys.argv[1]).read_text())' "$RUNNER_TEMP/nas-wire.log"
+      - name: Reuse the existing Chromium qualification version
+        run: |
+          python -m pip install --disable-pip-version-check playwright==1.51.0
+          python -m playwright install --with-deps chromium
+      - name: Reuse the disposable source stack to prove Core Evidence and Verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT/data/postgres"
+          V3_LAB_TOKEN="$(openssl rand -hex 32)"
+          echo "::add-mask::$V3_LAB_TOKEN"
+          export V3_LAB_TOKEN
+          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml)
+          trap '"${compose[@]}" down -v --remove-orphans' EXIT
+          "${compose[@]}" up -d --build --wait --wait-timeout 90 postgres core twin evidence policy
+          for seed in poc-seed.sql poc-seed-expanded.sql; do
+            "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < "v3-spike/kit/$seed"
+          done
+          python v3-spike/qa/nas_wire_verify_readback.py "$RUNNER_TEMP/nas-wire.log" "$RUNNER_TEMP/nas-gamma"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nas-gamma-historical-chromium
+          path: ${{ runner.temp }}/nas-gamma
+          if-no-files-found: error
+          retention-days: 14

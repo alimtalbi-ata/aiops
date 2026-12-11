@@ -1,0 +1,128 @@
+name: V3 isolated NAS SMB capacity bench
+on:
+  push:
+    branches: ['archive/v3-nas-smb-capacity-20261211']
+    paths: ['v3-spike/kit/nas-wire-lab/**', '.github/workflows/v3-nas-smb-capacity.yml']
+permissions:
+  contents: read
+jobs:
+  bench:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: v3-spike/kit/nas-wire-lab
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Prove SMB write failure on real disposable tmpfs exhaustion
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          umask 077
+          compose=(docker compose -p v3-smb-capacity-ci --profile probe -f compose.capacity.yml)
+          out="$RUNNER_TEMP/smb-capacity"
+          mkdir -m 700 "$out"
+          cleanup() {
+            "${compose[@]}" logs --timestamps --no-color --tail 48 smb-capacity >"$out/smb-service.log" 2>&1 || true
+            "${compose[@]}" down --remove-orphans
+          }
+          trap cleanup EXIT
+          "${compose[@]}" build smb-capacity capacity-client
+          "${compose[@]}" up -d --no-build smb-capacity
+          test "$(docker network inspect --format '{{.Internal}}' v3-smb-capacity-ci_capacity)" = true
+          cid="$("${compose[@]}" ps -q smb-capacity)"
+          test "$(docker inspect --format '{{.Config.User}} {{.HostConfig.Privileged}} {{.HostConfig.ReadonlyRootfs}} {{len .HostConfig.PortBindings}}' "$cid")" = '1000:1000 false true 0'
+          ctl() { "${compose[@]}" exec -T smb-capacity python3 /opt/capacity-control.py "$1"; }
+          smb() { "${compose[@]}" run --rm --no-deps -T capacity-client "$1"; }
+          ready=0
+          for i in {1..6}; do
+            if smb baseline >"$out/baseline.stdout" 2>"$out/baseline.stderr"; then ready=1; break; fi
+            sleep 1
+          done
+          test "$ready" = 1
+          ctl observe >"$out/baseline-volume.json"
+          ctl fill >"$out/fill-volume.json"
+          smb fault >"$out/fault.stdout" 2>"$out/fault.stderr"
+          ctl observe >"$out/fault-volume.json"
+          smb still-full >"$out/still-full.stdout" 2>"$out/still-full.stderr"
+          ctl observe >"$out/still-full-volume.json"
+          ctl reclaim >"$out/reclaim-volume.json"
+          smb recovered >"$out/recovered.stdout" 2>"$out/recovered.stderr"
+          ctl observe >"$out/recovered-volume.json"
+          PYTHONPATH=../../vertical python3 - "$out" <<'PY'
+          from datetime import datetime
+          import errno,hashlib,json,pathlib,re,sys
+          from enterprise_datacenter_scenarios import BY_ID
+          out=pathlib.Path(sys.argv[1])
+          def need(ok,why):
+              if not ok: raise ValueError(why)
+          def volume(label):
+              return json.loads((out/(label+"-volume.json")).read_text())
+          fill=volume("fill")
+          need(fill["observed_errno"]==errno.ENOSPC and fill["after"]["available_bytes"]==0,"missing kernel ENOSPC")
+          points=[]
+          for p in ("baseline","fault","still-full","recovered"):
+              x=volume(p)
+              raw=(out/(p+".stdout")).read_text()
+              err=(out/(p+".stderr")).read_bytes()
+              if p in ("fault","still-full"):
+                  m=re.search(r"^LAB_WRITE_CLIENT_EXIT=(\d+)$",raw,re.M)
+                  need(m and int(m[1]) not in (0,124) and "LAB_CONTROL_READ_OK" in raw
+                       and x["after"]["available_bytes"]==0,"SMB did not fail while the backing volume was full")
+                  code=int(m[1]); available=False
+              else:
+                  need(raw.splitlines()[-1]==hashlib.sha256(bytes(65536)).hexdigest()
+                       and x["after"]["available_bytes"]>0,"SMB payload was not read back byte-for-byte")
+                  code=0; available=True
+              points.append({"phase":p,"observed_at":x["recorded_at"],"real_free_bytes":x["after"]["available_bytes"],
+                             "write_roundtrip":available,"cli_exit":code,"cli_stdout_sha256":hashlib.sha256(raw.encode()).hexdigest(),
+                             "cli_stderr_sha256":hashlib.sha256(err).hexdigest()})
+          model=BY_ID["NAS_QUOTA_EXHAUSTION"]
+          need(model[3]=="quota_free_bytes" and model[6]==0,"foreign Twin model")
+          rec={"result":"NAS_SMB_REAL_CAPACITY_BENCH_PASS","measured":{"kind":"GENERIC_TMPFS_VOLUME_CAPACITY",
+               "probe":"SMB_WRITE_THEN_READ","kernel_errno":fill["observed_errno"],"points":points},
+               "modeled_twin_reference":{"scenario":"NAS_QUOTA_EXHAUSTION","metric":model[3],"model_baseline":model[5],
+                   "model_fault":model[6],"relationship":"SIMILAR_SYMPTOM_NOT_EQUIVALENT","measurement_performed":False},
+               "first_verify":"NOT_RECOVERED","final_verify":"RECOVERED","action_scope":"TEST_FIXTURE_ONLY",
+               "vendor_quota_enforced":False,"production_authorized":False}
+          (out/"receipt.json").write_text(json.dumps(rec,indent=2,sort_keys=True)+"\n")
+          metric=[]
+          for y in points:
+              dt=datetime.fromisoformat(y["observed_at"]); ts=f"{int(dt.timestamp())}.{dt.microsecond//1000:03d}"
+              metric.append((y,ts))
+          definitions={"capacity_free_bytes":"real_free_bytes","smb_write_roundtrip":"write_roundtrip","smb_client_exit":"cli_exit"}
+          blocks=[]
+          for name,field in definitions.items():
+              n="aiops_nas_lab_"+name
+              blocks.append("\n".join([f"# TYPE {n} gauge",*(f'{n}{{phase="{y["phase"]}",scope="capacity_lab"}} {int(y[field])} {ts}' for y,ts in metric)]))
+          (out/"capacity-measured.om").write_text("\n".join(blocks)+"\n# EOF\n")
+          print(json.dumps(rec,sort_keys=True))
+          PY
+          image=prom/prometheus@sha256:5ce7540c3c00ef4ab0c9d2c995c6a5b9c421f44b4a115d97a2c7af3b1c21cbb0
+          docker pull "$image"
+          tsdb="$RUNNER_TEMP/nas-smb-capacity-tsdb"
+          mkdir -m 700 "$tsdb"
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" -v "$out:/input:ro" -v "$tsdb:/tsdb:rw" \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=32m --entrypoint /bin/promtool "$image" \
+            tsdb create-blocks-from openmetrics /input/capacity-measured.om /tsdb
+          python3 - "$tsdb" <<'PY'
+          import json, pathlib, sys
+          counts=[json.loads(p.read_text())["stats"]["numSamples"] for p in pathlib.Path(sys.argv[1]).glob("*/meta.json")]
+          if sum(counts)!=12:
+              raise ValueError("unexpected native TSDB sample count")
+          print("NAS_CAPACITY_NATIVE_TSDB_SAMPLES=12")
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: nas-smb-capacity-native
+          path: ${{ runner.temp }}/smb-capacity
+          if-no-files-found: warn
+          retention-days: 14

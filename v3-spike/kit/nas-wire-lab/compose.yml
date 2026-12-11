@@ -1,0 +1,30 @@
+x-isolated: &isolated
+  user: "1000:1000"
+  read_only: true
+  init: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 64
+  mem_limit: 192m
+  networks: [nas-wire]
+  tmpfs: ["/tmp:size=16m,mode=1777,noexec,nosuid,nodev"]
+services:
+  nfs-lab:
+    <<: *isolated
+    build:
+      context: .
+      target: nfs
+  smb-lab:
+    <<: *isolated
+    build:
+      context: .
+      target: smb
+  probe:
+    <<: *isolated
+    profiles: [probe]
+    build:
+      context: .
+      target: probe
+networks:
+  nas-wire:
+    internal: true

@@ -1,0 +1,15 @@
+*
+!package.json
+!server.mjs
+!array-model.mjs
+!vendor/
+!vendor/storagecraft/
+!vendor/storagecraft/*.js
+!vendor/storagecraft/LICENSE
+!mock-api.mjs
+!mock-projections.mjs
+!vendor-fixtures.mjs
+!storage-observer.mjs
+!storage-evidence-draft.mjs
+!nas-model.mjs
+!nas-observer-signals.mjs

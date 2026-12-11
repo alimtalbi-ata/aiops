@@ -1,0 +1,25 @@
+services:
+  san-sim:
+    build: .
+    user: "1000:1000"
+    read_only: true
+    init: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    mem_limit: 192m
+    networks: [sim]
+    secrets: [sim_observer, sim_controller]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz',{signal:AbortSignal.timeout(2000)}).then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 12
+networks:
+  sim:
+    internal: true
+secrets:
+  sim_observer:
+    file: ./.secrets/sim_observer
+  sim_controller:
+    file: ./.secrets/sim_controller
