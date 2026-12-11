@@ -57,9 +57,10 @@ def authorize_existing(owner, args):
     return plan
 
 
-async def run_private_fixture(owner, args, *, temporal_port, enabled=False):
+async def run_private_fixture(owner, args, *, temporal_port, enabled=False, persist_outcome=None):
     """Run only once; a timeout after attempting submission stays ambiguous."""
     require(enabled is True, "private fixture Worker disabled")
+    require(persist_outcome is None or callable(persist_outcome), "invalid private outcome consumer")
     from n8n_enterprise_execution_owner import N8nExecutionOwner
     require(type(owner) is N8nExecutionOwner, "live deployment-owned E33 owner required")
     address = endpoint(temporal_port)
@@ -86,4 +87,15 @@ async def run_private_fixture(owner, args, *, temporal_port, enabled=False):
     require(type(result) is dict and result.get("classification") == "N8N_E33_TEMPORAL_DISPOSABLE_FIXTURE_ONLY"
             and result.get("run_id") == owner.run_id and result.get("canonical_verify") is False
             and result.get("production_authorized") is False, "foreign or unqualified E33 result")
+    if persist_outcome is not None:
+        # A failed persistence is not permission to submit a second action.
+        # The consumer receives the trusted client and pinned execution ID.
+        try:
+            persisted = await persist_outcome(client, namespace=NAMESPACE,
+                run_id=owner.run_id, temporal_run_id=handle.first_execution_run_id,
+                args=deepcopy(args))
+        except Exception as error:
+            raise OutcomeUnconfirmed("E33 execution completed; persistence unconfirmed; reconcile existing journals only") from error
+        return {"execution": result, "persisted_measurement": persisted,
+                "canonical_verify": False, "production_authorized": False}
     return result
