@@ -4,7 +4,7 @@ import importlib.util
 import sys
 from types import ModuleType, SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 
 class Gate:
@@ -106,7 +106,10 @@ class Composition(unittest.IsolatedAsyncioTestCase):
         proof = {"observation":{"target_id":target}}
         ledger = SimpleNamespace(clock=object())
         guard = EvidenceConfig()
-        connect = lambda: None
+        connection = MagicMock()
+        connect = Mock(return_value=connection)
+        journal_reader = MagicMock()
+        issue = Mock()
         storage = {"journal":Path("/tmp/e33-private/action.db"),
                    "policy_journal":Path("/tmp/e33-private/policy.db"),
                    "connect_core":connect}
@@ -115,6 +118,7 @@ class Composition(unittest.IsolatedAsyncioTestCase):
         owner = Owner()
         owner._n8n_admission_sha256 = "c"*64
         grant = {"admission_id":"LAB-"+"f"*32,"admission_sha256":"a"*64}
+        issue.return_value = grant
         executor = object()
         persist = AsyncMock(return_value={"receipt":{"receipt_sha256":"1"*64}})
         async def run(owner_arg,args,**kw):
@@ -133,10 +137,10 @@ class Composition(unittest.IsolatedAsyncioTestCase):
              patch.object(m,"bind_actor_reader",return_value=object()), \
              patch.object(m,"N8nNamedApproval",return_value=SimpleNamespace(
                  read_authorization=lambda _:{"run_id":self.run_id,"plan_sha256":"c"*64})), \
-             patch.object(m,"N8nEnterpriseAdmissionJournal",return_value=SimpleNamespace(issue=lambda _:grant)), \
+             patch.object(m,"N8nEnterpriseAdmissionJournal",return_value=SimpleNamespace(issue=issue)), \
              patch.object(m,"N8nExecutionOwner",return_value=executor), \
              patch.object(m,"run_private_fixture",side_effect=run), \
-             patch.dict(sys.modules,{"n8n_guarded_evidence":stubs["n8n_guarded_evidence"],"e33_verify_core_evidence_readback":module(
+             patch.dict(sys.modules,{"n8n_guarded_evidence":stubs["n8n_guarded_evidence"],"e33_verify_journal_readback":module("e33_verify_journal_readback",open_private_journal=journal_reader),"e33_verify_core_evidence_readback":module(
                  "e33_verify_core_evidence_readback",persist_verified_context=persist)}):
             episode=m.compose_episode(gate=Gate(),owner=owner,receipt=proof,ledger=ledger,guard=guard,
                 run_id=self.run_id,review_id=self.review_id,core_port=18110,token="fixture",
@@ -144,7 +148,18 @@ class Composition(unittest.IsolatedAsyncioTestCase):
                 enabled=lambda:True,verify_storage=storage)
             req=SimpleNamespace(method="POST",url=SimpleNamespace(scheme="https",path="/e33/submit",query=""),
                                 headers=Headers(host="e33.example.test",origin="https://e33.example.test"))
+            journal_reader.side_effect = OSError("storage unavailable")
+            with self.assertRaisesRegex(OSError,"storage unavailable"):
+                await episode.launch_after_separate_confirmation(req,"c"*64,temporal_port=7233,confirmed=True)
+            issue.assert_not_called()
+            persist.assert_not_awaited()
+            journal_reader.side_effect = None
+            journal_reader.reset_mock()
             result=await episode.launch_after_separate_confirmation(req,"c"*64,temporal_port=7233,confirmed=True)
+            self.assertEqual([call.args[0] for call in journal_reader.call_args_list],
+                             [storage["journal"],storage["policy_journal"]])
+            connection.__enter__.return_value.execute.assert_any_call("SET TRANSACTION READ ONLY")
+            issue.assert_called_once_with(self.review_id)
             self.assertEqual(result,persist.return_value)
             persist.assert_awaited_once_with("native-client",namespace="v3-e33-disposable-fixture",
                 run_id=self.run_id,temporal_run_id="7b7e2dfc-8e6a-445e-bc84-44db52813a82",
