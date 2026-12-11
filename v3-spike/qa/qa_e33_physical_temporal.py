@@ -87,9 +87,9 @@ async def main():
                     require(policy.read(args["admission_id"])["consumed_at"] is not None,"admission not consumed")
                     with closing(execution.connect()) as db:
                         require(db.execute("SELECT state FROM n8n_e33_action_attempts").fetchall()==[("COMPLETED",)],"unexpected attempt journal")
-                    from e33_verify_temporal_history import read_verify_input
+                    from e33_verify_policy_readback import read_verify_input
                     proof=await read_verify_input(env.client,namespace=env.client.namespace,
-                        journal=Path(tmp)/"attempts.db",run_id=rid,target_id=o["target_id"],
+                        journal=Path(tmp)/"attempts.db",policy_journal=Path(tmp)/"policy.db",run_id=rid,target_id=o["target_id"],
                         args=args,temporal_run_id=handle.first_execution_run_id)
                     require(proof["measured_verdict"]=="RECOVERED" and proof["measured_successes"]==5,"Verify input mismatch")
                     scheduled=[e.activity_task_scheduled_event_attributes.activity_type.name for e in history.events
