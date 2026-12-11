@@ -33,8 +33,9 @@ def main():
     except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
         raise SystemExit("V3_BASE_LIFECYCLE_REJECTED; inspect private LAB state; no automatic cleanup") from None
 
-def operate(args, *, v2_pins=None, v2_observability=False):
+def operate(args, *, v2_pins=None, v2_observability=False, v2_n8n=False):
     require(not v2_observability or v2_pins is not None, "explicit V2 pins required")
+    require(not v2_n8n or (v2_observability and v2_pins is not None), "explicit V2 n8n scope required")
     uid = os.getuid()
     require(uid != 0 and re.fullmatch(r"v3-lab-[a-z0-9][a-z0-9-]{0,40}", args.project),
             "explicit non-root LAB project required")
@@ -63,9 +64,12 @@ def operate(args, *, v2_pins=None, v2_observability=False):
         allowed = ("install", "start", "stop")
         if v2_observability:
             allowed += ("enable-observability",)
+        if v2_n8n:
+            allowed += ("enable-n8n",)
         require(args.operation in allowed, "V2 operation outside explicit module scope")
         state_dir = root / ("base-" + args.project) / "bundle"
-        blocked = ("compose.n8n.yml",) if v2_observability else ("compose.consoles.yml", "compose.n8n.yml")
+        blocked = () if v2_n8n else (("compose.n8n.yml",) if v2_observability else
+                                     ("compose.consoles.yml", "compose.n8n.yml"))
         require(not any(os.path.lexists(state_dir / x) for x in blocked),
                 "V2 optional module outside explicit scope")
     inbox = root / "receiver-inbox"
