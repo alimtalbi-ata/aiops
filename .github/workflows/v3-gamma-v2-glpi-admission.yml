@@ -1,0 +1,54 @@
+name: V3 signed V2 GLPI admission
+on:
+  push:
+    branches: ['archive/v3-oci-v2-glpi-readiness-prep-20261211']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    if: github.repository == 'alimtalbi-ata/aiops' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            v3-spike/kit/release-lab
+            v3-spike/kit/poc-image-bom.py
+            .github/lab-pins/gamma-status-v2-8fd050c6.json
+          sparse-checkout-cone-mode: false
+      - name: Admit the sealed private GLPI profile and refuse a changed profile
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
+          d="$RUNNER_TEMP/aiops-observability-support"
+          mkdir -m 0700 "$d" "$d/receiver"
+          curl -fsSL --max-time 120 -H "Authorization: Bearer $GH_TOKEN" \
+            https://api.github.com/repos/alimtalbi-ata/aiops/actions/artifacts/16509865578/zip -o "$d/support.zip"
+          echo "8d8b97ec8bc3fd629ae1436e966305c3aad7438b74553fcf5472309a1cf4949d  $d/support.zip" | sha256sum -c
+          p=.github/lab-pins/gamma-status-v2-8fd050c6.json
+          PYTHONPATH=v3-spike/kit/release-lab python3 - "$d" "$p" <<'PY'
+          import sys
+          from pathlib import Path
+          from full_enterprise_receiver_stage import extract
+          from gamma_v2_glpi_readiness_ci import admit
+          d,pins=map(Path,sys.argv[1:])
+          root=d/"receiver"
+          extract(d/"support.zip",root/"receiver-inbox",oci=False)
+          assert admit(root,pins).startswith("sha256:")
+          print("PASS: signed private GLPI and database profile admitted")
+          target=root/"receiver-inbox/bundle/compose.glpi.yml"
+          target.write_bytes(target.read_bytes()+b"\n")
+          try:
+              admit(root,pins)
+          except ValueError:
+              print("PASS: changed GLPI profile refused before startup")
+          else:
+              raise AssertionError("altered GLPI profile accepted")
+          PY

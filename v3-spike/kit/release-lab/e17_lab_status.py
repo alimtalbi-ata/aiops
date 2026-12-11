@@ -24,7 +24,8 @@ def docker(*args):
     return subprocess.check_output(["docker", "--host", "unix://" + str(socket), *args],
                                    env=env, timeout=30, stderr=subprocess.PIPE, text=True).strip()
 
-def status(root, project, *, v2_pins=None):
+def status(root, project, *, v2_pins=None, v2_modules=False):
+    require(not v2_modules or v2_pins is not None, "explicit V2 pins required")
     require(os.getuid() != 0, "non-root LAB account required")
     require(re.fullmatch(r"v3-lab-[a-z0-9][a-z0-9-]{0,40}", project),
             "explicit LAB project required")
@@ -55,11 +56,11 @@ def status(root, project, *, v2_pins=None):
             "source_sha": source_sha, "bom_sha256": expected.bom_sha}, "foreign binding")
     bundle = state_dir / "bundle"
     active = os.path.lexists(bundle / "compose.consoles.yml")
-    require(v2_pins is None or not (active or os.path.lexists(bundle / "compose.n8n.yml")), "V2 base only")
+    require(v2_pins is None or v2_modules or not (active or os.path.lexists(bundle / "compose.n8n.yml")), "V2 base only")
     roles = set(SERVICES)
     if active:
         from observability_preflight import inspect as inspect_overlay
-        proof = inspect_overlay(root)
+        proof = inspect_overlay(root, v2_pins=v2_pins)
         for name, digest in {"compose.consoles.yml": proof["profile_sha256"], **proof["assets"]}.items():
             require(sha(read_regular(safe_path(bundle, name))) == digest, "local overlay changed")
         roles |= GROUPS["observability"]

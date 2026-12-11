@@ -1,6 +1,5 @@
 """Operate signed GLPI or Mattermost LAB profiles in separate projects."""
 import argparse
-import hashlib
 from importlib import import_module
 import json
 import os
@@ -9,10 +8,8 @@ import re
 import secrets
 import stat
 import subprocess
-from types import SimpleNamespace
-from full_enterprise_producer_pins import (
-    NAMED_SOURCE, RETAINED_NAMED_PINS_SHA256, read_json, require,
-)
+from full_enterprise_producer_pins import require
+from gamma_v2_base_identity import base_identity
 from runtime_payload import read_regular, safe_path, sha
 from e17_lab_status import status as base_status
 from mattermost_binding_preflight import inspect as inspect_binding
@@ -22,7 +19,8 @@ PROFILES = {"glpi": {"db": "glpi-db", "glpi": "glpi"},
             "mattermost": {"db": "mattermost-db", "mattermost": "mattermost",
                            "callback": "mattermost-callback"}}
 
-def operate(args):
+def operate(args, *, v2_pins=None):
+    require(v2_pins is None or args.module == "glpi", "V2 GLPI scope only")
     uid = os.getuid()
     root = args.receiver.absolute()
     st = root.lstat()
@@ -44,14 +42,10 @@ def operate(args):
             env=env, text=True, stderr=subprocess.PIPE, timeout=timeout).strip()
     require("name=rootless" in docker("info", "--format", "{{json .SecurityOptions}}"), "rootless required")
     daemon = docker("info", "--format", "{{.ID}}")
-    pins = read_json(HERE.parents[2] / ".github/lab-pins/e17-named-ab91c2c9.json")
-    canonical = json.dumps(pins, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-    require(hashlib.sha256(canonical.encode()).hexdigest() == RETAINED_NAMED_PINS_SHA256
-            and daemon != pins["producer_daemon_id"], "foreign pins or producer daemon")
-    expected = SimpleNamespace(key_sha=pins["public_der_sha256"], producer_daemon=pins["producer_daemon_id"],
-                               bom_sha=pins["bom_sha256"], archive_sha=pins["content_tar_sha256"])
+    source_sha, expected = base_identity(HERE.parents[2] / ".github/lab-pins/e17-named-ab91c2c9.json", v2_pins=v2_pins)
+    require(daemon != expected.producer_daemon, "producer daemon refused")
     signed, _, bom, _ = import_module("full-enterprise-cold-oci").admit(
-        root, expected, source=NAMED_SOURCE, named_e17=True)
+        root, expected, source=source_sha, named_e17=True)
     source = root / "receiver-inbox" / "bundle"
     raw = read_regular(safe_path(source, "console-distribution-manifest.json"))
     require(sha(raw) == signed["statement"]["support_manifest_sha256"], "support changed")
@@ -75,7 +69,7 @@ def operate(args):
     secret = state / (module + ".env")
     binding = state / "binding.json"
     identity = {"project": project, "base_project": args.project, "daemon": daemon,
-                "source_sha": NAMED_SOURCE, "bom_sha256": expected.bom_sha}
+                "source_sha": source_sha, "bom_sha256": expected.bom_sha}
     before = set(resources("container", args.project))
     relay = None
     if args.operation == "enable":
@@ -89,7 +83,7 @@ def operate(args):
             require(args.binding_dir is None, "unexpected binding")
         require(args.port is not None and 1024 <= args.port <= 65535 and args.port != 18080,
                 "explicit private GLPI port required")
-        require(base_status(root, args.project)["base_ready"], "healthy core required")
+        require(base_status(root, args.project, v2_pins=v2_pins, v2_modules=v2_pins is not None)["base_ready"], "healthy core required")
         require(not os.path.lexists(state) and not any(resources(k) for k in ("container", "volume", "network")),
                 "existing GLPI state or resources")
         state.mkdir(mode=0o700)
@@ -176,11 +170,13 @@ def operate(args):
     require(not prior or all(prior[n]["id"] == after[n]["id"] for n in roles), "container recreation")
     require(set(resources("container", args.project)) == before, "core container inventory changed")
     require(docker("info", "--format", "{{.ID}}") == daemon, "daemon changed")
-    print(json.dumps({"classification": "V3_GLPI_LAB_LIFECYCLE" if module == "glpi" else "V3_MATTERMOST_LAB_LIFECYCLE", "operation": args.operation,
+    report = {"classification": "V3_GLPI_LAB_LIFECYCLE" if module == "glpi" else "V3_MATTERMOST_LAB_LIFECYCLE", "operation": args.operation,
         "project": project, "url": "http://127.0.0.1:" + str(port), "services": after,
         "http_verified": False, "ticket_verified": False, "persistence_qualified": False,
         "relay_authenticated": False,
-        "production_authorized": False}, sort_keys=True))
+        "production_authorized": False}
+    print(json.dumps(report, sort_keys=True))
+    return report
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
