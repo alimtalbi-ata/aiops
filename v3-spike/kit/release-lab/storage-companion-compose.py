@@ -42,9 +42,7 @@ def materialize(module, source, images, destination):
         network.pop("name", None)
     for service, definition in config["services"].items():
         tag = "aiops-storage/" + names[service] + ":" + source
-        actual = storage.docker("image", "inspect", "--format", "{{.Id}}", tag).strip()
-        if actual != images[tag]:
-            raise ValueError("image mismatch: " + tag)
+        storage.verify_loaded(tag, images[tag])
         if (definition.get("user") != "1000:1000" or definition.get("read_only") is not True
                 or definition.get("cap_drop") != ["ALL"] or definition.get("privileged")
                 or definition.get("ports") or definition.get("volumes")
