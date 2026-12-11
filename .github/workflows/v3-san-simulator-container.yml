@@ -1,7 +1,7 @@
 name: V3 isolated SAN simulator container
 on:
   push:
-    branches: ['archive/v3-array-simulator-container-20261211']
+    branches: ['archive/v3-storage-mock-api-20261211']
     paths: ['v3-spike/kit/san-sim/**', '.github/workflows/v3-san-simulator-container.yml']
 permissions:
   contents: read
@@ -26,15 +26,36 @@ jobs:
           mkdir .secrets
           openssl rand -hex 32 > .secrets/sim_observer
           openssl rand -hex 32 > .secrets/sim_controller
-          chmod 0444 .secrets/sim_observer .secrets/sim_controller
-          project=v3-san-sim-ci
-          trap 'docker compose -p "$project" down --remove-orphans' EXIT
-          docker compose -p "$project" up -d --build --wait --wait-timeout 60
-          cid="$(docker compose -p "$project" ps -q san-sim)"
+          openssl rand -hex 32 > .secrets/mock_api_reader
+          chmod 0444 .secrets/sim_observer .secrets/sim_controller .secrets/mock_api_reader
+          project=v3-storage-mock-ci
+          compose=(docker compose -p "$project" -f compose.yml -f compose.mock.yml)
+          trap '"${compose[@]}" down --remove-orphans' EXIT
+          "${compose[@]}" up -d --build --wait --wait-timeout 60
+          cid="$("${compose[@]}" ps -q san-sim)"
           test -n "$cid"
           test "$(docker inspect --format '{{.Config.User}}' "$cid")" = '1000:1000'
           test "$(docker inspect --format '{{.HostConfig.Privileged}} {{.HostConfig.ReadonlyRootfs}} {{json .HostConfig.CapDrop}}' "$cid")" = 'false true ["ALL"]'
           test "$(docker inspect --format '{{len .HostConfig.PortBindings}}' "$cid")" = '0'
           test "$(docker network inspect --format '{{.Internal}}' "${project}_sim")" = true
-          docker compose -p "$project" exec -T san-sim node --input-type=module < smoke.mjs
-          docker compose -p "$project" exec -T san-sim node --input-type=module < array-smoke.mjs
+          "${compose[@]}" exec -T san-sim node --input-type=module < smoke.mjs
+          "${compose[@]}" exec -T san-sim node --input-type=module < array-smoke.mjs
+
+          observer="$("${compose[@]}" ps -q storage-mock-api)"
+          test -n "$observer"
+          test "$(docker inspect --format '{{.Config.User}} {{.HostConfig.Privileged}} {{.HostConfig.ReadonlyRootfs}} {{len .HostConfig.PortBindings}}' "$observer")" = '1000:1000 false true 0'
+          test "$(docker network inspect --format '{{.Internal}}' "${project}_collector")" = true
+          test "$(docker inspect --format '{{len .NetworkSettings.Networks}}' "$cid")" = '1'
+          test "$(docker inspect --format '{{len .NetworkSettings.Networks}}' "$observer")" = '2'
+          "${compose[@]}" exec -T san-sim node --input-type=module < mock-seed.mjs
+          "${compose[@]}" exec -T -e MOCK_ISOLATION_IN_CONTAINER=1 storage-mock-api node --input-type=module < mock-smoke.mjs
+          image="$(docker inspect --format '{{.Image}}' "$observer")"
+          docker run --rm --network "${project}_collector" --read-only --cap-drop ALL \
+            --security-opt no-new-privileges "$image" node --input-type=module -e '
+              import assert from "node:assert/strict";
+              import { lookup } from "node:dns/promises";
+              await assert.rejects(lookup("san-sim"), e => e.code === "ENOTFOUND" || e.code === "EAI_AGAIN");
+              const response = await fetch("http://storage-mock-api:8081/healthz", {signal:AbortSignal.timeout(2000)});
+              assert.equal(response.status, 200);
+              console.log(JSON.stringify({result:"STORAGE_MOCK_NETWORK_PASS", backend_visible_to_collector:false}));
+            '

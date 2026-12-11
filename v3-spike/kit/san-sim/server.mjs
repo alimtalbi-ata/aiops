@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { timingSafeEqual } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createOperationsWorkspace, ACADEMY_DEVICES } from './vendor/storagecraft/academy-operations.js';
 import { executeAcademyCommand, loadAcademyScenario } from './vendor/storagecraft/network-academy-engine.js';
@@ -8,6 +8,7 @@ import { setFabricState, topologyHealth } from './vendor/storagecraft/academy-to
 import { ARRAY_PROFILES, ARRAY_CASES, ARRAY_CLI, arrayCase, arrayBaseline,
          arraySignals, arrayTransition, arrayCli } from './array-model.mjs';
 
+const SIMULATOR_INSTANCE = randomUUID();
 const RUN = /^RUN-[A-F0-9]{16}$/;
 const HEX = /^[0-9a-f]{64}$/;
 const MAX_RUNS = 32;
@@ -65,7 +66,7 @@ function view(run) {
            production_authorized: false,
            scenario_type: run.array ? arrayCase(run.profile, run.scenario) : 'SAN_MULTIPATH_DEGRADED',
            ...(run.array ? { scenario: run.scenario, array: run.array, ...arraySignals(run.array) } : {}),
-           run_id: run.id, profile: run.profile, revision: run.revision, phase: run.phase,
+           run_id: run.id, simulator_instance: SIMULATOR_INSTANCE, profile: run.profile, revision: run.revision, phase: run.phase,
            target: run.array ? 'lab-array-01' : run.profile === 'fc' ? 'array-01' : 'iscsi-gw1', ...paths,
            redundant: paths.active_paths === 2 };
 }

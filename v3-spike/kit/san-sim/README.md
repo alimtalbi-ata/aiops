@@ -92,3 +92,18 @@ séparément avec leurs images/licences officielles. Aucun backend, CLI ou
 SDK constructeur n'est exécuté pour les quatre profils de baie. Pas de SSH
 exposé, ni de faux endpoint constructeur. Aucun kit OCI signé ou incident
 métier n'est rejoué.
+
+## Option : façade mock API sur un réseau de lecture séparé
+
+Créer en plus le jeton de lecture de la façade, avant son premier démarrage :
+
+```bash
+umask 077
+openssl rand -hex 32 > .secrets/mock_api_reader
+chmod 0444 .secrets/mock_api_reader
+docker compose -p v3-san-sim-lab -f compose.yml -f compose.mock.yml up --build -d --wait
+```
+
+Le moteur reste sur le réseau interne sim ; la façade est la seule à
+rejoindre aussi collector. Elle ne reçoit pas le jeton contrôleur.
+Voir [contrat API](MOCK-API.md) et [plan de raccordement](PLAN-INTEGRATION-AIOPS.md).

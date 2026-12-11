@@ -6,3 +6,5 @@
 !vendor/storagecraft/
 !vendor/storagecraft/*.js
 !vendor/storagecraft/LICENSE
+!mock-api.mjs
+!mock-projections.mjs
