@@ -1,0 +1,103 @@
+"""Cold receive the exact common candidate; no reuse of prior producer pins."""
+import argparse
+import hashlib
+from importlib import import_module
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+from types import SimpleNamespace
+from zipfile import BadZipFile
+
+from full_enterprise_producer_pins import (
+    ARTIFACT_FIELDS, NAMES, REPOSITORY_ID, _verify_for_exact_producer, no_duplicates, read_json, require,
+)
+from full_enterprise_receiver_stage import _stage_verified
+from runtime_payload import read_regular
+
+IDENTITY=("1b71a83499a1c7b82c5dd70e3c406034cc13e8db",48851448499,
+          "archive/v3-oci-common-candidate-closed-producer-20261211")
+WORKFLOW=".github/workflows/v3-common-candidate-oci-producer.yml"
+RECEIVER_BRANCH="archive/v3-oci-common-candidate-cold-20261211"
+LINEAGE="v3-common-oci-build-lineage"
+COLD=import_module("full-enterprise-cold-oci")
+
+
+def exact_pins(path,digest):
+    raw=read_regular(path,65536)
+    require(re.fullmatch(r"[a-f0-9]{64}",digest) and hashlib.sha256(raw).hexdigest()==digest,
+            "changed reviewed common producer pins")
+    all_pins=json.loads(raw,object_pairs_hook=no_duplicates)
+    require(type(all_pins) is dict and "lineage" in all_pins,"unreviewed lineage pins")
+    pins=dict(all_pins)
+    lineage=pins.pop("lineage")
+    require(pins["source_sha"]==pins["producer_checkout_sha"]==IDENTITY[0]
+            and pins["producer_run"]==IDENTITY[1],"foreign retained producer")
+    require(set(lineage)==set(ARTIFACT_FIELDS),"lineage fields")
+    return pins,lineage
+
+
+def verify(pins,lineage,run,listing,zip_dir=None,now=None):
+    rows=listing["artifacts"]
+    require(type(rows) is list and listing["total_count"]==len(rows)==3
+            and {r["name"] for r in rows}=={*NAMES,LINEAGE},"unexpected producer publication")
+    row,=[r for r in rows if r["name"]==LINEAGE]
+    parent=row["workflow_run"]
+    require(row["expired"] is False
+            and all(type(row.get(k)) is type(lineage[k]) and row[k]==lineage[k] for k in ARTIFACT_FIELDS)
+            and type(lineage["id"]) is int and lineage["id"]>0
+            and type(lineage["size_in_bytes"]) is int and 0<lineage["size_in_bytes"]<=1024**2
+            and re.fullmatch(r"sha256:[a-f0-9]{64}",lineage["digest"])
+            and lineage["id"] not in {pins["artifacts"][name]["id"] for name in NAMES}
+            and parent["id"]==IDENTITY[1] and parent["head_sha"]==IDENTITY[0]
+            and parent["head_branch"]==IDENTITY[2]
+            and parent["head_repository_id"]==parent["repository_id"]==REPOSITORY_ID,
+            "foreign lineage publication")
+    return _verify_for_exact_producer(pins,run,{"total_count":2,"artifacts":[r for r in rows if r["name"] in NAMES]},
+                                      IDENTITY,zip_dir=zip_dir,now=now,workflow_path=WORKFLOW)
+
+
+def stage(pins,digest,run,artifacts,zip_dir,root):
+    info=root.lstat()
+    require(os.getuid()!=0 and root.resolve()==root and stat.S_ISDIR(info.st_mode)
+            and info.st_uid==os.getuid() and stat.S_IMODE(info.st_mode)==0o700,"private receiver required")
+    pinned,lineage=exact_pins(pins,digest)
+    result=verify(pinned,lineage,read_json(run),read_json(artifacts),zip_dir=zip_dir)
+    require(result["stage"]=="ZIP_BYTES_VERIFIED","both original ZIPs required")
+    return _stage_verified(zip_dir,root,result)
+
+
+def cold(pins,digest):
+    require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
+            and os.getenv("GITHUB_REPOSITORY")=="alimtalbi-ata/aiops"
+            and os.getenv("GITHUB_REF_NAME")==RECEIVER_BRANCH and os.getenv("GITHUB_RUN_ATTEMPT")=="1"
+            and subprocess.check_output(["git","rev-parse","HEAD"],text=True,timeout=10).strip()
+            ==os.getenv("GITHUB_SHA"),"exact disposable receiver required")
+    p,_=exact_pins(pins,digest)
+    return COLD.readback(SimpleNamespace(key_sha=p["public_der_sha256"],producer_daemon=p["producer_daemon_id"],
+                        bom_sha=p["bom_sha256"],archive_sha=p["content_tar_sha256"]),
+                        source=IDENTITY[0],producer_run=IDENTITY[1],branch=RECEIVER_BRANCH,named_e17=True)
+
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--authorized-lab",action="store_true",required=True)
+    s=p.add_subparsers(dest="op",required=True)
+    stage_args=s.add_parser("stage")
+    cold_args=s.add_parser("cold")
+    for child in (stage_args,cold_args):
+        child.add_argument("pins",type=Path)
+        child.add_argument("digest")
+    for name in ("run","artifacts","zip_dir","root"):
+        stage_args.add_argument(name,type=Path)
+    a=p.parse_args()
+    os.umask(0o077)
+    try:
+        if a.op=="stage":
+            print(json.dumps(stage(a.pins,a.digest,a.run,a.artifacts,a.zip_dir,a.root),sort_keys=True))
+        else:
+            cold(a.pins,a.digest)
+    except (OSError,ValueError,TypeError,KeyError,BadZipFile,subprocess.SubprocessError):
+        raise SystemExit("V3_COMMON_COLD_RECEIVER_REJECTED") from None

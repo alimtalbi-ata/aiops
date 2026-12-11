@@ -99,7 +99,7 @@ def verify_gamma_status_producer(pins, run, listing, *, reviewed_run, zip_dir=No
         (GAMMA_STATUS_SOURCE, reviewed_run, GAMMA_STATUS_PRODUCER), zip_dir=zip_dir, now=now)
 
 
-def _verify_for_exact_producer(pins, run, listing, identity, *, zip_dir=None, now=None, retained=False):
+def _verify_for_exact_producer(pins, run, listing, identity, *, zip_dir=None, now=None, retained=False, workflow_path=WORKFLOW):
     expected_source, expected_run, expected_branch = identity
     now = datetime.now(timezone.utc) if now is None else now
     require(type(pins) is dict and set(pins) == {*TUPLE, "artifacts"}, "pin fields")
@@ -124,7 +124,7 @@ def _verify_for_exact_producer(pins, run, listing, identity, *, zip_dir=None, no
     require(pins["content_tar_sha256"] != expected[NAMES[1]]["digest"], "TAR digest is not ZIP digest")
 
     require(positive(run["id"]) and run["id"] == rid and run["head_sha"] == sid
-            and run["head_branch"] == expected_branch and run["path"] == WORKFLOW
+            and run["head_branch"] == expected_branch and run["path"] == workflow_path
             and run["event"] == "push" and run.get("run_attempt") == 1 and run["status"] == "completed"
             and run["conclusion"] == "success", "foreign or unsuccessful producer run")
     for name in ("repository", "head_repository"):
