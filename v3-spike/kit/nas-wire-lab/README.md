@@ -23,3 +23,14 @@ la cause est connue parce que l'arrêt a été provoqué par la recette.
 Cette preuve est distincte du modèle NetApp ONTAP, FlashBlade et PowerScale,
 et ne doit jamais être présentée comme une E/S faite sur ces baies.
 Aucun raccord au runtime AIOPS ni action sur un système existant.
+
+## Corrélation modèle et lecture réseau
+
+La recette joint chaque lecture du collecteur existant à deux lectures réseau
+NFS/SMB dans le même scénario LAB. Filet de sécurité : le modèle annonce une
+restauration alors que le service est encore arrêté. La recette produit
+`NOT_RECOVERED`, puis `RECOVERED` seulement après relecture du fichier attendu.
+Le reçu conserve le Run du simulateur, sa révision, l'empreinte de l'observation
+et celle du fichier effectivement lu. Le protocole pair reste lisible.
+Ce Run n'est pas un Run Core. Le reçu n'est ni un reçu Verify canonique,
+ni une mesure sur une baie constructeur. Aucun POST à Core/Evidence/Verify.
