@@ -3,6 +3,19 @@ import asyncio
 from copy import deepcopy
 import sys
 from types import SimpleNamespace
+from contextlib import contextmanager
+
+
+class EvidenceConfig:
+    evidence_port = 18112
+
+    def __init__(self, guard):
+        self.guard = guard
+
+    @contextmanager
+    def open(self):
+        yield self.guard
+
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -105,6 +118,7 @@ class CoreEvidenceReadback(unittest.TestCase):
             "e33_verify_temporal_history":SimpleNamespace(read_exact_history=temporal),
             "e33_verify_policy_readback":SimpleNamespace(bind_from_journals=journals),
             "n8n_measured_handoff":SimpleNamespace(read_admission=core),
+            "n8n_guarded_evidence":SimpleNamespace(N8nEvidenceReadback=EvidenceConfig),
             "ai_invocation_ledger":SimpleNamespace(InvocationLedger=SimpleNamespace(
                 n8n_review_snapshot=review,n8n_evidence_snapshot=evidence)),
         }
@@ -114,7 +128,7 @@ class CoreEvidenceReadback(unittest.TestCase):
         with patch.dict(sys.modules, modules):
             doc = asyncio.run(read_verify_context(client, namespace="e33-private", run_id=RUN, target_id=TARGET,
                 temporal_run_id=temporal_id,args=args,journal="action",policy_journal="policy",
-                clock=clock,guard=guard,core_port=18110,token="fixture",evidence_port=18112))
+                clock=clock,guard=EvidenceConfig(guard),core_port=18110,token="fixture",evidence_port=18112))
         temporal.assert_awaited_once_with(client, namespace="e33-private", run_id=RUN,
                                           temporal_run_id=temporal_id,args=args)
         journals.assert_called_once_with(claimed,journal="action",policy_journal="policy",run_id=RUN,
@@ -176,6 +190,7 @@ class CoreEvidenceReadback(unittest.TestCase):
             mods = {
                 "e33_verify_temporal_history":SimpleNamespace(read_exact_history=AsyncMock(return_value=deepcopy(row))),
                 "n8n_measured_handoff":SimpleNamespace(read_admission=lambda *a:deepcopy(self.core)),
+                "n8n_guarded_evidence":SimpleNamespace(N8nEvidenceReadback=EvidenceConfig),
                 "ai_invocation_ledger":SimpleNamespace(InvocationLedger=SimpleNamespace(
                     n8n_review_snapshot=lambda *a:deepcopy(self.review),n8n_evidence_snapshot=evidence)),
             }
