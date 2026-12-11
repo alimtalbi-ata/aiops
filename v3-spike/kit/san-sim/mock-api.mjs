@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { projection, PROFILES, RUN, INSTANCE, RESOURCES } from './mock-projections.mjs';
+import { projection, PROFILES, RUN, INSTANCE, supportsResource, supportsVendor } from './mock-projections.mjs';
 
 import { vendorFixture } from './vendor-fixtures.mjs';
 
@@ -42,12 +42,13 @@ const server = createServer(async (req, res) => {
   if (req.method !== 'GET') return send(405, {error:'read_only'});
   if (req.url === '/healthz') return send(200, {status:'ok', simulated:true});
   if (!authorized(req)) return send(401, {error:'unauthorized'});
-  const m = /^\/mock\/v1\/([a-z]+)\/runs\/([^/?]+)\/([a-z]+)(?:\?revision=([1-9][0-9]{0,14})&instance=([0-9a-f-]+))?$/.exec(req.url);
+  const m = /^\/mock\/v1\/([a-z-]+)\/runs\/([^/?]+)\/([a-z]+)(?:\?revision=([1-9][0-9]{0,14})&instance=([0-9a-f-]+))?$/.exec(req.url);
   if (!m || !PROFILES.includes(m[1]) || !RUN.test(m[2])
       || (m[5] && !INSTANCE.test(m[5]))) return send(404, {error:'unknown_resource'});
   const [, profile, runId, resource, revision, instance] = m;
-  const isVendor = resource === 'vendorcapacity' || (resource === 'vendorreplication' && profile === 'ontap');
-  if (!isVendor && !RESOURCES.includes(resource)) return send(404, {error:'unknown_resource'});
+  const isVendor = supportsVendor(profile) &&
+    (resource === 'vendorcapacity' || (resource === 'vendorreplication' && profile === 'ontap'));
+  if (!isVendor && !supportsResource(profile,resource)) return send(404, {error:'unknown_resource'});
   try {
     const upstream = await fetch(backendOrigin + '/v1/runs/' + runId, {
       method:'GET', redirect:'error', signal:AbortSignal.timeout(2500),

@@ -56,3 +56,16 @@ La recette compare les cinq échantillons aux observations normalisées du
 même Run, refuse un mauvais profil et une écriture, puis redémarre le
 moteur et réinjecte les mêmes Run. Une demande liée à l'ancienne instance
 doit toujours recevoir 409, même si le Run et sa révision sont identiques.
+
+## Vues NAS
+
+Pour les profils `ontap-nas`, `flashblade` et `powerscale`, la cible
+modélisée est `lab-nas-share-01`. Le bundle NAS expose `protocols`,
+`quota`, `snapshots` et `replication`. Les routes individuelles
+s'appellent de la même façon. Les vues `paths`, `copies` et les
+exemples de formats constructeur sont réservés aux profils qui les
+implémentent ; ils retournent 404 sur les profils NAS.
+
+Les répétitions du bundle NAS gardent Run, instance, révision et type
+d'incident existant si mappé. Un retard de réplication NAS sans type
+canonique spécifiquement vérifié conserve `scenario_type: null`.

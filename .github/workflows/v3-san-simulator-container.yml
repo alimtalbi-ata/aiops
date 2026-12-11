@@ -1,7 +1,7 @@
 name: V3 isolated SAN simulator container
 on:
   push:
-    branches: ['archive/v3-storage-evidence-draft-20261211']
+    branches: ['archive/v3-storage-nas-profiles-20261211']
     paths: ['v3-spike/kit/san-sim/**', '.github/workflows/v3-san-simulator-container.yml']
 permissions:
   contents: read
@@ -105,3 +105,11 @@ jobs:
           node evidence-draft-smoke.mjs "$RUNNER_TEMP/storage-replication-draft.json" "$RUNNER_TEMP/storage-copy-draft.json" "$RUNNER_TEMP/storage-repeat-draft.json"
           if observe powermax RUN-1A30000000000001 "$instance" 2 --prepare-evidence >"$RUNNER_TEMP/storage-stale-draft.json"; then exit 1; fi
           test ! -s "$RUNNER_TEMP/storage-stale-draft.json"
+          "${compose[@]}" restart san-sim
+          for i in {1..20}; do
+            if test "$(docker inspect --format '{{.State.Health.Status}}' "$cid")" = healthy; then break; fi
+            sleep 1
+          done
+          test "$(docker inspect --format '{{.State.Health.Status}}' "$cid")" = healthy
+          "${compose[@]}" exec -T san-sim node --input-type=module < nas-smoke.mjs
+          "${compose[@]}" exec -T -e NAS_TEST_FRONTEND=1 storage-mock-api node --input-type=module < nas-smoke.mjs

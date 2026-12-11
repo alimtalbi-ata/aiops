@@ -164,3 +164,22 @@ Le Run du simulateur reste `sim_run_id` ; aucun `provenance.run_id`
 Core n'est inventé. Un profil de scénario non mappé conserve un type
 candidat nul. Faire autoriser et vérifier le lien vers un vrai Run
 AIOPS dans une recette LAB séparée avant toute publication.
+
+## Profils NAS séparés des baies bloc
+
+Les profils `ontap-nas` (NetApp), `flashblade` (Everpure) et `powerscale`
+(Dell OneFS) partagent un modèle de services fichiers indépendant des
+chemins SAN. Six scénarios par profil : NFS indisponible, SMB indisponible,
+quota saturé, échec de snapshot, lien de réplication coupé et retard avec
+lien actif. La reprise du lien et le retour dans le RPO sont deux étapes.
+Les signaux NFS et SMB sont indépendants. Aucun partage NFS/SMB réseau,
+API constructeur ni E/S physique n'est fourni par cette simulation.
+
+Créer un Run du contrôleur avec par exemple
+`{"profile":"flashblade","scenario":"nfs-unavailable"}`. Les preuves
+du même état s'observent via CLI `lab-nas`, événements, métriques
+`aiops_nas_sim_*` et vues filtrées de la façade. **FlashBlade n'est pas
+FlashArray ; `ontap-nas` est distinct du profil ONTAP générique
+précédent**. La recette couvre 18 combinaisons et vérifie les trois profils
+à travers la façade. Le lecteur de collecte et la publication Evidence
+NAS restent à raccorder ; aucune activation dans le kit principal.

@@ -8,6 +8,9 @@ import { setFabricState, topologyHealth } from './vendor/storagecraft/academy-to
 import { ARRAY_PROFILES, ARRAY_CASES, ARRAY_CLI, arrayCase, arrayBaseline,
          arraySignals, arrayTransition, arrayCli } from './array-model.mjs';
 
+import { NAS_PROFILES, NAS_CASES, NAS_CLI, NAS_CANONICAL,
+         nasBaseline, nasView, nasTransition, nasCli } from './nas-model.mjs';
+
 const SIMULATOR_INSTANCE = randomUUID();
 const RUN = /^RUN-[A-F0-9]{16}$/;
 const HEX = /^[0-9a-f]{64}$/;
@@ -61,6 +64,13 @@ function measure(run) {
   return { A, B, active_paths: Number(A) + Number(B) };
 }
 function view(run) {
+  if (run.nas) {
+    return { source:'SAN_SIMULATOR_LAB', simulated:true, physical_io_verified:false,
+             production_authorized:false, run_id:run.id, profile:run.profile,
+             simulator_instance:SIMULATOR_INSTANCE, revision:run.revision, phase:run.phase,
+             target:run.nas.share, scenario:run.scenario,
+             scenario_type:NAS_CANONICAL[run.scenario], nas:nasView(run.nas) };
+  }
   const paths = measure(run);
   return { source: 'SAN_SIMULATOR_LAB', simulated: true, physical_io_verified: false,
            production_authorized: false,
@@ -73,11 +83,15 @@ function view(run) {
 function record(run, event) {
   const snapshot = view(run);
   const severity = ['DEGRADED', 'CATCHING_UP'].includes(run.phase) ? 'warning' : 'info';
-  const actor = run.array ? 'lab-array-01' : run.profile === 'fc' ? 'fabric-a' : 'iscsi-gw1';
+  const actor = run.nas ? 'lab-nas-share-01' : run.array ? 'lab-array-01' : run.profile === 'fc' ? 'fabric-a' : 'iscsi-gw1';
   const time = new Date().toISOString();
   const msg = time + ' SAN_SIM severity=' + severity + ' event=' + event +
       ' run=' + run.id + ' target=' + snapshot.target + ' source=' + actor +
-      ' paths=' + snapshot.active_paths + ' revision=' + snapshot.revision +
+      ' revision=' + snapshot.revision +
+      (run.nas ? ' scenario=' + run.scenario + ' nfs=' + snapshot.nas.nfs_available +
+       ' smb=' + snapshot.nas.smb_available + ' quota_free=' + snapshot.nas.quota_free_bytes +
+       ' snapshot=' + snapshot.nas.snapshot_status + ' replication_lag_s=' +
+       snapshot.nas.replication_lag_seconds : ' paths=' + snapshot.active_paths) +
       (run.array ? ' scenario=' + run.scenario + ' free_bytes=' + snapshot.pool_free_bytes +
        ' replication_link_up=' + snapshot.replication_link_up +
        ' replication_lag_s=' + snapshot.replication_lag_seconds +
@@ -100,6 +114,13 @@ function initialRun(id, profile) {
   return run;
 }
 function newRun(id, body) {
+  if (body && Object.hasOwn(body,'profile') && NAS_PROFILES.includes(body.profile)) {
+    if (Object.getPrototypeOf(body)!==Object.prototype || Object.keys(body).length!==2 ||
+        !Object.hasOwn(body,'scenario') || !NAS_CASES.includes(body.scenario)) deny(400,'invalid_nas_scenario');
+    const run={id,profile:body.profile,scenario:body.scenario,nas:nasBaseline(),phase:'BASELINE',revision:1,events:[]};
+    record(run,'BASELINE');
+    return run;
+  }
   if (body && Object.hasOwn(body, 'profile') && ARRAY_PROFILES.includes(body.profile)) {
     if (Object.getPrototypeOf(body) !== Object.prototype || Object.keys(body).length !== 2 ||
         !Object.hasOwn(body, 'scenario') || !ARRAY_CASES.includes(body.scenario)) deny(400, 'invalid_array_scenario');
@@ -112,12 +133,14 @@ function newRun(id, body) {
 }
 function transition(run, operation, revision) {
   if (!Number.isSafeInteger(revision) || revision !== run.revision) deny(409, 'stale_revision');
-  if (run.array) {
+  if (run.array || run.nas) {
     const allowed = { fault: 'BASELINE', restore: 'DEGRADED', converge: 'CATCHING_UP' };
     if (run.phase !== allowed[operation]) deny(409, 'invalid_transition');
     const next = structuredClone(run);
-    const outcome = arrayTransition(next.array, next.scenario, operation);
-    next.array = outcome.data;
+    const outcome = run.nas
+      ? nasTransition(next.nas,next.scenario,operation)
+      : arrayTransition(next.array,next.scenario,operation);
+    if(run.nas) next.nas=outcome.data; else next.array=outcome.data;
     next.phase = outcome.phase;
     next.revision++;
     record(next, outcome.event);
@@ -145,6 +168,12 @@ function transition(run, operation, revision) {
   return next;
 }
 function cli(run, target, probe) {
+  if (run.nas) {
+    if(target!==run.nas.share) deny(404,'unknown_device');
+    if(!Object.hasOwn(NAS_CLI,probe)) deny(404,'unknown_read_probe');
+    return {...view(run),device:target,dialect:'simulator-neutral',
+            command:NAS_CLI[probe],stdout:nasCli(run.nas,probe),stderr:'',exit_code:0};
+  }
   if (run.array) {
     if (target !== 'lab-array-01') deny(404, 'unknown_device');
     if (!Object.hasOwn(ARRAY_CLI, probe)) deny(404, 'unknown_read_probe');
@@ -184,8 +213,30 @@ function prometheus(runs) {
       lines.push('# HELP aiops_san_sim_' + k + ' ' + help, '# TYPE aiops_san_sim_' + k + ' gauge');
     }
   }
+  const nasGauges = {
+    nfs_available:'Modelled NFS availability, not protocol I/O (1 or 0).',
+    smb_available:'Modelled SMB availability, not protocol I/O (1 or 0).',
+    quota_free_bytes:'Free bytes in the modelled share quota.',
+    replication_lag_seconds:'Modelled retention lag in seconds.',
+    replication_link_up:'Modelled replication link status (1 or 0).',
+    replication_within_rpo:'Modelled replication state within the target objective (1 or 0).',
+    snapshot_last_success_age_seconds:'Age of the last successful modelled snapshot.',
+    snapshot_ok:'Modelled local NAS snapshot state (1 or 0).',
+  };
+  if([...runs.values()].some(run=>run.nas)) {
+    for(const [k,help] of Object.entries(nasGauges)) {
+      lines.push('# HELP aiops_nas_sim_'+k+' '+help,'# TYPE aiops_nas_sim_'+k+' gauge');
+    }
+  }
   for (const run of runs.values()) {
     const labels = '{run_id="' + run.id + '",profile="' + run.profile + '"}';
+    if(run.nas) {
+      const n=nasView(run.nas);
+      for(const k of Object.keys(nasGauges)) {
+        lines.push('aiops_nas_sim_'+k+labels+' '+Number(k==='snapshot_ok'?n.snapshot_status==='READY':n[k]));
+      }
+      continue;
+    }
     lines.push('aiops_san_sim_active_paths' + labels + ' ' + measure(run).active_paths,
                'aiops_san_sim_revision' + labels + ' ' + run.revision);
     if (run.array) {
@@ -217,7 +268,9 @@ function serve({ observer, controller }) {
                            profiles: { fc: ['brocade-fos-style', 'cisco-mds-style'], iscsi: ['iscsi-model'] },
                            devices: ACADEMY_DEVICES, read_probes: CLI,
                            arrays: { profiles: ARRAY_PROFILES, scenarios: ARRAY_CASES,
-                                     device: 'lab-array-01', read_probes: ARRAY_CLI } });
+                                     device: 'lab-array-01', read_probes: ARRAY_CLI },
+                           nas: { profiles:NAS_PROFILES, scenarios:NAS_CASES,
+                                  device:'lab-nas-share-01', read_probes:NAS_CLI } });
       }
       const m = /^\/v1\/runs\/([^/]+)(?:\/(events|fault|restore|converge|cli\/([a-z0-9-]+)\/([a-z]+)))?$/.exec(path);
       if (!m || !RUN.test(m[1])) deny(404, 'unknown_resource');
