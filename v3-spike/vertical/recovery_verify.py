@@ -197,6 +197,15 @@ def verify_component_archive(read_context, run_id):
         raise ValueError("unverified archive scope")
     refs=index_references(ctx["evidence"])
     rows=ctx["verified_signals"]
+    if any(row["signal"].get("source")=="event:lab-nas-cli-archive" for row in rows):
+        from nas_cli_archive import read_archive
+        if len(refs)!=9 or len(rows)!=9 or index_references(rows)!=refs:
+            raise ValueError("incomplete NAS CLI archive")
+        result=read_archive(rows,ctx["root"])
+        if result["sim_run_id"]==run_id or deepcopy(read_context(run_id))!=(core,ctx):
+            raise ValueError("foreign or changed NAS CLI archive binding")
+        return {"classification":"SYNTHETIC_LAB_DIAGNOSTIC_ARCHIVE","run_id":run_id,
+                "incident_id":run["incident_id"], "evidence":[refs[k] for k in sorted(refs)],**result}
     if any(row["signal"].get("source")=="event:lab-nas-wire-archive" for row in rows):
         from nas_wire_verify import read_archive
         if len(refs)!=5 or len(rows)!=5 or index_references(rows)!=refs:
