@@ -13,7 +13,7 @@ import sys
 
 from e32_cache_receiver_overlay import ROLES
 from e32_receiver_runtime_identity import runtime_identity, require_same_runtime
-from e32_runtime_confirmation_pipe import exchange
+from e32_runtime_confirmation_pipe import PipeRejected, exchange
 
 PROJECT = "v3-e32-signed-action"
 NETWORK = PROJECT + "_backend"
@@ -552,6 +552,7 @@ if __name__=="__main__":
                 pass
         print(json.dumps({"classification":"E32_NATIVE_RECONCILIATION_DIAGNOSTIC_ONLY",
                           "stage":_PHASE,"error_type":type(exc).__name__,
+                          "wire_reason":exc.reason if type(exc) is PipeRejected else None,
                           "writer_confirmation_reached":_WRITER_CONFIRMED,
                           "writer_reply_contract_passed":_WRITER_REPLY_PARSED,
                           "core_failure_readback":observed,

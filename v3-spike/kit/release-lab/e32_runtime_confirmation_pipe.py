@@ -10,9 +10,17 @@ MAX_INPUT = 524288
 MAX_OUTPUT = 65536
 
 
-def require(ok):
+class PipeRejected(ValueError):
+    """Fixed protocol reason only; never includes received bytes or stderr."""
+
+    def __init__(self, reason):
+        super().__init__("unverified E32 runtime confirmation exchange")
+        self.reason = reason
+
+
+def require(ok, reason):
     if not ok:
-        raise ValueError("unverified E32 runtime confirmation exchange")
+        raise PipeRejected(reason)
 
 
 def exchange(cmd, payload, *, env, confirm_runtime, timeout=120):
@@ -23,7 +31,7 @@ def exchange(cmd, payload, *, env, confirm_runtime, timeout=120):
     """
     require(type(payload) is bytes and 0 < len(payload) <= MAX_INPUT
             and b"\n" not in payload and callable(confirm_runtime)
-            and type(timeout) in (int, float) and 0 < timeout <= 120)
+            and type(timeout) in (int, float) and 0 < timeout <= 120, "invalid_envelope")
     deadline = time.monotonic() + timeout
 
     def remaining():
@@ -49,7 +57,7 @@ def exchange(cmd, payload, *, env, confirm_runtime, timeout=120):
                     count = os.write(infd, view)
                 except BlockingIOError:
                     continue
-                require(count > 0)
+                require(count > 0, "private_input_closed")
                 view = view[count:]
 
         def receive(limit):
@@ -66,13 +74,13 @@ def exchange(cmd, payload, *, env, confirm_runtime, timeout=120):
         request = bytearray()
         while len(request) < len(REQUEST):
             chunk = receive(len(REQUEST) - len(request))
-            require(bool(chunk))
+            require(bool(chunk), "request_truncated" if request else "request_missing")
             request.extend(chunk)
-        require(bytes(request) == REQUEST)
+        require(bytes(request) == REQUEST, "request_mismatch")
         # Reject unsolicited output already waiting before host approval.
         ready, _, _ = select.select([outfd], [], [], 0)
-        require(not ready)
-        require(confirm_runtime() is True)
+        require(not ready, "unexpected_output_before_confirmation")
+        require(confirm_runtime() is True, "host_confirmation_denied")
         remaining()  # No late approval even if host observation was slow.
         send(APPROVAL)
         child.stdin.close()
@@ -83,10 +91,10 @@ def exchange(cmd, payload, *, env, confirm_runtime, timeout=120):
             if not chunk:
                 break
             result.extend(chunk)
-            require(len(result) <= MAX_OUTPUT)
-        require(child.wait(timeout=remaining()) == 0
-                and result.endswith(b"\n") and result.count(b"\n") == 1
-                and len(result) > 1)
+            require(len(result) <= MAX_OUTPUT, "reply_too_large")
+        require(child.wait(timeout=remaining()) == 0, "child_exit_after_confirmation")
+        require(result.endswith(b"\n") and result.count(b"\n") == 1
+                and len(result) > 1, "reply_framing_invalid")
         return bytes(result)
     finally:
         if child.stdin is not None and not child.stdin.closed:
