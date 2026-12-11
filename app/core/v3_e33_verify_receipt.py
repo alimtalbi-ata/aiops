@@ -12,7 +12,7 @@ from core.v3_n8n_admission import project_admission, read_admission_row
 
 
 def _digest(value):
-    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode("ascii")).hexdigest()
 
 
 def persist_lab_verify_receipt(conn, proof):
@@ -49,7 +49,7 @@ def persist_lab_verify_receipt(conn, proof):
         if locked is None:
             raise ValueError("unknown Run")
         core = project_admission(rid, read_admission_row(conn, rid))
-        if core["incident_id"] != proof.get("incident_id") or core["mode"] != "DEMO":
+        if core["incident_id"] != proof.get("incident_id") or core["mode"] != "DEMO" or _digest(core) != proof["core_admission_sha256"]:
             raise ValueError("foreign incident or mode")
         existing = conn.execute("select run_id,command,response from aiops.command_receipts where idempotency_key=%s", (key,)).fetchone()
         if existing is not None:
