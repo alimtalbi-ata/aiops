@@ -270,7 +270,9 @@ input:not([type=file]),select,textarea{border:1px solid #c9d1de;border-radius:9p
  #overview-content:not([hidden]){grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:18px}
  #operator-overview .gamma-studio-context .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+#overview-component-result>section[aria-label="Historical NAS wire evidence"]{grid-column:1/-1;min-width:0}
 #overview-component-result table{width:100%;border-collapse:collapse;font-size:.92rem;margin:10px 0}
+#overview-component-result td:nth-child(2){font-variant-numeric:tabular-nums;white-space:nowrap}
 #overview-component-result th,#overview-component-result td{text-align:left;padding:.45em;border-bottom:1px solid var(--line)}
 #overview-component-result td[data-success="true"]{font-weight:700;color:#176447;background:#e4f6ed}
 #overview-component-result td[data-success="false"]{font-weight:700;color:#9e2525;background:#fde8e8}

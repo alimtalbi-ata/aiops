@@ -48,6 +48,8 @@ def capture(origin, records, output, source_sha):
                 expect(result.locator("tbody tr")).to_have_count(4)
                 expect(result.locator('td[data-success="true"]')).to_have_count(6)
                 expect(result.locator('td[data-success="false"]')).to_have_count(2)
+                card=result.get_by_role("region",name="Historical NAS wire evidence")
+                require(card.bounding_box()["width"]>=.9*result.bounding_box()["width"],"NAS timeline card too narrow")
                 expect(page.locator("#overview-dependency-ai")).to_be_disabled()
                 expect(page.locator("#overview-dependency-replay")).to_be_disabled()
                 label=proof["profile"]
