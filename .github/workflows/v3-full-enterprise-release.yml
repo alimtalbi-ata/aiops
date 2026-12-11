@@ -43,6 +43,10 @@ jobs:
           if [[ "$GITHUB_REF_NAME" == archive/v3-oci-named-gamma-status-producer-20261211 ]]; then
             python3 -m unittest discover -s v3-spike/kit/release-lab -p test_assemble_gamma_enterprise_status.py -v
           fi
+          if [[ "$GITHUB_REF_NAME" == v3-spike/po-enterprise-convergence-20261211 ]]; then
+            python3 v3-spike/kit/release-lab/stage-e17-target.py --check-source "$PWD/v3-spike"
+            python3 v3-spike/kit/release-lab/stage-e17-target.py --check-source "$PWD/v3-spike" --named-owner
+          fi
           df -h "$RUNNER_TEMP" /tmp
       - name: Start isolated rootless daemon
         timeout-minutes: 12
