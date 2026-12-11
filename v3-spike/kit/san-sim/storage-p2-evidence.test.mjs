@@ -1,0 +1,89 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { arrayBaseline,arraySignals,arrayTransition,arrayCase } from './array-model.mjs';
+import { NAS_CANONICAL,nasBaseline,nasTransition,nasView } from './nas-model.mjs';
+import { validatedNasSignals } from './nas-observer-signals.mjs';
+import { projection } from './mock-projections.mjs';
+import { validatedBlockSignals } from './storage-block-observer-signals.mjs';
+import { draftEvidence } from './storage-evidence-draft.mjs';
+import { projectStorageForExistingRun } from './storage-p2-evidence.mjs';
+
+const SIM='RUN-1111111111111111', CORE='RUN-2222222222222222';
+const INSTANCE='11111111-2222-4444-8888-111111111111';
+const CLOCK=Date.parse('2026-12-11T21:23:00.000Z');
+function fixture(scenario,op) {
+  const clean=arrayBaseline();
+  const fault=arrayTransition(clean,scenario,'fault').data;
+  const catchingUp=op==='converge'?arrayTransition(fault,scenario,'restore').data:fault;
+  const a=op==='fault'?fault:arrayTransition(catchingUp,scenario,op).data;
+  const profile='powermax', target='lab-array-01', revision=op==='fault'?1:op==='restore'?2:3;
+  const state={source:'SAN_SIMULATOR_LAB',simulated:true,physical_io_verified:false,production_authorized:false,
+    profile,target,revision,run_id:SIM,simulator_instance:INSTANCE,scenario,scenario_type:arrayCase(profile,scenario),
+    array:a,...arraySignals(a)};
+  const packet=projection(state,profile,SIM,'bundle');
+  const raw=Buffer.from(JSON.stringify(packet));
+  const {mapped,signals}=validatedBlockSignals(packet,profile);
+  const x=draftEvidence({classification:'SYNTHETIC_LAB_COLLECTOR_RECEIPT',
+    input_sha256:createHash('sha256').update(raw).digest('hex'), observed_at:new Date(CLOCK).toISOString(),
+    profile,target,revision,run_id:SIM,simulator_instance:INSTANCE,scenario,candidate_incident_type:mapped,signals,
+    core_written:false,evidence_written:false,action_authorized:false,physical_io_verified:false,production_authorized:false},raw);
+  const core={mode:'DEMO',synthetic:true,status:'CREATED',run_id:CORE,incident_id:'INC-REPLICA-01',
+    scenario_id:mapped,target,simulator_instance:INSTANCE,revision,sim_run_id:SIM};
+  return {x,core};
+}
+test('real model: restored link with lag still outside RPO is not recovery',()=>{
+  const {x,core}=fixture('replication-link','restore');
+  const out=projectStorageForExistingRun(x,core,CLOCK);
+  assert.equal(out.evidence_request.provenance.run_id,CORE);
+  assert.equal(out.evidence_request.payload.run_id,CORE);
+  assert.equal(out.evidence_request.payload.source_packet_base64,x.evidence_request.payload.source_packet_base64);
+  assert.equal(out.model_observations.signals.replication_link_up,true);
+  assert.equal(out.model_observations.signals.target_within_rpo,false);
+  assert.equal(out.model_observations.signals.replication_lag_seconds,1800);
+  assert.deepEqual(Object.keys(out.model_observations).sort(),['incident_id','observed_at','run_id','signals','source','target']);
+  assert.equal(out.submitted,false);
+  assert.equal(out.action_authorized,false);
+  const fresh=fixture('replication-link','converge');
+  assert.equal(projectStorageForExistingRun(fresh.x,fresh.core,CLOCK).model_observations.signals.target_within_rpo,true);
+});
+test('unmapped local success and lagging remote stay observation only',()=>{
+  const {x,core}=fixture('snapshot-copy-lag','fault');
+  const out=projectStorageForExistingRun(x,core,CLOCK);
+  assert.equal(out.evidence_request,null);
+  assert.equal(out.model_observations.signals.snapshot_job_state,'READY');
+  assert.equal(out.model_observations.signals.snapshot_copy_state,'LAGGING');
+  assert.equal(out.model_observations.signals.target_within_rpo,false);
+});
+test('fails closed on forged normalized signal, changed bytes, foreign Run, stale read',()=>{
+  const {x,core}=fixture('replication-link','restore');
+  const y=structuredClone(x); y.evidence_request.payload.signals.target_within_rpo=true;
+  assert.throws(()=>projectStorageForExistingRun(y,core,CLOCK),/inconsistent_draft_signals/);
+  y.evidence_request.payload.source_packet_base64=Buffer.from('{}').toString('base64');
+  assert.throws(()=>projectStorageForExistingRun(y,core,CLOCK),/changed_origin_bytes/);
+  for(const bad of [{revision:3},{sim_run_id:CORE},{run_id:SIM},{mode:'LIVE'},{scenario_id:'SAN_CAPACITY'}])
+    assert.throws(()=>projectStorageForExistingRun(x,{...core,...bad},CLOCK),/ineligible_core_run/);
+  assert.throws(()=>projectStorageForExistingRun(x,core,CLOCK+60001),/stale_or_future/);
+  assert.throws(()=>projectStorageForExistingRun(x,core,CLOCK-1),/stale_or_future/);
+});
+
+test('PowerScale fixture: SMB unavailable while NFS remains available',()=>{
+  const profile='powerscale', target='lab-nas-share-01', scenario='smb-unavailable', revision=1;
+  const nas=nasView(nasTransition(nasBaseline(),scenario,'fault').data);
+  const state={source:'SAN_SIMULATOR_LAB',simulated:true,physical_io_verified:false,production_authorized:false,
+    profile,target,revision,run_id:SIM,simulator_instance:INSTANCE,scenario,scenario_type:NAS_CANONICAL[scenario],nas};
+  const packet=projection(state,profile,SIM,'bundle');
+  const raw=Buffer.from(JSON.stringify(packet));
+  const {mapped,signals}=validatedNasSignals(packet);
+  const x=draftEvidence({classification:'SYNTHETIC_LAB_COLLECTOR_RECEIPT',
+    input_sha256:createHash('sha256').update(raw).digest('hex'), observed_at:new Date(CLOCK).toISOString(),
+    profile,target,revision,run_id:SIM,simulator_instance:INSTANCE,scenario,candidate_incident_type:mapped,signals,
+    core_written:false,evidence_written:false,action_authorized:false,physical_io_verified:false,production_authorized:false},raw);
+  const core={mode:'DEMO',synthetic:true,status:'CREATED',run_id:CORE,incident_id:'INC-SMB-01',
+    scenario_id:mapped,target,simulator_instance:INSTANCE,revision,sim_run_id:SIM};
+  const out=projectStorageForExistingRun(x,core,CLOCK);
+  assert.equal(out.model_observations.signals.smb_available,false);
+  assert.equal(out.model_observations.signals.nfs_available,true);
+  assert.equal(out.evidence_request.payload.scenario,'smb-unavailable');
+  assert.equal(Object.hasOwn(out.model_observations,'scenario'),false);
+});
