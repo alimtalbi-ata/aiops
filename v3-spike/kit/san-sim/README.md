@@ -181,5 +181,11 @@ du même état s'observent via CLI `lab-nas`, événements, métriques
 `aiops_nas_sim_*` et vues filtrées de la façade. **FlashBlade n'est pas
 FlashArray ; `ontap-nas` est distinct du profil ONTAP générique
 précédent**. La recette couvre 18 combinaisons et vérifie les trois profils
-à travers la façade. Le lecteur de collecte et la publication Evidence
-NAS restent à raccorder ; aucune activation dans le kit principal.
+à travers la façade. Le lecteur de collecte accepte ces trois profils
+et le mode --prepare-evidence à l'identique, en liant octets et empreinte
+au Run, à l'instance et à la révision. Les signaux NAS ne portent pas
+d'indicateurs FC : disponibilité NFS/SMB, quota en octets, snapshot,
+réplication et RPO. Un lien de réplication disponible avec retard
+ne vaut pas un rétablissement. Le scénario de réplication NAS sans type
+canonique concordant conserve un type candidat nul.
+Aucune publication Evidence ni activation dans le kit principal.

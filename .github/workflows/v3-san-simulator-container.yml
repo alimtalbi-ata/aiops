@@ -1,7 +1,7 @@
 name: V3 isolated SAN simulator container
 on:
   push:
-    branches: ['archive/v3-storage-nas-profiles-20261211']
+    branches: ['archive/v3-storage-nas-observer-20261211']
     paths: ['v3-spike/kit/san-sim/**', '.github/workflows/v3-san-simulator-container.yml']
 permissions:
   contents: read
@@ -113,3 +113,11 @@ jobs:
           test "$(docker inspect --format '{{.State.Health.Status}}' "$cid")" = healthy
           "${compose[@]}" exec -T san-sim node --input-type=module < nas-smoke.mjs
           "${compose[@]}" exec -T -e NAS_TEST_FRONTEND=1 storage-mock-api node --input-type=module < nas-smoke.mjs
+          nas="$("${compose[@]}" exec -T san-sim node --input-type=module < nas-observer-seed.mjs)"
+          instance="$(printf '%s' "$nas" | python3 -c 'import json,sys; print(json.load(sys.stdin)["simulator_instance"])')"
+          observe ontap-nas RUN-1A60000000000001 "$instance" 2 --prepare-evidence >"$RUNNER_TEMP/nas-snapshot.json"
+          observe flashblade RUN-1A60000000000002 "$instance" 3 --prepare-evidence >"$RUNNER_TEMP/nas-replica.json"
+          observe powerscale RUN-1A60000000000003 "$instance" 2 --prepare-evidence >"$RUNNER_TEMP/nas-quota.json"
+          node nas-observer-check.mjs "$RUNNER_TEMP/nas-snapshot.json" "$RUNNER_TEMP/nas-replica.json" "$RUNNER_TEMP/nas-quota.json"
+          if observe flashblade RUN-1A60000000000002 "$instance" 2 --prepare-evidence >"$RUNNER_TEMP/nas-stale.json"; then exit 1; fi
+          test ! -s "$RUNNER_TEMP/nas-stale.json"
