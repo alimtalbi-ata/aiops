@@ -1,0 +1,65 @@
+name: V3 signed V2 observability admission
+on:
+  push:
+    branches: ['archive/v3-oci-gamma-v2-observability-preflight-20261211']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    if: github.repository == 'alimtalbi-ata/aiops' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            v3-spike/kit/release-lab
+            v3-spike/kit/poc-image-bom.py
+            .github/lab-pins/gamma-status-v2-8fd050c6.json
+          sparse-checkout-cone-mode: false
+      - name: Admit exact original V2 support and refuse a changed overlay
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
+          d="$RUNNER_TEMP/aiops-observability-support"
+          mkdir -m 0700 "$d" "$d/receiver"
+          curl -fsSL --max-time 120 -H "Authorization: Bearer $GH_TOKEN" \
+            https://api.github.com/repos/alimtalbi-ata/aiops/actions/artifacts/16509865578/zip -o "$d/support.zip"
+          echo "8d8b97ec8bc3fd629ae1436e966305c3aad7438b74553fcf5472309a1cf4949d  $d/support.zip" | sha256sum -c
+          p=.github/lab-pins/gamma-status-v2-8fd050c6.json
+          PYTHONPATH=v3-spike/kit/release-lab python3 - "$d" "$p" <<'PY'
+          import json, sys
+          from pathlib import Path
+          from full_enterprise_receiver_stage import extract
+          from observability_preflight import inspect
+          d, pins = map(Path, sys.argv[1:])
+          root = d / "receiver"
+          extract(d / "support.zip", root / "receiver-inbox", oci=False)
+          proof = inspect(root, v2_pins=pins)
+          assert proof["source_sha"] == "8fd050c67ed059822dc1efcad6e01b79d519ace1"
+          assert proof["services"] == ["alertmanager", "grafana", "prometheus", "temporal-ui"]
+          assert len(proof["assets"]) == 6 and proof["docker_checked"] is False
+          print(json.dumps(proof, sort_keys=True))
+          foreign = d / "foreign.json"
+          foreign.write_bytes(pins.read_bytes() + b"\n")
+          try:
+              inspect(root, v2_pins=foreign)
+          except ValueError:
+              print("PASS: foreign V2 pins refused")
+          else:
+              raise AssertionError("foreign pins admitted")
+          target = root / "receiver-inbox/bundle/observability/grafana-dashboard.json"
+          target.write_bytes(target.read_bytes() + b"\n")
+          try:
+              inspect(root, v2_pins=pins)
+          except ValueError:
+              print("PASS: changed signed dashboard refused")
+          else:
+              raise AssertionError("changed dashboard admitted")
+          PY

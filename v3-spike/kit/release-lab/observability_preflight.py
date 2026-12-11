@@ -1,35 +1,26 @@
 """Read-only admission of the signed observability overlay; no Docker or startup."""
 import argparse
-import hashlib
 from importlib import import_module
 import json
 import os
 from pathlib import Path
 import stat
-from types import SimpleNamespace
-from full_enterprise_producer_pins import (
-    NAMED_SOURCE, RETAINED_NAMED_PINS_SHA256, read_json, require,
-)
+from full_enterprise_producer_pins import require
+from gamma_v2_base_identity import base_identity
 from runtime_payload import read_regular, safe_path, sha, json_unique
 from oci_size_report import GROUPS
 
 HERE = Path(__file__).resolve().parent
 ASSETS = import_module("assemble-console-addon").ASSETS
 
-def inspect(root):
+def inspect(root, *, v2_pins=None):
     st = root.stat()
     require(os.getuid() != 0 and root.resolve() == root and stat.S_ISDIR(st.st_mode)
             and st.st_uid == os.getuid() and stat.S_IMODE(st.st_mode) == 0o700,
             "private non-root LAB receiver required")
-    pins = read_json(HERE.parents[2] / ".github/lab-pins/e17-named-ab91c2c9.json")
-    canonical = json.dumps(pins, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-    require(hashlib.sha256(canonical.encode()).hexdigest() == RETAINED_NAMED_PINS_SHA256,
-            "unreviewed delivery pins")
-    expected = SimpleNamespace(key_sha=pins["public_der_sha256"],
-                               producer_daemon=pins["producer_daemon_id"],
-                               bom_sha=pins["bom_sha256"], archive_sha=pins["content_tar_sha256"])
+    source, expected = base_identity(HERE.parents[2] / ".github/lab-pins/e17-named-ab91c2c9.json", v2_pins=v2_pins)
     signed, _, bom, _ = import_module("full-enterprise-cold-oci").admit(
-        root, expected, source=NAMED_SOURCE, named_e17=True)
+        root, expected, source=source, named_e17=True)
     bundle = root / "receiver-inbox" / "bundle"
     raw = read_regular(safe_path(bundle, "console-distribution-manifest.json"))
     require(sha(raw) == signed["statement"]["support_manifest_sha256"], "support changed")
@@ -49,7 +40,7 @@ def inspect(root):
                     for port in service.get("ports", [])), "non-loopback port")
     asset_hashes = {name: sha(sealed(name)) for name in ASSETS}
     return {"classification": "V3_SIGNED_OBSERVABILITY_PREFLIGHT_ONLY",
-            "source_sha": NAMED_SOURCE, "bom_sha256": expected.bom_sha,
+            "source_sha": source, "bom_sha256": expected.bom_sha,
             "profile_sha256": sha(sealed("compose.consoles.yml")),
             "services": sorted(roles), "assets": asset_hashes,
             "docker_checked": False, "runtime_qualified": False,
@@ -58,8 +49,9 @@ def inspect(root):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("receiver", type=Path)
+    p.add_argument("--v2-pins", type=Path)
     args = p.parse_args()
     try:
-        print(json.dumps(inspect(args.receiver.absolute()), sort_keys=True, indent=2))
+        print(json.dumps(inspect(args.receiver.absolute(), v2_pins=args.v2_pins), sort_keys=True, indent=2))
     except (OSError, ValueError, TypeError, KeyError) as error:
         raise SystemExit("V3_OBSERVABILITY_PREFLIGHT_REJECTED: " + type(error).__name__) from None

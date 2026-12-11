@@ -33,7 +33,8 @@ def main():
     except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
         raise SystemExit("V3_BASE_LIFECYCLE_REJECTED; inspect private LAB state; no automatic cleanup") from None
 
-def operate(args, *, v2_pins=None):
+def operate(args, *, v2_pins=None, v2_observability=False):
+    require(not v2_observability or v2_pins is not None, "explicit V2 pins required")
     uid = os.getuid()
     require(uid != 0 and re.fullmatch(r"v3-lab-[a-z0-9][a-z0-9-]{0,40}", args.project),
             "explicit non-root LAB project required")
@@ -59,10 +60,14 @@ def operate(args, *, v2_pins=None):
     source_sha,expected=base_identity(HERE.parents[2] / ".github/lab-pins/e17-named-ab91c2c9.json",v2_pins=v2_pins)
     require(daemon != expected.producer_daemon,"producer daemon refused")
     if v2_pins is not None:
-        require(args.operation in ("install","start","stop"),"V2 base-only recipe")
-        state_dir=root/("base-"+args.project)/"bundle"
-        require(not any(os.path.lexists(state_dir/x) for x in ("compose.consoles.yml","compose.n8n.yml")),
-                "V2 base must not have optional modules")
+        allowed = ("install", "start", "stop")
+        if v2_observability:
+            allowed += ("enable-observability",)
+        require(args.operation in allowed, "V2 operation outside explicit module scope")
+        state_dir = root / ("base-" + args.project) / "bundle"
+        blocked = ("compose.n8n.yml",) if v2_observability else ("compose.consoles.yml", "compose.n8n.yml")
+        require(not any(os.path.lexists(state_dir / x) for x in blocked),
+                "V2 optional module outside explicit scope")
     inbox = root / "receiver-inbox"
     require(inbox.is_dir() and not inbox.is_symlink(), "private inbox required")
     signed, _, bom, _ = import_module("full-enterprise-cold-oci").admit(
@@ -128,7 +133,7 @@ def operate(args, *, v2_pins=None):
                "--env-file", str(secret), "-f", str(bundle / "compose.yml"))
     if enabling or active:
         from observability_preflight import inspect as inspect_overlay
-        proof = inspect_overlay(root)
+        proof = inspect_overlay(root, v2_pins=v2_pins)
         source = inbox / "bundle"
         names = {"compose.consoles.yml": proof["profile_sha256"], **proof["assets"]}
         payload = {}
