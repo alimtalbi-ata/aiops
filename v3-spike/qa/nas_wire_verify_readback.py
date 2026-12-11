@@ -40,7 +40,7 @@ def build_plan(log):
     return [(rid, *archive_rows(rows)) for rid,rows in groups.items()]
 
 
-def qualify(log):
+def qualify(log, capture_output=None):
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
             and os.getenv("V3_ROOT")=="/tmp/aiops-nas-verify-ci"
             and subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()==os.getenv("GITHUB_SHA"),
@@ -53,6 +53,7 @@ def qualify(log):
         for row in rows:
             graph.validate_signal(ROOT,normalize(row["enterprise"],"event"))
     results=[]
+    proofs=[]
     with server(core_config=(cp,token,"RUN-CI-CONTEXT"),
                 context_config=(tp,ep,"NODE-CI-ROOT","INC-CI-CONTEXT")) as gamma:
         thread=threading.Thread(target=gamma.serve_forever,daemon=True)
@@ -79,6 +80,7 @@ def qualify(log):
                         and verified["prior_verification"]=="NOT_RECOVERED" and verified["component_verdict"]=="RECOVERED"
                         and all(verified[k] is False for k in ("fresh_post_action_observation","worker_action_verified",
                                  "learn_eligible","action_authorized","production_authorized")), "wrong Verify result")
+                proofs.append(verified)
                 results.append({k:verified[k] for k in ("run_id","sim_run_id","profile","protocol","incident_id",
                                 "receipt_sha256","prior_verification","component_verdict","evidence")})
             try:
@@ -87,6 +89,9 @@ def qualify(log):
                 require(exc.code==503 and json.load(exc)["error"]=="COMPONENT_VERIFY_UNVERIFIED","foreign-run refusal")
             else:
                 raise ValueError("simulator Run must not pass as Core Run")
+            if capture_output is not None:
+                from nas_wire_gamma_browser import capture
+                capture(origin, proofs, capture_output, os.environ["GITHUB_SHA"])
         finally:
             gamma.shutdown()
             thread.join(5)
@@ -96,5 +101,5 @@ def qualify(log):
 
 
 if __name__=="__main__":
-    require(len(sys.argv)==2, "pinned source job log required")
-    print(json.dumps(qualify(Path(sys.argv[1]).read_text()),sort_keys=True))
+    require(len(sys.argv) in (2,3), "pinned source job log and optional capture directory")
+    print(json.dumps(qualify(Path(sys.argv[1]).read_text(),sys.argv[2] if len(sys.argv)==3 else None),sort_keys=True))
