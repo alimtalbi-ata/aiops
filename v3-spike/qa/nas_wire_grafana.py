@@ -2,6 +2,7 @@
 Donor: v3-spike/kit/multiconsole/history-grafana.py at 1a0661b18cabf49f540040b8407827d6c6782520.
 Only pinned, historical LAB receipts; no collector, no interpolation, no live telemetry.
 """
+import argparse
 import base64
 import hashlib
 import json
@@ -20,10 +21,12 @@ from nas_wire_observability import GAMMA_ARTIFACT, METRIC, DIMENSIONS, raw_hash,
 
 DS={"type":"prometheus","uid":"v3-measured-history"}
 NAMES={"ontap-nas":"NetApp ONTAP NAS","flashblade":"Everpure FlashBlade","powerscale":"Dell PowerScale / OneFS"}
+RETAINED_RUN="RUN-A89D7584FC4D3B36"
+RETAINED_GAMMA_SHA="378b964fb4af66ee4db0454fda6566392d577b0c527faae239dc5019ba8c8697"
 LABELS={"baseline":"Initial", "fault":"Panne", "still_down":"Vérification 1", "recovered":"Vérification 2"}
 
 
-def definitions(root):
+def definitions(root, *, retained_powerscale=False):
     r=json.loads((root/"receipt.json").read_text())
     native=json.loads((root/"native-receipt.json").read_text())
     initial=root/"nas-wire.om"
@@ -40,7 +43,7 @@ def definitions(root):
     cases=r["cases"]
     require(len(rows)==24 and len(cases)==3 and cases==native["runs"] and
             {c["profile"] for c in cases}==set(NAMES),"NAS inventory")
-    panels=[]; checks=[]; times=[]
+    panels=[]; checks=[]; times=[]; times_by_run={}
     for i,case in enumerate(cases):
         rid=case["run_id"]; profile=case["profile"]
         require(match(RUN,rid) and match(RUN,case["sim_run_id"]) and match(SHA,case["receipt_sha256"]),"foreign NAS scope")
@@ -60,6 +63,7 @@ def definitions(root):
                         {k:row[k] for k in DIMENSIONS}==labels,"Grafana contract is not the measured sample")
                 check={**labels,"expr":selector,"selector":selector,"expected":int(expected)}
                 checks.append(check); times.append(int(d.timestamp()*1000))
+                times_by_run.setdefault(rid, []).append(int(d.timestamp()*1000))
                 targets.append({"refId":chr(65+len(targets)),"expr":selector,"legendFormat":LABELS[phase],
                                 "instant":True,"range":False,"datasource":DS})
             panels.append({"id":i*2+j+1,"title":f"{NAMES[profile]} · {protocol.upper()} · {rid}",
@@ -77,11 +81,29 @@ def definitions(root):
                "schemaVersion":39,"version":1,"editable":False,"refresh":"","tags":["historical-lab","not-live"],"timezone":"utc",
                "time":{"from":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime(min(times)/1000-1)),
                        "to":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime(max(times)/1000+2))},"panels":panels}
+    if retained_powerscale:
+        require(r["gamma_archive_sha256"]==RETAINED_GAMMA_SHA,"unexpected GAMMA origin")
+        selected=[c for c in checks if c["run_id"]==RETAINED_RUN]
+        require(len(selected)==8 and all(c["profile"]=="powerscale" for c in selected),"one measured PowerScale run required")
+        expressions={c["expr"] for c in selected}
+        panels=[p for p in panels if all(t["expr"] in expressions for t in p["targets"])]
+        require(len(panels)==2,"exact NFS and SMB panels required")
+        for i,p in enumerate(panels):
+            p["id"]=i+1
+            p["gridPos"]["y"]=0
+        stamps=times_by_run[RETAINED_RUN]
+        r.update(first_observed_at_ms=min(stamps),last_observed_at_ms=max(stamps))
+        dashboard.update(uid="v3-nas-powerscale-retained",
+                         title="PowerScale — Relecture historique LAB · profil constructeur simulé",
+                         panels=panels)
+        dashboard["time"]={"from":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime(min(stamps)/1000-1)),
+                           "to":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime(max(stamps)/1000+2))}
+        checks=selected
     return r,[dashboard],checks
 
 
-def prepare(root,config):
-    r,dashboards,checks=definitions(root)
+def prepare(root,config,*,retained_powerscale=False):
+    r,dashboards,checks=definitions(root,retained_powerscale=retained_powerscale)
     config.mkdir(exist_ok=False)
     for d in dashboards:
         (config/(d["uid"]+".json")).write_text(json.dumps(d,sort_keys=True,indent=2)+"\n")
@@ -95,9 +117,9 @@ def prepare(root,config):
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs): return None
 
-def verify(root,origin,prom_origin=None):
+def verify(root,origin,prom_origin=None,*,retained_powerscale=False):
     from playwright.sync_api import sync_playwright,expect
-    r,dashboards,checks=definitions(root)
+    r,dashboards,checks=definitions(root,retained_powerscale=retained_powerscale)
     u=urlsplit(origin)
     require(origin==f"http://127.0.0.1:{u.port}" and u.port not in (None,7770,7777,7790),"loopback")
     password=os.environ["HISTORY_GRAFANA_PASSWORD"]
@@ -183,7 +205,7 @@ def verify(root,origin,prom_origin=None):
                 {k:samples[0]["metric"].get(k) for k in DIMENSIONS}=={k:c[k] for k in DIMENSIONS},"panel value or scope")
     receipt={"classification":"V3_NATIVE_GRAFANA_NAS_HISTORY","source_sha":os.environ["GITHUB_SHA"],
              "historical_source_sha":r["source_sha"],"archive_sha256":r["archive_sha256"],
-             "query_count":len(checks),"raw_samples_verified":24,"panels":sum(len(d["panels"]) for d in dashboards),"unique_metric_panels":6,"result":"API_PASS",
+             "query_count":len(checks),"raw_samples_verified":24,"panels":sum(len(d["panels"]) for d in dashboards),"unique_metric_panels":sum(len(d["panels"]) for d in dashboards),"result":"API_PASS",
              "run_ids":sorted({c["run_id"] for c in checks}),
              **{k:r[k] for k in ("campaign_report_sha256","campaign_binding_sha256","same_recorded_runs_across_gamma_glpi_mattermost_temporal","campaign_workflow_run","campaign_artifact_id") if k in r},
              "historical_only":True,"live_runtime_bound":False,"production_authorized":False,"browser_qualified":False}
@@ -306,6 +328,18 @@ def verify(root,origin,prom_origin=None):
     p.write_text(json.dumps(receipt,sort_keys=True,indent=2)+"\n")
 
 if __name__=="__main__":
-    if sys.argv[1]=="prepare": prepare(Path(sys.argv[2]),Path(sys.argv[3]))
-    elif sys.argv[1]=="verify": verify(Path(sys.argv[2]),sys.argv[3],sys.argv[4] if len(sys.argv)==5 else None)
-    else: raise ValueError("mode")
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--retained-powerscale",action="store_true")
+    sub=parser.add_subparsers(dest="mode",required=True)
+    prep=sub.add_parser("prepare")
+    prep.add_argument("root",type=Path)
+    prep.add_argument("config",type=Path)
+    check=sub.add_parser("verify")
+    check.add_argument("root",type=Path)
+    check.add_argument("origin")
+    check.add_argument("prom_origin",nargs="?")
+    args=parser.parse_args()
+    if args.mode=="prepare":
+        prepare(args.root,args.config,retained_powerscale=args.retained_powerscale)
+    else:
+        verify(args.root,args.origin,args.prom_origin,retained_powerscale=args.retained_powerscale)

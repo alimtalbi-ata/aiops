@@ -1,0 +1,56 @@
+name: Validate measured PowerScale replay input without running an incident
+on:
+  push:
+    branches: ['archive/v3-nas-one-run-historical-proof-20261211']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: v3-spike/vertical:v3-spike/qa
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify the original, filter one Run and check the legacy view
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          d="$(mktemp -d)"
+          mkdir "$d/source"
+          curl -fsSL --max-time 120 -H "Authorization: Bearer $GH_TOKEN" \
+            https://api.github.com/repos/alimtalbi-ata/aiops/actions/artifacts/16515803069/zip -o "$d/proof.zip"
+          echo "46a9e0f3f54c54b7b05eed7726680870a0002e26b4ecfddd6d2b54c34456ac37  $d/proof.zip" | sha256sum -c
+          for n in nas-wire.om native-readback.om native-receipt.json receipt.json; do
+            unzip -p "$d/proof.zip" "$n" > "$d/source/$n"
+          done
+          python3 v3-spike/qa/nas_wire_grafana.py prepare "$d/source" "$d/all"
+          python3 - "$d/source/grafana-query-contract.json" <<'PY'
+          import json,sys
+          assert len(json.load(open(sys.argv[1]))) == 24
+          PY
+          python3 v3-spike/qa/nas_wire_grafana.py --retained-powerscale prepare "$d/source" "$d/one"
+          python3 - "$d" <<'PY'
+          import json,sys
+          from pathlib import Path
+          p=Path(sys.argv[1])
+          q=json.loads((p/"source/grafana-query-contract.json").read_text())
+          d=json.loads((p/"one/v3-nas-powerscale-retained.json").read_text())
+          assert len(d["panels"])==2 and len(q)==8 and len({x["expr"] for x in q})==8
+          assert {x["run_id"] for x in q}=={"RUN-A89D7584FC4D3B36"} and {x["scope"] for x in q}=={"historical_lab"}
+          assert {x["phase"]:x["expected"] for x in q if x["protocol"]=="smb"}=={"baseline":1,"fault":0,"still_down":0,"recovered":1}
+          assert [x["expected"] for x in q if x["protocol"]=="nfs"]==[1,1,1,1]
+          assert {t["expr"] for panel in d["panels"] for t in panel["targets"]}=={x["expr"] for x in q}
+          assert "Relecture historique LAB" in d["title"]
+          print("PASS: original source validated, legacy 24 queries, exact PowerScale 8 queries")
+          PY
+          printf '\n' >> "$d/source/nas-wire.om"
+          if python3 v3-spike/qa/nas_wire_grafana.py --retained-powerscale prepare "$d/source" "$d/refused"; then exit 1; fi
+          test ! -e "$d/refused"
+          echo "PASS: altered source refused before preparing a dashboard"
