@@ -21,7 +21,7 @@ IDENTITY=("d482ff8405a3acca208f6e854a6483528a4c061a",48977570435,
           "archive/v3-oci-common-storage-e32-producer-20261212")
 WORKFLOW=".github/workflows/v3-common-candidate-oci-producer.yml"
 RECEIVER_BRANCH="archive/v3-oci-common-storage-e32-receiver-20261212"
-RUNTIME_BRANCH="archive/v3-oci-common-storage-internal-20261212"
+RUNTIME_BRANCH="archive/v3-oci-common-storage-incident-20261212"
 BUSINESS_BRANCH="archive/v3-oci-common-candidate-business-20261211"
 E32_PREFLIGHT_BRANCH="archive/v3-oci-common-e32-preflight-20261211"
 E32_RECOVERY_BRANCH="archive/v3-oci-common-e32-blocked-20261212"
@@ -100,7 +100,7 @@ def require_disposable(branch):
             and os.getenv("GITHUB_REF_NAME")==branch and os.getenv("GITHUB_RUN_ATTEMPT")=="1"
             and subprocess.check_output(["git","rev-parse","HEAD"],text=True,timeout=10).strip()
             ==os.getenv("GITHUB_SHA"),"exact disposable receiver required")
-    require(branch==RUNTIME_BRANCH,"only new Storage internal receiver authorized")
+    require(branch==RUNTIME_BRANCH,"only new Storage incident receiver authorized")
 
 
 def base_identity(path,digest,*,business=False):
