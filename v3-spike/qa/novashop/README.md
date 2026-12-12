@@ -41,3 +41,17 @@ Le ledger réutilise EnterpriseClock/InvocationLedger, réserve une tentative un
 
 ## GLPI natif : transfert des incidents historiques
 La recette réutilise le profil GLPI 12.0.2 et le fixture natif existants. Trois tickets LAB ouverts, nommés `[SYNTHETIC] RUN-…`, sont créés par REST uniquement après relecture des Runs et Evidence dans Core. Chaque ticket contient le scénario, la mesure, le seuil, les identifiants et empreintes des preuves, RCA UNKNOWN et Policy DENY. La relecture exige un ticket unique par Run et compare les rapports avant/après redémarrage GLPI. Pas de modification de statut, d'ajout de suivi, de déclenchement Worker ni de réutilisation du workflow n8n LIVE historique. Les identifiants GLPI sont générés uniquement dans le runner jetable. Qualification à confirmer.
+
+## n8n — référence historique NovaShop
+Le workflow reprend la structure manualTrigger → HTTP Request et le mécanisme de credential temporaire de l'intégration V3 existante. Il lit exclusivement les trois liaisons Run/Evidence/ticket validées après redémarrage GLPI. La passerelle est sans identifiants Core/GLPI, sans réseau backend et sans route d'exécution. Quatre appels CLI (trois Runs et une répétition) doivent restituer exactement les mêmes reçus, et une nouvelle relecture GLPI doit rester identique. Ce chemin ne crée pas d'incident, ne constitue pas une admission et ne pilote pas Temporal. Qualification réelle non encore confirmée.
+
+## Pré-action S3 — observation uniquement
+La campagne S3 existante vérifie immédiatement avant le nettoyage opérateur le service Swarm exact (identité/version/spec, image, volume), les trois réponses 503, la fraîcheur Prometheus et PostgreSQL disponible. La preuve `preaction` ne délivre aucun droit d'action (`max_attempts=0`, DENY). Le nettoyage `finally` reste opérateur, y compris si la pré-action échoue. Aucun Worker ni Policy E32 n'est détourné. Le futur adaptateur devra disposer d'une admission dédiée et d'une vérification au point d'effet.
+
+## E33_V2 — calibration de la revue IA
+La première recette réelle E33_V1 (run 49029185216) valide quatre réponses, mais observe deux abstentions Analyst sur les métriques booléennes 0/1. E33_V2 clarifie les comparaisons strictes et le fait que zéro est une mesure valide. L'abstention et le désaccord restent disponibles, sans retry ni autorisation. Les reçus V1 restent lisibles. Une CI séparée rejoue uniquement l'inférence sur les trois archives figées par SHA-256 du run précédent ; ce résultat n'atteste ni une relecture des services en direct ni la persistance du ledger produit.
+
+La qualification des modèles et celle de la persistance sont distinctes : une revue complète avec abstention (exit 1) déclenche néanmoins l'arrêt des modèles puis la relecture du ledger et la comparaison exacte. Le verdict positif demeure FAIL si les trois observations ne sont pas soutenues. Les erreurs incomplètes, expirations et corruptions ne sont pas acceptées. Aucun nouvel appel IA n'est effectué.
+
+### Correction de l'appel CLI n8n 2.40.6
+Le diagnostic du run 49032847038 confirme EXECUTE_1, code 1, zéro requête et zéro rejet de la passerelle. Le script docker-entrypoint.sh du tag n8n@2.40.6 exécute `n8n "$@"` : passer `n8n execute` derrière l'image répète le nom du binaire. Le driver utilise maintenant `--entrypoint n8n IMAGE execute ...` et laisse inchangés la passerelle, les contrats et les preuves. La qualification réelle doit confirmer cette correction.

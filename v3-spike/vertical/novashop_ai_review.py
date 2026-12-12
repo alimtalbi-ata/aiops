@@ -8,9 +8,6 @@ from enterprise_context import digest
 from evidence_retrieval import index_references
 from ingestion_demo import ingest
 
-NOVASHOP_PROMPT_VERSION="E33_V2"
-NOVASHOP_RETAINED_PROMPTS=("E33_V1","E33_V2")
-
 def candidate(case):
     obs=case["observation"]
     records(obs)  # Existing strict numeric and scenario binding.
@@ -32,6 +29,10 @@ def candidate(case):
         raise ValueError("invalid historical Evidence content hash")
     return {"candidate_id":"C001","evidence_ids":["E001"],"scenario_id":obs["scenario_id"],
             "sample":obs["value"],"comparison":obs["comparison"].upper(),"threshold":obs["threshold"],"unit":obs["unit"]},next(iter(refs))
+
+PROMPT_VERSION="E33_V2"
+NOVASHOP_PROMPT_VERSION=PROMPT_VERSION
+NOVASHOP_RETAINED_PROMPTS=("E33_V1",PROMPT_VERSION)
 
 def review(case,analyst,critic,*,timeout=120):
     a,c=config(analyst),config(critic)
@@ -80,13 +81,12 @@ def validate_assessment(case,out,providers):
     calls=out["invocations"]
     if type(calls) is not list or [r["role"] for r in calls] not in (["ANALYST"],["ANALYST","CRITIC"]):
         raise ValueError("invalid NovaShop call sequence")
-    versions={r["prompt_version"] for r in calls}
-    if len(versions)!=1 or not versions<=set(NOVASHOP_RETAINED_PROMPTS):
-        raise ValueError("invalid or mixed NovaShop prompt versions")
+    prompt=calls[0]["prompt_version"]
+    if prompt not in ("E33_V1",PROMPT_VERSION): raise ValueError("foreign NovaShop prompt")
     for i,role in enumerate(("analyst","critic")):
         answer=out[role]
         receipt=calls[i] if i<len(calls) else None
-        if receipt is not None and (validate_receipt(receipt)!=receipt or receipt["prompt_version"] not in NOVASHOP_RETAINED_PROMPTS
+        if receipt is not None and (validate_receipt(receipt)!=receipt or receipt["prompt_version"]!=prompt
                                      or receipt["model"]!=providers[i]["model"]):
             raise ValueError("invalid NovaShop invocation")
         if receipt is None or receipt["status"]!="VALIDATED":

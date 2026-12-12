@@ -108,8 +108,11 @@ def publish(client,canonical,*,allow_create):
         results.append({"ticket_id":tid,"title":title,"status":"OPEN","binding":fields,
                         "content_sha256":digest(content),"followup_count":len(followups)})
     if len({r["ticket_id"] for r in results})!=3: raise ValueError("distinct tickets required")
+    inventory=sorted(r["id"] for r in client.list_tickets())
+    if len(set(inventory))!=len(inventory) or not {r["ticket_id"] for r in results}<=set(inventory):
+        raise ValueError("invalid GLPI inventory")
     return {"classification":"NOVASHOP_GLPI_HISTORICAL_LAB_HANDOFF","source_sha":canonical["source_sha"],
-            "readback_sha256":digest(canonical),"tickets":results,"root_cause":"UNKNOWN",
+            "readback_sha256":digest(canonical),"tickets":results,"ticket_inventory_ids":inventory,"root_cause":"UNKNOWN",
             "action_authorized":False,"production_authorized":False,"operational_decision":"DENY"}
 
 def main():

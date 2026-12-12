@@ -490,7 +490,7 @@ class InvocationLedger:
 
     def execute_novashop(self,read_case,run_id,analyst_provider,critic_provider,*,timeout_seconds=120):
         """Internal readback owner only. Reserve once; replay never invokes models."""
-        from novashop_ai_review import candidate,review,NOVASHOP_PROMPT_VERSION
+        from novashop_ai_review import candidate,review,PROMPT_VERSION
         from ai_runtime import provider_pair
         import fcntl,os,stat
         providers=list(provider_pair({"analyst":analyst_provider,"critic":critic_provider}))
@@ -499,7 +499,7 @@ class InvocationLedger:
         case=read_case(run_id)
         if case["run"]["run_id"]!=run_id: raise ValueError("foreign NovaShop run")
         candidate(case)
-        key=digest([digest(case),digest(providers),NOVASHOP_PROMPT_VERSION])
+        key=digest([digest(case),digest(providers),PROMPT_VERSION])
         fd=os.open(self.clock.path.parent/"novashop-review.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW|os.O_NONBLOCK,0o600)
         try:
             info=os.fstat(fd)
