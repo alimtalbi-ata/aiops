@@ -12,10 +12,10 @@ PHASES = ("baseline", "incident", "after")
 _NS = 10**9
 
 
-def _utc_ms(value_ns):
+def _utc_ns(value_ns):
     seconds, remainder = divmod(value_ns, _NS)
     return (datetime.fromtimestamp(seconds, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
-            + f".{remainder // 10**6:03d}Z")
+            + f".{remainder:09d}Z")
 
 
 class ProbeWindowBook:
@@ -76,16 +76,18 @@ class ProbeWindowBook:
                     == v["component_verdict"], "Verify measurements differ")
             windows = []
             prior_end = None
+            used = set()
             for phase in PHASES:
                 sample = samples[phase]
                 pin = digest(sample)
                 matches = [(s, f) for h, s, f, _ in self._windows if h == pin]
-                require(len(matches) == 1, "missing or ambiguous measured window")
+                require(len(matches) == 1 and pin not in used, "missing or ambiguous measured window")
+                used.add(pin)
                 start, end = matches[0]
                 require(prior_end is None or start >= prior_end, "Verify windows out of order")
                 prior_end = end
-                windows.append({"phase": phase, "started_at_utc": _utc_ms(start),
-                                "ended_at_utc": _utc_ms(end), "attempts": N,
+                windows.append({"phase": phase, "started_at_utc": _utc_ns(start),
+                                "ended_at_utc": _utc_ns(end), "attempts": N,
                                 "successes": sample["successes"], "probe_sha256": pin})
             result = {"classification":"E32_LAB_VERIFY_MEASUREMENT_WINDOWS_ONLY",
                       "source_sha":source_sha, "run_id":run_id, "incident_id":incident_id,

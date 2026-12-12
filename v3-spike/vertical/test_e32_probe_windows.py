@@ -31,7 +31,7 @@ class TestWindows(unittest.TestCase):
                 fault = book.measure()
                 book.measure()  # unrelated re-check must not replace the original
                 if recovered:
-                    target.restore()
+                    target.restore(target_id=target.target_id)
                 after = book.measure()
                 p = envelope(target, [baseline,fault,after], "RECOVERED" if recovered else "NOT_RECOVERED")
                 proof = book.for_verify(p, **PIN)
