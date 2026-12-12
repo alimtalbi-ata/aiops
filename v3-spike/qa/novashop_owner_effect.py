@@ -22,7 +22,7 @@ class LocalDockerConnection(http.client.HTTPConnection):
         self.sock.settimeout(self.timeout)
         self.sock.connect(self.path)
 
-def apply_owner_effect(connect,admission,candidate,ledger,renewal,read_policy,read_target,inspect_service,docker):
+def apply_owner_effect(connect,admission,candidate,ledger,renewal,read_policy,read_target,inspect_service,docker,*,temporal_run_id=None):
     if (os.environ.get("GITHUB_ACTIONS")!="true" or os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted"
         or os.environ.get("DOCKER_HOST") or os.environ.get("DOCKER_CONTEXT")):
         raise ValueError("disposable local hosted CI required")
@@ -35,6 +35,8 @@ def apply_owner_effect(connect,admission,candidate,ledger,renewal,read_policy,re
     api=docker("version","--format","{{.Server.APIVersion}}")
     if not re.fullmatch(r"1\.[0-9]{2}",api):
         raise ValueError("unexpected Docker API version")
+    if temporal_run_id is not None and not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",temporal_run_id):
+        raise ValueError("invalid native Temporal identity")
     aid=admission["admission_id"]; sha=admission["admission_sha256"]
     t=candidate["target"]; sid=t["service_id"]; version=t["service_version"]
     if not re.fullmatch(r"[a-z0-9]{25}",sid) or type(version) is not int or version<=0:
@@ -79,6 +81,10 @@ def apply_owner_effect(connect,admission,candidate,ledger,renewal,read_policy,re
             "execution_status":"SWARM_UPDATE_READ_BACK","attempts":1,
             "temporal_worker_executed":False,"native_policy_service_admission":False,
             "aiops_verify_attested":False,"production_authorized":False,"operational_decision":"DENY"}
+    if temporal_run_id is not None:
+        result.update(classification="NOVASHOP_NATIVE_OWNER_EFFECT",temporal_run_id=temporal_run_id,
+                      target_id=digest([sid,version])[:32],renewal_sha256=renewal["revalidation_sha256"],
+                      temporal_worker_executed=False,native_policy_service_admission=True)
     sha_result=digest(result)
     with closing(connect()) as db,db:
         db.execute("BEGIN IMMEDIATE")
