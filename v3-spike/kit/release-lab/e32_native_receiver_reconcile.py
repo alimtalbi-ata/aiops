@@ -14,6 +14,7 @@ import sys
 from e32_cache_receiver_overlay import ROLES
 from e32_receiver_runtime_identity import runtime_identity, require_same_runtime
 from e32_runtime_confirmation_pipe import exchange
+from e32_temporal_capture_diagnostics import CaptureFailure, decode_phase
 
 PROJECT = "v3-e32-signed-action"
 NETWORK = PROJECT + "_backend"
@@ -253,11 +254,16 @@ def capture_temporal_ui(identity, bom, sealed, temporal_proof, private):
     require(re.fullmatch(r"[a-f0-9]{64}",ui_id) is not None)
     code = """
 import base64,http.client,json,re,sys,time
+phase_name="BROWSER_IMPORT"
+def bounded_error(_kind,_exc,_trace):
+    print("E32_UI_PHASE="+phase_name,file=sys.stderr)
+sys.excepthook=bounded_error
 from pathlib import Path
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 from dependency_component_archive import require
 
+phase_name="BROWSER_INPUT"
 p=json.loads(sys.stdin.buffer.read(65537))
 require(Path("/lab/source-sha").read_text().strip()==p["source_sha"],"foreign browser")
 wid,rid=p["run_id"],p["temporal_run_id"]
@@ -280,10 +286,13 @@ def get(path):
 def norm(t):
     return re.sub(r"[^a-z0-9]","",t.lower()).removeprefix("eventtype")
 def verify():
+    global phase_name
+    phase_name="UI_WORKFLOW_READ"
     info=get(prefix)["workflowExecutionInfo"]
     require(info["execution"]=={"workflowId":wid,"runId":rid}
             and info["type"]["name"]=="DependencyAutonomousRecoveryWorkflow"
             and info["status"] in ("WORKFLOW_EXECUTION_STATUS_COMPLETED","Completed"),"foreign workflow")
+    phase_name="UI_HISTORY_READ"
     try:
         data=get(prefix+"/history?execution.runId="+rid)
     except ValueError:
@@ -299,6 +308,7 @@ for attempt in range(25):
         time.sleep(2)
 blocked=[]
 writes=[]
+phase_name="BROWSER_START"
 with sync_playwright() as pw:
     browser=pw.chromium.launch(headless=True)
     try:
@@ -318,14 +328,18 @@ with sync_playwright() as pw:
         ctx.route_web_socket("**/*",lambda ws:ws.close())
         page=ctx.new_page()
         path="/namespaces/default/workflows/"+wid+"/"+rid+"/history"
+        phase_name="BROWSER_NAVIGATE"
         response=page.goto(origin+path,wait_until="domcontentloaded",timeout=30000)
         require(response is not None and response.ok and urlsplit(page.url).path==path,"wrong page")
+        phase_name="BROWSER_DOM"
         page.wait_for_function("wid => {const t=document.body.innerText; return t.includes(wid) && /workflow[ _-]*execution[ _-]*completed/i.test(t)}",arg=wid,timeout=30000)
+        phase_name="SCREENSHOT"
         png=page.screenshot(animations="disabled")
         require(not writes,"local write attempted")
     finally:
         browser.close()
 verify()
+phase_name="BROWSER_REPLY"
 print(json.dumps({"png":base64.b64encode(png).decode(),"blocked":len(blocked),"writes":len(writes)}))
 """
     try:
@@ -339,8 +353,13 @@ print(json.dumps({"png":base64.b64encode(png).decode(),"blocked":len(blocked),"w
              "--user","1000:1000","--read-only","--cap-drop","ALL",
              "--security-opt","no-new-privileges","--tmpfs","/tmp:rw,nosuid,nodev,size=512m,mode=1777",
              "--shm-size","256m","-e","HOME=/tmp","--entrypoint","python",refs["enterprise-browser"],"-B","-c",code]
-        proc=subprocess.run(cmd,input=json.dumps(pins).encode(),stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE,timeout=150,check=True)
+        try:
+            proc=subprocess.run(cmd,input=json.dumps(pins).encode(),stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE,timeout=150,check=False)
+        except subprocess.TimeoutExpired:
+            raise CaptureFailure("PROCESS_TIMEOUT") from None
+        if proc.returncode != 0:
+            raise CaptureFailure(decode_phase(proc.stderr))
         require(0<len(proc.stdout)<=8_388_608)
         data=json.loads(proc.stdout)
         png=base64.b64decode(data["png"],validate=True)
@@ -525,7 +544,9 @@ def run(root, private, *, profile="legacy17"):
             # The shell must still fail the UI gate after exporting the receipts.
             ui_proof={"classification":"E32_NATIVE_TEMPORAL_UI_CAPTURE_ONLY","result":"FAIL",
                       "source_sha":source,"run_id":rid,"temporal_run_id":pin,
-                      "error_type":type(exc).__name__,"production_authorized":False}
+                      "error_type":type(exc).__name__,
+                      "capture_phase":exc.phase if isinstance(exc,CaptureFailure) else "HOST_VALIDATION",
+                      "production_authorized":False}
         require_same_runtime(before,observe(cold,sealed,source,producer,profile=profile))
         with (private/"temporal-ui-receipt.json").open("x") as stream:
             json.dump(ui_proof,stream,sort_keys=True)
