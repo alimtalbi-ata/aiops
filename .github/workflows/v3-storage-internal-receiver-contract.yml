@@ -1,0 +1,25 @@
+name: V3 Storage internal receiver contract
+on:
+  push:
+    branches: ['archive/v3-oci-common-storage-internal-20261212']
+    paths:
+      - '.github/workflows/v3-storage-internal-receiver-contract.yml'
+permissions:
+  contents: read
+jobs:
+  contract:
+    if: github.repository == 'alimtalbi-ata/aiops' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Verify the exact client and transport constraints
+        working-directory: v3-spike/kit/release-lab
+        run: |
+          set -euo pipefail
+          test "$(git hash-object storage_signed_internal_client.py)" = 4068c0514fd4e4fd6799c82b9a85822dfae5e341
+          python3 -m py_compile storage_signed_internal_runtime.py storage_signed_internal_plan.py
+          python3 -O -B -m unittest -v test_storage_signed_internal_plan test_storage_signed_internal_client
