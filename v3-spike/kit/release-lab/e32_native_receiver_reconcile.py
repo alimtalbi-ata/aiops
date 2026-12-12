@@ -331,8 +331,14 @@ with sync_playwright() as pw:
         phase_name="BROWSER_NAVIGATE"
         response=page.goto(origin+path,wait_until="domcontentloaded",timeout=30000)
         require(response is not None and response.ok and urlsplit(page.url).path==path,"wrong page")
-        phase_name="BROWSER_DOM"
-        page.wait_for_function("wid => {const t=document.body.innerText; return t.includes(wid) && /workflow[ _-]*execution[ _-]*completed/i.test(t)}",arg=wid,timeout=30000)
+        # Use Playwright's visible text locators, not an inline JS predicate.
+        # The API read before and after the screenshot still pins every event.
+        phase_name="BROWSER_WORKFLOW_VISIBLE"
+        page.get_by_text(wid,exact=True).filter(visible=True).first.wait_for(state="visible",timeout=30000)
+        phase_name="BROWSER_COMPLETION_VISIBLE"
+        event_label=re.compile(r"^(?:Workflow[ _-]*(?:Execution[ _-]*)?)Completed$",re.I)
+        page.get_by_text(event_label).filter(visible=True).first.wait_for(state="visible",timeout=30000)
+        require(urlsplit(page.url).path==path,"workflow path changed")
         phase_name="SCREENSHOT"
         png=page.screenshot(animations="disabled")
         require(not writes,"local write attempted")
