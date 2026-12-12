@@ -43,6 +43,7 @@ jobs:
           echo "$REVIEWED_PINS_SHA256  .github/lab-pins/common-oci-d482ff84.json" | sha256sum -c
           python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
           python3 -m py_compile v3-spike/kit/release-lab/{common_oci_cold_receiver,full-enterprise-cold-oci}.py
+          test "$(git rev-parse HEAD:v3-spike/kit/release-lab/stage-e17-target.py)" = fdf4a81dde71c11e25727ed53d1ee6382bd70950
       - name: Verify the reviewed producer tuple and fetch both originals and the build lineage ZIP by ID
         timeout-minutes: 70
         shell: bash
