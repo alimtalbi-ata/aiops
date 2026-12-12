@@ -1,7 +1,8 @@
 name: V3 NovaShop physical Swarm LAB
 on:
   pull_request:
-    branches: [v3-spike/central-integration]
+    # Qualify the stacked convergence candidate before promotion to CENTRAL.
+    branches: [v3-spike/central-integration, v3-spike/novashop-incident-lab-20261212]
     paths:
       - 'v3-spike/qa/novashop/**'
       - 'v3-spike/qa/novashop_*campaign.py'
