@@ -73,6 +73,37 @@ class NovaShopLabTests(unittest.TestCase):
         with self.assertRaises(ValueError): verify_topology(graph)
         graph=topology(); graph["edges"].append(dict(graph["edges"][0]))
         with self.assertRaises(ValueError): verify_topology(graph)
+    def test_novashop_ledger_replay_and_foreign_evidence(self):
+        import tempfile
+        from copy import deepcopy
+        from enterprise_context import digest
+        from ai_invocation_ledger import InvocationLedger
+        from test_dual_model_advisory import provider
+        from contextlib import closing
+        obs=self.sample("NOVASHOP_S3_LATENCY",0.9)
+        incident=ingest(records(obs))["incidents"][0]
+        run={"run_id":"RUN-1234567890ABCDEF","incident_id":"INC-CI-INGEST-"+digest(incident)[:32],"mode":"DEMO","status":"CREATED"}
+        payload={"run_id":run["run_id"],"incident_id":run["incident_id"],"signal":incident["evidence"][0],
+                 "correlation_id":incident["id"],"resource":incident["resource"]}
+        case={"observation":obs,"impact":topology_impact(obs["scenario_id"]),"run":run,
+              "evidence":[{"evidence_id":"EVD-1234567890ABCDEF","payload_hash":digest(payload)}],"rca":"UNKNOWN","policy":"DENY"}
+        def reader(rid):
+            if rid!=run["run_id"]: raise ValueError("foreign Run")
+            return deepcopy(case)
+        with tempfile.TemporaryDirectory() as root,provider("fixture-a","ANALYST") as (a,ar),provider("fixture-c","CRITIC") as (c,cr):
+            ledger=InvocationLedger(root)
+            saved=ledger.execute_novashop(reader,run["run_id"],a,c)
+            self.assertEqual(saved["assessment"]["state"],"OBSERVATION_SUPPORTED")
+            self.assertEqual(InvocationLedger(root).read_novashop(saved["review_id"],reader,run["run_id"],a,c),saved)
+            self.assertEqual(ledger.execute_novashop(reader,run["run_id"],a,c),saved)
+            self.assertEqual((len(ar),len(cr)),(1,1))
+            old=case["evidence"][0]["payload_hash"]
+            case["evidence"][0]["payload_hash"]="0"*64
+            with self.assertRaises(ValueError): ledger.read_novashop(saved["review_id"],reader,run["run_id"],a,c)
+            case["evidence"][0]["payload_hash"]=old
+            with closing(ledger.clock.connect()) as db,db:
+                db.execute("UPDATE ai_novashop_reviews SET payload_hash=?",("0"*64,))
+            with self.assertRaises(ValueError): ledger.read_novashop(saved["review_id"],reader,run["run_id"],a,c)
     def test_foreign_resource(self):
         row=self.sample("NOVASHOP_LATENCY",1)
         row["resource"]="production"
