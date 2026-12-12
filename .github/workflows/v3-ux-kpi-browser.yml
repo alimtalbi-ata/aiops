@@ -1,0 +1,32 @@
+name: V3 UX KPI desktop rendering
+on:
+  push:
+    branches: [archive/v3-ux-kpi-browser-20261212]
+permissions:
+  contents: read
+jobs:
+  visual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Set up existing Playwright Chromium runtime
+        run: |
+          python3 -m venv "$RUNNER_TEMP/aiops-ux-browser"
+          "$RUNNER_TEMP/aiops-ux-browser/bin/pip" install playwright==1.51.0
+          "$RUNNER_TEMP/aiops-ux-browser/bin/python" -m playwright install --with-deps chromium
+      - name: Render GAMMA and native Grafana with lab-only fixtures
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/aiops-ux-evidence"
+          "$RUNNER_TEMP/aiops-ux-browser/bin/python" v3-spike/qa/visual_kpi_browser.py "$RUNNER_TEMP/aiops-ux-evidence"
+      - name: Keep visual fixture receipts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: aiops-v3-ux-kpi-desktop-fixture
+          path: ${{ runner.temp }}/aiops-ux-evidence/
+          if-no-files-found: error
+          retention-days: 7
