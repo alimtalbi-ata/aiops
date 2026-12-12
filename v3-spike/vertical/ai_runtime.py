@@ -68,3 +68,9 @@ class AdvisoryRuntime:
             from storage_p2_twin_context import review
             return review(read_context,*self.providers,timeout_seconds=60)
         finally:self.lock.release()
+
+    def execute_storage_persisted(self,read_context):
+        """Explicit server-owned loader, reserve once and persist advisory only."""
+        if not self.lock.acquire(blocking=False):raise ValueError("advisory runtime busy")
+        try:return self.ledger.execute_storage(read_context,*self.providers,timeout_seconds=60)
+        finally:self.lock.release()

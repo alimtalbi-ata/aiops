@@ -8,6 +8,8 @@ on:
       - 'app/core/test_v3_storage_native_route.py'
       - 'v3-spike/vertical/storage_p2_native_loader.py'
       - 'v3-spike/vertical/test_storage_p2_native_loader.py'
+      - 'v3-spike/vertical/ai_invocation_ledger.py'
+      - 'v3-spike/vertical/test_storage_p2_ledger.py'
       - 'v3-spike/vertical/ai_runtime.py'
       - 'v3-spike/vertical/storage_p2_twin_context.py'
       - 'v3-spike/vertical/test_storage_p2_twin_context.py'
@@ -29,7 +31,7 @@ jobs:
 
       - name: Verify explicit Twin reference and bounded Storage model handoff
         working-directory: v3-spike/vertical
-        run: python3 -B -m unittest -v test_storage_p2_twin_context test_storage_p2_native_loader
+        run: python3 -B -m unittest -v test_storage_p2_twin_context test_storage_p2_native_loader test_storage_p2_ledger
 
       - name: Verify native Core read-only route with product dependencies
         run: |

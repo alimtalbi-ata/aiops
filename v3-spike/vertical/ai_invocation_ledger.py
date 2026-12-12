@@ -191,6 +191,99 @@ class InvocationLedger:
             db.execute("CREATE TABLE IF NOT EXISTS ai_n8n_review_attempts(run_id TEXT PRIMARY KEY, incident_id TEXT NOT NULL, admission_sha256 TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('RESERVED','COMPLETED')), payload TEXT, payload_hash TEXT)")
             db.execute("CREATE TABLE IF NOT EXISTS ai_n8n_evidence_attempts(run_id TEXT PRIMARY KEY, state TEXT NOT NULL CHECK(state IN ('RESERVED','COMPLETED')), payload TEXT, payload_hash TEXT)")
 
+            db.execute("CREATE TABLE IF NOT EXISTS ai_storage_review_attempts(run_id TEXT PRIMARY KEY, context_sha256 TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('RESERVED','COMPLETED')), payload TEXT, payload_hash TEXT)")
+
+    def execute_storage(self,read_context,analyst_provider,critic_provider,*,timeout_seconds=60):
+        """One reserved attempt per Run, including disagreement or incomplete inference."""
+        from storage_p2_twin_context import prepare,review
+        from copy import deepcopy
+        from ai_runtime import provider_pair
+        a,c=provider_pair({"analyst":analyst_provider,"critic":critic_provider})
+        if type(timeout_seconds) is not int or not 1<=timeout_seconds<=60:
+            raise ValueError("invalid storage review timeout")
+        first=deepcopy(read_context())
+        pinned=prepare(*first,datetime.now(timezone.utc))
+        rid=pinned["run_id"];h=digest(pinned)
+        with closing(self.clock.connect()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT COUNT(*) FROM ai_storage_review_attempts").fetchone()[0]>=MAX_RECORDS:
+                raise ValueError("storage ledger full")
+            if db.execute("SELECT 1 FROM ai_storage_review_attempts WHERE run_id=?",(rid,)).fetchone():
+                raise ValueError("previous storage attempt requires historical readback or reconciliation")
+            db.execute("INSERT INTO ai_storage_review_attempts VALUES(?,?,'RESERVED',NULL,NULL)",(rid,h))
+        initial=True
+        def load():
+            nonlocal initial
+            if initial:
+                initial=False
+                return deepcopy(first)
+            return read_context()
+        result=review(load,a,c,timeout_seconds=timeout_seconds)
+        record={"classification":"V3_STORAGE_REVIEW_LEDGER_RECORD","run_id":rid,
+                "context_sha256":h,"context":pinned,"review":result,
+                "recorded_at":datetime.now(timezone.utc).isoformat()}
+        self._validate_storage_record(record,rid,h)
+        raw=json.dumps(record,sort_keys=True,separators=(",",":"),allow_nan=False)
+        with closing(self.clock.connect()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("UPDATE ai_storage_review_attempts SET state='COMPLETED',payload=?,payload_hash=? WHERE run_id=? AND context_sha256=? AND state='RESERVED' AND payload IS NULL",
+                          (raw,digest(record),rid,h)).rowcount!=1:
+                raise ValueError("storage reservation changed")
+        return self.storage_review_snapshot(self.clock,rid)
+
+    @staticmethod
+    def _validate_storage_record(record,rid,h):
+        from dual_model_advisory import _validate
+        if (type(record) is not dict or set(record)!={"classification","run_id","context_sha256","context","review","recorded_at"}
+                or record["classification"]!="V3_STORAGE_REVIEW_LEDGER_RECORD" or record["run_id"]!=rid
+                or record["context_sha256"]!=h or digest(record["context"])!=h
+                or datetime.fromisoformat(record["recorded_at"]).utcoffset()!=timezone.utc.utcoffset(None)):
+            raise ValueError("invalid storage record")
+        p,r=record["context"],record["review"]
+        if (p.get("classification")!="V3_STORAGE_P2_TWIN_REFERENCE_CONTEXT" or p.get("run_id")!=rid
+                or r.get("classification")!="V3_STORAGE_P2_MODELED_ADVISORY_ONLY" or r.get("context_sha256")!=h
+                or any(r.get(k)!=p.get(k) for k in ("run_id","incident_id","evidence_ref"))
+                or r.get("root_cause")!="UNKNOWN" or r.get("operational_decision")!="DENY"
+                or any(r.get(k) is not False for k in ("action_authorized","production_authorized","physical_io_verified",
+                   "receipt_persisted","model_independence_attested","causality_established"))
+                or r.get("state") not in ("UNKNOWN","DISPUTED","MODELED_ALERT_REVIEWED")):
+            raise ValueError("unverified storage review")
+        calls=[validate_receipt(x) for x in r["invocations"]]
+        if [x["role"] for x in calls] not in ([],["ANALYST"],["ANALYST","CRITIC"]):
+            raise ValueError("invalid storage receipt sequence")
+        candidates={x["candidate_id"]:x for x in p["wire"]["candidates"]}
+        for role in ("ANALYST","CRITIC"):
+            v=r[role.lower()]
+            if v is not None:
+                if not any(x["role"]==role and x["status"]=="VALIDATED" for x in calls):
+                    raise ValueError("unvalidated storage selection")
+                _validate(v,candidates,role,r["analyst"]["candidate_id"] if role=="CRITIC" else None)
+        if r["state"]!="UNKNOWN":
+            verdict="CHALLENGE_CANDIDATE" if r["state"]=="DISPUTED" else "AGREE_CANDIDATE"
+            if (len(calls)!=2 or any(x["status"]!="VALIDATED" for x in calls)
+                    or not r["analyst"] or r["analyst"]["verdict"]!="SELECT_CANDIDATE"
+                    or not r["critic"] or r["critic"]["verdict"]!=verdict):
+                raise ValueError("invalid storage outcome")
+        return record
+
+    @staticmethod
+    def storage_review_snapshot(clock,run_id):
+        """Historical receipt only: no fresh-observation claim, writes or inference."""
+        if type(clock) is not EnterpriseClock or not isinstance(run_id,str) or not re.fullmatch(r"RUN-[A-F0-9]{16}",run_id):
+            raise ValueError("invalid storage journal scope")
+        with closing(clock.connect()) as db:
+            db.execute("PRAGMA query_only=ON")
+            row=db.execute("SELECT context_sha256,state,payload,payload_hash FROM ai_storage_review_attempts WHERE run_id=?",(run_id,)).fetchone()
+        if row is None:raise KeyError("storage review unavailable")
+        h,state,raw,sha=row
+        if state!="COMPLETED" or raw is None:raise ValueError("incomplete storage review; reconciliation required")
+        record=json.loads(raw)
+        if digest(record)!=sha:raise ValueError("corrupt storage review")
+        InvocationLedger._validate_storage_record(record,run_id,h)
+        return {"classification":"V3_STORAGE_HISTORICAL_REVIEW_LEDGER_ONLY","run_id":run_id,
+                "record":record,"record_sha256":sha,"durable_review_persisted":True,
+                "live_freshness_attested":False,"action_authorized":False,"production_authorized":False}
+
     def _reserve_n8n_review(self,admission,*,publication=False):
         from lab_enterprise_component_proxies import digest as proxy_digest
         run_id=admission["run_id"];iid=admission["incident_id"];h=proxy_digest(admission)
