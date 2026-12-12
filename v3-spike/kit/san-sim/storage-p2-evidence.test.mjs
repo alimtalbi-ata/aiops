@@ -31,7 +31,8 @@ function fixture(scenario,op) {
     profile,target,revision,run_id:SIM,simulator_instance:INSTANCE,scenario,candidate_incident_type:mapped,signals,
     core_written:false,evidence_written:false,action_authorized:false,physical_io_verified:false,production_authorized:false},raw);
   const core={mode:'DEMO',synthetic:true,status:'CREATED',run_id:CORE,incident_id:'INC-REPLICA-01',
-    scenario_id:mapped,target,simulator_instance:INSTANCE,revision,sim_run_id:SIM};
+    scenario_id:mapped,target,simulator_instance:INSTANCE,revision,sim_run_id:SIM,
+    profile,input_sha256:x.evidence_request.payload.input_sha256};
   return {x,core};
 }
 test('real model: restored link with lag still outside RPO is not recovery',()=>{
@@ -201,4 +202,13 @@ test('real Evidence PostgreSQL: append and read exact Storage observation', {
     core_selection:'fixture', action_authorized:false, no_incident_replay:true,
     signed_oci_qualified:false, production_authorized:false,
   })+'\n',{flag:'wx',mode:0o600});
+});
+
+test('publisher refuses stored Core binding for different raw bytes or profile',async()=>{
+  const {x,core}=fixture('replication-link','restore');
+  for (const change of [{input_sha256:'0'.repeat(64)},{profile:'flasharray'}]) {
+    const f=portsFor({...core,...change});
+    await assert.rejects(publishStorageEvidence(x,CORE,f.ports,()=>CLOCK),/unbound_storage_origin/);
+    assert.deepEqual(f.calls,['core']);
+  }
 });

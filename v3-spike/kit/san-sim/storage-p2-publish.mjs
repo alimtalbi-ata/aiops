@@ -11,7 +11,7 @@ const pick = (obj,keys) => Object.fromEntries(keys.map(k=>[k,obj[k]]));
 function require(ok,code) { if (!ok) throw Error(code); }
 function scope(value) {
   return pick(value,['run_id','incident_id','mode','synthetic','status','scenario_id','target',
-    'simulator_instance','revision','sim_run_id','version']);
+    'simulator_instance','revision','sim_run_id','profile','input_sha256','version']);
 }
 
 // Ports are provisioned by the LAB coordinator. readCoreSelection must join the
@@ -27,6 +27,8 @@ export async function publishStorageEvidence(draft, runId, ports, now = Date.now
   const pinned=scope(selected);
   const projected=projectStorageForExistingRun(draft,pinned,now());
   if (!projected.evidence_request) return projected;
+  require(projected.evidence_request.payload.input_sha256===pinned.input_sha256 &&
+    projected.evidence_request.payload.profile===pinned.profile,'unbound_storage_origin');
   const current=await ports.readCoreSelection(runId);
   require(current && isDeepStrictEqual(scope(current),pinned),'storage_core_selection_changed');
   const fresh=projectStorageForExistingRun(draft,pinned,now());

@@ -1,0 +1,32 @@
+name: V3 Storage Core authority in read-only PostgreSQL
+on:
+  push:
+    branches: ['archive/v3-storage-core-authority-20261212']
+permissions:
+  contents: read
+jobs:
+  storage-core:
+    if: github.repository == 'alimtalbi-ata/aiops' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: app
+      DATABASE_URL: postgresql:///aiops_storage_core_fixture
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - run: node --test v3-spike/kit/san-sim/storage-p2-evidence.test.mjs
+      - name: Verify the read-only reader on a disposable Core schema
+        run: |
+          set -euo pipefail
+          sudo systemctl start postgresql
+          sudo -u postgres createuser "$USER"
+          sudo -u postgres createdb -O "$USER" aiops_storage_core_fixture
+          for sql in 001_schema.sql 004_operational_model.sql; do
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "db/migrations/$sql"
+          done
+          python3 -m venv "$RUNNER_TEMP/storage-core-venv"
+          "$RUNNER_TEMP/storage-core-venv/bin/pip" install --disable-pip-version-check -r app/requirements.txt
+          AIOPS_STORAGE_CORE_FIXTURE=1 "$RUNNER_TEMP/storage-core-venv/bin/python" -B -m unittest -v core.test_v3_storage_lab_run_source
