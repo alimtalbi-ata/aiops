@@ -205,7 +205,8 @@ jobs:
               or candidate["operational_decision"]!="DENY" or candidate["policy_admission_issued"] is not False
               or candidate["action_authorized"] is not False or candidate["production_authorized"] is not False):
               raise ValueError("unverified read-only NovaShop admission candidate")
-          review=physical["model_review"]
+          from novashop_redis_review import validate_redis_review
+          review=validate_redis_review(preflight,candidate,physical["model_review"])
           renewal=physical["revalidation"]
           if (review["classification"]!="NOVASHOP_REDIS_PREACTION_MODEL_EXPERIMENT"
               or review["run_id"]!=rid or review["candidate_sha256"]!=candidate["candidate_sha256"]
