@@ -64,14 +64,16 @@ def read_fault_target(service_id):
     row=service(SERVICE)
     spec=row["Spec"]
     image=spec["TaskTemplate"]["ContainerSpec"]["Image"]
-    if (row["ID"]!=service_id or not isinstance(service_id,str)
+    version=row["Version"]["Index"]
+    if (type(version) is not int or version<=0
+        or row["ID"]!=service_id or not isinstance(service_id,str)
         or len(service_id)!=25 or not service_id.isalnum()
         or image.split("@")[0]!="redis:7.4-alpine"
         or spec["Mode"]["Replicated"]["Replicas"]!=0):
         raise ValueError("foreign or restored Redis target")
     return {"classification":"NOVASHOP_REDIS_SWARM_TARGET_READONLY",
             "service_id":service_id,"service_name":SERVICE,"stack":"novashop",
-            "image":image,"desired_replicas":0,"spec_sha256":digest(spec),
+            "image":image,"desired_replicas":0,"spec_sha256":digest(spec),"service_version":version,
             "resource":"novashop-redis","twin_root":"NODE-CI-NOVASHOP-REDIS",
             "action_authorized":False,"production_authorized":False}
 

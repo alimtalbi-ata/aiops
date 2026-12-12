@@ -27,11 +27,12 @@ def prepare_candidate(preflight,target,*,clock=time.time):
         or p["resource"]!=RESOURCE or p["twin_root"]!=topology_impact("NOVASHOP_REDIS_DOWN")["twin_root"]):
         raise ValueError("foreign or unauthorized preflight")
     if (set(target)!={"classification","service_id","service_name","stack","image",
-                     "desired_replicas","spec_sha256","resource","twin_root","action_authorized","production_authorized"}
+                     "desired_replicas","spec_sha256","service_version","resource","twin_root","action_authorized","production_authorized"}
         or target["classification"]!="NOVASHOP_REDIS_SWARM_TARGET_READONLY"
         or not re.fullmatch(r"[a-z0-9]{25}",target["service_id"])
         or target["service_name"]!="novashop_redis" or target["stack"]!="novashop"
         or not re.fullmatch(r"redis:7\.4-alpine(?:@sha256:[a-f0-9]{64})?",target["image"])
+        or type(target["service_version"]) is not int or target["service_version"]<=0
         or type(target["desired_replicas"]) is not int or target["desired_replicas"]!=0
         or not re.fullmatch(r"[a-f0-9]{64}",target["spec_sha256"])
         or target["resource"]!=RESOURCE or target["twin_root"]!=p["twin_root"]

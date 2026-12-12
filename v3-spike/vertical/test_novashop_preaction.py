@@ -40,7 +40,7 @@ class NovaShopPreflightTest(unittest.TestCase):
                         from novashop_admission_contract import prepare_candidate
                         target={"classification":"NOVASHOP_REDIS_SWARM_TARGET_READONLY","service_id":"a"*25,
                                 "service_name":"novashop_redis","stack":"novashop","image":"redis:7.4-alpine",
-                                "desired_replicas":0,"spec_sha256":"b"*64,"resource":"novashop-redis",
+                                "desired_replicas":0,"spec_sha256":"b"*64,"service_version":17,"resource":"novashop-redis",
                                 "twin_root":"NODE-CI-NOVASHOP-REDIS","action_authorized":False,"production_authorized":False}
                         plan=prepare_candidate(out,target,clock=lambda:now)
                         self.assertEqual(plan["operational_decision"],"DENY")
@@ -48,7 +48,7 @@ class NovaShopPreflightTest(unittest.TestCase):
                         self.assertEqual(plan["expires_at_unix"],1015)
                         self.assertFalse(plan["policy_admission_issued"])
                         for key,value in (("resource","NODE-CI-ENT-CACHE-PAY"),("desired_replicas",1),
-                                          ("stack","foreign"),("image","redis:latest"),("action_authorized",True)):
+                                          ("stack","foreign"),("image","redis:latest"),("service_version",0),("service_version",True),("action_authorized",True)):
                             wrong={**target,key:value}
                             with self.assertRaises(ValueError): prepare_candidate(out,wrong,clock=lambda:now)
                         with self.assertRaises(ValueError): prepare_candidate(out,target,clock=lambda:1016)

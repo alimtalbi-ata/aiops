@@ -172,6 +172,7 @@ jobs:
           if (candidate["classification"]!="NOVASHOP_POLICY_CANDIDATE_ONLY"
               or candidate["run_id"]!=rid or candidate["incident_id"]!=run["incident_id"]
               or candidate["evidence"]!=evidence or candidate["target"]["service_id"]!=physical["service_id"]
+              or type(candidate["target"]["service_version"]) is not int or candidate["target"]["service_version"]<=0
               or candidate["target"]["desired_replicas"]!=0 or candidate["candidate_replica_target"]!=1
               or candidate["preflight_sha256"]!=digest(preflight)
               or candidate["candidate_sha256"]!=digest({k:v for k,v in candidate.items() if k!="candidate_sha256"})
