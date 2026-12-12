@@ -59,7 +59,19 @@ def main():
         report["assessment"]=out
         report["model_digests_unchanged"]=[attest(port,*spec) for port,spec in zip(ports,SPECS)]==report["models"]
         calls=out["invocations"]
-        if (out["state"]=="MODELED_ALERT_REVIEWED" and len(calls)==2
+        # A valid Critic challenge is a successful guarded review, not a
+        # successful diagnosis. Preserve DISPUTED and never rerun to force agreement.
+        decision=(out.get("state"),out.get("reason"),
+                  (out.get("critic") or {}).get("verdict"))
+        if (decision in (("MODELED_ALERT_REVIEWED","RPO_THRESHOLD_COMPATIBILITY_ONLY","AGREE_CANDIDATE"),
+                         ("DISPUTED","MODEL_CHALLENGE","CHALLENGE_CANDIDATE"))
+            and (out.get("analyst") or {}).get("verdict")=="SELECT_CANDIDATE"
+            and out.get("analyst",{}).get("candidate_id")==out.get("critic",{}).get("candidate_id")=="C001"
+            and out.get("analyst",{}).get("evidence_ids")==out.get("critic",{}).get("evidence_ids")==["O001"]
+            and [x.get("role") for x in calls]==["ANALYST","CRITIC"]
+            and out.get("operational_decision")=="DENY"
+            and all(out.get(k) is False for k in ("causality_established","physical_io_verified"))
+            and len(calls)==2
             and all(x["status"]=="VALIDATED" and x["usage_source"]=="provider_reported" and x["total_tokens"]>0 for x in calls)
             and out["root_cause"]=="UNKNOWN" and out["receipt_persisted"] is False
             and out["action_authorized"] is False and out["production_authorized"] is False
