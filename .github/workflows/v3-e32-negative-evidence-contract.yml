@@ -1,0 +1,22 @@
+name: V3 E32 negative evidence presentation contract
+on:
+  push:
+    branches: ['archive/v3-oci-common-storage-e32-negative-evidence-20261212']
+    paths:
+      - '.github/workflows/v3-e32-negative-evidence-contract.yml'
+permissions:
+  contents: read
+jobs:
+  contract:
+    if: github.repository == 'alimtalbi-ata/aiops' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - run: bash -n v3-spike/kit/release-lab/run_e32_signed_cache_action_ci.sh
+      - name: Validate bounded presentation and failure diagnostics
+        working-directory: v3-spike/kit/release-lab
+        run: python3 -O -B -m unittest -v test_e32_demo_receipt_projection test_e32_owner_failure_diagnostics
