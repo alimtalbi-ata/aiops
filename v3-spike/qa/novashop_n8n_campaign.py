@@ -1,0 +1,89 @@
+"""Execute the existing n8n CLI pattern against an immutable verified LAB handoff."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import subprocess
+import tempfile
+import time
+from novashop_n8n_gateway import load, PREFIX
+
+def run(out):
+    if os.getenv("GITHUB_ACTIONS")!="true" or os.getenv("RUNNER_ENVIRONMENT")!="github-hosted":
+        raise ValueError("disposable CI only")
+    raw=(out/"glpi-readback.json").read_bytes()
+    if raw!=(out/"glpi-publish.json").read_bytes(): raise ValueError("GLPI restart readback mismatch")
+    by=load(raw)
+    if json.loads(raw)["source_sha"]!=os.environ["GITHUB_SHA"]: raise ValueError("foreign source")
+    token=secrets.token_hex(32); encryption=secrets.token_hex(32)
+    print("::add-mask::"+token,flush=True);print("::add-mask::"+encryption,flush=True)
+    name="novashop-n8n-"+secrets.token_hex(6)
+    network=name+"-internal";volume=name+"-data";container=name+"-gateway"
+    created=[]
+    def docker(*args,body=None,timeout=300):
+        try:return subprocess.check_output(["docker",*args],input=body,stderr=subprocess.PIPE,timeout=timeout)
+        except (subprocess.CalledProcessError,subprocess.TimeoutExpired):
+            raise RuntimeError("n8n disposable operation failed: "+args[0]) from None
+    def image(tag):
+        docker("pull","--platform","linux/amd64",tag)
+        ref=docker("image","inspect","--format","{{index .RepoDigests 0}}",tag).decode().strip()
+        if not re.fullmatch(r"[a-z0-9./_-]+@sha256:[a-f0-9]{64}",ref):raise ValueError("unverified image digest")
+        return ref
+    n8n=image("n8nio/n8n:2.40.6");py=image("python:3.13-slim")
+    with tempfile.TemporaryDirectory() as private:
+        # Files contain synthetic IDs only, no credentials. Container UID 1000 can read.
+        root=Path(private);root.chmod(0o755)
+        (root/"handoff.json").write_bytes(raw)
+        (root/"gateway.py").write_bytes(Path(__file__).with_name("novashop_n8n_gateway.py").read_bytes())
+        try:
+            docker("network","create","--internal",network);created.append(("network","rm",network))
+            docker("volume","create",volume);created.append(("volume","rm",volume))
+            docker("run","-d","--name",container,"--network",network,"--network-alias","n8n-reference",
+                   "--user","1000:1000","--read-only","--cap-drop","ALL","--security-opt","no-new-privileges",
+                   "-e","NOVASHOP_REFERENCE_LAB=1","-e","N8N_REFERENCE_TOKEN="+token,
+                   "--mount",f"type=bind,src={root},dst=/lab,readonly",py,"python","-B","/lab/gateway.py")
+            created.append(("rm","-f",container))
+            common=["run","--rm","-i","--network",network,"--user","1000:1000","--cap-drop","ALL","--security-opt","no-new-privileges",
+                    "-e","N8N_ENCRYPTION_KEY="+encryption,"-e","N8N_DIAGNOSTICS_ENABLED=false","-e","N8N_VERSION_NOTIFICATIONS_ENABLED=false",
+                    "-e","N8N_BLOCK_ENV_ACCESS_IN_NODE=true","-e","N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=true",
+                    "-e","EXECUTIONS_DATA_SAVE_ON_SUCCESS=none","-e","EXECUTIONS_DATA_SAVE_ON_ERROR=none",
+                    "-e","EXECUTIONS_DATA_SAVE_MANUAL_EXECUTIONS=false","-v",volume+":/home/node/.n8n"]
+            # The n8n container cannot resolve the technical backend or GLPI.
+            probe="""const dns=require('node:dns').promises;(async()=>{for(const host of ['core','glpi']){try{await dns.lookup(host);throw Error('foreign backend reachable')}catch(e){if(!['ENOTFOUND','EAI_AGAIN'].includes(e.code))throw e}}const r=await fetch('http://n8n-reference:8188/health');if(!r.ok)throw Error('gateway');})().catch(()=>process.exit(1))"""
+            docker(*common,"--entrypoint","node",n8n,"-e",probe)
+            template=json.loads((Path(__file__).parents[2]/"integration/n8n/v3/novashop-reference.json").read_text())
+            ids=list(sorted(by));workflows=[]
+            for i,rid in enumerate(ids,1):
+                w=json.loads(json.dumps(template));w["id"]="NOVAN8NWORKFLOW"+str(i)
+                node=w["nodes"][1];node["credentials"]={"httpHeaderAuth":{"id":"NOVAN8NCRED00001","name":"NovaShop reference"}}
+                node["parameters"]["jsonBody"]="={{ "+json.dumps({"run_id":rid,"synthetic":True,"tenant":"synthetic-demo"})+" }}"
+                workflows.append(w)
+            cred=[{"id":"NOVAN8NCRED00001","name":"NovaShop reference","type":"httpHeaderAuth","data":{"name":"Authorization","value":"Bearer "+token}}]
+            for kind,data in (("credentials",cred),("workflow",workflows)):
+                docker(*common,"--entrypoint","sh",n8n,"-c",'umask 077; f=$(mktemp); trap "rm -f $f" EXIT; cat > "$f"; n8n import:'+kind+' --input="$f"',body=json.dumps(data).encode())
+            del cred
+            expected=[]
+            for i in (0,1,2,0):
+                docker(*common,n8n,"n8n","execute","--id="+workflows[i]["id"],"--rawOutput",timeout=120)
+                expected.append(by[ids[i]])
+                for _ in range(10):
+                    log=docker("logs",container,timeout=15).decode().splitlines()
+                    if any(not x.startswith(PREFIX) for x in log):raise ValueError("unexpected gateway logs")
+                    observed=[json.loads(x[len(PREFIX):]) for x in log]
+                    if observed==expected:break
+                    if observed!=expected[:len(observed)]:raise ValueError("foreign or duplicate gateway receipt")
+                    time.sleep(1)
+                else:raise ValueError("gateway receipt not observed")
+            return {"classification":"NOVASHOP_N8N_REAL_CLI_REFERENCE_LAB","source_sha":os.environ["GITHUB_SHA"],
+                    "result":"PASS","images":{"n8n":n8n,"gateway":py},"executions":4,"distinct_runs":3,
+                    "distinct_tickets":3,"receipts":expected,"new_core_runs":0,"new_glpi_tickets":0,
+                    "historical_reference_only":True,"action_authorized":False,"production_authorized":False}
+        finally:
+            for args in reversed(created):
+                subprocess.run(["docker",*args],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=30)
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("out",type=Path);args=p.parse_args()
+    print(json.dumps(run(args.out),indent=2,sort_keys=True))
