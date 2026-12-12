@@ -78,7 +78,8 @@ def collect(scenario_id,port=9090,*,reader=query,clock=time.time,expected_replic
     at=int(clock())
     observed=reader(port,expr,at)
     oldest=reader(port,"min(timestamp("+raw+"))",at)
-    if not all(type(v) in (float,int) and math.isfinite(v) for v in (observed,oldest)) or observed<0 or not 0<=at-oldest<=20 or not 0<=clock()-oldest<=20:
+    now=clock()
+    if not all(type(v) in (float,int) and math.isfinite(v) for v in (observed,oldest,now)) or observed<0 or not 0<=at-oldest<=20 or not 0<=now-at<=20 or not 0<=now-oldest<=20:
         raise ValueError("stale or invalid LAB metric")
     if unit=="boolean" and observed not in (0,1):
         raise ValueError("invalid boolean metric")
