@@ -16,6 +16,7 @@ jobs:
       V3_ROOT: /tmp/aiops-v3-novashop-e34-worker-ci
       NOVASHOP_S3_EFFECT_LAB: '1'
       NOVASHOP_E34_COMPONENT_FIXTURE: '0'
+      NOVASHOP_E34_LEARN: '1'
       V3_DB_PASSWORD: synthetic-ci-only
       V3_LAB_TOKEN: synthetic-ci-only-not-real-credential-0000
       PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
@@ -110,7 +111,7 @@ jobs:
           a=$(docker port nova-e34-a 11434/tcp)
           c=$(docker port nova-e34-c 11434/tcp)
           [[ "$a" =~ ^127\.0\.0\.1:[0-9]+$ && "$c" =~ ^127\.0\.0\.1:[0-9]+$ ]]
-          timeout --kill-after=10s 240s python3 v3-spike/qa/novashop_e34_worker.py --analyst-port "${a##*:}" --critic-port "${c##*:}" --report "$RUNNER_TEMP/novashop-e34/e34.json" --worker
+          timeout --kill-after=10s 240s python3 v3-spike/qa/novashop_e34_worker.py --analyst-port "${a##*:}" --critic-port "${c##*:}" --report "$RUNNER_TEMP/novashop-e34/e34.json" --worker --learn
       - name: Require complete real-model end-to-end proof
         run: |
           python3 - <<'PY'
@@ -129,9 +130,14 @@ jobs:
               len(r["private_verify"]["checks"])==5 and all(v is True for v in r["private_verify"]["checks"].values()),
               r["verify_comparison"]["status"]=="RECOVERED",
               r["verify_comparison"]["comparison_run"]["run_id"]!=r["review"]["run"]["run_id"],
-              r["production_authorized"] is False,r["learn_eligible"] is False)
+              r["production_authorized"] is False,r["learn_eligible"] is False,
+              r["private_learn_result"]=="PASS",
+              r["private_learn"]["case"]["outcome"]=="RECOVERED",
+              r["private_learn"]["case"]["observed_evidence"] is False,
+              r["private_learn"]["case"]["action_authorized"] is False,
+              r["private_learn"]["case"]["production_authorized"] is False)
           if not all(checks):raise SystemExit("real-model end-to-end gate rejected")
-          print("PASS_REAL_MODEL_WORKER_PRIVATE_VERIFY_EVIDENCE")
+          print("PASS_REAL_MODEL_WORKER_PRIVATE_VERIFY_EVIDENCE_LEARN")
           PY
       - name: Record runtime diagnostics
         if: always()

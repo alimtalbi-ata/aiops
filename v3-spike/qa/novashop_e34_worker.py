@@ -4,6 +4,7 @@ A recovered private Verify receipt is not a product Verify/Learn authorization.
 """
 import argparse
 from contextlib import nullcontext
+from types import SimpleNamespace
 from unittest.mock import patch
 from datetime import datetime
 import subprocess
@@ -50,6 +51,8 @@ def run(args):
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted")
     component=bool(args.component_fixture)
     require(component==(os.getenv("NOVASHOP_E34_COMPONENT_FIXTURE")=="1"))
+    require(args.learn==(os.getenv("NOVASHOP_E34_LEARN")=="1"))
+    require(not args.learn or (args.worker and not component))
     if component:
         require(args.worker and args.analyst_port is None and args.critic_port is None)
         ports=[]
@@ -63,7 +66,8 @@ def run(args):
          "policy_admission_issued":False,"policy_admission_consumed":False,"learn_eligible":False,
          "prompt_version":PROMPT,"reserved_budget_ms":RESERVE_NS//1_000_000,
          "model_mode":"DETERMINISTIC_COMPONENT_FIXTURE" if component else "PINNED_REAL_MODELS",
-         "real_model_invocations":0,"fixture_model_invocations":0}
+         "real_model_invocations":0,"fixture_model_invocations":0,
+         "private_learn_result":"NOT_REQUESTED" if not args.learn else "NOT_ELIGIBLE"}
     def save():
         tmp=args.report.with_suffix(".tmp")
         tmp.write_text(json.dumps(out,indent=2,sort_keys=True)+"\n")
@@ -252,12 +256,37 @@ def run(args):
     model_ok=(out["fixture_model_invocations"]==2 and out["real_model_invocations"]==0) if component else out["model_digests_unchanged"] is True
     if out["policy_admission_issued"] and model_ok and "failure_phase" not in out and (not args.worker or out.get("physical_recovery_verified_by_campaign") is True):
         out["result"]="PASS_COMPONENT_ONLY" if component else "PASS"
+    if args.learn and out["result"]=="PASS":
+        phase("PRIVATE_LEARN")
+        try:
+            from novashop_s3_learn import remember_novashop
+            from autonomous_resolution_memory import catalog_for_run
+            clock=SimpleNamespace(connect=connect)
+            learned=remember_novashop(clock,out,connect=connect,journal=journal,verify=verify,comparison=comparison,
+                read_original=publisher.read_exact,
+                read_history=lambda:reread_history(worker,binding["run_id"]),
+                read_models=lambda:[attest(port,*spec) for port,spec in zip(ports,SPECS)])
+            source=catalog_for_run(clock,learned["source_run_id"])
+            comparison_catalog=catalog_for_run(clock,learned["comparison_run_id"])
+            expected=[{"case":learned,"case_sha256":digest(learned)}]
+            require(source["cases"]==comparison_catalog["cases"]==expected)
+            out["private_learn"]={"case":learned,"case_sha256":digest(learned),
+                "source_catalog":source,"comparison_catalog":comparison_catalog}
+            out["private_learn_result"]="PASS"
+            save()
+        except Exception as exc:
+            out["private_learn_result"]="FAIL"
+            out["learn_failure_type"]=type(exc).__name__
+            save()
     phase("COMPLETE")
-    return int(out["result"] not in ("PASS","PASS_COMPONENT_ONLY"))
+    # Keep physical verdict independently readable even if subsequent Learn fails.
+    return int(out["result"] not in ("PASS","PASS_COMPONENT_ONLY")
+               or (args.learn and out["private_learn_result"]!="PASS"))
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--analyst-port",type=int);p.add_argument("--critic-port",type=int)
     p.add_argument("--component-fixture",action="store_true")
+    p.add_argument("--learn",action="store_true")
     p.add_argument("--report",type=Path,required=True)
     p.add_argument("--worker",action="store_true")
     raise SystemExit(run(p.parse_args()))
