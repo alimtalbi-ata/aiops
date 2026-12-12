@@ -1,5 +1,6 @@
 """Strict single-flag overlay for internal Storage transport, no port publication."""
 from copy import deepcopy
+import re
 from storage_signed_loopback_plan import COMPOSE_SHA,SOURCE,SERVICES,normalized_port,need
 PROJECT="v3-lab-storage-internal"
 ROLES={"postgres","core","evidence","twin"}
@@ -38,3 +39,11 @@ def validate_container(row,role,image,network):
          and set(row["NetworkSettings"]["Networks"])=={network}
          and not row["HostConfig"].get("PortBindings")
          and not any((row["NetworkSettings"]["Ports"] or {}).values()))
+
+def validate_members(containers,members):
+    """Docker network inspect uses complete 64-hex container IDs, never prefixes."""
+    need(type(containers) is dict and set(containers)==ROLES
+         and type(members) is set
+         and all(type(x) is str and re.fullmatch(r"[a-f0-9]{64}",x) for x in containers.values())
+         and len(set(containers.values()))==len(ROLES)
+         and members==set(containers.values()))

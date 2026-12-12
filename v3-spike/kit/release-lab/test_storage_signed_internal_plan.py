@@ -1,6 +1,6 @@
 from copy import deepcopy
 import unittest
-from storage_signed_internal_plan import PROJECT,ROLES,SERVICES,overlay,validate,validate_container
+from storage_signed_internal_plan import PROJECT,ROLES,SERVICES,overlay,validate,validate_container,validate_members
 
 def fixture():
     b={"name":PROJECT,"networks":{"backend":{"internal":True}},"services":{}}
@@ -35,3 +35,14 @@ class Tests(unittest.TestCase):
                        lambda x:x.update(Image="foreign")):
             row=container();change(row)
             with self.assertRaises(ValueError):validate_container(row,"core","sha256:example",PROJECT+"_backend")
+
+    def test_exact_full_network_membership(self):
+        ids={r:format(i+1,"064x") for i,r in enumerate(sorted(ROLES))}
+        members=set(ids.values())
+        validate_members(ids,members)
+        for foreign in (set(list(members)[:-1]),members|{"f"*64},
+                        {v[:12] for v in members}):
+            with self.assertRaises(ValueError):validate_members(ids,foreign)
+        with self.assertRaises(ValueError):validate_members({r:v[:12] for r,v in ids.items()},members)
+        duplicates={r:"a"*64 for r in ROLES}
+        with self.assertRaises(ValueError):validate_members(duplicates,{"a"*64})

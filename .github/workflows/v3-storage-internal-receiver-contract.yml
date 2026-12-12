@@ -16,7 +16,7 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 .github/scripts/verify_v3_ci_checkout.py
-      - name: Verify the exact client and transport constraints
+      - name: Verify the exact client and transport constraints including full container identities
         working-directory: v3-spike/kit/release-lab
         run: |
           set -euo pipefail

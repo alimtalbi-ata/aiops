@@ -9,7 +9,7 @@ import subprocess
 from common_oci_cold_receiver import COLD, IDENTITY, base_identity
 from named_e17_signed_render import project_base
 from runtime_payload import read_regular, sha, require
-from storage_signed_internal_plan import PROJECT, overlay, validate, validate_container, COMPOSE_SHA
+from storage_signed_internal_plan import PROJECT, overlay, validate, validate_container, validate_members, COMPOSE_SHA
 from storage_signed_internal_client import SOURCE
 
 ROLES={"postgres","core","evidence","twin"}
@@ -69,21 +69,23 @@ def run(pins,digest,trace):
     net=PROJECT+"_backend"
     require(docker("network","inspect","--format","{{.Internal}}",net)=="true","backend not internal")
     containers={}
-    for cid in docker("container","ls","-aq","--filter","label=com.docker.compose.project="+PROJECT).splitlines():
+    for cid in docker("container","ls","-aq","--no-trunc","--filter","label=com.docker.compose.project="+PROJECT).splitlines():
         trace.phase="CONTAINER_IDENTITIES"
         row,=json.loads(docker("inspect","--type","container",cid))
         role=row["Config"]["Labels"]["com.docker.compose.service"]
         require(role in ROLES and role not in containers,"foreign service")
         trace.phase="PORT_BINDINGS"
         validate_container(row,role,bom["images"][role]["engine_image_id"],net)
-        containers[role]=cid
+        require(row["Id"]==cid,"foreign container ID")
+        containers[role]=row["Id"]
     trace.phase="RUNTIME_INVENTORY"
     require(set(containers)==ROLES and docker("info","--format","{{.ID}}")==daemon,"incomplete runtime")
+    trace.phase="BACKEND_MEMBERSHIP"
     def members():
         row,=json.loads(docker("network","inspect",net))
         require(row["Internal"] is True and row["Labels"]["com.docker.compose.project"]==PROJECT,"foreign network")
         return set(row["Containers"] or {})
-    require(members()==set(containers.values()),"foreign backend membership")
+    validate_members(containers,members())
     trace.phase="INTERNAL_CLIENT"
     name=PROJECT+"-probe"
     require(not docker("container","ls","-aq","--filter","name=^/"+name+"$"),"existing client")
@@ -100,9 +102,10 @@ def run(pins,digest,trace):
         "missing_run_auth_status":401,"missing_run_authenticated_status":503,"requests":5,
         "incident_created":False,"model_inference_performed":False,"action_authorized":False,
         "production_authorized":False},"unverified client receipt")
+    trace.phase="CLIENT_REMOVAL"
     require(not docker("container","ls","-aq","--filter","name=^/"+name+"$")
-            and members()==set(containers.values())
             and docker("info","--format","{{.ID}}")==daemon,"client or daemon changed")
+    validate_members(containers,members())
     trace.phase="DATABASE_READBACK"
     counts={}
     for table in ("runs","incidents","evidence","gates","execution_receipts"):
@@ -123,7 +126,7 @@ class Trace:
 
     def failure(self,e):
         # Only fixed codes, never a response, command, credential or exception text.
-        phase=self.phase if self.phase in ("ARGUMENTS", "EXACT_RECEIVER", "ROOTLESS_IDENTITY", "COLD_RECEIPT", "FRESH_DAEMON", "SIGNED_SUPPORT", "BASE_PROJECTION", "COMPOSE_OVERLAY", "IMAGE_IDENTITIES", "SERVICE_START", "BACKEND_ISOLATION", "CONTAINER_IDENTITIES", "PORT_BINDINGS", "RUNTIME_INVENTORY", "INTERNAL_CLIENT", "DATABASE_READBACK", "RECEIPT_WRITE") else "UNKNOWN"
+        phase=self.phase if self.phase in ("ARGUMENTS", "EXACT_RECEIVER", "ROOTLESS_IDENTITY", "COLD_RECEIPT", "FRESH_DAEMON", "SIGNED_SUPPORT", "BASE_PROJECTION", "COMPOSE_OVERLAY", "IMAGE_IDENTITIES", "SERVICE_START", "BACKEND_ISOLATION", "CONTAINER_IDENTITIES", "PORT_BINDINGS", "RUNTIME_INVENTORY", "BACKEND_MEMBERSHIP", "INTERNAL_CLIENT", "CLIENT_REMOVAL", "DATABASE_READBACK", "RECEIPT_WRITE") else "UNKNOWN"
         kind=("TIMEOUT" if isinstance(e,subprocess.TimeoutExpired) else
               "COMMAND" if isinstance(e,subprocess.SubprocessError) else
               "OS" if isinstance(e,OSError) else "CONTRACT")
