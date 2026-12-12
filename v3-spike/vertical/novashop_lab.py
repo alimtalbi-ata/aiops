@@ -78,7 +78,7 @@ def collect(scenario_id,port=9090,*,reader=query,clock=time.time,expected_replic
     at=int(clock())
     observed=reader(port,expr,at)
     oldest=reader(port,"min(timestamp("+raw+"))",at)
-    if not all(type(v) in (float,int) and math.isfinite(v) for v in (observed,oldest)) or observed<0 or not 0<=at-oldest<=20 or not 0<=clock()-at<=20:
+    if not all(type(v) in (float,int) and math.isfinite(v) for v in (observed,oldest)) or observed<0 or not 0<=at-oldest<=20 or not 0<=clock()-oldest<=20:
         raise ValueError("stale or invalid LAB metric")
     if unit=="boolean" and observed not in (0,1):
         raise ValueError("invalid boolean metric")
@@ -124,6 +124,20 @@ def records(snapshot):
              "enterprise":{"asset_id":"NODE-CI-ENT-NOVASHOP-"+target.upper(),"occurred_at":at,
                            "message":message}}]
 
+def fresh_records(snapshot, *, clock=time.time):
+    """Validate the original sample age at the live publication boundary.
+
+    Historical records() remains deterministic for readback and replay audit;
+    it does not confer authority to publish an archived observation.
+    """
+    batch=records(snapshot)
+    now=clock()
+    if (type(now) not in (int,float) or not math.isfinite(now)
+            or not 0<=now-snapshot["observed_at"]<=20
+            or not 0<=now-snapshot["oldest_sample_at"]<=20):
+        raise ValueError("stale or future LAB publication")
+    return batch
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scenario",choices=sorted(SCENARIOS))
@@ -143,7 +157,7 @@ def main():
             if args.core_port is None or args.evidence_port is None or not os.environ.get("AIOPS_CORE_TOKEN"):
                 parser.error("publish requires LAB ports and AIOPS_CORE_TOKEN")
             from core_ingest import create_and_persist
-            output["publication"]=create_and_persist(batch,args.core_port,os.environ["AIOPS_CORE_TOKEN"],args.evidence_port)
+            output["publication"]=create_and_persist(fresh_records(snapshot),args.core_port,os.environ["AIOPS_CORE_TOKEN"],args.evidence_port)
     print(json.dumps(output,indent=2,sort_keys=True))
 
 if __name__=="__main__":
