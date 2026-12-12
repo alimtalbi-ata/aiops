@@ -8,8 +8,8 @@ from common_oci_cold_receiver import BUSINESS_BRANCH, IDENTITY, base_identity
 from test_v2_n8n_glpi_business import DAEMON, RUN, fixture, g, n
 
 ROOT=Path(__file__).resolve().parents[3]
-PIN=ROOT/".github/lab-pins/common-oci-5fcc6c3e.json"
-DIGEST="57a67c09eb4d51007fb2a9119328428d5e6ecd7bc0331decff62d855afbf1766"
+PIN=ROOT/".github/lab-pins/common-oci-d482ff84.json"
+DIGEST="ccb35f987dfccd1e21271c55b730233802fd36e32029504161b330499c7e609e"
 
 class CommonContract(TestCase):
     def test_isolated_branch_and_pins(self):
