@@ -55,13 +55,15 @@ jobs:
           V3_STORAGE_HISTORY_ROOT: /tmp/aiops-storage-compose-history-config-only
         run: |
           docker compose -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.gamma-ci.yml -f v3-spike/kit/compose.gamma-storage-history-lab.yml config --format json > "$RUNNER_TEMP/storage-compose.json"
-          python3 - "$RUNNER_TEMP/storage-compose.json" <<'PY'
-          import json,sys
+          "$RUNNER_TEMP/storage-venv/bin/python" - "$RUNNER_TEMP/storage-compose.json" <<'PY'
+          import json,sys,yaml
+          source=yaml.safe_load(open("v3-spike/kit/compose.gamma-storage-history-lab.yml"))
+          assert source["services"]["gamma"]["volumes"][0]["bind"]["create_host_path"] is False
           c=json.load(open(sys.argv[1]))["services"]
           assert c["core"]["environment"]["AIOPS_V3_STORAGE_READBACK"]=="1"
           g=c["gamma"]
           assert g["environment"]["AIOPS_V3_GAMMA_STORAGE_HISTORY"]=="1"
           rows=[v for v in g["volumes"] if v["target"]=="/state/storage"]
-          assert len(rows)==1 and rows[0]["read_only"] is True and rows[0]["bind"]["create_host_path"] is False
+          assert len(rows)==1 and rows[0]["read_only"] is True and rows[0].get("bind",{}).get("create_host_path",False) is False
           assert all(p.get("host_ip")=="127.0.0.1" for p in g["ports"])
           PY
