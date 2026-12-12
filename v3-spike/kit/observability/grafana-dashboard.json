@@ -24,6 +24,20 @@
       "datasource": {
         "type": "prometheus",
         "uid": "v3-lab-prometheus"
+      },
+      "description": "All Core runs represented by this aggregate LAB metric, not a count for the selected incident.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value"
       }
     },
     {
@@ -46,6 +60,20 @@
       "datasource": {
         "type": "prometheus",
         "uid": "v3-lab-prometheus"
+      },
+      "description": "Runs in progress. This is not a service health or recovery verdict.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value"
       }
     },
     {
@@ -68,6 +96,20 @@
       "datasource": {
         "type": "prometheus",
         "uid": "v3-lab-prometheus"
+      },
+      "description": "Runs recorded as blocked in Core. A finished workflow can still leave a run blocked.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "orange"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value"
       }
     },
     {
@@ -90,6 +132,20 @@
       "datasource": {
         "type": "prometheus",
         "uid": "v3-lab-prometheus"
+      },
+      "description": "Runs recorded as resolved in Core. Open the same Run in GAMMA for independent Verify evidence.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value"
       }
     },
     {
@@ -112,6 +168,20 @@
       "datasource": {
         "type": "prometheus",
         "uid": "v3-lab-prometheus"
+      },
+      "description": "Nodes reported by the Digital Twin; not an inventory of physical production equipment.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "purple"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value"
       }
     },
     {
@@ -134,6 +204,20 @@
       "datasource": {
         "type": "prometheus",
         "uid": "v3-lab-prometheus"
+      },
+      "description": "Evidence records counted by the LAB service; inspect the same Run for their provenance.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value"
       }
     },
     {
@@ -156,13 +240,14 @@
           "expr": "up{job=~\"v3-(core|twin|evidence|policy|worker)\"}",
           "legendFormat": "{{job}}"
         }
-      ]
+      ],
+      "description": "Prometheus scrape health only. A successful scrape does not mean the business service is available. Missing samples are not a measured zero."
     },
     {
       "id": 8,
       "type": "timeseries",
       "title": "Run lifecycle — historical counts",
-      "description": "Actual scraped Core gauges; aggregate Run counts, not incident-specific recovery proof.",
+      "description": "Aggregate Core lifecycle counts, not a single incident timeline. Use GAMMA to examine a specific Run.",
       "gridPos": {
         "x": 0,
         "y": 8,
@@ -206,7 +291,68 @@
             "spanNulls": false
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Runs Total"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Runs Running"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "purple"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Blocked Runs"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Resolved Runs"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -227,7 +373,7 @@
       "id": 9,
       "type": "timeseries",
       "title": "Twin state & Evidence history",
-      "description": "Actual inventory and evidence counts; no synthetic time series injected.",
+      "description": "Aggregate Digital Twin states and Evidence history. A model state is not a client-side availability check.",
       "gridPos": {
         "x": 0,
         "y": 16,
@@ -271,7 +417,68 @@
             "spanNulls": false
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Twin nodes"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Evidence records"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "purple"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Degraded nodes"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Failed nodes"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -292,7 +499,7 @@
       "id": 10,
       "type": "timeseries",
       "title": "Collection continuity — successful scrapes (%)",
-      "description": "Rolling five-minute scrape success; does not establish application availability.",
+      "description": "Percentage of successful Prometheus scrapes over a rolling five-minute period, not a user-service uptime SLO.",
       "gridPos": {
         "x": 12,
         "y": 16,
@@ -344,7 +551,7 @@
       "id": 11,
       "type": "stat",
       "title": "Twin Degraded",
-      "description": "Canonical Twin node count; synthetic LAB state, not an independent physical probe.",
+      "description": "Digital Twin nodes marked degraded. A count above zero warrants review, not a diagnosis.",
       "gridPos": {
         "x": 12,
         "y": 4,
@@ -386,7 +593,7 @@
       "id": 12,
       "type": "stat",
       "title": "Twin Failed",
-      "description": "Canonical Twin node count; synthetic LAB state, not an independent physical probe.",
+      "description": "Digital Twin nodes marked failed. A model failure is not, on its own, a verified user impact.",
       "gridPos": {
         "x": 18,
         "y": 4,
