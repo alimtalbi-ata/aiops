@@ -3,6 +3,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 from urllib.parse import urlsplit
 import secrets
@@ -142,7 +143,13 @@ def capture(browser, out, password):
         markers = ("content security policy", "integrity", "mime", "module", "refused",
                    "blocked", "authentication", "permission", "plugin", "chunk", "net::")
         hits = [x for x in markers if x in words]
-        browser_console.append([msg.type, hits or ["OTHER"]])
+        if any(word in words for word in ("header", "authorization", "password", "token", "cookie", "secret")):
+            summary = "REDACTED"
+        else:
+            summary = re.sub(r"https?://[^\s]+", "[URL]", msg.text)
+            summary = re.sub(r"[a-zA-Z0-9_=-]{20,}", "[ID]", summary)
+            summary = re.sub(r"[^a-zA-Z0-9 .:,()\[\]_-]", " ", summary)[:160]
+        browser_console.append([msg.type, hits or ["OTHER"], summary])
     p.on("console", classify_console)
     def watch_script(r):
         if r.request.resource_type == "script":
@@ -157,7 +164,7 @@ def capture(browser, out, password):
     rsp = p.goto(BASE + "/d/aiops-v3-lab/command-center?orgId=1&from=now-5m&to=now&kiosk",
                  wait_until="domcontentloaded")
     try:
-        p.get_by_text("Blocked Runs", exact=True).first.wait_for(timeout=35000)
+        p.get_by_text("Blocked Runs", exact=True).first.wait_for(timeout=25000)
         p.get_by_text("Resolved Runs", exact=True).first.wait_for(timeout=15000)
         p.get_by_text("1", exact=True).first.wait_for(timeout=25000)
         p.get_by_text("9", exact=True).first.wait_for(timeout=25000)
