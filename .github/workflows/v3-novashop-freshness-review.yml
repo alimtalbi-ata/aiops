@@ -32,6 +32,23 @@ jobs:
       - name: Qualify NovaShop observation and existing ingestion readback contract
         run: python3 -O -m unittest discover -s v3-spike/vertical -p 'test_novashop*.py' -v
 
+      - name: Verify Redis campaign reaches original owner guard without Docker
+        run: |
+          python3 -O - <<'PY'
+          import sys
+          from unittest.mock import patch
+          sys.path.insert(0,"v3-spike/qa")
+          import novashop_redis_campaign as campaign
+          with patch.object(campaign,"preflight",side_effect=ValueError("owner guard sentinel")) as guard, patch.object(campaign,"docker") as docker:
+              try:
+                  campaign.run(None)
+              except ValueError as exc:
+                  if str(exc)!="owner guard sentinel": raise
+              else:
+                  raise RuntimeError("initial owner guard bypassed")
+              guard.assert_called_once_with()
+              docker.assert_not_called()
+          PY
       - name: Verify native GLPI publication preflight with isolated test double
         run: python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_glpi_campaign.py -v
 
