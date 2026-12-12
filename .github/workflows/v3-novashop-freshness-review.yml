@@ -157,6 +157,62 @@ jobs:
           docker stop novashop-native-model-a novashop-native-model-c
           test "$(docker inspect --format '{{.State.Running}}' novashop-native-model-a)" = false
           test "$(docker inspect --format '{{.State.Running}}' novashop-native-model-c)" = false
+      - name: Independently measure physical recovery after owner effect
+        env:
+          PYTHONPATH: v3-spike/vertical:v3-spike/qa
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, time, sqlite3
+          from pathlib import Path
+          from contextlib import closing
+          from enterprise_context import digest
+          from novashop_lab import collect
+          from novashop_redis_campaign import service, catalog_probe, SERVICE
+          root=Path(os.environ["V3_NATIVE_RECEIPTS"])
+          physical=json.loads((root/"redis-native.json").read_text())
+          component=physical["policy_component"]
+          effect=component["owner_effect"]
+          er=effect["record"]
+          with closing(sqlite3.connect("file:"+str(root/"ai-ledger"/"novashop-policy-component.sqlite3")+"?mode=ro",uri=True)) as db:
+              rows=db.execute("SELECT payload,payload_hash FROM novashop_owner_effects WHERE admission_id=?",(er["admission_id"],)).fetchall()
+          if len(rows)!=1 or json.loads(rows[0][0])!=er or rows[0][1]!=effect["effect_sha256"] or digest(er)!=effect["effect_sha256"]:
+              raise ValueError("unverified persisted owner effect")
+          if (physical["operator_restoration_required"] is not False or er["execution_status"]!="SWARM_UPDATE_READ_BACK"
+              or er["replicas_before"]!=0 or er["replicas_after"]!=1 or er["production_authorized"] is not False):
+              raise ValueError("recovery not attributable to the qualified QA path")
+          before=service(SERVICE)
+          if (before["ID"]!=er["service_id"] or before["Version"]["Index"]!=er["version_after"]
+              or digest(before["Spec"])!=er["spec_after_sha256"]):
+              raise ValueError("owner service changed after effect")
+          # One genuinely new scrape after the recorded action; do not mistake a
+          # cached successful baseline for recovery. No additional fault or actuation.
+          deadline=time.monotonic()+15
+          while time.monotonic()<deadline:
+              redis=collect("NOVASHOP_REDIS_DOWN")
+              pg=collect("NOVASHOP_POSTGRES_DOWN")
+              if min(redis["oldest_sample_at"],pg["oldest_sample_at"])>er["sent_at"]:
+                  break
+              time.sleep(.5)
+          else: raise ValueError("no independent post-effect sample")
+          catalog=catalog_probe()
+          after=service(SERVICE)
+          if (after["ID"],after["Version"]["Index"],digest(after["Spec"]))!=(before["ID"],before["Version"]["Index"],digest(before["Spec"])):
+              raise ValueError("target changed during verification")
+          now=time.time()
+          if any(not 0<=now-m["oldest_sample_at"]<=20 for m in (redis,pg)):
+              raise ValueError("post-effect samples expired")
+          recovered=redis["value"]==1 and redis["triggered"] is False and pg["value"]==1 and pg["triggered"] is False
+          if not recovered: raise ValueError("post-effect dependency not recovered")
+          receipt={"classification":"NOVASHOP_HOSTED_QA_INDEPENDENT_RECOVERY",
+                   "run_id":er["run_id"],"admission_id":er["admission_id"],
+                   "effect_sha256":effect["effect_sha256"],"service_id":er["service_id"],
+                   "service_version":er["version_after"],"redis":redis,"postgres":pg,
+                   "catalog_status":catalog["status"],"checked_at":now,"outcome":"RECOVERED",
+                   "product_worker_executed":False,"aiops_verify_attested":False,
+                   "causality_established":False,"learn_eligible":False,"production_authorized":False}
+          (root/"recovery-readback.json").write_text(json.dumps({**receipt,"recovery_sha256":digest(receipt)},sort_keys=True,indent=2))
+          PY
       - name: Install Chromium for real GAMMA read-only journey
         run: |
           python3 -m pip install playwright==1.51.0
@@ -316,6 +372,13 @@ jobs:
               or not 0<temporal["scheduled_event_id"]<temporal["started_event_id"]<temporal["completed_event_id"]<temporal["workflow_completed_event_id"]
               or temporal["product_worker_executed"] is not False or temporal["production_authorized"] is not False):
               raise ValueError("unverified hosted Temporal history")
+          recovery=json.loads((root/"recovery-readback.json").read_text())
+          if (recovery["classification"]!="NOVASHOP_HOSTED_QA_INDEPENDENT_RECOVERY"
+              or recovery["run_id"]!=rid or recovery["admission_id"]!=aid or recovery["effect_sha256"]!=esha
+              or recovery["service_version"]!=er["version_after"] or recovery["outcome"]!="RECOVERED"
+              or recovery["recovery_sha256"]!=digest({k:v for k,v in recovery.items() if k!="recovery_sha256"})
+              or recovery["aiops_verify_attested"] is not False or recovery["learn_eligible"] is not False):
+              raise ValueError("unverified independent recovery receipt")
           # Reuse actual GAMMA loopback HTTP endpoints; no synthetic browser fixture.
           from http_demo import server
           from threading import Thread
@@ -375,7 +438,7 @@ jobs:
                   thread.join(5)
           receipt={"classification":"NOVASHOP_PHYSICAL_TO_SOURCE_NATIVE_INGESTION",
                    "run":observed["run"],"catalogue_item":matches[0],"evidence":evidence,"policy":policy[0],
-                   "twin_topology":graph,"potential_impact":link,"live_preflight_readonly":preflight,"admission_candidate":candidate,"model_review":review,"model_review_ledger":retained,"post_model_revalidation":renewal,"policy_component":component,
+                   "twin_topology":graph,"potential_impact":link,"live_preflight_readonly":preflight,"admission_candidate":candidate,"model_review":review,"model_review_ledger":retained,"post_model_revalidation":renewal,"policy_component":component,"independent_recovery":recovery,
                    "gamma_http":{"catalogue_item":gamma_matches[0],"core_run":gamma_run,"novashop_context":gamma_context},
                    "gamma_browser_attested":True,
                    "business_recovery":"OBSERVED","aiops_worker_executed":False,"aiops_verify_attested":False,
