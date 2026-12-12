@@ -69,15 +69,23 @@ def handler(token,by,audit):
             self.connection.settimeout(5)
             auth=self.headers.get_all("Authorization")
             if self.path!="/v3/lab/novashop/reference" or not auth or len(auth)!=1 or not hmac.compare_digest(auth[0],"Bearer "+token):
+                print("NOVASHOP_N8N_REJECT AUTH",flush=True)
                 self.reply(403,{"production_authorized":False});return
+            # Keep JSON-only semantics; accept the standard UTF-8 media-type parameter.
+            content=self.headers.get_all("Content-Type")
+            if content not in (["application/json"],["application/json; charset=utf-8"],["application/json;charset=utf-8"]) or self.headers.get_all("Transfer-Encoding") is not None:
+                print("NOVASHOP_N8N_REJECT CONTENT_TYPE",flush=True)
+                self.reply(400,{"production_authorized":False});return
             try:
-                require(self.headers.get_all("Content-Type")==["application/json"] and self.headers.get_all("Transfer-Encoding") is None)
+                phase="LENGTH"
                 lengths=self.headers.get_all("Content-Length")
                 require(lengths is not None and len(lengths)==1 and re.fullmatch(r"[1-9][0-9]{0,2}",lengths[0]))
                 n=int(lengths[0]);require(n<=512)
                 raw=self.rfile.read(n);require(len(raw)==n)
+                phase="BODY"
                 result=resolve(raw,by)
             except Exception:
+                print("NOVASHOP_N8N_REJECT "+phase,flush=True)
                 self.reply(400,{"production_authorized":False});return
             self.reply(200,result);audit(result)
     return Handler

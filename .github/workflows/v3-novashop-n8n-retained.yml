@@ -25,7 +25,7 @@ jobs:
           gh run download 49029914993 --repo "$GITHUB_REPOSITORY" --name novashop-physical-lab-49029914993 --dir "$RUNNER_TEMP/nova-n8n-input"
       - name: Execute actual isolated n8n workflows against retained receipts
         run: |
-          python3 v3-spike/qa/novashop_n8n_campaign.py "$RUNNER_TEMP/nova-n8n-input" --retained > "$RUNNER_TEMP/nova-n8n-result/reference.json"
+          python3 v3-spike/qa/novashop_n8n_campaign.py "$RUNNER_TEMP/nova-n8n-input" --retained --diagnostic "$RUNNER_TEMP/nova-n8n-result/failure.json" > "$RUNNER_TEMP/nova-n8n-result/reference.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:

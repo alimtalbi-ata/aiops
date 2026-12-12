@@ -12,7 +12,21 @@ import tempfile
 import time
 from novashop_n8n_gateway import load, PREFIX
 
-def run(out,*,retained=False):
+def failure_category(raw):
+    raw=(raw or b"").lower()
+    for markers,label in (
+        ((b"workflow not found",b"could not find workflow",b"workflow with id"),"WORKFLOW_LOOKUP"),
+        ((b"credentials could not be decrypted",b"could not decrypt",b"encryption key"),"CREDENTIAL_DECRYPTION"),
+        ((b"credential",b"credentials"),"CREDENTIAL_HINT"),
+        ((b"sqlite_busy",b"database is locked"),"SQLITE_LOCK"),
+        ((b"econnrefused",b"enotfound",b"eai_again"),"NETWORK_OR_DNS"),
+        ((b"403",b"forbidden"),"HTTP_403_HINT"),
+        ((b"400",b"bad request"),"HTTP_400_HINT"),
+        ((b"invalid json",b"json parameter",b"expression"),"EXPRESSION_HINT")):
+        if any(m in raw for m in markers):return label
+    return "UNKNOWN"
+
+def run(out,*,retained=False,diagnostic=None):
     if os.getenv("GITHUB_ACTIONS")!="true" or os.getenv("RUNNER_ENVIRONMENT")!="github-hosted":
         raise ValueError("disposable CI only")
     raw=(out/"glpi-readback.json").read_bytes()
@@ -39,9 +53,15 @@ def run(out,*,retained=False):
     name="novashop-n8n-"+secrets.token_hex(6)
     network=name+"-internal";volume=name+"-data";container=name+"-gateway"
     created=[]
+    phase="PREPARE"
+    expected=[]
+    failure={}
     def docker(*args,body=None,timeout=300):
         try:return subprocess.check_output(["docker",*args],input=body,stderr=subprocess.PIPE,timeout=timeout)
-        except (subprocess.CalledProcessError,subprocess.TimeoutExpired):
+        except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as exc:
+            failure.update(category=failure_category((exc.stderr or b"")+(exc.output or b"")),
+                           exit_code=exc.returncode if isinstance(exc,subprocess.CalledProcessError) else None,
+                           timed_out=isinstance(exc,subprocess.TimeoutExpired))
             raise RuntimeError("n8n disposable operation failed: "+args[0]) from None
     def image(tag):
         docker("pull","--platform","linux/amd64",tag)
@@ -64,6 +84,7 @@ def run(out,*,retained=False):
         (root/"handoff.json").write_bytes(raw)
         (root/"gateway.py").write_bytes(Path(__file__).with_name("novashop_n8n_gateway.py").read_bytes())
         try:
+            phase="CREATE_ISOLATION"
             docker("network","create","--internal",network);created.append(("network","rm",network))
             docker("volume","create",volume);created.append(("volume","rm",volume))
             docker("run","-d","--name",container,"--network",network,"--network-alias","n8n-reference",
@@ -79,20 +100,22 @@ def run(out,*,retained=False):
             # The n8n container cannot resolve the technical backend or GLPI.
             probe="""const dns=require('node:dns').promises;(async()=>{for(const host of ['core','glpi']){try{await dns.lookup(host);throw Error('foreign backend reachable')}catch(e){if(!['ENOTFOUND','EAI_AGAIN'].includes(e.code))throw e}}const r=await fetch('http://n8n-reference:8188/health');if(!r.ok)throw Error('gateway');})().catch(()=>process.exit(1))"""
             # Bounded readiness check, no workflow or mutation retry.
+            phase="NETWORK_PROBE"
             docker(*common,"--entrypoint","node",n8n,"-e",probe)
             template=json.loads((Path(__file__).parents[2]/"integration/n8n/v3/novashop-reference.json").read_text())
             ids=list(sorted(by));workflows=[]
             for i,rid in enumerate(ids,1):
-                w=json.loads(json.dumps(template));w["id"]="NOVAN8NWORKFLOW"+str(i)
+                w=json.loads(json.dumps(template));w["id"]="NOVAN8NWORKFLOW"+str(i);w["name"]=template["name"]+" "+str(i)
                 node=w["nodes"][1];node["credentials"]={"httpHeaderAuth":{"id":"NOVAN8NCRED00001","name":"NovaShop reference"}}
                 node["parameters"]["jsonBody"]="={{ "+json.dumps({"run_id":rid,"synthetic":True,"tenant":"synthetic-demo"})+" }}"
                 workflows.append(w)
             cred=[{"id":"NOVAN8NCRED00001","name":"NovaShop reference","type":"httpHeaderAuth","data":{"name":"Authorization","value":"Bearer "+token}}]
             for kind,data in (("credentials",cred),("workflow",workflows)):
+                phase="IMPORT_"+kind.upper()
                 docker(*common,"--entrypoint","sh",n8n,"-c",'umask 077; f=$(mktemp); trap "rm -f $f" EXIT; cat > "$f"; n8n import:'+kind+' --input="$f"',body=json.dumps(data).encode())
             del cred
-            expected=[]
             for i in (0,1,2,0):
+                phase="EXECUTE_"+str(len(expected)+1)
                 docker(*common,n8n,"n8n","execute","--id="+workflows[i]["id"],"--rawOutput",timeout=120)
                 expected.append(by[ids[i]])
                 for _ in range(10):
@@ -109,10 +132,24 @@ def run(out,*,retained=False):
                     "result":"PASS","images":{"n8n":n8n,"gateway":py},"executions":4,"distinct_runs":3,
                     "distinct_tickets":3,"receipts":expected,"new_core_runs":None if retained else 0,"live_inventory_checked":not retained,"core_inventory_before":before,"core_inventory_after":after,
                     "historical_reference_only":True,"action_authorized":False,"production_authorized":False}
+        except Exception:
+            if diagnostic is not None:
+                # Only allowlisted labels and counts; raw CLI output stays private.
+                state={"classification":"NOVASHOP_N8N_FAILURE_ONLY","result":"FAIL","source_sha":os.environ["GITHUB_SHA"],
+                       "phase":phase,"cli":failure,"completed_calls":len(expected),"automatic_retry":False,
+                       "production_authorized":False}
+                try:
+                    log=docker("logs",container,timeout=15).decode().splitlines()
+                    state["gateway_receipt_count"]=sum(x.startswith(PREFIX) for x in log)
+                    state["gateway_rejections"]=[x.split(" ",1)[1] for x in log
+                        if x in ("NOVASHOP_N8N_REJECT AUTH","NOVASHOP_N8N_REJECT CONTENT_TYPE","NOVASHOP_N8N_REJECT LENGTH","NOVASHOP_N8N_REJECT BODY")]
+                except Exception:state["gateway_receipt_count"]=None
+                diagnostic.write_text(json.dumps(state,indent=2,sort_keys=True)+"\n")
+            raise
         finally:
             for args in reversed(created):
                 subprocess.run(["docker",*args],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=30)
 
 if __name__=="__main__":
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("out",type=Path);p.add_argument("--retained",action="store_true");args=p.parse_args()
-    print(json.dumps(run(args.out,retained=args.retained),indent=2,sort_keys=True))
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("out",type=Path);p.add_argument("--retained",action="store_true");p.add_argument("--diagnostic",type=Path);args=p.parse_args()
+    print(json.dumps(run(args.out,retained=args.retained,diagnostic=args.diagnostic),indent=2,sort_keys=True))

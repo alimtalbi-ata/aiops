@@ -51,6 +51,6 @@ python3 v3-spike/qa/novashop_glpi_campaign.py readback "${args[@]}" > "$out/glpi
 cmp "$out/glpi-publish.json" "$out/glpi-readback.json"
 
 # Reference only: n8n receives the verified immutable handoff, not GLPI credentials.
-python3 v3-spike/qa/novashop_n8n_campaign.py "$out" > "$out/n8n-reference.json"
+python3 v3-spike/qa/novashop_n8n_campaign.py "$out" --diagnostic "$out/n8n-failure.json" > "$out/n8n-reference.json"
 python3 v3-spike/qa/novashop_glpi_campaign.py readback "${args[@]}" > "$out/glpi-after-n8n.json"
 cmp "$out/glpi-readback.json" "$out/glpi-after-n8n.json"
