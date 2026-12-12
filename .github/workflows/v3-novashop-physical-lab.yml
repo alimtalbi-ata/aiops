@@ -76,6 +76,8 @@ jobs:
           docker stack services novashop > "$RUNNER_TEMP/novashop/services.txt" 2>&1 || true
           docker stack ps --no-trunc novashop > "$RUNNER_TEMP/novashop/tasks.txt" 2>&1 || true
           docker service logs --tail 100 novashop_api > "$RUNNER_TEMP/novashop/api.log" 2>&1 || true
+          docker service logs --tail 200 novashop_nginx > "$RUNNER_TEMP/novashop/nginx.log" 2>&1 || true
+          docker service logs --tail 100 novashop_grafana > "$RUNNER_TEMP/novashop/grafana.log" 2>&1 || true
           docker service logs --tail 100 novashop_s3 > "$RUNNER_TEMP/novashop/s3.log" 2>&1 || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()

@@ -54,9 +54,19 @@ def main():
         page.wait_for_function("document.querySelectorAll(\'#catalog img\').length === 8 && [...document.querySelectorAll(\'#catalog img\')].every(i => i.complete && i.naturalWidth > 0)")
         page.screenshot(path=str(out/"novashop-1920x1080.png"),full_page=True)
         page.goto("http://127.0.0.1:3000/d/novashop-lab/novashop?orgId=1&from=now-15m&to=now&kiosk",wait_until="domcontentloaded")
-        page.get_by_text("Réplicas API sains",exact=True).first.wait_for(timeout=60000)
-        page.wait_for_timeout(5000)
-        page.screenshot(path=str(out/"grafana-novashop-1920x1080.png"))
+        try:
+            page.get_by_text("Réplicas API sains",exact=True).first.wait_for(timeout=60000)
+            page.wait_for_timeout(5000)
+            page.screenshot(path=str(out/"grafana-novashop-1920x1080.png"))
+        except Exception:
+            # Preserve a failed UI state for diagnosis; never count it as a valid demo capture.
+            page.screenshot(path=str(out/"grafana-diagnostic-FAIL.png"))
+            (out/"grafana-diagnostic-FAIL.json").write_text(json.dumps({
+                "classification":"FAILED_UI_CAPTURE",
+                "url":page.url,"title":page.title(),
+                "body":page.locator("body").inner_text(timeout=5000)[:12000]
+            },ensure_ascii=False,indent=2))
+            raise
         browser.close()
     (out/"grafana-live.json").write_text(json.dumps({"classification":"LIVE_LAB_DASHBOARD","production_authorized":False,"catalog_requests":sum(counts),"traffic_query":data,"panels":len(dashboard["panels"])},indent=2))
 if __name__=="__main__": main()
