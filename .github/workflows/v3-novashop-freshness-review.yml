@@ -128,7 +128,13 @@ jobs:
           from novashop_swarm_campaign import wait_healthy
           wait_healthy(2,timeout=200)
           PY
-          python3 v3-spike/qa/novashop_redis_campaign.py --execute-lab --publish --core-port "$V3_NATIVE_CORE_PORT" --evidence-port "$V3_NATIVE_EVIDENCE_PORT" --twin-port "$V3_NATIVE_TWIN_PORT" --analyst-port "$V3_NATIVE_ANALYST_PORT" --critic-port "$V3_NATIVE_CRITIC_PORT" > "$V3_NATIVE_RECEIPTS/redis-native.json"
+          install -m 0700 -d "$V3_NATIVE_RECEIPTS/ai-ledger"
+          python3 v3-spike/qa/novashop_redis_campaign.py --execute-lab --publish --core-port "$V3_NATIVE_CORE_PORT" --evidence-port "$V3_NATIVE_EVIDENCE_PORT" --twin-port "$V3_NATIVE_TWIN_PORT" --analyst-port "$V3_NATIVE_ANALYST_PORT" --critic-port "$V3_NATIVE_CRITIC_PORT" --ledger-root "$V3_NATIVE_RECEIPTS/ai-ledger" > "$V3_NATIVE_RECEIPTS/redis-native.json"
+      - name: Stop models before independent receipt readback
+        run: |
+          docker stop novashop-native-model-a novashop-native-model-c
+          test "$(docker inspect --format '{{.State.Running}}' novashop-native-model-a)" = false
+          test "$(docker inspect --format '{{.State.Running}}' novashop-native-model-c)" = false
       - name: Install Chromium for real GAMMA read-only journey
         run: |
           python3 -m pip install playwright==1.51.0
@@ -207,6 +213,13 @@ jobs:
               raise ValueError("unverified read-only NovaShop admission candidate")
           from novashop_redis_review import validate_redis_review
           review=validate_redis_review(preflight,candidate,physical["model_review"])
+          from ai_invocation_ledger import InvocationLedger
+          from novashop_context import read_context
+          ledger=InvocationLedger(str(root/"ai-ledger"))
+          retained=ledger.read_novashop_redis(physical["model_review_ledger"]["review_id"],
+              lambda run_id:read_context(port,token,run_id,tp,ep),rid)
+          if retained!=physical["model_review_ledger"] or retained["assessment"]!=review or retained["receipt_persisted"] is not True:
+              raise ValueError("offline model receipt mismatch")
           renewal=physical["revalidation"]
           if (review["classification"]!="NOVASHOP_REDIS_PREACTION_MODEL_EXPERIMENT"
               or review["run_id"]!=rid or review["candidate_sha256"]!=candidate["candidate_sha256"]
@@ -281,7 +294,7 @@ jobs:
                   thread.join(5)
           receipt={"classification":"NOVASHOP_PHYSICAL_TO_SOURCE_NATIVE_INGESTION",
                    "run":observed["run"],"catalogue_item":matches[0],"evidence":evidence,"policy":policy[0],
-                   "twin_topology":graph,"potential_impact":link,"live_preflight_readonly":preflight,"admission_candidate":candidate,"model_review":review,"post_model_revalidation":renewal,
+                   "twin_topology":graph,"potential_impact":link,"live_preflight_readonly":preflight,"admission_candidate":candidate,"model_review":review,"model_review_ledger":retained,"post_model_revalidation":renewal,
                    "gamma_http":{"catalogue_item":gamma_matches[0],"core_run":gamma_run,"novashop_context":gamma_context},
                    "gamma_browser_attested":True,
                    "business_recovery":"OBSERVED","aiops_worker_executed":False,"aiops_verify_attested":False,

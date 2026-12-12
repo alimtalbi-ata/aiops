@@ -185,10 +185,17 @@ def run(args):
                 output["preaction_readonly"]=live_preflight
                 output["admission_candidate"]=prepare_candidate(live_preflight,target)
                 if ports is not None:
-                    from novashop_redis_review import review_redis
+                    from ai_invocation_ledger import InvocationLedger
+                    from novashop_context import read_context
                     from novashop_revalidation import revalidate_after_delay
                     initial=output["admission_candidate"]
-                    output["model_review"]=review_redis(live_preflight,initial,ports,manifests)
+                    ledger=InvocationLedger(args.ledger_root)
+                    def canonical(run_id):
+                        return read_context(args.core_port,os.environ["AIOPS_CORE_TOKEN"],run_id,
+                                            args.twin_port,args.evidence_port)
+                    receipt=ledger.execute_novashop_redis(live_preflight,initial,canonical,ports,manifests)
+                    output["model_review_ledger"]=receipt
+                    output["model_review"]=receipt["assessment"]
                     reviewed_at=time.time()
                     deadline=time.monotonic()+10
                     while time.monotonic()<deadline:
@@ -226,7 +233,9 @@ def main():
     p.add_argument("--twin-port",type=int,help="qualify read-only preflight during the existing published fault")
     p.add_argument("--analyst-port",type=int)
     p.add_argument("--critic-port",type=int)
+    p.add_argument("--ledger-root")
     a=p.parse_args()
+    if (a.analyst_port is None)!=(a.ledger_root is None): p.error("model review requires a dedicated ledger root")
     if (a.analyst_port is None)!=(a.critic_port is None) or (a.analyst_port is not None and (a.twin_port is None or a.analyst_port==a.critic_port or not all(1024<=p<=65535 for p in (a.analyst_port,a.critic_port)))):
         p.error("two distinct local model ports and Twin publication required")
     if a.publish and (a.core_port is None or a.evidence_port is None or not os.environ.get("AIOPS_CORE_TOKEN")):

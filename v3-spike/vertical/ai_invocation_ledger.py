@@ -185,8 +185,72 @@ class InvocationLedger:
             db.execute("CREATE TABLE IF NOT EXISTS ai_dependency_reviews(review_id TEXT PRIMARY KEY,review_key TEXT UNIQUE NOT NULL,run_id TEXT NOT NULL,payload TEXT NOT NULL,payload_hash TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS ai_novashop_reviews(review_id TEXT PRIMARY KEY,run_id TEXT UNIQUE NOT NULL,payload TEXT NOT NULL,payload_hash TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS ai_novashop_attempts(run_id TEXT PRIMARY KEY,review_key TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS ai_novashop_redis_attempts(run_id TEXT PRIMARY KEY,target_key TEXT UNIQUE NOT NULL,candidate_sha256 TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS ai_novashop_redis_reviews(run_id TEXT PRIMARY KEY,review_id TEXT UNIQUE NOT NULL,payload TEXT NOT NULL,payload_hash TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS ai_preaction_reviews(review_id TEXT PRIMARY KEY, run_id TEXT UNIQUE NOT NULL, target_id TEXT UNIQUE NOT NULL, payload TEXT NOT NULL, payload_hash TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS ai_preaction_attempts(target_id TEXT PRIMARY KEY, observation_sha256 TEXT NOT NULL)")
+    @staticmethod
+    def _redis_review_row(row,read_context,run_id):
+        from novashop_redis_review import validate_redis_review
+        stored_run,rid,raw,sha=row
+        record=json.loads(raw)
+        if (stored_run!=run_id or set(record)!={"classification","review_id","run_id","preflight","candidate","assessment"}
+            or record["classification"]!="NOVASHOP_E34_RETAINED_ADVISORY_LEDGER"
+            or record["run_id"]!=run_id or record["review_id"]!=rid
+            or rid!="NRI-"+digest([run_id,record["candidate"]["candidate_sha256"]])[:32] or digest(record)!=sha):
+            raise ValueError("invalid Redis ledger identity")
+        p,c=record["preflight"],record["candidate"]
+        context=read_context(run_id)
+        if c["run_id"]!=run_id or digest(context)!=c["context_sha256"] or context["evidence"]!=c["evidence"]:
+            raise ValueError("canonical Redis context changed")
+        out=validate_redis_review(p,c,record["assessment"])
+        return {"review_id":rid,"receipt_sha256":sha,"assessment":out,"receipt_persisted":True,
+                "live_freshness_attested":False,"action_authorized":False,"production_authorized":False,
+                "operational_decision":"DENY"}
+
+    def execute_novashop_redis(self,preflight,candidate,read_context,ports,model_manifests):
+        """Trusted LAB owner only. Reserve once before inference; no automatic retry."""
+        from copy import deepcopy
+        from novashop_admission_contract import prepare_candidate
+        from novashop_redis_review import review_redis
+        p,c=deepcopy(preflight),deepcopy(candidate)
+        rid=c["run_id"]
+        if not callable(read_context) or not re.fullmatch(r"RUN-[A-F0-9]{16}",rid):
+            raise ValueError("invalid Redis review owner")
+        # A completed receipt may be reread even after its original window expired.
+        with closing(self.clock.connect()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            row=db.execute("SELECT run_id,review_id,payload,payload_hash FROM ai_novashop_redis_reviews WHERE run_id=?",(rid,)).fetchone()
+            if row is not None:
+                saved=json.loads(row[2])
+                if saved["preflight"]!=p or saved["candidate"]!=c: raise ValueError("foreign Redis replay")
+                return self._redis_review_row(row,read_context,rid)
+            if prepare_candidate(p,c["target"])!=c or digest(read_context(rid))!=c["context_sha256"]:
+                raise ValueError("unverified fresh Redis candidate")
+            if db.execute("SELECT COUNT(*) FROM ai_novashop_redis_attempts").fetchone()[0]>=MAX_RECORDS:
+                raise ValueError("Redis ledger capacity reached")
+            target_key=digest([c["target"]["service_id"],c["target"]["service_version"]])
+            if db.execute("SELECT 1 FROM ai_novashop_redis_attempts WHERE run_id=? OR target_key=?",(rid,target_key)).fetchone():
+                raise ValueError("previous Redis attempt requires reconciliation")
+            db.execute("INSERT INTO ai_novashop_redis_attempts VALUES(?,?,?)",(rid,target_key,c["candidate_sha256"]))
+        out=review_redis(p,c,ports,model_manifests)
+        record={"classification":"NOVASHOP_E34_RETAINED_ADVISORY_LEDGER","review_id":"NRI-"+digest([rid,c["candidate_sha256"]])[:32],
+                "run_id":rid,"preflight":p,"candidate":c,"assessment":out}
+        row=(rid,record["review_id"],json.dumps(record,sort_keys=True,separators=(",",":"),allow_nan=False),digest(record))
+        result=self._redis_review_row(row,read_context,rid)
+        with closing(self.clock.connect()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("INSERT INTO ai_novashop_redis_reviews VALUES(?,?,?,?)",row)
+        return result
+
+    def read_novashop_redis(self,review_id,read_context,run_id):
+        if not re.fullmatch(r"NRI-[a-f0-9]{32}",review_id):
+            raise ValueError("invalid Redis review ID")
+        with closing(self.clock.connect()) as db:
+            row=db.execute("SELECT run_id,review_id,payload,payload_hash FROM ai_novashop_redis_reviews WHERE review_id=?",(review_id,)).fetchone()
+        if row is None: raise KeyError("Redis advisory unavailable")
+        return self._redis_review_row(row,read_context,run_id)
+
     @staticmethod
     def _preaction_row(row,read_context,run_id):
         from dependency_preaction_review_binding import bind_readback
