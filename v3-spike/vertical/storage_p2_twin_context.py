@@ -90,7 +90,7 @@ def review(load, analyst_provider, critic_provider, *, clock=lambda:datetime.now
     need(a["model"]!=c["model"] and a["endpoint"]!=c["endpoint"])
     def current():
         return prepare(*load(),clock())
-    pinned=current()
+    pinned=deepcopy(current())
     wire=pinned["wire"]
     candidates={x["candidate_id"]:x for x in wire["candidates"]}
     out={"classification":"V3_STORAGE_P2_MODELED_ADVISORY_ONLY","context_sha256":digest(pinned),

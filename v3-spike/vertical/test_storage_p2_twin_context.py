@@ -88,3 +88,18 @@ class StorageTwinContextTests(unittest.TestCase):
             self.assertEqual(invoke.call_count,1)
             self.assertEqual(out["state"],"UNKNOWN")
             self.assertEqual(out["reason"],"CONTEXT_CHANGED_OR_EXPIRED")
+
+    def test_in_place_binding_change_is_not_hidden_by_aliasing(self):
+        r,b,g=inputs()
+        count=0
+        def load():
+            nonlocal count
+            count+=1
+            if count>=3:
+                r["storage_binding"]["version"]=2
+                b["storage_binding"]["version"]=2
+            return r,b,g
+        with patch("dual_model_advisory.call",side_effect=reply) as invoke:
+            out=review(load,A,C,clock=lambda:NOW)
+            self.assertEqual(invoke.call_count,1)
+            self.assertEqual(out["reason"],"CONTEXT_CHANGED_OR_EXPIRED")
