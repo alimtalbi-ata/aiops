@@ -236,10 +236,29 @@ docker run -d --name dependency-target --hostname dependency-target --network "$
   --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:mode=1777 \
   --mount "type=volume,source=$owner_state,target=/state" "${owner_env[@]}" \
   --entrypoint python "$owner" /lab/qa/dependency_product_worker_campaign.py /state/owner.json 18114 18115 "$recipe" >/dev/null
-python3 - "$private/ready.json" <<'PY'
+python3 - "$private/ready.json" "$result" "$scripts" <<'PY'
 import json,os,re,subprocess,sys,time
 from pathlib import Path
-dest=Path(sys.argv[1])
+dest,result,scripts=map(Path,sys.argv[1:])
+sys.path.insert(0,str(scripts))
+from e32_owner_failure_diagnostics import summarize,read_report
+def preserve(reason,stderr="",stopped=False):
+    report=None
+    if stopped:
+        raw=dest.parent/"owner-failure-private.json"
+        try:
+            subprocess.run(["docker","cp","dependency-target:/state/owner.json",str(raw)],
+                           stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=10,check=True)
+            report=read_report(raw)
+        except (OSError,ValueError,subprocess.SubprocessError):
+            pass
+        finally:
+            raw.unlink(missing_ok=True)
+    evidence=summarize(report,stderr,reason,os.environ["E32_SIGNED_EXPECTED_SOURCE_SHA"],
+                       os.environ["E32_SIGNED_EXPECTED_VERDICT"])
+    with (result/"owner-readiness-diagnostic.json").open("x") as f:
+        json.dump(evidence,f,sort_keys=True)
+        f.write("\n")
 deadline=time.monotonic()+360
 while time.monotonic()<deadline:
     p=subprocess.run(["docker","logs","dependency-target"],text=True,capture_output=True,timeout=5,check=True)
@@ -254,10 +273,12 @@ while time.monotonic()<deadline:
     running=subprocess.check_output(["docker","inspect","--format","{{.State.Running}}","dependency-target"],text=True,timeout=5).strip()
     if running!="true":
         # No credentials or raw model output exported. Print a fixed status and error class only.
-        classes=re.findall(r"^([A-Z][A-Za-z]+(?:Error|Exception)):",p.stderr,re.M)
-        sys.exit("E32 owner stopped before readiness: "+(classes[-1] if classes else "unknown"))
+        preserve("OWNER_STOPPED",p.stderr,stopped=True)
+        sys.exit("E32 owner stopped before readiness; bounded diagnostic preserved")
     time.sleep(0.35)
-else: sys.exit("E32 readiness window was not reached")
+else:
+    preserve("READINESS_TIMEOUT")
+    sys.exit("E32 readiness window was not reached")
 PY
 if [[ "${E32_SIGNED_COMMON_RELEASE:-0}" == 1 ]]; then
   # The failed receiver was destroyed. This diagnosis may not reuse that Run or incident.

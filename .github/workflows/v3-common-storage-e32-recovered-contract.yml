@@ -4,6 +4,8 @@ on:
     branches: ['archive/v3-oci-common-storage-e32-recovered-20261212']
     paths:
       - '.github/workflows/v3-common-storage-e32-recovered-contract.yml'
+      - 'v3-spike/kit/release-lab/e32_owner_failure_diagnostics.py'
+      - 'v3-spike/kit/release-lab/test_e32_owner_failure_diagnostics.py'
 permissions:
   contents: read
 jobs:
@@ -20,4 +22,4 @@ jobs:
       - run: bash -n v3-spike/kit/release-lab/run_e32_signed_cache_action_ci.sh
       - name: Exact positive-only scope and capture classifier
         working-directory: v3-spike/kit/release-lab
-        run: python3 -O -B -m unittest -v test_e32_common_recovery_binding test_e32_temporal_capture_diagnostics
+        run: python3 -O -B -m unittest -v test_e32_common_recovery_binding test_e32_temporal_capture_diagnostics test_e32_owner_failure_diagnostics
