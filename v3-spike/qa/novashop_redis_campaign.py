@@ -196,7 +196,7 @@ def run(args):
                     receipt=ledger.execute_novashop_redis(live_preflight,initial,canonical,ports,manifests)
                     output["model_review_ledger"]=receipt
                     output["model_review"]=receipt["assessment"]
-                    reviewed_at=time.time()
+                    reviewed_at=receipt["review_completed_at"]
                     deadline=time.monotonic()+10
                     while time.monotonic()<deadline:
                         db_now=collect("NOVASHOP_POSTGRES_DOWN",args.prometheus_port)

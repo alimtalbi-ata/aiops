@@ -33,9 +33,9 @@ class PolicyComponent(unittest.TestCase):
         rid=c["run_id"]; review_id="NRI-"+digest([rid,c["candidate_sha256"]])[:32]
         review={"state":"OBSERVATION_SUPPORTED"}  # actual model validator independently tested; deliberately mocked here.
         record={"classification":"NOVASHOP_E34_RETAINED_ADVISORY_LEDGER","review_id":review_id,
-                "run_id":rid,"preflight":p,"candidate":c,"assessment":review}
+                "run_id":rid,"preflight":p,"candidate":c,"assessment":review,"review_completed_at":1043}
         r={"review_id":review_id,"receipt_sha256":digest(record),"assessment":review,
-           "receipt_persisted":True,"live_freshness_attested":False,"action_authorized":False,
+           "review_completed_at":1043,"receipt_persisted":True,"live_freshness_attested":False,"action_authorized":False,
            "production_authorized":False,"operational_decision":"DENY"}
         n={"classification":"NOVASHOP_REVALIDATED_OBSERVATIONS_READONLY","run_id":rid,
            "incident_id":c["incident_id"],"initial_candidate_sha256":c["candidate_sha256"],
@@ -51,6 +51,9 @@ class PolicyComponent(unittest.TestCase):
             now=[1049]; live=[target]; enabled=[True]
             j=NovaShopAdmissionJournal(connect,lambda _:bundle,lambda _:context,lambda:live[0],
                                         enabled=lambda:enabled[0],clock=lambda:now[0])
+            bundle["review_completed_at"]=1042
+            with self.assertRaises(ValueError):j.issue(review_id)
+            bundle["review_completed_at"]=1043
             first=j.issue(review_id)
             with self.assertRaises(ValueError):j.issue(review_id)
             live[0]={**target,"service_version":18}

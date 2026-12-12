@@ -194,7 +194,7 @@ class InvocationLedger:
         from novashop_redis_review import validate_redis_review
         stored_run,rid,raw,sha=row
         record=json.loads(raw)
-        if (stored_run!=run_id or set(record)!={"classification","review_id","run_id","preflight","candidate","assessment"}
+        if (stored_run!=run_id or set(record)!={"classification","review_id","run_id","preflight","candidate","assessment","review_completed_at"}
             or record["classification"]!="NOVASHOP_E34_RETAINED_ADVISORY_LEDGER"
             or record["run_id"]!=run_id or record["review_id"]!=rid
             or rid!="NRI-"+digest([run_id,record["candidate"]["candidate_sha256"]])[:32] or digest(record)!=sha):
@@ -204,7 +204,10 @@ class InvocationLedger:
         if c["run_id"]!=run_id or digest(context)!=c["context_sha256"] or context["evidence"]!=c["evidence"]:
             raise ValueError("canonical Redis context changed")
         out=validate_redis_review(p,c,record["assessment"])
-        return {"review_id":rid,"receipt_sha256":sha,"assessment":out,"receipt_persisted":True,
+        completed=record["review_completed_at"]
+        if type(completed) not in (int,float) or not math.isfinite(completed) or not 0<=completed-p["freshness_checked_at"]<=120:
+            raise ValueError("invalid retained model completion time")
+        return {"review_id":rid,"receipt_sha256":sha,"assessment":out,"review_completed_at":completed,"receipt_persisted":True,
                 "live_freshness_attested":False,"action_authorized":False,"production_authorized":False,
                 "operational_decision":"DENY"}
 
@@ -233,9 +236,11 @@ class InvocationLedger:
             if db.execute("SELECT 1 FROM ai_novashop_redis_attempts WHERE run_id=? OR target_key=?",(rid,target_key)).fetchone():
                 raise ValueError("previous Redis attempt requires reconciliation")
             db.execute("INSERT INTO ai_novashop_redis_attempts VALUES(?,?,?)",(rid,target_key,c["candidate_sha256"]))
+        import time
         out=review_redis(p,c,ports,model_manifests)
+        completed=time.time()
         record={"classification":"NOVASHOP_E34_RETAINED_ADVISORY_LEDGER","review_id":"NRI-"+digest([rid,c["candidate_sha256"]])[:32],
-                "run_id":rid,"preflight":p,"candidate":c,"assessment":out}
+                "run_id":rid,"preflight":p,"candidate":c,"assessment":out,"review_completed_at":completed}
         row=(rid,record["review_id"],json.dumps(record,sort_keys=True,separators=(",",":"),allow_nan=False),digest(record))
         result=self._redis_review_row(row,read_context,rid)
         with closing(self.clock.connect()) as db,db:

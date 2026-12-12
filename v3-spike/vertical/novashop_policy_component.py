@@ -27,7 +27,7 @@ def binding_for(review_id, bundle, canonical, target, *, now):
     review=validate_redis_review(p,c,r["assessment"])
     expected_id="NRI-"+digest([c["run_id"],c["candidate_sha256"]])[:32]
     record={"classification":"NOVASHOP_E34_RETAINED_ADVISORY_LEDGER","review_id":expected_id,
-            "run_id":c["run_id"],"preflight":p,"candidate":c,"assessment":review}
+            "run_id":c["run_id"],"preflight":p,"candidate":c,"assessment":review,"review_completed_at":r["review_completed_at"]}
     if (review_id!=expected_id or r["review_id"]!=review_id or r["receipt_sha256"]!=digest(record)
         or r["receipt_persisted"] is not True or r["live_freshness_attested"] is not False
         or r["action_authorized"] is not False or r["production_authorized"] is not False
@@ -48,7 +48,9 @@ def binding_for(review_id, bundle, canonical, target, *, now):
     redis,db=n["fresh_redis"],n["postgres"]
     fresh_records(redis,clock=lambda:now)
     # The trusted owner's persisted completion time must precede both samples.
-    completed=bundle["review_completed_at"]
+    completed=r["review_completed_at"]
+    if bundle["review_completed_at"]!=completed:
+        raise ValueError("foreign model completion timestamp")
     if (type(completed) not in (int,float) or not math.isfinite(completed)
         or not p["freshness_checked_at"]<=completed<=n["checked_at"]<=now
         or redis["scenario_id"]!="NOVASHOP_REDIS_DOWN" or redis["value"]!=0
