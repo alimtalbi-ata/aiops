@@ -45,15 +45,17 @@ jobs:
           printf 'V3_ROOT=%s\nV3_LAB_TOKEN=%s\nV3_DB_PASSWORD=%s\nAIOPS_CORE_TOKEN=%s\n' "$root" "$token" "$password" "$token" >> "$GITHUB_ENV"
           printf 'V3_NATIVE_RECEIPTS=%s\n' "$root/receipts" >> "$GITHUB_ENV"
           git rev-parse HEAD > "$root/receipts/sha.txt"
-      - name: Start existing Core Evidence Policy and PostgreSQL services
+      - name: Start existing Core Evidence Policy Twin and PostgreSQL services
         run: |
           set -euo pipefail
           compose=(docker compose -p aiops-v3-novashop-native -f v3-spike/kit/compose.poc-source.yml)
-          "${compose[@]}" up --build --wait --wait-timeout 300 postgres core evidence policy
+          "${compose[@]}" up --build --wait --wait-timeout 300 postgres core evidence policy twin
+          "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed-novashop.sql
           core="$("${compose[@]}" port core 810)"
           evidence="$("${compose[@]}" port evidence 812)"
-          [[ "$core" =~ ^127\.0\.0\.1:[0-9]+$ && "$evidence" =~ ^127\.0\.0\.1:[0-9]+$ ]]
-          printf 'V3_NATIVE_CORE_PORT=%s\nV3_NATIVE_EVIDENCE_PORT=%s\n' "${core##*:}" "${evidence##*:}" >> "$GITHUB_ENV"
+          twin="$("${compose[@]}" port twin 811)"
+          [[ "$core" =~ ^127\.0\.0\.1:[0-9]+$ && "$evidence" =~ ^127\.0\.0\.1:[0-9]+$ && "$twin" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+          printf 'V3_NATIVE_CORE_PORT=%s\nV3_NATIVE_EVIDENCE_PORT=%s\nV3_NATIVE_TWIN_PORT=%s\n' "${core##*:}" "${evidence##*:}" "${twin##*:}" >> "$GITHUB_ENV"
       - name: Deploy exact-source NovaShop disposable Swarm
         working-directory: v3-spike/qa/novashop
         run: |
@@ -84,6 +86,8 @@ jobs:
           from core_read import read_run, read_catalog
           from core_ingest import read_ingestion_evidence
           from bounded_http_transport import get_json
+          from lab_context import get
+          from novashop_lab import topology_impact, verify_topology, records
           root=Path(os.environ["V3_NATIVE_RECEIPTS"])
           physical=json.loads((root/"redis-native.json").read_text())
           p=physical["publication"]
@@ -100,6 +104,18 @@ jobs:
           if len(matches)!=1 or observed["run"]["incident_id"]!=run["incident_id"]:
               raise ValueError("native catalogue binding absent")
           evidence=read_ingestion_evidence(ep,run,incident,refs)
+          tp=int(os.environ["V3_NATIVE_TWIN_PORT"])
+          graph=verify_topology(get(tp,"/api/twin/graph"))
+          link=topology_impact(physical["publication_observation"]["scenario_id"])
+          batch=records(physical["publication_observation"])
+          if (batch[0]["enterprise"]["asset_id"]!=link["evidence_asset_id"]
+              or incident["resource"]!=link["resource"]):
+              raise ValueError("foreign NovaShop Twin mapping")
+          impact=get(tp,"/api/twin/impact/"+link["twin_root"])
+          expected={link["twin_root"]:0,**{n["node_id"]:1 for n in link["potential_capabilities"]}}
+          actual={n["node_id"]:n["depth"] for n in impact["affected"]}
+          if impact["root"]!=link["twin_root"] or len(actual)!=len(impact["affected"]) or actual!=expected:
+              raise ValueError("unexpected modeled Redis impact")
           gates=get_json(port,token,"/api/runs/"+rid+"/gates")["items"]
           policy=[g for g in gates if g["stage"]=="POLICY" and g["state"]=="PASS" and g["decision"]=="SIMULATE"]
           if len(policy)!=1 or set(policy[0]["evidence_ids"])!={x["evidence_id"] for x in refs}:
@@ -111,6 +127,7 @@ jobs:
               raise ValueError("physical and native proof mismatch")
           receipt={"classification":"NOVASHOP_PHYSICAL_TO_SOURCE_NATIVE_INGESTION",
                    "run":observed["run"],"catalogue_item":matches[0],"evidence":evidence,"policy":policy[0],
+                   "twin_topology":graph,"potential_impact":link,
                    "business_recovery":"OBSERVED","aiops_worker_executed":False,"aiops_verify_attested":False,
                    "production_authorized":False,"signed_oci_qualified":False}
           (root/"native-readback.json").write_text(json.dumps(receipt,indent=2,sort_keys=True))

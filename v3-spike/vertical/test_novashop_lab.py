@@ -1,5 +1,5 @@
 import unittest
-from novashop_lab import catalog, collect, records, fresh_records, SCENARIOS, READY, API_RAW
+from novashop_lab import catalog, collect, records, fresh_records, SCENARIOS, READY, API_RAW, topology, topology_impact, verify_topology
 from ingestion_demo import ingest
 from enterprise_catalog_contract import catalog_projection
 
@@ -92,6 +92,29 @@ class NovaShopLabTests(unittest.TestCase):
                 row=self.sample("NOVASHOP_LATENCY",1)
                 row[field]=value
                 with self.assertRaises(ValueError): records(row)
+    def test_modeled_topology_scope(self):
+        graph=topology()
+        self.assertEqual(len(graph["nodes"]),10)
+        self.assertEqual(len(graph["edges"]),16)
+        self.assertEqual(verify_topology(graph),graph)
+        projection=catalog_projection()["novashop_lab"]
+        self.assertEqual(projection["topology"],graph)
+        self.assertEqual(len(projection["impact_links"]),len(SCENARIOS))
+        for scenario in SCENARIOS:
+            link=topology_impact(scenario)
+            self.assertIn(link["twin_root"],{n["node_id"] for n in graph["nodes"]})
+            self.assertFalse(link["observed_outage_established"])
+            self.assertFalse(link["action_authorized"])
+        impact=topology_impact("NOVASHOP_S3_DOWN")
+        self.assertEqual({n["node_id"].rsplit("-",1)[1] for n in impact["potential_capabilities"]},{"IMAGES","TEXTS","VIDEOS"})
+    def test_topology_rejects_foreign_missing_and_duplicate(self):
+        graph=topology()
+        graph["edges"][0]["target_id"]="NODE-CI-ROOT"
+        with self.assertRaises(ValueError): verify_topology(graph)
+        graph=topology(); graph["nodes"].pop()
+        with self.assertRaises(ValueError): verify_topology(graph)
+        graph=topology(); graph["edges"].append(dict(graph["edges"][0]))
+        with self.assertRaises(ValueError): verify_topology(graph)
     def test_foreign_resource(self):
         row=self.sample("NOVASHOP_LATENCY",1)
         row["resource"]="production"
