@@ -22,7 +22,7 @@ def unique(pairs):
 def load(raw):
     require(0<len(raw)<=32768)
     d=json.loads(raw,object_pairs_hook=unique)
-    require(type(d) is dict and set(d)=={"classification","source_sha","readback_sha256","tickets","action_authorized","production_authorized","operational_decision","root_cause"})
+    require(type(d) is dict and set(d)=={"classification","source_sha","readback_sha256","tickets","ticket_inventory_ids","action_authorized","production_authorized","operational_decision","root_cause"})
     require(d["classification"]=="NOVASHOP_GLPI_HISTORICAL_LAB_HANDOFF" and d["action_authorized"] is False
             and d["production_authorized"] is False and d["operational_decision"]=="DENY" and d["root_cause"]=="UNKNOWN")
     require(re.fullmatch(r"[a-f0-9]{40}",d["source_sha"]) and re.fullmatch(r"[a-f0-9]{64}",d["readback_sha256"]))
@@ -42,6 +42,8 @@ def load(raw):
                  "action_authorized":False,"production_authorized":False}
     require({v["scenario_id"] for v in by.values()}=={"NOVASHOP_S3_DOWN","NOVASHOP_S3_LATENCY","NOVASHOP_S3_MEDIA_MISSING"})
     require(len({v["ticket_id"] for v in by.values()})==3 and len({v["incident_id"] for v in by.values()})==3)
+    inv=d["ticket_inventory_ids"]
+    require(type(inv) is list and 3<=len(inv)<20 and all(type(i) is int and i>0 for i in inv) and inv==sorted(set(inv)) and {v["ticket_id"] for v in by.values()}<=set(inv))
     return by
 
 def resolve(raw,by):

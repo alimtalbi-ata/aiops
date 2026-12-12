@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import secrets
 import subprocess
+import sys
 import tempfile
 import time
 from novashop_n8n_gateway import load, PREFIX
@@ -18,7 +19,7 @@ def run(out):
     by=load(raw)
     if json.loads(raw)["source_sha"]!=os.environ["GITHUB_SHA"]: raise ValueError("foreign source")
     token=secrets.token_hex(32); encryption=secrets.token_hex(32)
-    print("::add-mask::"+token,flush=True);print("::add-mask::"+encryption,flush=True)
+    print("::add-mask::"+token,file=sys.stderr,flush=True);print("::add-mask::"+encryption,file=sys.stderr,flush=True)
     name="novashop-n8n-"+secrets.token_hex(6)
     network=name+"-internal";volume=name+"-data";container=name+"-gateway"
     created=[]
@@ -31,6 +32,15 @@ def run(out):
         ref=docker("image","inspect","--format","{{index .RepoDigests 0}}",tag).decode().strip()
         if not re.fullmatch(r"[a-z0-9./_-]+@sha256:[a-f0-9]{64}",ref):raise ValueError("unverified image digest")
         return ref
+    def core_counts():
+        env=dict(os.environ);env.pop("COMPOSE_PROJECT_NAME",None)
+        sql="BEGIN TRANSACTION READ ONLY; SELECT json_build_object('runs',(SELECT count(*) FROM aiops.runs),'incidents',(SELECT count(*) FROM aiops.incidents),'execution_receipts',(SELECT count(*) FROM aiops.execution_receipts)); COMMIT;"
+        raw=subprocess.check_output(["docker","compose","-f","v3-spike/kit/compose.poc-source.yml","exec","-T","postgres","psql","-qAt","-v","ON_ERROR_STOP=1","-U","aiops","-d","aiops"],input=sql.encode(),env=env,stderr=subprocess.PIPE,timeout=15)
+        result=json.loads(raw)
+        if set(result)!={"runs","incidents","execution_receipts"} or any(type(v) is not int or v<0 for v in result.values()):
+            raise ValueError("invalid Core counts")
+        return result
+    before=core_counts()
     n8n=image("n8nio/n8n:2.40.6");py=image("python:3.13-slim")
     with tempfile.TemporaryDirectory() as private:
         # Files contain synthetic IDs only, no credentials. Container UID 1000 can read.
@@ -76,9 +86,11 @@ def run(out):
                     if observed!=expected[:len(observed)]:raise ValueError("foreign or duplicate gateway receipt")
                     time.sleep(1)
                 else:raise ValueError("gateway receipt not observed")
+            after=core_counts()
+            if before!=after:raise ValueError("Core inventory changed during reference-only workflow")
             return {"classification":"NOVASHOP_N8N_REAL_CLI_REFERENCE_LAB","source_sha":os.environ["GITHUB_SHA"],
                     "result":"PASS","images":{"n8n":n8n,"gateway":py},"executions":4,"distinct_runs":3,
-                    "distinct_tickets":3,"receipts":expected,"new_core_runs":0,"new_glpi_tickets":0,
+                    "distinct_tickets":3,"receipts":expected,"new_core_runs":0,"core_inventory_before":before,"core_inventory_after":after,
                     "historical_reference_only":True,"action_authorized":False,"production_authorized":False}
         finally:
             for args in reversed(created):

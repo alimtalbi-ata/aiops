@@ -1,0 +1,26 @@
+name: V3 NovaShop n8n historical reference contract
+on:
+  push:
+    branches: [integration/novashop-n8n-historical-20261212]
+  pull_request:
+    branches: [v3-spike/central-integration]
+    paths:
+      - 'v3-spike/qa/novashop_n8n*'
+      - 'v3-spike/qa/test_novashop_n8n_reference.py'
+      - 'integration/n8n/v3/novashop-reference.json'
+      - '.github/workflows/v3-novashop-n8n-reference.yml'
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m py_compile v3-spike/qa/novashop_n8n_gateway.py v3-spike/qa/novashop_n8n_campaign.py v3-spike/qa/novashop_glpi_campaign.py
+          bash -n v3-spike/qa/novashop_glpi_lab.sh
+          python3 -m unittest discover -s v3-spike/qa -p test_novashop_n8n_reference.py -v
+          python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_n8n_reference.py -v
