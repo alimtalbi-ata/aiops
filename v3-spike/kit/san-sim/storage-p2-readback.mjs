@@ -72,7 +72,7 @@ export async function readStorageForDiagnosis(runId,ref,ports,now=Date.now) {
     isDeepStrictEqual(projection.evidence_request.payload,p) &&
     isDeepStrictEqual(projection.evidence_request.provenance,q),'storage_readback_projection_mismatch');
   return {classification:'V3_STORAGE_DIAGNOSIS_INPUT_READBACK_ONLY',
-    evidence_ref:pin, model_observations:projection.model_observations,
+    evidence_ref:pin, storage_binding:core, model_observations:projection.model_observations,
     twin_asset_binding_verified:false, model_inference_performed:false,
     root_cause:'UNKNOWN', action_authorized:false,physical_io_verified:false,production_authorized:false};
 }

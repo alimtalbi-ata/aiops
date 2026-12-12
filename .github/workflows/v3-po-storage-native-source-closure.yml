@@ -4,6 +4,8 @@ on:
     branches: ['archive/v3-po-storage-native-core-20261212']
     paths:
       - 'v3-spike/kit/san-sim/**'
+      - 'v3-spike/vertical/storage_p2_twin_context.py'
+      - 'v3-spike/vertical/test_storage_p2_twin_context.py'
       - '.github/workflows/v3-po-storage-native-source-closure.yml'
 permissions:
   contents: read
@@ -19,3 +21,7 @@ jobs:
       - run: python3 .github/scripts/verify_v3_ci_checkout.py
       - name: Verify persisted Storage diagnosis input on the exact combined tree
         run: node --test v3-spike/kit/san-sim/storage-p2-readback.test.mjs
+
+      - name: Verify explicit Twin reference and bounded Storage model handoff
+        working-directory: v3-spike/vertical
+        run: python3 -B -m unittest -v test_storage_p2_twin_context

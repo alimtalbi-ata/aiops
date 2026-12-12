@@ -25,6 +25,8 @@ test('fresh persisted bytes yield observations only, never diagnosis or action',
   const {ref,ports,reads}=example();
   const out=await readStorageForDiagnosis(CORE,ref,ports,()=>CLOCK);
   assert.equal(reads(),2);
+  assert.equal(out.storage_binding.version,1);
+  assert.equal(out.storage_binding.scenario_id,'SAN_REPLICATION_LAG');
   assert.equal(out.model_observations.signals.replication_link_up,true);
   assert.equal(out.model_observations.signals.target_within_rpo,false);
   assert.equal(out.model_observations.signals.replication_lag_seconds,1800);
