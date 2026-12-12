@@ -1,0 +1,2 @@
+## Activation après correction d'identité
+Contrat 49006252122 SUCCESS exact 331b98b5bba8a90c622f9a928fb1ea97aba3f19f. Ancien runtime 49005074202 FAIL conservé. Une seule nouvelle recette du même kit d482ff84, identifiants complets, phases membership/removal distinctes. Aucun nouveau build, action métier, modèle ou exposition réseau. Verdict runtime encore non attesté. C conserve le raccordement fonctionnel suivant; ne pas lancer de doublon.

@@ -66,8 +66,8 @@ jobs:
           python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["id"]==48981220817 and r["head_sha"]=="1f6303dfe9ebb810e9e3b8a2a8ed69e998a95c58" and r["head_branch"]=="archive/v3-oci-common-storage-e32-receiver-20261212" and r["status"]=="completed" and r["conclusion"]=="success" and r["run_attempt"]==1' "$inbox/cold-qualification.json"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/48987231846" > "$inbox/storage-render.json"
           python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); sys.exit(0 if r["id"]==48987231846 and r["head_sha"]=="e0621c1f97913b2493df373dced2b69e144565fc" and r["status"]=="completed" and r["conclusion"]=="success" and r["run_attempt"]==1 else 1)' "$inbox/storage-render.json"
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49004970489" > "$inbox/storage-internal-contract.json"
-          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); sys.exit(0 if r["id"]==49004970489 and r["head_sha"]=="04c4763f9d523f0561a964e00c7fae159a2b7d85" and r["head_branch"]=="archive/v3-oci-common-storage-internal-20261212" and r["status"]=="completed" and r["conclusion"]=="success" and r["run_attempt"]==1 else 1)' "$inbox/storage-internal-contract.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49006252122" > "$inbox/storage-internal-contract.json"
+          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); sys.exit(0 if r["id"]==49006252122 and r["head_sha"]=="331b98b5bba8a90c622f9a928fb1ea97aba3f19f" and r["head_branch"]=="archive/v3-oci-common-storage-internal-20261212" and r["status"]=="completed" and r["conclusion"]=="success" and r["run_attempt"]==1 else 1)' "$inbox/storage-internal-contract.json"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid" > "$inbox/run.json"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid/artifacts?per_page=100" > "$inbox/artifacts.json"
           PYTHONPATH=v3-spike/kit/release-lab python3 - "$pins" "$inbox" "$REVIEWED_PINS_SHA256" <<'PY'
