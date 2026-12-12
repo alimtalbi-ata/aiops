@@ -1,0 +1,70 @@
+name: V3 E32 Owner windows packaging admission
+on:
+  push:
+    branches: [archive/v3-e32-probe-windows-owner-package-20261212]
+permissions:
+  contents: read
+jobs:
+  owner-context:
+    if: github.repository == 'alimtalbi-ata/aiops' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Materialize the exact producer Owner git archive
+        run: |
+          set -euo pipefail
+          python3 -O - <<'PY'
+          import hashlib, os, pathlib, shlex, subprocess, tarfile
+          sha=os.environ["GITHUB_SHA"]
+          kit="v3-spike/kit"
+          df=kit+"/enterprise-proxy-client-lab.Dockerfile"
+          def check(v):
+              if not v: raise SystemExit("Owner producer context drift")
+          def git(*args):
+              return subprocess.check_output(["git",*args])
+          check(git("rev-parse","HEAD").decode().strip()==sha)
+          source=git("show",sha+":"+kit+"/release-lab/enterprise-console-appliances.sh").decode()
+          line,=[l for l in source.splitlines() if l.startswith("git archive ") and df.split("/")[-1] in l]
+          args=shlex.split(line.split("|")[0])
+          check(args[:5]==["git","archive","--format=tar","$GITHUB_SHA","--"])
+          paths=[kit+p[len("$kit"):] if p.startswith("$kit/") else p for p in args[5:]]
+          check(df in paths and "app/core/v3_n8n_admission.py" in paths)
+          dest=pathlib.Path(os.environ["RUNNER_TEMP"])/"owner-exact-context.tar"
+          with dest.open("xb") as f:
+              subprocess.run(["git","archive","--format=tar",sha,"--",*paths],stdout=f,check=True)
+          with tarfile.open(dest) as arc:
+              for p in (df,"v3-spike/vertical/e32_probe_windows.py",
+                        "v3-spike/qa/dependency_product_worker_campaign.py","app/core/v3_n8n_admission.py"):
+                  t,=[m for m in arc.getmembers() if m.name==p]
+                  check(t.isfile() and arc.extractfile(t).read()==git("show",sha+":"+p))
+          print("PASS_E32_OWNER_ARCHIVE_WINDOW_MEMBERS",hashlib.sha256(dest.read_bytes()).hexdigest())
+          PY
+      - name: Build only the Worker parent and disposable Owner image
+        run: |
+          set -euo pipefail
+          docker build --pull --platform linux/amd64 -f app/worker/Dockerfile -t aiops-e32-window-worker:ci app
+          docker build --network none --pull=false --platform linux/amd64 \
+            --build-arg WORKER_BASE=aiops-e32-window-worker:ci --build-arg "SOURCE_SHA=$GITHUB_SHA" \
+            -f v3-spike/kit/enterprise-proxy-client-lab.Dockerfile -t aiops-e32-window-owner:ci - < "$RUNNER_TEMP/owner-exact-context.tar"
+      - name: Verify the exact private capture import without a network or an action
+        run: |
+          set -euo pipefail
+          docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --entrypoint python aiops-e32-window-owner:ci -I -B - "$GITHUB_SHA" <<'PY'
+          import importlib, pathlib, sys
+          def check(v):
+              if not v: raise SystemExit("Owner module composition mismatch")
+          check(pathlib.Path("/lab/source-sha").read_text().strip()==sys.argv[1])
+          sys.path[:0]=["/app","/lab/vertical","/lab/qa"]
+          windows=importlib.import_module("e32_probe_windows")
+          campaign=importlib.import_module("dependency_product_worker_campaign")
+          check(windows.__file__=="/lab/vertical/e32_probe_windows.py"
+                and campaign.__file__=="/lab/qa/dependency_product_worker_campaign.py"
+                and campaign.retained_probe_windows is windows.retained_probe_windows
+                and campaign.project_measured_window is windows.project_measured_window)
+          print("PASS_E32_OWNER_WINDOW_IMPORT_NO_EXECUTION")
+          PY
