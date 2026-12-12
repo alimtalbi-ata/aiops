@@ -22,3 +22,9 @@ Le kit NovaShop autonome (Docker Swarm, Nginx, FastAPI, PostgreSQL, Redis, Prome
 Les seuils sont des seuils LAB, pas des SLO de production. Les références du catalogue ne sont ni des commandes Worker ni des admissions Policy. Restent à qualifier: runtime Prometheus réel, création Core/Evidence, graph Twin NovaShop, lien GLPI, UI GAMMA interactive, actions Worker/Temporal autorisées et Verify physique avec mesures indépendantes; aucune qualification n'est revendiquée.
 
 Test ciblé: `cd v3-spike/vertical && python3 -m unittest test_novashop_lab`.
+
+## Extension stockage objet S3
+- NOVASHOP_S3_DOWN: bucket S3 inaccessible (sonde authentifiée), indépendamment des commandes.
+- NOVASHOP_S3_LATENCY: durée de sonde S3 > 500 ms ; diagnostic seulement, injection non qualifiée.
+- NOVASHOP_S3_MEDIA_MISSING: sonde HTTP média retourne 404 ; ne pas assimiler à une panne S3 globale.
+La recette physique dédiée vérifie les médias PNG/TXT/MP4, les empreintes SHA-256, le repli de l'interface et les commandes persistantes. Les actions restent opérateur LAB.

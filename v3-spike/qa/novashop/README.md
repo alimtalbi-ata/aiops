@@ -1,7 +1,25 @@
 # NovaShop — profil de recette Docker Swarm
 
-Sous-ensemble versionné du kit NovaShop v1.1: API métier, catalogue huit produits, PostgreSQL, Redis, Nginx, Prometheus et Blackbox. La page web est un profil de recette simplifié (pas le panier complet de l'archive). Grafana provisionné avec 16 panneaux et capture réelle en CI. L'autoscaler autonome complet reste dans le kit externe; pas d'équivalence binaire attestée. 
+Sous-ensemble versionné du kit NovaShop v1.1: API métier, catalogue huit produits, PostgreSQL, Redis, Nginx, Prometheus, Blackbox et stockage S3 SeaweedFS. La page web est un profil de recette simplifié (pas le panier complet de l'archive). Grafana provisionné avec 22 panneaux et capture réelle en CI. L'autoscaler autonome complet reste dans le kit externe; pas d'équivalence binaire attestée. 
 
 Exécuter uniquement sur un hôte LAB jetable et mono-nœud, ports 8080, 9090 et 3000 libres, sans données réelles. Les identifiants sont fictifs. Ne pas exposer les ports sur Internet. 
 
 Le workflow PR crée un Swarm éphémère, vérifie la récupération Redis puis la disparition/remplacement d'une tâche API et la persistance métier. La campagne utilise l'adaptateur NovaShop existant et ne revendique ni action Worker, ni reçu Verify AIOPS, ni haute disponibilité de PostgreSQL.
+
+## Stockage objet S3 — images, descriptions et vidéos
+Le service `s3` utilise SeaweedFS 4.54 en mode mini, volume persistant `novashop_s3data` et bucket `novashop-media`. L'endpoint `http://s3:8333` reste interne à l'overlay. Les clés LAB sont exclusivement des identifiants fictifs. L'API Python lit les objets via S3 authentifié, sans cache des médias ; une panne S3 ne doit pas rendre le processus API non sain. Pas de réplication multi-hôte ni de sauvegarde attestée.
+
+Après démarrage du stack et disponibilité du bucket, initialiser **explicitement** les 24 médias de démonstration (8 PNG originaux, 8 descriptions TXT, 8 objets MP4 contenant une courte vidéo de test) :
+```bash
+API=$(docker ps -q --filter label=com.docker.swarm.service.name=novashop_api | head -n1)
+docker exec "$API" python /app/media_store.py seed
+```
+Le seed n'écrase pas les objets existants et n'est jamais lancé lors d'un redémarrage. Pour remplacer un média de test par un fichier local compatible (4 Mio maximum par objet dans ce profil de recette) :
+```bash
+docker exec -i "$API" python /app/media_store.py put-stdin products/1/image.png < image.png
+docker exec -i "$API" python /app/media_store.py put-stdin products/1/description.txt < description.txt
+docker exec -i "$API" python /app/media_store.py put-stdin products/1/demo.mp4 < demo.mp4
+```
+Les clés visibles par défaut sont `products/{1..8}/image.png`, `description.txt`, `demo.mp4`. Pas d'upload anonyme, ni de publication du port S3. Le proxy prend en charge les requêtes HTTP Range pour les vidéos courtes ; les gros fichiers, streaming S3 direct et droits fins relèvent d'une évolution ultérieure.
+
+Recette physique (runner jetable exclusivement) : `python3 v3-spike/qa/novashop_s3_campaign.py --execute-lab`. Elle injecte la panne S3 par scale 0/1, vérifie les HTTP 503 des médias et les commandes PostgreSQL, compare SHA-256 avant/après y compris un objet témoin aléatoire non réensemencé, puis teste un objet absent (404) et sa restauration exacte. Le seuil de latence S3 est surveillé mais aucune injection de lenteur n'est revendiquée. Le rapport `s3.json` est une preuve de recette physique et de corrélation locale, pas un reçu Worker/Verify de production.
