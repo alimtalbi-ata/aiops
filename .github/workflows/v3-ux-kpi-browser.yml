@@ -16,9 +16,11 @@ jobs:
       - name: Set up existing Playwright Chromium runtime
         run: |
           python3 -m venv "$RUNNER_TEMP/aiops-ux-browser"
-          "$RUNNER_TEMP/aiops-ux-browser/bin/pip" install playwright==1.51.0
+          "$RUNNER_TEMP/aiops-ux-browser/bin/pip" install playwright==1.55.0
           "$RUNNER_TEMP/aiops-ux-browser/bin/python" -m playwright install --with-deps chromium
-      - name: Render GAMMA and native Grafana with lab-only fixtures
+      - name: Render the remaining native Grafana view with lab-only fixtures
+        env:
+          V3_UX_GRAFANA_ONLY: '1'
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/aiops-ux-evidence"

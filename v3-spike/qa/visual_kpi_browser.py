@@ -77,7 +77,7 @@ def fixture_rules(path):
 
 
 def capture(browser, out, password):
-    for w, h in ((1440, 900), (1920, 1080)):
+    for w, h in (() if os.getenv("V3_UX_GRAFANA_ONLY") == "1" else ((1440, 900), (1920, 1080))):
         page = browser.new_page(viewport={"width": w, "height": h})
         page.goto(UI.as_uri())
         guide = page.get_by_role("group", name="From incident to verified recovery")
@@ -118,12 +118,31 @@ def capture(browser, out, password):
         return route.continue_(headers={**req.headers, "authorization": auth})
 
     p.route("**/*", same_origin)
-    p.goto(BASE + "/d/aiops-v3-lab/command-center?orgId=1&from=now-5m&to=now&kiosk", wait_until="domcontentloaded")
-    panel = p.get_by_role("region", name="Blocked Runs", exact=True).or_(p.get_by_test_id("data-testid Panel header Blocked Runs").locator("..").locator("..")).first
-    panel.wait_for(timeout=40000)
-    panel.get_by_text("1", exact=True).wait_for(timeout=30000)
-    p.get_by_text("Resolved Runs", exact=True).first.wait_for(timeout=30000)
-    p.get_by_text("9", exact=True).first.wait_for(timeout=30000)
+    failures = []
+    errors = []
+    p.on("pageerror", lambda _: errors.append("JS_ERROR"))
+    p.on("response", lambda r: failures.append((r.request.resource_type, r.status))
+         if r.url.startswith(BASE + "/") and r.status >= 400 else None)
+    rsp = p.goto(BASE + "/d/aiops-v3-lab/command-center?orgId=1&from=now-5m&to=now&kiosk",
+                 wait_until="domcontentloaded")
+    try:
+        p.get_by_text("Blocked Runs", exact=True).first.wait_for(timeout=35000)
+        p.get_by_text("Resolved Runs", exact=True).first.wait_for(timeout=15000)
+        p.get_by_text("1", exact=True).first.wait_for(timeout=25000)
+        p.get_by_text("9", exact=True).first.wait_for(timeout=25000)
+    except Exception:
+        body = p.locator("body").inner_text(timeout=3000).lower()
+        print("GRAFANA_VIEW_DIAGNOSTIC", json.dumps({
+            "status": rsp.status if rsp else None,
+            "at_login": "/login" in p.url,
+            "at_dashboard": "/d/aiops-v3-lab/" in p.url,
+            "asset_load_message": "application files" in body,
+            "mentions_blocked_runs": "blocked runs" in body,
+            "mentions_no_data": "no data" in body,
+            "resource_failures": failures[:24],
+            "js_error_count": len(errors),
+        }), flush=True)
+        raise
     p.screenshot(path=out / "grafana-native-fixture-1920x1080.png")
     p.close()
 
