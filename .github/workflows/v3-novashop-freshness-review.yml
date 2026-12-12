@@ -1,0 +1,25 @@
+name: V3 NovaShop freshness and Evidence review
+on:
+  pull_request:
+    branches: [v3-spike/novashop-incident-lab-20261212]
+    paths:
+      - 'v3-spike/vertical/novashop_lab.py'
+      - 'v3-spike/vertical/test_novashop_lab.py'
+      - 'v3-spike/qa/novashop_redis_campaign.py'
+      - '.github/workflows/v3-novashop-freshness-review.yml'
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Record exact candidate
+        run: git rev-parse HEAD
+      - name: Compile the LAB campaign without executing it
+        run: python3 -m py_compile v3-spike/vertical/novashop_lab.py v3-spike/qa/novashop_redis_campaign.py
+      - name: Qualify NovaShop observation and existing ingestion readback contract
+        run: python3 -O -m unittest discover -s v3-spike/vertical -p test_novashop_lab.py -v
