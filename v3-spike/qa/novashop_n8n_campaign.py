@@ -1,5 +1,6 @@
 """Execute the existing n8n CLI pattern against an immutable verified LAB handoff."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,13 +12,28 @@ import tempfile
 import time
 from novashop_n8n_gateway import load, PREFIX
 
-def run(out):
+def run(out,*,retained=False):
     if os.getenv("GITHUB_ACTIONS")!="true" or os.getenv("RUNNER_ENVIRONMENT")!="github-hosted":
         raise ValueError("disposable CI only")
     raw=(out/"glpi-readback.json").read_bytes()
     if raw!=(out/"glpi-publish.json").read_bytes(): raise ValueError("GLPI restart readback mismatch")
-    by=load(raw)
-    if json.loads(raw)["source_sha"]!=os.environ["GITHUB_SHA"]: raise ValueError("foreign source")
+    if retained:
+        pins={"glpi-readback.json":"eb9e07dc6b39a4c5e24fac34ca12c02438b9212f80ed8527f135af2b743d3741",
+              "glpi-publish.json":"eb9e07dc6b39a4c5e24fac34ca12c02438b9212f80ed8527f135af2b743d3741",
+              "twin-readback.json":"5c53f6ed1d9d94fea4a86da8683e22c16cd2388ea9707dc85a1bd37d8e0e0082"}
+        for n,sha in pins.items():
+            data=(out/n).read_bytes()
+            if len(data)>1048576 or hashlib.sha256(data).hexdigest()!=sha: raise ValueError("foreign retained archive")
+        if json.loads(raw)["source_sha"]!="f066965b930665e7564260e21e09f07c4c247121":raise ValueError("foreign retained source")
+        canonical=json.loads((out/"twin-readback.json").read_bytes())
+        def digest(x):return hashlib.sha256(json.dumps(x,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()
+        handoff=json.loads(raw)
+        if handoff["readback_sha256"]!=digest(canonical) or canonical["source_sha"]!=handoff["source_sha"]:raise ValueError("foreign canonical readback")
+        for t in handoff["tickets"]:
+            b=t["binding"]; matches=[c for c in canonical["cases"] if c["run"]["run_id"]==b["run"]]
+            if len(matches)!=1 or digest(matches[0])!=b["case_sha256"] or matches[0]["run"]["incident_id"]!=b["incident"] or matches[0]["evidence"]!=[{"evidence_id":b["evidence"],"payload_hash":b["evidence_sha256"]}]:raise ValueError("foreign ticket evidence")
+    elif json.loads(raw)["source_sha"]!=os.environ["GITHUB_SHA"]: raise ValueError("foreign source")
+    by=load(raw,retained=retained)
     token=secrets.token_hex(32); encryption=secrets.token_hex(32)
     print("::add-mask::"+token,file=sys.stderr,flush=True);print("::add-mask::"+encryption,file=sys.stderr,flush=True)
     name="novashop-n8n-"+secrets.token_hex(6)
@@ -40,7 +56,7 @@ def run(out):
         if set(result)!={"runs","incidents","execution_receipts"} or any(type(v) is not int or v<0 for v in result.values()):
             raise ValueError("invalid Core counts")
         return result
-    before=core_counts()
+    before=None if retained else core_counts()
     n8n=image("n8nio/n8n:2.40.6");py=image("python:3.13-slim")
     with tempfile.TemporaryDirectory() as private:
         # Files contain synthetic IDs only, no credentials. Container UID 1000 can read.
@@ -52,7 +68,7 @@ def run(out):
             docker("volume","create",volume);created.append(("volume","rm",volume))
             docker("run","-d","--name",container,"--network",network,"--network-alias","n8n-reference",
                    "--user","1000:1000","--read-only","--cap-drop","ALL","--security-opt","no-new-privileges",
-                   "-e","NOVASHOP_REFERENCE_LAB=1","-e","N8N_REFERENCE_TOKEN="+token,
+                   "-e","NOVASHOP_REFERENCE_LAB=1","-e","NOVASHOP_RETAINED_ARCHIVE="+("1" if retained else "0"),"-e","N8N_REFERENCE_TOKEN="+token,
                    "--mount",f"type=bind,src={root},dst=/lab,readonly",py,"python","-B","/lab/gateway.py")
             created.append(("rm","-f",container))
             common=["run","--rm","-i","--network",network,"--user","1000:1000","--cap-drop","ALL","--security-opt","no-new-privileges",
@@ -62,6 +78,7 @@ def run(out):
                     "-e","EXECUTIONS_DATA_SAVE_MANUAL_EXECUTIONS=false","-v",volume+":/home/node/.n8n"]
             # The n8n container cannot resolve the technical backend or GLPI.
             probe="""const dns=require('node:dns').promises;(async()=>{for(const host of ['core','glpi']){try{await dns.lookup(host);throw Error('foreign backend reachable')}catch(e){if(!['ENOTFOUND','EAI_AGAIN'].includes(e.code))throw e}}const r=await fetch('http://n8n-reference:8188/health');if(!r.ok)throw Error('gateway');})().catch(()=>process.exit(1))"""
+            # Bounded readiness check, no workflow or mutation retry.
             docker(*common,"--entrypoint","node",n8n,"-e",probe)
             template=json.loads((Path(__file__).parents[2]/"integration/n8n/v3/novashop-reference.json").read_text())
             ids=list(sorted(by));workflows=[]
@@ -86,16 +103,16 @@ def run(out):
                     if observed!=expected[:len(observed)]:raise ValueError("foreign or duplicate gateway receipt")
                     time.sleep(1)
                 else:raise ValueError("gateway receipt not observed")
-            after=core_counts()
+            after=None if retained else core_counts()
             if before!=after:raise ValueError("Core inventory changed during reference-only workflow")
-            return {"classification":"NOVASHOP_N8N_REAL_CLI_REFERENCE_LAB","source_sha":os.environ["GITHUB_SHA"],
+            return {"classification":"NOVASHOP_N8N_RETAINED_ARCHIVE_REAL_CLI" if retained else "NOVASHOP_N8N_REAL_CLI_REFERENCE_LAB","source_sha":os.environ["GITHUB_SHA"],"archive_source_sha":json.loads(raw)["source_sha"],
                     "result":"PASS","images":{"n8n":n8n,"gateway":py},"executions":4,"distinct_runs":3,
-                    "distinct_tickets":3,"receipts":expected,"new_core_runs":0,"core_inventory_before":before,"core_inventory_after":after,
+                    "distinct_tickets":3,"receipts":expected,"new_core_runs":None if retained else 0,"live_inventory_checked":not retained,"core_inventory_before":before,"core_inventory_after":after,
                     "historical_reference_only":True,"action_authorized":False,"production_authorized":False}
         finally:
             for args in reversed(created):
                 subprocess.run(["docker",*args],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=30)
 
 if __name__=="__main__":
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("out",type=Path);args=p.parse_args()
-    print(json.dumps(run(args.out),indent=2,sort_keys=True))
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("out",type=Path);p.add_argument("--retained",action="store_true");args=p.parse_args()
+    print(json.dumps(run(args.out,retained=args.retained),indent=2,sort_keys=True))
