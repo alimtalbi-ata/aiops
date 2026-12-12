@@ -47,3 +47,6 @@ Le workflow reprend la structure manualTrigger → HTTP Request et le mécanisme
 
 ## Pré-action S3 — observation uniquement
 La campagne S3 existante vérifie immédiatement avant le nettoyage opérateur le service Swarm exact (identité/version/spec, image, volume), les trois réponses 503, la fraîcheur Prometheus et PostgreSQL disponible. La preuve `preaction` ne délivre aucun droit d'action (`max_attempts=0`, DENY). Le nettoyage `finally` reste opérateur, y compris si la pré-action échoue. Aucun Worker ni Policy E32 n'est détourné. Le futur adaptateur devra disposer d'une admission dédiée et d'une vérification au point d'effet.
+
+## E33_V2 — calibration de la revue IA
+La première recette réelle E33_V1 (run 49029185216) valide quatre réponses, mais observe deux abstentions Analyst sur les métriques booléennes 0/1. E33_V2 clarifie les comparaisons strictes et le fait que zéro est une mesure valide. L'abstention et le désaccord restent disponibles, sans retry ni autorisation. Les reçus V1 restent lisibles. Une CI séparée rejoue uniquement l'inférence sur les trois archives figées par SHA-256 du run précédent ; ce résultat n'atteste ni une relecture des services en direct ni la persistance du ledger produit.
