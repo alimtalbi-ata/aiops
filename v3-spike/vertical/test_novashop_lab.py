@@ -104,6 +104,45 @@ class NovaShopLabTests(unittest.TestCase):
             with closing(ledger.clock.connect()) as db,db:
                 db.execute("UPDATE ai_novashop_reviews SET payload_hash=?",("0"*64,))
             with self.assertRaises(ValueError): ledger.read_novashop(saved["review_id"],reader,run["run_id"],a,c)
+    def test_novashop_versioned_numeric_wire_and_historical_readback(self):
+        from unittest.mock import patch
+        from copy import deepcopy
+        from enterprise_context import digest
+        from novashop_ai_review import candidate,wire_context,review,validate_assessment,PROMPT_DOMAINS
+        obs=self.sample("NOVASHOP_S3_MEDIA_MISSING",1)
+        incident=ingest(records(obs))["incidents"][0]
+        run={"run_id":"RUN-1234567890ABCDEF","incident_id":"INC-CI-INGEST-"+digest(incident)[:32],"mode":"DEMO","status":"CREATED"}
+        payload={"run_id":run["run_id"],"incident_id":run["incident_id"],"signal":incident["evidence"][0],
+                 "correlation_id":incident["id"],"resource":incident["resource"]}
+        case={"observation":obs,"impact":topology_impact(obs["scenario_id"]),"run":run,
+              "evidence":[{"evidence_id":"EVD-1234567890ABCDEF","payload_hash":digest(payload)}],"rca":"UNKNOWN","policy":"DENY"}
+        item,_=candidate(case)
+        old={"classification":"NOVASHOP_HISTORICAL_THRESHOLD_ONLY","candidates":[item]}
+        self.assertEqual(wire_context(item,"E33_V1"),old)
+        self.assertEqual(wire_context(item,"E33_V2"),old)
+        self.assertEqual(wire_context(item,"E33_V3"),{"classification":"HISTORICAL_NUMERIC_PREDICATE_ONLY","candidates":[
+            {"candidate_id":"C001","evidence_ids":["E001"],"left":1,"operator":">","right":0}]})
+        providers=[{"model":"fixture-a","endpoint":"http://127.0.0.1:18001/v1/chat/completions"},
+                   {"model":"fixture-c","endpoint":"http://127.0.0.1:18002/v1/chat/completions"}]
+        for version in PROMPT_DOMAINS:
+            for verdict,state in (("AGREE_CANDIDATE","OBSERVATION_SUPPORTED"),("CHALLENGE_CANDIDATE","DISPUTED"),("ABSTAIN","UNKNOWN")):
+                def fake(role,provider,payload,timeout,domain):
+                    self.assertEqual(domain,PROMPT_DOMAINS[version])
+                    self.assertEqual({k:v for k,v in payload.items() if k!="analyst_selection"},wire_context(item,version))
+                    answer={"candidate_id":"C001","evidence_ids":["E001"],"verdict":"SELECT_CANDIDATE" if role=="ANALYST" else verdict}
+                    if answer["verdict"]=="ABSTAIN":answer.update(candidate_id=None,evidence_ids=[])
+                    return answer,{"role":role,"model":provider["model"],"prompt_version":version,
+                        "request_bytes":100,"request_count":1,"retry_count":0,"cost":None,"ttft_ms":None,
+                        "provider_identity_attested":False,"usage_source":"unavailable","prompt_tokens":None,
+                        "completion_tokens":None,"total_tokens":None,"latency_ms":1,"status":"RECEIVED"}
+                with patch("novashop_ai_review.PROMPT_VERSION",version),patch("novashop_ai_review.call",side_effect=fake):
+                    out=review(case,*providers)
+                self.assertEqual(out["state"],state)
+                self.assertEqual(validate_assessment(case,out,providers),out)
+                self.assertFalse(out["action_authorized"])
+                tampered=deepcopy(out);tampered["context_sha256"]="0"*64
+                tampered["review_sha256"]=digest({k:v for k,v in tampered.items() if k!="review_sha256"})
+                with self.assertRaises(ValueError):validate_assessment(case,tampered,providers)
     def test_foreign_resource(self):
         row=self.sample("NOVASHOP_LATENCY",1)
         row["resource"]="production"
