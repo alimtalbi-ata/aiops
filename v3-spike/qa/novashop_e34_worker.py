@@ -206,6 +206,11 @@ def run(args):
             out["physical_recovery_verified_by_campaign"]=v["status"]=="RECOVERED"
             out["private_verify_attested"]=True
             save()
+            phase("VERIFY_EVIDENCE")
+            from novashop_s3_verify_evidence import ComparisonPublisher
+            comparison=ComparisonPublisher(verify,journal,connect,cp,token,ep,publisher.read_exact)
+            out["verify_comparison"]=comparison.publish(admission["admission_id"])
+            save()
         except Exception as exc:
             out["failure_phase"]="PRIVATE_VERIFY"
             out["failure_type"]=type(exc).__name__
