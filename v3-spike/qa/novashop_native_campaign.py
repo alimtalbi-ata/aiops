@@ -96,7 +96,7 @@ def qualify_native(root,preflight,candidate,renewal,ledger,receipt,canonical,own
             first=local_request(policy_port,"GET",PREFIX+"admission/"+aid,os.environ["V3_NOVASHOP_POLICY_TOKEN"])
             if first["consumed_at"] is not None or first["admission_sha256"]!=admission["admission_sha256"]:
                 raise ValueError("native admission not freshly issued")
-            submitted=local_request(worker_port,"POST","/api/v3/lab/novashop/autonomous-start/"+rid,
+            submitted=local_request(worker_port,"POST","/api/v3/lab/novashop-redis/autonomous-start/"+rid,
                                     os.environ["AIOPS_CORE_TOKEN"],admission)
             if (submitted["workflow_id"]!=rid or submitted["classification"]!="V3_NOVASHOP_PRODUCT_WORKER_SUBMITTED"
                 or submitted["production_authorized"] is not False):raise ValueError("native Worker submission mismatch")

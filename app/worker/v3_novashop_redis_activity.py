@@ -3,7 +3,7 @@ import asyncio
 import os
 from temporalio import activity
 from worker.v3_e17_activity import read_json
-from worker.v3_novashop_transport import PROFILE,PREFIX,match,require,validate_args,execute_transport
+from worker.v3_novashop_redis_transport import PROFILE,PREFIX,match,require,validate_args,execute_transport
 
 WORKFLOW="NovaShopProductRecoveryWorkflow"
 ACTIVITY="v3_novashop_redis_restore"
