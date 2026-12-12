@@ -33,7 +33,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
-          test "$GITHUB_REF_NAME" = archive/v3-oci-common-storage-incident-20261212
+          test "$GITHUB_REF_NAME" = archive/v3-oci-common-storage-dedup-20261212
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test ! -e app
