@@ -28,7 +28,7 @@ jobs:
           sudo systemctl start postgresql
           sudo -u postgres createuser "$USER"
           sudo -u postgres createdb -O "$USER" aiops_storage_combined_ci
-          for sql in 001_schema.sql 004_operational_model.sql; do
+          for sql in 001_schema.sql 004_operational_model.sql 008_event_idempotency.sql; do
             psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "db/migrations/$sql"
           done
           python3 -m venv "$RUNNER_TEMP/storage-venv"
