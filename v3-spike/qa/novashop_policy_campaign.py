@@ -8,7 +8,7 @@ import time
 from novashop_policy_component import NovaShopAdmissionJournal
 from novashop_lab import collect, fresh_records
 
-def qualify_component(root,preflight,candidate,renewal,ledger,receipt,canonical,owner,prometheus_port):
+def qualify_component(root,preflight,candidate,renewal,ledger,receipt,canonical,owner,prometheus_port,*,effect_callbacks=None):
     if os.environ.get("GITHUB_ACTIONS")!="true" or os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted":
         raise ValueError("isolated GitHub-hosted CI only")
     path=Path(root)/"novashop-policy-component.sqlite3"
@@ -49,7 +49,12 @@ def qualify_component(root,preflight,candidate,renewal,ledger,receipt,canonical,
     from novashop_owner_fence import read_effect_fence
     fence=read_effect_fence(admission["admission_id"],admission["admission_sha256"],
                             candidate,receipt,renewal,journal.read,target)
+    effect=None
+    if effect_callbacks is not None:
+        from novashop_owner_effect import apply_owner_effect
+        effect=apply_owner_effect(connect,admission,candidate,receipt,renewal,journal.read,target,*effect_callbacks)
     return {"classification":"NOVASHOP_LIVE_POLICY_COMPONENT_QUALIFICATION",
+            "owner_effect":effect,
             "owner_effect_fence":fence,
             "admission":admission,"readback":final,"qa_consumption":consumed,
             "duplicate_consumption_rejected":True,"native_policy_service_admission":False,

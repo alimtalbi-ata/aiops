@@ -20,6 +20,7 @@ on:
       - 'v3-spike/qa/novashop_redis_campaign.py'
       - 'v3-spike/qa/novashop_policy_campaign.py'
       - 'v3-spike/qa/novashop_owner_fence.py'
+      - 'v3-spike/qa/novashop_owner_effect.py'
       - 'v3-spike/qa/novashop_glpi_campaign.py'
       - 'v3-spike/qa/test_novashop_glpi_campaign.py'
       - '.github/workflows/v3-novashop-freshness-review.yml'
@@ -133,7 +134,7 @@ jobs:
           wait_healthy(2,timeout=200)
           PY
           install -m 0700 -d "$V3_NATIVE_RECEIPTS/ai-ledger"
-          PYTHONPATH=app:v3-spike/vertical python3 v3-spike/qa/novashop_redis_campaign.py --execute-lab --qualify-policy-component --publish --core-port "$V3_NATIVE_CORE_PORT" --evidence-port "$V3_NATIVE_EVIDENCE_PORT" --twin-port "$V3_NATIVE_TWIN_PORT" --analyst-port "$V3_NATIVE_ANALYST_PORT" --critic-port "$V3_NATIVE_CRITIC_PORT" --ledger-root "$V3_NATIVE_RECEIPTS/ai-ledger" > "$V3_NATIVE_RECEIPTS/redis-native.json"
+          PYTHONPATH=app:v3-spike/vertical python3 v3-spike/qa/novashop_redis_campaign.py --execute-lab --qualify-policy-component --qualify-owner-effect --publish --core-port "$V3_NATIVE_CORE_PORT" --evidence-port "$V3_NATIVE_EVIDENCE_PORT" --twin-port "$V3_NATIVE_TWIN_PORT" --analyst-port "$V3_NATIVE_ANALYST_PORT" --critic-port "$V3_NATIVE_CRITIC_PORT" --ledger-root "$V3_NATIVE_RECEIPTS/ai-ledger" > "$V3_NATIVE_RECEIPTS/redis-native.json"
       - name: Stop models before independent receipt readback
         run: |
           docker stop novashop-native-model-a novashop-native-model-c
@@ -270,6 +271,25 @@ jobs:
               or fence["action_authorized"] is not False or fence["production_authorized"] is not False
               or fence["executed_on_host"] is not False):
               raise ValueError("unverified owner effect fence")
+          effect=component["owner_effect"]
+          with closing(sqlite3.connect("file:"+str(root/"ai-ledger"/"novashop-policy-component.sqlite3")+"?mode=ro",uri=True)) as db:
+              effects=db.execute("SELECT admission_id,payload,payload_hash FROM novashop_owner_effects").fetchall()
+          if len(effects)!=1: raise ValueError("unexpected owner effect count")
+          ea,eraw,esha=effects[0]
+          er=json.loads(eraw)
+          if (ea!=aid or effect!={"record":er,"effect_sha256":esha} or digest(er)!=esha
+              or er["classification"]!="NOVASHOP_HOSTED_QA_OWNER_EFFECT" or er["admission_id"]!=aid
+              or er["admission_sha256"]!=sha or er["run_id"]!=rid
+              or er["service_id"]!=candidate["target"]["service_id"]
+              or er["version_before"]!=candidate["target"]["service_version"] or er["version_after"]<=er["version_before"]
+              or er["spec_before_sha256"]!=candidate["target"]["spec_sha256"]
+              or er["replicas_before"]!=0 or er["replicas_after"]!=1 or er["attempts"]!=1
+              or er["sent_at"]>=er["fence"]["expires_at_unix"] or er["http_status"]!=200
+              or er["execution_status"]!="SWARM_UPDATE_READ_BACK"
+              or er["temporal_worker_executed"] is not False or er["production_authorized"] is not False
+              or physical["operator_restoration_required"] is not False
+              or physical["after"]["redis"]["value"]!=1):
+              raise ValueError("unverified owner effect or operator fallback")
           # Reuse actual GAMMA loopback HTTP endpoints; no synthetic browser fixture.
           from http_demo import server
           from threading import Thread
