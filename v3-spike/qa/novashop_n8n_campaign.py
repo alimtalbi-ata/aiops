@@ -116,7 +116,8 @@ def run(out,*,retained=False,diagnostic=None):
             del cred
             for i in (0,1,2,0):
                 phase="EXECUTE_"+str(len(expected)+1)
-                docker(*common,n8n,"n8n","execute","--id="+workflows[i]["id"],"--rawOutput",timeout=120)
+                # The official image entrypoint already invokes n8n. Use the binary explicitly once.
+                docker(*common,"--entrypoint","n8n",n8n,"execute","--id="+workflows[i]["id"],"--rawOutput",timeout=120)
                 expected.append(by[ids[i]])
                 for _ in range(10):
                     log=docker("logs",container,timeout=15).decode().splitlines()
