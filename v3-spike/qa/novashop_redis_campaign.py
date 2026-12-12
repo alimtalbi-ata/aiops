@@ -133,6 +133,10 @@ def wait_dependency(triggered,port,timeout=90):
 
 def run(args):
     sid=preflight()
+    ports=(args.analyst_port,args.critic_port) if args.analyst_port is not None else None
+    if ports is not None:
+        from model_attestation import SPECS, attest
+        manifests=[attest(port,*spec) for port,spec in zip(ports,SPECS)]
     first_key,second_key=str(uuid4()),str(uuid4())
     output={"classification":"NOVASHOP_PHYSICAL_LAB_CAMPAIGN","production_authorized":False,
             "aiops_worker_executed":False,"aiops_verify_attested":False,
@@ -180,6 +184,28 @@ def run(args):
                 from novashop_admission_contract import prepare_candidate
                 output["preaction_readonly"]=live_preflight
                 output["admission_candidate"]=prepare_candidate(live_preflight,target)
+                if ports is not None:
+                    from novashop_redis_review import review_redis
+                    from novashop_revalidation import revalidate_after_delay
+                    initial=output["admission_candidate"]
+                    output["model_review"]=review_redis(live_preflight,initial,ports,manifests)
+                    reviewed_at=time.time()
+                    deadline=time.monotonic()+10
+                    while time.monotonic()<deadline:
+                        db_now=collect("NOVASHOP_POSTGRES_DOWN",args.prometheus_port)
+                        redis_now=collect("NOVASHOP_REDIS_DOWN",args.prometheus_port)
+                        if db_now["triggered"] or not redis_now["triggered"]:
+                            raise ValueError("dependency pattern changed after model review")
+                        if min(db_now["oldest_sample_at"],redis_now["oldest_sample_at"])>=reviewed_at:
+                            break
+                        time.sleep(.5)
+                    else:
+                        raise ValueError("post-review samples unavailable")
+                    output["model_review_completed_at"]=reviewed_at
+                    output["revalidation"]=revalidate_after_delay(
+                        live_preflight,initial,lambda:read_fault_target(sid),
+                        args.core_port,os.environ["AIOPS_CORE_TOKEN"],args.twin_port,
+                        args.evidence_port,args.prometheus_port)
     finally:
         # Never leave the fault active after a normal Python exception.
         # Hard process/host termination still requires operator restoration.
@@ -198,7 +224,11 @@ def main():
     p.add_argument("--core-port",type=int)
     p.add_argument("--evidence-port",type=int)
     p.add_argument("--twin-port",type=int,help="qualify read-only preflight during the existing published fault")
+    p.add_argument("--analyst-port",type=int)
+    p.add_argument("--critic-port",type=int)
     a=p.parse_args()
+    if (a.analyst_port is None)!=(a.critic_port is None) or (a.analyst_port is not None and (a.twin_port is None or a.analyst_port==a.critic_port or not all(1024<=p<=65535 for p in (a.analyst_port,a.critic_port)))):
+        p.error("two distinct local model ports and Twin publication required")
     if a.publish and (a.core_port is None or a.evidence_port is None or not os.environ.get("AIOPS_CORE_TOKEN")):
         p.error("publish requires LAB ports and AIOPS_CORE_TOKEN")
     if a.twin_port is not None and not a.publish:
