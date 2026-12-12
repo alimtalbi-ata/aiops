@@ -17,3 +17,5 @@ jobs:
       - run: python3 -m py_compile v3-spike/qa/dependency_product_worker_campaign.py
       - run: python3 -O -B -m unittest -v test_e32_probe_windows
         working-directory: v3-spike/vertical/
+      - run: bash -n v3-spike/kit/release-lab/run_e32_signed_cache_action_ci.sh
+      - run: PYTHONPATH=v3-spike/vertical:v3-spike/kit/release-lab python3 -O -B -m unittest -v test_e32_receiver_probe_windows

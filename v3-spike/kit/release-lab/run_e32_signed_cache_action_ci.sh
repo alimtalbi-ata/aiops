@@ -345,3 +345,11 @@ assert all(x["production_authorized"] is False and x["learn_eligible"] is False 
 if expected=="NOT_RECOVERED" and j["probe_successes"]!={"baseline":5,"incident":0,"after":0}:
     raise SystemExit("NOT_RECOVERED requires original measured 5/0/0")
 PY
+
+# Presentation only, after the exact terminal comparison. Older Owners may have no windows.
+# No source is injected into the signed Owner; no archive is used to authorize an action.
+if ! python3 -O -B "$scripts/e32_receiver_probe_windows.py" \
+    "$private/owner.json" "$result/joined-cache-receipt.json" "$E32_SIGNED_EXPECTED_SOURCE_SHA" \
+    "$result/e32-measurement-windows.json"; then
+  printf '%s\n' 'E32_WINDOW_EXPORT_NOT_QUALIFIED; terminal evidence unchanged.' >&2
+fi
