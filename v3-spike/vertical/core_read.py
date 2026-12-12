@@ -16,6 +16,13 @@ def read_run(port, token, run_id, *, include_ingestion_scenario=False):
         raise ValueError("invalid run identity")
     data = get_json(port, token, "/api/noc/runs/" + run_id +
                     ("?include_ingestion_scenario=true" if include_ingestion_scenario else ""))
+    return project_run(data,run_id,include_ingestion_scenario=include_ingestion_scenario)
+
+
+def project_run(data,run_id,*,include_ingestion_scenario=False):
+    """Validate the same canonical projection for a trusted private transport."""
+    if type(include_ingestion_scenario) is not bool or not isinstance(run_id,str) or not IDENT.fullmatch(run_id):
+        raise ValueError("invalid run projection scope")
     run = data.get("run")
     if (type(run) is not dict
         or data.get("data_classification") != "SYNTHETIC_CANONICAL_RUN"

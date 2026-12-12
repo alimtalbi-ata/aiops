@@ -122,3 +122,23 @@ async def capacity_admission(request: Request):
 async def capacity_readback(admission_id:str,request:Request):
     status,result=await run_in_threadpool(capacity_dispatch,CAPACITY_READ+admission_id,request.headers.get("authorization"),b"")
     return JSONResponse(result,status_code=status)
+
+
+# Dedicated private NovaShop LAB authority. It is unavailable by default.
+from .novashop_authority import dispatch as novashop_dispatch, ISSUE as NOVASHOP_ISSUE, CONSUME as NOVASHOP_CONSUME, READ as NOVASHOP_READ
+
+@app.post(NOVASHOP_ISSUE,include_in_schema=False)
+@app.post(NOVASHOP_CONSUME,include_in_schema=False)
+async def novashop_admission(request: Request):
+    chunks=bytearray()
+    async for chunk in request.stream():
+        if len(chunks)+len(chunk)>4096:
+            return JSONResponse({"operational_decision":"DENY","production_authorized":False},status_code=413)
+        chunks.extend(chunk)
+    status,result=await run_in_threadpool(novashop_dispatch,request.url.path,request.headers.get("authorization"),bytes(chunks))
+    return JSONResponse(result,status_code=status)
+
+@app.get(NOVASHOP_READ+"{admission_id}",include_in_schema=False)
+async def novashop_read(admission_id:str,request:Request):
+    status,result=await run_in_threadpool(novashop_dispatch,NOVASHOP_READ+admission_id,request.headers.get("authorization"),b"")
+    return JSONResponse(result,status_code=status)

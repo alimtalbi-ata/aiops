@@ -40,9 +40,18 @@ def decode_signal(signal):
 
 
 def read_context(core_port,token,run_id,twin_port,evidence_port):
-    core=read_run(core_port,token,run_id,include_ingestion_scenario=True)
+    return read_context_with(run_id,
+        lambda rid:read_run(core_port,token,rid,include_ingestion_scenario=True),
+        lambda rid:get_ingestion_evidence(evidence_port,rid),
+        lambda path:get(twin_port,path))
+
+
+def read_context_with(run_id,read_core,read_evidence,read_twin):
+    """Only trusted fixed-destination readers; identical canonical projection."""
+    core=read_core(run_id)
     run=core["run"]
-    rows=get_ingestion_evidence(evidence_port,run_id)["items"]
+    if run["run_id"]!=run_id: raise ValueError("foreign NovaShop run")
+    rows=read_evidence(run_id)["items"]
     if type(rows) is not list or len(rows)!=1:
         raise ValueError("single NovaShop observation required")
     row=rows[0]
@@ -51,9 +60,9 @@ def read_context(core_port,token,run_id,twin_port,evidence_port):
     if run["incident_id"]!="INC-CI-INGEST-"+digest[:32]:
         raise ValueError("foreign incident binding")
     refs=[{k:row[k] for k in ("evidence_id","payload_hash")}]
-    verified=read_ingestion_evidence(evidence_port,run,incident,refs)
-    graph=verify_topology(get(twin_port,"/api/twin/graph"))
-    impact=get(twin_port,"/api/twin/impact/"+link["twin_root"])
+    verified=read_ingestion_evidence(None,run,incident,refs,reader=read_evidence)
+    graph=verify_topology(read_twin("/api/twin/graph"))
+    impact=read_twin("/api/twin/impact/"+link["twin_root"])
     expected={link["twin_root"]:0,**{n["node_id"]:1 for n in link["potential_capabilities"]}}
     actual={n["node_id"]:n["depth"] for n in impact["affected"]}
     if impact["root"]!=link["twin_root"] or len(actual)!=len(impact["affected"]) or actual!=expected:
