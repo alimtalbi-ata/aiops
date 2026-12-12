@@ -4,6 +4,7 @@ Requires the disposable one-node stack, and a completed normal S3 seed.
 import argparse
 import json
 import subprocess
+import sys
 from uuid import uuid4
 from novashop_redis_campaign import preflight, service, order, catalog_probe
 from novashop_swarm_campaign import wait_healthy
@@ -24,7 +25,7 @@ def update(sid,expected,target):
     row=service(API)
     if row["ID"]!=sid or endpoint(row)!=expected: raise ValueError("foreign API endpoint or identity")
     subprocess.run(["docker","service","update","--detach=false","--env-add","S3_ENDPOINT="+target,sid],
-                   check=True,timeout=240)
+                   check=True,timeout=240,stdout=sys.stderr,stderr=sys.stderr)
     if service(API)["ID"]!=sid or endpoint(service(API))!=target: raise ValueError("API endpoint update failed")
 
 def run():
