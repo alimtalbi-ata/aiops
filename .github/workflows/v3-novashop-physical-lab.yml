@@ -48,6 +48,11 @@ jobs:
         run: |
           python3 v3-spike/qa/novashop_swarm_campaign.py > "$RUNNER_TEMP/novashop/swarm.json"
           python3 -m json.tool "$RUNNER_TEMP/novashop/swarm.json"
+      - name: Capture live NovaShop and Grafana desktop views
+        run: |
+          python3 -m pip install playwright==1.51.0
+          python3 -m playwright install --with-deps chromium
+          python3 v3-spike/qa/novashop/capture_live.py "$RUNNER_TEMP/novashop"
       - name: Capture exact source and runtime diagnostics
         if: always()
         run: |

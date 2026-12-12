@@ -1,0 +1,886 @@
+{
+  "uid": "novashop-lab",
+  "title": "NovaShop · NOC / Performance & activité métier",
+  "schemaVersion": 39,
+  "version": 1,
+  "timezone": "browser",
+  "refresh": "5s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "tags": [
+    "novashop",
+    "aiops",
+    "lab"
+  ],
+  "editable": false,
+  "panels": [
+    {
+      "id": 1,
+      "title": "Disponibilité boutique",
+      "type": "stat",
+      "description": "Sonde HTTP indépendante du catalogue via Nginx. 1 = succès, 0 = échec. Pas un SLA mensuel.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "novashop-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "min(probe_success{job=\"gateway-probe\"})",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "novashop-prom"
+          },
+          "instant": true,
+          "range": false,
+          "legendFormat": "__auto"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 2,
+      "title": "Réplicas API sains",
+      "type": "stat",
+      "description": "Sondes HTTP directes. Ne pas confondre avec le nombre souhaité par Swarm.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "novashop-prom"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(probe_success{job=\"shop-api-health\"})",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "novashop-prom"
+          },
+          "instant": true,
+          "range": false,
+          "legendFormat": "__auto"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              },
+              {
+                "color": "green",
+                "value": 2
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 3,
+      "title": "Débit métier",
+      "type": "stat",
+      "description": "Requêtes catalogue et commandes par seconde, fenêtre 1 min.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "novashop-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(shop_http_requests_total{route=~\"/api/catalog|/api/orders\"}[1m]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "novashop-prom"
+          },
+          "instant": true,
+          "range": false,
+          "legendFormat": "__auto"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 4,
+      "title": "Latence P95",
+      "type": "stat",
+      "description": "95 % des durées observées sous cette estimation. Seuil LAB 500 ms.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "novashop-prom"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95,sum by(le)(rate(shop_http_duration_seconds_bucket{route=~\"/api/catalog|/api/orders\"}[1m])))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "novashop-prom"
+          },
+          "instant": true,
+          "range": false,
+          "legendFormat": "__auto"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.3
+              },
+              {
+                "color": "red",
+                "value": 0.5
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 5,
+      "title": "Temps de réponse par percentile",
+      "type": "timeseries",
+      "description": "P50 / P95 / P99 : médiane et queue de distribution. Absence de trafic = pas de mesure.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "novashop-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.50,sum by(le)(rate(shop_http_duration_seconds_bucket{route=~\"/api/catalog|/api/orders\"}[1m])))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "novashop-prom"
+          },
+          "instant": false,
+          "range": true,
+          "legendFormat": "P50"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95,sum by(le)(rate(shop_http_duration_seconds_bucket{route=~\"/api/catalog|/api/orders\"}[1m])))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "novashop-prom"
+          },
+          "instant": false,
+          "range": true,
+          "legendFormat": "P95"
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99,sum by(le)(rate(shop_http_duration_seconds_bucket{route=~\"/api/catalog|/api/orders\"}[1m])))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "novashop-prom"
+          },
+          "instant": false,
+          "range": true,
+          "legendFormat": "P99"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "title": "Débit par code HTTP",
+      "type": "timeseries",
+      "description": "Distingue succès, erreurs client et erreurs serveur.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "novashop-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(status)(rate(shop_http_requests_total{route=~\"/api/catalog|/api/orders\"}[1m]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "novashop-prom"
+          },
+          "instant": false,
+          "range": true,
+          "legendFormat": "__auto"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "title": "Santé par conteneur",
+      "type": "timeseries",
+      "description": "1 = sonde réussie. 0 = échec. Une série disparue n'est pas assimilée à un zéro.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "novashop-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "probe_success{job=\"shop-api-health\"}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "novashop-prom"
+          },
+          "instant": false,
+          "range": true,
+          "legendFormat": "__auto"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "title": "Dépendances PostgreSQL et Redis",
+      "type": "timeseries",
+      "description": "Santé observée par les API ; 0 indique une dépendance non joignable.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "novashop-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "min by(dependency)(shop_dependency_up{job=\"shop-api\"})",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "novashop-prom"
+          },
+          "instant": false,
+          "range": true,
+          "legendFormat": "__auto"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "title": "Nature des erreurs applicatives",
+      "type": "timeseries",
+      "description": "Compteurs par nature : injection, PostgreSQL, conflit de commande, erreur inattendue.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "novashop-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(kind)(rate(shop_errors_total[1m]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "novashop-prom"
+          },
+          "instant": false,
+          "range": true,
+          "legendFormat": "__auto"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "title": "Cache Redis — résultat des lectures",
+      "type": "timeseries",
+      "description": "Hit, miss et erreur : le catalogue peut fonctionner via PostgreSQL malgré un cache arrêté.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "novashop-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 20,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(result)(rate(shop_cache_operations_total[1m]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "novashop-prom"
+          },
+          "instant": false,
+          "range": true,
+          "legendFormat": "__auto"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "title": "Commandes validées — rythme",
+      "type": "timeseries",
+      "description": "Créations validées, hors relectures idempotentes. Compteur technique, pas un total comptable durable.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "novashop-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(shop_orders_total[1m]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "novashop-prom"
+          },
+          "instant": false,
+          "range": true,
+          "legendFormat": "__auto"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 12,
+      "title": "CA fictif — rythme",
+      "type": "timeseries",
+      "description": "Euros fictifs par seconde. Aucun paiement réel. La comptabilité durable reste PostgreSQL.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "novashop-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 28,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(shop_revenue_cents_total[1m]))/100",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "novashop-prom"
+          },
+          "instant": false,
+          "range": true,
+          "legendFormat": "__auto"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyEUR",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 13,
+      "title": "Requêtes simultanées",
+      "type": "timeseries",
+      "description": "Demandes métier en cours par tâche API.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "novashop-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(instance)(shop_inflight_requests)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "novashop-prom"
+          },
+          "instant": false,
+          "range": true,
+          "legendFormat": "__auto"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 14,
+      "title": "Latence des dépendances",
+      "type": "timeseries",
+      "description": "Durée maximale des sondes PostgreSQL et Redis observées.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "novashop-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 36,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by(dependency)(shop_dependency_probe_seconds)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "novashop-prom"
+          },
+          "instant": false,
+          "range": true,
+          "legendFormat": "__auto"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 15,
+      "title": "Taux d'erreurs HTTP serveur",
+      "type": "timeseries",
+      "description": "Proportion de réponses 5xx. Série absente si aucun code 5xx n'a été émis ; ne pas inventer une mesure.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "novashop-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 44,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(shop_http_requests_total{route=~\"/api/catalog|/api/orders\",status=~\"5..\"}[1m])) / sum(rate(shop_http_requests_total{route=~\"/api/catalog|/api/orders\"}[1m]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "novashop-prom"
+          },
+          "instant": false,
+          "range": true,
+          "legendFormat": "__auto"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 16,
+      "title": "Modes de panne injectés",
+      "type": "timeseries",
+      "description": "Injection LAB explicite, distincte du diagnostic de cause réelle.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "novashop-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 44,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by(mode)(shop_fault_active)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "novashop-prom"
+          },
+          "instant": false,
+          "range": true,
+          "legendFormat": "__auto"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    }
+  ]
+}
