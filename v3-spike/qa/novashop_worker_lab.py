@@ -6,6 +6,9 @@ import json
 import os
 import re
 import subprocess
+from http.server import BaseHTTPRequestHandler,HTTPServer
+import threading
+import secrets
 from novashop_s3_admission import require
 from novashop_redis_campaign import docker
 
@@ -33,6 +36,37 @@ def worker_identity():
     require("novashop-target:"+str(gateway) in row["HostConfig"]["ExtraHosts"]
             or "novashop-target="+str(gateway) in row["HostConfig"]["ExtraHosts"])
     return {"container_id":cid,"gateway":str(gateway),"worker_ip":str(ip),"network_id":n["Id"]}
+
+def preflight_owner_bridge(identity):
+    """Prove unprivileged bind, actual Worker DNS and private TCP path before fault.
+    No action route, admission, or credential; close listener before live owner.
+    """
+    require(worker_identity()==identity)
+    nonce=secrets.token_hex(16)
+    received=[]
+    class Probe(BaseHTTPRequestHandler):
+        def setup(self):
+            super().setup();self.connection.settimeout(3)
+        def log_message(self,*args):pass
+        def do_GET(self):
+            if self.client_address[0]!=identity["worker_ip"] or self.path!="/ready/"+nonce:
+                self.send_error(404);return
+            received.append(self.client_address[0])
+            body=nonce.encode()
+            self.send_response(200);self.send_header("Content-Length",str(len(body)));self.end_headers();self.wfile.write(body)
+    with HTTPServer((identity["gateway"],18190),Probe) as server:
+        server.timeout=4
+        thread=threading.Thread(target=server.handle_request,daemon=True);thread.start()
+        try:
+            code="import http.client,sys; c=http.client.HTTPConnection('novashop-target',18190,timeout=3); c.request('GET','/ready/'+sys.argv[1]); r=c.getresponse(); print(r.status,r.read(65).decode()); c.close()"
+            actual=subprocess.check_output(["docker","exec",identity["container_id"],"python","-c",code,nonce],timeout=8).decode().strip()
+            require(actual=="200 "+nonce and received==[identity["worker_ip"]])
+        finally:
+            thread.join(timeout=5)
+            require(not thread.is_alive())
+    return {"classification":"NOVASHOP_PRIVATE_BRIDGE_PREFLIGHT","port":18190,
+            "worker_source_ip_verified":True,"bind_verified":True,"worker_dns_and_http_verified":True,
+            "production_authorized":False}
 
 def call_worker(identity,method,path,body=None):
     require(method in ("GET","POST") and (path=="/health" or re.fullmatch(r"/api/v3/lab/novashop-s3/autonomous-start/RUN-[A-F0-9]{16}",path)))

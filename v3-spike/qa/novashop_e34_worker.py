@@ -41,11 +41,13 @@ def run(args):
     preflight()
     worker=None
     if args.worker:
-        from novashop_worker_lab import worker_identity,call_worker
+        from novashop_worker_lab import worker_identity,call_worker,preflight_owner_bridge
         worker=worker_identity()
         require(call_worker(worker,"GET","/health")["readiness_activity_verified"] is True)
         out["classification"]="NOVASHOP_E34_PHYSICAL_WORKER_LAB"
         out["worker_network_id"]=worker["network_id"]
+        phase("OWNER_BRIDGE_PREFLIGHT")
+        out["owner_bridge_preflight"]=preflight_owner_bridge(worker)
         save()
     cp,ep=port("core",810),port("evidence",812)
     token=os.environ["V3_LAB_TOKEN"]
@@ -116,9 +118,12 @@ def run(args):
                 binding=out["admission"]["record"]["binding"]
                 action_args={**admission,"review_id":binding["review_id"],"plan_sha256":binding["plan_sha256"]}
                 enabled=lambda:os.getenv("NOVASHOP_S3_EFFECT_LAB")=="1"
+                phase("WORKER_OWNER_BIND")
                 with owner_server(journal,admission["admission_id"],gateway=worker["gateway"],worker_ip=worker["worker_ip"],
                                   action_token=os.environ["V3_NOVASHOP_ACTIVITY_TOKEN"],read_token=os.environ["V3_NOVASHOP_READBACK_TOKEN"],enabled=enabled):
+                    phase("WORKER_SUBMIT_AND_HISTORY")
                     submitted,history=execute_worker(worker,binding["run_id"],action_args)
+                phase("WORKER_RECEIPT_READBACK")
                 receipt=read_effect(journal,admission["admission_id"])
                 require(history["result"]==receipt and history["workflow_id"]==binding["run_id"]
                         and history["activity_attempt"]==history["maximum_attempts"]==1)
@@ -134,6 +139,7 @@ def run(args):
     except Exception as exc:
         # Fixed stage and exception class, not arbitrary transport output.
         out["failure_phase"]=out["phase"];out["failure_type"]=type(exc).__name__
+        if isinstance(exc,OSError):out["failure_errno"]=exc.errno
         save()
     finally:
         phase("CLEANUP_CHECK")

@@ -65,7 +65,7 @@ jobs:
             worker:
               environment:
                 AIOPS_LAB_AUTONOMY_PROFILE: NOVASHOP_S3_DISPOSABLE_LAB_V1
-                AIOPS_V3_NOVASHOP_TARGET: http://novashop-target:819
+                AIOPS_V3_NOVASHOP_TARGET: http://novashop-target:18190
                 V3_NOVASHOP_ACTIVITY_TOKEN: \$\{V3_NOVASHOP_ACTIVITY_TOKEN:?required}
                 V3_NOVASHOP_READBACK_TOKEN: \$\{V3_NOVASHOP_READBACK_TOKEN:?required}
               extra_hosts:

@@ -14,7 +14,7 @@ def novashop_enabled():
             and os.environ.get("AIOPS_V3_BOUNDARY")=="1"
             and os.environ.get("CORE_URL")=="http://core:810"
             and os.environ.get("TEMPORAL_ADDRESS")=="temporal:7233"
-            and os.environ.get("AIOPS_V3_NOVASHOP_TARGET")=="http://novashop-target:819"
+            and os.environ.get("AIOPS_V3_NOVASHOP_TARGET")=="http://novashop-target:18190"
             and match(action,r"[a-f0-9]{64}") and match(reader,r"[a-f0-9]{64}")
             and isinstance(internal,str) and 32<=len(internal)<=256
             and all(33<=ord(c)<=126 for c in internal)
@@ -36,7 +36,7 @@ def request(method,path,body):
     get=method=="GET" and body is None and match(path,r"/internal/novashop-s3/(plan|consumed|receipt)/LAB-[a-f0-9]{32}")
     require(post or get)
     token=os.environ["V3_NOVASHOP_ACTIVITY_TOKEN" if post else "V3_NOVASHOP_READBACK_TOKEN"]
-    return read_json("novashop-target",819,method,path,token,body,timeout=12 if post else 3)
+    return read_json("novashop-target",18190,method,path,token,body,timeout=12 if post else 3)
 
 @activity.defn(name=ACTIVITY)
 async def novashop_restore(args:dict)->dict:
