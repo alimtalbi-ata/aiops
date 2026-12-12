@@ -44,3 +44,6 @@ La recette réutilise le profil GLPI 12.0.2 et le fixture natif existants. Trois
 
 ## n8n — référence historique NovaShop
 Le workflow reprend la structure manualTrigger → HTTP Request et le mécanisme de credential temporaire de l'intégration V3 existante. Il lit exclusivement les trois liaisons Run/Evidence/ticket validées après redémarrage GLPI. La passerelle est sans identifiants Core/GLPI, sans réseau backend et sans route d'exécution. Quatre appels CLI (trois Runs et une répétition) doivent restituer exactement les mêmes reçus, et une nouvelle relecture GLPI doit rester identique. Ce chemin ne crée pas d'incident, ne constitue pas une admission et ne pilote pas Temporal. Qualification réelle non encore confirmée.
+
+## Pré-action S3 — observation uniquement
+La campagne S3 existante vérifie immédiatement avant le nettoyage opérateur le service Swarm exact (identité/version/spec, image, volume), les trois réponses 503, la fraîcheur Prometheus et PostgreSQL disponible. La preuve `preaction` ne délivre aucun droit d'action (`max_attempts=0`, DENY). Le nettoyage `finally` reste opérateur, y compris si la pré-action échoue. Aucun Worker ni Policy E32 n'est détourné. Le futur adaptateur devra disposer d'une admission dédiée et d'une vérification au point d'effet.

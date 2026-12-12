@@ -13,6 +13,7 @@ from novashop_redis_campaign import docker, preflight, service, catalog_probe, o
 from novashop_swarm_campaign import wait_healthy
 from novashop_lab import collect, records, NoRedirect
 from ingestion_demo import ingest
+from novashop_s3_preaction import identity, prepare
 
 NAME="novashop_s3"
 KEYS=("products/1/image.png","products/1/description.txt","products/1/demo.mp4")
@@ -97,6 +98,7 @@ def run():
     s=checked_service()
     if s["Spec"]["Mode"]["Replicated"]["Replicas"]!=1: raise ValueError("one S3 replica required")
     sid=s["ID"]
+    baseline_identity=identity(s)
     wait_state("NOVASHOP_S3_DOWN",False)
     # Unique text is not part of the seeded media. It proves persistence independently.
     proof_key="products/1/proof-"+uuid4().hex+".txt"
@@ -120,6 +122,13 @@ def run():
         result["during"]={"observation":down,"correlation":correlation(down),"catalog":catalog_probe(),
                           "order":order(key_during),"replay":order(key,original),"media":wait_media(503),
                           "catalog_after_media_errors":catalog_probe(),"replay_after_media_errors":order(key,original)}
+        # Pre-action check is separate from historical archive and from operator cleanup.
+        target_before=identity(checked_service())
+        fresh_media=wait_media(503)
+        fresh_s3=collect("NOVASHOP_S3_DOWN")
+        fresh_pg=collect("NOVASHOP_POSTGRES_DOWN")
+        result["preaction"]=prepare(baseline_identity,target_before,fresh_s3,fresh_pg,fresh_media,
+                                    identity(checked_service()),now=int(time.time()))
     finally:
         scale(sid,1)
     restored=wait_state("NOVASHOP_S3_DOWN",False)
