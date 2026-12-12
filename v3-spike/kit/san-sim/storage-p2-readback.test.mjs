@@ -52,3 +52,17 @@ test('refuse changed Core selection and stale observation',async()=>{
   const b=example();
   await assert.rejects(readStorageForDiagnosis(CORE,b.ref,b.ports,()=>CLOCK+60001),/stale_or_future/);
 });
+
+test('native stdin adapter uses persisted snapshots, with exact run binding',()=>{
+  const {core,ref,row}=example();
+  // Fresh timestamp in the fixture; the payload hash is unchanged.
+  row.observed_at=new Date().toISOString();
+  const url=new URL('./storage-p2-native-readback.mjs',import.meta.url);
+  const input={run_id:CORE,ref,before:core,after:core,evidence:row};
+  const invoke=()=>spawnSync(process.execPath,[url.pathname],{input:JSON.stringify(input),encoding:'utf8',timeout:5000});
+  const result=invoke();
+  assert.equal(result.status,0,result.stderr);
+  assert.equal(JSON.parse(result.stdout).model_observations.signals.target_within_rpo,false);
+  input.after={...core,version:2};
+  assert.notEqual(invoke().status,0);
+});

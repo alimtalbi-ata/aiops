@@ -553,6 +553,30 @@ def noc_read_n8n_admission(rid: str, authorization: str | None = Header(default=
         return _noc_core_response({"detail":"n8n_admission_unavailable_or_unverified"},503)
 
 
+@app.get("/api/noc/runs/{rid}/storage-selection", include_in_schema=False)
+def noc_read_storage_selection(rid: str, authorization: str | None = Header(default=None)):
+    """Opt-in private synthetic Storage selection; never an action or tenant grant."""
+    if os.getenv("AIOPS_V3_STORAGE_READBACK") != "1":
+        return _noc_core_response({"detail":"storage_selection_unavailable"},404)
+    if authorization is not None and not authorization.isascii():
+        return _noc_core_response({"detail":"invalid_noc_core_token"},401)
+    denial = _noc_core_auth_failure(authorization)
+    if denial is not None:
+        return denial
+    if not re.fullmatch(r"RUN-[A-F0-9]{16}",rid):
+        return _noc_core_response({"detail":"storage_selection_unavailable"},503)
+    try:
+        from core.v3_storage_lab_run_source import read_storage_selection
+        selected=read_storage_selection(rid)
+        if selected["run_id"]!=rid:
+            raise ValueError("foreign selection")
+        return _noc_core_response({"classification":"V3_NATIVE_STORAGE_CORE_SELECTION_LAB_ONLY",
+            "selection":selected,"production_authorized":False,"action_authorized":False,
+            "tenant_acl_qualified":False})
+    except Exception:
+        return _noc_core_response({"detail":"storage_selection_unavailable"},503)
+
+
 @app.get("/api/noc/runs/{rid}")
 def noc_read_synthetic_run(rid: str, authorization: str | None = Header(default=None), include_ingestion_scenario: bool = False):
     """Bounded synthetic-only Run identity for portal NOC correlation."""
