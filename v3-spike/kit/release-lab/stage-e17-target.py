@@ -85,7 +85,9 @@ VERTICAL = ("core_ingest", "enterprise_clock", "hitl_demo", "lab_context",
             "enterprise_proxy_resolution_memory",
             # Existing imports of GAMMA and its guarded n8n demo handoffs.
             "enterprise_status_portal", "n8n_guarded_evidence",
-            "n8n_measured_handoff", "n8n_gamma_referral")
+            "n8n_measured_handoff", "n8n_gamma_referral",
+            # Imported by the shared advisory ledger and read-only portal.
+            "storage_p2_twin_context", "storage_history_portal")
 # Explicit source-owned Policy helpers only; no server or endpoint code.
 # Worker contracts remain supplied by the digest-pinned Worker base image.
 POLICY = ("lab_admission_journal", "lab_autonomy")
@@ -103,6 +105,7 @@ PRIVATE = (
     "portal/requirements-oidc-ci.txt",
     "core/v3_e17_lab_ownership.py", "core/main.py", "core/v3_e33_verify_receipt.py",
     "core/v3_e32_select.py", "core/v3_e32_reconcile.py", "core/v3_n8n_admission.py",
+    "core/v3_storage_lab_run_source.py",
 )
 PRIVATE_MODULES = {p[:-3].replace("/", ".") for p in PRIVATE if p.endswith(".py")}
 LEGACY = "V3_E17_TARGET_BUILD_CONTEXT"

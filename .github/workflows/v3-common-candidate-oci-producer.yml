@@ -27,8 +27,9 @@ jobs:
           git cat-file -e "$GITHUB_SHA^{commit}"
           set -euo pipefail
           test "$GITHUB_REF_NAME" = archive/v3-oci-common-storage-e32-producer-20261212
-          test "$(git rev-parse "$GITHUB_SHA^")" = 0237c710cf6203e21d07caac2ae474629ba02b17
-          test "$(git diff --name-only "$GITHUB_SHA^" "$GITHUB_SHA")" = "$(printf '%s\n' .github/workflows/v3-common-candidate-oci-producer.yml v3-spike/kit/release-lab/console-release-ci.sh v3-spike/kit/release-lab/enterprise-console-appliances.sh)"
+          test "$(git rev-parse "$GITHUB_SHA^")" = ebb2275fac845bc873a1ea51fc78d4de19fd7ea0
+          test "$(git rev-parse "$GITHUB_SHA^^")" = 0237c710cf6203e21d07caac2ae474629ba02b17
+          test "$(git diff --name-only "$GITHUB_SHA^" "$GITHUB_SHA")" = "$(printf '%s\n' .github/workflows/v3-common-candidate-oci-producer.yml v3-spike/kit/release-lab/stage-e17-target.py)"
           git worktree add --detach "$RUNNER_TEMP/console-source" "$GITHUB_SHA"
       - name: Install existing V2 validator dependency
         run: python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
@@ -143,7 +144,7 @@ jobs:
           jq -n --arg head "$GITHUB_SHA" --arg tree "$(cat "$RUNNER_TEMP/common-producer-tree")" \
             --arg parent "0237c710cf6203e21d07caac2ae474629ba02b17" \
             '{classification:"V3_COMMON_CANDIDATE_PRODUCER_ONLY",checkout:$head,tree:$tree,
-              source_qualified_parent:$parent,packaging_tested_parent:$parent,old_artifact_reused:false,
+              source_qualified_parent:$parent,old_artifact_reused:false,
               cold_install_qualified:false,operator_approval_qualified:false,
               runtime_qualified:false,production_authorized:false}' > "$RUNNER_TEMP/common-oci-build-lineage.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
