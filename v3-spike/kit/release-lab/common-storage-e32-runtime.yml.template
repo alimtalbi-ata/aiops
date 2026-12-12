@@ -43,6 +43,7 @@ jobs:
           echo "$REVIEWED_PINS_SHA256  .github/lab-pins/common-oci-d482ff84.json" | sha256sum -c
           python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
           python3 -m py_compile v3-spike/kit/release-lab/{common_oci_cold_receiver,full-enterprise-cold-oci}.py
+          test "$(git rev-parse HEAD:v3-spike/kit/release-lab/stage-e17-target.py)" = fdf4a81dde71c11e25727ed53d1ee6382bd70950
       - name: Verify the reviewed producer tuple and fetch both originals and the build lineage ZIP by ID
         timeout-minutes: 70
         shell: bash
@@ -58,8 +59,8 @@ jobs:
           [[ "$rid" =~ ^[1-9][0-9]{0,15}$ ]]
           test "$rid" = 48977570435
           python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); s="d482ff8405a3acca208f6e854a6483528a4c061a"; sys.exit(0 if p.get("source_sha")==p.get("producer_checkout_sha")==s else 1)' "$pins"
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48980787544" > "$inbox/cold-qualification.json"
-          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["id"]==48980787544 and r["head_sha"]=="23d9b1c7aae243213bf24ef0dec05608a59d901a" and r["head_branch"]=="archive/v3-oci-common-storage-e32-receiver-20261212" and r["status"]=="completed" and r["conclusion"]=="success" and r["run_attempt"]==1' "$inbox/cold-qualification.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48981220817" > "$inbox/cold-qualification.json"
+          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["id"]==48981220817 and r["head_sha"]=="1f6303dfe9ebb810e9e3b8a2a8ed69e998a95c58" and r["head_branch"]=="archive/v3-oci-common-storage-e32-receiver-20261212" and r["status"]=="completed" and r["conclusion"]=="success" and r["run_attempt"]==1' "$inbox/cold-qualification.json"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid" > "$inbox/run.json"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid/artifacts?per_page=100" > "$inbox/artifacts.json"
           PYTHONPATH=v3-spike/kit/release-lab python3 - "$pins" "$inbox" "$REVIEWED_PINS_SHA256" <<'PY'
