@@ -12,7 +12,7 @@ Périmètre : LAB jetable, PR #1042, branche d'intégration NovaShop. Ne pas con
 | SQLite historique E33_V1 relu par le validateur E33_V2 | [49033152746](https://github.com/alimtalbi-ata/aiops/actions/runs/49033152746), artefact 16641543091 | SUCCESS, 2 bases, 6 reçus, 12 mutations refusées, 0 nouvel appel modèle. Pas de relecture Core en direct ni de recalcul du binding des endpoints |
 | Contrats n8n et pré-action S3 | [49031886681](https://github.com/alimtalbi-ata/aiops/actions/runs/49031886681) | PASS tests, pas de qualification physique pré-action |
 | n8n réel | [49032847038](https://github.com/alimtalbi-ata/aiops/actions/runs/49032847038) | FAIL avant HTTP; correctif CLI c4f0dac4 |
-| n8n corrigé | [49033255871](https://github.com/alimtalbi-ata/aiops/actions/runs/49033255871) | À vérifier; ne pas relancer tant que le job est en file |
+| n8n corrigé | [49033255871](https://github.com/alimtalbi-ata/aiops/actions/runs/49033255871), artefact 16642112455 | SUCCESS, 4 appels réels sur archives, pas de runtime simultané |
 | Admission S3, Temporal, Worker, Verify, Learn | aucune preuve produit NovaShop | NON QUALIFIÉ |
 
 ## Ordre de convergence (critères et dépendances)
@@ -25,3 +25,6 @@ Périmètre : LAB jetable, PR #1042, branche d'intégration NovaShop. Ne pas con
 6. Verify : relire trois médias HTTP 200, SHA-256 inchangés, témoin unique persistant, catalogue disponible, commande rejouée sans duplication, métriques S3 revenues à la normale. Un échec Verify ne déclenche pas Learn. Vérifier aussi un parcours de refus et un parcours de non-récupération. Aucun effet de production.
 
 La qualification minimale suivante couvre le nouveau parcours d'effet une fois, plus ses cas négatifs strictement nécessaires. Les preuves existantes restent valides dans leurs périmètres respectifs. Le prochain résultat doit être un reçu de remédiation produit vérifié, et non une accumulation de tests de même nature.
+
+## Candidat admission S3 privé
+`novashop_s3_admission.py` réutilise `AdmissionJournal` : profil S3 distinct, propriétaire vivant avec délai monotone non renouvelable, contrôle des trois références, revue E34_V1 (contrat réservé), consommation unique et relecture physique au verrou de transaction. Les tests emploient uniquement des fixtures, aucun droit d'exécution ou route n'est installé. Le producteur de revue E34 et son ledger, le loader Core/Evidence authentifié et l'adaptateur Worker restent à raccorder. Les reçus historiques E33 sont explicitement rejetés.
