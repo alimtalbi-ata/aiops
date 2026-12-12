@@ -17,18 +17,18 @@ from full_enterprise_producer_pins import (
 from full_enterprise_receiver_stage import _stage_verified
 from runtime_payload import read_regular
 
-IDENTITY=("1b71a83499a1c7b82c5dd70e3c406034cc13e8db",48851448499,
-          "archive/v3-oci-common-candidate-closed-producer-20261211")
+IDENTITY=("5fcc6c3ee0a60b9fa6d4349a19c92ac77fe23048",48941315314,
+          "archive/v3-oci-common-e32-writer-producer-20261212")
 WORKFLOW=".github/workflows/v3-common-candidate-oci-producer.yml"
 RECEIVER_BRANCH="archive/v3-oci-common-candidate-cold-20261211"
 RUNTIME_BRANCH="archive/v3-oci-common-candidate-runtime-20261211"
 BUSINESS_BRANCH="archive/v3-oci-common-candidate-business-20261211"
 E32_PREFLIGHT_BRANCH="archive/v3-oci-common-e32-preflight-20261211"
-E32_RECOVERY_BRANCH="archive/v3-oci-common-e32-diagnostic-run-20261211"
+E32_RECOVERY_BRANCH="archive/v3-oci-common-e32-writer-receiver-20261212"
 E32_READBACK_BRANCH="archive/v3-oci-common-e32-readback-only-20261211"
 LINEAGE="v3-common-oci-build-lineage"
-PRODUCER_TREE="08ddc935c5c17afbb6f768fb1402de48e9bdf049"
-SOURCE_PARENT="2a823c715d066a0ddbd1dc3f9ff85b7567ee68bc"
+PRODUCER_TREE="100ea7d49df0cd0c001895d8c1298309947db1ec"
+SOURCE_PARENT="82c27e5d882cc8fe343dc993f888d3f07fdd6c90"
 COLD=import_module("full-enterprise-cold-oci")
 
 
@@ -75,7 +75,7 @@ def checked_lineage(zip_dir,record):
                 and 0<members[0].file_size<=16384,"lineage ZIP contents")
         doc=json.loads(z.read(members[0]),object_pairs_hook=no_duplicates)
     require(doc=={"classification":"V3_COMMON_CANDIDATE_PRODUCER_ONLY","checkout":IDENTITY[0],
-                  "tree":PRODUCER_TREE,"qualified_source_parent":SOURCE_PARENT,
+                  "tree":PRODUCER_TREE,"packaging_tested_parent":SOURCE_PARENT,
                   "old_artifact_reused":False,"cold_install_qualified":False,
                   "operator_approval_qualified":False,"runtime_qualified":False,
                   "production_authorized":False},"lineage statement differs from reviewed source")

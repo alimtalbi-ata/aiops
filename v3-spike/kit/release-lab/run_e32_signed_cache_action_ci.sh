@@ -20,10 +20,10 @@ case "${1:-}" in
   --common24-recovered-lab)
     test "$#" = 1
     test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
-    test "$GITHUB_REF_NAME" = archive/v3-oci-common-e32-diagnostic-run-20261211
+    test "$GITHUB_REF_NAME" = archive/v3-oci-common-e32-writer-receiver-20261212
     test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-    test "$E32_SIGNED_EXPECTED_SOURCE_SHA" = 1b71a83499a1c7b82c5dd70e3c406034cc13e8db
-    test "$E32_SIGNED_EXPECTED_PRODUCER_RUN" = 48851448499
+    test "$E32_SIGNED_EXPECTED_SOURCE_SHA" = 5fcc6c3ee0a60b9fa6d4349a19c92ac77fe23048
+    test "$E32_SIGNED_EXPECTED_PRODUCER_RUN" = 48941315314
     test "$E32_SIGNED_EXPECTED_VERDICT" = RECOVERED
     export E32_SIGNED_COMMON_RELEASE=1
     profile=full24
@@ -271,9 +271,10 @@ if not 0<len(raw)<=16384:
 r=json.loads(raw)
 rid, incident=r.get("run_id"),r.get("incident_id")
 if not (type(rid) is str and re.fullmatch(r"RUN-[A-F0-9]{16}",rid)
-        and rid!="RUN-A0F7E8C400490629"
+        and rid not in ("RUN-A0F7E8C400490629", "RUN-36CEFFB75CB0F5BE")
         and type(incident) is str and re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}",incident)
-        and incident!="INC-CI-INGEST-d32710f48224c3471a7af3068935b1fd"):
+        and incident not in ("INC-CI-INGEST-d32710f48224c3471a7af3068935b1fd",
+                             "INC-CI-INGEST-18b08a347565fae023ed11dc42565168")):
     raise SystemExit("E32 fresh LAB handoff rejected before Policy")
 print("E32_COMMON_FRESH_LAB_HANDOFF_CONFIRMED")
 PY
