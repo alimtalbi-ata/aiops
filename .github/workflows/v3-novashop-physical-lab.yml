@@ -1,0 +1,67 @@
+name: V3 NovaShop physical Swarm LAB
+on:
+  pull_request:
+    branches: [v3-spike/central-integration]
+    paths:
+      - 'v3-spike/qa/novashop/**'
+      - 'v3-spike/qa/novashop_*campaign.py'
+      - 'v3-spike/vertical/novashop_lab.py'
+      - '.github/workflows/v3-novashop-physical-lab.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  physical:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Deploy exact-source disposable Swarm
+        working-directory: v3-spike/qa/novashop
+        run: |
+          set -eu
+          git rev-parse HEAD
+          test "$(docker info --format '{{.Swarm.LocalNodeState}}')" = inactive
+          docker swarm init --advertise-addr 127.0.0.1
+          docker build -t novashop-api:lab app
+          docker stack config -c stack.yml > /dev/null
+          docker stack deploy --resolve-image never -c stack.yml novashop
+      - name: Wait for two healthy API tasks and live dependencies
+        run: |
+          set -eu
+          python3 - <<'PY'
+          import sys
+          sys.path.insert(0,"v3-spike/qa")
+          from novashop_swarm_campaign import wait_healthy
+          from novashop_redis_campaign import wait_dependency
+          wait_healthy(2,timeout=200)
+          wait_dependency(False,9090,timeout=120)
+          PY
+      - name: Physical Redis interruption and transaction persistence
+        run: |
+          mkdir -p "$RUNNER_TEMP/novashop"
+          python3 v3-spike/qa/novashop_redis_campaign.py --execute-lab > "$RUNNER_TEMP/novashop/redis.json"
+          python3 -m json.tool "$RUNNER_TEMP/novashop/redis.json"
+      - name: Physical API replacement and scale 2 to 3 to 2
+        run: |
+          python3 v3-spike/qa/novashop_swarm_campaign.py > "$RUNNER_TEMP/novashop/swarm.json"
+          python3 -m json.tool "$RUNNER_TEMP/novashop/swarm.json"
+      - name: Capture exact source and runtime diagnostics
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/novashop"
+          git rev-parse HEAD > "$RUNNER_TEMP/novashop/sha.txt"
+          docker stack services novashop > "$RUNNER_TEMP/novashop/services.txt" 2>&1 || true
+          docker stack ps --no-trunc novashop > "$RUNNER_TEMP/novashop/tasks.txt" 2>&1 || true
+          docker service logs --tail 100 novashop_api > "$RUNNER_TEMP/novashop/api.log" 2>&1 || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: novashop-physical-lab-${{ github.run_id }}
+          path: ${{ runner.temp }}/novashop/
+          if-no-files-found: error
+      - name: Remove disposable stack
+        if: always()
+        run: docker stack rm novashop || true
