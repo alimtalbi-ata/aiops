@@ -84,7 +84,7 @@ async def monitor_s3():
     while True:
         t=time.monotonic()
         try:
-            await asyncio.to_thread(media_store.check)
+            await asyncio.wait_for(asyncio.to_thread(media_store.check),timeout=4)
             DEP.labels('s3').set(1)
         except Exception:
             DEP.labels('s3').set(0)
@@ -158,7 +158,7 @@ async def media(key:str,request:Request):
     kind='image' if content_type.startswith('image/') else 'video' if content_type.startswith('video/') else 'text'
     t=time.monotonic()
     try:
-        data,content_type=await asyncio.to_thread(media_store.read,key)
+        data,content_type=await asyncio.wait_for(asyncio.to_thread(media_store.read,key),timeout=4)
         MEDIA.labels(kind,'ok').inc(); MEDIA_BYTES.labels(kind).inc(len(data))
     except ClientError as error:
         if media_store.missing(error):
