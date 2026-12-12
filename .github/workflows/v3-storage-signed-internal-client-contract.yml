@@ -1,0 +1,25 @@
+name: V3 Storage internal client contract
+on:
+  push:
+    branches: ['archive/v3-storage-signed-internal-client-20261212']
+    paths:
+      - '.github/workflows/v3-storage-signed-internal-client-contract.yml'
+permissions:
+  contents: read
+jobs:
+  contract:
+    if: github.repository == 'alimtalbi-ata/aiops' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Exact client contract and refusal tests
+        working-directory: v3-spike/kit/release-lab
+        run: |
+          set -euo pipefail
+          test "$(git hash-object storage_signed_internal_client.py)" = 4068c0514fd4e4fd6799c82b9a85822dfae5e341
+          test "$(git hash-object test_storage_signed_internal_client.py)" = ec99407956018424cf2cf05dee1bf2b6f65e5e7d
+          python3 -O -B -m unittest -v test_storage_signed_internal_client
