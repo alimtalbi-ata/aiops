@@ -20,5 +20,5 @@ class Tests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     selected({**ENV,key:"invalid"})
         with patch.dict("os.environ",ENV,clear=True):
-            self.assertEqual(pins_name(),"common-oci-5fcc6c3e.json")
+            self.assertEqual(pins_name(),"common-oci-d482ff84.json")
             self.assertEqual(set(markers()),{"NOT_RECOVERED"})

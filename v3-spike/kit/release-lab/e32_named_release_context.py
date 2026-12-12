@@ -13,9 +13,9 @@ PINS_NAME="e17-named-b0cc9956.json"
 MARKERS={"RECOVERED":"e32-named-b0cc9956-recovered-activate.json",
          "NOT_RECOVERED":"e32-named-b0cc9956-nonrecovered-activate.json"}
 
-COMMON_PINS="common-oci-5fcc6c3e.json"
-COMMON_MARKERS={"NOT_RECOVERED":"e32-common-5fcc6c3e-blocked-activate.json"}
-COMMON_PINS_SHA256="57a67c09eb4d51007fb2a9119328428d5e6ecd7bc0331decff62d855afbf1766"
+COMMON_PINS="common-oci-d482ff84.json"
+COMMON_MARKERS={"NOT_RECOVERED":"e32-common-d482ff84-blocked-activate.json"}
+COMMON_PINS_SHA256="ccb35f987dfccd1e21271c55b730233802fd36e32029504161b330499c7e609e"
 
 def common_selected(env=None):
     env=os.environ if env is None else env

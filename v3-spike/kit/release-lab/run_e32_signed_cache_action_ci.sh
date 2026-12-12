@@ -20,10 +20,10 @@ case "${1:-}" in
   --common24-blocked-lab)
     test "$#" = 1
     test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
-    test "$GITHUB_REF_NAME" = archive/v3-oci-common-e32-blocked-20261212
+    test "$GITHUB_REF_NAME" = archive/v3-oci-common-storage-e32-blocked-20261212
     test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-    test "$E32_SIGNED_EXPECTED_SOURCE_SHA" = 5fcc6c3ee0a60b9fa6d4349a19c92ac77fe23048
-    test "$E32_SIGNED_EXPECTED_PRODUCER_RUN" = 48941315314
+    test "$E32_SIGNED_EXPECTED_SOURCE_SHA" = d482ff8405a3acca208f6e854a6483528a4c061a
+    test "$E32_SIGNED_EXPECTED_PRODUCER_RUN" = 48977570435
     test "$E32_SIGNED_EXPECTED_VERDICT" = NOT_RECOVERED
     export E32_SIGNED_COMMON_RELEASE=1
     profile=full24
