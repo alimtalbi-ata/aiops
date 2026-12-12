@@ -6,6 +6,10 @@ services:
       DATABASE_URL: postgresql://shop:shop-lab-only@postgres:5432/shop
       REDIS_URL: redis://redis:6379/0
       LAB_FAULTS: '1'
+      S3_ENDPOINT: http://s3:8333
+      S3_BUCKET: novashop-media
+      AWS_ACCESS_KEY_ID: novashop-lab
+      AWS_SECRET_ACCESS_KEY: novashop-lab-only-secret
     networks: [shop]
     deploy:
       replicas: 2
@@ -45,11 +49,43 @@ services:
     image: prom/blackbox-exporter:v0.27.0
     configs: [{source: bb_conf, target: /etc/blackbox_exporter/config.yml}]
     networks: [shop]
+  s3:
+    image: chrislusf/seaweedfs:4.54
+    environment:
+      AWS_ACCESS_KEY_ID: novashop-lab
+      AWS_SECRET_ACCESS_KEY: novashop-lab-only-secret
+      S3_BUCKET: novashop-media
+    command: ['mini', '-dir=/data']
+    volumes: ['s3data:/data']
+    networks: [shop]
+    deploy:
+      replicas: 1
+      placement:
+        constraints: ['node.role == manager']
+  grafana:
+    image: grafana/grafana:12.1.1
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: 'true'
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: 'true'
+      GF_SECURITY_ADMIN_PASSWORD: lab-only-not-production
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+    configs:
+      - {source: grafana_datasource, target: /etc/grafana/provisioning/datasources/novashop.yml}
+      - {source: grafana_provider, target: /etc/grafana/provisioning/dashboards/novashop.yml}
+      - {source: grafana_dashboard, target: /etc/grafana/provisioning/dashboards/novashop.json}
+    networks: [shop]
+    ports: ['3000:3000']
 networks:
   shop: {driver: overlay, attachable: true}
 volumes:
   pgdata:
+  s3data:
 configs:
   nginx_conf: {file: ./nginx/default.conf}
   prom_conf: {file: ./prometheus.yml}
   bb_conf: {file: ./blackbox.yml}
+  grafana_datasource: {file: ./grafana/datasource.yml}
+  grafana_provider: {file: ./grafana/provider.yml}
+  grafana_dashboard: {file: ./grafana/dashboard.json}

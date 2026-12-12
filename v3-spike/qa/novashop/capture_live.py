@@ -1,0 +1,62 @@
+"""Capture the real disposable shop and provisioned Grafana dashboard."""
+import concurrent.futures
+import json
+from pathlib import Path
+import sys
+import time
+from urllib.request import build_opener, ProxyHandler, Request
+from uuid import uuid4
+
+opener=build_opener(ProxyHandler({}))
+def request(path,port=8080,body=None):
+    data=None if body is None else json.dumps(body).encode()
+    req=Request(f"http://127.0.0.1:{port}"+path,data=data,headers={"Content-Type":"application/json","Idempotency-Key":str(uuid4())})
+    with opener.open(req,timeout=8) as response:
+        return json.load(response)
+
+def traffic():
+    end=time.monotonic()+65
+    count=0
+    while time.monotonic()<end:
+        request("/api/catalog")
+        if count%10==0:
+            row=request("/api/orders",body={"items":[{"id":1,"qty":1}]})
+            if row["replayed"] is not False: raise ValueError("unexpected replay")
+        count+=1
+        time.sleep(.15)
+    return count
+
+def main():
+    out=Path(sys.argv[1])
+    out.mkdir(parents=True,exist_ok=True)
+    for _ in range(60):
+        try:
+            dashboard=request("/api/dashboards/uid/novashop-lab",3000)["dashboard"]
+            if len(dashboard["panels"])!=22: raise ValueError("dashboard inventory mismatch")
+            break
+        except (OSError,KeyError,ValueError):
+            time.sleep(2)
+    else: raise RuntimeError("Grafana dashboard not provisioned")
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
+        counts=list(executor.map(lambda _:traffic(),range(4)))
+    # Require real values through Grafana datasource proxy; do not mock them.
+    from urllib.parse import urlencode
+    expr='sum(rate(shop_http_requests_total{route=~"/api/catalog|/api/orders"}[1m]))'
+    data=request("/api/datasources/proxy/uid/novashop-prom/api/v1/query?"+urlencode({"query":expr}),3000)
+    if data["status"]!="success" or len(data["data"]["result"])!=1 or not float(data["data"]["result"][0]["value"][1])>0:
+        raise ValueError("live Grafana datasource has no positive traffic measurement")
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as pw:
+        browser=pw.chromium.launch(headless=True)
+        page=browser.new_page(viewport={"width":1920,"height":1080},device_scale_factor=1)
+        page.goto("http://127.0.0.1:8080/",wait_until="networkidle")
+        page.get_by_text("Casque Nova",exact=False).first.wait_for(timeout=30000)
+        page.wait_for_function("document.querySelectorAll(\'#catalog img\').length === 8 && [...document.querySelectorAll(\'#catalog img\')].every(i => i.complete && i.naturalWidth > 0)")
+        page.screenshot(path=str(out/"novashop-1920x1080.png"),full_page=True)
+        page.goto("http://127.0.0.1:3000/d/novashop-lab/novashop?orgId=1&from=now-15m&to=now&kiosk",wait_until="domcontentloaded")
+        page.get_by_text("Réplicas API sains",exact=True).first.wait_for(timeout=60000)
+        page.wait_for_timeout(5000)
+        page.screenshot(path=str(out/"grafana-novashop-1920x1080.png"))
+        browser.close()
+    (out/"grafana-live.json").write_text(json.dumps({"classification":"LIVE_LAB_DASHBOARD","production_authorized":False,"catalog_requests":sum(counts),"traffic_query":data,"panels":len(dashboard["panels"])},indent=2))
+if __name__=="__main__": main()
