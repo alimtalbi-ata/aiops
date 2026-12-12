@@ -6,6 +6,10 @@ services:
       DATABASE_URL: postgresql://shop:shop-lab-only@postgres:5432/shop
       REDIS_URL: redis://redis:6379/0
       LAB_FAULTS: '1'
+      S3_ENDPOINT: http://s3:8333
+      S3_BUCKET: novashop-media
+      AWS_ACCESS_KEY_ID: novashop-lab
+      AWS_SECRET_ACCESS_KEY: novashop-lab-only-secret
     networks: [shop]
     deploy:
       replicas: 2
@@ -45,6 +49,19 @@ services:
     image: prom/blackbox-exporter:v0.27.0
     configs: [{source: bb_conf, target: /etc/blackbox_exporter/config.yml}]
     networks: [shop]
+  s3:
+    image: chrislusf/seaweedfs:4.54
+    environment:
+      AWS_ACCESS_KEY_ID: novashop-lab
+      AWS_SECRET_ACCESS_KEY: novashop-lab-only-secret
+      S3_BUCKET: novashop-media
+    command: ['mini', '-dir=/data']
+    volumes: ['s3data:/data']
+    networks: [shop]
+    deploy:
+      replicas: 1
+      placement:
+        constraints: ['node.role == manager']
   grafana:
     image: grafana/grafana:12.1.1
     environment:
@@ -64,6 +81,7 @@ networks:
   shop: {driver: overlay, attachable: true}
 volumes:
   pgdata:
+  s3data:
 configs:
   nginx_conf: {file: ./nginx/default.conf}
   prom_conf: {file: ./prometheus.yml}

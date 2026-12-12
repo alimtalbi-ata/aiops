@@ -9,6 +9,9 @@ from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 import redis.asyncio as redis
 from domain import PRODUCTS, normalize_items
+import media_store
+from botocore.exceptions import ClientError
+import re
 
 logging.basicConfig(level=logging.INFO,format='%(message)s')
 log=logging.getLogger('shop')
@@ -27,12 +30,18 @@ DLAT=Gauge('shop_dependency_probe_seconds','Dependency probe duration',['depende
 CACHE=Counter('shop_cache_operations','Cache reads',['result'])
 ORD=Counter('shop_orders','Orders committed')
 REV=Counter('shop_revenue_cents','Synthetic committed sales in cents')
+MEDIA=Counter('shop_media_requests','S3 media fetch results',['kind','result'])
+MEDIA_BYTES=Counter('shop_media_bytes','Bytes fetched from object storage',['kind'])
+MEDIA_LAT=Histogram('shop_media_s3_seconds','Object read duration',['kind'],buckets=(.01,.05,.1,.25,.5,1,2,4,8))
 ERR=Counter('shop_errors','Application errors',['kind'])
 FAULT=Gauge('shop_fault_active','Active fault',['mode'])
 for m in ('slow','error','hang'): FAULT.labels(m).set(0)
-for d in ('postgres','redis'): DEP.labels(d).set(0)
+for d in ('postgres','redis','s3'): DEP.labels(d).set(0)
+for k in ('image','text','video'):
+    for result in ('ok','missing','error'): MEDIA.labels(k,result).inc(0)
+    MEDIA_BYTES.labels(k).inc(0)
 for c in ('hit','miss','error'): CACHE.labels(c).inc(0)
-for k in ('injected','postgres','unexpected','conflict'): ERR.labels(k).inc(0)
+for k in ('injected','postgres','unexpected','conflict','s3','s3_missing'): ERR.labels(k).inc(0)
 
 def event(kind,**extra):
     log.info(json.dumps({'event':kind,'service':'shop-api','instance':INSTANCE,'ts':time.time(),**extra},ensure_ascii=False))
@@ -71,6 +80,17 @@ async def monitor():
         mode()
         await asyncio.sleep(4)
 
+async def monitor_s3():
+    while True:
+        t=time.monotonic()
+        try:
+            await asyncio.to_thread(media_store.check)
+            DEP.labels('s3').set(1)
+        except Exception:
+            DEP.labels('s3').set(0)
+        DLAT.labels('s3').set(time.monotonic()-t)
+        await asyncio.sleep(4)
+
 @asynccontextmanager
 async def lifespan(app):
     await pool.open()
@@ -80,11 +100,12 @@ async def lifespan(app):
             if i==29: raise
             await asyncio.sleep(2)
     task=asyncio.create_task(monitor())
+    s3task=asyncio.create_task(monitor_s3())
     event('instance_started')
     try: yield
     finally:
-        task.cancel()
-        await asyncio.gather(task,return_exceptions=True)
+        task.cancel(); s3task.cancel()
+        await asyncio.gather(task,s3task,return_exceptions=True)
         await cache.aclose(); await pool.close()
 
 app=FastAPI(title='NovaShop LAB',lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
@@ -128,7 +149,46 @@ async def metrics(): return Response(generate_latest(),media_type=CONTENT_TYPE_L
 
 @app.get('/api/status')
 async def status():
-    return {'instance':INSTANCE,'mode':mode(),'uptime_seconds':round(time.monotonic()-START),'dependencies':{d:bool(DEP.labels(d)._value.get()) for d in ('postgres','redis')}}
+    return {'instance':INSTANCE,'mode':mode(),'uptime_seconds':round(time.monotonic()-START),'dependencies':{d:bool(DEP.labels(d)._value.get()) for d in ('postgres','redis','s3')}}
+
+@app.get('/api/media/{key:path}')
+async def media(key:str,request:Request):
+    try: content_type=media_store.kind(key)
+    except ValueError: raise HTTPException(404,'Média inconnu')
+    kind='image' if content_type.startswith('image/') else 'video' if content_type.startswith('video/') else 'text'
+    t=time.monotonic()
+    try:
+        data,content_type=await asyncio.to_thread(media_store.read,key)
+        MEDIA.labels(kind,'ok').inc(); MEDIA_BYTES.labels(kind).inc(len(data))
+    except ClientError as error:
+        if media_store.missing(error):
+            MEDIA.labels(kind,'missing').inc(); ERR.labels('s3_missing').inc()
+            event('media_missing',key=key)
+            raise HTTPException(404,'Média absent')
+        MEDIA.labels(kind,'error').inc(); ERR.labels('s3').inc()
+        event('media_unavailable',key=key)
+        raise HTTPException(503,'Stockage média indisponible')
+    except Exception:
+        MEDIA.labels(kind,'error').inc(); ERR.labels('s3').inc()
+        event('media_unavailable',key=key)
+        raise HTTPException(503,'Stockage média indisponible')
+    finally:
+        MEDIA_LAT.labels(kind).observe(time.monotonic()-t)
+    headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox",'Accept-Ranges':'bytes'}
+    total=len(data)
+    range_header=request.headers.get('range')
+    if range_header:
+        m=re.fullmatch(r'bytes=(\d{0,10})-(\d{0,10})',range_header)
+        if not m or not any(m.groups()): return Response(status_code=416,headers={'Content-Range':f'bytes */{total}'})
+        a,b=m.groups()
+        if not a:
+            start=max(0,total-int(b)); end=total-1
+        else:
+            start=int(a); end=min(total-1,int(b)) if b else total-1
+        if start>end or start>=total: return Response(status_code=416,headers={'Content-Range':f'bytes */{total}'})
+        headers['Content-Range']=f'bytes {start}-{end}/{total}'
+        return Response(data[start:end+1],status_code=206,media_type=content_type,headers=headers)
+    return Response(data,media_type=content_type,headers=headers)
 
 @app.post('/internal/fault')
 async def fault(request:Request):

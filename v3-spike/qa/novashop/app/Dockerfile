@@ -1,9 +1,13 @@
+FROM python:3.13-slim AS video
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+RUN ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x180:rate=15 -t 3 -c:v libx264 -pix_fmt yuv420p -movflags +faststart /demo.mp4
 FROM python:3.13-slim
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && useradd --uid 10001 --create-home shop
-COPY main.py domain.py ./
+COPY main.py domain.py media_store.py ./
+COPY --from=video /demo.mp4 /app/demo.mp4
 COPY static ./static
 USER 10001
 EXPOSE 8000

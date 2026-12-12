@@ -32,7 +32,7 @@ def main():
     for _ in range(60):
         try:
             dashboard=request("/api/dashboards/uid/novashop-lab",3000)["dashboard"]
-            if len(dashboard["panels"])!=16: raise ValueError("dashboard inventory mismatch")
+            if len(dashboard["panels"])!=22: raise ValueError("dashboard inventory mismatch")
             break
         except (OSError,KeyError,ValueError):
             time.sleep(2)
@@ -50,7 +50,8 @@ def main():
         browser=pw.chromium.launch(headless=True)
         page=browser.new_page(viewport={"width":1920,"height":1080},device_scale_factor=1)
         page.goto("http://127.0.0.1:8080/",wait_until="networkidle")
-        page.get_by_text("Casque Nova").wait_for(timeout=30000)
+        page.get_by_text("Casque Nova",exact=False).first.wait_for(timeout=30000)
+        page.wait_for_function("document.querySelectorAll(\'#catalog img\').length === 8 && [...document.querySelectorAll(\'#catalog img\')].every(i => i.complete && i.naturalWidth > 0)")
         page.screenshot(path=str(out/"novashop-1920x1080.png"),full_page=True)
         page.goto("http://127.0.0.1:3000/d/novashop-lab/novashop?orgId=1&from=now-15m&to=now&kiosk",wait_until="domcontentloaded")
         page.get_by_text("Réplicas API sains",exact=True).first.wait_for(timeout=60000)

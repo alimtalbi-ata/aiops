@@ -881,6 +881,288 @@
           "sort": "desc"
         }
       }
+    },
+    {
+      "id": 17,
+      "title": "S3 — santé du stockage",
+      "description": "1 = bucket joignable via S3 authentifié, 0 = échec. Indépendant de PostgreSQL.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "novashop-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 52,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "min(shop_dependency_up{dependency=\"s3\"})",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "novashop-prom"
+          },
+          "range": true,
+          "legendFormat": "__auto"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 18,
+      "title": "S3 — médias par résultat",
+      "description": "Lecture OK, objet absent (404) ou erreur stockage (503), ventilées par image, texte et vidéo.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "novashop-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 52,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(kind,result)(rate(shop_media_requests_total[1m]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "novashop-prom"
+          },
+          "range": true,
+          "legendFormat": "__auto"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 19,
+      "title": "S3 — latence P95 des lectures",
+      "description": "Latence des lectures S3 par type, y compris les échecs.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "novashop-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 60,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95,sum by(le,kind)(rate(shop_media_s3_seconds_bucket[1m])))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "novashop-prom"
+          },
+          "range": true,
+          "legendFormat": "__auto"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 20,
+      "title": "S3 — débit d’objets",
+      "description": "Octets lus depuis S3 par type de média; non assimilés au trafic réseau total.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "novashop-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 60,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(kind)(rate(shop_media_bytes_total[1m]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "novashop-prom"
+          },
+          "range": true,
+          "legendFormat": "__auto"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 21,
+      "title": "Médias — codes HTTP par sonde",
+      "description": "200 = disponible, 404 = objet manquant, 503 = dépendance indisponible, 0 = aucun code HTTP reçu.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "novashop-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 68,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "probe_http_status_code{job=\"media-probe\"}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "novashop-prom"
+          },
+          "range": true,
+          "legendFormat": "__auto"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 22,
+      "title": "S3 — latence de la sonde bucket",
+      "description": "Seuil LAB 500 ms ; une sonde lente ne prouve pas une saturation.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "novashop-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 68,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(shop_dependency_probe_seconds{dependency=\"s3\"})",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "novashop-prom"
+          },
+          "range": true,
+          "legendFormat": "__auto"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
     }
   ]
 }

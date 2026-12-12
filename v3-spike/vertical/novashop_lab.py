@@ -27,6 +27,10 @@ DB_RAW='shop_dependency_up{job="shop-api",dependency="postgres"}'
 CACHE_RAW='shop_dependency_up{job="shop-api",dependency="redis"}'
 PROBE_RAW='probe_success{job="gateway-probe"}'
 
+S3_RAW='shop_dependency_up{job="shop-api",dependency="s3"}'
+S3_LAT_RAW='shop_dependency_probe_seconds{job="shop-api",dependency="s3"}'
+MEDIA_STATUS_RAW='probe_http_status_code{job="media-probe"}'
+
 # Canonical incident families are references, not executable command IDs.
 SCENARIOS={
     "NOVASHOP_API_LOSS": ("DEPENDENCY_UNAVAILABLE","api",READY,API_RAW,"lt",2,"replicas","Swarm task replacement; check new task ID"),
@@ -35,6 +39,9 @@ SCENARIOS={
     "NOVASHOP_HIGH_LOAD": ("HTTP_LATENCY","api",RPS,HTTP_RAW,"gt",40,"requests/s","Assess healthy replica count and DB before scaling"),
     "NOVASHOP_REDIS_DOWN": ("DEPENDENCY_UNAVAILABLE","redis",CACHE,CACHE_RAW,"lt",1,"boolean","Check cache fallback and restore dependency"),
     "NOVASHOP_POSTGRES_DOWN": ("DEPENDENCY_UNAVAILABLE","postgres",DB,DB_RAW,"lt",1,"boolean","Restore database; do not scale into dependency outage"),
+    "NOVASHOP_S3_DOWN": ("DEPENDENCY_UNAVAILABLE","s3","min("+S3_RAW+")",S3_RAW,"lt",1,"boolean","Check S3 independently; keep orders available"),
+    "NOVASHOP_S3_LATENCY": ("HTTP_LATENCY","s3","max("+S3_LAT_RAW+")",S3_LAT_RAW,"gt",0.5,"seconds","Compare object storage probe latency and availability; do not scale API blindly"),
+    "NOVASHOP_S3_MEDIA_MISSING": ("OBJECT_API_ERRORS","s3","max("+MEDIA_STATUS_RAW+" == bool 404)",MEDIA_STATUS_RAW,"gt",0,"boolean","Confirm HTTP 404 and object identity; distinguish missing object from S3 outage"),
     "NOVASHOP_GATEWAY_DOWN": ("DEPENDENCY_UNAVAILABLE","nginx",PROBE,PROBE_RAW,"lt",1,"boolean","Verify gateway and upstream separately"),
 }
 

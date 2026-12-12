@@ -10,14 +10,14 @@ class NovaShopLabTests(unittest.TestCase):
         projection=catalog_projection()
         self.assertEqual(projection["novashop_lab"]["scenarios"],catalog())
         ids={row["incident_type"] for row in projection["items"]}
-        self.assertEqual(len(catalog()),7)
+        self.assertEqual(len(catalog()),10)
         for row in catalog():
             self.assertIn(row["incident_type"],ids)
             self.assertIs(row["action_authorized"],False)
             self.assertIs(row["production_authorized"],False)
     def test_thresholds_and_existing_ingestion(self):
         for scenario,row in SCENARIOS.items():
-            value=row[5]+1 if row[4]=="gt" else 0
+            value=1 if row[6]=="boolean" and row[4]=="gt" else row[5]+1 if row[4]=="gt" else 0
             with self.subTest(scenario=scenario):
                 observation=self.sample(scenario,value)
                 batch=records(observation)
