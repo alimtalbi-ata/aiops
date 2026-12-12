@@ -32,9 +32,9 @@ class ReviewTests(unittest.TestCase):
         return {"run":run,"evidence":refs,"observations":obs}
     def test_persist_and_no_replay(self):
         def fake(role,provider,payload,timeout,domain):
-            self.assertEqual(domain,"NOVASHOP_PREACTION_V1")
+            self.assertEqual(domain,"NOVASHOP_PREACTION_V2")
             return {"candidate_id":"C001","evidence_ids":["O001","O002","O003"],"verdict":"SELECT_CANDIDATE" if role=="ANALYST" else "AGREE_CANDIDATE"},{
-                "role":role,"model":provider["model"],"prompt_version":"E34_V1","status":"RECEIVED"}
+                "role":role,"model":provider["model"],"prompt_version":"E34_V2","status":"RECEIVED"}
         with patch("novashop_s3_review.call",side_effect=fake) as calls,patch("novashop_s3_review.validate_receipt",side_effect=lambda x:x):
             result=self.journal.execute(self.owner,self.loader,*self.providers)
             self.assertEqual(result["review"]["state"],"OBSERVATION_SUPPORTED")
@@ -42,6 +42,16 @@ class ReviewTests(unittest.TestCase):
             self.assertFalse(result["review"]["action_authorized"])
             with self.assertRaises(ValueError):self.journal.execute(self.owner,self.loader,*self.providers)
             self.assertEqual(calls.call_count,2)
+    def test_reserve_prevents_second_call(self):
+        def fake(role,provider,payload,timeout,domain):
+            return {"candidate_id":"C001","evidence_ids":["O001","O002","O003"],"verdict":"SELECT_CANDIDATE"},{
+                "role":role,"model":provider["model"],"prompt_version":"E34_V2","status":"RECEIVED"}
+        with patch("novashop_s3_review.model_budget",side_effect=[10,0]),patch("novashop_s3_review.call",side_effect=fake) as calls,patch("novashop_s3_review.validate_receipt",side_effect=lambda x:x):
+            result=self.journal.execute(self.owner,self.loader,*self.providers)
+            self.assertEqual(result["review"]["state"],"UNKNOWN")
+            self.assertIsNone(result["review"]["critic"])
+            self.assertTrue(result["review"]["receipt_persisted"])
+            calls.assert_called_once()
     def test_foreign_payload_rejected(self):
         def altered(o,f):
             x=self.loader(o,f);x["evidence"][0]["payload_hash"]="a"*64;return x

@@ -105,7 +105,7 @@ def evaluate(review_id,snapshot,owner,*,enabled):
             and r["action_authorized"] is False and r["production_authorized"] is False and r["operational_decision"]=="DENY")
     calls=r["invocations"]
     require(type(calls) is list and len(calls)==2 and [c["role"] for c in calls]==["ANALYST","CRITIC"]
-            and all(c["status"]=="VALIDATED" and c["prompt_version"]=="E34_V1"
+            and all(c["status"]=="VALIDATED" and c["prompt_version"]=="E34_V2"
                     and type(c["request_count"]) is int and c["request_count"]==1
                     and type(c["retry_count"]) is int and c["retry_count"]==0 for c in calls)
             and calls[0]["model"]!=calls[1]["model"])

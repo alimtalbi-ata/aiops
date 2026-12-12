@@ -17,7 +17,7 @@ from novashop_s3_preaction import identity,prepare
 from novashop_lab import collect
 from novashop_s3_admission import LiveS3Owner,NovaShopAdmissionJournal,require
 from novashop_s3_evidence import EvidencePublisher
-from novashop_s3_review import ReviewJournal
+from novashop_s3_review import ReviewJournal,RESERVE_NS,PROMPT
 from novashop_twin_campaign import port
 from model_attestation import SPECS,attest
 
@@ -29,7 +29,8 @@ def run(args):
     out={"classification":"NOVASHOP_E34_PHYSICAL_PREACTION_LAB","source_sha":os.environ["GITHUB_SHA"],
          "result":"FAIL","phase":"PREPARE","production_authorized":False,"aiops_worker_executed":False,
          "action_owner":"EXPLICIT_DISPOSABLE_CI_OPERATOR_CLEANUP","aiops_verify_attested":False,
-         "policy_admission_issued":False,"policy_admission_consumed":False,"learn_eligible":False}
+         "policy_admission_issued":False,"policy_admission_consumed":False,"learn_eligible":False,
+         "prompt_version":PROMPT,"reserved_budget_ms":RESERVE_NS//1_000_000}
     def save():
         tmp=args.report.with_suffix(".tmp")
         tmp.write_text(json.dumps(out,indent=2,sort_keys=True)+"\n")
@@ -82,8 +83,12 @@ def run(args):
         out["review"]=result
         out["publish_review_ms"]=round((time.monotonic_ns()-started)/1e6,3)
         phase("POLICY")
-        if result["review"]["state"]!="OBSERVATION_SUPPORTED":
-            out["policy_disposition"]="HITL_REQUIRED";save()
+        remaining=owner.deadline()-time.monotonic_ns()
+        out["remaining_before_policy_ms"]=round(remaining/1e6,3)
+        if result["review"]["state"]!="OBSERVATION_SUPPORTED" or remaining<RESERVE_NS:
+            out["policy_disposition"]="HITL_REQUIRED"
+            out["policy_disposition_reason"]=("ADVISORY_NOT_SUPPORTED" if result["review"]["state"]!="OBSERVATION_SUPPORTED" else "INSUFFICIENT_REMAINING_BUDGET")
+            save()
         else:
             journal=NovaShopAdmissionJournal(connect,owner=owner,
                 load_verified=lambda rid:review.read(rid,owner,publisher.read_exact),enabled=lambda:True)

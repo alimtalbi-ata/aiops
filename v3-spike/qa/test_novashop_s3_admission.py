@@ -33,7 +33,7 @@ class AdmissionTests(unittest.TestCase):
            "target":o["target"],"observation_sha256":o["observation_sha256"],"evidence_sha256":digest(refs),
            "state":"OBSERVATION_SUPPORTED","analyst":{"candidate_id":"C001","evidence_ids":ids,"verdict":"SELECT_CANDIDATE"},
            "critic":{"candidate_id":"C001","evidence_ids":ids,"verdict":"AGREE_CANDIDATE"},
-           "invocations":[{"role":role,"model":"fixture-"+role,"prompt_version":"E34_V1","status":"VALIDATED","request_count":1,"retry_count":0} for role in ("ANALYST","CRITIC")],
+           "invocations":[{"role":role,"model":"fixture-"+role,"prompt_version":"E34_V2","status":"VALIDATED","request_count":1,"retry_count":0} for role in ("ANALYST","CRITIC")],
            "receipt_persisted":True,"action_authorized":False,"production_authorized":False,"operational_decision":"DENY"}
         r["receipt_sha256"]=digest(r)
         self.snapshot={"run":run,"review":r,"evidence":refs}

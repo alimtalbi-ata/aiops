@@ -11,7 +11,13 @@ from policy.lab_autonomy import digest,matches
 from dual_model_advisory import config,call,_validate,AdvisoryRejection
 from ai_invocation_ledger import validate_receipt
 
-PROMPT="E34_V1"
+PROMPT="E34_V2"
+# Reserve time for independent reread, Policy, and a bounded effect dispatch.
+# This is a conservative initial budget, not a measured SLA.
+RESERVE_NS=8_000_000_000
+
+def model_budget(owner):
+    return max(0,(owner.deadline()-time.monotonic_ns()-RESERVE_NS)//1_000_000_000)
 ROLES=("BASELINE","FAULT","REFRESH")
 ALIASES=["O001","O002","O003"]
 
@@ -56,25 +62,24 @@ def review(owner,snapshot,analyst,critic):
     obs=snapshot["observations"];refs=snapshot["evidence"];run=snapshot["run"]
     require(obs["FAULT"]==owner.original())
     target=owner.refresh()["target"]
-    candidate={"candidate_id":"C001","evidence_ids":ALIASES,"baseline_s3_up":obs["BASELINE"]["s3"]["value"],
-               "fault_s3_up":obs["FAULT"]["s3"]["value"],"refresh_s3_up":obs["REFRESH"]["s3"]["value"],
-               "fault_media_503":sum(m["status"]==503 for m in obs["FAULT"]["media"]),
-               "refresh_media_503":sum(m["status"]==503 for m in obs["REFRESH"]["media"]),
-               "fault_postgres_up":obs["FAULT"]["postgres"]["value"],"refresh_postgres_up":obs["REFRESH"]["postgres"]["value"]}
+    candidate={"candidate_id":"C001","evidence_ids":ALIASES,
+               "s3_up":[obs[role]["s3"]["value"] for role in ROLES],
+               "media_503":[sum(m["status"]==503 for m in obs[role]["media"]) for role in ROLES[1:]],
+               "pg_up":[obs[role]["postgres"]["value"] for role in ROLES[1:]]}
     wire={"classification":"NOVASHOP_S3_LIVE_PREACTION_ONLY","candidates":[candidate]}
     out={"classification":"NOVASHOP_S3_LIVE_PREACTION_REVIEW","review_id":"NSP-"+digest([run["run_id"],digest(refs),PROMPT])[:32],
          "run_id":run["run_id"],"incident_id":run["incident_id"],"target":target,
          "observation_sha256":obs["FAULT"]["observation_sha256"],"evidence_sha256":digest(refs),
-         "state":"UNKNOWN","analyst":None,"critic":None,"invocations":[],"receipt_persisted":True,
+         "state":"UNKNOWN","analyst":None,"critic":None,"invocations":[],"receipt_persisted":False,
          "action_authorized":False,"production_authorized":False,"operational_decision":"DENY"}
     selected=None
     for role,provider in (("ANALYST",a),("CRITIC",c)):
         owner.refresh()
-        budget=(owner.deadline()-time.monotonic_ns())//1_000_000_000
-        require(budget>=1)
+        budget=model_budget(owner)
+        if budget<1: break
         payload=deepcopy(wire)
         if role=="CRITIC":payload["analyst_selection"]=deepcopy(selected)
-        answer,inv=call(role,provider,payload,min(60,budget),domain="NOVASHOP_PREACTION_V1")
+        answer,inv=call(role,provider,payload,min(60,budget),domain="NOVASHOP_PREACTION_V2")
         require(inv["role"]==role and inv["model"]==provider["model"] and inv["prompt_version"]==PROMPT)
         if inv["status"]=="RECEIVED":
             try:valid=_validate(answer,{"C001":candidate},role,"C001" if role=="CRITIC" else None)
@@ -107,7 +112,10 @@ class ReviewJournal:
             db.execute("INSERT INTO novashop_live_review VALUES(?,?,?,NULL,NULL)",(rid,review_id,sha))
         receipt=review(owner,snapshot,analyst,critic)
         owner.refresh()
-        require(receipt["review_id"]==review_id)
+        require(receipt["review_id"]==review_id and receipt["receipt_persisted"] is False)
+        # Only the journal can return a persisted receipt after commit/readback.
+        receipt.pop("receipt_sha256");receipt["receipt_persisted"]=True
+        receipt["receipt_sha256"]=digest(receipt)
         with closing(self._connect()) as db,db:
             db.execute("BEGIN IMMEDIATE")
             require(db.execute("UPDATE novashop_live_review SET payload=?,payload_hash=? WHERE run_id=? AND payload IS NULL",
