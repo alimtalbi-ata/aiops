@@ -13,6 +13,8 @@ on:
       - 'v3-spike/vertical/novashop_revalidation.py'
       - 'v3-spike/vertical/test_novashop_revalidation.py'
       - 'v3-spike/vertical/novashop_redis_review.py'
+      - 'v3-spike/vertical/novashop_policy_component.py'
+      - 'v3-spike/vertical/test_novashop_policy_component.py'
       - 'v3-spike/vertical/dual_model_advisory.py'
       - 'v3-spike/vertical/http_demo.py'
       - 'v3-spike/qa/novashop_redis_campaign.py'
@@ -34,7 +36,7 @@ jobs:
       - name: Compile the LAB campaign without executing it
         run: python3 -m py_compile v3-spike/vertical/novashop_lab.py v3-spike/qa/novashop_redis_campaign.py
       - name: Qualify NovaShop observation and existing ingestion readback contract
-        run: python3 -O -m unittest discover -s v3-spike/vertical -p 'test_novashop*.py' -v
+        run: PYTHONPATH=app:v3-spike/vertical python3 -O -m unittest discover -s v3-spike/vertical -p 'test_novashop*.py' -v
 
       - name: Verify Redis campaign reaches original owner guard without Docker
         run: |
