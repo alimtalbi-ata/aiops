@@ -6,6 +6,7 @@ on:
       - 'v3-spike/qa/novashop/**'
       - 'v3-spike/qa/novashop_*campaign.py'
       - 'v3-spike/vertical/novashop_lab.py'
+      - 'v3-spike/vertical/dual_model_advisory.py'
       - 'v3-spike/kit/poc-seed-novashop.sql'
       - '.github/workflows/v3-novashop-physical-lab.yml'
   workflow_dispatch:
@@ -14,7 +15,7 @@ permissions:
 jobs:
   physical:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       V3_ROOT: /tmp/aiops-v3-novashop-ci
       V3_DB_PASSWORD: synthetic-ci-only
@@ -73,6 +74,7 @@ jobs:
           python3 v3-spike/qa/novashop_s3_latency_campaign.py --execute-lab > "$RUNNER_TEMP/novashop/s3-latency.json"
           python3 -m json.tool "$RUNNER_TEMP/novashop/s3-latency.json"
       - name: Publish three measured historical S3 incidents to actual Core Evidence and Twin
+        id: twin
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
@@ -102,6 +104,34 @@ jobs:
           docker service logs --tail 200 novashop_nginx > "$RUNNER_TEMP/novashop/nginx.log" 2>&1 || true
           docker service logs --tail 100 novashop_grafana > "$RUNNER_TEMP/novashop/grafana.log" 2>&1 || true
           docker service logs --tail 100 novashop_s3 > "$RUNNER_TEMP/novashop/s3.log" 2>&1 || true
+      - name: Review persisted S3 observations with existing pinned real Analyst and Critic
+        if: always() && steps.twin.outcome == 'success'
+        env:
+          OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          # Physical diagnostics were already saved. Release NovaShop resources before CPU inference.
+          docker stack rm novashop
+          timeout 420s docker pull --platform linux/amd64 "$OLLAMA_IMAGE"
+          for role in a c; do
+            docker run -d --name "novashop-model-$role" --pull never --cap-drop ALL --security-opt no-new-privileges -e OLLAMA_NUM_PARALLEL=1 -e OLLAMA_MAX_LOADED_MODELS=1 -e OLLAMA_CONTEXT_LENGTH=4096 -e OLLAMA_KEEP_ALIVE=0 -p 127.0.0.1::11434 "$OLLAMA_IMAGE"
+            ready=0
+            for i in $(seq 1 60); do
+              if docker exec "novashop-model-$role" ollama list >/dev/null 2>&1; then ready=1; break; fi
+              sleep 1
+            done
+            test "$ready" = 1
+          done
+          timeout 420s docker exec novashop-model-a ollama pull qwen2.5:0.5b-instruct
+          timeout 420s docker exec novashop-model-c ollama pull qwen2.5:7b-instruct
+          a=$(docker port novashop-model-a 11434/tcp)
+          c=$(docker port novashop-model-c 11434/tcp)
+          [[ "$a" =~ ^127\.0\.0\.1:[0-9]+$ && "$c" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+          timeout --kill-after=10s 850s python3 v3-spike/qa/novashop_ai_campaign.py --campaign "$RUNNER_TEMP/novashop/s3.json" --latency-campaign "$RUNNER_TEMP/novashop/s3-latency.json" --receipt "$RUNNER_TEMP/novashop/twin-readback.json" --analyst-port "${a##*:}" --critic-port "${c##*:}" --report "$RUNNER_TEMP/novashop/ai-review.json"
+      - name: Remove isolated local models
+        if: always()
+        run: docker rm -f novashop-model-a novashop-model-c || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
