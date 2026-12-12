@@ -1,0 +1,12 @@
+# Démonstration transverse — index des preuves du 12 décembre 2026
+Périmètre : dossier statique de présentation, pas un runtime GAMMA ni un Run unique. Kit commun d482ff8405a3acca208f6e854a6483528a4c061a, producteur 48977570435.
+| Parcours | Run | CI | Archive | Résultat et limite |
+|---|---|---|---|---|
+| n8n/Core/GLPI | RUN-E3EDCDC99BAFE419 | [48984411804](https://github.com/alimtalbi-ata/aiops/actions/runs/48984411804) | 16620988823 | 17 services, 1 workflow, ticket REST 1, CREATED, pas de remédiation |
+| Cache rétabli | RUN-10FC10153DBCABAA | [48998267466](https://github.com/alimtalbi-ata/aiops/actions/runs/48998267466) | 16627571111 | Verify 5/0/5, RESOLVED, capture Temporal, KPI IA non exportés |
+| Cache non rétabli | RUN-94158055D713B6A4 | [49002041790](https://github.com/alimtalbi-ata/aiops/actions/runs/49002041790) | 16628408685 | Verify 5/0/0, BLOCKED, capture Temporal, 2 reçus IA validés |
+| Storage | RUN-C7E72AD073894AC3 | [49019028619](https://github.com/alimtalbi-ata/aiops/actions/runs/49019028619) | 16635873825 | RPO 300s/retard 1800s simulé, DISPUTED, journal/export PASS, aucune action |
+| Grafana aperçu | Aucun de ces Runs | [49006840566](https://github.com/alimtalbi-ata/aiops/actions/runs/49006840566) | 16630402666 | 12 panneaux fixture distincte, pas une preuve runtime |
+Les cinq archives téléchargées ont été réauditées localement (SHA256/CRC), les quatre Run métier sont distincts et les trois PNG originaux 1920x1080 ont leurs empreintes exactes. Les latences sont des sommes de reçus, pas un benchmark. Aucun journal reconstruit, aucune série continue créée.
+Dossier HTML autonome livré dans le chat, SHA256 2aa683684703ff72c82d675b1063dfdb9bec9f8d3667d1b88a182ed54702a98e, manifeste local SHA256 1fa4a9720a1410fd127f3423e143181f9a088f967c6293b97663c37498870014. Contrôle Chromium local par set_content (file:// bloqué dans l'environnement) PASS 1920x1080, 1600x1000, 1440x900 : 3 images chargées, navigation ancres, zéro débordement horizontal, zéro requête HTTP(S) automatique, zéro erreur page. Pas de preuve de rendu natif supplémentaire. HTML et images non déposés dans GitHub; seuls cet index et les métadonnées précédentes y sont conservés.
+Restant : capture Storage native avec journal original, captures n8n/GLPI/Prometheus sur parcours identifiés, qualification indépendante L4. Ne pas rejouer pour reproduire des résultats déjà prouvés. DENY production.
