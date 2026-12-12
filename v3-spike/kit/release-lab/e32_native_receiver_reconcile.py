@@ -335,9 +335,16 @@ with sync_playwright() as pw:
         # The API read before and after the screenshot still pins every event.
         phase_name="BROWSER_WORKFLOW_VISIBLE"
         page.get_by_text(wid,exact=True).filter(visible=True).first.wait_for(state="visible",timeout=30000)
+        # Upstream renders the execution status as a badge, separately from
+        # the history presentation. The native API check above pins the final
+        # event independently of the timeline's human-readable labels.
         phase_name="BROWSER_COMPLETION_VISIBLE"
-        event_label=re.compile(r"^(?:Workflow[ _-]*(?:Execution[ _-]*)?)Completed$",re.I)
-        page.get_by_text(event_label).filter(visible=True).first.wait_for(state="visible",timeout=30000)
+        completed=page.get_by_test_id("execution-status").filter(
+            has_text=re.compile(r"^\\s*Completed\\s*$",re.I),visible=True)
+        completed.first.wait_for(state="visible",timeout=20000)
+        phase_name="BROWSER_HISTORY_VISIBLE"
+        page.get_by_test_id("event-summary-table").filter(visible=True).first.wait_for(
+            state="visible",timeout=20000)
         require(urlsplit(page.url).path==path,"workflow path changed")
         phase_name="SCREENSHOT"
         png=page.screenshot(animations="disabled")
@@ -380,7 +387,8 @@ print(json.dumps({"png":base64.b64encode(png).decode(),"blocked":len(blocked),"w
                 "history_sha256":pins["history"]["history_sha256"],"capture_sha256":hashlib.sha256(png).hexdigest(),
                 "viewport":[1920,1080],"ui_image":refs["temporal-ui"],"browser_image":refs["enterprise-browser"],
                 "same_origin_write_attempts":0,"forwarded_nonread_requests":0,
-                "blocked_background_requests":data["blocked"],"production_authorized":False}
+                "blocked_background_requests":data["blocked"],"execution_status_badge":"Completed",
+                "history_table_visible":True,"production_authorized":False}
     finally:
         subprocess.run(["docker","rm","-f",ui_id],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=30,check=True)
 
