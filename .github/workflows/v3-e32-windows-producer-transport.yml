@@ -1,0 +1,52 @@
+name: V3 E32 exact producer windows transport
+on:
+  push:
+    branches: [archive/v3-oci-common-e32-windows-producer-prep-20261212]
+permissions:
+  contents: read
+jobs:
+  source-transport:
+    if: github.repository == 'alimtalbi-ata/aiops' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Require only exact Owner delta on the retained signed producer parent
+        run: |
+          python3 -O - <<'PY'
+          import hashlib, os, pathlib, shlex, subprocess, tarfile
+          B="5fcc6c3ee0a60b9fa6d4349a19c92ac77fe23048"
+          W=".github/workflows/v3-e32-windows-producer-transport.yml"
+          pins={"v3-spike/qa/dependency_product_worker_campaign.py":"e0656dcaac993d950096f164cb000383d28c9e28","v3-spike/vertical/e32_probe_windows.py":"23cbfd728a23b930c0a1409f6b6de8eddf47626b","v3-spike/vertical/test_e32_probe_windows.py":"66caa675b4fec49df1d1355029432ba857c63293"}
+          def require(v):
+              if not v: raise SystemExit("producer transport mismatch")
+          def git(*args):
+              return subprocess.check_output(["git",*args])
+          sha=os.environ["GITHUB_SHA"]
+          require(git("rev-parse","HEAD").decode().strip()==sha)
+          require(git("rev-parse","HEAD^").decode().strip()==B)
+          require(set(git("diff","--name-only",B,sha).decode().splitlines())==set(pins)|{W})
+          require(all(git("rev-parse",sha+":"+p).decode().strip()==b for p,b in pins.items()))
+          kit="v3-spike/kit"
+          df=kit+"/enterprise-proxy-client-lab.Dockerfile"
+          producer=kit+"/release-lab/enterprise-console-appliances.sh"
+          require(all(git("show",sha+":"+p)==git("show",B+":"+p) for p in (df,producer)))
+          s=git("show",sha+":"+producer).decode()
+          line,=[l for l in s.splitlines() if l.startswith("git archive ") and df.split("/")[-1] in l]
+          args=shlex.split(line.split("|")[0])
+          require(args[:5]==["git","archive","--format=tar","$GITHUB_SHA","--"])
+          paths=[kit+p[len("$kit"):] if p.startswith("$kit/") else p for p in args[5:]]
+          require(df in paths and "app/core/v3_n8n_admission.py" in paths)
+          target=pathlib.Path(os.environ["RUNNER_TEMP"])/"exact-owner-source.tar"
+          with target.open("xb") as f:
+              subprocess.run(["git","archive","--format=tar",sha,"--",*paths],stdout=f,check=True)
+          with tarfile.open(target) as tar:
+              for p in (*pins,df,"app/core/v3_n8n_admission.py"):
+                  t,=[m for m in tar.getmembers() if m.name==p]
+                  require(t.isfile() and tar.extractfile(t).read()==git("show",sha+":"+p))
+          print("PASS_E32_PRODUCER_SOURCE_TRANSPORT_ONLY",sha,hashlib.sha256(target.read_bytes()).hexdigest())
+          PY
