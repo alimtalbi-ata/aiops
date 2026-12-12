@@ -57,7 +57,7 @@ class ProducerScope(unittest.TestCase):
             root=Path(d)
             f=root/(LINEAGE+".zip")
             data={"classification":"V3_COMMON_CANDIDATE_PRODUCER_ONLY","checkout":IDENTITY[0],
-                  "tree":PRODUCER_TREE,"qualified_source_parent":SOURCE_PARENT,
+                  "tree":PRODUCER_TREE,"source_qualified_parent":SOURCE_PARENT,
                   "old_artifact_reused":False,"cold_install_qualified":False,
                   "operator_approval_qualified":False,"runtime_qualified":False,
                   "production_authorized":False}
@@ -68,6 +68,11 @@ class ProducerScope(unittest.TestCase):
                 return {"size_in_bytes":len(raw),"digest":"sha256:"+hashlib.sha256(raw).hexdigest()}
             good=write(data)
             self.assertEqual(checked_lineage(root,good),data)
+            old=dict(data); old["packaging_tested_parent"]=old.pop("source_qualified_parent")
+            foreign=write(old)
+            with self.assertRaises(ValueError): checked_lineage(root,foreign)
+            foreign=write({**data,"tree":"0"*40})
+            with self.assertRaises(ValueError): checked_lineage(root,foreign)
             bad=write({**data,"old_artifact_reused":True})
             with self.assertRaises(ValueError): checked_lineage(root,bad)
             with self.assertRaises(ValueError): checked_lineage(root,good)

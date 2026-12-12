@@ -1,0 +1,24 @@
+name: V3 common Storage E32 receiver admission contract
+on:
+  push:
+    branches: ['archive/v3-oci-common-storage-e32-receiver-20261212']
+    paths:
+      - '.github/workflows/v3-common-storage-e32-receiver-contract.yml'
+      - 'v3-spike/kit/release-lab/common_oci_cold_receiver.py'
+      - 'v3-spike/kit/release-lab/test_common_oci_cold_receiver.py'
+permissions:
+  contents: read
+jobs:
+  contract:
+    if: github.repository == 'alimtalbi-ata/aiops' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - run: python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
+      - name: Validate exact identity and new lineage, reject historical substitutions
+        working-directory: v3-spike/kit/release-lab
+        run: python3 -O -B -m unittest -v test_common_oci_cold_receiver

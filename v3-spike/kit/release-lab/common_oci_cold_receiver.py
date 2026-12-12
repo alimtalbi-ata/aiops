@@ -17,18 +17,18 @@ from full_enterprise_producer_pins import (
 from full_enterprise_receiver_stage import _stage_verified
 from runtime_payload import read_regular
 
-IDENTITY=("5fcc6c3ee0a60b9fa6d4349a19c92ac77fe23048",48941315314,
-          "archive/v3-oci-common-e32-writer-producer-20261212")
+IDENTITY=("d482ff8405a3acca208f6e854a6483528a4c061a",48977570435,
+          "archive/v3-oci-common-storage-e32-producer-20261212")
 WORKFLOW=".github/workflows/v3-common-candidate-oci-producer.yml"
-RECEIVER_BRANCH="archive/v3-oci-common-candidate-cold-20261211"
+RECEIVER_BRANCH="archive/v3-oci-common-storage-e32-receiver-20261212"
 RUNTIME_BRANCH="archive/v3-oci-common-candidate-runtime-20261211"
 BUSINESS_BRANCH="archive/v3-oci-common-candidate-business-20261211"
 E32_PREFLIGHT_BRANCH="archive/v3-oci-common-e32-preflight-20261211"
 E32_RECOVERY_BRANCH="archive/v3-oci-common-e32-blocked-20261212"
 E32_READBACK_BRANCH="archive/v3-oci-common-e32-readback-only-20261211"
 LINEAGE="v3-common-oci-build-lineage"
-PRODUCER_TREE="100ea7d49df0cd0c001895d8c1298309947db1ec"
-SOURCE_PARENT="82c27e5d882cc8fe343dc993f888d3f07fdd6c90"
+PRODUCER_TREE="6ab1b4754dc0f90ba76d65690af5b1784b429387"
+SOURCE_PARENT="0237c710cf6203e21d07caac2ae474629ba02b17"
 COLD=import_module("full-enterprise-cold-oci")
 
 
@@ -75,7 +75,7 @@ def checked_lineage(zip_dir,record):
                 and 0<members[0].file_size<=16384,"lineage ZIP contents")
         doc=json.loads(z.read(members[0]),object_pairs_hook=no_duplicates)
     require(doc=={"classification":"V3_COMMON_CANDIDATE_PRODUCER_ONLY","checkout":IDENTITY[0],
-                  "tree":PRODUCER_TREE,"packaging_tested_parent":SOURCE_PARENT,
+                  "tree":PRODUCER_TREE,"source_qualified_parent":SOURCE_PARENT,
                   "old_artifact_reused":False,"cold_install_qualified":False,
                   "operator_approval_qualified":False,"runtime_qualified":False,
                   "production_authorized":False},"lineage statement differs from reviewed source")
@@ -100,7 +100,7 @@ def require_disposable(branch):
             and os.getenv("GITHUB_REF_NAME")==branch and os.getenv("GITHUB_RUN_ATTEMPT")=="1"
             and subprocess.check_output(["git","rev-parse","HEAD"],text=True,timeout=10).strip()
             ==os.getenv("GITHUB_SHA"),"exact disposable receiver required")
-    require(branch in (RECEIVER_BRANCH,RUNTIME_BRANCH,BUSINESS_BRANCH,E32_PREFLIGHT_BRANCH,E32_RECOVERY_BRANCH,E32_READBACK_BRANCH),"unknown receiver scope")
+    require(branch==RECEIVER_BRANCH,"only new common cold receiver authorized")
 
 
 def base_identity(path,digest,*,business=False):
