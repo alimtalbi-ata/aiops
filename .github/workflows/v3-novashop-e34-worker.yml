@@ -15,6 +15,7 @@ jobs:
     env:
       V3_ROOT: /tmp/aiops-v3-novashop-e34-worker-ci
       NOVASHOP_S3_EFFECT_LAB: '1'
+      NOVASHOP_E34_COMPONENT_FIXTURE: '0'
       V3_DB_PASSWORD: synthetic-ci-only
       V3_LAB_TOKEN: synthetic-ci-only-not-real-credential-0000
       PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
@@ -110,6 +111,28 @@ jobs:
           c=$(docker port nova-e34-c 11434/tcp)
           [[ "$a" =~ ^127\.0\.0\.1:[0-9]+$ && "$c" =~ ^127\.0\.0\.1:[0-9]+$ ]]
           timeout --kill-after=10s 240s python3 v3-spike/qa/novashop_e34_worker.py --analyst-port "${a##*:}" --critic-port "${c##*:}" --report "$RUNNER_TEMP/novashop-e34/e34.json" --worker
+      - name: Require complete real-model end-to-end proof
+        run: |
+          python3 - <<'PY'
+          import json,os,pathlib
+          r=json.loads((pathlib.Path(os.environ["RUNNER_TEMP"])/"novashop-e34/e34.json").read_text())
+          checks=(
+              r["source_sha"]==os.environ["GITHUB_SHA"],
+              r["classification"]=="NOVASHOP_E34_PHYSICAL_WORKER_LAB",
+              r["model_mode"]=="PINNED_REAL_MODELS",
+              r["result"]=="PASS",r["real_model_invocations"]==2,
+              r["fixture_model_invocations"]==0,r["model_digests_unchanged"] is True,
+              r["policy_admission_consumed"] is True,r["aiops_worker_executed"] is True,
+              r["operator_cleanup_performed"] is False,
+              r["temporal_history"]["activity_attempt"]==1,
+              r["private_verify"]["status"]=="RECOVERED",
+              len(r["private_verify"]["checks"])==5 and all(v is True for v in r["private_verify"]["checks"].values()),
+              r["verify_comparison"]["status"]=="RECOVERED",
+              r["verify_comparison"]["comparison_run"]["run_id"]!=r["review"]["run"]["run_id"],
+              r["production_authorized"] is False,r["learn_eligible"] is False)
+          if not all(checks):raise SystemExit("real-model end-to-end gate rejected")
+          print("PASS_REAL_MODEL_WORKER_PRIVATE_VERIFY_EVIDENCE")
+          PY
       - name: Record runtime diagnostics
         if: always()
         run: |
