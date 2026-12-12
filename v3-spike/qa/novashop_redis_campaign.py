@@ -218,7 +218,8 @@ def run(args):
                         output["policy_component"]=qualify_component(
                             args.ledger_root,live_preflight,initial,output["revalidation"],
                             ledger,receipt,canonical,lambda:read_fault_target(sid),args.prometheus_port,
-                            effect_callbacks=(lambda:service(SERVICE),docker) if args.qualify_owner_effect else None)
+                            effect_callbacks=(lambda:service(SERVICE),docker) if args.qualify_owner_effect else None,
+                            temporal_port=args.temporal_port)
     finally:
         # Never leave the fault active after a normal Python exception.
         # Hard process/host termination still requires operator restoration.
@@ -246,7 +247,9 @@ def main():
     p.add_argument("--ledger-root")
     p.add_argument("--qualify-policy-component",action="store_true")
     p.add_argument("--qualify-owner-effect",action="store_true")
+    p.add_argument("--temporal-port",type=int)
     a=p.parse_args()
+    if a.temporal_port is not None and (not a.qualify_owner_effect or not 1024<=a.temporal_port<=65535): p.error("Temporal QA requires explicit owner effect and loopback port")
     if a.qualify_owner_effect and not a.qualify_policy_component: p.error("owner effect requires explicit component qualification")
     if a.qualify_policy_component and (a.analyst_port is None or os.environ.get("GITHUB_ACTIONS")!="true" or os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted"):
         p.error("Policy component campaign requires hosted CI and real models")

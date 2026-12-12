@@ -8,7 +8,7 @@ import time
 from novashop_policy_component import NovaShopAdmissionJournal
 from novashop_lab import collect, fresh_records
 
-def qualify_component(root,preflight,candidate,renewal,ledger,receipt,canonical,owner,prometheus_port,*,effect_callbacks=None):
+def qualify_component(root,preflight,candidate,renewal,ledger,receipt,canonical,owner,prometheus_port,*,effect_callbacks=None,temporal_port=None):
     if os.environ.get("GITHUB_ACTIONS")!="true" or os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted":
         raise ValueError("isolated GitHub-hosted CI only")
     path=Path(root)/"novashop-policy-component.sqlite3"
@@ -37,8 +37,24 @@ def qualify_component(root,preflight,candidate,renewal,ledger,receipt,canonical,
     admission=journal.issue(review_id)
     first=journal.read(admission["admission_id"])
     if first["consumed_at"] is not None: raise ValueError("unexpected consumption")
-    # A QA consumer proves the existing atomic journal behavior; it is NOT a Temporal Worker.
-    consumed=journal.consume(admission["admission_id"],admission["admission_sha256"],rid)
+    def consume_and_effect():
+        consumed=journal.consume(admission["admission_id"],admission["admission_sha256"],rid)
+        from novashop_owner_fence import read_effect_fence
+        fence=read_effect_fence(admission["admission_id"],admission["admission_sha256"],
+                                candidate,receipt,renewal,journal.read,target)
+        effect=None
+        if effect_callbacks is not None:
+            from novashop_owner_effect import apply_owner_effect
+            effect=apply_owner_effect(connect,admission,candidate,receipt,renewal,journal.read,target,*effect_callbacks)
+        return {"consumed":consumed,"fence":fence,"effect":effect}
+    temporal=None
+    if temporal_port is not None:
+        from novashop_temporal_campaign import execute_temporal
+        temporal=execute_temporal(temporal_port,rid,admission,consume_and_effect)
+        outcome=temporal["result"]
+    else:
+        outcome=consume_and_effect()
+    consumed=outcome["consumed"]; fence=outcome["fence"]; effect=outcome["effect"]
     try: journal.consume(admission["admission_id"],admission["admission_sha256"],rid)
     except ValueError: pass
     else: raise ValueError("duplicate consumption accepted")
@@ -46,15 +62,8 @@ def qualify_component(root,preflight,candidate,renewal,ledger,receipt,canonical,
     if (final["record"]!=first["record"] or final["consumed_at"]!=consumed["consumed_at"]
         or consumed["execution_status"]!="NOT_EXECUTED"):
         raise ValueError("unverified component consumption")
-    from novashop_owner_fence import read_effect_fence
-    fence=read_effect_fence(admission["admission_id"],admission["admission_sha256"],
-                            candidate,receipt,renewal,journal.read,target)
-    effect=None
-    if effect_callbacks is not None:
-        from novashop_owner_effect import apply_owner_effect
-        effect=apply_owner_effect(connect,admission,candidate,receipt,renewal,journal.read,target,*effect_callbacks)
     return {"classification":"NOVASHOP_LIVE_POLICY_COMPONENT_QUALIFICATION",
-            "owner_effect":effect,
+            "owner_effect":effect,"hosted_temporal_history":temporal,
             "owner_effect_fence":fence,
             "admission":admission,"readback":final,"qa_consumption":consumed,
             "duplicate_consumption_rejected":True,"native_policy_service_admission":False,

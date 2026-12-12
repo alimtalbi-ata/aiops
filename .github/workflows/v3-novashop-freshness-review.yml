@@ -21,6 +21,8 @@ on:
       - 'v3-spike/qa/novashop_policy_campaign.py'
       - 'v3-spike/qa/novashop_owner_fence.py'
       - 'v3-spike/qa/novashop_owner_effect.py'
+      - 'v3-spike/qa/novashop_temporal_campaign.py'
+      - 'v3-spike/qa/novashop_temporal_workflow.py'
       - 'v3-spike/qa/novashop_glpi_campaign.py'
       - 'v3-spike/qa/test_novashop_glpi_campaign.py'
       - '.github/workflows/v3-novashop-freshness-review.yml'
@@ -93,6 +95,21 @@ jobs:
           twin="$("${compose[@]}" port twin 811)"
           [[ "$core" =~ ^127\.0\.0\.1:[0-9]+$ && "$evidence" =~ ^127\.0\.0\.1:[0-9]+$ && "$twin" =~ ^127\.0\.0\.1:[0-9]+$ ]]
           printf 'V3_NATIVE_CORE_PORT=%s\nV3_NATIVE_EVIDENCE_PORT=%s\nV3_NATIVE_TWIN_PORT=%s\n' "${core##*:}" "${evidence##*:}" "${twin##*:}" >> "$GITHUB_ENV"
+      - name: Start existing Temporal service for hosted QA only
+        run: |
+          set -euo pipefail
+          python3 -m pip install temporalio==1.17.0
+          cat > "$V3_ROOT/temporal-qa.yml" <<'YAML'
+          services:
+            temporal:
+              networks: [backend, edge]
+              ports: ["127.0.0.1::7233"]
+          YAML
+          compose=(docker compose -p aiops-v3-novashop-native -f v3-spike/kit/compose.poc-source.yml -f "$V3_ROOT/temporal-qa.yml" --profile orchestration)
+          "${compose[@]}" up --wait --wait-timeout 300 temporal
+          addr=$("${compose[@]}" port temporal 7233)
+          [[ "$addr" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+          printf 'V3_NATIVE_TEMPORAL_PORT=%s\n' "${addr##*:}" >> "$GITHUB_ENV"
       - name: Deploy exact-source NovaShop disposable Swarm
         working-directory: v3-spike/qa/novashop
         run: |
@@ -134,7 +151,7 @@ jobs:
           wait_healthy(2,timeout=200)
           PY
           install -m 0700 -d "$V3_NATIVE_RECEIPTS/ai-ledger"
-          PYTHONPATH=app:v3-spike/vertical python3 v3-spike/qa/novashop_redis_campaign.py --execute-lab --qualify-policy-component --qualify-owner-effect --publish --core-port "$V3_NATIVE_CORE_PORT" --evidence-port "$V3_NATIVE_EVIDENCE_PORT" --twin-port "$V3_NATIVE_TWIN_PORT" --analyst-port "$V3_NATIVE_ANALYST_PORT" --critic-port "$V3_NATIVE_CRITIC_PORT" --ledger-root "$V3_NATIVE_RECEIPTS/ai-ledger" > "$V3_NATIVE_RECEIPTS/redis-native.json"
+          PYTHONPATH=app:v3-spike/vertical python3 v3-spike/qa/novashop_redis_campaign.py --execute-lab --qualify-policy-component --qualify-owner-effect --temporal-port "$V3_NATIVE_TEMPORAL_PORT" --publish --core-port "$V3_NATIVE_CORE_PORT" --evidence-port "$V3_NATIVE_EVIDENCE_PORT" --twin-port "$V3_NATIVE_TWIN_PORT" --analyst-port "$V3_NATIVE_ANALYST_PORT" --critic-port "$V3_NATIVE_CRITIC_PORT" --ledger-root "$V3_NATIVE_RECEIPTS/ai-ledger" > "$V3_NATIVE_RECEIPTS/redis-native.json"
       - name: Stop models before independent receipt readback
         run: |
           docker stop novashop-native-model-a novashop-native-model-c
@@ -290,6 +307,15 @@ jobs:
               or physical["operator_restoration_required"] is not False
               or physical["after"]["redis"]["value"]!=1):
               raise ValueError("unverified owner effect or operator fallback")
+          temporal=component["hosted_temporal_history"]
+          if (temporal["classification"]!="NOVASHOP_HOSTED_QA_TEMPORAL_HISTORY"
+              or temporal["workflow_id"]!=rid or temporal["workflow_type"]!="NovaShopHostedQARecoveryWorkflow"
+              or temporal["activity_type"]!="novashop_hosted_qa_restore"
+              or temporal["activity_count"]!=1 or temporal["attempt"]!=1 or temporal["retry_maximum_attempts"]!=1
+              or temporal["result"]!={"consumed":component["qa_consumption"],"fence":fence,"effect":effect}
+              or not 0<temporal["scheduled_event_id"]<temporal["started_event_id"]<temporal["completed_event_id"]<temporal["workflow_completed_event_id"]
+              or temporal["product_worker_executed"] is not False or temporal["production_authorized"] is not False):
+              raise ValueError("unverified hosted Temporal history")
           # Reuse actual GAMMA loopback HTTP endpoints; no synthetic browser fixture.
           from http_demo import server
           from threading import Thread
@@ -369,5 +395,7 @@ jobs:
           docker rm -f novashop-native-model-a novashop-native-model-c || true
           docker stack rm novashop || true
           if [[ -n "${V3_ROOT:-}" ]]; then
-            docker compose -p aiops-v3-novashop-native -f v3-spike/kit/compose.poc-source.yml down || true
+            compose=(docker compose -p aiops-v3-novashop-native -f v3-spike/kit/compose.poc-source.yml)
+            if [[ -f "$V3_ROOT/temporal-qa.yml" ]]; then compose+=(-f "$V3_ROOT/temporal-qa.yml" --profile orchestration); fi
+            "${compose[@]}" down || true
           fi
