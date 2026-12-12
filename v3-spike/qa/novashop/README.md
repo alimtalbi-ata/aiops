@@ -50,3 +50,5 @@ La campagne S3 existante vérifie immédiatement avant le nettoyage opérateur l
 
 ## E33_V2 — calibration de la revue IA
 La première recette réelle E33_V1 (run 49029185216) valide quatre réponses, mais observe deux abstentions Analyst sur les métriques booléennes 0/1. E33_V2 clarifie les comparaisons strictes et le fait que zéro est une mesure valide. L'abstention et le désaccord restent disponibles, sans retry ni autorisation. Les reçus V1 restent lisibles. Une CI séparée rejoue uniquement l'inférence sur les trois archives figées par SHA-256 du run précédent ; ce résultat n'atteste ni une relecture des services en direct ni la persistance du ledger produit.
+
+La qualification des modèles et celle de la persistance sont distinctes : une revue complète avec abstention (exit 1) déclenche néanmoins l'arrêt des modèles puis la relecture du ledger et la comparaison exacte. Le verdict positif demeure FAIL si les trois observations ne sont pas soutenues. Les erreurs incomplètes, expirations et corruptions ne sont pas acceptées. Aucun nouvel appel IA n'est effectué.

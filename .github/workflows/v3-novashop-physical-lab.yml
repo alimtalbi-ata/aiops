@@ -133,12 +133,18 @@ jobs:
           c=$(docker port novashop-model-c 11434/tcp)
           [[ "$a" =~ ^127\.0\.0\.1:[0-9]+$ && "$c" =~ ^127\.0\.0\.1:[0-9]+$ ]]
           install -m 0700 -d "$RUNNER_TEMP/novashop/ai-ledger"
-          timeout --kill-after=10s 850s python3 v3-spike/qa/novashop_ai_campaign.py --campaign "$RUNNER_TEMP/novashop/s3.json" --latency-campaign "$RUNNER_TEMP/novashop/s3-latency.json" --receipt "$RUNNER_TEMP/novashop/twin-readback.json" --analyst-port "${a##*:}" --critic-port "${c##*:}" --report "$RUNNER_TEMP/novashop/ai-review.json" --ledger-root "$RUNNER_TEMP/novashop/ai-ledger"
+          review_status=0
+          timeout --kill-after=10s 850s python3 v3-spike/qa/novashop_ai_campaign.py --campaign "$RUNNER_TEMP/novashop/s3.json" --latency-campaign "$RUNNER_TEMP/novashop/s3-latency.json" --receipt "$RUNNER_TEMP/novashop/twin-readback.json" --analyst-port "${a##*:}" --critic-port "${c##*:}" --report "$RUNNER_TEMP/novashop/ai-review.json" --ledger-root "$RUNNER_TEMP/novashop/ai-ledger" || review_status=$?
+          # Only a complete report may proceed to offline verification; no repeat inference.
+          test "$review_status" = 0 || test "$review_status" = 1
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if len(d["cases"])==len(d["ledger_receipts"])==3 and d["model_digests_unchanged"] is True and d["result"] in ("PASS","FAIL") and (d["result"]=="PASS")== (sys.argv[2]=="0") else 1)' "$RUNNER_TEMP/novashop/ai-review.json" "$review_status"
           docker stop novashop-model-a novashop-model-c
           test "$(docker inspect --format '{{.State.Running}}' novashop-model-a)" = false
           test "$(docker inspect --format '{{.State.Running}}' novashop-model-c)" = false
           python3 v3-spike/qa/novashop_ai_campaign.py --campaign "$RUNNER_TEMP/novashop/s3.json" --latency-campaign "$RUNNER_TEMP/novashop/s3-latency.json" --receipt "$RUNNER_TEMP/novashop/twin-readback.json" --analyst-port "${a##*:}" --critic-port "${c##*:}" --ledger-root "$RUNNER_TEMP/novashop/ai-ledger" --prior "$RUNNER_TEMP/novashop/ai-review.json" --report "$RUNNER_TEMP/novashop/ai-readback.json"
           cmp "$RUNNER_TEMP/novashop/ai-review.json" "$RUNNER_TEMP/novashop/ai-readback.json"
+          echo "NovaShop ledger offline readback PASS (independent of model coverage)"
+          exit "$review_status"
       - name: Remove isolated local models
         if: always()
         run: docker rm -f novashop-model-a novashop-model-c || true
