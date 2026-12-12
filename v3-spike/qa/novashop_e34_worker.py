@@ -3,6 +3,8 @@ Admission, effect, independent observations and operator cleanup remain distinct
 A recovered private Verify receipt is not a product Verify/Learn authorization.
 """
 import argparse
+from contextlib import nullcontext
+from unittest.mock import patch
 from datetime import datetime
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
@@ -46,14 +48,22 @@ def reread_history(worker,rid):
 
 def run(args):
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted")
-    require(args.analyst_port!=args.critic_port)
-    ports=[args.analyst_port,args.critic_port]
-    require(all(1024<=p<=65535 for p in ports))
+    component=bool(args.component_fixture)
+    require(component==(os.getenv("NOVASHOP_E34_COMPONENT_FIXTURE")=="1"))
+    if component:
+        require(args.worker and args.analyst_port is None and args.critic_port is None)
+        ports=[]
+    else:
+        require(type(args.analyst_port) is int and type(args.critic_port) is int and args.analyst_port!=args.critic_port)
+        ports=[args.analyst_port,args.critic_port]
+        require(all(1024<=p<=65535 for p in ports))
     out={"classification":"NOVASHOP_E34_PHYSICAL_PREACTION_LAB","source_sha":os.environ["GITHUB_SHA"],
          "result":"FAIL","phase":"PREPARE","production_authorized":False,"aiops_worker_executed":False,
          "action_owner":"EXPLICIT_DISPOSABLE_CI_OPERATOR_CLEANUP","aiops_verify_attested":False,
          "policy_admission_issued":False,"policy_admission_consumed":False,"learn_eligible":False,
-         "prompt_version":PROMPT,"reserved_budget_ms":RESERVE_NS//1_000_000}
+         "prompt_version":PROMPT,"reserved_budget_ms":RESERVE_NS//1_000_000,
+         "model_mode":"DETERMINISTIC_COMPONENT_FIXTURE" if component else "PINNED_REAL_MODELS",
+         "real_model_invocations":0,"fixture_model_invocations":0}
     def save():
         tmp=args.report.with_suffix(".tmp")
         tmp.write_text(json.dumps(out,indent=2,sort_keys=True)+"\n")
@@ -67,7 +77,7 @@ def run(args):
         from novashop_worker_lab import worker_identity,call_worker,preflight_owner_bridge,preflight_worker_profile
         worker=worker_identity()
         require(call_worker(worker,"GET","/health")["readiness_activity_verified"] is True)
-        out["classification"]="NOVASHOP_E34_PHYSICAL_WORKER_LAB"
+        out["classification"]="NOVASHOP_E34_PHYSICAL_WORKER_COMPONENT_FIXTURE" if component else "NOVASHOP_E34_PHYSICAL_WORKER_LAB"
         out["worker_network_id"]=worker["network_id"]
         phase("WORKER_PROFILE_PREFLIGHT")
         out["worker_profile_preflight"]=preflight_worker_profile(worker)
@@ -77,8 +87,15 @@ def run(args):
         save()
     cp,ep=port("core",810),port("evidence",812)
     token=os.environ["V3_LAB_TOKEN"]
-    models=[attest(p,*spec) for p,spec in zip(ports,SPECS)]
-    providers=[{"endpoint":f"http://127.0.0.1:{p}/v1/chat/completions","model":spec[0]} for p,spec in zip(ports,SPECS)]
+    if component:
+        from novashop_e34_component_fixture import MODELS,response
+        models=[]
+        providers=[{"endpoint":f"http://127.0.0.1:{18001+i}/v1/chat/completions","model":name} for i,name in enumerate(MODELS)]
+        model_context=patch("novashop_s3_review.call",side_effect=response)
+    else:
+        models=[attest(p,*spec) for p,spec in zip(ports,SPECS)]
+        providers=[{"endpoint":f"http://127.0.0.1:{p}/v1/chat/completions","model":spec[0]} for p,spec in zip(ports,SPECS)]
+        model_context=nullcontext()
     out["models"]=models
     args.report.parent.mkdir(parents=True,exist_ok=True)
     dbpath=args.report.parent/"e34.sqlite3"
@@ -122,8 +139,11 @@ def run(args):
         phase("PUBLISH_AND_REVIEW")
         publisher=EvidencePublisher(owner,baseline,connect,cp,token,ep)
         started=time.monotonic_ns()
-        result=review.execute(owner,publisher,*providers,read_exact=publisher.read_exact)
+        with model_context:
+            result=review.execute(owner,publisher,*providers,read_exact=publisher.read_exact)
         out["review"]=result
+        count=len(result["review"]["invocations"])
+        out["fixture_model_invocations" if component else "real_model_invocations"]=count
         out["publish_review_ms"]=round((time.monotonic_ns()-started)/1e6,3)
         phase("POLICY")
         remaining=owner.deadline()-time.monotonic_ns()
@@ -228,14 +248,16 @@ def run(args):
         require([(x["key"],x["sha256"]) for x in healthy]==[(x["key"],x["sha256"]) for x in media] and after["sha256"]==witness["sha256"])
         catalog_probe()
         out["operator_recovery"]={"s3":restored,"media":media,"persistent_witness":after,"order_replay":replay}
-    out["model_digests_unchanged"]=[attest(p,*spec) for p,spec in zip(ports,SPECS)]==models
-    if out["policy_admission_issued"] and out["model_digests_unchanged"] and "failure_phase" not in out and (not args.worker or out.get("physical_recovery_verified_by_campaign") is True):
-        out["result"]="PASS"
+    out["model_digests_unchanged"]=None if component else [attest(p,*spec) for p,spec in zip(ports,SPECS)]==models
+    model_ok=(out["fixture_model_invocations"]==2 and out["real_model_invocations"]==0) if component else out["model_digests_unchanged"] is True
+    if out["policy_admission_issued"] and model_ok and "failure_phase" not in out and (not args.worker or out.get("physical_recovery_verified_by_campaign") is True):
+        out["result"]="PASS_COMPONENT_ONLY" if component else "PASS"
     phase("COMPLETE")
-    return int(out["result"]!="PASS")
+    return int(out["result"] not in ("PASS","PASS_COMPONENT_ONLY"))
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--analyst-port",type=int,required=True);p.add_argument("--critic-port",type=int,required=True)
+    p.add_argument("--analyst-port",type=int);p.add_argument("--critic-port",type=int)
+    p.add_argument("--component-fixture",action="store_true")
     p.add_argument("--report",type=Path,required=True)
     p.add_argument("--worker",action="store_true")
     raise SystemExit(run(p.parse_args()))
