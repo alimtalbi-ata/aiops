@@ -125,6 +125,8 @@ def capture(browser, out, password):
             req.method == "POST" and req.url.split("?", 1)[0] == BASE + "/api/ds/query"
         ):
             return route.abort()
+        if classify_url(req.url)[2] == "ASSET":
+            return route.continue_()
         return route.continue_(headers={**req.headers, "authorization": auth})
 
     p.route("**/*", same_origin)
@@ -132,6 +134,16 @@ def capture(browser, out, password):
     errors = []
     scripts = []
     requestfailed = []
+    browser_console = []
+    def classify_console(msg):
+        if msg.type not in ("error", "warning"):
+            return
+        words = msg.text.lower()
+        markers = ("content security policy", "integrity", "mime", "module", "refused",
+                   "blocked", "authentication", "permission", "plugin", "chunk", "net::")
+        hits = [x for x in markers if x in words]
+        browser_console.append([msg.type, hits or ["OTHER"]])
+    p.on("console", classify_console)
     def watch_script(r):
         if r.request.resource_type == "script":
             mime = r.headers.get("content-type", "").split(";",1)[0].lower()
@@ -176,6 +188,10 @@ def capture(browser, out, password):
             "browser_scripts": scripts[:24],
             "blocked_requests": blocked[:24],
             "browser_request_failures": requestfailed[:24],
+            "console_categories": browser_console[:24],
+            "has_csp": bool(rsp.headers.get("content-security-policy")) if rsp else False,
+            "script_tag_attributes": p.locator("script[src]").evaluate_all("""xs => xs.map(
+                x => [x.type === 'module', x.async, x.defer, Boolean(x.integrity), Boolean(x.nonce)])"""),
         }), flush=True)
         raise
     p.screenshot(path=out / "grafana-native-fixture-1920x1080.png")
