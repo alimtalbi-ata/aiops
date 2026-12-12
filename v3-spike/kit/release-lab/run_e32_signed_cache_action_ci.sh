@@ -20,7 +20,7 @@ case "${1:-}" in
   --common24-blocked-lab)
     test "$#" = 1
     test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
-    test "$GITHUB_REF_NAME" = archive/v3-oci-common-storage-e32-blocked-20261212
+    test "$GITHUB_REF_NAME" = archive/v3-oci-common-storage-e32-negative-evidence-20261212
     test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
     test "$E32_SIGNED_EXPECTED_SOURCE_SHA" = d482ff8405a3acca208f6e854a6483528a4c061a
     test "$E32_SIGNED_EXPECTED_PRODUCER_RUN" = 48977570435
@@ -325,7 +325,10 @@ join_input | docker run --rm -i --network none --pull never --user 1000:1000 --c
     "$E32_SIGNED_EXPECTED_SOURCE_SHA" "$E32_SIGNED_EXPECTED_VERDICT" > "$private/joined.json"
 install -m 0600 "$private/joined.json" "$result/joined-cache-receipt.json"
 # Optional presentation receipt, never an action or reconciliation gate.
-python3 "$scripts/e32_demo_receipt_projection.py" "$private/owner.json" "$private/joined.json" "$result/e32-demo-measurements.json"
+if ! python3 "$scripts/e32_demo_receipt_projection.py" "$private/owner.json" "$private/joined.json" "$result/e32-demo-measurements.json" 2>/dev/null; then
+  printf '%s\n' 'E32_DEMO_PRESENTATION_EXPORT_NOT_AVAILABLE'
+  rm -f -- "$result/e32-demo-measurements.json"
+fi
 # This is a separate, read-only recheck. Keep the joined action/Verify receipt
 # even if the Evidence read fails, but never declare the readback successful.
 timeout 35s docker run --rm -i --network "$net" --pull never --user 1000:1000 \
