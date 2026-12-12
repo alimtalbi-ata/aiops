@@ -1,0 +1,5 @@
+# Storage signed transport: fault isolation, not a qualification
+
+The signed kit d482ff84 restored all 24 images in [48989973605/job150682028060](https://github.com/alimtalbi-ata/aiops/actions/runs/48989973605/job/150682028060). The transport step failed with a masked ValueError; original artifact 16624075633 has ten CRC-valid members, SHA256 1751319fcb473460725ed7932460e7f50e0a3eccbfc658a3a09ca84934737d92, no completed transport receipt. All four relevant cold image IDs match their signed BOM entries, and the original Compose file matches the admitted digest. The failure point cannot be inferred merely from the generic error.
+
+This change reports fixed phase and exception-class codes only. No raw exception, request, token, body or subprocess output, and no new check or accepted condition. Compared original and patched run AST after removing phase assignments; four fault/label and redaction cases passed under Python -O. This branch is non-triggering for the transport workflow. Integrate with its owner on the allowlisted branch for one instrumented attempt: no business incident, no build, no public exposure. No runtime or production verdict.
