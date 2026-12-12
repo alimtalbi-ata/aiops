@@ -24,6 +24,7 @@ RECEIVER_BRANCH="archive/v3-oci-common-candidate-cold-20261211"
 RUNTIME_BRANCH="archive/v3-oci-common-candidate-runtime-20261211"
 BUSINESS_BRANCH="archive/v3-oci-common-candidate-business-20261211"
 E32_PREFLIGHT_BRANCH="archive/v3-oci-common-e32-preflight-20261211"
+E32_OWNER_PROFILE_BRANCH="archive/v3-oci-common-e32-owner-profile-20261212"
 LINEAGE="v3-common-oci-build-lineage"
 PRODUCER_TREE="08ddc935c5c17afbb6f768fb1402de48e9bdf049"
 SOURCE_PARENT="2a823c715d066a0ddbd1dc3f9ff85b7567ee68bc"
@@ -98,7 +99,7 @@ def require_disposable(branch):
             and os.getenv("GITHUB_REF_NAME")==branch and os.getenv("GITHUB_RUN_ATTEMPT")=="1"
             and subprocess.check_output(["git","rev-parse","HEAD"],text=True,timeout=10).strip()
             ==os.getenv("GITHUB_SHA"),"exact disposable receiver required")
-    require(branch in (RECEIVER_BRANCH,RUNTIME_BRANCH,BUSINESS_BRANCH,E32_PREFLIGHT_BRANCH),"unknown receiver scope")
+    require(branch in (RECEIVER_BRANCH,RUNTIME_BRANCH,BUSINESS_BRANCH,E32_PREFLIGHT_BRANCH,E32_OWNER_PROFILE_BRANCH),"unknown receiver scope")
 
 
 def base_identity(path,digest,*,business=False):
@@ -108,9 +109,15 @@ def base_identity(path,digest,*,business=False):
              bom_sha=p["bom_sha256"],archive_sha=p["content_tar_sha256"])
 
 
+def e32_readonly_branch():
+    branch=os.getenv("GITHUB_REF_NAME")
+    require(branch in (E32_PREFLIGHT_BRANCH,E32_OWNER_PROFILE_BRANCH),"unknown E32 read-only scope")
+    return branch
+
+
 def cold(pins,digest,*,runtime=False,business=False,e32_preflight=False):
     require(sum((runtime,business,e32_preflight))<=1,"ambiguous receiver mode")
-    branch=(E32_PREFLIGHT_BRANCH if e32_preflight else BUSINESS_BRANCH if business
+    branch=(e32_readonly_branch() if e32_preflight else BUSINESS_BRANCH if business
             else RUNTIME_BRANCH if runtime else RECEIVER_BRANCH)
     require_disposable(branch)
     p,_=exact_pins(pins,digest)
