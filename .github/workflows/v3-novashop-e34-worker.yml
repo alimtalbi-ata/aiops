@@ -5,6 +5,20 @@ on:
     paths:
       - 'v3-spike/qa/novashop_worker_lab.py'
       - '.github/workflows/v3-novashop-e34-worker.yml'
+  # Exercise the actual stacked merge tree only when the relevant contract changes.
+  pull_request:
+    branches: [v3-spike/novashop-incident-lab-20261212]
+    paths:
+      - 'app/worker/v3_boundary.py'
+      - 'app/worker/v3_boundary_workflow.py'
+      - 'app/worker/v3_novashop_activity.py'
+      - 'app/worker/v3_novashop_transport.py'
+      - 'v3-spike/vertical/dual_model_advisory.py'
+      - 'v3-spike/vertical/learned_rag_references.py'
+      - 'v3-spike/qa/novashop_e34_worker.py'
+      - 'v3-spike/qa/novashop_worker_lab.py'
+      - 'v3-spike/qa/novashop_s3_*.py'
+      - '.github/workflows/v3-novashop-e34-worker.yml'
   workflow_dispatch:
 permissions:
   contents: read
