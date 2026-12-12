@@ -7,6 +7,7 @@ import { readStorageForDiagnosis } from './storage-p2-readback.mjs';
 
 function example() {
   const {x,core}=fixture('replication-link','restore');
+  core.version=1;
   const doc=projectStorageForExistingRun(x,core,CLOCK).evidence_request;
   // Independent canonical hash from the same Python convention as Evidence.
   const hash=spawnSync('python3',['-c',

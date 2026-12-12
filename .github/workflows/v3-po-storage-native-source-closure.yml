@@ -17,5 +17,5 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 .github/scripts/verify_v3_ci_checkout.py
-      - name: Run existing Storage projection and publisher suite on the exact combined tree
+      - name: Verify persisted Storage diagnosis input on the exact combined tree
         run: node --test v3-spike/kit/san-sim/storage-p2-readback.test.mjs
