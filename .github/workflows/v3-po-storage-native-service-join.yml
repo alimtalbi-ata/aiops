@@ -1,0 +1,59 @@
+name: V3 Storage P2 native source service join
+on:
+  push:
+    branches: ['archive/v3-po-storage-native-core-20261212']
+    paths:
+      - '.github/workflows/v3-po-storage-native-service-join.yml'
+      - 'v3-spike/vertical/poc_storage_native_service_join.py'
+      - 'v3-spike/kit/san-sim/storage-p2-native-service-ci.mjs'
+permissions:
+  contents: read
+jobs:
+  native-join:
+    if: github.repository == 'alimtalbi-ata/aiops' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: app:v3-spike/vertical
+      DATABASE_URL: postgresql:///aiops_storage_native_ci
+      AIOPS_V3_STORAGE_READBACK: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Prepare disposable PostgreSQL and exact source dependencies
+        run: |
+          set -euo pipefail
+          sudo systemctl start postgresql
+          sudo -u postgres createuser "$USER"
+          sudo -u postgres createdb -O "$USER" aiops_storage_native_ci
+          for sql in 001_schema.sql 004_operational_model.sql 008_event_idempotency.sql; do
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "db/migrations/$sql"
+          done
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f v3-spike/kit/poc-execution-receipts.sql
+          python3 -m venv "$RUNNER_TEMP/storage-venv"
+          "$RUNNER_TEMP/storage-venv/bin/pip" install --disable-pip-version-check -r app/requirements.txt
+      - name: Run real source services and join one synthetic Storage observation
+        run: |
+          set -euo pipefail
+          export AIOPS_INTERNAL_TOKEN="$(python3 -c 'import secrets;print(secrets.token_hex(32))')"
+          echo "::add-mask::$AIOPS_INTERNAL_TOKEN"
+          export AIOPS_ADMIN_TOKEN="$AIOPS_INTERNAL_TOKEN"
+          pids=()
+          cleanup(){ for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done; }
+          trap cleanup EXIT
+          for pair in core:18141 evidence:18142 twin:18143; do
+            service="${pair%:*}"; port="${pair#*:}"
+            "$RUNNER_TEMP/storage-venv/bin/python" -B -m uvicorn "$service.main:app" --host 127.0.0.1 --port "$port" > "$RUNNER_TEMP/storage-$service.log" 2>&1 &
+            pids+=("$!")
+            curl -fsS --retry 10 --retry-connrefused --retry-delay 1 --max-time 2 "http://127.0.0.1:$port/health" >/dev/null
+          done
+          "$RUNNER_TEMP/storage-venv/bin/python" -B v3-spike/vertical/poc_storage_native_service_join.py "$RUNNER_TEMP/storage-native-join.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: v3-storage-native-source-join-${{ github.run_id }}
+          path: ${{ runner.temp }}/storage-native-join.json
+          if-no-files-found: warn
+          retention-days: 14
