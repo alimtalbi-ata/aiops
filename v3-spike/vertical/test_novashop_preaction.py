@@ -37,6 +37,22 @@ class NovaShopPreflightTest(unittest.TestCase):
                         self.assertEqual(out["operational_decision"],"DENY")
                         self.assertFalse(out["policy_admission_issued"])
                         self.assertFalse(out["worker_executed"])
+                        from novashop_admission_contract import prepare_candidate
+                        target={"classification":"NOVASHOP_REDIS_SWARM_TARGET_READONLY","service_id":"a"*25,
+                                "service_name":"novashop_redis","stack":"novashop","image":"redis:7.4-alpine",
+                                "desired_replicas":0,"spec_sha256":"b"*64,"resource":"novashop-redis",
+                                "twin_root":"NODE-CI-NOVASHOP-REDIS","action_authorized":False,"production_authorized":False}
+                        plan=prepare_candidate(out,target,clock=lambda:now)
+                        self.assertEqual(plan["operational_decision"],"DENY")
+                        self.assertEqual(plan["candidate_replica_target"],1)
+                        self.assertEqual(plan["expires_at_unix"],1015)
+                        self.assertFalse(plan["policy_admission_issued"])
+                        for key,value in (("resource","NODE-CI-ENT-CACHE-PAY"),("desired_replicas",1),
+                                          ("stack","foreign"),("image","redis:latest"),("action_authorized",True)):
+                            wrong={**target,key:value}
+                            with self.assertRaises(ValueError): prepare_candidate(out,wrong,clock=lambda:now)
+                        with self.assertRaises(ValueError): prepare_candidate(out,target,clock=lambda:1016)
+
                     else:
                         with self.assertRaises(ValueError): read_redis_preflight(18110,"lab",rid,18111,18112)
 

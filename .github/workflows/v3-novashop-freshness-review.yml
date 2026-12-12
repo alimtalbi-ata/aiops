@@ -8,6 +8,7 @@ on:
       - 'v3-spike/vertical/novashop_context.py'
       - 'v3-spike/vertical/test_novashop_context.py'
       - 'v3-spike/vertical/novashop_preaction.py'
+      - 'v3-spike/vertical/novashop_admission_contract.py'
       - 'v3-spike/vertical/test_novashop_preaction.py'
       - 'v3-spike/vertical/http_demo.py'
       - 'v3-spike/qa/novashop_redis_campaign.py'
@@ -149,6 +150,17 @@ jobs:
               or any(preflight[key] is not False for key in ("action_authorized","production_authorized",
                   "policy_admission_issued","worker_executed","verify_attested","learn_eligible"))):
               raise ValueError("unverified live NovaShop preflight")
+          from enterprise_context import digest
+          candidate=physical["admission_candidate"]
+          if (candidate["classification"]!="NOVASHOP_POLICY_CANDIDATE_ONLY"
+              or candidate["run_id"]!=rid or candidate["incident_id"]!=run["incident_id"]
+              or candidate["evidence"]!=evidence or candidate["target"]["service_id"]!=physical["service_id"]
+              or candidate["target"]["desired_replicas"]!=0 or candidate["candidate_replica_target"]!=1
+              or candidate["preflight_sha256"]!=digest(preflight)
+              or candidate["candidate_sha256"]!=digest({k:v for k,v in candidate.items() if k!="candidate_sha256"})
+              or candidate["operational_decision"]!="DENY" or candidate["policy_admission_issued"] is not False
+              or candidate["action_authorized"] is not False or candidate["production_authorized"] is not False):
+              raise ValueError("unverified read-only NovaShop admission candidate")
           # Reuse actual GAMMA loopback HTTP endpoints; no synthetic browser fixture.
           from http_demo import server
           from threading import Thread
@@ -208,7 +220,7 @@ jobs:
                   thread.join(5)
           receipt={"classification":"NOVASHOP_PHYSICAL_TO_SOURCE_NATIVE_INGESTION",
                    "run":observed["run"],"catalogue_item":matches[0],"evidence":evidence,"policy":policy[0],
-                   "twin_topology":graph,"potential_impact":link,"live_preflight_readonly":preflight,
+                   "twin_topology":graph,"potential_impact":link,"live_preflight_readonly":preflight,"admission_candidate":candidate,
                    "gamma_http":{"catalogue_item":gamma_matches[0],"core_run":gamma_run,"novashop_context":gamma_context},
                    "gamma_browser_attested":True,
                    "business_recovery":"OBSERVED","aiops_worker_executed":False,"aiops_verify_attested":False,
