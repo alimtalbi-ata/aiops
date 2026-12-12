@@ -1,5 +1,5 @@
 import unittest
-from novashop_lab import catalog, collect, records, SCENARIOS
+from novashop_lab import catalog, collect, records, SCENARIOS, READY, API_RAW
 from ingestion_demo import ingest
 from enterprise_catalog_contract import catalog_projection
 
@@ -40,6 +40,16 @@ class NovaShopLabTests(unittest.TestCase):
         self.assertTrue(self.sample("NOVASHOP_API_LOSS",3,expected_replicas=4)["triggered"])
         self.assertFalse(self.sample("NOVASHOP_API_LOSS",3,expected_replicas=3)["triggered"])
         with self.assertRaises(ValueError): self.sample("NOVASHOP_API_LOSS",3,expected_replicas=99)
+    def test_health_is_not_scrape(self):
+        self.assertEqual(READY,'sum(probe_success{job="shop-api-health"})')
+        self.assertEqual(API_RAW,'probe_success{job="shop-api-health"}')
+        self.assertNotIn("up{",READY)
+    def test_invalid_observation_binding(self):
+        for field,value in (("unit","ms"),("threshold",0),("value",0),("comparison","lt"),("oldest_sample_at",900),("production_authorized",True),("classification","MODEL_GENERATED")):
+            with self.subTest(field=field):
+                row=self.sample("NOVASHOP_LATENCY",1)
+                row[field]=value
+                with self.assertRaises(ValueError): records(row)
     def test_foreign_resource(self):
         row=self.sample("NOVASHOP_LATENCY",1)
         row["resource"]="production"

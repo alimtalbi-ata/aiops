@@ -11,16 +11,16 @@ import os
 import time
 from datetime import datetime, timezone
 from urllib.parse import urlencode
-from urllib.request import build_opener, HTTPRedirectHandler
+from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler
 
 RPS='sum(rate(shop_http_requests_total{job="shop-api",route=~"/api/catalog|/api/orders"}[1m]))'
 P95='histogram_quantile(0.95,sum by(le)(rate(shop_http_duration_seconds_bucket{job="shop-api",route=~"/api/catalog|/api/orders"}[1m])))'
 ERRORS='sum(rate(shop_http_requests_total{job="shop-api",route=~"/api/catalog|/api/orders",status=~"5.."}[1m]))'
-READY='sum(up{job="shop-api"})'
+READY='sum(probe_success{job="shop-api-health"})'
 DB='min(shop_dependency_up{job="shop-api",dependency="postgres"})'
 CACHE='min(shop_dependency_up{job="shop-api",dependency="redis"})'
 PROBE='min(probe_success{job="gateway-probe"})'
-API_RAW='up{job="shop-api"}'
+API_RAW='probe_success{job="shop-api-health"}'
 HTTP_RAW='shop_http_requests_total{job="shop-api",route=~"/api/catalog|/api/orders"}'
 LAT_RAW='shop_http_duration_seconds_count{job="shop-api",route=~"/api/catalog|/api/orders"}'
 DB_RAW='shop_dependency_up{job="shop-api",dependency="postgres"}'
@@ -54,7 +54,7 @@ def query(port,expr,at):
     if type(port) is not int or not 1024<=port<=65535:
         raise ValueError("invalid LAB Prometheus port")
     url="http://127.0.0.1:"+str(port)+"/api/v1/query?"+urlencode({"query":expr,"time":at})
-    with build_opener(NoRedirect()).open(url,timeout=4) as response:
+    with build_opener(ProxyHandler({}),NoRedirect()).open(url,timeout=4) as response:
         raw=response.read(65537)
     if len(raw)>65536:
         raise ValueError("oversized response")
@@ -98,9 +98,23 @@ def records(snapshot):
     if snapshot.get("triggered") is not True:
         raise ValueError("no incident threshold crossed")
     scenario=snapshot["scenario_id"]
-    family,target,*_=SCENARIOS[scenario]
-    if snapshot["resource"]!="novashop-"+target or snapshot["incident_type"]!=family:
-        raise ValueError("foreign scenario binding")
+    family,target,_,_,op,threshold,unit,_=SCENARIOS[scenario]
+    actual=snapshot["threshold"]
+    value=snapshot["value"]
+    if (snapshot["resource"]!="novashop-"+target or snapshot["incident_type"]!=family
+            or snapshot.get("classification")!="PROMETHEUS_LAB_OBSERVATION"
+            or snapshot.get("production_authorized") is not False
+            or snapshot["unit"]!=unit or snapshot["comparison"]!=op
+            or type(actual) not in (int,float) or not math.isfinite(actual)
+            or type(value) not in (int,float) or not math.isfinite(value) or value<0
+            or (scenario=="NOVASHOP_API_LOSS" and (type(actual) is not int or not 2<=actual<=8 or value!=int(value) or value>8))
+            or (scenario!="NOVASHOP_API_LOSS" and actual!=threshold)
+            or (unit=="boolean" and value not in (0,1))
+            or not (value<actual if op=="lt" else value>actual)
+            or type(snapshot["observed_at"]) is not int
+            or type(snapshot["oldest_sample_at"]) not in (int,float)
+            or not 0<=snapshot["observed_at"]-snapshot["oldest_sample_at"]<=20):
+        raise ValueError("invalid or foreign scenario binding")
     message=json.dumps({k:snapshot[k] for k in ("scenario_id","value","unit","threshold","comparison","oldest_sample_at")},sort_keys=True,separators=(",",":"))
     at=datetime.fromtimestamp(snapshot["observed_at"],timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     key=hashlib.sha256((at+message).encode()).hexdigest()[:32]
