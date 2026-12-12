@@ -1,0 +1,48 @@
+import unittest
+from novashop_lab import catalog, collect, records, SCENARIOS
+from ingestion_demo import ingest
+from enterprise_catalog_contract import catalog_projection
+
+class NovaShopLabTests(unittest.TestCase):
+    def sample(self,scenario,value,oldest=995,**kwargs):
+        return collect(scenario,reader=lambda p,q,t: oldest if q.startswith("min(timestamp(") else value,clock=lambda:1000,**kwargs)
+    def test_catalog_binding(self):
+        projection=catalog_projection()
+        self.assertEqual(projection["novashop_lab"]["scenarios"],catalog())
+        ids={row["incident_type"] for row in projection["items"]}
+        self.assertEqual(len(catalog()),7)
+        for row in catalog():
+            self.assertIn(row["incident_type"],ids)
+            self.assertIs(row["action_authorized"],False)
+            self.assertIs(row["production_authorized"],False)
+    def test_thresholds_and_existing_ingestion(self):
+        for scenario,row in SCENARIOS.items():
+            value=row[5]+1 if row[4]=="gt" else 0
+            with self.subTest(scenario=scenario):
+                observation=self.sample(scenario,value)
+                batch=records(observation)
+                self.assertEqual(batch,records(observation))
+                result=ingest(batch)["incidents"][0]
+                self.assertEqual(result["resource"],observation["resource"])
+                self.assertEqual(result["rca"]["status"],"UNKNOWN")
+                self.assertEqual(result["policy"],"DENY")
+                self.assertIs(result["production_authorized"],False)
+                self.assertIn(scenario,result["evidence"][0]["enterprise"]["message"])
+    def test_normal_no_incident(self):
+        for scenario,row in SCENARIOS.items():
+            result=self.sample(scenario,row[5])
+            self.assertFalse(result["triggered"])
+            with self.assertRaises(ValueError): records(result)
+    def test_stale_nonfinite_and_future(self):
+        for value,oldest in ((1,900),(1,1001),(float("nan"),995),(-1,995)):
+            with self.assertRaises(ValueError): self.sample("NOVASHOP_LATENCY",value,oldest)
+    def test_replica_target(self):
+        self.assertTrue(self.sample("NOVASHOP_API_LOSS",3,expected_replicas=4)["triggered"])
+        self.assertFalse(self.sample("NOVASHOP_API_LOSS",3,expected_replicas=3)["triggered"])
+        with self.assertRaises(ValueError): self.sample("NOVASHOP_API_LOSS",3,expected_replicas=99)
+    def test_foreign_resource(self):
+        row=self.sample("NOVASHOP_LATENCY",1)
+        row["resource"]="production"
+        with self.assertRaises(ValueError): records(row)
+
+if __name__=="__main__": unittest.main()

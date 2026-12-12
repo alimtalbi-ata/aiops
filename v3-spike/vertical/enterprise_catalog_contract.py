@@ -40,7 +40,9 @@ def catalog_projection():
     summary=[{"domain":domain,**counts,
               "types_without_modeled_link":counts["documented_types"]-counts["modeled_types"]}
              for domain,counts in sorted(coverage.items())]
+    from novashop_lab import catalog as novashop_catalog
     return {"schema":"enterprise-discovery/v1","items":items,
+            "novashop_lab":{"classification":"LAB_SCENARIO_DEFINITIONS_ONLY","scenarios":novashop_catalog(),"action_authorized":False,"production_authorized":False,"runtime_qualification_attested":False},
             "asset_types":sorted({r["asset_type"] for r in items}),
             "inventory_authority":False,
             "storage_reference":storage_catalog(),"datacenter_scenarios":definitions(),
