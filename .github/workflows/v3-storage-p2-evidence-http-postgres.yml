@@ -1,0 +1,72 @@
+name: V3 Storage P2 Evidence HTTP and PostgreSQL LAB
+on:
+  push:
+    branches: ['archive/v3-storage-evidence-http-postgres-20261212']
+permissions:
+  contents: read
+jobs:
+  evidence:
+    if: github.repository == 'alimtalbi-ata/aiops' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: app
+      DATABASE_URL: postgresql:///aiops_storage_evidence_ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Load only the original Evidence schema into a disposable database
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:app/evidence/main.py)" = df20620d48c2fc05334ae93e1288c3db797c9a2b
+          test "$(git rev-parse HEAD:app/shared/db.py)" = fead815f6f95bed58d7cb4a483945fe39c7a266c
+          test "$(git rev-parse HEAD:app/shared/ids.py)" = 52cf4765bc2c08b5b7c27e04d456fd1094a4796f
+          test "$(git rev-parse HEAD:db/migrations/001_schema.sql)" = e09cfa2b2b9c216d6036f9d647f69833a67c726c
+          test "$(git rev-parse HEAD:v3-spike/kit/san-sim/storage-p2-publish.mjs)" = af54178c2dac7830b60194d589faf9ab4b2ecaa6
+          sudo systemctl start postgresql
+          sudo -u postgres createuser "$USER"
+          sudo -u postgres createdb -O "$USER" aiops_storage_evidence_ci
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/001_schema.sql
+          python3 -m venv "$RUNNER_TEMP/storage-venv"
+          "$RUNNER_TEMP/storage-venv/bin/pip" install --disable-pip-version-check -r app/requirements.txt
+      - name: Check Evidence HTTP and its PostgreSQL readback without starting Core or actions
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/storage-venv/bin/python" -B -m uvicorn evidence.main:app --host 127.0.0.1 --port 18149 > "$RUNNER_TEMP/evidence.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 --max-time 2 http://127.0.0.1:18149/health >/dev/null
+          AIOPS_STORAGE_EVIDENCE_HTTP_TEST=1 node --test --test-name-pattern='real Evidence PostgreSQL' v3-spike/kit/san-sim/storage-p2-evidence.test.mjs
+          python3 - "$RUNNER_TEMP/storage-evidence-http.json" <<'PY'
+          import hashlib,json,sys
+          import psycopg
+          import os
+          proof=json.load(open(sys.argv[1]))
+          ref=proof['evidence_ref']
+          assert proof['append_requests']==2 and proof['id_readbacks']==2
+          with psycopg.connect(os.environ['DATABASE_URL']) as c:
+              c.execute('set transaction read only')
+              row,=c.execute('select evidence_id, source, provenance, payload_hash, payload from aiops.evidence').fetchall()
+              eid,source,origin,mark,payload=row
+              digest=hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+              assert eid==ref['evidence_id'] and mark==ref['payload_hash']==digest
+              assert source=='aiops-storage-sim-lab/v1' and origin['synthetic'] is True
+              assert origin['run_id']==payload['run_id']==ref['run_id'] and payload['sim_run_id']!=ref['run_id']
+              assert c.execute('select count(*) from aiops.runs').fetchone()==(0,)
+              assert c.execute('select count(*) from aiops.run_events').fetchone()==(0,)
+          proof['postgres_rows']=1
+          proof['postgres_payload_hash_verified']=True
+          proof['core_run_rows']=0
+          proof['core_event_rows']=0
+          with open(sys.argv[1],'w') as stream:
+              json.dump(proof,stream,sort_keys=True)
+              stream.write('\n')
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-storage-evidence-http-postgres
+          path: ${{ runner.temp }}/storage-evidence-http.json
+          if-no-files-found: error
+          retention-days: 14

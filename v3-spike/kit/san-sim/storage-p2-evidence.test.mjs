@@ -147,3 +147,58 @@ test('publisher rejects wrong-run readback without issuing a second append',asyn
   await assert.rejects(publishStorageEvidence(x,CORE,f.ports,()=>CLOCK),/readback_mismatch/);
   assert.deepEqual(f.calls,['core','core','append','read']);
 });
+
+test('real Evidence PostgreSQL: append and read exact Storage observation', {
+  skip: process.env.AIOPS_STORAGE_EVIDENCE_HTTP_TEST !== '1',
+},async()=>{
+  assert.equal(process.env.GITHUB_ACTIONS,'true');
+  assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted');
+  const {writeFile}=await import('node:fs/promises');
+  const now=Date.now();
+  const {x,core}=fixture('replication-link','restore');
+  x.evidence_request.observed_at=new Date(now).toISOString();
+  const origin='http://127.0.0.1:18149';
+  async function request(path,doc) {
+    const response=await fetch(origin+path,{
+      redirect:'error', signal:AbortSignal.timeout(3000),
+      ...(doc?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(doc)}:{}),
+    });
+    assert.equal(response.status,200);
+    return response.json();
+  }
+  const health=await request('/health');
+  assert.equal(health.component,'evidence');
+  assert.equal(health.append_only,true);
+  async function query(rid) { return (await request('/api/evidence?run_id='+encodeURIComponent(rid))).items; }
+  assert.deepEqual(await query(CORE),[]);
+  let appendCalls=0;
+  let reads=0;
+  const ports={
+    async readCoreSelection(rid) {
+      assert.equal(rid,CORE);
+      return {...core,version:1}; // Explicit fixture; not a qualified Core authority.
+    },
+    appendEvidence(doc) { appendCalls++; return request('/api/evidence',doc); },
+    readEvidence(id) { reads++; return request('/api/evidence/'+id); },
+  };
+  const first=await publishStorageEvidence(x,CORE,ports,()=>now);
+  const again=await publishStorageEvidence(x,CORE,ports,()=>now);
+  assert.equal(first.deduplicated,false);
+  assert.equal(again.deduplicated,true);
+  assert.deepEqual(first.evidence_ref,again.evidence_ref);
+  assert.equal(first.model_observations.signals.replication_link_up,true);
+  assert.equal(first.model_observations.signals.target_within_rpo,false);
+  assert.deepEqual(await query(SIM),[]);
+  const rows=await query(CORE);
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].payload_hash,first.evidence_ref.payload_hash);
+  assert.equal(rows[0].payload.sim_run_id,SIM);
+  assert.equal(rows[0].provenance.run_id,CORE);
+  await writeFile(process.env.RUNNER_TEMP+'/storage-evidence-http.json',JSON.stringify({
+    classification:'STORAGE_EVIDENCE_HTTP_POSTGRES_FIXTURE_ONLY',
+    evidence_ref:first.evidence_ref, append_requests:appendCalls, id_readbacks:reads,
+    repeat_reused_reference:true, run_query_count:rows.length, sim_run_query_count:0,
+    core_selection:'fixture', action_authorized:false, no_incident_replay:true,
+    signed_oci_qualified:false, production_authorized:false,
+  })+'\n',{flag:'wx',mode:0o600});
+});
