@@ -90,11 +90,19 @@ def capture(browser, out, password):
         opener = page.locator("#overview-persisted-open")
         require(opener.count() == 1, "persisted opener missing")
         require(opener.is_disabled() or not opener.is_visible(), "opening guard")
-        geometry = items.evaluate_all("""xs => xs.map(x => [x.getBoundingClientRect().right,
-                                     x.scrollWidth, x.clientWidth, getComputedStyle(x).backgroundColor])""")
-        require(all(r <= w and sw <= cw + 1 for r, sw, cw, _ in geometry)
-                and len({color for _, _, _, color in geometry}) == 5, "viewport or step colors")
         page.screenshot(path=out / f"gamma-source-{w}x{h}.png")
+        geometry = items.evaluate_all("""xs => xs.map(x => {
+            const b = x.getBoundingClientRect();
+            const r = document.createRange();
+            const textFits = Array.from(x.querySelectorAll('div, small')).every(part => {
+                r.selectNodeContents(part);
+                return Array.from(r.getClientRects()).every(t => t.left >= b.left-1 && t.right <= b.right+1);
+            });
+            return [Math.round(b.left), Math.round(b.right), textFits, getComputedStyle(x).backgroundColor];
+        })""")
+        print(f"GAMMA_LAYOUT_CARDS_ONLY {w} {geometry}", flush=True)
+        require(all(0 <= l < r <= w and fits for l, r, fits, _ in geometry)
+                and len({color for _, _, _, color in geometry}) == 5, "viewport or step colors")
         page.close()
     p = browser.new_page(viewport={"width": 1920, "height": 1080})
     p.goto(BASE + "/login", wait_until="domcontentloaded")

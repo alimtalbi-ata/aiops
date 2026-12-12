@@ -24,9 +24,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/aiops-ux-evidence"
           "$RUNNER_TEMP/aiops-ux-browser/bin/python" v3-spike/qa/visual_kpi_browser.py "$RUNNER_TEMP/aiops-ux-evidence"
       - name: Keep visual fixture receipts
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: aiops-v3-ux-kpi-desktop-fixture
           path: ${{ runner.temp }}/aiops-ux-evidence/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 7
