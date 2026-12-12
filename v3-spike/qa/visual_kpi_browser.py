@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
 import secrets
 import subprocess
 import sys
@@ -107,9 +108,18 @@ def capture(browser, out, password):
     p = browser.new_page(viewport={"width": 1920, "height": 1080})
     auth = "Basic " + base64.b64encode(("admin:" + password).encode()).decode()
 
+    blocked = []
+    def classify_url(url):
+        u = urlsplit(url)
+        category = ("ASSET" if "/public/" in u.path else
+                    "QUERY" if u.path == "/api/ds/query" else "OTHER")
+        return [u.scheme if u.scheme in ("https", "http", "data", "blob") else "OTHER",
+                u.netloc == urlsplit(BASE).netloc, category]
+
     def same_origin(route):
         req = route.request
         if not req.url.startswith(BASE + "/"):
+            blocked.append(classify_url(req.url) + [req.resource_type])
             return route.abort()
         if req.method not in ("GET", "HEAD") and not (
             req.method == "POST" and req.url.split("?", 1)[0] == BASE + "/api/ds/query"
@@ -120,7 +130,16 @@ def capture(browser, out, password):
     p.route("**/*", same_origin)
     failures = []
     errors = []
+    scripts = []
+    requestfailed = []
+    def watch_script(r):
+        if r.request.resource_type == "script":
+            mime = r.headers.get("content-type", "").split(";",1)[0].lower()
+            scripts.append(classify_url(r.url) + [r.status,
+                "JS" if "javascript" in mime else "HTML" if "html" in mime else "OTHER"])
     p.on("pageerror", lambda _: errors.append("JS_ERROR"))
+    p.on("response", watch_script)
+    p.on("requestfailed", lambda r: requestfailed.append(classify_url(r.url) + [r.resource_type]))
     p.on("response", lambda r: failures.append((r.request.resource_type, r.status))
          if r.url.startswith(BASE + "/") and r.status >= 400 else None)
     rsp = p.goto(BASE + "/d/aiops-v3-lab/command-center?orgId=1&from=now-5m&to=now&kiosk",
@@ -132,6 +151,17 @@ def capture(browser, out, password):
         p.get_by_text("9", exact=True).first.wait_for(timeout=25000)
     except Exception:
         body = p.locator("body").inner_text(timeout=3000).lower()
+        script_tags = p.locator("script[src]").evaluate_all("(xs) => xs.map(x => x.src)")
+        assets = []
+        for url in script_tags:
+            if not url.startswith(BASE + "/") or classify_url(url)[2] != "ASSET":
+                continue
+            try:
+                with urlopen(Request(url, headers={"Authorization": auth}), timeout=3) as raw:
+                    typ = raw.headers.get_content_type()
+                    assets.append([raw.status, "JS" if "javascript" in typ else "HTML" if "html" in typ else "OTHER"])
+            except OSError:
+                assets.append(["READ_FAILED"])
         print("GRAFANA_VIEW_DIAGNOSTIC", json.dumps({
             "status": rsp.status if rsp else None,
             "at_login": "/login" in p.url,
@@ -141,6 +171,11 @@ def capture(browser, out, password):
             "mentions_no_data": "no data" in body,
             "resource_failures": failures[:24],
             "js_error_count": len(errors),
+            "script_origin_categories": [classify_url(u) for u in script_tags][:24],
+            "asset_http_recheck": assets[:24],
+            "browser_scripts": scripts[:24],
+            "blocked_requests": blocked[:24],
+            "browser_request_failures": requestfailed[:24],
         }), flush=True)
         raise
     p.screenshot(path=out / "grafana-native-fixture-1920x1080.png")
