@@ -356,6 +356,9 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(503,b'{"error":"REQUEST_UNVERIFIED","policy":"DENY"}')
 
     def do_GET(self):
+        from storage_history_portal import dispatch as storage_dispatch, with_link as storage_link
+        if storage_dispatch(self):
+            return
         from enterprise_status_portal import dispatch as enterprise_dispatch, with_link as enterprise_link
         if enterprise_dispatch(self):
             return
@@ -371,6 +374,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == "/":
             operator = with_link(Path(__file__).with_name("operator.html").read_bytes(), page)
+            if getattr(self.server, "storage_history_clock", None) is not None:
+                operator = storage_link(operator)
             if getattr(self.server, "enterprise_status_enabled", False):
                 operator = enterprise_link(operator)
             self.reply(200, operator, "text/html; charset=utf-8")
@@ -801,7 +806,13 @@ class HistoricalLabHandler(Handler):
         super().do_POST()
 
 
-def server(port=0, core_config=None, context_config=None, policy_port=None, mattermost_config=None, enterprise_clock=None, enterprise_collector=None, technical_collector=None, ai_providers=None, *, container_lab=False, collector_guard=None, e17_operator=None, enterprise_proxy_history=None, historical_container_lab=False, e32_archive_html=None, enterprise_status_enabled=False, n8n_evidence_readback=None):
+def server(port=0, core_config=None, context_config=None, policy_port=None, mattermost_config=None, enterprise_clock=None, enterprise_collector=None, technical_collector=None, ai_providers=None, *, container_lab=False, collector_guard=None, e17_operator=None, enterprise_proxy_history=None, historical_container_lab=False, e32_archive_html=None, enterprise_status_enabled=False, n8n_evidence_readback=None, storage_history_clock=None):
+    if storage_history_clock is not None:
+        from enterprise_clock import EnterpriseClock
+        if (type(storage_history_clock) is not EnterpriseClock
+                or not getattr(storage_history_clock,"_historical_read_only",False)
+                or enterprise_proxy_history is not None or historical_container_lab):
+            raise ValueError("explicit private historical Storage clock required")
     if n8n_evidence_readback is not None:
         from n8n_guarded_evidence import N8nEvidenceReadback
         if (type(n8n_evidence_readback) is not N8nEvidenceReadback or core_config is None
@@ -880,6 +891,7 @@ def server(port=0, core_config=None, context_config=None, policy_port=None, matt
     if guarded_config is not None and (http.server_port in ports or http.server_port in (7770, 7777, 7790)):
         http.server_close()
         raise ValueError('unverified collector listener port')
+    http.storage_history_clock = storage_history_clock
     http.n8n_evidence_readback = n8n_evidence_readback
     http.enterprise_status_enabled = enterprise_status_enabled
     http.e32_archive_html = e32_archive_html

@@ -123,6 +123,10 @@ if __name__=="__main__":
                         enterprise_proxy_history=catalog,historical_container_lab=True) as gamma_http:
                 gamma_http.serve_forever()
         sys.exit(0)
+    storage_history=os.getenv("AIOPS_V3_GAMMA_STORAGE_HISTORY","0")
+    if storage_history not in ("0","1"):
+        raise SystemExit("invalid Storage history profile")
+    storage_clock=EnterpriseClock.open_historical(Path("/state/storage")) if storage_history=="1" else None
     from e32_archive_portal import deployment_page
     archive_page=deployment_page()
     enterprise_status=os.getenv("AIOPS_V3_GAMMA_ENTERPRISE_STATUS","0")
@@ -133,5 +137,5 @@ if __name__=="__main__":
         with server(port=18080,core_config=(18110,TOKEN,"RUN-CI-CONTEXT"),
                     context_config=(18111,18112,"NODE-CI-ROOT","INC-CI-CONTEXT"),
                     policy_port=18113,enterprise_clock=EnterpriseClock(root),container_lab=True,e32_archive_html=archive_page,
-                    enterprise_status_enabled=enterprise_status=="1") as gamma_http:
+                    enterprise_status_enabled=enterprise_status=="1",storage_history_clock=storage_clock) as gamma_http:
             gamma_http.serve_forever()
