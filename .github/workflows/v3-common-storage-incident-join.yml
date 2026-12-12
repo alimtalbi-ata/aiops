@@ -1,14 +1,14 @@
-name: V3 signed Storage native incident join
+name: V3 signed Storage Evidence deduplication
 on:
   push:
-    branches: ['archive/v3-oci-common-storage-incident-20261212']
+    branches: ['archive/v3-oci-common-storage-dedup-20261212']
     paths:
       - '.github/workflows/v3-common-storage-incident-join.yml'
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: v3-common-storage-incident-join
+  group: v3-common-storage-evidence-dedup
   cancel-in-progress: false
 jobs:
   receiver:
@@ -192,7 +192,7 @@ jobs:
           python3 "$kit/common_oci_cold_receiver.py" --authorized-lab stage "$pins" "$REVIEWED_PINS_SHA256" "$inbox/run.json" "$inbox/artifacts.json" "$inbox" "$V3_ROOT" > "$inbox/staged.json"
           python3 "$kit/common_oci_cold_receiver.py" --authorized-lab cold "$pins" "$REVIEWED_PINS_SHA256" --for-runtime
           test -s "$V3_ROOT/full-receiver-proof/receipt.json"
-      - name: Join one installed Storage incident after internal transport admission
+      - name: Verify two identical Evidence submissions on one new LAB Run
         timeout-minutes: 30
         run: |
           set -euo pipefail
@@ -201,7 +201,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: v3-common-storage-incident-join-receipts
+          name: v3-common-storage-evidence-dedup-receipts
           path: |
             /tmp/aiops-v3-rootless-ci/storage-internal-runtime-receipt.json
             /tmp/aiops-v3-rootless-ci/storage-native-incident-join-receipt.json

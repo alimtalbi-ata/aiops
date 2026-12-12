@@ -1,4 +1,4 @@
-// Disposable CI only: one real Core admission and one Evidence append.
+// Disposable CI only: one fresh Core Run and two identical Evidence submissions.
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 assert.equal(process.env.GITHUB_ACTIONS,'true');
 assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted');
 assert.equal(process.env.GITHUB_REPOSITORY,'alimtalbi-ata/aiops');
-assert.equal(process.env.GITHUB_REF_NAME,'archive/v3-oci-common-storage-incident-20261212');
+assert.equal(process.env.GITHUB_REF_NAME,'archive/v3-oci-common-storage-dedup-20261212');
 assert.equal(process.env.GITHUB_RUN_ATTEMPT,'1');
 const token=readFileSync(0,'utf8');
 const [image,net,clientPath]=process.argv.slice(2);
@@ -44,10 +44,27 @@ async function readCoreSelection(rid) {
 }
 const selection=await readCoreSelection(run.run_id);
 x.evidence_request.observed_at=new Date().toISOString();
-const result=await publishStorageEvidence(x,run.run_id,{readCoreSelection,
-  appendEvidence:doc=>request(18142,'/api/evidence',doc),
-  readEvidence:id=>request(18142,'/api/evidence/'+id)});
-assert.equal(result.deduplicated,false);
-assert.equal(result.model_observations.signals.target_within_rpo,false);
-assert.equal(result.model_observations.signals.replication_lag_seconds,1800);
-process.stdout.write(JSON.stringify({selection,ref:result.evidence_ref})+'\n');
+const documents=[];
+const ports={readCoreSelection,
+  appendEvidence:doc=>{
+    assert.ok(documents.length<2);
+    const raw=JSON.stringify(doc);
+    if(documents.length) assert.ok(raw===documents[0],"second Evidence request differs");
+    documents.push(raw);
+    return request(18142,'/api/evidence',doc);
+  },
+  readEvidence:id=>request(18142,'/api/evidence/'+id)};
+const first=await publishStorageEvidence(x,run.run_id,ports);
+assert.equal(first.submitted,true);
+assert.equal(first.deduplicated,false);
+assert.equal(first.model_observations.signals.target_within_rpo,false);
+assert.equal(first.model_observations.signals.replication_lag_seconds,1800);
+const second=await publishStorageEvidence(x,run.run_id,ports);
+assert.equal(second.submitted,true);
+assert.equal(second.deduplicated,true);
+assert.deepEqual(second.evidence_ref,first.evidence_ref);
+assert.equal(first.evidence_ref.run_id,run.run_id);
+assert.equal(documents.length,2);
+process.stdout.write(JSON.stringify({selection,ref:first.evidence_ref,
+  deduplication:{append_requests:documents.length,first_deduplicated:first.deduplicated,
+    second_deduplicated:second.deduplicated,identical_request:documents[0]===documents[1]}})+'\n');

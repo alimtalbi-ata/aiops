@@ -14,7 +14,7 @@ from runtime_payload import read_regular,require
 SOURCE="d482ff8405a3acca208f6e854a6483528a4c061a"
 TAR_SHA="f55631210b07ffdc3f0c7f466900d69cdcca1914e4a4a3cf3a2010c9a0349185"
 HERE=Path(__file__).resolve().parent
-BRANCH="archive/v3-oci-common-storage-incident-20261212"
+BRANCH="archive/v3-oci-common-storage-dedup-20261212"
 DONORS={"storage-p2-publish.mjs":"0fd7f05505256427d74380263c53f3bf69ff4f3f","storage-p2b-case.mjs":"4f48fc552056c014843da92bc388bfab0acb93f5"}
 
 def blob(raw):
@@ -77,7 +77,8 @@ def execute(root,state,merged,net,daemon,containers,bom,token,docker,members,tra
                        input=token,text=True,capture_output=True,timeout=75,check=True)
     require(0<len(out.stdout)<=8192,"invalid publication receipt")
     published=json.loads(out.stdout)
-    require(type(published) is dict and set(published)=={"selection","ref"},"foreign publication")
+    require(type(published) is dict and set(published)=={"selection","ref","deduplication"},"foreign publication")
+    require(published["deduplication"]=={"append_requests":2,"first_deduplicated":False,"second_deduplicated":True,"identical_request":True},"invalid deduplication receipt")
     confirm()
     rid=published["selection"]["run_id"]
     binding={"classification":"RELATED_LAB_STORAGE_CONTEXT_NOT_ASSET_EQUIVALENCE",
@@ -114,7 +115,7 @@ def execute(root,state,merged,net,daemon,containers,bom,token,docker,members,tra
     require(query("SELECT evidence_id,payload_hash FROM aiops.evidence")==[ref["evidence_id"]+"|"+ref["payload_hash"]],"foreign DB Evidence")
     confirm()
     trace.phase="STORAGE_JOIN_RECEIPT"
-    report={"classification":"V3_STORAGE_SIGNED_NATIVE_CONTEXT_JOIN_ONLY","result":"PASS","source_sha":SOURCE,
+    report={"classification":"V3_STORAGE_SIGNED_EVIDENCE_DEDUP_LAB_ONLY","deduplication":published["deduplication"],"result":"PASS","source_sha":SOURCE,
             "receiver_daemon":daemon,"run_id":rid,"incident_id":ctx["incident_id"],"evidence_ref":ref,
             "topology_sha256":ctx["topology_sha256"],"counts":counts,"replication_lag_seconds":1800,
             "rpo_seconds":300,"replication_link_up":True,"target_within_rpo":False,
