@@ -66,8 +66,8 @@ jobs:
               environment:
                 AIOPS_LAB_AUTONOMY_PROFILE: NOVASHOP_S3_DISPOSABLE_LAB_V1
                 AIOPS_V3_NOVASHOP_TARGET: http://novashop-target:18190
-                V3_NOVASHOP_ACTIVITY_TOKEN: \$\{V3_NOVASHOP_ACTIVITY_TOKEN:?required}
-                V3_NOVASHOP_READBACK_TOKEN: \$\{V3_NOVASHOP_READBACK_TOKEN:?required}
+                V3_NOVASHOP_ACTIVITY_TOKEN: \${V3_NOVASHOP_ACTIVITY_TOKEN:?required}
+                V3_NOVASHOP_READBACK_TOKEN: \${V3_NOVASHOP_READBACK_TOKEN:?required}
               extra_hosts:
                 - "novashop-target:$gateway"
               networks: [backend, owner]
@@ -77,6 +77,13 @@ jobs:
               name: novashop-e34-owner
           YAML
           docker compose -f v3-spike/kit/compose.poc-source.yml -f "$RUNNER_TEMP/nova-worker.yml" --profile orchestration up --build --wait --wait-timeout 360 worker
+      - name: Verify actual NovaShop Worker profile before model loading
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from novashop_worker_lab import worker_identity,preflight_worker_profile
+          print(preflight_worker_profile(worker_identity()))
+          PY
       - name: Preload both pinned models before fault injection
         run: |
           set -euo pipefail

@@ -64,11 +64,14 @@ def run(args):
     preflight()
     worker=None
     if args.worker:
-        from novashop_worker_lab import worker_identity,call_worker,preflight_owner_bridge
+        from novashop_worker_lab import worker_identity,call_worker,preflight_owner_bridge,preflight_worker_profile
         worker=worker_identity()
         require(call_worker(worker,"GET","/health")["readiness_activity_verified"] is True)
         out["classification"]="NOVASHOP_E34_PHYSICAL_WORKER_LAB"
         out["worker_network_id"]=worker["network_id"]
+        phase("WORKER_PROFILE_PREFLIGHT")
+        out["worker_profile_preflight"]=preflight_worker_profile(worker)
+        save()
         phase("OWNER_BRIDGE_PREFLIGHT")
         out["owner_bridge_preflight"]=preflight_owner_bridge(worker)
         save()
@@ -167,6 +170,8 @@ def run(args):
         # Fixed stage and exception class, not arbitrary transport output.
         out["failure_phase"]=out["phase"];out["failure_type"]=type(exc).__name__
         if isinstance(exc,OSError):out["failure_errno"]=exc.errno
+        from novashop_worker_lab import WorkerHTTPRejected
+        if isinstance(exc,WorkerHTTPRejected):out["worker_http_status"]=exc.status
         save()
     finally:
         phase("CLEANUP_CHECK")

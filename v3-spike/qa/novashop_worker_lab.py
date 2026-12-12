@@ -68,6 +68,31 @@ def preflight_owner_bridge(identity):
             "worker_source_ip_verified":True,"bind_verified":True,"worker_dns_and_http_verified":True,
             "production_authorized":False}
 
+class WorkerHTTPRejected(ValueError):
+    def __init__(self,status):
+        self.status=status
+        super().__init__("Worker HTTP rejected")
+
+def preflight_worker_profile(identity):
+    """Check exact profile and tokens inside actual Worker, never export secrets."""
+    code=("import sys,hashlib,hmac,os; from worker.v3_novashop_activity import novashop_enabled; "
+          "expected=sys.stdin.read().splitlines(); "
+          "actual=[hashlib.sha256(os.environ.get(k,'').encode()).hexdigest() for k in ('V3_NOVASHOP_ACTIVITY_TOKEN','V3_NOVASHOP_READBACK_TOKEN')]; "
+          "sys.exit(0 if novashop_enabled() and len(expected)==2 and all(hmac.compare_digest(a,b) for a,b in zip(actual,expected)) else 1)")
+    fingerprints="\n".join(hashlib.sha256(os.environ[k].encode()).hexdigest() for k in
+                           ("V3_NOVASHOP_ACTIVITY_TOKEN","V3_NOVASHOP_READBACK_TOKEN"))+"\n"
+    subprocess.run(["docker","exec","-i",identity["container_id"],"python","-c",code],
+                   input=fingerprints.encode(),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=8,check=True)
+    # An empty payload must be rejected before any submission, proving the route is
+    # enabled and the caller authenticated without creating a workflow.
+    try:
+        call_worker(identity,"POST","/api/v3/lab/novashop-s3/autonomous-start/RUN-0000000000000000",{})
+    except WorkerHTTPRejected as exc:
+        require(exc.status==422)
+    else:raise ValueError("invalid submission accepted")
+    return {"classification":"NOVASHOP_WORKER_PROFILE_PREFLIGHT","profile_enabled":True,
+            "credential_bindings_verified":True,"invalid_submission_http_status":422,"production_authorized":False}
+
 def call_worker(identity,method,path,body=None):
     require(method in ("GET","POST") and (path=="/health" or re.fullmatch(r"/api/v3/lab/novashop-s3/autonomous-start/RUN-[A-F0-9]{16}",path)))
     conn=http.client.HTTPConnection(identity["worker_ip"],815,timeout=5)
@@ -75,7 +100,9 @@ def call_worker(identity,method,path,body=None):
         conn.request(method,path,body=None if body is None else json.dumps(body),
                      headers={"Authorization":"Bearer "+os.environ["V3_LAB_TOKEN"],"Content-Type":"application/json"})
         with conn.getresponse() as r:
-            raw=r.read(65537);require(r.status==200 and len(raw)<=65536)
+            raw=r.read(65537)
+            if r.status!=200:raise WorkerHTTPRejected(r.status)
+            require(len(raw)<=65536)
         return json.loads(raw)
     finally:conn.close()
 
