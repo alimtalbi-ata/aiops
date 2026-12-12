@@ -22,6 +22,7 @@ IDENTITY=("1b71a83499a1c7b82c5dd70e3c406034cc13e8db",48851448499,
 WORKFLOW=".github/workflows/v3-common-candidate-oci-producer.yml"
 RECEIVER_BRANCH="archive/v3-oci-common-candidate-cold-20261211"
 RUNTIME_BRANCH="archive/v3-oci-common-candidate-runtime-20261211"
+STORAGE_RUNTIME_BRANCH="archive/v3-oci-common-storage-joined-20261212"
 LINEAGE="v3-common-oci-build-lineage"
 PRODUCER_TREE="08ddc935c5c17afbb6f768fb1402de48e9bdf049"
 SOURCE_PARENT="2a823c715d066a0ddbd1dc3f9ff85b7567ee68bc"
@@ -96,18 +97,24 @@ def require_disposable(branch):
             and os.getenv("GITHUB_REF_NAME")==branch and os.getenv("GITHUB_RUN_ATTEMPT")=="1"
             and subprocess.check_output(["git","rev-parse","HEAD"],text=True,timeout=10).strip()
             ==os.getenv("GITHUB_SHA"),"exact disposable receiver required")
-    require(branch in (RECEIVER_BRANCH,RUNTIME_BRANCH),"unknown receiver scope")
+    require(branch in (RECEIVER_BRANCH,RUNTIME_BRANCH,STORAGE_RUNTIME_BRANCH),"unknown receiver scope")
+
+
+def runtime_branch():
+    branch=os.getenv("GITHUB_REF_NAME")
+    require(branch in (RUNTIME_BRANCH,STORAGE_RUNTIME_BRANCH),"unknown runtime scope")
+    return branch
 
 
 def base_identity(path,digest):
-    require_disposable(RUNTIME_BRANCH)
+    require_disposable(runtime_branch())
     p,_=exact_pins(path,digest)
     return IDENTITY[0],SimpleNamespace(key_sha=p["public_der_sha256"],producer_daemon=p["producer_daemon_id"],
              bom_sha=p["bom_sha256"],archive_sha=p["content_tar_sha256"])
 
 
 def cold(pins,digest,*,runtime=False):
-    branch=RUNTIME_BRANCH if runtime else RECEIVER_BRANCH
+    branch=runtime_branch() if runtime else RECEIVER_BRANCH
     require_disposable(branch)
     p,_=exact_pins(pins,digest)
     return COLD.readback(SimpleNamespace(key_sha=p["public_der_sha256"],producer_daemon=p["producer_daemon_id"],
