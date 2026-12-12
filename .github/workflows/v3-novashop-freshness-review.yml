@@ -14,6 +14,9 @@ on:
       - 'v3-spike/vertical/test_novashop_revalidation.py'
       - 'v3-spike/vertical/novashop_redis_review.py'
       - 'v3-spike/vertical/novashop_policy_component.py'
+      - 'v3-spike/kit/release-lab/stage-novashop-policy.py'
+      - 'app/policy/novashop_authority.py'
+      - 'app/policy/main.py'
       - 'v3-spike/vertical/test_novashop_policy_component.py'
       - 'v3-spike/vertical/dual_model_advisory.py'
       - 'v3-spike/vertical/http_demo.py'
@@ -95,6 +98,26 @@ jobs:
           twin="$("${compose[@]}" port twin 811)"
           [[ "$core" =~ ^127\.0\.0\.1:[0-9]+$ && "$evidence" =~ ^127\.0\.0\.1:[0-9]+$ && "$twin" =~ ^127\.0\.0\.1:[0-9]+$ ]]
           printf 'V3_NATIVE_CORE_PORT=%s\nV3_NATIVE_EVIDENCE_PORT=%s\nV3_NATIVE_TWIN_PORT=%s\n' "${core##*:}" "${evidence##*:}" "${twin##*:}" >> "$GITHUB_ENV"
+      - name: Package native Policy with reviewed NovaShop validation closure
+        run: |
+          set -euo pipefail
+          compose=(docker compose -p aiops-v3-novashop-native -f v3-spike/kit/compose.poc-source.yml)
+          cid=$("${compose[@]}" ps -q policy)
+          test -n "$cid"
+          iid=$(docker inspect --format '{{.Image}}' "$cid")
+          [[ "$iid" =~ ^sha256:[a-f0-9]{64}$ ]]
+          docker tag "$iid" aiops-novashop-policy-base:lab
+          python3 v3-spike/kit/release-lab/stage-novashop-policy.py v3-spike "$V3_ROOT/novashop-policy-context" > "$V3_NATIVE_RECEIPTS/policy-build-context.json"
+          docker build --network=none -t aiops-novashop-policy:lab "$V3_ROOT/novashop-policy-context"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges aiops-novashop-policy:lab python -O -c 'from policy.main import app; from policy.novashop_authority import dispatch,ISSUE,CONSUME,READ; from novashop_policy_component import NovaShopAdmissionJournal; from novashop_context import read_context_with; from core_read import project_run; from novashop_redis_review import validate_redis_review; paths={r.path for r in app.routes}; ok={ISSUE,CONSUME,READ+"{admission_id}"}<=paths and dispatch(ISSUE,None,b"{}",env={})[0]==404; raise SystemExit(0 if ok else 1)'
+          python3 - <<'PY'
+          import json,os,subprocess
+          from pathlib import Path
+          root=Path(os.environ["V3_NATIVE_RECEIPTS"])
+          d=json.loads((root/"policy-build-context.json").read_text())
+          image=subprocess.check_output(["docker","image","inspect","--format","{{.Id}}","aiops-novashop-policy:lab"],text=True).strip()
+          (root/"policy-package-readback.json").write_text(json.dumps({"classification":"NOVASHOP_NATIVE_POLICY_PACKAGE_IMPORT_SMOKE","image_id":image,"file_count":len(d["files"]),"import_pass":True,"routes_present":True,"disabled_default":True,"network":"none","native_admission_qualified":False,"production_authorized":False},sort_keys=True))
+          PY
       - name: Start existing Temporal service for hosted QA only
         run: |
           set -euo pipefail
