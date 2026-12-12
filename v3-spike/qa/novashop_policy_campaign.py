@@ -46,7 +46,11 @@ def qualify_component(root,preflight,candidate,renewal,ledger,receipt,canonical,
     if (final["record"]!=first["record"] or final["consumed_at"]!=consumed["consumed_at"]
         or consumed["execution_status"]!="NOT_EXECUTED"):
         raise ValueError("unverified component consumption")
+    from novashop_owner_fence import read_effect_fence
+    fence=read_effect_fence(admission["admission_id"],admission["admission_sha256"],
+                            candidate,receipt,renewal,journal.read,target)
     return {"classification":"NOVASHOP_LIVE_POLICY_COMPONENT_QUALIFICATION",
+            "owner_effect_fence":fence,
             "admission":admission,"readback":final,"qa_consumption":consumed,
             "duplicate_consumption_rejected":True,"native_policy_service_admission":False,
             "temporal_worker_executed":False,"production_authorized":False,"operational_decision":"DENY"}

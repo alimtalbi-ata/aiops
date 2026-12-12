@@ -19,6 +19,7 @@ on:
       - 'v3-spike/vertical/http_demo.py'
       - 'v3-spike/qa/novashop_redis_campaign.py'
       - 'v3-spike/qa/novashop_policy_campaign.py'
+      - 'v3-spike/qa/novashop_owner_fence.py'
       - 'v3-spike/qa/novashop_glpi_campaign.py'
       - 'v3-spike/qa/test_novashop_glpi_campaign.py'
       - '.github/workflows/v3-novashop-freshness-review.yml'
@@ -259,6 +260,16 @@ jobs:
               or component["native_policy_service_admission"] is not False or component["temporal_worker_executed"] is not False
               or component["production_authorized"] is not False):
               raise ValueError("unverified live Policy component receipt")
+          fence=component["owner_effect_fence"]
+          if (fence["classification"]!="NOVASHOP_OWNER_EFFECT_FENCE_READONLY"
+              or fence["run_id"]!=rid or fence["admission_id"]!=aid or fence["admission_sha256"]!=sha
+              or fence["target"]!=candidate["target"] or fence["renewal_sha256"]!=renewal["revalidation_sha256"]
+              or fence["fence_sha256"]!=digest({k:v for k,v in fence.items() if k!="fence_sha256"})
+              or fence["checked_at"]>=fence["expires_at_unix"]
+              or fence["expires_at_unix"]>renewal["observations_expire_at_unix"]
+              or fence["action_authorized"] is not False or fence["production_authorized"] is not False
+              or fence["executed_on_host"] is not False):
+              raise ValueError("unverified owner effect fence")
           # Reuse actual GAMMA loopback HTTP endpoints; no synthetic browser fixture.
           from http_demo import server
           from threading import Thread
