@@ -21,7 +21,7 @@ IDENTITY=("d482ff8405a3acca208f6e854a6483528a4c061a",48977570435,
           "archive/v3-oci-common-storage-e32-producer-20261212")
 WORKFLOW=".github/workflows/v3-common-candidate-oci-producer.yml"
 RECEIVER_BRANCH="archive/v3-oci-common-storage-e32-receiver-20261212"
-RUNTIME_BRANCH="archive/v3-oci-common-storage-incident-20261212"
+RUNTIME_BRANCH="archive/v3-oci-common-storage-dedup-20261212"
 BUSINESS_BRANCH="archive/v3-oci-common-candidate-business-20261211"
 E32_PREFLIGHT_BRANCH="archive/v3-oci-common-e32-preflight-20261211"
 E32_RECOVERY_BRANCH="archive/v3-oci-common-e32-blocked-20261212"

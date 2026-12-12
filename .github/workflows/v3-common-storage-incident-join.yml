@@ -34,6 +34,7 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
           test "$GITHUB_REF_NAME" = archive/v3-oci-common-storage-dedup-20261212
+          grep -Fx 'RUNTIME_BRANCH="archive/v3-oci-common-storage-dedup-20261212"' v3-spike/kit/release-lab/common_oci_cold_receiver.py >/dev/null
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test ! -e app
