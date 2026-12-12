@@ -1,8 +1,10 @@
-"""Physical E34 S3 preaction/admission experiment, hosted disposable LAB only.
-Uses existing Swarm probes, Core/Evidence API and Policy journal. No Worker
-effect: restoration is explicitly operator cleanup, even after admission.
+"""Physical E34 S3 Worker and private Verify campaign, hosted disposable LAB.
+Admission, effect, independent observations and operator cleanup remain distinct.
+A recovered private Verify receipt is not a product Verify/Learn authorization.
 """
 import argparse
+from datetime import datetime
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
@@ -18,8 +20,29 @@ from novashop_lab import collect
 from novashop_s3_admission import LiveS3Owner,NovaShopAdmissionJournal,require
 from novashop_s3_evidence import EvidencePublisher
 from novashop_s3_review import ReviewJournal,RESERVE_NS,PROMPT
+from novashop_s3_verify import VerifyJournal
+from policy.lab_autonomy import digest
 from novashop_twin_campaign import port
 from model_attestation import SPECS,attest
+
+def fresh_recovery_sample(completed_at,*,timeout=20,reader=collect,clock=time.monotonic,pause=time.sleep):
+    """Do not reuse a healthy metric from before the accepted Worker effect."""
+    completed=datetime.fromisoformat(completed_at).timestamp()
+    end=clock()+timeout
+    while clock()<end:
+        row=reader("NOVASHOP_S3_DOWN")
+        if (row["value"]==1 and row["triggered"] is False
+                and row["oldest_sample_at"]>=completed):
+            return row
+        pause(1)
+    raise ValueError("no fresh post-effect S3 sample")
+
+def reread_history(worker,rid):
+    from novashop_worker_lab import HISTORY_SCRIPT,worker_identity
+    require(worker_identity()==worker)
+    raw=subprocess.check_output(["docker","exec",worker["container_id"],"python","-c",HISTORY_SCRIPT,rid],timeout=35)
+    require(len(raw)<=65536)
+    return json.loads(raw)
 
 def run(args):
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted")
@@ -59,6 +82,7 @@ def run(args):
     require(not dbpath.exists())
     def connect():return sqlite3.connect(dbpath,timeout=2)
     review=ReviewJournal(connect)
+    verify=VerifyJournal(connect) if worker is not None else None
     marker="products/1/e34-"+uuid4().hex+".txt";content=("E34 persistence "+uuid4().hex).encode()
     exec_media(["put-stdin",marker],content)
     healthy=wait_media(200);witness=probe(marker)[0]
@@ -69,6 +93,10 @@ def run(args):
     sid=baseline["target"]["service_id"]
     out["baseline"]=baseline
     out["physical_baseline"]={"media":healthy,"persistent_witness":witness,"order":original_order}
+    if verify is not None:
+        baseline_sha=verify.capture_baseline(lambda:{"target":baseline["target"],**out["physical_baseline"],"observed_at_ns":time.time_ns()})
+        out["verify_baseline_sha256"]=baseline_sha
+        save()
     fault_start=time.monotonic_ns()
     phase("FAULT_INJECTION")
     try:
@@ -113,7 +141,6 @@ def run(args):
                 from novashop_s3_owner_http import owner_server
                 from novashop_s3_effect import read_effect
                 from novashop_worker_lab import execute_worker
-                from policy.lab_autonomy import digest
                 phase("WORKER")
                 binding=out["admission"]["record"]["binding"]
                 action_args={**admission,"review_id":binding["review_id"],"plan_sha256":binding["plan_sha256"]}
@@ -153,16 +180,43 @@ def run(args):
             if not out["aiops_worker_executed"]:out["action_owner"]="UNATTRIBUTED_OR_AMBIGUOUS_EFFECT"
         save()
     phase("PHYSICAL_READBACK")
-    restored=wait_state("NOVASHOP_S3_DOWN",False)
-    media=wait_media(200);after=probe(marker)[0]
-    replay=order(order_key,original_order)
-    require([(x["key"],x["sha256"]) for x in healthy]==[(x["key"],x["sha256"]) for x in media] and after["sha256"]==witness["sha256"])
-    catalog_probe()
-    recovery={"s3":restored,"media":media,"persistent_witness":after,"order_replay":replay}
     if out["aiops_worker_executed"] and not out["operator_cleanup_performed"]:
-        out["worker_physical_readback"]=recovery
-        out["physical_recovery_verified_by_campaign"]=True
-    else:out["operator_recovery"]=recovery
+        phase("PRIVATE_VERIFY")
+        def measure():
+            expected=receipt["after_target"]
+            require(identity(checked_service())==expected)
+            wait_state("NOVASHOP_S3_DOWN",False,timeout=75)
+            media=wait_media(200,timeout=45)
+            witness_after=probe(marker)[0]
+            replay=order(order_key,original_order)
+            catalog=catalog_probe()
+            s3=fresh_recovery_sample(receipt["completed_at"])
+            after_target=identity(checked_service())
+            require(after_target==expected)
+            return {"target":after_target,"s3":s3,"media":media,"persistent_witness":witness_after,
+                    "order_replay":replay,"catalog":catalog,"observed_at_ns":time.time_ns()}
+        try:
+            # First read and final re-read both use actual Temporal server history.
+            v=verify.verify(journal,admission["admission_id"],baseline_sha,
+                read_original=publisher.read_exact,read_history=lambda:reread_history(worker,binding["run_id"]),
+                measure=measure,operator_cleanup=out["operator_cleanup_performed"])
+            out["private_verify"]=v
+            out["private_verify_sha256"]=digest(v)
+            out["worker_physical_readback"]=v["measurements"]
+            out["physical_recovery_verified_by_campaign"]=v["status"]=="RECOVERED"
+            out["private_verify_attested"]=True
+            save()
+        except Exception as exc:
+            out["failure_phase"]="PRIVATE_VERIFY"
+            out["failure_type"]=type(exc).__name__
+            save()
+    else:
+        restored=wait_state("NOVASHOP_S3_DOWN",False)
+        media=wait_media(200);after=probe(marker)[0]
+        replay=order(order_key,original_order)
+        require([(x["key"],x["sha256"]) for x in healthy]==[(x["key"],x["sha256"]) for x in media] and after["sha256"]==witness["sha256"])
+        catalog_probe()
+        out["operator_recovery"]={"s3":restored,"media":media,"persistent_witness":after,"order_replay":replay}
     out["model_digests_unchanged"]=[attest(p,*spec) for p,spec in zip(ports,SPECS)]==models
     if out["policy_admission_issued"] and out["model_digests_unchanged"] and "failure_phase" not in out and (not args.worker or out.get("physical_recovery_verified_by_campaign") is True):
         out["result"]="PASS"
