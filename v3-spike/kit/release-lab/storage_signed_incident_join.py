@@ -14,7 +14,7 @@ from runtime_payload import read_regular,require
 SOURCE="d482ff8405a3acca208f6e854a6483528a4c061a"
 TAR_SHA="f55631210b07ffdc3f0c7f466900d69cdcca1914e4a4a3cf3a2010c9a0349185"
 HERE=Path(__file__).resolve().parent
-BRANCH="archive/v3-oci-common-storage-incident-20261212"
+BRANCH="archive/v3-po-storage-persisted-review-20261212"
 DONORS={"storage-p2-publish.mjs":"0fd7f05505256427d74380263c53f3bf69ff4f3f","storage-p2b-case.mjs":"4f48fc552056c014843da92bc388bfab0acb93f5"}
 
 def blob(raw):
@@ -72,6 +72,10 @@ def execute(root,state,merged,net,daemon,containers,bom,token,docker,members,tra
     subprocess.run(["docker",*merged,"exec","-T","postgres","psql","-X","-q","-v","ON_ERROR_STOP=1","-U","aiops","-d","aiops"],input="\n".join(sql),text=True,capture_output=True,timeout=15,check=True)
     confirm()
     image=bom["images"]["enterprise-owner"]["reference"]
+    trace.phase="STORAGE_MODELS_READY"
+    from storage_signed_review_models import start_models
+    model_identity=start_models(docker,net,daemon)
+    confirm()
     trace.phase="STORAGE_PUBLICATION"
     out=subprocess.run(["node",str(js/"storage-p2-private-service-ci.mjs"),image,net,str(HERE/"storage_signed_internal_publication_client.py")],
                        input=token,text=True,capture_output=True,timeout=75,check=True)
@@ -122,3 +126,14 @@ def execute(root,state,merged,net,daemon,containers,bom,token,docker,members,tra
             "simulator_fixture_only":True,"model_inference_performed":False,"physical_io_verified":False,
             "action_authorized":False,"production_authorized":False}
     with (root/"storage-native-incident-join-receipt.json").open("x") as f:json.dump(report,f,sort_keys=True)
+    trace.phase="STORAGE_PERSISTED_REVIEW"
+    from storage_signed_persisted_review import run_review
+    from storage_signed_review_models import verify_models
+    def confirm_review():
+        confirm()
+        verify_models(docker,net,daemon,model_identity)
+        return True
+    result=run_review(state,report,load,daemon,confirm_review)
+    with (root/"storage-persisted-review-receipt.json").open("x") as f:json.dump(result,f,sort_keys=True)
+    require(result["model_pair_result"]=="PASS","model pair incomplete; journal preserved")
+

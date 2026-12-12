@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 assert.equal(process.env.GITHUB_ACTIONS,'true');
 assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted');
 assert.equal(process.env.GITHUB_REPOSITORY,'alimtalbi-ata/aiops');
-assert.equal(process.env.GITHUB_REF_NAME,'archive/v3-oci-common-storage-incident-20261212');
+assert.equal(process.env.GITHUB_REF_NAME,'archive/v3-po-storage-persisted-review-20261212');
 assert.equal(process.env.GITHUB_RUN_ATTEMPT,'1');
 const token=readFileSync(0,'utf8');
 const [image,net,clientPath]=process.argv.slice(2);
