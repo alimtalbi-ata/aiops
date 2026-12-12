@@ -1,0 +1,16 @@
+# Opt-in LAB overlay for a newly qualified Storage-aware Core and GAMMA.
+# Never apply to an older signed image or the separate historical proxy profile.
+services:
+  core:
+    environment:
+      AIOPS_V3_STORAGE_READBACK: "1"
+  gamma:
+    environment:
+      AIOPS_V3_GAMMA_STORAGE_HISTORY: "1"
+    volumes:
+      - type: bind
+        source: ${V3_STORAGE_HISTORY_ROOT:?existing private exported Storage history root required}
+        target: /state/storage
+        read_only: true
+        bind:
+          create_host_path: false
