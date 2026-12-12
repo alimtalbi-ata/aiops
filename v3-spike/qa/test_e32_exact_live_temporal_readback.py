@@ -5,13 +5,14 @@ The test server executes only a receipt echo, never product Worker or actions.
 from datetime import timedelta
 import unittest
 
-from temporalio import activity, workflow
-from temporalio.common import RetryPolicy, WorkflowIDReusePolicy
+from temporalio import activity
+from temporalio.common import WorkflowIDReusePolicy
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
 from dependency_cache_temporal_readback import read_completed_temporal, temporal_history_proof, verify_execution
 from dependency_component_archive import digest
+from e32_receipt_echo_workflow import ReceiptEcho
 
 RID="RUN-F17E000000000001"
 QUEUE="e32-readback-echo-only"
@@ -22,14 +23,6 @@ FIXTURE={"classification":"SYNTHETIC_RECEIPT_ECHO_ONLY","production_authorized":
 @activity.defn(name="v3_dependency_autonomous_restore")
 async def echo_receipt(_):
     return FIXTURE
-
-
-@workflow.defn(name="DependencyAutonomousRecoveryWorkflow")
-class ReceiptEcho:
-    @workflow.run
-    async def run(self, envelope:dict)->dict:
-        return await workflow.execute_activity("v3_dependency_autonomous_restore",envelope,
-            start_to_close_timeout=timedelta(seconds=5),retry_policy=RetryPolicy(maximum_attempts=1))
 
 
 class NativeTemporalReadback(unittest.IsolatedAsyncioTestCase):
