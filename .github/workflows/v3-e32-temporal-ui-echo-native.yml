@@ -1,0 +1,70 @@
+name: V3 E32 Temporal UI echo fixture
+on:
+  push:
+    branches: [archive/v3-e32-temporal-ui-echo-native-20261212]
+permissions:
+  contents: read
+jobs:
+  temporal-ui:
+    if: github.repository == 'alimtalbi-ata/aiops' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      UI: temporalio/ui@sha256:6cd528352cbb5cc298c8f308010f6e34dcd6fe3512c7ccab1d165133c9fc3de9
+      NET: v3-e32-signed-action_backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Build only the existing browser image, and load upstream test services
+        run: |
+          set -euo pipefail
+          docker pull postgres:16-alpine
+          docker pull temporalio/auto-setup:1.29.7
+          docker pull "$UI"
+          base=mcr.microsoft.com/playwright/python:v1.51.0-noble
+          docker pull "$base"
+          digest="$(docker image inspect --format '{{index .RepoDigests 0}}' "$base")"
+          [[ "$digest" =~ ^mcr\.microsoft\.com/playwright/python@sha256:[a-f0-9]{64}$ ]]
+          # Has a local host port only while transferring the QA browser image to
+          # a digest reference. No service is attached to this registry.
+          docker run -d --name e32-ui-registry -p 127.0.0.1:15098:5000 registry:2 >/dev/null
+          for i in $(seq 1 30); do if curl -fsS --max-time 2 http://127.0.0.1:15098/v2/ >/dev/null; then break; fi; sleep 1; done
+          browser=127.0.0.1:15098/aiops/echo-browser:ci
+          docker build --pull=false --platform linux/amd64 --build-arg "BROWSER_BASE=$digest" \
+            --build-arg "SOURCE_SHA=$GITHUB_SHA" -f v3-spike/kit/Dockerfile.enterprise-proxy-browser -t "$browser" .
+          docker push "$browser"
+          browser_ref="$(docker image inspect --format '{{index .RepoDigests 0}}' "$browser")"
+          [[ "$browser_ref" =~ ^127\.0\.0\.1:15098/aiops/echo-browser@sha256:[a-f0-9]{64}$ ]]
+          echo "BROWSER_REF=$browser_ref" >> "$GITHUB_ENV"
+          docker rm -f e32-ui-registry
+      - name: Exercise only private read-only UI for one marked echo workflow
+        run: |
+          set -euo pipefail
+          install -m 0700 -d "$RUNNER_TEMP/e32-ui-echo"
+          docker network create --internal "$NET" >/dev/null
+          password="$(openssl rand -hex 32)"
+          docker run -d --pull never --name e32-ui-pg --network "$NET" --network-alias temporal-postgres \
+            -e POSTGRES_USER=temporal -e POSTGRES_DB=temporal -e "POSTGRES_PASSWORD=$password" postgres:16-alpine >/dev/null
+          docker run -d --pull never --name e32-ui-temporal --network "$NET" --network-alias temporal \
+            -e DB=postgres12 -e DB_PORT=5432 -e POSTGRES_SEEDS=temporal-postgres \
+            -e POSTGRES_USER=temporal -e "POSTGRES_PWD=$password" -e BIND_ON_IP=0.0.0.0 temporalio/auto-setup:1.29.7 >/dev/null
+          ready=false
+          for i in $(seq 1 42); do
+            if timeout 4s docker exec e32-ui-temporal temporal operator namespace describe --address 127.0.0.1:7233 --namespace default >/dev/null 2>&1; then ready=true; break; fi
+            sleep 2
+          done
+          test "$ready" = true
+          timeout 70s docker run --rm --pull never --network "$NET" --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --entrypoint python "$BROWSER_REF" -B /lab/qa/e32_ui_echo_fixture.py "$GITHUB_SHA" \
+            > "$RUNNER_TEMP/e32-ui-echo/witness.json"
+          python3 -O -B v3-spike/kit/release-lab/e32_ui_echo_capture_ci.py "$UI" "$BROWSER_REF"
+      - name: Preserve only native marker receipts and successful screenshot if present
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: e32-ui-echo-fixture-only
+          path: ${{ runner.temp }}/e32-ui-echo/
+          if-no-files-found: warn
+          retention-days: 7
