@@ -105,12 +105,20 @@ def capture(browser, out, password):
                 and len({color for _, _, _, color in geometry}) == 5, "viewport or step colors")
         page.close()
     p = browser.new_page(viewport={"width": 1920, "height": 1080})
-    p.goto(BASE + "/login", wait_until="domcontentloaded")
-    p.locator('input[name="user"]').fill("admin")
-    p.locator('input[name="password"]').fill(password)
-    p.get_by_role("button", name="Log in", exact=True).click()
-    p.wait_for_url(lambda url: "/login" not in url, timeout=20000)
-    p.goto(BASE + "/d/aiops-v3-lab?orgId=1&from=now-5m&to=now&kiosk", wait_until="domcontentloaded")
+    auth = "Basic " + base64.b64encode(("admin:" + password).encode()).decode()
+
+    def same_origin(route):
+        req = route.request
+        if not req.url.startswith(BASE + "/"):
+            return route.abort()
+        if req.method not in ("GET", "HEAD") and not (
+            req.method == "POST" and req.url.split("?", 1)[0] == BASE + "/api/ds/query"
+        ):
+            return route.abort()
+        return route.continue_(headers={**req.headers, "authorization": auth})
+
+    p.route("**/*", same_origin)
+    p.goto(BASE + "/d/aiops-v3-lab/command-center?orgId=1&from=now-5m&to=now&kiosk", wait_until="domcontentloaded")
     panel = p.get_by_role("region", name="Blocked Runs", exact=True).or_(p.get_by_test_id("data-testid Panel header Blocked Runs").locator("..").locator("..")).first
     panel.wait_for(timeout=40000)
     panel.get_by_text("1", exact=True).wait_for(timeout=30000)
@@ -140,6 +148,7 @@ def main(out):
             docker("run", "-d", "--name", prefix + "-graf", "--network", prefix,
                    "--security-opt", "no-new-privileges", "-p", "127.0.0.1:19051:3000",
                    "-e", "GF_SECURITY_ADMIN_PASSWORD=" + password,
+                   "-e", "GF_SERVER_ROOT_URL=" + BASE + "/",
                    "-e", "GF_ANALYTICS_REPORTING_ENABLED=false",
                    "-e", "GF_SECURITY_DISABLE_GRAVATAR=true",
                    "--mount", f"type=bind,src={OBS / 'grafana-provider.yml'},dst=/etc/grafana/provisioning/dashboards/default.yml,readonly",
