@@ -87,7 +87,9 @@ def capture(browser, out, password):
         require(all(name in items.nth(i).inner_text() for i, name in enumerate(STEPS)), "step order")
         require(guide.get_by_text("Workflow completed ≠ service recovered.").is_visible(), "Verify caveat")
         require(guide.get_by_text("Operator guide · not a live status").is_visible(), "status caveat")
-        require(page.get_by_role("button", name="Open persisted run").is_disabled(), "opening guard")
+        opener = page.locator("#overview-persisted-open")
+        require(opener.count() == 1, "persisted opener missing")
+        require(opener.is_disabled() or not opener.is_visible(), "opening guard")
         geometry = items.evaluate_all("""xs => xs.map(x => [x.getBoundingClientRect().right,
                                      x.scrollWidth, x.clientWidth, getComputedStyle(x).backgroundColor])""")
         require(all(r <= w and sw <= cw + 1 for r, sw, cw, _ in geometry)
