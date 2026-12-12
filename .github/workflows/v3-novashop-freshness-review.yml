@@ -157,7 +157,9 @@ jobs:
             printf '%s=%s\n' "$name" "$value" >> "$GITHUB_ENV"
           done
           compose=(docker compose -p aiops-v3-novashop-native -f v3-spike/kit/compose.poc-source.yml -f "$V3_ROOT/temporal-qa.yml" -f v3-spike/qa/novashop-native-compose.yml --profile orchestration)
-          "${compose[@]}" up --build --wait --wait-timeout 300 policy worker novashop-owner
+          # Core/Evidence/Temporal are already healthy. Do not rebuild or recreate
+          # those dependencies while adding the native authority services.
+          "${compose[@]}" up --build --no-deps --wait --wait-timeout 300 policy worker novashop-owner
           p=$("${compose[@]}" port policy 813)
           w=$("${compose[@]}" port worker 815)
           [[ "$p" =~ ^127\.0\.0\.1:[0-9]+$ && "$w" =~ ^127\.0\.0\.1:[0-9]+$ ]]
@@ -211,6 +213,36 @@ jobs:
           c=$(docker port novashop-native-model-c 11434/tcp)
           [[ "$a" =~ ^127\.0\.0\.1:[0-9]+$ && "$c" =~ ^127\.0\.0\.1:[0-9]+$ ]]
           printf 'V3_NATIVE_ANALYST_PORT=%s\nV3_NATIVE_CRITIC_PORT=%s\n' "${a##*:}" "${c##*:}" >> "$GITHUB_ENV"
+      - name: Resolve final native service bindings before injecting fault
+        run: |
+          set -euo pipefail
+          compose=(docker compose -p aiops-v3-novashop-native -f v3-spike/kit/compose.poc-source.yml -f "$V3_ROOT/temporal-qa.yml" -f v3-spike/qa/novashop-native-compose.yml --profile orchestration)
+          python3 - <<'PY'
+          import json,os,subprocess,http.client
+          from pathlib import Path
+          command=["docker","compose","-p","aiops-v3-novashop-native","-f","v3-spike/kit/compose.poc-source.yml","-f",os.environ["V3_ROOT"]+"/temporal-qa.yml","-f","v3-spike/qa/novashop-native-compose.yml","--profile","orchestration"]
+          bindings={}
+          for service,internal in (("core",810),("twin",811),("evidence",812),("policy",813),("worker",815),("temporal",7233)):
+              cid=subprocess.check_output(command+["ps","-q",service],text=True).strip()
+              row=json.loads(subprocess.check_output(["docker","inspect",cid]))[0]
+              ports=row["NetworkSettings"]["Ports"][str(internal)+"/tcp"]
+              if not row["State"]["Running"] or row["State"]["Health"]["Status"]!="healthy" or len(ports)!=1 or ports[0]["HostIp"]!="127.0.0.1":
+                  raise ValueError("unhealthy or non-loopback binding: "+service)
+              port=int(ports[0]["HostPort"])
+              if not 1024<=port<=65535:raise ValueError("invalid loopback port")
+              if service!="temporal":
+                  conn=http.client.HTTPConnection("127.0.0.1",port,timeout=5)
+                  try:
+                      conn.request("GET","/health")
+                      response=conn.getresponse()
+                      if response.status!=200 or len(response.read(65537))>65536:raise ValueError("unavailable host health: "+service)
+                  finally:conn.close()
+              key="V3_NATIVE_"+service.upper()+"_PORT"
+              bindings[service]={"container_id":row["Id"],"port":port,"previous_port":int(os.environ[key]),"healthy":True}
+              with open(os.environ["GITHUB_ENV"],"a") as out:out.write(key+"="+str(port)+"\n")
+          if len({v["port"] for v in bindings.values()})!=len(bindings):raise ValueError("duplicate host ports")
+          (Path(os.environ["V3_NATIVE_RECEIPTS"])/"final-native-bindings.json").write_text(json.dumps(bindings,sort_keys=True,indent=2))
+          PY
       - name: Wait for baseline and publish one physical Redis incident
         run: |
           set -euo pipefail
