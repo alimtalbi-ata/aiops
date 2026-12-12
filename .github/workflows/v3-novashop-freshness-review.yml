@@ -78,6 +78,10 @@ jobs:
           wait_healthy(2,timeout=200)
           PY
           python3 v3-spike/qa/novashop_redis_campaign.py --execute-lab --publish --core-port "$V3_NATIVE_CORE_PORT" --evidence-port "$V3_NATIVE_EVIDENCE_PORT" > "$V3_NATIVE_RECEIPTS/redis-native.json"
+      - name: Install Chromium for real GAMMA read-only journey
+        run: |
+          python3 -m pip install playwright==1.51.0
+          python3 -m playwright install --with-deps chromium
       - name: Independently read native incident catalogue Evidence and Policy
         env:
           PYTHONPATH: v3-spike/vertical
@@ -147,6 +151,31 @@ jobs:
                       or gamma_context["observation_freshness_attested"] is not False
                       or gamma_context["action_executed_by_reader"] is not False):
                       raise ValueError("GAMMA detailed NovaShop context mismatch")
+                  from playwright.sync_api import sync_playwright
+                  with sync_playwright() as pw:
+                      browser=pw.chromium.launch(headless=True)
+                      page=browser.new_page(viewport={"width":1920,"height":1080},device_scale_factor=1,locale="en-US",timezone_id="UTC")
+                      page.goto("http://127.0.0.1:"+str(gamma.server_port)+"/",wait_until="domcontentloaded")
+                      page.locator("#novashop-run-id").fill(rid)
+                      page.locator("#novashop-run-load").click()
+                      details=page.locator("#novashop-run-details")
+                      details.wait_for(state="visible",timeout=30000)
+                      visible=details.inner_text()
+                      for expected_text in (rid,run["incident_id"],refs[0]["evidence_id"],refs[0]["payload_hash"],link["twin_root"],"UNKNOWN / DENY"):
+                          if expected_text not in visible:
+                              raise ValueError("GAMMA browser receipt field missing")
+                      page.locator("#novashop-run-id").scroll_into_view_if_needed()
+                      page.screenshot(path=str(root/"gamma-novashop-run-1920x1080.png"))
+                      foreign="RUN-0000000000000000"
+                      if foreign==rid:
+                          raise ValueError("unexpected fixture Run")
+                      page.locator("#novashop-run-id").fill(foreign)
+                      details.wait_for(state="hidden",timeout=5000)
+                      page.locator("#novashop-run-load").click()
+                      page.get_by_text("Contexte NovaShop indisponible ou non vérifié / DENY",exact=True).wait_for(timeout=30000)
+                      if details.is_visible() or rid in details.inner_text():
+                          raise ValueError("foreign Run retained previous proof")
+                      browser.close()
                   if (gamma_matches!=matches or gamma_run!=p["core"]
                       or gamma_catalog["operational_decision"]!="DENY"
                       or gamma_catalog["production_authorized"] is not False):
@@ -158,7 +187,7 @@ jobs:
                    "run":observed["run"],"catalogue_item":matches[0],"evidence":evidence,"policy":policy[0],
                    "twin_topology":graph,"potential_impact":link,
                    "gamma_http":{"catalogue_item":gamma_matches[0],"core_run":gamma_run,"novashop_context":gamma_context},
-                   "gamma_browser_attested":False,
+                   "gamma_browser_attested":True,
                    "business_recovery":"OBSERVED","aiops_worker_executed":False,"aiops_verify_attested":False,
                    "production_authorized":False,"signed_oci_qualified":False}
           (root/"native-readback.json").write_text(json.dumps(receipt,indent=2,sort_keys=True))
