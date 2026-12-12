@@ -15,7 +15,7 @@ import time
 from uuid import uuid4
 from novashop_s3_campaign import checked_service,scale,wait_state,wait_media,probe,exec_media,KEYS
 from novashop_redis_campaign import preflight,catalog_probe,order
-from novashop_s3_preaction import identity,prepare
+from novashop_s3_preaction import identity,prepare,scale_only_transition
 from novashop_lab import collect
 from novashop_s3_admission import LiveS3Owner,NovaShopAdmissionJournal,require
 from novashop_s3_evidence import EvidencePublisher
@@ -91,7 +91,8 @@ def run(args):
     healthy=wait_media(200);witness=probe(marker)[0]
     require(witness["sha256"]==hashlib.sha256(content).hexdigest())
     order_key=str(uuid4());original_order=order(order_key)["body"]
-    baseline={"target":identity(checked_service()),"s3":wait_state("NOVASHOP_S3_DOWN",False)}
+    baseline_service=checked_service()
+    baseline={"target":identity(baseline_service),"s3":wait_state("NOVASHOP_S3_DOWN",False)}
     require(baseline["target"]["replicas"]==1)
     sid=baseline["target"]["service_id"]
     out["baseline"]=baseline
@@ -107,13 +108,13 @@ def run(args):
         wait_state("NOVASHOP_S3_DOWN",True,timeout=40)
         wait_media(503,timeout=30)
         def physical_probe():
-            before=identity(checked_service())
+            before=scale_only_transition(baseline_service,checked_service())
             require(before["service_id"]==sid and before["replicas"]==0)
             # Independent HTTP checks in parallel. No retry in a live review.
             with ThreadPoolExecutor(max_workers=3) as pool:
                 media=list(pool.map(lambda key:probe(key,503)[0],KEYS))
             s3=collect("NOVASHOP_S3_DOWN");pg=collect("NOVASHOP_POSTGRES_DOWN")
-            return prepare(baseline["target"],before,s3,pg,media,identity(checked_service()),now=int(time.time()))
+            return prepare(baseline["target"],before,s3,pg,media,scale_only_transition(baseline_service,checked_service()),now=int(time.time()))
         phase("LIVE_OWNER")
         owner=LiveS3Owner(physical_probe)
         out["fault_to_owner_ms"]=round((time.monotonic_ns()-fault_start)/1e6,3)
@@ -217,7 +218,7 @@ def run(args):
             out["verify_comparison"]=comparison.publish(admission["admission_id"])
             save()
         except Exception as exc:
-            out["failure_phase"]="PRIVATE_VERIFY"
+            out["failure_phase"]=out["phase"]
             out["failure_type"]=type(exc).__name__
             save()
     else:
