@@ -1,0 +1,45 @@
+name: V3 Storage installed advisory persistence contract
+on:
+  push:
+    branches: ['archive/v3-po-storage-persisted-review-20261212']
+    paths:
+      - '.github/workflows/v3-storage-persisted-review-contract.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  contract:
+    if: github.repository == 'alimtalbi-ata/aiops' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Load exact signed coordinator support
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -m 700 "$RUNNER_TEMP/storage-signed"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16618139186/zip" > "$RUNNER_TEMP/storage-signed/support.zip"
+          echo "cfaeb0192799bbe31dce309722ca4565232cf8fd9c79e95607da9ea4eaa1492d  $RUNNER_TEMP/storage-signed/support.zip" | sha256sum -c
+          python3 - "$RUNNER_TEMP/storage-signed" <<'PY'
+          import hashlib,io,pathlib,sys,tarfile,zipfile
+          root=pathlib.Path(sys.argv[1])
+          with zipfile.ZipFile(root/"support.zip") as z:
+              if z.testzip() is not None:raise SystemExit("invalid support")
+              raw=z.read("bundle/storage-native-coordinator.tar")
+          if hashlib.sha256(raw).hexdigest()!="f55631210b07ffdc3f0c7f466900d69cdcca1914e4a4a3cf3a2010c9a0349185":raise SystemExit("foreign support")
+          with tarfile.open(fileobj=io.BytesIO(raw)) as t:
+              if any(not (m.isfile() or m.isdir()) for m in t.getmembers()):raise SystemExit("unsupported member")
+              t.extractall(root,filter="data")
+          PY
+      - name: Validate persistent review wiring against signed SQLite ledger
+        working-directory: v3-spike/kit/release-lab
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$RUNNER_TEMP/storage-signed/v3-spike/vertical"
+          python3 -O -B -m unittest -v test_storage_signed_persisted_review
