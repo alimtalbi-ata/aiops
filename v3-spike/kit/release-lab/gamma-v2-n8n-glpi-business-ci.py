@@ -158,6 +158,9 @@ def main(pins_path,digest=None):
     with receipt.open("x") as f:
         json.dump(intake, f, sort_keys=True)
     rid = intake["canonical"]["run_id"]
+    if common_pins:
+        require(rid not in {"RUN-5D91B0FDCD141111", "RUN-DC377086BCF5D013"},
+                "not a fresh candidate intake")
     print("NATIVE_GLPI_TICKET_AND_READBACK", flush=True)
     create=g.run_common_once if common_pins else g.run_v2_once
     ticket = create(glpi, {**env, "GLPI_LAB_PORT": "18081"}, receipt,
