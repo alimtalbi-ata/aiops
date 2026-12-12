@@ -1,0 +1,69 @@
+name: V3 E32 Owner writer packaging regression
+on:
+  push:
+    branches: [archive/v3-e32-owner-writer-packaging-20261212]
+permissions:
+  contents: read
+jobs:
+  owner-writer-import:
+    if: github.repository == 'alimtalbi-ata/aiops' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Stage original and fixed Owner with each exact producer archive selection
+        env:
+          BASE: 1b71a83499a1c7b82c5dd70e3c406034cc13e8db
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$BASE"
+          python3 - <<'PY'
+          import os, pathlib, shlex, subprocess
+
+          kit = "v3-spike/kit"
+          src = kit + "/release-lab/enterprise-console-appliances.sh"
+          df = kit + "/enterprise-proxy-client-lab.Dockerfile"
+          root = pathlib.Path(os.environ["RUNNER_TEMP"])
+          for name, sha in (("original", os.environ["BASE"]), ("fixed", os.environ["GITHUB_SHA"])):
+              script = subprocess.check_output(["git", "show", f"{sha}:{src}"], text=True)
+              line, = [l for l in script.splitlines() if l.startswith("git archive ") and df.split("/")[-1] in l]
+              args = shlex.split(line.split("|")[0])
+              if args[:5] != ["git", "archive", "--format=tar", "$GITHUB_SHA", "--"]:
+                  raise ValueError("unexpected Owner build context recipe")
+              paths = [kit + p[len("$kit"):] if p.startswith("$kit/") else p for p in args[5:]]
+              if df not in paths or (("app/core/v3_n8n_admission.py" in paths) != (name == "fixed")):
+                  raise ValueError("expected only the fixed archive to carry the import")
+              with (root / f"{name}.tar").open("xb") as stream:
+                  subprocess.run(["git", "archive", "--format=tar", sha, "--", *paths], check=True, stdout=stream)
+          PY
+      - name: Build only the Worker parent and the two LAB Owner variants
+        env:
+          BASE: 1b71a83499a1c7b82c5dd70e3c406034cc13e8db
+        run: |
+          set -euo pipefail
+          docker build --pull --platform linux/amd64 -f app/worker/Dockerfile -t aiops-e32-import-worker:ci app
+          build() {
+            docker build --network none --pull=false --platform linux/amd64 \
+              --build-arg WORKER_BASE=aiops-e32-import-worker:ci --build-arg "SOURCE_SHA=$2" \
+              -f v3-spike/kit/enterprise-proxy-client-lab.Dockerfile -t "aiops-e32-import-$1:ci" - < "$RUNNER_TEMP/$1.tar"
+          }
+          build original "$BASE"
+          build fixed "$GITHUB_SHA"
+      - name: Reproduce the missing import and prove the fixed writer can load without effects
+        env:
+          BASE: 1b71a83499a1c7b82c5dd70e3c406034cc13e8db
+        run: |
+          set -euo pipefail
+          probe() {
+            docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+              --entrypoint python "aiops-e32-import-$1:ci" -I -B - "$2" \
+              < v3-spike/kit/release-lab/verify-e32-owner-writer-import.py
+          }
+          if probe original "$BASE" > "$RUNNER_TEMP/original.out" 2> "$RUNNER_TEMP/original.err"; then exit 1; fi
+          test ! -s "$RUNNER_TEMP/original.out"
+          grep -Fx "ModuleNotFoundError: No module named 'core.v3_n8n_admission'" "$RUNNER_TEMP/original.err"
+          probe fixed "$GITHUB_SHA" | grep -Fx PASS_E32_OWNER_WRITER_IMPORT_NO_EXECUTION
