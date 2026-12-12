@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Opt-in mono-host NovaShop Redis outage campaign; external LAB only.
+
+Produces physical observations and business checks, NOT an AIOPS Verify receipt.
+No production target, no host socket in a container, no deletion of volumes.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+from urllib.request import build_opener, ProxyHandler, Request
+from uuid import uuid4
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"vertical"))
+from novashop_lab import collect, records, NoRedirect
+
+SERVICE="novashop_redis"
+
+def docker(*args):
+    return subprocess.check_output(["docker",*args],text=True,timeout=15).strip()
+
+def service(name):
+    result=json.loads(docker("service","inspect",name))
+    if len(result)!=1:
+        raise ValueError("ambiguous service")
+    row=result[0]
+    spec=row["Spec"]
+    if spec["Name"]!=name or spec["Labels"].get("com.docker.stack.namespace")!="novashop":
+        raise ValueError("foreign service")
+    return row
+
+def preflight():
+    if os.environ.get("DOCKER_HOST") or os.environ.get("DOCKER_CONTEXT"):
+        raise ValueError("explicit Docker endpoint override refused")
+    context=docker("context","show")
+    endpoints=json.loads(docker("context","inspect",context))[0]["Endpoints"]
+    if not endpoints["docker"]["Host"].startswith("unix://"):
+        raise ValueError("local Unix Docker context required")
+    if docker("info","--format","{{.Swarm.ControlAvailable}}")!="true" or len(docker("node","ls","-q").splitlines())!=1:
+        raise ValueError("single-node local Swarm manager required")
+    row=service(SERVICE)
+    spec=row["Spec"]
+    image=spec["TaskTemplate"]["ContainerSpec"]["Image"]
+    if image.split("@")[0]!="redis:7.4-alpine" or spec["Mode"]["Replicated"]["Replicas"]!=1:
+        raise ValueError("expected NovaShop Redis image and one replica")
+    api=service("novashop_api")["Spec"]
+    if api["TaskTemplate"]["ContainerSpec"]["Image"].split("@")[0]!="novashop-api:lab":
+        raise ValueError("expected NovaShop API image")
+    if "LAB_FAULTS=1" not in api["TaskTemplate"]["ContainerSpec"]["Env"]:
+        raise ValueError("LAB marker missing")
+    if not 2<=api["Mode"]["Replicated"]["Replicas"]<=8:
+        raise ValueError("invalid API replica target")
+    service("novashop_postgres")
+    return row["ID"]
+
+def scale(service_id,replicas):
+    current=service(SERVICE)
+    if current["ID"]!=service_id:
+        raise ValueError("service identity changed")
+    docker("service","scale","--detach=true",service_id+"="+str(replicas))
+
+def request(path,key=None):
+    if path not in ("/api/catalog","/api/orders"):
+        raise ValueError("unknown business endpoint")
+    data=None if key is None else b'{"items":[{"id":1,"qty":1}]}'
+    req=Request("http://127.0.0.1:8080"+path,data=data,headers={"Content-Type":"application/json",**({"Idempotency-Key":key} if key else {})})
+    start=time.monotonic()
+    with build_opener(ProxyHandler({}),NoRedirect()).open(req,timeout=6) as response:
+        raw=response.read(65537)
+        status=response.status
+    if len(raw)>65536:
+        raise ValueError("oversized business response")
+    return {"status":status,"body":json.loads(raw),"latency_ms":round((time.monotonic()-start)*1000,3)}
+
+def catalog_probe():
+    r=request("/api/catalog")
+    if r["status"]!=200 or not isinstance(r["body"],list) or not any(p.get("id")==1 for p in r["body"]):
+        raise ValueError("business catalog unavailable")
+    return r
+
+def order(key,expected=None):
+    r=request("/api/orders",key)
+    b=r["body"]
+    if expected is None:
+        if r["status"]!=201 or b.get("replayed") is not False:
+            raise ValueError("new order not committed")
+    elif r["status"]!=200 or b.get("replayed") is not True or (b.get("id"),b.get("total_cents"))!=(expected["id"],expected["total_cents"]):
+        raise ValueError("persistent order replay mismatch")
+    if not isinstance(b.get("id"),str) or type(b.get("total_cents")) is not int or b["total_cents"]<=0:
+        raise ValueError("invalid order response")
+    return r
+
+def wait_dependency(triggered,port,timeout=90):
+    end=time.monotonic()+timeout
+    last="no sample"
+    while time.monotonic()<end:
+        try:
+            row=collect("NOVASHOP_REDIS_DOWN",port)
+            db=collect("NOVASHOP_POSTGRES_DOWN",port)
+            if db["triggered"]:
+                raise RuntimeError("PostgreSQL unavailable; stop campaign")
+            if row["triggered"] is triggered:
+                return row
+            last="state not yet observed"
+        except (ValueError,OSError,KeyError) as error:
+            last=str(error)
+        time.sleep(2)
+    raise RuntimeError("dependency observation timeout: "+last)
+
+def run(args):
+    sid=preflight()
+    first_key,second_key=str(uuid4()),str(uuid4())
+    output={"classification":"NOVASHOP_PHYSICAL_LAB_CAMPAIGN","production_authorized":False,
+            "aiops_worker_executed":False,"aiops_verify_attested":False,
+            "fault_injector":"EXPLICIT_LAB_OPERATOR","service_id":sid}
+    output["before"]={"redis":wait_dependency(False,args.prometheus_port),
+                      "catalog":catalog_probe(),"order":order(first_key)}
+    first=output["before"]["order"]["body"]
+    try:
+        scale(sid,0)
+        down=wait_dependency(True,args.prometheus_port)
+        output["during"]={"redis":down,"catalog":catalog_probe(),"order":order(second_key),
+                          "replay_before":order(first_key,first)}
+        if args.publish:
+            from core_ingest import create_and_persist
+            output["publication"]=create_and_persist(records(down),args.core_port,os.environ["AIOPS_CORE_TOKEN"],args.evidence_port)
+    finally:
+        # Never leave the fault active after a normal Python exception.
+        # Hard process/host termination still requires operator restoration.
+        scale(sid,1)
+    output["after"]={"redis":wait_dependency(False,args.prometheus_port),
+                     "catalog":catalog_probe(),"replay_before":order(first_key,first),
+                     "replay_during":order(second_key,output["during"]["order"]["body"])}
+    output["business_recovery"]="OBSERVED"
+    return output
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--execute-lab",action="store_true",required=True)
+    p.add_argument("--prometheus-port",type=int,default=9090)
+    p.add_argument("--publish",action="store_true")
+    p.add_argument("--core-port",type=int)
+    p.add_argument("--evidence-port",type=int)
+    a=p.parse_args()
+    if a.publish and (a.core_port is None or a.evidence_port is None or not os.environ.get("AIOPS_CORE_TOKEN")):
+        p.error("publish requires LAB ports and AIOPS_CORE_TOKEN")
+    print(json.dumps(run(a),indent=2,sort_keys=True))
+
+if __name__=="__main__":
+    main()
