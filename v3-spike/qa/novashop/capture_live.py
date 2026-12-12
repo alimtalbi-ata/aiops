@@ -67,8 +67,10 @@ def main():
             page.get_by_text("Réplicas API sains",exact=False).first.wait_for(timeout=90000)
             page.wait_for_timeout(5000)
             page.screenshot(path=str(out/"grafana-novashop-1920x1080.png"))
+            # Grafana lazily renders offscreen panels; use its direct panel view.
+            page.goto("http://127.0.0.1:3000"+dashboard_url+"?orgId=1&from=now-15m&to=now&timezone=utc&viewPanel=17",wait_until="domcontentloaded")
             panel=page.get_by_text("S3 — santé du stockage",exact=False).first
-            panel.scroll_into_view_if_needed(timeout=30000)
+            panel.wait_for(state="visible",timeout=60000)
             page.wait_for_timeout(5000)
             page.screenshot(path=str(out/"grafana-s3-1920x1080.png"))
         except Exception:
