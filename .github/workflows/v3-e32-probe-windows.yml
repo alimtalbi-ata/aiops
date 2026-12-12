@@ -14,5 +14,6 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - run: python3 -m py_compile v3-spike/qa/dependency_product_worker_campaign.py
       - run: python3 -O -B -m unittest -v test_e32_probe_windows
         working-directory: v3-spike/vertical/

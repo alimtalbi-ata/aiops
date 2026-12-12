@@ -1,4 +1,5 @@
 """Retain the time window of the existing E32 LAB probe, not a time series."""
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import re
 from threading import RLock
@@ -94,3 +95,25 @@ class ProbeWindowBook:
                       "target_id":self._target_id, "verify_record_sha256":envelope["record_sha256"],
                       "windows":windows, "continuous_series":False, "production_authorized":False}
             return {**result, "projection_sha256":digest(result)}
+
+@contextmanager
+def retained_probe_windows(target):
+    """Instrument only this fixture for the private owner recipe lifetime."""
+    require("probe" not in vars(target), "fixture probe already replaced")
+    book = ProbeWindowBook(target)
+    target.probe = book.measure
+    try:
+        yield book
+    finally:
+        del target.probe
+
+
+def project_measured_window(book, owner_verify, **identity):
+    """Presentation-only result; missing telemetry never changes Verify."""
+    if owner_verify["status"] != "MEASURED":
+        return {"result":"NOT_MEASURED","projection":None}
+    try:
+        projection = book.for_verify(owner_verify["verification"], **identity)
+    except (ValueError, KeyError, TypeError, OSError, OverflowError):
+        return {"result":"NOT_AVAILABLE","projection":None}
+    return {"result":"PASS","projection":projection}

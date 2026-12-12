@@ -4,7 +4,9 @@ import unittest
 from unittest.mock import patch
 
 from dependency_component_archive import digest
-from e32_probe_windows import CACHE, PHASES, ProbeWindowBook
+from e32_probe_windows import (CACHE, PHASES, ProbeWindowBook,
+    retained_probe_windows, project_measured_window)
+from dependency_preaction import PreactionOwner
 from lab_service_dependency_fixtures import DependencyFixture
 
 RUN = "RUN-" + "C" * 16
@@ -54,3 +56,24 @@ class TestWindows(unittest.TestCase):
                 self.assertEqual(book.measure()["successes"],5)
             with self.assertRaisesRegex(ValueError,"invalid probe clock"):
                 book.for_verify({}, **PIN)
+
+    def test_owner_keeps_its_exact_fixture_type_and_readback_is_optional(self):
+        with DependencyFixture(CACHE) as target:
+            original = target.probe
+            with retained_probe_windows(target) as book:
+                owner=PreactionOwner(target)
+                target.inject()
+                observation=owner.observe()["observation"]
+                after=target.probe()
+                kept=[observation["baseline"],observation["incident"],after]
+                v={"status":"MEASURED","verification":envelope(target,kept,"NOT_RECOVERED")}
+                before=digest(v)
+                r=project_measured_window(book,v,**PIN)
+                self.assertEqual(r["result"],"PASS")
+                self.assertEqual([x["successes"] for x in r["projection"]["windows"]],[5,0,0])
+                self.assertEqual(project_measured_window(book,v,**{**PIN,"run_id":"RUN-"+"D"*16}),
+                                 {"result":"NOT_AVAILABLE","projection":None})
+                self.assertEqual(project_measured_window(book,{"status":"NO_COMPLETION_WITNESS"},**PIN),
+                                 {"result":"NOT_MEASURED","projection":None})
+                self.assertEqual(digest(v),before)
+            self.assertEqual(target.probe,original)
