@@ -1,0 +1,23 @@
+name: V3 d482ff84 E32 recovered receiver contract
+on:
+  push:
+    branches: ['archive/v3-oci-common-storage-e32-recovered-20261212']
+    paths:
+      - '.github/workflows/v3-common-storage-e32-recovered-contract.yml'
+permissions:
+  contents: read
+jobs:
+  contract:
+    if: github.repository == 'alimtalbi-ata/aiops' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - run: python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
+      - run: bash -n v3-spike/kit/release-lab/run_e32_signed_cache_action_ci.sh
+      - name: Exact positive-only scope and capture classifier
+        working-directory: v3-spike/kit/release-lab
+        run: python3 -O -B -m unittest -v test_e32_common_recovery_binding test_e32_temporal_capture_diagnostics

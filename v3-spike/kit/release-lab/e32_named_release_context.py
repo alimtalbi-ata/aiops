@@ -14,7 +14,7 @@ MARKERS={"RECOVERED":"e32-named-b0cc9956-recovered-activate.json",
          "NOT_RECOVERED":"e32-named-b0cc9956-nonrecovered-activate.json"}
 
 COMMON_PINS="common-oci-d482ff84.json"
-COMMON_MARKERS={"NOT_RECOVERED":"e32-common-d482ff84-blocked-activate.json"}
+COMMON_MARKERS={"RECOVERED":"e32-common-d482ff84-recovered-activate.json"}
 COMMON_PINS_SHA256="ccb35f987dfccd1e21271c55b730233802fd36e32029504161b330499c7e609e"
 
 def common_selected(env=None):
@@ -30,7 +30,7 @@ def common_selected(env=None):
             and env.get("GITHUB_REF_NAME")==E32_RECOVERY_BRANCH
             and env.get("E32_SIGNED_EXPECTED_SOURCE_SHA")==IDENTITY[0]
             and env.get("E32_SIGNED_EXPECTED_PRODUCER_RUN")==str(IDENTITY[1])
-            and env.get("E32_SIGNED_EXPECTED_VERDICT")=="NOT_RECOVERED",
+            and env.get("E32_SIGNED_EXPECTED_VERDICT")=="RECOVERED",
             "foreign E32 common receiver tuple")
     return True
 

@@ -17,14 +17,14 @@ profile=legacy17
 # Ignore inherited named-mode settings; only explicit named modes activate them.
 export E32_SIGNED_NAMED_RELEASE=0 E32_SIGNED_COMMON_RELEASE=0
 case "${1:-}" in
-  --common24-blocked-lab)
+  --common24-recovered-lab)
     test "$#" = 1
     test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
-    test "$GITHUB_REF_NAME" = archive/v3-oci-common-storage-e32-blocked-20261212
+    test "$GITHUB_REF_NAME" = archive/v3-oci-common-storage-e32-recovered-20261212
     test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
     test "$E32_SIGNED_EXPECTED_SOURCE_SHA" = d482ff8405a3acca208f6e854a6483528a4c061a
     test "$E32_SIGNED_EXPECTED_PRODUCER_RUN" = 48977570435
-    test "$E32_SIGNED_EXPECTED_VERDICT" = NOT_RECOVERED
+    test "$E32_SIGNED_EXPECTED_VERDICT" = RECOVERED
     export E32_SIGNED_COMMON_RELEASE=1
     profile=full24
     ;;
@@ -342,6 +342,8 @@ assert j["component_verdict"]==r["component_verdict"]==v["component_verdict"]==e
 assert r["status"]==v["status"]==status and v["reconcile_stage"]==stage
 assert all(j[k]==r[k]==v[k] for k in ("run_id","incident_id","temporal_run_id","source_sha"))
 assert all(x["production_authorized"] is False and x["learn_eligible"] is False for x in (j,r,v))
+if expected=="RECOVERED" and j["probe_successes"]!={"baseline":5,"incident":0,"after":5}:
+    raise SystemExit("RECOVERED requires original measured 5/0/5")
 if expected=="NOT_RECOVERED" and j["probe_successes"]!={"baseline":5,"incident":0,"after":0}:
     raise SystemExit("NOT_RECOVERED requires original measured 5/0/0")
 PY
