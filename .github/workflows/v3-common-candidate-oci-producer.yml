@@ -1,7 +1,7 @@
-name: V3 common candidate E32 writer signed OCI producer
+name: V3 common Storage E32 signed OCI producer
 on:
   push:
-    branches: ['archive/v3-oci-common-e32-writer-producer-20261212']
+    branches: ['archive/v3-oci-common-storage-e32-producer-20261212']
     paths:
       - '.github/workflows/v3-common-candidate-oci-producer.yml'
 permissions:
@@ -26,9 +26,9 @@ jobs:
         run: |
           git cat-file -e "$GITHUB_SHA^{commit}"
           set -euo pipefail
-          test "$GITHUB_REF_NAME" = archive/v3-oci-common-e32-writer-producer-20261212
-          test "$(git rev-parse "$GITHUB_SHA^")" = 82c27e5d882cc8fe343dc993f888d3f07fdd6c90
-          test "$(git diff --name-only "$GITHUB_SHA^" "$GITHUB_SHA")" = "$(printf '%s\n' .github/workflows/v3-common-candidate-oci-producer.yml v3-spike/kit/release-lab/console-release-ci.sh)"
+          test "$GITHUB_REF_NAME" = archive/v3-oci-common-storage-e32-producer-20261212
+          test "$(git rev-parse "$GITHUB_SHA^")" = 0237c710cf6203e21d07caac2ae474629ba02b17
+          test "$(git diff --name-only "$GITHUB_SHA^" "$GITHUB_SHA")" = "$(printf '%s\n' .github/workflows/v3-common-candidate-oci-producer.yml v3-spike/kit/release-lab/console-release-ci.sh v3-spike/kit/release-lab/enterprise-console-appliances.sh)"
           git worktree add --detach "$RUNNER_TEMP/console-source" "$GITHUB_SHA"
       - name: Install existing V2 validator dependency
         run: python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
@@ -105,7 +105,7 @@ jobs:
               for name in ("e17_named_operator_app.py","e17_read_permission.py","e17_core_read_source.py"):
                   raw=pathlib.Path("app/portal",name).read_bytes()
                   assert staged["vertical/portal/"+name]==hashlib.sha256(raw).hexdigest()
-          if os.environ["GITHUB_REF_NAME"] == "archive/v3-oci-common-e32-writer-producer-20261212":
+          if os.environ["GITHUB_REF_NAME"] == "archive/v3-oci-common-storage-e32-producer-20261212":
               import hashlib,yaml
               bundle=p/"bundle"
               raw=(bundle/"compose.yml").read_bytes()
@@ -123,6 +123,14 @@ jobs:
               context=json.loads((bundle/"named-e17-context-report.json").read_text())["files"]
               for name in ("vertical/core/v3_e33_verify_receipt.py","vertical/nas_cli_archive.py","vertical/nas_wire_verify.py"):
                   assert name in context, name
+              for name in ("compose.gamma-storage-history-lab.yml","STORAGE-P2-NATIVE-LAB.md","storage-native-coordinator.tar"):
+                  data=(bundle/name).read_bytes()
+                  assert json.loads(manifest)["files"][name]==hashlib.sha256(data).hexdigest()
+              import tarfile
+              with tarfile.open(bundle/"storage-native-coordinator.tar","r:") as archive:
+                  for path in ("v3-spike/vertical/storage_native_coordinator.py","v3-spike/vertical/storage_history_export.py","v3-spike/kit/san-sim/storage-p2-native-readback.mjs"):
+                      member=archive.getmember(path)
+                      assert member.isfile() and archive.extractfile(member).read()==pathlib.Path(path).read_bytes()
               print(json.dumps({"result":"PASS","source":r["source_sha"],
                     "signed_compose_sha256":actual,"gamma_reference":gamma["image"],
                     "native_status_enabled":True,"runtime_qualified":False,
@@ -133,9 +141,9 @@ jobs:
           set -euo pipefail
           git rev-parse HEAD^{tree} > "$RUNNER_TEMP/common-producer-tree"
           jq -n --arg head "$GITHUB_SHA" --arg tree "$(cat "$RUNNER_TEMP/common-producer-tree")" \
-            --arg parent "82c27e5d882cc8fe343dc993f888d3f07fdd6c90" \
+            --arg parent "0237c710cf6203e21d07caac2ae474629ba02b17" \
             '{classification:"V3_COMMON_CANDIDATE_PRODUCER_ONLY",checkout:$head,tree:$tree,
-              packaging_tested_parent:$parent,old_artifact_reused:false,
+              source_qualified_parent:$parent,packaging_tested_parent:$parent,old_artifact_reused:false,
               cold_install_qualified:false,operator_approval_qualified:false,
               runtime_qualified:false,production_authorized:false}' > "$RUNNER_TEMP/common-oci-build-lineage.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

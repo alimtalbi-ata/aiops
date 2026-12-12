@@ -6,7 +6,7 @@ test "$RUNNER_ENVIRONMENT" = github-hosted
 case "${V3_CONSOLE_PROFILE:-technical}" in
  full-enterprise)
    case "${V3_NAMED_E17_SCHEMA:-0}:$GITHUB_REF_NAME" in
-     0:archive/v3-enterprise-integrated-prep-20261208|1:archive/v3-e17-named-signed-product-20261209|1:archive/v3-e17-named-signed-product-read-20261210|1:archive/v3-oci-named-gamma-status-producer-20261211|1:archive/v3-oci-common-candidate-closed-producer-20261211|1:archive/v3-oci-common-e32-writer-producer-20261212) ;;
+     0:archive/v3-enterprise-integrated-prep-20261208|1:archive/v3-e17-named-signed-product-20261209|1:archive/v3-e17-named-signed-product-read-20261210|1:archive/v3-oci-named-gamma-status-producer-20261211|1:archive/v3-oci-common-candidate-closed-producer-20261211|1:archive/v3-oci-common-e32-writer-producer-20261212|1:archive/v3-oci-common-storage-e32-producer-20261212) ;;
      *) exit 2 ;;
    esac ;;
  *) test "$GITHUB_REF_NAME" = archive/v3-e32-central-native-confirmation-20261208 ;;
@@ -92,6 +92,27 @@ case "$profile" in
    install -m 0600 "$kit/enterprise_oci_campaign.sh" "$root/bundle/enterprise_oci_campaign.sh"
    install -m 0600 v3-spike/kit/compose.enterprise-proxy-lab.yml "$root/bundle/compose.enterprise-proxy-lab.yml"
    install -m 0600 v3-spike/kit/compose.gamma-history-lab.yml "$root/bundle/compose.gamma-history-lab.yml"
+   if [[ "$GITHUB_REF_NAME" == "archive/v3-oci-common-storage-e32-producer-20261212" ]]; then
+     # Source-owned coordinator support, no new OCI service and no implicit activation.
+     install -m 0600 v3-spike/kit/compose.gamma-storage-history-lab.yml "$root/bundle/compose.gamma-storage-history-lab.yml"
+     install -m 0600 v3-spike/kit/STORAGE-P2-NATIVE-LAB.md "$root/bundle/STORAGE-P2-NATIVE-LAB.md"
+     git archive --format=tar "$GITHUB_SHA" -- v3-spike/vertical \
+       v3-spike/kit/san-sim/storage-p2-native-readback.mjs \
+       v3-spike/kit/san-sim/storage-p2-readback.mjs \
+       v3-spike/kit/san-sim/storage-p2-evidence.mjs \
+       v3-spike/kit/san-sim/storage-block-observer-signals.mjs \
+       v3-spike/kit/san-sim/mock-projections.mjs \
+       v3-spike/kit/san-sim/nas-model.mjs \
+       v3-spike/kit/san-sim/nas-observer-signals.mjs \
+       v3-spike/kit/san-sim/array-model.mjs \
+       v3-spike/kit/san-sim/storage-evidence-draft.mjs \
+       > "$root/bundle/storage-native-coordinator.tar"
+     # Core and GAMMA import checks on exact newly built images, no action or network.
+     docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+       --entrypoint python 127.0.0.1:15080/aiops-v3/core:ci -B -c 'from core.v3_storage_lab_run_source import read_storage_selection; assert callable(read_storage_selection)'
+     docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+       --entrypoint python 127.0.0.1:15080/aiops-v3/gamma:ci -B -c 'from storage_history_portal import dispatch; from ai_invocation_ledger import InvocationLedger; assert callable(dispatch) and callable(InvocationLedger.storage_review_snapshot)'
+   fi
    python3 - "$root" "$kit" <<'PY'
 import json,pathlib,sys
 root=pathlib.Path(sys.argv[1])

@@ -75,6 +75,10 @@ git archive --format=tar "$GITHUB_SHA" -- app/core/main.py app/core/v3_n8n_admis
 docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
   --entrypoint python 127.0.0.1:15080/aiops-v3/enterprise-owner:ci -I -B - "$GITHUB_SHA" \
   < "$kit/release-lab/verify-e32-owner-writer-import.py"
+if [[ "$GITHUB_REF_NAME" == "archive/v3-oci-common-storage-e32-producer-20261212" ]]; then
+  docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+    --entrypoint python 127.0.0.1:15080/aiops-v3/enterprise-owner:ci -B -c 'import e32_probe_windows as w; import dependency_product_worker_campaign as c; assert c.retained_probe_windows is w.retained_probe_windows and c.project_measured_window is w.project_measured_window; print("PASS_E32_OWNER_WINDOW_IMPORT_NO_EXECUTION")'
+fi
 browser=mcr.microsoft.com/playwright/python:v1.51.0-noble
 timeout 420s docker pull --platform linux/amd64 "$browser"
 browser_digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$browser")
