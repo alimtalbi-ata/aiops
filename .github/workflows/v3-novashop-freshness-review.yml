@@ -5,6 +5,9 @@ on:
     paths:
       - 'v3-spike/vertical/novashop_lab.py'
       - 'v3-spike/vertical/test_novashop_lab.py'
+      - 'v3-spike/vertical/novashop_context.py'
+      - 'v3-spike/vertical/test_novashop_context.py'
+      - 'v3-spike/vertical/http_demo.py'
       - 'v3-spike/qa/novashop_redis_campaign.py'
       - '.github/workflows/v3-novashop-freshness-review.yml'
 permissions:
@@ -22,7 +25,7 @@ jobs:
       - name: Compile the LAB campaign without executing it
         run: python3 -m py_compile v3-spike/vertical/novashop_lab.py v3-spike/qa/novashop_redis_campaign.py
       - name: Qualify NovaShop observation and existing ingestion readback contract
-        run: python3 -O -m unittest discover -s v3-spike/vertical -p test_novashop_lab.py -v
+        run: python3 -O -m unittest discover -s v3-spike/vertical -p 'test_novashop*.py' -v
 
   native-ingestion:
     needs: focused
@@ -135,6 +138,15 @@ jobs:
                   gamma_catalog=get(gamma.server_port,"/api/v1/incident-catalog")
                   gamma_run=get(gamma.server_port,"/api/v1/core-run")
                   gamma_matches=[row for row in gamma_catalog["items"] if row["run_id"]==rid]
+                  gamma_context=get(gamma.server_port,"/api/v1/novashop-context?run_id="+rid)
+                  if (gamma_context["core"]["run"]!=observed["run"]
+                      or gamma_context["evidence"]!=evidence
+                      or gamma_context["historical_observation"]!=physical["publication_observation"]
+                      or gamma_context["potential_impact"]!=link
+                      or gamma_context["operational_decision"]!="DENY"
+                      or gamma_context["observation_freshness_attested"] is not False
+                      or gamma_context["action_executed_by_reader"] is not False):
+                      raise ValueError("GAMMA detailed NovaShop context mismatch")
                   if (gamma_matches!=matches or gamma_run!=p["core"]
                       or gamma_catalog["operational_decision"]!="DENY"
                       or gamma_catalog["production_authorized"] is not False):
@@ -145,7 +157,7 @@ jobs:
           receipt={"classification":"NOVASHOP_PHYSICAL_TO_SOURCE_NATIVE_INGESTION",
                    "run":observed["run"],"catalogue_item":matches[0],"evidence":evidence,"policy":policy[0],
                    "twin_topology":graph,"potential_impact":link,
-                   "gamma_http":{"catalogue_item":gamma_matches[0],"core_run":gamma_run},
+                   "gamma_http":{"catalogue_item":gamma_matches[0],"core_run":gamma_run,"novashop_context":gamma_context},
                    "gamma_browser_attested":False,
                    "business_recovery":"OBSERVED","aiops_worker_executed":False,"aiops_verify_attested":False,
                    "production_authorized":False,"signed_oci_qualified":False}
