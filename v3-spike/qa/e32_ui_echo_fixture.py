@@ -10,6 +10,7 @@ import uuid
 from temporalio import activity
 from temporalio.client import Client
 from temporalio.common import WorkflowIDReusePolicy
+from temporalio.service import RPCError, RPCStatusCode
 from temporalio.worker import Worker
 
 from dependency_cache_temporal_readback import read_completed_temporal
@@ -25,12 +26,30 @@ async def echo():
     return MARKER
 
 
+async def wait_for_namespace(client):
+    # Namespace describe can succeed before the server's execution/visibility
+    # path sees it. Poll that read path before the only workflow submission.
+    deadline=asyncio.get_running_loop().time()+45
+    while True:
+        try:
+            async for _ in client.list_workflows(page_size=1,rpc_timeout=timedelta(seconds=3)):
+                break
+            return
+        except RPCError as exc:
+            if exc.status != RPCStatusCode.NOT_FOUND:
+                raise
+            if asyncio.get_running_loop().time()>=deadline:
+                raise RuntimeError("ECHO_NAMESPACE_NOT_READY") from None
+        await asyncio.sleep(1)
+
+
 async def main():
     source=sys.argv[1]
     require(re.fullmatch(r"[a-f0-9]{40}",source) is not None
             and Path("/lab/source-sha").read_text().strip()==source,"foreign QA browser image")
     rid="RUN-"+uuid.uuid4().hex[:16].upper()
     client=await asyncio.wait_for(Client.connect("temporal:7233"),timeout=10)
+    await asyncio.wait_for(wait_for_namespace(client),timeout=50)
     # This isolated namespace has no Core, Policy or product Worker.
     async with Worker(client,task_queue=QUEUE,workflows=[Echo],activities=[echo]):
         h=await client.start_workflow(Echo.run,id=rid,task_queue=QUEUE,

@@ -56,9 +56,11 @@ jobs:
             sleep 2
           done
           test "$ready" = true
-          timeout 70s docker run --rm --pull never --network "$NET" --read-only --cap-drop ALL \
+          timeout 115s docker run --rm --pull never --network "$NET" --read-only --cap-drop ALL \
             --security-opt no-new-privileges --entrypoint python "$BROWSER_REF" -B /lab/qa/e32_ui_echo_fixture.py "$GITHUB_SHA" \
-            > "$RUNNER_TEMP/e32-ui-echo/witness.json"
+            > "$RUNNER_TEMP/e32-ui-witness.tmp"
+          test -s "$RUNNER_TEMP/e32-ui-witness.tmp"
+          mv "$RUNNER_TEMP/e32-ui-witness.tmp" "$RUNNER_TEMP/e32-ui-echo/witness.json"
           python3 -O -B v3-spike/kit/release-lab/e32_ui_echo_capture_ci.py "$UI" "$BROWSER_REF"
       - name: Preserve only native marker receipts and successful screenshot if present
         if: always()
