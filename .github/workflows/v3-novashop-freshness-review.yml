@@ -25,6 +25,11 @@ on:
       - 'v3-spike/qa/novashop_owner_fence.py'
       - 'v3-spike/qa/novashop_owner_effect.py'
       - 'v3-spike/qa/novashop_native_owner.py'
+      - 'v3-spike/qa/novashop_native_campaign.py'
+      - 'v3-spike/qa/novashop-native-compose.yml'
+      - 'app/policy/novashop_owner_relay.py'
+      - 'app/worker/v3_novashop*.py'
+      - 'app/worker/v3_boundary*.py'
       - 'v3-spike/qa/test_novashop_native_owner.py'
       - 'v3-spike/qa/novashop_temporal_campaign.py'
       - 'v3-spike/qa/novashop_temporal_workflow.py'
@@ -137,6 +142,44 @@ jobs:
           addr=$("${compose[@]}" port temporal 7233)
           [[ "$addr" =~ ^127\.0\.0\.1:[0-9]+$ ]]
           printf 'V3_NATIVE_TEMPORAL_PORT=%s\n' "${addr##*:}" >> "$GITHUB_ENV"
+      - name: Start native Policy Worker and private owner relay before fault
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          install -m 0700 -d "$V3_ROOT/owner-socket" "$V3_NATIVE_RECEIPTS/native-policy"
+          export V3_NOVASHOP_UID="$(id -u)" V3_NOVASHOP_GID="$(id -g)"
+          printf 'V3_NOVASHOP_UID=%s\nV3_NOVASHOP_GID=%s\n' "$V3_NOVASHOP_UID" "$V3_NOVASHOP_GID" >> "$GITHUB_ENV"
+          for role in POLICY_ISSUER_TOKEN POLICY_TOKEN POLICY_CONTEXT_TOKEN POLICY_OWNER_READ_TOKEN OWNER_READ_TOKEN OWNER_ACTION_TOKEN; do
+            name="V3_NOVASHOP_$role"
+            value="$(openssl rand -hex 32)"
+            echo "::add-mask::$value"
+            export "$name=$value"
+            printf '%s=%s\n' "$name" "$value" >> "$GITHUB_ENV"
+          done
+          compose=(docker compose -p aiops-v3-novashop-native -f v3-spike/kit/compose.poc-source.yml -f "$V3_ROOT/temporal-qa.yml" -f v3-spike/qa/novashop-native-compose.yml --profile orchestration)
+          "${compose[@]}" up --build --wait --wait-timeout 300 policy worker novashop-owner
+          p=$("${compose[@]}" port policy 813)
+          w=$("${compose[@]}" port worker 815)
+          [[ "$p" =~ ^127\.0\.0\.1:[0-9]+$ && "$w" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+          printf 'V3_NATIVE_POLICY_PORT=%s\nV3_NATIVE_WORKER_PORT=%s\n' "${p##*:}" "${w##*:}" >> "$GITHUB_ENV"
+          python3 - <<'PY'
+          import json,subprocess
+          from pathlib import Path
+          import os
+          root=Path(os.environ["V3_NATIVE_RECEIPTS"])
+          cmd=["docker","compose","-p","aiops-v3-novashop-native","-f","v3-spike/kit/compose.poc-source.yml","-f",os.environ["V3_ROOT"]+"/temporal-qa.yml","-f","v3-spike/qa/novashop-native-compose.yml","--profile","orchestration"]
+          result={}
+          for service in ("policy","worker","novashop-owner"):
+              cid=subprocess.check_output(cmd+["ps","-q",service],text=True).strip()
+              row=json.loads(subprocess.check_output(["docker","inspect",cid]))[0]
+              mounts=row["Mounts"]
+              if any(m["Destination"]=="/var/run/docker.sock" or m["Source"].endswith("/docker.sock") for m in mounts):
+                  raise ValueError("Docker socket exposed")
+              if service=="novashop-owner" and (set(row["NetworkSettings"]["Networks"])!={"aiops-v3-novashop-native_backend"} or row["HostConfig"]["PortBindings"] or len(mounts)!=1 or mounts[0]["RW"] is not False):
+                  raise ValueError("owner relay not confined")
+              result[service]={"image_id":row["Image"],"networks":sorted(row["NetworkSettings"]["Networks"]),"docker_socket":False}
+          (root/"native-deployment.json").write_text(json.dumps(result,sort_keys=True,indent=2))
+          PY
       - name: Deploy exact-source NovaShop disposable Swarm
         working-directory: v3-spike/qa/novashop
         run: |
@@ -178,7 +221,7 @@ jobs:
           wait_healthy(2,timeout=200)
           PY
           install -m 0700 -d "$V3_NATIVE_RECEIPTS/ai-ledger"
-          PYTHONPATH=app:v3-spike/vertical python3 v3-spike/qa/novashop_redis_campaign.py --execute-lab --qualify-policy-component --qualify-owner-effect --temporal-port "$V3_NATIVE_TEMPORAL_PORT" --publish --core-port "$V3_NATIVE_CORE_PORT" --evidence-port "$V3_NATIVE_EVIDENCE_PORT" --twin-port "$V3_NATIVE_TWIN_PORT" --analyst-port "$V3_NATIVE_ANALYST_PORT" --critic-port "$V3_NATIVE_CRITIC_PORT" --ledger-root "$V3_NATIVE_RECEIPTS/ai-ledger" > "$V3_NATIVE_RECEIPTS/redis-native.json"
+          PYTHONPATH=app:v3-spike/vertical python3 v3-spike/qa/novashop_redis_campaign.py --execute-lab --qualify-native-authority --temporal-port "$V3_NATIVE_TEMPORAL_PORT" --publish --core-port "$V3_NATIVE_CORE_PORT" --evidence-port "$V3_NATIVE_EVIDENCE_PORT" --twin-port "$V3_NATIVE_TWIN_PORT" --analyst-port "$V3_NATIVE_ANALYST_PORT" --critic-port "$V3_NATIVE_CRITIC_PORT" --ledger-root "$V3_NATIVE_RECEIPTS/ai-ledger" > "$V3_NATIVE_RECEIPTS/redis-native.json"
       - name: Stop models before independent receipt readback
         run: |
           docker stop novashop-native-model-a novashop-native-model-c
@@ -198,10 +241,10 @@ jobs:
           from novashop_redis_campaign import service, catalog_probe, SERVICE
           root=Path(os.environ["V3_NATIVE_RECEIPTS"])
           physical=json.loads((root/"redis-native.json").read_text())
-          component=physical["policy_component"]
+          component=physical["native_authority"]
           effect=component["owner_effect"]
           er=effect["record"]
-          with closing(sqlite3.connect("file:"+str(root/"ai-ledger"/"novashop-policy-component.sqlite3")+"?mode=ro",uri=True)) as db:
+          with closing(sqlite3.connect("file:"+str(root/"ai-ledger"/"novashop-owner.sqlite3")+"?mode=ro",uri=True)) as db:
               rows=db.execute("SELECT payload,payload_hash FROM novashop_owner_effects WHERE admission_id=?",(er["admission_id"],)).fetchall()
           if len(rows)!=1 or json.loads(rows[0][0])!=er or rows[0][1]!=effect["effect_sha256"] or digest(er)!=effect["effect_sha256"]:
               raise ValueError("unverified persisted owner effect")
@@ -231,12 +274,12 @@ jobs:
               raise ValueError("post-effect samples expired")
           recovered=redis["value"]==1 and redis["triggered"] is False and pg["value"]==1 and pg["triggered"] is False
           if not recovered: raise ValueError("post-effect dependency not recovered")
-          receipt={"classification":"NOVASHOP_HOSTED_QA_INDEPENDENT_RECOVERY",
+          receipt={"classification":"NOVASHOP_NATIVE_LAB_INDEPENDENT_RECOVERY",
                    "run_id":er["run_id"],"admission_id":er["admission_id"],
                    "effect_sha256":effect["effect_sha256"],"service_id":er["service_id"],
                    "service_version":er["version_after"],"redis":redis,"postgres":pg,
                    "catalog_status":catalog["status"],"checked_at":now,"outcome":"RECOVERED",
-                   "product_worker_executed":False,"aiops_verify_attested":False,
+                   "product_worker_executed":True,"aiops_verify_attested":False,
                    "causality_established":False,"learn_eligible":False,"production_authorized":False}
           (root/"recovery-readback.json").write_text(json.dumps({**receipt,"recovery_sha256":digest(receipt)},sort_keys=True,indent=2))
           PY
@@ -246,7 +289,7 @@ jobs:
           python3 -m playwright install --with-deps chromium
       - name: Independently read native incident catalogue Evidence and Policy
         env:
-          PYTHONPATH: v3-spike/vertical
+          PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -290,7 +333,7 @@ jobs:
           if len(policy)!=1 or set(policy[0]["evidence_ids"])!={x["evidence_id"] for x in refs}:
               raise ValueError("native Policy binding absent")
           if (physical["business_recovery"]!="OBSERVED" or physical["production_authorized"] is not False
-              or physical["aiops_worker_executed"] is not False or physical["aiops_verify_attested"] is not False
+              or physical["aiops_worker_executed"] is not True or physical["aiops_verify_attested"] is not False
               or physical["publication_observation"]["triggered"] is not True
               or incident["resource"]!="novashop-redis" or incident["rca"]["status"]!="UNKNOWN"):
               raise ValueError("physical and native proof mismatch")
@@ -340,25 +383,24 @@ jobs:
               or renewal["operational_decision"]!="DENY" or renewal["action_authorized"] is not False
               or renewal["policy_admission_issued"] is not False or renewal["worker_executed"] is not False):
               raise ValueError("unverified post-model physical renewal")
-          component=physical["policy_component"]
+          component=physical["native_authority"]
           from contextlib import closing
           import sqlite3
-          with closing(sqlite3.connect("file:"+str(root/"ai-ledger"/"novashop-policy-component.sqlite3")+"?mode=ro",uri=True)) as db:
+          with closing(sqlite3.connect("file:"+str(root/"native-policy"/"admissions.sqlite3")+"?mode=ro",uri=True)) as db:
               rows=db.execute("SELECT admission_id,payload,payload_hash,consumed_at FROM lab_admissions").fetchall()
           if len(rows)!=1: raise ValueError("unexpected Policy component admission count")
           aid,raw,sha,used=rows[0]
           stored=json.loads(raw)
           binding=stored["binding"]
-          if (component["classification"]!="NOVASHOP_LIVE_POLICY_COMPONENT_QUALIFICATION"
+          if (component["classification"]!="NOVASHOP_NATIVE_LAB_AUTHORITY_QUALIFICATION"
               or component["admission"]!={"admission_id":aid,"admission_sha256":sha}
               or component["readback"]!={"record":stored,"admission_sha256":sha,"consumed_at":used}
               or digest(stored)!=sha or not used
               or binding["run_id"]!=rid or binding["review_receipt_sha256"]!=retained["receipt_sha256"]
               or binding["renewal_sha256"]!=renewal["revalidation_sha256"]
               or binding["lab_action"]["target_id"]!=digest([candidate["target"]["service_id"],candidate["target"]["service_version"]])[:32]
-              or component["qa_consumption"]["execution_status"]!="NOT_EXECUTED"
               or component["duplicate_consumption_rejected"] is not True
-              or component["native_policy_service_admission"] is not False or component["temporal_worker_executed"] is not False
+              or component["native_policy_service_admission"] is not True or component["product_worker_executed"] is not True
               or component["production_authorized"] is not False):
               raise ValueError("unverified live Policy component receipt")
           fence=component["owner_effect_fence"]
@@ -372,13 +414,13 @@ jobs:
               or fence["executed_on_host"] is not False):
               raise ValueError("unverified owner effect fence")
           effect=component["owner_effect"]
-          with closing(sqlite3.connect("file:"+str(root/"ai-ledger"/"novashop-policy-component.sqlite3")+"?mode=ro",uri=True)) as db:
+          with closing(sqlite3.connect("file:"+str(root/"ai-ledger"/"novashop-owner.sqlite3")+"?mode=ro",uri=True)) as db:
               effects=db.execute("SELECT admission_id,payload,payload_hash FROM novashop_owner_effects").fetchall()
           if len(effects)!=1: raise ValueError("unexpected owner effect count")
           ea,eraw,esha=effects[0]
           er=json.loads(eraw)
           if (ea!=aid or effect!={"record":er,"effect_sha256":esha} or digest(er)!=esha
-              or er["classification"]!="NOVASHOP_HOSTED_QA_OWNER_EFFECT" or er["admission_id"]!=aid
+              or er["classification"]!="NOVASHOP_NATIVE_OWNER_EFFECT" or er["admission_id"]!=aid
               or er["admission_sha256"]!=sha or er["run_id"]!=rid
               or er["service_id"]!=candidate["target"]["service_id"]
               or er["version_before"]!=candidate["target"]["service_version"] or er["version_after"]<=er["version_before"]
@@ -390,17 +432,18 @@ jobs:
               or physical["operator_restoration_required"] is not False
               or physical["after"]["redis"]["value"]!=1):
               raise ValueError("unverified owner effect or operator fallback")
-          temporal=component["hosted_temporal_history"]
-          if (temporal["classification"]!="NOVASHOP_HOSTED_QA_TEMPORAL_HISTORY"
-              or temporal["workflow_id"]!=rid or temporal["workflow_type"]!="NovaShopHostedQARecoveryWorkflow"
-              or temporal["activity_type"]!="novashop_hosted_qa_restore"
+          import asyncio
+          from novashop_native_campaign import read_history
+          temporal=component["native_temporal_history"]
+          reread=asyncio.run(read_history(int(os.environ["V3_NATIVE_TEMPORAL_PORT"]),rid,effect))
+          if (temporal!=reread or temporal["classification"]!="NOVASHOP_NATIVE_TEMPORAL_HISTORY"
+              or temporal["workflow_id"]!=rid or temporal["temporal_run_id"]!=er["temporal_run_id"]
               or temporal["activity_count"]!=1 or temporal["attempt"]!=1 or temporal["retry_maximum_attempts"]!=1
-              or temporal["result"]!={"consumed":component["qa_consumption"],"fence":fence,"effect":effect}
-              or not 0<temporal["scheduled_event_id"]<temporal["started_event_id"]<temporal["completed_event_id"]<temporal["workflow_completed_event_id"]
-              or temporal["product_worker_executed"] is not False or temporal["production_authorized"] is not False):
-              raise ValueError("unverified hosted Temporal history")
+              or temporal["result"]!=effect or temporal["product_worker_executed"] is not True
+              or temporal["production_authorized"] is not False):
+              raise ValueError("unverified native Temporal history")
           recovery=json.loads((root/"recovery-readback.json").read_text())
-          if (recovery["classification"]!="NOVASHOP_HOSTED_QA_INDEPENDENT_RECOVERY"
+          if (recovery["classification"]!="NOVASHOP_NATIVE_LAB_INDEPENDENT_RECOVERY"
               or recovery["run_id"]!=rid or recovery["admission_id"]!=aid or recovery["effect_sha256"]!=esha
               or recovery["service_version"]!=er["version_after"] or recovery["outcome"]!="RECOVERED"
               or recovery["recovery_sha256"]!=digest({k:v for k,v in recovery.items() if k!="recovery_sha256"})
@@ -465,10 +508,10 @@ jobs:
                   thread.join(5)
           receipt={"classification":"NOVASHOP_PHYSICAL_TO_SOURCE_NATIVE_INGESTION",
                    "run":observed["run"],"catalogue_item":matches[0],"evidence":evidence,"policy":policy[0],
-                   "twin_topology":graph,"potential_impact":link,"live_preflight_readonly":preflight,"admission_candidate":candidate,"model_review":review,"model_review_ledger":retained,"post_model_revalidation":renewal,"policy_component":component,"independent_recovery":recovery,
+                   "twin_topology":graph,"potential_impact":link,"live_preflight_readonly":preflight,"admission_candidate":candidate,"model_review":review,"model_review_ledger":retained,"post_model_revalidation":renewal,"native_authority":component,"independent_recovery":recovery,
                    "gamma_http":{"catalogue_item":gamma_matches[0],"core_run":gamma_run,"novashop_context":gamma_context},
                    "gamma_browser_attested":True,
-                   "business_recovery":"OBSERVED","aiops_worker_executed":False,"aiops_verify_attested":False,
+                   "business_recovery":"OBSERVED","aiops_worker_executed":True,"aiops_verify_attested":False,
                    "production_authorized":False,"signed_oci_qualified":False}
           (root/"native-readback.json").write_text(json.dumps(receipt,indent=2,sort_keys=True))
           print(json.dumps(receipt,indent=2,sort_keys=True))
@@ -487,5 +530,6 @@ jobs:
           if [[ -n "${V3_ROOT:-}" ]]; then
             compose=(docker compose -p aiops-v3-novashop-native -f v3-spike/kit/compose.poc-source.yml)
             if [[ -f "$V3_ROOT/temporal-qa.yml" ]]; then compose+=(-f "$V3_ROOT/temporal-qa.yml" --profile orchestration); fi
+            if [[ -n "${V3_NOVASHOP_UID:-}" ]]; then compose+=(-f v3-spike/qa/novashop-native-compose.yml); fi
             "${compose[@]}" down || true
           fi

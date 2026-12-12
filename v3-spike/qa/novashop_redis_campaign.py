@@ -213,7 +213,14 @@ def run(args):
                         live_preflight,initial,lambda:read_fault_target(sid),
                         args.core_port,os.environ["AIOPS_CORE_TOKEN"],args.twin_port,
                         args.evidence_port,args.prometheus_port)
-                    if args.qualify_policy_component:
+                    if args.qualify_native_authority:
+                        from novashop_native_campaign import qualify_native
+                        output["native_authority"]=qualify_native(
+                            args.ledger_root,live_preflight,initial,output["revalidation"],
+                            ledger,receipt,canonical,lambda:read_fault_target(sid),args.prometheus_port,
+                            effect_callbacks=(lambda:service(SERVICE),docker),temporal_port=args.temporal_port)
+                        output["aiops_worker_executed"]=True
+                    elif args.qualify_policy_component:
                         from novashop_policy_campaign import qualify_component
                         output["policy_component"]=qualify_component(
                             args.ledger_root,live_preflight,initial,output["revalidation"],
@@ -246,10 +253,13 @@ def main():
     p.add_argument("--critic-port",type=int)
     p.add_argument("--ledger-root")
     p.add_argument("--qualify-policy-component",action="store_true")
+    p.add_argument("--qualify-native-authority",action="store_true")
     p.add_argument("--qualify-owner-effect",action="store_true")
     p.add_argument("--temporal-port",type=int)
     a=p.parse_args()
-    if a.temporal_port is not None and (not a.qualify_owner_effect or not 1024<=a.temporal_port<=65535): p.error("Temporal QA requires explicit owner effect and loopback port")
+    if a.qualify_native_authority and (a.qualify_policy_component or a.qualify_owner_effect or a.temporal_port is None or a.analyst_port is None or os.environ.get("GITHUB_ACTIONS")!="true" or os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted"):
+        p.error("native authority requires explicit hosted CI and models, without QA effect mode")
+    if a.temporal_port is not None and (not (a.qualify_owner_effect or a.qualify_native_authority) or not 1024<=a.temporal_port<=65535): p.error("Temporal QA requires explicit owner effect and loopback port")
     if a.qualify_owner_effect and not a.qualify_policy_component: p.error("owner effect requires explicit component qualification")
     if a.qualify_policy_component and (a.analyst_port is None or os.environ.get("GITHUB_ACTIONS")!="true" or os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted"):
         p.error("Policy component campaign requires hosted CI and real models")

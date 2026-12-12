@@ -1,0 +1,42 @@
+# Disposable hosted CI only. No public owner port or Docker socket.
+services:
+  policy:
+    build: !reset null
+    image: aiops-novashop-policy:lab
+    pull_policy: never
+    user: "${V3_NOVASHOP_UID:?required}:${V3_NOVASHOP_GID:?required}"
+    environment:
+      AIOPS_LAB_AUTONOMY_PROFILE: NOVASHOP_REDIS_SWARM_LAB_V1
+      V3_NOVASHOP_POLICY_ISSUER_TOKEN: ${V3_NOVASHOP_POLICY_ISSUER_TOKEN:?required}
+      V3_NOVASHOP_POLICY_TOKEN: ${V3_NOVASHOP_POLICY_TOKEN:?required}
+      V3_NOVASHOP_POLICY_CONTEXT_TOKEN: ${V3_NOVASHOP_POLICY_CONTEXT_TOKEN:?required}
+      V3_NOVASHOP_POLICY_OWNER_READ_TOKEN: ${V3_NOVASHOP_POLICY_OWNER_READ_TOKEN:?required}
+    volumes:
+      - ${V3_NATIVE_RECEIPTS:?required}/native-policy:/var/lib/aiops-lab-policy
+  worker:
+    networks: [backend, edge]
+    ports:
+      - "127.0.0.1::815"
+    environment:
+      AIOPS_LAB_AUTONOMY_PROFILE: NOVASHOP_REDIS_SWARM_LAB_V1
+      V3_NOVASHOP_POLICY_URL: http://policy:813
+      V3_NOVASHOP_OWNER_URL: http://novashop-owner:819
+      V3_NOVASHOP_POLICY_TOKEN: ${V3_NOVASHOP_POLICY_TOKEN:?required}
+      V3_NOVASHOP_OWNER_READ_TOKEN: ${V3_NOVASHOP_OWNER_READ_TOKEN:?required}
+      V3_NOVASHOP_OWNER_ACTION_TOKEN: ${V3_NOVASHOP_OWNER_ACTION_TOKEN:?required}
+  novashop-owner:
+    image: aiops-novashop-policy:lab
+    pull_policy: never
+    user: "${V3_NOVASHOP_UID:?required}:${V3_NOVASHOP_GID:?required}"
+    command: ["python","-m","policy.novashop_owner_relay"]
+    networks: [backend]
+    volumes:
+      - ${V3_ROOT:?required}/owner-socket:/run/novashop-owner:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:819/health',timeout=2)"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
