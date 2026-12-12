@@ -23,3 +23,109 @@ jobs:
         run: python3 -m py_compile v3-spike/vertical/novashop_lab.py v3-spike/qa/novashop_redis_campaign.py
       - name: Qualify NovaShop observation and existing ingestion readback contract
         run: python3 -O -m unittest discover -s v3-spike/vertical -p test_novashop_lab.py -v
+
+  native-ingestion:
+    needs: focused
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prepare disposable source LAB
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          root="$(mktemp -d "$RUNNER_TEMP/novashop-native.XXXXXX")"
+          mkdir -p "$root/data/postgres" "$root/receipts"
+          token="$(openssl rand -hex 32)"
+          password="$(openssl rand -hex 24)"
+          echo "::add-mask::$token"
+          echo "::add-mask::$password"
+          printf 'V3_ROOT=%s\nV3_LAB_TOKEN=%s\nV3_DB_PASSWORD=%s\nAIOPS_CORE_TOKEN=%s\n' "$root" "$token" "$password" "$token" >> "$GITHUB_ENV"
+          printf 'V3_NATIVE_RECEIPTS=%s\n' "$root/receipts" >> "$GITHUB_ENV"
+          git rev-parse HEAD > "$root/receipts/sha.txt"
+      - name: Start existing Core Evidence Policy and PostgreSQL services
+        run: |
+          set -euo pipefail
+          compose=(docker compose -p aiops-v3-novashop-native -f v3-spike/kit/compose.poc-source.yml)
+          "${compose[@]}" up --build --wait --wait-timeout 300 postgres core evidence policy
+          core="$("${compose[@]}" port core 810)"
+          evidence="$("${compose[@]}" port evidence 812)"
+          [[ "$core" =~ ^127\.0\.0\.1:[0-9]+$ && "$evidence" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+          printf 'V3_NATIVE_CORE_PORT=%s\nV3_NATIVE_EVIDENCE_PORT=%s\n' "${core##*:}" "${evidence##*:}" >> "$GITHUB_ENV"
+      - name: Deploy exact-source NovaShop disposable Swarm
+        working-directory: v3-spike/qa/novashop
+        run: |
+          set -euo pipefail
+          test "$(docker info --format '{{.Swarm.LocalNodeState}}')" = inactive
+          docker swarm init --advertise-addr 127.0.0.1
+          docker build -t novashop-api:lab app
+          docker stack config -c stack.yml > /dev/null
+          docker stack deploy --resolve-image never -c stack.yml novashop
+      - name: Wait for baseline and publish one physical Redis incident
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import sys
+          sys.path.insert(0,"v3-spike/qa")
+          from novashop_swarm_campaign import wait_healthy
+          wait_healthy(2,timeout=200)
+          PY
+          python3 v3-spike/qa/novashop_redis_campaign.py --execute-lab --publish --core-port "$V3_NATIVE_CORE_PORT" --evidence-port "$V3_NATIVE_EVIDENCE_PORT" > "$V3_NATIVE_RECEIPTS/redis-native.json"
+      - name: Independently read native incident catalogue Evidence and Policy
+        env:
+          PYTHONPATH: v3-spike/vertical
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          from core_read import read_run, read_catalog
+          from core_ingest import read_ingestion_evidence
+          from bounded_http_transport import get_json
+          root=Path(os.environ["V3_NATIVE_RECEIPTS"])
+          physical=json.loads((root/"redis-native.json").read_text())
+          p=physical["publication"]
+          run=p["core"]["run"]
+          rid=run["run_id"]
+          refs=p["stored_evidence"]
+          incident=p["correlation"]["incidents"][0]
+          port=int(os.environ["V3_NATIVE_CORE_PORT"])
+          ep=int(os.environ["V3_NATIVE_EVIDENCE_PORT"])
+          token=os.environ["AIOPS_CORE_TOKEN"]
+          observed=read_run(port,token,rid,include_ingestion_scenario=True)
+          catalogue=read_catalog(port,token)
+          matches=[row for row in catalogue["items"] if row["run_id"]==rid and row["incident_id"]==run["incident_id"]]
+          if len(matches)!=1 or observed["run"]["incident_id"]!=run["incident_id"]:
+              raise ValueError("native catalogue binding absent")
+          evidence=read_ingestion_evidence(ep,run,incident,refs)
+          gates=get_json(port,token,"/api/runs/"+rid+"/gates")["items"]
+          policy=[g for g in gates if g["stage"]=="POLICY" and g["state"]=="PASS" and g["decision"]=="SIMULATE"]
+          if len(policy)!=1 or set(policy[0]["evidence_ids"])!={x["evidence_id"] for x in refs}:
+              raise ValueError("native Policy binding absent")
+          if (physical["business_recovery"]!="OBSERVED" or physical["production_authorized"] is not False
+              or physical["aiops_worker_executed"] is not False or physical["aiops_verify_attested"] is not False
+              or physical["publication_observation"]["triggered"] is not True
+              or incident["resource"]!="novashop-redis" or incident["rca"]["status"]!="UNKNOWN"):
+              raise ValueError("physical and native proof mismatch")
+          receipt={"classification":"NOVASHOP_PHYSICAL_TO_SOURCE_NATIVE_INGESTION",
+                   "run":observed["run"],"catalogue_item":matches[0],"evidence":evidence,"policy":policy[0],
+                   "business_recovery":"OBSERVED","aiops_worker_executed":False,"aiops_verify_attested":False,
+                   "production_authorized":False,"signed_oci_qualified":False}
+          (root/"native-readback.json").write_text(json.dumps(receipt,indent=2,sort_keys=True))
+          print(json.dumps(receipt,indent=2,sort_keys=True))
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && env.V3_NATIVE_RECEIPTS != ''
+        with:
+          name: novashop-native-ingestion-${{ github.run_id }}
+          path: ${{ env.V3_NATIVE_RECEIPTS }}/
+          if-no-files-found: error
+      - name: Remove disposable services
+        if: always()
+        run: |
+          docker stack rm novashop || true
+          if [[ -n "${V3_ROOT:-}" ]]; then
+            docker compose -p aiops-v3-novashop-native -f v3-spike/kit/compose.poc-source.yml down || true
+          fi
