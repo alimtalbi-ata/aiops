@@ -169,7 +169,13 @@ jobs:
                       for expected_text in (rid,run["incident_id"],refs[0]["evidence_id"],refs[0]["payload_hash"],link["twin_root"],"UNKNOWN / DENY"):
                           if expected_text not in visible:
                               raise ValueError("GAMMA browser receipt field missing")
-                      page.locator("#novashop-run-id").scroll_into_view_if_needed()
+                      # A visible locator can still be below the viewport. Center the actual
+                      # evidence block, not the input, and fail if any proof is clipped.
+                      details.evaluate("(el) => el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'})")
+                      page.wait_for_function("""() => {
+                          const r=document.querySelector('#novashop-run-details').getBoundingClientRect();
+                          return r.width>0 && r.height>0 && r.top>=0 && r.bottom<=innerHeight && r.left>=0 && r.right<=innerWidth;
+                      }""",timeout=5000)
                       page.screenshot(path=str(root/"gamma-novashop-run-1920x1080.png"))
                       foreign="RUN-0000000000000000"
                       if foreign==rid:
