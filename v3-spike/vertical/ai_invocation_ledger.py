@@ -409,17 +409,19 @@ class InvocationLedger:
             or record["classification"]!="SYNTHETIC_NOVASHOP_ARCHIVE_LEDGER"
             or record["review_id"]!=rid or not re.fullmatch(r"NAI-[a-f0-9]{32}",rid)
             or stored_run!=run_id or record["run_id"]!=run_id or case["run"]["run_id"]!=run_id
-            or record["review_key"]!=digest([digest(case),digest(providers),"E33_V1"])
             or digest(record)!=sha):
             raise ValueError("invalid NovaShop ledger binding")
         out=validate_assessment(case,record["assessment"],providers)
+        version=out["invocations"][0]["prompt_version"]
+        if record["review_key"]!=digest([digest(case),digest(providers),version]):
+            raise ValueError("invalid NovaShop ledger prompt binding")
         return {"review_id":rid,"receipt_sha256":sha,"assessment":out,"receipt_persisted":True,
                 "live_freshness_attested":False,"action_authorized":False,
                 "operational_decision":"DENY","production_authorized":False}
 
     def execute_novashop(self,read_case,run_id,analyst_provider,critic_provider,*,timeout_seconds=120):
         """Internal readback owner only. Reserve once; replay never invokes models."""
-        from novashop_ai_review import candidate,review
+        from novashop_ai_review import candidate,review,NOVASHOP_PROMPT_VERSION
         from ai_runtime import provider_pair
         import fcntl,os,stat
         providers=list(provider_pair({"analyst":analyst_provider,"critic":critic_provider}))
@@ -428,7 +430,7 @@ class InvocationLedger:
         case=read_case(run_id)
         if case["run"]["run_id"]!=run_id: raise ValueError("foreign NovaShop run")
         candidate(case)
-        key=digest([digest(case),digest(providers),"E33_V1"])
+        key=digest([digest(case),digest(providers),NOVASHOP_PROMPT_VERSION])
         fd=os.open(self.clock.path.parent/"novashop-review.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW|os.O_NONBLOCK,0o600)
         try:
             info=os.fstat(fd)

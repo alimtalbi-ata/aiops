@@ -8,6 +8,9 @@ from enterprise_context import digest
 from evidence_retrieval import index_references
 from ingestion_demo import ingest
 
+NOVASHOP_PROMPT_VERSION="E33_V2"
+NOVASHOP_RETAINED_PROMPTS=("E33_V1","E33_V2")
+
 def candidate(case):
     obs=case["observation"]
     records(obs)  # Existing strict numeric and scenario binding.
@@ -46,7 +49,7 @@ def review(case,analyst,critic,*,timeout=120):
     for role,provider in (("ANALYST",a),("CRITIC",c)):
         payload=deepcopy(wire)
         if role=="CRITIC": payload["analyst_selection"]=deepcopy(selected)
-        answer,receipt=call(role,provider,payload,timeout,domain="NOVASHOP_ARCHIVE_V1")
+        answer,receipt=call(role,provider,payload,timeout,domain="NOVASHOP_ARCHIVE_V2")
         if receipt["status"]=="RECEIVED":
             try: valid=_validate(answer,{"C001":item},role,"C001" if role=="CRITIC" else None)
             except AdvisoryRejection as exc: receipt.update(status="REJECTED",rejection_code=str(exc))
@@ -77,10 +80,13 @@ def validate_assessment(case,out,providers):
     calls=out["invocations"]
     if type(calls) is not list or [r["role"] for r in calls] not in (["ANALYST"],["ANALYST","CRITIC"]):
         raise ValueError("invalid NovaShop call sequence")
+    versions={r["prompt_version"] for r in calls}
+    if len(versions)!=1 or not versions<=set(NOVASHOP_RETAINED_PROMPTS):
+        raise ValueError("invalid or mixed NovaShop prompt versions")
     for i,role in enumerate(("analyst","critic")):
         answer=out[role]
         receipt=calls[i] if i<len(calls) else None
-        if receipt is not None and (validate_receipt(receipt)!=receipt or receipt["prompt_version"]!="E33_V1"
+        if receipt is not None and (validate_receipt(receipt)!=receipt or receipt["prompt_version"] not in NOVASHOP_RETAINED_PROMPTS
                                      or receipt["model"]!=providers[i]["model"]):
             raise ValueError("invalid NovaShop invocation")
         if receipt is None or receipt["status"]!="VALIDATED":
