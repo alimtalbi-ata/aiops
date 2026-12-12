@@ -1,0 +1,23 @@
+name: V3 E32 native batch reconstruction without backend
+on:
+  push:
+    branches: ['archive/v3-e32-batch-roundtrip-20261212']
+permissions:
+  contents: read
+jobs:
+  batch:
+    if: github.repository == 'alimtalbi-ata/aiops' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Rebuild the three real ingestion rows, in memory only
+        env:
+          PYTHONPATH: app:v3-spike/qa:v3-spike/vertical
+        run: |
+          python3 -m venv "$RUNNER_TEMP/e32-batch-venv"
+          "$RUNNER_TEMP/e32-batch-venv/bin/pip" install --disable-pip-version-check -r app/requirements.txt
+          "$RUNNER_TEMP/e32-batch-venv/bin/python" -O -B -m unittest -v test_e32_native_batch_roundtrip
