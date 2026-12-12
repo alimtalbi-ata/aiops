@@ -45,6 +45,52 @@ SCENARIOS={
     "NOVASHOP_GATEWAY_DOWN": ("DEPENDENCY_UNAVAILABLE","nginx",PROBE,PROBE_RAW,"lt",1,"boolean","Verify gateway and upstream separately"),
 }
 
+# Optional isolated LAB topology. Provider -> capability matches the
+# existing Twin forward impact traversal, separate from legacy enterprise Graph.
+TWIN_PREFIX="NODE-CI-NOVASHOP-"
+TWIN_NODES=[["NGINX","load_balancer","NovaShop Nginx"],["API","container_platform","NovaShop API replicas"],["POSTGRES","database","NovaShop PostgreSQL"],["REDIS","cache","NovaShop Redis"],["S3","object_storage","NovaShop SeaweedFS S3"],["CATALOG","application","NovaShop catalogue"],["ORDERS","application","NovaShop commandes"],["IMAGES","application","NovaShop images"],["TEXTS","application","NovaShop descriptions"],["VIDEOS","application","NovaShop videos"]]
+TWIN_EDGES=[["NGINX","CATALOG","supports"],["NGINX","ORDERS","supports"],["NGINX","IMAGES","supports"],["NGINX","TEXTS","supports"],["NGINX","VIDEOS","supports"],["API","CATALOG","supports"],["API","ORDERS","supports"],["API","IMAGES","supports"],["API","TEXTS","supports"],["API","VIDEOS","supports"],["POSTGRES","CATALOG","supports"],["POSTGRES","ORDERS","supports"],["REDIS","CATALOG","accelerates"],["S3","IMAGES","supports"],["S3","TEXTS","supports"],["S3","VIDEOS","supports"]]
+
+def topology():
+    return {"classification":"NOVASHOP_LAB_MODELED_TOPOLOGY","site":"NOVASHOP-LAB",
+            "nodes":[{"node_id":TWIN_PREFIX+key,"type":kind,"name":name,"site":"NOVASHOP-LAB"}
+                     for key,kind,name in TWIN_NODES],
+            "edges":[{"edge_id":f"EDGE-CI-NOVASHOP-{i:02}","source_id":TWIN_PREFIX+root,
+                      "target_id":TWIN_PREFIX+cap,"relation_type":relation}
+                     for i,(root,cap,relation) in enumerate(TWIN_EDGES,1)],
+            "inventory_authority":False,"observed_outage_established":False,
+            "action_authorized":False,"production_authorized":False}
+
+def topology_impact(scenario_id):
+    family,target,*_=SCENARIOS[scenario_id]
+    root=target.upper()
+    return {"scenario_id":scenario_id,"incident_type":family,"resource":"novashop-"+target,
+            "evidence_asset_id":"NODE-CI-ENT-NOVASHOP-"+root,"twin_root":TWIN_PREFIX+root,
+            "potential_capabilities":[{"node_id":TWIN_PREFIX+cap,"relation_type":relation}
+                                      for provider,cap,relation in TWIN_EDGES if provider==root],
+            "classification":"POTENTIAL_EXPOSURE_ONLY","observed_outage_established":False,
+            "causality_established":False,"action_authorized":False,"production_authorized":False}
+
+def verify_topology(graph):
+    expected=topology()
+    ids={row["node_id"] for row in expected["nodes"]}
+    def index(rows,key,fields):
+        result={}
+        for row in rows:
+            identity=row[key]
+            if identity in result: raise ValueError("duplicate NovaShop identity")
+            result[identity]={field:row[field] for field in fields}
+        return result
+    nodes=[row for row in graph["nodes"] if row["node_id"].startswith(TWIN_PREFIX)]
+    edges=[row for row in graph["edges"] if row["source_id"].startswith(TWIN_PREFIX) or row["target_id"].startswith(TWIN_PREFIX) or row["edge_id"].startswith("EDGE-CI-NOVASHOP-")]
+    nf=("node_id","type","name","site")
+    ef=("edge_id","source_id","target_id","relation_type")
+    if (index(nodes,"node_id",nf)!=index(expected["nodes"],"node_id",nf)
+        or index(edges,"edge_id",ef)!=index(expected["edges"],"edge_id",ef)
+        or any(row["source_id"] not in ids or row["target_id"] not in ids for row in edges)):
+        raise ValueError("NovaShop Twin topology mismatch")
+    return expected
+
 def catalog():
     return [{"scenario_id":key,"incident_type":row[0],"resource":"novashop-"+row[1],
              "promql":row[2],"comparison":row[4],"threshold":row[5],"unit":row[6],

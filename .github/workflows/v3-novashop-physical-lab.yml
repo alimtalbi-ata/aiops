@@ -6,6 +6,7 @@ on:
       - 'v3-spike/qa/novashop/**'
       - 'v3-spike/qa/novashop_*campaign.py'
       - 'v3-spike/vertical/novashop_lab.py'
+      - 'v3-spike/kit/poc-seed-novashop.sql'
       - '.github/workflows/v3-novashop-physical-lab.yml'
   workflow_dispatch:
 permissions:
@@ -13,7 +14,11 @@ permissions:
 jobs:
   physical:
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 45
+    env:
+      V3_ROOT: /tmp/aiops-v3-novashop-ci
+      V3_DB_PASSWORD: synthetic-ci-only
+      V3_LAB_TOKEN: synthetic-ci-only-not-real-credential-0000
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -63,6 +68,20 @@ jobs:
         run: |
           python3 v3-spike/qa/novashop_s3_campaign.py --execute-lab > "$RUNNER_TEMP/novashop/s3.json"
           python3 -m json.tool "$RUNNER_TEMP/novashop/s3.json"
+      - name: Publish measured historical S3 incidents to actual Core Evidence and Twin
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test ! -e "$V3_ROOT"
+          mkdir -p "$V3_ROOT/data/postgres"
+          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml)
+          "${compose[@]}" up --build --wait --wait-timeout 300 postgres core evidence twin policy
+          "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed-novashop.sql
+          python3 v3-spike/qa/novashop_twin_campaign.py publish "$RUNNER_TEMP/novashop/s3.json" > "$RUNNER_TEMP/novashop/twin-publish.json"
+          "${compose[@]}" restart core evidence twin policy
+          "${compose[@]}" up --no-build --wait --wait-timeout 180 postgres core evidence twin policy
+          python3 v3-spike/qa/novashop_twin_campaign.py readback "$RUNNER_TEMP/novashop/s3.json" --receipt "$RUNNER_TEMP/novashop/twin-publish.json" > "$RUNNER_TEMP/novashop/twin-readback.json"
+          cmp "$RUNNER_TEMP/novashop/twin-publish.json" "$RUNNER_TEMP/novashop/twin-readback.json"
       - name: Physical S3 network latency and business isolation
         run: |
           python3 v3-spike/qa/novashop_s3_latency_campaign.py --execute-lab > "$RUNNER_TEMP/novashop/s3-latency.json"
@@ -91,4 +110,6 @@ jobs:
           if-no-files-found: error
       - name: Remove disposable stack
         if: always()
-        run: docker stack rm novashop || true
+        run: |
+          docker stack rm novashop || true
+          docker compose -f v3-spike/kit/compose.poc-source.yml down || true
