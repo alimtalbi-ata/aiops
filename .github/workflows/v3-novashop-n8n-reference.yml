@@ -7,6 +7,8 @@ on:
     paths:
       - 'v3-spike/qa/novashop_n8n*'
       - 'v3-spike/qa/novashop_s3_admission.py'
+      - 'v3-spike/qa/novashop_s3_review.py'
+      - 'v3-spike/qa/test_novashop_s3_review.py'
       - 'v3-spike/qa/test_novashop_s3_admission.py'
       - 'v3-spike/qa/test_novashop_n8n_reference.py'
       - 'integration/n8n/v3/novashop-reference.json'
@@ -28,5 +30,7 @@ jobs:
           PYTHONPATH=v3-spike/vertical python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_s3_preaction.py -v
           PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/qa -p test_novashop_s3_admission.py -v
           PYTHONPATH=app:v3-spike/vertical python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_s3_admission.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/qa -p test_novashop_s3_review.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_s3_review.py -v
           python3 -m unittest discover -s v3-spike/qa -p test_novashop_n8n_reference.py -v
           python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_n8n_reference.py -v
