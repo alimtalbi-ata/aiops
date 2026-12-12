@@ -106,7 +106,9 @@ def capture(browser, out, password):
         require(all(0 <= l < r <= w and fits for l, r, fits, _ in geometry)
                 and len({color for _, _, _, color in geometry}) == 5, "viewport or step colors")
         page.close()
-    p = browser.new_page(viewport={"width": 1920, "height": 1080})
+    # Reuse the valid locale of the native NAS Grafana recipe; runner POSIX locale
+    # was rejected by Intl.NumberFormat before any dashboard code rendered.
+    p = browser.new_page(viewport={"width": 1920, "height": 1080}, locale="en-US")
     auth = "Basic " + base64.b64encode(("admin:" + password).encode()).decode()
 
     blocked = []
