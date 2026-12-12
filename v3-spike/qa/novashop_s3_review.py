@@ -97,7 +97,7 @@ class ReviewJournal:
         require(callable(connect));self._connect=connect
         with closing(connect()) as db,db:
             db.execute("CREATE TABLE IF NOT EXISTS novashop_live_review (run_id TEXT PRIMARY KEY, review_id TEXT NOT NULL UNIQUE, snapshot_sha256 TEXT NOT NULL, payload TEXT, payload_hash TEXT)")
-    def execute(self,owner,read_verified,analyst,critic):
+    def execute(self,owner,read_verified,analyst,critic,*,read_exact=None):
         snapshot=prepare(owner,read_verified)
         rid=snapshot["run"]["run_id"];sha=digest(snapshot)
         review_id="NSP-"+digest([rid,digest(snapshot["evidence"]),PROMPT])[:32]
@@ -112,7 +112,7 @@ class ReviewJournal:
             db.execute("BEGIN IMMEDIATE")
             require(db.execute("UPDATE novashop_live_review SET payload=?,payload_hash=? WHERE run_id=? AND payload IS NULL",
                     (json.dumps(receipt,sort_keys=True,separators=(",",":")),digest(receipt),rid)).rowcount==1)
-        return self.read(review_id,owner,lambda:deepcopy(snapshot))
+        return self.read(review_id,owner,read_exact if read_exact is not None else lambda:deepcopy(snapshot))
     def read(self,review_id,owner,read_exact):
         # read_exact must re-read the same persisted observations, not generate
         # a new Evidence ID on each call. The owner separately remeasures live.
