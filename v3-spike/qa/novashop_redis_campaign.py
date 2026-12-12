@@ -56,6 +56,25 @@ def preflight():
     service("novashop_postgres")
     return row["ID"]
 
+def read_fault_target(service_id):
+    """Owner-side read-only snapshot of the exact stopped Redis service.
+    No grant: the future Policy loader must obtain this directly from the owner.
+    """
+    from enterprise_context import digest
+    row=service(SERVICE)
+    spec=row["Spec"]
+    image=spec["TaskTemplate"]["ContainerSpec"]["Image"]
+    if (row["ID"]!=service_id or not isinstance(service_id,str)
+        or len(service_id)!=25 or not service_id.isalnum()
+        or image.split("@")[0]!="redis:7.4-alpine"
+        or spec["Mode"]["Replicated"]["Replicas"]!=0):
+        raise ValueError("foreign or restored Redis target")
+    return {"classification":"NOVASHOP_REDIS_SWARM_TARGET_READONLY",
+            "service_id":service_id,"service_name":SERVICE,"stack":"novashop",
+            "image":image,"desired_replicas":0,"spec_sha256":digest(spec),
+            "resource":"novashop-redis","twin_root":"NODE-CI-NOVASHOP-REDIS",
+            "action_authorized":False,"production_authorized":False}
+
 def scale(service_id,replicas):
     current=service(SERVICE)
     if current["ID"]!=service_id:
@@ -149,12 +168,16 @@ def run(args):
                     time.sleep(.5)
                 else:
                     raise ValueError("new independent scrape unavailable in freshness window")
-                if service(SERVICE)["ID"]!=sid:
-                    raise ValueError("Redis service identity changed")
+                target=read_fault_target(sid)
                 rid=output["publication"]["core"]["run"]["run_id"]
-                output["preaction_readonly"]=read_redis_preflight(
+                preflight=read_redis_preflight(
                     args.core_port,os.environ["AIOPS_CORE_TOKEN"],rid,args.twin_port,
                     args.evidence_port,args.prometheus_port)
+                if read_fault_target(sid)!=target:
+                    raise ValueError("Redis target changed during preflight")
+                from novashop_admission_contract import prepare_candidate
+                output["preaction_readonly"]=preflight
+                output["admission_candidate"]=prepare_candidate(preflight,target)
     finally:
         # Never leave the fault active after a normal Python exception.
         # Hard process/host termination still requires operator restoration.
