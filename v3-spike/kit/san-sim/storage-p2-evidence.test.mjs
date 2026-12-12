@@ -9,6 +9,8 @@ import { validatedBlockSignals } from './storage-block-observer-signals.mjs';
 import { draftEvidence } from './storage-evidence-draft.mjs';
 import { projectStorageForExistingRun } from './storage-p2-evidence.mjs';
 
+import { publishStorageEvidence } from './storage-p2-publish.mjs';
+
 const SIM='RUN-1111111111111111', CORE='RUN-2222222222222222';
 const INSTANCE='11111111-2222-4444-8888-111111111111';
 const CLOCK=Date.parse('2026-12-11T21:23:00.000Z');
@@ -86,4 +88,62 @@ test('PowerScale fixture: SMB unavailable while NFS remains available',()=>{
   assert.equal(out.model_observations.signals.nfs_available,true);
   assert.equal(out.evidence_request.payload.scenario,'smb-unavailable');
   assert.equal(Object.hasOwn(out.model_observations,'scenario'),false);
+});
+
+function portsFor(core, options={}) {
+  const calls=[];
+  let stored;
+  const hash='e'.repeat(64), evidence_id='EVD-3333333333333333';
+  const ports={
+    async readCoreSelection(rid) {
+      calls.push('core');
+      assert.equal(rid,CORE);
+      return {...core,version:options.drift && calls.length===2 ? 2 : 1};
+    },
+    async appendEvidence(doc) {
+      calls.push('append');
+      stored=doc;
+      return {evidence_id,payload_hash:hash, ...(options.dup?{deduplicated:true}:{synthetic:true})};
+    },
+    async readEvidence(id) {
+      calls.push('read');
+      assert.equal(id,evidence_id);
+      return {...stored,evidence_id,payload_hash:hash,
+        ...(options.mismatch?{provenance:{...stored.provenance,run_id:SIM}}:{})};
+    },
+  };
+  return {ports,calls,get doc(){return stored;}};
+}
+test('publisher uses selected Core Run, allowlists fields and confirms evidence',async()=>{
+  for (const dup of [false,true]) {
+    const {x,core}=fixture('replication-link','restore');
+    x.evidence_request.payload.untrusted='ignore';
+    x.evidence_request.claim='ignore';
+    const f=portsFor(core,{dup});
+    const result=await publishStorageEvidence(x,CORE,f.ports,()=>CLOCK);
+    assert.deepEqual(f.calls,['core','core','append','read']);
+    assert.equal(f.doc.provenance.run_id,CORE);
+    assert.equal(f.doc.payload.sim_run_id,SIM);
+    assert.equal(Object.hasOwn(f.doc.payload,'untrusted'),false);
+    assert.notEqual(f.doc.claim,'ignore');
+    assert.equal(result.deduplicated,dup);
+    assert.equal(result.evidence_ref.run_id,CORE);
+    assert.equal(Object.hasOwn(result.model_observations,'source_packet_base64'),false);
+    assert.equal(result.action_authorized,false);
+  }
+});
+test('publisher does not append on stale or changed Core selection',async()=>{
+  const {x,core}=fixture('replication-link','restore');
+  const f=portsFor(core,{drift:true});
+  await assert.rejects(publishStorageEvidence(x,CORE,f.ports,()=>CLOCK),/selection_changed/);
+  assert.deepEqual(f.calls,['core','core']);
+  const g=portsFor(core);
+  await assert.rejects(publishStorageEvidence(x,CORE,g.ports,()=>CLOCK+60001),/stale_or_future/);
+  assert.deepEqual(g.calls,['core']);
+});
+test('publisher rejects wrong-run readback without issuing a second append',async()=>{
+  const {x,core}=fixture('replication-link','restore');
+  const f=portsFor(core,{mismatch:true});
+  await assert.rejects(publishStorageEvidence(x,CORE,f.ports,()=>CLOCK),/readback_mismatch/);
+  assert.deepEqual(f.calls,['core','core','append','read']);
 });
