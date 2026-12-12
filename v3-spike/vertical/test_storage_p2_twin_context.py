@@ -103,3 +103,26 @@ class StorageTwinContextTests(unittest.TestCase):
             out=review(load,A,C,clock=lambda:NOW)
             self.assertEqual(invoke.call_count,1)
             self.assertEqual(out["reason"],"CONTEXT_CHANGED_OR_EXPIRED")
+
+    def test_existing_runtime_shares_lock_and_providers(self):
+        from ai_runtime import AdvisoryRuntime
+        from ai_invocation_ledger import InvocationLedger
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as root:
+            ledger=InvocationLedger(root)
+            runtime=AdvisoryRuntime(ledger.clock,{"analyst":A,"critic":C})
+            with patch("storage_p2_twin_context.review",return_value={"receipt_persisted":False}) as invoke:
+                runtime.lock.acquire()
+                try:
+                    with self.assertRaisesRegex(ValueError,"busy"):
+                        runtime.execute_storage(inputs)
+                finally:
+                    runtime.lock.release()
+                invoke.assert_not_called()
+                self.assertEqual(runtime.execute_storage(inputs),{"receipt_persisted":False})
+                invoke.assert_called_once_with(inputs,A,C,timeout_seconds=60)
+            with patch("storage_p2_twin_context.review",side_effect=ValueError("rejected")):
+                with self.assertRaisesRegex(ValueError,"rejected"):
+                    runtime.execute_storage(inputs)
+            self.assertTrue(runtime.lock.acquire(blocking=False))
+            runtime.lock.release()

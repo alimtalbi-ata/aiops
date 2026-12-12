@@ -60,3 +60,11 @@ class AdvisoryRuntime:
         if not self.lock.acquire(blocking=False):raise ValueError("advisory runtime busy")
         try:return self.ledger.execute_dependency(read_context,run_id,*self.providers,timeout_seconds=120)
         finally:self.lock.release()
+
+    def execute_storage(self,read_context):
+        """Trusted server loader only; share providers/lock, no ledger promotion."""
+        if not self.lock.acquire(blocking=False):raise ValueError("advisory runtime busy")
+        try:
+            from storage_p2_twin_context import review
+            return review(read_context,*self.providers,timeout_seconds=60)
+        finally:self.lock.release()

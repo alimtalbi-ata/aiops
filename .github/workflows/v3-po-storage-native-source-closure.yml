@@ -4,6 +4,7 @@ on:
     branches: ['archive/v3-po-storage-native-core-20261212']
     paths:
       - 'v3-spike/kit/san-sim/**'
+      - 'v3-spike/vertical/ai_runtime.py'
       - 'v3-spike/vertical/storage_p2_twin_context.py'
       - 'v3-spike/vertical/test_storage_p2_twin_context.py'
       - '.github/workflows/v3-po-storage-native-source-closure.yml'
