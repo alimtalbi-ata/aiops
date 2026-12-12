@@ -133,12 +133,17 @@ jobs:
           c=$(docker port novashop-model-c 11434/tcp)
           [[ "$a" =~ ^127\.0\.0\.1:[0-9]+$ && "$c" =~ ^127\.0\.0\.1:[0-9]+$ ]]
           install -m 0700 -d "$RUNNER_TEMP/novashop/ai-ledger"
-          timeout --kill-after=10s 850s python3 v3-spike/qa/novashop_ai_campaign.py --campaign "$RUNNER_TEMP/novashop/s3.json" --latency-campaign "$RUNNER_TEMP/novashop/s3-latency.json" --receipt "$RUNNER_TEMP/novashop/twin-readback.json" --analyst-port "${a##*:}" --critic-port "${c##*:}" --report "$RUNNER_TEMP/novashop/ai-review.json" --ledger-root "$RUNNER_TEMP/novashop/ai-ledger"
+          review_rc=0
+          timeout --kill-after=10s 850s python3 v3-spike/qa/novashop_ai_campaign.py --campaign "$RUNNER_TEMP/novashop/s3.json" --latency-campaign "$RUNNER_TEMP/novashop/s3-latency.json" --receipt "$RUNNER_TEMP/novashop/twin-readback.json" --analyst-port "${a##*:}" --critic-port "${c##*:}" --report "$RUNNER_TEMP/novashop/ai-review.json" --ledger-root "$RUNNER_TEMP/novashop/ai-ledger" || review_rc=$?
+          # Only completed reports (0 or strict quality failure 1) may reach offline readback.
+          test "$review_rc" = 0 || test "$review_rc" = 1
           docker stop novashop-model-a novashop-model-c
           test "$(docker inspect --format '{{.State.Running}}' novashop-model-a)" = false
           test "$(docker inspect --format '{{.State.Running}}' novashop-model-c)" = false
           python3 v3-spike/qa/novashop_ai_campaign.py --campaign "$RUNNER_TEMP/novashop/s3.json" --latency-campaign "$RUNNER_TEMP/novashop/s3-latency.json" --receipt "$RUNNER_TEMP/novashop/twin-readback.json" --analyst-port "${a##*:}" --critic-port "${c##*:}" --ledger-root "$RUNNER_TEMP/novashop/ai-ledger" --prior "$RUNNER_TEMP/novashop/ai-review.json" --report "$RUNNER_TEMP/novashop/ai-readback.json"
           cmp "$RUNNER_TEMP/novashop/ai-review.json" "$RUNNER_TEMP/novashop/ai-readback.json"
+          # Archive completed UNKNOWN/DISPUTED receipts too, but preserve strict model quality verdict.
+          exit "$review_rc"
       - name: Remove isolated local models
         if: always()
         run: docker rm -f novashop-model-a novashop-model-c || true
