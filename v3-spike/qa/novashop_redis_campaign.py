@@ -170,14 +170,14 @@ def run(args):
                     raise ValueError("new independent scrape unavailable in freshness window")
                 target=read_fault_target(sid)
                 rid=output["publication"]["core"]["run"]["run_id"]
-                preflight=read_redis_preflight(
+                live_preflight=read_redis_preflight(
                     args.core_port,os.environ["AIOPS_CORE_TOKEN"],rid,args.twin_port,
                     args.evidence_port,args.prometheus_port)
                 if read_fault_target(sid)!=target:
                     raise ValueError("Redis target changed during preflight")
                 from novashop_admission_contract import prepare_candidate
-                output["preaction_readonly"]=preflight
-                output["admission_candidate"]=prepare_candidate(preflight,target)
+                output["preaction_readonly"]=live_preflight
+                output["admission_candidate"]=prepare_candidate(live_preflight,target)
     finally:
         # Never leave the fault active after a normal Python exception.
         # Hard process/host termination still requires operator restoration.
