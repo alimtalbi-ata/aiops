@@ -125,9 +125,28 @@ jobs:
               or physical["publication_observation"]["triggered"] is not True
               or incident["resource"]!="novashop-redis" or incident["rca"]["status"]!="UNKNOWN"):
               raise ValueError("physical and native proof mismatch")
+          # Reuse actual GAMMA loopback HTTP endpoints; no synthetic browser fixture.
+          from http_demo import server
+          from threading import Thread
+          with server(core_config=(port,token,rid),context_config=(tp,ep,link["twin_root"],rid)) as gamma:
+              thread=Thread(target=gamma.serve_forever,daemon=True)
+              thread.start()
+              try:
+                  gamma_catalog=get(gamma.server_port,"/api/v1/incident-catalog")
+                  gamma_run=get(gamma.server_port,"/api/v1/core-run")
+                  gamma_matches=[row for row in gamma_catalog["items"] if row["run_id"]==rid]
+                  if (gamma_matches!=matches or gamma_run!=p["core"]
+                      or gamma_catalog["operational_decision"]!="DENY"
+                      or gamma_catalog["production_authorized"] is not False):
+                      raise ValueError("GAMMA native readback mismatch")
+              finally:
+                  gamma.shutdown()
+                  thread.join(5)
           receipt={"classification":"NOVASHOP_PHYSICAL_TO_SOURCE_NATIVE_INGESTION",
                    "run":observed["run"],"catalogue_item":matches[0],"evidence":evidence,"policy":policy[0],
                    "twin_topology":graph,"potential_impact":link,
+                   "gamma_http":{"catalogue_item":gamma_matches[0],"core_run":gamma_run},
+                   "gamma_browser_attested":False,
                    "business_recovery":"OBSERVED","aiops_worker_executed":False,"aiops_verify_attested":False,
                    "production_authorized":False,"signed_oci_qualified":False}
           (root/"native-readback.json").write_text(json.dumps(receipt,indent=2,sort_keys=True))

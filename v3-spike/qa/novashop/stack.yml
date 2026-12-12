@@ -75,6 +75,7 @@ services:
   grafana:
     image: grafana/grafana:12.1.1
     environment:
+      GF_USERS_DEFAULT_LANGUAGE: en-US
       GF_AUTH_ANONYMOUS_ENABLED: 'true'
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
       GF_AUTH_DISABLE_LOGIN_FORM: 'true'

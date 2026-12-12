@@ -50,8 +50,8 @@ def main():
         raise ValueError("live Grafana datasource has no positive traffic measurement")
     from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
-        browser=pw.chromium.launch(headless=True)
-        page=browser.new_page(viewport={"width":1920,"height":1080},device_scale_factor=1)
+        browser=pw.chromium.launch(headless=True,env={**__import__("os").environ,"LANG":"en_US.UTF-8","LC_ALL":"en_US.UTF-8"})
+        page=browser.new_page(viewport={"width":1920,"height":1080},device_scale_factor=1,locale="en-US",timezone_id="UTC")
         page.goto("http://127.0.0.1:8080/",wait_until="networkidle")
         page.get_by_text("Casque Nova",exact=False).first.wait_for(timeout=30000)
         page.wait_for_function("document.querySelectorAll(\'#catalog img\').length === 8 && [...document.querySelectorAll(\'#catalog img\')].every(i => i.complete && i.naturalWidth > 0)")
@@ -60,6 +60,8 @@ def main():
         page.on("pageerror",lambda e:diagnostics.append({"pageerror":str(e)}))
         page.on("console",lambda msg:diagnostics.append({"console":msg.text}) if msg.type=="error" else None)
         page.on("response",lambda r:diagnostics.append({"status":r.status,"url":r.url}) if r.status>=400 else None)
+        locale_check=page.evaluate("({language:navigator.language, languages:navigator.languages, numberFormat:new Intl.NumberFormat(navigator.language).resolvedOptions().locale})")
+        (out/"grafana-browser-locale.json").write_text(json.dumps(locale_check,indent=2))
         page.goto("http://127.0.0.1:3000"+dashboard_url+"?orgId=1&from=now-15m&to=now&timezone=utc",wait_until="domcontentloaded")
         try:
             page.get_by_text("Réplicas API sains",exact=False).first.wait_for(timeout=90000)
