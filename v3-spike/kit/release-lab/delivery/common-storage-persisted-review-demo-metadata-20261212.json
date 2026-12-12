@@ -1,0 +1,92 @@
+{
+  "classification": "V3_STORAGE_DEMO_RECEIPT_METADATA_ONLY",
+  "source_sha": "d482ff8405a3acca208f6e854a6483528a4c061a",
+  "producer_run": 48977570435,
+  "receiver_sha": "9a17568433f528f62e66d4c6eb13c2fc8a24f71d",
+  "receiver_run": 49019028619,
+  "artifact_id": 16635873825,
+  "archive_sha256": "3c5a6c28cd77333308dc0586ef2c901f73cae48044460fac6af8b1daf510c2fe",
+  "archive_bytes": 15054,
+  "archive_members": 13,
+  "receiver_daemon": "a113a12c-1ce4-44a8-947b-6843096f6e60",
+  "run_id": "RUN-C7E72AD073894AC3",
+  "incident_id": "INC-CI-STORAGE-NATIVE-80b8bf53c67f62998e9ead12422ec1a9",
+  "evidence_ref": {
+    "run_id": "RUN-C7E72AD073894AC3",
+    "evidence_id": "EVD-E5EA1CB27A169598",
+    "payload_hash": "5ae26daf4ec22c1dc698faca80a40c26dc9efc3d249431fb75452ab924d8b56a"
+  },
+  "topology_sha256": "a3e0781f44ef605fd0ea611e37eea72653adc37c8951ad745d54fff9b5a87867",
+  "record_sha256": "a39ff5857cc229126c7dbeabc675c1a503b682729c137383e5b55aa50a0ca728",
+  "observation": {
+    "classification": "SYNTHETIC_LAB_STORAGE",
+    "replication_lag_seconds": 1800,
+    "rpo_seconds": 300,
+    "replication_link_up": true,
+    "target_within_rpo": false,
+    "ratio_to_rpo": 6,
+    "potential_application": "NODE-CI-ENT-APP-PAY",
+    "potential_technical": [
+      "NODE-CI-ENT-DB-PAY",
+      "NODE-CI-ENT-STORAGE-PAR"
+    ]
+  },
+  "counts": {
+    "runs": 1,
+    "incidents": 1,
+    "evidence": 1,
+    "run_events": 1,
+    "twin_nodes": 11,
+    "twin_edges": 5,
+    "gates": 0,
+    "execution_receipts": 0
+  },
+  "invocations": [
+    {
+      "role": "ANALYST",
+      "model": "qwen2.5:0.5b-instruct",
+      "status": "VALIDATED",
+      "latency_ms": 1858.077,
+      "prompt_tokens": 285,
+      "completion_tokens": 33,
+      "total_tokens": 318,
+      "request_count": 1,
+      "retry_count": 0,
+      "usage_source": "provider_reported"
+    },
+    {
+      "role": "CRITIC",
+      "model": "qwen2.5:7b-instruct",
+      "status": "VALIDATED",
+      "latency_ms": 28617.962,
+      "prompt_tokens": 354,
+      "completion_tokens": 30,
+      "total_tokens": 384,
+      "request_count": 1,
+      "retry_count": 0,
+      "usage_source": "provider_reported"
+    }
+  ],
+  "totals": {
+    "sum_model_latency_ms": 30476.039,
+    "total_tokens": 702,
+    "requests": 2,
+    "retries": 0
+  },
+  "review_state": "DISPUTED",
+  "reason": "MODEL_CHALLENGE",
+  "model_pair_result": "PASS",
+  "journal_result": "PASS",
+  "history_export_result": "PASS",
+  "root_cause": "UNKNOWN",
+  "operational_decision": "DENY",
+  "model_digests_unchanged": true,
+  "physical_io_verified": false,
+  "action_authorized": false,
+  "production_authorized": false,
+  "live_freshness_attested": false,
+  "original_sqlite_export_available": false,
+  "native_gamma_capture_qualified": false,
+  "continuous_timeseries_available": false,
+  "scope": "Presentation metadata only; never reconstruct historical ledger or authorize actions."
+}
