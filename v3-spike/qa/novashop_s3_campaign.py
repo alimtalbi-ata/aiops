@@ -117,8 +117,9 @@ def run():
     try:
         scale(sid,0)
         down=wait_state("NOVASHOP_S3_DOWN",True)
-        result["during"]={"observation":down,"correlation":correlation(down),"media":wait_media(503),
-                          "catalog":catalog_probe(),"order":order(key_during),"replay":order(key,original)}
+        result["during"]={"observation":down,"correlation":correlation(down),"catalog":catalog_probe(),
+                          "order":order(key_during),"replay":order(key,original),"media":wait_media(503),
+                          "catalog_after_media_errors":catalog_probe(),"replay_after_media_errors":order(key,original)}
     finally:
         scale(sid,1)
     restored=wait_state("NOVASHOP_S3_DOWN",False)

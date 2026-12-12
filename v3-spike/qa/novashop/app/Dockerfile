@@ -6,7 +6,7 @@ ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && useradd --uid 10001 --create-home shop
-COPY main.py domain.py media_store.py ./
+COPY main.py domain.py media_store.py s3_latency_proxy.py ./
 COPY --from=video /demo.mp4 /app/demo.mp4
 COPY static ./static
 USER 10001
