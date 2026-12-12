@@ -1,0 +1,45 @@
+name: V3 Storage signed support loopback render contract
+on:
+  push:
+    branches: ['archive/v3-po-storage-signed-support-audit-20261212']
+    paths:
+      - '.github/workflows/v3-po-storage-signed-loopback-contract.yml'
+      - 'v3-spike/kit/release-lab/storage_signed_loopback_plan.py'
+      - 'v3-spike/kit/release-lab/test_storage_signed_loopback_plan.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  contract:
+    if: github.repository == 'alimtalbi-ata/aiops' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Reject all foreign compose deltas
+        working-directory: v3-spike/kit/release-lab
+        run: python3 -O -B -m unittest -v test_storage_signed_loopback_plan
+      - name: Render exact original signed compose without daemon or model
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V3_DB_PASSWORD: synthetic-render-only
+          V3_LAB_TOKEN: synthetic-render-only
+        run: |
+          set -euo pipefail
+          umask 077
+          dir="$RUNNER_TEMP/storage-signed-render"
+          zip="$RUNNER_TEMP/storage-signed-support.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16618139186/zip" > "$zip"
+          python3 -B v3-spike/kit/release-lab/storage_signed_loopback_plan.py prepare "$zip" "$dir"
+          docker compose -p v3-lab-storage-p2-readback -f "$dir/compose.yml" config --format json > "$dir/base.json"
+          docker compose -p v3-lab-storage-p2-readback -f "$dir/compose.yml" -f "$dir/storage-loopback.json" config --format json > "$dir/merged.json"
+          python3 -B v3-spike/kit/release-lab/storage_signed_loopback_plan.py verify "$dir/base.json" "$dir/merged.json" | tee "$RUNNER_TEMP/storage-loopback-receipt.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-storage-signed-loopback-render-receipt
+          path: ${{ runner.temp }}/storage-loopback-receipt.json
+          if-no-files-found: error
+          retention-days: 14
