@@ -13,7 +13,7 @@ permissions:
 jobs:
   physical:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -63,6 +63,10 @@ jobs:
         run: |
           python3 v3-spike/qa/novashop_s3_campaign.py --execute-lab > "$RUNNER_TEMP/novashop/s3.json"
           python3 -m json.tool "$RUNNER_TEMP/novashop/s3.json"
+      - name: Physical S3 network latency and business isolation
+        run: |
+          python3 v3-spike/qa/novashop_s3_latency_campaign.py --execute-lab > "$RUNNER_TEMP/novashop/s3-latency.json"
+          python3 -m json.tool "$RUNNER_TEMP/novashop/s3-latency.json"
       - name: Capture live NovaShop and Grafana desktop views
         run: |
           python3 -m pip install playwright==1.51.0

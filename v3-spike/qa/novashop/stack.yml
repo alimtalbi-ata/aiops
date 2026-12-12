@@ -62,6 +62,16 @@ services:
       replicas: 1
       placement:
         constraints: ['node.role == manager']
+  s3-latency:
+    image: novashop-api:lab
+    entrypoint: ['python']
+    command: ['/app/s3_latency_proxy.py']
+    healthcheck: {disable: true}
+    networks: [shop]
+    deploy:
+      replicas: 1
+      resources:
+        limits: {cpus: '0.5', memory: 128M}
   grafana:
     image: grafana/grafana:12.1.1
     environment:
