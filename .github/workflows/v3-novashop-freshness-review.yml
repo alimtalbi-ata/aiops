@@ -18,6 +18,7 @@ on:
       - 'v3-spike/vertical/dual_model_advisory.py'
       - 'v3-spike/vertical/http_demo.py'
       - 'v3-spike/qa/novashop_redis_campaign.py'
+      - 'v3-spike/qa/novashop_policy_campaign.py'
       - 'v3-spike/qa/novashop_glpi_campaign.py'
       - 'v3-spike/qa/test_novashop_glpi_campaign.py'
       - '.github/workflows/v3-novashop-freshness-review.yml'
@@ -131,7 +132,7 @@ jobs:
           wait_healthy(2,timeout=200)
           PY
           install -m 0700 -d "$V3_NATIVE_RECEIPTS/ai-ledger"
-          python3 v3-spike/qa/novashop_redis_campaign.py --execute-lab --publish --core-port "$V3_NATIVE_CORE_PORT" --evidence-port "$V3_NATIVE_EVIDENCE_PORT" --twin-port "$V3_NATIVE_TWIN_PORT" --analyst-port "$V3_NATIVE_ANALYST_PORT" --critic-port "$V3_NATIVE_CRITIC_PORT" --ledger-root "$V3_NATIVE_RECEIPTS/ai-ledger" > "$V3_NATIVE_RECEIPTS/redis-native.json"
+          PYTHONPATH=app:v3-spike/vertical python3 v3-spike/qa/novashop_redis_campaign.py --execute-lab --qualify-policy-component --publish --core-port "$V3_NATIVE_CORE_PORT" --evidence-port "$V3_NATIVE_EVIDENCE_PORT" --twin-port "$V3_NATIVE_TWIN_PORT" --analyst-port "$V3_NATIVE_ANALYST_PORT" --critic-port "$V3_NATIVE_CRITIC_PORT" --ledger-root "$V3_NATIVE_RECEIPTS/ai-ledger" > "$V3_NATIVE_RECEIPTS/redis-native.json"
       - name: Stop models before independent receipt readback
         run: |
           docker stop novashop-native-model-a novashop-native-model-c
@@ -237,6 +238,27 @@ jobs:
               or renewal["operational_decision"]!="DENY" or renewal["action_authorized"] is not False
               or renewal["policy_admission_issued"] is not False or renewal["worker_executed"] is not False):
               raise ValueError("unverified post-model physical renewal")
+          component=physical["policy_component"]
+          from contextlib import closing
+          import sqlite3
+          with closing(sqlite3.connect("file:"+str(root/"ai-ledger"/"novashop-policy-component.sqlite3")+"?mode=ro",uri=True)) as db:
+              rows=db.execute("SELECT admission_id,payload,payload_hash,consumed_at FROM lab_admissions").fetchall()
+          if len(rows)!=1: raise ValueError("unexpected Policy component admission count")
+          aid,raw,sha,used=rows[0]
+          stored=json.loads(raw)
+          binding=stored["binding"]
+          if (component["classification"]!="NOVASHOP_LIVE_POLICY_COMPONENT_QUALIFICATION"
+              or component["admission"]!={"admission_id":aid,"admission_sha256":sha}
+              or component["readback"]!={"record":stored,"admission_sha256":sha,"consumed_at":used}
+              or digest(stored)!=sha or not used
+              or binding["run_id"]!=rid or binding["review_receipt_sha256"]!=retained["receipt_sha256"]
+              or binding["renewal_sha256"]!=renewal["revalidation_sha256"]
+              or binding["lab_action"]["target_id"]!=digest([candidate["target"]["service_id"],candidate["target"]["service_version"]])[:32]
+              or component["qa_consumption"]["execution_status"]!="NOT_EXECUTED"
+              or component["duplicate_consumption_rejected"] is not True
+              or component["native_policy_service_admission"] is not False or component["temporal_worker_executed"] is not False
+              or component["production_authorized"] is not False):
+              raise ValueError("unverified live Policy component receipt")
           # Reuse actual GAMMA loopback HTTP endpoints; no synthetic browser fixture.
           from http_demo import server
           from threading import Thread
@@ -296,7 +318,7 @@ jobs:
                   thread.join(5)
           receipt={"classification":"NOVASHOP_PHYSICAL_TO_SOURCE_NATIVE_INGESTION",
                    "run":observed["run"],"catalogue_item":matches[0],"evidence":evidence,"policy":policy[0],
-                   "twin_topology":graph,"potential_impact":link,"live_preflight_readonly":preflight,"admission_candidate":candidate,"model_review":review,"model_review_ledger":retained,"post_model_revalidation":renewal,
+                   "twin_topology":graph,"potential_impact":link,"live_preflight_readonly":preflight,"admission_candidate":candidate,"model_review":review,"model_review_ledger":retained,"post_model_revalidation":renewal,"policy_component":component,
                    "gamma_http":{"catalogue_item":gamma_matches[0],"core_run":gamma_run,"novashop_context":gamma_context},
                    "gamma_browser_attested":True,
                    "business_recovery":"OBSERVED","aiops_worker_executed":False,"aiops_verify_attested":False,

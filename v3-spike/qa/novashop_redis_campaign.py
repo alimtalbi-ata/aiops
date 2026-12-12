@@ -213,6 +213,11 @@ def run(args):
                         live_preflight,initial,lambda:read_fault_target(sid),
                         args.core_port,os.environ["AIOPS_CORE_TOKEN"],args.twin_port,
                         args.evidence_port,args.prometheus_port)
+                    if args.qualify_policy_component:
+                        from novashop_policy_campaign import qualify_component
+                        output["policy_component"]=qualify_component(
+                            args.ledger_root,live_preflight,initial,output["revalidation"],
+                            ledger,receipt,canonical,lambda:read_fault_target(sid),args.prometheus_port)
     finally:
         # Never leave the fault active after a normal Python exception.
         # Hard process/host termination still requires operator restoration.
@@ -234,7 +239,10 @@ def main():
     p.add_argument("--analyst-port",type=int)
     p.add_argument("--critic-port",type=int)
     p.add_argument("--ledger-root")
+    p.add_argument("--qualify-policy-component",action="store_true")
     a=p.parse_args()
+    if a.qualify_policy_component and (a.analyst_port is None or os.environ.get("GITHUB_ACTIONS")!="true" or os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted"):
+        p.error("Policy component campaign requires hosted CI and real models")
     if (a.analyst_port is None)!=(a.ledger_root is None): p.error("model review requires a dedicated ledger root")
     if (a.analyst_port is None)!=(a.critic_port is None) or (a.analyst_port is not None and (a.twin_port is None or a.analyst_port==a.critic_port or not all(1024<=p<=65535 for p in (a.analyst_port,a.critic_port)))):
         p.error("two distinct local model ports and Twin publication required")
