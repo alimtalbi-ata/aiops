@@ -10,7 +10,7 @@ import re
 import sqlite3
 import subprocess
 import sys
-from contextlib import ExitStack,contextmanager
+from contextlib import ExitStack,contextmanager,nullcontext
 import asyncio
 import socket
 import socketserver
@@ -24,6 +24,7 @@ from unittest.mock import patch
 from dependency_component_archive import ROOTS,digest,require
 from dependency_cache_temporal_readback import history_digest,temporal_history_proof,verify_execution
 from dependency_preaction import PreactionOwner
+from e32_probe_windows import retained_probe_windows, project_measured_window
 from dependency_preaction_integrated import guard_databases,guard_proof
 from dependency_guarded_publication import GuardedReviewPublisher
 from dependency_admission_journal import DependencyAdmissionJournal
@@ -229,7 +230,9 @@ def qualify(report_path,model_ports=None,*,cache_readback_only=False,cache_polic
         case_plan=(("CACHE_CONNECTION_FAILURE",True),) if (cache_readback_only or cache_policy_owner) else (
             (k,r) for k in ROOTS for r in (True,False))
         for kind,recover in case_plan:
-            with DependencyFixture(kind) as target:
+            with DependencyFixture(kind) as target, (
+                    retained_probe_windows(target) if cache_policy_owner else nullcontext()
+            ) as probe_book:
                 repetition=1 if recover else 2
                 authority,witness,scope,key=stack.enter_context(
                     guard_databases(guard_root,sha,repetition,kind,target.target_id,token,create=True,exclusive_http_thread=True))
@@ -258,6 +261,9 @@ def qualify(report_path,model_ports=None,*,cache_readback_only=False,cache_polic
                 if cache_policy_owner:
                     def store_verify(status):
                         report["owner_verify"]=status
+                        # Sidecar only; do not modify, replay or reattest Verify.
+                        report["measurement_window_readback"]=project_measured_window(
+                            probe_book,status,run_id=rid,incident_id=handoff["incident_id"],source_sha=sha)
                         save()
                     with cache_policy_owner_window(owner=owner,ledger=ledger,receipt=receipt,
                             review_id=review_id,run_id=rid,read_context=read_context,publication_guard=guard,
