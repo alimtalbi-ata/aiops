@@ -39,7 +39,7 @@ jobs:
           trap 'kill "$pid" 2>/dev/null || true' EXIT
           curl -fsS --retry 10 --retry-connrefused --retry-delay 1 --max-time 2 http://127.0.0.1:18149/health >/dev/null
           AIOPS_STORAGE_EVIDENCE_HTTP_TEST=1 node --test --test-name-pattern='real Evidence PostgreSQL' v3-spike/kit/san-sim/storage-p2-evidence.test.mjs
-          python3 - "$RUNNER_TEMP/storage-evidence-http.json" <<'PY'
+          "$RUNNER_TEMP/storage-venv/bin/python" - "$RUNNER_TEMP/storage-evidence-http.json" <<'PY'
           import hashlib,json,sys
           import psycopg
           import os
