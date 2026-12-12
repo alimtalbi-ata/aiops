@@ -9,6 +9,8 @@ on:
       - 'v3-spike/qa/novashop_s3_admission.py'
       - 'v3-spike/qa/novashop_s3_review.py'
       - 'v3-spike/qa/novashop_s3_evidence.py'
+      - 'v3-spike/qa/novashop_s3_effect.py'
+      - 'v3-spike/qa/test_novashop_s3_effect.py'
       - 'v3-spike/qa/test_novashop_s3_evidence.py'
       - 'v3-spike/qa/test_novashop_s3_review.py'
       - 'v3-spike/qa/test_novashop_s3_admission.py'
@@ -36,5 +38,7 @@ jobs:
           PYTHONPATH=app:v3-spike/vertical python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_s3_review.py -v
           PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/qa -p test_novashop_s3_evidence.py -v
           PYTHONPATH=app:v3-spike/vertical python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_s3_evidence.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/qa -p test_novashop_s3_effect.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_s3_effect.py -v
           python3 -m unittest discover -s v3-spike/qa -p test_novashop_n8n_reference.py -v
           python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_n8n_reference.py -v
