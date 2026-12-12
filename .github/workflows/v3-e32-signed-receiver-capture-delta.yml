@@ -1,0 +1,53 @@
+name: V3 E32 signed receiver capture delta
+on:
+  push:
+    branches: [archive/v3-oci-common-e32-capture-ready-20261212]
+permissions:
+  contents: read
+jobs:
+  offline-capture-contract:
+    if: github.repository == 'alimtalbi-ata/aiops' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Require only the optional presentation delta; never start an incident
+        run: |
+          python3 -O -B - <<'PY'
+          from pathlib import Path
+          import subprocess
+          path="v3-spike/kit/release-lab/e32_native_receiver_reconcile.py"
+          parent="02752f2a67b3fc4a76a5cb6a57b994f34125eac6"
+          def check(value):
+              if not value:
+                  raise SystemExit("unexpected signed receiver delta")
+          def git(*args):
+              return subprocess.check_output(["git",*args],text=True)
+          check(git("rev-parse","HEAD^").strip()==parent)
+          check(set(git("diff","--name-only",parent,"HEAD").splitlines())=={
+              path,"v3-spike/kit/release-lab/e32_temporal_capture_diagnostics.py","v3-spike/kit/release-lab/test_e32_temporal_capture_diagnostics.py",
+              ".github/workflows/v3-e32-signed-receiver-capture-delta.yml"})
+          before=git("show",parent+":"+path)
+          after=Path(path).read_text()
+          imp="from e32_temporal_capture_diagnostics import CaptureFailure, decode_phase\n"
+          check(after.count(imp)==1)
+          after=after.replace(imp,"",1)
+          old_failure='                      "error_type":type(exc).__name__,"production_authorized":False}'
+          new_failure=('                      "error_type":type(exc).__name__,\n'
+              '                      "capture_phase":exc.phase if isinstance(exc,CaptureFailure) else "HOST_VALIDATION",\n'
+              '                      "production_authorized":False}')
+          check(after.count(new_failure)==1)
+          after=after.replace(new_failure,old_failure,1)
+          def mask_capture(src):
+              start=src.index("def capture_temporal_ui(")
+              end=src.index("def read_core_view(",start)
+              return src[:start]+src[end:]
+          check(mask_capture(before)==mask_capture(after))
+          print("PASS_PRESENTATION_ONLY_DELTA_NO_RUNTIME")
+          PY
+      - run: python3 -O -B -m unittest -v test_e32_temporal_capture_diagnostics
+        working-directory: v3-spike/kit/release-lab/
