@@ -1,7 +1,7 @@
 """Synthetic pre-action binding and rejection tests."""
 import copy
 import unittest
-from novashop_s3_preaction import prepare
+from novashop_s3_preaction import prepare,scale_only_transition,identity
 from novashop_lab import collect
 class PreactionTests(unittest.TestCase):
     def fixture(self):
@@ -27,4 +27,40 @@ class PreactionTests(unittest.TestCase):
     def test_missing_media(self):
         a=self.fixture();a[4][0]["status"]=200
         with self.assertRaises(ValueError):prepare(*a,now=1001)
+class SwarmTransitionTests(unittest.TestCase):
+    def fixture(self):
+        base={"ID":"a"*25,"Version":{"Index":1},"Spec":{"Name":"novashop_s3",
+              "Labels":{"com.docker.stack.namespace":"novashop"},
+              "Mode":{"Replicated":{"Replicas":1}},
+              "TaskTemplate":{"ContainerSpec":{"Image":"chrislusf/seaweedfs:4.54",
+                  "Mounts":[{"Type":"volume","Source":"novashop_s3data","Target":"/data"}],
+                  "Args":["server"],"Env":["LAB=1"]},"Networks":[{"Target":"lab-net"}]}}}
+        fault=copy.deepcopy(base)
+        fault["Version"]["Index"]=2
+        fault["Spec"]["Mode"]["Replicated"]["Replicas"]=0
+        return base,fault
+    def test_exact_scale(self):
+        base,fault=self.fixture()
+        original=copy.deepcopy(base)
+        self.assertEqual(scale_only_transition(base,fault),identity(fault))
+        self.assertEqual(base,original)
+    def test_foreign_spec_changes(self):
+        mutations=[
+            lambda s:s["TaskTemplate"]["ContainerSpec"]["Env"].append("OTHER=1"),
+            lambda s:s["TaskTemplate"]["ContainerSpec"]["Args"].append("other"),
+            lambda s:s["TaskTemplate"]["ContainerSpec"]["Mounts"].append({"Type":"bind","Source":"/tmp","Target":"/other"}),
+            lambda s:s["TaskTemplate"]["Networks"][0].update(Target="other-net"),
+            lambda s:s["Labels"].update(other="1"),
+        ]
+        for mutate in mutations:
+            base,fault=self.fixture()
+            mutate(fault["Spec"])
+            with self.subTest(mutation=mutate),self.assertRaises(ValueError):
+                scale_only_transition(base,fault)
+    def test_version_and_service_identity(self):
+        for key,value in (("ID","b"*25),("Version",{"Index":1})):
+            base,fault=self.fixture()
+            fault[key]=value
+            with self.assertRaises(ValueError):scale_only_transition(base,fault)
+
 if __name__=="__main__":unittest.main()

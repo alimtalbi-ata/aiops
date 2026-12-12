@@ -6,6 +6,14 @@ on:
     branches: [v3-spike/central-integration]
     paths:
       - 'v3-spike/qa/novashop_n8n*'
+      - 'v3-spike/qa/novashop_s3_admission.py'
+      - 'v3-spike/qa/novashop_s3_review.py'
+      - 'v3-spike/qa/novashop_s3_evidence.py'
+      - 'v3-spike/qa/novashop_s3_effect.py'
+      - 'v3-spike/qa/test_novashop_s3_effect.py'
+      - 'v3-spike/qa/test_novashop_s3_evidence.py'
+      - 'v3-spike/qa/test_novashop_s3_review.py'
+      - 'v3-spike/qa/test_novashop_s3_admission.py'
       - 'v3-spike/qa/test_novashop_n8n_reference.py'
       - 'integration/n8n/v3/novashop-reference.json'
       - '.github/workflows/v3-novashop-n8n-reference.yml'
@@ -24,5 +32,25 @@ jobs:
           bash -n v3-spike/qa/novashop_glpi_lab.sh
           PYTHONPATH=v3-spike/vertical python3 -m unittest discover -s v3-spike/qa -p test_novashop_s3_preaction.py -v
           PYTHONPATH=v3-spike/vertical python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_s3_preaction.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/qa -p test_novashop_s3_admission.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_s3_admission.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/qa -p test_novashop_s3_review.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_s3_review.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/qa -p test_novashop_s3_evidence.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_s3_evidence.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/qa -p test_novashop_s3_effect.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_s3_effect.py -v
+          python3 -m py_compile app/worker/v3_novashop_activity.py app/worker/v3_boundary.py app/worker/v3_boundary_workflow.py
+          PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/qa -p test_novashop_worker_transport.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_worker_transport.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/qa -p test_novashop_s3_verify.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_s3_verify.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/qa -p test_novashop_verify_freshness.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_verify_freshness.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/qa -p test_novashop_s3_verify_evidence.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_s3_verify_evidence.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/qa -p test_novashop_s3_learn.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_s3_learn.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/vertical -p test_learned_rag_references.py -v
           python3 -m unittest discover -s v3-spike/qa -p test_novashop_n8n_reference.py -v
           python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_n8n_reference.py -v

@@ -1,6 +1,7 @@
 """NovaShop S3 pre-action candidate. Observations only, no action authority.
 Deployment owner calls the existing checked service and physical probes.
 """
+from copy import deepcopy
 import re
 import time
 from enterprise_context import digest
@@ -22,6 +23,23 @@ def identity(service):
         raise ValueError("invalid service state")
     return {"service_id":sid,"service_version":version,"replicas":replicas,
             "image":cs["Image"],"volume":"novashop_s3data","spec_sha256":digest(spec)}
+
+def scale_only_transition(baseline_service, fault_service):
+    """Compare actual Swarm specifications, allowing exactly the 1 -> 0 change.
+    The original raw spec stays private: only its existing identity hash is published.
+    Do not normalize other fields or accept a foreign mount, network or command.
+    """
+    base=identity(baseline_service)
+    fault=identity(fault_service)
+    if (base["replicas"]!=1 or fault["replicas"]!=0
+            or base["service_id"]!=fault["service_id"]
+            or fault["service_version"]<=base["service_version"]):
+        raise ValueError("invalid S3 scale transition")
+    expected=deepcopy(baseline_service["Spec"])
+    expected["Mode"]["Replicated"]["Replicas"]=0
+    if expected!=fault_service["Spec"]:
+        raise ValueError("S3 specification changed beyond replica count")
+    return fault
 
 def prepare(baseline, before, s3, postgres, media, after, *, now):
     """Pure validator; a successful result is not admission or execution."""
