@@ -44,6 +44,33 @@ class NovaShopLabTests(unittest.TestCase):
                 fresh_records(row,clock=lambda:now)
         # Historical evidence stays reproducible but cannot be republished live.
         self.assertEqual(records(row),records(row))
+    def test_novashop_publication_evidence_binding(self):
+        import hashlib, json
+        from unittest.mock import patch
+        from core_ingest import create_and_persist
+        snapshot=self.sample("NOVASHOP_REDIS_DOWN",0)
+        batch=fresh_records(snapshot,clock=lambda:1001)
+        correlation=ingest(batch)
+        incident=correlation["incidents"][0]
+        digest=lambda value: hashlib.sha256(json.dumps(value,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+        rid="RUN-0123456789ABCDEF"
+        iid="INC-CI-INGEST-"+digest(incident)[:32]
+        run={"run_id":rid,"incident_id":iid,"mode":"DEMO","status":"CREATED"}
+        event=incident["evidence"][0]
+        doc={"run_id":rid,"incident_id":iid,"signal":event,"correlation_id":incident["id"],"resource":incident["resource"]}
+        ref={"evidence_id":"EVD-0123456789ABCDEF","payload_hash":digest(doc)}
+        row={**ref,"source":"v3-synthetic-ingestion","provenance":{"run_id":rid,"synthetic":True},"payload":doc}
+        created={"core":{"run":run},"correlation":correlation,"production_authorized":False}
+        with patch("core_ingest.create_run",return_value=created) as create, patch("ingestion_store.persist",return_value={"stored_evidence":[ref]}) as store, patch("bounded_http_transport.get_ingestion_evidence",return_value={"items":[row]}) as read, patch("core_ingest.record_ingestion_policy") as policy:
+            result=create_and_persist(batch,1810,"t"*32,1815)
+            create.assert_called_once_with(batch,1810,"t"*32)
+            store.assert_called_once_with(batch,1815,rid,core_config=(1810,"t"*32))
+            read.assert_called_once_with(1815,rid)
+            policy.assert_called_once_with(1810,"t"*32,run,[ref],[ref])
+            self.assertEqual(result["stored_evidence"],[ref])
+            self.assertEqual(incident["resource"],"novashop-redis")
+            self.assertEqual(incident["rca"]["status"],"UNKNOWN")
+            self.assertIs(result["production_authorized"],False)
     def test_collection_combined_age_and_clock_rollback(self):
         for end in (1006,999):
             times=iter((1000,end))
