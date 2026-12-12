@@ -15,7 +15,7 @@ from urllib.request import build_opener, ProxyHandler, Request
 from uuid import uuid4
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"vertical"))
-from novashop_lab import collect, records, NoRedirect
+from novashop_lab import collect, fresh_records, NoRedirect
 
 SERVICE="novashop_redis"
 
@@ -126,7 +126,14 @@ def run(args):
                           "replay_before":order(first_key,first)}
         if args.publish:
             from core_ingest import create_and_persist
-            output["publication"]=create_and_persist(records(down),args.core_port,os.environ["AIOPS_CORE_TOKEN"],args.evidence_port)
+            # Business probes can take longer than the observation lifetime.
+            # Recheck the dependency and bind publication to a new live sample.
+            db=collect("NOVASHOP_POSTGRES_DOWN",args.prometheus_port)
+            if db["triggered"]:
+                raise RuntimeError("PostgreSQL unavailable; stop publication")
+            current=collect("NOVASHOP_REDIS_DOWN",args.prometheus_port)
+            output["publication_observation"]=current
+            output["publication"]=create_and_persist(fresh_records(current),args.core_port,os.environ["AIOPS_CORE_TOKEN"],args.evidence_port)
     finally:
         # Never leave the fault active after a normal Python exception.
         # Hard process/host termination still requires operator restoration.
