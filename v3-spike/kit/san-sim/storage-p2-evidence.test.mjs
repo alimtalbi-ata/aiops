@@ -204,6 +204,94 @@ test('real Evidence PostgreSQL: append and read exact Storage observation', {
   })+'\n',{flag:'wx',mode:0o600});
 });
 
+
+test('live Core intake and Evidence join on one disposable PostgreSQL', {
+  skip: process.env.AIOPS_STORAGE_COMBINED_TEST !== '1',
+},async()=>{
+  assert.equal(process.env.GITHUB_ACTIONS,'true');
+  assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted');
+  const {execFile}=await import('node:child_process');
+  const {promisify}=await import('node:util');
+  const {writeFile}=await import('node:fs/promises');
+  const child=promisify(execFile);
+  const token=process.env.AIOPS_INTERNAL_TOKEN;
+  assert.match(token,/^[a-f0-9]{64}$/);
+  const coreOrigin='http://127.0.0.1:18148', evidenceOrigin='http://127.0.0.1:18149';
+  async function http(origin,path,{doc,auth=false,status=200}={}) {
+    const headers=doc?{'content-type':'application/json'}:{};
+    if(auth) headers.authorization='Bearer '+token;
+    const resp=await fetch(origin+path,{headers,redirect:'error',signal:AbortSignal.timeout(3000),
+      ...(doc?{method:'POST',body:JSON.stringify(doc)}:{})});
+    assert.equal(resp.status,status);
+    return resp.json();
+  }
+  const {x,core}=fixture('replication-link','restore');
+  const now=Date.now();
+  x.evidence_request.observed_at=new Date(now).toISOString();
+  const {scenario_id,sim_run_id,simulator_instance,revision,profile,target,input_sha256}=core;
+  const incident={external_id:'CI-STORAGE-P2B-BOUND',title:'Synthetic storage replication LAB',
+    severity:'P3',source:'aiops-storage-sim-lab/v1',synthetic:true,
+    payload:{classification:'V3_STORAGE_LAB_CORE_BINDING_V1',scenario_id,sim_run_id,
+      simulator_instance,revision,profile,target,input_sha256}};
+  await http(coreOrigin,'/api/incidents',{doc:incident,status:401});
+  const accepted=await http(coreOrigin,'/api/incidents',{doc:incident,auth:true});
+  const created=await http(coreOrigin,'/api/runs',{auth:true,doc:{mode:'DEMO',scenario_id,
+    incident_id:accepted.incident_id,idempotency_key:'ci-storage-p2b-bound-v1'}});
+  const rid=created.run_id;
+  assert.match(rid,/^RUN-[A-F0-9]{16}$/);
+  assert.notEqual(rid,SIM);
+  assert.equal(created.status,'CREATED');
+  const before=await http(coreOrigin,'/api/runs/'+rid);
+  assert.equal(before.events.length,1);
+  assert.equal(before.events[0].event_type,'RUN_CREATED');
+  async function query(id) {
+    return (await http(evidenceOrigin,'/api/evidence?run_id='+encodeURIComponent(id))).items;
+  }
+  assert.deepEqual(await query(rid),[]);
+  let appendRequests=0, readbacks=0;
+  const ports={
+    async readCoreSelection(id) {
+      const cmd='import json,sys; from core.v3_storage_lab_run_source import read_storage_selection; print(json.dumps(read_storage_selection(sys.argv[1])))';
+      const env={PATH:process.env.PATH,PYTHONPATH:'app',DATABASE_URL:'postgresql:///aiops_storage_combined_ci'};
+      const {stdout}=await child(process.env.RUNNER_TEMP+'/storage-venv/bin/python',
+        ['-B','-c',cmd,id],{env,timeout:3000,maxBuffer:16384});
+      return JSON.parse(stdout);
+    },
+    appendEvidence(doc) { appendRequests++; return http(evidenceOrigin,'/api/evidence',{doc}); },
+    readEvidence(id) { readbacks++; return http(evidenceOrigin,'/api/evidence/'+id); },
+  };
+  await assert.rejects(publishStorageEvidence(x,SIM,ports,()=>now),/Command failed/);
+  const wrong=fixture('replication-link','converge').x;
+  wrong.evidence_request.observed_at=x.evidence_request.observed_at;
+  await assert.rejects(publishStorageEvidence(wrong,rid,ports,()=>now),/unbound_storage_origin|ineligible_core_run/);
+  await assert.rejects(publishStorageEvidence(x,rid,ports,()=>now+60001),/stale_or_future/);
+  assert.equal(appendRequests,0);
+  const first=await publishStorageEvidence(x,rid,ports,()=>now);
+  const repeat=await publishStorageEvidence(x,rid,ports,()=>now);
+  assert.equal(first.deduplicated,false);
+  assert.equal(repeat.deduplicated,true);
+  assert.deepEqual(first.evidence_ref,repeat.evidence_ref);
+  assert.equal(first.model_observations.signals.replication_link_up,true);
+  assert.equal(first.model_observations.signals.target_within_rpo,false);
+  assert.deepEqual(await query(SIM),[]);
+  const rows=await query(rid);
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].payload_hash,first.evidence_ref.payload_hash);
+  assert.equal(rows[0].payload.sim_run_id,SIM);
+  assert.equal(rows[0].provenance.run_id,rid);
+  assert.deepEqual(await http(coreOrigin,'/api/runs/'+rid),before);
+  await writeFile(process.env.RUNNER_TEMP+'/storage-combined.json',JSON.stringify({
+    classification:'STORAGE_AUTHENTICATED_INTAKE_EVIDENCE_DISPOSABLE_LAB',
+    evidence_ref:first.evidence_ref, append_requests:appendRequests, id_readbacks:readbacks,
+    incident_id:accepted.incident_id, no_auth_status:401, negative_inputs_blocked:3,
+    sim_run_query_count:0, run_query_count:1, core_status:before.run.status,
+    core_version:before.run.version, repeat_reused_reference:true,
+    source_profile:'powermax', link_up:true, within_rpo:false,
+    action_authorized:false, no_incident_replay:true, signed_oci_qualified:false,
+    production_authorized:false,
+  })+'\n',{flag:'wx',mode:0o600});
+});
+
 test('publisher refuses stored Core binding for different raw bytes or profile',async()=>{
   const {x,core}=fixture('replication-link','restore');
   for (const change of [{input_sha256:'0'.repeat(64)},{profile:'flasharray'}]) {

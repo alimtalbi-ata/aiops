@@ -1,0 +1,88 @@
+name: V3 Storage P2b joined Core and Evidence LAB
+on:
+  push:
+    branches: ['archive/v3-storage-p2b-joined-20261212']
+permissions:
+  contents: read
+jobs:
+  evidence:
+    if: github.repository == 'alimtalbi-ata/aiops' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: app
+      DATABASE_URL: postgresql:///aiops_storage_combined_ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Load Core and Evidence schemas into a disposable database
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:app/evidence/main.py)" = df20620d48c2fc05334ae93e1288c3db797c9a2b
+          test "$(git rev-parse HEAD:app/shared/db.py)" = fead815f6f95bed58d7cb4a483945fe39c7a266c
+          test "$(git rev-parse HEAD:app/shared/ids.py)" = 52cf4765bc2c08b5b7c27e04d456fd1094a4796f
+          test "$(git rev-parse HEAD:db/migrations/001_schema.sql)" = e09cfa2b2b9c216d6036f9d647f69833a67c726c
+
+          sudo systemctl start postgresql
+          sudo -u postgres createuser "$USER"
+          sudo -u postgres createdb -O "$USER" aiops_storage_combined_ci
+          for sql in 001_schema.sql 004_operational_model.sql; do
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "db/migrations/$sql"
+          done
+          python3 -m venv "$RUNNER_TEMP/storage-venv"
+          "$RUNNER_TEMP/storage-venv/bin/pip" install --disable-pip-version-check -r app/requirements.txt
+      - name: Join authenticated Core intake and Evidence, without executing the Run
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/storage-venv/bin/python" -B -m uvicorn evidence.main:app --host 127.0.0.1 --port 18149 > "$RUNNER_TEMP/evidence.log" 2>&1 &
+          evidence_pid=$!
+          core_pid=
+          trap 'kill "$evidence_pid" ${core_pid:+"$core_pid"} 2>/dev/null || true' EXIT
+          export AIOPS_INTERNAL_TOKEN="$(openssl rand -hex 32)"
+          echo "::add-mask::$AIOPS_INTERNAL_TOKEN"
+          export POLICY_URL=http://127.0.0.1:1 WORKER_URL=http://127.0.0.1:1
+          "$RUNNER_TEMP/storage-venv/bin/python" -B -m uvicorn core.main:app --host 127.0.0.1 --port 18148 > "$RUNNER_TEMP/core.log" 2>&1 &
+          core_pid=$!
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 --max-time 2 http://127.0.0.1:18148/health >/dev/null
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 --max-time 2 http://127.0.0.1:18149/health >/dev/null
+          AIOPS_STORAGE_COMBINED_TEST=1 node --test --test-name-pattern='live Core intake and Evidence' v3-spike/kit/san-sim/storage-p2-evidence.test.mjs
+          "$RUNNER_TEMP/storage-venv/bin/python" - "$RUNNER_TEMP/storage-combined.json" <<'PY'
+          import hashlib,json,sys
+          import psycopg
+          import os
+          from core.v3_storage_lab_run_source import read_storage_selection
+          proof=json.load(open(sys.argv[1]))
+          ref=proof['evidence_ref']
+          assert proof['append_requests']==2 and proof['id_readbacks']==2
+          with psycopg.connect(os.environ['DATABASE_URL']) as c:
+              c.execute('set transaction read only')
+              row,=c.execute('select evidence_id, source, provenance, payload_hash, payload from aiops.evidence').fetchall()
+              eid,source,origin,mark,payload=row
+              digest=hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+              assert eid==ref['evidence_id'] and mark==ref['payload_hash']==digest
+              assert source=='aiops-storage-sim-lab/v1' and origin['synthetic'] is True
+              assert origin['run_id']==payload['run_id']==ref['run_id'] and payload['sim_run_id']!=ref['run_id']
+              selection=read_storage_selection(ref['run_id'])
+              assert selection['incident_id']==proof['incident_id']
+              assert selection['input_sha256']==payload['input_sha256']
+              assert c.execute('select run_id,incident_id,status,version from aiops.runs').fetchall()==[(ref['run_id'],proof['incident_id'],'CREATED',1)]
+              assert c.execute('select run_id,event_type from aiops.run_events').fetchall()==[(ref['run_id'],'RUN_CREATED')]
+              assert c.execute('select count(*) from aiops.incidents').fetchone()==(1,)
+              assert c.execute('select count(*) from aiops.gates').fetchone()==(0,)
+          proof['postgres_rows']=1
+          proof['postgres_payload_hash_verified']=True
+          proof['core_run_rows']=1
+          proof['core_event_rows']=1
+          proof['core_gate_rows']=0
+          with open(sys.argv[1],'w') as stream:
+              json.dump(proof,stream,sort_keys=True)
+              stream.write('\n')
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-storage-joined-core-evidence
+          path: ${{ runner.temp }}/storage-combined.json
+          if-no-files-found: error
+          retention-days: 14
