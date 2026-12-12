@@ -12,7 +12,7 @@ from e17_base_lifecycle import VOLUMES, operate
 from e17_lab_status import docker, status
 from runtime_payload import read_regular, require
 
-PROJECT="v3-lab-common-1b71a834"
+PROJECT="v3-lab-common-d482ff84"
 
 def run(pins, digest):
     source,expected=base_identity(pins,digest)
