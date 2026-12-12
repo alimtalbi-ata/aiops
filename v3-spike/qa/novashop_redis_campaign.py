@@ -134,6 +134,27 @@ def run(args):
             current=collect("NOVASHOP_REDIS_DOWN",args.prometheus_port)
             output["publication_observation"]=current
             output["publication"]=create_and_persist(fresh_records(current),args.core_port,os.environ["AIOPS_CORE_TOKEN"],args.evidence_port)
+            if args.twin_port is not None:
+                from novashop_preaction import read_redis_preflight
+                # Wait for the next independent scrape, not a second fault injection.
+                # Never extend the original observation's freshness deadline.
+                deadline=min(time.monotonic()+10,
+                             time.monotonic()+max(0,current["oldest_sample_at"]+16-time.time()))
+                while time.monotonic()<deadline:
+                    sample=collect("NOVASHOP_REDIS_DOWN",args.prometheus_port)
+                    if not sample["triggered"]:
+                        raise ValueError("Redis recovered before preflight")
+                    if sample["oldest_sample_at"]>current["oldest_sample_at"]:
+                        break
+                    time.sleep(.5)
+                else:
+                    raise ValueError("new independent scrape unavailable in freshness window")
+                if service(SERVICE)["ID"]!=sid:
+                    raise ValueError("Redis service identity changed")
+                rid=output["publication"]["core"]["run"]["run_id"]
+                output["preaction_readonly"]=read_redis_preflight(
+                    args.core_port,os.environ["AIOPS_CORE_TOKEN"],rid,args.twin_port,
+                    args.evidence_port,args.prometheus_port)
     finally:
         # Never leave the fault active after a normal Python exception.
         # Hard process/host termination still requires operator restoration.
@@ -151,9 +172,12 @@ def main():
     p.add_argument("--publish",action="store_true")
     p.add_argument("--core-port",type=int)
     p.add_argument("--evidence-port",type=int)
+    p.add_argument("--twin-port",type=int,help="qualify read-only preflight during the existing published fault")
     a=p.parse_args()
     if a.publish and (a.core_port is None or a.evidence_port is None or not os.environ.get("AIOPS_CORE_TOKEN")):
         p.error("publish requires LAB ports and AIOPS_CORE_TOKEN")
+    if a.twin_port is not None and not a.publish:
+        p.error("Twin preflight requires native publication")
     print(json.dumps(run(a),indent=2,sort_keys=True))
 
 if __name__=="__main__":
