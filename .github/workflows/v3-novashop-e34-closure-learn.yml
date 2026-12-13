@@ -35,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m py_compile v3-spike/qa/novashop_e34_worker.py
-          for test in test_novashop_s3_closure_acquire.py test_novashop_s3_closure_live_bridge.py test_novashop_s3_closure_plan.py test_novashop_s3_lab_db_peer.py test_novashop_s3_learn.py; do
+          for test in test_novashop_s3_closure_acquire.py test_novashop_s3_closure_live_bridge.py test_novashop_s3_closure_plan.py test_novashop_s3_learn.py; do
             python3 -O -m unittest discover -s v3-spike/qa -p "$test" -v
           done
       - name: Import retained signed NovaShop kit and start source Core Evidence
@@ -47,6 +47,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/novashop-e34"
           git rev-parse HEAD > "$RUNNER_TEMP/novashop-e34/sha.txt"
           test "$(docker info --format '{{.Swarm.LocalNodeState}}')" = inactive
+          consumer=$(docker info --format '{{.ID}}')
+          test -n "$consumer"
+          test "$consumer" != "$NOVA_SIGNED_PRODUCER"
           gh run download 49042843966 --repo "$GITHUB_REPOSITORY" --name novashop-signed-distribution-49042843966 --dir "$RUNNER_TEMP/nova-distribution"
           python3 v3-spike/kit/release-lab/novashop_signed_distribution.py consume "$RUNNER_TEMP/nova-distribution" "$RUNNER_TEMP/nova-consumer" "$NOVA_SIGNED_SOURCE" "$NOVA_SIGNED_PRODUCER" "$NOVA_SIGNED_KEY"
           python3 - "$RUNNER_TEMP/nova-consumer" <<'PY'
@@ -69,6 +72,16 @@ jobs:
           install -d -m 1777 "$V3_ROOT/db-socket"
           python3 -m pip install --disable-pip-version-check 'psycopg[binary]==3.2.9'
           docker compose -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.novashop-e34-db-socket.yml up --build --wait --wait-timeout 300 postgres core evidence twin policy
+      - name: Verify the actual installed PostgreSQL peer before fault injection
+        run: |
+          set -euo pipefail
+          export E34_TEST_SOCKET="$V3_ROOT/db-socket"
+          test -S "$E34_TEST_SOCKET/.s.PGSQL.5432"
+          identity=$(docker compose -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.novashop-e34-db-socket.yml exec -T postgres psql -h /run/e34 -X -A -t --set ON_ERROR_STOP=1 -U aiops -d aiops -c 'SELECT system_identifier, oid FROM pg_control_system(), pg_database WHERE datname=current_database()')
+          [[ "$identity" =~ ^[0-9]+\|[0-9]+$ ]]
+          export E34_TEST_PEER="$identity"
+          export PGPASSWORD="$V3_DB_PASSWORD"
+          python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_s3_lab_db_peer.py -v
       - name: Seed media and check availability
         run: |
           python3 - <<'PY'
