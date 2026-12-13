@@ -28,6 +28,9 @@ def read_run(port, token, run_id, *, include_ingestion_scenario=False):
         or not IDENT.fullmatch(run["incident_id"])
         or not isinstance(run.get("status"),str) or not run["status"]):
         raise ValueError("unverified synthetic Core run")
+    for part in (data,run):
+        if any(part[k]!="synthetic-demo" for k in ("tenant","tenant_id") if k in part):
+            raise ValueError("foreign synthetic run tenant")
     fields=("run_id","incident_id","mode","status")
     if include_ingestion_scenario:
         if (run.get("scenario_id")!="CI-INGEST" or run["mode"]!="DEMO"

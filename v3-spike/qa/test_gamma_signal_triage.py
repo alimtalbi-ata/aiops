@@ -60,6 +60,8 @@ class Triage(unittest.TestCase):
                             review_id=review["review_id"], receipt_sha256=review["receipt_sha256"],
                             decision_sha256="d"*64, run_ids=ids, decision=decision,
                             inference_performed=False, tenant_acl_qualified=False)
+            response["proof_scope"]=dict(tenant="synthetic-demo",run_id=ids[0],incident_id="INC-1",target="NODE-CI-ROOT",
+                                         tenant_acl_qualified=False,operational_decision="DENY",verified_ids=["E1"])
             context = fixture()
             target = "NODE-CI-ROOT"
             context.update(root=target, tenant_acl_qualified=False)
@@ -132,7 +134,7 @@ class Triage(unittest.TestCase):
             expect(button).to_have_accessible_description("UNKNOWN")
             button.click()
             expect(page.locator("#ai-decision-state")).to_contain_text("Persisted decision verified")
-            self.assertEqual(calls, [dict(review_id=review["review_id"], run_ids=ids)])
+            self.assertEqual(calls, [dict(review_id=review["review_id"], run_ids=ids, selected_run_id=ids[0])])
             expect(index).to_contain_text(review["review_id"])
             expect(index).to_contain_text(past)
             index.get_by_text(review["review_id"], exact=False).click()
@@ -182,6 +184,11 @@ class Triage(unittest.TestCase):
                 expect(index).not_to_contain_text(past)
                 expect(page.locator("#ai-decision-result")).to_be_empty()
                 bound[field] = valid
+            server_scope=response.pop("proof_scope")
+            button.click()
+            expect(page.locator("#ai-decision-state")).to_contain_text("unverified")
+            expect(index).not_to_contain_text(review["review_id"])
+            response["proof_scope"]=server_scope
             response["run_ids"] = [ids[0], "RUN-"+"C"*16]
             button.click()
             expect(page.locator("#ai-decision-state")).to_contain_text("unverified")

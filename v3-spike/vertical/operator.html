@@ -556,6 +556,10 @@ function indexDecision(envelope,p){
     [envelope,receipt].some(x=>("incident_id" in x&&x.incident_id!==p.incident)||("target_id" in x&&x.target_id!==p.target))||
     matching.some(x=>!belongsToProof(x,p))||
     receipt.observed_evidence.some(x=>x.run_id!==p.run&&p.references.has(x.evidence_id)))throw Error("foreign decision context");
+ const scope=envelope.proof_scope;
+ if(scope?.tenant!==p.tenant||scope.run_id!==p.run||scope.incident_id!==p.incident||scope.target!==p.target||
+    scope.tenant_acl_qualified!==false||scope.operational_decision!=="DENY"||
+    JSON.stringify(scope.verified_ids)!==JSON.stringify(matching.map(x=>x.evidence_id).sort()))throw Error("missing server binding");
  if(!matching.length)return;
  p.ai={review:receipt.review_id,state:receipt.state,
   roles:[["analyst","Analyste"],["critic","Critique"]].map(([key,title])=>{
@@ -1207,7 +1211,7 @@ async function readPersistedDecision(review){
  resetDecision("Loading persisted decision / DENY");
  const generation=decisionGeneration,proof=currentProof;
  try{
-  const response=await fetch("/api/v1/ai-decision",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({review_id:review.review_id,run_ids:review.run_ids}),cache:"no-store"});
+  const response=await fetch("/api/v1/ai-decision",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({review_id:review.review_id,run_ids:review.run_ids,...(proof&&review.run_ids.includes(proof.run)?{selected_run_id:proof.run}:{})}),cache:"no-store"});
   if(!response.ok)throw Error("decision unavailable");
   const d=await response.json(),r=d?.decision;
   if(generation!==decisionGeneration)return;

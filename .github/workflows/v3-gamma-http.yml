@@ -14,6 +14,11 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - run: python3 -m pip install playwright==1.51.0
       - run: python3 -m playwright install --with-deps chromium
+      - name: Check server decision binding and SQLite readback
+        if: github.ref_name == 'integration/p0-gamma-incident-index-20261213'
+        env:
+          PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+        run: python3 -B -m unittest -v test_gamma_ai_telemetry.GammaTelemetryTest
       - run: python3 v3-spike/qa/test_gamma_signal_triage.py
         env:
           GAMMA_TRIAGE_CAPTURES: ${{ runner.temp }}/gamma-triage

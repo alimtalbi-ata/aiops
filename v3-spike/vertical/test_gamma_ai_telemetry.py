@@ -16,6 +16,34 @@ def fixture(ledger):
     return history["run_ids"],result["review_id"]
 
 class GammaTelemetryTest(unittest.TestCase):
+    def test_scoped_readback(self):
+        from gamma_ai_telemetry import bind_incident
+        from copy import deepcopy
+        ids=["RUN-"+x*16 for x in "AB"]
+        contexts={}
+        refs=[]
+        for i,rid in enumerate(ids):
+            row=dict(resource="NODE-CI-ROOT",evidence_id="E"+str(i),payload_hash=str(i)*64)
+            contexts[rid]=dict(classification="SYNTHETIC_ENTERPRISE_CONTEXT_E1",tenant="synthetic-demo",
+                root=row["resource"],run_id=rid,incident_id="INC-"+str(i),timeline=[row],
+                tenant_acl_qualified=False,production_authorized=False,operational_decision="DENY")
+            refs.append(dict(evidence_id=row["evidence_id"],payload_hash=row["payload_hash"],
+                             run_id=rid,incident_id="INC-"+str(i)))
+        record=dict(run_ids=ids,action_authorized=False,operational_decision="DENY",
+                    decision=dict(run_ids=ids,observed_evidence=refs))
+        result=bind_incident(record,ids[0],contexts.__getitem__)
+        self.assertEqual(result["proof_scope"]["verified_ids"],["E0"])
+        self.assertNotIn("proof_scope",record)
+        for key,value in (("tenant","other"),("run_id",ids[0]),("incident_id","other"),("payload_hash","f"*64)):
+            altered=deepcopy(record)
+            altered["decision"]["observed_evidence"][1][key]=value
+            with self.assertRaises(ValueError):bind_incident(altered,ids[0],contexts.__getitem__)
+        for key,value in (("tenant","other"),("root","other"),("tenant_acl_qualified",True)):
+            altered=deepcopy(contexts)
+            altered[ids[0]][key]=value
+            with self.assertRaises(ValueError):bind_incident(record,ids[0],altered.__getitem__)
+        with self.assertRaises(ValueError):bind_incident(record,"foreign",contexts.__getitem__)
+
     def test_missing_table_read_only(self):
         with tempfile.TemporaryDirectory() as root:
             clock=EnterpriseClock(root)
