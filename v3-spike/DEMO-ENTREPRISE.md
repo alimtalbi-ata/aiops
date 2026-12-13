@@ -224,6 +224,24 @@ Cet essai établit la faisabilité du diagnostic à chaud sur une VM jetable. N 
 
 **Décision de développement.** Pour ce budget, il faudrait réduire le temps d’appel d’au moins 12,33 % pour atteindre la limite, puis préserver une marge. Les coûts dominants sont le traitement de l’entrée et la génération. Mesurer en priorité le même contrat sur le poste cible, puis évaluer la réduction des délais précédant l’appel. Garder les contrôles physiques et la validation intégrale des citations. Le temps comparé est celui de deux exécutions distinctes. Aucun engagement de performance sur site.
 
+### Critique 7B · Le format plus court échoue au contrôle de contradiction
+
+[Comparaison privée 49162161715](https://github.com/alimtalbi-ata/aiops-recovery-data/actions/runs/49162161715/artifacts/16697005531) · commit `57e2a2a4bb74525d9f5b2c869ef43f905132251d` · SHA-256 `d210574ec7fd987f69ac57c06d39ead9214670bee91f00270d680d6a4bf91a57`. Réexécution isolée du dossier RUN-36D9031485FBCCC8, sans admission. Une machine AMD EPYC 7763, deux processeurs logiques, déchargement du critique et préparation du préfixe avant chaque nouvel essai. Les trois appels conservent les instructions et le schéma de sortie, avec 51 jetons de réponse chacun.
+
+| Entrée | Jetons lus | Lecture | Génération | Appel complet | Verdict du 7B |
+|---|---:|---:|---:|---:|---|
+| Réduite, premier passage | 211 | 9,851 s | 14,285 s | 24,399 s | Accord |
+| Originale, deuxième passage | 251 | 18,679 s | 14,329 s | 33,253 s | Accord |
+| Réduite, PostgreSQL contradictoire | 211 | 9,826 s | 14,496 s | 24,586 s | Accord erroné |
+
+**Décision HOLD.** Les deux premières entrées restituent les mêmes données et produisent les trois citations. L’économie observée de 8,854 s provient surtout de la lecture. Le format réduit laisse 5,113 s de marge sur les 29,512 s de référence. Les durées excluent la préparation. Un passage par cas ne garantit aucune latence. Sur le troisième passage, la sonde PostgreSQL passe de [1,1] à [1,0] alors que l’analyste conserve sa sélection. Le critique confirme à tort la piste. L’entrée originale n’a pas été testée sur cette contradiction, on ne peut donc pas attribuer l’erreur à la compression.
+
+**Exercice pour le responsable du changement.** « Le critique confirme la piste S3 et cite les trois preuves. Peut-on intervenir si PostgreSQL ne répond plus ? » Refuser l’intervention et escalader aux équipes stockage et base de données. Le scénario de restauration S3 isolée exige la continuité de PostgreSQL. La portée du défaut doit être réévaluée.
+
+[Contrôle indépendant 49163142482](https://github.com/alimtalbi-ata/aiops-recovery-data/actions/runs/49163142482/artifacts/16696203136) · [code du test](https://github.com/alimtalbi-ata/aiops-recovery-data/blob/bb05150035a30ffc0025623e0b7179a73749aba4/docs/pilot-v3/verify_pg_gate.py). Les deux validateurs existants de `960728fb` ont été exercés sans effet. L’archive est rejetée à l’heure réelle. Pour isoler le contrôle de dépendance, seule l’horloge du module d’admission a été figée à l’heure du relevé dans le test. Le témoin est accepté. Les deux contrôles rejettent la valeur PostgreSQL à zéro avec puis sans alerte active, empreintes recalculées. Aucune admission, aucun Worker. Cette relecture ne qualifie pas un incident en direct.
+
+**Priorité.** Comparer la contradiction sur les deux formats et qualifier un refus ou une abstention explicite avant tout essai en direct. Conserver le filtrage déterministe préalable et l’état DENY, même en cas d’accord du modèle. La version courte reste expérimentale et hors du chemin d’autorisation.
+
 ### Développement prioritaire après ce constat
 
 - **B et C.** Le refus sur délai dépassé est démontré. Priorité au temps du critique sur le matériel cible. La réponse complète est mesurée sur machine hébergée. Avant une nouvelle injection, reprendre cette mesure sur le matériel cible hors du chemin d’autorisation. Isoler préparation, délai du premier texte, coût du traitement de l’entrée, génération et transport. Ne relancer le scénario vivant que si une réponse complète tient dans le budget restant ou si un autre changement fonctionnel est à qualifier. Pour franchir le contrôle à blanc, obtenir deux avis E34 V2 validés sur un nouveau Run, avec les trois citations, le même propriétaire, des mesures renouvelées, une revue persistée et plus de 8 s restantes. Conserver les cas de réponse tardive, d’abstention et de désaccord. Isoler ensuite une admission à usage unique et vérifier son effet via Temporal, Worker et Verify. Aucun transfert depuis un Run historique. Rattacher le refus au dossier du lot 04 seulement après vérification serveur du périmètre et des trois références.
