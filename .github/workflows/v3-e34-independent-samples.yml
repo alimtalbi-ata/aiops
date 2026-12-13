@@ -1,0 +1,21 @@
+name: E34 independent Prometheus observations
+on:
+  push:
+    branches: [v3-spike/e34-independent-samples-20261213]
+    paths:
+      - 'v3-spike/qa/*novashop_s3_*.py'
+      - '.github/workflows/v3-e34-independent-samples.yml'
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check publication, review and admission with independent samples and a frozen source
+        run: |
+          export PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical:$PWD/v3-spike/qa"
+          python3 -B -m unittest -v test_novashop_s3_review.ReviewTests test_novashop_s3_evidence.EvidenceTests test_novashop_s3_admission.AdmissionTests
