@@ -15,8 +15,11 @@ SOURCE="b812ad4b412b55571aadc262c4fdd3e6d490e252"
 INCIDENT="INC-N8N-LAB-VCENTER_API_DOWN-INSTALLED1"
 
 def project(intake,daemon,bom,archive):
+    return _project(intake,daemon,bom,archive,SOURCE)
+
+def _project(intake,daemon,bom,archive,source):
     require(intake["classification"]=="V3_FULL_ENTERPRISE_INSTALLED_N8N_INTAKE_ONLY"
-            and intake["result"]=="PASS" and intake["source_sha"]==SOURCE
+            and intake["result"]=="PASS" and intake["source_sha"]==source
             and intake["receiver_daemon"]==daemon and intake["bom_sha256"]==bom
             and intake["archive_sha256"]==archive and intake["executions"]==1
             and intake["execution_receipts"]==0 and intake["action_authorized"] is False
