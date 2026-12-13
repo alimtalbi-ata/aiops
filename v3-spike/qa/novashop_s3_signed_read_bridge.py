@@ -75,6 +75,22 @@ def _receive(pipe,deadline):
                 require(raw.endswith(b"\n") and raw.count(b"\n")==1)
                 return json.loads(raw)
 
+def _check_plan(plan, report, installation):
+    pins={"original_evidence_sha256":"evidence_sha256","policy_sha256":"policy_sha256",
+          "effect_sha256":"effect_sha256","temporal_history_sha256":"history_sha256","verify_sha256":"verify_sha256"}
+    verdict=report["component_verdict"]
+    require(type(plan) is dict and plan.get("classification")=="NOVASHOP_E34_SIGNED_CORE_READ_ONLY_PLAN"
+            and plan.get("run_id")==report["run_id"] and plan.get("incident_id")==report["incident_id"]
+            and plan.get("installation_sha256")==installation
+            and all(plan.get(k)==report[v] for k,v in pins.items())
+            and verdict in ("RECOVERED","NOT_RECOVERED") and plan.get("component_verdict")==verdict
+            and plan.get("proposed_transitions")==["RUNNING","RESOLVED" if verdict=="RECOVERED" else "BLOCKED"]
+            and type(plan.get("expected_version")) is int and 1<=plan["expected_version"]<2**31-2
+            and all(plan.get(k) is True for k in ("requires_live_installation_binding","requires_atomic_version_check"))
+            and all(plan.get(k) is False for k in ("provider_attested","core_write_performed","action_authorized",
+                                                  "learn_eligible","production_authorized")))
+
+
 def _prepare_signed_original(witness, **trusted):
     """Acquire one plan after Verify, not a terminal transition.
     The witness and journal objects must originate in the same live receiver.
@@ -118,10 +134,7 @@ def _prepare_signed_original(witness, **trusted):
                 if op=="result":
                     require(set(msg)=={"op","value"} and counts=={"runtime":2,"owners":2})
                     plan=msg["value"]
-                    require(type(plan) is dict and plan["classification"]=="NOVASHOP_E34_SIGNED_CORE_READ_ONLY_PLAN"
-                            and plan["run_id"]==rid and plan["incident_id"]==report["incident_id"]
-                            and plan["installation_sha256"]==initial and plan["verify_sha256"]==report["verify_sha256"]
-                            and all(plan[k] is False for k in ("core_write_performed","action_authorized","production_authorized")))
+                    _check_plan(plan, report, initial)
                     child.stdin.close()
                     require(child.wait(timeout=10)==0 and runtime()==initial)
                     return {"classification":"NOVASHOP_E34_SIGNED_READ_BRIDGE","acquisition":report,
