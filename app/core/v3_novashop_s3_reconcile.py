@@ -45,7 +45,7 @@ def _original_from_rows(rows, rid, iid, run):
 
 
 def _record_closure(conn, rid, expected_version, *, read_owner, expected_oci_image,
-                    installation_sha256, confirm_runtime, admit_database):
+                    installation_sha256, confirm_runtime, admit_database, expected_plan=None):
     """Server-private core transaction, with no default permission.
 
     The caller must own the prevalidated connection and provide in-process
@@ -58,6 +58,8 @@ def _record_closure(conn, rid, expected_version, *, read_owner, expected_oci_ima
             and matches(expected_oci_image,r"127\.0\.0\.1:15080/aiops-v3/nova-s3@sha256:[a-f0-9]{64}")
             and matches(installation_sha256,r"[a-f0-9]{64}")
             and all(callable(f) for f in (read_owner,confirm_runtime,admit_database)))
+    reviewed=deepcopy(expected_plan)
+    require(reviewed is None or type(reviewed) is dict)
     require(admit_database(conn) is True and confirm_runtime()==installation_sha256)
     first=deepcopy(read_owner()); second=deepcopy(read_owner())
     require(type(first) is tuple and len(first)==4 and type(second) is tuple
@@ -83,6 +85,9 @@ def _record_closure(conn, rid, expected_version, *, read_owner, expected_oci_ima
         canonical={**run,"version":expected_version,"synthetic":True,"production_authorized":False}
         original=_locked_original(conn,rid,iid,run)
         plan=build_plan(canonical,original,*first,expected_oci_image=expected_oci_image)
+        # Compare the reviewed plan against the actual locked Run and Evidence.
+        # A mismatch must abort before either event or the Run is written.
+        require(reviewed is None or plan==reviewed)
         terminal=plan["proposed_transitions"][-1]
         key=digest([plan["idempotency_key"], installation_sha256])
         event_key="e34-closure:"+key

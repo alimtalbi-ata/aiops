@@ -19,6 +19,7 @@ _REQUIRED = (
     "core/v3_novashop_s3_reconcile.py",
     "core/v3_novashop_s3_installed_read.py",
     "core/v3_novashop_s3_installed_pg.py",
+    "core/v3_novashop_s3_installed_write.py",
     "shared/novashop_s3_closure.py",
     "shared/novashop_s3_contract.py",
 )

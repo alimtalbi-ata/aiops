@@ -28,6 +28,11 @@ class _InstalledPostgresPin:
 
 
 def _check_database(conn, pin):
+    return _check_database_mode(conn,pin,read_only=True)
+
+
+def _check_database_mode(conn,pin,*,read_only):
+    require(type(read_only) is bool)
     require(type(pin) is _InstalledPostgresPin
             and match(pin.installation_sha256, r"[a-f0-9]{64}")
             and match(pin.system_identifier, r"[1-9][0-9]{0,19}")
@@ -41,7 +46,7 @@ def _check_database(conn, pin):
     require(info.host == "postgres" and info.port == 5432
             and info.dbname == "aiops" and info.user == "aiops")
     row = conn.execute(_IDENTITY).fetchone()
-    require(row == (pin.system_identifier, pin.database_oid, "aiops", "aiops", False, pin.address, True))
+    require(row == (pin.system_identifier, pin.database_oid, "aiops", "aiops", False, pin.address, read_only))
     return True
 
 
