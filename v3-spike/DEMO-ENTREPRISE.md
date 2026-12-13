@@ -29,6 +29,16 @@ python3 -B -O v3-spike/qa/audit_convergence_p0.py s3.zip --repeat repeat.zip --n
 
 **Décision à prendre.** A vérifie la prise de poste avec un tiers. B relie le motif de refus au Run et à ses preuves. C prépare la recette du pilote privé sur hôte isolé à partir de la révision retenue. D relit les originaux par révision. CENTRAL attend ces éléments avant arbitrage. En cas d’écart, retirer la branche de travail de la sélection, revenir au portail d’archives qualifié ci-dessous et maintenir le refus d’action. Ne pas restaurer le défaut de lecture de #1046 dans une distribution.
 
+### Lot 04 · Dossier de preuves dans GAMMA
+
+[Deux commits de travail au-dessus de #1047](https://github.com/alimtalbi-ata/aiops/compare/960728fbfea3ffc1fb5326a7d69ebeef438d96cb...320d956a4710e388d9ed07e584ab307eb33bda2d) sur `integration/p0-gamma-incident-index-20261213`. Ce développement reste séparé du kit installé de #1047.
+
+Après ouverture d’un Run dans le contexte entreprise, le dossier affiche le tenant synthétique, l’incident, le Run et la cible. Les liens mènent aux signaux déjà lus. Après consultation des reçus, les avis, la décision, les références Learn antérieures et le workflow E17 sont accessibles depuis ce même dossier. Le Run utilisé par Verify reste identifié comme une comparaison. Une pièce manquante est indiquée. Aucun appel de modèle ni droit d’exécution n’est ajouté.
+
+[Contrôle Chromium et captures](https://github.com/alimtalbi-ata/aiops/actions/runs/49152334929/artifacts/16691828911) · 17 tests réussis, avec des données synthétiques pour la nouvelle liaison. Rejet du tenant, du Run, de l’incident et de l’empreinte étrangers. Effacement au changement A → B → A et à l’ouverture des archives. [Relecture des originaux NOC](https://github.com/alimtalbi-ata/aiops/actions/runs/49152334962/artifacts/16691764840) · les 24 empreintes de captures et celle de l’export local ont été vérifiées.
+
+**Limites.** La liaison dans le navigateur ne qualifie pas les droits multi-tenant du serveur. Les six preuves des essais S3 n’indiquent pas de tenant. Aucune attribution implicite. Avant intégration, B et C doivent obtenir la portée du tenant depuis un contexte serveur de confiance et conserver les relations de comparaison. A et D doivent contrôler le raccordement des avis et de Verify sur des reçus intégrés au même pilote. Aucune transposition du résultat du kit #1047.
+
 ## Poste NOC livré sur la branche de démonstration
 
 [Qualification Chromium](https://github.com/alimtalbi-ata/aiops/actions/runs/49134947821) au commit d07f5b3a · [archive originale 16685385110](https://github.com/alimtalbi-ata/aiops/actions/runs/49134947821/artifacts/16685385110). La version signée du pilote n’a pas été modifiée.
