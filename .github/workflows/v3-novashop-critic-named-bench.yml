@@ -1,0 +1,55 @@
+name: V3 NovaShop named facts Critic experiment
+on:
+  push:
+    branches: [archive/v3-novashop-critic-named-facts-20261213]
+    paths: ['.github/workflows/v3-novashop-critic-named-bench.yml']
+permissions:
+  contents: read
+jobs:
+  bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      PYTHONPATH: v3-spike/vertical
+      OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Preload the single pinned Critic on loopback
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          mkdir -p "$RUNNER_TEMP/critic-bench"
+          git rev-parse HEAD > "$RUNNER_TEMP/critic-bench/source-sha.txt"
+          timeout 420s docker pull --platform linux/amd64 "$OLLAMA_IMAGE"
+          docker run -d --name nova-static-critic --pull never --cap-drop ALL --security-opt no-new-privileges -e OLLAMA_NUM_PARALLEL=1 -e OLLAMA_MAX_LOADED_MODELS=1 -e OLLAMA_CONTEXT_LENGTH=4096 -e OLLAMA_KEEP_ALIVE=10m -p 127.0.0.1::11434 "$OLLAMA_IMAGE"
+          ready=0
+          for i in $(seq 1 60); do
+            if docker exec nova-static-critic ollama list >/dev/null 2>&1; then ready=1; break; fi
+            sleep 1
+          done
+          test "$ready" = 1
+          timeout 420s docker exec nova-static-critic ollama pull qwen2.5:7b-instruct
+          timeout 120s docker exec nova-static-critic ollama run qwen2.5:7b-instruct "Reply with OK only." >/dev/null
+      - name: Measure four static requests, no platform services
+        run: |
+          set -euo pipefail
+          addr=$(docker port nova-static-critic 11434/tcp)
+          [[ "$addr" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+          timeout 220s python3 -O v3-spike/qa/novashop_critic_named_bench.py --port "${addr##*:}" --output "$RUNNER_TEMP/critic-bench/measurements.json"
+      - name: Preserve bounded server access events
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/critic-bench"
+          docker logs --tail 60 nova-static-critic 2>&1 | grep '/v1/chat/completions' > "$RUNNER_TEMP/critic-bench/model-access.log" || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: novashop-named-critic-${{ github.run_id }}
+          path: ${{ runner.temp }}/critic-bench/
+          if-no-files-found: warn
+      - name: Remove the disposable Critic
+        if: always()
+        run: docker rm -f nova-static-critic || true
