@@ -551,6 +551,7 @@ jobs:
           PY
       - name: Publish measured Redis recovery as a separate Core Evidence comparison
         env:
+          NOVASHOP_REDIS_LEARN: '1'
           PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
         run: |
           set -euo pipefail
@@ -563,6 +564,9 @@ jobs:
                                  int(os.environ["V3_NATIVE_EVIDENCE_PORT"]),int(os.environ["V3_NATIVE_TWIN_PORT"]),
                                  int(os.environ["V3_NATIVE_TEMPORAL_PORT"]))
           (root/"redis-recovery-comparison.json").write_text(json.dumps(result,sort_keys=True,indent=2))
+          learned=json.loads((root/"redis-learn.json").read_text())
+          if learned["case"]["source_run_id"]!=result["original_run_id"] or learned["case"]["comparison_run_id"]!=result["comparison_run"]["run_id"] or learned["case"]["outcome"]!="RECOVERED" or learned["learn_eligible"] is not False:
+              raise ValueError("unverified Redis private Learn readback")
           PY
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && env.V3_NATIVE_RECEIPTS != ''

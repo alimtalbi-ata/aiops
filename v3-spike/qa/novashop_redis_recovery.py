@@ -190,12 +190,27 @@ def publish_current(root, cp, token, ep, tp, temporal_port):
     rid = native["run"]["run_id"]; aid = native["native_authority"]["admission"]["admission_id"]
     def canonical(r): return read_context(cp, token, r, tp, ep)
     ledger = InvocationLedger(str(root / "ai-ledger"))
+    def read_policy(ident):
+        require(ident == aid)
+        with closing(sqlite3.connect((root / "native-policy/admissions.sqlite3").as_uri() + "?mode=ro", uri=True)) as db:
+            rows = db.execute("SELECT payload,payload_hash,consumed_at FROM lab_admissions WHERE admission_id=?", (ident,)).fetchall()
+        require(len(rows) == 1)
+        raw, sha, used = rows[0]
+        return {"record": json.loads(raw), "admission_sha256": sha, "consumed_at": used}
+    def read_review_source(review_id, run_id):
+        require(run_id == rid and review_id == native["model_review_ledger"]["review_id"])
+        receipt = ledger.read_novashop_redis(review_id, canonical, run_id)
+        with closing(ledger.clock.connect()) as db:
+            rows = db.execute("SELECT run_id,review_id,payload,payload_hash FROM ai_novashop_redis_reviews WHERE review_id=?", (review_id,)).fetchall()
+        require(len(rows) == 1)
+        stored_run, stored_review, raw, sha = rows[0]
+        record = json.loads(raw)
+        require(stored_run == run_id and stored_review == review_id and digest(record) == sha == receipt["receipt_sha256"]
+                and receipt == native["model_review_ledger"] and record["assessment"] == receipt["assessment"])
+        return {"receipt": receipt, "record": record}
     def read_record():
         context = canonical(rid)
-        with closing(sqlite3.connect((root / "native-policy/admissions.sqlite3").as_uri() + "?mode=ro", uri=True)) as db:
-            rows = db.execute("SELECT payload,payload_hash,consumed_at FROM lab_admissions WHERE admission_id=?", (aid,)).fetchall()
-        require(len(rows) == 1)
-        raw, sha, used = rows[0]; policy = {"record": json.loads(raw), "admission_sha256": sha, "consumed_at": used}
+        policy = read_policy(aid)
         with closing(sqlite3.connect((root / "ai-ledger/novashop-owner.sqlite3").as_uri() + "?mode=ro", uri=True)) as db:
             rows = db.execute("SELECT payload,payload_hash FROM novashop_owner_effects WHERE admission_id=?", (aid,)).fetchall()
         require(len(rows) == 1)
@@ -209,4 +224,11 @@ def publish_current(root, cp, token, ep, tp, temporal_port):
     publisher = ComparisonPublisher(lambda: sqlite3.connect(path), read_record, cp, token, ep)
     result = publisher.publish()
     require(publisher.read(aid) == result)
+    if os.getenv("NOVASHOP_REDIS_LEARN") == "1":
+        from novashop_redis_learn import remember_redis
+        learned = remember_redis(ledger.clock, read_record=read_record, read_comparison=publisher.read,
+                                 read_review=read_review_source, read_policy=read_policy)
+        (root / "redis-learn.json").write_text(json.dumps({"classification":"NOVASHOP_REDIS_PRIVATE_LEARN_READBACK",
+            "case":learned,"case_sha256":digest(learned),"production_authorized":False,
+            "learn_eligible":False}, sort_keys=True, indent=2))
     return result
