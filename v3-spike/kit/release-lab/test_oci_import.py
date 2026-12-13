@@ -78,6 +78,40 @@ class RestoreTests(unittest.TestCase):
         self.foreign=True
         with self.assertRaises(ValueError): self.run_restore()
         self.assertEqual(self.writes,1); self.assertFalse(self.items)
+    def test_explicit_novashop_scope_roundtrip(self):
+        from oci_transport import NOVASHOP_PROFILE, NOVASHOP_SERVICES, read_bom, verify
+        from oci_envelope import pack, unpack
+        from test_oci_transport import encoded
+        bom_path=self.root/'image-bom.json'
+        enterprise=bom_path.read_bytes()
+        doc=read_bom(enterprise)
+        with self.assertRaises(ValueError):
+            read_bom(enterprise,novashop=True)
+        doc['classification']=NOVASHOP_PROFILE
+        template=doc['images']['worker']
+        doc['images']={name:dict(template,reference='127.0.0.1:15080/aiops-v3/'+name+'@'+template['manifest_digest'])
+                       for name in NOVASHOP_SERVICES}
+        raw=encoded(doc)
+        expected=digest(raw)
+        bom_path.write_bytes(raw)
+        with self.assertRaises(ValueError):
+            read_bom(raw)
+        with self.assertRaises(ValueError):
+            read_bom(raw,novashop=1)
+        with self.assertRaises(ValueError):
+            restore(self.root,expected,self.port)
+        self.assertEqual(self.writes,0)
+        self.assertEqual(verify(self.root,expected,novashop=True)['images'],8)
+        archive=self.root.parent/'nova.tar'
+        envelope=pack(self.root,archive,expected,novashop=True)
+        self.assertEqual(envelope['classification'],'V3_NOVASHOP_OCI_ENVELOPE')
+        destination=self.root.parent/'nova-unpacked'
+        unpack(archive,destination,envelope['archive_sha256'],expected,novashop=True)
+        restored=restore(destination,expected,self.port,novashop=True)
+        self.assertEqual(set(restored['manifests']),NOVASHOP_SERVICES)
+        self.assertEqual((len(self.items),self.writes),(24,40))
+        self.assertFalse(restored['production_authorized'])
+
     def test_location_paths(self):
         d='sha256:'+'a'*64; p='/v2/aiops-v3/core/blobs/uploads/abc'
         self.assertIn('digest=sha256%3A',location_path('http://127.0.0.1:15081'+p+'?_state=x','core',15081,d))
