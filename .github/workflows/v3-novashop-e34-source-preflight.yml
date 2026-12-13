@@ -57,7 +57,10 @@ jobs:
               raise RuntimeError("foreign Core port accepted")
           subprocess.run(["docker","compose","restart","core"],check=True,timeout=35)
           subprocess.run(["docker","compose","up","--no-recreate","--wait","--wait-timeout","120","postgres","core","evidence"],check=True,timeout=135)
-          after=SourceDatabaseBoot(**kwargs).confirm()
+          # A dynamically allocated loopback port may change on restart.
+          # The fresh reader gets the new binding; the old pin must still fail.
+          fresh={**kwargs,"core_port":port("core",810),"evidence_port":port("evidence",812)}
+          after=SourceDatabaseBoot(**fresh).confirm()
           if before["peers"]["core"]["started_at"]==after["peers"]["core"]["started_at"]:
               raise ValueError("negative control did not restart Core")
           try:
