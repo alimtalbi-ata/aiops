@@ -11,7 +11,7 @@ permissions:
 jobs:
   install:
     if: github.ref_name != 'archive/v3-novashop-e34-signed-terminal-commit-20261213' || (github.repository == 'alimtalbi-ata/aiops' && github.run_attempt == 1)
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.ref_name == 'archive/v3-novashop-e34-signed-terminal-commit-20261213' && 'ubuntu-22.04' || 'ubuntu-24.04' }}
     timeout-minutes: 55
     env:
       V3_ROOT: /tmp/aiops-v3-dual-signed-lab
@@ -94,6 +94,17 @@ jobs:
           echo "::add-mask::$db"
           echo "::add-mask::$token"
           printf 'V3_DB_PASSWORD=%s\nV3_LAB_TOKEN=%s\n' "$db" "$token" >> "$GITHUB_ENV"
+      - name: Reject a producer Docker identity before downloading archives
+        if: env.NOVASHOP_E34_SIGNED_PERSIST == '1'
+        run: |
+          set -euo pipefail
+          PYTHONPATH=v3-spike/kit/release-lab python3 -B - <<'PY'
+          from dual_signed_lab import receiver
+          from pathlib import Path
+          import os
+          receiver(Path(os.environ["RUNNER_TEMP"])/"dual-lab",converged=True,terminal=True)
+          print("PASS_DISTINCT_EPHEMERAL_RECEIVER_BEFORE_DOWNLOAD")
+          PY
       - name: Retrieve retained independently signed kits
         env:
           GH_TOKEN: ${{ github.token }}
