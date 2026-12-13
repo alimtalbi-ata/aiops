@@ -14,3 +14,13 @@ Le contrat v1 CENTRAL est inchangé : 7 services, HITL séparé, Core seul propr
 CENTRAL et D choisissent le contrat puis figent un SHA. D fournit et vérifie indépendamment les pièces et la provenance, C valide installation à froid et reprise du même candidat. Ne passer du job v1 à V2 qu'après accord explicite sur ce périmètre et uniquement avec ces intrants. Ne pas ajouter de faux `product-bom.json` aux branches de livraison.
 
 Vérifications locales : 6 tests V2 ciblés en Python `-O`, 18 tests v1 inchangés, rejet en CLI de l'inventaire signé LAB. Les objets des tests unitaires ne sont pas un BOM.
+
+## Séparer le registre produit du registre jetable
+
+Passer `--registry-namespace HOTE/ESPACE` depuis la même référence revue que le SHA et le hash du Compose, jamais depuis le BOM. Les neuf images d'exécution et les deux images de recette doivent toutes relever de cet espace. Le contrôle refuse les références implicites, le registre LAB `127.0.0.1:15080/aiops-v3`, un autre hôte, ou un espace voisin même si BOM et provenance concordent.
+
+Le [producteur LAB](https://github.com/alimtalbi-ata/aiops/blob/d482ff8405a3acca208f6e854a6483528a4c061a/v3-spike/kit/release-lab/console-release-ci.sh) détruit effectivement son registre après production. [L'export OCI LAB](https://github.com/alimtalbi-ata/aiops/blob/d482ff8405a3acca208f6e854a6483528a4c061a/v3-spike/kit/release-lab/oci_transport.py) vérifie les octets et digests servis par cette instance : ces preuves guident l'adaptation, mais ne sont pas un reçu d'un registre de livraison. Ne jamais substituer le nom d'hôte dans le BOM et conserver les anciens reçus.
+
+Une fois le candidat et l'espace retenus, D relit depuis un récepteur indépendant les 11 manifestes par digest, vérifie la plate-forme et la configuration réellement servies, et compare les 11 SPDX et leurs reçus aux empreintes attendues. C contrôle ensuite le démarrage et la reprise avec le même Compose et les mêmes digests. Le préflight ne résout pas le DNS, ne contacte aucun registre et n'atteste aucune de ces étapes.
+
+Vérification de ce delta : 8/8 tests ciblés en Python `-O`, dont mutations d'origine pour GAMMA et l'image QA E17. Aucun build, déploiement, changement CENTRAL ou verdict D.

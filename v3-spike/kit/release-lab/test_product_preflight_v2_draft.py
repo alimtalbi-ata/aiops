@@ -14,12 +14,13 @@ def raw(x):
 class Contract(unittest.TestCase):
     def setUp(self):
         self.source="a"*40
+        self.namespace="registry.fixture.invalid/aiops-v3"
         self.bom=dict(classification=p.BOM_CLASS, source_sha=self.source, platform="linux/amd64",
                       capabilities=dict(p.CAPABILITIES), state_owners=dict(p.OWNERS),
                       schema_profile="base",runtime={},qualification={})
         for i,name in enumerate(sorted(p.RUNTIME|p.QUALIFICATION),1):
             manifest="sha256:"+f"{i:064x}"
-            image={"reference":"fixture.invalid/"+name+"@"+manifest,"manifest_digest":manifest,
+            image={"reference":self.namespace+"/"+name+"@"+manifest,"manifest_digest":manifest,
                    "config_digest":"sha256:"+f"{i+50:064x}"}
             self.bom["runtime" if name in p.RUNTIME else "qualification"][name]=image
         tpl=Path(p.__file__).with_name("compose.template.yml").read_bytes()
@@ -35,7 +36,7 @@ class Contract(unittest.TestCase):
         b=changes.get("bom",raw(self.bom))
         self.prov["bom_sha256"]=p.sha(b)
         return p.audit(b,raw(self.prov),changes.get("compose",self.compose),
-                       changes.get("source",self.source),changes.get("pin",self.pin))
+                       changes.get("source",self.source),changes.get("pin",self.pin), changes.get("namespace",self.namespace))
 
     def test_static_only_never_qualifies(self):
         got=self.check()
@@ -75,3 +76,22 @@ class Contract(unittest.TestCase):
         b=raw(self.bom)
         with self.assertRaises(ValueError):
             self.check(bom=b'{"source_sha":"'+self.source.encode()+b'",'+b[1:])
+
+    def test_namespace_refuses_lab_and_implicit_authorities(self):
+        for origin in ("127.0.0.1:15080/aiops-v3", "localhost:15080/aiops-v3",
+                       "x.localhost/aiops-v3", "registry.fixture.invalid:65536/v3",
+                       "aiops-v3", "registry.fixture.invalid"):
+            with self.subTest(origin=origin), self.assertRaisesRegex(ValueError, "independent product registry"):
+                self.check(namespace=origin)
+
+    def test_namespace_checks_runtime_and_qa_even_with_equal_provenance(self):
+        for group, name in (("runtime","gamma"), ("qualification","e17-target")):
+            row=self.bom[group][name]
+            original=row["reference"]
+            for other in ("127.0.0.1:15080/aiops-v3", "foreign.fixture.invalid/aiops-v3",
+                          self.namespace+"-demo"):
+                moved=other+"/"+name+"@"+row["manifest_digest"]
+                row["reference"]=self.prov["records"][name]["reference"]=moved
+                with self.subTest(role=name, origin=other), self.assertRaisesRegex(ValueError, "outside pinned product registry"):
+                    self.check()
+            row["reference"]=self.prov["records"][name]["reference"]=original
