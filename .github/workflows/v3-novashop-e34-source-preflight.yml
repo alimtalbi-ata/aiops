@@ -1,0 +1,72 @@
+name: V3 NovaShop E34 shared PostgreSQL preflight
+on:
+  push:
+    branches: [archive/v3-novashop-e34-source-preflight-20261213]
+    paths: ['.github/workflows/v3-novashop-e34-source-preflight.yml']
+permissions:
+  contents: read
+jobs:
+  source-peer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      V3_ROOT: /tmp/aiops-v3-e34-peer-${{ github.run_id }}-${{ github.run_attempt }}
+      V3_DB_PASSWORD: synthetic-ci-only
+      V3_LAB_TOKEN: synthetic-ci-only-not-real-credential-0000
+      NOVASHOP_E34_CLOSURE_READBACK: '1'
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+      COMPOSE_FILE: v3-spike/kit/compose.poc-source.yml:v3-spike/kit/compose.novashop-e34-db-socket.yml
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Start source Core, Evidence, and the shared PostgreSQL
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test ! -e "$V3_ROOT"
+          install -d -m 700 "$V3_ROOT"
+          install -d -m 755 "$V3_ROOT/data" "$V3_ROOT/data/postgres"
+          install -d -m 1777 "$V3_ROOT/db-socket"
+          docker compose up --build --wait --wait-timeout 240 postgres core evidence
+          python3 -m pip install --disable-pip-version-check 'psycopg[binary]==3.2.9'
+      - name: Check both application connections and reject a changed container
+        run: |
+          set -euo pipefail
+          python3 -O - <<'PY'
+          from contextlib import closing
+          import os,subprocess
+          from novashop_s3_source_db import SourceDatabaseBoot
+          def port(service,number):
+              value=subprocess.check_output(["docker","compose","port",service,str(number)],text=True).strip()
+              host,p=value.split(":")
+              if host!="127.0.0.1": raise ValueError("unexpected bind")
+              return int(p)
+          kwargs=dict(socket_dir=os.environ["V3_ROOT"]+"/db-socket",core_port=port("core",810),evidence_port=port("evidence",812))
+          boot=SourceDatabaseBoot(**kwargs)
+          before=boot.confirm()
+          with closing(boot.connect()) as c, c.transaction():
+              if c.execute("SELECT inet_client_addr() IS NULL").fetchone()!=(True,):
+                  raise ValueError("host readback did not use private socket")
+          print("PASS identical database via real Core, Evidence (internal TCP) and host Unix socket")
+          try:
+              SourceDatabaseBoot(**{**kwargs,"core_port":kwargs["evidence_port"]-1 if kwargs["core_port"]!=kwargs["evidence_port"]-1 else kwargs["core_port"]+2})
+          except ValueError:
+              print("PASS wrong local Core binding refused")
+          else:
+              raise RuntimeError("foreign Core port accepted")
+          subprocess.run(["docker","compose","restart","core"],check=True,timeout=35)
+          subprocess.run(["docker","compose","up","--no-recreate","--wait","--wait-timeout","120","postgres","core","evidence"],check=True,timeout=135)
+          after=SourceDatabaseBoot(**kwargs).confirm()
+          if before["peers"]["core"]["started_at"]==after["peers"]["core"]["started_at"]:
+              raise ValueError("negative control did not restart Core")
+          try:
+              boot.confirm()
+          except ValueError:
+              print("PASS stale boot identity refused even with same database and container ID")
+          else:
+              raise RuntimeError("foreign runtime accepted")
+          PY
+      - name: Stop disposable Compose services
+        if: always()
+        run: docker compose down --volumes --remove-orphans
