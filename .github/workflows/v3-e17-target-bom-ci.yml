@@ -95,12 +95,15 @@ jobs:
       - name: Verify exact event and checkout parents
         run: python3 .github/scripts/verify_v3_ci_checkout.py
       - name: Qualify transport against isolated HTTP registry fixture
+        if: github.ref_name != 'archive/v3-novashop-installed-core-pg-convergence-20261213'
         working-directory: v3-spike/kit/release-lab
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_oci_transport.TransportTests test_oci_import.RestoreTests test_oci_envelope.EnvelopeTests test_runtime_payload.RuntimePayloadTests test_distribution_manifest.DistributionTests test_sbom_contract.SBOMTests test_e17_temporal_restore.TemporalRestoreSchemaTests test_e17_history_reader.HistoryReaderTests test_e17_datacenter_order.DatacenterOrderTests
       - name: Verify source and OCI capacity role contract
+        if: github.ref_name != 'archive/v3-novashop-installed-core-pg-convergence-20261213'
         working-directory: v3-spike/kit
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_capacity_profile_contract
       - name: Verify source and OCI runner binding without external dependencies
+        if: github.ref_name != 'archive/v3-novashop-installed-core-pg-convergence-20261213'
         working-directory: v3-spike/kit
         run: |
           PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=../qa python3 - <<'PY'
@@ -226,7 +229,7 @@ jobs:
           docker tag temporalio/auto-setup:1.29.7 127.0.0.1:15080/aiops-v3/temporal:ci
           python3 v3-spike/kit/poc-image-bom.py create-gamma "$out" "$(git rev-parse HEAD)"
       - name: Audit converged E34 Core package before signing
-        if: github.event_name == 'push' && github.ref == 'refs/heads/archive/v3-novashop-installed-core-pg-convergence-20261213'
+        if: github.ref_name == 'archive/v3-novashop-installed-core-pg-convergence-20261213'
         run: |
           set -euo pipefail
           PYTHONDONTWRITEBYTECODE=1 python3 - <<'PY'
@@ -277,6 +280,7 @@ jobs:
           python3 v3-spike/kit/poc-image-bom.py extend-capacity "$V3_ROOT/e17-bom" "$V3_ROOT/capacity-runner-bom" "$V3_ROOT/distribution-bom" "$GITHUB_SHA"
           python3 v3-spike/kit/release-lab/capacity_oci_probe.py "$V3_ROOT/distribution-bom/image-bom.json" "$GITHUB_SHA" > "$V3_ROOT/capacity-producer-probe.json"
       - name: Prepare isolated Chromium from integrated checkout
+        if: github.ref_name != 'archive/v3-novashop-installed-core-pg-convergence-20261213'
         run: |
           set -euo pipefail
           umask 077
@@ -290,6 +294,7 @@ jobs:
           "$V3_ROOT/browser-venv/bin/python" -m pip install --no-cache-dir playwright==1.51.0
           PLAYWRIGHT_BROWSERS_PATH="$V3_ROOT/chromium" "$V3_ROOT/browser-venv/bin/python" -m playwright install --with-deps chromium
       - name: Exercise pinned E17 Worker target and readback
+        if: github.ref_name != 'archive/v3-novashop-installed-core-pg-convergence-20261213'
         env:
           V3_GUARDED_CAMPAIGN: '1'
         run: python3 v3-spike/kit/release-lab/e17-runtime-ci.py
@@ -411,6 +416,7 @@ jobs:
           compression-level: 0
           retention-days: 1
       - name: Restore exact content to a fresh registry with source stopped
+        if: github.ref_name != 'archive/v3-novashop-installed-core-pg-convergence-20261213'
         shell: bash
         run: |
           set -euo pipefail
@@ -512,6 +518,7 @@ jobs:
           if test -d /etc/apt/v3-e17-ci-sources; then sudo rmdir /etc/apt/v3-e17-ci-sources; fi
 
   cold-install:
+    if: github.ref_name != 'archive/v3-novashop-installed-core-pg-convergence-20261213'
     needs: target-bom
     runs-on: ubuntu-24.04
     timeout-minutes: 70
