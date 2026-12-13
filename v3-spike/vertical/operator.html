@@ -1236,7 +1236,8 @@ function renderTelemetry(d,ids){
   button.type="button";
   button.textContent="Read decision "+review.review_id;
   state.id="review-state-"+review.review_id;
-  state.textContent=" · "+review.state;
+  state.style.marginInlineStart="0.5rem";
+  state.textContent=review.state;
   button.setAttribute("aria-describedby",state.id);
   button.addEventListener("click",()=>readPersistedDecision(review));
   const row=document.createElement("div");
