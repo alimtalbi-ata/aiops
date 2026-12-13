@@ -209,6 +209,13 @@ def business_services(args, technical_project, technical_env, *, intake_probe=Fa
                 cold.write(out/"glpi-installed-ticket.json",ticket)
         else:
             require(os.getenv("V3_FULL_INSTALLED_GLPI_TICKET","0")=="0","GLPI needs canonical intake")
+        if getattr(args,"converged_glpi",False):
+            # Private handles stay in this receiver process and are never serialized.
+            class RunningServices(dict):
+                pass
+            result=RunningServices(result)
+            result.glpi_command=commands["glpi"]
+            result.glpi_env=env
         yield result
     finally:
         for p,ss in reversed(started):

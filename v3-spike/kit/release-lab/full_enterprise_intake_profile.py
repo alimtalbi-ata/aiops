@@ -2,6 +2,7 @@
 import os
 
 BRANCH = "archive/v3-enterprise-b35854e1-intake-20261213"
+GLPI_BRANCH = "archive/v3-enterprise-b35854e1-glpi-native-20261213"
 
 def receiver_branch(args, startup_branch, env=None):
     """Require the independent branch, first attempt and only the intake mode."""
@@ -9,22 +10,25 @@ def receiver_branch(args, startup_branch, env=None):
         env = os.environ
     intake = getattr(args, "converged_intake_only", False)
     converged = getattr(args, "converged_enterprise", False)
+    native = getattr(args, "converged_glpi", False)
+    wanted = GLPI_BRANCH if native else BRANCH
     def require(ok, message):
         if not ok:
             raise ValueError(message)
-    require(type(intake) is bool and type(converged) is bool, "explicit receiver mode")
+    require(type(intake) is bool and type(converged) is bool and type(native) is bool, "explicit receiver mode")
+    require(not native or (intake and converged), "native GLPI requires exact intake profile")
     require(not intake or converged, "intake requires exact converged candidate")
     flags = tuple(env.get(k, "0") for k in (
         "V3_FULL_INSTALLED_N8N_INTAKE", "V3_FULL_RETAINED_DOSSIER", "V3_FULL_INSTALLED_GLPI_TICKET"))
     if intake:
         require(env.get("GITHUB_REPOSITORY") == "alimtalbi-ata/aiops"
-                and env.get("GITHUB_REF_NAME") == BRANCH
+                and env.get("GITHUB_REF_NAME") == wanted
                 and env.get("GITHUB_RUN_ATTEMPT") == "1"
                 and env.get("GITHUB_ACTIONS") == "true"
                 and env.get("RUNNER_ENVIRONMENT") == "github-hosted",
                 "intake CI boundary")
         require(flags == ("1", "0", "0"), "intake only, without dossier or ticket")
-        return BRANCH
+        return wanted
     if converged:
         require(flags == ("0", "0", "0"), "converged startup only")
     return startup_branch

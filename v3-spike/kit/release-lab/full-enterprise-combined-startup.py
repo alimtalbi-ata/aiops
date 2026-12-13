@@ -285,6 +285,13 @@ def main(args):
                     "run_id":intake["canonical"]["run_id"],"incident_id":intake["canonical"]["incident_id"],
                     "sql_before":expected,"sql_after":after,"metrics":measured,"metric_comparisons":8,
                     "aggregation_only":True,"action_authorized":False,"production_authorized":False})
+            if getattr(args,"converged_glpi",False):
+                glpi=importlib.import_module("full-enterprise-glpi-intake")
+                ticket=glpi.run_converged(args,result.glpi_command,result.glpi_env,out,result["glpi"],cold)
+                require(ticket["run_id"]==intake["canonical"]["run_id"]
+                        and ticket["intake_receipt_sha256"]==digest(intake_path) and counts()==after,
+                        "native GLPI changed or lost the canonical Run")
+                write(out/"glpi-installed-ticket.json",ticket)
             if retained=="1":
                 module=importlib.import_module("full-enterprise-retained-dossier")
                 gamma_cid,dossier=module.run_once(bundle,out,images,env,intake,SOURCE)
@@ -313,11 +320,13 @@ def main(args):
                         "result":"FAIL","source_sha":SOURCE,"run_id":dossier["run_id"],
                         "error_type":type(exc).__name__,"production_authorized":False})
                     print("Native Grafana capture not qualified; retained dossier evidence preserved",flush=True)
-            write(out/"combined-startup.json",{"classification":("V3_FULL_ENTERPRISE_CONVERGED_INTAKE_ONLY" if getattr(args,"converged_intake_only",False) else "V3_FULL_ENTERPRISE_COMBINED_STARTUP_ONLY"),
+            write(out/"combined-startup.json",{"classification":("V3_FULL_ENTERPRISE_CONVERGED_NATIVE_GLPI_ONLY" if getattr(args,"converged_glpi",False) else
+                "V3_FULL_ENTERPRISE_CONVERGED_INTAKE_ONLY" if getattr(args,"converged_intake_only",False) else "V3_FULL_ENTERPRISE_COMBINED_STARTUP_ONLY"),
                 "result":"PASS","source_sha":SOURCE,"producer_run":producer_run,"receiver_daemon":cold,
                 "bom_sha256":args.bom_sha,"archive_sha256":args.archive_sha,
                 "technical_services":len(ids),"business_services":len(result),"containers":len(ids)+len(result),
                 "mattermost_callback":"NOT_STARTED_UNBOUND","n8n_intake_executed":intake_mode=="1","business_campaign_executed":False,"retained_dossier_readback":retained=="1",
+                "native_glpi_ticket":getattr(args,"converged_glpi",False),
                 "runtime_qualified":False,"cold_install_qualified":False,"production_authorized":False})
     finally:
         run("stop",timeout=120)
@@ -327,4 +336,5 @@ if __name__=="__main__":
     for name in ("key_sha","producer_daemon","bom_sha","archive_sha"): p.add_argument(name)
     p.add_argument("--converged-enterprise",action="store_true")
     p.add_argument("--converged-intake-only",action="store_true")
+    p.add_argument("--converged-glpi",action="store_true")
     main(p.parse_args())

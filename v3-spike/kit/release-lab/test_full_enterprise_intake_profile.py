@@ -1,7 +1,7 @@
 """Focused admission-boundary tests for the separate synthetic-intake profile."""
 import unittest
 from types import SimpleNamespace
-from full_enterprise_intake_profile import BRANCH, receiver_branch
+from full_enterprise_intake_profile import BRANCH, GLPI_BRANCH, receiver_branch
 
 STARTUP = "archive/v3-full-enterprise-novashop-receiver-20261213"
 PIN = dict(GITHUB_REPOSITORY="alimtalbi-ata/aiops",GITHUB_REF_NAME=BRANCH,
@@ -26,6 +26,15 @@ class IntakeProfile(unittest.TestCase):
         }.items():
             with self.subTest(key=key), self.assertRaises(ValueError):
                 receiver_branch(args, STARTUP, PIN | {key:value})
+
+    def test_native_scope_requires_separate_branch_and_keeps_legacy_switch_off(self):
+        args = SimpleNamespace(converged_enterprise=True, converged_intake_only=True, converged_glpi=True)
+        env = PIN | {"GITHUB_REF_NAME":GLPI_BRANCH}
+        self.assertEqual(receiver_branch(args, STARTUP, env), GLPI_BRANCH)
+        for replacement in ({"GITHUB_REF_NAME":BRANCH}, {"V3_FULL_INSTALLED_GLPI_TICKET":"1"},
+                            {"GITHUB_RUN_ATTEMPT":"2"}):
+            with self.subTest(replacement=replacement),self.assertRaises(ValueError):
+                receiver_branch(args,STARTUP,env | replacement)
 
     def test_explicit_intake_needs_converged_candidate(self):
         with self.assertRaises(ValueError):

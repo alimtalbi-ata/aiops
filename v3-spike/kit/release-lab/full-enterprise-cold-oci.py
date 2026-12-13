@@ -151,4 +151,5 @@ if __name__=="__main__":
     p.add_argument("--named-e17",action="store_true")
     p.add_argument("--converged-enterprise",action="store_true")
     p.add_argument("--converged-intake-only",action="store_true")
+    p.add_argument("--converged-glpi",action="store_true")
     main(p.parse_args())

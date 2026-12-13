@@ -61,6 +61,27 @@ def run_once(command,env,intake_path,glpi_identity,daemon,bom,archive):
     raw=intake_path.read_bytes()
     intake=json.loads(raw)
     fields=project(intake,daemon,bom,archive)
+    return _run_native(command,env,intake_path,glpi_identity,daemon,bom,archive,raw,intake,fields,SOURCE)
+
+def run_converged(args,command,env,out,glpi_identity,daemon):
+    from full_enterprise_intake_profile import GLPI_BRANCH, receiver_branch
+    from full_enterprise_glpi_readback import ARCHIVE, BOM, SOURCE as source, preview
+    require(getattr(args,"converged_glpi",False) is True and receiver_branch(args,"")==GLPI_BRANCH
+            and args.bom_sha==BOM and args.archive_sha==ARCHIVE
+            and os.getuid()!=0 and os.getenv("DOCKER_HOST")==f"unix:///run/user/{os.getuid()}/docker.sock",
+            "native GLPI requires pinned isolated CI")
+    require(command[:3]==["compose","--project-name","v3-full-glpi-ci"],"private GLPI project")
+    intake_path=out/"n8n-installed-intake.json"
+    obs_path=out/"n8n-installed-observability.json"
+    require(not (out/"glpi-installed-ticket.json").exists(), "no ticket replay")
+    raw,obs=intake_path.read_bytes(),obs_path.read_bytes()
+    checked=preview(raw,obs,daemon)
+    require(intake_path.read_bytes()==raw and obs_path.read_bytes()==obs,"input receipt changed")
+    result=_run_native(command,env,intake_path,glpi_identity,daemon,BOM,ARCHIVE,raw,json.loads(raw),checked["draft"],source)
+    require(obs_path.read_bytes()==obs,"observability receipt changed")
+    return dict(result,observability_sha256=checked["observability_sha256"])
+
+def _run_native(command,env,intake_path,glpi_identity,daemon,bom,archive,raw,intake,fields,source):
     private={**env,"AIOPS_GLPI_DISPOSABLE":"v3-full-glpi-ci",
              "AIOPS_GLPI_APP_TOKEN":secrets.token_hex(24),"AIOPS_GLPI_USER_TOKEN":secrets.token_hex(24)}
     for k in ("AIOPS_GLPI_APP_TOKEN","AIOPS_GLPI_USER_TOKEN"):
@@ -116,7 +137,7 @@ def run_once(command,env,intake_path,glpi_identity,daemon,bom,archive):
     identity()
     require(intake_path.read_bytes()==raw,"intake receipt changed")
     return {"classification":"V3_FULL_ENTERPRISE_NATIVE_GLPI_INTAKE_PROJECTION_ONLY",
-            "result":"PASS","source_sha":SOURCE,"receiver_daemon":daemon,"bom_sha256":bom,"archive_sha256":archive,
+            "result":"PASS","source_sha":source,"receiver_daemon":daemon,"bom_sha256":bom,"archive_sha256":archive,
             "intake_receipt_sha256":digest(raw),"run_id":intake["canonical"]["run_id"],"incident_id":INCIDENT,
             "ticket_id":tid,"ticket_status":1,"native_ticket_sha256":canonical,"native_rest_created":True,
             "native_rest_readback":True,"root_cause":"UNKNOWN","action_authorized":False,
