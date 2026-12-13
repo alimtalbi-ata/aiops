@@ -5,6 +5,7 @@ on:
     paths:
       - 'v3-spike/kit/release-lab/dual_signed_lab.py'
       - '.github/workflows/v3-dual-signed-lab.yml'
+      - 'v3-spike/kit/release-lab/novashop_e34_signed_boot.py'
 permissions:
   contents: read
   actions: read
@@ -81,6 +82,36 @@ jobs:
               out[service]={"reference":row["reference"],"healthy":True}
           (p/"aiops-start.json").write_text(json.dumps({"result":"PASS","services":out,"rebuild_performed":False,"production_authorized":False},sort_keys=True))
           PY
+      - name: Read independently the PostgreSQL identity shared by signed Core and Evidence
+        run: |
+          set -euo pipefail
+          python3 -B - "$RUNNER_TEMP/dual-lab" <<'PY'
+          import json,sys
+          from pathlib import Path
+          sys.path.insert(0,"v3-spike/kit/release-lab")
+          from dual_signed_lab import A_SOURCE,A_BOM,N_SOURCE,N_BOM,A_PRODUCER,N_PRODUCER
+          from distribution_manifest import require
+          from novashop_e34_signed_boot import _SignedBootWitness
+          root=Path(sys.argv[1])
+          imported=json.loads((root/"dual-import.json").read_bytes())
+          runtime=json.loads((root/"runtime-bom.json").read_bytes())
+          require(imported.get("classification")=="V3_DUAL_SIGNED_LAB_IMPORT"
+                  and imported.get("result")=="PASS" and imported.get("production_authorized") is False
+                  and imported.get("aiops_source")==A_SOURCE and imported.get("aiops_bom")==A_BOM
+                  and imported.get("novashop_source")==N_SOURCE and imported.get("novashop_bom")==N_BOM
+                  and imported.get("consumer_daemon_id") not in (A_PRODUCER,N_PRODUCER)
+                  and all(imported["aiops_manifests"].get(k)==v["manifest_digest"]
+                          for k,v in runtime["images"].items()),"unsigned or foreign runtime handoff")
+          witness=_SignedBootWitness(runtime, expected_source=A_SOURCE,
+                                     expected_daemon=imported["consumer_daemon_id"])
+          pin=witness.database_pin()
+          report={"classification":"V3_DUAL_SIGNED_LAB_POSTGRES_PEER_READ_ONLY","result":"PASS",
+                  "installation_sha256":pin["installation_sha256"],
+                  "aiops_source":A_SOURCE,"novashop_source":N_SOURCE,
+                  "readers":["postgres-local","core","evidence"],"business_run_created":False,
+                  "core_write_performed":False,"production_authorized":False}
+          (root/"e34-boot-witness.json").write_text(json.dumps(report,sort_keys=True))
+          PY
       - name: Record bounded GAMMA startup failure categories
         if: failure()
         run: |
@@ -110,6 +141,7 @@ jobs:
             ${{ runner.temp }}/dual-lab/dual-import.json
             ${{ runner.temp }}/dual-lab/gamma-startup-diagnostics.json
             ${{ runner.temp }}/dual-lab/aiops-start.json
+            ${{ runner.temp }}/dual-lab/e34-boot-witness.json
             ${{ runner.temp }}/dual-lab/nova/import-receipt.json
             ${{ runner.temp }}/dual-lab/nova/support/pinned-start.json
           if-no-files-found: warn
