@@ -94,6 +94,20 @@ class Triage(unittest.TestCase):
             button.click()
             expect(page.locator("#ai-decision-state")).to_contain_text("unverified")
             expect(page.locator("#ai-decision-result")).to_be_empty()
+            # No receipts must also clear a previously validated decision.
+            response["run_ids"] = ids
+            button.click()
+            expect(page.locator("#ai-decision-state")).to_contain_text("Persisted decision verified")
+            count = len(calls)
+            original = data.copy()
+            data.update(state="NO_RECEIPTS", review_count=0, invocation_count=0, groups=[], reviews=[])
+            page.click("#ai-telemetry-read")
+            expect(page.locator("#ai-telemetry-state")).to_have_text("NO_RECEIPTS / DENY")
+            expect(page.locator("#ai-decision-list")).to_be_empty()
+            expect(page.locator("#ai-decision-result")).to_be_empty()
+            expect(panel).to_be_empty()
+            self.assertEqual(len(calls), count)
+            data.update(original)
             critic["validated"]=2
             page.click("#ai-telemetry-read")
             expect(page.locator("#ai-telemetry-state")).to_contain_text("unverified")

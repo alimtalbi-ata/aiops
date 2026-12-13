@@ -1,7 +1,7 @@
 name: P0 independent samples on disposable NovaShop
 on:
   push:
-    branches: [integration/p0-gamma-e34-20261213]
+    branches: [integration/p0-gamma-noc-20261213, integration/p0-gamma-e34-20261213]
     paths:
       - 'v3-spike/qa/*novashop_s3_*.py'
       - '.github/workflows/v3-p0-independent-lab.yml'

@@ -47,6 +47,7 @@ def inspect_dossiers(page, out, width, height, offline=False):
         surface.locator(f"[data-case={code}]").click()
         expect(surface).to_contain_text(run)
         expect(surface).not_to_contain_text(foreign)
+        expect(surface).not_to_contain_text("RUN-F9A42F9DBBB17009")
         expect(surface.locator(".measures tbody td").last).to_have_text(last)
         expect(surface).to_contain_text("79,90 €" if code=="E34" else "Ne pas clôturer")
         expect(surface.locator("input,textarea,form,a")).to_have_count(0)
@@ -138,11 +139,15 @@ def run(archive,out,sha,dossiers=None):
                 expect(page.locator("#nova-replay-impact")).to_be_empty()
                 input_.set_input_files({"name":"retained-learn.json","mimeType":"application/json","buffer":raw})
                 expect(page.locator("#nova-replay-content")).to_be_visible()
+                if dossiers:
+                    # Keep a third Run open behind the dialog. Switching archives must
+                    # neither substitute that Run nor include it in the E32/E34 dossier.
+                    noc.extend(inspect_dossiers(page,out,width,height))
+                    expect(page.locator("#nova-replay-identity")).to_contain_text("RUN-F9A42F9DBBB17009")
+                    expect(page.locator("#nova-replay-content")).to_be_visible()
                 page.locator("#nova-replay-clear").click()
                 expect(page.locator("#nova-replay-content")).to_be_hidden()
                 expect(page.locator("#nova-replay-models")).to_be_empty()
-                if dossiers:
-                    noc.extend(inspect_dossiers(page,out,width,height))
                 if requests or errors:
                     raise ValueError(f"unwanted requests {len(requests)}, page errors {errors[:1]}")
                 records.append({"viewport":[width,height],"screenshot":screenshot.name,
@@ -156,7 +161,7 @@ def run(archive,out,sha,dossiers=None):
             "audit_run":49040643796,"audit_sha256":PIN,"captures":records,
             "live_service_readback":False,"production_authorized":False}
     if dossiers:
-        result.update(dossier_captures=noc, offline_verified=True, altered_projection_rejected=True,
+        result.update(dossier_captures=noc, replay_isolation_verified=True, offline_verified=True, altered_projection_rejected=True,
                       new_replay_requests=0, dossier_sources=[49117451819,49002041790],
                       offline_sha256=hashlib.sha256(offline.read_bytes()).hexdigest())
     (out/"browser-audit.json").write_text(json.dumps(result,indent=2,sort_keys=True)+"\n")
