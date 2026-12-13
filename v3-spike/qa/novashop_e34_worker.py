@@ -56,6 +56,10 @@ def run(args):
     closure_readback=getattr(args,"closure_readback",False)
     require(closure_readback==(os.getenv("NOVASHOP_E34_CLOSURE_READBACK")=="1"))
     require(not closure_readback or (args.worker and not component and (not args.learn or getattr(args,"persist_original",False)) and args.oci_bundle is not None))
+    signed_read=getattr(args,"signed_read",False)
+    require(signed_read==(os.getenv("NOVASHOP_E34_SIGNED_READ")=="1"))
+    require(not signed_read or (args.worker and args.learn and not component and not closure_readback
+                               and not getattr(args,"persist_original",False) and args.oci_bundle is not None))
     persist_original=getattr(args,"persist_original",False)
     require(persist_original==(os.getenv("NOVASHOP_E34_PERSIST_ORIGINAL")=="1"))
     require(not persist_original or closure_readback)
@@ -126,6 +130,31 @@ def run(args):
         save()
     cp,ep=port("core",810),port("evidence",812)
     token=os.environ["V3_LAB_TOKEN"]
+    signed_boot=None
+    if signed_read:
+        phase("SIGNED_POSTGRES_PREFLIGHT")
+        import sys
+        release=Path(__file__).resolve().parents[1]/"kit/release-lab"
+        if str(release) not in sys.path:sys.path.insert(0,str(release))
+        from dual_signed_lab import _aiops_pin
+        from novashop_e34_signed_boot import _SignedBootWitness
+        from novashop_signed_distribution import docker
+        root=Path(os.environ["RUNNER_TEMP"])/"dual-lab"
+        source,producer,_,bom_sha=_aiops_pin(True)
+        imported=json.loads((root/"dual-import.json").read_text())
+        runtime=json.loads((root/"runtime-bom.json").read_text())
+        require(args.oci_root==root/"nova" and imported["result"]=="PASS"
+                and imported["aiops_source"]==runtime["source_sha"]==source
+                and imported["aiops_bom"]==bom_sha
+                and imported["consumer_daemon_id"]==docker("info","--format","{{.ID}}")
+                and imported["consumer_daemon_id"]!=producer
+                and imported["consumer_daemon_id"]==oci_install.provenance()["consumer_daemon_id"]
+                and all(imported["aiops_manifests"][k]==v["manifest_digest"] for k,v in runtime["images"].items()))
+        signed_boot=_SignedBootWitness(runtime,expected_source=source,
+                        expected_daemon=imported["consumer_daemon_id"],e34_ports={"core":cp,"evidence":ep})
+        out["signed_boot"]={"source_sha":source,"installation_sha256":signed_boot.confirm(),
+                            "production_authorized":False}
+        save()
     if persist_original:
         phase("SOURCE_POSTGRES_PREFLIGHT")
         from novashop_s3_source_db import SourceDatabaseBoot
@@ -336,6 +365,20 @@ def run(args):
             out["private_learn_result"]="FAIL"
             out["learn_failure_type"]=type(exc).__name__
             save()
+    if signed_read and out["result"]=="PASS" and out["private_learn_result"]=="PASS":
+        phase("SIGNED_CORE_READ_ONLY")
+        try:
+            from novashop_s3_signed_read_bridge import _prepare_signed_original
+            out["signed_core_read"]=_prepare_signed_original(signed_boot,installation=oci_install,publisher=publisher,
+                journal=journal,verify=verify,worker=worker,admission_id=admission["admission_id"],run_id=binding["run_id"])
+            plan=out["signed_core_read"]["plan"]
+            require(plan["proposed_transitions"]==["RUNNING","RESOLVED"] and plan["component_verdict"]=="RECOVERED")
+            out["signed_core_read_result"]="PASS"
+            save()
+        except Exception as exc:
+            out["signed_core_read_result"]="FAIL"
+            out["signed_core_read_failure_type"]=type(exc).__name__
+            save()
     if persist_original and out["result"]=="PASS" and (not args.learn or out["private_learn_result"]=="PASS"):
         try:
             if args.learn:
@@ -391,7 +434,8 @@ def run(args):
     # Keep physical verdict independently readable even if subsequent Learn fails.
     return int(out["result"] not in ("PASS","PASS_COMPONENT_ONLY")
                or (args.learn and out["private_learn_result"]!="PASS")
-               or (persist_original and out.get("private_core_closure_result")!="PASS"))
+               or (persist_original and out.get("private_core_closure_result")!="PASS")
+               or (signed_read and out.get("signed_core_read_result")!="PASS"))
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--analyst-port",type=int);p.add_argument("--critic-port",type=int)
@@ -399,6 +443,7 @@ if __name__=="__main__":
     p.add_argument("--learn",action="store_true")
     p.add_argument("--closure-readback",action="store_true")
     p.add_argument("--persist-original",action="store_true")
+    p.add_argument("--signed-read",action="store_true")
     p.add_argument("--report",type=Path,required=True)
     p.add_argument("--worker",action="store_true")
     p.add_argument("--oci-bundle",type=Path);p.add_argument("--oci-root",type=Path)

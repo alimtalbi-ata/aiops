@@ -1,7 +1,7 @@
 name: V3 retained dual signed LAB E34 S3
 on:
   push:
-    branches: [archive/v3-novashop-installed-core-pg-convergence-20261213]
+    branches: [archive/v3-novashop-installed-core-pg-convergence-20261213, archive/v3-novashop-e34-core-receipt-review-20261213]
     paths:
       - 'v3-spike/kit/release-lab/dual_signed_lab.py'
       - '.github/workflows/v3-dual-signed-e34.yml'
@@ -17,6 +17,7 @@ jobs:
       NOVASHOP_S3_EFFECT_LAB: '1'
       NOVASHOP_E34_COMPONENT_FIXTURE: '0'
       NOVASHOP_E34_LEARN: '1'
+      NOVASHOP_E34_SIGNED_READ: ${{ github.ref_name == 'archive/v3-novashop-e34-core-receipt-review-20261213' && '1' || '0' }}
       NOVA_SIGNED_SOURCE: 941d9e70cb5452013614420ff3b0d86e6d48c6e0
       NOVA_SIGNED_PRODUCER: f5c8a4f0-e844-4a68-8e0e-aef6d6f4d520
       NOVA_SIGNED_KEY: sha256:930e3df2d44c7fd32698a282433cb14934012b00b8d493ac73eca4c361929df5
@@ -35,6 +36,22 @@ jobs:
       - name: Verify the executable Python supports the signed archive digest
         run: |
           python3 -c 'import hashlib, io; print(hashlib.file_digest(io.BytesIO(b""), "sha256").hexdigest())'
+      - name: Compile the new private signed Core reader before importing images
+        if: env.NOVASHOP_E34_SIGNED_READ == '1'
+        run: |
+          python3 -B - <<'PY'
+          import ast
+          from pathlib import Path
+          for name in ("novashop_e34_worker.py","novashop_s3_signed_read_bridge.py"):
+              path=Path("v3-spike/qa")/name
+              source=path.read_text()
+              compile(source,str(path),"exec")
+              if name.endswith("_bridge.py"):
+                  tree=ast.parse(source)
+                  child=next(ast.literal_eval(n.value) for n in tree.body if isinstance(n,ast.Assign)
+                             and any(isinstance(t,ast.Name) and t.id=="_CHILD" for t in n.targets))
+                  compile(child,"installed-core-child","exec")
+          PY
       - name: Generate fresh LAB credentials for signed GAMMA and Core
         run: |
           set -euo pipefail
@@ -50,13 +67,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          producer=49104785839
+          if [[ "$NOVASHOP_E34_SIGNED_READ" == 1 ]]; then producer=49109828408; fi
           for item in v3-e17-signed-distribution v3-e17-runtime-support v3-e17-content-payload; do
-            gh run download 49104785839 --repo "$GITHUB_REPOSITORY" --name "$item" --dir "$RUNNER_TEMP/$item"
+            gh run download "$producer" --repo "$GITHUB_REPOSITORY" --name "$item" --dir "$RUNNER_TEMP/$item"
           done
           gh run download 49042843966 --repo "$GITHUB_REPOSITORY" --name novashop-signed-distribution-49042843966 --dir "$RUNNER_TEMP/nova-signed"
       - name: Authenticate and co-import both kits
         run: |
-          python3 -B v3-spike/kit/release-lab/dual_signed_lab.py "$RUNNER_TEMP/v3-e17-signed-distribution" "$RUNNER_TEMP/v3-e17-runtime-support" "$RUNNER_TEMP/v3-e17-content-payload/e17-content.tar" "$RUNNER_TEMP/nova-signed" "$RUNNER_TEMP/dual-lab"
+          set -euo pipefail
+          args=()
+          if [[ "$NOVASHOP_E34_SIGNED_READ" == 1 ]]; then args+=(--converged); fi
+          python3 -B v3-spike/kit/release-lab/dual_signed_lab.py "$RUNNER_TEMP/v3-e17-signed-distribution" "$RUNNER_TEMP/v3-e17-runtime-support" "$RUNNER_TEMP/v3-e17-content-payload/e17-content.tar" "$RUNNER_TEMP/nova-signed" "$RUNNER_TEMP/dual-lab" "${args[@]}"
       - name: Configure only the private S3 Worker profile and loopback evidence bindings
         run: |
           set -euo pipefail
@@ -152,7 +174,10 @@ jobs:
           c=$(docker port nova-e34-c 11434/tcp)
           [[ "$a" =~ ^127\.0\.0\.1:[0-9]+$ && "$c" =~ ^127\.0\.0\.1:[0-9]+$ ]]
           mkdir -p "$RUNNER_TEMP/dual-lab/e34"
-          timeout --kill-after=10s 240s python3 v3-spike/qa/novashop_e34_worker.py --analyst-port "${a##*:}" --critic-port "${c##*:}" --report "$RUNNER_TEMP/dual-lab/e34/e34.json" --worker --learn --oci-bundle "$RUNNER_TEMP/nova-signed" --oci-root "$RUNNER_TEMP/dual-lab/nova" --oci-source "$NOVA_SIGNED_SOURCE" --oci-producer "$NOVA_SIGNED_PRODUCER" --oci-key-sha "$NOVA_SIGNED_KEY"
+          args=()
+          limit=240
+          if [[ "$NOVASHOP_E34_SIGNED_READ" == 1 ]]; then args+=(--signed-read); limit=600; fi
+          timeout --kill-after=10s "${limit}s" python3 v3-spike/qa/novashop_e34_worker.py "${args[@]}" --analyst-port "${a##*:}" --critic-port "${c##*:}" --report "$RUNNER_TEMP/dual-lab/e34/e34.json" --worker --learn --oci-bundle "$RUNNER_TEMP/nova-signed" --oci-root "$RUNNER_TEMP/dual-lab/nova" --oci-source "$NOVA_SIGNED_SOURCE" --oci-producer "$NOVA_SIGNED_PRODUCER" --oci-key-sha "$NOVA_SIGNED_KEY"
       - name: Require complete real-model end-to-end proof
         run: |
           python3 - <<'PY'
@@ -184,6 +209,12 @@ jobs:
               r["private_learn"]["case"]["action_authorized"] is False,
               r["private_learn"]["case"]["production_authorized"] is False)
           if not all(checks):raise SystemExit("real-model end-to-end gate rejected")
+          if os.environ["NOVASHOP_E34_SIGNED_READ"]=="1":
+              p=r["signed_core_read"]["plan"]
+              assert r["signed_core_read_result"]=="PASS" and p["run_id"]==r["review"]["run"]["run_id"]
+              assert p["proposed_transitions"]==["RUNNING","RESOLVED"] and p["core_write_performed"] is False
+              assert p["production_authorized"] is False and p["action_authorized"] is False
+              print("PASS_SIGNED_INSTALLED_CORE_READ_ONLY_PLAN")
           print("PASS_SIGNED_NOVASHOP_OCI_REAL_MODEL_WORKER_PRIVATE_VERIFY_EVIDENCE_LEARN")
           PY
       - name: Verify the same signed AIOps image identities after recovery

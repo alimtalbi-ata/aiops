@@ -58,7 +58,12 @@ with psycopg.connect(os.environ["DATABASE_URL"],autocommit=True,connect_timeout=
 def _send(pipe,value):
     raw=json.dumps(value,sort_keys=True,separators=(",",":"),allow_nan=False).encode()+b"\n"
     require(0<len(raw)<=_LIMIT)
-    pipe.write(raw);pipe.flush()
+    view=memoryview(raw)
+    while view:
+        written=pipe.write(view)
+        require(type(written) is int and written>0)
+        view=view[written:]
+    pipe.flush()
 
 def _receive(pipe,deadline):
     with selectors.DefaultSelector() as selector:
@@ -80,7 +85,7 @@ def _prepare_signed_original(witness, **trusted):
     The witness and journal objects must originate in the same live receiver.
     """
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
-            and os.getenv("NOVASHOP_E34_CLOSURE_READBACK")=="1")
+            and os.getenv("NOVASHOP_E34_SIGNED_READ")=="1")
     release=Path(__file__).resolve().parents[1]/"kit/release-lab"
     if str(release) not in sys.path:sys.path.insert(0,str(release))
     from novashop_e34_signed_boot import _SignedBootWitness
