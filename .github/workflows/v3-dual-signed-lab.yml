@@ -20,6 +20,12 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5, verified on 49105426144
+        with:
+          python-version: '3.12.16'
+      - name: Verify the executable Python supports the signed archive digest
+        run: |
+          python3 -c 'import hashlib, io; print(hashlib.file_digest(io.BytesIO(b""), "sha256").hexdigest())'
       - name: Generate fresh LAB credentials for signed GAMMA and Core
         run: |
           set -euo pipefail
