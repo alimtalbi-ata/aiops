@@ -100,3 +100,31 @@ class ClosurePlanTest(unittest.TestCase):
         self.assertEqual(prepare_plan(read_core=lambda:args[0],expected_oci_image=PIN,**kw),self.run_plan(*args))
         with self.assertRaises(ValueError):
             prepare_plan(read_core=lambda:next(it),expected_oci_image=PIN,**kw)
+
+class LockedReviewedPlanTest(unittest.TestCase):
+    def test_divergent_reviewed_plan_rejects_before_any_write(self):
+        # Reuse the qualified closure-plan fixture; isolate the new locked-plan
+        # comparison without needing a new physical incident or Docker.
+        from unittest.mock import Mock, patch
+        from core import v3_novashop_s3_reconcile as tx
+        canonical,original,policy,effect,history,verify=fixture()
+        rid,iid=canonical["run_id"],canonical["incident_id"]
+        plan=build_plan(canonical,original,policy,effect,history,verify,expected_oci_image=PIN)
+        changed={**plan,"original_evidence_sha256":"0"*64}
+        conn=Mock(autocommit=True)
+        conn.transaction.return_value.__enter__=Mock()
+        conn.transaction.return_value.__exit__=Mock(return_value=False)
+        conn.execute.side_effect=[Mock(**{"fetchone.return_value":(iid,"DEMO","CI-INGEST","CREATED",1)}),
+            Mock(**{"fetchone.return_value":("v3-synthetic-ingestion",True,iid.removeprefix("INC-"),
+                    {"classification":"SYNTHETIC_INGESTION","batch_sha256":"a"*64})})]
+        with patch.object(tx,"_locked_original",return_value=original) as locked, patch.object(tx,"_event") as event:
+            with self.assertRaises(ValueError):
+                tx._record_closure(conn,rid,1,read_owner=lambda:(policy,effect,history,verify),
+                    expected_oci_image=PIN,installation_sha256="b"*64,
+                    confirm_runtime=lambda:"b"*64,admit_database=lambda c:c is conn,
+                    expected_plan=changed)
+            locked.assert_called_once()
+            event.assert_not_called()
+            self.assertEqual(conn.execute.call_count,2)
+            self.assertIn("FOR UPDATE",conn.execute.call_args_list[0].args[0])
+            self.assertIn("FOR SHARE",conn.execute.call_args_list[1].args[0])
