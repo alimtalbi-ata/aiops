@@ -5,7 +5,8 @@ from pathlib import Path
 import unittest
 
 import psycopg
-from novashop_s3_closure_txn import DATABASE, SOURCE, record_disposable_closure
+from core.v3_novashop_s3_reconcile import _record_closure
+from novashop_s3_closure_txn import DATABASE, SOURCE, FIXTURE_INSTALLATION, qa_database, record_disposable_closure
 from test_novashop_s3_closure_plan import PIN, fixture
 
 
@@ -93,3 +94,12 @@ class TransactionContract(unittest.TestCase):
         with ThreadPoolExecutor(2) as pool:
             self.assertEqual(sorted(pool.map(attempt,range(2))),[False,True])
         self.assertEqual(len(self.inspect()[1]),2)
+
+
+    def test_refuse_runtime_change_after_acquiring_the_receipts(self):
+        observations=iter((FIXTURE_INSTALLATION,"f"*64))
+        with self.assertRaises(ValueError):
+            _record_closure(self.c,self.rid,1,read_owner=lambda:tuple(self.owner),expected_oci_image=PIN,
+                installation_sha256=FIXTURE_INSTALLATION,confirm_runtime=lambda:next(observations),
+                admit_database=qa_database)
+        self.assertEqual(self.inspect(),(("CREATED",1),[]))
