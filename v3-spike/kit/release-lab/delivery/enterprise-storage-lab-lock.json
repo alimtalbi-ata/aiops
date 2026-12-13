@@ -145,6 +145,59 @@
       "core_write_performed": true,
       "production_authorized": false
     },
-    "proof_index_source": "2a147d34f408f23130dca9177e0cf46dd284719d"
+    "proof_index_source": "2a147d34f408f23130dca9177e0cf46dd284719d",
+    "gamma_replay": {
+      "scope": "HISTORICAL_READ_ONLY_LAB",
+      "source": "3b238b2f7618b2655437c8d8c980114363298b2b",
+      "run": 49127650545,
+      "job": 151123085757,
+      "result": "SUCCESS",
+      "artifact": {
+        "id": 16680804928,
+        "sha256": "9f87d90b625a0bd5159cfd42462786b33d264ddf50aa1712fc49149a13c6bf0a"
+      },
+      "terminal_evidence_sha256": "2592b6f2e1621b5881bebc4fd911eb08f2f0289c9c8a13ec020f9d2514dda8d5",
+      "captures": [
+        {
+          "file": "gamma-novashop-terminal-1920x1080.png",
+          "viewport": [
+            1920,
+            1080
+          ],
+          "sha256": "18204d6ddcd0f52f4f191c859e29613291c718df473d2fe3b4356bc86bf0e9b5"
+        },
+        {
+          "file": "gamma-novashop-terminal-1440x900.png",
+          "viewport": [
+            1440,
+            900
+          ],
+          "sha256": "9030cd702dbfec444de721fcbce958b33b7ec1e49fafff069a1115d98d98c490"
+        },
+        {
+          "file": "gamma-novashop-replay-1920x1080.png",
+          "viewport": [
+            1920,
+            1080
+          ],
+          "sha256": "7fc6b46980b8274820b9870aea63f95fcf9426c3bf0bb950407484e115e56581"
+        },
+        {
+          "file": "gamma-novashop-replay-1440x900.png",
+          "viewport": [
+            1440,
+            900
+          ],
+          "sha256": "82585f5d566c4802a14428a8ea264cdc4f67dc506437e8617ab6374c64c2c31b"
+        }
+      ],
+      "tamper_rejected": true,
+      "clear_verified": true,
+      "new_http_requests": 0,
+      "live_service_readback": false,
+      "production_authorized": false,
+      "http_regression_run": 49127650548,
+      "verification": "archive_sha256_crc_and_all_four_png_sha256_dimensions_recomputed"
+    }
   }
 }
