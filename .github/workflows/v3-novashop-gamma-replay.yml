@@ -1,10 +1,11 @@
 name: V3 NovaShop GAMMA retained real replay
 on:
   push:
-    branches: [integration/novashop-n8n-historical-20261212, v3-spike/po-enterprise-convergence-20261211]
+    branches: [v3-spike/demo-experience-entreprise-20261213, integration/novashop-n8n-historical-20261212, v3-spike/po-enterprise-convergence-20261211]
     paths:
       - 'v3-spike/vertical/operator.html'
       - 'v3-spike/qa/novashop_gamma_replay_browser.py'
+      - 'v3-spike/qa/gamma_dossiers.py'
       - '.github/workflows/v3-novashop-gamma-replay.yml'
   # Exercise the actual stacked merge tree only when the relevant contract changes.
   pull_request:
@@ -34,7 +35,13 @@ jobs:
           set -euo pipefail
           gh run download 49040643796 --repo "$GITHUB_REPOSITORY" --name novashop-retained-learn-49040643796 --dir "$RUNNER_TEMP/nova-replay-source"
           args=()
-          if [[ "$GITHUB_REF_NAME" == "v3-spike/po-enterprise-convergence-20261211" ]]; then
+          if [[ "$GITHUB_REF_NAME" == "v3-spike/demo-experience-entreprise-20261213" ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16677069486/zip" > "$RUNNER_TEMP/e34.zip"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16628408685/zip" > "$RUNNER_TEMP/e32.zip"
+            python3 -O v3-spike/qa/gamma_dossiers.py "$RUNNER_TEMP/e34.zip" "$RUNNER_TEMP/e32.zip" > /dev/null
+            unzip -p "$RUNNER_TEMP/e34.zip" e34/e34.json > "$RUNNER_TEMP/e34.json"
+            args+=(--terminal "$RUNNER_TEMP/e34.json" --dossiers "$RUNNER_TEMP/e34.zip" "$RUNNER_TEMP/e32.zip")
+          elif [[ "$GITHUB_REF_NAME" == "v3-spike/po-enterprise-convergence-20261211" ]]; then
             gh run download 49117451819 --repo "$GITHUB_REPOSITORY" --name dual-signed-lab-proof-49117451819 --dir "$RUNNER_TEMP/nova-terminal-source"
             args+=(--terminal "$RUNNER_TEMP/nova-terminal-source/e34/e34.json")
           fi
