@@ -648,6 +648,21 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200,json.dumps(self.server.enterprise_clock.status()).encode())
             except Exception:
                 self.reply(503,b'{"error":"CLOCK_UNVERIFIED","policy":"DENY"}')
+        elif self.path.startswith("/api/v1/novashop-context?run_id="):
+            try:
+                origin="http://127.0.0.1:%d"%self.server.server_port
+                rid=self.path.split("=",1)[1]
+                if (self.headers.get("Host")!=origin.removeprefix("http://")
+                    or self.headers.get("Origin",origin)!=origin
+                    or not re.fullmatch(r"RUN-[A-F0-9]{16}",rid)):
+                    raise ValueError("verified local Run required")
+                from novashop_context import read_context
+                port,token,_=self.server.core_config
+                twin,evidence,_,_=self.server.context_config
+                result=read_context(port,token,rid,twin,evidence)
+                self.reply(200,json.dumps(result).encode())
+            except Exception:
+                self.reply(503,b'{"error":"NOVASHOP_CONTEXT_UNVERIFIED","operational_decision":"DENY","production_authorized":false}')
         elif self.path.startswith("/api/v1/enterprise-context?run_id="):
             try:
                 run_id=self.path.split("=",1)[1]
