@@ -2824,6 +2824,16 @@ dt{font-weight:550;color:#43617a;font-size:14px}dd{font:14px/1.55 ui-monospace,C
 .check{list-style:none;padding:0;margin:10px 0 0}.check li{padding:10px 0;border-bottom:1px solid #e0e8ed}.check b{color:var(--teal);margin-right:12px}
 @media(min-width:1650px){.wrap{padding-top:10px}.card{padding:26px 30px}.timeline .step{padding-bottom:24px}.timeline li:last-child .step{padding-bottom:0}.measures th,.measures td{padding:13px 12px}}
 @media(max-width:1150px){.pair,.summary{grid-template-columns:1fr}.stat+.stat{border-left:0;margin-top:15px}.queue{min-width:920px}.scroller{overflow:auto}.head,.flag,.bar,.foot{flex-wrap:wrap}.bar{height:auto;padding:14px 0;gap:15px}.tabs{flex-wrap:wrap;gap:5px}.brand small{display:none}.card{padding:15px}}
+
+@media(min-width:1151px) and (max-height:1000px){
+ .wrap{padding-bottom:14px}.bar{height:60px}.path{min-height:44px}
+ .head{margin:2px 0 15px}.head .sub{margin-top:5px}.summary{padding:16px 0;margin-bottom:16px}
+ .card{padding:17px 20px}.tools{margin-bottom:13px}.queue td{padding:16px 12px}
+ .foot{padding-top:12px}.tabs{margin-bottom:14px}.timeline{margin-top:15px}
+ .step{padding-bottom:13px}.paneltext{margin:6px 0 11px}.note{margin-top:11px;padding:12px 15px}
+ .stack{gap:13px}.measures th,.measures td{padding:8px 11px}
+ .relay p{margin-top:6px}.relay small{margin-top:8px}
+}
 `;
  root.append(styles);
  const surface=document.createElement("div");
@@ -2859,7 +2869,7 @@ dt{font-weight:550;color:#43617a;font-size:14px}dd{font:14px/1.55 ui-monospace,C
    return `<tr><td><div class="rowname"><span class="symbol ${n?"":"warn"}">${n?cart:server}</span><div><b>${name(o)}</b><small>${n?"Médias du Casque Nova indisponibles":"Échec de connexion au cache"}</small></div></div></td>
    <td>${day(o.times[0])}<small>${clock(o.times[0])}</small></td>
    <td><b class="${n?"green":"amber"}">${n?"5/5 contrôles réussis":"0/5 connexions"}</b><small>${n?"Vérification métier LAB":"Après l’intervention"}</small></td>
-   <td>${status(o)}</td><td>${n?"Informer le métier":"Escalader au support"}</td>
+   <td>${status(o)}</td><td>${n?"Informer le métier":"Contacter l’astreinte"}</td>
    <td><button class="open" data-case="${o.code}" aria-label="Ouvrir ${name(o)}">Ouvrir &nbsp; →</button></td></tr>`;
   }).join("")}</tbody></table></div></div>
   <div class="pair" style="margin-top:18px"><div class="card"><div class="label">Point de vigilance</div><h2 style="margin-top:7px">Le workflow est terminé. Le service répond-il ?</h2><p class="sub">Comparez la dernière mesure avec l’état initial avant de clôturer. Pour le cache, Temporal a terminé le traitement et les cinq essais ont encore échoué.</p></div>
@@ -2870,7 +2880,7 @@ dt{font-weight:550;color:#43617a;font-size:14px}dd{font:14px/1.55 ui-monospace,C
   const steps=n?[
     ["Détection de l’incident","Prometheus mesure S3 à 0. Les trois ressources renvoient HTTP 503."],
     ["Admission LAB consommée","Une seule tentative de restauration d’une réplique S3 est permise."],
-    ["Mise à jour acceptée","Le Worker a reçu un accord technique. L’effet reste à mesurer."],
+    ["Mise à jour acceptée","La demande de mise à jour est acceptée. L’effet reste à mesurer."],
     ["Contrôle après intervention","Disponibilité S3 à 1, médias intacts et commande test rejouée."],
     ["Cas Learn enregistré","Capitalisation limitée au LAB. La cause initiale reste inconnue."]
   ]:[
@@ -2908,7 +2918,7 @@ dt{font-weight:550;color:#43617a;font-size:14px}dd{font:14px/1.55 ui-monospace,C
     <p class="sub">${o.resource} &nbsp; · &nbsp; ${recovered(o)?"Stockage objet S3":"Dépendance de paiement"} &nbsp; · &nbsp; ${day(o.times[0])}</p></div>${status(o)}</div>
     <div class="tabs" role="group" aria-label="Contenu du dossier">${filters([["summary","Impact et relève"],["analysis","IA et décision"],["proof","Traçabilité"]],tab,"tab")}</div>
     ${tab==="analysis"?analysis(o):tab==="proof"?provenance(o):summary(o)}`:queue();
-  surface.innerHTML=bar()+`<div class="wrap">${content}<div class="foot"><span>GAMMA V3 · Relecture historique · Production interdite</span><span>${o?`Campagne ${o.campaign} · ${o.code}`:"Les deux dossiers proviennent de LAB distincts."}</span></div></div>`;
+  surface.innerHTML=bar()+`<div class="wrap">${content}<div class="foot"><span>GAMMA V3 · Relecture historique · Production interdite</span><span>${o?`Campagne ${o.campaign} · ${o.code}`:"Deux campagnes LAB distinctes."}</span></div></div>`;
   surface.scrollTop=0;
   (root.querySelector(focus||"h1")||root.querySelector("h1")).focus({preventScroll:true});
  }
