@@ -47,6 +47,20 @@ Après ouverture d’un Run dans le contexte entreprise, le dossier affiche le t
 
 **Portée restante.** Cette vérification protège la cohérence du LAB synthétique. Le champ `tenant_acl_qualified` reste faux. Les anciennes preuves sans tenant ne deviennent pas des preuves d’identité. Qualifier la session authentifiée, les lectures de deux tenants sur les services réels et l’installation de cette branche avant décision d’intégration. La PR #1047 reste inchangée.
 
+### Lot 04 · Services réels du LAB et décision partagée
+
+[Recette intégrée 49154216182](https://github.com/alimtalbi-ata/aiops/actions/runs/49154216182) au [commit 16a18451](https://github.com/alimtalbi-ata/aiops/commit/16a184519a244ff7f2ae9ff6c5773a74f09e443c). Après correction du chargement initial du Twin, le banc jetable utilise PostgreSQL, Core, Twin, Evidence, GAMMA et un registre SQLite rouvert. Les trois incidents sont synthétiques. Les fournisseurs de réponses Analyst et Critic sont déterministes et arrêtés avant consultation. [22 tests GAMMA](https://github.com/alimtalbi-ata/aiops/actions/runs/49154216132) réussis sur le même commit.
+
+| Cible | Run | Résultat pour la revue AI-966759fb3f95465bb8d7325fcb324aca |
+|---|---|---|
+| WAN | RUN-652B20F489A7BFDB | EVD-5632D7FBAA61B7FE |
+| Réseau de Lyon | RUN-30E290200646C84E | EVD-16FAD3015A266208 |
+| Autre incident WAN | RUN-C01ADA473EB703FF | Consultation liée refusée |
+
+[Rapport JSON et trois captures Chromium](https://github.com/alimtalbi-ata/aiops/actions/runs/49154216182/artifacts/16692607872) · SHA-256 de l’original `b88dbd997501ee5febdd42ea4819cab4a1ff4b3e5fc585f90d322738e2c0f5ce`. Les deux captures WAN sont identiques. La capture Lyon affiche uniquement sa référence. Le serveur refuse aussi une requête qui tente de fournir le tenant. Les trois Run restent CREATED et la décision reste DENY.
+
+**Limites.** La topologie et les preuves ont été relues dans les services du LAB. Aucune inférence réelle, exécution Worker, qualification de session multi-tenant ou installation du pilote signé dans cet essai. Reste à qualifier le parcours avec deux identités authentifiées et une revue réelle. La PR #1047 reste séparée.
+
 ## Poste NOC livré sur la branche de démonstration
 
 [Qualification Chromium](https://github.com/alimtalbi-ata/aiops/actions/runs/49134947821) au commit d07f5b3a · [archive originale 16685385110](https://github.com/alimtalbi-ata/aiops/actions/runs/49134947821/artifacts/16685385110). La version signée du pilote n’a pas été modifiée.
