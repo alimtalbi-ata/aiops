@@ -16,6 +16,32 @@ def fixture(ledger):
     return history["run_ids"],result["review_id"]
 
 class GammaTelemetryTest(unittest.TestCase):
+    def test_conflicting_upstream_tenants(self):
+        from unittest.mock import patch
+        from core_read import read_run
+        from lab_context import context
+        import hashlib
+        rid="RUN-"+"A"*16
+        incident="INC-CI-INGEST-"+"a"*32
+        core=dict(run=dict(mode="DEMO",run_id=rid,incident_id=incident,status="CREATED"),
+                  data_classification="SYNTHETIC_CANONICAL_RUN",live_remediation_authorized=False,
+                  runtime_authenticated=False,tenant_acl_qualified=False)
+        with patch("core_read.get_json",return_value=core):
+            read_run(8101,"t"*32,rid)
+            core["run"]["tenant_id"]="other"
+            with self.assertRaises(ValueError):read_run(8101,"t"*32,rid)
+        root="NODE-CI-ROOT"
+        payload=dict(run_id=rid,incident_id=incident,resource=root,signal=dict(source="log:lab",event_id="E"))
+        ref=dict(evidence_id="E1",source="v3-synthetic-ingestion",payload=payload,
+                 provenance=dict(run_id=rid,synthetic=True),
+                 payload_hash=hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(",",":")).encode()).hexdigest())
+        with patch("lab_context.get",return_value=dict(root=root,affected=[dict(node_id=root,depth=0)])):
+            def read():
+                return context(8102,8103,rid,root,dynamic_incident=incident,evidence_snapshot=dict(items=[ref]))
+            self.assertEqual(len(read()["evidence"]),1)
+            ref["provenance"]["tenant"]="other"
+            with self.assertRaises(ValueError):read()
+
     def test_scoped_readback(self):
         from gamma_ai_telemetry import bind_incident
         from copy import deepcopy
@@ -106,6 +132,33 @@ class GammaTelemetryTest(unittest.TestCase):
                                 dict(query,action_authorized=True)):
                         with self.assertRaises(HTTPError):post(bad)
                     with self.assertRaises(HTTPError):post(query,"http://foreign.invalid")
+                    # Real loopback handler and SQLite ledger. Only upstream service reads use fixtures.
+                    from unittest.mock import patch
+                    from enterprise_context import P
+                    from test_enterprise_context import graph
+                    from test_enterprise_correlation import row, T
+                    from test_enterprise_historical_correlation import A, B, fixture as upstream
+                    inputs={A:upstream(A,row("wan",P+"WAN",T),"E1"),
+                            B:upstream(B,row("other",P+"NET-LYO","2026-01-01T09:00:01Z"),"E2")}
+                    for _,details in inputs.values():
+                        details["policy"]="DENY"
+                    http.core_config=(8101,"synthetic",None)
+                    http.context_config=(8102,8103,"NODE-CI-ROOT",None)
+                    selected=dict(query,selected_run_id=A)
+                    def load(port,token,rid,*args,**kwargs):
+                        return inputs[rid]
+                    with patch("http_demo.dynamic_context",side_effect=load) as read, \
+                         patch("http_demo.get",return_value={}),patch("http_demo.Graph",return_value=graph()):
+                        linked=post(selected)
+                        self.assertEqual(read.call_count,2)
+                        self.assertEqual(linked["decision"],saved["decision"])
+                        self.assertEqual(linked["proof_scope"]["incident_id"],inputs[A][0]["run"]["incident_id"])
+                        self.assertEqual(linked["proof_scope"]["target"],P+"WAN")
+                        self.assertFalse(linked["proof_scope"]["tenant_acl_qualified"])
+                        with self.assertRaises(HTTPError):post(dict(selected,tenant="other"))
+                        with self.assertRaises(HTTPError):post(dict(selected,selected_run_id=extra))
+                        inputs[B][1]["verified_signals"][0]["payload_hash"]="e"*64
+                        with self.assertRaises(HTTPError):post(selected)
                     self.assertEqual(ledger.read_decision(review),saved)
                     with closing(clock.connect()) as db,db:
                         db.execute("UPDATE ai_decision_handoffs SET payload_hash=?",("0"*64,))
