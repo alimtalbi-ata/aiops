@@ -23,12 +23,23 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Start isolated rootless daemon
         run: |
-          sudo install -m 0755 -d /etc/apt/keyrings
-          sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          # Only Ubuntu and Docker repositories are needed. Reuse the
+          # scoped signed APT bootstrap from the E17 cold-install recipe.
+          apt_sources=/etc/apt/v3-gamma-ci-sources
+          test ! -e "$apt_sources"
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo install -m 0755 -d "$apt_sources" /etc/apt/keyrings
+          sudo install -m 0644 /etc/apt/sources.list.d/ubuntu.sources "$apt_sources/ubuntu.sources"
+          sudo curl -fsSL --connect-timeout 15 --max-time 60 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
           sudo chmod a+r /etc/apt/keyrings/docker.asc
-          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker-rootless-ci.list
-          sudo apt-get update
-          sudo apt-get install -y uidmap dbus-user-session docker-ce-rootless-extras
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee "$apt_sources/docker.list"
+          apt_opts=(-o Dir::Etc::sourcelist=/dev/null -o "Dir::Etc::sourceparts=$apt_sources" -o APT::Get::List-Cleanup=false -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 -o Acquire::Languages=none -o APT::Update::Error-Mode=any)
+          sudo timeout --kill-after=15s 240s apt-get "${apt_opts[@]}" update
+          sudo timeout --kill-after=15s 240s apt-get "${apt_opts[@]}" install -y uidmap dbus-user-session docker-ce-rootless-extras
           sudo loginctl enable-linger "$USER"
           export XDG_RUNTIME_DIR="/run/user/$(id -u)"
           export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
@@ -182,3 +193,12 @@ jobs:
             /tmp/aiops-v3-rootless-ci/bom/gamma-recreated/pinned-start.json
           if-no-files-found: warn
           retention-days: 14
+
+      - name: Remove scoped APT source list on disposable runner
+        if: always()
+        run: |
+          set -eu
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          sudo rm -f /etc/apt/v3-gamma-ci-sources/ubuntu.sources /etc/apt/v3-gamma-ci-sources/docker.list
+          if test -d /etc/apt/v3-gamma-ci-sources; then sudo rmdir /etc/apt/v3-gamma-ci-sources; fi
