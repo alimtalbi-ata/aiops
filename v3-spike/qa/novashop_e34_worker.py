@@ -143,7 +143,7 @@ def run(args):
         from novashop_e34_signed_boot import _SignedBootWitness
         from novashop_signed_distribution import docker
         root=Path(os.environ["RUNNER_TEMP"])/"dual-lab"
-        source,producer,_,bom_sha=_aiops_pin(True)
+        source,producer,_,bom_sha=_aiops_pin(True,terminal=signed_persist)
         imported=json.loads((root/"dual-import.json").read_text())
         runtime=json.loads((root/"runtime-bom.json").read_text())
         require(args.oci_root==root/"nova" and imported["result"]=="PASS"

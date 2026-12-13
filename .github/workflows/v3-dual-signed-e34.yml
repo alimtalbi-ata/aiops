@@ -1,7 +1,7 @@
 name: V3 retained dual signed LAB E34 S3
 on:
   push:
-    branches: [archive/v3-novashop-installed-core-pg-convergence-20261213, archive/v3-novashop-e34-core-receipt-review-20261213]
+    branches: [archive/v3-novashop-installed-core-pg-convergence-20261213, archive/v3-novashop-e34-core-receipt-review-20261213, archive/v3-novashop-e34-signed-terminal-commit-20261213]
     paths:
       - 'v3-spike/kit/release-lab/dual_signed_lab.py'
       - '.github/workflows/v3-dual-signed-e34.yml'
@@ -10,6 +10,7 @@ permissions:
   actions: read
 jobs:
   install:
+    if: github.ref_name != 'archive/v3-novashop-e34-signed-terminal-commit-20261213' || (github.repository == 'alimtalbi-ata/aiops' && github.run_attempt == 1)
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     env:
@@ -17,7 +18,8 @@ jobs:
       NOVASHOP_S3_EFFECT_LAB: '1'
       NOVASHOP_E34_COMPONENT_FIXTURE: '0'
       NOVASHOP_E34_LEARN: '1'
-      NOVASHOP_E34_SIGNED_READ: ${{ github.ref_name == 'archive/v3-novashop-e34-core-receipt-review-20261213' && '1' || '0' }}
+      NOVASHOP_E34_SIGNED_READ: ${{ (github.ref_name == 'archive/v3-novashop-e34-core-receipt-review-20261213' || github.ref_name == 'archive/v3-novashop-e34-signed-terminal-commit-20261213') && '1' || '0' }}
+      NOVASHOP_E34_SIGNED_PERSIST: ${{ github.ref_name == 'archive/v3-novashop-e34-signed-terminal-commit-20261213' && '1' || '0' }}
       NOVA_SIGNED_SOURCE: 941d9e70cb5452013614420ff3b0d86e6d48c6e0
       NOVA_SIGNED_PRODUCER: f5c8a4f0-e844-4a68-8e0e-aef6d6f4d520
       NOVA_SIGNED_KEY: sha256:930e3df2d44c7fd32698a282433cb14934012b00b8d493ac73eca4c361929df5
@@ -30,6 +32,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5, verified on 49105426144
         with:
           python-version: '3.12.16'
@@ -53,7 +56,7 @@ jobs:
                   compile(child,"installed-core-child","exec")
           PY
       - name: Check single submission across a bounded history read timeout
-        if: env.NOVASHOP_E34_SIGNED_READ == '1'
+        if: env.NOVASHOP_E34_SIGNED_READ == '1' && env.NOVASHOP_E34_SIGNED_PERSIST != '1'
         run: |
           python3 -B - <<'PY'
           import json,subprocess
@@ -98,6 +101,7 @@ jobs:
           set -euo pipefail
           producer=49104785839
           if [[ "$NOVASHOP_E34_SIGNED_READ" == 1 ]]; then producer=49109828408; fi
+          if [[ "$NOVASHOP_E34_SIGNED_PERSIST" == 1 ]]; then producer=49116934245; fi
           for item in v3-e17-signed-distribution v3-e17-runtime-support v3-e17-content-payload; do
             gh run download "$producer" --repo "$GITHUB_REPOSITORY" --name "$item" --dir "$RUNNER_TEMP/$item"
           done
@@ -107,7 +111,27 @@ jobs:
           set -euo pipefail
           args=()
           if [[ "$NOVASHOP_E34_SIGNED_READ" == 1 ]]; then args+=(--converged); fi
+          if [[ "$NOVASHOP_E34_SIGNED_PERSIST" == 1 ]]; then args+=(--terminal); fi
           python3 -B v3-spike/kit/release-lab/dual_signed_lab.py "$RUNNER_TEMP/v3-e17-signed-distribution" "$RUNNER_TEMP/v3-e17-runtime-support" "$RUNNER_TEMP/v3-e17-content-payload/e17-content.tar" "$RUNNER_TEMP/nova-signed" "$RUNNER_TEMP/dual-lab" "${args[@]}"
+      - name: Check the seven terminal Core files in the exact imported image
+        if: env.NOVASHOP_E34_SIGNED_PERSIST == '1'
+        run: |
+          set -euo pipefail
+          source=172f00da2ececaeef99b0406c15037f616adc1a0
+          git worktree add --quiet --detach "$RUNNER_TEMP/signed-source" "$source"
+          PYTHONPATH=v3-spike/kit/release-lab python3 -B - "$source" <<'PY'
+          import json,os,sys
+          from pathlib import Path
+          from novashop_e34_core_package import _audit_core_image
+          temp=Path(os.environ["RUNNER_TEMP"])
+          lab=temp/"dual-lab"
+          runtime=json.loads((lab/"runtime-bom.json").read_text())
+          result=_audit_core_image(temp/"signed-source",expected_source=sys.argv[1],verified_runtime=runtime)
+          expected=json.loads('{"core/v3_novashop_s3_installed_pg.py":"9ad7d04ee1fb0e5daaaf0caab505952686012958bd63bb8c36d036e9b4a93123","core/v3_novashop_s3_installed_read.py":"07974d83bd0df7c747ef877e5be3e3955531fbb9abb49a27d18abed0290343d3","core/v3_novashop_s3_installed_terminal.py":"cfb441a40ecdad68fbf609aa7ec2f006725c3cc31891e6e1d654c48a5d08b6f5","core/v3_novashop_s3_installed_write.py":"94786dd113544379a825c55a576eaf00ee457b143956e3e67367e56410f01f65","core/v3_novashop_s3_reconcile.py":"e04a919954af968fc28c11ef1598149a4a6d31647380db3f0253f8e8cae565c5","shared/novashop_s3_closure.py":"064c25821ee0d05dc596934204c44bcba4a1e05a8498354560786eb3a4f2138a","shared/novashop_s3_contract.py":"c5da6e786a5f7ad37086f4eea800f1a309d0105bb2020405b451fd3fe55625b0"}')
+          if result["files"]!=expected:
+              raise SystemExit("Signed terminal package differs from the reviewed producer receipt")
+          (lab/"terminal-core-package.json").write_text(json.dumps(result,sort_keys=True))
+          PY
       - name: Configure only the private S3 Worker profile and loopback evidence bindings
         run: |
           set -euo pipefail
@@ -206,6 +230,7 @@ jobs:
           args=()
           limit=240
           if [[ "$NOVASHOP_E34_SIGNED_READ" == 1 ]]; then args+=(--signed-read); limit=600; fi
+          if [[ "$NOVASHOP_E34_SIGNED_PERSIST" == 1 ]]; then args+=(--signed-persist); fi
           timeout --kill-after=10s "${limit}s" python3 v3-spike/qa/novashop_e34_worker.py "${args[@]}" --analyst-port "${a##*:}" --critic-port "${c##*:}" --report "$RUNNER_TEMP/dual-lab/e34/e34.json" --worker --learn --oci-bundle "$RUNNER_TEMP/nova-signed" --oci-root "$RUNNER_TEMP/dual-lab/nova" --oci-source "$NOVA_SIGNED_SOURCE" --oci-producer "$NOVA_SIGNED_PRODUCER" --oci-key-sha "$NOVA_SIGNED_KEY"
       - name: Require complete real-model end-to-end proof
         run: |
@@ -244,6 +269,20 @@ jobs:
               assert p["proposed_transitions"]==["RUNNING","RESOLVED"] and p["core_write_performed"] is False
               assert p["production_authorized"] is False and p["action_authorized"] is False
               print("PASS_SIGNED_INSTALLED_CORE_READ_ONLY_PLAN")
+          if os.environ["NOVASHOP_E34_SIGNED_PERSIST"]=="1":
+              c=r["signed_core_read"]
+              b=c["readback"]
+              t=b["terminal"]
+              if not (r["signed_terminal_result"]=="PASS" and
+                      r["signed_boot"]["source_sha"]=="172f00da2ececaeef99b0406c15037f616adc1a0" and
+                      c["core_write_performed"] is True and
+                      t["run_id"]==c["plan"]["run_id"]==r["review"]["run"]["run_id"] and
+                      r["signed_terminal_core_status"]==b["postgres_status"]==t["terminal_status"]=="RESOLVED" and
+                      t["version"]==c["plan"]["expected_version"]+2 and
+                      t["readback_write_performed"] is False and
+                      t["production_authorized"] is False):
+                  raise SystemExit("Core/PostgreSQL terminal readback rejected")
+              print("PASS_SIGNED_CORE_AND_POSTGRES_TERMINAL_SAME_RUN")
           print("PASS_SIGNED_NOVASHOP_OCI_REAL_MODEL_WORKER_PRIVATE_VERIFY_EVIDENCE_LEARN")
           PY
       - name: Verify the same signed AIOps image identities after recovery
@@ -286,6 +325,7 @@ jobs:
           name: dual-signed-lab-proof-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/dual-lab/dual-import.json
+            ${{ runner.temp }}/dual-lab/terminal-core-package.json
             ${{ runner.temp }}/dual-lab/gamma-startup-diagnostics.json
             ${{ runner.temp }}/dual-lab/aiops-start.json
             ${{ runner.temp }}/dual-lab/nova/import-receipt.json
