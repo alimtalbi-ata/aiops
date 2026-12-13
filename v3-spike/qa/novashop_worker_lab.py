@@ -130,10 +130,20 @@ async def main():
  print(json.dumps({'classification':'NOVASHOP_TEMPORAL_SERVER_HISTORY','workflow_id':sys.argv[1],'activity_attempt':aa.attempt,'maximum_attempts':sa.retry_policy.maximum_attempts,'history_event_count':len(events),'history_sha256':hashlib.sha256(json.dumps(encoded,sort_keys=True,separators=(',',':')).encode()).hexdigest(),'event_ids':{k:v.event_id for k,v in selected.items()},'result':result,'production_authorized':False},separators=(',',':')))
 asyncio.run(main())
 """
+class WorkerHistoryReadTimeout(TimeoutError):
+    """The one Worker submission was confirmed; Temporal readback timed out."""
+    def __init__(self, submission):
+        super().__init__("Temporal history readback timed out after accepted submission")
+        self.submission = submission
+
+
 def execute_worker(identity,rid,args):
     require(re.fullmatch(r"RUN-[A-F0-9]{16}",rid))
     submitted=call_worker(identity,"POST","/api/v3/lab/novashop-s3/autonomous-start/"+rid,args)
     require(submitted=={"workflow_id":rid,"run_id":rid,"executor":"temporal","classification":"V3_NOVASHOP_S3_WORKER_SUBMITTED","production_authorized":False})
-    raw=subprocess.check_output(["docker","exec",identity["container_id"],"python","-c",HISTORY_SCRIPT,rid],timeout=35)
+    try:
+        raw=subprocess.check_output(["docker","exec",identity["container_id"],"python","-c",HISTORY_SCRIPT,rid],timeout=35)
+    except subprocess.TimeoutExpired as exc:
+        raise WorkerHistoryReadTimeout(submitted) from exc
     require(len(raw)<=65536)
     return submitted,json.loads(raw)
