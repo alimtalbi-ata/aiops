@@ -266,8 +266,30 @@ def run(args):
         # Fixed stage and exception class, not arbitrary transport output.
         out["failure_phase"]=out["phase"];out["failure_type"]=type(exc).__name__
         if isinstance(exc,OSError):out["failure_errno"]=exc.errno
-        from novashop_worker_lab import WorkerHTTPRejected
+        from novashop_worker_lab import WorkerHTTPRejected, WorkerHistoryReadTimeout
         if isinstance(exc,WorkerHTTPRejected):out["worker_http_status"]=exc.status
+        if isinstance(exc,WorkerHistoryReadTimeout):
+            out["worker_submission"]=exc.submission
+            out["worker_history_verified"]=False
+            out["policy_disposition"]="WORKER_ACCEPTED_HISTORY_UNCONFIRMED"
+            # One independent read of the original persisted owner journal. No second POST,
+            # no retry of the effect, no authority to Verify or Learn from this receipt alone.
+            try:
+                from novashop_s3_effect import read_effect
+                after=journal.read(admission["admission_id"])
+                accepted=read_effect(journal,admission["admission_id"])
+                require(after["record"]["binding"]["run_id"]==exc.submission["run_id"]
+                        and after["consumed_at"] is not None
+                        and accepted["admission_id"]==admission["admission_id"]
+                        and accepted["binding"]==after["record"]["binding"]
+                        and accepted["status"]=="SERVICE_UPDATE_ACCEPTED"
+                        and accepted["production_authorized"] is False)
+                out["policy_admission_consumed"]=True
+                out["owner_effect_accepted_no_history"]=True
+                out["unverified_worker_effect_sha256"]=digest(accepted)
+                out["policy_disposition"]="LAB_ADMISSION_CONSUMED_EFFECT_ACCEPTED_HISTORY_UNCONFIRMED"
+            except Exception:
+                out["owner_effect_accepted_no_history"]=False
         save()
     finally:
         phase("CLEANUP_CHECK")
