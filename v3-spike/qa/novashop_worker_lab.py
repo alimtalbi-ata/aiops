@@ -77,10 +77,10 @@ def preflight_worker_profile(identity):
     """Check exact profile and tokens inside actual Worker, never export secrets."""
     code=("import sys,hashlib,hmac,os; from worker.v3_novashop_activity import novashop_enabled; "
           "expected=sys.stdin.read().splitlines(); "
-          "actual=[hashlib.sha256(os.environ.get(k,'').encode()).hexdigest() for k in ('V3_NOVASHOP_ACTIVITY_TOKEN','V3_NOVASHOP_READBACK_TOKEN')]; "
-          "sys.exit(0 if novashop_enabled() and len(expected)==2 and all(hmac.compare_digest(a,b) for a,b in zip(actual,expected)) else 1)")
-    fingerprints="\n".join(hashlib.sha256(os.environ[k].encode()).hexdigest() for k in
-                           ("V3_NOVASHOP_ACTIVITY_TOKEN","V3_NOVASHOP_READBACK_TOKEN"))+"\n"
+          "actual=[hashlib.sha256(os.environ.get(k,'').encode()).hexdigest() for k in ('V3_NOVASHOP_ACTIVITY_TOKEN','V3_NOVASHOP_READBACK_TOKEN','V3_NOVASHOP_OCI_S3_IMAGE','V3_NOVASHOP_OCI_BOM_SHA256')]; "
+          "sys.exit(0 if novashop_enabled() and len(expected)==4 and all(hmac.compare_digest(a,b) for a,b in zip(actual,expected)) else 1)")
+    fingerprints="\n".join(hashlib.sha256(os.environ.get(k,"").encode()).hexdigest() for k in
+                           ("V3_NOVASHOP_ACTIVITY_TOKEN","V3_NOVASHOP_READBACK_TOKEN","V3_NOVASHOP_OCI_S3_IMAGE","V3_NOVASHOP_OCI_BOM_SHA256"))+"\n"
     subprocess.run(["docker","exec","-i",identity["container_id"],"python","-c",code],
                    input=fingerprints.encode(),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=8,check=True)
     # An empty payload must be rejected before any submission, proving the route is
