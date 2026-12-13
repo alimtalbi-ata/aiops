@@ -46,6 +46,23 @@ jobs:
           if [[ "$GITHUB_REF_NAME" == v3-spike/po-enterprise-convergence-20261211 ]]; then
             python3 v3-spike/kit/release-lab/stage-e17-target.py --check-source "$PWD/v3-spike"
             python3 v3-spike/kit/release-lab/stage-e17-target.py --check-source "$PWD/v3-spike" --named-owner
+            python3 -B - <<'PY'
+          import ast
+          from pathlib import Path
+          paths=("v3-spike/kit/release-lab/novashop_e34_core_package.py",
+                 "v3-spike/kit/release-lab/novashop_signed_distribution.py",
+                 "v3-spike/qa/novashop_s3_signed_read_bridge.py",
+                 "v3-spike/qa/novashop_e34_worker.py")
+          for path in paths:
+              data=Path(path).read_text()
+              compile(data,path,"exec")
+              if path.endswith("_bridge.py"):
+                  tree=ast.parse(data)
+                  child=next(ast.literal_eval(n.value) for n in tree.body if isinstance(n,ast.Assign)
+                             and any(isinstance(t,ast.Name) and t.id=="_CHILD" for t in n.targets))
+                  compile(child,"installed-core-terminal-child","exec")
+          print("PASS converged E34 producer and retained private bridge syntax")
+          PY
           fi
           df -h "$RUNNER_TEMP" /tmp
       - name: Start isolated rootless daemon
@@ -126,6 +143,13 @@ jobs:
               assert gamma["environment"]["AIOPS_V3_GAMMA_ENTERPRISE_STATUS"]=="1"
               assert gamma["image"]==bom["images"]["gamma"]["reference"]
               assert gamma["ports"]==["127.0.0.1:18080:18080"]
+              if os.environ["GITHUB_REF_NAME"]=="v3-spike/po-enterprise-convergence-20261211":
+                  audit=json.loads((p/"proof/novashop-e34-core-package.json").read_text())
+                  assert audit["result"]=="PASS" and len(audit["files"])==7
+                  assert audit["source_sha"]==r["source_sha"] and audit["distribution_bom_sha256"]==r["bom_sha256"]
+                  assert audit["manifest_digest"]==bom["images"]["core"]["manifest_digest"]
+                  assert audit["engine_image_id"]==bom["images"]["core"]["engine_image_id"]
+                  assert audit["container_started"] is False and audit["production_authorized"] is False
               print(json.dumps({"result":"PASS","source":r["source_sha"],
                     "signed_compose_sha256":actual,"gamma_reference":gamma["image"],
                     "native_status_enabled":True,"runtime_qualified":False,

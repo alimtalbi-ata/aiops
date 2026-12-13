@@ -155,6 +155,30 @@ expected="sha256:$(sha256sum "$bom" | cut -d' ' -f1)"
 python3 "$kit/oci_transport.py" export "$bom" "$root/content" > "$root/proof/export.json"
 python3 "$kit/oci_transport.py" verify "$root/content" "$expected" > "$root/proof/verify.json"
 cmp "$root/proof/export.json" "$root/proof/verify.json"
+if [[ "$GITHUB_REF_NAME" == v3-spike/po-enterprise-convergence-20261211 && "$profile" == full-enterprise ]]; then
+  # The exact same Core package auditor used for the qualified E34 producer.
+  # Project only the nine base runtime roles from the validated full BOM.
+  python3 - "$repo" "$kit" "$bom" "$source_sha" "$root/proof/novashop-e34-core-package.json" <<'PY'
+import json,pathlib,sys
+repo,kit,bom,source,out=sys.argv[1:]
+sys.path.insert(0,kit)
+from oci_transport import read_bom, digest, FULL_ENTERPRISE_PROFILE, SERVICES, require
+from novashop_e34_core_package import _audit_producer_core_image
+raw=pathlib.Path(bom).read_bytes()
+full=read_bom(raw)
+require(full["classification"]==FULL_ENTERPRISE_PROFILE and full["source_sha"]==source,
+        "foreign full Enterprise candidate")
+roles=SERVICES-{"e17-target"}
+require(len(roles)==9 and roles<=set(full["images"]),"wrong base runtime roles")
+runtime={**full,"classification":"DISPOSABLE_POC_IMAGE_BOM",
+         "images":{k:full["images"][k] for k in sorted(roles)}}
+report=_audit_producer_core_image(pathlib.Path(repo),expected_source=source,verified_runtime=runtime)
+require(len(report["files"])==7 and report["result"]=="PASS","incomplete E34 package audit")
+report["distribution_bom_sha256"]=digest(raw)
+with pathlib.Path(out).open("x") as f:json.dump(report,f,sort_keys=True)
+print(json.dumps(report,sort_keys=True))
+PY
+fi
 python3 "$kit/oci_envelope.py" pack "$root/content" "$root/content.tar" "$expected" > "$root/proof/envelope.json"
 archive="sha256:$(sha256sum "$root/content.tar" | cut -d' ' -f1)"
 dir="$RUNNER_TEMP/v3-syft"
