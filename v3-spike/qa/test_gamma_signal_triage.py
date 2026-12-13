@@ -66,6 +66,8 @@ class Triage(unittest.TestCase):
                     folder = Path(os.environ["GAMMA_TRIAGE_CAPTURES"])
                     folder.mkdir(parents=True,exist_ok=True)
                     panel.screenshot(path=folder / f"triage-fixture-{width}.png")
+                panel.locator("select").select_option("300")
+                expect(panel.locator("strong")).to_have_text(["7","1","4","1"])
                 panel.locator("select").select_option("30")
                 expect(panel.locator("strong")).to_have_text(["7","1","6","0"])
                 panel.locator("summary").first.click()
