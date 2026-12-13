@@ -60,6 +60,37 @@ class Triage(unittest.TestCase):
                             review_id=review["review_id"], receipt_sha256=review["receipt_sha256"],
                             decision_sha256="d"*64, run_ids=ids, decision=decision,
                             inference_performed=False, tenant_acl_qualified=False)
+            context = fixture()
+            target = "NODE-CI-ROOT"
+            context.update(root=target, tenant_acl_qualified=False)
+            for row in context["timeline"]:
+                row["resource"] = target
+            bound = dict(tenant=context["tenant"], run_id=ids[0], incident_id=context["incident_id"],
+                         evidence_id="E1", payload_hash="a"*64)
+            decision["observed_evidence"] = [bound]
+            citation = "REF-"+"a"*64
+            past = "RUN-"+"D"*16
+            decision["analyst"] = dict(verdict="SELECT_CANDIDATE", candidate_id="LAB-1",
+                                       evidence_ids=["E1"], reference_ids=[citation])
+            decision["learned_references"] = [dict(reference_id="LEARN-"+"a"*64, citation_id=citation,
+                run_id=past, sha256="d"*64, resource=target, observed_evidence=False, version=1,
+                model_reviews={"ANALYST":"APPLICABLE_CHECK"})]
+            frozen = dict(production_authorized=False, operational_decision="DENY")
+            action = dict(**frozen, classification="SYNTHETIC_LAB_ACTION_RECEIPT", status="SIMULATED",
+                          receipt_id="ACT-"+"a"*32, executed_on_host=False, completed_at="2026-01-01T10:01:00Z",
+                          binding=dict(run_id=ids[0], workflow_id=ids[0], context_sha256="b"*64,
+                                       receipt_sha256="c"*64, lab_action=dict(action="RESET_LAB_HTTP_DELAY",resource=target)))
+            worker = dict(**frozen, classification="V3_E17_WORKER_RECEIPT_READBACK",run_id=ids[0],
+                          core_business_stages_qualified=False,activities_completed=1,history_events=8,
+                          action_receipt=action,action_receipt_sha256="a"*64)
+            verify = dict(**frozen,classification="SYNTHETIC_LAB_VERIFY",original_run_id=ids[0],
+                          comparison_run_id=ids[1],action_receipt_id=action["receipt_id"],
+                          action_receipt_sha256="a"*64,causality_established=False,status="RECOVERED",
+                          original_evidence=[dict(bound)],comparison_evidence=[dict(evidence_id="E8",payload_hash="f"*64)],
+                          measurements=dict(**frozen,classification="MEASURED_LAB_RECOVERY_COMPARISON",
+                            causality_established=False, baseline_ms=10, incident_ms=95, recovery_ms=10, within_baseline_tolerance=True))
+            recovery = dict(**frozen,classification="SYNTHETIC_GAMMA_E17_VERIFIED_READBACK",tenant_acl_qualified=False,
+                            core_business_stages_qualified=False,worker=worker,verification=verify)
             calls = []
             def route(r):
                 if r.request.url.endswith("/api/v1/ai-decision"):
@@ -67,12 +98,24 @@ class Triage(unittest.TestCase):
                     r.fulfill(json=response)
                 elif r.request.url.endswith("/api/v1/ai-telemetry"):
                     r.fulfill(json=data)
+                elif "enterprise-context?" in r.request.url:
+                    r.fulfill(json=context)
+                elif "/api/v1/e17/recovery?" in r.request.url:
+                    r.fulfill(json=recovery)
                 elif r.request.url=="http://127.0.0.1/operator.html":
                     r.fulfill(content_type="text/html; charset=utf-8",body=PAGE.read_bytes())
                 else:
                     r.fulfill(status=404)
             page.route("**/*",route)
             page.goto("http://127.0.0.1/operator.html")
+            page.fill("#enterprise-run-id",ids[0])
+            page.click("#enterprise-open-run")
+            index = page.locator("#incident-proof-index")
+            expect(index).to_contain_text("7 preuve")
+            expect(index).to_contain_text("Aucune comparaison")
+            index.locator("summary").click()
+            index.get_by_text("E1 · metric:lab", exact=True).click()
+            expect(page.locator("#timeline-signals li:target")).to_contain_text("Evidence E1 ")
             page.fill("#ai-telemetry-runs"," ".join(ids))
             panel = page.locator("#ai-review-health")
             page.click("#ai-telemetry-read")
@@ -90,6 +133,36 @@ class Triage(unittest.TestCase):
             button.click()
             expect(page.locator("#ai-decision-state")).to_contain_text("Persisted decision verified")
             self.assertEqual(calls, [dict(review_id=review["review_id"], run_ids=ids)])
+            expect(index).to_contain_text(review["review_id"])
+            expect(index).to_contain_text(past)
+            index.get_by_text(review["review_id"], exact=False).click()
+            expect(page.locator("#ai-decision-result:target")).to_contain_text("E1")
+            page.fill("#e17-original",ids[0])
+            page.fill("#e17-comparison",ids[1])
+            page.click("#e17-read")
+            expect(index).to_contain_text("RECOVERED · "+ids[1]+" · comparaison de "+ids[0])
+            index.get_by_text("RECOVERED ·", exact=False).click()
+            expect(page.locator("#e17-proof:target")).to_contain_text("Comparison: "+ids[1])
+            if os.getenv("GAMMA_TRIAGE_CAPTURES"):
+                for width, height in ((1440,900),(1600,1000),(1920,1080)):
+                    page.set_viewport_size(dict(width=width,height=height))
+                    self.assertTrue(index.evaluate("el=>el.scrollWidth<=el.clientWidth+1"))
+                    index.screenshot(path=folder / f"incident-proof-fixture-{width}.png")
+            verify["original_evidence"][0]["tenant"]="different"
+            page.click("#e17-read")
+            expect(page.locator("#e17-state")).to_contain_text("not verified")
+            expect(index).to_contain_text("Aucune comparaison")
+            expect(page.locator("#e17-proof")).to_be_empty()
+            for field, foreign in (("tenant","different"),("run_id",ids[1]),("incident_id","INC-OTHER"),("payload_hash","f"*64)):
+                valid = bound[field]
+                bound[field] = foreign
+                with page.expect_response("**/api/v1/ai-decision"):
+                    button.click()
+                expect(page.locator("#ai-decision-state")).to_contain_text("unverified")
+                expect(index).not_to_contain_text(review["review_id"])
+                expect(index).not_to_contain_text(past)
+                expect(page.locator("#ai-decision-result")).to_be_empty()
+                bound[field] = valid
             response["run_ids"] = [ids[0], "RUN-"+"C"*16]
             button.click()
             expect(page.locator("#ai-decision-state")).to_contain_text("unverified")
@@ -107,12 +180,25 @@ class Triage(unittest.TestCase):
             expect(page.locator("#ai-decision-result")).to_be_empty()
             expect(panel).to_be_empty()
             self.assertEqual(len(calls), count)
+            expect(index).to_contain_text("Aucun reçu rattaché")
             data.update(original)
             critic["validated"]=2
             page.click("#ai-telemetry-read")
             expect(page.locator("#ai-telemetry-state")).to_contain_text("unverified")
             expect(panel).to_be_empty()
             expect(button).to_have_count(0)
+            page.click("#gamma-dossiers-open")
+            expect(page.locator("#gamma-dossiers")).to_be_visible()
+            expect(index).to_be_empty()
+            expect(page.locator("#timeline-signals")).to_be_empty()
+            page.locator("#gamma-dossiers [data-exit]").click()
+            expect(page.locator("#gamma-dossiers #surface")).to_be_empty()
+            expect(index).to_be_empty()
+            context["tenant"]="different"
+            page.fill("#enterprise-run-id",ids[0])
+            page.click("#enterprise-open-run")
+            expect(page.locator("#enterprise-result")).to_contain_text("unavailable")
+            expect(index).to_be_empty()
             browser.close()
 
     def test_journey(self):
