@@ -18,7 +18,17 @@ from ingestion_demo import ingest
 from lab_context import get
 
 def port(name,internal):
-    raw=subprocess.check_output(["docker","compose","-f","v3-spike/kit/compose.poc-source.yml","port",name,str(internal)],text=True,timeout=10).strip()
+    signed=os.environ.get("V3_NOVASHOP_SIGNED_COMPOSE")
+    if signed is None:
+        cmd=["docker","compose","-f","v3-spike/kit/compose.poc-source.yml"]
+    else:
+        expected=Path(os.environ["RUNNER_TEMP"])/"dual-lab/aiops/compose.yml"
+        if (os.environ.get("GITHUB_ACTIONS")!="true" or os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted"
+                or Path(signed)!=expected or expected.resolve()!=expected.absolute()
+                or not expected.is_file() or (name,internal) not in (("core",810),("evidence",812),("twin",811))):
+            raise ValueError("foreign signed runtime binding")
+        cmd=["docker","compose","-p","aiops-v3-poc","-f",signed]
+    raw=subprocess.check_output(cmd+["port",name,str(internal)],text=True,timeout=10).strip()
     if not raw.startswith("127.0.0.1:"): raise ValueError("non-loopback LAB service")
     return int(raw.split(":")[1])
 
