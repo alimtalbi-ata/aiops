@@ -15,9 +15,12 @@ SCOPES={
 NOVASHOP="NODE-CI-ENT-NOVASHOP-S3"
 NOVASHOP_SCOPE=("NOVASHOP_S3_DOWN","RESTORE_LAB_S3_SINGLE_REPLICA","NOVASHOP_PHYSICAL_LAB_MEASUREMENT",
                "NovaShop object storage; independently compare current S3 availability, media HTTP status, and object integrity")
+NOVASHOP_REDIS="NODE-CI-ENT-NOVASHOP-REDIS"
+NOVASHOP_REDIS_SCOPE=("NOVASHOP_REDIS_DOWN","RESTORE_NOVASHOP_REDIS_ONE_REPLICA","NOVASHOP_REDIS_PHYSICAL_LAB_MEASUREMENT",
+    "NovaShop Redis cache; independently compare current Redis and PostgreSQL availability, catalog and order persistence")
 LIMIT=3
 
-def novashop_prior_runs(case):
+def novashop_prior_runs(case,*,original_count=3):
     """Two persisted runs: BASELINE/FAULT/REFRESH share the source Run.
     No extra refresh Run is invented. Learn is historical only."""
     from evidence_retrieval import index_references
@@ -32,16 +35,18 @@ def novashop_prior_runs(case):
         raise ValueError("unverified NovaShop learned source")
     old=index_references(case["original_evidence"])
     new=index_references(case["comparison_evidence"])
-    if len(old)!=3 or len(new)!=1 or set(old)&set(new):
+    if len(old)!=original_count or len(new)!=1 or set(old)&set(new):
         raise ValueError("ambiguous NovaShop learned evidence")
+    if original_count==1 and (not isinstance(case.get("recovery_sha256"),str) or not re.fullmatch(r"[a-f0-9]{64}",case["recovery_sha256"])):
+        raise ValueError("unverified Redis recovery provenance")
     return prior
 
 def references(clock,resource,history_run_ids,evidence):
-    if resource not in SCOPES and resource!=NOVASHOP:return []
+    if resource not in SCOPES and resource not in (NOVASHOP,NOVASHOP_REDIS):return []
     if not evidence or not history_run_ids:raise ValueError("missing current context")
     cutoff=min(timestamp(e["occurred_at"]) for e in evidence).replace(tzinfo=timezone.utc)
     current=set(history_run_ids)
-    kind,action,measurement,label=NOVASHOP_SCOPE if resource==NOVASHOP else SCOPES[resource]
+    kind,action,measurement,label=(NOVASHOP_SCOPE if resource==NOVASHOP else NOVASHOP_REDIS_SCOPE if resource==NOVASHOP_REDIS else SCOPES[resource])
     with closing(clock.connect()) as db:
         exists=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='measured_resolution_memory'").fetchone()
         if not exists:return []
@@ -61,8 +66,8 @@ def references(clock,resource,history_run_ids,evidence):
             or any(case[k] is not False for k in ("observed_evidence","production_authorized","action_authorized","causality_established"))
             or case["operational_decision"]!="DENY"):
             raise ValueError("invalid historical learned reference")
-        if resource==NOVASHOP:
-            prior=novashop_prior_runs(case)
+        if resource in (NOVASHOP,NOVASHOP_REDIS):
+            prior=novashop_prior_runs(case,original_count=1 if resource==NOVASHOP_REDIS else 3)
         else:
             prior={case["source_run_id"],case["comparison_run_id"],case["refresh_run_id"]}
             if len(prior)!=3:raise ValueError("ambiguous learned runs")
