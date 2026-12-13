@@ -1,0 +1,18 @@
+name: V3 NovaShop E34 same-Run closure plan
+on:
+  push:
+    branches: [archive/v3-novashop-e34-core-plan-20261213]
+    paths: ['.github/workflows/v3-novashop-e34-core-plan.yml']
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    env:
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -O -m unittest -v test_novashop_s3_closure_plan test_novashop_s3_verify
