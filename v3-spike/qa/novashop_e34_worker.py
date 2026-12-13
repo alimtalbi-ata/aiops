@@ -53,6 +53,9 @@ def run(args):
     require(component==(os.getenv("NOVASHOP_E34_COMPONENT_FIXTURE")=="1"))
     require(args.learn==(os.getenv("NOVASHOP_E34_LEARN")=="1"))
     require(not args.learn or (args.worker and not component))
+    closure_readback=getattr(args,"closure_readback",False)
+    require(closure_readback==(os.getenv("NOVASHOP_E34_CLOSURE_READBACK")=="1"))
+    require(not closure_readback or (args.worker and not component and not args.learn and args.oci_bundle is not None))
     if component:
         require(args.worker and args.analyst_port is None and args.critic_port is None)
         ports=[]
@@ -265,10 +268,17 @@ def run(args):
             out["physical_recovery_verified_by_campaign"]=v["status"]=="RECOVERED"
             out["private_verify_attested"]=True
             save()
-            phase("VERIFY_EVIDENCE")
-            from novashop_s3_verify_evidence import ComparisonPublisher
-            comparison=ComparisonPublisher(verify,journal,connect,cp,token,ep,publisher.read_exact)
-            out["verify_comparison"]=comparison.publish(admission["admission_id"])
+            if closure_readback:
+                phase("PRIVATE_CLOSURE_ACQUISITION")
+                from novashop_s3_closure_acquire import acquire_live
+                out["closure_acquisition"]=acquire_live(installation=oci_install,publisher=publisher,
+                    journal=journal,verify=verify,worker=worker,admission_id=admission["admission_id"],
+                    run_id=binding["run_id"])
+            else:
+                phase("VERIFY_EVIDENCE")
+                from novashop_s3_verify_evidence import ComparisonPublisher
+                comparison=ComparisonPublisher(verify,journal,connect,cp,token,ep,publisher.read_exact)
+                out["verify_comparison"]=comparison.publish(admission["admission_id"])
             save()
         except Exception as exc:
             out["failure_phase"]=out["phase"]
@@ -325,6 +335,7 @@ if __name__=="__main__":
     p.add_argument("--analyst-port",type=int);p.add_argument("--critic-port",type=int)
     p.add_argument("--component-fixture",action="store_true")
     p.add_argument("--learn",action="store_true")
+    p.add_argument("--closure-readback",action="store_true")
     p.add_argument("--report",type=Path,required=True)
     p.add_argument("--worker",action="store_true")
     p.add_argument("--oci-bundle",type=Path);p.add_argument("--oci-root",type=Path)
