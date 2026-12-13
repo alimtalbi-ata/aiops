@@ -1,0 +1,47 @@
+name: V3 NovaShop GAMMA retained real replay
+on:
+  push:
+    branches: [integration/novashop-n8n-historical-20261212, v3-spike/po-enterprise-convergence-20261211]
+    paths:
+      - 'v3-spike/vertical/operator.html'
+      - 'v3-spike/qa/novashop_gamma_replay_browser.py'
+      - '.github/workflows/v3-novashop-gamma-replay.yml'
+  # Exercise the actual stacked merge tree only when the relevant contract changes.
+  pull_request:
+    branches: [v3-spike/novashop-incident-lab-20261212]
+    paths:
+      - 'v3-spike/vertical/operator.html'
+      - 'v3-spike/qa/novashop_gamma_replay_browser.py'
+      - '.github/workflows/v3-novashop-gamma-replay.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -m pip install playwright==1.51.0
+      - run: python3 -m playwright install --with-deps chromium
+      - name: Replay exact qualified archive in actual GAMMA operator HTML
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download 49040643796 --repo "$GITHUB_REPOSITORY" --name novashop-retained-learn-49040643796 --dir "$RUNNER_TEMP/nova-replay-source"
+          args=()
+          if [[ "$GITHUB_REF_NAME" == "v3-spike/po-enterprise-convergence-20261211" ]]; then
+            gh run download 49117451819 --repo "$GITHUB_REPOSITORY" --name dual-signed-lab-proof-49117451819 --dir "$RUNNER_TEMP/nova-terminal-source"
+            args+=(--terminal "$RUNNER_TEMP/nova-terminal-source/e34/e34.json")
+          fi
+          python3 -O v3-spike/qa/novashop_gamma_replay_browser.py "$RUNNER_TEMP/nova-replay-source/retained-learn.json" "$RUNNER_TEMP/nova-replay-browser" --source-sha "$GITHUB_SHA" "${args[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: novashop-gamma-replay-${{ github.run_id }}
+          path: ${{ runner.temp }}/nova-replay-browser/
+          if-no-files-found: warn
