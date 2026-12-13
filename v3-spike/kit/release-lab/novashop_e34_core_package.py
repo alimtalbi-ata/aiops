@@ -20,6 +20,7 @@ _REQUIRED = (
     "core/v3_novashop_s3_installed_read.py",
     "core/v3_novashop_s3_installed_pg.py",
     "core/v3_novashop_s3_installed_write.py",
+    "core/v3_novashop_s3_installed_terminal.py",
     "shared/novashop_s3_closure.py",
     "shared/novashop_s3_contract.py",
 )
