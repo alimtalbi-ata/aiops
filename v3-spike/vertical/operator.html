@@ -2195,8 +2195,47 @@ function renderSignalTriage(d,rows){
    box.append(list);panel.append(box);
   }
  }
+ // Compare point observations on one fixed axis, even when filtering sources.
+ const explorer=make("div","");
+ explorer.id="signal-explorer";
+ const dated=rows.filter(r=>r.time);
+ const origin=dated.length?Date.parse(dated[0].time):0;
+ const span=dated.length?Date.parse(dated[dated.length-1].time)-origin:0;
+ const filter=make("select",""),caption=make("label","Source de la chronologie ");
+ filter.add(new Option("Toutes",""));
+ for(const source of new Set(rows.map(r=>r.source)))filter.add(new Option(source,source));
+ caption.append(filter);
+ const chart=make("div","");
+ chart.style.cssText="max-height:290px;overflow:auto;padding:6px";
+ const summary=make("p","");
+ summary.setAttribute("role","status");
+ function plot(){
+  chart.replaceChildren();
+  let shown=0;
+  rows.forEach((r,i)=>{
+   if(filter.value&&r.source!==filter.value)return;
+   shown++;
+   const line=make("div","");
+   line.style.cssText="display:grid;grid-template-columns:30% 1fr 18% 18%;align-items:center;gap:6px;padding:5px;border-bottom:1px solid #d5e0eb";
+   const track=make("div","");
+   if(r.time){
+    const ms=Date.parse(r.time)-origin;
+    track.style.cssText="position:relative;height:2px;background:#a5bdcb;margin:0 7px";
+    const dot=make("span","");
+    dot.style.cssText="position:absolute;top:-4px;width:10px;height:10px;border-radius:50%;background:#116b77;transform:translateX(-50%);left:"+(span?100*ms/span:0)+"%";
+    track.append(dot);
+   }
+   const link=make("a",r.evidence);
+   link.href="#signal-proof-"+i;
+   line.append(make("span",r.source),track,make("span",r.time?"+"+((Date.parse(r.time)-origin)/1000)+" s":"Sans date"),link);
+   chart.append(line);
+  });
+  summary.textContent=shown+" / "+rows.length+" signaux · "+(dated.length?"Origine "+dated[0].time+" · intervalle "+span/1000+" s":"Aucun horodatage disponible");
+ }
+ filter.addEventListener("change",plot);plot();
+ explorer.append(make("h4","Chronologie multisource · heure des observations"),caption,summary,chart);
  selector.addEventListener("change",draw);draw();
- root.replaceChildren(make("h3","Triage de l’incident · "+d.incident_id),label,panel);
+ root.replaceChildren(make("h3","Triage de l’incident · "+d.incident_id),label,panel,explorer);
 }
 function resetSignalTimeline(message="UNKNOWN / DENY — no timeline loaded"){
  $("signal-triage").replaceChildren();
