@@ -132,7 +132,7 @@ jobs:
             h["reference"]["reference_id"]=="LEARN-f44d7b9d9d416b07f92f5c1f50a7100681581d937f85302e164a271409aa91d0",
             h["observed_evidence"] is False,h["action_authorized"] is False,
             v["state"]=="OBSERVATION_SUPPORTED",set(v["model_context_sha256"])=={"ANALYST","CRITIC"},
-            all(c["status"]=="VALIDATED" and c["prompt_version"]=="E34_V3" for c in v["invocations"]),
+            all(c["status"]=="VALIDATED" and c["prompt_version"]=="E34_V4" for c in v["invocations"]),
             len(r["oci_final_tasks"])==9 and sum(t["replicas"] for t in r["oci_final_tasks"].values())==11)
           if not all(checks):raise SystemExit("real diagnostic RAG gate rejected")
           print("PASS_REAL_LIVE_RAG_DIAGNOSTIC_ONLY")

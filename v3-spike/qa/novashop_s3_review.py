@@ -12,7 +12,7 @@ from dual_model_advisory import config,call,_validate,AdvisoryRejection
 from ai_invocation_ledger import validate_receipt
 
 PROMPT="E34_V2"
-RAG_PROMPT="E34_V3"
+RAG_PROMPT="E34_V4"
 # Reserve time for independent reread, Policy, and a bounded effect dispatch.
 # This is a conservative initial budget, not a measured SLA.
 RESERVE_NS=8_000_000_000
@@ -69,14 +69,19 @@ def review(owner,snapshot,analyst,critic,*,historical=None):
                "pg_up":[obs[role]["postgres"]["value"] for role in ROLES[1:]]}
     wire={"classification":"NOVASHOP_S3_LIVE_PREACTION_ONLY","candidates":[candidate]}
     prompt=PROMPT if historical is None else RAG_PROMPT
-    domain="NOVASHOP_PREACTION_V2" if historical is None else "NOVASHOP_PREACTION_V3"
+    domain="NOVASHOP_PREACTION_V2" if historical is None else "NOVASHOP_PREACTION_V4"
     if historical is not None:
         require(historical["classification"]=="NOVASHOP_LIVE_RAG_HISTORICAL_REFERENCE"
                 and historical["current_run_id"]==run["run_id"] and historical["snapshot_sha256"]==digest(snapshot)
                 and historical["current_evidence_ids"]==sorted(e["evidence_id"] for e in refs)
                 and all(historical[k] is False for k in ("observed_evidence","action_authorized","production_authorized"))
                 and historical["reference"]["observed_evidence"] is False)
-        wire["historical_reference"]={"alias":"H001","excerpt":historical["reference"]["excerpt"],"observed_evidence":False}
+        measured=historical["historical_measurements"]
+        require(type(measured) is dict and set(measured)=={"outcome","s3_up_after"}
+                and measured["outcome"]=="RECOVERED" and type(measured["s3_up_after"]) is int and measured["s3_up_after"]==1)
+        # Compact numeric projection of the retained recovery, not an instruction.
+        # Full reference, evidence exclusions and digests stay in the journal.
+        wire["historical_reference"]={"alias":"H001","s3_up_after":measured["s3_up_after"],"observed_evidence":False}
     out={"classification":"NOVASHOP_S3_LIVE_PREACTION_REVIEW","review_id":"NSP-"+digest([run["run_id"],digest(refs),prompt])[:32],
          "run_id":run["run_id"],"incident_id":run["incident_id"],"target":target,
          "observation_sha256":obs["FAULT"]["observation_sha256"],"evidence_sha256":digest(refs),

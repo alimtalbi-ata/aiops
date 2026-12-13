@@ -45,7 +45,9 @@ class RetainedRag:
         found=references(clock,NOVASHOP,[rid],cutoff)
         require(len(found)==1 and found[0]["reference_id"]==OCI_CASE and found[0]["sha256"]==digest(prior)
                 and found[0]["observed_evidence"] is False)
+        require(prior["outcome"]=="RECOVERED" and prior["measurements"]["s3"]["value"]==1)
         self._check()
         return {"classification":"NOVASHOP_LIVE_RAG_HISTORICAL_REFERENCE","archive_run_id":OCI_RUN,
                 "current_run_id":rid,"snapshot_sha256":digest(snapshot),"current_evidence_ids":sorted(current),
-                "reference":deepcopy(found[0]),"observed_evidence":False,"action_authorized":False,"production_authorized":False}
+                "reference":deepcopy(found[0]),"historical_measurements":{"outcome":"RECOVERED","s3_up_after":1},
+                "observed_evidence":False,"action_authorized":False,"production_authorized":False}

@@ -115,7 +115,7 @@ def run(args):
         from novashop_live_rag import RetainedRag
         historical=RetainedRag(args.rag_archive)
         out["classification"]="NOVASHOP_E34_OCI_LIVE_RAG_DIAGNOSTIC_ONLY"
-        out["prompt_version"]="E34_V3"
+        out["prompt_version"]="E34_V4"
         save()
     worker=None
     if args.worker:
@@ -313,7 +313,7 @@ def run(args):
     if rag_mode and model_ok and "failure_phase" not in out:
         rr=out["review"]["review"]
         if (rr["state"]=="OBSERVATION_SUPPORTED" and out["real_model_invocations"]==2
-                and all(c["status"]=="VALIDATED" and c["prompt_version"]=="E34_V3" for c in rr["invocations"])
+                and all(c["status"]=="VALIDATED" and c["prompt_version"]=="E34_V4" for c in rr["invocations"])
                 and set(rr["model_context_sha256"])=={"ANALYST","CRITIC"}
                 and out["policy_admission_issued"] is False and out["aiops_worker_executed"] is False
                 and out["operator_cleanup_performed"] is True):

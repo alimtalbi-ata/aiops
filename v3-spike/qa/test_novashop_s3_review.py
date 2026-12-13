@@ -58,15 +58,16 @@ class ReviewTests(unittest.TestCase):
             return {"classification":"NOVASHOP_LIVE_RAG_HISTORICAL_REFERENCE","current_run_id":s["run"]["run_id"],
                     "snapshot_sha256":digest(s),"current_evidence_ids":sorted(e["evidence_id"] for e in s["evidence"]),
                     "reference":{"excerpt":"Prior measured LAB recovery only","observed_evidence":False},
+                    "historical_measurements":{"outcome":"RECOVERED","s3_up_after":1},
                     "observed_evidence":False,"action_authorized":False,"production_authorized":False}
         payloads={}
         def fake(role,provider,payload,timeout,domain):
-            self.assertEqual(domain,"NOVASHOP_PREACTION_V3")
-            self.assertEqual(payload["historical_reference"]["alias"],"H001")
+            self.assertEqual(domain,"NOVASHOP_PREACTION_V4")
+            self.assertEqual(payload["historical_reference"],{"alias":"H001","s3_up_after":1,"observed_evidence":False})
             self.assertEqual(payload["candidates"][0]["evidence_ids"],["O001","O002","O003"])
             payloads[role]=digest(payload)
             return {"candidate_id":"C001","evidence_ids":["O001","O002","O003"],"verdict":"SELECT_CANDIDATE" if role=="ANALYST" else "AGREE_CANDIDATE"},{
-                "role":role,"model":provider["model"],"prompt_version":"E34_V3","status":"RECEIVED"}
+                "role":role,"model":provider["model"],"prompt_version":"E34_V4","status":"RECEIVED"}
         with patch("novashop_s3_review.call",side_effect=fake),patch("novashop_s3_review.validate_receipt",side_effect=lambda x:x):
             result=self.journal.execute(self.owner,self.loader,*self.providers,read_exact=lambda:snapshot,historical_reader=history)
         self.assertEqual(result["review"]["model_context_sha256"],payloads)
