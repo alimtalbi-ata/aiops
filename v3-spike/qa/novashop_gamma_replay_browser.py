@@ -47,6 +47,7 @@ def run(archive,out,sha):
                 expect(page.locator("#nova-replay-models tr")).to_have_count(2)
                 expect(page.locator("#nova-replay-checks li")).to_have_count(5)
                 expect(page.locator("#nova-replay-identity")).to_contain_text("RUN-F9A42F9DBBB17009")
+                expect(page.locator("#nova-replay-impact")).to_contain_text("commande rejouée sans doublon")
                 panel.evaluate("(el)=>el.scrollIntoView({block:'start'})")
                 require(panel.evaluate("(el)=>el.scrollWidth<=el.clientWidth+1"))
                 screenshot=out/f"gamma-novashop-replay-{width}x{height}.png"
@@ -55,6 +56,7 @@ def run(archive,out,sha):
                 expect(page.locator("#nova-replay-status")).to_contain_text("UNKNOWN / DENY")
                 expect(page.locator("#nova-replay-content")).to_be_hidden()
                 expect(page.locator("#nova-replay-chain")).to_be_empty()
+                expect(page.locator("#nova-replay-impact")).to_be_empty()
                 input_.set_input_files({"name":"retained-learn.json","mimeType":"application/json","buffer":raw})
                 expect(page.locator("#nova-replay-content")).to_be_visible()
                 page.locator("#nova-replay-clear").click()

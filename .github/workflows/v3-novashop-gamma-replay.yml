@@ -1,7 +1,7 @@
 name: V3 NovaShop GAMMA retained real replay
 on:
   push:
-    branches: [integration/novashop-n8n-historical-20261212]
+    branches: [integration/gamma-signal-triage-20261213, integration/novashop-n8n-historical-20261212]
     paths:
       - 'v3-spike/vertical/operator.html'
       - 'v3-spike/qa/novashop_gamma_replay_browser.py'
