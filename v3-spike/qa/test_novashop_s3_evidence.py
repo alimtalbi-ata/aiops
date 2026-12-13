@@ -16,8 +16,11 @@ class EvidenceTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         a=PreactionTests().fixture()
+        first=True
         def probe():
-            x=copy.deepcopy(a);now=int(time.time())
+            nonlocal first
+            x=copy.deepcopy(a);now=int(time.time())-(3 if first else 0)
+            first=False
             for row in x[2:4]:row.update(observed_at=now,oldest_sample_at=now-1)
             return prepare(*x,now=now)
         self.owner=LiveS3Owner(probe)
@@ -46,6 +49,14 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(len(self.rows),3)
         self.rows[0]["payload"]["observation"]["s3"]["value"]=0
         with self.assertRaises(ValueError):self.publisher.read_exact()
+    def test_same_sample_never_reserved_or_published(self):
+        original=self.owner.original()
+        with patch("novashop_s3_evidence.create_run") as create:
+            with self.assertRaises(ValueError):
+                self.publisher(original,original)
+            create.assert_not_called()
+        self.assertEqual(self.rows,[])
+        self.assertEqual(len(self.publisher(original,self.owner.refresh())["evidence"]),3)
     def test_foreign_run(self):
         self.core["run"]["incident_id"]="INC-CI-INGEST-"+"0"*32
         with self.assertRaises(ValueError):self.publisher(self.owner.original(),self.owner.refresh())
