@@ -29,6 +29,12 @@ from worker.v3_dependency_transport import validate_dependency_args
 from worker.v3_boundary_workflow import DependencyAutonomousRecoveryWorkflow, EnterpriseProxyAutonomousRecoveryWorkflow
 from worker.v3_enterprise_proxy_activity import enterprise_proxy_enabled,enterprise_proxy_restore,enterprise_proxy_run
 from worker.v3_enterprise_proxy_transport import validate_enterprise_proxy_args
+from worker.v3_boundary_workflow import NovaShopProductRecoveryWorkflow
+from worker.v3_novashop_redis_activity import novashop_enabled as novashop_redis_enabled, novashop_restore as novashop_redis_restore, novashop_run as novashop_redis_run
+from worker.v3_novashop_redis_transport import validate_args as validate_novashop_redis_args
+from worker.v3_novashop_transport import validate_args as validate_novashop_args
+from worker.v3_novashop_activity import novashop_enabled,novashop_restore,novashop_run
+from worker.v3_boundary_workflow import NovaShopS3RecoveryWorkflow
 from worker.v3_autonomous_contract import validate_admission
 from worker.v3_e17_activity import enabled as e17_enabled, canonical_run, validate_approval, reset_lab_http_delay
 
@@ -139,6 +145,12 @@ async def worker_loop():
             if enterprise_proxy_enabled():
                 workflows.append(EnterpriseProxyAutonomousRecoveryWorkflow)
                 activities.append(enterprise_proxy_restore)
+            if novashop_redis_enabled():
+                workflows.append(NovaShopProductRecoveryWorkflow)
+                activities.append(novashop_redis_restore)
+            if novashop_enabled():
+                workflows.append(NovaShopS3RecoveryWorkflow)
+                activities.append(novashop_restore)
             engine=Worker(connected,task_queue=QUEUE,identity=identity,
                           workflows=workflows,
                           activities=activities,
@@ -388,5 +400,47 @@ async def enterprise_proxy_start(run_id:str,args:dict,authorization:str|None=Hea
             id_reuse_policy=WorkflowIDReusePolicy.REJECT_DUPLICATE,execution_timeout=timedelta(seconds=60))
         return {"workflow_id":h.id,"run_id":run_id,"executor":"temporal",
                 "classification":"V3_ENTERPRISE_PROXY_WORKER_SUBMITTED","production_authorized":False}
+    except WorkflowAlreadyStartedError:
+        raise HTTPException(409,"Workflow identity already consumed")
+
+
+@app.post("/api/v3/lab/novashop-redis/autonomous-start/{run_id}",include_in_schema=False)
+async def novashop_redis_start(run_id:str,args:dict,authorization:str|None=Header(default=None)):
+    if not novashop_redis_enabled():
+        raise HTTPException(404,"Dedicated NovaShop LAB unavailable")
+    if not hmac.compare_digest(authorization or "","Bearer "+TOKEN):
+        raise HTTPException(401,"Invalid internal token")
+    try:
+        validate_novashop_redis_args(args)
+        await asyncio.to_thread(novashop_redis_run,run_id)
+    except Exception:
+        raise HTTPException(422,"Unsupported NovaShop LAB submission")
+    c=await ready()
+    try:
+        h=await c.start_workflow(NovaShopProductRecoveryWorkflow.run,args,id=run_id,task_queue=QUEUE,
+            id_reuse_policy=WorkflowIDReusePolicy.REJECT_DUPLICATE,execution_timeout=timedelta(seconds=40))
+        return {"workflow_id":h.id,"run_id":run_id,"executor":"temporal",
+                "classification":"V3_NOVASHOP_PRODUCT_WORKER_SUBMITTED","production_authorized":False}
+    except WorkflowAlreadyStartedError:
+        raise HTTPException(409,"Workflow identity already consumed")
+
+@app.post("/api/v3/lab/novashop-s3/autonomous-start/{run_id}",include_in_schema=False)
+async def novashop_start(run_id:str,args:dict,authorization:str|None=Header(default=None)):
+    """Dedicated disabled-by-default S3 LAB submission. Owner consumes admission."""
+    if not novashop_enabled():
+        raise HTTPException(404,"Dedicated NovaShop LAB unavailable")
+    if not hmac.compare_digest(authorization or "","Bearer "+TOKEN):
+        raise HTTPException(401,"Invalid internal token")
+    try:
+        validate_novashop_args(args)
+        await asyncio.to_thread(novashop_run,run_id)
+    except Exception:
+        raise HTTPException(422,"Unsupported NovaShop LAB submission")
+    c=await ready()
+    try:
+        h=await c.start_workflow(NovaShopS3RecoveryWorkflow.run,args,id=run_id,task_queue=QUEUE,
+            id_reuse_policy=WorkflowIDReusePolicy.REJECT_DUPLICATE,execution_timeout=timedelta(seconds=30))
+        return {"workflow_id":h.id,"run_id":run_id,"executor":"temporal",
+                "classification":"V3_NOVASHOP_S3_WORKER_SUBMITTED","production_authorized":False}
     except WorkflowAlreadyStartedError:
         raise HTTPException(409,"Workflow identity already consumed")
