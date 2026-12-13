@@ -8,8 +8,14 @@ import sys
 
 SERVICES = set('postgres core twin evidence policy temporal-postgres temporal worker gamma e17-target'.split())
 CAPACITY_SERVICES = SERVICES | {'capacity-client'}
-PROFILES = {'DISPOSABLE_POC_E17_IMAGE_BOM': SERVICES,
-            'DISPOSABLE_POC_E17_CAPACITY_IMAGE_BOM': CAPACITY_SERVICES}
+ENTERPRISE_SERVICES = CAPACITY_SERVICES | {'enterprise-owner', 'enterprise-browser'}
+CONSOLE_SERVICES = (SERVICES - {'e17-target'}) | {'temporal-ui','prometheus','grafana','alertmanager'}
+ENTERPRISE_CONSOLE_SERVICES = ENTERPRISE_SERVICES | CONSOLE_SERVICES
+PROFILES = {'DISPOSABLE_POC_ENTERPRISE_CONSOLE_IMAGE_BOM': ENTERPRISE_CONSOLE_SERVICES,
+            'DISPOSABLE_POC_CONSOLE_IMAGE_BOM': CONSOLE_SERVICES,
+            'DISPOSABLE_POC_E17_IMAGE_BOM': SERVICES,
+            'DISPOSABLE_POC_E17_CAPACITY_IMAGE_BOM': CAPACITY_SERVICES,
+            'DISPOSABLE_POC_ENTERPRISE_IMAGE_BOM': ENTERPRISE_SERVICES}
 NOVASHOP_PROFILE = 'DISPOSABLE_NOVASHOP_IMAGE_BOM'
 NOVASHOP_SERVICES = frozenset('nova-api nova-nginx nova-postgres nova-redis nova-prometheus nova-blackbox nova-s3 nova-grafana'.split())
 MANIFESTS = {'application/vnd.oci.image.manifest.v1+json', 'application/vnd.docker.distribution.manifest.v2+json'}
@@ -53,6 +59,20 @@ def read_bom(raw, *, novashop=False):
         require(all(valid_digest(row[k]) for k in ('manifest_digest', 'config_digest', 'engine_image_id')), 'invalid digest')
         require(row['reference'] == '127.0.0.1:15080/aiops-v3/' + service + '@' + row['manifest_digest'] and (row['os'], row['architecture']) == ('linux', 'amd64'), 'wrong registry or platform')
     return bom
+
+
+def merge_enterprise_console(enterprise_raw, console_raw):
+    """Combine exact same-source inventories; never resolve conflicting identities."""
+    enterprise, console = read_bom(enterprise_raw), read_bom(console_raw)
+    require(enterprise['classification'] == 'DISPOSABLE_POC_ENTERPRISE_IMAGE_BOM'
+            and console['classification'] == 'DISPOSABLE_POC_CONSOLE_IMAGE_BOM', 'wrong input profiles')
+    require(enterprise['source_sha'] == console['source_sha'], 'different candidate sources')
+    shared = set(enterprise['images']) & set(console['images'])
+    require(shared == SERVICES - {'e17-target'}, 'wrong shared runtime inventory')
+    require(all(enterprise['images'][k] == console['images'][k] for k in shared), 'shared image identity mismatch')
+    merged = dict(enterprise, classification='DISPOSABLE_POC_ENTERPRISE_CONSOLE_IMAGE_BOM',
+                  images={**enterprise['images'], **console['images']})
+    return read_bom(json.dumps(merged, sort_keys=True).encode())
 
 
 def descriptor(row, media, limit):

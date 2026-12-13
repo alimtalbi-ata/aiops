@@ -8,9 +8,9 @@ import shutil
 import stat
 import sys
 import tarfile
-from oci_transport import MAX_BLOB, MAX_TOTAL, require, valid_digest, verify
+from oci_transport import MAX_BLOB, MAX_TOTAL, PROFILES, require, valid_digest, verify
 
-MAX_MEMBERS = 11 * (256 + 2) + 1
+MAX_MEMBERS = max(map(len, PROFILES.values())) * (256 + 2) + 1
 MAX_ARCHIVE = MAX_TOTAL + 1024**2 + MAX_MEMBERS * 1024 + 10240
 
 
