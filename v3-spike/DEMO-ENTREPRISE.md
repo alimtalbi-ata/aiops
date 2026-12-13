@@ -39,6 +39,14 @@ Après ouverture d’un Run dans le contexte entreprise, le dossier affiche le t
 
 **Limites.** La liaison dans le navigateur ne qualifie pas les droits multi-tenant du serveur. Les six preuves des essais S3 n’indiquent pas de tenant. Aucune attribution implicite. Avant intégration, B et C doivent obtenir la portée du tenant depuis un contexte serveur de confiance et conserver les relations de comparaison. A et D doivent contrôler le raccordement des avis et de Verify sur des reçus intégrés au même pilote. Aucune transposition du résultat du kit #1047.
 
+### Lot 04 · Relecture serveur de la décision
+
+[Complément serveur `4b6fc75f`](https://github.com/alimtalbi-ata/aiops/compare/320d956a4710e388d9ed07e584ab307eb33bda2d...4b6fc75f2ecabcc54751897cc8ca9873edeedaee). À l’ouverture d’une décision liée au dossier, GAMMA transmet le Run sélectionné avec la revue. Le serveur lit le registre SQLite, reconstruit les contextes des Run de la revue depuis Core, Twin et Evidence, vérifie les citations et renvoie la cible, l’incident et les identifiants vérifiés pour ce Run. Le navigateur exige cette réponse pour rattacher l’avis. La consultation historique reste possible séparément.
+
+[Recette GitHub Actions](https://github.com/alimtalbi-ata/aiops/actions/runs/49153160148) · 5 tests de télémétrie et de liaison, 2 de parcours et 15 de GAMMA HTTP. [Captures du dossier synthétique](https://github.com/alimtalbi-ata/aiops/actions/runs/49153160148/artifacts/16692204498). Le test HTTP utilise GAMMA et SQLite avec des services amont simulés. Les contrôles incluent le refus d’un tenant contradictoire à la lecture Core ou Evidence et d’une pièce incohérente du second Run. [Relecture NOC](https://github.com/alimtalbi-ata/aiops/actions/runs/49153023095) au commit précédent `2167b459`. Seul le fichier de test serveur a ensuite changé.
+
+**Portée restante.** Cette vérification protège la cohérence du LAB synthétique. Le champ `tenant_acl_qualified` reste faux. Les anciennes preuves sans tenant ne deviennent pas des preuves d’identité. Qualifier la session authentifiée, les lectures de deux tenants sur les services réels et l’installation de cette branche avant décision d’intégration. La PR #1047 reste inchangée.
+
 ## Poste NOC livré sur la branche de démonstration
 
 [Qualification Chromium](https://github.com/alimtalbi-ata/aiops/actions/runs/49134947821) au commit d07f5b3a · [archive originale 16685385110](https://github.com/alimtalbi-ata/aiops/actions/runs/49134947821/artifacts/16685385110). La version signée du pilote n’a pas été modifiée.
