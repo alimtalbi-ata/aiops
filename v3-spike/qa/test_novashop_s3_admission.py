@@ -17,8 +17,11 @@ class AdmissionTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.args=PreactionTests().fixture()
         self.enabled=True
+        first=True
         def probe():
-            args=copy.deepcopy(self.args);now=int(time.time())
+            nonlocal first
+            args=copy.deepcopy(self.args);now=int(time.time())-(3 if first else 0)
+            first=False
             for row in args[2:4]:row.update(observed_at=now,oldest_sample_at=now-1)
             return prepare(*args,now=now)
         self.owner=LiveS3Owner(probe)
@@ -83,6 +86,10 @@ class AdmissionTests(unittest.TestCase):
     def test_evidence_changed(self):
         a=self.issue();self.snapshot["evidence"][0]["payload_hash"]="e"*64
         with self.assertRaises(ValueError):self.consume(a)
+    def test_frozen_samples_cannot_issue(self):
+        with patch.object(self.owner,"_probe",return_value=self.owner.original()):
+            with self.assertRaises(ValueError):self.issue()
+
     def test_expired(self):
         a=self.issue()
         with patch("novashop_s3_admission.time.monotonic_ns",return_value=self.owner._deadline):
