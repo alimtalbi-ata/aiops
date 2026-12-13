@@ -24,3 +24,7 @@ Le [producteur LAB](https://github.com/alimtalbi-ata/aiops/blob/d482ff8405a3acca
 Une fois le candidat et l'espace retenus, D relit depuis un récepteur indépendant les 11 manifestes par digest, vérifie la plate-forme et la configuration réellement servies, et compare les 11 SPDX et leurs reçus aux empreintes attendues. C contrôle ensuite le démarrage et la reprise avec le même Compose et les mêmes digests. Le préflight ne résout pas le DNS, ne contacte aucun registre et n'atteste aucune de ces étapes.
 
 Vérification de ce delta : 8/8 tests ciblés en Python `-O`, dont mutations d'origine pour GAMMA et l'image QA E17. Aucun build, déploiement, changement CENTRAL ou verdict D.
+
+## Raccord préparé : pièces de provenance par image
+
+`product_v2_evidence_bytes.py` réutilise le préflight V2 et contrôle les octets du ZIP de preuves fourni par D : 11 reçus `registry/<rôle>.json` et 11 documents `spdx/<rôle>.spdx.json`, comparés aux empreintes du manifeste de provenance. Le contrôle ne sort aucun fichier du ZIP, refuse tout membre manquant, supplémentaire, dupliqué, altéré ou non régulier, et conserve `product_bom=NOT_QUALIFIED`. Il ne signe pas le manifeste et ne consulte pas le registre. Il attend toujours le candidat commun, un espace de livraison confirmé par CENTRAL/D et les preuves réelles produites à cet endroit. Aucun fichier LAB n'est promu en preuve produit.
