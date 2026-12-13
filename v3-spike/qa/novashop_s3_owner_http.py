@@ -14,7 +14,7 @@ from novashop_s3_effect import execute_once,read_effect
 from worker.v3_novashop_transport import validate_args
 
 @contextmanager
-def owner_server(journal,admission_id,*,gateway,worker_ip,action_token,read_token,enabled,fixture=False):
+def owner_server(journal,admission_id,*,gateway,worker_ip,action_token,read_token,enabled,fixture=False,oci_install=None):
     require(type(journal) is NovaShopAdmissionJournal and callable(enabled)
             and all(type(t) is str and re.fullmatch(r"[a-f0-9]{64}",t) for t in (action_token,read_token))
             and action_token!=read_token and re.fullmatch(r"LAB-[a-f0-9]{32}",admission_id))
@@ -30,6 +30,11 @@ def owner_server(journal,admission_id,*,gateway,worker_ip,action_token,read_toke
                 and not peer.is_link_local and ip!=peer)
         address=(gateway,18190)
     binding=journal.read(admission_id)["record"]["binding"]
+    if journal._owner.expected_oci_image is None:
+        require(oci_install is None)
+    else:
+        from novashop_oci_owner import VerifiedOCIInstall
+        require(not fixture and type(oci_install) is VerifiedOCIInstall and oci_install.pin==journal._owner.expected_oci_image)
     class Handler(BaseHTTPRequestHandler):
         def setup(self):
             super().setup();self.connection.settimeout(3)
@@ -76,7 +81,7 @@ def owner_server(journal,admission_id,*,gateway,worker_ip,action_token,read_toke
                 require(type(body) is dict and body.pop("workflow_id",None)==binding["workflow_id"]
                         and body.get("admission_id")==admission_id)
                 validate_args(body)
-                result=execute_once(journal,body,execution_enabled=enabled)
+                result=execute_once(journal,body,execution_enabled=enabled,oci_install=oci_install)
             except Exception:
                 return self.respond(409,{"detail":"unverified owner action"})
             return self.respond(200,result)
