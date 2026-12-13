@@ -68,12 +68,13 @@ def _audit_core_image(root, *, expected_source, verified_runtime):
 
 def _audit_producer_core_image(root, *, expected_source, verified_runtime):
     _guard_rootless_producer()
-    return _audit_content(root,expected_source=expected_source,verified_runtime=verified_runtime)
+    return _audit_content(root,expected_source=expected_source,verified_runtime=verified_runtime,
+                          expected_class="DISPOSABLE_POC_E17_CAPACITY_IMAGE_BOM")
 
 
-def _audit_content(root, *, expected_source, verified_runtime):
+def _audit_content(root, *, expected_source, verified_runtime, expected_class="DISPOSABLE_POC_IMAGE_BOM"):
     require(type(verified_runtime) is dict and verified_runtime.get("source_sha")==expected_source
-            and verified_runtime.get("classification")=="DISPOSABLE_POC_IMAGE_BOM"
+            and verified_runtime.get("classification")==expected_class
             and verified_runtime.get("production_authorized") is False,"foreign verified LAB runtime")
     blobs=_source_blobs(root,expected_source)
     core=verified_runtime["images"]["core"]
