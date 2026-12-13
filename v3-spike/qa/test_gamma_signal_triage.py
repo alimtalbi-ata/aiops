@@ -34,6 +34,50 @@ def fixture():
 
 
 class Triage(unittest.TestCase):
+    def test_health(self):
+        ids = ["RUN-"+s*16 for s in "AB"]
+        group = dict(role="ANALYST", model="local", prompt_version="E25_V4",
+                     invocations=1, validated=1, usage_reported_count=1, prompt_tokens=4,
+                     completion_tokens=2, total_tokens=6, reported_partial_total_tokens=6,
+                     latency_p50_ms=12, latency_p95_ms=12, cost=None, ttft_ms=None)
+        critic = dict(group, role="CRITIC", validated=0, usage_reported_count=0,
+                      prompt_tokens=None, completion_tokens=None, total_tokens=None,
+                      reported_partial_total_tokens=None)
+        data = dict(classification="SYNTHETIC_GAMMA_AI_TELEMETRY_E26",
+                    production_authorized=False, operational_decision="DENY", tenant_acl_qualified=False,
+                    run_ids=ids, state="AVAILABLE", review_count=1, invocation_count=2,
+                    groups=[group,critic], reviews=[dict(review_id="AI-"+"a"*32,run_ids=ids,
+                    state="UNKNOWN", context_sha256="b"*64,receipt_sha256="c"*64,
+                    recorded_at="2026-01-01T10:00:00Z")])
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
+            page = browser.new_page()
+            def route(r):
+                if r.request.url.endswith("/api/v1/ai-telemetry"):
+                    r.fulfill(json=data)
+                elif r.request.url=="http://127.0.0.1/operator.html":
+                    r.fulfill(content_type="text/html; charset=utf-8",body=PAGE.read_bytes())
+                else:
+                    r.fulfill(status=404)
+            page.route("**/*",route)
+            page.goto("http://127.0.0.1/operator.html")
+            page.fill("#ai-telemetry-runs"," ".join(ids))
+            panel = page.locator("#ai-review-health")
+            page.click("#ai-telemetry-read")
+            expect(panel.locator("strong")).to_have_text(["1/2","1/2","1","0"])
+            expect(panel.locator("tbody tr").first).to_contain_text("CRITIC")
+            expect(panel).to_contain_text("usage incomplet")
+            expect(panel).to_contain_text("moins de 20")
+            if os.getenv("GAMMA_TRIAGE_CAPTURES"):
+                folder = Path(os.environ["GAMMA_TRIAGE_CAPTURES"])
+                folder.mkdir(parents=True,exist_ok=True)
+                panel.screenshot(path=folder / "ai-health-fixture.png")
+            critic["validated"]=2
+            page.click("#ai-telemetry-read")
+            expect(page.locator("#ai-telemetry-state")).to_contain_text("unverified")
+            expect(panel).to_be_empty()
+            browser.close()
+
     def test_journey(self):
         with sync_playwright() as pw:
             browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
