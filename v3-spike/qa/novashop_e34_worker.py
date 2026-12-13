@@ -75,7 +75,36 @@ def run(args):
     def phase(name):
         out["phase"]=name;save()
     save()
-    preflight()
+    oci_install=None
+    pin=None
+    oci_fields=(args.oci_bundle,args.oci_root,args.oci_source,args.oci_producer,args.oci_key_sha)
+    if any(x is not None for x in oci_fields):
+        require(all(x is not None for x in oci_fields) and args.worker and not component)
+        phase("VERIFIED_OCI_INSTALL")
+        from novashop_oci_owner import VerifiedOCIInstall
+        oci_install=VerifiedOCIInstall(args.oci_bundle,args.oci_root,source=args.oci_source,
+                                       producer=args.oci_producer,key_sha=args.oci_key_sha)
+        pin=oci_install.pin
+        provenance=oci_install.provenance()
+        require(os.environ.get("V3_NOVASHOP_OCI_S3_IMAGE")==pin
+                and os.environ.get("V3_NOVASHOP_OCI_BOM_SHA256")==provenance["bom_sha256"])
+        out["oci_install"]=provenance
+        save()
+    else:
+        require("V3_NOVASHOP_OCI_S3_IMAGE" not in os.environ and "V3_NOVASHOP_OCI_BOM_SHA256" not in os.environ)
+        preflight()
+    def read_service():
+        if oci_install is None:return checked_service()
+        from novashop_redis_campaign import service
+        return service("novashop_s3")
+    def target(row):
+        return identity(row,expected_oci_image=pin)
+    def operator_scale(sid,n):
+        if oci_install is None:return scale(sid,n)
+        from novashop_redis_campaign import docker
+        row=oci_install.check(1-n)
+        require(row["ID"]==sid)
+        docker("service","scale","--detach=true",sid+"="+str(n))
     worker=None
     if args.worker:
         from novashop_worker_lab import worker_identity,call_worker,preflight_owner_bridge,preflight_worker_profile
@@ -106,14 +135,14 @@ def run(args):
     require(not dbpath.exists())
     def connect():return sqlite3.connect(dbpath,timeout=2)
     review=ReviewJournal(connect)
-    verify=VerifyJournal(connect) if worker is not None else None
+    verify=VerifyJournal(connect,expected_oci_image=pin) if worker is not None else None
     marker="products/1/e34-"+uuid4().hex+".txt";content=("E34 persistence "+uuid4().hex).encode()
     exec_media(["put-stdin",marker],content)
     healthy=wait_media(200);witness=probe(marker)[0]
     require(witness["sha256"]==hashlib.sha256(content).hexdigest())
     order_key=str(uuid4());original_order=order(order_key)["body"]
-    baseline_service=checked_service()
-    baseline={"target":identity(baseline_service),"s3":wait_state("NOVASHOP_S3_DOWN",False)}
+    baseline_service=checked_service() if oci_install is None else oci_install.check(1)
+    baseline={"target":target(baseline_service),"s3":wait_state("NOVASHOP_S3_DOWN",False)}
     require(baseline["target"]["replicas"]==1)
     sid=baseline["target"]["service_id"]
     out["baseline"]=baseline
@@ -125,19 +154,19 @@ def run(args):
     fault_start=time.monotonic_ns()
     phase("FAULT_INJECTION")
     try:
-        scale(sid,0)
+        operator_scale(sid,0)
         wait_state("NOVASHOP_S3_DOWN",True,timeout=40)
         wait_media(503,timeout=30)
         def physical_probe():
-            before=scale_only_transition(baseline_service,checked_service())
+            before=scale_only_transition(baseline_service,read_service() if oci_install is None else oci_install.check(0),expected_oci_image=pin)
             require(before["service_id"]==sid and before["replicas"]==0)
             # Independent HTTP checks in parallel. No retry in a live review.
             with ThreadPoolExecutor(max_workers=3) as pool:
                 media=list(pool.map(lambda key:probe(key,503)[0],KEYS))
             s3=collect("NOVASHOP_S3_DOWN");pg=collect("NOVASHOP_POSTGRES_DOWN")
-            return prepare(baseline["target"],before,s3,pg,media,scale_only_transition(baseline_service,checked_service()),now=int(time.time()))
+            return prepare(baseline["target"],before,s3,pg,media,scale_only_transition(baseline_service,read_service(),expected_oci_image=pin),now=int(time.time()),expected_oci_image=pin)
         phase("LIVE_OWNER")
-        owner=LiveS3Owner(physical_probe)
+        owner=LiveS3Owner(physical_probe,expected_oci_image=pin)
         out["fault_to_owner_ms"]=round((time.monotonic_ns()-fault_start)/1e6,3)
         out["observation"]=owner.original()
         phase("PUBLISH_AND_REVIEW")
@@ -175,7 +204,7 @@ def run(args):
                 enabled=lambda:os.getenv("NOVASHOP_S3_EFFECT_LAB")=="1"
                 phase("WORKER_OWNER_BIND")
                 with owner_server(journal,admission["admission_id"],gateway=worker["gateway"],worker_ip=worker["worker_ip"],
-                                  action_token=os.environ["V3_NOVASHOP_ACTIVITY_TOKEN"],read_token=os.environ["V3_NOVASHOP_READBACK_TOKEN"],enabled=enabled):
+                                  action_token=os.environ["V3_NOVASHOP_ACTIVITY_TOKEN"],read_token=os.environ["V3_NOVASHOP_READBACK_TOKEN"],enabled=enabled,oci_install=oci_install):
                     phase("WORKER_SUBMIT_AND_HISTORY")
                     submitted,history=execute_worker(worker,binding["run_id"],action_args)
                 phase("WORKER_RECEIPT_READBACK")
@@ -200,11 +229,11 @@ def run(args):
         save()
     finally:
         phase("CLEANUP_CHECK")
-        current=identity(checked_service())
+        current=target(read_service())
         require(current["service_id"]==sid)
         if current["replicas"]==0:
             out["operator_cleanup_performed"]=True
-            scale(sid,1)
+            operator_scale(sid,1)
         else:
             out["operator_cleanup_performed"]=False
             if not out["aiops_worker_executed"]:out["action_owner"]="UNATTRIBUTED_OR_AMBIGUOUS_EFFECT"
@@ -214,14 +243,14 @@ def run(args):
         phase("PRIVATE_VERIFY")
         def measure():
             expected=receipt["after_target"]
-            require(identity(checked_service())==expected)
+            require(target(read_service())==expected)
             wait_state("NOVASHOP_S3_DOWN",False,timeout=75)
             media=wait_media(200,timeout=45)
             witness_after=probe(marker)[0]
             replay=order(order_key,original_order)
             catalog=catalog_probe()
             s3=fresh_recovery_sample(receipt["completed_at"])
-            after_target=identity(checked_service())
+            after_target=target(read_service())
             require(after_target==expected)
             return {"target":after_target,"s3":s3,"media":media,"persistent_witness":witness_after,
                     "order_replay":replay,"catalog":catalog,"observed_at_ns":time.time_ns()}
@@ -252,6 +281,15 @@ def run(args):
         require([(x["key"],x["sha256"]) for x in healthy]==[(x["key"],x["sha256"]) for x in media] and after["sha256"]==witness["sha256"])
         catalog_probe()
         out["operator_recovery"]={"s3":restored,"media":media,"persistent_witness":after,"order_replay":replay}
+    if oci_install is not None:
+        phase("OCI_FINAL_TASKS")
+        try:
+            out["oci_final_tasks"]=oci_install.final_tasks()
+            require(sum(r["replicas"] for r in out["oci_final_tasks"].values())==11)
+            save()
+        except Exception as exc:
+            out["failure_phase"]=out["phase"];out["failure_type"]=type(exc).__name__
+            save()
     out["model_digests_unchanged"]=None if component else [attest(p,*spec) for p,spec in zip(ports,SPECS)]==models
     model_ok=(out["fixture_model_invocations"]==2 and out["real_model_invocations"]==0) if component else out["model_digests_unchanged"] is True
     if out["policy_admission_issued"] and model_ok and "failure_phase" not in out and (not args.worker or out.get("physical_recovery_verified_by_campaign") is True):
@@ -289,4 +327,6 @@ if __name__=="__main__":
     p.add_argument("--learn",action="store_true")
     p.add_argument("--report",type=Path,required=True)
     p.add_argument("--worker",action="store_true")
+    p.add_argument("--oci-bundle",type=Path);p.add_argument("--oci-root",type=Path)
+    p.add_argument("--oci-source");p.add_argument("--oci-producer");p.add_argument("--oci-key-sha")
     raise SystemExit(run(p.parse_args()))

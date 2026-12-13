@@ -25,14 +25,21 @@ class LocalEngine(HTTPConnection):
         self.sock.settimeout(self.timeout)
         self.sock.connect("/var/run/docker.sock")
 
-def update_once(binding):
+def update_once(binding,*,oci_install=None):
     """Fixed single local API request. No retry on timeout or conflict."""
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
             and os.getenv("NOVASHOP_S3_EFFECT_LAB")=="1")
-    preflight()
-    row=checked_service()
     expected=binding["target"]
-    require(identity(row)==expected and expected["replicas"]==0
+    pin=None
+    if oci_install is None:
+        preflight()
+        row=checked_service()
+    else:
+        from novashop_oci_owner import VerifiedOCIInstall
+        require(type(oci_install) is VerifiedOCIInstall and oci_install.pin==expected["image"])
+        pin=oci_install.pin
+        row=oci_install.check(0)
+    require(identity(row,expected_oci_image=pin)==expected and expected["replicas"]==0
             and binding["lab_action"]=={"action":ACTION,"resource":RESOURCE,"target_id":expected["service_id"]}
             and time.monotonic_ns()<binding["deadline_monotonic_ns"])
     # Preserve the exact service spec. The only modification is Replicas 0 -> 1.
@@ -53,14 +60,14 @@ def update_once(binding):
         require(type(accepted) is dict and set(accepted)<= {"Warnings"})
     finally:
         conn.close()
-    after=identity(checked_service())
+    after=identity(checked_service() if oci_install is None else oci_install.check(1),expected_oci_image=pin)
     require(after["service_id"]==expected["service_id"] and after["image"]==expected["image"]
             and after["volume"]==expected["volume"] and after["replicas"]==1
             and after["service_version"]>expected["service_version"]
             and after["spec_sha256"]==digest(spec))
     return after
 
-def execute_once(journal,args,*,execution_enabled):
+def execute_once(journal,args,*,execution_enabled,oci_install=None):
     """Private candidate invocation, not Temporal or an external endpoint."""
     require(type(journal) is NovaShopAdmissionJournal and callable(execution_enabled)
             and execution_enabled() is True and journal._enabled() is True)
@@ -71,6 +78,13 @@ def execute_once(journal,args,*,execution_enabled):
     require(before["consumed_at"] is None and before["admission_sha256"]==args["admission_sha256"]
             and binding["review_id"]==args["review_id"] and binding["plan_sha256"]==args["plan_sha256"]
             and binding["profile"]==binding["rule"]==PROFILE and binding["max_attempts"]==1)
+    pin=journal._owner.expected_oci_image
+    if pin is None:
+        require(oci_install is None)
+    else:
+        from novashop_oci_owner import VerifiedOCIInstall
+        require(type(oci_install) is VerifiedOCIInstall and oci_install.pin==pin
+                and identity(oci_install.check(0),expected_oci_image=pin)==binding["target"])
     # Durable consumption occurs before the effect. Never rearm a consumed grant.
     used=journal.consume(args["admission_id"],args["admission_sha256"],binding["workflow_id"])
     require(used["binding"]==binding and used["execution_status"]=="NOT_EXECUTED")
@@ -79,7 +93,7 @@ def execute_once(journal,args,*,execution_enabled):
                 and journal._eligible(args["review_id"])==binding
                 and journal._owner.deadline()==binding["deadline_monotonic_ns"]
                 and time.monotonic_ns()<binding["deadline_monotonic_ns"])
-        after=update_once(binding)
+        after=update_once(binding) if oci_install is None else update_once(binding,oci_install=oci_install)
     receipt={**args,"classification":"NOVASHOP_S3_PRIVATE_EFFECT_RECEIPT","status":"SERVICE_UPDATE_ACCEPTED",
              "binding":binding,"policy_readback_sha256":digest(used),"after_target":after,
              "consumed_at":used["consumed_at"],"completed_at":datetime.now(timezone.utc).isoformat(),

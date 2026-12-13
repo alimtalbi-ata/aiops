@@ -47,7 +47,7 @@ def main():
     def save(): a.report.write_text(json.dumps(report,indent=2,sort_keys=True)+"\n")
     save()
     for case in cases:
-        out=review(case,*providers)
+        out=review(case,*providers,prompt_version="E33_V2")
         validate_assessment(case,out,providers)
         if any(r["prompt_version"]!="E33_V2" for r in out["invocations"]):
             raise ValueError("unexpected prompt version")

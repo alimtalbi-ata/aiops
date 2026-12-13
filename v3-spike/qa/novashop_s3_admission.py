@@ -7,6 +7,7 @@ import threading
 import time
 from policy.lab_admission_journal import AdmissionJournal
 from policy.lab_autonomy import digest, matches
+from novashop_s3_preaction import validate_image
 
 PROFILE="NOVASHOP_S3_DISPOSABLE_LAB_V1"
 ACTION="RESTORE_LAB_S3_SINGLE_REPLICA"
@@ -16,7 +17,7 @@ MAX_AGE_NS=60_000_000_000
 def require(ok):
     if not ok: raise ValueError("NovaShop S3 admission rejected")
 
-def validate_observation(o):
+def validate_observation(o,*,expected_oci_image=None):
     require(type(o) is dict and set(o)=={"classification","target","baseline_sha256","s3","postgres","media",
         "observed_at","proposed_action","max_attempts","action_authorized","production_authorized",
         "operational_decision","worker_action_verified","observation_sha256"})
@@ -27,8 +28,9 @@ def validate_observation(o):
     t=o["target"]
     require(type(t) is dict and set(t)=={"service_id","service_version","replicas","image","volume","spec_sha256"}
             and matches(t["service_id"],r"[a-z0-9]{25}") and type(t["service_version"]) is int and t["service_version"]>0
-            and type(t["replicas"]) is int and t["replicas"]==0 and t["image"].split("@")[0]=="chrislusf/seaweedfs:4.54"
+            and type(t["replicas"]) is int and t["replicas"]==0
             and t["volume"]=="novashop_s3data" and matches(t["spec_sha256"],r"[a-f0-9]{64}"))
+    validate_image(t["image"],expected_oci_image)
     now=o["observed_at"]
     require(type(now) is int and 0<=time.time()-now<=10)
     from novashop_lab import records,SCENARIOS
@@ -54,22 +56,25 @@ class LiveS3Owner:
     probe is a private deployment callback, not a request payload. Production
     construction must use the physical preaction adapter, never a fixture.
     """
-    def __init__(self,probe):
+    def __init__(self,probe,*,expected_oci_image=None):
         require(callable(probe))
         self._probe=probe
+        self._expected_oci_image=expected_oci_image
         self._lock=threading.RLock()
         start=time.monotonic_ns()
         self._original=deepcopy(probe())
-        self._target=deepcopy(validate_observation(self._original))
+        self._target=deepcopy(validate_observation(self._original,expected_oci_image=self._expected_oci_image))
         self._deadline=start+MAX_AGE_NS
         require(time.monotonic_ns()<self._deadline)
+    @property
+    def expected_oci_image(self):return self._expected_oci_image
     def original(self):
         return deepcopy(self._original)
     def refresh(self):
         with self._lock:
             require(time.monotonic_ns()<self._deadline)
             current=deepcopy(self._probe())
-            require(validate_observation(current)==self._target
+            require(validate_observation(current,expected_oci_image=self._expected_oci_image)==self._target
                     and current["baseline_sha256"]==self._original["baseline_sha256"]
                     and time.monotonic_ns()<self._deadline)
             return current

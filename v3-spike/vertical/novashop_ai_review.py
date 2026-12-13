@@ -30,15 +30,31 @@ def candidate(case):
     return {"candidate_id":"C001","evidence_ids":["E001"],"scenario_id":obs["scenario_id"],
             "sample":obs["value"],"comparison":obs["comparison"].upper(),"threshold":obs["threshold"],"unit":obs["unit"]},next(iter(refs))
 
-PROMPT_VERSION="E33_V2"
+PROMPT_VERSION="E33_V3"
 NOVASHOP_PROMPT_VERSION=PROMPT_VERSION
-NOVASHOP_RETAINED_PROMPTS=("E33_V1",PROMPT_VERSION)
+NOVASHOP_RETAINED_PROMPTS=("E33_V1","E33_V2","E33_V3")
+PROMPT_DOMAINS={"E33_V1":"NOVASHOP_ARCHIVE_V1","E33_V2":"NOVASHOP_ARCHIVE_V2","E33_V3":"NOVASHOP_ARCHIVE_V3"}
 
-def review(case,analyst,critic,*,timeout=120):
+def wire_context(item,prompt):
+    """Versioned projection: old receipts retain their original canonical hash.
+    V3 isolates the strict numeric predicate from the incident name, metric unit,
+    and any interpretation of missing media. It never supplies the answer.
+    """
+    if prompt not in PROMPT_DOMAINS:
+        raise ValueError("foreign NovaShop prompt")
+    if prompt in ("E33_V1","E33_V2"):
+        return {"classification":"NOVASHOP_HISTORICAL_THRESHOLD_ONLY","candidates":[deepcopy(item)]}
+    return {"classification":"HISTORICAL_NUMERIC_PREDICATE_ONLY","candidates":[{
+        "candidate_id":item["candidate_id"],"evidence_ids":deepcopy(item["evidence_ids"]),
+        "left":item["sample"],"operator":{"LT":"<","GT":">"}[item["comparison"]],"right":item["threshold"]}]}
+
+def review(case,analyst,critic,*,timeout=120,prompt_version=None):
+    prompt_version=PROMPT_VERSION if prompt_version is None else prompt_version
+    if prompt_version not in PROMPT_DOMAINS: raise ValueError("foreign NovaShop prompt")
     a,c=config(analyst),config(critic)
     if a["model"]==c["model"] or a["endpoint"]==c["endpoint"] or type(timeout) is not int or not 1<=timeout<=120: raise ValueError("distinct model configurations required")
     item,reference=candidate(case)
-    wire={"classification":"NOVASHOP_HISTORICAL_THRESHOLD_ONLY","candidates":[item]}
+    wire=wire_context(item,prompt_version)
     out={"classification":"NOVASHOP_ARCHIVED_MODEL_ADVISORY","run_id":case["run"]["run_id"],
          "incident_id":case["run"]["incident_id"],"scenario_id":item["scenario_id"],
          "evidence":case["evidence"],"context_sha256":digest(wire),"case_sha256":digest(case),
@@ -50,7 +66,7 @@ def review(case,analyst,critic,*,timeout=120):
     for role,provider in (("ANALYST",a),("CRITIC",c)):
         payload=deepcopy(wire)
         if role=="CRITIC": payload["analyst_selection"]=deepcopy(selected)
-        answer,receipt=call(role,provider,payload,timeout,domain="NOVASHOP_ARCHIVE_V2")
+        answer,receipt=call(role,provider,payload,timeout,domain=PROMPT_DOMAINS[prompt_version])
         if receipt["status"]=="RECEIVED":
             try: valid=_validate(answer,{"C001":item},role,"C001" if role=="CRITIC" else None)
             except AdvisoryRejection as exc: receipt.update(status="REJECTED",rejection_code=str(exc))
@@ -68,9 +84,13 @@ def review(case,analyst,critic,*,timeout=120):
 
 def validate_assessment(case,out,providers):
     item,reference=candidate(case)
+    if type(out) is not dict or type(out.get("invocations")) is not list or not out["invocations"] or type(out["invocations"][0]) is not dict:
+        raise ValueError("invalid NovaShop call sequence")
+    prompt=out["invocations"][0].get("prompt_version")
+    if not isinstance(prompt,str) or prompt not in PROMPT_DOMAINS: raise ValueError("foreign NovaShop prompt")
     expected={"classification":"NOVASHOP_ARCHIVED_MODEL_ADVISORY","run_id":case["run"]["run_id"],
               "incident_id":case["run"]["incident_id"],"scenario_id":item["scenario_id"],
-              "evidence":case["evidence"],"context_sha256":digest({"classification":"NOVASHOP_HISTORICAL_THRESHOLD_ONLY","candidates":[item]}),
+              "evidence":case["evidence"],"context_sha256":digest(wire_context(item,prompt)),
               "case_sha256":digest(case),"root_cause":"UNKNOWN","causality_established":False,"confidence":None,
               "action_authorized":False,"production_authorized":False,"operational_decision":"DENY",
               "live_freshness_attested":False,"worker_action_verified":False,"learn_eligible":False}
@@ -81,8 +101,6 @@ def validate_assessment(case,out,providers):
     calls=out["invocations"]
     if type(calls) is not list or [r["role"] for r in calls] not in (["ANALYST"],["ANALYST","CRITIC"]):
         raise ValueError("invalid NovaShop call sequence")
-    prompt=calls[0]["prompt_version"]
-    if prompt not in ("E33_V1",PROMPT_VERSION): raise ValueError("foreign NovaShop prompt")
     for i,role in enumerate(("analyst","critic")):
         answer=out[role]
         receipt=calls[i] if i<len(calls) else None

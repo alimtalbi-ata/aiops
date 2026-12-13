@@ -44,6 +44,15 @@ class SwarmTransitionTests(unittest.TestCase):
         original=copy.deepcopy(base)
         self.assertEqual(scale_only_transition(base,fault),identity(fault))
         self.assertEqual(base,original)
+    def test_oci_exact_scale_and_pin(self):
+        pin="127.0.0.1:15080/aiops-v3/nova-s3@sha256:"+"a"*64
+        base,fault=self.fixture()
+        for row in (base,fault):row["Spec"]["TaskTemplate"]["ContainerSpec"]["Image"]=pin
+        self.assertEqual(scale_only_transition(base,fault,expected_oci_image=pin),identity(fault,expected_oci_image=pin))
+        with self.assertRaises(ValueError):scale_only_transition(base,fault)
+        with self.assertRaises(ValueError):scale_only_transition(base,fault,expected_oci_image=pin[:-1]+"b")
+        fault["Spec"]["TaskTemplate"]["ContainerSpec"]["Env"].append("OTHER=1")
+        with self.assertRaises(ValueError):scale_only_transition(base,fault,expected_oci_image=pin)
     def test_foreign_spec_changes(self):
         mutations=[
             lambda s:s["TaskTemplate"]["ContainerSpec"]["Env"].append("OTHER=1"),

@@ -60,7 +60,7 @@ def validate_candidate(report,*,connect,journal,verify,comparison,read_original,
     original=deepcopy(read_original());run=original["run"];rid=run["run_id"]
     action=read_effect(journal,aid);state=journal.read(aid);binding=action["binding"]
     args={k:action[k] for k in ("admission_id","admission_sha256","review_id","plan_sha256")}
-    require(validate_state(state,run,args,consumed=True)==binding and action==report["worker_effect"]
+    require(validate_state(state,run,args,consumed=True,expected_oci_image=journal._owner.expected_oci_image)==binding and action==report["worker_effect"]
             and state==report["admission_after"] and digest(action)==report["worker_effect_sha256"])
     review=read_completed_review(connect,original,binding["review_id"])
     models=deepcopy(read_models())
