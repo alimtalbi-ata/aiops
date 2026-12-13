@@ -66,13 +66,13 @@ def extract(source, dest, *, oci):
                     shutil.copyfileobj(inp, out, length=1024**2)
 
 
-def stage(pins, run, listing, zip_dir, root, *, named_e17=False, retained=False):
+def stage(pins, run, listing, zip_dir, root, *, named_e17=False, retained=False, converged=False):
     root_stat = root.stat()
     require(root.resolve() == root and stat.S_ISDIR(root_stat.st_mode)
             and root_stat.st_uid == os.getuid() and stat.S_IMODE(root_stat.st_mode) == 0o700,
             "private absolute receiver root required")
     result = verify(pins, run, listing, zip_dir=zip_dir, named_e17=named_e17,
-                    retained=retained)
+                    retained=retained, converged=converged)
     return _stage_verified(zip_dir, root, result)
 
 
@@ -91,6 +91,8 @@ def _stage_verified(zip_dir, root, result):
 
 def main():
     args=sys.argv[1:]
+    converged = bool(args and args[-1] == "--converged-enterprise")
+    if converged: args = args[:-1]
     retained = bool(args and args[-1] == "--retained")
     if retained:
         args = args[:-1]
@@ -101,7 +103,7 @@ def main():
     os.umask(0o077)
     try:
         values = [read_json(Path(path)) for path in args[:3]]
-        result = stage(*values,*(Path(path) for path in args[3:]),named_e17=named_e17, retained=retained)
+        result = stage(*values,*(Path(path) for path in args[3:]),named_e17=named_e17, retained=retained, converged=converged)
     except (OSError, ValueError, TypeError, KeyError, zipfile.BadZipFile, NotImplementedError):
         raise SystemExit("FULL_ENTERPRISE_RECEIVER_STAGING_REJECTED") from None
     print(json.dumps(result, sort_keys=True))

@@ -1,15 +1,15 @@
 # The reviewed pin file is intentionally absent until the exact producer passes.
-name: V3 named E17 signed cold OCI and profile
+name: V3 converged Enterprise cold OCI readback
 on:
   push:
-    branches: ['archive/v3-e17-named-browser-read-20261210']
+    branches: ['archive/v3-full-enterprise-novashop-receiver-20261213']
     paths:
-      - 'v3-spike/kit/release-lab/named_e17_runtime_ci.py'
+      - '.github/lab-pins/enterprise-converged-b35854e1.json'
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: v3-named-e17-cold-oci
+  group: v3-converged-enterprise-cold-oci
   cancel-in-progress: false
 jobs:
   receiver:
@@ -26,19 +26,19 @@ jobs:
           sparse-checkout: |
             v3-spike/kit/release-lab
             v3-spike/kit/poc-image-bom.py
-            .github/lab-pins/e17-named-ab91c2c9.json
+            .github/lab-pins/enterprise-converged-b35854e1.json
           sparse-checkout-cone-mode: false
       - name: Verify exact receiver and mandatory reviewed pins
         shell: bash
         run: |
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
-          test "$GITHUB_REF_NAME" = archive/v3-e17-named-browser-read-20261210
+          test "$GITHUB_REF_NAME" = archive/v3-full-enterprise-novashop-receiver-20261213
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test ! -e app
-          test -f .github/lab-pins/e17-named-ab91c2c9.json
-          test ! -L .github/lab-pins/e17-named-ab91c2c9.json
+          test -f .github/lab-pins/enterprise-converged-b35854e1.json
+          test ! -L .github/lab-pins/enterprise-converged-b35854e1.json
           python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
           python3 -m py_compile v3-spike/kit/release-lab/{full_enterprise_producer_pins,full_enterprise_receiver_stage,full-enterprise-cold-oci,named_e17_signed_render}.py
       - name: Verify the reviewed producer tuple and fetch the two original ZIPs by ID
@@ -49,17 +49,17 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          pins=.github/lab-pins/e17-named-ab91c2c9.json
-          inbox="$RUNNER_TEMP/named-e17-producer"
+          pins=.github/lab-pins/enterprise-converged-b35854e1.json
+          inbox="$RUNNER_TEMP/enterprise-converged-producer"
           mkdir -m 0700 "$inbox"
           rid="$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1]))["producer_run"]; print(v if type(v) is int else "")' "$pins")"
           [[ "$rid" =~ ^[1-9][0-9]{0,15}$ ]]
-          test "$rid" = 48478999083
-          python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); s="ab91c2c9e84a390145c46cb45c00e7cd3ccccb3f"; sys.exit(0 if p.get("source_sha")==p.get("producer_checkout_sha")==s else 1)' "$pins"
+          test "$rid" = 49129015851
+          python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); s="b35854e1bca2193b76a65e4ad06cbcb92ab09750"; sys.exit(0 if p.get("source_sha")==p.get("producer_checkout_sha")==s else 1)' "$pins"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid" > "$inbox/run.json"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid/artifacts?per_page=100" > "$inbox/artifacts.json"
           python3 v3-spike/kit/release-lab/full_enterprise_producer_pins.py \
-            "$pins" "$inbox/run.json" "$inbox/artifacts.json" --named-e17 > "$inbox/metadata.json"
+            "$pins" "$inbox/run.json" "$inbox/artifacts.json" --converged-enterprise > "$inbox/metadata.json"
           for name in v3-full-enterprise-release-signed-producer v3-full-enterprise-release-oci-content; do
             id="$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); print(m["artifact_ids"][sys.argv[2]] if m["stage"]=="METADATA_VERIFIED_ONLY" else "")' \
               "$inbox/metadata.json" "$name")"
@@ -121,7 +121,7 @@ jobs:
             mv -- "$part" "$inbox/$name.zip"
           done
           python3 v3-spike/kit/release-lab/full_enterprise_producer_pins.py \
-            "$pins" "$inbox/run.json" "$inbox/artifacts.json" "$inbox" --named-e17 > "$inbox/bytes.json"
+            "$pins" "$inbox/run.json" "$inbox/artifacts.json" "$inbox" --converged-enterprise > "$inbox/bytes.json"
       - name: Start isolated rootless daemon
         timeout-minutes: 12
         run: |
@@ -162,10 +162,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          inbox="$RUNNER_TEMP/named-e17-producer"
+          inbox="$RUNNER_TEMP/enterprise-converged-producer"
           python3 v3-spike/kit/release-lab/full_enterprise_receiver_stage.py \
-            .github/lab-pins/e17-named-ab91c2c9.json \
-            "$inbox/run.json" "$inbox/artifacts.json" "$inbox" "$V3_ROOT" --named-e17 > "$inbox/staged.json"
+            .github/lab-pins/enterprise-converged-b35854e1.json \
+            "$inbox/run.json" "$inbox/artifacts.json" "$inbox" "$V3_ROOT" --converged-enterprise > "$inbox/staged.json"
           cmp "$inbox/bytes.json" "$inbox/staged.json"
           python3 - "$inbox/staged.json" <<'PY'
           import json, subprocess, sys
@@ -177,35 +177,20 @@ jobs:
           if len(args) != 7:
               raise SystemExit("invalid tuple")
           source, producer, key, daemon, bom, tar, run = args
-          if source != producer or run != "48478999083":
+          if source != producer or run != "49129015851":
               raise SystemExit("foreign producer")
           subprocess.run(["python3", "v3-spike/kit/release-lab/full-enterprise-cold-oci.py",
-                          key, daemon, bom, tar, "--named-e17"], check=True)
+                          key, daemon, bom, tar, "--converged-enterprise"], check=True)
           PY
-      - name: Run installed E17 read-only HTTPS and native PostgreSQL witness
-        timeout-minutes: 18
-        env:
-          E17_SIGNED_COLD: '1'
-          E17_SIGNED_READ_ONLY: '1'
-          E17_SIGNED_READ_BROWSER: '1'
-        run: |
-          set -euo pipefail
-          python3 -B v3-spike/kit/release-lab/named_e17_runtime_ci.py
-          test -f "$V3_ROOT/named-signed-read-only.json"
-      - name: Preserve cold transport and installed read-only receipts
+      - name: Preserve cold transport and named support rendering receipts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: v3-named-e17-private-browser-read-proof
+          name: v3-converged-enterprise-cold-proof
           path: |
             /tmp/aiops-v3-rootless-ci/full-receiver-proof/
             /tmp/aiops-v3-rootless-ci/named-receiver-profile/receipt.json
             /tmp/aiops-v3-rootless-ci/named-receiver-profile/profile/named-profile.json
-            /tmp/aiops-v3-rootless-ci/named-base-ready.json
-            /tmp/aiops-v3-rootless-ci/named-signed-read-only.json
-            /tmp/aiops-v3-rootless-ci/e17-private-dossier-1920x1080.png
-            /tmp/aiops-v3-rootless-ci/named-read-only-phase.json
-            /tmp/aiops-v3-rootless-ci/named-failure-diagnostic.json
-            ${{ runner.temp }}/named-e17-producer/download-status.txt
+            ${{ runner.temp }}/enterprise-converged-producer/download-status.txt
           if-no-files-found: warn
           retention-days: 14

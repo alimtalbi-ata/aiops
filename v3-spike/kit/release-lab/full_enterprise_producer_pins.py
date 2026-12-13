@@ -16,6 +16,10 @@ NAMED_SOURCE = "ab91c2c9e84a390145c46cb45c00e7cd3ccccb3f"
 NAMED_RUN = 48478999083
 NAMED_PRODUCER = "archive/v3-e17-named-signed-product-read-20261210"
 NAMED_RECEIVER = "archive/v3-e17-named-browser-read-20261210"
+CONVERGED_SOURCE = "b35854e1bca2193b76a65e4ad06cbcb92ab09750"
+CONVERGED_RUN = 49129015851
+CONVERGED_PRODUCER = "v3-spike/po-enterprise-convergence-20261211"
+CONVERGED_RECEIVER = "archive/v3-full-enterprise-novashop-receiver-20261213"
 NAMES = ("v3-full-enterprise-release-signed-producer",
          "v3-full-enterprise-release-oci-content")
 TUPLE = ("source_sha", "producer_checkout_sha", "public_der_sha256",
@@ -78,8 +82,12 @@ def check_zip(path, record):
 
 
 def verify(pins, run, listing, *, zip_dir=None, now=None, named_e17=False,
-           retained=False):
-    require(type(named_e17) is bool and type(retained) is bool, "explicit profile")
+           retained=False, converged=False):
+    require(type(named_e17) is bool and type(retained) is bool and type(converged) is bool, "explicit profile")
+    if converged:
+        require(not named_e17 and not retained, "exclusive converged profile")
+        return _verify_for_exact_producer(pins, run, listing,
+            (CONVERGED_SOURCE, CONVERGED_RUN, CONVERGED_PRODUCER), zip_dir=zip_dir, now=now)
     if retained:
         require(named_e17 and zip_dir is not None, "retained mode requires named E17 and both ZIPs")
         canonical = json.dumps(pins, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
@@ -158,6 +166,8 @@ def _verify_for_exact_producer(pins, run, listing, identity, *, zip_dir=None, no
 
 def main():
     args=sys.argv[1:]
+    converged = bool(args and args[-1] == "--converged-enterprise")
+    if converged: args = args[:-1]
     retained = bool(args and args[-1] == "--retained")
     if retained:
         args = args[:-1]
@@ -167,7 +177,7 @@ def main():
         raise SystemExit("usage: full_enterprise_producer_pins.py PINS RUN ARTIFACTS [ZIP_DIR] [--named-e17 [--retained]]")
     try:
         values = [read_json(Path(path)) for path in args[:3]]
-        result = verify(*values,zip_dir=Path(args[3]) if len(args)==4 else None, named_e17=named_e17, retained=retained)
+        result = verify(*values,zip_dir=Path(args[3]) if len(args)==4 else None, named_e17=named_e17, retained=retained, converged=converged)
     except (OSError, ValueError, TypeError, KeyError):
         # Keep raw JSON, paths and external exception content out of the workflow log.
         raise SystemExit("FULL_ENTERPRISE_PRODUCER_PINS_REJECTED") from None
