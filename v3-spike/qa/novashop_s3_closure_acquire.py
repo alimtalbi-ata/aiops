@@ -1,5 +1,7 @@
 """Private live E34 readback. No route, SQL writer, effect, inference or archive reader."""
 from copy import deepcopy
+from dataclasses import dataclass
+from typing import Callable
 import json
 import os
 import subprocess
@@ -24,7 +26,14 @@ def read_temporal(worker, rid):
     return json.loads(raw)
 
 
-def acquire_live(*, installation, publisher, journal, verify, worker, admission_id, run_id):
+@dataclass(frozen=True)
+class _PrivateAcquisition:
+    report: dict
+    read_owner: Callable
+    confirm_runtime: Callable
+
+
+def _acquire_live(*, installation, publisher, journal, verify, worker, admission_id, run_id):
     """Acquire one same-install readback from already open trusted LAB objects.
 
     No CLI or caller-supplied receipt objects. The invoking recipe must own
@@ -82,10 +91,25 @@ def acquire_live(*, installation, publisher, journal, verify, worker, admission_
     history_valid(history,run_id,effect)
     require(physical["history_sha256"]==history["history_sha256"])
     require(digest(owners())==digest(before) and digest(runtime())==digest(begin))
-    return {"classification":"NOVASHOP_E34_SAME_INSTALL_ACQUISITION_ONLY","run_id":run_id,
+    report={"classification":"NOVASHOP_E34_SAME_INSTALL_ACQUISITION_ONLY","run_id":run_id,
             "incident_id":run["incident_id"],"admission_id":admission_id,
             "component_verdict":physical["status"],"install":begin["install"],
             "runtime_sha256":digest(begin),"evidence_sha256":digest(original["evidence"]),
             "policy_sha256":digest(state),"effect_sha256":digest(effect),"verify_sha256":digest(physical),
             "history_sha256":history["history_sha256"],
             "core_write_performed":False,"action_authorized":False,"production_authorized":False}
+
+    def read_owner():
+        live=owners()
+        require(digest(live)==digest(before))
+        return deepcopy((live[0],live[1],live[2],history,live[3]))
+
+    def confirm_runtime():
+        return digest(runtime())
+
+    return _PrivateAcquisition(report,read_owner,confirm_runtime)
+
+
+def acquire_live(**trusted):
+    """Preserve the read-only report; private callables never enter the report."""
+    return _acquire_live(**trusted).report

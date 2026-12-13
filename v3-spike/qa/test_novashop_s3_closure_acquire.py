@@ -69,3 +69,16 @@ class AcquisitionTests(unittest.TestCase):
         with patch.dict(os.environ,{"NOVASHOP_E34_COMPONENT_FIXTURE":"1"}), self.assertRaises(ValueError):
             m.acquire_live(**self.args)
         self.original.assert_not_called()
+
+    def test_internal_readers_reject_changed_receipt_and_report_drift(self):
+        acquired=m._acquire_live(**self.args)
+        self.assertEqual(acquired.confirm_runtime(),acquired.report["runtime_sha256"])
+        self.assertEqual(acquired.read_owner(),self.values)
+        returned=acquired.read_owner()
+        returned[0]["run"]["status"]="RESOLVED"
+        self.assertEqual(acquired.read_owner(),self.values)
+        foreign=deepcopy(self.values[0])
+        foreign["run"]["status"]="RESOLVED"
+        self.original.return_value=foreign
+        with self.assertRaises(ValueError):
+            acquired.read_owner()

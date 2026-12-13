@@ -1,0 +1,20 @@
+name: V3 NovaShop E34 private closure bridge
+on:
+  push:
+    branches: [archive/v3-novashop-e34-private-bridge-20261213]
+    paths: ['.github/workflows/v3-novashop-e34-private-bridge.yml']
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    env:
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m py_compile v3-spike/qa/novashop_s3_closure_live_bridge.py
+          python3 -O -m unittest -v test_novashop_s3_closure_live_bridge test_novashop_s3_closure_acquire test_novashop_s3_closure_plan
