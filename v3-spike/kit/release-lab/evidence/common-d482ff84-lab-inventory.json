@@ -1,0 +1,329 @@
+{
+  "artifact": {
+    "id": 16618139186,
+    "sha256": "sha256:cfaeb0192799bbe31dce309722ca4565232cf8fd9c79e95607da9ea4eaa1492d"
+  },
+  "base_compose": {
+    "hitl_host": "gamma",
+    "loopback_ports": [
+      "127.0.0.1:18080:18080"
+    ],
+    "runtime_services": [
+      "core",
+      "evidence",
+      "gamma",
+      "policy",
+      "postgres",
+      "temporal",
+      "temporal-postgres",
+      "twin",
+      "worker"
+    ],
+    "state_volumes": [
+      "gamma-audit",
+      "postgres-data",
+      "temporal-data"
+    ]
+  },
+  "classification": "V3_PINNED_LAB_INVENTORY_NOT_PRODUCT_BOM",
+  "counts": {
+    "lab_appliance": 11,
+    "lab_extra_qa": 2,
+    "runtime": 9,
+    "v2_qualification": 2
+  },
+  "image_layers_checked_by_this_audit": false,
+  "images": {
+    "alertmanager": {
+      "architecture": "amd64",
+      "config_digest": "sha256:53622b714941158bc20cc92a7571aef515556218eef914b7b8ec5b2a0cb6f607",
+      "engine_image_id": "sha256:84967b9b7ba45e38a9278d3e594305f43d4993c310df3905b51138b816c365f3",
+      "manifest_digest": "sha256:84967b9b7ba45e38a9278d3e594305f43d4993c310df3905b51138b816c365f3",
+      "os": "linux",
+      "packages": 231,
+      "reference": "127.0.0.1:15080/aiops-v3/alertmanager@sha256:84967b9b7ba45e38a9278d3e594305f43d4993c310df3905b51138b816c365f3",
+      "scope": "LAB_APPLIANCE",
+      "spdx_sha256": "sha256:90444cb5af71d23f71e8b4d815ec68c69566d556e95e10e19916924c22364ebc"
+    },
+    "capacity-client": {
+      "architecture": "amd64",
+      "config_digest": "sha256:33b73c1109d94b8091835de1c2fdc598f6c414f561836315b17c857d04293c88",
+      "engine_image_id": "sha256:56c183bfc0b23561572ca4b6e7a81e656c180e43fff2da1e925a2278b62c3ffc",
+      "manifest_digest": "sha256:56c183bfc0b23561572ca4b6e7a81e656c180e43fff2da1e925a2278b62c3ffc",
+      "os": "linux",
+      "packages": 124,
+      "reference": "127.0.0.1:15080/aiops-v3/capacity-client@sha256:56c183bfc0b23561572ca4b6e7a81e656c180e43fff2da1e925a2278b62c3ffc",
+      "scope": "V2_QUALIFICATION_ONLY",
+      "spdx_sha256": "sha256:68d716e0aa71ecab177b2ede1d5a229a1803931ad3f6806ffc742c902d880bb2"
+    },
+    "core": {
+      "architecture": "amd64",
+      "config_digest": "sha256:a1a3c1eb6d591fc8e02f8c6c8fe0d942ba3685e283ff5188670e828ef4d854d1",
+      "engine_image_id": "sha256:8e48e1e6aa5cc67b2cfff73e4bfe93ffbcf6063cab157f722aa2682a01d5c0f6",
+      "manifest_digest": "sha256:8e48e1e6aa5cc67b2cfff73e4bfe93ffbcf6063cab157f722aa2682a01d5c0f6",
+      "os": "linux",
+      "packages": 124,
+      "reference": "127.0.0.1:15080/aiops-v3/core@sha256:8e48e1e6aa5cc67b2cfff73e4bfe93ffbcf6063cab157f722aa2682a01d5c0f6",
+      "scope": "RUNTIME",
+      "spdx_sha256": "sha256:544e48ec548a33d10c7fb236899978c671032a54a57bf7e1c851a7d737ba5a18"
+    },
+    "e17-target": {
+      "architecture": "amd64",
+      "config_digest": "sha256:bb876d7ff276420e54b435224d50a9c98c57c0e8287b01d4979c6cd7c63ef938",
+      "engine_image_id": "sha256:03d39dbf91f8380d7afbb6752fdc4a07598160fe371a62920514b3ed392d99ea",
+      "manifest_digest": "sha256:03d39dbf91f8380d7afbb6752fdc4a07598160fe371a62920514b3ed392d99ea",
+      "os": "linux",
+      "packages": 127,
+      "reference": "127.0.0.1:15080/aiops-v3/e17-target@sha256:03d39dbf91f8380d7afbb6752fdc4a07598160fe371a62920514b3ed392d99ea",
+      "scope": "V2_QUALIFICATION_ONLY",
+      "spdx_sha256": "sha256:dbbb8d64323301671abc558f17c2388578fc6f1a338a9f546e4486b987a0e49d"
+    },
+    "enterprise-browser": {
+      "architecture": "amd64",
+      "config_digest": "sha256:d121e12a2d3dea53c544ec22eaebe2e86d7c09c8d64eee93b90aba67e6ced03e",
+      "engine_image_id": "sha256:290826062b524939912e683787774f1803bbf67b53360d95ca20fdbb9ecc678b",
+      "manifest_digest": "sha256:290826062b524939912e683787774f1803bbf67b53360d95ca20fdbb9ecc678b",
+      "os": "linux",
+      "packages": 570,
+      "reference": "127.0.0.1:15080/aiops-v3/enterprise-browser@sha256:290826062b524939912e683787774f1803bbf67b53360d95ca20fdbb9ecc678b",
+      "scope": "LAB_QA_EXTRA",
+      "spdx_sha256": "sha256:76a57b35ae6036e53e27a0cc087c075e6297864731ba10db4336267d850332c1"
+    },
+    "enterprise-owner": {
+      "architecture": "amd64",
+      "config_digest": "sha256:d01186ffb6e4dd17e50cc45ee2e15124745467d98c78b1de53d31495a47b7276",
+      "engine_image_id": "sha256:6fa769782c4086fc7598ff3af96aa4edbaaf1c98fdace70d508deda00755601c",
+      "manifest_digest": "sha256:6fa769782c4086fc7598ff3af96aa4edbaaf1c98fdace70d508deda00755601c",
+      "os": "linux",
+      "packages": 124,
+      "reference": "127.0.0.1:15080/aiops-v3/enterprise-owner@sha256:6fa769782c4086fc7598ff3af96aa4edbaaf1c98fdace70d508deda00755601c",
+      "scope": "LAB_QA_EXTRA",
+      "spdx_sha256": "sha256:e47f5918e0f247e64610cd532c9a1707c54606a21822d574a5be02ce679d0ef2"
+    },
+    "evidence": {
+      "architecture": "amd64",
+      "config_digest": "sha256:d3656332aae7c1ef46eeced2b3726b331e0ce5b14bfe12b7e0b271994d417e69",
+      "engine_image_id": "sha256:dea908519be00f065257681bf9f86d71108a22cf5c750c9901d2fa4119cd92eb",
+      "manifest_digest": "sha256:dea908519be00f065257681bf9f86d71108a22cf5c750c9901d2fa4119cd92eb",
+      "os": "linux",
+      "packages": 124,
+      "reference": "127.0.0.1:15080/aiops-v3/evidence@sha256:dea908519be00f065257681bf9f86d71108a22cf5c750c9901d2fa4119cd92eb",
+      "scope": "RUNTIME",
+      "spdx_sha256": "sha256:cf2dc2808eaec8c94fc19671ccca3565e66bfc3646cbbafcc28d302c89c40e56"
+    },
+    "gamma": {
+      "architecture": "amd64",
+      "config_digest": "sha256:ca13f3f4fcba455109c7a323c476f6885b90aeb4c90c5cf0c9a3771abadb1797",
+      "engine_image_id": "sha256:7b3fdbaa04c4ba80b882300ef6c7757e23c311c0bd6ac3b3608e639f5f0bba50",
+      "manifest_digest": "sha256:7b3fdbaa04c4ba80b882300ef6c7757e23c311c0bd6ac3b3608e639f5f0bba50",
+      "os": "linux",
+      "packages": 96,
+      "reference": "127.0.0.1:15080/aiops-v3/gamma@sha256:7b3fdbaa04c4ba80b882300ef6c7757e23c311c0bd6ac3b3608e639f5f0bba50",
+      "scope": "RUNTIME",
+      "spdx_sha256": "sha256:64251e287c2cd38452261b209448abe039e23a31408899ff8c8daed5a891c057"
+    },
+    "glpi": {
+      "architecture": "amd64",
+      "config_digest": "sha256:03af0706f26cae80b06f22a4893bba0e99d17bf4dca62158d83e93dc887f709f",
+      "engine_image_id": "sha256:90d6cfad411c6610aff78bad8b8a1f3690bb503649c4d97b80f74862c6f17d5c",
+      "manifest_digest": "sha256:90d6cfad411c6610aff78bad8b8a1f3690bb503649c4d97b80f74862c6f17d5c",
+      "os": "linux",
+      "packages": 421,
+      "reference": "127.0.0.1:15080/aiops-v3/glpi@sha256:90d6cfad411c6610aff78bad8b8a1f3690bb503649c4d97b80f74862c6f17d5c",
+      "scope": "LAB_APPLIANCE",
+      "spdx_sha256": "sha256:df73bd4a4428919f71e47279f6b8a90ad391e0981243a29856192fecbf19993b"
+    },
+    "glpi-db": {
+      "architecture": "amd64",
+      "config_digest": "sha256:84b16fe50d9455eab13964083614339e1a2a2bbc2633dc2c9c795a6b6edef31d",
+      "engine_image_id": "sha256:725f7c42fe4297b8000f64d24234a0cab701e65865eee61e46ed7a503b726811",
+      "manifest_digest": "sha256:725f7c42fe4297b8000f64d24234a0cab701e65865eee61e46ed7a503b726811",
+      "os": "linux",
+      "packages": 156,
+      "reference": "127.0.0.1:15080/aiops-v3/glpi-db@sha256:725f7c42fe4297b8000f64d24234a0cab701e65865eee61e46ed7a503b726811",
+      "scope": "LAB_APPLIANCE",
+      "spdx_sha256": "sha256:dee25938b7380e5d094994c7b58761d2cb2c457dc8f66da58dfc0fc50676e3b7"
+    },
+    "grafana": {
+      "architecture": "amd64",
+      "config_digest": "sha256:747aaf291145d9a84a547f1fa4edf48697371db6ab386b81c95ad3a725c20f17",
+      "engine_image_id": "sha256:9924c7fe0effe4a5fea08b3451905de54f09fde9d1589463a5f2d02d9ec158bc",
+      "manifest_digest": "sha256:9924c7fe0effe4a5fea08b3451905de54f09fde9d1589463a5f2d02d9ec158bc",
+      "os": "linux",
+      "packages": 1767,
+      "reference": "127.0.0.1:15080/aiops-v3/grafana@sha256:9924c7fe0effe4a5fea08b3451905de54f09fde9d1589463a5f2d02d9ec158bc",
+      "scope": "LAB_APPLIANCE",
+      "spdx_sha256": "sha256:57d4d7a9df809fe024a3196420b8920da063dfbe5246ac0ef6108d94d2dd2922"
+    },
+    "mattermost": {
+      "architecture": "amd64",
+      "config_digest": "sha256:a2dbd3aeeaf3f7856a3fc90e377f531eaf59a8eed20dec439c30c599dffc66f5",
+      "engine_image_id": "sha256:fbefa692c4789e526b46abd399d93c0971522a39d7c087408377a080f8655bf9",
+      "manifest_digest": "sha256:fbefa692c4789e526b46abd399d93c0971522a39d7c087408377a080f8655bf9",
+      "os": "linux",
+      "packages": 384,
+      "reference": "127.0.0.1:15080/aiops-v3/mattermost@sha256:fbefa692c4789e526b46abd399d93c0971522a39d7c087408377a080f8655bf9",
+      "scope": "LAB_APPLIANCE",
+      "spdx_sha256": "sha256:95e03672040f2a96d3a707af7e949b95aa86be33686d1dccd1f7c684e129f468"
+    },
+    "mattermost-callback": {
+      "architecture": "amd64",
+      "config_digest": "sha256:cc0bfd8d7bb01f16accf1c900adc1cca1df02257e9d78d83f49bc559caccb6b4",
+      "engine_image_id": "sha256:774aa75b341e3d3e0019d02a2118a370b841b5953d698a476a666d2f3acdafa4",
+      "manifest_digest": "sha256:774aa75b341e3d3e0019d02a2118a370b841b5953d698a476a666d2f3acdafa4",
+      "os": "linux",
+      "packages": 47,
+      "reference": "127.0.0.1:15080/aiops-v3/mattermost-callback@sha256:774aa75b341e3d3e0019d02a2118a370b841b5953d698a476a666d2f3acdafa4",
+      "scope": "LAB_APPLIANCE",
+      "spdx_sha256": "sha256:9a5d71b81ecafd7d1f806491b7b2522d6d001bd1db13d50a3fafcf9e4e2e0160"
+    },
+    "mattermost-db": {
+      "architecture": "amd64",
+      "config_digest": "sha256:a3c40a6a77a9a545ed6d766860c45f82ab8bc254148266e56c4139f91beec635",
+      "engine_image_id": "sha256:9d9e487c1bd6413c52ccb3c02f46c8e37fa1e1d1a32a84519eb4e68d0ad1da30",
+      "manifest_digest": "sha256:9d9e487c1bd6413c52ccb3c02f46c8e37fa1e1d1a32a84519eb4e68d0ad1da30",
+      "os": "linux",
+      "packages": 51,
+      "reference": "127.0.0.1:15080/aiops-v3/mattermost-db@sha256:9d9e487c1bd6413c52ccb3c02f46c8e37fa1e1d1a32a84519eb4e68d0ad1da30",
+      "scope": "LAB_APPLIANCE",
+      "spdx_sha256": "sha256:d20dc11882ea2e8a575966fbef51ad261026e1d4c3892f29b0cdb3a7ccd35653"
+    },
+    "n8n": {
+      "architecture": "amd64",
+      "config_digest": "sha256:c7615c3171b62cb8eb43db0aff5356c344387715c301713710e65205b526be2a",
+      "engine_image_id": "sha256:8b72b98135c7aff3d7b991cdfbba2a7559f5a32d48d6fc674cf234d42dced0cc",
+      "manifest_digest": "sha256:8b72b98135c7aff3d7b991cdfbba2a7559f5a32d48d6fc674cf234d42dced0cc",
+      "os": "linux",
+      "packages": 1969,
+      "reference": "127.0.0.1:15080/aiops-v3/n8n@sha256:8b72b98135c7aff3d7b991cdfbba2a7559f5a32d48d6fc674cf234d42dced0cc",
+      "scope": "LAB_APPLIANCE",
+      "spdx_sha256": "sha256:64bb1511898fdef1c821546ef9034621fb95c25c2a4c77ad607efe0eb83da20e"
+    },
+    "n8n-intake": {
+      "architecture": "amd64",
+      "config_digest": "sha256:86a168a01a930b02860ea211e0f50be731e9e7f018b9f0a91f075b665fba5635",
+      "engine_image_id": "sha256:f237c1d6f3af42460cf47e66526b63f6ba5b348815d2c8c5cd5f778a487e307f",
+      "manifest_digest": "sha256:f237c1d6f3af42460cf47e66526b63f6ba5b348815d2c8c5cd5f778a487e307f",
+      "os": "linux",
+      "packages": 96,
+      "reference": "127.0.0.1:15080/aiops-v3/n8n-intake@sha256:f237c1d6f3af42460cf47e66526b63f6ba5b348815d2c8c5cd5f778a487e307f",
+      "scope": "LAB_APPLIANCE",
+      "spdx_sha256": "sha256:0cfcd71cdaf9d55058e9209386510d1407d07138a651438dc54f1d283c6974a7"
+    },
+    "policy": {
+      "architecture": "amd64",
+      "config_digest": "sha256:6e1ad2e40c21d6ae4bc574c34343617270245cb71049ab9dc92bfb5a6506580c",
+      "engine_image_id": "sha256:afd42038d0f01206532bf694c83c2517bf1aea75d3ee89cac1538343d51e8d70",
+      "manifest_digest": "sha256:afd42038d0f01206532bf694c83c2517bf1aea75d3ee89cac1538343d51e8d70",
+      "os": "linux",
+      "packages": 124,
+      "reference": "127.0.0.1:15080/aiops-v3/policy@sha256:afd42038d0f01206532bf694c83c2517bf1aea75d3ee89cac1538343d51e8d70",
+      "scope": "RUNTIME",
+      "spdx_sha256": "sha256:6b2e6025bd177e3500b871e9365ceb0ffa8fa3f8938f3f7397c0e7c5f1a52909"
+    },
+    "postgres": {
+      "architecture": "amd64",
+      "config_digest": "sha256:1041b4d17c2e92c48f1a882907c9a8adc558a9662addf35f351b22e4f629d3ab",
+      "engine_image_id": "sha256:5d522d0586817f1c679d9ae2c1952fc2989fefe65d48738982b48501c558f6ee",
+      "manifest_digest": "sha256:5d522d0586817f1c679d9ae2c1952fc2989fefe65d48738982b48501c558f6ee",
+      "os": "linux",
+      "packages": 51,
+      "reference": "127.0.0.1:15080/aiops-v3/postgres@sha256:5d522d0586817f1c679d9ae2c1952fc2989fefe65d48738982b48501c558f6ee",
+      "scope": "RUNTIME",
+      "spdx_sha256": "sha256:d75a54348ab29925780bc84b0b5cbe5828ab65f297c02398c6b3b50272203122"
+    },
+    "prometheus": {
+      "architecture": "amd64",
+      "config_digest": "sha256:31c1e0aacb3a1914563c4e9b1e8d0a55095bf433aa43c1b0fe695959742845bd",
+      "engine_image_id": "sha256:e906cef998316bbe319f98711e1b4d8613ad37e14b08ff831d7036e77b7464f9",
+      "manifest_digest": "sha256:e906cef998316bbe319f98711e1b4d8613ad37e14b08ff831d7036e77b7464f9",
+      "os": "linux",
+      "packages": 441,
+      "reference": "127.0.0.1:15080/aiops-v3/prometheus@sha256:e906cef998316bbe319f98711e1b4d8613ad37e14b08ff831d7036e77b7464f9",
+      "scope": "LAB_APPLIANCE",
+      "spdx_sha256": "sha256:203bdcc4636c27db82e8ac36aa754fb4547f2207aaff9ceac3a323d195e00c17"
+    },
+    "temporal": {
+      "architecture": "amd64",
+      "config_digest": "sha256:475c66b65627b0d2d4a79c8943280b7faec46be24d9652d5e8d0ee710338249a",
+      "engine_image_id": "sha256:e6177198ce6031f289bf24d80c42bf6b50f19768a8833d043eb74422430b054e",
+      "manifest_digest": "sha256:e6177198ce6031f289bf24d80c42bf6b50f19768a8833d043eb74422430b054e",
+      "os": "linux",
+      "packages": 730,
+      "reference": "127.0.0.1:15080/aiops-v3/temporal@sha256:e6177198ce6031f289bf24d80c42bf6b50f19768a8833d043eb74422430b054e",
+      "scope": "RUNTIME",
+      "spdx_sha256": "sha256:e100a8a5369519a5b6d746e238bc444461f3e7fc92e8f817cc319da3d3680745"
+    },
+    "temporal-postgres": {
+      "architecture": "amd64",
+      "config_digest": "sha256:1041b4d17c2e92c48f1a882907c9a8adc558a9662addf35f351b22e4f629d3ab",
+      "engine_image_id": "sha256:5d522d0586817f1c679d9ae2c1952fc2989fefe65d48738982b48501c558f6ee",
+      "manifest_digest": "sha256:5d522d0586817f1c679d9ae2c1952fc2989fefe65d48738982b48501c558f6ee",
+      "os": "linux",
+      "packages": 51,
+      "reference": "127.0.0.1:15080/aiops-v3/temporal-postgres@sha256:5d522d0586817f1c679d9ae2c1952fc2989fefe65d48738982b48501c558f6ee",
+      "scope": "RUNTIME",
+      "spdx_sha256": "sha256:81c941a9c9072b5e0aad8f6c7ede2b05ee35d0023268b537e579ee6045fdcb5c"
+    },
+    "temporal-ui": {
+      "architecture": "amd64",
+      "config_digest": "sha256:4337bc268270c52ed0603c76fcd782d8117688d98e977feac3206176edf3441c",
+      "engine_image_id": "sha256:aff544a25dcde6e1a3b1f397109eb261224dd73406d2fd831cb1c670f768f487",
+      "manifest_digest": "sha256:aff544a25dcde6e1a3b1f397109eb261224dd73406d2fd831cb1c670f768f487",
+      "os": "linux",
+      "packages": 83,
+      "reference": "127.0.0.1:15080/aiops-v3/temporal-ui@sha256:aff544a25dcde6e1a3b1f397109eb261224dd73406d2fd831cb1c670f768f487",
+      "scope": "LAB_APPLIANCE",
+      "spdx_sha256": "sha256:d8230e19c92072de508c0cac782f3fd5a780e51eb42ee75864dba89aadb9f6c3"
+    },
+    "twin": {
+      "architecture": "amd64",
+      "config_digest": "sha256:0b3ded42fd23b74984e8a11d8e9edcc7f780c48bef158cc08ae054035de9e2a0",
+      "engine_image_id": "sha256:cb77bca3836d4c592eef4a3c4b9b244fce0211130de2395275b39a68e9ad9bd6",
+      "manifest_digest": "sha256:cb77bca3836d4c592eef4a3c4b9b244fce0211130de2395275b39a68e9ad9bd6",
+      "os": "linux",
+      "packages": 124,
+      "reference": "127.0.0.1:15080/aiops-v3/twin@sha256:cb77bca3836d4c592eef4a3c4b9b244fce0211130de2395275b39a68e9ad9bd6",
+      "scope": "RUNTIME",
+      "spdx_sha256": "sha256:d234e231a4e4ab010b208d1fc2efe1e5f8e89323b3d3ad43f4b1be25447292ea"
+    },
+    "worker": {
+      "architecture": "amd64",
+      "config_digest": "sha256:0ea36787df3822076ced223f73da4eaaf8aa32159a5e018327fd0c48215bdb0d",
+      "engine_image_id": "sha256:c5073389bd21ef20ec23350bdb8d61be8b12321147861128e738dc576bc09441",
+      "manifest_digest": "sha256:c5073389bd21ef20ec23350bdb8d61be8b12321147861128e738dc576bc09441",
+      "os": "linux",
+      "packages": 124,
+      "reference": "127.0.0.1:15080/aiops-v3/worker@sha256:c5073389bd21ef20ec23350bdb8d61be8b12321147861128e738dc576bc09441",
+      "scope": "RUNTIME",
+      "spdx_sha256": "sha256:03e80dc102ab374f56a44178daa153518a8b05a96276f639226f4c5b28befd31"
+    }
+  },
+  "product_bom": "NOT_QUALIFIED",
+  "production_authorized": false,
+  "registry_verified_by_this_audit": false,
+  "result": "PASS_SIGNED_LAB_INVENTORY",
+  "signature": {
+    "classification": "V3_FULL_ENTERPRISE_LAB_DISTRIBUTION",
+    "production_authorized": false,
+    "public_key_sha256": "sha256:da094f3c7d45132bec4fe0bbdab69fe582c72c6b88eb618ab612477234f27e10",
+    "result": "PASS",
+    "statement": {
+      "archive_sha256": "sha256:8c0816de6df97249969932833eeb65bb734b18ac20ddbaee1075893b2469200f",
+      "bom_sha256": "sha256:094f41ba479cb2a346af1579b7bddb131278546ecec952c8c262dc362863ae8c",
+      "classification": "V3_FULL_ENTERPRISE_LAB_DISTRIBUTION",
+      "platform": "linux/amd64",
+      "producer_daemon_id": "eda31dd4-827c-4e3a-a8fb-58ec73564123",
+      "production_authorized": false,
+      "registry_reference": "docker.io/library/registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373",
+      "sbom_index_sha256": "sha256:ddb524abc8ba6dce2f7906238e48635020c17d8d6232afdb8360e4a23037495c",
+      "schema_version": 3,
+      "source_sha": "d482ff8405a3acca208f6e854a6483528a4c061a",
+      "support_manifest_sha256": "sha256:08d3acd48450aef30fa28f40cb09520701b4581478382a21248df8d48decf2b8",
+      "support_verifier_sha256": "sha256:e9658c7a8ba43e60d2b4e001cfd30909139ae0a640fbebfbea8b7023737ed5f4"
+    },
+    "statement_sha256": "sha256:c0e91b4a28b0787355b28361c007c80f97cf33293488374dcf2e1d3dbbdaadfc"
+  },
+  "source_sha": "d482ff8405a3acca208f6e854a6483528a4c061a",
+  "vulnerability_scan": "NOT_RUN"
+}
