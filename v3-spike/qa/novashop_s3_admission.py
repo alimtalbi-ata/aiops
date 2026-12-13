@@ -17,6 +17,24 @@ MAX_AGE_NS=60_000_000_000
 def require(ok):
     if not ok: raise ValueError("NovaShop S3 admission rejected")
 
+def independent_pair(original, current):
+    """Both minimum sample timestamps must exceed their original query cutoffs.
+    collect() evaluates each instant query at observed_at, so advancing only
+    the poll time, or losing an old series in a rollup, is insufficient.
+    Regressing or future timestamps are invalid, not a reason to poll again.
+    """
+    advanced = []
+    for key in ("s3", "postgres"):
+        old, new = original[key], current[key]
+        for row in (old,new):
+            require(type(row["oldest_sample_at"]) in (int,float)
+                    and type(row["observed_at"]) is int
+                    and 0 <= row["observed_at"]-row["oldest_sample_at"] <= 20)
+        require(new["observed_at"] >= old["observed_at"]
+                and new["oldest_sample_at"] >= old["oldest_sample_at"])
+        advanced.append(new["oldest_sample_at"] > old["observed_at"])
+    return all(advanced)
+
 def validate_observation(o,*,expected_oci_image=None):
     require(type(o) is dict and set(o)=={"classification","target","baseline_sha256","s3","postgres","media",
         "observed_at","proposed_action","max_attempts","action_authorized","production_authorized",
@@ -78,6 +96,17 @@ class LiveS3Owner:
                     and current["baseline_sha256"]==self._original["baseline_sha256"]
                     and time.monotonic_ns()<self._deadline)
             return current
+    def check_confirmation(self,current):
+        with self._lock:
+            self.deadline()
+            require(validate_observation(current,expected_oci_image=self._expected_oci_image)==self._target
+                    and current["baseline_sha256"]==self._original["baseline_sha256"]
+                    and independent_pair(self._original,current))
+            self.deadline()
+    def confirmed_target(self):
+        current=self.refresh()
+        self.check_confirmation(current)
+        return current["target"]
     def deadline(self):
         require(time.monotonic_ns()<self._deadline)
         return self._deadline
@@ -90,7 +119,7 @@ def evaluate(review_id,snapshot,owner,*,enabled):
     require(run["mode"]=="DEMO" and run["scenario_id"]=="CI-INGEST" and run["status"]=="CREATED"
             and matches(run["run_id"],r"RUN-[A-F0-9]{16}") and matches(run["incident_id"],r"INC-CI-INGEST-[a-f0-9]{32}"))
     original=owner.original()
-    target=owner.refresh()["target"]
+    target=owner.confirmed_target()
     require(type(refs) is list and len(refs)==3
             and all(type(e) is dict and set(e)=={"evidence_id","payload_hash","run_id","incident_id","observation_role"}
                     and matches(e["evidence_id"],r"EVD-[A-F0-9]{16}") and matches(e["payload_hash"],r"[a-f0-9]{64}")
@@ -135,5 +164,5 @@ class NovaShopAdmissionJournal(AdmissionJournal):
         # Inside the write transaction, recheck current physical target and deadline.
         require(self._enabled() is True and binding["profile"]==PROFILE
                 and self._owner.deadline()==binding["deadline_monotonic_ns"]
-                and self._owner.refresh()["target"]==binding["target"]
+                and self._owner.confirmed_target()==binding["target"]
                 and time.monotonic_ns()<binding["deadline_monotonic_ns"])
