@@ -52,11 +52,17 @@ def parse(raw):
     return json.loads(raw, object_pairs_hook=unique)
 
 
-def read_bom(raw):
+NOVASHOP_PROFILE = 'DISPOSABLE_NOVASHOP_IMAGE_BOM'
+NOVASHOP_SERVICES = frozenset('nova-api nova-nginx nova-postgres nova-redis nova-prometheus nova-blackbox nova-s3 nova-grafana'.split())
+
+
+def read_bom(raw, *, novashop=False):
     require(len(raw) <= 1024**2, 'oversize BOM')
     bom = parse(raw)
-    require(type(bom['schema_version']) is int and bom['schema_version'] == 1 and bom['classification'] in PROFILES and bom['production_authorized'] is False, 'wrong LAB BOM')
-    require(re.fullmatch(r'[a-f0-9]{40}', bom['source_sha']) and set(bom['images']) == PROFILES[bom['classification']], 'wrong source or services')
+    require(type(novashop) is bool, 'explicit transport scope required')
+    profiles = {NOVASHOP_PROFILE: NOVASHOP_SERVICES} if novashop else PROFILES
+    require(type(bom['schema_version']) is int and bom['schema_version'] == 1 and bom['classification'] in profiles and bom['production_authorized'] is False, 'wrong LAB BOM')
+    require(re.fullmatch(r'[a-f0-9]{40}', bom['source_sha']) and set(bom['images']) == profiles[bom['classification']], 'wrong source or services')
     for service, row in bom['images'].items():
         require(all(valid_digest(row[k]) for k in ('manifest_digest', 'config_digest', 'engine_image_id')), 'invalid digest')
         require(row['reference'] == '127.0.0.1:15080/aiops-v3/' + service + '@' + row['manifest_digest'] and (row['os'], row['architecture']) == ('linux', 'amd64'), 'wrong registry or platform')
@@ -123,7 +129,7 @@ def walk(bom, get):
     return seen
 
 
-def verify(root, expected_bom_sha):
+def verify(root, expected_bom_sha, *, novashop=False):
     require(valid_digest(expected_bom_sha) and root.is_dir() and not root.is_symlink(), 'invalid root or expected BOM digest')
     require(set(p.name for p in root.iterdir()) == {'image-bom.json', 'blobs'}, 'unexpected root inventory')
     bom_path = root / 'image-bom.json'
@@ -132,7 +138,7 @@ def verify(root, expected_bom_sha):
     require(bom_path.stat().st_size <= 1024**2, 'oversize BOM')
     raw = bom_path.read_bytes()
     require(digest(raw) == expected_bom_sha, 'BOM digest mismatch')
-    bom = read_bom(raw)
+    bom = read_bom(raw, novashop=novashop)
     def get(service, kind, value, size):
         path = store / value[7:]
         require(path.is_file() and not path.is_symlink(), 'missing or unsafe blob')
@@ -144,13 +150,13 @@ def verify(root, expected_bom_sha):
         return (path.read_bytes() if kind != 'blobs' else None), length
     seen = walk(bom, get)
     require(set(p.name for p in store.iterdir()) == {d[7:] for d in seen}, 'unexpected blob inventory')
-    return {'classification': 'V3_E17_CONTENT_EXPORT', 'result': 'PASS', 'source_sha': bom['source_sha'], 'bom_sha256': expected_bom_sha, 'images': len(bom['images']), 'blobs': len(seen), 'bytes': sum(seen.values()), 'production_authorized': False}
+    return {'classification': 'V3_NOVASHOP_CONTENT_EXPORT' if novashop else 'V3_E17_CONTENT_EXPORT', 'result': 'PASS', 'source_sha': bom['source_sha'], 'bom_sha256': expected_bom_sha, 'images': len(bom['images']), 'blobs': len(seen), 'bytes': sum(seen.values()), 'production_authorized': False}
 
 
-def export(bom_path, root, port=15080):
+def export(bom_path, root, port=15080, *, novashop=False):
     require(bom_path.is_file() and not bom_path.is_symlink() and bom_path.stat().st_size <= 1024**2, 'invalid BOM path')
     raw = bom_path.read_bytes()
-    bom = read_bom(raw)
+    bom = read_bom(raw, novashop=novashop)
     root.mkdir(mode=0o700)
     store = root / 'blobs'
     store.mkdir(mode=0o700)
@@ -183,7 +189,7 @@ def export(bom_path, root, port=15080):
         return (path.read_bytes() if kind != 'blobs' else None), path.stat().st_size
     walk(bom, get)
     (root / 'image-bom.json').write_bytes(raw)
-    return verify(root, digest(raw))
+    return verify(root, digest(raw), novashop=novashop)
 
 
 if __name__ == '__main__':

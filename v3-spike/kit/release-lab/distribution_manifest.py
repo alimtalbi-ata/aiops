@@ -72,13 +72,9 @@ def create(path, source, bom, archive, support, verifier, sbom, registry, produc
     return sha(data)
 
 
-def verify(path, signature, public_key, expected_key_sha, expected_source, expected_producer_daemon, *, classification=CLASSIFICATION):
+def authenticated_statement(path, signature, public_key, expected_key_sha):
     require(isinstance(expected_key_sha, str) and DIGEST.fullmatch(expected_key_sha),
             "independently trusted key digest required")
-    require(isinstance(expected_source, str) and SOURCE.fullmatch(expected_source),
-            "expected source required")
-    require(isinstance(expected_producer_daemon, str) and DAEMON.fullmatch(expected_producer_daemon),
-            "expected producer daemon required")
     raw = read_regular(path, MAX_STATEMENT)
     sig = read_regular(signature, 64)
     key = read_regular(public_key, 44)
@@ -96,6 +92,13 @@ def verify(path, signature, public_key, expected_key_sha, expected_source, expec
              "-sigfile", str(root / "signature")],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15, check=False)
         require(result.returncode == 0, "invalid signature")
+    return raw, sha(key)
+
+
+def verify(path, signature, public_key, expected_key_sha, expected_source, expected_producer_daemon, *, classification=CLASSIFICATION):
+    require(isinstance(expected_source, str) and SOURCE.fullmatch(expected_source), 'expected source required')
+    require(isinstance(expected_producer_daemon, str) and DAEMON.fullmatch(expected_producer_daemon), 'expected producer daemon required')
+    raw, key_sha = authenticated_statement(path, signature, public_key, expected_key_sha)
     # Do not interpret unverified statement contents. Canonical reconstruction
     # rejects duplicate keys, extra fields, alternate encodings and scope changes.
     doc = json.loads(raw)
@@ -104,7 +107,7 @@ def verify(path, signature, public_key, expected_key_sha, expected_source, expec
                          doc.get("sbom_index_sha256"), doc["registry_reference"], expected_producer_daemon, classification=classification)
     require(raw == canonical(expected), "noncanonical statement or wrong source/scope")
     return {"classification": classification, "result": "PASS",
-            "statement_sha256": sha(raw), "public_key_sha256": sha(key),
+            "statement_sha256": sha(raw), "public_key_sha256": key_sha,
             "statement": expected, "production_authorized": False}
 
 
