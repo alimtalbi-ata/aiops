@@ -9,7 +9,8 @@ permissions:
   actions: read
 jobs:
   e34:
-    runs-on: ubuntu-24.04
+    # Same independent runner image already qualified for retained OCI RAG import.
+    runs-on: ubuntu-22.04
     timeout-minutes: 45
     env:
       V3_ROOT: /tmp/aiops-v3-e34-closure-${{ github.run_id }}-${{ github.run_attempt }}
@@ -31,6 +32,9 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Targeted closure contracts
         run: |
           set -euo pipefail
@@ -46,10 +50,17 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           mkdir -p "$RUNNER_TEMP/novashop-e34"
           git rev-parse HEAD > "$RUNNER_TEMP/novashop-e34/sha.txt"
-          test "$(docker info --format '{{.Swarm.LocalNodeState}}')" = inactive
+          if test "$(docker info --format '{{.Swarm.LocalNodeState}}')" != inactive; then
+            echo "::error::Fresh inactive Swarm required"
+            exit 1
+          fi
           consumer=$(docker info --format '{{.ID}}')
           test -n "$consumer"
-          test "$consumer" != "$NOVA_SIGNED_PRODUCER"
+          printf 'LAB consumer daemon: %s\n' "$consumer"
+          if test "$consumer" = "$NOVA_SIGNED_PRODUCER"; then
+            echo "::error::Independent producer/consumer engine required; no import attempted"
+            exit 1
+          fi
           gh run download 49042843966 --repo "$GITHUB_REPOSITORY" --name novashop-signed-distribution-49042843966 --dir "$RUNNER_TEMP/nova-distribution"
           python3 v3-spike/kit/release-lab/novashop_signed_distribution.py consume "$RUNNER_TEMP/nova-distribution" "$RUNNER_TEMP/nova-consumer" "$NOVA_SIGNED_SOURCE" "$NOVA_SIGNED_PRODUCER" "$NOVA_SIGNED_KEY"
           python3 - "$RUNNER_TEMP/nova-consumer" <<'PY'
