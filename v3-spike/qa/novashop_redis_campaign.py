@@ -15,7 +15,7 @@ from urllib.request import build_opener, ProxyHandler, Request
 from uuid import uuid4
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"vertical"))
-from novashop_lab import collect, records, NoRedirect
+from novashop_lab import collect, fresh_records, NoRedirect
 
 SERVICE="novashop_redis"
 
@@ -55,6 +55,27 @@ def preflight():
         raise ValueError("invalid API replica target")
     service("novashop_postgres")
     return row["ID"]
+
+def read_fault_target(service_id):
+    """Owner-side read-only snapshot of the exact stopped Redis service.
+    No grant: the future Policy loader must obtain this directly from the owner.
+    """
+    from enterprise_context import digest
+    row=service(SERVICE)
+    spec=row["Spec"]
+    image=spec["TaskTemplate"]["ContainerSpec"]["Image"]
+    version=row["Version"]["Index"]
+    if (type(version) is not int or version<=0
+        or row["ID"]!=service_id or not isinstance(service_id,str)
+        or len(service_id)!=25 or not service_id.isalnum()
+        or image.split("@")[0]!="redis:7.4-alpine"
+        or spec["Mode"]["Replicated"]["Replicas"]!=0):
+        raise ValueError("foreign or restored Redis target")
+    return {"classification":"NOVASHOP_REDIS_SWARM_TARGET_READONLY",
+            "service_id":service_id,"service_name":SERVICE,"stack":"novashop",
+            "image":image,"desired_replicas":0,"spec_sha256":digest(spec),"service_version":version,
+            "resource":"novashop-redis","twin_root":"NODE-CI-NOVASHOP-REDIS",
+            "action_authorized":False,"production_authorized":False}
 
 def scale(service_id,replicas):
     current=service(SERVICE)
@@ -112,6 +133,10 @@ def wait_dependency(triggered,port,timeout=90):
 
 def run(args):
     sid=preflight()
+    ports=(args.analyst_port,args.critic_port) if args.analyst_port is not None else None
+    if ports is not None:
+        from model_attestation import SPECS, attest
+        manifests=[attest(port,*spec) for port,spec in zip(ports,SPECS)]
     first_key,second_key=str(uuid4()),str(uuid4())
     output={"classification":"NOVASHOP_PHYSICAL_LAB_CAMPAIGN","production_authorized":False,
             "aiops_worker_executed":False,"aiops_verify_attested":False,
@@ -126,11 +151,90 @@ def run(args):
                           "replay_before":order(first_key,first)}
         if args.publish:
             from core_ingest import create_and_persist
-            output["publication"]=create_and_persist(records(down),args.core_port,os.environ["AIOPS_CORE_TOKEN"],args.evidence_port)
+            # Business probes can take longer than the observation lifetime.
+            # Recheck the dependency and bind publication to a new live sample.
+            db=collect("NOVASHOP_POSTGRES_DOWN",args.prometheus_port)
+            if db["triggered"]:
+                raise RuntimeError("PostgreSQL unavailable; stop publication")
+            current=collect("NOVASHOP_REDIS_DOWN",args.prometheus_port)
+            output["publication_observation"]=current
+            output["publication"]=create_and_persist(fresh_records(current),args.core_port,os.environ["AIOPS_CORE_TOKEN"],args.evidence_port)
+            if args.twin_port is not None:
+                from novashop_preaction import read_redis_preflight
+                # Wait for the next independent scrape, not a second fault injection.
+                # Never extend the original observation's freshness deadline.
+                deadline=min(time.monotonic()+10,
+                             time.monotonic()+max(0,current["oldest_sample_at"]+16-time.time()))
+                while time.monotonic()<deadline:
+                    sample=collect("NOVASHOP_REDIS_DOWN",args.prometheus_port)
+                    if not sample["triggered"]:
+                        raise ValueError("Redis recovered before preflight")
+                    if sample["oldest_sample_at"]>current["oldest_sample_at"]:
+                        break
+                    time.sleep(.5)
+                else:
+                    raise ValueError("new independent scrape unavailable in freshness window")
+                target=read_fault_target(sid)
+                rid=output["publication"]["core"]["run"]["run_id"]
+                live_preflight=read_redis_preflight(
+                    args.core_port,os.environ["AIOPS_CORE_TOKEN"],rid,args.twin_port,
+                    args.evidence_port,args.prometheus_port)
+                if read_fault_target(sid)!=target:
+                    raise ValueError("Redis target changed during preflight")
+                from novashop_admission_contract import prepare_candidate
+                output["preaction_readonly"]=live_preflight
+                output["admission_candidate"]=prepare_candidate(live_preflight,target)
+                if ports is not None:
+                    from ai_invocation_ledger import InvocationLedger
+                    from novashop_context import read_context
+                    from novashop_revalidation import revalidate_after_delay
+                    initial=output["admission_candidate"]
+                    ledger=InvocationLedger(args.ledger_root)
+                    def canonical(run_id):
+                        return read_context(args.core_port,os.environ["AIOPS_CORE_TOKEN"],run_id,
+                                            args.twin_port,args.evidence_port)
+                    receipt=ledger.execute_novashop_redis(live_preflight,initial,canonical,ports,manifests)
+                    output["model_review_ledger"]=receipt
+                    output["model_review"]=receipt["assessment"]
+                    reviewed_at=receipt["review_completed_at"]
+                    deadline=time.monotonic()+10
+                    while time.monotonic()<deadline:
+                        db_now=collect("NOVASHOP_POSTGRES_DOWN",args.prometheus_port)
+                        redis_now=collect("NOVASHOP_REDIS_DOWN",args.prometheus_port)
+                        if db_now["triggered"] or not redis_now["triggered"]:
+                            raise ValueError("dependency pattern changed after model review")
+                        if min(db_now["oldest_sample_at"],redis_now["oldest_sample_at"])>=reviewed_at:
+                            break
+                        time.sleep(.5)
+                    else:
+                        raise ValueError("post-review samples unavailable")
+                    output["model_review_completed_at"]=reviewed_at
+                    output["revalidation"]=revalidate_after_delay(
+                        live_preflight,initial,lambda:read_fault_target(sid),
+                        args.core_port,os.environ["AIOPS_CORE_TOKEN"],args.twin_port,
+                        args.evidence_port,args.prometheus_port)
+                    if args.qualify_native_authority:
+                        from novashop_native_campaign import qualify_native
+                        output["native_authority"]=qualify_native(
+                            args.ledger_root,live_preflight,initial,output["revalidation"],
+                            ledger,receipt,canonical,lambda:read_fault_target(sid),args.prometheus_port,
+                            effect_callbacks=(lambda:service(SERVICE),docker),temporal_port=args.temporal_port)
+                        output["aiops_worker_executed"]=True
+                    elif args.qualify_policy_component:
+                        from novashop_policy_campaign import qualify_component
+                        output["policy_component"]=qualify_component(
+                            args.ledger_root,live_preflight,initial,output["revalidation"],
+                            ledger,receipt,canonical,lambda:read_fault_target(sid),args.prometheus_port,
+                            effect_callbacks=(lambda:service(SERVICE),docker) if args.qualify_owner_effect else None,
+                            temporal_port=args.temporal_port)
     finally:
         # Never leave the fault active after a normal Python exception.
         # Hard process/host termination still requires operator restoration.
-        scale(sid,1)
+        restored=service(SERVICE)
+        if restored["ID"]!=sid: raise ValueError("foreign service during operator cleanup")
+        output["operator_restoration_required"]=restored["Spec"]["Mode"]["Replicated"]["Replicas"]!=1
+        if output["operator_restoration_required"]:
+            scale(sid,1)
     output["after"]={"redis":wait_dependency(False,args.prometheus_port),
                      "catalog":catalog_probe(),"replay_before":order(first_key,first),
                      "replay_during":order(second_key,output["during"]["order"]["body"])}
@@ -144,9 +248,28 @@ def main():
     p.add_argument("--publish",action="store_true")
     p.add_argument("--core-port",type=int)
     p.add_argument("--evidence-port",type=int)
+    p.add_argument("--twin-port",type=int,help="qualify read-only preflight during the existing published fault")
+    p.add_argument("--analyst-port",type=int)
+    p.add_argument("--critic-port",type=int)
+    p.add_argument("--ledger-root")
+    p.add_argument("--qualify-policy-component",action="store_true")
+    p.add_argument("--qualify-native-authority",action="store_true")
+    p.add_argument("--qualify-owner-effect",action="store_true")
+    p.add_argument("--temporal-port",type=int)
     a=p.parse_args()
+    if a.qualify_native_authority and (a.qualify_policy_component or a.qualify_owner_effect or a.temporal_port is None or a.analyst_port is None or os.environ.get("GITHUB_ACTIONS")!="true" or os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted"):
+        p.error("native authority requires explicit hosted CI and models, without QA effect mode")
+    if a.temporal_port is not None and (not (a.qualify_owner_effect or a.qualify_native_authority) or not 1024<=a.temporal_port<=65535): p.error("Temporal QA requires explicit owner effect and loopback port")
+    if a.qualify_owner_effect and not a.qualify_policy_component: p.error("owner effect requires explicit component qualification")
+    if a.qualify_policy_component and (a.analyst_port is None or os.environ.get("GITHUB_ACTIONS")!="true" or os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted"):
+        p.error("Policy component campaign requires hosted CI and real models")
+    if (a.analyst_port is None)!=(a.ledger_root is None): p.error("model review requires a dedicated ledger root")
+    if (a.analyst_port is None)!=(a.critic_port is None) or (a.analyst_port is not None and (a.twin_port is None or a.analyst_port==a.critic_port or not all(1024<=p<=65535 for p in (a.analyst_port,a.critic_port)))):
+        p.error("two distinct local model ports and Twin publication required")
     if a.publish and (a.core_port is None or a.evidence_port is None or not os.environ.get("AIOPS_CORE_TOKEN")):
         p.error("publish requires LAB ports and AIOPS_CORE_TOKEN")
+    if a.twin_port is not None and not a.publish:
+        p.error("Twin preflight requires native publication")
     print(json.dumps(run(a),indent=2,sort_keys=True))
 
 if __name__=="__main__":

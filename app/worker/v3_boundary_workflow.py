@@ -60,6 +60,14 @@ class DependencyAutonomousRecoveryWorkflow:
 
 
 @workflow.defn
+class NovaShopProductRecoveryWorkflow:
+    @workflow.run
+    async def run(self,admission:dict)->dict:
+        return await workflow.execute_activity("v3_novashop_redis_restore",admission,result_type=dict,
+            start_to_close_timeout=timedelta(seconds=30),schedule_to_close_timeout=timedelta(seconds=35),
+            retry_policy=RetryPolicy(maximum_attempts=1))
+
+@workflow.defn
 class NovaShopS3RecoveryWorkflow:
     @workflow.run
     async def run(self,admission:dict)->dict:

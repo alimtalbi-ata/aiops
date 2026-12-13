@@ -1,0 +1,36 @@
+name: V3 NovaShop Redis retained Learn RAG audit
+on:
+  pull_request:
+    branches: [v3-spike/novashop-incident-lab-20261212]
+    paths:
+      - 'v3-spike/qa/novashop_redis_retained_learn_audit.py'
+      - 'v3-spike/vertical/learned_rag_references.py'
+      - '.github/workflows/v3-novashop-redis-retained-learn.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Audit exact retained Redis archive without modifying it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/redis-learn-audit"
+          gh run download 49103359849 --repo "$GITHUB_REPOSITORY" --name novashop-native-ingestion-49103359849 --dir "$RUNNER_TEMP/redis-learn-source"
+          python3 -O v3-spike/qa/novashop_redis_retained_learn_audit.py "$RUNNER_TEMP/redis-learn-source" > "$RUNNER_TEMP/redis-learn-audit/retained-learn.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: novashop-redis-retained-learn-${{ github.run_id }}
+          path: ${{ runner.temp }}/redis-learn-audit/
+          if-no-files-found: warn

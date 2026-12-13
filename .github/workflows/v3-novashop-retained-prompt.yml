@@ -1,0 +1,62 @@
+name: V3 NovaShop E33 V2 retained binary prompt experiment
+on:
+  pull_request:
+    branches: [v3-spike/novashop-incident-lab-20261212]
+    paths:
+      - 'v3-spike/qa/novashop_retained_prompt_experiment.py'
+      - '.github/workflows/v3-novashop-retained-prompt.yml'
+      - 'v3-spike/vertical/novashop_ai_review.py'
+      - 'v3-spike/vertical/dual_model_advisory.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  binary-prompt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PYTHONPATH: v3-spike/vertical
+      OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch exact retained historical archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+          mkdir -p "$RUNNER_TEMP/novashop-prompt"
+          git rev-parse HEAD > "$RUNNER_TEMP/novashop-prompt/sha.txt"
+          gh api repos/alimtalbi-ata/aiops/actions/artifacts/16641041867/zip > "$RUNNER_TEMP/retained.zip"
+          echo "ca5d37ebf7f1abf8aef0243adec8c25f35b9c17b12888af44a10cdc69ed08872  $RUNNER_TEMP/retained.zip" | sha256sum -c -
+      - name: Review only the two previously abstained binary observations
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          timeout 420s docker pull --platform linux/amd64 "$OLLAMA_IMAGE"
+          for role in a c; do
+            docker run -d --name "novashop-prompt-$role" --pull never --cap-drop ALL --security-opt no-new-privileges -e OLLAMA_NUM_PARALLEL=1 -e OLLAMA_MAX_LOADED_MODELS=1 -e OLLAMA_CONTEXT_LENGTH=4096 -e OLLAMA_KEEP_ALIVE=0 -p 127.0.0.1::11434 "$OLLAMA_IMAGE"
+            ready=0
+            for i in $(seq 1 60); do
+              if docker exec "novashop-prompt-$role" ollama list >/dev/null 2>&1; then ready=1; break; fi
+              sleep 1
+            done
+            test "$ready" = 1
+          done
+          timeout 420s docker exec novashop-prompt-a ollama pull qwen2.5:0.5b-instruct
+          timeout 420s docker exec novashop-prompt-c ollama pull qwen2.5:7b-instruct
+          a=$(docker port novashop-prompt-a 11434/tcp)
+          c=$(docker port novashop-prompt-c 11434/tcp)
+          [[ "$a" =~ ^127\.0\.0\.1:[0-9]+$ && "$c" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+          timeout --kill-after=10s 550s python3 v3-spike/qa/novashop_retained_prompt_experiment.py --archive "$RUNNER_TEMP/retained.zip" --report "$RUNNER_TEMP/novashop-prompt/report.json" --analyst-port "${a##*:}" --critic-port "${c##*:}"
+      - name: Remove isolated models
+        if: always()
+        run: docker rm -f novashop-prompt-a novashop-prompt-c || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: novashop-retained-prompt-${{ github.run_id }}
+          path: ${{ runner.temp }}/novashop-prompt/
+          if-no-files-found: error
