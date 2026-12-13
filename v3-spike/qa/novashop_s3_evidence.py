@@ -28,7 +28,7 @@ class EvidencePublisher:
     def __call__(self,original,fresh):
         with self.lock:
             require(self.snapshot is None and original==self.owner.original() and fresh["target"]==original["target"])
-            self.owner.deadline()
+            self.owner.check_confirmation(fresh)
             episode=original["observation_sha256"]
             require(digest(self.baseline["target"])==original["baseline_sha256"])
             # Reserve before the first server write. An interruption is not retried.
