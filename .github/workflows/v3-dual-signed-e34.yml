@@ -1,7 +1,7 @@
 name: V3 retained dual signed LAB E34 S3
 on:
   push:
-    branches: [v3-spike/novashop-dual-signed-e34-20261213]
+    branches: [archive/v3-novashop-installed-core-pg-convergence-20261213]
     paths:
       - 'v3-spike/kit/release-lab/dual_signed_lab.py'
       - '.github/workflows/v3-dual-signed-e34.yml'
