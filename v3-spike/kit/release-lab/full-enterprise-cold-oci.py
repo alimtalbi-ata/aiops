@@ -67,10 +67,12 @@ def admit(root,args,*,source=SOURCE,named_e17=False):
     return signed,checked,bom,sbom
 
 def main(args):
+    from full_enterprise_intake_profile import receiver_branch
+    branch = receiver_branch(args, CONVERGED_RECEIVER)
     if args.converged_enterprise:
         require(not args.named_e17,"exclusive converged receiver profile")
         return readback(args,source=CONVERGED_SOURCE,producer_run=CONVERGED_RUN,
-                        branch=CONVERGED_RECEIVER,named_e17=True)
+                        branch=branch,named_e17=True)
     named_e17=args.named_e17
     source,producer_run,branch=(NAMED_SOURCE,NAMED_RUN,NAMED_RECEIVER) if named_e17 else (SOURCE,PRODUCER_RUN,BRANCH)
     readback(args, source=source, producer_run=producer_run, branch=branch, named_e17=named_e17)
@@ -148,4 +150,5 @@ if __name__=="__main__":
     for name in ("key_sha","producer_daemon","bom_sha","archive_sha"): p.add_argument(name)
     p.add_argument("--named-e17",action="store_true")
     p.add_argument("--converged-enterprise",action="store_true")
+    p.add_argument("--converged-intake-only",action="store_true")
     main(p.parse_args())

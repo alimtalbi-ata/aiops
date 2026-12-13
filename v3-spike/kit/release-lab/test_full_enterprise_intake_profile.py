@@ -1,0 +1,35 @@
+"""Focused admission-boundary tests for the separate synthetic-intake profile."""
+import unittest
+from types import SimpleNamespace
+from full_enterprise_intake_profile import BRANCH, receiver_branch
+
+STARTUP = "archive/v3-full-enterprise-novashop-receiver-20261213"
+PIN = dict(GITHUB_REPOSITORY="alimtalbi-ata/aiops",GITHUB_REF_NAME=BRANCH,
+           GITHUB_RUN_ATTEMPT="1",GITHUB_ACTIONS="true",RUNNER_ENVIRONMENT="github-hosted",
+           V3_FULL_INSTALLED_N8N_INTAKE="1")
+
+class IntakeProfile(unittest.TestCase):
+    def test_existing_startup_stays_closed_to_intake(self):
+        args = SimpleNamespace(converged_enterprise=True)
+        self.assertEqual(receiver_branch(args, STARTUP, {}), STARTUP)
+        with self.assertRaises(ValueError):
+            receiver_branch(args, STARTUP, PIN)
+
+    def test_narrow_scope_is_pinned(self):
+        args = SimpleNamespace(converged_enterprise=True, converged_intake_only=True)
+        self.assertEqual(receiver_branch(args, STARTUP, PIN), BRANCH)
+        for key, value in {
+            "GITHUB_REPOSITORY": "fork/aiops", "GITHUB_REF_NAME": STARTUP,
+            "GITHUB_RUN_ATTEMPT": "2", "GITHUB_ACTIONS": "false", "RUNNER_ENVIRONMENT": "self-hosted",
+            "V3_FULL_INSTALLED_N8N_INTAKE": "0", "V3_FULL_RETAINED_DOSSIER": "1",
+            "V3_FULL_INSTALLED_GLPI_TICKET": "1",
+        }.items():
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                receiver_branch(args, STARTUP, PIN | {key:value})
+
+    def test_explicit_intake_needs_converged_candidate(self):
+        with self.assertRaises(ValueError):
+            receiver_branch(SimpleNamespace(converged_intake_only=True), STARTUP, PIN)
+
+if __name__ == "__main__":
+    unittest.main()

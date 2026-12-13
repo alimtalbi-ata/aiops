@@ -95,9 +95,8 @@ def main(args):
     require(type(converged) is bool,"explicit startup profile")
     from full_enterprise_producer_pins import CONVERGED_SOURCE, CONVERGED_RUN, CONVERGED_RECEIVER
     SOURCE,producer_run,branch=(CONVERGED_SOURCE,CONVERGED_RUN,CONVERGED_RECEIVER) if converged else (cold_module.SOURCE,cold_module.PRODUCER_RUN,cold_module.BRANCH)
-    if converged:
-        require(all(os.getenv(k,"0")=="0" for k in ("V3_FULL_RETAINED_DOSSIER","V3_FULL_INSTALLED_N8N_INTAKE","V3_FULL_INSTALLED_GLPI_TICKET")),
-                "converged startup only; no business replay")
+    from full_enterprise_intake_profile import receiver_branch
+    branch=receiver_branch(args,branch)
     os.umask(0o077)
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
             and os.getenv("GITHUB_REF_NAME")==branch and os.getuid()!=0
@@ -314,7 +313,7 @@ def main(args):
                         "result":"FAIL","source_sha":SOURCE,"run_id":dossier["run_id"],
                         "error_type":type(exc).__name__,"production_authorized":False})
                     print("Native Grafana capture not qualified; retained dossier evidence preserved",flush=True)
-            write(out/"combined-startup.json",{"classification":"V3_FULL_ENTERPRISE_COMBINED_STARTUP_ONLY",
+            write(out/"combined-startup.json",{"classification":("V3_FULL_ENTERPRISE_CONVERGED_INTAKE_ONLY" if getattr(args,"converged_intake_only",False) else "V3_FULL_ENTERPRISE_COMBINED_STARTUP_ONLY"),
                 "result":"PASS","source_sha":SOURCE,"producer_run":producer_run,"receiver_daemon":cold,
                 "bom_sha256":args.bom_sha,"archive_sha256":args.archive_sha,
                 "technical_services":len(ids),"business_services":len(result),"containers":len(ids)+len(result),
@@ -327,4 +326,5 @@ if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for name in ("key_sha","producer_daemon","bom_sha","archive_sha"): p.add_argument(name)
     p.add_argument("--converged-enterprise",action="store_true")
+    p.add_argument("--converged-intake-only",action="store_true")
     main(p.parse_args())

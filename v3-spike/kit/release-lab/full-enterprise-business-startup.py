@@ -101,7 +101,9 @@ def business_services(args, technical_project, technical_env, *, intake_probe=Fa
     require(type(converged) is bool,"explicit startup profile")
     from full_enterprise_producer_pins import CONVERGED_SOURCE, CONVERGED_RUN, CONVERGED_RECEIVER
     source,producer_run,branch=(CONVERGED_SOURCE,CONVERGED_RUN,CONVERGED_RECEIVER) if converged else (cold.SOURCE,cold.PRODUCER_RUN,cold.BRANCH)
-    require(not converged or not intake_probe,"converged startup only")
+    from full_enterprise_intake_profile import receiver_branch
+    branch=receiver_branch(args,branch)
+    require(not converged or intake_probe==getattr(args,"converged_intake_only",False),"intake profile mismatch")
     root=cold.ROOT
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
             and os.getenv("GITHUB_REF_NAME")==branch and os.getuid()!=0
@@ -187,7 +189,7 @@ def business_services(args, technical_project, technical_env, *, intake_probe=Fa
         if intake_probe:
             n8n_probe=importlib.import_module("full-enterprise-n8n-intake")
             intake=n8n_probe.run_once(commands["n8n"],env,bundle,result["n8n-intake"]["container_id"],
-                                     cold.SOURCE,daemon,args.bom_sha,args.archive_sha,
+                                     source,daemon,args.bom_sha,args.archive_sha,
                                      out/"n8n-installed-failure.json")
             for i in range(60):
                 try:
