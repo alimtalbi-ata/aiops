@@ -29,9 +29,10 @@ def review_core_receipt(checkout, *, report_path, bom_path, statement_path,
     report=parse(raw)
     require(type(report) is dict and set(report)=={
         "classification","result","source_sha","manifest_digest","engine_image_id",
-        "files","container_started","runtime_qualified","production_authorized"}
+        "files","container_started","runtime_qualified","production_authorized","distribution_bom_sha256"}
         and report["classification"]=="V3_E34_CORE_PACKAGE_CONTENT_ONLY"
         and report["result"]=="PASS" and report["source_sha"]==expected_source
+        and report["distribution_bom_sha256"]==statement["bom_sha256"]
         and all(report[key] is False for key in ("container_started","runtime_qualified","production_authorized")),
         "foreign or overstated Core report")
     core=bom["images"]["core"]
