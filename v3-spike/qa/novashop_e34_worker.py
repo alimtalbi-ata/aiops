@@ -53,6 +53,9 @@ def run(args):
     require(component==(os.getenv("NOVASHOP_E34_COMPONENT_FIXTURE")=="1"))
     require(args.learn==(os.getenv("NOVASHOP_E34_LEARN")=="1"))
     require(not args.learn or (args.worker and not component))
+    rag_mode=args.rag_archive is not None
+    require(rag_mode==(os.getenv("NOVASHOP_E34_RAG")=="1"))
+    require(not rag_mode or (not args.worker and not args.learn and not component and os.getenv("NOVASHOP_S3_EFFECT_LAB")=="0"))
     if component:
         require(args.worker and args.analyst_port is None and args.critic_port is None)
         ports=[]
@@ -79,7 +82,7 @@ def run(args):
     pin=None
     oci_fields=(args.oci_bundle,args.oci_root,args.oci_source,args.oci_producer,args.oci_key_sha)
     if any(x is not None for x in oci_fields):
-        require(all(x is not None for x in oci_fields) and args.worker and not component)
+        require(all(x is not None for x in oci_fields) and (args.worker or rag_mode) and not component)
         phase("VERIFIED_OCI_INSTALL")
         from novashop_oci_owner import VerifiedOCIInstall
         oci_install=VerifiedOCIInstall(args.oci_bundle,args.oci_root,source=args.oci_source,
@@ -105,6 +108,15 @@ def run(args):
         row=oci_install.check(1-n)
         require(row["ID"]==sid)
         docker("service","scale","--detach=true",sid+"="+str(n))
+    historical=None
+    if rag_mode:
+        require(oci_install is not None)
+        phase("RETAINED_RAG_PREFLIGHT")
+        from novashop_live_rag import RetainedRag
+        historical=RetainedRag(args.rag_archive)
+        out["classification"]="NOVASHOP_E34_OCI_LIVE_RAG_DIAGNOSTIC_ONLY"
+        out["prompt_version"]="E34_V3"
+        save()
     worker=None
     if args.worker:
         from novashop_worker_lab import worker_identity,call_worker,preflight_owner_bridge,preflight_worker_profile
@@ -173,7 +185,7 @@ def run(args):
         publisher=EvidencePublisher(owner,baseline,connect,cp,token,ep)
         started=time.monotonic_ns()
         with model_context:
-            result=review.execute(owner,publisher,*providers,read_exact=publisher.read_exact)
+            result=review.execute(owner,publisher,*providers,read_exact=publisher.read_exact,historical_reader=historical.lookup if historical is not None else None)
         out["review"]=result
         count=len(result["review"]["invocations"])
         out["fixture_model_invocations" if component else "real_model_invocations"]=count
@@ -181,7 +193,11 @@ def run(args):
         phase("POLICY")
         remaining=owner.deadline()-time.monotonic_ns()
         out["remaining_before_policy_ms"]=round(remaining/1e6,3)
-        if result["review"]["state"]!="OBSERVATION_SUPPORTED" or remaining<RESERVE_NS:
+        if rag_mode:
+            out["policy_disposition"]="DIAGNOSTIC_ONLY_NO_ADMISSION"
+            out["historical_context"]=result["review"]["historical_context"]
+            save()
+        elif result["review"]["state"]!="OBSERVATION_SUPPORTED" or remaining<RESERVE_NS:
             out["policy_disposition"]="HITL_REQUIRED"
             out["policy_disposition_reason"]=("ADVISORY_NOT_SUPPORTED" if result["review"]["state"]!="OBSERVATION_SUPPORTED" else "INSUFFICIENT_REMAINING_BUDGET")
             save()
@@ -294,6 +310,14 @@ def run(args):
     model_ok=(out["fixture_model_invocations"]==2 and out["real_model_invocations"]==0) if component else out["model_digests_unchanged"] is True
     if out["policy_admission_issued"] and model_ok and "failure_phase" not in out and (not args.worker or out.get("physical_recovery_verified_by_campaign") is True):
         out["result"]="PASS_COMPONENT_ONLY" if component else "PASS"
+    if rag_mode and model_ok and "failure_phase" not in out:
+        rr=out["review"]["review"]
+        if (rr["state"]=="OBSERVATION_SUPPORTED" and out["real_model_invocations"]==2
+                and all(c["status"]=="VALIDATED" and c["prompt_version"]=="E34_V3" for c in rr["invocations"])
+                and set(rr["model_context_sha256"])=={"ANALYST","CRITIC"}
+                and out["policy_admission_issued"] is False and out["aiops_worker_executed"] is False
+                and out["operator_cleanup_performed"] is True):
+            out["result"]="PASS_RAG_DIAGNOSTIC_ONLY"
     if args.learn and out["result"]=="PASS":
         phase("PRIVATE_LEARN")
         try:
@@ -318,7 +342,7 @@ def run(args):
             save()
     phase("COMPLETE")
     # Keep physical verdict independently readable even if subsequent Learn fails.
-    return int(out["result"] not in ("PASS","PASS_COMPONENT_ONLY")
+    return int(out["result"] not in ("PASS","PASS_COMPONENT_ONLY","PASS_RAG_DIAGNOSTIC_ONLY")
                or (args.learn and out["private_learn_result"]!="PASS"))
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
@@ -329,4 +353,5 @@ if __name__=="__main__":
     p.add_argument("--worker",action="store_true")
     p.add_argument("--oci-bundle",type=Path);p.add_argument("--oci-root",type=Path)
     p.add_argument("--oci-source");p.add_argument("--oci-producer");p.add_argument("--oci-key-sha")
+    p.add_argument("--rag-archive",type=Path)
     raise SystemExit(run(p.parse_args()))

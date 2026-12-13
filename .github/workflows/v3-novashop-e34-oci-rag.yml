@@ -1,0 +1,148 @@
+name: V3 NovaShop E34 signed OCI live RAG diagnostic
+on:
+  push:
+    branches: [integration/novashop-n8n-historical-20261212]
+    paths:
+      - '.github/workflows/v3-novashop-e34-oci-rag.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  e34:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      V3_ROOT: /tmp/aiops-v3-novashop-e34-worker-ci
+      NOVASHOP_S3_EFFECT_LAB: '0'
+      NOVASHOP_E34_RAG: '1'
+      NOVASHOP_E34_COMPONENT_FIXTURE: '0'
+      NOVASHOP_E34_LEARN: '0'
+      NOVA_SIGNED_SOURCE: 941d9e70cb5452013614420ff3b0d86e6d48c6e0
+      NOVA_SIGNED_PRODUCER: f5c8a4f0-e844-4a68-8e0e-aef6d6f4d520
+      NOVA_SIGNED_KEY: sha256:930e3df2d44c7fd32698a282433cb14934012b00b8d493ac73eca4c361929df5
+      NOVA_SIGNED_BOM: sha256:126a90810254cd65f3b185de798b36a6cf33fd94a5bd0c5f090a75d22748d5bd
+      NOVA_SIGNED_S3: 127.0.0.1:15080/aiops-v3/nova-s3@sha256:3f7c8d37dbd057e71e5b97d80270b5fe02a4ca7e523cedce46d8465fc5e63105
+      V3_DB_PASSWORD: synthetic-ci-only
+      V3_LAB_TOKEN: synthetic-ci-only-not-real-credential-0000
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+      OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Import retained signed NovaShop kit and start source Core Evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -p "$RUNNER_TEMP/novashop-e34"
+          git rev-parse HEAD > "$RUNNER_TEMP/novashop-e34/sha.txt"
+          test "$(docker info --format '{{.Swarm.LocalNodeState}}')" = inactive
+          gh run download 49043911283 --repo "$GITHUB_REPOSITORY" --name novashop-e34-oci-worker-49043911283 --dir "$RUNNER_TEMP/nova-history"
+          python3 -O v3-spike/qa/novashop_retained_learn_audit.py "$RUNNER_TEMP/nova-history" --oci > "$RUNNER_TEMP/novashop-e34/retained-audit.json"
+          gh run download 49042843966 --repo "$GITHUB_REPOSITORY" --name novashop-signed-distribution-49042843966 --dir "$RUNNER_TEMP/nova-distribution"
+          python3 v3-spike/kit/release-lab/novashop_signed_distribution.py consume "$RUNNER_TEMP/nova-distribution" "$RUNNER_TEMP/nova-consumer" "$NOVA_SIGNED_SOURCE" "$NOVA_SIGNED_PRODUCER" "$NOVA_SIGNED_KEY"
+          python3 - "$RUNNER_TEMP/nova-consumer" <<'PY'
+          import json,os,sys,pathlib
+          p=pathlib.Path(sys.argv[1])
+          r=json.loads((p/"import-receipt.json").read_text())
+          b=json.loads((p/"support/image-bom.json").read_text())
+          if not (r["bom_sha256"]==os.environ["NOVA_SIGNED_BOM"] and b["images"]["nova-s3"]["reference"]==os.environ["NOVA_SIGNED_S3"]):
+              raise SystemExit("retained signed BOM differs from qualified identity")
+          with open(os.environ["GITHUB_ENV"],"a") as out:
+              print("V3_NOVASHOP_OCI_S3_IMAGE="+os.environ["NOVA_SIGNED_S3"],file=out)
+              print("V3_NOVASHOP_OCI_BOM_SHA256="+os.environ["NOVA_SIGNED_BOM"],file=out)
+          PY
+          docker swarm init --advertise-addr 127.0.0.1
+          (cd "$RUNNER_TEMP/nova-consumer/support" && docker stack deploy --resolve-image never -c stack.yml -c stack.pinned.json novashop)
+          cp "$RUNNER_TEMP/nova-consumer/import-receipt.json" "$RUNNER_TEMP/novashop-e34/"
+          test ! -e "$V3_ROOT"
+          mkdir -p "$V3_ROOT/data/postgres"
+          docker compose -f v3-spike/kit/compose.poc-source.yml up --build --wait --wait-timeout 300 postgres core evidence twin policy
+      - name: Seed media and check availability
+        run: |
+          python3 - <<'PY'
+          from novashop_swarm_campaign import wait_healthy
+          from novashop_redis_campaign import wait_dependency
+          from novashop_s3_campaign import wait_state,exec_media,wait_media
+          wait_healthy(2,timeout=200)
+          wait_dependency(False,9090,timeout=120)
+          wait_state("NOVASHOP_S3_DOWN",False)
+          exec_media(["seed"])
+          wait_media(200)
+          PY
+      - name: Preload both pinned models before fault injection
+        run: |
+          set -euo pipefail
+          timeout 420s docker pull --platform linux/amd64 "$OLLAMA_IMAGE"
+          for role in a c; do
+            docker run -d --name "nova-e34-$role" --pull never --cap-drop ALL --security-opt no-new-privileges -e OLLAMA_NUM_PARALLEL=1 -e OLLAMA_MAX_LOADED_MODELS=1 -e OLLAMA_CONTEXT_LENGTH=4096 -e OLLAMA_KEEP_ALIVE=10m -p 127.0.0.1::11434 "$OLLAMA_IMAGE"
+            ready=0
+            for i in $(seq 1 60); do
+              if docker exec "nova-e34-$role" ollama list >/dev/null 2>&1; then ready=1; break; fi
+              sleep 1
+            done
+            test "$ready" = 1
+          done
+          timeout 420s docker exec nova-e34-a ollama pull qwen2.5:0.5b-instruct
+          timeout 420s docker exec nova-e34-c ollama pull qwen2.5:7b-instruct
+          timeout 120s docker exec nova-e34-a ollama run qwen2.5:0.5b-instruct "Reply with OK only." >/dev/null
+          timeout 120s docker exec nova-e34-c ollama run qwen2.5:7b-instruct "Reply with OK only." >/dev/null
+          docker exec nova-e34-a ollama ps
+          docker exec nova-e34-c ollama ps
+      - name: Physical E34 recurrence and live RAG advisory without admission
+        run: |
+          set -euo pipefail
+          a=$(docker port nova-e34-a 11434/tcp)
+          c=$(docker port nova-e34-c 11434/tcp)
+          [[ "$a" =~ ^127\.0\.0\.1:[0-9]+$ && "$c" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+          timeout --kill-after=10s 240s python3 v3-spike/qa/novashop_e34_worker.py --analyst-port "${a##*:}" --critic-port "${c##*:}" --report "$RUNNER_TEMP/novashop-e34/e34.json" --rag-archive "$RUNNER_TEMP/nova-history" --oci-bundle "$RUNNER_TEMP/nova-distribution" --oci-root "$RUNNER_TEMP/nova-consumer" --oci-source "$NOVA_SIGNED_SOURCE" --oci-producer "$NOVA_SIGNED_PRODUCER" --oci-key-sha "$NOVA_SIGNED_KEY"
+      - name: Require actual new diagnostic with historical reference and no admission
+        run: |
+          python3 - <<'PY'
+          import json,os,pathlib
+          r=json.loads((pathlib.Path(os.environ["RUNNER_TEMP"])/"novashop-e34/e34.json").read_text())
+          v=r["review"]["review"];h=r["historical_context"]
+          checks=(r["classification"]=="NOVASHOP_E34_OCI_LIVE_RAG_DIAGNOSTIC_ONLY",
+            r["result"]=="PASS_RAG_DIAGNOSTIC_ONLY",r["real_model_invocations"]==2,
+            r["model_digests_unchanged"] is True,r["policy_admission_issued"] is False,
+            r["policy_admission_consumed"] is False,r["aiops_worker_executed"] is False,
+            r["operator_cleanup_performed"] is True,r["private_learn_result"]=="NOT_REQUESTED",
+            v["historical_context"]==h,h["archive_run_id"]==49043911283,
+            h["current_run_id"]==r["review"]["run"]["run_id"]!=h["reference"]["run_id"],
+            h["reference"]["reference_id"]=="LEARN-f44d7b9d9d416b07f92f5c1f50a7100681581d937f85302e164a271409aa91d0",
+            h["observed_evidence"] is False,h["action_authorized"] is False,
+            v["state"]=="OBSERVATION_SUPPORTED",set(v["model_context_sha256"])=={"ANALYST","CRITIC"},
+            all(c["status"]=="VALIDATED" and c["prompt_version"]=="E34_V3" for c in v["invocations"]),
+            len(r["oci_final_tasks"])==9 and sum(t["replicas"] for t in r["oci_final_tasks"].values())==11)
+          if not all(checks):raise SystemExit("real diagnostic RAG gate rejected")
+          print("PASS_REAL_LIVE_RAG_DIAGNOSTIC_ONLY")
+          PY
+      - name: Record runtime diagnostics
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/novashop-e34"
+          docker stack services novashop > "$RUNNER_TEMP/novashop-e34/services.txt" 2>&1 || true
+          docker stack ps --no-trunc novashop > "$RUNNER_TEMP/novashop-e34/tasks.txt" 2>&1 || true
+          docker logs --tail 60 nova-e34-a > "$RUNNER_TEMP/novashop-e34/model-a.log" 2>&1 || true
+          docker logs --tail 60 nova-e34-c > "$RUNNER_TEMP/novashop-e34/model-c.log" 2>&1 || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: novashop-e34-oci-rag-${{ github.run_id }}
+          path: ${{ runner.temp }}/novashop-e34/
+          if-no-files-found: warn
+      - name: Remove disposable services
+        if: always()
+        run: |
+          docker rm -f nova-e34-a nova-e34-c || true
+          docker stack rm novashop || true
+          if test -f "$RUNNER_TEMP/nova-worker.yml"; then
+            docker compose -f v3-spike/kit/compose.poc-source.yml -f "$RUNNER_TEMP/nova-worker.yml" --profile orchestration down || true
+          else
+            docker compose -f v3-spike/kit/compose.poc-source.yml down || true
+          fi
+          docker network rm novashop-e34-owner || true
+          docker rm -f novashop-oci-registry || true
