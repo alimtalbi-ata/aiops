@@ -21,8 +21,14 @@ N_PRODUCER="f5c8a4f0-e844-4a68-8e0e-aef6d6f4d520"
 N_KEY="sha256:930e3df2d44c7fd32698a282433cb14934012b00b8d493ac73eca4c361929df5"
 N_BOM="sha256:126a90810254cd65f3b185de798b36a6cf33fd94a5bd0c5f090a75d22748d5bd"
 
-def _aiops_pin(converged):
-    require(type(converged) is bool,"explicit LAB kit selection required")
+def _aiops_pin(converged, *, terminal=False):
+    require(type(converged) is bool and type(terminal) is bool and not (terminal and converged),
+            "explicit LAB kit selection required")
+    if terminal:
+        return ("172f00da2ececaeef99b0406c15037f616adc1a0",
+                "af2463b3-cc94-42cb-b229-8a312f1b2743",
+                "sha256:fc9cea3e4e185130be25fe97ec53c41e5c0eaf8b9d8c5f3ef1cbcdeea2ca3f4a",
+                "sha256:c42547217994f10262cc207128ec64197d39e2b26e96fc84996aecb8bb707c74")
     if converged:
         return ("d68fb41dcffc7b973b777d5f6cf9bda780a936de",
                 "15830d43-b222-41ba-a2d6-7801b45de943",
@@ -31,8 +37,8 @@ def _aiops_pin(converged):
     return A_SOURCE,A_PRODUCER,A_KEY,A_BOM
 
 
-def receiver(root, *, converged=False):
-    _,producer,_,_=_aiops_pin(converged)
+def receiver(root, *, converged=False, terminal=False):
+    _,producer,_,_=_aiops_pin(converged,terminal=terminal)
     guard()
     daemon=docker("info","--format","{{.ID}}")
     require(bool(daemon),"Docker engine identity unavailable; no import attempted")
@@ -41,9 +47,9 @@ def receiver(root, *, converged=False):
     require(not root.exists() and docker("info","--format","{{.Swarm.LocalNodeState}}")=="inactive","fresh LAB required")
     return daemon
 
-def install(proof,support,archive,nova,root, *, converged=False):
-    source,producer,key,bom_sha=_aiops_pin(converged)
-    daemon=receiver(root,converged=converged)
+def install(proof,support,archive,nova,root, *, converged=False, terminal=False):
+    source,producer,key,bom_sha=_aiops_pin(converged,terminal=terminal)
+    daemon=receiver(root,converged=converged,terminal=terminal)
     root.mkdir(mode=0o700)
     auth=proof/"auth"
     signed=verify_signature(auth/"manifest.json",auth/"manifest.sig",auth/"public.der",key,source,producer)
@@ -92,5 +98,7 @@ def install(proof,support,archive,nova,root, *, converged=False):
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for name in ("proof","support","archive","nova","root"):p.add_argument(name,type=Path)
-    p.add_argument("--converged",action="store_true")
-    a=p.parse_args();print(json.dumps(install(a.proof,a.support,a.archive,a.nova,a.root,converged=a.converged),sort_keys=True))
+    group=p.add_mutually_exclusive_group()
+    group.add_argument("--converged",action="store_true")
+    group.add_argument("--terminal",action="store_true")
+    a=p.parse_args();print(json.dumps(install(a.proof,a.support,a.archive,a.nova,a.root,converged=a.converged,terminal=a.terminal),sort_keys=True))

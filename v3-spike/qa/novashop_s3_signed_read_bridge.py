@@ -122,7 +122,7 @@ def _prepare_signed_original(witness, *, persist=False, **trusted):
             and os.getenv("NOVASHOP_E34_SIGNED_READ")=="1")
     require(type(persist) is bool and (not persist or
             (os.getenv("NOVASHOP_E34_SIGNED_PERSIST")=="1"
-             and os.getenv("GITHUB_REF_NAME")=="archive/v3-novashop-e34-terminal-readback-20261213")))
+             and os.getenv("GITHUB_REF_NAME")=="archive/v3-novashop-e34-core-receipt-review-20261213")))
     release=Path(__file__).resolve().parents[1]/"kit/release-lab"
     if str(release) not in sys.path:sys.path.insert(0,str(release))
     from novashop_e34_signed_boot import _SignedBootWitness

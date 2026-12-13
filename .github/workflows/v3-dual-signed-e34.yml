@@ -18,6 +18,7 @@ jobs:
       NOVASHOP_E34_COMPONENT_FIXTURE: '0'
       NOVASHOP_E34_LEARN: '1'
       NOVASHOP_E34_SIGNED_READ: ${{ github.ref_name == 'archive/v3-novashop-e34-core-receipt-review-20261213' && '1' || '0' }}
+      NOVASHOP_E34_SIGNED_PERSIST: ${{ github.ref_name == 'archive/v3-novashop-e34-core-receipt-review-20261213' && '1' || '0' }}
       NOVA_SIGNED_SOURCE: 941d9e70cb5452013614420ff3b0d86e6d48c6e0
       NOVA_SIGNED_PRODUCER: f5c8a4f0-e844-4a68-8e0e-aef6d6f4d520
       NOVA_SIGNED_KEY: sha256:930e3df2d44c7fd32698a282433cb14934012b00b8d493ac73eca4c361929df5
@@ -97,7 +98,7 @@ jobs:
         run: |
           set -euo pipefail
           producer=49104785839
-          if [[ "$NOVASHOP_E34_SIGNED_READ" == 1 ]]; then producer=49109828408; fi
+          if [[ "$NOVASHOP_E34_SIGNED_PERSIST" == 1 ]]; then producer=49116934245; elif [[ "$NOVASHOP_E34_SIGNED_READ" == 1 ]]; then producer=49109828408; fi
           for item in v3-e17-signed-distribution v3-e17-runtime-support v3-e17-content-payload; do
             gh run download "$producer" --repo "$GITHUB_REPOSITORY" --name "$item" --dir "$RUNNER_TEMP/$item"
           done
@@ -106,7 +107,7 @@ jobs:
         run: |
           set -euo pipefail
           args=()
-          if [[ "$NOVASHOP_E34_SIGNED_READ" == 1 ]]; then args+=(--converged); fi
+          if [[ "$NOVASHOP_E34_SIGNED_PERSIST" == 1 ]]; then args+=(--terminal); elif [[ "$NOVASHOP_E34_SIGNED_READ" == 1 ]]; then args+=(--converged); fi
           python3 -B v3-spike/kit/release-lab/dual_signed_lab.py "$RUNNER_TEMP/v3-e17-signed-distribution" "$RUNNER_TEMP/v3-e17-runtime-support" "$RUNNER_TEMP/v3-e17-content-payload/e17-content.tar" "$RUNNER_TEMP/nova-signed" "$RUNNER_TEMP/dual-lab" "${args[@]}"
       - name: Configure only the private S3 Worker profile and loopback evidence bindings
         run: |
@@ -206,6 +207,7 @@ jobs:
           args=()
           limit=240
           if [[ "$NOVASHOP_E34_SIGNED_READ" == 1 ]]; then args+=(--signed-read); limit=600; fi
+          if [[ "$NOVASHOP_E34_SIGNED_PERSIST" == 1 ]]; then args+=(--signed-persist); limit=900; fi
           timeout --kill-after=10s "${limit}s" python3 v3-spike/qa/novashop_e34_worker.py "${args[@]}" --analyst-port "${a##*:}" --critic-port "${c##*:}" --report "$RUNNER_TEMP/dual-lab/e34/e34.json" --worker --learn --oci-bundle "$RUNNER_TEMP/nova-signed" --oci-root "$RUNNER_TEMP/dual-lab/nova" --oci-source "$NOVA_SIGNED_SOURCE" --oci-producer "$NOVA_SIGNED_PRODUCER" --oci-key-sha "$NOVA_SIGNED_KEY"
       - name: Require complete real-model end-to-end proof
         run: |
@@ -242,6 +244,13 @@ jobs:
               p=r["signed_core_read"]["plan"]
               assert r["signed_core_read_result"]=="PASS" and p["run_id"]==r["review"]["run"]["run_id"]
               assert p["proposed_transitions"]==["RUNNING","RESOLVED"] and p["core_write_performed"] is False
+              if os.environ["NOVASHOP_E34_SIGNED_PERSIST"]=="1":
+                  t=r["signed_core_read"]["readback"]
+                  assert r["signed_terminal_result"]=="PASS" and r["signed_terminal_core_status"]=="RESOLVED"
+                  assert t["postgres_status"]=="RESOLVED" and t["version"]==p["expected_version"]+2
+                  assert t["recorded"]["core_write_performed"] is True and t["terminal"]["result"]=="PASS"
+                  assert t["recorded"]["production_authorized"] is False
+                  print("PASS_SIGNED_CORE_TERMINAL_PERSISTED_AND_READ_BACK")
               assert p["production_authorized"] is False and p["action_authorized"] is False
               print("PASS_SIGNED_INSTALLED_CORE_READ_ONLY_PLAN")
           print("PASS_SIGNED_NOVASHOP_OCI_REAL_MODEL_WORKER_PRIVATE_VERIFY_EVIDENCE_LEARN")
