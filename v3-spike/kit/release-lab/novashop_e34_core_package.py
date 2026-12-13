@@ -5,6 +5,7 @@ signed runtime BOM. The image is never started; nothing is built or pulled.
 """
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -47,8 +48,30 @@ def _audit_files(blobs, read_installed):
     return result
 
 
+def _guard_rootless_producer():
+    """Only the existing isolated E17 producer, never an arbitrary daemon."""
+    root="/tmp/aiops-v3-rootless-ci"
+    require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
+            and os.getuid()!=0 and os.getenv("V3_ROOT")==root
+            and not os.getenv("DOCKER_CONTEXT")
+            and os.getenv("DOCKER_HOST")==f"unix:///run/user/{os.getuid()}/docker.sock",
+            "isolated rootless producer required")
+    require("name=rootless" in json.loads(docker("info","--format","{{json .SecurityOptions}}"))
+            and docker("info","--format","{{.DockerRootDir}}")==root+"/docker-data",
+            "foreign rootless producer")
+
+
 def _audit_core_image(root, *, expected_source, verified_runtime):
     guard()
+    return _audit_content(root,expected_source=expected_source,verified_runtime=verified_runtime)
+
+
+def _audit_producer_core_image(root, *, expected_source, verified_runtime):
+    _guard_rootless_producer()
+    return _audit_content(root,expected_source=expected_source,verified_runtime=verified_runtime)
+
+
+def _audit_content(root, *, expected_source, verified_runtime):
     require(type(verified_runtime) is dict and verified_runtime.get("source_sha")==expected_source
             and verified_runtime.get("classification")=="DISPOSABLE_POC_IMAGE_BOM"
             and verified_runtime.get("production_authorized") is False,"foreign verified LAB runtime")

@@ -12,6 +12,7 @@ on:
       - v3-spike/po-studio-queue-first-20261202
       - v3-spike/po-demo-installed-journey-20261203
       - v3-spike/po-e32-gamma-consolidated-20261203
+      - archive/v3-novashop-installed-core-pg-convergence-20261213
     paths:
       - 'app/**'
       - 'db/migrations/**'
@@ -224,6 +225,23 @@ jobs:
           docker tag postgres:16-alpine 127.0.0.1:15080/aiops-v3/temporal-postgres:ci
           docker tag temporalio/auto-setup:1.29.7 127.0.0.1:15080/aiops-v3/temporal:ci
           python3 v3-spike/kit/poc-image-bom.py create-gamma "$out" "$(git rev-parse HEAD)"
+      - name: Audit converged E34 Core package before signing
+        if: github.event_name == 'push' && github.ref == 'refs/heads/archive/v3-novashop-installed-core-pg-convergence-20261213'
+        run: |
+          set -euo pipefail
+          PYTHONDONTWRITEBYTECODE=1 python3 - <<'PY'
+          import json,os,sys
+          from pathlib import Path
+          sys.path.insert(0,"v3-spike/kit/release-lab")
+          from oci_transport import read_bom
+          from novashop_e34_core_package import _audit_producer_core_image
+          root=Path(os.environ["V3_ROOT"])
+          bom=read_bom((root/"bom/image-bom.json").read_bytes())
+          report=_audit_producer_core_image(Path(os.environ["GITHUB_WORKSPACE"]),
+              expected_source=os.environ["GITHUB_SHA"],verified_runtime=bom)
+          (root/"e34-core-package-audit.json").write_text(json.dumps(report,sort_keys=True)+"\n")
+          print(json.dumps(report,sort_keys=True))
+          PY
       - name: Build and verify tenth image from immutable Worker base
         run: |
           set -euo pipefail
@@ -443,6 +461,7 @@ jobs:
         with:
           name: v3-e17-target-bom
           path: |
+            /tmp/aiops-v3-rootless-ci/e34-core-package-audit.json
             /tmp/aiops-v3-rootless-ci/sbom-scan.json
             /tmp/aiops-v3-rootless-ci/sbom-verify.json
             /tmp/aiops-v3-rootless-ci/distribution-signature-verify.json
