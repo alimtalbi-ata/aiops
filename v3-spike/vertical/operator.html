@@ -357,7 +357,13 @@ input:not([type=file]),select,textarea{border:1px solid #c9d1de;border-radius:9p
 <label for="nova-terminal-file">Importer e34.json de l'archive terminale qualifiée</label>
 <input id="nova-terminal-file" type="file" accept=".json,application/json"><button type="button" id="nova-terminal-clear">Effacer</button>
 <p id="nova-terminal-status" role="status">Aucune preuve chargée.</p>
-<div id="nova-terminal-content" hidden>
+<div id="nova-terminal-content" hidden lang="fr">
+<section id="nova-impact" aria-labelledby="nova-impact-title">
+<h3 id="nova-impact-title">NovaShop · Fiche du Casque Nova · Accès aux médias rétabli</h3>
+<p>Les trois ressources testées renvoyaient une erreur HTTP 503. Le nombre de clients touchés et les ventes perdues ne sont pas mesurés.</p>
+<div class="grid"><div><table aria-label="Réponses HTTP des sondes de la fiche produit"><thead><tr><th>Ressource</th><th>Avant</th><th>Incident</th><th>Après</th></tr></thead><tbody id="nova-terminal-media"></tbody></table></div>
+<div><strong>Décision et effet observé</strong><p>Une tentative admise en LAB. Temporal a transmis la demande de restauration d’une réplique S3. La campagne a ensuite vérifié la reprise. Décision opérationnelle DENY.</p><p id="nova-terminal-order"></p></div></div>
+</section>
 <div class="grid"><section><h3>Clôture transactionnelle</h3><p id="nova-terminal-transition"></p><p id="nova-terminal-readback"></p></section><section><h3>Verify / Learn LAB</h3><p id="nova-terminal-verify"></p><p id="nova-terminal-worker"></p></section></div>
 <table><thead><tr><th>Rôle / modèle</th><th>Durée</th><th>Tokens</th><th>Statut</th></tr></thead><tbody id="nova-terminal-models"></tbody></table>
 <p id="nova-terminal-identity"></p><p id="nova-terminal-learn"></p><p id="nova-terminal-provenance"></p>
@@ -2712,7 +2718,7 @@ function discoveryScenarioIndex(d){
 })();
 (()=>{
  const by=id=>document.getElementById("nova-terminal-"+id),file=by("file"),content=by("content");
- const PIN="2592b6f2e1621b5881bebc4fd911eb08f2f0289c9c8a13ec020f9d2514dda8d5",fields=["transition","readback","verify","worker","identity","learn","provenance"];
+ const PIN="2592b6f2e1621b5881bebc4fd911eb08f2f0289c9c8a13ec020f9d2514dda8d5",fields=["transition","readback","verify","worker","identity","learn","provenance","media","order"];
  let generation=0;
  const ensure=x=>{if(!x)throw Error("unverified terminal proof");};
  const reset=message=>{content.hidden=true;for(const k of fields)by(k).textContent="";by("models").replaceChildren();by("status").textContent=message;};
@@ -2727,6 +2733,22 @@ function discoveryScenarioIndex(d){
    const d=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(raw)),s=d.signed_core_read,p=s.plan,r=s.readback.recorded,t=s.readback.terminal,v=d.private_verify,m=d.review.review.invocations,h=d.temporal_history;
    ensure(d.result==="PASS"&&d.signed_terminal_result==="PASS"&&d.production_authorized===false&&s.core_write_performed===true&&s.action_authorized===false&&r.core_write_performed===true&&r.production_authorized===false&&r.run_id===p.run_id&&t.run_id===r.run_id&&r.run_id==="RUN-EB1620BEB14FEF14"&&p.expected_version===1&&r.final_version===3&&t.version===3&&r.terminal_status==="RESOLVED"&&d.signed_terminal_core_status==="RESOLVED"&&s.readback.postgres_status==="RESOLVED"&&t.result==="PASS"&&t.readback_write_performed===false&&JSON.stringify(r.proposed_transitions)==='["RUNNING","RESOLVED"]');
    ensure(v.run_id===r.run_id&&Object.keys(v.checks).length===5&&Object.values(v.checks).every(x=>x===true)&&d.private_learn_result==="PASS"&&d.operator_cleanup_performed===false&&d.policy_admission_consumed===true&&h.workflow_id===r.run_id&&h.activity_attempt===1&&m.length===2&&m.every(x=>x.status==="VALIDATED"));
+   const measures=v.measurements,order=measures.order_replay;
+   ensure(v.incident_id===r.incident_id&&d.private_verify_attested===true&&d.aiops_worker_executed===true&&d.worker_effect.status==="SERVICE_UPDATE_ACCEPTED"&&d.physical_recovery_verified_by_campaign===true&&d.worker_effect.admission_id===v.admission_id&&d.worker_effect.after_target.replicas===1&&d.worker_effect.binding.lab_action.action==="RESTORE_LAB_S3_SINGLE_REPLICA"&&order.body.replayed===true&&order.status===200);
+   const names={"image.png":"Image","description.txt":"Description","demo.mp4":"Vidéo"};
+   by("media").replaceChildren(...Object.entries(names).map(([name,label])=>{
+    const row=document.createElement("tr"),key="products/1/"+name;
+    const series=[d.physical_baseline,d.observation,measures].map(sample=>sample.media.find(x=>x.key===key));
+    ensure(series[0].status===200&&series[1].status===503&&series[2].status===200&&series[0].sha256===series[2].sha256);
+    for(const value of [label,...series.map(x=>x.status)]){
+     const cell=document.createElement(typeof value==="string"?"th":"td");
+     cell.textContent=String(value);
+     if(value===503){cell.style.color="#922b14";cell.style.backgroundColor="#ffede5";cell.style.fontWeight="700";}
+     row.append(cell);
+    }
+    return row;
+   }));
+   by("order").textContent="Contrôle après reprise · catalogue disponible, trois médias intacts et commande test de "+(order.body.total_cents/100).toFixed(2).replace(".",",")+" € rejouée (HTTP "+order.status+").";
    by("transition").textContent="CREATED v1 → RUNNING → RESOLVED v3";
    by("readback").textContent="Core et PostgreSQL : RESOLVED · écriture réelle, relecture sans écriture";
    by("verify").textContent="5/5 PASS · Learn LAB persistant";
