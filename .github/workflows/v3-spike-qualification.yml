@@ -1,7 +1,7 @@
 name: V3 spike qualification
 on:
   push:
-    branches: [v3-spike/central-integration, v3-spike/po-e32-compose-inventory-fix-20261203, archive/v3-e32-central-compose-gate-20261208]
+    branches: [v3-spike/central-integration, v3-spike/po-e32-compose-inventory-fix-20261203, archive/v3-e32-central-compose-gate-20261208, v3-spike/po-enterprise-convergence-20261211]
     paths:
       - 'v3-spike/kit/**'
       - 'v3-spike/contracts/**'
@@ -19,6 +19,88 @@ on:
 permissions:
   contents: read
 jobs:
+  enterprise-app-convergence:
+    if: github.ref == 'refs/heads/v3-spike/po-enterprise-convergence-20261211'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      PYTHONPATH: app
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.16'
+      - name: Install existing product dependencies
+        run: python3 -m pip install --disable-pip-version-check -r app/requirements.txt
+      - name: Check merged Policy and Worker imports and mutually exclusive LAB routes
+        run: |
+          python3 -B - <<'PY'
+          import asyncio,os
+          from unittest.mock import patch,AsyncMock
+          from fastapi import HTTPException
+          env={"AIOPS_V3_BOUNDARY":"1","CORE_URL":"http://core:810",
+               "TEMPORAL_ADDRESS":"temporal:7233","AIOPS_INTERNAL_TOKEN":"z"*64,
+               "AIOPS_V3_DEPENDENCY_TARGET":"http://dependency-target:818",
+               "V3_DEPENDENCY_ACTIVITY_TOKEN":"a"*64,"V3_DEPENDENCY_READBACK_TOKEN":"b"*64,
+               "AIOPS_V3_ENTERPRISE_PROXY_TARGET":"http://enterprise-proxy-target:818",
+               "V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN":"c"*64,"V3_ENTERPRISE_PROXY_READBACK_TOKEN":"d"*64,
+               "AIOPS_V3_NOVASHOP_TARGET":"http://novashop-target:18190",
+               "V3_NOVASHOP_ACTIVITY_TOKEN":"e"*64,"V3_NOVASHOP_READBACK_TOKEN":"f"*64,
+               "V3_NOVASHOP_POLICY_URL":"http://policy:813","V3_NOVASHOP_OWNER_URL":"http://novashop-owner:819",
+               "V3_NOVASHOP_POLICY_TOKEN":"1"*64,"V3_NOVASHOP_OWNER_READ_TOKEN":"2"*64,
+               "V3_NOVASHOP_OWNER_ACTION_TOKEN":"3"*64,
+               "V3_NOVASHOP_OCI_S3_IMAGE":"127.0.0.1:15080/aiops-v3/nova-s3@sha256:"+"4"*64,
+               "V3_NOVASHOP_OCI_BOM_SHA256":"sha256:"+"5"*64}
+          with patch.dict(os.environ,env,clear=True):
+              from worker import v3_boundary as w
+              from worker import v3_boundary_workflow as wf
+              from worker.v3_autonomous_contract import DEPENDENCY_PROFILE,ENTERPRISE_PROXY_PROFILE
+              from worker.v3_novashop_transport import PROFILE as S3_PROFILE
+              from worker.v3_novashop_redis_transport import PROFILE as REDIS_PROFILE
+              from policy import main as p
+              from policy import e32_cache_transport as e,novashop_authority as n
+              from core import v3_novashop_s3_installed_write,v3_novashop_s3_installed_terminal
+              profiles=(DEPENDENCY_PROFILE,ENTERPRISE_PROXY_PROFILE,REDIS_PROFILE,S3_PROFILE)
+              gates=(w.dependency_enabled,w.enterprise_proxy_enabled,w.novashop_redis_enabled,w.novashop_enabled)
+              handlers=(w.dependency_start,w.enterprise_proxy_start,w.novashop_redis_start,w.novashop_start)
+              names=("dependency","enterprise-proxy","novashop-redis","novashop-s3")
+              def route_count(app,path,method):
+                  return sum(r.path==path and method in getattr(r,"methods",set()) for r in app.routes)
+              for name in names:
+                  assert route_count(w.app,"/api/v3/lab/"+name+"/autonomous-start/{run_id}","POST")==1
+              for mod in (e,n):
+                  assert route_count(p.app,mod.ISSUE,"POST")==1
+                  assert route_count(p.app,mod.CONSUME,"POST")==1
+                  assert route_count(p.app,mod.READ+"{admission_id}","GET")==1
+              assert len({wf.DependencyAutonomousRecoveryWorkflow,wf.EnterpriseProxyAutonomousRecoveryWorkflow,
+                          wf.NovaShopProductRecoveryWorkflow,wf.NovaShopS3RecoveryWorkflow})==4
+              async def rejected(handler,expected):
+                  try:
+                      await handler("RUN-0123456789ABCDEF",{},"Bearer invalid")
+                  except HTTPException as exc:
+                      assert exc.status_code==expected,(handler.__name__,exc.status_code,expected)
+                  else:
+                      raise AssertionError("unauthorized submission accepted")
+              with patch.object(w,"ready",new_callable=AsyncMock) as ready:
+                  for chosen in (None,*profiles):
+                      if chosen is None: os.environ.pop("AIOPS_LAB_AUTONOMY_PROFILE",None)
+                      else: os.environ["AIOPS_LAB_AUTONOMY_PROFILE"]=chosen
+                      assert [g() for g in gates]==[chosen==p for p in profiles],chosen
+                      for profile,handler in zip(profiles,handlers):
+                          asyncio.run(rejected(handler,401 if chosen==profile else 404))
+                  ready.assert_not_called()
+              for chosen in (None,e.PROFILE,n.PROFILE):
+                  test_env={} if chosen is None else {"AIOPS_LAB_AUTONOMY_PROFILE":chosen}
+                  test_env.update(AIOPS_V3_E32_CACHE_ADMISSION="1",AIOPS_V3_E32_POLICY_READBACK="1")
+                  if chosen!=e.PROFILE:
+                      assert e.dispatch_e32(e.ISSUE,None,b"",env=test_env)[0]==404
+                  if chosen!=n.PROFILE:
+                      assert n.dispatch(n.ISSUE,None,b"",env=test_env)[0]==404
+              print("PASS 10 unique private routes, 4 distinct workflows, 20 denied submissions, 4 cross-profile Policy refusals")
+          PY
   contracts-unit:
     if: github.ref == 'refs/heads/v3-spike/central-integration' || github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
