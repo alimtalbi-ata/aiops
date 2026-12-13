@@ -49,7 +49,7 @@ def _persist_publication(records,core_port,token,evidence_port,result):
     return result
 
 
-def read_ingestion_evidence(port,run,incident,refs):
+def read_ingestion_evidence(port,run,incident,refs,*,reader=None):
     """Independently read the bounded legacy LAB Evidence corpus; no tenant ACL claim."""
     from bounded_http_transport import get_ingestion_evidence
     from evidence_retrieval import index_references
@@ -58,7 +58,7 @@ def read_ingestion_evidence(port,run,incident,refs):
     documents={event["event_id"]:{"run_id":rid,"incident_id":iid,"signal":event,
                                   "correlation_id":incident["id"],"resource":incident["resource"]}
                for event in incident["evidence"]}
-    snapshot=get_ingestion_evidence(port,rid)
+    snapshot=(get_ingestion_evidence(port,rid) if reader is None else reader(rid))
     rows=snapshot.get("items")
     if type(rows) is not list or not 1<=len(rows)==len(documents)==len(expected)<=20:
         raise ValueError("Evidence readback count mismatch")
