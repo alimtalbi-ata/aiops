@@ -21,28 +21,40 @@ N_PRODUCER="f5c8a4f0-e844-4a68-8e0e-aef6d6f4d520"
 N_KEY="sha256:930e3df2d44c7fd32698a282433cb14934012b00b8d493ac73eca4c361929df5"
 N_BOM="sha256:126a90810254cd65f3b185de798b36a6cf33fd94a5bd0c5f090a75d22748d5bd"
 
-def receiver(root):
+def _aiops_pin(converged):
+    require(type(converged) is bool,"explicit LAB kit selection required")
+    if converged:
+        return ("d68fb41dcffc7b973b777d5f6cf9bda780a936de",
+                "15830d43-b222-41ba-a2d6-7801b45de943",
+                "sha256:dffcd348154d6559f79eb89c0b11589789ba17fbdf68e0b6ea3104973e2e3d8d",
+                "sha256:2500b09b1ab6f19151f5d04906063c230f2bd4155a423192f7ab62c3892d8252")
+    return A_SOURCE,A_PRODUCER,A_KEY,A_BOM
+
+
+def receiver(root, *, converged=False):
+    _,producer,_,_=_aiops_pin(converged)
     guard()
     daemon=docker("info","--format","{{.ID}}")
     require(bool(daemon),"Docker engine identity unavailable; no import attempted")
-    require(daemon!=A_PRODUCER,"receiver equals AIOps producer; no import attempted")
+    require(daemon!=producer,"receiver equals AIOps producer; no import attempted")
     require(daemon!=N_PRODUCER,"receiver equals NovaShop producer; no import attempted")
     require(not root.exists() and docker("info","--format","{{.Swarm.LocalNodeState}}")=="inactive","fresh LAB required")
     return daemon
 
-def install(proof,support,archive,nova,root):
-    daemon=receiver(root)
+def install(proof,support,archive,nova,root, *, converged=False):
+    source,producer,key,bom_sha=_aiops_pin(converged)
+    daemon=receiver(root,converged=converged)
     root.mkdir(mode=0o700)
     auth=proof/"auth"
-    signed=verify_signature(auth/"manifest.json",auth/"manifest.sig",auth/"public.der",A_KEY,A_SOURCE,A_PRODUCER)
+    signed=verify_signature(auth/"manifest.json",auth/"manifest.sig",auth/"public.der",key,source,producer)
     doc=signed["statement"]
-    require(doc["bom_sha256"]==A_BOM,"wrong AIOps BOM")
+    require(doc["bom_sha256"]==bom_sha,"wrong AIOps BOM")
     verifier=support/"v3-spike/kit/release-lab/runtime_payload.py"
     require(sha(read_regular(verifier,8*1024**2))==doc["support_verifier_sha256"],"wrong support verifier")
-    verify_support(support,doc["support_manifest_sha256"],A_SOURCE)
-    unpack(archive,root/"aiops-store",doc["archive_sha256"],A_BOM)
+    verify_support(support,doc["support_manifest_sha256"],source)
+    unpack(archive,root/"aiops-store",doc["archive_sha256"],bom_sha)
     abom=read_bom(read_regular(root/"aiops-store/image-bom.json",1024**2))
-    require(abom["source_sha"]==A_SOURCE and len(abom["images"])==11,"wrong AIOps image inventory")
+    require(abom["source_sha"]==source and len(abom["images"])==11,"wrong AIOps image inventory")
     require(sha(read_regular(proof/"sbom/index.json",64*1024**2))==doc["sbom_index_sha256"],"wrong signed SBOM index")
     sbom=verify_sbom(root/"aiops-store/image-bom.json",proof/"sbom")
     require(sbom["result"]=="PASS" and len(sbom["images"])==11,"SBOM verification failed")
@@ -55,7 +67,7 @@ def install(proof,support,archive,nova,root):
     # NovaShop's existing authenticated import bootstraps the local registry.
     # AIOps uses disjoint repository names in that same registry.
     nr=consume(nova,root/"nova",N_SOURCE,N_PRODUCER,N_KEY)
-    ar=restore(root/"aiops-store",A_BOM,port=15080)
+    ar=restore(root/"aiops-store",bom_sha,port=15080)
     require(ar["manifests"]=={k:v["manifest_digest"] for k,v in abom["images"].items()},"AIOps manifest readback differs")
     read_config=runpy.run_path(str(support/"v3-spike/kit/poc-image-bom.py"))["platform_config"]
     for row in abom["images"].values():
@@ -68,9 +80,9 @@ def install(proof,support,archive,nova,root):
     require(len(runtime["images"])==9,"wrong AIOps runtime size")
     bom_path=root/"runtime-bom.json";bom_path.write_text(json.dumps(runtime,sort_keys=True))
     subprocess.run(["python3","-B",str(support/"v3-spike/kit/release-lab/assemble.py"),str(bom_path),str(root/"aiops")],check=True)
-    require(verify_support(support,doc["support_manifest_sha256"],A_SOURCE)["result"]=="PASS","support changed")
+    require(verify_support(support,doc["support_manifest_sha256"],source)["result"]=="PASS","support changed")
     result={"classification":"V3_DUAL_SIGNED_LAB_IMPORT","result":"PASS","consumer_daemon_id":daemon,
-            "aiops_source":A_SOURCE,"novashop_source":N_SOURCE,"aiops_bom":A_BOM,"novashop_bom":N_BOM,
+            "aiops_source":source,"novashop_source":N_SOURCE,"aiops_bom":bom_sha,"novashop_bom":N_BOM,
             "aiops_manifests":ar["manifests"],"novashop_manifests":nr["restore"]["manifests"],
             "images":19,"aiops_runtime_services":9,"novashop_runtime_services":9,
             "shared_registry":"127.0.0.1:15080","rebuild_performed":False,"production_authorized":False}
@@ -80,4 +92,5 @@ def install(proof,support,archive,nova,root):
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for name in ("proof","support","archive","nova","root"):p.add_argument(name,type=Path)
-    a=p.parse_args();print(json.dumps(install(a.proof,a.support,a.archive,a.nova,a.root),sort_keys=True))
+    p.add_argument("--converged",action="store_true")
+    a=p.parse_args();print(json.dumps(install(a.proof,a.support,a.archive,a.nova,a.root,converged=a.converged),sort_keys=True))

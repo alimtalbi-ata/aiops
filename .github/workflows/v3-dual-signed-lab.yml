@@ -1,7 +1,7 @@
 name: V3 retained dual signed LAB startup
 on:
   push:
-    branches: [v3-spike/novashop-dual-signed-install-20261213]
+    branches: [v3-spike/novashop-dual-signed-install-20261213, archive/v3-novashop-e34-core-receipt-review-20261213]
     paths:
       - 'v3-spike/kit/release-lab/dual_signed_lab.py'
       - '.github/workflows/v3-dual-signed-lab.yml'
@@ -15,6 +15,7 @@ jobs:
     timeout-minutes: 40
     env:
       PYTHONDONTWRITEBYTECODE: '1'
+      E34_CONVERGED_RECEIVER: ${{ github.ref_name == 'archive/v3-novashop-e34-core-receipt-review-20261213' && '1' || '0' }}
       PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -44,7 +45,8 @@ jobs:
           from pathlib import Path
           sys.path.insert(0, "v3-spike/kit/release-lab")
           from dual_signed_lab import receiver
-          receiver(Path(sys.argv[1]))
+          import os
+          receiver(Path(sys.argv[1]),converged=os.environ["E34_CONVERGED_RECEIVER"]=="1")
           print("PASS independent receiver preflight; no import attempted")
           PY
       - name: Retrieve retained independently signed kits
@@ -52,13 +54,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          producer=49104785839
+          if [[ "$E34_CONVERGED_RECEIVER" == 1 ]]; then producer=49109828408; fi
           for item in v3-e17-signed-distribution v3-e17-runtime-support v3-e17-content-payload; do
-            gh run download 49104785839 --repo "$GITHUB_REPOSITORY" --name "$item" --dir "$RUNNER_TEMP/$item"
+            gh run download "$producer" --repo "$GITHUB_REPOSITORY" --name "$item" --dir "$RUNNER_TEMP/$item"
           done
           gh run download 49042843966 --repo "$GITHUB_REPOSITORY" --name novashop-signed-distribution-49042843966 --dir "$RUNNER_TEMP/nova-signed"
       - name: Authenticate and co-import both kits
         run: |
-          python3 -B v3-spike/kit/release-lab/dual_signed_lab.py "$RUNNER_TEMP/v3-e17-signed-distribution" "$RUNNER_TEMP/v3-e17-runtime-support" "$RUNNER_TEMP/v3-e17-content-payload/e17-content.tar" "$RUNNER_TEMP/nova-signed" "$RUNNER_TEMP/dual-lab"
+          set -euo pipefail
+          args=()
+          if [[ "$E34_CONVERGED_RECEIVER" == 1 ]]; then args+=(--converged); fi
+          python3 -B v3-spike/kit/release-lab/dual_signed_lab.py "$RUNNER_TEMP/v3-e17-signed-distribution" "$RUNNER_TEMP/v3-e17-runtime-support" "$RUNNER_TEMP/v3-e17-content-payload/e17-content.tar" "$RUNNER_TEMP/nova-signed" "$RUNNER_TEMP/dual-lab" "${args[@]}"
       - name: Start both prebuilt runtimes without build or upstream pull
         run: |
           set -euo pipefail
@@ -80,6 +87,32 @@ jobs:
                   raise ValueError("foreign or unhealthy AIOps container: "+service)
               out[service]={"reference":row["reference"],"healthy":True}
           (p/"aiops-start.json").write_text(json.dumps({"result":"PASS","services":out,"rebuild_performed":False,"production_authorized":False},sort_keys=True))
+          PY
+      - name: Bind independent PostgreSQL peer to new signed Core and Evidence
+        if: env.E34_CONVERGED_RECEIVER == '1'
+        run: |
+          set -euo pipefail
+          python3 -B - "$RUNNER_TEMP/dual-lab" <<'PY'
+          import json,sys
+          from pathlib import Path
+          sys.path.insert(0,"v3-spike/kit/release-lab")
+          from dual_signed_lab import _aiops_pin
+          from novashop_e34_signed_boot import _SignedBootWitness
+          root=Path(sys.argv[1])
+          source,_,_,_= _aiops_pin(True)
+          imported=json.loads((root/"dual-import.json").read_text())
+          runtime=json.loads((root/"runtime-bom.json").read_text())
+          witness=_SignedBootWitness(runtime,expected_source=source,
+                                      expected_daemon=imported["consumer_daemon_id"])
+          pin=witness.database_pin()
+          if witness.confirm()!=pin["installation_sha256"]:
+              raise ValueError("signed database peer changed")
+          (root/"e34-boot-witness.json").write_text(json.dumps({
+              "classification":"E34_SIGNED_BOOT_PEER_READ_ONLY","result":"PASS",
+              "source_sha":source,"installation_sha256":pin["installation_sha256"],
+              "system_identifier":pin["system_identifier"],"database_oid":pin["database_oid"],
+              "core_write_performed":False,"runtime_closure_qualified":False,
+              "production_authorized":False},sort_keys=True))
           PY
       - name: Record bounded GAMMA startup failure categories
         if: failure()
@@ -110,6 +143,7 @@ jobs:
             ${{ runner.temp }}/dual-lab/dual-import.json
             ${{ runner.temp }}/dual-lab/gamma-startup-diagnostics.json
             ${{ runner.temp }}/dual-lab/aiops-start.json
+            ${{ runner.temp }}/dual-lab/e34-boot-witness.json
             ${{ runner.temp }}/dual-lab/nova/import-receipt.json
             ${{ runner.temp }}/dual-lab/nova/support/pinned-start.json
           if-no-files-found: warn
