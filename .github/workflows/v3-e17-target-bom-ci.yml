@@ -13,6 +13,7 @@ on:
       - v3-spike/po-demo-installed-journey-20261203
       - v3-spike/po-e32-gamma-consolidated-20261203
       - archive/v3-novashop-installed-core-pg-convergence-20261213
+      - archive/v3-novashop-e34-terminal-readback-20261213
     paths:
       - 'app/**'
       - 'db/migrations/**'
@@ -95,15 +96,15 @@ jobs:
       - name: Verify exact event and checkout parents
         run: python3 .github/scripts/verify_v3_ci_checkout.py
       - name: Qualify transport against isolated HTTP registry fixture
-        if: github.ref_name != 'archive/v3-novashop-installed-core-pg-convergence-20261213'
+        if: github.ref_name != 'archive/v3-novashop-installed-core-pg-convergence-20261213' && github.ref_name != 'archive/v3-novashop-e34-terminal-readback-20261213'
         working-directory: v3-spike/kit/release-lab
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_oci_transport.TransportTests test_oci_import.RestoreTests test_oci_envelope.EnvelopeTests test_runtime_payload.RuntimePayloadTests test_distribution_manifest.DistributionTests test_sbom_contract.SBOMTests test_e17_temporal_restore.TemporalRestoreSchemaTests test_e17_history_reader.HistoryReaderTests test_e17_datacenter_order.DatacenterOrderTests
       - name: Verify source and OCI capacity role contract
-        if: github.ref_name != 'archive/v3-novashop-installed-core-pg-convergence-20261213'
+        if: github.ref_name != 'archive/v3-novashop-installed-core-pg-convergence-20261213' && github.ref_name != 'archive/v3-novashop-e34-terminal-readback-20261213'
         working-directory: v3-spike/kit
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_capacity_profile_contract
       - name: Verify source and OCI runner binding without external dependencies
-        if: github.ref_name != 'archive/v3-novashop-installed-core-pg-convergence-20261213'
+        if: github.ref_name != 'archive/v3-novashop-installed-core-pg-convergence-20261213' && github.ref_name != 'archive/v3-novashop-e34-terminal-readback-20261213'
         working-directory: v3-spike/kit
         run: |
           PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=../qa python3 - <<'PY'
@@ -126,6 +127,33 @@ jobs:
               except ValueError: pass
               else: raise AssertionError('unsafe binding accepted')
           print('PASS source and OCI bindings; 5 unsafe mutations refused')
+          PY
+      - name: Validate new signed terminal modules and private dialogue before building
+        if: github.ref_name == 'archive/v3-novashop-e34-terminal-readback-20261213'
+        env:
+          PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          python3 -B - <<'PY'
+          import ast
+          from pathlib import Path
+          paths=("app/core/v3_novashop_s3_installed_write.py",
+                 "app/core/v3_novashop_s3_installed_terminal.py",
+                 "v3-spike/qa/novashop_s3_signed_read_bridge.py",
+                 "v3-spike/qa/novashop_e34_worker.py")
+          for path in paths:
+              data=Path(path).read_text()
+              compile(data,path,"exec")
+              if path.endswith("_bridge.py"):
+                  tree=ast.parse(data)
+                  child=next(ast.literal_eval(n.value) for n in tree.body if isinstance(n,ast.Assign)
+                             and any(isinstance(t,ast.Name) and t.id=="_CHILD" for t in n.targets))
+                  compile(child,"installed-core-terminal-child","exec")
+                  calls={n.func.id for n in ast.walk(ast.parse(child))
+                         if isinstance(n,ast.Call) and isinstance(n.func,ast.Name)}
+                  if not {"_record_installed_original","_read_terminal"} <= calls or "_record_closure" in calls:
+                      raise ValueError("terminal bridge bypasses canonical installed writer")
+          print("PASS new terminal entrypoints compile; packaged guarded writer selected")
           PY
       - name: Verify isolated E17 support imports before image build
         working-directory: v3-spike/kit/release-lab
@@ -263,7 +291,7 @@ jobs:
           python3 v3-spike/kit/poc-image-bom.py extend-capacity "$V3_ROOT/e17-bom" "$V3_ROOT/capacity-runner-bom" "$V3_ROOT/distribution-bom" "$GITHUB_SHA"
           python3 v3-spike/kit/release-lab/capacity_oci_probe.py "$V3_ROOT/distribution-bom/image-bom.json" "$GITHUB_SHA" > "$V3_ROOT/capacity-producer-probe.json"
       - name: Prepare isolated Chromium from integrated checkout
-        if: github.ref_name != 'archive/v3-novashop-installed-core-pg-convergence-20261213'
+        if: github.ref_name != 'archive/v3-novashop-installed-core-pg-convergence-20261213' && github.ref_name != 'archive/v3-novashop-e34-terminal-readback-20261213'
         run: |
           set -euo pipefail
           umask 077
@@ -277,7 +305,7 @@ jobs:
           "$V3_ROOT/browser-venv/bin/python" -m pip install --no-cache-dir playwright==1.51.0
           PLAYWRIGHT_BROWSERS_PATH="$V3_ROOT/chromium" "$V3_ROOT/browser-venv/bin/python" -m playwright install --with-deps chromium
       - name: Exercise pinned E17 Worker target and readback
-        if: github.ref_name != 'archive/v3-novashop-installed-core-pg-convergence-20261213'
+        if: github.ref_name != 'archive/v3-novashop-installed-core-pg-convergence-20261213' && github.ref_name != 'archive/v3-novashop-e34-terminal-readback-20261213'
         env:
           V3_GUARDED_CAMPAIGN: '1'
         run: python3 v3-spike/kit/release-lab/e17-runtime-ci.py
@@ -297,7 +325,7 @@ jobs:
           cmp "$V3_ROOT/e17-content-export.json" "$V3_ROOT/e17-content-verify.json"
           cat "$V3_ROOT/e17-content-verify.json"
       - name: Audit converged E34 Core package before signing
-        if: github.ref_name == 'archive/v3-novashop-installed-core-pg-convergence-20261213'
+        if: github.ref_name == 'archive/v3-novashop-installed-core-pg-convergence-20261213' || github.ref_name == 'archive/v3-novashop-e34-terminal-readback-20261213'
         run: |
           set -euo pipefail
           PYTHONDONTWRITEBYTECODE=1 python3 - <<'PY'
@@ -425,7 +453,7 @@ jobs:
           compression-level: 0
           retention-days: 1
       - name: Restore exact content to a fresh registry with source stopped
-        if: github.ref_name != 'archive/v3-novashop-installed-core-pg-convergence-20261213'
+        if: github.ref_name != 'archive/v3-novashop-installed-core-pg-convergence-20261213' && github.ref_name != 'archive/v3-novashop-e34-terminal-readback-20261213'
         shell: bash
         run: |
           set -euo pipefail
@@ -527,7 +555,7 @@ jobs:
           if test -d /etc/apt/v3-e17-ci-sources; then sudo rmdir /etc/apt/v3-e17-ci-sources; fi
 
   cold-install:
-    if: github.ref_name != 'archive/v3-novashop-installed-core-pg-convergence-20261213'
+    if: github.ref_name != 'archive/v3-novashop-installed-core-pg-convergence-20261213' && github.ref_name != 'archive/v3-novashop-e34-terminal-readback-20261213'
     needs: target-bom
     runs-on: ubuntu-24.04
     timeout-minutes: 70
