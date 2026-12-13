@@ -21,6 +21,10 @@ def _locked_original(conn, rid, iid, run):
         """SELECT evidence_id, external_id, provenance, payload_hash, payload
            FROM aiops.evidence WHERE source=%s AND provenance->>'run_id'=%s
            ORDER BY evidence_id LIMIT 4 FOR SHARE""", (SOURCE, rid)).fetchall()
+    return _original_from_rows(rows, rid, iid, run)
+
+
+def _original_from_rows(rows, rid, iid, run):
     require(len(rows)==3)
     by_role={}
     for eid, external, prov, sha, payload in rows:
