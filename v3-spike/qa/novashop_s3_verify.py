@@ -10,12 +10,9 @@ import time
 from policy.lab_autonomy import digest,matches
 from novashop_s3_admission import NovaShopAdmissionJournal,require
 from novashop_s3_effect import read_effect
-from worker.v3_novashop_transport import validate_state,validate_target
+from shared.novashop_s3_contract import EVENTS, history_valid, validate_state, validate_target
 
 KEYS={"products/1/image.png","products/1/description.txt","products/1/demo.mp4"}
-EVENTS={"workflow_execution_started","activity_task_scheduled","activity_task_started",
-        "activity_task_completed","workflow_execution_completed"}
-
 def media_index(rows):
     require(type(rows) is list and len(rows)==3 and {m["key"] for m in rows}==KEYS)
     require(all(type(m["status"]) is int and matches(m["sha256"],r"[a-f0-9]{64}")
@@ -32,19 +29,6 @@ def baseline_valid(b,*,expected_oci_image=None):
     require(isinstance(o["id"],str) and bool(o["id"]) and type(o["total_cents"]) is int and o["total_cents"]>0 and o["replayed"] is False)
     require(type(b["observed_at_ns"]) is int and b["observed_at_ns"]>0)
     return b
-
-def history_valid(h,rid,receipt):
-    require(type(h) is dict and set(h)=={"classification","workflow_id","activity_attempt","maximum_attempts",
-            "history_event_count","history_sha256","event_ids","result","production_authorized"}
-            and h["classification"]=="NOVASHOP_TEMPORAL_SERVER_HISTORY" and h["workflow_id"]==rid
-            and type(h["activity_attempt"]) is int and type(h["maximum_attempts"]) is int
-            and h["activity_attempt"]==h["maximum_attempts"]==1 and h["production_authorized"] is False
-            and matches(h["history_sha256"],r"[a-f0-9]{64}") and type(h["history_event_count"]) is int
-            and 5<=h["history_event_count"]<=100 and h["result"]==receipt)
-    ids=h["event_ids"]
-    require(type(ids) is dict and set(ids)==EVENTS and all(type(i) is int and i>0 for i in ids.values())
-            and list(ids[n] for n in ("workflow_execution_started","activity_task_scheduled","activity_task_started",
-                "activity_task_completed","workflow_execution_completed"))==sorted(set(ids.values())))
 
 class VerifyJournal:
     def __init__(self,connect,*,expected_oci_image=None):

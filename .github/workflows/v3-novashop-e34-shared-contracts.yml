@@ -1,0 +1,25 @@
+name: V3 NovaShop E34 shared closure contracts
+on:
+  push:
+    branches: [archive/v3-novashop-e34-shared-contracts-20261213]
+    paths: ['.github/workflows/v3-novashop-e34-shared-contracts.yml']
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    env:
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify the shared module imports without the QA or Worker trees
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/nova-shared"
+          cp -a app/shared "$RUNNER_TEMP/nova-shared/"
+          cd "$RUNNER_TEMP/nova-shared"
+          PYTHONPATH=. python3 -O -c 'from shared.novashop_s3_closure import build_plan; from shared.novashop_s3_contract import validate_state'
+      - run: python3 -O -m unittest -v test_novashop_s3_closure_acquire test_novashop_s3_closure_plan test_novashop_s3_verify test_novashop_worker_transport test_novashop_s3_admission
