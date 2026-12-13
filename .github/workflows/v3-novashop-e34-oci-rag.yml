@@ -1,10 +1,9 @@
 name: V3 NovaShop E34 signed OCI live RAG diagnostic
 on:
   push:
-    branches: [integration/novashop-n8n-historical-20261212]
+    branches: [archive/v3-novashop-oci-rag-receiver-20261213]
     paths:
       - '.github/workflows/v3-novashop-e34-oci-rag.yml'
-  workflow_dispatch:
 permissions:
   contents: read
   actions: read
@@ -31,15 +30,31 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Import retained signed NovaShop kit and start source Core Evidence
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Attest the disposable receiver before downloading the kit
+        id: receiver
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_RUN_ATTEMPT" = 1
           mkdir -p "$RUNNER_TEMP/novashop-e34"
           git rev-parse HEAD > "$RUNNER_TEMP/novashop-e34/sha.txt"
-          test "$(docker info --format '{{.Swarm.LocalNodeState}}')" = inactive
+          snapshot=$(docker info --format '{{.ID}} {{.Swarm.LocalNodeState}}')
+          read -r consumer swarm <<< "$snapshot"
+          test -n "$consumer"
+          if [[ "$consumer" == "$NOVA_SIGNED_PRODUCER" ]]; then
+            echo "independent engine required before downloading; no import, startup or cleanup attempted" >&2
+            exit 1
+          fi
+          test "$swarm" = inactive
+          printf 'identity=%s\n' "$consumer" >> "$GITHUB_OUTPUT"
+      - name: Import retained signed NovaShop kit and start source Core Evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOVA_RECEIVER_ID: ${{ steps.receiver.outputs.identity }}
+        run: |
+          set -euo pipefail
+          test -n "$NOVA_RECEIVER_ID"
+          test "$(docker info --format '{{.ID}}')" = "$NOVA_RECEIVER_ID"
           gh run download 49043911283 --repo "$GITHUB_REPOSITORY" --name novashop-e34-oci-worker-49043911283 --dir "$RUNNER_TEMP/nova-history"
           python3 -O v3-spike/qa/novashop_retained_learn_audit.py "$RUNNER_TEMP/nova-history" --oci > "$RUNNER_TEMP/novashop-e34/retained-audit.json"
           gh run download 49042843966 --repo "$GITHUB_REPOSITORY" --name novashop-signed-distribution-49042843966 --dir "$RUNNER_TEMP/nova-distribution"
@@ -49,7 +64,7 @@ jobs:
           p=pathlib.Path(sys.argv[1])
           r=json.loads((p/"import-receipt.json").read_text())
           b=json.loads((p/"support/image-bom.json").read_text())
-          if not (r["bom_sha256"]==os.environ["NOVA_SIGNED_BOM"] and b["images"]["nova-s3"]["reference"]==os.environ["NOVA_SIGNED_S3"]):
+          if not (r["consumer_daemon_id"]==os.environ["NOVA_RECEIVER_ID"] and r["bom_sha256"]==os.environ["NOVA_SIGNED_BOM"] and b["images"]["nova-s3"]["reference"]==os.environ["NOVA_SIGNED_S3"]):
               raise SystemExit("retained signed BOM differs from qualified identity")
           with open(os.environ["GITHUB_ENV"],"a") as out:
               print("V3_NOVASHOP_OCI_S3_IMAGE="+os.environ["NOVA_SIGNED_S3"],file=out)
@@ -121,7 +136,7 @@ jobs:
           print("PASS_REAL_LIVE_RAG_DIAGNOSTIC_ONLY")
           PY
       - name: Record runtime diagnostics
-        if: always()
+        if: always() && steps.receiver.outcome == 'success'
         run: |
           mkdir -p "$RUNNER_TEMP/novashop-e34"
           docker stack services novashop > "$RUNNER_TEMP/novashop-e34/services.txt" 2>&1 || true
@@ -135,8 +150,13 @@ jobs:
           path: ${{ runner.temp }}/novashop-e34/
           if-no-files-found: warn
       - name: Remove disposable services
-        if: always()
+        if: always() && steps.receiver.outcome == 'success'
+        env:
+          NOVA_RECEIVER_ID: ${{ steps.receiver.outputs.identity }}
         run: |
+          set -euo pipefail
+          test -n "$NOVA_RECEIVER_ID"
+          test "$(docker info --format '{{.ID}}')" = "$NOVA_RECEIVER_ID"
           docker rm -f nova-e34-a nova-e34-c || true
           docker stack rm novashop || true
           if test -f "$RUNNER_TEMP/nova-worker.yml"; then
