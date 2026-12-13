@@ -512,14 +512,14 @@ jobs:
           set -eu
           docker compose version
           # The fixture remains canonical; specialized LAB/integration overlays coexist.
-          expected=$(printf '%s\n' compose.capacity-lab.yml compose.dependency-lab.yml compose.e17-autonomous-ci.yml compose.e17-browser-ci.yml compose.e17-product-ci.yml compose.gamma-ci.yml compose.poc-source.yml docker-compose.yml glpi-native.compose.yml mattermost-native.compose.yml | LC_ALL=C sort)
+          expected=$(printf '%s\n' compose.capacity-lab.yml compose.dependency-lab.yml compose.e17-autonomous-ci.yml compose.e17-browser-ci.yml compose.e17-product-ci.yml compose.gamma-ci.yml compose.novashop-e34-db-socket.yml compose.poc-source.yml docker-compose.yml glpi-native.compose.yml mattermost-native.compose.yml | LC_ALL=C sort)
           actual=$(find . -maxdepth 1 \( -name '*compose*.yml' -o -name '*compose*.yaml' \) -printf '%f\n' | LC_ALL=C sort)
           if [ "$actual" != "$expected" ]; then
             printf 'Expected Compose inventory:\n%s\nActual Compose inventory:\n%s\n' "$expected" "$actual"
             exit 1
           fi
           while IFS= read -r name; do test -f "$name" && test ! -L "$name"; done <<< "$expected"
-          echo "PASS canonical fixture and ten-file Compose inventory"
+          echo "PASS canonical fixture and eleven-file Compose inventory"
           # The E32 overlay changes only the disposable Worker's environment.
           # Fail closed on new keys, services, ports, mounts or target changes.
           python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
@@ -533,7 +533,7 @@ jobs:
               for key_node, value_node in node.value:
                   key = loader.construct_object(key_node)
                   if key in result:
-                      raise ValueError("duplicate E32 overlay key")
+                      raise ValueError("duplicate LAB overlay key")
                   result[key] = loader.construct_object(value_node)
               return result
           UniqueLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, mapping)
@@ -547,6 +547,14 @@ jobs:
           if actual != expected:
               raise ValueError("E32 LAB overlay differs from reviewed worker-only contract")
           print("PASS E32 worker-only LAB overlay")
+          actual = yaml.load(pathlib.Path("compose.novashop-e34-db-socket.yml").read_text(), Loader=UniqueLoader)
+          expected = {"services": {"postgres": {
+              "command": ["postgres", "-c", "unix_socket_directories=/var/run/postgresql,/run/e34"],
+              "volumes": ["${V3_ROOT:?required}/db-socket:/run/e34"],
+          }}}
+          if actual != expected:
+              raise ValueError("NovaShop E34 LAB overlay differs from reviewed PostgreSQL socket-only delta")
+          print("PASS NovaShop E34 PostgreSQL socket-only overlay; no additional TCP ports, privileges or services")
           PY
           mkdir -p reports
           for profile in default demo; do

@@ -20,9 +20,9 @@ def location_path(location, service, port, digest):
     return u.path + '?' + urlencode(params + [('digest', digest)])
 
 
-def restore(root, expected, port=15081):
-    receipt = verify(root, expected)  # all bytes checked before network writes
-    bom = read_bom((root / 'image-bom.json').read_bytes())
+def restore(root, expected, port=15081, *, novashop=False):
+    receipt = verify(root, expected, novashop=novashop)  # all bytes checked before network writes
+    bom = read_bom((root / 'image-bom.json').read_bytes(), novashop=novashop)
     store = root / 'blobs'
     def request(method, path, status, *, body=None, headers=None, check=None):
         c = http.client.HTTPConnection('127.0.0.1', port, timeout=60)
@@ -70,7 +70,7 @@ def restore(root, expected, port=15081):
         request('PUT', prefix+'/manifests/transport', {201}, body=manifest_path.read_bytes(), headers={'Content-Type':manifest['mediaType']}, check=lambda r: require(r.getheader('Docker-Content-Digest') == md, 'manifest digest changed'))
         request('GET', prefix+'/manifests/'+md, {200}, headers=accept, check=lambda r: check_bytes(r, manifest_path, md))
         restored[service] = md
-    return {**receipt, 'classification':'V3_E17_CONTENT_RESTORE', 'registry':'127.0.0.1:'+str(port), 'manifests':restored}
+    return {**receipt, 'classification':'V3_NOVASHOP_CONTENT_RESTORE' if novashop else 'V3_E17_CONTENT_RESTORE', 'registry':'127.0.0.1:'+str(port), 'manifests':restored}
 
 
 if __name__ == '__main__':
