@@ -56,12 +56,14 @@ class AdmissionTests(unittest.TestCase):
     def test_oci_owner_explicit_pin_and_no_refresh_substitution(self):
         pin="127.0.0.1:15080/aiops-v3/nova-s3@sha256:"+"a"*64
         self.args[0]["image"]=self.args[1]["image"]=self.args[5]["image"]=pin
+        initial=True
         def probe():
-            args=copy.deepcopy(self.args);now=int(time.time())
+            args=copy.deepcopy(self.args);now=int(time.time())-(3 if initial else 0)
             for row in args[2:4]:row.update(observed_at=now,oldest_sample_at=now-1)
             return prepare(*args,now=now,expected_oci_image=args[0]["image"])
         with self.assertRaises(ValueError):LiveS3Owner(probe)
         owner=LiveS3Owner(probe,expected_oci_image=pin)
+        initial=False
         r=self.snapshot["review"];o=owner.original()
         r.update(target=o["target"],observation_sha256=o["observation_sha256"]);self.rehash()
         self.journal=NovaShopAdmissionJournal(self.connect,owner=owner,load_verified=lambda _:copy.deepcopy(self.snapshot),enabled=lambda:True)
@@ -89,6 +91,12 @@ class AdmissionTests(unittest.TestCase):
     def test_frozen_samples_cannot_issue(self):
         with patch.object(self.owner,"_probe",return_value=self.owner.original()):
             with self.assertRaises(ValueError):self.issue()
+
+    def test_stalled_reader_cannot_consume(self):
+        grant=self.issue()
+        with patch.object(self.owner,"_probe",return_value=self.owner.original()):
+            with self.assertRaises(ValueError):self.consume(grant)
+        self.assertIsNone(self.journal.read(grant["admission_id"])["consumed_at"])
 
     def test_expired(self):
         a=self.issue()
