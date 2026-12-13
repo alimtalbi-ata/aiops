@@ -1,0 +1,54 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+scrape_configs:
+  - job_name: shop-api
+    dns_sd_configs:
+      - names: ['tasks.api']
+        type: A
+        port: 8000
+        refresh_interval: 5s
+  - job_name: gateway-probe
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets: ['http://nginx:8080/api/catalog']
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox:9115
+  - job_name: shop-api-health
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    dns_sd_configs:
+      - names: ['tasks.api']
+        type: A
+        port: 8000
+        refresh_interval: 5s
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: instance
+      - source_labels: [__address__]
+        regex: '(.+)'
+        replacement: 'http://${1}/healthz'
+        target_label: __param_target
+      - target_label: __address__
+        replacement: blackbox:9115
+  - job_name: media-probe
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets: ['http://nginx:8080/api/media/products/1/image.png','http://nginx:8080/api/media/products/1/description.txt','http://nginx:8080/api/media/products/1/demo.mp4']
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox:9115
