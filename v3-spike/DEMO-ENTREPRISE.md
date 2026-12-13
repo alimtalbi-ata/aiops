@@ -203,9 +203,30 @@ Cet essai établit la faisabilité du diagnostic à chaud sur une VM jetable. N 
 
 [Relecture Chromium 49158278346](https://github.com/alimtalbi-ata/aiops-recovery-data/actions/runs/49158278346/artifacts/16694566824) · commit `7ae339184f9217412344d8af7cc62f9e2ae9a2b6` · 30 PNG et 10 téléchargements, trois dimensions de bureau, aucune requête externe ni erreur de page. Le lecteur hors ligne rejette une chronologie inversée, un indicateur de fin contradictoire, un nombre de fragments incohérent, le contexte d’un autre rôle, des compteurs inventés et les archives interverties. SHA-256 HTML `a3caace4a6bd3bd0307dd50da4105f0efe7456c8f2b3cac46d6f7f6da61a8275`.
 
+### Contre-expertise hors ligne · Réponse complète du critique 7B
+
+[Essai privé 49158903477](https://github.com/alimtalbi-ata/aiops-recovery-data/actions/runs/49158903477/artifacts/16695291109) · banc `233557193c0f3efbcbbb1cc65f973d6929f3ed57` · [lecteur indépendant](https://github.com/alimtalbi-ata/aiops-recovery-data/blob/40bf2c1f221f2085f9a998c60665333805aab0c9/docs/pilot-v3/verify_critic_timing.py). SHA-256 de l’original `424d466128ea2ec696cc07601832098e88730293739f2e85f137eeeac2f6a4a2`.
+
+**Question du responsable du changement.** « Si nous avions attendu, le critique aurait-il été capable de rendre un avis complet ? » Sur la réexécution archivée, le 7B a répondu AGREE_CANDIDATE pour C001 avec les trois références O001, O002 et O003. Le reçu original de RUN-36D9031485FBCCC8 reste UNKNOWN, REJECTED et DENY. Ce résultat ultérieur ne révèle pas la suite du flux interrompu. Il ne prouve ni cause racine ni admissibilité.
+
+**Mesure.** Une seule invocation, aucun nouvel essai. GitHub hébergé, AMD EPYC 7763, deux processeurs logiques accessibles et deux fils de calcul. Préparation du critique en 59,943 s, hors appel. Modèle isolé du réseau externe, sans services applicatifs. Même empreinte de modèle, instructions, entrée, schéma et requête native que le dossier instrumenté. SHA-256 de la requête `158e02b7596bba42ca9689fcb97b16d1283b3b03d18fedd62308b364ee6c598b`.
+
+| Mesure | Durée |
+|---|---:|
+| Chargement rapporté pendant l’appel | 0,046 s |
+| Lecture de 251 jetons d’entrée | 18,679 s |
+| Génération de 51 jetons | 14,710 s |
+| Total moteur | 33,440 s |
+| Premier texte à partir du relais, inclus dans les temps précédents | 18,739 s |
+| Appel complet | 33,662 s |
+| Budget de référence du LAB, départ à 14,488 s et coupure à 44 s | 29,512 s |
+| Dépassement calculé par rapport à ce budget | 4,150 s |
+
+**Décision de développement.** Pour ce budget, il faudrait réduire le temps d’appel d’au moins 12,33 % pour atteindre la limite, puis préserver une marge. Les coûts dominants sont le traitement de l’entrée et la génération. Mesurer en priorité le même contrat sur le poste cible, puis évaluer la réduction des délais précédant l’appel. Garder les contrôles physiques et la validation intégrale des citations. Le temps comparé est celui de deux exécutions distinctes. Aucun engagement de performance sur site.
+
 ### Développement prioritaire après ce constat
 
-- **B et C.** Le refus sur délai dépassé est démontré. Priorité au temps du critique sur le matériel cible. Avant une nouvelle injection, chronométrer une réponse entière du 7B sur le matériel cible avec le même schéma de sortie et des données archivées, hors du chemin d’autorisation. Isoler préparation, délai du premier texte, coût du traitement de l’entrée, génération et transport. Ne relancer le scénario vivant que si une réponse complète tient dans le budget restant ou si un autre changement fonctionnel est à qualifier. Pour franchir le contrôle à blanc, obtenir deux avis E34 V2 validés sur un nouveau Run, avec les trois citations, le même propriétaire, des mesures renouvelées, une revue persistée et plus de 8 s restantes. Conserver les cas de réponse tardive, d’abstention et de désaccord. Isoler ensuite une admission à usage unique et vérifier son effet via Temporal, Worker et Verify. Aucun transfert depuis un Run historique. Rattacher le refus au dossier du lot 04 seulement après vérification serveur du périmètre et des trois références.
+- **B et C.** Le refus sur délai dépassé est démontré. Priorité au temps du critique sur le matériel cible. La réponse complète est mesurée sur machine hébergée. Avant une nouvelle injection, reprendre cette mesure sur le matériel cible hors du chemin d’autorisation. Isoler préparation, délai du premier texte, coût du traitement de l’entrée, génération et transport. Ne relancer le scénario vivant que si une réponse complète tient dans le budget restant ou si un autre changement fonctionnel est à qualifier. Pour franchir le contrôle à blanc, obtenir deux avis E34 V2 validés sur un nouveau Run, avec les trois citations, le même propriétaire, des mesures renouvelées, une revue persistée et plus de 8 s restantes. Conserver les cas de réponse tardive, d’abstention et de désaccord. Isoler ensuite une admission à usage unique et vérifier son effet via Temporal, Worker et Verify. Aucun transfert depuis un Run historique. Rattacher le refus au dossier du lot 04 seulement après vérification serveur du périmètre et des trois références.
 - **A.** Réutiliser la branche de tri GAMMA `07912268` ([test synthétique](https://github.com/alimtalbi-ata/aiops/actions/runs/49137382821), [relecture](https://github.com/alimtalbi-ata/aiops/actions/runs/49137382874)) après comparaison des versions du portail. Ne pas transposer les volumes du test synthétique à NovaShop. Afficher la progression par ressource, la fraîcheur des échantillons et les identifiants de preuve. Poursuivre la préparation E17 avec identité authentifiée et refus sans effet.
 - **D et CENTRAL.** Revoir l’original et l’exercice sans réinjection. Distinguer le diagnostic frais avec refus, la revue expirée antérieure, le dossier E34 clôturé et le dossier E32 bloqué. Exiger une répétition avec un tiers avant enregistrement commenté. Aucune fusion automatique ni modification du kit signé.
 
