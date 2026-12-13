@@ -59,8 +59,92 @@
       48899604124,
       48899604118,
       48899604229,
-      48899970127
+      48899970127,
+      48900266318
     ],
-    "signed_receiver_pending": 48900266318
+    "signed_receiver": {
+      "run": 48900266318,
+      "result": "SUCCESS",
+      "artifact": {
+        "role": "receiver_receipts",
+        "id": 16582204066,
+        "sha256": "124c21f09ed21f838de3ed565bd6a5d523505bb8b55b6104e1fb8ec1e3fad44f"
+      },
+      "scope": "retained signed storage support",
+      "verification": "workflow_and_artifact_metadata"
+    }
+  },
+  "novashop_e34": {
+    "scope": "E34_S3_RECOVERED_NATIVE_CLOSURE_LAB",
+    "production_authorized": false,
+    "combined_with_enterprise_storage_qualified": false,
+    "aiops": {
+      "source": "172f00da2ececaeef99b0406c15037f616adc1a0",
+      "producer_run": 49116934245,
+      "images": 11,
+      "runtime_services": 9,
+      "producer_daemon": "af2463b3-cc94-42cb-b229-8a312f1b2743",
+      "public_key_sha256": "fc9cea3e4e185130be25fe97ec53c41e5c0eaf8b9d8c5f3ef1cbcdeea2ca3f4a",
+      "bom_sha256": "c42547217994f10262cc207128ec64197d39e2b26e96fc84996aecb8bb707c74",
+      "artifacts": [
+        {
+          "role": "bom_and_core_audit",
+          "id": 16677826036,
+          "sha256": "6c0ef46f31cafcf2e28a75eed493c04073453637302ffb217bdb8c38dbf5f8c8"
+        },
+        {
+          "role": "runtime_support",
+          "id": 16677432809,
+          "sha256": "ab6019b4e3233b7cbd58272b248f1398fe521494baa463fa8567b796a264c5b4"
+        },
+        {
+          "role": "signature_and_spdx",
+          "id": 16676934669,
+          "sha256": "e031677d71db1ebcc1a214388090919f97ead5d8f5e8ffb4ea29c4da011615dd"
+        },
+        {
+          "role": "oci",
+          "id": 16676809865,
+          "sha256": "b3cf0f7596e17c9b28e89a46872ef63e4dcb5f777626b2fec7fd1a228da23ab1"
+        }
+      ]
+    },
+    "novashop": {
+      "source": "941d9e70cb5452013614420ff3b0d86e6d48c6e0",
+      "producer_run": 49042843966,
+      "images": 8,
+      "runtime_services": 9,
+      "producer_daemon": "f5c8a4f0-e844-4a68-8e0e-aef6d6f4d520",
+      "public_key_sha256": "930e3df2d44c7fd32698a282433cb14934012b00b8d493ac73eca4c361929df5",
+      "bom_sha256": "126a90810254cd65f3b185de798b36a6cf33fd94a5bd0c5f090a75d22748d5bd",
+      "artifacts": [
+        {
+          "role": "signed_distribution",
+          "id": 16646236728,
+          "sha256": "f619f3ae2be85d720891c56f6d647d144ea2b72ea634880e618995802ba7c479"
+        },
+        {
+          "role": "producer_install_proof",
+          "id": 16645448281,
+          "sha256": "492d0c4af4345929be6af10bc08d469db2e346dda3f6bbd2c49c4bb3e67fb4ae"
+        }
+      ]
+    },
+    "qualification": {
+      "run": 49117451819,
+      "recipe_source": "9e1a2915f5d7ee970996a741b13a1ce92d47b0c5",
+      "result": "SUCCESS",
+      "proof": {
+        "id": 16677069486,
+        "sha256": "8d00b039e9ec6eec7ade513a9b79898957bb40a2dfcc79c047dd4100373d4923"
+      },
+      "incident_run_id": "RUN-EB1620BEB14FEF14",
+      "terminal_status": "RESOLVED",
+      "initial_version": 1,
+      "final_version": 3,
+      "core_write_performed": true,
+      "production_authorized": false
+    },
+    "proof_index_source": "2a147d34f408f23130dca9177e0cf46dd284719d"
   }
 }
