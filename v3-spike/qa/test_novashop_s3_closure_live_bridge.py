@@ -21,8 +21,8 @@ class BridgeContract(unittest.TestCase):
         self.conn.execute.return_value.fetchone.return_value=("CREATED",1)
         self.peer=LabDatabasePeer("/tmp/isolated", "123", 123, "aiops", "aiops")
         self.install=SimpleNamespace(pin=PIN)
-        self.report={"run_id":self.rid,"incident_id":self.iid,"runtime_sha256":"a"*64}
-        self.owner=Mock(return_value=tuple({} for _ in range(5)))
+        self.report={"run_id":self.rid,"incident_id":self.iid,"runtime_sha256":"a"*64,"evidence_sha256":m.digest([])}
+        self.owner=Mock(return_value=({"evidence":[]}, {"policy":1}, {"effect":2}, {"history":3}, {"verify":4}))
         self.acquire=stack.enter_context(patch.object(m,"_acquire_live",return_value=SimpleNamespace(
             report=self.report, read_owner=self.owner, confirm_runtime=lambda:"a"*64)))
         self.verify_peer=stack.enter_context(patch.object(m,"confirm_peer"))
@@ -37,7 +37,10 @@ class BridgeContract(unittest.TestCase):
         p,k=self.record.call_args
         self.assertEqual(p,(self.conn,self.rid,1))
         self.assertEqual(self.conn.execute.call_args.args[1],(self.rid,self.iid))
-        self.assertIs(k["read_owner"],self.owner)
+        self.assertEqual(k["read_owner"](),self.owner.return_value[1:])
+        self.owner.return_value=({"evidence":["foreign"]}, {}, {}, {}, {})
+        with self.assertRaises(ValueError):
+            k["read_owner"]()
         self.assertEqual(k["installation_sha256"],k["confirm_runtime"]())
         self.assertTrue(k["admit_database"](self.conn))
         self.verify_peer.assert_called_with(self.conn,self.peer)

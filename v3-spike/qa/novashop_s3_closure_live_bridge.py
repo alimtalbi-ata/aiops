@@ -47,7 +47,14 @@ def _reconcile_original(conn, boot_peer, confirm_source, **trusted):
         "SELECT status,version FROM aiops.runs WHERE run_id=%s AND incident_id=%s",
         (run_id,acquisition.report["incident_id"])).fetchone()
     require(row is not None and row[0]=="CREATED" and type(row[1]) is int and 1<=row[1]<2**31-2)
-    persisted=_record_closure(conn,run_id,row[1],read_owner=acquisition.read_owner,
+    def read_transaction_receipts():
+        original, policy, effect, history, verify=acquisition.read_owner()
+        require(digest(original["evidence"])==acquisition.report["evidence_sha256"])
+        # Core independently reloads the original Evidence under its SQL lock.
+        # Only the four independent owner receipts belong in this input.
+        return policy,effect,history,verify
+
+    persisted=_record_closure(conn,run_id,row[1],read_owner=read_transaction_receipts,
         expected_oci_image=trusted["installation"].pin,
         installation_sha256=pin(runtime,source_sha),confirm_runtime=reload_runtime,admit_database=admit)
     return {"acquisition":acquisition.report,"core":persisted}

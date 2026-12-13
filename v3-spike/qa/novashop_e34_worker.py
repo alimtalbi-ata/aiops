@@ -3,7 +3,7 @@ Admission, effect, independent observations and operator cleanup remain distinct
 A recovered private Verify receipt is not a product Verify/Learn authorization.
 """
 import argparse
-from contextlib import nullcontext
+from contextlib import closing, nullcontext
 from types import SimpleNamespace
 from unittest.mock import patch
 from datetime import datetime
@@ -56,6 +56,9 @@ def run(args):
     closure_readback=getattr(args,"closure_readback",False)
     require(closure_readback==(os.getenv("NOVASHOP_E34_CLOSURE_READBACK")=="1"))
     require(not closure_readback or (args.worker and not component and not args.learn and args.oci_bundle is not None))
+    persist_original=getattr(args,"persist_original",False)
+    require(persist_original==(os.getenv("NOVASHOP_E34_PERSIST_ORIGINAL")=="1"))
+    require(not persist_original or closure_readback)
     if component:
         require(args.worker and args.analyst_port is None and args.critic_port is None)
         ports=[]
@@ -123,6 +126,13 @@ def run(args):
         save()
     cp,ep=port("core",810),port("evidence",812)
     token=os.environ["V3_LAB_TOKEN"]
+    if persist_original:
+        phase("SOURCE_POSTGRES_PREFLIGHT")
+        from novashop_s3_source_db import SourceDatabaseBoot
+        source_db=SourceDatabaseBoot(socket_dir=Path(os.environ["V3_ROOT"])/"db-socket",core_port=cp,evidence_port=ep)
+        source_db.confirm()
+        with closing(source_db.connect()):
+            pass
     if component:
         from novashop_e34_component_fixture import MODELS,response
         models=[]
@@ -268,7 +278,38 @@ def run(args):
             out["physical_recovery_verified_by_campaign"]=v["status"]=="RECOVERED"
             out["private_verify_attested"]=True
             save()
-            if closure_readback:
+            if persist_original:
+                phase("PRIVATE_CORE_CLOSURE")
+                from core_read import read_run
+                from novashop_s3_closure_live_bridge import _reconcile_original
+                rid=binding["run_id"]
+                with closing(source_db.connect()) as conn:
+                    terminal=_reconcile_original(conn,source_db.peer,source_db.confirm,installation=oci_install,publisher=publisher,
+                        journal=journal,verify=verify,worker=worker,admission_id=admission["admission_id"],run_id=rid)
+                out["terminal_reconciliation"]=terminal
+                save()
+                p=terminal["core"]
+                observed=read_run(cp,token,rid,include_ingestion_scenario=True)
+                key="e34-closure:"+p["idempotency_key"].removeprefix("E34-RECONCILE-")
+                with closing(source_db.connect()) as reloaded:
+                    db=reloaded.execute("SELECT status,version,incident_id FROM aiops.runs WHERE run_id=%s",(rid,)).fetchone()
+                    events=reloaded.execute(
+                        "SELECT event_type,status,evidence_ids,payload FROM aiops.run_events WHERE run_id=%s AND event_key IN (%s,%s) ORDER BY sequence",
+                        (rid,key,key+":start")).fetchall()
+                expected=p["terminal_status"]
+                evidence=[e["evidence_id"] for e in v["original_evidence"]]
+                require(p["idempotent"] is False and p["core_write_performed"] is True
+                        and db==(expected,p["final_version"],p["incident_id"])
+                        and observed["run"]=={"run_id":rid,"incident_id":p["incident_id"],"mode":"DEMO",
+                                              "status":expected,"scenario_id":"CI-INGEST"}
+                        and observed["production_authorized"] is False
+                        and len(events)==2 and events[0][:3]==("STATE_TRANSITION","RUNNING",evidence)
+                        and events[1][:3]==("E34_TERMINAL_RECONCILED",expected,evidence)
+                        and events[1][3]=={k:x for k,x in p.items() if k!="idempotent"}
+                        and source_db.confirm())
+                out["original_run_readback"]={"run_id":rid,"incident_id":p["incident_id"],"core_status":observed["run"]["status"],
+                     "postgres_status":db[0],"version":db[1],"event_types":[e[0] for e in events],"evidence_ids":evidence}
+            elif closure_readback:
                 phase("PRIVATE_CLOSURE_ACQUISITION")
                 from novashop_s3_closure_acquire import acquire_live
                 out["closure_acquisition"]=acquire_live(installation=oci_install,publisher=publisher,
@@ -336,6 +377,7 @@ if __name__=="__main__":
     p.add_argument("--component-fixture",action="store_true")
     p.add_argument("--learn",action="store_true")
     p.add_argument("--closure-readback",action="store_true")
+    p.add_argument("--persist-original",action="store_true")
     p.add_argument("--report",type=Path,required=True)
     p.add_argument("--worker",action="store_true")
     p.add_argument("--oci-bundle",type=Path);p.add_argument("--oci-root",type=Path)
