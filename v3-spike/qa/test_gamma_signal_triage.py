@@ -52,8 +52,20 @@ class Triage(unittest.TestCase):
         with sync_playwright() as pw:
             browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
             page = browser.new_page()
+            review = data["reviews"][0]
+            denied = dict(production_authorized=False, operational_decision="DENY", action_authorized=False)
+            decision = dict(review, **denied, classification="SYNTHETIC_AI_DECISION_HANDOFF",
+                            observed_evidence=[], analyst=None, critic=None, learned_references=[])
+            response = dict(**denied, classification="SYNTHETIC_GAMMA_AI_DECISION_READBACK",
+                            review_id=review["review_id"], receipt_sha256=review["receipt_sha256"],
+                            decision_sha256="d"*64, run_ids=ids, decision=decision,
+                            inference_performed=False, tenant_acl_qualified=False)
+            calls = []
             def route(r):
-                if r.request.url.endswith("/api/v1/ai-telemetry"):
+                if r.request.url.endswith("/api/v1/ai-decision"):
+                    calls.append(r.request.post_data_json)
+                    r.fulfill(json=response)
+                elif r.request.url.endswith("/api/v1/ai-telemetry"):
                     r.fulfill(json=data)
                 elif r.request.url=="http://127.0.0.1/operator.html":
                     r.fulfill(content_type="text/html; charset=utf-8",body=PAGE.read_bytes())
@@ -72,10 +84,21 @@ class Triage(unittest.TestCase):
                 folder = Path(os.environ["GAMMA_TRIAGE_CAPTURES"])
                 folder.mkdir(parents=True,exist_ok=True)
                 panel.screenshot(path=folder / "ai-health-fixture.png")
+            # Match both installed capacity readers; the verdict describes the button.
+            button = page.get_by_role("button", name="Read decision "+review["review_id"], exact=True)
+            expect(button).to_have_accessible_description("UNKNOWN")
+            button.click()
+            expect(page.locator("#ai-decision-state")).to_contain_text("Persisted decision verified")
+            self.assertEqual(calls, [dict(review_id=review["review_id"], run_ids=ids)])
+            response["run_ids"] = [ids[0], "RUN-"+"C"*16]
+            button.click()
+            expect(page.locator("#ai-decision-state")).to_contain_text("unverified")
+            expect(page.locator("#ai-decision-result")).to_be_empty()
             critic["validated"]=2
             page.click("#ai-telemetry-read")
             expect(page.locator("#ai-telemetry-state")).to_contain_text("unverified")
             expect(panel).to_be_empty()
+            expect(button).to_have_count(0)
             browser.close()
 
     def test_journey(self):

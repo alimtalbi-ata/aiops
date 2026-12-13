@@ -1229,7 +1229,21 @@ function renderTelemetry(d,ids){
  if(sum!==d.invocation_count||sum>2*d.review_count)throw Error("inconsistent invocation count");
  $("ai-review-health").replaceChildren(reviewHealth(d));
  $("ai-telemetry-result").textContent=lines.join("\n");
- const buttons=document.createDocumentFragment();for(const review of d.reviews){const button=document.createElement("button");button.type="button";button.textContent="Read decision "+review.review_id+" · "+review.state;button.addEventListener("click",()=>readPersistedDecision(review));buttons.appendChild(button);} $("ai-decision-list").replaceChildren(buttons);
+ const buttons=document.createDocumentFragment();
+ for(const review of d.reviews){
+  const button=document.createElement("button"),state=document.createElement("span");
+  // Keep the installed reader's exact accessible name stable across verdicts.
+  button.type="button";
+  button.textContent="Read decision "+review.review_id;
+  state.id="review-state-"+review.review_id;
+  state.textContent=" · "+review.state;
+  button.setAttribute("aria-describedby",state.id);
+  button.addEventListener("click",()=>readPersistedDecision(review));
+  const row=document.createElement("div");
+  row.append(button,state);
+  buttons.appendChild(row);
+ }
+ $("ai-decision-list").replaceChildren(buttons);
  $("ai-telemetry-state").textContent=d.state==="NO_RECEIPTS"?"NO_RECEIPTS / DENY":"Persisted synthetic telemetry / DENY";
 }
 $("ai-telemetry-read").addEventListener("click",async()=>{
