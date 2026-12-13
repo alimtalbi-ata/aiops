@@ -26,6 +26,7 @@ on:
       - 'v3-spike/qa/novashop_owner_effect.py'
       - 'v3-spike/qa/novashop_native_owner.py'
       - 'v3-spike/qa/novashop_native_campaign.py'
+      - 'v3-spike/qa/novashop_redis_recovery.py'
       - 'v3-spike/qa/novashop-native-compose.yml'
       - 'app/policy/novashop_owner_relay.py'
       - 'app/worker/v3_novashop*.py'
@@ -547,6 +548,21 @@ jobs:
                    "production_authorized":False,"signed_oci_qualified":False}
           (root/"native-readback.json").write_text(json.dumps(receipt,indent=2,sort_keys=True))
           print(json.dumps(receipt,indent=2,sort_keys=True))
+          PY
+      - name: Publish measured Redis recovery as a separate Core Evidence comparison
+        env:
+          PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+        run: |
+          set -euo pipefail
+          python3 -O - <<'PY'
+          import json,os
+          from pathlib import Path
+          from novashop_redis_recovery import publish_current
+          root=Path(os.environ["V3_NATIVE_RECEIPTS"])
+          result=publish_current(root,int(os.environ["V3_NATIVE_CORE_PORT"]),os.environ["AIOPS_CORE_TOKEN"],
+                                 int(os.environ["V3_NATIVE_EVIDENCE_PORT"]),int(os.environ["V3_NATIVE_TWIN_PORT"]),
+                                 int(os.environ["V3_NATIVE_TEMPORAL_PORT"]))
+          (root/"redis-recovery-comparison.json").write_text(json.dumps(result,sort_keys=True,indent=2))
           PY
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && env.V3_NATIVE_RECEIPTS != ''
