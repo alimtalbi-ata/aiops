@@ -41,6 +41,7 @@ jobs:
           PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/qa -p test_novashop_s3_effect.py -v
           PYTHONPATH=app:v3-spike/vertical python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_s3_effect.py -v
           python3 -m py_compile v3-spike/qa/novashop_oci_owner.py v3-spike/qa/novashop_e34_worker.py v3-spike/qa/novashop_worker_lab.py
+          PYTHONPATH=app:v3-spike/vertical python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_oci_owner.py -v
           python3 -m py_compile app/worker/v3_novashop_activity.py app/worker/v3_boundary.py app/worker/v3_boundary_workflow.py
           PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/qa -p test_novashop_worker_transport.py -v
           PYTHONPATH=app:v3-spike/vertical python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_worker_transport.py -v

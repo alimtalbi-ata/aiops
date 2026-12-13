@@ -39,7 +39,7 @@ class VerifiedOCIInstall:
         self._bom_sha=doc["support_files"]["image-bom.json"]
         # Read all nine actual services and eleven tasks before the incident.
         tasks=task_snapshot(bom)
-        require(set(tasks)==set(SERVICES) and sum(r["replicas"] for r in tasks.values())==11)
+        require(set(tasks)==set(SERVICES) and all(tasks[n]["replicas"]==count and tasks[n]["reference"]==bom["images"][alias]["reference"] and len(tasks[n]["tasks"])==count for n,(alias,count) in SERVICES.items()))
         self._baseline=deepcopy(service("novashop_s3"))
         require(identity(self._baseline,expected_oci_image=self._pin)["replicas"]==1)
         self._provenance={"classification":"NOVASHOP_VERIFIED_OCI_INSTALL_OWNER","source_sha":source,
