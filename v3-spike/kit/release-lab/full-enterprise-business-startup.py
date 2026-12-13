@@ -97,15 +97,19 @@ def wait_http(port,path,check):
         time.sleep(2)
 
 @contextmanager
-def business_services(args, technical_project, technical_env, *, intake_probe=False):
+def business_services(args, technical_project, technical_env, *, intake_probe=False, converged=False):
+    require(type(converged) is bool,"explicit startup profile")
+    from full_enterprise_producer_pins import CONVERGED_SOURCE, CONVERGED_RUN, CONVERGED_RECEIVER
+    source,producer_run,branch=(CONVERGED_SOURCE,CONVERGED_RUN,CONVERGED_RECEIVER) if converged else (cold.SOURCE,cold.PRODUCER_RUN,cold.BRANCH)
+    require(not converged or not intake_probe,"converged startup only")
     root=cold.ROOT
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
-            and os.getenv("GITHUB_REF_NAME")==cold.BRANCH and os.getuid()!=0
+            and os.getenv("GITHUB_REF_NAME")==branch and os.getuid()!=0
             and os.getenv("DOCKER_HOST")==f"unix:///run/user/{os.getuid()}/docker.sock","isolated CI only")
     require(root.resolve()==root and root.stat().st_uid==os.getuid() and root.stat().st_mode & 0o777==0o700,"private receiver root")
     require(re.fullmatch(r"v3-[a-z0-9-]{1,60}",technical_project),"private project")
     validate_technical_credentials(technical_env)
-    _,_,bom,_=cold.admit(root,args)
+    _,_,bom,_=cold.admit(root,args,source=source,named_e17=converged)
     bundle=root/"receiver-inbox/bundle"
     out=root/"full-receiver-proof"
     receipt=json.loads((out/"receipt.json").read_bytes())
@@ -114,8 +118,8 @@ def business_services(args, technical_project, technical_env, *, intake_probe=Fa
     require("name=rootless" in execute("info","--format","{{json .SecurityOptions}}").decode()
             and execute("info","--format","{{.DockerRootDir}}").decode().strip()==str(root/"docker-data"),"wrong daemon")
     require(receipt["classification"]=="V3_FULL_ENTERPRISE_COLD_OCI_READBACK_ONLY"
-            and receipt["result"]=="PASS" and receipt["source_sha"]==cold.SOURCE
-            and receipt["producer_run"]==cold.PRODUCER_RUN and receipt["bom_sha256"]==args.bom_sha
+            and receipt["result"]=="PASS" and receipt["source_sha"]==source
+            and receipt["producer_run"]==producer_run and receipt["bom_sha256"]==args.bom_sha
             and receipt["archive_sha256"]==args.archive_sha and receipt["receiver_daemon"]==daemon
             and receipt["producer_daemon"]==args.producer_daemon and receipt["images"]==24
             and set(images)==set(bom["images"]),"cold receipt mismatch")
@@ -176,7 +180,7 @@ def business_services(args, technical_project, technical_env, *, intake_probe=Fa
         require({k:inspect("n8n",k,k) for k in BASE_ROLES}==baseline,"technical project changed")
         require(not execute(*commands["mattermost"],"ps","-aq","callback",env=env).strip(),"unbound callback started")
         cold.write(out/"business-startup.json",{"classification":"V3_FULL_ENTERPRISE_BUSINESS_STARTUP_ONLY","result":"PASS",
-            "source_sha":cold.SOURCE,"receiver_daemon":daemon,"bom_sha256":args.bom_sha,
+            "source_sha":source,"receiver_daemon":daemon,"bom_sha256":args.bom_sha,
             "services":result,"technical_services_unchanged":len(baseline),"mattermost_callback":"NOT_STARTED_UNBOUND",
             "glpi_http_only":True,"mattermost_ping_only":True,"n8n_health_and_isolation_only":True,
             "workflow_executed":False,"business_campaign_executed":False,"runtime_qualified":False,"production_authorized":False})

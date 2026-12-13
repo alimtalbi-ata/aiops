@@ -91,20 +91,26 @@ def dashboard_contract(doc):
 
 
 def main(args):
+    converged=getattr(args,"converged_enterprise",False)
+    require(type(converged) is bool,"explicit startup profile")
+    from full_enterprise_producer_pins import CONVERGED_SOURCE, CONVERGED_RUN, CONVERGED_RECEIVER
+    SOURCE,producer_run,branch=(CONVERGED_SOURCE,CONVERGED_RUN,CONVERGED_RECEIVER) if converged else (cold_module.SOURCE,cold_module.PRODUCER_RUN,cold_module.BRANCH)
+    if converged:
+        require(all(os.getenv(k,"0")=="0" for k in ("V3_FULL_RETAINED_DOSSIER","V3_FULL_INSTALLED_N8N_INTAKE","V3_FULL_INSTALLED_GLPI_TICKET")),
+                "converged startup only; no business replay")
     os.umask(0o077)
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
-            and os.getenv("GITHUB_REF_NAME")==cold_module.BRANCH and os.getuid()!=0
+            and os.getenv("GITHUB_REF_NAME")==branch and os.getuid()!=0
             and os.getenv("DOCKER_HOST")==f"unix:///run/user/{os.getuid()}/docker.sock","isolated CI only")
     require(ROOT.resolve()==ROOT and ROOT.stat().st_uid==os.getuid() and ROOT.stat().st_mode & 0o777==0o700,"private receiver root")
     require("name=rootless" in docker("info","--format","{{json .SecurityOptions}}")
             and docker("info","--format","{{.DockerRootDir}}")==str(ROOT/"docker-data"),"wrong daemon")
-    signed,_,bom,_=cold_module.admit(ROOT,args)
+    signed,_,bom,_=cold_module.admit(ROOT,args,source=SOURCE,named_e17=converged)
     bundle=ROOT/"receiver-inbox/bundle"
     out=ROOT/"full-receiver-proof"
     images=json.loads((out/"cold-images.json").read_bytes())
     proof=json.loads((out/"receipt.json").read_bytes())
     cold=docker("info","--format","{{.ID}}")
-    producer_run=cold_module.PRODUCER_RUN
     require(proof["classification"]=="V3_FULL_ENTERPRISE_COLD_OCI_READBACK_ONLY" and proof["result"]=="PASS"
             and proof["source_sha"]==SOURCE and proof["producer_run"]==producer_run
             and proof["producer_daemon"]==args.producer_daemon and proof["receiver_daemon"]==cold
@@ -123,6 +129,9 @@ def main(args):
         "multiconsole/alert-prometheus.yml","multiconsole/alert-rules.yml",
         "multiconsole/alertmanager.yml","observability/grafana-datasource.yml",
         "observability/grafana-provider.yml","observability/grafana-dashboard.json")
+    if converged:
+        from assemble import NAMED_SQL
+        bind_inputs+=tuple("sql/"+name for name in NAMED_SQL)
     for n in bind_inputs:
         p=bundle/n
         require(n in actual and digest(p)[7:]==actual[n],"signed bind input")
@@ -242,7 +251,7 @@ def main(args):
             "gamma_http_only":True,"temporal_ui_http_only":True,"production_authorized":False})
         intake_mode=os.getenv("V3_FULL_INSTALLED_N8N_INTAKE","0")
         require(intake_mode in ("0","1"),"explicit intake mode")
-        with business_module.business_services(args,"v3-full-technical-ci",env,intake_probe=intake_mode=="1") as result:
+        with business_module.business_services(args,"v3-full-technical-ci",env,intake_probe=intake_mode=="1",converged=converged) as result:
             after=dict(expected)
             if intake_mode=="1": after["aiops_runs_total"]+=1
             require(len(result)==6 and counts()==after,"unexpected run baseline delta")
@@ -317,4 +326,5 @@ def main(args):
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for name in ("key_sha","producer_daemon","bom_sha","archive_sha"): p.add_argument(name)
+    p.add_argument("--converged-enterprise",action="store_true")
     main(p.parse_args())
