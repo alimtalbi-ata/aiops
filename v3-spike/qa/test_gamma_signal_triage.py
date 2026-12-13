@@ -27,9 +27,9 @@ def fixture():
                 potential_exposure=dict(applications=[dict(node_id="PAY", name="Payments")]),
                 reported_user_ids=["U1"], document_references=[],
                 document_history=dict(state="HISTORICAL_LOGICAL_VERSION", logical_tick=5),
-                lifecycle_references=[change(4,"PAY"),change(6,"PAY"),change(3,"HR"),
+                lifecycle_references=[change(4,"PAY"),change(6,"PAY"),change(3,"CRM"),
                                       dict(change(2,"PAY"),tenant="other")],
-                timeline=[signal(1,0),signal(2,0),signal(3,60,"log:lab"),signal(4,61),
+                timeline=[signal(1,0),signal(2,0),signal(3,60,"log:lab"),signal(4,91),
                           signal(5,None),signal(6,None),signal(7,0,app="HR")])
 
 

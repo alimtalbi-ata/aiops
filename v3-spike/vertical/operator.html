@@ -2121,7 +2121,7 @@ function scopedChanges(d,rows){
   x.source?.logical_tick===x.valid_from_tick&&Array.isArray(x.scope)&&x.scope.some(id=>scope.has(id)))
   .sort((a,b)=>b.valid_from_tick-a.valid_from_tick);
 }
-function renderTriage(d,rows){
+function renderSignalTriage(d,rows){
  const root=$("signal-triage"),make=(tag,text,cls)=>{
   const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;
  };
@@ -2177,7 +2177,7 @@ function renderSignalTimeline(d){
   proof.textContent="Evidence "+row.evidence+" · SHA-256 "+row.hash;
   li.append(head,scope,detail,proof);fragment.appendChild(li);
  }
- renderTriage(d,rows);
+ renderSignalTriage(d,rows);
  $("timeline-signals").replaceChildren(fragment);
  $("timeline-state").textContent=rows.length+" scoped signals · "+d.run_id+" · DENY";
 }
