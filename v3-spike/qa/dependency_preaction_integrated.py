@@ -182,8 +182,17 @@ def qualify(args):
                     binding=record["binding"]
                     rid=binding["run_id"]
                     calls=record["assessment"]["invocations"]
-                    require(len(calls)==2 and all(c["status"]=="VALIDATED" and c["model"]==SPECS[i][0]
-                            for i,c in enumerate(calls)), "incomplete validated model pair")
+                    pair_valid=len(calls)==2 and all(c["status"]=="VALIDATED" and c["model"]==SPECS[i][0]
+                            for i,c in enumerate(calls))
+                    if not pair_valid:
+                        # Retain only validated receipt metadata, never prompts or model output.
+                        case["incomplete_pair"]={"review_id":record["review_id"],
+                            "receipt_sha256":record["receipt_sha256"],
+                            "state":record["assessment"]["state"],"invocations":[
+                                {k:c[k] for k in ("role","model","prompt_version","status","rejection_code",
+                                    "latency_ms","retry_count","request_count","total_tokens") if k in c}
+                                for c in calls]}
+                    require(pair_valid, "incomplete validated model pair")
                     require(record["assessment"]["target_id"]==target.target_id
                             and binding["observation_sha256"]==receipt["observation_sha256"]
                             and record["receipt_persisted"] is True
