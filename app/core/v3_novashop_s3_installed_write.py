@@ -60,10 +60,12 @@ def _record_installed_original(read_conn, write_conn, *, pin, reviewed_plan,
     # Reuse the canonical lock/version/Event transaction without opening a
     # permission path from the existing read-only connection.
     require(admit_writer(write_conn) is True)
+    locked_plan={k:v for k,v in expected.items() if k not in ("installation_sha256","provider_attested")}
+    locked_plan["classification"]="NOVASHOP_E34_CORE_PLAN_ONLY"
     recorded=_record_closure(write_conn,rid,version,read_owner=owners,
                 expected_oci_image=expected_oci_image,
                 installation_sha256=pin.installation_sha256,
-                confirm_runtime=confirm_runtime,admit_database=admit_writer)
+                confirm_runtime=confirm_runtime,admit_database=admit_writer,expected_plan=locked_plan)
     require(recorded["run_id"]==rid and recorded["incident_id"]==expected["incident_id"]
             and recorded["expected_version"]==version and recorded["final_version"]==version+2
             and recorded["terminal_status"]==expected["proposed_transitions"][-1]
