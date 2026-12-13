@@ -10,7 +10,9 @@ permissions:
   actions: read
 jobs:
   e34:
-    runs-on: ubuntu-24.04
+    # Different hosted runner image after two producer-daemon ID collisions.
+    # Keep the independent-engine guard intact; a collision is still fatal.
+    runs-on: ubuntu-22.04
     timeout-minutes: 45
     env:
       V3_ROOT: /tmp/aiops-v3-novashop-e34-worker-ci
@@ -31,6 +33,21 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check independent Docker identity before downloading archives
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(docker info --format '{{.Swarm.LocalNodeState}}')" = inactive
+          consumer=$(docker info --format '{{.ID}}')
+          test -n "$consumer"
+          printf 'LAB consumer daemon: %s\n' "$consumer"
+          if test "$consumer" = "$NOVA_SIGNED_PRODUCER"; then
+            echo "::error::Retained OCI producer and consumer Docker IDs collide; no import, fault or inference attempted."
+            exit 1
+          fi
       - name: Import retained signed NovaShop kit and start source Core Evidence
         env:
           GH_TOKEN: ${{ github.token }}
