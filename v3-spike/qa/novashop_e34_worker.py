@@ -57,6 +57,9 @@ def run(args):
     require(closure_readback==(os.getenv("NOVASHOP_E34_CLOSURE_READBACK")=="1"))
     require(not closure_readback or (args.worker and not component and (not args.learn or getattr(args,"persist_original",False)) and args.oci_bundle is not None))
     signed_read=getattr(args,"signed_read",False)
+    signed_persist=getattr(args,"signed_persist",False)
+    require(signed_persist==(os.getenv("NOVASHOP_E34_SIGNED_PERSIST")=="1"))
+    require(not signed_persist or signed_read)
     require(signed_read==(os.getenv("NOVASHOP_E34_SIGNED_READ")=="1"))
     require(not signed_read or (args.worker and args.learn and not component and not closure_readback
                                and not getattr(args,"persist_original",False) and args.oci_bundle is not None))
@@ -388,18 +391,35 @@ def run(args):
             out["learn_failure_type"]=type(exc).__name__
             save()
     if signed_read and out["result"]=="PASS" and out["private_learn_result"]=="PASS":
-        phase("SIGNED_CORE_READ_ONLY")
+        phase("SIGNED_CORE_TERMINAL" if signed_persist else "SIGNED_CORE_READ_ONLY")
         try:
             from novashop_s3_signed_read_bridge import _prepare_signed_original
-            out["signed_core_read"]=_prepare_signed_original(signed_boot,installation=oci_install,publisher=publisher,
+            out["signed_core_read"]=_prepare_signed_original(signed_boot,persist=signed_persist,installation=oci_install,publisher=publisher,
                 journal=journal,verify=verify,worker=worker,admission_id=admission["admission_id"],run_id=binding["run_id"])
             plan=out["signed_core_read"]["plan"]
             require(plan["proposed_transitions"]==["RUNNING","RESOLVED"] and plan["component_verdict"]=="RECOVERED")
             out["signed_core_read_result"]="PASS"
+            if signed_persist:
+                from core_read import read_run
+                from autonomous_resolution_memory import load
+                terminal=out["signed_core_read"]["readback"]
+                rec=terminal["recorded"]
+                observed=read_run(cp,token,rec["run_id"],include_ingestion_scenario=True)
+                require(observed["run"]=={"run_id":rec["run_id"],"incident_id":rec["incident_id"],
+                    "mode":"DEMO","status":"RESOLVED","scenario_id":"CI-INGEST"}
+                    and observed["production_authorized"] is False
+                    and terminal["postgres_status"]=="RESOLVED" and terminal["version"]==rec["final_version"])
+                persisted=out["private_learn"]
+                require(load(clock,persisted["case"]["case_id"])==persisted["case"]
+                        and catalog_for_run(clock,rec["run_id"])==persisted["source_catalog"]
+                        and catalog_for_run(clock,persisted["case"]["comparison_run_id"])==persisted["comparison_catalog"])
+                out["signed_terminal_result"]="PASS"
+                out["signed_terminal_core_status"]=observed["run"]["status"]
             save()
         except Exception as exc:
             out["signed_core_read_result"]="FAIL"
             out["signed_core_read_failure_type"]=type(exc).__name__
+            if signed_persist:out["signed_terminal_result"]="FAIL"
             save()
     if persist_original and out["result"]=="PASS" and (not args.learn or out["private_learn_result"]=="PASS"):
         try:
@@ -457,7 +477,8 @@ def run(args):
     return int(out["result"] not in ("PASS","PASS_COMPONENT_ONLY")
                or (args.learn and out["private_learn_result"]!="PASS")
                or (persist_original and out.get("private_core_closure_result")!="PASS")
-               or (signed_read and out.get("signed_core_read_result")!="PASS"))
+               or (signed_read and out.get("signed_core_read_result")!="PASS")
+               or (signed_persist and out.get("signed_terminal_result")!="PASS"))
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--analyst-port",type=int);p.add_argument("--critic-port",type=int)
@@ -466,6 +487,7 @@ if __name__=="__main__":
     p.add_argument("--closure-readback",action="store_true")
     p.add_argument("--persist-original",action="store_true")
     p.add_argument("--signed-read",action="store_true")
+    p.add_argument("--signed-persist",action="store_true")
     p.add_argument("--report",type=Path,required=True)
     p.add_argument("--worker",action="store_true")
     p.add_argument("--oci-bundle",type=Path);p.add_argument("--oci-root",type=Path)

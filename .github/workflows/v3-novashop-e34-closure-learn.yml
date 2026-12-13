@@ -29,6 +29,7 @@ jobs:
           for name in ("app/core/v3_novashop_s3_installed_pg.py",
                        "app/core/v3_novashop_s3_installed_write.py",
                        "app/core/v3_novashop_s3_reconcile.py",
+                       "app/core/v3_novashop_s3_installed_terminal.py",
                        "v3-spike/qa/novashop_s3_signed_terminal_check.py"):
               compile(Path(name).read_text(),name,"exec")
           PY
