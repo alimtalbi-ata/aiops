@@ -109,7 +109,7 @@ def call_worker(identity,method,path,body=None):
 HISTORY_SCRIPT="""import asyncio,hashlib,json,sys
 from temporalio.client import Client
 async def main():
- c=await Client.connect('temporal:7233')
+ c=await asyncio.wait_for(Client.connect('temporal:7233'),timeout=5)
  h=c.get_workflow_handle(sys.argv[1])
  result=await asyncio.wait_for(h.result(),timeout=26)
  history=await asyncio.wait_for(h.fetch_history(),timeout=5)
@@ -128,7 +128,10 @@ async def main():
  encoded=[e.SerializeToString(deterministic=True).hex() for e in events]
  if not 0<len(events)<=100 or sum(map(len,encoded))>4194304:raise ValueError('history bound')
  print(json.dumps({'classification':'NOVASHOP_TEMPORAL_SERVER_HISTORY','workflow_id':sys.argv[1],'activity_attempt':aa.attempt,'maximum_attempts':sa.retry_policy.maximum_attempts,'history_event_count':len(events),'history_sha256':hashlib.sha256(json.dumps(encoded,sort_keys=True,separators=(',',':')).encode()).hexdigest(),'event_ids':{k:v.event_id for k,v in selected.items()},'result':result,'production_authorized':False},separators=(',',':')))
-asyncio.run(main())
+try:
+ asyncio.run(main())
+except asyncio.TimeoutError:
+ sys.exit(75)
 """
 class WorkerHistoryReadTimeout(TimeoutError):
     """The one Worker submission was confirmed; Temporal readback timed out."""
@@ -141,9 +144,19 @@ def execute_worker(identity,rid,args):
     require(re.fullmatch(r"RUN-[A-F0-9]{16}",rid))
     submitted=call_worker(identity,"POST","/api/v3/lab/novashop-s3/autonomous-start/"+rid,args)
     require(submitted=={"workflow_id":rid,"run_id":rid,"executor":"temporal","classification":"V3_NOVASHOP_S3_WORKER_SUBMITTED","production_authorized":False})
-    try:
-        raw=subprocess.check_output(["docker","exec",identity["container_id"],"python","-c",HISTORY_SCRIPT,rid],timeout=35)
-    except subprocess.TimeoutExpired as exc:
-        raise WorkerHistoryReadTimeout(submitted) from exc
-    require(len(raw)<=65536)
-    return submitted,json.loads(raw)
+    # Only the read of the already submitted workflow may be retried.
+    # Do not repeat the POST, consume another admission or start an activity.
+    command=["docker","exec",identity["container_id"],"python","-c",HISTORY_SCRIPT,rid]
+    for attempt in range(2):
+        require(worker_identity()==identity)
+        try:
+            raw=subprocess.check_output(command,timeout=45)
+        except (subprocess.TimeoutExpired,subprocess.CalledProcessError) as exc:
+            if isinstance(exc,subprocess.CalledProcessError) and exc.returncode!=75:
+                raise
+            if attempt==1:
+                raise WorkerHistoryReadTimeout(submitted) from exc
+        else:
+            require(len(raw)<=65536)
+            return submitted,json.loads(raw)
+    raise AssertionError("unreachable history read")

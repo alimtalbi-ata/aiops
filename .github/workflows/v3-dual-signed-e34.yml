@@ -52,6 +52,35 @@ jobs:
                              and any(isinstance(t,ast.Name) and t.id=="_CHILD" for t in n.targets))
                   compile(child,"installed-core-child","exec")
           PY
+      - name: Check single submission across a bounded history read timeout
+        if: env.NOVASHOP_E34_SIGNED_READ == '1'
+        run: |
+          python3 -B - <<'PY'
+          import json,subprocess
+          from unittest.mock import patch
+          import novashop_worker_lab as m
+          rid="RUN-AAAABBBBCCCCDDDD"
+          worker={"container_id":"a"*64}
+          submitted={"workflow_id":rid,"run_id":rid,"executor":"temporal",
+              "classification":"V3_NOVASHOP_S3_WORKER_SUBMITTED","production_authorized":False}
+          result={"workflow_id":rid}
+          timeout=lambda:subprocess.TimeoutExpired("docker exec",45)
+          with patch.object(m,"call_worker",return_value=submitted) as post, patch.object(m,"worker_identity",return_value=worker), patch.object(m.subprocess,"check_output",side_effect=[timeout(),json.dumps(result).encode()]) as read:
+              assert m.execute_worker(worker,rid,{})==(submitted,result)
+              assert post.call_count==1 and read.call_count==2
+              assert read.call_args_list[0]==read.call_args_list[1]
+          with patch.object(m,"call_worker",return_value=submitted) as post, patch.object(m,"worker_identity",return_value=worker), patch.object(m.subprocess,"check_output",side_effect=[timeout(),subprocess.CalledProcessError(75,"docker exec")]) as read:
+              try: m.execute_worker(worker,rid,{})
+              except m.WorkerHistoryReadTimeout as exc: assert exc.submission==submitted
+              else: raise AssertionError("timeout accepted")
+              assert post.call_count==1 and read.call_count==2
+          with patch.object(m,"call_worker",return_value=submitted) as post, patch.object(m,"worker_identity",return_value=worker), patch.object(m.subprocess,"check_output",side_effect=subprocess.CalledProcessError(1,"docker exec")) as read:
+              try: m.execute_worker(worker,rid,{})
+              except subprocess.CalledProcessError: pass
+              else: raise AssertionError("invalid history accepted")
+              assert post.call_count==1 and read.call_count==1
+          print("PASS read-only retry; no repeated action; invalid result fails closed")
+          PY
       - name: Generate fresh LAB credentials for signed GAMMA and Core
         run: |
           set -euo pipefail
