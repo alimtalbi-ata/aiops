@@ -5,6 +5,7 @@ signed runtime BOM. The image is never started; nothing is built or pulled.
 """
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -61,6 +62,14 @@ def _audit_core_image(root, *, expected_source, verified_runtime):
     image,=json.loads(docker("image","inspect",ref))
     require((image["Id"],image["Os"],image["Architecture"])==(engine_id,"linux","amd64"),
             "wrong installed Core image/platform")
+    hashes=_audit_inert(engine_id,blobs)
+    return dict(classification="V3_E34_CORE_PACKAGE_CONTENT_ONLY",
+                result="PASS",source_sha=expected_source,manifest_digest=manifest,
+                engine_image_id=engine_id,files=hashes,container_started=False,
+                runtime_qualified=False,production_authorized=False)
+
+
+def _audit_inert(engine_id, blobs):
     cid=docker("create","--pull","never","--network","none","--read-only",
                "--entrypoint","/bin/false",engine_id)
     require(re.fullmatch(r"[a-f0-9]{64}",cid),"ambiguous inspection container")
@@ -79,7 +88,36 @@ def _audit_core_image(root, *, expected_source, verified_runtime):
             hashes=_audit_files(blobs,read)
     finally:
         docker("rm","-v",cid)
-    return dict(classification="V3_E34_CORE_PACKAGE_CONTENT_ONLY",
-                result="PASS",source_sha=expected_source,manifest_digest=manifest,
-                engine_image_id=engine_id,files=hashes,container_started=False,
-                runtime_qualified=False,production_authorized=False)
+    return hashes
+
+
+def _audit_rootless_producer(root, *, expected_source, verified_export_bom):
+    """Reuse the inert check after the producer verifies its OCI export, before signing."""
+    base=Path("/tmp/aiops-v3-rootless-ci")
+    socket=f"unix:///run/user/{os.getuid()}/docker.sock"
+    require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
+            and os.getuid()!=0 and os.getenv("DOCKER_HOST")==socket and not os.getenv("DOCKER_CONTEXT")
+            and os.getenv("V3_ROOT")==str(base),"disposable rootless producer required")
+    info=json.loads(docker("info","--format","{{json .}}"))
+    require("name=rootless" in info.get("SecurityOptions",[])
+            and info.get("DockerRootDir")==str(base/"docker-data"),"wrong rootless producer")
+    require(Path(verified_export_bom)==base/"e17-content-export/image-bom.json",
+            "expected verified producer export")
+    raw=read_regular(Path(verified_export_bom),1024**2)
+    bom=json.loads(raw)
+    require(bom.get("classification")=="DISPOSABLE_POC_E17_CAPACITY_IMAGE_BOM"
+            and bom.get("source_sha")==expected_source and bom.get("production_authorized") is False
+            and len(bom["images"])==11,"wrong producer BOM")
+    row=bom["images"]["core"]; ref,manifest,config=(row[k] for k in ("reference","manifest_digest","config_digest"))
+    require(all(re.fullmatch(r"sha256:[a-f0-9]{64}",v) for v in (manifest,config))
+            and ref=="127.0.0.1:15080/aiops-v3/core@"+manifest,"foreign Core image")
+    blobs=_source_blobs(root,expected_source)
+    image,=json.loads(docker("image","inspect",ref))
+    engine_id=image["Id"]
+    require(re.fullmatch(r"sha256:[a-f0-9]{64}",engine_id)
+            and (image["Os"],image["Architecture"])==("linux","amd64"),"wrong Core engine image")
+    hashes=_audit_inert(engine_id,blobs)
+    return dict(classification="V3_E34_CORE_PRODUCER_CONTENT_ONLY",result="PASS",
+                source_sha=expected_source,bom_sha256=hashlib.sha256(raw).hexdigest(),
+                manifest_digest=manifest,config_digest=config,engine_image_id=engine_id,
+                files=hashes,container_started=False,runtime_qualified=False,production_authorized=False)

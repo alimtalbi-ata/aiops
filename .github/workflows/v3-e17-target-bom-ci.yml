@@ -12,6 +12,7 @@ on:
       - v3-spike/po-studio-queue-first-20261202
       - v3-spike/po-demo-installed-journey-20261203
       - v3-spike/po-e32-gamma-consolidated-20261203
+      - archive/v3-novashop-e34-core-signing-preflight-20261213
     paths:
       - 'app/**'
       - 'db/migrations/**'
@@ -290,6 +291,29 @@ jobs:
           python3 v3-spike/kit/release-lab/oci_transport.py verify "$V3_ROOT/e17-content-export" "$expected" > "$V3_ROOT/e17-content-verify.json"
           cmp "$V3_ROOT/e17-content-export.json" "$V3_ROOT/e17-content-verify.json"
           cat "$V3_ROOT/e17-content-verify.json"
+      - name: Check packaged E34 Core before signing on the dedicated candidate branch
+        if: github.ref_name == 'archive/v3-novashop-e34-core-signing-preflight-20261213'
+        run: |
+          set -euo pipefail
+          python3 -B - <<'PY'
+          import json,os,sys
+          from pathlib import Path
+          sys.path.insert(0,"v3-spike/kit/release-lab")
+          from novashop_e34_core_package import _audit_rootless_producer
+          root=Path(os.environ["V3_ROOT"])
+          result=_audit_rootless_producer(Path(os.environ["GITHUB_WORKSPACE"]),
+                 expected_source=os.environ["GITHUB_SHA"],
+                 verified_export_bom=root/"e17-content-export/image-bom.json")
+          (root/"e34-core-producer-content.json").write_text(json.dumps(result,sort_keys=True))
+          PY
+      - name: Transfer the E34 producer content check separately from the signature
+        if: github.ref_name == 'archive/v3-novashop-e34-core-signing-preflight-20261213'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v3-e34-core-producer-content
+          path: /tmp/aiops-v3-rootless-ci/e34-core-producer-content.json
+          if-no-files-found: error
+          retention-days: 1
       - name: Pack exact OCI content into deterministic archive
         run: |
           set -euo pipefail
