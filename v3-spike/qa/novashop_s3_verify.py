@@ -22,9 +22,9 @@ def media_index(rows):
                 and type(m["bytes"]) is int and m["bytes"]>=0 for m in rows))
     return {m["key"]:m for m in rows}
 
-def baseline_valid(b):
+def baseline_valid(b,*,expected_oci_image=None):
     require(type(b) is dict and set(b)=={"target","media","persistent_witness","order","observed_at_ns"})
-    validate_target(b["target"],1)
+    validate_target(b["target"],1,expected_oci_image=expected_oci_image)
     require(all(m["status"]==200 and m["bytes"]>0 for m in media_index(b["media"]).values()))
     w=b["persistent_witness"];o=b["order"]
     require(matches(w["key"],r"products/1/e34-[a-f0-9]{32}\.txt") and w["status"]==200
@@ -47,14 +47,15 @@ def history_valid(h,rid,receipt):
                 "activity_task_completed","workflow_execution_completed"))==sorted(set(ids.values())))
 
 class VerifyJournal:
-    def __init__(self,connect):
+    def __init__(self,connect,*,expected_oci_image=None):
         require(callable(connect));self.connect=connect
+        self._expected_oci_image=expected_oci_image
         with closing(connect()) as db,db:
             db.execute("CREATE TABLE IF NOT EXISTS novashop_verify_baseline (baseline_sha256 TEXT PRIMARY KEY,payload TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS novashop_verify_records (admission_id TEXT PRIMARY KEY,payload TEXT NOT NULL,payload_hash TEXT NOT NULL)")
     def capture_baseline(self,read_baseline):
         require(callable(read_baseline))
-        b=baseline_valid(deepcopy(read_baseline()))
+        b=baseline_valid(deepcopy(read_baseline()),expected_oci_image=self._expected_oci_image)
         require(0<=time.time_ns()-b["observed_at_ns"]<=10_000_000_000)
         sha=digest(b)
         with closing(self.connect()) as db,db:
@@ -66,16 +67,17 @@ class VerifyJournal:
         with closing(self.connect()) as db:
             row=db.execute("SELECT payload FROM novashop_verify_baseline WHERE baseline_sha256=?",(sha,)).fetchone()
         require(row is not None)
-        b=baseline_valid(json.loads(row[0]));require(digest(b)==sha)
+        b=baseline_valid(json.loads(row[0]),expected_oci_image=self._expected_oci_image);require(digest(b)==sha)
         return b
     def verify(self,journal,admission_id,baseline_sha256,*,read_original,read_history,measure,operator_cleanup):
         require(type(journal) is NovaShopAdmissionJournal and operator_cleanup is False
                 and all(callable(f) for f in (read_original,read_history,measure)))
+        require(journal._owner.expected_oci_image==self._expected_oci_image)
         b=self._baseline(baseline_sha256)
         state=journal.read(admission_id);receipt=read_effect(journal,admission_id)
         original=deepcopy(read_original());run=original["run"];binding=receipt["binding"]
         args={k:receipt[k] for k in ("admission_id","admission_sha256","review_id","plan_sha256")}
-        require(validate_state(state,run,args,consumed=True)==binding and binding["observation_sha256"]==original["observations"]["FAULT"]["observation_sha256"]
+        require(validate_state(state,run,args,consumed=True,expected_oci_image=self._expected_oci_image)==binding and binding["observation_sha256"]==original["observations"]["FAULT"]["observation_sha256"]
                 and digest(original["evidence"])==binding["context_sha256"]
                 and original["observations"]["BASELINE"]["target"]==b["target"]
                 and original["observations"]["FAULT"]["baseline_sha256"]==digest(b["target"]))
@@ -91,7 +93,7 @@ class VerifyJournal:
         require(type(after) is dict and set(after)=={"target","s3","media","persistent_witness","order_replay","catalog","observed_at_ns"}
                 and type(after["observed_at_ns"]) is int and measured_start<=after["observed_at_ns"]<=measured_end
                 and 0<=after["observed_at_ns"]-done_ns<=180_000_000_000)
-        validate_target(after["target"],1)
+        validate_target(after["target"],1,expected_oci_image=self._expected_oci_image)
         require(after["target"]==receipt["after_target"])
         from novashop_lab import SCENARIOS
         s=after["s3"];family,target,_,_,op,threshold,unit,_=SCENARIOS["NOVASHOP_S3_DOWN"]
@@ -129,6 +131,7 @@ class VerifyJournal:
             db.execute("INSERT INTO novashop_verify_records VALUES(?,?,?)",(admission_id,json.dumps(record,sort_keys=True,separators=(",",":")),digest(record)))
         return self.read(admission_id,journal)
     def read(self,admission_id,journal):
+        require(journal._owner.expected_oci_image==self._expected_oci_image)
         with closing(self.connect()) as db:
             row=db.execute("SELECT payload,payload_hash FROM novashop_verify_records WHERE admission_id=?",(admission_id,)).fetchone()
         require(row is not None)

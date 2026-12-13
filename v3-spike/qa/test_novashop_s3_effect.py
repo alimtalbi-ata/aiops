@@ -28,6 +28,15 @@ class EffectTests(unittest.TestCase):
             self.assertIsNotNone(self.j.read(self.args["admission_id"])["consumed_at"])
             with self.assertRaises(ValueError):execute_once(self.j,self.args,execution_enabled=lambda:True)
             effect.assert_called_once()
+    def test_oci_capability_required_before_consumption(self):
+        # A digest alone, without the signed-install capability, never executes.
+        self.j._owner._expected_oci_image="127.0.0.1:15080/aiops-v3/nova-s3@sha256:"+"a"*64
+        with patch("novashop_s3_effect.update_once") as effect:
+            for owner in (None,object()):
+                with self.assertRaises(ValueError):
+                    execute_once(self.j,self.args,execution_enabled=lambda:True,oci_install=owner)
+                self.assertIsNone(self.j.read(self.args["admission_id"])["consumed_at"])
+            effect.assert_not_called()
     def test_disabled_no_consumption(self):
         with patch("novashop_s3_effect.update_once") as effect:
             with self.assertRaises(ValueError):execute_once(self.j,self.args,execution_enabled=lambda:False)

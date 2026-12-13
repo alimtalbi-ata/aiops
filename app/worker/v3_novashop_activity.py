@@ -6,7 +6,17 @@ from worker.v3_e17_activity import read_json
 from worker.v3_autonomous_contract import require,match
 from worker.v3_novashop_transport import PROFILE,WORKFLOW,ACTIVITY,validate_args,validate_run,execute_transport
 
+def configured_oci_pin():
+    pin=os.environ.get("V3_NOVASHOP_OCI_S3_IMAGE")
+    bom=os.environ.get("V3_NOVASHOP_OCI_BOM_SHA256")
+    if pin is None and bom is None:return None
+    require(match(pin,r"127\.0\.0\.1:15080/aiops-v3/nova-s3@sha256:[a-f0-9]{64}")
+            and match(bom,r"sha256:[a-f0-9]{64}"))
+    return pin
+
 def novashop_enabled():
+    try:configured_oci_pin()
+    except ValueError:return False
     action=os.environ.get("V3_NOVASHOP_ACTIVITY_TOKEN")
     reader=os.environ.get("V3_NOVASHOP_READBACK_TOKEN")
     internal=os.environ.get("AIOPS_INTERNAL_TOKEN")
@@ -44,4 +54,4 @@ async def novashop_restore(args:dict)->dict:
     require(novashop_enabled() and info.attempt==1 and info.workflow_type==WORKFLOW
             and info.task_queue=="aiops-v3-boundary")
     validate_args(args)
-    return await asyncio.to_thread(execute_transport,info.workflow_id,args,novashop_run,request)
+    return await asyncio.to_thread(execute_transport,info.workflow_id,args,novashop_run,request,expected_oci_image=configured_oci_pin())
