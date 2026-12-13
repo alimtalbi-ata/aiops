@@ -6,6 +6,13 @@ on:
       - 'v3-spike/vertical/operator.html'
       - 'v3-spike/qa/novashop_gamma_replay_browser.py'
       - '.github/workflows/v3-novashop-gamma-replay.yml'
+  # Exercise the actual stacked merge tree only when the relevant contract changes.
+  pull_request:
+    branches: [v3-spike/novashop-incident-lab-20261212]
+    paths:
+      - 'v3-spike/vertical/operator.html'
+      - 'v3-spike/qa/novashop_gamma_replay_browser.py'
+      - '.github/workflows/v3-novashop-gamma-replay.yml'
   workflow_dispatch:
 permissions:
   contents: read

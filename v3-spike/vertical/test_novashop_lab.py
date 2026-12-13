@@ -1,5 +1,5 @@
 import unittest
-from novashop_lab import catalog, collect, records, SCENARIOS, READY, API_RAW, topology, topology_impact, verify_topology
+from novashop_lab import catalog, collect, records, fresh_records, SCENARIOS, READY, API_RAW, topology, topology_impact, verify_topology
 from ingestion_demo import ingest
 from enterprise_catalog_contract import catalog_projection
 
@@ -36,6 +36,48 @@ class NovaShopLabTests(unittest.TestCase):
     def test_stale_nonfinite_and_future(self):
         for value,oldest in ((1,900),(1,1001),(float("nan"),995),(-1,995)):
             with self.assertRaises(ValueError): self.sample("NOVASHOP_LATENCY",value,oldest)
+    def test_live_publication_freshness(self):
+        row=self.sample("NOVASHOP_REDIS_DOWN",0)
+        self.assertEqual(fresh_records(row,clock=lambda:1015),records(row))
+        for now in (999,1015.001,1021,float("nan")):
+            with self.subTest(now=now), self.assertRaises(ValueError):
+                fresh_records(row,clock=lambda:now)
+        # Historical evidence stays reproducible but cannot be republished live.
+        self.assertEqual(records(row),records(row))
+    def test_novashop_publication_evidence_binding(self):
+        import hashlib, json
+        from unittest.mock import patch
+        from core_ingest import create_and_persist
+        snapshot=self.sample("NOVASHOP_REDIS_DOWN",0)
+        batch=fresh_records(snapshot,clock=lambda:1001)
+        correlation=ingest(batch)
+        incident=correlation["incidents"][0]
+        digest=lambda value: hashlib.sha256(json.dumps(value,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+        rid="RUN-0123456789ABCDEF"
+        iid="INC-CI-INGEST-"+digest(incident)[:32]
+        run={"run_id":rid,"incident_id":iid,"mode":"DEMO","status":"CREATED"}
+        event=incident["evidence"][0]
+        doc={"run_id":rid,"incident_id":iid,"signal":event,"correlation_id":incident["id"],"resource":incident["resource"]}
+        ref={"evidence_id":"EVD-0123456789ABCDEF","payload_hash":digest(doc)}
+        row={**ref,"source":"v3-synthetic-ingestion","provenance":{"run_id":rid,"synthetic":True},"payload":doc}
+        created={"core":{"run":run},"correlation":correlation,"production_authorized":False}
+        with patch("core_ingest.create_run",return_value=created) as create, patch("ingestion_store.persist",return_value={"stored_evidence":[ref]}) as store, patch("bounded_http_transport.get_ingestion_evidence",return_value={"items":[row]}) as read, patch("core_ingest.record_ingestion_policy") as policy:
+            result=create_and_persist(batch,1810,"t"*32,1815)
+            create.assert_called_once_with(batch,1810,"t"*32)
+            store.assert_called_once_with(batch,1815,rid,core_config=(1810,"t"*32))
+            read.assert_called_once_with(1815,rid)
+            policy.assert_called_once_with(1810,"t"*32,run,[ref],[ref])
+            self.assertEqual(result["stored_evidence"],[ref])
+            self.assertEqual(incident["resource"],"novashop-redis")
+            self.assertEqual(incident["rca"]["status"],"UNKNOWN")
+            self.assertIs(result["production_authorized"],False)
+    def test_collection_combined_age_and_clock_rollback(self):
+        for end in (1006,999):
+            times=iter((1000,end))
+            with self.subTest(end=end), self.assertRaises(ValueError):
+                collect("NOVASHOP_REDIS_DOWN",
+                        reader=lambda p,q,t: 985 if q.startswith("min(timestamp(") else 0,
+                        clock=lambda:next(times))
     def test_replica_target(self):
         self.assertTrue(self.sample("NOVASHOP_API_LOSS",3,expected_replicas=4)["triggered"])
         self.assertFalse(self.sample("NOVASHOP_API_LOSS",3,expected_replicas=3)["triggered"])

@@ -59,28 +59,52 @@ def project(case):
     content="NOVASHOP_S3_LAB_HISTORICAL | "+" | ".join(f"{k}={v}" for k,v in fields.items())+" | RCA=UNKNOWN | POLICY=DENY | NO_ACTION"
     return title,content,fields
 
+def verify_ticket(client,tid,title,content):
+    ticket,followups=client.read_ticket(tid)
+    observed=html.unescape(str(ticket.get("content","")))
+    if (ticket.get("name")!=title or int(ticket.get("status",0))!=1
+        or int(ticket.get("entities_id",-1))!=0 or int(ticket.get("is_deleted",0))!=0
+        or content not in observed or followups!=[]):
+        raise ValueError("GLPI historical ticket binding mismatch")
+    return followups
+
+
 def publish(client,canonical,*,allow_create):
     if (canonical["classification"]!="NOVASHOP_HISTORICAL_PHYSICAL_EVIDENCE_AND_MODELED_TWIN"
         or canonical["action_authorized"] is not False or canonical["production_authorized"] is not False
         or canonical["live_recovery_attested"] is not False or len(canonical["cases"])!=3):
         raise ValueError("unverified historical receipt")
+    # Validate the entire batch before any ticket POST. A malformed third case
+    # must not leave the first two tickets behind.
+    projections=[project(case) for case in canonical["cases"]]
+    if (len({title for title,_,_ in projections})!=3
+        or {fields["scenario"] for _,_,fields in projections}!={
+            "NOVASHOP_S3_DOWN","NOVASHOP_S3_MEDIA_MISSING","NOVASHOP_S3_LATENCY"}
+        or len({fields["incident"] for _,_,fields in projections})!=3
+        or len({fields["evidence"] for _,_,fields in projections})!=3):
+        raise ValueError("distinct canonical S3 cases required")
+    inventory=client.list_tickets()
+    selected={title:[r for r in inventory if r["name"]==title] for title,_,_ in projections}
+    if any(len(rows)>1 for rows in selected.values()):
+        raise ValueError("ambiguous GLPI Run binding")
+    if not allow_create and any(not rows for rows in selected.values()):
+        raise ValueError("ticket unavailable during readback")
+    # Validate pre-existing matches before any creation.
+    for title,content,_ in projections:
+        if selected[title]:
+            verify_ticket(client,selected[title][0]["id"],title,content)
     results=[]
-    for case in canonical["cases"]:
-        title,content,fields=project(case)
+    for title,content,fields in projections:
         rows=[r for r in client.list_tickets() if r["name"]==title]
-        if len(rows)>1: raise ValueError("ambiguous GLPI Run binding")
+        if rows!=selected[title]:
+            raise ValueError("GLPI inventory changed before publication")
         if not rows:
             if not allow_create: raise ValueError("ticket unavailable during readback")
             tid=client.create_once(title,content)
         else: tid=rows[0]["id"]
         matches=[r for r in client.list_tickets() if r["name"]==title]
         if len(matches)!=1 or matches[0]["id"]!=tid: raise ValueError("ticket identity mismatch")
-        ticket,followups=client.read_ticket(tid)
-        observed=html.unescape(str(ticket.get("content","")))
-        if (ticket.get("name")!=title or int(ticket.get("status",0))!=1
-            or int(ticket.get("entities_id",-1))!=0 or int(ticket.get("is_deleted",0))!=0
-            or content not in observed):
-            raise ValueError("GLPI historical ticket binding mismatch")
+        followups=verify_ticket(client,tid,title,content)
         results.append({"ticket_id":tid,"title":title,"status":"OPEN","binding":fields,
                         "content_sha256":digest(content),"followup_count":len(followups)})
     if len({r["ticket_id"] for r in results})!=3: raise ValueError("distinct tickets required")

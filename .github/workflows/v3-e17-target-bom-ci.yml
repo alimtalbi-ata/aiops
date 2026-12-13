@@ -21,7 +21,7 @@ on:
       - '.github/workflows/v3-e17-target-bom-ci.yml'
       - '.github/workflows/v3-e32-product-worker.yml'
   pull_request:
-    branches: [v3-spike/central-integration, v3-spike/po-e17-product-pg-restore-20261127, v3-spike/prep-l4-measured-observations-20261128, v3-spike/qa-multidomain-release-book-20261130]
+    branches: [v3-spike/central-integration, v3-spike/po-e17-product-pg-restore-20261127, v3-spike/prep-l4-measured-observations-20261128, v3-spike/qa-multidomain-release-book-20261130, v3-spike/novashop-incident-lab-20261212]
     paths:
       - 'v3-spike/kit/release-lab/distribution_manifest.py'
       - 'v3-spike/kit/release-lab/test_distribution_manifest.py'
@@ -40,6 +40,8 @@ on:
       - 'v3-spike/kit/release-lab/oci_transport.py'
       - 'v3-spike/kit/release-lab/test_oci_transport.py'
       - 'v3-spike/kit/release-lab/stage-e17-target.py'
+      - 'v3-spike/kit/release-lab/stage-novashop-policy.py'
+      - 'app/policy/**'
       - 'v3-spike/kit/release-lab/test_stage_e17_support_isolation.py'
       - 'v3-spike/kit/release-lab/verify-e17-image-imports.py'
       - 'v3-spike/kit/release-lab/test_e17_image_imports.py'
@@ -193,6 +195,30 @@ jobs:
               json.dump({"services":{s:{"image":"127.0.0.1:15080/aiops-v3/"+s+":ci"} for s in names}},f)
           PY
           "${compose[@]}" -f "$V3_ROOT/build.json" build core twin evidence policy worker gamma
+          # Reuse the qualified opt-in Policy dependency closure before signing
+          # the BOM. No change to the default profile, routes or authority.
+          policy_tag=127.0.0.1:15080/aiops-v3/policy:ci
+          policy_base=$(docker image inspect --format '{{.Id}}' "$policy_tag")
+          [[ "$policy_base" =~ ^sha256:[a-f0-9]{64}$ ]]
+          docker tag "$policy_base" aiops-novashop-policy-base:lab
+          python3 v3-spike/kit/release-lab/stage-novashop-policy.py v3-spike "$V3_ROOT/novashop-policy-context" > "$V3_ROOT/novashop-policy-context-report.json"
+          docker build --network=none --pull=false --platform linux/amd64 -t "$policy_tag" "$V3_ROOT/novashop-policy-context"
+          docker run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges "$policy_tag" python -O -c 'from policy.main import app; from policy.novashop_authority import dispatch,ISSUE,CONSUME,READ; from novashop_policy_component import NovaShopAdmissionJournal; from novashop_context import read_context_with; from core_read import project_run; from novashop_redis_review import validate_redis_review; paths={r.path for r in app.routes}; ok={ISSUE,CONSUME,READ+"{admission_id}"}<=paths and dispatch(ISSUE,None,b"{}",env={})[0]==404; raise SystemExit(0 if ok else 1)'
+          python3 - "$V3_ROOT" "$policy_base" "$policy_tag" <<'PY'
+          import hashlib,json,pathlib,subprocess,sys
+          root=pathlib.Path(sys.argv[1])
+          data=(root/"novashop-policy-context-report.json").read_bytes()
+          r=json.loads(data)
+          if r["classification"]!="NOVASHOP_NATIVE_POLICY_BUILD_CONTEXT" or r["production_authorized"] is not False:
+              raise ValueError("foreign policy closure")
+          image=subprocess.check_output(["docker","image","inspect","--format","{{.Id}}",sys.argv[3]],text=True).strip()
+          if image==sys.argv[2]:
+              raise ValueError("enriched policy image not built")
+          report={"classification":"NOVASHOP_POLICY_SIGNED_BOM_PREPARATION","base_image_id":sys.argv[2],"image_id":image,
+                  "context_report_sha256":hashlib.sha256(data).hexdigest(),"file_count":len(r["files"]),
+                  "imports":"PASS","profile_disabled_by_default":True,"network":"none","production_authorized":False}
+          (root/"novashop-policy-producer.json").write_text(json.dumps(report,sort_keys=True)+"\n")
+          PY
           "${compose[@]}" pull postgres temporal
           docker tag postgres:16-alpine 127.0.0.1:15080/aiops-v3/postgres:ci
           docker tag postgres:16-alpine 127.0.0.1:15080/aiops-v3/temporal-postgres:ci
@@ -429,6 +455,8 @@ jobs:
             /tmp/aiops-v3-rootless-ci/e17-content-export.json
             /tmp/aiops-v3-rootless-ci/e17-content-verify.json
             /tmp/aiops-v3-rootless-ci/e17-context-report.json
+            /tmp/aiops-v3-rootless-ci/novashop-policy-context-report.json
+            /tmp/aiops-v3-rootless-ci/novashop-policy-producer.json
             /tmp/aiops-v3-rootless-ci/distribution-bom/image-bom.json
             /tmp/aiops-v3-rootless-ci/capacity-producer-probe.json
             /tmp/aiops-v3-rootless-ci/e17-bom/image-bom.json
@@ -690,6 +718,32 @@ jobs:
           (root/"cold-content-pull.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
           print(json.dumps(receipt,sort_keys=True))
           PY
+      - name: Verify NovaShop Policy imports from the signed cold image
+        run: |
+          set -euo pipefail
+          policy_ref=$(python3 - "$V3_ROOT/e17-content-export/image-bom.json" <<'PY'
+          import json,re,sys
+          row=json.load(open(sys.argv[1]))["images"]["policy"]
+          ref=row["reference"]
+          if not re.fullmatch(r"127\.0\.0\.1:15080/aiops-v3/policy@sha256:[a-f0-9]{64}",ref):
+              raise ValueError("foreign signed policy reference")
+          print(ref)
+          PY
+          )
+          docker run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges "$policy_ref" python -O -c 'from policy.main import app; from policy.novashop_authority import dispatch,ISSUE,CONSUME,READ; from novashop_policy_component import NovaShopAdmissionJournal; from novashop_context import read_context_with; from core_read import project_run; from novashop_redis_review import validate_redis_review; paths={r.path for r in app.routes}; ok={ISSUE,CONSUME,READ+"{admission_id}"}<=paths and dispatch(ISSUE,None,b"{}",env={})[0]==404; raise SystemExit(0 if ok else 1)'
+          python3 - "$V3_ROOT" "$policy_ref" <<'PY'
+          import json,os,pathlib,sys
+          root=pathlib.Path(sys.argv[1])
+          bom=json.loads((root/"e17-content-export/image-bom.json").read_text())
+          row=bom["images"]["policy"]
+          if row["reference"]!=sys.argv[2] or bom["source_sha"]!=os.environ["GITHUB_SHA"]:
+              raise ValueError("signed policy binding changed")
+          result={"classification":"NOVASHOP_POLICY_SIGNED_COLD_IMPORTS","source_sha":bom["source_sha"],
+                  "reference":row["reference"],"config_digest":row["config_digest"],"result":"PASS",
+                  "imports":"PASS","profile_disabled_by_default":True,"network":"none",
+                  "rebuild_performed":False,"native_redis_admission_qualified":False,"production_authorized":False}
+          (root/"novashop-policy-cold.json").write_text(json.dumps(result,sort_keys=True)+"\n")
+          PY
       - name: Verify prebuilt capacity runner after independent cold pull
         run: |
           set -euo pipefail
@@ -877,6 +931,7 @@ jobs:
             /tmp/aiops-v3-rootless-ci/cold-content-verify.json
             /tmp/aiops-v3-rootless-ci/cold-content-pull.json
             /tmp/aiops-v3-rootless-ci/capacity-cold-probe.json
+            /tmp/aiops-v3-rootless-ci/novashop-policy-cold.json
             /tmp/aiops-v3-rootless-ci/capacity-oci-idle.json
             /tmp/aiops-v3-rootless-ci/capacity-oci-campaign.json
             /tmp/aiops-v3-rootless-ci/capacity-oci-real-ai.json
