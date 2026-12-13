@@ -528,7 +528,7 @@ function drawProofIndex(){
   list.append(element("dt",name),body);
  }
  const refs=element("details",""),items=element("ul","");
- refs.append(element("summary",p.references.size+" preuve(s) liées à la chronologie"));
+ refs.append(element("summary",p.references.size+(p.references.size===1?" preuve liée":" preuves liées")+" à la chronologie"));
  for(const [id,r] of p.references){
   const item=element("li",""),link=element("a",id+" · "+r.source);
   link.href="#"+r.id;item.append(link);items.append(item);
@@ -536,11 +536,11 @@ function drawProofIndex(){
  refs.append(items);root.append(refs);
  const ai=p.ai,recovery=p.recovery;
  row("Avis IA",ai?ai.roles:"Aucun avis rattaché",ai?"ai-decision-result":null);
- row("Décision",ai?ai.review+" · "+ai.state+" · DENY":"Aucun reçu rattaché",ai?"ai-decision-result":null);
+ row("Décision",ai?({UNKNOWN:"Indéterminée",DISPUTED:"Désaccord",CANDIDATE_ONLY:"Hypothèse seule"}[ai.state]||"Indéterminée")+" · DENY · "+ai.review:"Aucun reçu rattaché",ai?"ai-decision-result":null);
  row("Workflow",recovery?recovery.workflow+" · simulation LAB":"Aucun reçu rattaché",recovery?"e17-proof":null);
  row("Verify",recovery?recovery.status+" · "+recovery.comparison+" · comparaison de "+p.run:"Aucune comparaison rattachée",recovery?"e17-proof":null);
  row("Learn",ai?.learn.length?"Références antérieures · "+ai.learn.join(" / "):"Aucune référence antérieure rattachée",ai?.learn.length?"ai-decision-result":null);
- root.append(list,element("small","Lecture seule · LAB synthétique · droits inter-tenant non qualifiés · aucune action autorisée"));
+ root.append(list,element("small","Lecture seule · LAB synthétique · isolation des tenants non qualifiée ici · aucune action autorisée"));
 }
 function belongsToProof(item,p){
  return proofScope(item,p)&&(!("run_id" in item)||item.run_id===p.run)&&
@@ -549,7 +549,8 @@ function belongsToProof(item,p){
 }
 function indexDecision(envelope,p){
  const receipt=envelope.decision;
- if(!p||p!==currentProof||!receipt.run_ids.includes(p.run))return;
+ if(p!==currentProof)throw Error("incident context changed");
+ if(!p||!receipt.run_ids.includes(p.run))return;
  const matching=receipt.observed_evidence.filter(item=>item.run_id===p.run);
  if(![envelope,receipt,...receipt.observed_evidence,...(receipt.learned_references||[])].every(x=>proofScope(x,p))||
     [envelope,receipt].some(x=>("incident_id" in x&&x.incident_id!==p.incident)||("target_id" in x&&x.target_id!==p.target))||
@@ -557,13 +558,18 @@ function indexDecision(envelope,p){
     receipt.observed_evidence.some(x=>x.run_id!==p.run&&p.references.has(x.evidence_id)))throw Error("foreign decision context");
  if(!matching.length)return;
  p.ai={review:receipt.review_id,state:receipt.state,
-  roles:["analyst","critic"].map(k=>k+" · "+(receipt[k]?.verdict||"indisponible")).join(" / "),
+  roles:[["analyst","Analyste"],["critic","Critique"]].map(([key,title])=>{
+   const verdict=receipt[key]?.verdict;
+   const meaning={SELECT_CANDIDATE:"hypothèse proposée",AGREE_CANDIDATE:"accord",CHALLENGE_CANDIDATE:"désaccord",ABSTAIN:"abstention"};
+   return title+" · "+(meaning[verdict]||"indisponible");
+  }).join(" / "),
   learn:(receipt.learned_references||[]).filter(x=>x.resource===p.target).map(x=>x.run_id)};
  drawProofIndex();
 }
 function indexComparison(d,p){
  const v=d.verification,w=d.worker,b=w.action_receipt.binding;
- if(!p||p!==currentProof||v.original_run_id!==p.run)return;
+ if(p!==currentProof)throw Error("incident context changed");
+ if(!p||v.original_run_id!==p.run)return;
  if(![d,w,w.action_receipt,b,b.lab_action,v,v.measurements,...v.comparison_evidence].every(x=>proofScope(x,p))||
     [d,w,b,v].some(x=>"incident_id" in x&&x.incident_id!==p.incident)||
     p.target!==b.lab_action.resource||v.comparison_run_id===p.run||
@@ -2351,7 +2357,13 @@ function renderSignalTriage(d,rows){
  root.replaceChildren(make("h3","Triage de l’incident · "+d.incident_id),label,panel,explorer);
 }
 function resetSignalTimeline(message="UNKNOWN / DENY — no timeline loaded"){
+ const previous=currentProof;
  currentProof=null;drawProofIndex();
+ if(previous){
+  // Clear the linked source panels and invalidate their in-flight readers, including A → B → A.
+  resetDecision("UNKNOWN / DENY — incident context changed");
+  resetE17("UNKNOWN / DENY — incident context changed");
+ }
  $("signal-triage").replaceChildren();
  $("timeline-signals").replaceChildren();$("timeline-state").textContent=message;
 }
