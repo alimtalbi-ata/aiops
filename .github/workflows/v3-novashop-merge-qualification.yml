@@ -1,0 +1,38 @@
+name: V3 NovaShop isolated convergence contracts
+on:
+  push:
+    branches: [archive/v3-novashop-merge-qualification-20261213]
+    paths: ['.github/workflows/v3-novashop-merge-qualification.yml']
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      CANDIDATE_COMMIT: 66ab986469a909243b39039009bcad252a664563
+      CANDIDATE_TREE: 65662bb0d41876accd412aa68a051213b415bfa0
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa:v3-spike/kit/release-lab
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 66ab986469a909243b39039009bcad252a664563
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the exact candidate and its two parents
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_COMMIT"
+          test "$(git rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          test "$(git show -s --format=%P HEAD)" = "45b9ba6fd9323d1970e639067de78ec5fbea4b8f d7b9ca509cfccb727b7694b600f1f09941164ba9"
+      - name: Test advisory, OCI and Worker contracts without Docker or models
+        run: |
+          python3 -O -m unittest -v \
+            test_dual_model_advisory test_novashop_lab \
+            test_novashop_oci_transport.NovaShopTransportTests \
+            test_novashop_oci_candidate.NovaShopOCIContract \
+            test_novashop_oci_owner.InstalledOwnerTests \
+            test_novashop_worker_transport.TransportTests \
+            test_novashop_s3_admission.AdmissionTests \
+            test_novashop_s3_effect.EffectTests \
+            test_novashop_s3_preaction.PreactionTests test_novashop_s3_preaction.SwarmTransitionTests
