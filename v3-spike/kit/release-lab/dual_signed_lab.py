@@ -21,11 +21,17 @@ N_PRODUCER="f5c8a4f0-e844-4a68-8e0e-aef6d6f4d520"
 N_KEY="sha256:930e3df2d44c7fd32698a282433cb14934012b00b8d493ac73eca4c361929df5"
 N_BOM="sha256:126a90810254cd65f3b185de798b36a6cf33fd94a5bd0c5f090a75d22748d5bd"
 
-def install(proof,support,archive,nova,root):
+def receiver(root):
     guard()
     daemon=docker("info","--format","{{.ID}}")
-    require(daemon not in (A_PRODUCER,N_PRODUCER),"independent daemon required")
+    require(bool(daemon),"Docker engine identity unavailable; no import attempted")
+    require(daemon!=A_PRODUCER,"receiver equals AIOps producer; no import attempted")
+    require(daemon!=N_PRODUCER,"receiver equals NovaShop producer; no import attempted")
     require(not root.exists() and docker("info","--format","{{.Swarm.LocalNodeState}}")=="inactive","fresh LAB required")
+    return daemon
+
+def install(proof,support,archive,nova,root):
+    daemon=receiver(root)
     root.mkdir(mode=0o700)
     auth=proof/"auth"
     signed=verify_signature(auth/"manifest.json",auth/"manifest.sig",auth/"public.der",A_KEY,A_SOURCE,A_PRODUCER)

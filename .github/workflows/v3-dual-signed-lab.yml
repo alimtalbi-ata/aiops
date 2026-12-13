@@ -10,7 +10,8 @@ permissions:
   actions: read
 jobs:
   install:
-    runs-on: ubuntu-24.04
+    # Independent NovaShop receiver profile previously exercised by 49105426144.
+    runs-on: ubuntu-22.04
     timeout-minutes: 40
     env:
       PYTHONDONTWRITEBYTECODE: '1'
@@ -29,6 +30,17 @@ jobs:
           echo "::add-mask::$db"
           echo "::add-mask::$token"
           printf 'V3_DB_PASSWORD=%s\nV3_LAB_TOKEN=%s\n' "$db" "$token" >> "$GITHUB_ENV"
+      - name: Verify the receiver is independent before downloading either kit
+        run: |
+          set -euo pipefail
+          python3 -B - "$RUNNER_TEMP/dual-lab" <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "v3-spike/kit/release-lab")
+          from dual_signed_lab import receiver
+          receiver(Path(sys.argv[1]))
+          print("PASS independent receiver preflight; no import attempted")
+          PY
       - name: Retrieve retained independently signed kits
         env:
           GH_TOKEN: ${{ github.token }}
