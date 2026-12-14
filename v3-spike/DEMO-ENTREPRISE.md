@@ -263,6 +263,23 @@ Dans [GAMMA hors ligne](https://github.com/alimtalbi-ata/aiops-recovery-data/act
 
 Recette locale sur réponses simulées, dix tests réussis dont la comparaison des quatre empreintes de requêtes natives, le désaccord, l’abstention, la relecture après réouverture et le refus d'une revue expérimentale. Rejouer depuis la racine avec `PYTHONPATH=app:v3-spike/vertical:v3-spike/qa python3 -m unittest -v test_novashop_s3_review.ReviewTests`. Les appels 7B archivés précèdent cette intégration. Pour la suite, qualifier séparément l’adaptateur du poste cible et le temps de revue complet sur mesures fraîches. Ne jamais présenter le résultat archivé comme une décision de la plateforme en direct.
 
+### Récepteur signé · Mesure E34 V3 du 14 décembre
+
+[Campagne originale 49254459603](https://github.com/alimtalbi-ata/aiops-recovery-data/actions/runs/49254459603/artifacts/16736980298) · `RUN-E68702705C276ABE`. Le récepteur signé hébergé démarre en réseau isolé. Les modules E34 V3 sont chargés depuis `e7d93f9221d124da3b7934f04089f239ac50e954`. Dix tests du journal passent sur cette référence. La recette crée un nouvel incident Core, publie trois Evidence, relit la revue après réouverture et contrôle un troisième relevé indépendant avant rétablissement par l’opérateur. Les vingt autres composants contrôlés conservent leur identité.
+
+| Étape | Mesure |
+| --- | --- |
+| Référence | S3 disponible. Image, description et vidéo en HTTP 200. |
+| Alerte et confirmation | S3 indisponible. Trois HTTP 503. PostgreSQL disponible aux deux relevés. |
+| Analyste V2 | `SELECT_CANDIDATE`, 3,542 s, 195 jetons lus et 39 générés. |
+| Critique V3 | Premier texte à 18,548 s après l’envoi natif, 24 fragments. Arrêt sans verdict achevé à 43,898 s depuis le début de la fenêtre. Empreinte native identique à l’appel court sur le témoin archivé. |
+| Journal et contrôle final | `UNKNOWN` persisté à 48,501 s. `REJECTED` et `DENY` à 50,183 s, réserve de 8 s respectée. |
+| Vérification du rétablissement | S3 de nouveau disponible et trois HTTP 200 avec les empreintes initiales. Le catalogue répond en HTTP 200. |
+
+**Pour la démo.** Présenter les trois médias de la fiche comme périmètre constaté. Faire lire l’alerte, les trois preuves, le journal et la décision avant de passer à la vérification. Expliquer le retour mesuré du service et l’intervention de l’opérateur dans la relève. L’expérience client au-delà de cette fiche reste à qualifier. [Recette du dossier desktop](https://github.com/alimtalbi-ata/aiops-recovery-data/actions/runs/49257299472).
+
+**Priorité décidée.** Suspendre les essais d’admission positive E34 V3 tant que la paire réelle dépasse le budget sur la pile installée. Mesurer séparément la résidence du critique en mémoire et la latence du premier texte sur le poste cible, puis rejouer une revue complète. Le préchargement du 7B a pris 70,646 s avant l’incident sur ce récepteur. Pendant l’incident, le 7B a consommé 28,375 s sans achever la réponse. Le banc hors ligne avait donné 22,115 s sur la même requête témoin. Les conditions d’hébergement et la charge diffèrent, et le reçu d’arrêt ne sépare pas le coût de lecture de celui du moteur. Une seule campagne installée V3 ne permet pas d’attribuer l’écart à une cause précise. Maintenir les contrôles de fraîcheur et de dépendances.
+
 ### Développement prioritaire après ce constat
 
 - **B et C.** Le refus sur délai dépassé est démontré. Priorité au temps du critique sur le matériel cible. La réponse complète est mesurée sur machine hébergée. Avant une nouvelle injection, reprendre cette mesure sur le matériel cible hors du chemin d’autorisation. Isoler préparation, délai du premier texte, coût du traitement de l’entrée, génération et transport. Ne relancer le scénario vivant que si une réponse complète tient dans le budget restant ou si un autre changement fonctionnel est à qualifier. Pour franchir le contrôle à blanc, obtenir deux avis E34 V2 validés sur un nouveau Run, avec les trois citations, le même propriétaire, des mesures renouvelées, une revue persistée et plus de 8 s restantes. Conserver les cas de réponse tardive, d’abstention et de désaccord. Isoler ensuite une admission à usage unique et vérifier son effet via Temporal, Worker et Verify. Aucun transfert depuis un Run historique. Rattacher le refus au dossier du lot 04 seulement après vérification serveur du périmètre et des trois références.
