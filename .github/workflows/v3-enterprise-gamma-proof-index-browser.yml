@@ -1,0 +1,37 @@
+name: V3 Enterprise GAMMA incident proof index browser fixture
+on:
+  push:
+    branches: ['archive/v3-enterprise-b35854e1-gamma-index-core-20261214']
+    paths: ['.github/workflows/v3-enterprise-gamma-proof-index-browser.yml', 'v3-spike/qa/test_gamma_incident_proof_browser.py', 'v3-spike/vertical/operator.html']
+permissions:
+  contents: read
+concurrency:
+  group: v3-enterprise-gamma-proof-index-browser
+  cancel-in-progress: false
+jobs:
+  browser:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            v3-spike/qa/test_gamma_incident_proof_browser.py
+            v3-spike/vertical/operator.html
+          sparse-checkout-cone-mode: false
+      - run: python3 -m pip install playwright==1.51.0
+      - run: python3 -m playwright install --with-deps chromium
+      - name: Validate index with isolated fixture traffic only
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/gamma-proof-fixtures"
+          GAMMA_TRIAGE_CAPTURES="$RUNNER_TEMP/gamma-proof-fixtures" python3 -B -O -m unittest discover -s v3-spike/qa -p test_gamma_incident_proof_browser.py -v
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: gamma-incident-proof-index-browser-fixtures-only
+          path: ${{ runner.temp }}/gamma-proof-fixtures/
+          if-no-files-found: warn
+          retention-days: 7
