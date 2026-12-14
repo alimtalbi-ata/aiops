@@ -110,3 +110,51 @@ def decision_snapshot(clock,review_id,run_ids):
             "run_ids":ids,"decision":decision,"decision_sha256":row[3],
             "receipt_sha256":row[1],"inference_performed":False,"tenant_acl_qualified":False,
             "action_authorized":False,"production_authorized":False,"operational_decision":"DENY"}
+
+
+def bind_incident(snapshot, selected, load):
+    """Join a verified ledger decision to fresh server reads in the single synthetic LAB."""
+    runs = snapshot["run_ids"]
+    decision = snapshot["decision"]
+    if (selected not in runs or not 1 <= len(runs) <= 5 or len(set(runs)) != len(runs)
+            or decision["run_ids"] != runs or snapshot["operational_decision"] != "DENY"
+            or snapshot["action_authorized"] is not False):
+        raise ValueError("unbound selection")
+    def check_scope(obj):
+        if not isinstance(obj, dict) or any(obj[k] != "synthetic-demo" for k in ("tenant", "tenant_id") if k in obj):
+            raise ValueError("foreign LAB scope")
+    for item in [snapshot, decision, *decision.get("learned_references", [])]:
+        check_scope(item)
+    contexts = {}
+    evidence = {}
+    for rid in runs:
+        result = load(rid)
+        check_scope(result)
+        if (result["classification"] != "SYNTHETIC_ENTERPRISE_CONTEXT_E1"
+                or result["tenant"] != "synthetic-demo" or result["run_id"] != rid
+                or result["production_authorized"] is not False or result["tenant_acl_qualified"] is not False
+                or result["operational_decision"] != "DENY" or not result["root"]
+                or not result["incident_id"] or not 1 <= len(result["timeline"]) <= 20):
+            raise ValueError("invalid server context")
+        contexts[rid] = result
+        for row in result["timeline"]:
+            check_scope(row)
+            eid = row["evidence_id"]
+            if (eid in evidence or row["resource"] != result["root"]
+                    or row.get("run_id", rid) != rid
+                    or row.get("incident_id", result["incident_id"]) != result["incident_id"]
+                    or not re.fullmatch("[0-9a-f]{64}", row["payload_hash"])):
+                raise ValueError("ambiguous evidence")
+            evidence[eid] = (rid, result["incident_id"], row["payload_hash"])
+    cited = set()
+    for ref in decision["observed_evidence"]:
+        check_scope(ref)
+        eid = ref["evidence_id"]
+        if eid in cited or evidence.get(eid) != (ref["run_id"], ref["incident_id"], ref["payload_hash"]):
+            raise ValueError("foreign citation")
+        cited.add(eid)
+    context = contexts[selected]
+    return dict(snapshot, proof_scope=dict(tenant=context["tenant"], run_id=selected,
+                incident_id=context["incident_id"], target=context["root"],
+                verified_ids=sorted(e for e in cited if evidence[e][0] == selected),
+                tenant_acl_qualified=False, operational_decision="DENY"))

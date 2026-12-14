@@ -54,6 +54,10 @@ def context(twin_port, evidence_port, run_id, node_id, *, dynamic_incident=None,
             raise ValueError("non-lab evidence")
         if dynamic_incident is not None:
             payload=item["payload"]
+            signal_scope=payload.get("signal",{})
+            for part in (evidence,item,provenance,payload,signal_scope,signal_scope.get("enterprise",{})):
+                if any(part[k]!="synthetic-demo" for k in ("tenant","tenant_id") if k in part):
+                    raise ValueError("foreign dynamic evidence tenant")
             if (item.get("source")!="v3-synthetic-ingestion" or payload.get("run_id")!=run_id
                 or payload.get("incident_id")!=dynamic_incident or payload.get("resource")!=node_id):
                 raise ValueError("dynamic evidence binding mismatch")
