@@ -48,8 +48,41 @@ def usage(payload):
         return {"usage_source":"provider_reported",**{k:item[k] for k in keys}}
     return {"usage_source":"unavailable",**{k:None for k in keys}}
 
+# Versioned, opt-in NovaShop critic. The analyst and admission stay on E34_V2.
+S3_CRITIC_SYSTEM_V3=(
+    "Audit S3 independently. Ignore the analyst's recommendation while checking. "
+    "CHALLENGE_CANDIDATE if ANY pg_up value is 0, ANY media_503 count is below 3, "
+    "or s3_up differs from [1,0,0]. A single mismatch overrides all matches. "
+    "AGREE_CANDIDATE only for pg_up=[1,1] AND media_503=[3,3] AND s3_up=[1,0,0]. "
+    "Missing data: ABSTAIN. For agreement or challenge copy candidate_id and all evidence_ids. "
+    "For abstention use null and []. JSON only. No cause or action.")
+
+def _s3_critic_input(role, context):
+    """Compact one fully bound candidate. Never fill in missing measurements."""
+    fixed={"candidate_id":"C001","evidence_ids":["O001","O002","O003"]}
+    if (role!="CRITIC" or type(context) is not dict
+            or set(context)!={"classification","candidates","analyst_selection"}
+            or context["classification"]!="NOVASHOP_S3_LIVE_PREACTION_ONLY"
+            or context["analyst_selection"]!=dict(fixed,verdict="SELECT_CANDIDATE")
+            or type(context["candidates"]) is not list or len(context["candidates"])!=1):
+        raise ValueError("unbound S3 critic input")
+    current=context["candidates"][0]
+    if (type(current) is not dict or set(current)!=set(fixed)|{"media_503","pg_up","s3_up"}
+            or any(current[k]!=v for k,v in fixed.items())):
+        raise ValueError("invalid S3 candidate binding")
+    compact=dict(fixed)
+    for key,count,types,limit in (("media_503",2,(int,),3),("pg_up",2,(int,float),1),("s3_up",3,(int,float),1)):
+        xs=current[key]
+        if (type(xs) is not list or len(xs)!=count
+                or any(type(x) not in types or x not in range(limit+1) for x in xs)):
+            raise ValueError("invalid S3 measurement")
+        compact[key]=list(map(int,xs))
+    return {"classification":context["classification"],"candidates":[compact],
+            "analyst_selection":context["analyst_selection"]["verdict"]}
+
 def call(role,provider,context,timeout_seconds=10,*,domain=None):
-    if domain not in (None,"DNS_V1","MODELED_OBSERVATION_V1","DEPENDENCY_ARCHIVE_V1","DEPENDENCY_PREACTION_V1","NOVASHOP_ARCHIVE_V1","NOVASHOP_ARCHIVE_V2","NOVASHOP_ARCHIVE_V3","NOVASHOP_PREACTION_V1","NOVASHOP_PREACTION_V2"):raise ValueError("unsupported review domain")
+    if domain not in (None,"DNS_V1","MODELED_OBSERVATION_V1","DEPENDENCY_ARCHIVE_V1","DEPENDENCY_PREACTION_V1","NOVASHOP_ARCHIVE_V1","NOVASHOP_ARCHIVE_V2","NOVASHOP_ARCHIVE_V3","NOVASHOP_PREACTION_V1","NOVASHOP_PREACTION_V2","NOVASHOP_CRITIC_V3"):raise ValueError("unsupported review domain")
+    compact=_s3_critic_input(role,context) if domain=="NOVASHOP_CRITIC_V3" else None
     candidates=context["candidates"]
     selected=context.get("analyst_selection")
     eligible=[c for c in candidates if role=="ANALYST" or c["candidate_id"]==selected["candidate_id"]]
@@ -179,12 +212,15 @@ def call(role,provider,context,timeout_seconds=10,*,domain=None):
                 +("True pattern: SELECT_CANDIDATE. Otherwise ABSTAIN. " if role=="ANALYST" else
                   "True pattern: AGREE_CANDIDATE. Contradiction: CHALLENGE_CANDIDATE. Unable to assess: ABSTAIN. ")
                 +"Judge the observation, not its cause. Copy candidate_id and all evidence_ids; abstain with null and []. JSON only. No action authorization.")
+    if compact is not None:
+        system=S3_CRITIC_SYSTEM_V3
+    user=json.dumps(context if compact is None else compact,separators=(",",":"),sort_keys=compact is None)
     body=json.dumps({"model":provider["model"],"temperature":0,"max_tokens":MAX_OUTPUT_TOKENS,
                      "response_format":{"type":"json_schema","json_schema":{"name":"advisory","strict":True,"schema":schema}},
                      "messages":[{"role":"system","content":system},
-                     {"role":"user","content":json.dumps(context,separators=(",",":"),sort_keys=True)}]},separators=(",",":")).encode()
+                     {"role":"user","content":user}]},separators=(",",":")).encode()
     if len(body)>MAX_REQUEST_BYTES:raise ValueError("request exceeds bounded context")
-    receipt={"role":role,"model":provider["model"],"prompt_version":("E29_V2" if domain=="DNS_V1" else MODELED_PROMPT_VERSION if domain=="MODELED_OBSERVATION_V1" else "E31_V1" if domain=="DEPENDENCY_ARCHIVE_V1" else "E32_V1" if domain=="DEPENDENCY_PREACTION_V1" else "E33_V1" if domain=="NOVASHOP_ARCHIVE_V1" else "E33_V2" if domain=="NOVASHOP_ARCHIVE_V2" else "E33_V3" if domain=="NOVASHOP_ARCHIVE_V3" else "E34_V1" if domain=="NOVASHOP_PREACTION_V1" else "E34_V2" if domain=="NOVASHOP_PREACTION_V2" else PROMPT_VERSION),"request_bytes":len(body),
+    receipt={"role":role,"model":provider["model"],"prompt_version":("E29_V2" if domain=="DNS_V1" else MODELED_PROMPT_VERSION if domain=="MODELED_OBSERVATION_V1" else "E31_V1" if domain=="DEPENDENCY_ARCHIVE_V1" else "E32_V1" if domain=="DEPENDENCY_PREACTION_V1" else "E33_V1" if domain=="NOVASHOP_ARCHIVE_V1" else "E33_V2" if domain=="NOVASHOP_ARCHIVE_V2" else "E33_V3" if domain=="NOVASHOP_ARCHIVE_V3" else "E34_V1" if domain=="NOVASHOP_PREACTION_V1" else "E34_V2" if domain=="NOVASHOP_PREACTION_V2" else "E34_V3" if compact is not None else PROMPT_VERSION),"request_bytes":len(body),
              "request_count":1,"retry_count":0,"cost":None,"ttft_ms":None,"provider_identity_attested":False,
              "usage_source":"unavailable","prompt_tokens":None,"completion_tokens":None,"total_tokens":None}
     start=time.monotonic_ns()

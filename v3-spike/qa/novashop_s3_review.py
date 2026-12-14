@@ -12,6 +12,16 @@ from dual_model_advisory import config,call,_validate,AdvisoryRejection
 from ai_invocation_ledger import validate_receipt
 
 PROMPT="E34_V2"
+EXPERIMENTAL_CRITIC="E34_V3"
+
+def review_key(run_id,refs,critic_prompt):
+    require(critic_prompt in (PROMPT,EXPERIMENTAL_CRITIC))
+    return "NSP-"+digest([run_id,digest(refs),critic_prompt])[:32]
+
+def review_class(critic_prompt):
+    return ("NOVASHOP_S3_LIVE_PREACTION_REVIEW" if critic_prompt==PROMPT
+            else "NOVASHOP_S3_EXPERIMENTAL_REVIEW_ONLY")
+
 # Reserve time for independent reread, Policy, and a bounded effect dispatch.
 # This is a conservative initial budget, not a measured SLA.
 RESERVE_NS=8_000_000_000
@@ -70,7 +80,7 @@ def prepare(owner,read_verified):
     owner.refresh()
     return snapshot
 
-def review(owner,snapshot,analyst,critic):
+def review(owner,snapshot,analyst,critic,*,critic_prompt=PROMPT):
     a,c=config(analyst),config(critic)
     require(a["model"]!=c["model"] and a["endpoint"]!=c["endpoint"])
     obs=snapshot["observations"];refs=snapshot["evidence"];run=snapshot["run"]
@@ -82,7 +92,7 @@ def review(owner,snapshot,analyst,critic):
                "media_503":[sum(m["status"]==503 for m in obs[role]["media"]) for role in ROLES[1:]],
                "pg_up":[obs[role]["postgres"]["value"] for role in ROLES[1:]]}
     wire={"classification":"NOVASHOP_S3_LIVE_PREACTION_ONLY","candidates":[candidate]}
-    out={"classification":"NOVASHOP_S3_LIVE_PREACTION_REVIEW","review_id":"NSP-"+digest([run["run_id"],digest(refs),PROMPT])[:32],
+    out={"classification":review_class(critic_prompt),"review_id":review_key(run["run_id"],refs,critic_prompt),
          "run_id":run["run_id"],"incident_id":run["incident_id"],"target":target,
          "observation_sha256":obs["FAULT"]["observation_sha256"],"evidence_sha256":digest(refs),
          "state":"UNKNOWN","analyst":None,"critic":None,"invocations":[],"receipt_persisted":False,
@@ -94,8 +104,10 @@ def review(owner,snapshot,analyst,critic):
         if budget<1: break
         payload=deepcopy(wire)
         if role=="CRITIC":payload["analyst_selection"]=deepcopy(selected)
-        answer,inv=call(role,provider,payload,min(60,budget),domain="NOVASHOP_PREACTION_V2")
-        require(inv["role"]==role and inv["model"]==provider["model"] and inv["prompt_version"]==PROMPT)
+        expected=critic_prompt if role=="CRITIC" else PROMPT
+        domain="NOVASHOP_CRITIC_V3" if expected==EXPERIMENTAL_CRITIC else "NOVASHOP_PREACTION_V2"
+        answer,inv=call(role,provider,payload,min(60,budget),domain=domain)
+        require(inv["role"]==role and inv["model"]==provider["model"] and inv["prompt_version"]==expected)
         if inv["status"]=="RECEIVED":
             try:valid=_validate(answer,{"C001":candidate},role,"C001" if role=="CRITIC" else None)
             except AdvisoryRejection as exc:inv.update(status="REJECTED",rejection_code=str(exc))
@@ -113,19 +125,21 @@ def review(owner,snapshot,analyst,critic):
 
 class ReviewJournal:
     """Reserve before inference; never automatically retry an interrupted call."""
-    def __init__(self,connect):
+    def __init__(self,connect,*,critic_prompt=PROMPT):
+        require(critic_prompt in (PROMPT,EXPERIMENTAL_CRITIC))
+        self._critic_prompt=critic_prompt
         require(callable(connect));self._connect=connect
         with closing(connect()) as db,db:
             db.execute("CREATE TABLE IF NOT EXISTS novashop_live_review (run_id TEXT PRIMARY KEY, review_id TEXT NOT NULL UNIQUE, snapshot_sha256 TEXT NOT NULL, payload TEXT, payload_hash TEXT)")
     def execute(self,owner,read_verified,analyst,critic,*,read_exact=None):
         snapshot=prepare(owner,read_verified)
         rid=snapshot["run"]["run_id"];sha=digest(snapshot)
-        review_id="NSP-"+digest([rid,digest(snapshot["evidence"]),PROMPT])[:32]
+        review_id=review_key(rid,snapshot["evidence"],self._critic_prompt)
         with closing(self._connect()) as db,db:
             db.execute("BEGIN IMMEDIATE")
             require(db.execute("SELECT 1 FROM novashop_live_review WHERE run_id=?",(rid,)).fetchone() is None)
             db.execute("INSERT INTO novashop_live_review VALUES(?,?,?,NULL,NULL)",(rid,review_id,sha))
-        receipt=review(owner,snapshot,analyst,critic)
+        receipt=review(owner,snapshot,analyst,critic,critic_prompt=self._critic_prompt)
         owner.refresh()
         require(receipt["review_id"]==review_id and receipt["receipt_persisted"] is False)
         # Only the journal can return a persisted receipt after commit/readback.
@@ -147,7 +161,11 @@ class ReviewJournal:
             row=db.execute("SELECT run_id,snapshot_sha256,payload,payload_hash FROM novashop_live_review WHERE review_id=?",(review_id,)).fetchone()
         require(row is not None and row[2] is not None and row[0]==snapshot["run"]["run_id"] and row[1]==digest(snapshot))
         receipt=json.loads(row[2])
-        require(digest(receipt)==row[3] and receipt["review_id"]==review_id
+        require(review_id==review_key(row[0],snapshot["evidence"],self._critic_prompt)
+                and receipt["classification"]==review_class(self._critic_prompt)
+                and [item["prompt_version"] for item in receipt["invocations"]]
+                    ==[PROMPT,self._critic_prompt][:len(receipt["invocations"])]
+                and digest(receipt)==row[3] and receipt["review_id"]==review_id
                 and receipt["receipt_sha256"]==digest({k:v for k,v in receipt.items() if k!="receipt_sha256"})
                 and receipt["observation_sha256"]==owner.original()["observation_sha256"]
                 and receipt["evidence_sha256"]==digest(snapshot["evidence"]))

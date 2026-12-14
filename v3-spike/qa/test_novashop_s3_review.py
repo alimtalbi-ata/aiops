@@ -99,4 +99,101 @@ class ReviewTests(unittest.TestCase):
         with patch("novashop_s3_review.call") as calls:
             with self.assertRaises(ValueError):self.journal.execute(self.owner,altered,*self.providers)
             calls.assert_not_called()
+    def _provider(self,request,timeout):
+        # Exercise real serialization, schema validation and receipt checks, no socket.
+        import io,json
+        body=json.loads(request.data)
+        who=body["model"]
+        verdict="SELECT_CANDIDATE" if who=="fixture-a" else self.critic_vote
+        vote={"verdict":verdict,"candidate_id":"C001","evidence_ids":["O001","O002","O003"]}
+        if verdict=="ABSTAIN":
+            vote.update(candidate_id=None,evidence_ids=[])
+        message={"content":json.dumps(vote)}
+        return io.BytesIO(json.dumps({"model":who,"choices":[{"finish_reason":"stop","message":message}]}).encode())
+
+    def test_explicit_critic_wire(self):
+        # Frozen native request digests from the seven-call private LAB matrix.
+        import hashlib,json
+        from dual_model_advisory import call
+        controls=[
+            ({}, "2f5dc211d6a7067610375f8a6ea8bf5d60da71bf0d5e42861f850c5cf85afa6c"),
+            ({"pg_up":[1.0,0.0]}, "c16809304c44a2acf6f1b1fdef2d034eb532dc1807fdbe9735337b93f6ea685a"),
+            ({"media_503":[3,2]}, "24e16a9c1d80403aaf62b169290f01344b9e33c090bfff6fbbaf5e2bfef19dd7"),
+            ({"s3_up":[1.0,0.0,1.0]}, "4d0bea073ae18200e760a11476737e4cc268777c43483c7615eda88e24b0b882"),
+        ]
+        fixed={"candidate_id":"C001","evidence_ids":["O001","O002","O003"]}
+        self.critic_vote="ABSTAIN"
+        provider=dict(self.providers[1],model="qwen2.5:7b-instruct")
+        for change,expected in controls:
+            item=dict(fixed,pg_up=[1.0,1.0],media_503=[3,3],s3_up=[1.0,0.0,0.0])
+            item.update(change)
+            data={"classification":"NOVASHOP_S3_LIVE_PREACTION_ONLY","candidates":[item],
+                  "analyst_selection":dict(fixed,verdict="SELECT_CANDIDATE")}
+            with self.subTest(change=change),patch("dual_model_advisory.build_opener") as client:
+                client.return_value.open.side_effect=self._provider
+                _,inv=call("CRITIC",provider,data,10,domain="NOVASHOP_CRITIC_V3")
+                self.assertEqual(inv["prompt_version"],"E34_V3")
+                self.assertEqual(inv["status"],"RECEIVED")
+                body=json.loads(client.return_value.open.call_args.args[0].data)
+                native={"model":body["model"],"messages":body["messages"],"stream":True,
+                        "keep_alive":"10m","format":body["response_format"]["json_schema"]["schema"],
+                        "options":{"num_predict":body["max_tokens"],"temperature":0,"num_ctx":2048,"num_thread":2}}
+                raw=json.dumps(native,separators=(",",":"),allow_nan=False).encode()
+                self.assertEqual(hashlib.sha256(raw).hexdigest(),expected)
+        with patch("dual_model_advisory.build_opener") as client:
+            for role,bad in (("ANALYST",data),("CRITIC",dict(data,extra=True)),
+                             ("CRITIC",dict(data,candidates=[dict(item,pg_up=[True,1])])),
+                             ("CRITIC",dict(data,candidates=[dict(item,s3_up=[1,0])])),
+                             ("CRITIC",dict(data,analyst_selection=dict(fixed,verdict="ABSTAIN")))):
+                with self.assertRaises(ValueError):call(role,provider,bad,domain="NOVASHOP_CRITIC_V3")
+            client.assert_not_called()
+
+    def test_opt_in_not_admissible_even_on_agreement(self):
+        from novashop_s3_admission import evaluate
+        def db():return sqlite3.connect(Path(self.temp.name)/"review.db")
+        with self.assertRaises(ValueError):ReviewJournal(db,critic_prompt="unknown")
+        opt=ReviewJournal(db,critic_prompt="E34_V3")
+        frozen={}
+        def loader(*args):
+            frozen.update(self.loader(*args))
+            return frozen
+        self.critic_vote="AGREE_CANDIDATE"
+        with patch("dual_model_advisory.build_opener") as client:
+            client.return_value.open.side_effect=self._provider
+            result=opt.execute(self.owner,loader,*self.providers)
+            r=result["review"]
+            self.assertEqual(r["classification"],"NOVASHOP_S3_EXPERIMENTAL_REVIEW_ONLY")
+            self.assertEqual([x["prompt_version"] for x in r["invocations"]],["E34_V2","E34_V3"])
+            self.assertEqual(r["state"],"OBSERVATION_SUPPORTED")
+            self.assertEqual(r["operational_decision"],"DENY")
+            self.assertFalse(r["action_authorized"] or r["production_authorized"])
+            key=r["review_id"]
+            self.assertEqual(ReviewJournal(db,critic_prompt="E34_V3").read(key,self.owner,lambda:frozen),result)
+            with self.assertRaises(ValueError):self.journal.read(key,self.owner,lambda:frozen)
+            with self.assertRaises(ValueError):evaluate(key,result,self.owner,enabled=True)
+            with self.assertRaises(ValueError):self.journal.execute(self.owner,self.loader,*self.providers)
+            self.assertEqual(client.return_value.open.call_count,2)
+
+    def test_comparison_default_keeps_v2(self):
+        from novashop_s3_admission import evaluate
+        self.critic_vote="AGREE_CANDIDATE"
+        with patch("dual_model_advisory.build_opener") as client:
+            client.return_value.open.side_effect=self._provider
+            result=self.journal.execute(self.owner,self.loader,*self.providers)
+        r=result["review"]
+        self.assertEqual([x["prompt_version"] for x in r["invocations"]],["E34_V2","E34_V2"])
+        self.assertEqual(evaluate(r["review_id"],result,self.owner,enabled=True)["run_id"],r["run_id"])
+
+    def test_experimental_dissent_and_abstention(self):
+        for verdict,state in (("ABSTAIN","UNKNOWN"),("CHALLENGE_CANDIDATE","DISPUTED")):
+            with self.subTest(verdict=verdict),patch("dual_model_advisory.build_opener") as client:
+                self.critic_vote=verdict
+                client.return_value.open.side_effect=self._provider
+                journal=ReviewJournal(lambda:sqlite3.connect(Path(self.temp.name)/(verdict+".db")),critic_prompt="E34_V3")
+                result=journal.execute(self.owner,self.loader,*self.providers)["review"]
+                self.assertEqual(result["state"],state)
+                self.assertEqual(result["operational_decision"],"DENY")
+                self.assertTrue(result["receipt_persisted"])
+                self.assertEqual(client.return_value.open.call_count,2)
+
 if __name__=="__main__":unittest.main()
