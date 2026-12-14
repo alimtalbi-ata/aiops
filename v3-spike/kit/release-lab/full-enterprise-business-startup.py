@@ -97,7 +97,12 @@ def wait_http(port,path,check):
         time.sleep(2)
 
 @contextmanager
-def business_services(args, technical_project, technical_env, *, intake_probe=False, converged=False):
+def business_services(args, technical_project, technical_env, *, intake_probe=False, converged=False,
+                      evidence_precheck=False):
+    require(type(evidence_precheck) is bool and (not evidence_precheck or (
+        converged and intake_probe and not getattr(args,"converged_glpi",False)
+        and os.getenv("V3_FULL_INSTALLED_GLPI_TICKET","0")=="0")),
+        "explicit Evidence precheck profile required")
     require(type(converged) is bool,"explicit startup profile")
     from full_enterprise_producer_pins import CONVERGED_SOURCE, CONVERGED_RUN, CONVERGED_RECEIVER
     source,producer_run,branch=(CONVERGED_SOURCE,CONVERGED_RUN,CONVERGED_RECEIVER) if converged else (cold.SOURCE,cold.PRODUCER_RUN,cold.BRANCH)
@@ -200,6 +205,15 @@ def business_services(args, technical_project, technical_env, *, intake_probe=Fa
                     time.sleep(2)
             require(inspect("n8n","n8n","n8n")==result["n8n"],"n8n server identity changed")
             cold.write(out/"n8n-installed-intake.json",intake)
+            if evidence_precheck:
+                from installed_n8n_core_readback import check_on_receiver
+                def core_identity():
+                    return inspect("n8n","core","core")["container_id"]
+                proof=check_on_receiver(intake,{
+                    "source_sha":source,"receiver_daemon":daemon,
+                    "bom_sha256":args.bom_sha,"archive_sha256":args.archive_sha,
+                },baseline["core"]["container_id"],core_identity,execute,env)
+                cold.write(out/"n8n-installed-core-readback.json",proof)
             glpi_mode=os.getenv("V3_FULL_INSTALLED_GLPI_TICKET","0")
             require(glpi_mode in ("0","1"),"explicit GLPI mode")
             if glpi_mode=="1":
