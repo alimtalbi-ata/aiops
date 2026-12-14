@@ -98,7 +98,9 @@ def wait_http(port,path,check):
 
 @contextmanager
 def business_services(args, technical_project, technical_env, *, intake_probe=False, converged=False,
-                      evidence_precheck=False):
+                      evidence_precheck=False, measurement_probe=False):
+    require(type(measurement_probe) is bool and (not measurement_probe or evidence_precheck),
+            "measurement requires authenticated Core precheck")
     require(type(evidence_precheck) is bool and (not evidence_precheck or (
         converged and intake_probe and not getattr(args,"converged_glpi",False)
         and os.getenv("V3_FULL_INSTALLED_GLPI_TICKET","0")=="0")),
@@ -206,13 +208,23 @@ def business_services(args, technical_project, technical_env, *, intake_probe=Fa
             require(inspect("n8n","n8n","n8n")==result["n8n"],"n8n server identity changed")
             cold.write(out/"n8n-installed-intake.json",intake)
             if evidence_precheck:
-                from installed_n8n_core_readback import check_on_receiver
+                from installed_n8n_core_readback import check_on_receiver, check_measurement_on_receiver
                 def core_identity():
                     return inspect("n8n","core","core")["container_id"]
-                proof=check_on_receiver(intake,{
+                pins={
                     "source_sha":source,"receiver_daemon":daemon,
                     "bom_sha256":args.bom_sha,"archive_sha256":args.archive_sha,
-                },baseline["core"]["container_id"],core_identity,execute,env)
+                }
+                read_args=(intake,pins,baseline["core"]["container_id"],core_identity,execute,env)
+                if measurement_probe:
+                    from installed_n8n_measurement_receiver import measure_on_receiver
+                    measured=check_measurement_on_receiver(*read_args, measure=lambda run: measure_on_receiver(
+                        run,technical_project,baseline["core"],root,execute,env))
+                    proof=measured["core_readback"]
+                    cold.write(out/"n8n-installed-measurement.json",measured)
+                else:
+                    proof=check_on_receiver(*read_args)
+                    proof.pop("core_admission_sha256")  # preserve the installed readback-only report schema
                 cold.write(out/"n8n-installed-core-readback.json",proof)
             glpi_mode=os.getenv("V3_FULL_INSTALLED_GLPI_TICKET","0")
             require(glpi_mode in ("0","1"),"explicit GLPI mode")

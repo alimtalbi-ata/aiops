@@ -251,21 +251,34 @@ def main(args):
         intake_mode=os.getenv("V3_FULL_INSTALLED_N8N_INTAKE","0")
         require(intake_mode in ("0","1"),"explicit intake mode")
         evidence_precheck=os.getenv("V3_FULL_INSTALLED_CORE_READBACK","0")=="1"
+        measurement_probe=os.getenv("V3_FULL_INSTALLED_N8N_MEASUREMENT","0")=="1"
         with business_module.business_services(args,"v3-full-technical-ci",env,intake_probe=intake_mode=="1",
-                                               converged=converged,**({"evidence_precheck":True} if evidence_precheck else {})) as result:
+                                               converged=converged,**({"evidence_precheck":True} if evidence_precheck else {}),
+                                               **({"measurement_probe":True} if measurement_probe else {})) as result:
             readback_binding={}
             if evidence_precheck:
                 readback_path=out/"n8n-installed-core-readback.json"
                 intake_path=out/"n8n-installed-intake.json"
                 canonical=json.loads(intake_path.read_bytes())["canonical"]
                 received=json.loads(readback_path.read_bytes())
+                hash_fields={}
+                if measurement_probe:
+                    measured_path=out/"n8n-installed-measurement.json"
+                    measured_receipt=json.loads(measured_path.read_bytes())
+                    require(measured_receipt["core_readback"]==received
+                            and measured_receipt["historical_only"] is True
+                            and measured_receipt["action_authorized"] is False
+                            and re.fullmatch(r"[a-f0-9]{64}",received.get("core_admission_sha256","")),
+                            "foreign measurement receipt")
+                    hash_fields={"core_admission_sha256":received["core_admission_sha256"]}
+                    readback_binding["installed_measurement_sha256"]=digest(measured_path)
                 require(received=={"classification":"V3_N8N_INSTALLED_CORE_READBACK_ONLY",
                     "run_id":canonical["run_id"],"incident_id":canonical["incident_id"],
                     "core_status":"CREATED","operational_decision":"DENY",
                     "action_authorized":False,"production_authorized":False,
-                    "evidence_written":False,"worker_executions":0},"foreign Core readback receipt")
-                readback_binding={"authenticated_core_readback_sha256":digest(readback_path),
-                                  "core_readback_intake_sha256":digest(intake_path)}
+                    "evidence_written":False,"worker_executions":0,**hash_fields},"foreign Core readback receipt")
+                readback_binding.update(authenticated_core_readback_sha256=digest(readback_path),
+                                        core_readback_intake_sha256=digest(intake_path))
             after=dict(expected)
             if intake_mode=="1": after["aiops_runs_total"]+=1
             require(len(result)==6 and counts()==after,"unexpected run baseline delta")
