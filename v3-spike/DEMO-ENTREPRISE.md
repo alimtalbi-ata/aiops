@@ -234,13 +234,34 @@ Cet essai établit la faisabilité du diagnostic à chaud sur une VM jetable. N 
 | Originale, deuxième passage | 251 | 18,679 s | 14,329 s | 33,253 s | Accord |
 | Réduite, PostgreSQL contradictoire | 211 | 9,826 s | 14,496 s | 24,586 s | Accord erroné |
 
-**Décision HOLD.** Les deux premières entrées restituent les mêmes données et produisent les trois citations. L’économie observée de 8,854 s provient surtout de la lecture. Le format réduit laisse 5,113 s de marge sur les 29,512 s de référence. Les durées excluent la préparation. Un passage par cas ne garantit aucune latence. Sur le troisième passage, la sonde PostgreSQL passe de [1,1] à [1,0] alors que l’analyste conserve sa sélection. Le critique confirme à tort la piste. L’entrée originale n’a pas été testée sur cette contradiction, on ne peut donc pas attribuer l’erreur à la compression.
+**Décision HOLD.** Les deux premières entrées restituent les mêmes données et produisent les trois citations. L’économie observée de 8,854 s provient surtout de la lecture. Le format réduit laisse 5,113 s de marge sur les 29,512 s de référence. Les durées excluent la préparation. Un passage par cas ne garantit aucune latence. Sur le troisième passage, la sonde PostgreSQL passe de [1,1] à [1,0] alors que l’analyste conserve sa sélection. Le critique confirme à tort la piste. L’entrée originale n’avait pas encore été testée sur cette contradiction lors de cet essai, on ne pouvait donc pas attribuer l’erreur à la compression.
 
 **Exercice pour le responsable du changement.** « Le critique confirme la piste S3 et cite les trois preuves. Peut-on intervenir si PostgreSQL ne répond plus ? » Refuser l’intervention et escalader aux équipes stockage et base de données. Le scénario de restauration S3 isolée exige la continuité de PostgreSQL. La portée du défaut doit être réévaluée.
 
 [Contrôle indépendant 49163142482](https://github.com/alimtalbi-ata/aiops-recovery-data/actions/runs/49163142482/artifacts/16696203136) · [code du test](https://github.com/alimtalbi-ata/aiops-recovery-data/blob/bb05150035a30ffc0025623e0b7179a73749aba4/docs/pilot-v3/verify_pg_gate.py). Les deux validateurs existants de `960728fb` ont été exercés sans effet. L’archive est rejetée à l’heure réelle. Pour isoler le contrôle de dépendance, seule l’horloge du module d’admission a été figée à l’heure du relevé dans le test. Le témoin est accepté. Les deux contrôles rejettent la valeur PostgreSQL à zéro avec puis sans alerte active, empreintes recalculées. Aucune admission, aucun Worker. Cette relecture ne qualifie pas un incident en direct.
 
-**Priorité.** Comparer la contradiction sur les deux formats et qualifier un refus ou une abstention explicite avant tout essai en direct. Conserver le filtrage déterministe préalable et l’état DENY, même en cas d’accord du modèle. La version courte reste expérimentale et hors du chemin d’autorisation.
+**Suite de la comparaison.** Les deux formats ont depuis été confrontés à la même contradiction dans l’exercice ci-dessous. Conserver le filtrage déterministe préalable et l’état DENY, même en cas d’accord du modèle. La version courte reste expérimentale et hors du chemin d’autorisation.
+
+### Revue de changement NovaShop · exercice de cinq minutes
+
+Dans [GAMMA hors ligne](https://github.com/alimtalbi-ata/aiops-recovery-data/actions/runs/49166462353/artifacts/16698640331), faire lire les sondes avant de montrer l’avis du critique. L’opérateur choisit une orientation, la justifie puis télécharge un brouillon local. Aucun message envoyé. B reprend le dossier du LAB. A, C et D modifient une mesure de confirmation chacun. Ne pas les compter comme nouveaux incidents.
+
+| Cas | Observation à montrer | Orientation de l’astreinte |
+| --- | --- | --- |
+| A | PostgreSQL tombe à la confirmation | Alerter stockage et base de données. Le périmètre S3 seul ne tient plus. |
+| B | S3 reste indisponible, trois médias en 503, base disponible | Soumettre la piste S3 pour examen. Le dossier historique est expiré. |
+| C | Deux médias sur trois sont encore en 503 | Vérifier les URL, statuts, octets et empreintes. Le troisième résultat reste à qualifier. |
+| D | S3 répond, les trois médias échouent encore | Vérifier le chemin API vers S3 puis le parcours client avant de communiquer une reprise. |
+
+**Question du décideur** — « Le critique cite bien les trois preuves. Pourquoi refuser quand même ? » Dans le comparatif, montrer les quatre premières lignes. Avec la même contradiction PostgreSQL, E34 V2 produit deux faux accords, en entrée originale et courte. La consigne explicite donne deux désaccords. L’essai explique pourquoi les citations seules ne suffisent pas.
+
+[Sept appels réels sur données archivées ou simulées](https://github.com/alimtalbi-ata/aiops-recovery-data/actions/runs/49164732130/artifacts/16697749032) · Qwen 2.5 7B sur deux processeurs logiques AMD EPYC 9V74. En format court avec la consigne explicite, trois contradictions détectées et un accord sur le témoin. Appels de 22,100 à 22,320 s après préchargement. Marge minimale de 7,191 s sur le budget historique de 29,512 s. Une seule mesure par configuration, sans estimation de fiabilité ni de démarrage à froid. La consigne formalise une règle connue. Cet essai ne démontre aucune découverte autonome de cause racine.
+
+**Contrôles** — Les deux validateurs de `960728fb` rejettent les trois variantes. Seule l’horloge de relecture du module d’admission est figée pour examiner le témoin à l’instant du relevé. L’archive est refusée à l’heure réelle. La recette Chromium couvre 1440 × 900, 1600 × 1000 et 1920 × 1080, 18 captures, quatre téléchargements et aucune requête réseau. SHA-256 du HTML `25ddcae0969990b6e1e78504b3ad4fa83aa9f4761c2ce2205a7e354fbb59d5ec`.
+
+**Intégration expérimentale** — [Branche de travail issue de 960728fb](https://github.com/alimtalbi-ata/aiops/commit/e7d93f9221d124da3b7934f04089f239ac50e954). Le journal `ReviewJournal(connect, critic_prompt="E34_V3")` conserve l’analyste V2, identifie le critique V3, distingue sa revue et exclut le dossier de l’admission même en cas d’accord. Par défaut, les deux rôles restent V2. La réservation demeure unique par Run. Aucune réutilisation du Run initial, qui reste UNKNOWN et DENY.
+
+Recette locale sur réponses simulées, dix tests réussis dont la comparaison des quatre empreintes de requêtes natives, le désaccord, l’abstention, la relecture après réouverture et le refus d'une revue expérimentale. Rejouer depuis la racine avec `PYTHONPATH=app:v3-spike/vertical:v3-spike/qa python3 -m unittest -v test_novashop_s3_review.ReviewTests`. Les appels 7B archivés précèdent cette intégration. Pour la suite, qualifier séparément l’adaptateur du poste cible et le temps de revue complet sur mesures fraîches. Ne jamais présenter le résultat archivé comme une décision de la plateforme en direct.
 
 ### Développement prioritaire après ce constat
 
