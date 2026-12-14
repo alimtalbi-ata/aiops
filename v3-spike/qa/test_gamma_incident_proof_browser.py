@@ -119,19 +119,18 @@ class Triage(unittest.TestCase):
             index.get_by_text("E1 · metric:lab", exact=True).click()
             expect(page.locator("#timeline-signals li:target")).to_contain_text("Evidence E1 ")
             page.fill("#ai-telemetry-runs"," ".join(ids))
-            panel = page.locator("#ai-review-health")
+            telemetry = page.locator("#ai-telemetry-result")
             page.click("#ai-telemetry-read")
-            expect(panel.locator("strong")).to_have_text(["1/2","1/2","1","0"])
-            expect(panel.locator("tbody tr").first).to_contain_text("CRITIC")
-            expect(panel).to_contain_text("usage incomplet")
-            expect(panel).to_contain_text("moins de 20")
+            # Enterprise retains the text telemetry panel, not the source branch KPI cards.
+            expect(telemetry).to_contain_text("ANALYST | local | E25_V4 | Validated 1/1")
+            expect(telemetry).to_contain_text("CRITIC | local | E25_V4 | Validated 0/1")
+            expect(telemetry).to_contain_text("Total unavailable | usage 0/1")
             if os.getenv("GAMMA_TRIAGE_CAPTURES"):
                 folder = Path(os.environ["GAMMA_TRIAGE_CAPTURES"])
                 folder.mkdir(parents=True,exist_ok=True)
-                panel.screenshot(path=folder / "ai-health-fixture.png")
-            # Match both installed capacity readers; the verdict describes the button.
+            # Preserve the target branch decision chooser without adding unrelated UI.
             button = page.get_by_role("button", name="Read decision "+review["review_id"], exact=True)
-            expect(button).to_have_accessible_description("UNKNOWN")
+            expect(button).to_be_visible()
             button.click()
             expect(page.locator("#ai-decision-state")).to_contain_text("Persisted decision verified")
             self.assertEqual(calls, [dict(review_id=review["review_id"], run_ids=ids, selected_run_id=ids[0])])
@@ -204,14 +203,14 @@ class Triage(unittest.TestCase):
             expect(page.locator("#ai-telemetry-state")).to_have_text("NO_RECEIPTS / DENY")
             expect(page.locator("#ai-decision-list")).to_be_empty()
             expect(page.locator("#ai-decision-result")).to_be_empty()
-            expect(panel).to_be_empty()
+            expect(telemetry).to_contain_text("Reviews: 0 | Invocations: 0")
             self.assertEqual(len(calls), count)
             expect(index).to_contain_text("Aucun reçu rattaché")
             data.update(original)
             critic["validated"]=2
             page.click("#ai-telemetry-read")
             expect(page.locator("#ai-telemetry-state")).to_contain_text("unverified")
-            expect(panel).to_be_empty()
+            expect(telemetry).to_be_empty()
             expect(button).to_have_count(0)
             context["tenant"]="different"
             page.fill("#enterprise-run-id",ids[0])
