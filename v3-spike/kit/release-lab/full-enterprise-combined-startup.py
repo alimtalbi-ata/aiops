@@ -250,7 +250,22 @@ def main(args):
             "gamma_http_only":True,"temporal_ui_http_only":True,"production_authorized":False})
         intake_mode=os.getenv("V3_FULL_INSTALLED_N8N_INTAKE","0")
         require(intake_mode in ("0","1"),"explicit intake mode")
-        with business_module.business_services(args,"v3-full-technical-ci",env,intake_probe=intake_mode=="1",converged=converged) as result:
+        evidence_precheck=os.getenv("V3_FULL_INSTALLED_CORE_READBACK","0")=="1"
+        with business_module.business_services(args,"v3-full-technical-ci",env,intake_probe=intake_mode=="1",
+                                               converged=converged,**({"evidence_precheck":True} if evidence_precheck else {})) as result:
+            readback_binding={}
+            if evidence_precheck:
+                readback_path=out/"n8n-installed-core-readback.json"
+                intake_path=out/"n8n-installed-intake.json"
+                canonical=json.loads(intake_path.read_bytes())["canonical"]
+                received=json.loads(readback_path.read_bytes())
+                require(received=={"classification":"V3_N8N_INSTALLED_CORE_READBACK_ONLY",
+                    "run_id":canonical["run_id"],"incident_id":canonical["incident_id"],
+                    "core_status":"CREATED","operational_decision":"DENY",
+                    "action_authorized":False,"production_authorized":False,
+                    "evidence_written":False,"worker_executions":0},"foreign Core readback receipt")
+                readback_binding={"authenticated_core_readback_sha256":digest(readback_path),
+                                  "core_readback_intake_sha256":digest(intake_path)}
             after=dict(expected)
             if intake_mode=="1": after["aiops_runs_total"]+=1
             require(len(result)==6 and counts()==after,"unexpected run baseline delta")
@@ -326,7 +341,7 @@ def main(args):
                 "bom_sha256":args.bom_sha,"archive_sha256":args.archive_sha,
                 "technical_services":len(ids),"business_services":len(result),"containers":len(ids)+len(result),
                 "mattermost_callback":"NOT_STARTED_UNBOUND","n8n_intake_executed":intake_mode=="1","business_campaign_executed":False,"retained_dossier_readback":retained=="1",
-                "native_glpi_ticket":getattr(args,"converged_glpi",False),
+                "native_glpi_ticket":getattr(args,"converged_glpi",False),**readback_binding,
                 "runtime_qualified":False,"cold_install_qualified":False,"production_authorized":False})
     finally:
         run("stop",timeout=120)
