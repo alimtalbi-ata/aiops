@@ -1,8 +1,9 @@
 """Authenticated, read-only n8n admission check inside the installed LAB Core."""
+import hashlib
 import json
 import re
 
-from installed_n8n_evidence_admission import admit_installed_receipt, require
+from installed_n8n_evidence_admission import FAMILY, admit_installed_receipt, require
 
 # This runs inside the pinned Core container. The bearer never crosses argv or
 # stdout; the destination is fixed loopback and no redirect/proxy is followed.
@@ -27,6 +28,11 @@ finally:
 """
 
 
+def canonical_sha(value):
+    payload = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
+    return hashlib.sha256(payload.encode("ascii")).hexdigest()
+
+
 def check_on_receiver(intake, pins, container, core_identity, execute, env):
     """Call Core once, verify the receiver has not changed, return a DENY-only receipt."""
     require(type(container) is str and re.fullmatch(r"[a-f0-9]{64}", container)
@@ -49,5 +55,42 @@ def check_on_receiver(intake, pins, container, core_identity, execute, env):
     return {"classification": "V3_N8N_INSTALLED_CORE_READBACK_ONLY",
             "run_id": current["run_id"], "incident_id": current["incident_id"],
             "core_status": current["core_status"], "operational_decision": "DENY",
+            "core_admission_sha256": canonical_sha(current),
             "action_authorized": False, "production_authorized": False,
             "evidence_written": False, "worker_executions": 0}
+
+
+def check_measurement_on_receiver(intake, pins, container, core_identity, execute, env, measure):
+    """Join a fresh diagnostic from the caller-owned proxy, not an archived Run.
+
+    The runner supplies a trusted measure_only closure on the same live receiver.
+    The returned binding is historical and never conveys a lease or authorization.
+    """
+    core = check_on_receiver(intake, pins, container, core_identity, execute, env)
+    measured = measure(core["run_id"])
+    require(core_identity() == container, "live Core changed")
+    require(type(measured) is dict and measured.get("classification") ==
+            "V3_N8N_LOCAL_PROXY_MEASURED_HANDOFF_ONLY"
+            and measured.get("family") == FAMILY
+            and measured.get("measurement_classification") == "LOOPBACK_HTTP_MANAGEMENT_PROXY"
+            and measured.get("operational_decision") == "DENY"
+            and all(measured.get(k) is False for k in (
+                "live_freshness_attested", "vendor_connection", "ai_inference",
+                "persisted_evidence", "action_authorized", "execution_submitted",
+                "production_authorized"))
+            and type(measured.get("worker_executions")) is int
+            and measured["worker_executions"] == 0, "unexpected measurement scope")
+    require(all(measured.get(k) == core[k] for k in (
+        "run_id", "incident_id", "core_admission_sha256")), "foreign measured admission")
+    for key, pattern in (("binding_sha256", r"[a-f0-9]{64}"),
+                         ("observation_sha256", r"[a-f0-9]{64}"),
+                         ("target_id", r"[a-f0-9]{32}")):
+        val = measured.get(key)
+        require(type(val) is str and re.fullmatch(pattern, val), "invalid measurement identity")
+    body = {k: v for k, v in measured.items() if k != "binding_sha256"}
+    require(measured["binding_sha256"] == canonical_sha(body), "changed measurement receipt")
+    return {"classification": "V3_N8N_INSTALLED_MEASUREMENT_BINDING_ONLY",
+            "core_readback": core, "measurement": body,
+            "measurement_binding_sha256": measured["binding_sha256"],
+            "historical_only": True, "operational_decision": "DENY",
+            "action_authorized": False, "production_authorized": False}
