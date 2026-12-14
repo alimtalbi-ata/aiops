@@ -159,9 +159,22 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200,json.dumps(result).encode())
                 return
             if self.path=="/api/v1/ai-decision":
-                from gamma_ai_telemetry import decision_snapshot
-                if not isinstance(data,dict) or set(data)!={"review_id","run_ids"} or self.server.enterprise_clock is None:raise ValueError("invalid decision request")
-                self.reply(200,json.dumps(decision_snapshot(self.server.enterprise_clock,data["review_id"],data["run_ids"])).encode())
+                from gamma_ai_telemetry import decision_snapshot, bind_incident
+                required={"review_id","run_ids"}
+                if not isinstance(data,dict) or set(data) not in (required,required|{"selected_run_id"}) or self.server.enterprise_clock is None:
+                    raise ValueError("invalid decision request")
+                if "selected_run_id" in data and (self.server.core_config is None or self.server.context_config is None):
+                    raise ValueError("incident proof context unavailable")
+                result=decision_snapshot(self.server.enterprise_clock,data["review_id"],data["run_ids"])
+                if "selected_run_id" in data:
+                    port,token,_=self.server.core_config
+                    twin,evidence,node,_=self.server.context_config
+                    graph=Graph(get(twin,"/api/twin/graph"))
+                    def load_selected(rid):
+                        core,details=dynamic_context(port,token,rid,twin,evidence,node,include_signals=True,multiasset=True)
+                        return graph.project(details,core["run"])
+                    result=bind_incident(result,data["selected_run_id"],load_selected)
+                self.reply(200,json.dumps(result).encode())
                 return
             if self.path=="/api/v1/ai-telemetry":
                 from gamma_ai_telemetry import snapshot
