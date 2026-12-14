@@ -232,11 +232,12 @@ class InvocationLedger:
         return self.n8n_review_snapshot(self.clock,run_id)
 
     def execute_n8n_review_with_evidence(self,port,token,run_id,analyst_provider,critic_provider,
-                                         *,guard,evidence_port,timeout_seconds=60,owned=None):
+                                         *,guard,evidence_port,timeout_seconds=60,owned=None,require_full_pair=False):
         """One private owned review/publication; durable diagnostic before any Evidence write.
 
         An optional trusted in-process owner remains under its outer controller.
         The persisted result is still historical only and never action authority.
+        Strict receivers keep incomplete reviews as diagnostics, without Evidence.
         """
         from n8n_measured_handoff import read_admission,open_review_handoff
         from ai_runtime import provider_pair
@@ -246,6 +247,7 @@ class InvocationLedger:
         from lab_enterprise_component_proxies import digest as proxy_digest
         a,c=provider_pair({"analyst":analyst_provider,"critic":critic_provider},(port,evidence_port))
         if (type(timeout_seconds) is not int or not 1<=timeout_seconds<=60
+            or type(require_full_pair) is not bool
             or type(guard) is not GuardedEnterpriseProxyPublisher or port==evidence_port
             or type(evidence_port) is not int or not 1024<=evidence_port<=65535 or evidence_port in (7770,7777,7790)):
             raise ValueError("invalid publication scope")
@@ -255,6 +257,13 @@ class InvocationLedger:
         iid,h=self._reserve_n8n_review(admission,publication=True)
         with open_review_handoff(port,token,run_id,a,c,timeout_seconds=timeout_seconds,owned=owned) as (owner,receipt,bundle,record):
             self._complete_n8n_review(record,run_id,iid,h)
+            if require_full_pair:
+                calls=bundle["review"]["invocations"]
+                expected=(("ANALYST",a["model"]),("CRITIC",c["model"]))
+                actual=tuple((call["role"],call["model"]) for call in calls
+                             if call["status"]=="VALIDATED" and call["retry_count"]==0)
+                if len(calls)!=2 or actual!=expected:
+                    raise ValueError("dual model validation required before Evidence publication")
             binding=publish_existing_run(guard,owner,receipt,bundle,port,token,evidence_port,run_id)
         if verify_existing_run(guard,receipt,bundle,port,token,evidence_port,run_id)!=binding:
             raise ValueError("publication readback changed")
