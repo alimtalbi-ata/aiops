@@ -114,11 +114,15 @@ def collect(page_url, api_url, run_id, out, source_sha, selector, trigger=None, 
             name = "gamma-live-run-1920x1080.png"
             shot = out / name
             require(not shot.exists(), "capture already exists")
-            page.screenshot(path=str(shot), animations="disabled")
-            require(dom.count() == 1 and dom.inner_text().strip() == run_id,
-                    "DOM Run changed during capture")
-            require(len(responses) == 1, "readback changed or repeated during capture")
-            validate_live_payload(responses[0].json(), run_id, expected_evidence, source_sha)
+            try:
+                page.screenshot(path=str(shot), animations="disabled")
+                require(dom.count() == 1 and dom.inner_text().strip() == run_id,
+                        "DOM Run changed during capture")
+                require(len(responses) == 1, "readback changed or repeated during capture")
+                validate_live_payload(responses[0].json(), run_id, expected_evidence, source_sha)
+            except Exception:
+                shot.unlink(missing_ok=True)
+                raise
             record = {"file": name, "sha256": hashlib.sha256(shot.read_bytes()).hexdigest(),
                       "run_id": run_id}
             audit = {"classification": "GAMMA_E34_HTTP_DOM_COLLECTOR",
