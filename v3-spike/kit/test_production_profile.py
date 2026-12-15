@@ -29,6 +29,11 @@ class ProductionProfileTests(unittest.TestCase):
                         {"core_url":"https://user:pass@core.internal"},
                         {"core_url":"https://core.internal/?token=secret"},
                         {"temporal_address":"localhost"},
+                        {"temporal_address":"temporal.internal:0"},
+                        {"temporal_address":"temporal.internal:65536"},
+                        {"temporal_address":"temporal..internal:7233"},
+                        {"core_url":"https://core.internal:99999"},
+                        {"core_url":"https://core.internal:notaport"},
                         {"internal_token":"changeme"}):
             with self.subTest(changes=changes),self.assertRaises(Error):
                 validate({**profile(),**changes})
