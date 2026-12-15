@@ -317,6 +317,12 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(503,b'{"error":"REQUEST_UNVERIFIED","policy":"DENY"}')
 
     def do_GET(self):
+        if self.path.startswith("/e34/measured?"):
+            if getattr(self.server, "e34_readback", None) is None:
+                self.reply(503, b'{"error":"E34_LIVE_READBACK_UNAVAILABLE"}')
+            else:
+                self.reply(200, Path(__file__).with_name("e34_measured_operator.html").read_bytes(), "text/html; charset=utf-8")
+            return
         if self.path.startswith("/api/v1/e34/measured-run/"):
             from e34_measured_http import dispatch
             dispatch(self, getattr(self.server, "e34_readback", None))
