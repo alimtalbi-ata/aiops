@@ -10,7 +10,8 @@ PATH = "/api/v1/e34/oci-live/" + RUN
 def report(run=RUN):
     return {"classification": "E34_OCI_LIVE_CORE_EVIDENCE", "run_id": run,
             "production_authorized": False, "operational_decision": "DENY",
-            "e34_full_report_verified": False, "worker_temporal_verified": False}
+            "e34_full_report_verified": False, "worker_temporal_verified": False,
+            "core_authenticated": True, "evidence_live_readback": True}
 
 class Request:
     def __init__(self, path, callback):
@@ -46,7 +47,10 @@ class OCIHttpTests(unittest.TestCase):
         for field, value in (("production_authorized", True),
                              ("operational_decision", "ALLOW"),
                              ("e34_full_report_verified", True),
-                             ("classification", "E34_INDEPENDENT_SAMPLE_LAB")):
+                             ("classification", "E34_INDEPENDENT_SAMPLE_LAB"),
+                             ("worker_temporal_verified", True),
+                             ("core_authenticated", False),
+                             ("evidence_live_readback", False)):
             with self.subTest(field=field):
                 payload = report()
                 payload[field] = value
