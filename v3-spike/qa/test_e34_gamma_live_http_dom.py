@@ -1,6 +1,6 @@
 """Pure preflight tests; no fake live GAMMA claim or browser fixture."""
 import unittest
-from e34_gamma_live_http_dom import validate_target
+from e34_gamma_live_http_dom import validate_target, extract_run
 
 
 class LiveCollectorPreflightTests(unittest.TestCase):
@@ -8,6 +8,12 @@ class LiveCollectorPreflightTests(unittest.TestCase):
         self.args = ("http://127.0.0.1:18080/operator.html",
                      "http://127.0.0.1:18080/api/runs/RUN-0123456789ABCDEF",
                      "RUN-0123456789ABCDEF", "a" * 40, "#run-id")
+
+    def test_nested_core_http_run(self):
+        self.assertEqual(extract_run({"core": {"run": {"run_id": "RUN-0123456789ABCDEF"}}}), "RUN-0123456789ABCDEF")
+
+    def test_missing_core_http_run(self):
+        self.assertIsNone(extract_run({"classification": "SYNTHETIC_CANONICAL_RUN"}))
 
     def test_loopback_same_origin(self):
         validate_target(*self.args)
