@@ -20,9 +20,13 @@ def dispatch(handler, readback):
                 or payload.get("result") != "PASS" or payload.get("operational_decision") != "DENY"
                 or payload.get("production_authorized") is not False):
             raise ValueError("unqualified E34 sample")
+        if isinstance(payload.get("run_id"), str) and payload["run_id"] != run_id:
+            raise ValueError("conflicting root Run")
         snapshot = payload.get("snapshot")
         if type(snapshot) is not dict or type(snapshot.get("run")) is not dict or snapshot["run"].get("run_id") != run_id:
             raise ValueError("foreign measured Run")
+        if isinstance(payload.get("core"), dict) and isinstance(payload["core"].get("run"), dict) and isinstance(payload["core"]["run"].get("run_id"), str) and payload["core"]["run"]["run_id"] != run_id:
+            raise ValueError("conflicting Core Run")
         rows = snapshot.get("evidence")
         if type(rows) is not list or len(rows) != 3 or any(type(row) is not dict or row.get("run_id") != run_id for row in rows):
             raise ValueError("foreign Evidence")
