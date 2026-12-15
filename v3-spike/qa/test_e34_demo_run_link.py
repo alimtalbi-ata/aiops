@@ -46,6 +46,15 @@ class DemoLinkTests(unittest.TestCase):
         self.manifest["captures"][0]["run_id"] = "RUN-FOREIGN"
         self.check_reject()
 
+
+    def test_duplicate_evidence_role_rejected(self):
+        self.s3["snapshot"]["evidence"][2]["observation_role"] = "FAULT"
+        self.check_reject()
+
+    def test_duplicate_evidence_id_rejected(self):
+        self.s3["snapshot"]["evidence"][2]["evidence_id"] = "EVD-2"
+        self.check_reject()
+
     def test_foreign_evidence_rejected(self):
         self.manifest["evidence"]["FAULT"] = "EVD-FOREIGN"
         self.check_reject()
