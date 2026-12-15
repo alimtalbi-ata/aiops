@@ -93,7 +93,7 @@ def main():
             # Refuse to overwrite any existing evidence or candidate.
             with args.emit_manifest.open("x", encoding="utf-8") as output:
                 json.dump(candidate, output, indent=2, sort_keys=True)
-                output.write("\\n")
+                output.write("\n")
             result = {"result": "LINKED", "run_id": candidate["run_id"], "production_authorized": False}
         else:
             result = validate(s3, gamma, json.loads(args.manifest.read_text()), args.screenshots)
