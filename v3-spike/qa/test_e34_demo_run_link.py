@@ -14,7 +14,7 @@ class DemoLinkTests(unittest.TestCase):
         self.run = "RUN-TEST"
         self.sha = "a" * 40
         self.evidence = {"BASELINE": "EVD-1", "FAULT": "EVD-2", "REFRESH": "EVD-3"}
-        self.s3 = {"snapshot": {"run": {"run_id": self.run}, "evidence": self.evidence},
+        self.s3 = {"snapshot": {"run": {"run_id": self.run}, "evidence": [{"run_id": self.run, "observation_role": role, "evidence_id": eid} for role, eid in self.evidence.items()]},
                    "result": "PASS", "operational_decision": "DENY",
                    "production_authorized": False, "source_sha": self.sha}
         self.gamma = {"source_sha": self.sha, "live_service_readback": True,
