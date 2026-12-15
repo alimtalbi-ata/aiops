@@ -1,6 +1,6 @@
 """Pure preflight tests; no fake live GAMMA claim or browser fixture."""
 import unittest
-from e34_gamma_live_http_dom import validate_target, extract_run
+from e34_gamma_live_http_dom import validate_target, extract_run, validate_live_payload
 
 
 class LiveCollectorPreflightTests(unittest.TestCase):
@@ -14,6 +14,17 @@ class LiveCollectorPreflightTests(unittest.TestCase):
 
     def test_missing_core_http_run(self):
         self.assertIsNone(extract_run({"classification": "SYNTHETIC_CANONICAL_RUN"}))
+
+
+    def test_synthetic_core_rejected_as_live_s3(self):
+        with self.assertRaises(ValueError):
+            validate_live_payload({"classification": "SYNTHETIC_CANONICAL_RUN",
+                                   "production_authorized": False,
+                                   "core": {"run": {"run_id": self.args[2]}}}, self.args[2])
+
+    def test_missing_production_guard_rejected(self):
+        with self.assertRaises(ValueError):
+            validate_live_payload({"run_id": self.args[2]}, self.args[2])
 
     def test_loopback_same_origin(self):
         validate_target(*self.args)
