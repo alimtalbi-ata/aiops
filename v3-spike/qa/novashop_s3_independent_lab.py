@@ -50,13 +50,13 @@ def main():
 
     save()
     started = time.monotonic_ns()
-    try:
-        scale(sid, 0)
-        wait_state("NOVASHOP_S3_DOWN", True, timeout=40)
-        wait_media(503, timeout=30)
-        owner = LiveS3Owner(read_fault)
-        deadline = owner.deadline()
-        with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            scale(sid, 0)
+            wait_state("NOVASHOP_S3_DOWN", True, timeout=40)
+            wait_media(503, timeout=30)
+            owner = LiveS3Owner(read_fault)
+            deadline = owner.deadline()
             def connect():
                 return sqlite3.connect(Path(tmp)/"publication.sqlite", timeout=2)
             pub = EvidencePublisher(owner, baseline, connect, cp, token, ep)
@@ -72,19 +72,19 @@ def main():
             report["remaining_ms"] = (deadline-now)//1_000_000
             report["fault_to_readback_ms"] = (now-started)//1_000_000
             require(deadline-now >= RESERVE_NS)
-    finally:
-        scale(sid, 1)
+        finally:
+            scale(sid, 1)
+            save()
+            report["restored"] = wait_state("NOVASHOP_S3_DOWN", False)
+            after = wait_media(200)
+            report["after"] = after
+            require([(x["key"],x["sha256"]) for x in healthy] == [(x["key"],x["sha256"]) for x in after])
+            catalog_probe()
+            save()
+        report["result"] = "PASS"
         save()
-        report["restored"] = wait_state("NOVASHOP_S3_DOWN", False)
-        after = wait_media(200)
-        report["after"] = after
-        require([(x["key"],x["sha256"]) for x in healthy] == [(x["key"],x["sha256"]) for x in after])
-        catalog_probe()
-        save()
-    report["result"] = "PASS"
-    save()
-    print("S3 and PostgreSQL independent samples, Core readback and operator cleanup verified",
-          snapshot["run"]["run_id"], report["fault_to_readback_ms"], "ms")
+        print("S3 and PostgreSQL independent samples, Core readback and operator cleanup verified",
+              snapshot["run"]["run_id"], report["fault_to_readback_ms"], "ms")
 
 
 if __name__ == "__main__":
