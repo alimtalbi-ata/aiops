@@ -3,7 +3,7 @@ import hashlib
 import tempfile
 import unittest
 from pathlib import Path
-from e34_demo_run_link import LinkRejected, validate
+from e34_demo_run_link import LinkRejected, validate, build_manifest
 
 
 class DemoLinkTests(unittest.TestCase):
@@ -69,6 +69,21 @@ class DemoLinkTests(unittest.TestCase):
     def test_foreign_gamma_run_rejected(self):
         self.gamma["run_id"] = "RUN-FOREIGN"
         self.check_reject()
+
+
+    def test_candidate_derived_from_source_receipts(self):
+        candidate = build_manifest(self.s3, self.gamma, self.root)
+        self.assertEqual(candidate, self.manifest)
+
+    def test_candidate_rejects_offline_audit(self):
+        self.gamma["live_service_readback"] = False
+        with self.assertRaises(LinkRejected):
+            build_manifest(self.s3, self.gamma, self.root)
+
+    def test_candidate_rejects_foreign_capture(self):
+        self.gamma["run_captures"][0]["run_id"] = "RUN-FOREIGN"
+        with self.assertRaises(LinkRejected):
+            build_manifest(self.s3, self.gamma, self.root)
 
     def test_production_guard_rejected(self):
         self.gamma["production_authorized"] = True
