@@ -62,3 +62,26 @@ L'archive `16925725805` a été ouverte et ses JSON lus le 15/12/2026. **Elle po
 Le fichier `capacity-client-audit.json` rapporte `desktop_png=18`, `recovered=3`, `escalated=3`, `median_fault_to_after_s=84.448917`, `l4_ready=false`, `runtime_independently_executed=false`. Les trois cas de `capacity-real-ai.json` déclarent chacun `action_attempts=1`. Le `source_sha` **interne** des JSON est `433124cf289d4b5bab24dc2cc77095efa5995f79`, différent du SHA Git du workflow `361058477d4cd302c6f1c1d88a3ac10ea7e48c93` : la filiation de ces deux identifiants doit être expliquée par le manifeste, pas supposée.
 
 **Conséquence opérateur :** choisir soit (A) une démonstration **capacité** réellement illustrée par cette archive, soit (B) le récit **S3 NovaShop** avec ses propres originaux de recette. Ne pas mélanger les deux. Les chiffres ci-dessus sont ceux du JSON de recette, non une nouvelle qualification indépendante L4.
+
+## Fiche Run S3 effectivement inspectée — recette #1047
+
+Archive originale `16690219667` du [run 49149877164](https://github.com/alimtalbi-ata/aiops/actions/runs/49149877164) téléchargée et `independent.json` lu le 15/12/2026. `sha.txt` = `960728fbfea3ffc1fb5326a7d69ebeef438d96cb`, identique à `source_sha` du JSON et à la tête #1047.
+
+| Champ | Valeur constatée |
+|---|---|
+| Run métier | `RUN-844335CE9B65ACCB` |
+| Scénario | `NOVASHOP_S3_DOWN` / `DEPENDENCY_UNAVAILABLE` |
+| Verdict de recette | `result=PASS` ; décision opérationnelle `DENY` |
+| Preuves | `BASELINE=EVD-F1824DB6D269369E`, `FAULT=EVD-893209245F1AC906`, `REFRESH=EVD-61343EDC44C9B7F9` ; toutes portent le **même Run** |
+| État S3 pendant panne | `value=0`, `triggered=true`, `replicas=0` |
+| PostgreSQL pendant panne | `value=1`, `triggered=false` |
+| Médias pendant panne | image, description et vidéo : HTTP `503` dans les observations FAULT |
+| Après nettoyage du banc | les trois médias : HTTP `200` |
+| Durée panne → relecture | `fault_to_readback_ms=10038` |
+| Polls | 6, avec observations de fraîcheur intermédiaires |
+| Autorisation et exécution | `action_authorized=false`, `max_attempts=0`, `worker_action_verified=false`, `action_owner=LAB_TEST_CLEANUP` |
+| Production | `production_authorized=false` |
+
+**Message à afficher à l'écran :** « La panne S3 a été observée et corrélée ; la Policy refuse la remédiation. Le banc LAB remet ensuite les médias en état. Il ne s'agit pas d'une réparation exécutée par AIOPS. »
+
+Ce dossier établit une **cohérence interne Run/Evidence** pour cette archive précise, pas la concordance avec une capture GAMMA externe, ni une admission indépendante L4. La restauration par le banc n'est pas un reçu Worker.
