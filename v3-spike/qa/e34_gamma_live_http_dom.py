@@ -42,7 +42,18 @@ def extract_run(payload):
     return None
 
 
-def validate_live_payload(payload, run_id):
+def evidence_identity(payload):
+    rows = payload.get("snapshot", {}).get("evidence") if isinstance(payload.get("snapshot"), dict) else None
+    require(isinstance(rows, list) and len(rows) == 3, "missing measured S3 Evidence")
+    require(all(isinstance(row, dict) for row in rows), "invalid Evidence rows")
+    roles = {row.get("observation_role"): row.get("evidence_id") for row in rows}
+    require(set(roles) == {"BASELINE", "FAULT", "REFRESH"}, "incomplete Evidence roles")
+    require(len({row.get("evidence_id") for row in rows}) == 3, "duplicate Evidence identity")
+    require(all(isinstance(value, str) and value.startswith("EVD-") for value in roles.values()), "invalid Evidence ID")
+    return roles
+
+
+def validate_live_payload(payload, run_id, expected_evidence=None):
     require(isinstance(payload, dict), "invalid HTTP JSON payload")
     require(payload.get("production_authorized") is False, "missing LAB production guard")
     require(payload.get("classification") == "E34_INDEPENDENT_SAMPLE_LAB",
@@ -50,11 +61,20 @@ def validate_live_payload(payload, run_id):
     require(payload.get("result") == "PASS" and payload.get("operational_decision") == "DENY",
             "unqualified S3 observation or unexpected decision")
     require(extract_run(payload) == run_id, "foreign HTTP Run")
+    roles = evidence_identity(payload)
+    require(all(row.get("run_id") == run_id for row in payload["snapshot"]["evidence"]), "foreign Evidence Run")
+    if expected_evidence is not None:
+        require(roles == expected_evidence, "HTTP Evidence differs from independent S3 receipt")
     return run_id
 
 
-def collect(page_url, api_url, run_id, out, source_sha, selector, trigger=None):
+def collect(page_url, api_url, run_id, out, source_sha, selector, trigger=None, s3_receipt=None):
     validate_target(page_url, api_url, run_id, source_sha, selector)
+    require(s3_receipt is not None and s3_receipt.is_file(), "independent S3 receipt required")
+    original = json.loads(s3_receipt.read_text())
+    require(original.get("source_sha") == source_sha, "foreign S3 source SHA")
+    validate_live_payload(original, run_id)
+    expected_evidence = evidence_identity(original)
     require(out.exists() and out.is_dir(), "existing output directory required")
     require(not (out / "gamma-live-audit.json").exists(), "audit already exists")
     from playwright.sync_api import sync_playwright
@@ -73,7 +93,7 @@ def collect(page_url, api_url, run_id, out, source_sha, selector, trigger=None):
             require(len(responses) == 1 and responses[0].status == 200,
                     "GAMMA page did not make exactly one successful readback")
             payload = responses[0].json()
-            validate_live_payload(payload, run_id)
+            validate_live_payload(payload, run_id, expected_evidence)
             dom = page.locator(selector)
             require(dom.count() == 1 and dom.inner_text().strip() == run_id,
                     "foreign or ambiguous DOM Run")
@@ -107,10 +127,11 @@ def main():
     p.add_argument("--source-sha", required=True)
     p.add_argument("--dom-run-selector", required=True)
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--s3-receipt", type=Path, required=True, help="original independent.json")
     p.add_argument("--trigger-selector", help="click the existing GAMMA readback control")
     args = p.parse_args()
     print(json.dumps(collect(args.page_url, args.api_url, args.run_id,
-                             args.out, args.source_sha, args.dom_run_selector, args.trigger_selector)))
+                             args.out, args.source_sha, args.dom_run_selector, args.trigger_selector, args.s3_receipt)))
 
 
 if __name__ == "__main__":
