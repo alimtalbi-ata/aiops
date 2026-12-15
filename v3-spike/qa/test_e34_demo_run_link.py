@@ -25,6 +25,7 @@ class DemoLinkTests(unittest.TestCase):
                          "captures": [{"file": "noc.png",
                                        "sha256": hashlib.sha256(b"synthetic-test-only").hexdigest(),
                                        "run_id": self.run}]}
+        self.gamma["live_readback"] = {"run_id": self.run, "dom_run_id": self.run, "source": "HTTP_RESPONSE", "new_http_requests": 1}
         self.gamma["run_id"] = self.run
         self.gamma["run_captures"] = [dict(x) for x in self.manifest["captures"]]
 
@@ -69,6 +70,19 @@ class DemoLinkTests(unittest.TestCase):
 
     def test_unattested_manifest_capture_rejected(self):
         self.manifest["captures"][0]["sha256"] = "0" * 64
+        self.check_reject()
+
+
+    def test_missing_live_http_receipt_rejected(self):
+        del self.gamma["live_readback"]
+        self.check_reject()
+
+    def test_offline_dom_receipt_rejected(self):
+        self.gamma["live_readback"]["new_http_requests"] = 0
+        self.check_reject()
+
+    def test_foreign_dom_run_rejected(self):
+        self.gamma["live_readback"]["dom_run_id"] = "RUN-FOREIGN"
         self.check_reject()
 
     def test_missing_gamma_run_rejected(self):
