@@ -23,7 +23,12 @@ def location_path(location, service, port, digest):
 def restore(root, expected, port=15081, *, novashop=False):
     receipt = verify(root, expected, novashop=novashop)  # all bytes checked before network writes
     bom = read_bom((root / 'image-bom.json').read_bytes(), novashop=novashop)
-    store = root / 'blobs'
+    restored = _restore_verified(root / 'blobs', bom['images'], port)
+    return {**receipt, 'classification':'V3_E17_CONTENT_RESTORE', 'registry':'127.0.0.1:'+str(port), 'manifests':restored}
+
+
+def _restore_verified(store, images, port):
+    """Internal transport only: caller must verify the entire graph first."""
     def request(method, path, status, *, body=None, headers=None, check=None):
         c = http.client.HTTPConnection('127.0.0.1', port, timeout=60)
         try:
@@ -36,7 +41,7 @@ def restore(root, expected, port=15081, *, novashop=False):
             c.close()
     accept = {'Accept': ', '.join(sorted(MANIFESTS))}
     # Refuse pre-existing manifests (including the fixed import tag) before any writes.
-    for service, row in sorted(bom['images'].items()):
+    for service, row in sorted(images.items()):
         prefix = '/v2/aiops-v3/' + service
         for ref in (row['manifest_digest'], 'transport'):
             request('HEAD', prefix+'/manifests/'+ref, {404}, headers=accept)
@@ -50,7 +55,7 @@ def restore(root, expected, port=15081, *, novashop=False):
             h.update(chunk)
         require(size == expected_size and 'sha256:'+h.hexdigest() == value, 'readback content mismatch')
     restored = {}
-    for service, row in sorted(bom['images'].items()):
+    for service, row in sorted(images.items()):
         prefix = '/v2/aiops-v3/' + service
         md = row['manifest_digest']; manifest_path = store/md[7:]
         manifest = parse(manifest_path.read_bytes())
@@ -70,7 +75,7 @@ def restore(root, expected, port=15081, *, novashop=False):
         request('PUT', prefix+'/manifests/transport', {201}, body=manifest_path.read_bytes(), headers={'Content-Type':manifest['mediaType']}, check=lambda r: require(r.getheader('Docker-Content-Digest') == md, 'manifest digest changed'))
         request('GET', prefix+'/manifests/'+md, {200}, headers=accept, check=lambda r: check_bytes(r, manifest_path, md))
         restored[service] = md
-    return {**receipt, 'classification':'V3_E17_CONTENT_RESTORE', 'registry':'127.0.0.1:'+str(port), 'manifests':restored}
+    return restored
 
 
 if __name__ == '__main__':
