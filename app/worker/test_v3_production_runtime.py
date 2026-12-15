@@ -25,6 +25,19 @@ class ProductionRuntimeTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             runtime.settings(env)
 
+    def test_rejects_malformed_core_origin(self):
+        for url in ("https://", "https://core.example.invalid:99999",
+                    "https://core.example.invalid/path", "https://user@core.example.invalid",
+                    "https://core.example.invalid?token=leak"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                runtime.settings(dict(self.env, CORE_URL=url))
+
+    def test_rejects_malformed_temporal_address(self):
+        for address in ("temporal.example.invalid", "temporal.example.invalid:0",
+                        "temporal.example.invalid:65536", "temporal.example.invalid:abc"):
+            with self.subTest(address=address), self.assertRaises(ValueError):
+                runtime.settings(dict(self.env, TEMPORAL_ADDRESS=address))
+
     def test_secret_not_returned(self):
         config = runtime.settings(self.env)
         self.assertNotIn("AIOPS_INTERNAL_TOKEN", config)
