@@ -111,3 +111,24 @@ python3 v3-spike/qa/e34_demo_run_link.py \
 
 La commande ne doit pas créer de candidat lorsque `live_service_readback=false`, lorsque `run_id` ou `run_captures` sont absents, lorsque les Evidence diffèrent, ou lorsque les PNG ne correspondent pas aux SHA-256. La sortie `LINKED` ne vaut **ni admission indépendante, ni autorisation Worker, ni autorisation de production**. Ne jamais fabriquer les champs live pour obtenir un succès. Le producteur live GAMMA reste à raccorder et à qualifier séparément.
 
+
+
+## Collecteur HTTP/DOM GAMMA — mode LAB strict
+
+Le collecteur `v3-spike/qa/e34_gamma_live_http_dom.py` est une **sonde de lecture**, pas un endpoint. Il ne fabrique pas une mesure et n'expose aucun service. La réponse HTTP doit provenir d'un endpoint **déjà existant**, sur la même origine loopback que la page GAMMA, avec la classification `E34_INDEPENDENT_SAMPLE_LAB`, `result=PASS`, `operational_decision=DENY`, `production_authorized=false` et le Run mesuré sous `snapshot.run.run_id`. L'endpoint `/api/v1/core-run` actuel, de classification `SYNTHETIC_CANONICAL_RUN`, **ne satisfait pas** ce contrat. Ne pas l'utiliser comme source S3.
+
+Lorsque l'intégrateur dispose d'une véritable route de lecture du rapport S3 et d'un contrôle GAMMA affichant son Run à l'écran, exécuter :
+
+```bash
+mkdir -p ./captures-e34
+python3 v3-spike/qa/e34_gamma_live_http_dom.py \
+  --page-url http://127.0.0.1:18080/operator.html \
+  --api-url http://127.0.0.1:18080/ROUTE_REELLE_DE_LECTURE_S3 \
+  --run-id RUN-844335CE9B65ACCB \
+  --source-sha 960728fbfea3ffc1fb5326a7d69ebeef438d96cb \
+  --dom-run-selector 'SELECTEUR_REEL_DU_RUN' \
+  --trigger-selector 'SELECTEUR_REEL_DU_BOUTON_LECTURE' \
+  --out ./captures-e34
+```
+
+**Attention :** les valeurs `ROUTE_REELLE_DE_LECTURE_S3` et `SELECTEUR_REEL_...` sont des **emplacements à renseigner**, pas des routes ou sélecteurs existants attestés. Sans route live et identité DOM correspondante, la commande doit échouer ; le verdict reste `NOT_LINKED`. Le collecteur écrit `gamma-live-audit.json` et un PNG seulement après la lecture HTTP et la comparaison DOM ; le vérificateur de liaison doit ensuite contrôler les reçus S3 et les SHA-256. Aucune exécution live n'est attestée par l'ajout de cette procédure.
