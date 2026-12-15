@@ -11,6 +11,9 @@ from temporalio.client import Client
 from temporalio.service import TLSConfig
 from temporalio import activity
 from temporalio.worker import Worker
+from temporalio.api.workflowservice.v1 import DescribeTaskQueueRequest
+from temporalio.api.taskqueue.v1 import TaskQueue
+from temporalio.api.enums.v1 import TaskQueueType
 from worker.v3_production_workflow import ProductionReadinessWorkflow
 
 app=FastAPI(title="AIOps V3 production Worker readiness")
@@ -78,7 +81,21 @@ async def health():
         raise HTTPException(503,"Production Temporal unavailable")
     if not healthy:
         raise HTTPException(503,"Production Temporal unhealthy")
+    try:
+        queue = await client.workflow_service.describe_task_queue(
+            DescribeTaskQueueRequest(
+                namespace=client.namespace,
+                task_queue=TaskQueue(name="aiops-v3-production-readiness"),
+                task_queue_type=TaskQueueType.TASK_QUEUE_TYPE_WORKFLOW,
+            )
+        )
+        pollers = len(queue.pollers)
+    except Exception:
+        raise HTTPException(503,"Production readiness task queue unavailable")
+    if pollers < 1:
+        raise HTTPException(503,"Production readiness worker not polling")
     return {"status":"ok","environment":"PRODUCTION",
             "deployment_id":config["deployment_id"],"temporal_connected":True,
-            "execution_enabled":False,"workflows_registered":False,
+            "execution_enabled":False,"workflows_registered":True,
+            "workflow_pollers":pollers,
             "classification":"PRODUCTION_READ_ONLY_BOOTSTRAP"}
