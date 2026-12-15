@@ -30,6 +30,12 @@ class LiveCollectorPreflightTests(unittest.TestCase):
     def test_measured_e34_s3_payload_accepted(self):
         self.assertEqual(validate_live_payload(self.measured(), self.args[2], evidence_identity(self.measured())), self.args[2])
 
+    def test_foreign_http_source_sha_rejected(self):
+        payload = self.measured()
+        payload["source_sha"] = "b" * 40
+        with self.assertRaises(ValueError):
+            validate_live_payload(payload, self.args[2], evidence_identity(payload), "a" * 40)
+
     def test_foreign_evidence_rejected(self):
         payload = self.measured()
         payload["snapshot"]["evidence"][1]["evidence_id"] = "EVD-FOREIGN"
