@@ -130,6 +130,10 @@ def collect(page_url, api_url, run_id, out, source_sha, selector, trigger=None, 
                 node = page.locator(css)
                 require(node.count() == 1 and node.inner_text().strip() == expected,
                         "GAMMA timeline differs from measured media: " + css)
+            scenario_node = page.locator("#scenario")
+            require(scenario_node.count() == 1 and
+                    scenario_node.inner_text().strip() == fault["s3"]["scenario_id"] == "NOVASHOP_S3_DOWN",
+                    "GAMMA scenario differs from measured S3 Evidence")
             expected_stages = {
                 "#stage-detect": "Panne S3 observée",
                 "#stage-evidence": "3 Evidence liées au Run",
