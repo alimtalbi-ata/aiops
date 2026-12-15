@@ -55,14 +55,28 @@ class ProductionRuntimeTests(unittest.IsolatedAsyncioTestCase):
                     await runtime.health()
         self.assertEqual(ctx.exception.status_code, 503)
 
+    async def test_connected_temporal_without_poller_is_unhealthy(self):
+        client = AsyncMock()
+        client.namespace = "default"
+        client.service_client.check_health.return_value = True
+        client.workflow_service.describe_task_queue.return_value.pollers = []
+        with patch.object(runtime, "settings", return_value=runtime.settings(self.env)):
+            with patch.object(runtime.Client, "connect", new=AsyncMock(return_value=client)):
+                with self.assertRaises(HTTPException) as ctx:
+                    await runtime.health()
+        self.assertEqual(ctx.exception.status_code, 503)
+
     async def test_connected_temporal_does_not_authorize_execution(self):
         client = AsyncMock()
         client.service_client.check_health.return_value = True
+        client.namespace = "default"
+        client.workflow_service.describe_task_queue.return_value.pollers = [object()]
         with patch.object(runtime, "settings", return_value=runtime.settings(self.env)):
             with patch.object(runtime.Client, "connect", new=AsyncMock(return_value=client)):
                 result = await runtime.health()
         self.assertFalse(result["execution_enabled"])
-        self.assertFalse(result["workflows_registered"])
+        self.assertTrue(result["workflows_registered"])
+        self.assertEqual(result["workflow_pollers"], 1)
         self.assertTrue(result["temporal_connected"])
 
 
