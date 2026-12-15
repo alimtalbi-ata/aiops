@@ -59,13 +59,44 @@ def validate(s3, gamma, manifest, screenshot_root):
     return {"result": "LINKED", "run_id": run, "capture_count": len(captures), "production_authorized": False}
 
 
+
+def build_manifest(s3, gamma, screenshot_root):
+    """Derive a candidate from source receipts; validate before returning it."""
+    evidence = s3.get("snapshot", {}).get("evidence", [])
+    require(isinstance(evidence, list), "invalid S3 Evidence receipts")
+    manifest = {
+        "schema": "E34_DEMO_RUN_LINK_V1",
+        "run_id": s3.get("snapshot", {}).get("run", {}).get("run_id"),
+        "source_sha": s3.get("source_sha"),
+        "operational_decision": s3.get("operational_decision"),
+        "evidence": {row["observation_role"]: row["evidence_id"] for row in evidence
+                     if isinstance(row, dict) and "observation_role" in row and "evidence_id" in row},
+        "captures": gamma.get("run_captures"),
+    }
+    validate(s3, gamma, manifest, screenshot_root)
+    return manifest
+
+
 def main():
     parser = argparse.ArgumentParser()
     for arg in ("s3", "gamma", "manifest", "screenshots"):
-        parser.add_argument("--" + arg, required=True, type=Path)
+        parser.add_argument("--" + arg, required=(arg != "manifest"), type=Path)
+    parser.add_argument("--emit-manifest", type=Path, help="write only after validated live source receipts")
     args = parser.parse_args()
+    if not args.emit_manifest and args.manifest is None:
+        parser.error("--manifest required unless --emit-manifest is set")
     try:
-        result = validate(*(json.loads(getattr(args, key).read_text()) for key in ("s3", "gamma", "manifest")), args.screenshots)
+        s3 = json.loads(args.s3.read_text())
+        gamma = json.loads(args.gamma.read_text())
+        if args.emit_manifest:
+            candidate = build_manifest(s3, gamma, args.screenshots)
+            # Refuse to overwrite any existing evidence or candidate.
+            with args.emit_manifest.open("x", encoding="utf-8") as output:
+                json.dump(candidate, output, indent=2, sort_keys=True)
+                output.write("\\n")
+            result = {"result": "LINKED", "run_id": candidate["run_id"], "production_authorized": False}
+        else:
+            result = validate(s3, gamma, json.loads(args.manifest.read_text()), args.screenshots)
     except (LinkRejected, OSError, ValueError, TypeError, KeyError) as exc:
         print(json.dumps({"result": "NOT_LINKED", "reason": str(exc), "production_authorized": False}))
         raise SystemExit(1)
