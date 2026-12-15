@@ -1,6 +1,6 @@
 """Pure preflight tests; no fake live GAMMA claim or browser fixture."""
 import unittest
-from e34_gamma_live_http_dom import validate_target, extract_run, validate_live_payload
+from e34_gamma_live_http_dom import validate_target, extract_run, validate_live_payload, evidence_identity
 
 
 class LiveCollectorPreflightTests(unittest.TestCase):
@@ -19,10 +19,22 @@ class LiveCollectorPreflightTests(unittest.TestCase):
         self.assertIsNone(extract_run({"classification": "SYNTHETIC_CANONICAL_RUN"}))
 
 
+    def measured(self):
+        return {"classification": "E34_INDEPENDENT_SAMPLE_LAB", "result": "PASS",
+                "operational_decision": "DENY", "production_authorized": False,
+                "snapshot": {"run": {"run_id": self.args[2]},
+                             "evidence": [{"run_id": self.args[2], "observation_role": role,
+                                           "evidence_id": "EVD-" + str(i)}
+                                          for i, role in enumerate(("BASELINE", "FAULT", "REFRESH"))]}}
+
     def test_measured_e34_s3_payload_accepted(self):
-        self.assertEqual(validate_live_payload({"classification": "E34_INDEPENDENT_SAMPLE_LAB",
-                         "result": "PASS", "operational_decision": "DENY",
-                         "production_authorized": False, "run_id": self.args[2]}, self.args[2]), self.args[2])
+        self.assertEqual(validate_live_payload(self.measured(), self.args[2], evidence_identity(self.measured())), self.args[2])
+
+    def test_foreign_evidence_rejected(self):
+        payload = self.measured()
+        payload["snapshot"]["evidence"][1]["evidence_id"] = "EVD-FOREIGN"
+        with self.assertRaises(ValueError):
+            validate_live_payload(payload, self.args[2], {"BASELINE": "EVD-0", "FAULT": "EVD-1", "REFRESH": "EVD-2"})
 
     def test_synthetic_core_rejected_as_live_s3(self):
         with self.assertRaises(ValueError):
