@@ -55,6 +55,28 @@ class OCIHttpTests(unittest.TestCase):
                 payload = report()
                 payload[field] = value
                 self.assertEqual(self.invoke(callback=lambda run: payload)[0], 503)
+    def test_real_loopback_http_socket(self):
+        from http.server import ThreadingHTTPServer
+        from threading import Thread
+        from urllib.error import HTTPError
+        from urllib.request import build_opener, ProxyHandler, Request
+        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as http:
+            http.e34_oci_readback = lambda run: report(run)
+            thread = Thread(target=http.serve_forever, daemon=True)
+            thread.start()
+            try:
+                opener = build_opener(ProxyHandler({}))
+                base = "http://127.0.0.1:%d/api/v1/e34/oci-live/" % http.server_port
+                with opener.open(Request(base + RUN), timeout=3) as response:
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(json.load(response)["run_id"], RUN)
+                with self.assertRaises(HTTPError) as caught:
+                    opener.open(Request(base + "RUN-FOREIGN"), timeout=3)
+                self.assertEqual(caught.exception.code, 503)
+            finally:
+                http.shutdown()
+                thread.join(3)
+
     def test_callback_failure_denied(self):
         def fail(run):
             raise RuntimeError("Core unavailable")
