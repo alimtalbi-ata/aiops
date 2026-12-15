@@ -11,6 +11,7 @@ on:
       - '.github/workflows/v3-e34-demo-run-link.yml'
       - 'v3-spike/vertical/e34_measured_http.py'
       - 'v3-spike/vertical/test_e34_measured_http.py'
+      - 'v3-spike/vertical/test_e34_oci_http.py'
       - 'v3-spike/vertical/http_demo.py'
       - 'v3-spike/kit/e34_oci_live_evidence.py'
       - 'v3-spike/kit/test_e34_oci_live_evidence.py'
@@ -33,7 +34,7 @@ jobs:
         run: python3 -m unittest -v test_e34_demo_run_link.py test_e34_gamma_live_http_dom.py test_novashop_e34_gamma_live_provider.py test_e34_oci_readiness.py
       - name: Run focused E34 runtime HTTP boundary tests
         working-directory: v3-spike/vertical
-        run: python3 -m unittest -v test_e34_measured_http.py
+        run: PYTHONPATH="${GITHUB_WORKSPACE}/app:${GITHUB_WORKSPACE}/v3-spike/vertical" python3 -m unittest -v test_e34_measured_http.py test_e34_oci_http.py
       - name: Run packaged GAMMA E34 live readback and relay tests
         working-directory: v3-spike/kit
         run: python3 -m unittest -v test_e34_oci_live_evidence.py test_gamma_relay_policy.py
