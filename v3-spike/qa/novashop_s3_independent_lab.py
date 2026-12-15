@@ -83,6 +83,10 @@ def main():
             save()
         report["result"] = "PASS"
         save()
+        from novashop_e34_gamma_live_provider import live_readback
+        callback = live_readback(pub, report)
+        require(callback(snapshot["run"]["run_id"]) == report)
+        require(pub.read_exact() == snapshot)
         print("S3 and PostgreSQL independent samples, Core readback and operator cleanup verified",
               snapshot["run"]["run_id"], report["fault_to_readback_ms"], "ms")
 
