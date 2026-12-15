@@ -90,6 +90,22 @@ class GammaRelayPolicyTest(unittest.TestCase):
         self.assertIsNone(kw["body"])
         self.assertEqual(kw["headers"]["Authorization"],"Bearer "+TOKEN)
 
+    def test_exact_authenticated_ingestion_readback(self):
+        path="/api/noc/runs/"+RUN+"?include_ingestion_scenario=true"
+        self.assertEqual(self.call(path=path,method="GET"),200)
+        args,kw=self.conn.request.call_args
+        self.assertEqual(args,("GET",path))
+        self.assertEqual(kw["headers"]["Authorization"],"Bearer "+TOKEN)
+
+    def test_ingestion_readback_rejects_foreign_query_and_token(self):
+        path="/api/noc/runs/"+RUN+"?include_ingestion_scenario=true"
+        for route,token in ((path,"wrong"),(path+"&tenant=other",TOKEN),
+                            (path.replace("true","false"),TOKEN),
+                            (path.replace("true","true%26x=1"),TOKEN)):
+            with self.subTest(route=route):
+                self.assertEqual(self.call(path=route,token=token,method="GET"),503)
+        self.upstream.assert_not_called()
+
     def test_catalogue_rejects_noncanonical_or_unauthorized_requests(self):
         path="/api/noc/incident-catalog"
         for route,token,method in ((path,"wrong","GET"),(path,TOKEN,"POST"),
