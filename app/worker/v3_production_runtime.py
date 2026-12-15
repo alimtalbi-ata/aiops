@@ -9,6 +9,9 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException
 from temporalio.client import Client
 from temporalio.service import TLSConfig
+from temporalio import activity
+from temporalio.worker import Worker
+from worker.v3_production_workflow import ProductionReadinessWorkflow
 
 app=FastAPI(title="AIOps V3 production Worker readiness")
 _REQUIRED=("AIOPS_V3_ENVIRONMENT","AIOPS_V3_DEPLOYMENT_ID","CORE_URL",
@@ -42,6 +45,25 @@ def settings(environ=None):
         raise ValueError("production Temporal TLS must be explicitly enabled")
     return {"environment":"PRODUCTION","deployment_id":env["AIOPS_V3_DEPLOYMENT_ID"],
             "core_url":env["CORE_URL"],"temporal_address":env["TEMPORAL_ADDRESS"]}
+
+@activity.defn(name="v3_production_readiness_probe")
+async def production_readiness_probe(deployment_id: str) -> dict:
+    if deployment_id != settings()["deployment_id"]:
+        raise ValueError("foreign deployment")
+    return {"deployment_id": deployment_id, "classification": "READ_ONLY",
+            "remediation_attempts": 0}
+
+
+async def run_readiness_worker() -> None:
+    config = settings()
+    client = await Client.connect(config["temporal_address"], tls=TLSConfig())
+    worker = Worker(
+        client, task_queue="aiops-v3-production-readiness",
+        workflows=[ProductionReadinessWorkflow],
+        activities=[production_readiness_probe],
+    )
+    await worker.run()
+
 
 @app.get("/health")
 async def health():
