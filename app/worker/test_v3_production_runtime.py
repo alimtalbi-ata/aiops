@@ -1,0 +1,52 @@
+"""Focused contract tests: production readiness never admits LAB actions."""
+import unittest
+from unittest.mock import AsyncMock, patch
+from fastapi import HTTPException
+from worker import v3_production_runtime as runtime
+
+
+class ProductionRuntimeTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.env = {
+            "AIOPS_V3_ENVIRONMENT": "PRODUCTION",
+            "AIOPS_V3_DEPLOYMENT_ID": "prod-example",
+            "CORE_URL": "https://core.example.invalid",
+            "TEMPORAL_ADDRESS": "temporal.example.invalid:7233",
+            "AIOPS_INTERNAL_TOKEN": "x" * 32,
+        }
+
+    def test_explicit_environment(self):
+        env = dict(self.env, AIOPS_V3_ENVIRONMENT="LAB")
+        with self.assertRaises(ValueError):
+            runtime.settings(env)
+
+    def test_no_lab_temporal_endpoint(self):
+        env = dict(self.env, TEMPORAL_ADDRESS="temporal:7233")
+        with self.assertRaises(ValueError):
+            runtime.settings(env)
+
+    def test_secret_not_returned(self):
+        config = runtime.settings(self.env)
+        self.assertNotIn("AIOPS_INTERNAL_TOKEN", config)
+        self.assertEqual(config["environment"], "PRODUCTION")
+
+    async def test_unavailable_temporal_fails_closed(self):
+        with patch.object(runtime, "settings", return_value=runtime.settings(self.env)):
+            with patch.object(runtime.Client, "connect", new=AsyncMock(side_effect=OSError("offline"))):
+                with self.assertRaises(HTTPException) as ctx:
+                    await runtime.health()
+        self.assertEqual(ctx.exception.status_code, 503)
+
+    async def test_connected_temporal_does_not_authorize_execution(self):
+        client = AsyncMock()
+        client.service_client.check_health.return_value = True
+        with patch.object(runtime, "settings", return_value=runtime.settings(self.env)):
+            with patch.object(runtime.Client, "connect", new=AsyncMock(return_value=client)):
+                result = await runtime.health()
+        self.assertFalse(result["execution_enabled"])
+        self.assertFalse(result["workflows_registered"])
+        self.assertTrue(result["temporal_connected"])
+
+
+if __name__ == "__main__":
+    unittest.main()
