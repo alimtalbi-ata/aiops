@@ -6,6 +6,7 @@ actual LAB GAMMA service URL and read-only JSON endpoint for the same Run.
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
@@ -16,12 +17,21 @@ def require(ok, reason):
         raise ValueError(reason)
 
 
-def collect(page_url, api_url, run_id, out, source_sha, selector):
-    require(run_id.startswith("RUN-") and len(run_id) > 8, "invalid Run")
+def validate_target(page_url, api_url, run_id, source_sha, selector):
+    require(re.fullmatch(r"RUN-[A-F0-9]{16}", run_id) is not None, "invalid Run")
+    require(re.fullmatch(r"[a-f0-9]{40}", source_sha) is not None, "invalid source SHA")
+    require(isinstance(selector, str) and selector.strip() and len(selector) <= 160, "invalid DOM selector")
     a, b = urlparse(page_url), urlparse(api_url)
     require(a.scheme in ("http", "https") and b.scheme == a.scheme and
-            a.netloc == b.netloc and a.hostname in ("localhost", "127.0.0.1"),
+            a.netloc == b.netloc and a.hostname in ("localhost", "127.0.0.1") and
+            a.username is None and a.password is None and
+            b.username is None and b.password is None and
+            not a.fragment and not b.fragment,
             "only same-origin loopback LAB service accepted")
+
+
+def collect(page_url, api_url, run_id, out, source_sha, selector):
+    validate_target(page_url, api_url, run_id, source_sha, selector)
     require(out.exists() and out.is_dir(), "existing output directory required")
     require(not (out / "gamma-live-audit.json").exists(), "audit already exists")
     with sync_playwright() as pw:
@@ -44,6 +54,8 @@ def collect(page_url, api_url, run_id, out, source_sha, selector):
             shot = out / name
             require(not shot.exists(), "capture already exists")
             page.screenshot(path=str(shot), animations="disabled")
+            require(dom.count() == 1 and dom.inner_text().strip() == run_id,
+                    "DOM Run changed during capture")
             record = {"file": name, "sha256": hashlib.sha256(shot.read_bytes()).hexdigest(),
                       "run_id": run_id}
             audit = {"classification": "GAMMA_E34_HTTP_DOM_COLLECTOR",
