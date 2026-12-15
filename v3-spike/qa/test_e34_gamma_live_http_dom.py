@@ -9,6 +9,9 @@ class LiveCollectorPreflightTests(unittest.TestCase):
                      "http://127.0.0.1:18080/api/runs/RUN-0123456789ABCDEF",
                      "RUN-0123456789ABCDEF", "a" * 40, "#run-id")
 
+    def test_measured_s3_snapshot_run(self):
+        self.assertEqual(extract_run({"snapshot": {"run": {"run_id": "RUN-0123456789ABCDEF"}}}), "RUN-0123456789ABCDEF")
+
     def test_nested_core_http_run(self):
         self.assertEqual(extract_run({"core": {"run": {"run_id": "RUN-0123456789ABCDEF"}}}), "RUN-0123456789ABCDEF")
 
