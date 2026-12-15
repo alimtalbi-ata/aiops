@@ -21,6 +21,8 @@ def live_readback(publisher, report):
             and report.get("production_authorized") is False
             and report.get("operational_decision") == "DENY")
     original = deepcopy(report)
+    require(isinstance(original.get("source_sha"), str) and len(original["source_sha"]) == 40)
+    require(original.get("action_owner") == "LAB_TEST_CLEANUP")
     snapshot = publisher.read_exact()
     require(original.get("snapshot") == snapshot)
     rid = snapshot["run"]["run_id"]
