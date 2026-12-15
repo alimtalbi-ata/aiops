@@ -1,7 +1,7 @@
 """Opt-in E34 read-only GAMMA boundary; no archive fallback or synthetic substitution."""
 import json
 import re
-from e34_gamma_live_http_dom import validate_live_payload
+
 
 
 def dispatch(handler, readback):
@@ -16,7 +16,21 @@ def dispatch(handler, readback):
         # not a saved report, request parameter or fixture.
         run_id = match.group(1)
         payload = readback(run_id)
-        validate_live_payload(payload, run_id)
+        if (type(payload) is not dict or payload.get("classification") != "E34_INDEPENDENT_SAMPLE_LAB"
+                or payload.get("result") != "PASS" or payload.get("operational_decision") != "DENY"
+                or payload.get("production_authorized") is not False):
+            raise ValueError("unqualified E34 sample")
+        snapshot = payload.get("snapshot")
+        if type(snapshot) is not dict or type(snapshot.get("run")) is not dict or snapshot["run"].get("run_id") != run_id:
+            raise ValueError("foreign measured Run")
+        rows = snapshot.get("evidence")
+        if type(rows) is not list or len(rows) != 3 or any(type(row) is not dict or row.get("run_id") != run_id for row in rows):
+            raise ValueError("foreign Evidence")
+        roles = {row.get("observation_role") for row in rows}
+        ids = {row.get("evidence_id") for row in rows}
+        if roles != {"BASELINE", "FAULT", "REFRESH"} or len(ids) != 3 or not all(
+                isinstance(x, str) and re.fullmatch(r"EVD-[A-F0-9]{16}", x) for x in ids):
+            raise ValueError("invalid Evidence identity")
         if not isinstance(payload.get("source_sha"), str) or not re.fullmatch(
                 r"[a-f0-9]{40}", payload["source_sha"]):
             raise ValueError("unverified source commit")
