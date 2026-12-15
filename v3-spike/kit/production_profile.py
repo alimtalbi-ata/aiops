@@ -4,7 +4,6 @@ This module only validates deployment configuration. It does not authorize an
 individual remediation, change Worker policy, or claim production readiness.
 """
 import re
-import ipaddress
 from urllib.parse import urlsplit
 
 class ProductionProfileError(ValueError):
@@ -32,7 +31,11 @@ def validate_production_profile(config):
     host,port=address.rsplit(":",1)
     if not 1<=int(port)<=65535 or host.endswith(".") or ".." in host:
         raise ProductionProfileError("invalid Temporal host or port")
-    if url.port is not None and not 1<=url.port<=65535:
+    try:
+        core_port=url.port
+    except ValueError as exc:
+        raise ProductionProfileError("invalid Core port") from exc
+    if core_port is not None and not 1<=core_port<=65535:
         raise ProductionProfileError("invalid Core port")
     token=config["internal_token"]
     if not isinstance(token,str) or len(token)<32 or token.strip()!=token or token.lower() in ("changeme","password"):
