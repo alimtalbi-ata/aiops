@@ -24,6 +24,8 @@ on:
       - 'v3-spike/kit/test_production_preflight.py'
       - 'app/worker/v3_production_runtime.py'
       - 'app/worker/test_v3_production_runtime.py'
+      - 'app/worker/Dockerfile.production'
+      - 'v3-spike/kit/release-production/compose.yml'
       - 'v3-spike/kit/test_gamma_relay_policy.py'
       - 'v3-spike/qa/novashop_e34_gamma_live_provider.py'
       - 'v3-spike/qa/test_novashop_e34_gamma_live_provider.py'
@@ -51,3 +53,21 @@ jobs:
         run: |
           python3 -m pip install -q fastapi temporalio
           python3 -m unittest -v worker.test_v3_production_runtime
+      - name: Validate production Worker Compose configuration
+        env:
+          V3_PRODUCTION_WORKER_IMAGE: example.invalid/aiops/worker@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          V3_PRODUCTION_DEPLOYMENT_ID: ci-readiness
+          V3_PRODUCTION_CORE_URL: https://core.example.invalid
+          V3_PRODUCTION_TEMPORAL_ADDRESS: temporal.example.invalid:7233
+          V3_PRODUCTION_INTERNAL_TOKEN: 0123456789abcdef0123456789abcdef
+        run: |
+          docker compose -f v3-spike/kit/release-production/compose.yml config --quiet
+          python3 - <<'PY'
+          import json, subprocess
+          result=subprocess.check_output(["docker","compose","-f","v3-spike/kit/release-production/compose.yml","config","--format","json"],text=True)
+          service=json.loads(result)["services"]["worker"]
+          assert "ports" not in service, "production readiness must not publish host ports"
+          assert service["read_only"] is True
+          assert service["user"] == "65532:65532"
+          assert service["environment"]["AIOPS_V3_ENVIRONMENT"] == "PRODUCTION"
+          PY
