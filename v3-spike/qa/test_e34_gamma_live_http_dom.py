@@ -24,7 +24,7 @@ class LiveCollectorPreflightTests(unittest.TestCase):
                 "operational_decision": "DENY", "production_authorized": False,
                 "snapshot": {"run": {"run_id": self.args[2]},
                              "evidence": [{"run_id": self.args[2], "observation_role": role,
-                                           "evidence_id": "EVD-" + str(i)}
+                                           "evidence_id": "EVD-" + format(i, "016X")}
                                           for i, role in enumerate(("BASELINE", "FAULT", "REFRESH"))]}}
 
     def test_measured_e34_s3_payload_accepted(self):
@@ -49,11 +49,23 @@ class LiveCollectorPreflightTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_live_payload(payload, self.args[2], evidence_identity(payload), "a" * 40)
 
+    def test_duplicate_evidence_role_rejected(self):
+        payload = self.measured()
+        payload["snapshot"]["evidence"][1]["observation_role"] = "BASELINE"
+        with self.assertRaises(ValueError):
+            evidence_identity(payload)
+
+    def test_malformed_evidence_id_rejected(self):
+        payload = self.measured()
+        payload["snapshot"]["evidence"][1]["evidence_id"] = "EVD-1"
+        with self.assertRaises(ValueError):
+            evidence_identity(payload)
+
     def test_foreign_evidence_rejected(self):
         payload = self.measured()
         payload["snapshot"]["evidence"][1]["evidence_id"] = "EVD-FOREIGN"
         with self.assertRaises(ValueError):
-            validate_live_payload(payload, self.args[2], {"BASELINE": "EVD-0", "FAULT": "EVD-1", "REFRESH": "EVD-2"})
+            validate_live_payload(payload, self.args[2], {"BASELINE": "EVD-0000000000000000", "FAULT": "EVD-0000000000000001", "REFRESH": "EVD-0000000000000002"})
 
     def test_synthetic_core_rejected_as_live_s3(self):
         with self.assertRaises(ValueError):
