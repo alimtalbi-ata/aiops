@@ -317,6 +317,24 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(503,b'{"error":"REQUEST_UNVERIFIED","policy":"DENY"}')
 
     def do_GET(self):
+        if self.path.startswith("/api/v1/e34/oci-live/"):
+            import re
+            run_id = self.path[len("/api/v1/e34/oci-live/"):]
+            callback = getattr(self.server, "e34_oci_readback", None)
+            if callback is None or re.fullmatch(r"RUN-[A-F0-9]{16}", run_id) is None:
+                self.reply(503, b'{"error":"E34_OCI_LIVE_UNAVAILABLE","production_authorized":false}')
+                return
+            try:
+                payload = callback(run_id)
+                if (type(payload) is not dict or payload.get("classification") != "E34_OCI_LIVE_CORE_EVIDENCE"
+                        or payload.get("run_id") != run_id or payload.get("production_authorized") is not False
+                        or payload.get("operational_decision") != "DENY"
+                        or payload.get("e34_full_report_verified") is not False):
+                    raise ValueError("unverified OCI readback")
+                self.reply(200, json.dumps(payload).encode())
+            except Exception:
+                self.reply(503, b'{"error":"E34_OCI_LIVE_UNAVAILABLE","production_authorized":false}')
+            return
         if self.path.startswith("/e34/measured?"):
             if getattr(self.server, "e34_readback", None) is None:
                 self.reply(503, b'{"error":"E34_LIVE_READBACK_UNAVAILABLE"}')
@@ -729,7 +747,7 @@ class ContainerLabHandler(Handler):
         else:
             super().do_POST()
 
-def server(port=0, core_config=None, context_config=None, policy_port=None, mattermost_config=None, enterprise_clock=None, enterprise_collector=None, technical_collector=None, ai_providers=None, *, container_lab=False, collector_guard=None, e17_operator=None, e34_readback=None):
+def server(port=0, core_config=None, context_config=None, policy_port=None, mattermost_config=None, enterprise_clock=None, enterprise_collector=None, technical_collector=None, ai_providers=None, *, container_lab=False, collector_guard=None, e17_operator=None, e34_readback=None, e34_oci_readback=None):
     if e17_operator is not None:
         from e17_scoped_submission import ScopedSubmission
         if (type(e17_operator) is not ScopedSubmission or container_lab or collector_guard is not None
@@ -742,6 +760,9 @@ def server(port=0, core_config=None, context_config=None, policy_port=None, matt
                                     or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
                                     or os.environ.get("GITHUB_REPOSITORY") != "alimtalbi-ata/aiops"):
         raise ValueError("E34 readback requires explicit loopback-only LAB callback")
+    if e34_oci_readback is not None and (not callable(e34_oci_readback) or not container_lab
+                                        or port != 18080 or e34_readback is not None):
+        raise ValueError("E34 OCI requires explicit container LAB readback")
     # Explicit, loopback-only LAB activation. No automatic provisioning or
     # trust in request-supplied scope, database paths, or publisher callbacks.
     guarded_config = None
@@ -783,6 +804,7 @@ def server(port=0, core_config=None, context_config=None, policy_port=None, matt
         raise ValueError('unverified collector listener port')
     http.e17_operator = e17_operator
     http.e34_readback = e34_readback
+    http.e34_oci_readback = e34_oci_readback
     http.collector_guard = guarded_config
     http.core_config = core_config
     http.context_config = context_config
