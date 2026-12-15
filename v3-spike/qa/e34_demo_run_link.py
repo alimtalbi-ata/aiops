@@ -20,7 +20,7 @@ def require(condition, reason):
 
 def validate(s3, gamma, manifest, screenshot_root):
     run = s3.get("snapshot", {}).get("run", {}).get("run_id")
-    evidence = s3.get("snapshot", {}).get("evidence", {})
+    evidence = s3.get("snapshot", {}).get("evidence", [])
     require(isinstance(run, str) and run.startswith("RUN-"), "missing S3 Run")
     require(s3.get("result") == "PASS", "S3 sample not qualified")
     require(s3.get("operational_decision") == "DENY", "unexpected S3 decision")
@@ -33,7 +33,10 @@ def validate(s3, gamma, manifest, screenshot_root):
     require(manifest.get("operational_decision") == "DENY", "decision mismatch")
     expected = manifest.get("evidence")
     require(isinstance(expected, dict) and set(expected) == {"BASELINE", "FAULT", "REFRESH"}, "incomplete Evidence")
-    require(isinstance(evidence, dict) and all(expected[k] == evidence.get(k) and isinstance(expected[k], str) and expected[k].startswith("EVD-") for k in expected), "Evidence identity mismatch")
+    require(isinstance(evidence, list) and len(evidence) == 3, "missing source Evidence receipts")
+    require(all(isinstance(row, dict) and row.get("run_id") == run for row in evidence), "foreign Evidence Run")
+    actual = {row.get("observation_role"): row.get("evidence_id") for row in evidence}
+    require(set(actual) == set(expected) and all(expected[k] == actual[k] and isinstance(expected[k], str) and expected[k].startswith("EVD-") for k in expected), "Evidence identity mismatch")
     captures = manifest.get("captures")
     require(isinstance(captures, list) and captures, "missing captures")
     seen = set()
