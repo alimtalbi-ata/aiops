@@ -106,6 +106,7 @@ def collect(page_url, api_url, run_id, out, source_sha, selector, trigger=None, 
             require(dom.count() == 1 and dom.inner_text().strip() == run_id,
                     "DOM Run changed during capture")
             require(len(responses) == 1, "readback changed or repeated during capture")
+            validate_live_payload(responses[0].json(), run_id, expected_evidence, source_sha)
             record = {"file": name, "sha256": hashlib.sha256(shot.read_bytes()).hexdigest(),
                       "run_id": run_id}
             audit = {"classification": "GAMMA_E34_HTTP_DOM_COLLECTOR",
