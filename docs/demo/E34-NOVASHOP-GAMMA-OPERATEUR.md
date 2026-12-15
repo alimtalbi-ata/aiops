@@ -159,3 +159,18 @@ python3 v3-spike/qa/e34_gamma_live_http_dom.py \
 **Narration fidèle à l'entreprise :** les médias NovaShop deviennent indisponibles lors de la panne S3 ; le système collecte les mesures et les trois Evidence, et GAMMA affiche une lecture réelle du même Run. La Policy refuse l'action ; la restauration observée est réalisée par le banc de test. L'absence de reçu d'action Worker/Temporal ne doit jamais être convertie en succès de remédiation. Les autres vues NOC/Twin/IA peuvent illustrer le contexte, mais ne doivent pas être présentées comme des observations de ce Run sans reçu portant son identité.
 
 **Critère de livraison démo :** liaison S3→GAMMA établie sur cette exécution ; parcours OCI complet, Worker/Temporal et revue indépendante restent des qualifications distinctes. Les limites de la recette E34 ne bloquent pas le développement des autres composants. Ne pas remplacer les anciens constats `NOT_LINKED` par un `LINKED` rétroactif : ils concernent d'autres archives et d'autres Runs.
+
+
+## Relais vers la démonstration OCI — qualification du 15 décembre 2026
+
+La recette de référence desktop est [Actions 49657141503](https://github.com/alimtalbi-ata/aiops/actions/runs/49657141503), source `0dd48863e963ee5b7578ec5dac189114e1c0cd4b`, artefact original `novashop-independent-49657141503` (ID `16934248136`, SHA-256 d'archive déclaré par GitHub `d9aa9a3ef2309104c4a21339b3e0e4425f0bf386dc0779ff6ef23d7a7cdc3d1d`). Le job `samples` est SUCCESS : déploiement temporaire, médias, Chromium, observations et publication. La capture desktop montre les trois Evidence, la chronologie et les cinq étapes AIOPS. Ce reçu qualifie **le banc éphémère CI**, pas l'installation OCI autonome.
+
+### Contrat de reprise sans falsification
+
+1. Installer le kit OCI à partir de ses propres images/BOM et conserver le reçu d'installation, le SHA source et la topologie réellement démarrée. Le transport existant `v3-spike/kit/release-lab/novashop_oci_transport.py` est un transport d'octets, **pas** une preuve d'installation ni une signature de release.
+2. Ouvrir GAMMA sur l'instance installée et contrôler que le Run présenté provient de **cette** instance : lecture HTTP, Evidence BASELINE/FAULT/REFRESH, scénario S3, mesures 200/503/200 et empreinte de la capture. Ne jamais présenter le Run CI comme un Run de l'installation OCI.
+3. Si l'instance OCI ne fournit pas le fournisseur de lecture E34, signaler `NON RACCORDE` ; le fournisseur E34 CI est volontairement restreint au loopback GitHub-hosted et n'est pas activable par défaut en conteneur. Ne pas contourner cette restriction pour afficher un succès.
+4. Ne déclarer Worker/Temporal, Verify ou Learn exécutés qu'en présence de reçus propres au Run OCI. Le nettoyage physique du banc reste distinct d'une remédiation AIOPS.
+5. Avant toute affirmation « OCI démontrable », fournir un artefact d'installation autonome et une capture GAMMA du même Run, avec les identités des images et le SHA des preuves. En l'absence de ces éléments, le statut exact est « recette CI E34 PASS ; reprise OCI non qualifiée ».
+
+**Priorité d'intégration :** raccorder un fournisseur E34 authentifié et en lecture seule aux Core/Evidence du kit installé, avec contrôle d'identité Run et Evidence, plutôt que d'importer un rapport CI statique. Ce raccordement est une tâche restante, non une fonctionnalité livrée par la présente recette.
