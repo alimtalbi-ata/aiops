@@ -128,6 +128,7 @@ python3 v3-spike/qa/e34_gamma_live_http_dom.py \
   --source-sha 960728fbfea3ffc1fb5326a7d69ebeef438d96cb \
   --dom-run-selector 'SELECTEUR_REEL_DU_RUN' \
   --trigger-selector 'SELECTEUR_REEL_DU_BOUTON_LECTURE' \
+  --s3-receipt ./independent.json \
   --out ./captures-e34
 ```
 
