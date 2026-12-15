@@ -1,7 +1,8 @@
 """Focused negative-contract tests for installed GAMMA E34 readiness."""
 import unittest
 from copy import deepcopy
-from e34_oci_readiness import assess
+from e34_oci_readiness import assess, probe
+from email.message import Message
 
 RID = "RUN-0123456789ABCDEF"
 
@@ -66,6 +67,31 @@ class ReadinessTest(unittest.TestCase):
     def test_nonstring_run_rejected(self):
         with self.assertRaises(ValueError):
             assess(sample(), None)
+
+    def test_redirected_live_response_rejected(self):
+        class Response:
+            status = 200
+            headers = Message()
+            headers.add_header("Content-Type", "application/json")
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def geturl(self):
+                return "http://127.0.0.1:18080/foreign"
+            def read(self, n):
+                raise AssertionError("redirected content must not be read")
+        def opener(request, timeout):
+            self.assertEqual(timeout, 5)
+            return Response()
+        with self.assertRaisesRegex(ValueError, "endpoint unavailable"):
+            probe("http://127.0.0.1:18080", RID, opener)
+
+    def test_nonloopback_origin_rejected_without_network(self):
+        def opener(*args, **kwargs):
+            raise AssertionError("network must not be contacted")
+        with self.assertRaises(ValueError):
+            probe("http://core:810", RID, opener)
 
     def test_production_authorization_rejected(self):
         bad = sample()
