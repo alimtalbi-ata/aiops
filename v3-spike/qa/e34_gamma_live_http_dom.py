@@ -50,8 +50,9 @@ def evidence_identity(payload):
     require(all(isinstance(row, dict) for row in rows), "invalid Evidence rows")
     roles = {row.get("observation_role"): row.get("evidence_id") for row in rows}
     require(set(roles) == {"BASELINE", "FAULT", "REFRESH"}, "incomplete Evidence roles")
+    require(len({row.get("observation_role") for row in rows}) == 3, "duplicate Evidence roles")
     require(len({row.get("evidence_id") for row in rows}) == 3, "duplicate Evidence identity")
-    require(all(isinstance(value, str) and value.startswith("EVD-") for value in roles.values()), "invalid Evidence ID")
+    require(all(isinstance(value, str) and re.fullmatch(r"EVD-[A-F0-9]{16}", value) for value in roles.values()), "invalid Evidence ID")
     return roles
 
 
