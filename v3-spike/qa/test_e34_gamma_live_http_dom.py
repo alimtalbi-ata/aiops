@@ -30,6 +30,19 @@ class LiveCollectorPreflightTests(unittest.TestCase):
     def test_measured_e34_s3_payload_accepted(self):
         self.assertEqual(validate_live_payload(self.measured(), self.args[2], evidence_identity(self.measured())), self.args[2])
 
+    def test_conflicting_root_and_snapshot_run_rejected(self):
+        payload = self.measured()
+        payload["run_id"] = "RUN-FFFFFFFFFFFFFFFF"
+        with self.assertRaises(ValueError):
+            validate_live_payload(payload, self.args[2])
+
+    def test_missing_measured_snapshot_rejected(self):
+        payload = self.measured()
+        payload.pop("snapshot")
+        payload["run_id"] = self.args[2]
+        with self.assertRaises(ValueError):
+            validate_live_payload(payload, self.args[2])
+
     def test_foreign_http_source_sha_rejected(self):
         payload = self.measured()
         payload["source_sha"] = "b" * 40
