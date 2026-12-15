@@ -130,6 +130,17 @@ def collect(page_url, api_url, run_id, out, source_sha, selector, trigger=None, 
                 node = page.locator(css)
                 require(node.count() == 1 and node.inner_text().strip() == expected,
                         "GAMMA timeline differs from measured media: " + css)
+            expected_stages = {
+                "#stage-detect": "Panne S3 observée",
+                "#stage-evidence": "3 Evidence liées au Run",
+                "#stage-policy": "DENY — action refusée",
+                "#stage-worker": "Non attesté",
+                "#stage-verify": "Non attesté",
+            }
+            for css, expected in expected_stages.items():
+                node = page.locator(css)
+                require(node.count() == 1 and node.inner_text().strip() == expected,
+                        "GAMMA AIOPS stage misrepresents evidence: " + css)
             name = "gamma-live-run-1920x1080.png"
             shot = out / name
             require(not shot.exists(), "capture already exists")
