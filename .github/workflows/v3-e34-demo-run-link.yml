@@ -4,6 +4,8 @@ on:
     paths:
       - 'v3-spike/qa/e34_demo_run_link.py'
       - 'v3-spike/qa/test_e34_demo_run_link.py'
+      - 'v3-spike/qa/e34_gamma_live_http_dom.py'
+      - 'v3-spike/qa/test_e34_gamma_live_http_dom.py'
       - '.github/workflows/v3-e34-demo-run-link.yml'
   workflow_dispatch:
 jobs:
@@ -15,4 +17,4 @@ jobs:
       - uses: actions/checkout@v4
       - name: Run focused fail-closed tests
         working-directory: v3-spike/qa
-        run: python3 -m unittest -v test_e34_demo_run_link.py
+        run: python3 -m unittest -v test_e34_demo_run_link.py test_e34_gamma_live_http_dom.py
