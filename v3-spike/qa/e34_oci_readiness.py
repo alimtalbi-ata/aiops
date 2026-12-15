@@ -1,0 +1,69 @@
+"""Read-only E34 OCI readiness probe. Never imports CI artifacts as runtime evidence."""
+import argparse
+import json
+import re
+import urllib.error
+import urllib.request
+
+RUN = re.compile(r"RUN-[A-F0-9]{16}\Z")
+EVD = re.compile(r"EVD-[A-F0-9]{16}\Z")
+
+
+def assess(payload, run_id):
+    if type(payload) is not dict or not RUN.fullmatch(run_id):
+        raise ValueError("invalid E34 response")
+    if (payload.get("classification") != "E34_INDEPENDENT_SAMPLE_LAB"
+            or payload.get("result") != "PASS"
+            or payload.get("production_authorized") is not False
+            or payload.get("operational_decision") != "DENY"):
+        raise ValueError("unqualified E34 response")
+    snapshot = payload.get("snapshot")
+    if type(snapshot) is not dict or type(snapshot.get("run")) is not dict or snapshot["run"].get("run_id") != run_id:
+        raise ValueError("foreign Run")
+    rows = snapshot.get("evidence")
+    if type(rows) is not list or len(rows) != 3 or any(type(r) is not dict or r.get("run_id") != run_id or not isinstance(r.get("evidence_id"), str) or not EVD.fullmatch(r["evidence_id"]) for r in rows):
+        raise ValueError("foreign Evidence")
+    if {r.get("observation_role") for r in rows} != {"BASELINE", "FAULT", "REFRESH"} or len({r["evidence_id"] for r in rows}) != 3:
+        raise ValueError("invalid Evidence roles")
+    fault = snapshot.get("observations", {}).get("FAULT", {})
+    if type(fault) is not dict or type(fault.get("s3")) is not dict or fault["s3"].get("scenario_id") != "NOVASHOP_S3_DOWN" or fault["s3"].get("triggered") is not True:
+        raise ValueError("unverified S3 fault")
+    for label, media, status in (("before", payload.get("before"), 200), ("fault", fault.get("media"), 503), ("after", payload.get("after"), 200)):
+        if type(media) is not list or len(media) != 3 or any(type(m) is not dict or type(m.get("status")) is not int or m["status"] != status for m in media):
+            raise ValueError("unverified media phase: " + label)
+    return {"readiness": "E34_LIVE_READBACK_VERIFIED", "run_id": run_id,
+            "evidence_ids": [r["evidence_id"] for r in rows],
+            "production_authorized": False, "worker_temporal_verified": False,
+            "oci_installation_verified": False}
+
+
+def probe(origin, run_id, opener=urllib.request.urlopen):
+    if not RUN.fullmatch(run_id) or not re.fullmatch(r"http://127\.0\.0\.1:[0-9]{1,5}", origin):
+        raise ValueError("only explicit loopback origin and canonical Run allowed")
+    request = urllib.request.Request(origin + "/api/v1/e34/measured-run/" + run_id,
+                                     headers={"Accept": "application/json"}, method="GET")
+    with opener(request, timeout=5) as response:
+        if response.status != 200 or response.headers.get_content_type() != "application/json":
+            raise ValueError("live E34 endpoint unavailable")
+        raw = response.read(65537)
+        if len(raw) > 65536:
+            raise ValueError("oversized live response")
+    return assess(json.loads(raw), run_id)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--origin", default="http://127.0.0.1:18080")
+    parser.add_argument("--run", required=True)
+    args = parser.parse_args()
+    try:
+        result = probe(args.origin, args.run)
+        print(json.dumps(result, sort_keys=True))
+    except (ValueError, KeyError, TypeError, urllib.error.URLError, json.JSONDecodeError) as exc:
+        print(json.dumps({"readiness": "E34_OCI_NOT_LINKED", "reason": str(exc),
+                          "production_authorized": False}, sort_keys=True))
+        raise SystemExit(2)
+
+
+if __name__ == "__main__":
+    main()
