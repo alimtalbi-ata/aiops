@@ -42,6 +42,12 @@ def validate(s3, gamma, manifest, screenshot_root):
     # An untrusted manifest alone cannot attest to a browser capture. The producer
     # audit must independently identify the same Run and each capture digest.
     require(gamma.get("run_id") == run, "GAMMA audit missing/foreign Run")
+    readback = gamma.get("live_readback")
+    require(isinstance(readback, dict), "missing live readback receipt")
+    require(readback.get("run_id") == run, "foreign live readback Run")
+    require(readback.get("source") == "HTTP_RESPONSE", "readback not backed by HTTP response")
+    require(readback.get("dom_run_id") == run, "DOM Run differs from HTTP response")
+    require(readback.get("new_http_requests", 0) > 0, "offline DOM readback is not live")
     audit_captures = gamma.get("run_captures")
     require(isinstance(audit_captures, list) and audit_captures, "GAMMA audit missing Run captures")
     captures = manifest.get("captures")
