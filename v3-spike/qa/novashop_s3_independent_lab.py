@@ -87,6 +87,10 @@ def main():
         callback = live_readback(pub, report)
         require(callback(snapshot["run"]["run_id"]) == report)
         require(pub.read_exact() == snapshot)
+        import sys
+        vertical = str(Path(__file__).resolve().parents[1] / "vertical")
+        if vertical not in sys.path:
+            sys.path.insert(0, vertical)
         from http_demo import server as gamma_server
         gamma = gamma_server(port=0, e34_readback=callback)
         try:
