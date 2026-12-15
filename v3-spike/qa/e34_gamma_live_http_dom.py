@@ -33,6 +33,9 @@ def extract_run(payload):
     require(isinstance(payload, dict), "invalid HTTP JSON payload")
     if isinstance(payload.get("run_id"), str):
         return payload["run_id"]
+    snapshot = payload.get("snapshot")
+    if isinstance(snapshot, dict) and isinstance(snapshot.get("run"), dict):
+        return snapshot["run"].get("run_id")
     core = payload.get("core")
     if isinstance(core, dict) and isinstance(core.get("run"), dict):
         return core["run"].get("run_id")
