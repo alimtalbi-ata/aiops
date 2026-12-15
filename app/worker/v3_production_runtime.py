@@ -5,6 +5,7 @@ executor must be wired to approved, tenant-scoped activities before enabling
 mutating operations. This is intentionally a read-only readiness surface.
 """
 import os
+from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException
 from temporalio.client import Client
 
@@ -18,12 +19,24 @@ def settings(environ=None):
         raise ValueError("missing production runtime configuration")
     if env["AIOPS_V3_ENVIRONMENT"]!="PRODUCTION":
         raise ValueError("explicit production environment required")
-    if not env["CORE_URL"].startswith("https://"):
-        raise ValueError("production Core must use HTTPS")
+    try:
+        core = urlsplit(env["CORE_URL"])
+        core_port = core.port
+    except ValueError as exc:
+        raise ValueError("invalid production Core URL") from exc
+    if (core.scheme != "https" or not core.hostname or core.username or
+            core.password or core.query or core.fragment or core.path not in ("", "/")):
+        raise ValueError("production Core must be an HTTPS origin")
+    if core_port is not None and not 1 <= core_port <= 65535:
+        raise ValueError("invalid production Core port")
     if len(env["AIOPS_INTERNAL_TOKEN"])<32:
         raise ValueError("production service credential required")
-    if env["TEMPORAL_ADDRESS"]=="temporal:7233":
+    temporal = env["TEMPORAL_ADDRESS"]
+    if temporal == "temporal:7233":
         raise ValueError("LAB Temporal address forbidden")
+    host, sep, port = temporal.rpartition(":")
+    if not sep or not host or not port.isascii() or not port.isdecimal() or not 1 <= int(port) <= 65535:
+        raise ValueError("invalid production Temporal endpoint")
     return {"environment":"PRODUCTION","deployment_id":env["AIOPS_V3_DEPLOYMENT_ID"],
             "core_url":env["CORE_URL"],"temporal_address":env["TEMPORAL_ADDRESS"]}
 
