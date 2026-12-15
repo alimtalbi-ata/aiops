@@ -87,6 +87,7 @@ def collect(page_url, api_url, run_id, out, source_sha, selector, trigger=None, 
             responses = []
             page.on("response", lambda r: responses.append(r) if r.url == api_url else None)
             page.goto(page_url, wait_until="networkidle")
+            require(page.url == page_url, "GAMMA page redirected")
             if trigger:
                 require(page.locator(trigger).count() == 1, "missing or ambiguous GAMMA readback trigger")
                 page.locator(trigger).click()
@@ -94,6 +95,9 @@ def collect(page_url, api_url, run_id, out, source_sha, selector, trigger=None, 
             # An actual page HTTP request must produce the JSON response.
             require(len(responses) == 1 and responses[0].status == 200,
                     "GAMMA page did not make exactly one successful readback")
+            require(responses[0].request.method == "GET", "readback was not read-only GET")
+            require(responses[0].headers.get("content-type", "").split(";")[0].strip().lower() == "application/json",
+                    "readback was not JSON")
             payload = responses[0].json()
             validate_live_payload(payload, run_id, expected_evidence, source_sha)
             dom = page.locator(selector)
