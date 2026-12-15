@@ -1,0 +1,41 @@
+"""Pure preflight tests; no fake live GAMMA claim or browser fixture."""
+import unittest
+from e34_gamma_live_http_dom import validate_target
+
+
+class LiveCollectorPreflightTests(unittest.TestCase):
+    def setUp(self):
+        self.args = ("http://127.0.0.1:18080/operator.html",
+                     "http://127.0.0.1:18080/api/runs/RUN-0123456789ABCDEF",
+                     "RUN-0123456789ABCDEF", "a" * 40, "#run-id")
+
+    def test_loopback_same_origin(self):
+        validate_target(*self.args)
+
+    def test_foreign_origin_rejected(self):
+        args = list(self.args)
+        args[1] = "http://127.0.0.1:18081/api/runs"
+        with self.assertRaises(ValueError):
+            validate_target(*args)
+
+    def test_external_host_rejected(self):
+        args = list(self.args)
+        args[0] = "https://example.com/operator"
+        with self.assertRaises(ValueError):
+            validate_target(*args)
+
+    def test_invalid_run_rejected(self):
+        args = list(self.args)
+        args[2] = "RUN-TEST"
+        with self.assertRaises(ValueError):
+            validate_target(*args)
+
+    def test_invalid_sha_rejected(self):
+        args = list(self.args)
+        args[3] = "not-a-commit"
+        with self.assertRaises(ValueError):
+            validate_target(*args)
+
+
+if __name__ == "__main__":
+    unittest.main()
