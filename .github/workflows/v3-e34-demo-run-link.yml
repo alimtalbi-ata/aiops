@@ -13,6 +13,6 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
-      - name: Run seven focused fail-closed tests
+      - name: Run focused fail-closed tests
         working-directory: v3-spike/qa
         run: python3 -m unittest -v test_e34_demo_run_link.py
