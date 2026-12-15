@@ -7,6 +7,9 @@ on:
       - 'v3-spike/qa/e34_gamma_live_http_dom.py'
       - 'v3-spike/qa/test_e34_gamma_live_http_dom.py'
       - '.github/workflows/v3-e34-demo-run-link.yml'
+      - 'v3-spike/vertical/e34_measured_http.py'
+      - 'v3-spike/vertical/test_e34_measured_http.py'
+      - 'v3-spike/vertical/http_demo.py'
   workflow_dispatch:
 jobs:
   negative-contract:
@@ -18,3 +21,6 @@ jobs:
       - name: Run focused fail-closed tests
         working-directory: v3-spike/qa
         run: python3 -m unittest -v test_e34_demo_run_link.py test_e34_gamma_live_http_dom.py
+      - name: Run focused E34 runtime HTTP boundary tests
+        working-directory: v3-spike/vertical
+        run: python3 -m unittest -v test_e34_measured_http.py
