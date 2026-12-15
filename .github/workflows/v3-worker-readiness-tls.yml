@@ -37,7 +37,7 @@ jobs:
           set -euo pipefail
           docker build -f app/worker/Dockerfile.production -t readiness:ci app
           docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
-            --tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777 -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777 -e HOME=/tmp -e USER=worker-ci -e PYTHONDONTWRITEBYTECODE=1 \
             --mount "type=bind,src=$PWD/qa,dst=/qa,readonly" readiness:ci \
             sh -ec 'python -m unittest -v worker.test_v3_production_runtime worker.test_v3_production_workflow </dev/null
             python /qa/worker_readiness_tls.py /qa' < server.key | tee readiness.log
