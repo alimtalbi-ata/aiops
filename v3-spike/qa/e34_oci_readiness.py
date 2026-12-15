@@ -40,7 +40,17 @@ def assess(payload, run_id):
             "oci_installation_verified": False}
 
 
-def probe(origin, run_id, opener=urllib.request.urlopen):
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Do not follow an upstream Location before verifying the response."""
+    def redirect_request(self, request, fp, code, msg, headers, newurl):
+        return None
+
+
+def local_open(request, timeout):
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect()).open(request, timeout=timeout)
+
+
+def probe(origin, run_id, opener=local_open):
     if type(run_id) is not str or not RUN.fullmatch(run_id) or type(origin) is not str or not re.fullmatch(r"http://127\.0\.0\.1:[0-9]{1,5}", origin):
         raise ValueError("only explicit loopback origin and canonical Run allowed")
     request = urllib.request.Request(origin + "/api/v1/e34/measured-run/" + run_id,
