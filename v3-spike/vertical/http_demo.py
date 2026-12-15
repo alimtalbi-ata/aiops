@@ -731,7 +731,10 @@ def server(port=0, core_config=None, context_config=None, policy_port=None, matt
                 or port!=0 or enterprise_clock is not e17_operator.gate.clock
                 or not isinstance(e17_operator.gate, DurableApprovalGate)):
             raise ValueError('explicit disposable E17 operator episode required')
-    if e34_readback is not None and (not callable(e34_readback) or container_lab or port != 0):
+    if e34_readback is not None and (not callable(e34_readback) or container_lab or port != 0
+                                    or os.environ.get("GITHUB_ACTIONS") != "true"
+                                    or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
+                                    or os.environ.get("GITHUB_REPOSITORY") != "alimtalbi-ata/aiops"):
         raise ValueError("E34 readback requires explicit loopback-only LAB callback")
     # Explicit, loopback-only LAB activation. No automatic provisioning or
     # trust in request-supplied scope, database paths, or publisher callbacks.
