@@ -35,6 +35,8 @@ def validate(s3, gamma, manifest, screenshot_root):
     require(isinstance(expected, dict) and set(expected) == {"BASELINE", "FAULT", "REFRESH"}, "incomplete Evidence")
     require(isinstance(evidence, list) and len(evidence) == 3, "missing source Evidence receipts")
     require(all(isinstance(row, dict) and row.get("run_id") == run for row in evidence), "foreign Evidence Run")
+    require(len({row.get("observation_role") for row in evidence}) == 3, "duplicate Evidence roles")
+    require(len({row.get("evidence_id") for row in evidence}) == 3, "duplicate Evidence IDs")
     actual = {row.get("observation_role"): row.get("evidence_id") for row in evidence}
     require(set(actual) == set(expected) and all(expected[k] == actual[k] and isinstance(expected[k], str) and expected[k].startswith("EVD-") for k in expected), "Evidence identity mismatch")
     # An untrusted manifest alone cannot attest to a browser capture. The producer
