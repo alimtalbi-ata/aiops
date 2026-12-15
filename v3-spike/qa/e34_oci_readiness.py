@@ -10,7 +10,7 @@ EVD = re.compile(r"EVD-[A-F0-9]{16}\Z")
 
 
 def assess(payload, run_id):
-    if type(payload) is not dict or not RUN.fullmatch(run_id):
+    if type(payload) is not dict or type(run_id) is not str or not RUN.fullmatch(run_id):
         raise ValueError("invalid E34 response")
     if (payload.get("classification") != "E34_INDEPENDENT_SAMPLE_LAB"
             or payload.get("result") != "PASS"
@@ -25,7 +25,10 @@ def assess(payload, run_id):
         raise ValueError("foreign Evidence")
     if {r.get("observation_role") for r in rows} != {"BASELINE", "FAULT", "REFRESH"} or len({r["evidence_id"] for r in rows}) != 3:
         raise ValueError("invalid Evidence roles")
-    fault = snapshot.get("observations", {}).get("FAULT", {})
+    observations = snapshot.get("observations")
+    if type(observations) is not dict:
+        raise ValueError("missing live observations")
+    fault = observations.get("FAULT", {})
     if type(fault) is not dict or type(fault.get("s3")) is not dict or fault["s3"].get("scenario_id") != "NOVASHOP_S3_DOWN" or fault["s3"].get("triggered") is not True:
         raise ValueError("unverified S3 fault")
     for label, media, status in (("before", payload.get("before"), 200), ("fault", fault.get("media"), 503), ("after", payload.get("after"), 200)):
@@ -38,12 +41,12 @@ def assess(payload, run_id):
 
 
 def probe(origin, run_id, opener=urllib.request.urlopen):
-    if not RUN.fullmatch(run_id) or not re.fullmatch(r"http://127\.0\.0\.1:[0-9]{1,5}", origin):
+    if type(run_id) is not str or not RUN.fullmatch(run_id) or type(origin) is not str or not re.fullmatch(r"http://127\.0\.0\.1:[0-9]{1,5}", origin):
         raise ValueError("only explicit loopback origin and canonical Run allowed")
     request = urllib.request.Request(origin + "/api/v1/e34/measured-run/" + run_id,
                                      headers={"Accept": "application/json"}, method="GET")
     with opener(request, timeout=5) as response:
-        if response.status != 200 or response.headers.get_content_type() != "application/json":
+        if response.status != 200 or response.geturl() != request.full_url or response.headers.get_content_type() != "application/json":
             raise ValueError("live E34 endpoint unavailable")
         raw = response.read(65537)
         if len(raw) > 65536:
