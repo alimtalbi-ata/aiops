@@ -96,6 +96,8 @@ def collect(page_url, api_url, run_id, out, source_sha, selector, trigger=None, 
             require(len(responses) == 1 and responses[0].status == 200,
                     "GAMMA page did not make exactly one successful readback")
             require(responses[0].request.method == "GET", "readback was not read-only GET")
+            require(responses[0].url == api_url and not responses[0].request.redirected_from,
+                    "redirected or substituted HTTP readback")
             require(responses[0].headers.get("content-type", "").split(";")[0].strip().lower() == "application/json",
                     "readback was not JSON")
             payload = responses[0].json()
