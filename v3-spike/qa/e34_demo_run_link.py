@@ -37,9 +37,15 @@ def validate(s3, gamma, manifest, screenshot_root):
     require(all(isinstance(row, dict) and row.get("run_id") == run for row in evidence), "foreign Evidence Run")
     actual = {row.get("observation_role"): row.get("evidence_id") for row in evidence}
     require(set(actual) == set(expected) and all(expected[k] == actual[k] and isinstance(expected[k], str) and expected[k].startswith("EVD-") for k in expected), "Evidence identity mismatch")
-    # An untrusted manifest alone cannot attest to a browser capture. The producer\n    # audit must independently identify the same Run and each capture digest.\n    require(gamma.get("run_id") == run, "GAMMA audit missing/foreign Run")\n    audit_captures = gamma.get("run_captures")\n    require(isinstance(audit_captures, list) and audit_captures, "GAMMA audit missing Run captures")\n    captures = manifest.get("captures")
+    # An untrusted manifest alone cannot attest to a browser capture. The producer
+    # audit must independently identify the same Run and each capture digest.
+    require(gamma.get("run_id") == run, "GAMMA audit missing/foreign Run")
+    audit_captures = gamma.get("run_captures")
+    require(isinstance(audit_captures, list) and audit_captures, "GAMMA audit missing Run captures")
+    captures = manifest.get("captures")
     require(isinstance(captures, list) and captures, "missing captures")
-    require(captures == audit_captures, "manifest not identical to GAMMA capture audit")\n    seen = set()
+    require(captures == audit_captures, "manifest not identical to GAMMA capture audit")
+    seen = set()
     for item in captures:
         require(isinstance(item, dict) and set(item) == {"file", "sha256", "run_id"}, "invalid capture record")
         name = item["file"]
