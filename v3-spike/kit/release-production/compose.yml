@@ -1,6 +1,7 @@
 # Production Worker readiness slice; intentionally separate from release-lab.
 # Requires a separately built and pinned image from app/worker/Dockerfile.production.
 # This does not deploy Core, Evidence, Policy or GAMMA, and does not execute remediations.
+# External Core/Temporal endpoints require outbound connectivity; no host ports are published.
 services:
   worker:
     image: ${V3_PRODUCTION_WORKER_IMAGE:?pin production Worker OCI image by digest}
@@ -25,4 +26,4 @@ services:
       retries: 10
 networks:
   production-backend:
-    internal: true
+    driver: bridge
