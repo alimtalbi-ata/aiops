@@ -69,6 +69,20 @@ class E34OCIReadbackTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.m.read_live(RUN, "a" * 64)
 
+    def test_missing_role_rejected(self):
+        rows = sample()
+        rows["items"].pop()
+        self.rows.return_value = rows
+        with self.assertRaises(ValueError):
+            self.m.read_live(RUN, "a" * 64)
+
+    def test_foreign_incident_rejected(self):
+        rows = sample()
+        rows["items"][0]["payload"]["incident_id"] = "INC-FOREIGN"
+        self.rows.return_value = rows
+        with self.assertRaises(ValueError):
+            self.m.read_live(RUN, "a" * 64)
+
     def test_core_deny_required(self):
         self.core.return_value["production_authorized"] = True
         with self.assertRaises(ValueError):
