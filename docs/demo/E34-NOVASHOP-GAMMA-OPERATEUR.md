@@ -54,3 +54,11 @@ Ce document est un **script de présentation**, pas une certification de bout en
 | #1048 même SHA | [49632961780](https://github.com/alimtalbi-ata/aiops/actions/runs/49632961780) | `v3-temporal-orchestration-receipts` | `16924008787` | `9f85a2ea90cb458b97947f1a0a1f50d2a6ab8ba0f38ef95625af95812bc5f62c` |
 
 Ces SHA sont des **digests déclarés dans les métadonnées GitHub**, non des empreintes recalculées localement. Les archives sont indiquées `expired=false` à la consultation. Pour affirmer que captures, reçus et scénario portent le **même Run métier**, ouvrir les originaux et comparer leurs identifiants internes : la concordance du SHA Git du workflow ne suffit pas. Ne pas mélanger les preuves #1047 et #1048 dans une même démonstration sans expliciter les candidats.
+
+## Lecture effective de l'archive #1048 — distinction critique
+
+L'archive `16925725805` a été ouverte et ses JSON lus le 15/12/2026. **Elle porte des scénarios de capacité** `CPU_SATURATION`, `DISK_CAPACITY` et `DB_CONNECTION_SATURATION`, **pas une preuve de panne NovaShop S3**. Ne pas utiliser ses captures comme illustrations d'un incident S3 réellement exécuté.
+
+Le fichier `capacity-client-audit.json` rapporte `desktop_png=18`, `recovered=3`, `escalated=3`, `median_fault_to_after_s=84.448917`, `l4_ready=false`, `runtime_independently_executed=false`. Les trois cas de `capacity-real-ai.json` déclarent chacun `action_attempts=1`. Le `source_sha` **interne** des JSON est `433124cf289d4b5bab24dc2cc77095efa5995f79`, différent du SHA Git du workflow `361058477d4cd302c6f1c1d88a3ac10ea7e48c93` : la filiation de ces deux identifiants doit être expliquée par le manifeste, pas supposée.
+
+**Conséquence opérateur :** choisir soit (A) une démonstration **capacité** réellement illustrée par cette archive, soit (B) le récit **S3 NovaShop** avec ses propres originaux de recette. Ne pas mélanger les deux. Les chiffres ci-dessus sont ceux du JSON de recette, non une nouvelle qualification indépendante L4.
