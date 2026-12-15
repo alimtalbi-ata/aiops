@@ -16,6 +16,11 @@ class LiveCollectorPreflightTests(unittest.TestCase):
         self.assertIsNone(extract_run({"classification": "SYNTHETIC_CANONICAL_RUN"}))
 
 
+    def test_measured_e34_s3_payload_accepted(self):
+        self.assertEqual(validate_live_payload({"classification": "E34_INDEPENDENT_SAMPLE_LAB",
+                         "result": "PASS", "operational_decision": "DENY",
+                         "production_authorized": False, "run_id": self.args[2]}, self.args[2]), self.args[2])
+
     def test_synthetic_core_rejected_as_live_s3(self):
         with self.assertRaises(ValueError):
             validate_live_payload({"classification": "SYNTHETIC_CANONICAL_RUN",
