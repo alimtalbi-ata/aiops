@@ -21,7 +21,10 @@ def validate_production_profile(config):
         raise ProductionProfileError("not a production profile")
     if not isinstance(config["deployment_id"],str) or not re.fullmatch(r"[a-z][a-z0-9-]{5,63}",config["deployment_id"]):
         raise ProductionProfileError("invalid deployment identity")
-    url=urlsplit(config["core_url"]) if isinstance(config["core_url"],str) else None
+    try:
+        url=urlsplit(config["core_url"]) if isinstance(config["core_url"],str) else None
+    except ValueError as exc:
+        raise ProductionProfileError("invalid Core URL") from exc
     if (url is None or url.scheme!="https" or not url.hostname or url.username is not None
             or url.password is not None or url.query or url.fragment or url.path not in ("","/")):
         raise ProductionProfileError("authenticated HTTPS Core endpoint required")
