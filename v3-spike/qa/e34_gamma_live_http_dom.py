@@ -94,6 +94,7 @@ def collect(page_url, api_url, run_id, out, source_sha, selector, trigger=None, 
                     "GAMMA page did not make exactly one successful readback")
             payload = responses[0].json()
             validate_live_payload(payload, run_id, expected_evidence)
+            require(payload.get("source_sha") == source_sha, "HTTP source SHA differs from independent S3 receipt")
             dom = page.locator(selector)
             require(dom.count() == 1 and dom.inner_text().strip() == run_id,
                     "foreign or ambiguous DOM Run")
@@ -103,6 +104,7 @@ def collect(page_url, api_url, run_id, out, source_sha, selector, trigger=None, 
             page.screenshot(path=str(shot), animations="disabled")
             require(dom.count() == 1 and dom.inner_text().strip() == run_id,
                     "DOM Run changed during capture")
+            require(len(responses) == 1, "readback changed or repeated during capture")
             record = {"file": name, "sha256": hashlib.sha256(shot.read_bytes()).hexdigest(),
                       "run_id": run_id}
             audit = {"classification": "GAMMA_E34_HTTP_DOM_COLLECTOR",
