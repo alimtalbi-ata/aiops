@@ -1,10 +1,10 @@
 <!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>GAMMA — E34 NovaShop S3 LAB</title>
-<style>body{font:18px system-ui;background:#101b2c;color:#f0f5ff;margin:3rem;max-width:1100px}
-header{border-bottom:1px solid #54657b;padding-bottom:1rem}h1{font-size:2rem}
-.panel{background:#1b2b42;border:1px solid #54657b;border-radius:12px;padding:1.5rem;margin-top:1.5rem}
-small{color:#b4c8dd}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:1rem}.metric{background:#142338;border:1px solid #54657b;border-radius:10px;padding:1rem}.metric strong{display:block;font-size:1.35rem;margin-top:.5rem}.muted{color:#b4c8dd}.warn{color:#ffd39d}code{color:#a7e7fa}li{margin:.5rem 0}.timeline{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:1rem}.phase{border-left:4px solid #78b9d8;background:#142338;padding:1rem}.phase strong{display:block}.phase p{margin:.5rem 0}.phase .muted{font-size:.9rem}</style></head>
+<style>body{font:15px system-ui;background:#101b2c;color:#f0f5ff;margin:1rem auto;max-width:1500px;padding:0 1rem}
+header{border-bottom:1px solid #54657b;padding-bottom:1rem}h1{font-size:1.5rem}
+.panel{background:#1b2b42;border:1px solid #54657b;border-radius:12px;padding:1rem;margin-top:.75rem}
+small{color:#b4c8dd}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:.6rem}.metric{background:#142338;border:1px solid #54657b;border-radius:10px;padding:.65rem}.metric strong{display:block;font-size:1.35rem;margin-top:.5rem}.muted{color:#b4c8dd}.warn{color:#ffd39d}code{color:#a7e7fa}li{margin:.5rem 0}.timeline{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:.6rem}.phase{border-left:4px solid #78b9d8;background:#142338;padding:.65rem}.phase strong{display:block}.phase p{margin:.5rem 0}.phase .muted{font-size:.9rem}</style></head>
 <body><header><small>GAMMA / NOC / NOVASHOP / LAB UNIQUEMENT</small><h1>Incident S3 — lecture Core/Evidence</h1>
 <p class="warn">Décision DENY · Restauration par nettoyage du test · Aucune remédiation AIOPS autorisée</p></header>
 <section class="panel"><h2>Run mesuré</h2><p id="run-id" role="status">Lecture en attente</p>
@@ -35,7 +35,7 @@ small{color:#b4c8dd}.metrics{display:grid;grid-template-columns:repeat(auto-fit,
   document.getElementById("media-after").textContent=mediaSummary(payload.after);
   const fault=payload.snapshot?.observations?.FAULT;
   document.getElementById("media-fault").textContent=fault?.s3?.triggered===true?mediaSummary(fault.media):"État S3 non attesté";
-  document.getElementById("scenario").textContent=String(payload.scenario||"Non documenté");
+  document.getElementById("scenario").textContent=fault?.s3?.scenario_id==="NOVASHOP_S3_DOWN"?"NOVASHOP_S3_DOWN":"Non attesté";
   document.getElementById("decision").textContent="DENY — action refusée";
   document.getElementById("production").textContent="NON";
   document.getElementById("recovery").textContent=payload.action_owner==="LAB_TEST_CLEANUP"?"Nettoyage du banc LAB":"Non attesté";
