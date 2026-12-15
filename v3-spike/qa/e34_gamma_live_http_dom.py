@@ -53,7 +53,7 @@ def evidence_identity(payload):
     return roles
 
 
-def validate_live_payload(payload, run_id, expected_evidence=None):
+def validate_live_payload(payload, run_id, expected_evidence=None, source_sha=None):
     require(isinstance(payload, dict), "invalid HTTP JSON payload")
     require(payload.get("production_authorized") is False, "missing LAB production guard")
     require(payload.get("classification") == "E34_INDEPENDENT_SAMPLE_LAB",
@@ -61,6 +61,8 @@ def validate_live_payload(payload, run_id, expected_evidence=None):
     require(payload.get("result") == "PASS" and payload.get("operational_decision") == "DENY",
             "unqualified S3 observation or unexpected decision")
     require(extract_run(payload) == run_id, "foreign HTTP Run")
+    if source_sha is not None:
+        require(payload.get("source_sha") == source_sha, "HTTP source SHA differs from independent S3 receipt")
     roles = evidence_identity(payload)
     require(all(row.get("run_id") == run_id for row in payload["snapshot"]["evidence"]), "foreign Evidence Run")
     if expected_evidence is not None:
@@ -93,8 +95,7 @@ def collect(page_url, api_url, run_id, out, source_sha, selector, trigger=None, 
             require(len(responses) == 1 and responses[0].status == 200,
                     "GAMMA page did not make exactly one successful readback")
             payload = responses[0].json()
-            validate_live_payload(payload, run_id, expected_evidence)
-            require(payload.get("source_sha") == source_sha, "HTTP source SHA differs from independent S3 receipt")
+            validate_live_payload(payload, run_id, expected_evidence, source_sha)
             dom = page.locator(selector)
             require(dom.count() == 1 and dom.inner_text().strip() == run_id,
                     "foreign or ambiguous DOM Run")
