@@ -135,3 +135,27 @@ python3 v3-spike/qa/e34_gamma_live_http_dom.py \
 **Attention :** les valeurs `ROUTE_REELLE_DE_LECTURE_S3` et `SELECTEUR_REEL_...` sont des **emplacements à renseigner**, pas des routes ou sélecteurs existants attestés. Sans route live et identité DOM correspondante, la commande doit échouer ; le verdict reste `NOT_LINKED`. Le collecteur écrit `gamma-live-audit.json` et un PNG seulement après la lecture HTTP et la comparaison DOM ; le vérificateur de liaison doit ensuite contrôler les reçus S3 et les SHA-256. Aucune exécution live n'est attestée par l'ajout de cette procédure.
 
 **Mise à jour collecteur :** ajouter obligatoirement `--s3-receipt ./independent.json` à la commande ci-dessus. Le collecteur compare les Evidence `BASELINE`, `FAULT`, `REFRESH` de la réponse HTTP aux identifiants du reçu S3 original. Un Run seul ne suffit pas.
+
+
+## Recette live E34 réalisée — référence opérateur (15 décembre 2026)
+
+**Ce chapitre remplace les placeholders de démonstration live pour la recette CI ci-dessous, sans réécrire les constats historiques des archives #1047.** La démonstration doit distinguer trois statuts indépendants : (1) qualité de la recette S3, (2) preuve de liaison navigateur GAMMA au même Run, (3) autorisation d'une action de remédiation. Un succès sur les deux premiers ne vaut pas succès du troisième.
+
+| Élément | Reçu vérifiable |
+|---|---|
+| Workflow et statut | [Actions #49649501439](https://github.com/alimtalbi-ata/aiops/actions/runs/49649501439), `samples=SUCCESS` |
+| Code exécuté | `37917e9239b4d7a476b0737156910f3e5322bfb2` (PR #1051) |
+| ZIP original | `novashop-independent-49649501439`, artifact `16932461067`, SHA-256 déclaré `048a07b71034582871ac8492e382a4a557d997710c9b74087959eeb730cb50ff` |
+| Run métier commun | `RUN-9980EBC346989D24` |
+| Evidence BASELINE | `EVD-547D507266CB6D7F` |
+| Evidence FAULT | `EVD-24DAE19DDE56E4C0` |
+| Evidence REFRESH | `EVD-4DC2CC7BB31E1A71` |
+| Provenance GAMMA | `HTTP_RESPONSE`, `new_http_requests=1`, Run visible dans le DOM |
+| Capture | `gamma-live-run-1920x1080.png`, SHA-256 `a29baec6c457133ff110d20ae0ec7a960a844a169948cff2684a3c9949efcc32` |
+| Décision et retour du service | `DENY` ; remise en état par `LAB_TEST_CLEANUP`, **pas** par Worker/Temporal |
+
+**Parcours opérateur concret :** dans l'archive du workflow, ouvrir `independent.json` et relever `snapshot.run.run_id` et les trois `snapshot.evidence[*]` ; ouvrir `gamma-live-audit.json` et confirmer la lecture HTTP et les mêmes identités ; ouvrir le PNG réellement capturé ; comparer son SHA-256 à l'audit. Le point d'entrée de cette recette est la page loopback `/e34/measured?run=RUN-9980EBC346989D24` pendant l'exécution CI, alimentée par `/api/v1/e34/measured-run/RUN-9980EBC346989D24`. **Ces URLs loopback sont éphémères : ne pas les présenter comme un endpoint permanent du produit OCI installé.**
+
+**Narration fidèle à l'entreprise :** les médias NovaShop deviennent indisponibles lors de la panne S3 ; le système collecte les mesures et les trois Evidence, et GAMMA affiche une lecture réelle du même Run. La Policy refuse l'action ; la restauration observée est réalisée par le banc de test. L'absence de reçu d'action Worker/Temporal ne doit jamais être convertie en succès de remédiation. Les autres vues NOC/Twin/IA peuvent illustrer le contexte, mais ne doivent pas être présentées comme des observations de ce Run sans reçu portant son identité.
+
+**Critère de livraison démo :** liaison S3→GAMMA établie sur cette exécution ; parcours OCI complet, Worker/Temporal et revue indépendante restent des qualifications distinctes. Les limites de la recette E34 ne bloquent pas le développement des autres composants. Ne pas remplacer les anciens constats `NOT_LINKED` par un `LINKED` rétroactif : ils concernent d'autres archives et d'autres Runs.
