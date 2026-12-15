@@ -32,7 +32,8 @@ small{color:#b4c8dd}.metrics{display:grid;grid-template-columns:repeat(auto-fit,
   const mediaSummary=(items)=>Array.isArray(items)&&items.length===3&&items.every(x=>Number.isInteger(x.status))?items.map(x=>String(x.status)).join(" / "):"Non attesté";
   document.getElementById("media-before").textContent=mediaSummary(payload.before);
   document.getElementById("media-after").textContent=mediaSummary(payload.after);
-  document.getElementById("media-fault").textContent=payload.snapshot?.observations?.FAULT?.s3?.triggered===true?"Indisponibilité S3 mesurée":"État S3 non attesté";
+  const fault=payload.snapshot?.observations?.FAULT;
+  document.getElementById("media-fault").textContent=fault?.s3?.triggered===true?mediaSummary(fault.media):"État S3 non attesté";
   document.getElementById("scenario").textContent=String(payload.scenario||"Non documenté");
   document.getElementById("decision").textContent="DENY — action refusée";
   document.getElementById("production").textContent="NON";
