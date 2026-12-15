@@ -97,3 +97,17 @@ Archive `16690764102` (`novashop-gamma-replay-49149407524`) téléchargée et `b
 Comparaison directe des archives `16690219667` (S3) et `16690764102` (GAMMA) : le Run `RUN-844335CE9B65ACCB` figure dans `independent.json` S3 mais **n'apparaît ni dans `browser-audit.json` ni dans `GAMMA-NOC.html`**. L'audit navigateur référence `dossier_sources=[49117451819,49002041790]` et `audit_run=49040643796`, qui sont des identifiants de runs de recette, pas une preuve de correspondance avec le Run métier S3. `live_service_readback=false`.
 
 **Verdict de liaison : `NOT_LINKED`**. La restitution GAMMA hors ligne ne peut pas être décrite comme la vue du Run S3 mesuré. Pour passer à `LINKED`, fournir un reçu ou manifeste qui relie explicitement le même Run métier, les Evidence `BASELINE/FAULT/REFRESH`, le SHA du scénario et les captures du dossier GAMMA, puis vérifier l'intégrité de ce manifeste. **Ne pas contourner ce verrou en renommant les captures ou en injectant un identifiant dans un HTML statique.**
+
+
+## Contrat automatisé de liaison — vérification avant démonstration
+
+Le vérificateur `v3-spike/qa/e34_demo_run_link.py` accepte les originaux `independent.json` S3, `browser-audit.json` GAMMA et le répertoire des PNG. La génération d'un manifeste candidat est **conditionnée** par un audit navigateur live portant le même Run et les empreintes des captures. Les anciennes archives rejouées sont rejetées.
+
+```bash
+python3 v3-spike/qa/e34_demo_run_link.py \
+  --s3 independent.json --gamma browser-audit.json \
+  --screenshots ./captures --emit-manifest ./e34-link-candidate.json
+```
+
+La commande ne doit pas créer de candidat lorsque `live_service_readback=false`, lorsque `run_id` ou `run_captures` sont absents, lorsque les Evidence diffèrent, ou lorsque les PNG ne correspondent pas aux SHA-256. La sortie `LINKED` ne vaut **ni admission indépendante, ni autorisation Worker, ni autorisation de production**. Ne jamais fabriquer les champs live pour obtenir un succès. Le producteur live GAMMA reste à raccorder et à qualifier séparément.
+
