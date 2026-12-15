@@ -1,4 +1,4 @@
-name: GAMMA OCI image delta - LAB only
+name: GAMMA Enterprise OCI image delta - LAB only
 on:
   push:
     branches: [integration/oci-gamma-review-health-20261215]
@@ -15,14 +15,14 @@ jobs:
         with:
           persist-credentials: false
       - name: Build only the changed GAMMA image
-        run: docker build --file v3-spike/kit/gamma.Dockerfile --tag aiops-gamma-delta:lab v3-spike
+        run: docker build --file v3-spike/kit/gamma-enterprise.Dockerfile --tag aiops-gamma-delta:lab .
       - name: Verify packaged bytes and isolated HTTP rendering
         shell: bash
         run: |
           set -euo pipefail
           expected=$(sha256sum v3-spike/vertical/operator.html | cut -d' ' -f1)
           token=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
-          cid=$(docker run -d --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true --tmpfs /tmp:mode=1777 --tmpfs /audit:uid=1000,gid=1000,mode=0700 -e AIOPS_V3_GAMMA_CONTAINER_LAB=1 -e AIOPS_INTERNAL_TOKEN="$token" aiops-gamma-delta:lab)
+          cid=$(docker run -d --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true --tmpfs /tmp:mode=1777 --tmpfs /audit:uid=1000,gid=1000,mode=0700 -e AIOPS_V3_GAMMA_CONTAINER_LAB=1 -e AIOPS_V3_GAMMA_ENTERPRISE_STATUS=1 -e AIOPS_INTERNAL_TOKEN="$token" aiops-gamma-delta:lab)
           trap 'docker rm -f "$cid" >/dev/null' EXIT
           unset token
           mkdir -p proof
@@ -33,6 +33,11 @@ jobs:
           digest = hashlib.sha256(p).hexdigest()
           assert digest == sys.argv[1]
           assert os.getuid() == 1000
+          assert os.environ.get('AIOPS_V3_GAMMA_ENTERPRISE_STATUS') == '1'
+          from enterprise_status_portal import dispatch
+          from enterprise_proxy_gamma_history import deployment_catalog
+          from worker.v3_autonomous_contract import match
+          from policy.lab_admission_journal import AdmissionJournal
           markers = [b'function reviewHealth(', b'function renderSignalExplorer(', b'function renderSignalTriage(', b'// BEGIN GAMMA DOSSIERS', b'function renderNasWireArchive(', b'function loadInventory(']
           for attempt in range(45):
               try:
@@ -47,7 +52,7 @@ jobs:
           def dossier(data):
               return data.split(b'// BEGIN GAMMA DOSSIERS',1)[1].split(b'// END GAMMA DOSSIERS',1)[0]
           assert dossier(p) == dossier(body)
-          print(json.dumps(dict(result="PASS",operator_sha256=digest,served_sha256=hashlib.sha256(body).hexdigest(),marker_count=len(markers),dossier_bytes_equal=True,uid=os.getuid(),network_mode="none",signed_distribution_modified=False,business_campaign_executed=False,production_authorized=False,enterprise_l4="HOLD"),sort_keys=True))
+          print(json.dumps(dict(result="PASS",operator_sha256=digest,served_sha256=hashlib.sha256(body).hexdigest(),marker_count=len(markers),enterprise_status_enabled=True,enterprise_contract_imports=True,dockerfile='v3-spike/kit/gamma-enterprise.Dockerfile',dossier_bytes_equal=True,uid=os.getuid(),network_mode="none",signed_distribution_modified=False,business_campaign_executed=False,production_authorized=False,enterprise_l4="HOLD"),sort_keys=True))
           PY
           python3 -c 'import json,os,sys; p="proof/gamma-image-delta.json"; d=json.load(open(p)); d.update(source_sha=os.environ["GITHUB_SHA"],image_id=sys.argv[1]); open(p,"w").write(json.dumps(d,sort_keys=True)+"\n")' "$(docker image inspect --format '{{.Id}}' aiops-gamma-delta:lab)"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
