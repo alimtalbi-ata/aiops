@@ -4,12 +4,13 @@
 <style>body{font:18px system-ui;background:#101b2c;color:#f0f5ff;margin:3rem;max-width:1100px}
 header{border-bottom:1px solid #54657b;padding-bottom:1rem}h1{font-size:2rem}
 .panel{background:#1b2b42;border:1px solid #54657b;border-radius:12px;padding:1.5rem;margin-top:1.5rem}
-small{color:#b4c8dd}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:1rem}.metric{background:#142338;border:1px solid #54657b;border-radius:10px;padding:1rem}.metric strong{display:block;font-size:1.35rem;margin-top:.5rem}.muted{color:#b4c8dd}.warn{color:#ffd39d}code{color:#a7e7fa}li{margin:.5rem 0}</style></head>
+small{color:#b4c8dd}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:1rem}.metric{background:#142338;border:1px solid #54657b;border-radius:10px;padding:1rem}.metric strong{display:block;font-size:1.35rem;margin-top:.5rem}.muted{color:#b4c8dd}.warn{color:#ffd39d}code{color:#a7e7fa}li{margin:.5rem 0}.timeline{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:1rem}.phase{border-left:4px solid #78b9d8;background:#142338;padding:1rem}.phase strong{display:block}.phase p{margin:.5rem 0}.phase .muted{font-size:.9rem}</style></head>
 <body><header><small>GAMMA / NOC / NOVASHOP / LAB UNIQUEMENT</small><h1>Incident S3 — lecture Core/Evidence</h1>
 <p class="warn">Décision DENY · Restauration par nettoyage du test · Aucune remédiation AIOPS autorisée</p></header>
 <section class="panel"><h2>Run mesuré</h2><p id="run-id" role="status">Lecture en attente</p>
 <p id="status">Aucune preuve live tant que le serveur ne répond pas.</p></section>
 <section class="panel"><h2>État opérationnel du Run</h2><div class="metrics"><div class="metric"><small>Scénario mesuré</small><strong id="scenario">En attente</strong></div><div class="metric"><small>Décision Policy</small><strong id="decision">En attente</strong></div><div class="metric"><small>Autorisation de production</small><strong id="production">En attente</strong></div><div class="metric"><small>Responsable du retour au service</small><strong id="recovery">En attente</strong></div></div><p class="muted" id="disclaimer">Les mesures et la restauration du banc ne constituent pas une action Worker/Temporal.</p></section>
+<section class="panel"><h2>Parcours client et chronologie S3</h2><p class="muted">Disponibilité des médias NovaShop : observations HTTP du banc, pas une mesure de revenus ni une remédiation AIOPS.</p><div class="timeline"><div class="phase"><strong>1 · Avant incident</strong><p id="media-before">En attente</p><small>Médias produits disponibles</small></div><div class="phase"><strong>2 · Panne S3</strong><p id="media-fault">En attente</p><small>Impact sur les images, textes et vidéos</small></div><div class="phase"><strong>3 · Après nettoyage du banc</strong><p id="media-after">En attente</p><small>Restauration du test, pas du Worker</small></div></div></section>
 <section class="panel"><h2>Evidence mesurées</h2><ul id="evidence"></ul></section>
 <script>
 (async()=>{
@@ -28,6 +29,10 @@ small{color:#b4c8dd}.metrics{display:grid;grid-template-columns:repeat(auto-fit,
   const roles=rows.map(e=>e.observation_role);
   if(new Set(roles).size!==3||!["BASELINE","FAULT","REFRESH"].every(x=>roles.includes(x)))throw Error("Evidence roles");
   if(rows.some(e=>!/^EVD-[A-F0-9]{16}$/.test(e.evidence_id||""))||new Set(rows.map(e=>e.evidence_id)).size!==3)throw Error("Evidence identities");
+  const mediaSummary=(items)=>Array.isArray(items)&&items.length===3&&items.every(x=>Number.isInteger(x.status))?items.map(x=>String(x.status)).join(" / "):"Non attesté";
+  document.getElementById("media-before").textContent=mediaSummary(payload.before);
+  document.getElementById("media-after").textContent=mediaSummary(payload.after);
+  document.getElementById("media-fault").textContent="HTTP 503 — indisponibilité observée";
   document.getElementById("scenario").textContent=String(payload.scenario||"Non documenté");
   document.getElementById("decision").textContent="DENY — action refusée";
   document.getElementById("production").textContent="NON";
