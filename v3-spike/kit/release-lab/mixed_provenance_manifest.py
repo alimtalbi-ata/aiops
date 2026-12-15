@@ -4,8 +4,7 @@ Never accepted by the v3 verifier. This module binds identity and provenance;
 content, SBOM, runtime and provenance verification remain separate admission gates.
 """
 from distribution_manifest import (
-    FULL_ENTERPRISE_CLASSIFICATION, DIGEST, SOURCE, canonical, require,
-    statement as original_statement, authenticated_statement, sha,
+    DIGEST, SOURCE, canonical, require, authenticated_statement, sha,
 )
 
 CLASSIFICATION = "V3_FULL_ENTERPRISE_MIXED_PROVENANCE_LAB_DISTRIBUTION"
@@ -16,7 +15,7 @@ FIELDS = (
     "gamma_identity_receipt_sha256", "gamma_spdx_artifact_sha256",
     "bom_sha256", "archive_sha256", "support_manifest_sha256",
     "support_verifier_sha256", "sbom_index_sha256",
-    "registry_reference", "assembly_daemon_id",
+    "registry_reference", "assembly_run", "assembly_job", "assembly_receipt_sha256",
 )
 BASELINE = "b35854e1bca2193b76a65e4ad06cbcb92ab09750"
 BASELINE_STATEMENT = "sha256:da9dce15e5c7348b294864683abb0c397f5325d02d79cc0affdb6b8fcbbe4491"
@@ -26,6 +25,13 @@ PROPOSAL = "sha256:bc98fa236c3effb71245e4063aa525d34ff1fb7ba5e56711cd996339879df
 PROVENANCE = "sha256:08eda5f260e8ba248d79d149bef205f6b4d0568f7ac3efe3d95710b1c62a14a7"
 IDENTITY = "sha256:15d29d203ba27b9f53ef0325dc0785f0cd97a0c918aecd7dab661d2df4fa3e57"
 SPDX = "sha256:0979daf022d3212d920e267d523081ecd73fc6fe27434fec23ad84031848761b"
+
+ASSEMBLY_SOURCE = "19b917a6d7ca6d3a0bda1dfe53d190ed814c8804"
+ASSEMBLY_RUN = 49571179266
+ASSEMBLY_JOB = 152636832228
+ASSEMBLY_RECEIPT = "sha256:e17b4c6b2cb4d72c3a66d6c1d371b4ef39b4277f2595a9f8735ffde8664063b3"
+ARCHIVE = "sha256:4762c1a890f2a461406611408331cd1e103ed78332c72cc30e78f7d7dcef8080"
+REGISTRY = "docker.io/library/registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373"
 
 
 def statement(fields):
@@ -38,17 +44,16 @@ def statement(fields):
     pins = dict(baseline_source_sha=BASELINE, baseline_statement_sha256=BASELINE_STATEMENT,
                 baseline_bom_sha256=BASELINE_BOM, gamma_build_source_sha=GAMMA,
                 inventory_proposal_sha256=PROPOSAL, provenance_index_sha256=PROVENANCE,
-                gamma_identity_receipt_sha256=IDENTITY, gamma_spdx_artifact_sha256=SPDX)
+                gamma_identity_receipt_sha256=IDENTITY, gamma_spdx_artifact_sha256=SPDX,
+                assembly_source_sha=ASSEMBLY_SOURCE, assembly_receipt_sha256=ASSEMBLY_RECEIPT,
+                archive_sha256=ARCHIVE, registry_reference=REGISTRY)
     require(all(fields[k] == v for k,v in pins.items()), "foreign provenance")
-    require(fields["assembly_source_sha"] not in (BASELINE, GAMMA), "distinct assembly source required")
+    require(type(fields["assembly_run"]) is int and fields["assembly_run"]==ASSEMBLY_RUN
+            and type(fields["assembly_job"]) is int and fields["assembly_job"]==ASSEMBLY_JOB,
+            "foreign offline assembly execution")
     require(fields["bom_sha256"] != BASELINE_BOM, "baseline BOM cannot be relabelled")
-    original_statement(fields["assembly_source_sha"], fields["bom_sha256"],
-                       fields["archive_sha256"], fields["support_manifest_sha256"],
-                       fields["support_verifier_sha256"], fields["sbom_index_sha256"],
-                       fields["registry_reference"], fields["assembly_daemon_id"],
-                       classification=FULL_ENTERPRISE_CLASSIFICATION)
     return dict(schema_version=4, classification=CLASSIFICATION,
-                **fields, platform="linux/amd64", provenance_mode="MIXED_GAMMA_ONLY",
+                **fields, platform="linux/amd64", provenance_mode="MIXED_GAMMA_ONLY", assembly_mode="OFFLINE_VERIFIED_CONTENT",
                 reused_roles=23, replaced_roles=["gamma"], production_authorized=False)
 
 
