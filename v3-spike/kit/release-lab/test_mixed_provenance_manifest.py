@@ -20,15 +20,16 @@ class MixedScope(unittest.TestCase):
         subprocess.run(["openssl","genpkey","-algorithm","ED25519","-out",str(self.key)],check=True)
         subprocess.run(["openssl","pkey","-in",str(self.key),"-pubout","-outform","DER","-out",str(self.pub)],check=True)
         self.anchor=v3.sha(self.pub.read_bytes())
-        self.fields=dict(assembly_source_sha="a"*40,baseline_source_sha=v4.BASELINE,
+        self.fields=dict(assembly_source_sha=v4.ASSEMBLY_SOURCE,baseline_source_sha=v4.BASELINE,
                          gamma_build_source_sha=v4.GAMMA,baseline_statement_sha256=v4.BASELINE_STATEMENT,
                          baseline_bom_sha256=v4.BASELINE_BOM,inventory_proposal_sha256=v4.PROPOSAL,
                          provenance_index_sha256=v4.PROVENANCE,gamma_identity_receipt_sha256=v4.IDENTITY,
                          gamma_spdx_artifact_sha256=v4.SPDX,
-                         registry_reference="docker.io/library/registry@sha256:"+"b"*64,
-                         assembly_daemon_id="c"*64)
+                         registry_reference=v4.REGISTRY,assembly_run=v4.ASSEMBLY_RUN,
+                         assembly_job=v4.ASSEMBLY_JOB,assembly_receipt_sha256=v4.ASSEMBLY_RECEIPT,
+                         archive_sha256=v4.ARCHIVE)
         self.fields.update({k:"sha256:"+str(i)*64 for i,k in enumerate(
-            ("bom_sha256","archive_sha256","support_manifest_sha256","support_verifier_sha256","sbom_index_sha256"),1)})
+            ("bom_sha256","support_manifest_sha256","support_verifier_sha256","sbom_index_sha256"),1)})
 
     def sign(self, raw):
         self.doc.write_bytes(raw)
@@ -70,7 +71,7 @@ class MixedScope(unittest.TestCase):
     def test_independent_expected_digest(self):
         self.sign(v3.canonical(v4.statement(self.fields)))
         with self.assertRaisesRegex(ValueError,"wrong mixed provenance scope"):
-            self.verify({**self.fields,"archive_sha256":"sha256:"+"f"*64})
+            self.verify({**self.fields,"support_manifest_sha256":"sha256:"+"f"*64})
 
     def test_wrong_trust_anchor(self):
         self.sign(v3.canonical(v4.statement(self.fields)))
@@ -79,7 +80,18 @@ class MixedScope(unittest.TestCase):
     def test_v3_cannot_accept_v4(self):
         self.sign(v3.canonical(v4.statement(self.fields)))
         with self.assertRaises(ValueError):
-            v3.verify(self.doc,self.sig,self.pub,self.anchor,self.fields["assembly_source_sha"],self.fields["assembly_daemon_id"],classification=v3.FULL_ENTERPRISE_CLASSIFICATION)
+            v3.verify(self.doc,self.sig,self.pub,self.anchor,self.fields["assembly_source_sha"],"c"*64,classification=v3.FULL_ENTERPRISE_CLASSIFICATION)
+
+    def test_offline_execution_pinned(self):
+        for k,value in (("assembly_run",1),("assembly_job",1),("assembly_run",True)):
+            with self.subTest(k=k,value=value):
+                with self.assertRaisesRegex(ValueError,"foreign offline assembly"):
+                    v4.statement({**self.fields,k:value})
+        for k,value in (("assembly_source_sha","0"*40),("assembly_receipt_sha256","sha256:"+"0"*64),("archive_sha256","sha256:"+"0"*64)):
+            with self.subTest(k=k):
+                with self.assertRaisesRegex(ValueError,"foreign provenance"):
+                    v4.statement({**self.fields,k:value})
+        self.assertNotIn("assembly_daemon_id",v4.statement(self.fields))
 
     def test_signed_noncanonical_rejected(self):
         self.sign(v3.canonical(v4.statement(self.fields))+b" ")
