@@ -14,6 +14,7 @@ import threading
 sys.path.insert(0,"/lab/vertical")
 from enterprise_clock import EnterpriseClock
 from http_demo import server
+from e34_oci_live_evidence import read_live
 
 TOKEN=os.environ["AIOPS_INTERNAL_TOKEN"]
 PORTS={
@@ -94,5 +95,6 @@ if __name__=="__main__":
         for port in PORTS: stack.enter_context(relay(port))
         with server(port=18080,core_config=(18110,TOKEN,"RUN-CI-CONTEXT"),
                     context_config=(18111,18112,"NODE-CI-ROOT","INC-CI-CONTEXT"),
-                    policy_port=18113,enterprise_clock=EnterpriseClock(root),container_lab=True) as gamma_http:
+                    policy_port=18113,enterprise_clock=EnterpriseClock(root),container_lab=True,
+                    e34_oci_readback=lambda run_id: read_live(run_id,TOKEN)) as gamma_http:
             gamma_http.serve_forever()
