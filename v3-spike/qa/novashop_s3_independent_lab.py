@@ -102,6 +102,16 @@ def main():
                 url = "http://127.0.0.1:%d/api/v1/e34/measured-run/%s" % (gamma.server_port, snapshot["run"]["run_id"])
                 with urlopen(url, timeout=5) as response:
                     require(response.status == 200 and json.load(response) == report)
+                if os.environ.get("E34_GAMMA_BROWSER_CAPTURE") == "1":
+                    from e34_gamma_live_http_dom import collect as capture_gamma
+                    capture_dir = Path(os.environ["RUNNER_TEMP"]) / "novashop-e34"
+                    page_url = "http://127.0.0.1:%d/e34/measured?run=%s" % (
+                        gamma.server_port, snapshot["run"]["run_id"])
+                    audit = capture_gamma(page_url, url, snapshot["run"]["run_id"],
+                                          capture_dir, report["source_sha"], "#run-id",
+                                          s3_receipt=dest)
+                    require(audit["live_service_readback"] is True
+                            and audit["run_id"] == snapshot["run"]["run_id"])
             finally:
                 gamma.shutdown()
                 worker.join(timeout=5)
