@@ -1,0 +1,36 @@
+name: V3 E32 CENTRAL Temporal reader
+on:
+  push:
+    branches: [archive/v3-e32-central-readonly-inputs-20261208]
+    paths:
+      - '.github/workflows/v3-e32-central-temporal-reader.yml'
+      - 'v3-spike/qa/dependency_cache_temporal_readback.py'
+      - 'v3-spike/qa/test_dependency_cache_temporal_readback.py'
+      - 'v3-spike/vertical/dependency_cache_canonical_snapshot.py'
+permissions:
+  contents: read
+jobs:
+  readback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Verify unchanged transplanted reader bytes
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:v3-spike/qa/dependency_cache_temporal_readback.py)" = ce3a5c9c3959dd1e0b2391bd07f769703d3f8d6b
+          test "$(git rev-parse HEAD:v3-spike/qa/test_dependency_cache_temporal_readback.py)" = 7f33280b157f273701b68c9875557785d760654e
+          test "$(git rev-parse HEAD:v3-spike/vertical/dependency_cache_canonical_snapshot.py)" = 517c184b569ddcc5eeb065bc7745689d38a18923
+          test "$(git rev-parse HEAD:v3-spike/vertical/dependency_component_archive.py)" = bba60b0d76bbe4e8987560c55c10c1bdbd9300dd
+          test "$(git rev-parse HEAD:app/worker/v3_autonomous_contract.py)" = 1112cd329ff86b983449fcf2046a2a28ac789488
+      - name: Existing pinned Temporal readback tests and snapshot codec import
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest -v test_dependency_cache_temporal_readback
+          python3 -B -c 'from dependency_cache_canonical_snapshot import FILENAME, open_for_join, seal; assert FILENAME == "canonical-plan-private.json" and callable(open_for_join) and callable(seal)'

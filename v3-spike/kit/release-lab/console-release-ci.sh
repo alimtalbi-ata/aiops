@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+test "$GITHUB_ACTIONS" = true
+test "$RUNNER_ENVIRONMENT" = github-hosted
+test "$GITHUB_REF_NAME" = archive/v3-e32-central-native-confirmation-20261208
+test "$(id -u)" != 0
+test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
+test "$DOCKER_HOST" = "unix:///run/user/$(id -u)/docker.sock"
+docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+source_sha="$GITHUB_SHA"
+test "$(git -C "$RUNNER_TEMP/console-source" rev-parse HEAD)" = "$source_sha"
+root="$V3_ROOT/console-release"
+install -m 0700 -d "$root" "$root/base-bom" "$root/addon-bom" "$root/combined" "$root/proof" "$root/proof/auth"
+export V3_DB_PASSWORD="$(openssl rand -hex 24)"
+export V3_LAB_TOKEN="$(openssl rand -hex 32)"
+export V3_GRAFANA_PASSWORD="$(openssl rand -hex 32)"
+for value in "$V3_DB_PASSWORD" "$V3_LAB_TOKEN" "$V3_GRAFANA_PASSWORD"; do echo "::add-mask::$value"; done
+# Exact original runtime configuration bytes, not a transfer of runtime PASS.
+for f in multiconsole/alert-prometheus.yml multiconsole/alert-rules.yml multiconsole/alertmanager.yml observability/grafana-datasource.yml observability/grafana-provider.yml observability/grafana-dashboard.json; do
+  cmp "v3-spike/kit/$f" "$RUNNER_TEMP/console-source/v3-spike/kit/$f"
+done
+test -z "$(docker ps -aq --filter name='^/v3-console-release-registry$')"
+docker run -d --name v3-console-release-registry -p 127.0.0.1:15080:5000 registry:2 >/dev/null
+keydir="$(mktemp -d "$RUNNER_TEMP/console-sign.XXXXXX")"
+cleanup() { rm -f "$keydir/private.pem"; rmdir "$keydir"; docker rm -f v3-console-release-registry >/dev/null 2>&1 || true; }
+trap cleanup EXIT
+for i in $(seq 1 30); do if curl -fsS --max-time 2 http://127.0.0.1:15080/v2/ >/dev/null; then break; fi; sleep 1; done
+curl -fsS --max-time 5 http://127.0.0.1:15080/v2/ >/dev/null
+repo="$PWD"
+(
+ cd "$RUNNER_TEMP/console-source"
+ mkdir -p "$V3_ROOT/data/postgres" "$V3_ROOT/data/temporal-postgres"
+ python3 - "$V3_ROOT/build.json" <<'PY'
+import json,sys
+with open(sys.argv[1],"x") as f:
+    services={s:{"image":"127.0.0.1:15080/aiops-v3/"+s+":ci"} for s in ("core","twin","evidence","policy","worker","gamma")}
+    from pathlib import Path
+    services["gamma"]["build"]={"context":str(Path.cwd()),"dockerfile":"v3-spike/kit/gamma-enterprise.Dockerfile"}
+    json.dump({"services":services},f)
+PY
+ compose=(docker compose --project-name v3-console-build -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.gamma-ci.yml --profile orchestration)
+ "${compose[@]}" -f "$V3_ROOT/build.json" build core twin evidence policy worker gamma
+ "${compose[@]}" pull postgres temporal
+ docker tag postgres:16-alpine 127.0.0.1:15080/aiops-v3/postgres:ci
+ docker tag postgres:16-alpine 127.0.0.1:15080/aiops-v3/temporal-postgres:ci
+ docker tag temporalio/auto-setup:1.29.7 127.0.0.1:15080/aiops-v3/temporal:ci
+ python3 v3-spike/kit/poc-image-bom.py create-gamma "$root/base-bom" "$source_sha"
+ python3 v3-spike/kit/release-lab/assemble.py "$root/base-bom/image-bom.json" "$root/base" --validate-v2
+)
+kit=v3-spike/kit/release-lab
+python3 "$kit/assemble-console-addon.py" "$root/base" "$root/bundle" --source "$source_sha"
+python3 - "$root/vendor-refs.txt" <<'PY'
+import json,sys,pathlib
+p=pathlib.Path(sys.argv[1])
+m=json.loads((p.parent/"bundle"/"console-addon.json").read_text())
+p.write_text("".join(k+" "+v+"\n" for k,v in sorted(m["images"].items())))
+PY
+while read -r name ref; do
+  [[ "$name" =~ ^(temporal-ui|prometheus|grafana|alertmanager)$ ]]
+  [[ "$ref" =~ @sha256:[a-f0-9]{64}$ ]]
+  timeout 300s docker pull --platform linux/amd64 "$ref"
+  docker tag "$ref" "127.0.0.1:15080/aiops-v3/$name:ci"
+done < "$root/vendor-refs.txt"
+python3 v3-spike/kit/poc-image-bom.py create-console-addon "$root/addon-bom" "$source_sha"
+python3 "$kit/console-release-bind.py" "$root/base-bom/image-bom.json" "$root/addon-bom/image-bom.json" "$root/bundle" "$root/combined" --source "$source_sha"
+bom="$root/combined/image-bom.json"
+profile="${V3_CONSOLE_PROFILE:-technical}"
+case "$profile" in
+ technical) signature_suffix=console ;;
+ enterprise)
+   bash "$kit/enterprise-console-appliances.sh" "$root/base-bom" "$root/appliances"
+   # Include the exact source-owned business support before the manifest is signed.
+   install -m 0600 "$kit/enterprise_oci_campaign.sh" "$root/bundle/enterprise_oci_campaign.sh"
+   install -m 0600 v3-spike/kit/compose.enterprise-proxy-lab.yml "$root/bundle/compose.enterprise-proxy-lab.yml"
+   install -m 0600 v3-spike/kit/compose.gamma-history-lab.yml "$root/bundle/compose.gamma-history-lab.yml"
+   python3 - "$root" "$kit" <<'PY'
+import json,pathlib,sys
+root=pathlib.Path(sys.argv[1])
+sys.path.insert(0,sys.argv[2])
+from oci_transport import merge_enterprise_console
+merged=merge_enterprise_console((root/"appliances/enterprise-bom/image-bom.json").read_bytes(),
+                                (root/"combined/image-bom.json").read_bytes())
+bundle=root/"bundle"
+with (bundle/"enterprise-console-bom.json").open("x") as f:
+    json.dump(merged,f,sort_keys=True,indent=2);f.write("\n")
+from importlib import import_module
+addon=import_module("assemble-console-addon")
+p=bundle/"console-distribution-manifest.json"
+m=json.loads(p.read_text())
+m["classification"]="V3_ENTERPRISE_CONSOLE_BUNDLE_CONTENT"
+m["files"]={k:v for k,v in addon.files(bundle).items() if k!=p.name}
+p.write_text(json.dumps(m,sort_keys=True,indent=2)+"\n")
+PY
+   bom="$root/bundle/enterprise-console-bom.json"
+   signature_suffix=enterprise-console ;;
+ *) exit 2 ;;
+esac
+expected="sha256:$(sha256sum "$bom" | cut -d' ' -f1)"
+python3 "$kit/oci_transport.py" export "$bom" "$root/content" > "$root/proof/export.json"
+python3 "$kit/oci_transport.py" verify "$root/content" "$expected" > "$root/proof/verify.json"
+cmp "$root/proof/export.json" "$root/proof/verify.json"
+python3 "$kit/oci_envelope.py" pack "$root/content" "$root/content.tar" "$expected" > "$root/proof/envelope.json"
+archive="sha256:$(sha256sum "$root/content.tar" | cut -d' ' -f1)"
+dir="$RUNNER_TEMP/v3-syft"
+mkdir "$dir"
+curl --fail --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 120 https://github.com/anchore/syft/releases/download/v1.38.0/syft_1.38.0_linux_amd64.tar.gz -o "$dir/syft.tar.gz"
+printf '%s  %s\n' bc664debb00db1b9b4b9dae4ba1a29d99621e33b641b94b78b9048374b812a3d "$dir/syft.tar.gz" | sha256sum -c -
+tar -xzf "$dir/syft.tar.gz" -C "$dir" syft
+# SBOM scanner checks GITHUB_SHA against the BOM. Explicit exact source checkout
+# for its subprocess, distinct producer workflow SHA recorded in bundle manifest.
+GITHUB_SHA="$source_sha" python3 "$kit/sbom_contract.py" scan "$bom" "$root/proof/sbom" "$dir/syft" > "$root/proof/sbom-scan.json"
+python3 "$kit/sbom_contract.py" verify "$bom" "$root/proof/sbom" > "$root/proof/sbom-verify.json"
+docker compose -f "$root/bundle/compose.yml" -f "$root/bundle/compose.consoles.yml" config --format json | python3 -c 'import json,sys; c=json.load(sys.stdin);b=json.load(open(sys.argv[1]));assert set(c["services"])==set(b["images"])-{"e17-target","capacity-client","enterprise-owner","enterprise-browser"};assert c["networks"]["backend"]["internal"] and c["networks"]["observability"]["internal"];assert all(r["image"]==b["images"][k]["reference"] and "build" not in r and not r.get("privileged") and all(p.get("host_ip")=="127.0.0.1" for p in r.get("ports",[])) for k,r in c["services"].items())' "$bom"
+support="sha256:$(sha256sum "$root/bundle/console-distribution-manifest.json" | cut -d' ' -f1)"
+verifier="sha256:$(sha256sum "$kit/console-release-bind.py" | cut -d' ' -f1)"
+sbom="sha256:$(sha256sum "$root/proof/sbom/index.json" | cut -d' ' -f1)"
+registry=$(docker image inspect registry:2 --format '{{json .RepoDigests}}' | python3 -c 'import json,re,sys; refs=[r for r in json.load(sys.stdin) if re.fullmatch(r"(?:docker.io/library/)?registry@sha256:[a-f0-9]{64}",r)];assert len(refs)==1; print("docker.io/library/registry@"+refs[0].split("@")[1])')
+daemon=$(docker info --format '{{.ID}}')
+auth="$root/proof/auth"
+python3 "$kit/distribution_manifest.py" "create-$signature_suffix" "$auth/manifest.json" "$source_sha" "$expected" "$archive" "$support" "$verifier" "$sbom" "$registry" "$daemon"
+openssl genpkey -algorithm ED25519 -out "$keydir/private.pem"
+openssl pkey -in "$keydir/private.pem" -pubout -outform DER -out "$auth/public.der"
+openssl pkeyutl -sign -rawin -inkey "$keydir/private.pem" -in "$auth/manifest.json" -out "$auth/manifest.sig"
+keysha="sha256:$(sha256sum "$auth/public.der" | cut -d' ' -f1)"
+python3 "$kit/distribution_manifest.py" "verify-$signature_suffix" "$auth/manifest.json" "$auth/manifest.sig" "$auth/public.der" "$keysha" "$source_sha" "$daemon" > "$root/proof/signature.json"
+if python3 "$kit/distribution_manifest.py" verify "$auth/manifest.json" "$auth/manifest.sig" "$auth/public.der" "$keysha" "$source_sha" "$daemon" >/dev/null 2>&1; then echo "Foreign profile accepted"; exit 1; fi
+cp "$bom" "$root/proof/image-bom.json"
+cp "$kit/console-release-bind.py" "$root/proof/"
+python3 - "$root" "$source_sha" "$expected" "$archive" "$keysha" <<'PY'
+import json,os,pathlib,sys
+p=pathlib.Path(sys.argv[1]);r={"classification":"V3_ENTERPRISE_CONSOLE_SIGNED_PRODUCER_ONLY" if (p/"bundle/enterprise-console-bom.json").exists() else "V3_TECHNICAL_CONSOLE_SIGNED_PRODUCER_ONLY","source_sha":sys.argv[2],"producer_checkout_sha":os.environ["GITHUB_SHA"],"result":"PASS","images":len(json.loads((p/"proof/image-bom.json").read_text())["images"]),"bom_sha256":sys.argv[3],"archive_sha256":sys.argv[4],"public_key_sha256":sys.argv[5],"foreign_signature_scope_rejected":True,"signature_scope":"EPHEMERAL_LAB","runtime_qualified":False,"cold_install_qualified":False,"vulnerability_scan":"NOT_RUN","production_authorized":False}
+(p/"proof"/"receipt.json").write_text(json.dumps(r,sort_keys=True,indent=2)+"\n")
+print(json.dumps(r,sort_keys=True))
+PY

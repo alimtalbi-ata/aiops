@@ -38,7 +38,13 @@ class Relay(BaseHTTPRequestHandler):
         try:
             host,port,routes=PORTS[self.server.server_port]
             service=host
-            if not re.fullmatch(routes.get(method,r"(?!)"),self.path): raise ValueError("unsupported route")
+            history_only=getattr(self.server,"history_only",False)
+            if history_only and method!="GET":
+                raise ValueError("historical relay is read only")
+            allowed=routes.get(method,r"(?!)")
+            if history_only and host=="core":
+                allowed=r"/api/noc/(?:incident-catalog|runs/RUN-[A-F0-9]{16}(?:\?include_ingestion_scenario=true)?)"
+            if not re.fullmatch(allowed,self.path): raise ValueError("unsupported route")
             stage="authentication"
             headers={"Accept":"application/json","Content-Type":"application/json"}
             if host=="core":
@@ -74,8 +80,9 @@ class Relay(BaseHTTPRequestHandler):
             self.reply(503,b'{"policy":"DENY"}')
 
 @contextmanager
-def relay(port):
+def relay(port, *, history_only=False):
     with ThreadingHTTPServer(("127.0.0.1",port),Relay) as http:
+        http.history_only=history_only
         t=threading.Thread(target=http.serve_forever)
         t.start()
         try: yield
@@ -90,9 +97,37 @@ if __name__=="__main__":
         or not re.fullmatch(r"[a-f0-9]{64}",TOKEN) or root.resolve()!=root
         or not stat.S_ISDIR(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode&0o077):
         raise SystemExit("private nonroot synthetic GAMMA profile required")
+    history=os.getenv("AIOPS_V3_GAMMA_HISTORY_LAB","0")
+    if history not in ("0","1"):
+        raise SystemExit("invalid GAMMA LAB profile")
+    if history=="1":
+        if os.getenv("AIOPS_V3_GAMMA_E32_ARCHIVE_LAB","0")!="0":
+            raise SystemExit("separate historical profiles required")
+        from enterprise_proxy_gamma_history import deployment_catalog
+        state=Path("/state/enterprise-proxy")
+        info=state.lstat()
+        sha=os.environ.get("V3_GAMMA_HISTORY_SOURCE_SHA","")
+        if (state.resolve()!=state or not stat.S_ISDIR(info.st_mode)
+                or info.st_uid!=os.getuid() or info.st_mode&0o077
+                or not re.fullmatch(r"[a-f0-9]{40}",sha)
+                or any(k in os.environ for k in ("V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN",
+                    "V3_ENTERPRISE_PROXY_READBACK_TOKEN","ENTERPRISE_PROXY_OWNER_INTERNAL_LAB"))):
+            raise SystemExit("explicit existing private historical LAB required")
+        with ExitStack() as stack:
+            for port in (18110,18111,18112):
+                stack.enter_context(relay(port,history_only=True))
+            catalog=deployment_catalog(state,source_sha=sha,token=TOKEN)
+            with server(port=18080,core_config=(18110,TOKEN,"RUN-CI-CONTEXT"),
+                        context_config=(18111,18112,"NODE-CI-ROOT","INC-CI-CONTEXT"),
+                        enterprise_clock=EnterpriseClock.open_historical(state),
+                        enterprise_proxy_history=catalog,historical_container_lab=True) as gamma_http:
+                gamma_http.serve_forever()
+        sys.exit(0)
+    from e32_archive_portal import deployment_page
+    archive_page=deployment_page()
     with ExitStack() as stack:
         for port in PORTS: stack.enter_context(relay(port))
         with server(port=18080,core_config=(18110,TOKEN,"RUN-CI-CONTEXT"),
                     context_config=(18111,18112,"NODE-CI-ROOT","INC-CI-CONTEXT"),
-                    policy_port=18113,enterprise_clock=EnterpriseClock(root),container_lab=True) as gamma_http:
+                    policy_port=18113,enterprise_clock=EnterpriseClock(root),container_lab=True,e32_archive_html=archive_page) as gamma_http:
             gamma_http.serve_forever()

@@ -57,3 +57,12 @@ class DependencyAutonomousRecoveryWorkflow:
         return await workflow.execute_activity("v3_dependency_autonomous_restore",admission,result_type=dict,
             start_to_close_timeout=timedelta(seconds=35),schedule_to_close_timeout=timedelta(seconds=45),
             retry_policy=RetryPolicy(maximum_attempts=1))
+
+
+@workflow.defn
+class EnterpriseProxyAutonomousRecoveryWorkflow:
+    @workflow.run
+    async def run(self,admission:dict)->dict:
+        return await workflow.execute_activity("v3_enterprise_proxy_autonomous_restore",admission,result_type=dict,
+            start_to_close_timeout=timedelta(seconds=35),schedule_to_close_timeout=timedelta(seconds=45),
+            retry_policy=RetryPolicy(maximum_attempts=1))

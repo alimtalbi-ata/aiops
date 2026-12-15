@@ -1,0 +1,33 @@
+name: V3 E32 CENTRAL canonical Evidence reader
+on:
+  push:
+    branches: [archive/v3-e32-central-readonly-inputs-20261208]
+    paths:
+      - '.github/workflows/v3-e32-central-evidence-reader.yml'
+      - 'app/policy/lab_authority.py'
+      - 'app/evidence/main.py'
+      - 'v3-spike/qa/dependency_cache_canonical_readback.py'
+      - 'v3-spike/qa/test_dependency_cache_canonical_readback.py'
+permissions:
+  contents: read
+jobs:
+  evidence-reader:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Verify preserved reader and selected service bytes
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:app/policy/lab_authority.py)" = b977497143b9e838bfb244a8f3a9197d979b659d
+          test "$(git rev-parse HEAD:app/evidence/main.py)" = 8a87c7588c238e92e1a54c951528574adba4c7cf
+          test "$(git rev-parse HEAD:v3-spike/qa/dependency_cache_canonical_readback.py)" = c7b0e9650f043b213e4bc40d1f2cc707ad38e6c7
+          test "$(git rev-parse HEAD:app/policy/lab_autonomy.py)" = db429c9930a12d90935c4c137dc5469e61f42dd9
+      - name: Run existing canonical readback regressions
+        run: python3 -B -m unittest -v test_dependency_cache_canonical_readback

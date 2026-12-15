@@ -1,0 +1,40 @@
+name: V3 E32 CENTRAL independent Owner integration
+on:
+  push:
+    branches: [archive/v3-e32-central-native-confirmation-20261208]
+    paths:
+      - '.github/workflows/v3-e32-central-owner.yml'
+      - 'v3-spike/vertical/dependency_cache_owner_*.py'
+      - 'v3-spike/vertical/dependency_cache_policy_owner.py'
+      - 'v3-spike/vertical/dependency_owner_*.py'
+      - 'v3-spike/vertical/dependency_policy_preflight.py'
+permissions:
+  contents: read
+jobs:
+  owner:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Install existing application dependencies
+        run: python3 -m pip install -r app/requirements.txt
+      - name: Verify preserved signed Owner modules and unchanged durable boundaries
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:v3-spike/vertical/dependency_cache_owner_bootstrap.py)" = 7cdeed5e252c77eb8d61db7fe62e3bced7ce6030
+          test "$(git rev-parse HEAD:v3-spike/vertical/dependency_cache_owner_verify.py)" = 9634ed56c0c041764e1cb854e84f9749e53cf6a0
+          test "$(git rev-parse HEAD:v3-spike/vertical/dependency_cache_policy_owner.py)" = f53082d6126b06e3bfbaa60107deb20285e55431
+          test "$(git rev-parse HEAD:v3-spike/vertical/dependency_owner_policy_read.py)" = 21a457b1c055f57ff79c7b36f87f54d39ac71b84
+          test "$(git rev-parse HEAD:v3-spike/vertical/dependency_owner_http.py)" = 875d8f2036f8c7c99b4a46b80d6b027b25c7f1be
+          test "$(git rev-parse HEAD:v3-spike/vertical/dependency_policy_preflight.py)" = ec49191df358993d2bfa230914b46b8d4ed587bb
+          test "$(git rev-parse HEAD:v3-spike/vertical/dependency_cache_owner_attempts.py)" = 78fb1d49971ff8fb0c8b77bc6df2d789a856f6f2
+          test "$(git rev-parse HEAD:v3-spike/vertical/dependency_cache_canonical_snapshot.py)" = 517c184b569ddcc5eeb065bc7745689d38a18923
+          test "$(git rev-parse HEAD:v3-spike/vertical/lab_service_dependency_fixtures.py)" = 0d09168e59a3914659c302d73d8b71ed58ba35dc
+      - name: Qualify only the imported Owner boundary and preserved preflight
+        run: python3 -B -m unittest -v test_dependency_cache_owner_bootstrap test_dependency_cache_owner_verify test_dependency_cache_policy_owner test_dependency_owner_policy_read test_dependency_policy_preflight

@@ -1,0 +1,28 @@
+name: V3 E32 CENTRAL signed distribution assembly
+on:
+  push:
+    branches: [archive/v3-e32-central-native-confirmation-20261208]
+    paths:
+      - '.github/workflows/v3-e32-central-distribution-assembly.yml'
+      - 'v3-spike/kit/release-lab/console-release-*.sh'
+      - 'v3-spike/kit/release-lab/test_e32_converged_distribution.py'
+permissions:
+  contents: read
+jobs:
+  assembly:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - run: python3 -m pip install --disable-pip-version-check PyYAML==6.0.2
+      - name: Check existing producer entrypoints without executing
+        run: |
+          bash -n v3-spike/kit/release-lab/console-release-ci.sh
+          bash -n v3-spike/kit/release-lab/enterprise-console-appliances.sh
+      - name: Qualify integrated 17-role assembly and transport
+        working-directory: v3-spike/kit/release-lab
+        run: |
+          python3 -B -m unittest -v test_e32_converged_distribution test_console_addon.Tests test_oci_transport.TransportTests.test_unified_roundtrip_and_conflict_rejection

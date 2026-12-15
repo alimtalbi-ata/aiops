@@ -1,0 +1,29 @@
+name: V3 E32 CENTRAL fixed signed recipe expectation
+on:
+  push:
+    branches: [archive/v3-e32-central-native-confirmation-20261208]
+    paths:
+      - '.github/workflows/v3-e32-central-recipe-expectation.yml'
+      - 'v3-spike/qa/dependency_cache_native_snapshot.py'
+      - 'v3-spike/qa/dependency_cache_native_job.py'
+      - 'v3-spike/kit/release-lab/run_e32_signed_cache_action_ci.sh'
+      - 'v3-spike/kit/release-lab/e32_native_receiver_reconcile.py'
+      - 'v3-spike/qa/test_e32_expected_recipe.py'
+permissions:
+  contents: read
+jobs:
+  expectation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa:v3-spike/kit/release-lab
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Check existing signed launcher syntax without running it
+        run: bash -n v3-spike/kit/release-lab/run_e32_signed_cache_action_ci.sh
+      - name: Qualify independent recipe pin before reconciliation
+        run: python3 -B -m unittest -v test_e32_expected_recipe

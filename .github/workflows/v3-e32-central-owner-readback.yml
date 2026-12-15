@@ -1,0 +1,36 @@
+name: V3 E32 CENTRAL durable Owner readback
+on:
+  push:
+    branches: [archive/v3-e32-central-readonly-inputs-20261208]
+    paths:
+      - '.github/workflows/v3-e32-central-owner-readback.yml'
+      - 'v3-spike/qa/test_e32_central_owner_readback.py'
+      - 'v3-spike/qa/dependency_cache_durable_readback.py'
+      - 'v3-spike/vertical/dependency_cache_owner_attempts.py'
+      - 'v3-spike/qa/dependency_cache_policy_driver.py'
+      - 'app/worker/v3_e32_policy_transport.py'
+      - 'app/worker/v3_autonomous_contract.py'
+permissions:
+  contents: read
+jobs:
+  owner-readback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Verify preserved reader and contract bytes
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:app/worker/v3_autonomous_contract.py)" = c92245ca7af9bcc350123691380aa9ecf4763bab
+          test "$(git rev-parse HEAD:app/worker/v3_e32_policy_transport.py)" = dd9e8ba7748ec54b73ef8114921d8309da384a02
+          test "$(git rev-parse HEAD:v3-spike/qa/dependency_cache_policy_driver.py)" = fc47d710f9105108a6ad116000c916298e77282d
+          test "$(git rev-parse HEAD:v3-spike/vertical/dependency_cache_owner_attempts.py)" = 78fb1d49971ff8fb0c8b77bc6df2d789a856f6f2
+          test "$(git rev-parse HEAD:v3-spike/qa/dependency_cache_durable_readback.py)" = f9585fff9a596330689dff580adb2ef6f445a396
+      - name: Check durable reader on real private SQLite, no business effects
+        run: python3 -B -m unittest -v test_e32_central_owner_readback

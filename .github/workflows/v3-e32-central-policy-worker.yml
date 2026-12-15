@@ -1,0 +1,38 @@
+name: V3 E32 CENTRAL Policy and Worker integration
+on:
+  push:
+    branches: [archive/v3-e32-central-native-confirmation-20261208]
+    paths:
+      - '.github/workflows/v3-e32-central-policy-worker.yml'
+      - 'app/policy/e32_cache_*.py'
+      - 'app/policy/lab_authority.py'
+      - 'app/policy/main.py'
+      - 'app/worker/v3_dependency_activity.py'
+permissions:
+  contents: read
+jobs:
+  policy-worker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Install existing application dependencies and HTTP test client
+        run: python3 -m pip install -r app/requirements.txt httpx==0.28.1
+      - name: Verify preserved signed Policy and Worker code
+        run: |
+          test "$(git rev-parse HEAD:app/policy/e32_cache_admission.py)" = b27426b494cea44c9cb6dbefe331ae6a82c20881
+          test "$(git rev-parse HEAD:app/policy/e32_cache_transport.py)" = 3b081b7edfc33f7696d529a02c3cc6854d2ac61b
+          test "$(git rev-parse HEAD:app/policy/lab_authority.py)" = 96c06adb11305fecfc8c0bcd3848445f3e88d3c1
+          test "$(git rev-parse HEAD:app/worker/v3_dependency_activity.py)" = 593ef3c103c10b88916c4d676403d56eef3895a3
+          test "$(git rev-parse HEAD:app/policy/lab_autonomy.py)" = db429c9930a12d90935c4c137dc5469e61f42dd9
+          test "$(git rev-parse HEAD:app/policy/lab_admission_journal.py)" = 9f736a36adf3afd9a08b476abc3ed36646780f16
+      - name: Run existing targeted Policy journal and transport contracts
+        run: python3 -B -m unittest -v policy.test_e32_cache_admission policy.test_e32_cache_transport policy.test_e32_prepared_boundary worker.test_v3_e32_policy_transport
+      - name: Check Worker activity imports without starting a workflow
+        run: python3 -B -c 'from worker.v3_dependency_activity import dependency_restore, e32_policy_worker_enabled; assert not e32_policy_worker_enabled()'

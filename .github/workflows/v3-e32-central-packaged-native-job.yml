@@ -1,0 +1,61 @@
+name: V3 E32 CENTRAL packaged native job
+on:
+  push:
+    branches: [archive/v3-e32-central-native-confirmation-20261208]
+    paths:
+      - '.github/workflows/v3-e32-central-packaged-native-job.yml'
+      - 'v3-spike/kit/enterprise-proxy-client-lab.Dockerfile'
+      - 'v3-spike/qa/dependency_cache_native_job.py'
+      - 'v3-spike/qa/dependency_cache_native_snapshot.py'
+permissions:
+  contents: read
+jobs:
+  owner-context:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: candidate
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: a5a6a9eb95f2a758513012caea685d3fd11a7ea4
+          persist-credentials: false
+          path: signed-recipe
+      - name: Reuse the exact signed producer archive selection
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C ../signed-recipe rev-parse HEAD)" = "a5a6a9eb95f2a758513012caea685d3fd11a7ea4"
+          test "$(git rev-parse HEAD:v3-spike/kit/enterprise-proxy-client-lab.Dockerfile)" = 069e60f1cc249d3b7570df4100938a9e865c4dc2
+          python3 - <<'PY'
+          import os,pathlib,shlex,subprocess
+          kit="v3-spike/kit"
+          producer=pathlib.Path("../signed-recipe",kit,"release-lab/enterprise-console-appliances.sh").read_text()
+          lines=[line for line in producer.splitlines() if line.startswith("git archive ") and "enterprise-proxy-client-lab.Dockerfile" in line]
+          if len(lines)!=1: raise ValueError("ambiguous owner archive")
+          args=shlex.split(lines[0].split("|")[0])
+          if args[:5]!=["git","archive","--format=tar","$GITHUB_SHA","--"]: raise ValueError("unexpected archive recipe")
+          paths=[kit+p[len("$kit"):] if p.startswith("$kit/") else p for p in args[5:]]
+          with open(os.path.join(os.environ["RUNNER_TEMP"],"owner-context.tar"),"wb") as stream:
+              subprocess.run(["git","archive","--format=tar",os.environ["GITHUB_SHA"],"--",*paths],stdout=stream,check=True)
+          PY
+      - name: Build only the existing Worker parent and Owner appliance
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          docker build --pull --platform linux/amd64 -f app/worker/Dockerfile -t aiops-e32-worker-context:ci app
+          docker build --network none --pull=false --platform linux/amd64 --build-arg WORKER_BASE=aiops-e32-worker-context:ci --build-arg SOURCE_SHA="$GITHUB_SHA" -f v3-spike/kit/enterprise-proxy-client-lab.Dockerfile -t aiops-e32-owner-context:ci - < "$RUNNER_TEMP/owner-context.tar"
+      - name: Validate packaged private job imports without network or database credentials
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint python aiops-e32-owner-context:ci -B -c 'import os,pathlib,sys,inspect; assert os.getuid()==1000 and not os.getenv("DATABASE_URL") and not os.getenv("AIOPS_INTERNAL_TOKEN"); assert pathlib.Path("/lab/source-sha").read_text().strip()==sys.argv[1]; from dependency_cache_native_job import run_private_job,host_confirmation; from dependency_cache_native_snapshot import reconcile_completed_cache; from core.v3_e32_native_reconcile import reconcile_native; assert all("confirm_runtime" in inspect.signature(f).parameters for f in (run_private_job,reconcile_completed_cache,reconcile_native)); os.environ["AIOPS_INTERNAL_TOKEN"]="synthetic-import-check-only"; from core.main import persist_e32_reconciliation; assert callable(persist_e32_reconciliation); print("PASS_E32_PACKAGED_NATIVE_JOB_IMPORT_ONLY")' "$GITHUB_SHA"
+      - name: Check packaged job refuses missing profile before any backend call
+        run: |
+          set -euo pipefail
+          if printf '[]\n' | docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint python aiops-e32-owner-context:ci -B /lab/qa/dependency_cache_native_job.py > "$RUNNER_TEMP/rejected.stdout" 2> "$RUNNER_TEMP/rejected.stderr"; then exit 1; fi
+          test ! -s "$RUNNER_TEMP/rejected.stdout"
+          grep -Fx E32_NATIVE_RECONCILIATION_JOB_REJECTED "$RUNNER_TEMP/rejected.stderr"
+          echo "PASS_E32_PACKAGED_NATIVE_JOB_DISABLED_BY_DEFAULT"

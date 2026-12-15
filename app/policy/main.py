@@ -1,12 +1,14 @@
 from typing import Literal
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from starlette.concurrency import run_in_threadpool
 from .lab_authority import dispatch, ISSUE, CONSUME, capacity_dispatch, CAPACITY_ISSUE, CAPACITY_CONSUME, CAPACITY_READ
 from pydantic import BaseModel, Field
+from .e32_cache_transport import router as e32_cache_router
 
 app = FastAPI(title="ACME Policy Engine", version="2.1.0")
+app.include_router(e32_cache_router)
 
 # Mutating LIVE commands require an independently verified, bound HITL receipt.
 # The current boolean human_approved is not such a receipt.
@@ -92,7 +94,7 @@ def check(x: Decision):
 
 @app.get("/metrics")
 def metrics():
-    return "aiops_policy_up 1\n"
+    return PlainTextResponse("aiops_policy_up 1\n", media_type="text/plain; version=0.0.4")
 
 
 @app.post(ISSUE,include_in_schema=False)

@@ -1,0 +1,33 @@
+name: V3 E32 CENTRAL read-only inputs
+on:
+  push:
+    branches: [archive/v3-e32-central-readonly-inputs-20261208]
+    paths: ['.github/workflows/v3-e32-central-readonly-inputs.yml','app/core/v3_e32_*.py','app/core/test_v3_e32_*.py']
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Verify preserved source bytes and existing shared dependencies
+        run: |
+          set -euo pipefail
+          while read -r sha path; do
+            test "$(git rev-parse "HEAD:$path")" = "$sha"
+          done <<'PINS'
+          bc3fccf4a43007d5002ec6e0031e4aa5c7d26aed app/core/v3_e32_reconcile.py
+          876843d3c7b1a9ac386cfb6c3d1c1f957114f748 app/core/v3_e32_select.py
+          6c991b781fdce980cde0edfab704e43d142b7341 app/core/v3_e32_run_source.py
+          168f179e2ef6ea8c9fe6d5d5b1e4f9f6547203e2 app/core/test_v3_e32_reconcile.py
+          2f7a2a6396a2227af449a636a6330a2f05e14acf app/core/test_v3_e32_select.py
+          7aca8d2090c2c83d0c2b1ae61dca42116cced6b1 app/core/test_v3_e32_run_source.py
+          aa7401ac12ec185a138aeaa526da7cb1b9aa06fb app/shared/domain.py
+          fead815f6f95bed58d7cb4a483945fe39c7a266c app/shared/db.py
+          PINS
+      - name: Run existing pure planning and read-only input contracts on CENTRAL base
+        run: PYTHONPATH=app python3 -B -m unittest -v core.test_v3_e32_reconcile core.test_v3_e32_select core.test_v3_e32_run_source
