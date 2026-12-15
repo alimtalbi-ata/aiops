@@ -1,0 +1,72 @@
+name: GAMMA retained OCI registry roundtrip - LAB only
+on:
+  push:
+    branches: [integration/oci-gamma-review-health-20261215]
+    paths:
+      - '.github/workflows/v3-oci-gamma-registry-delta.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  registry-roundtrip:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Fetch and verify exact retained GAMMA artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/gamma-input" proof
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16886417175/zip" > "$RUNNER_TEMP/gamma-input/image.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16886402021/zip" > "$RUNNER_TEMP/gamma-input/receipt.zip"
+          python3 -B v3-spike/kit/release-lab/prepare_gamma_content.py "$RUNNER_TEMP/gamma-input/image.zip" "$RUNNER_TEMP/gamma-input/receipt.zip" "$RUNNER_TEMP/gamma-flat"
+      - name: Import verified graph into disposable loopback registry and pull by digest
+        run: |
+          set -euo pipefail
+          reg='docker.io/library/registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373'
+          docker pull "$reg"
+          cid=$(docker run -d --publish 127.0.0.1:15080:5000 "$reg")
+          trap 'docker rm -fv "$cid" >/dev/null' EXIT
+          for i in $(seq 1 30); do
+            if curl --noproxy '*' -fsS http://127.0.0.1:15080/v2/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --noproxy '*' -fsS http://127.0.0.1:15080/v2/ >/dev/null
+          PYTHONPATH=v3-spike/kit/release-lab python3 -B - <<'PY'
+          import json,os,subprocess
+          from pathlib import Path
+          from prepare_gamma_content import MANIFEST, CONFIG, sha
+          from oci_import import _restore_verified
+          root=Path(os.environ["RUNNER_TEMP"])/"gamma-flat"
+          store=root/"blobs"
+          m=json.loads((store/MANIFEST[7:]).read_bytes())
+          ds=[MANIFEST,CONFIG]+[x["digest"] for x in m["layers"]]
+          assert set(p.name for p in store.iterdir())=={d[7:] for d in ds}
+          for d in ds:
+              assert sha((store/d[7:]).read_bytes())==d
+          result=_restore_verified(store,{"gamma":{"manifest_digest":MANIFEST}},15080)
+          assert result=={"gamma":MANIFEST}
+          ref="127.0.0.1:15080/aiops-v3/gamma@"+MANIFEST
+          subprocess.run(["docker","pull","--platform","linux/amd64",ref],check=True)
+          row=json.loads(subprocess.check_output(["docker","image","inspect",ref]))[0]
+          cfg=json.loads((store/CONFIG[7:]).read_bytes())
+          assert ref in row["RepoDigests"]
+          assert row["Os"]=="linux" and row["Architecture"]=="amd64"
+          assert row["RootFS"]["Layers"]==cfg["rootfs"]["diff_ids"]
+          assert row["Config"]["User"]=="1000:1000"
+          expected="58cae805c6d3375cb5662db4ef176b739c86eb30891f84e8a5ca64e6c908e779"
+          got=subprocess.check_output(["docker","run","--rm","--network","none","--read-only","--cap-drop","ALL","--security-opt","no-new-privileges:true","--entrypoint","python",ref,"-c","import hashlib;print(hashlib.sha256(open('/lab/vertical/operator.html','rb').read()).hexdigest())"],text=True).strip()
+          assert got==expected
+          receipt=dict(schema="aiops.oci.gamma-registry-roundtrip.v1",source_sha=os.environ["GITHUB_SHA"],manifest_digest=MANIFEST,config_digest=CONFIG,engine_image_id=row["Id"],reference=ref,registry_roundtrip_verified=True,operator_sha256=got,verified_blobs=len(set(ds)),distribution_authorized=False,production_authorized=False,enterprise_l4="HOLD",result="PASS")
+          Path("proof/gamma-registry-roundtrip.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gamma-registry-roundtrip-receipt
+          path: proof/gamma-registry-roundtrip.json
+          if-no-files-found: error
+          retention-days: 14
