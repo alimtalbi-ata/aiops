@@ -2,9 +2,14 @@ name: P0 independent samples on disposable NovaShop
 on:
   workflow_dispatch:
   push:
-    branches: [integration/p0-gamma-noc-20261213, integration/p0-gamma-e34-20261213]
+    branches: [integration/p0-gamma-noc-20261213, integration/p0-gamma-e34-20261213, feature/e34-demo-run-link-contract-20261215]
     paths:
       - 'v3-spike/qa/*novashop_s3_*.py'
+      - 'v3-spike/qa/e34_gamma_live_http_dom.py'
+      - 'v3-spike/qa/novashop_e34_gamma_live_provider.py'
+      - 'v3-spike/vertical/e34_measured_http.py'
+      - 'v3-spike/vertical/e34_measured_operator.html'
+      - 'v3-spike/vertical/http_demo.py'
       - '.github/workflows/v3-p0-independent-lab.yml'
 permissions:
   contents: read
