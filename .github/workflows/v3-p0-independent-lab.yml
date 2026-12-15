@@ -11,6 +11,11 @@ on:
       - 'v3-spike/vertical/e34_measured_operator.html'
       - 'v3-spike/vertical/http_demo.py'
       - '.github/workflows/v3-p0-independent-lab.yml'
+# Only the newest candidate on a branch needs the costly disposable Swarm/browser recipe.
+# Keep other branches independent; the final run still publishes its own receipts.
+concurrency:
+  group: e34-independent-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
