@@ -112,6 +112,24 @@ def collect(page_url, api_url, run_id, out, source_sha, selector, trigger=None, 
             dom = page.locator(selector)
             require(dom.count() == 1 and dom.inner_text().strip() == run_id,
                     "foreign or ambiguous DOM Run")
+            # The operator timeline must reflect the measured HTTP rows, not a static success story.
+            fault = payload["snapshot"].get("observations", {}).get("FAULT", {})
+            def statuses(items):
+                require(isinstance(items, list) and len(items) == 3 and
+                        all(type(item) is dict and type(item.get("status")) is int for item in items),
+                        "missing three measured media HTTP statuses")
+                return " / ".join(str(item["status"]) for item in items)
+            expected_timeline = {
+                "#media-before": statuses(payload.get("before")),
+                "#media-fault": statuses(fault.get("media")),
+                "#media-after": statuses(payload.get("after")),
+            }
+            require(fault.get("s3", {}).get("triggered") is True,
+                    "S3 fault not confirmed by Evidence")
+            for css, expected in expected_timeline.items():
+                node = page.locator(css)
+                require(node.count() == 1 and node.inner_text().strip() == expected,
+                        "GAMMA timeline differs from measured media: " + css)
             name = "gamma-live-run-1920x1080.png"
             shot = out / name
             require(not shot.exists(), "capture already exists")
