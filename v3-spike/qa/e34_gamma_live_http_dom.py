@@ -42,8 +42,10 @@ def extract_run(payload):
 def validate_live_payload(payload, run_id):
     require(isinstance(payload, dict), "invalid HTTP JSON payload")
     require(payload.get("production_authorized") is False, "missing LAB production guard")
-    require(payload.get("classification") not in ("SYNTHETIC_CANONICAL_RUN", "EXPERIMENTAL_SYNTHETIC"),
-            "synthetic Core endpoint cannot attest measured S3 Run")
+    require(payload.get("classification") == "E34_INDEPENDENT_SAMPLE_LAB",
+            "HTTP response is not a measured E34 S3 sample")
+    require(payload.get("result") == "PASS" and payload.get("operational_decision") == "DENY",
+            "unqualified S3 observation or unexpected decision")
     require(extract_run(payload) == run_id, "foreign HTTP Run")
     return run_id
 
