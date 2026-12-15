@@ -101,7 +101,8 @@ class GammaRelayPolicyTest(unittest.TestCase):
         path="/api/noc/runs/"+RUN+"?include_ingestion_scenario=true"
         for route,token in ((path,"wrong"),(path+"&tenant=other",TOKEN),
                             (path.replace("true","false"),TOKEN),
-                            (path.replace("true","true%26x=1"),TOKEN)):
+                            (path.replace("true","true%26x=1"),TOKEN),
+                            ("/api/noc/runs/"+RUN+"/e17-receipt?include_ingestion_scenario=true",TOKEN)):
             with self.subTest(route=route):
                 self.assertEqual(self.call(path=route,token=token,method="GET"),503)
         self.upstream.assert_not_called()
