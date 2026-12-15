@@ -29,7 +29,7 @@ jobs:
       - name: Run focused fail-closed tests
         working-directory: v3-spike/qa
         env:
-          PYTHONPATH: ${{ github.workspace }}/app:${{ github.workspace }}/v3-spike
+          PYTHONPATH: ${{ github.workspace }}/app:${{ github.workspace }}/v3-spike:${{ github.workspace }}/v3-spike/vertical
         run: python3 -m unittest -v test_e34_demo_run_link.py test_e34_gamma_live_http_dom.py test_novashop_e34_gamma_live_provider.py test_e34_oci_readiness.py
       - name: Run focused E34 runtime HTTP boundary tests
         working-directory: v3-spike/vertical
