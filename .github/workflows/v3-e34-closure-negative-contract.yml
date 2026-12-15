@@ -1,9 +1,8 @@
 name: V3 E34 closure bridge negative contract
 on:
-  push:
-    branches:
-      - integration/e34-closure-readback-negative-20261215
+  pull_request:
     paths:
+      - 'v3-spike/qa/novashop_s3_closure_live_bridge.py'
       - 'v3-spike/qa/test_novashop_s3_closure_live_bridge.py'
       - '.github/workflows/v3-e34-closure-negative-contract.yml'
   workflow_dispatch:
