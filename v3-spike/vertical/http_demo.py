@@ -317,6 +317,10 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(503,b'{"error":"REQUEST_UNVERIFIED","policy":"DENY"}')
 
     def do_GET(self):
+        if self.path.startswith("/api/v1/e34/measured-run/"):
+            from e34_measured_http import dispatch
+            dispatch(self, getattr(self.server, "e34_readback", None))
+            return
         from e17_operator_http import dispatch_read
         if dispatch_read(self, getattr(self.server, 'e17_operator', None)):
             return
@@ -719,7 +723,7 @@ class ContainerLabHandler(Handler):
         else:
             super().do_POST()
 
-def server(port=0, core_config=None, context_config=None, policy_port=None, mattermost_config=None, enterprise_clock=None, enterprise_collector=None, technical_collector=None, ai_providers=None, *, container_lab=False, collector_guard=None, e17_operator=None):
+def server(port=0, core_config=None, context_config=None, policy_port=None, mattermost_config=None, enterprise_clock=None, enterprise_collector=None, technical_collector=None, ai_providers=None, *, container_lab=False, collector_guard=None, e17_operator=None, e34_readback=None):
     if e17_operator is not None:
         from e17_scoped_submission import ScopedSubmission
         if (type(e17_operator) is not ScopedSubmission or container_lab or collector_guard is not None
@@ -727,6 +731,8 @@ def server(port=0, core_config=None, context_config=None, policy_port=None, matt
                 or port!=0 or enterprise_clock is not e17_operator.gate.clock
                 or not isinstance(e17_operator.gate, DurableApprovalGate)):
             raise ValueError('explicit disposable E17 operator episode required')
+    if e34_readback is not None and (not callable(e34_readback) or container_lab or port != 0):
+        raise ValueError("E34 readback requires explicit loopback-only LAB callback")
     # Explicit, loopback-only LAB activation. No automatic provisioning or
     # trust in request-supplied scope, database paths, or publisher callbacks.
     guarded_config = None
@@ -767,6 +773,7 @@ def server(port=0, core_config=None, context_config=None, policy_port=None, matt
         http.server_close()
         raise ValueError('unverified collector listener port')
     http.e17_operator = e17_operator
+    http.e34_readback = e34_readback
     http.collector_guard = guarded_config
     http.core_config = core_config
     http.context_config = context_config
