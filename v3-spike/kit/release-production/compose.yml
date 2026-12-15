@@ -5,7 +5,7 @@
 services:
   worker:
     image: ${V3_PRODUCTION_WORKER_IMAGE:?pin production Worker OCI image by digest}
-    command: ["uvicorn", "worker.v3_production_runtime:app", "--host", "0.0.0.0", "--port", "815"]
+    command: ["python", "-m", "worker.v3_production_entrypoint"]
     environment:
       AIOPS_V3_ENVIRONMENT: PRODUCTION
       AIOPS_V3_DEPLOYMENT_ID: ${V3_PRODUCTION_DEPLOYMENT_ID:?required}
