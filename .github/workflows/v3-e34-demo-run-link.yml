@@ -24,6 +24,8 @@ on:
       - 'v3-spike/kit/test_production_preflight.py'
       - 'app/worker/v3_production_runtime.py'
       - 'app/worker/test_v3_production_runtime.py'
+      - 'app/worker/v3_production_workflow.py'
+      - 'app/worker/v3_production_entrypoint.py'
       - 'app/worker/Dockerfile.production'
       - 'v3-spike/kit/release-production/compose.yml'
       - 'v3-spike/kit/test_gamma_relay_policy.py'
@@ -52,7 +54,7 @@ jobs:
         working-directory: app
         run: |
           python3 -m pip install -q fastapi temporalio
-          python3 -m unittest -v worker.test_v3_production_runtime
+          python3 -m unittest -v worker.test_v3_production_runtime worker.test_v3_production_workflow
       - name: Validate production Worker Compose configuration
         env:
           V3_PRODUCTION_WORKER_IMAGE: example.invalid/aiops/worker@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
