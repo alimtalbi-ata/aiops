@@ -29,7 +29,17 @@ def validate_target(page_url, api_url, run_id, source_sha, selector):
             "only same-origin loopback LAB service accepted")
 
 
-def collect(page_url, api_url, run_id, out, source_sha, selector):
+def extract_run(payload):
+    require(isinstance(payload, dict), "invalid HTTP JSON payload")
+    if isinstance(payload.get("run_id"), str):
+        return payload["run_id"]
+    core = payload.get("core")
+    if isinstance(core, dict) and isinstance(core.get("run"), dict):
+        return core["run"].get("run_id")
+    return None
+
+
+def collect(page_url, api_url, run_id, out, source_sha, selector, trigger=None):
     validate_target(page_url, api_url, run_id, source_sha, selector)
     require(out.exists() and out.is_dir(), "existing output directory required")
     require(not (out / "gamma-live-audit.json").exists(), "audit already exists")
@@ -41,11 +51,15 @@ def collect(page_url, api_url, run_id, out, source_sha, selector):
             responses = []
             page.on("response", lambda r: responses.append(r) if r.url == api_url else None)
             page.goto(page_url, wait_until="networkidle")
+            if trigger:
+                require(page.locator(trigger).count() == 1, "missing or ambiguous GAMMA readback trigger")
+                page.locator(trigger).click()
+                page.wait_for_load_state("networkidle")
             # An actual page HTTP request must produce the JSON response.
             require(len(responses) == 1 and responses[0].status == 200,
                     "GAMMA page did not make exactly one successful readback")
             payload = responses[0].json()
-            require(isinstance(payload, dict) and payload.get("run_id") == run_id,
+            require(isinstance(payload, dict) and extract_run(payload) == run_id,
                     "foreign HTTP Run")
             dom = page.locator(selector)
             require(dom.count() == 1 and dom.inner_text().strip() == run_id,
@@ -62,7 +76,7 @@ def collect(page_url, api_url, run_id, out, source_sha, selector):
                      "source_sha": source_sha, "run_id": run_id,
                      "run_captures": [record],
                      "live_service_readback": True,
-                     "live_readback": {"run_id": payload["run_id"],
+                     "live_readback": {"run_id": extract_run(payload),
                                        "dom_run_id": dom.inner_text().strip(),
                                        "source": "HTTP_RESPONSE", "new_http_requests": len(responses)},
                      "production_authorized": False}
@@ -80,9 +94,10 @@ def main():
     p.add_argument("--source-sha", required=True)
     p.add_argument("--dom-run-selector", required=True)
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--trigger-selector", help="click the existing GAMMA readback control")
     args = p.parse_args()
     print(json.dumps(collect(args.page_url, args.api_url, args.run_id,
-                             args.out, args.source_sha, args.dom_run_selector)))
+                             args.out, args.source_sha, args.dom_run_selector, args.trigger_selector)))
 
 
 if __name__ == "__main__":
