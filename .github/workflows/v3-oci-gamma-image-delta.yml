@@ -55,6 +55,34 @@ jobs:
           print(json.dumps(dict(result="PASS",operator_sha256=digest,served_sha256=hashlib.sha256(body).hexdigest(),marker_count=len(markers),enterprise_status_enabled=True,enterprise_contract_imports=True,dockerfile='v3-spike/kit/gamma-enterprise.Dockerfile',dossier_bytes_equal=True,uid=os.getuid(),network_mode="none",signed_distribution_modified=False,business_campaign_executed=False,production_authorized=False,enterprise_l4="HOLD"),sort_keys=True))
           PY
           python3 -c 'import json,os,sys; p="proof/gamma-image-delta.json"; d=json.load(open(p)); d.update(source_sha=os.environ["GITHUB_SHA"],image_id=sys.argv[1]); open(p,"w").write(json.dumps(d,sort_keys=True)+"\n")' "$(docker image inspect --format '{{.Id}}' aiops-gamma-delta:lab)"
+      - name: Retain the exact tested image for successor assembly
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p transport
+          docker save aiops-gamma-delta:lab | gzip -n > transport/gamma-enterprise.docker.tar.gz
+          python3 - <<'PY'
+          import hashlib,json,tarfile
+          from pathlib import Path
+          p=Path("transport/gamma-enterprise.docker.tar.gz")
+          r=json.loads(Path("proof/gamma-image-delta.json").read_text())
+          with tarfile.open(p,"r:gz") as t:
+              m=json.load(t.extractfile("manifest.json"))
+              assert len(m)==1 and "aiops-gamma-delta:lab" in m[0]["RepoTags"]
+              cfg=t.extractfile(m[0]["Config"]).read()
+              assert "sha256:"+hashlib.sha256(cfg).hexdigest()==r["image_id"]
+              assert len(m[0]["Layers"])>0
+          with p.open("rb") as f:
+              d=hashlib.file_digest(f,"sha256").hexdigest()
+          r.update(transport_format="docker-save-gzip",transport_sha256="sha256:"+d,transport_bytes=p.stat().st_size,transport_config_verified=True,oci_manifest_qualified=False,distribution_authorized=False)
+          Path("proof/gamma-image-delta.json").write_text(json.dumps(r,sort_keys=True)+"\n")
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gamma-enterprise-tested-image
+          path: transport/gamma-enterprise.docker.tar.gz
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: gamma-image-delta-receipt
