@@ -1,0 +1,60 @@
+"""Focused HTTP handler boundary tests for OCI E34 read-only route."""
+import json
+import types
+import unittest
+from http_demo import Handler
+
+RUN = "RUN-0123456789ABCDEF"
+PATH = "/api/v1/e34/oci-live/" + RUN
+
+def report(run=RUN):
+    return {"classification": "E34_OCI_LIVE_CORE_EVIDENCE", "run_id": run,
+            "production_authorized": False, "operational_decision": "DENY",
+            "e34_full_report_verified": False, "worker_temporal_verified": False}
+
+class Request:
+    def __init__(self, path, callback):
+        self.path = path
+        self.server = types.SimpleNamespace(e34_oci_readback=callback)
+        self.responses = []
+    def reply(self, status, data, mime="application/json"):
+        self.responses.append((status, json.loads(data)))
+
+class OCIHttpTests(unittest.TestCase):
+    def invoke(self, path=PATH, callback=None):
+        request = Request(path, callback)
+        Handler.do_GET(request)
+        return request.responses[0]
+    def test_unwired_denied(self):
+        self.assertEqual(self.invoke()[0], 503)
+    def test_readonly_report_accepted(self):
+        status, data = self.invoke(callback=lambda run: report(run))
+        self.assertEqual(status, 200)
+        self.assertFalse(data["production_authorized"])
+        self.assertFalse(data["worker_temporal_verified"])
+    def test_query_and_foreign_run_denied_before_callback(self):
+        calls = []
+        def callback(run):
+            calls.append(run)
+            return report(run)
+        for path in (PATH + "?debug=1", "/api/v1/e34/oci-live/RUN-FOREIGN"):
+            self.assertEqual(self.invoke(path, callback)[0], 503)
+        self.assertEqual(calls, [])
+    def test_foreign_payload_denied(self):
+        self.assertEqual(self.invoke(callback=lambda run: report("RUN-FFFFFFFFFFFFFFFF"))[0], 503)
+    def test_production_and_full_pass_claims_denied(self):
+        for field, value in (("production_authorized", True),
+                             ("operational_decision", "ALLOW"),
+                             ("e34_full_report_verified", True),
+                             ("classification", "E34_INDEPENDENT_SAMPLE_LAB")):
+            with self.subTest(field=field):
+                payload = report()
+                payload[field] = value
+                self.assertEqual(self.invoke(callback=lambda run: payload)[0], 503)
+    def test_callback_failure_denied(self):
+        def fail(run):
+            raise RuntimeError("Core unavailable")
+        self.assertEqual(self.invoke(callback=fail)[0], 503)
+
+if __name__ == "__main__":
+    unittest.main()
