@@ -1,0 +1,65 @@
+"""Focused negative contract for the E34 demo run-link verifier."""
+import hashlib
+import tempfile
+import unittest
+from pathlib import Path
+from e34_demo_run_link import LinkRejected, validate
+
+
+class DemoLinkTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        (self.root / "noc.png").write_bytes(b"synthetic-test-only")
+        self.run = "RUN-TEST"
+        self.sha = "a" * 40
+        self.evidence = {"BASELINE": "EVD-1", "FAULT": "EVD-2", "REFRESH": "EVD-3"}
+        self.s3 = {"snapshot": {"run": {"run_id": self.run}, "evidence": self.evidence},
+                   "result": "PASS", "operational_decision": "DENY",
+                   "production_authorized": False, "source_sha": self.sha}
+        self.gamma = {"source_sha": self.sha, "live_service_readback": True,
+                      "production_authorized": False}
+        self.manifest = {"schema": "E34_DEMO_RUN_LINK_V1", "run_id": self.run,
+                         "source_sha": self.sha, "operational_decision": "DENY",
+                         "evidence": dict(self.evidence),
+                         "captures": [{"file": "noc.png",
+                                       "sha256": hashlib.sha256(b"synthetic-test-only").hexdigest(),
+                                       "run_id": self.run}]}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def check_reject(self):
+        with self.assertRaises(LinkRejected):
+            validate(self.s3, self.gamma, self.manifest, self.root)
+
+    def test_valid_synthetic_contract(self):
+        self.assertEqual(validate(self.s3, self.gamma, self.manifest, self.root)["result"], "LINKED")
+
+    def test_offline_replay_rejected(self):
+        self.gamma["live_service_readback"] = False
+        self.check_reject()
+
+    def test_foreign_run_rejected(self):
+        self.manifest["captures"][0]["run_id"] = "RUN-FOREIGN"
+        self.check_reject()
+
+    def test_foreign_evidence_rejected(self):
+        self.manifest["evidence"]["FAULT"] = "EVD-FOREIGN"
+        self.check_reject()
+
+    def test_changed_capture_rejected(self):
+        (self.root / "noc.png").write_bytes(b"changed")
+        self.check_reject()
+
+    def test_path_traversal_rejected(self):
+        self.manifest["captures"][0]["file"] = "../noc.png"
+        self.check_reject()
+
+    def test_production_guard_rejected(self):
+        self.gamma["production_authorized"] = True
+        self.check_reject()
+
+
+if __name__ == "__main__":
+    unittest.main()
