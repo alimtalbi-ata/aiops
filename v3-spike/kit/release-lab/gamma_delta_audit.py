@@ -10,7 +10,11 @@ import re
 from oci_transport import read_bom, digest, require, FULL_ENTERPRISE_PROFILE
 
 
+BASELINE_BOM = "sha256:07f7a914e1bb41b27e3b2c16943442051843580b621a5ab678dc199b5d2f8369"
+
+
 def audit(old_raw, new_raw, *, old_sha, new_sha, expected_source):
+    require(old_sha == BASELINE_BOM, "foreign baseline BOM")
     require(digest(old_raw) == old_sha and digest(new_raw) == new_sha,
             "BOM digest mismatch")
     old, new = read_bom(old_raw), read_bom(new_raw)
