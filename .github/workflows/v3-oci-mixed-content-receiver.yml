@@ -1,0 +1,19 @@
+name: Mixed OCI envelope receiver check - LAB only
+on:
+  push:
+    branches: [integration/oci-gamma-review-health-20261215]
+    paths:
+      - 'v3-spike/kit/release-lab/verify_mixed_content.py'
+      - 'v3-spike/kit/release-lab/test_verify_mixed_content.py'
+      - '.github/workflows/v3-oci-mixed-content-receiver.yml'
+permissions:
+  contents: read
+jobs:
+  receiver:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s v3-spike/kit/release-lab -p test_verify_mixed_content.py -v
