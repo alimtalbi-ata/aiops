@@ -8,6 +8,7 @@ import os
 from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException
 from temporalio.client import Client
+from temporalio.service import TLSConfig
 
 app=FastAPI(title="AIOps V3 production Worker readiness")
 _REQUIRED=("AIOPS_V3_ENVIRONMENT","AIOPS_V3_DEPLOYMENT_ID","CORE_URL",
@@ -37,6 +38,8 @@ def settings(environ=None):
     host, sep, port = temporal.rpartition(":")
     if not sep or not host or not port.isascii() or not port.isdecimal() or not 1 <= int(port) <= 65535:
         raise ValueError("invalid production Temporal endpoint")
+    if env.get("AIOPS_V3_TEMPORAL_TLS") != "1":
+        raise ValueError("production Temporal TLS must be explicitly enabled")
     return {"environment":"PRODUCTION","deployment_id":env["AIOPS_V3_DEPLOYMENT_ID"],
             "core_url":env["CORE_URL"],"temporal_address":env["TEMPORAL_ADDRESS"]}
 
@@ -47,7 +50,7 @@ async def health():
     except ValueError:
         raise HTTPException(503,"Production runtime configuration unavailable")
     try:
-        client=await Client.connect(config["temporal_address"])
+        client=await Client.connect(config["temporal_address"], tls=TLSConfig())
         healthy=await client.service_client.check_health()
     except Exception:
         raise HTTPException(503,"Production Temporal unavailable")
