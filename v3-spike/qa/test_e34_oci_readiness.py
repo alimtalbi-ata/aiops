@@ -57,6 +57,16 @@ class ReadinessTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             assess(bad, RID)
 
+    def test_missing_observations_rejected(self):
+        bad = sample()
+        bad["snapshot"]["observations"] = None
+        with self.assertRaises(ValueError):
+            assess(bad, RID)
+
+    def test_nonstring_run_rejected(self):
+        with self.assertRaises(ValueError):
+            assess(sample(), None)
+
     def test_production_authorization_rejected(self):
         bad = sample()
         bad["production_authorized"] = True
