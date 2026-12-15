@@ -15,6 +15,8 @@ on:
       - 'v3-spike/vertical/http_demo.py'
       - 'v3-spike/kit/e34_oci_live_evidence.py'
       - 'v3-spike/kit/test_e34_oci_live_evidence.py'
+      - 'v3-spike/kit/e34_oci_http_smoke.py'
+      - 'v3-spike/kit/test_e34_oci_http_smoke.py'
       - 'v3-spike/kit/gamma-container.py'
       - 'v3-spike/kit/test_gamma_relay_policy.py'
       - 'v3-spike/qa/novashop_e34_gamma_live_provider.py'
@@ -37,4 +39,4 @@ jobs:
         run: PYTHONPATH="${GITHUB_WORKSPACE}/app:${GITHUB_WORKSPACE}/v3-spike/vertical" python3 -m unittest -v test_e34_measured_http.py test_e34_oci_http.py
       - name: Run packaged GAMMA E34 live readback and relay tests
         working-directory: v3-spike/kit
-        run: python3 -m unittest -v test_e34_oci_live_evidence.py test_gamma_relay_policy.py
+        run: python3 -m unittest -v test_e34_oci_live_evidence.py test_gamma_relay_policy.py test_e34_oci_http_smoke.py
