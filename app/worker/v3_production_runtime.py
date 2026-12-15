@@ -4,7 +4,10 @@ No LAB workflow is registered or submitted by this module. The production
 executor must be wired to approved, tenant-scoped activities before enabling
 mutating operations. This is intentionally a read-only readiness surface.
 """
+import asyncio
 import os
+import uuid
+from dataclasses import dataclass
 from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException
 from temporalio.client import Client
@@ -57,45 +60,70 @@ async def production_readiness_probe(deployment_id: str) -> dict:
             "remediation_attempts": 0}
 
 
+QUEUE = "aiops-v3-production-readiness"
+
+
+@dataclass(frozen=True)
+class ReadinessSession:
+    client: Client
+    worker: Worker
+    config: dict
+
+
+_session: ReadinessSession | None = None
+
+
 async def run_readiness_worker() -> None:
+    global _session
     config = settings()
-    client = await Client.connect(config["temporal_address"], tls=TLSConfig())
+    identity = "readiness-" + uuid.uuid4().hex
+    client = await Client.connect(config["temporal_address"], tls=TLSConfig(), identity=identity)
     worker = Worker(
-        client, task_queue="aiops-v3-production-readiness",
+        client, task_queue=QUEUE, identity=identity,
         workflows=[ProductionReadinessWorkflow],
         activities=[production_readiness_probe],
     )
-    await worker.run()
+    session = ReadinessSession(client, worker, config)
+    _session = session
+    try:
+        await worker.run()
+    finally:
+        if _session is session:
+            _session = None
+
+
+async def _own_pollers(client, kind):
+    result = await client.workflow_service.describe_task_queue(
+        DescribeTaskQueueRequest(
+            namespace=client.namespace, task_queue=TaskQueue(name=QUEUE), task_queue_type=kind,
+        )
+    )
+    return sum(p.identity == client.identity for p in result.pollers)
 
 
 @app.get("/health")
 async def health():
+    session = _session
+    if session is None or not session.worker.is_running:
+        raise HTTPException(503, "Local readiness worker unavailable")
     try:
-        config=settings()
-    except ValueError:
-        raise HTTPException(503,"Production runtime configuration unavailable")
-    try:
-        client=await Client.connect(config["temporal_address"], tls=TLSConfig())
-        healthy=await client.service_client.check_health()
+        config = settings()
+        if session.config != config:
+            raise ValueError("configuration changed")
+        client = session.client
+        # The Compose healthcheck has a five-second HTTP deadline.
+        healthy, workflows, activities = await asyncio.wait_for(asyncio.gather(
+            client.service_client.check_health(),
+            _own_pollers(client, TaskQueueType.TASK_QUEUE_TYPE_WORKFLOW),
+            _own_pollers(client, TaskQueueType.TASK_QUEUE_TYPE_ACTIVITY),
+        ), timeout=4)
     except Exception:
-        raise HTTPException(503,"Production Temporal unavailable")
-    if not healthy:
-        raise HTTPException(503,"Production Temporal unhealthy")
-    try:
-        queue = await client.workflow_service.describe_task_queue(
-            DescribeTaskQueueRequest(
-                namespace=client.namespace,
-                task_queue=TaskQueue(name="aiops-v3-production-readiness"),
-                task_queue_type=TaskQueueType.TASK_QUEUE_TYPE_WORKFLOW,
-            )
-        )
-        pollers = len(queue.pollers)
-    except Exception:
-        raise HTTPException(503,"Production readiness task queue unavailable")
-    if pollers < 1:
-        raise HTTPException(503,"Production readiness worker not polling")
-    return {"status":"ok","environment":"PRODUCTION",
-            "deployment_id":config["deployment_id"],"temporal_connected":True,
-            "execution_enabled":False,"workflows_registered":True,
-            "workflow_pollers":pollers,
-            "classification":"PRODUCTION_READ_ONLY_BOOTSTRAP"}
+        raise HTTPException(503, "Temporal readiness unavailable") from None
+    if (not healthy or not workflows or not activities or session is not _session
+            or not session.worker.is_running):
+        raise HTTPException(503, "Local readiness pollers unavailable")
+    return {"status": "ok", "environment": "PRODUCTION",
+            "deployment_id": config["deployment_id"], "temporal_connected": True,
+            "execution_enabled": False, "workflows_registered": True,
+            "workflow_pollers": workflows, "activity_pollers": activities,
+            "classification": "PRODUCTION_READ_ONLY_BOOTSTRAP"}

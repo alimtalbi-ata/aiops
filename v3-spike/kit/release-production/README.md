@@ -26,6 +26,10 @@ docker compose -f v3-spike/kit/release-production/compose.yml up -d
 docker compose -f v3-spike/kit/release-production/compose.yml ps
 ```
 
-The /health endpoint checks Temporal connectivity only. It reports
-execution_enabled=false and workflows_registered=false. This is **not** proof
-of remediation, approval, Core readback, or production readiness.
+The `/health` endpoint requires a running local Worker, a healthy TLS connection
+and matching workflow and activity pollers for this process. Counts exclude other
+replicas and previous processes. A missing poller or a stopped Worker returns 503.
+The only registered workflow is `ProductionReadinessWorkflow` with its read-only
+probe. The endpoint reports `workflows_registered=true` and
+`execution_enabled=false` on success. A health check never submits a workflow.
+It does not establish approval, remediation, Core readback or production readiness.

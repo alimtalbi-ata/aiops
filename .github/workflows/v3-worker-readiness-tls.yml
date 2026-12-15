@@ -1,0 +1,53 @@
+name: V3 isolated OCI read-only Worker TLS
+on:
+  push:
+    branches: [fix/e34-local-worker-readiness-20261216]
+    paths:
+      - '.github/workflows/v3-worker-readiness-tls.yml'
+      - 'app/worker/*v3_production*.py'
+      - 'app/worker/Dockerfile.production'
+      - 'v3-spike/qa/worker_readiness_tls.py'
+permissions:
+  contents: read
+jobs:
+  readiness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Prepare disposable loopback TLS and pinned Temporal server
+        run: |
+          set -euo pipefail
+          mkdir qa
+          curl --fail --silent --show-error --location -o temporal.tar.gz https://github.com/temporalio/cli/releases/download/v1.10.2/temporal_cli_1.10.2_linux_amd64.tar.gz
+          echo '83393382bc386e64e6b18fd62e2f145662e38a130b075c9c71c4ff65eacf7894  temporal.tar.gz' | sha256sum -c -
+          tar -xOzf temporal.tar.gz --wildcards '*temporal' > qa/temporal
+          chmod 755 qa/temporal
+          cp v3-spike/qa/worker_readiness_tls.py qa/
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -keyout ca.key -out qa/ca.crt \
+            -subj '/CN=Isolated CI CA' -addext 'basicConstraints=critical,CA:TRUE'
+          openssl req -new -newkey rsa:2048 -nodes -keyout server.key -out server.csr -subj '/CN=localhost'
+          printf 'subjectAltName=DNS:localhost,IP:127.0.0.1\nbasicConstraints=critical,CA:FALSE\nextendedKeyUsage=serverAuth\n' > san
+          openssl x509 -req -in server.csr -CA qa/ca.crt -CAkey ca.key -CAcreateserial -out qa/server.crt -days 1 -extfile san
+          rm ca.key
+      - name: Require local workflow and activity pollers, one read-only probe and 503 after shutdown
+        run: |
+          set -euo pipefail
+          docker build -f app/worker/Dockerfile.production -t readiness:ci app
+          docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777 -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 \
+            --mount "type=bind,src=$PWD/qa,dst=/qa,readonly" readiness:ci \
+            sh -ec 'python -m unittest -v worker.test_v3_production_runtime worker.test_v3_production_workflow </dev/null
+            python /qa/worker_readiness_tls.py /qa' < server.key | tee readiness.log
+          grep '^READINESS_RECEIPT ' readiness.log | cut -d' ' -f2- | jq -e --arg sha "$GITHUB_SHA" \
+            --arg image "$(docker image inspect --format '{{.Id}}' readiness:ci)" \
+            '. + {worker_sha: $sha, image_id: $image}' > readiness.json
+          test -s readiness.json
+          sha256sum readiness.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: isolated-readiness-${{ github.run_id }}
+          path: readiness.json
+          if-no-files-found: error
