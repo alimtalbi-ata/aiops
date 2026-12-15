@@ -329,7 +329,10 @@ class Handler(BaseHTTPRequestHandler):
                 if (type(payload) is not dict or payload.get("classification") != "E34_OCI_LIVE_CORE_EVIDENCE"
                         or payload.get("run_id") != run_id or payload.get("production_authorized") is not False
                         or payload.get("operational_decision") != "DENY"
-                        or payload.get("e34_full_report_verified") is not False):
+                        or payload.get("e34_full_report_verified") is not False
+                        or payload.get("worker_temporal_verified") is not False
+                        or payload.get("core_authenticated") is not True
+                        or payload.get("evidence_live_readback") is not True):
                     raise ValueError("unverified OCI readback")
                 self.reply(200, json.dumps(payload).encode())
             except Exception:
