@@ -87,6 +87,22 @@ def main():
         callback = live_readback(pub, report)
         require(callback(snapshot["run"]["run_id"]) == report)
         require(pub.read_exact() == snapshot)
+        from http_demo import server as gamma_server
+        gamma = gamma_server(port=0, e34_readback=callback)
+        try:
+            from threading import Thread
+            from urllib.request import urlopen
+            worker = Thread(target=gamma.serve_forever, daemon=True)
+            worker.start()
+            try:
+                url = "http://127.0.0.1:%d/api/v1/e34/measured-run/%s" % (gamma.server_port, snapshot["run"]["run_id"])
+                with urlopen(url, timeout=5) as response:
+                    require(response.status == 200 and json.load(response) == report)
+            finally:
+                gamma.shutdown()
+                worker.join(timeout=5)
+        finally:
+            gamma.server_close()
         print("S3 and PostgreSQL independent samples, Core readback and operator cleanup verified",
               snapshot["run"]["run_id"], report["fault_to_readback_ms"], "ms")
 
