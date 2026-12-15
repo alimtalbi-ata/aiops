@@ -43,3 +43,14 @@ Arrêter le récit d'exécution et basculer en « preuves insuffisantes / HOLD �
 5. Aucune affirmation d'installation V4 ou d'admission indépendante sans preuve externe ; `production_authorized=false`.
 
 Ce document est un **script de présentation**, pas une certification de bout en bout. La recette D indépendante et l'ancre de confiance hors enveloppe restent séparées.
+
+## Index des preuves originales (métadonnées GitHub vérifiées le 15/12/2026)
+
+| Candidat | Run Actions | Artefact | ID | SHA-256 de l'archive déclaré par GitHub |
+|---|---|---|---|---|
+| #1047 `960728fbfea3ffc1fb5326a7d69ebeef438d96cb` | [49149882099](https://github.com/alimtalbi-ata/aiops/actions/runs/49149882099) | `capacity-preparation-proof` | `16691308217` | `9359bbec62f75ea9d2ed42c897cc36c50e7ef2c6aa4b1de3c983e5b05e1cb5aa` |
+| #1047 même SHA | [49149882099](https://github.com/alimtalbi-ata/aiops/actions/runs/49149882099) | `v3-temporal-orchestration-receipts` | `16690733681` | Empreinte non relevée dans ce contrôle |
+| #1048 `361058477d4cd302c6f1c1d88a3ac10ea7e48c93` | [49632961780](https://github.com/alimtalbi-ata/aiops/actions/runs/49632961780) | `capacity-preparation-proof` | `16925725805` | `2066a562ee837f576a6a010c3fd285a7da836d1afa036e1b89163b68e15aa777` |
+| #1048 même SHA | [49632961780](https://github.com/alimtalbi-ata/aiops/actions/runs/49632961780) | `v3-temporal-orchestration-receipts` | `16924008787` | `9f85a2ea90cb458b97947f1a0a1f50d2a6ab8ba0f38ef95625af95812bc5f62c` |
+
+Ces SHA sont des **digests déclarés dans les métadonnées GitHub**, non des empreintes recalculées localement. Les archives sont indiquées `expired=false` à la consultation. Pour affirmer que captures, reçus et scénario portent le **même Run métier**, ouvrir les originaux et comparer leurs identifiants internes : la concordance du SHA Git du workflow ne suffit pas. Ne pas mélanger les preuves #1047 et #1048 dans une même démonstration sans expliciter les candidats.
