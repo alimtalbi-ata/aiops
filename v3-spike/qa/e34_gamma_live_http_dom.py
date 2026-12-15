@@ -31,15 +31,17 @@ def validate_target(page_url, api_url, run_id, source_sha, selector):
 
 def extract_run(payload):
     require(isinstance(payload, dict), "invalid HTTP JSON payload")
+    candidates = []
     if isinstance(payload.get("run_id"), str):
-        return payload["run_id"]
-    snapshot = payload.get("snapshot")
-    if isinstance(snapshot, dict) and isinstance(snapshot.get("run"), dict):
-        return snapshot["run"].get("run_id")
-    core = payload.get("core")
-    if isinstance(core, dict) and isinstance(core.get("run"), dict):
-        return core["run"].get("run_id")
-    return None
+        candidates.append(payload["run_id"])
+    for parent in ("snapshot", "core"):
+        section = payload.get(parent)
+        if isinstance(section, dict) and isinstance(section.get("run"), dict):
+            nested = section["run"].get("run_id")
+            if isinstance(nested, str):
+                candidates.append(nested)
+    require(len(set(candidates)) <= 1, "conflicting Run identities in HTTP payload")
+    return candidates[0] if candidates else None
 
 
 def evidence_identity(payload):
@@ -60,6 +62,10 @@ def validate_live_payload(payload, run_id, expected_evidence=None, source_sha=No
             "HTTP response is not a measured E34 S3 sample")
     require(payload.get("result") == "PASS" and payload.get("operational_decision") == "DENY",
             "unqualified S3 observation or unexpected decision")
+    require(isinstance(payload.get("snapshot"), dict) and
+            isinstance(payload["snapshot"].get("run"), dict) and
+            payload["snapshot"]["run"].get("run_id") == run_id,
+            "measured S3 snapshot Run missing or foreign")
     require(extract_run(payload) == run_id, "foreign HTTP Run")
     if source_sha is not None:
         require(payload.get("source_sha") == source_sha, "HTTP source SHA differs from independent S3 receipt")
