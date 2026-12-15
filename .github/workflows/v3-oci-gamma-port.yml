@@ -1,0 +1,31 @@
+name: GAMMA OCI targeted browser port
+on:
+  push:
+    branches: [integration/oci-gamma-review-health-20261215]
+    paths:
+      - 'v3-spike/vertical/operator.html'
+      - 'v3-spike/qa/test_oci_gamma_explorer.py'
+      - '.github/workflows/v3-oci-gamma-port.yml'
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 -m pip install playwright==1.51.0
+      - run: python3 -m playwright install --with-deps chromium
+      - name: Qualify health and fixed-axis explorer
+        run: python3 v3-spike/qa/test_oci_gamma_explorer.py -v
+        env:
+          GAMMA_TRIAGE_CAPTURES: ${{ runner.temp }}/gamma-oci-fixtures
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: gamma-oci-synthetic-fixtures-${{ github.run_id }}
+          path: ${{ runner.temp }}/gamma-oci-fixtures/*.png
+          if-no-files-found: warn
+          retention-days: 14
