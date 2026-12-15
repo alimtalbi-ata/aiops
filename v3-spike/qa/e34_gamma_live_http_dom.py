@@ -1,0 +1,77 @@
+"""Capture a real GAMMA HTTP readback and matching DOM Run; never use fixture injection.
+
+This is a collector, not an admission authority. The operator must supply the
+actual LAB GAMMA service URL and read-only JSON endpoint for the same Run.
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+from urllib.parse import urlparse
+from playwright.sync_api import sync_playwright
+
+
+def require(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def collect(page_url, api_url, run_id, out, source_sha, selector):
+    require(run_id.startswith("RUN-") and len(run_id) > 8, "invalid Run")
+    a, b = urlparse(page_url), urlparse(api_url)
+    require(a.scheme in ("http", "https") and b.scheme == a.scheme and
+            a.netloc == b.netloc and a.hostname in ("localhost", "127.0.0.1"),
+            "only same-origin loopback LAB service accepted")
+    require(out.exists() and out.is_dir(), "existing output directory required")
+    require(not (out / "gamma-live-audit.json").exists(), "audit already exists")
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page(viewport={"width": 1920, "height": 1080})
+            responses = []
+            page.on("response", lambda r: responses.append(r) if r.url == api_url else None)
+            page.goto(page_url, wait_until="networkidle")
+            # An actual page HTTP request must produce the JSON response.
+            require(len(responses) == 1 and responses[0].status == 200,
+                    "GAMMA page did not make exactly one successful readback")
+            payload = responses[0].json()
+            require(isinstance(payload, dict) and payload.get("run_id") == run_id,
+                    "foreign HTTP Run")
+            dom = page.locator(selector)
+            require(dom.count() == 1 and dom.inner_text().strip() == run_id,
+                    "foreign or ambiguous DOM Run")
+            name = "gamma-live-run-1920x1080.png"
+            shot = out / name
+            require(not shot.exists(), "capture already exists")
+            page.screenshot(path=str(shot), animations="disabled")
+            record = {"file": name, "sha256": hashlib.sha256(shot.read_bytes()).hexdigest(),
+                      "run_id": run_id}
+            audit = {"classification": "GAMMA_E34_HTTP_DOM_COLLECTOR",
+                     "source_sha": source_sha, "run_id": run_id,
+                     "run_captures": [record],
+                     "live_service_readback": True,
+                     "live_readback": {"run_id": payload["run_id"],
+                                       "dom_run_id": dom.inner_text().strip(),
+                                       "source": "HTTP_RESPONSE", "new_http_requests": len(responses)},
+                     "production_authorized": False}
+            (out / "gamma-live-audit.json").write_text(json.dumps(audit, indent=2, sort_keys=True))
+            return audit
+        finally:
+            browser.close()
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--page-url", required=True)
+    p.add_argument("--api-url", required=True)
+    p.add_argument("--run-id", required=True)
+    p.add_argument("--source-sha", required=True)
+    p.add_argument("--dom-run-selector", required=True)
+    p.add_argument("--out", type=Path, required=True)
+    args = p.parse_args()
+    print(json.dumps(collect(args.page_url, args.api_url, args.run_id,
+                             args.out, args.source_sha, args.dom_run_selector)))
+
+
+if __name__ == "__main__":
+    main()
