@@ -43,6 +43,20 @@ class MeasuredReadbackTests(unittest.TestCase):
         dispatch(h, lambda rid: measured("RUN-FFFFFFFFFFFFFFFF"))
         self.assertEqual(h.responses[0][0], 503)
 
+    def test_conflicting_root_run_denied(self):
+        h = Handler("/api/v1/e34/measured-run/" + RUN)
+        payload = measured()
+        payload["run_id"] = "RUN-FFFFFFFFFFFFFFFF"
+        dispatch(h, lambda rid: payload)
+        self.assertEqual(h.responses[0][0], 503)
+
+    def test_conflicting_core_run_denied(self):
+        h = Handler("/api/v1/e34/measured-run/" + RUN)
+        payload = measured()
+        payload["core"] = {"run": {"run_id": "RUN-FFFFFFFFFFFFFFFF"}}
+        dispatch(h, lambda rid: payload)
+        self.assertEqual(h.responses[0][0], 503)
+
     def test_unqualified_sample_denied(self):
         h = Handler("/api/v1/e34/measured-run/" + RUN)
         payload = measured()
