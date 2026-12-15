@@ -9,7 +9,6 @@ import json
 import re
 from pathlib import Path
 from urllib.parse import urlparse
-from playwright.sync_api import sync_playwright
 
 
 def require(ok, reason):
@@ -34,6 +33,7 @@ def collect(page_url, api_url, run_id, out, source_sha, selector):
     validate_target(page_url, api_url, run_id, source_sha, selector)
     require(out.exists() and out.is_dir(), "existing output directory required")
     require(not (out / "gamma-live-audit.json").exists(), "audit already exists")
+    from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         try:
