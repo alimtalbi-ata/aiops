@@ -85,3 +85,9 @@ Archive originale `16690219667` du [run 49149877164](https://github.com/alimtalb
 **Message à afficher à l'écran :** « La panne S3 a été observée et corrélée ; la Policy refuse la remédiation. Le banc LAB remet ensuite les médias en état. Il ne s'agit pas d'une réparation exécutée par AIOPS. »
 
 Ce dossier établit une **cohérence interne Run/Evidence** pour cette archive précise, pas la concordance avec une capture GAMMA externe, ni une admission indépendante L4. La restauration par le banc n'est pas un reçu Worker.
+
+## Vérification des captures GAMMA — archive originale de rejeu
+
+Archive `16690764102` (`novashop-gamma-replay-49149407524`) téléchargée et `browser-audit.json` lu le 15/12/2026. L'audit contient **24 captures** : 3 captures `gamma-novashop-replay` et 21 captures de dossiers NOC (E32/E34/relevé) en 1920×1080, 1600×1000 et 1440×900. `source_sha=960728fbfea3ffc1fb5326a7d69ebeef438d96cb`, `result=PASS`, `altered_projection_rejected=true`, `offline_verified=true`, `replay_isolation_verified=true`, `new_replay_requests=0`, `live_service_readback=false`, `production_authorized=false`.
+
+**Portée exacte :** ces captures démontrent une **restitution navigateur hors ligne**, pas une lecture live de l'incident S3 `RUN-844335CE9B65ACCB`. Le `browser-audit.json` ne relie pas explicitement ses captures à ce Run métier. Ne pas affirmer que la capture GAMMA est une observation directe de cette panne. Présenter deux panneaux distincts : « panne S3 mesurée / Evidence du Run » et « restitution NOC rejouée / captures hors ligne ». Une preuve de correspondance au même Run ne pourra être déclarée que si les identifiants internes du dossier GAMMA et de la recette S3 sont vérifiés ensemble.
