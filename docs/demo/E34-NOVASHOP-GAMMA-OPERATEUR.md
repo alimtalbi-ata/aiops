@@ -132,3 +132,5 @@ python3 v3-spike/qa/e34_gamma_live_http_dom.py \
 ```
 
 **Attention :** les valeurs `ROUTE_REELLE_DE_LECTURE_S3` et `SELECTEUR_REEL_...` sont des **emplacements à renseigner**, pas des routes ou sélecteurs existants attestés. Sans route live et identité DOM correspondante, la commande doit échouer ; le verdict reste `NOT_LINKED`. Le collecteur écrit `gamma-live-audit.json` et un PNG seulement après la lecture HTTP et la comparaison DOM ; le vérificateur de liaison doit ensuite contrôler les reçus S3 et les SHA-256. Aucune exécution live n'est attestée par l'ajout de cette procédure.
+
+**Mise à jour collecteur :** ajouter obligatoirement `--s3-receipt ./independent.json` à la commande ci-dessus. Le collecteur compare les Evidence `BASELINE`, `FAULT`, `REFRESH` de la réponse HTTP aux identifiants du reçu S3 original. Un Run seul ne suffit pas.
