@@ -3,6 +3,7 @@ from pathlib import Path
 import unittest
 from playwright.sync_api import sync_playwright, expect
 import os
+import hashlib
 
 PAGE = Path(__file__).resolve().parents[1] / "vertical" / "operator.html"
 
@@ -179,6 +180,98 @@ class Triage(unittest.TestCase):
             expect(panel).to_be_empty()
             expect(triage).to_be_empty()
             self.assertEqual(errors,[])
+            browser.close()
+
+
+def require(ok):
+    if not ok:
+        raise AssertionError("NOC layout overflow")
+
+
+def inspect_dossiers(page, out, width, height, offline=False):
+    """Use only the ordinary operator navigation. Neither endpoint nor fixture injection."""
+    shots = []
+    surface = page.locator("#gamma-dossiers #surface")
+    if not offline:
+        page.locator("#gamma-dossiers-open").click()
+    expect(surface.locator(".queue tbody tr")).to_have_count(2)
+    def capture(name):
+        shot = out / f"gamma-noc-{name}-{width}x{height}.png"
+        page.screenshot(path=str(shot), animations="disabled")
+        size = surface.evaluate("el=>[el.clientWidth,el.clientHeight,el.scrollWidth,el.scrollHeight]")
+        if size[2] > size[0]+1 or size[3] > size[1]+1:
+            raise ValueError(f"{name} overflow {size}")
+        require(surface.locator(".scroller").evaluate_all("els=>els.every(el=>el.scrollWidth<=el.clientWidth+1)"))
+        shots.append({"screenshot":shot.name,"sha256":hashlib.sha256(shot.read_bytes()).hexdigest()})
+    if not offline:
+        capture("releve")
+    for code, state, run, foreign, last in (
+        ("E34","RESOLVED","RUN-EB1620BEB14FEF14","RUN-94158055D713B6A4","200"),
+        ("E32","BLOCKED","RUN-94158055D713B6A4","RUN-EB1620BEB14FEF14","0/5")):
+        surface.locator(f"[data-filter={state}]").click()
+        expect(surface.locator(".queue tbody tr")).to_have_count(1)
+        surface.locator(f"[data-case={code}]").click()
+        expect(surface).to_contain_text(run)
+        expect(surface).not_to_contain_text(foreign)
+        expect(surface).not_to_contain_text("RUN-F9A42F9DBBB17009")
+        expect(surface.locator(".measures tbody td").last).to_have_text(last)
+        expect(surface).to_contain_text("79,90 €" if code=="E34" else "Ne pas clôturer")
+        expect(surface.locator("input,textarea,form,a")).to_have_count(0)
+        if not offline:
+            capture(code)
+        surface.locator("[data-tab=analysis]").click()
+        expect(surface.locator("tbody tr")).to_have_count(2)
+        expect(surface).to_contain_text("42,07 s" if code=="E34" else "44,46 s")
+        if not offline:
+            capture(code+"-ia")
+        surface.locator("[data-tab=proof]").click()
+        expect(surface).to_contain_text(run)
+        expect(surface).not_to_contain_text(foreign)
+        expect(surface).to_contain_text("16677069486" if code=="E34" else "16628408685")
+        if not offline:
+            capture(code+"-preuves")
+        surface.locator("[data-back]").click()
+        expect(surface.locator(f"[data-case={code}]")).to_be_focused()
+        surface.locator("[data-filter=all]").click()
+    if not offline:
+        surface.locator("[data-exit]").click()
+        expect(page.locator("#gamma-dossiers")).not_to_be_visible()
+        expect(surface).to_be_empty()
+    return shots
+
+
+
+
+class Dossiers(unittest.TestCase):
+    def test_pinned_archive_dialog(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
+            out = Path(os.getenv("GAMMA_TRIAGE_CAPTURES", tmp))
+            out.mkdir(parents=True, exist_ok=True)
+            source = PAGE.read_text(encoding="utf-8")
+            self.assertIn("RUN-EB1620BEB14FEF14", source)
+            for width,height in [(1440,900),(1600,1000),(1920,1080)]:
+                page = browser.new_page(viewport=dict(width=width,height=height))
+                page.route("**/*", lambda r: r.fulfill(
+                    content_type="text/html; charset=utf-8", body=source
+                ) if r.request.url=="http://127.0.0.1/operator.html" else r.fulfill(status=404))
+                page.goto("http://127.0.0.1/operator.html")
+                inspect_dossiers(page,out,width,height)
+                page.close()
+            # Modify only the archived literal, never the trusted digest.
+            prefix, sep, body = source.partition("// BEGIN GAMMA DOSSIERS")
+            self.assertTrue(sep)
+            altered = body.replace("RUN-EB1620BEB14FEF14","RUN-EB1620BEB14FEF15",1)
+            self.assertNotEqual(altered,body)
+            page = browser.new_page()
+            page.route("**/*", lambda r: r.fulfill(
+                content_type="text/html; charset=utf-8", body=prefix+sep+altered
+            ) if r.request.url=="http://127.0.0.1/operator.html" else r.fulfill(status=404))
+            page.goto("http://127.0.0.1/operator.html")
+            page.locator("#gamma-dossiers-open").click()
+            expect(page.locator("#gamma-dossiers [role=alert]")).to_contain_text("Ouverture refusée")
+            expect(page.locator("#gamma-dossiers [data-case]")).to_have_count(0)
             browser.close()
 
 
