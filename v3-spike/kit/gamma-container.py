@@ -14,7 +14,6 @@ import threading
 sys.path.insert(0,"/lab/vertical")
 from enterprise_clock import EnterpriseClock
 from http_demo import server
-from e34_oci_live_evidence import read_live
 
 TOKEN=os.environ["AIOPS_INTERNAL_TOKEN"]
 PORTS={
@@ -91,6 +90,7 @@ if __name__=="__main__":
         or not re.fullmatch(r"[a-f0-9]{64}",TOKEN) or root.resolve()!=root
         or not stat.S_ISDIR(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode&0o077):
         raise SystemExit("private nonroot synthetic GAMMA profile required")
+    from e34_oci_live_evidence import read_live
     with ExitStack() as stack:
         for port in PORTS: stack.enter_context(relay(port))
         with server(port=18080,core_config=(18110,TOKEN,"RUN-CI-CONTEXT"),
