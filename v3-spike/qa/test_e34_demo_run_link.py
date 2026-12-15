@@ -24,7 +24,9 @@ class DemoLinkTests(unittest.TestCase):
                          "evidence": dict(self.evidence),
                          "captures": [{"file": "noc.png",
                                        "sha256": hashlib.sha256(b"synthetic-test-only").hexdigest(),
-                                       "run_id": self.run}]}\n        self.gamma["run_id"] = self.run\n        self.gamma["run_captures"] = [dict(x) for x in self.manifest["captures"]]
+                                       "run_id": self.run}]}
+        self.gamma["run_id"] = self.run
+        self.gamma["run_captures"] = [dict(x) for x in self.manifest["captures"]]
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -56,7 +58,19 @@ class DemoLinkTests(unittest.TestCase):
         self.manifest["captures"][0]["file"] = "../noc.png"
         self.check_reject()
 
-    def test_unattested_manifest_capture_rejected(self):\n        self.manifest["captures"][0]["sha256"] = "0" * 64\n        self.check_reject()\n\n    def test_missing_gamma_run_rejected(self):\n        del self.gamma["run_id"]\n        self.check_reject()\n\n    def test_foreign_gamma_run_rejected(self):\n        self.gamma["run_id"] = "RUN-FOREIGN"\n        self.check_reject()\n\n    def test_production_guard_rejected(self):
+    def test_unattested_manifest_capture_rejected(self):
+        self.manifest["captures"][0]["sha256"] = "0" * 64
+        self.check_reject()
+
+    def test_missing_gamma_run_rejected(self):
+        del self.gamma["run_id"]
+        self.check_reject()
+
+    def test_foreign_gamma_run_rejected(self):
+        self.gamma["run_id"] = "RUN-FOREIGN"
+        self.check_reject()
+
+    def test_production_guard_rejected(self):
         self.gamma["production_authorized"] = True
         self.check_reject()
 
