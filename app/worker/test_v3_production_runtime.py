@@ -12,8 +12,13 @@ class ProductionRuntimeTests(unittest.IsolatedAsyncioTestCase):
             "AIOPS_V3_DEPLOYMENT_ID": "prod-example",
             "CORE_URL": "https://core.example.invalid",
             "TEMPORAL_ADDRESS": "temporal.example.invalid:7233",
+            "AIOPS_V3_TEMPORAL_TLS": "1",
             "AIOPS_INTERNAL_TOKEN": "x" * 32,
         }
+
+    def test_temporal_tls_required(self):
+        with self.assertRaises(ValueError):
+            runtime.settings(dict(self.env, AIOPS_V3_TEMPORAL_TLS="0"))
 
     def test_explicit_environment(self):
         env = dict(self.env, AIOPS_V3_ENVIRONMENT="LAB")
