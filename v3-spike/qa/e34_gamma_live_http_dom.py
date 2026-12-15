@@ -39,6 +39,15 @@ def extract_run(payload):
     return None
 
 
+def validate_live_payload(payload, run_id):
+    require(isinstance(payload, dict), "invalid HTTP JSON payload")
+    require(payload.get("production_authorized") is False, "missing LAB production guard")
+    require(payload.get("classification") not in ("SYNTHETIC_CANONICAL_RUN", "EXPERIMENTAL_SYNTHETIC"),
+            "synthetic Core endpoint cannot attest measured S3 Run")
+    require(extract_run(payload) == run_id, "foreign HTTP Run")
+    return run_id
+
+
 def collect(page_url, api_url, run_id, out, source_sha, selector, trigger=None):
     validate_target(page_url, api_url, run_id, source_sha, selector)
     require(out.exists() and out.is_dir(), "existing output directory required")
@@ -59,8 +68,7 @@ def collect(page_url, api_url, run_id, out, source_sha, selector, trigger=None):
             require(len(responses) == 1 and responses[0].status == 200,
                     "GAMMA page did not make exactly one successful readback")
             payload = responses[0].json()
-            require(isinstance(payload, dict) and extract_run(payload) == run_id,
-                    "foreign HTTP Run")
+            validate_live_payload(payload, run_id)
             dom = page.locator(selector)
             require(dom.count() == 1 and dom.inner_text().strip() == run_id,
                     "foreign or ambiguous DOM Run")
