@@ -1,0 +1,24 @@
+name: E34 verified demo shotlist
+
+on:
+  pull_request:
+    paths:
+      - 'v3-spike/qa/e34_demo_run_link.py'
+      - 'v3-spike/qa/test_e34_demo_run_link.py'
+      - 'v3-spike/qa/e34_verified_demo_shotlist.py'
+      - 'v3-spike/qa/test_e34_verified_demo_shotlist.py'
+      - '.github/workflows/e34-verified-shotlist.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  run-bound-shotlist:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify shotlist contract (3 targeted tests)
+        working-directory: v3-spike/qa
+        run: python3 -m unittest -v test_e34_verified_demo_shotlist
