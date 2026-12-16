@@ -2,6 +2,10 @@ name: E34 demo run-link negative contract
 on:
   pull_request:
     paths:
+      - 'app/worker/test_v3_novashop_compose.py'
+      - 'app/worker/v3_boundary.py'
+      - 'app/worker/v3_boundary_workflow.py'
+      - 'app/worker/v3_novashop_compose.py'
       - 'v3-spike/qa/e34_demo_run_link.py'
       - 'v3-spike/qa/test_e34_demo_run_link.py'
       - 'v3-spike/qa/e34_oci_readiness.py'
@@ -54,7 +58,7 @@ jobs:
         working-directory: app
         run: |
           python3 -m pip install -q fastapi temporalio
-          python3 -m unittest -v worker.test_v3_production_runtime worker.test_v3_production_workflow
+          python3 -m unittest -v worker.test_v3_production_runtime worker.test_v3_production_workflow worker.test_v3_novashop_compose
       - name: Validate production Worker Compose configuration
         env:
           V3_PRODUCTION_WORKER_IMAGE: example.invalid/aiops/worker@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
