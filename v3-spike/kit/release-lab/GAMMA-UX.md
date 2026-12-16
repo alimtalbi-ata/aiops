@@ -36,3 +36,7 @@ docker compose -p v3-full-technical-ci -f compose.yml -f compose.consoles.yml up
 ## 2026-12-16 — Harmonisation UX française
 
 Correctif de présentation dans `vertical/operator.html` : filtres, sélection, suivi et libellés accessibles. Aucun changement de contrat API, image OCI, Policy ou Worker. Tests navigateur et vérification du package non exécutés. Revenir au commit parent du correctif pour annuler le changement, ou retirer la surcharge selon la procédure ci-dessus. La campagne OCI existante est liée à sa branche QA exacte ; ne pas contourner cette restriction.
+
+### File opérateur — second incrément
+
+Les outils de session locale sont regroupés dans un volet repliable ; la création LAB reste accessible directement. Les identifiants DOM et les commandes existantes sont conservés. Le message hors filtre rappelle que le dossier sélectionné reste inchangé. Vérification requise : ouverture du volet au clavier, création LAB, lecture du catalogue et absence de POST lors de la navigation. Tests non exécutés. Rollback : revert du commit 8e57f4213c25dad5dfbd2bb71fbad3e03c40e000.
