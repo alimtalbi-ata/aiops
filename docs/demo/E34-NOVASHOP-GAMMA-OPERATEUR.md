@@ -109,7 +109,7 @@ python3 v3-spike/qa/e34_demo_run_link.py \
   --screenshots ./captures --emit-manifest ./e34-link-candidate.json
 ```
 
-La commande ne doit pas créer de candidat lorsque `live_service_readback=false`, lorsque `run_id` ou `run_captures` sont absents, lorsque les Evidence diffèrent, ou lorsque les PNG ne correspondent pas aux SHA-256. La sortie `LINKED` ne vaut **ni admission indépendante, ni autorisation Worker, ni autorisation de production**. Ne jamais fabriquer les champs live pour obtenir un succès. Le producteur live GAMMA reste à raccorder et à qualifier séparément.
+La commande ne doit pas créer de candidat lorsque `live_service_readback=false`, lorsque `run_id` ou `run_captures` sont absents, lorsque les Evidence diffèrent, ou lorsque les PNG ne correspondent pas aux SHA-256. La sortie `LINKED` ne vaut **ni admission indépendante, ni autorisation Worker, ni autorisation de production**. Ne jamais fabriquer les champs live pour obtenir un succès. Le producteur LAB mesuré et la lecture Core/Evidence du kit ont des contrats distincts, décrits ci-dessous.
 
 
 
@@ -117,25 +117,29 @@ La commande ne doit pas créer de candidat lorsque `live_service_readback=false`
 
 Le collecteur `v3-spike/qa/e34_gamma_live_http_dom.py` est une **sonde de lecture**, pas un endpoint. Il ne fabrique pas une mesure et n'expose aucun service. La réponse HTTP doit provenir d'un endpoint **déjà existant**, sur la même origine loopback que la page GAMMA, avec la classification `E34_INDEPENDENT_SAMPLE_LAB`, `result=PASS`, `operational_decision=DENY`, `production_authorized=false` et le Run mesuré sous `snapshot.run.run_id`. L'endpoint `/api/v1/core-run` actuel, de classification `SYNTHETIC_CANONICAL_RUN`, **ne satisfait pas** ce contrat. Ne pas l'utiliser comme source S3.
 
-Lorsque l'intégrateur dispose d'une véritable route de lecture du rapport S3 et d'un contrôle GAMMA affichant son Run à l'écran, exécuter :
+Sur le banc **déjà actif**, reprendre l’origine loopback annoncée par le banc (port éphémère, jamais le port OCI 18080), le Run et le SHA source du fichier original `independent.json`. La page mesurée déclenche la lecture elle-même : aucun clic ni sélecteur de bouton. Utiliser un répertoire de sortie neuf.
 
 ```bash
-mkdir -p ./captures-e34
+: "${ORIGINE_LAB:?origine loopback éphémère du banc déjà actif}"
+: "${RUN_ID:?snapshot.run.run_id du reçu original}"
+: "${SOURCE_SHA:?source_sha du reçu original}"
+: "${RECU_S3:?chemin du reçu indépendant original}"
+OUT="$(mktemp -d ./captures-e34.XXXXXX)"
+
+python3 v3-spike/qa/e34_oci_readiness.py \
+  --origin "$ORIGINE_LAB" --run "$RUN_ID"
+
 python3 v3-spike/qa/e34_gamma_live_http_dom.py \
-  --page-url http://127.0.0.1:18080/operator.html \
-  --api-url http://127.0.0.1:18080/ROUTE_REELLE_DE_LECTURE_S3 \
-  --run-id RUN-844335CE9B65ACCB \
-  --source-sha 960728fbfea3ffc1fb5326a7d69ebeef438d96cb \
-  --dom-run-selector 'SELECTEUR_REEL_DU_RUN' \
-  --trigger-selector 'SELECTEUR_REEL_DU_BOUTON_LECTURE' \
-  --s3-receipt ./independent.json \
-  --out ./captures-e34
+  --page-url "$ORIGINE_LAB/e34/measured?run=$RUN_ID" \
+  --api-url "$ORIGINE_LAB/api/v1/e34/measured-run/$RUN_ID" \
+  --run-id "$RUN_ID" --source-sha "$SOURCE_SHA" \
+  --dom-run-selector '#run-id' \
+  --s3-receipt "$RECU_S3" --out "$OUT"
 ```
 
-**Attention :** les valeurs `ROUTE_REELLE_DE_LECTURE_S3` et `SELECTEUR_REEL_...` sont des **emplacements à renseigner**, pas des routes ou sélecteurs existants attestés. Sans route live et identité DOM correspondante, la commande doit échouer ; le verdict reste `NOT_LINKED`. Le collecteur écrit `gamma-live-audit.json` et un PNG seulement après la lecture HTTP et la comparaison DOM ; le vérificateur de liaison doit ensuite contrôler les reçus S3 et les SHA-256. Aucune exécution live n'est attestée par l'ajout de cette procédure.
+La première commande vérifie le rapport et les empreintes des trois médias. La seconde compare les Evidence `BASELINE`, `FAULT`, `REFRESH` au reçu original, les confronte à l’écran et produit `gamma-live-audit.json` et le PNG. Sans banc actif ni reçu original, conserver le statut `NOT_LINKED` pour une capture non établie ; ne pas relancer un incident pour cette seule vérification.
 
-**Mise à jour collecteur :** ajouter obligatoirement `--s3-receipt ./independent.json` à la commande ci-dessus. Le collecteur compare les Evidence `BASELINE`, `FAULT`, `REFRESH` de la réponse HTTP aux identifiants du reçu S3 original. Un Run seul ne suffit pas.
-
+**Sur GAMMA OCI déjà installé**, utiliser `python3 v3-spike/kit/e34_oci_http_smoke.py "$RUN_ID"` sur l’hôte admis, avec un Run existant de cette installation. La route fixe `/api/v1/e34/oci-live/` relit uniquement Core et trois Evidence. Elle n’alimente pas le collecteur HTTP/DOM du LAB mesuré ; son succès ne prouve ni le rapport S3 complet, ni Worker/Temporal, ni l’installation hors ligne.
 
 ## Recette live E34 réalisée — référence opérateur (15 décembre 2026)
 
@@ -173,4 +177,4 @@ La recette de référence desktop est [Actions 49657141503](https://github.com/a
 4. Ne déclarer Worker/Temporal, Verify ou Learn exécutés qu'en présence de reçus propres au Run OCI. Le nettoyage physique du banc reste distinct d'une remédiation AIOPS.
 5. Avant toute affirmation « OCI démontrable », fournir un artefact d'installation autonome et une capture GAMMA du même Run, avec les identités des images et le SHA des preuves. En l'absence de ces éléments, le statut exact est « recette CI E34 PASS ; reprise OCI non qualifiée ».
 
-**Priorité d'intégration :** raccorder un fournisseur E34 authentifié et en lecture seule aux Core/Evidence du kit installé, avec contrôle d'identité Run et Evidence, plutôt que d'importer un rapport CI statique. Ce raccordement est une tâche restante, non une fonctionnalité livrée par la présente recette.
+**Priorité d’intégration :** vérifier la lecture Core/Evidence déjà présente dans le code sur une installation OCI admise et relier les preuves du parcours complet au même Run. Ni la présence du code ni la recette CI du rapport mesuré ne valent qualification du kit installé.
