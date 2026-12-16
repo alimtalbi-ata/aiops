@@ -1,6 +1,10 @@
 """Focused offline checks for the installed-LAB E34 smoke verifier."""
+import io
 import unittest
-from e34_oci_http_smoke import verify
+from unittest.mock import patch
+from urllib.error import HTTPError
+
+from e34_oci_http_smoke import BASE, NoRedirect, request, verify
 
 RUN = "RUN-0123456789ABCDEF"
 
@@ -38,6 +42,28 @@ class SmokeTests(unittest.TestCase):
             return status, body
         with self.assertRaises(ValueError):
             verify(RUN, fetch)
+    def test_redirect_is_never_followed_or_read(self):
+        class Unreadable(io.BytesIO):
+            def read(self, *args):
+                raise AssertionError("redirect body must not be read")
+        body = Unreadable(b"{}")
+        with patch("e34_oci_http_smoke.build_opener") as build:
+            build.return_value.open.side_effect = HTTPError(BASE + RUN, 302, "Redirect", {}, body)
+            with self.assertRaisesRegex(ValueError, "redirect refused"):
+                request(RUN)
+            proxy, redirect = build.call_args.args
+            self.assertEqual(proxy.proxies, {})
+            self.assertIsInstance(redirect, NoRedirect)
+            self.assertIsNone(redirect.redirect_request(None, None, 302, "", {}, BASE + RUN))
+            build.return_value.open.assert_called_once()
+            self.assertTrue(body.closed)
+
+    def test_original_loopback_503_remains_available_to_verifier(self):
+        with patch("e34_oci_http_smoke.build_opener") as build:
+            build.return_value.open.side_effect = HTTPError(
+                BASE + RUN, 503, "Unavailable", {}, io.BytesIO(b'{"error":"unavailable"}'))
+            self.assertEqual(request(RUN), (503, {"error": "unavailable"}))
+
     def test_bad_run_rejected_before_io(self):
         with self.assertRaises(ValueError):
             verify("RUN-FOREIGN", lambda run: self.fail("unexpected network"))
