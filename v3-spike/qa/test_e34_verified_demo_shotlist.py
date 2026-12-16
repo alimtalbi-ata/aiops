@@ -2,7 +2,7 @@
 import unittest
 import test_e34_demo_run_link as fixture
 from e34_demo_run_link import LinkRejected
-from e34_verified_demo_shotlist import shotlist
+from e34_verified_demo_shotlist import shotlist, narration_text
 
 
 class VerifiedShotlistTests(unittest.TestCase):
@@ -18,6 +18,14 @@ class VerifiedShotlistTests(unittest.TestCase):
         self.assertEqual(result["screens"][0]["run_id"], self.run)
         self.assertFalse(result["narration_constraints"]["root_cause_proven"])
         self.assertFalse(result["narration_constraints"]["automatic_remediation_proven"])
+
+    def test_narration_does_not_invent_ai_actions(self):
+        output = shotlist(self.s3, self.gamma, self.manifest, self.root)
+        narration = narration_text(output)
+        self.assertIn(self.run, narration)
+        self.assertIn("refus d\u0027action", narration)
+        self.assertIn("Aucune réparation automatique", narration)
+        self.assertNotIn("réparé avec succès", narration)
 
     def test_offline_capture_cannot_generate_shotlist(self):
         self.gamma["live_service_readback"] = False
