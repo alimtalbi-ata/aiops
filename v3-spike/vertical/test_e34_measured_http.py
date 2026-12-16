@@ -19,7 +19,7 @@ class Handler:
 def measured(run=RUN):
     return {"classification": "E34_INDEPENDENT_SAMPLE_LAB", "result": "PASS",
             "operational_decision": "DENY", "production_authorized": False,
-            "source_sha": "a" * 40,
+            "action_owner": "LAB_TEST_CLEANUP", "source_sha": "a" * 40,
             "snapshot": {"run": {"run_id": run},
                          "evidence": [
                              {"run_id": run, "observation_role": role,
@@ -37,6 +37,14 @@ class MeasuredReadbackTests(unittest.TestCase):
         h = Handler("/api/v1/e34/measured-run/" + RUN)
         dispatch(h, lambda rid: measured(rid))
         self.assertEqual(h.responses[0][0], 200)
+
+    def test_cleanup_cannot_attest_worker_execution(self):
+        for update in ({"action_owner": None}, {"action_owner": "WORKER"},
+                       {"worker_temporal_verified": True}):
+            with self.subTest(update=update):
+                h = Handler("/api/v1/e34/measured-run/" + RUN)
+                dispatch(h, lambda rid: {**measured(rid), **update})
+                self.assertEqual(h.responses[0][0], 503)
 
     def test_foreign_run_denied(self):
         h = Handler("/api/v1/e34/measured-run/" + RUN)

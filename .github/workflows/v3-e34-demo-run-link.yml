@@ -2,6 +2,8 @@ name: E34 demo run-link negative contract
 on:
   pull_request:
     paths:
+      - 'v3-spike/vertical/e34_measured_browser_check.py'
+      - 'v3-spike/vertical/e34_measured_operator.html'
       - 'app/worker/test_v3_novashop_compose.py'
       - 'app/worker/v3_boundary.py'
       - 'app/worker/v3_boundary_workflow.py'
@@ -77,3 +79,8 @@ jobs:
           assert service["user"] == "65532:65532"
           assert service["environment"]["AIOPS_V3_ENVIRONMENT"] == "PRODUCTION"
           PY
+      - name: Check synthetic GAMMA media counts and rejected Worker claims in Chrome
+        working-directory: v3-spike/vertical
+        run: |
+          python3 -m pip install -q playwright
+          python3 e34_measured_browser_check.py

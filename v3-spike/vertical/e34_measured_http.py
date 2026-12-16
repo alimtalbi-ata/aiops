@@ -18,7 +18,9 @@ def dispatch(handler, readback):
         payload = readback(run_id)
         if (type(payload) is not dict or payload.get("classification") != "E34_INDEPENDENT_SAMPLE_LAB"
                 or payload.get("result") != "PASS" or payload.get("operational_decision") != "DENY"
-                or payload.get("production_authorized") is not False):
+                or payload.get("production_authorized") is not False
+                or payload.get("action_owner") != "LAB_TEST_CLEANUP"
+                or payload.get("worker_temporal_verified", False) is not False):
             raise ValueError("unqualified E34 sample")
         if isinstance(payload.get("run_id"), str) and payload["run_id"] != run_id:
             raise ValueError("conflicting root Run")
