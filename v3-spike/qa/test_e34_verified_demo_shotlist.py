@@ -5,7 +5,10 @@ from e34_demo_run_link import LinkRejected
 from e34_verified_demo_shotlist import shotlist
 
 
-class VerifiedShotlistTests(DemoLinkTests):
+class VerifiedShotlistTests(unittest.TestCase):
+    setUp = DemoLinkTests.setUp
+    tearDown = DemoLinkTests.tearDown
+
     def test_verified_shotlist_is_run_bound(self):
         result = shotlist(self.s3, self.gamma, self.manifest, self.root)
         self.assertEqual(result["result"], "LINKED")
