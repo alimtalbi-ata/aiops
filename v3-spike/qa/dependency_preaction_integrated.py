@@ -108,7 +108,12 @@ def qualify(args):
     def read_context(rid):
         return dynamic_context(cp,token,rid,tp,ep,"NODE-CI-ROOT",include_signals=True,multiasset=True)
     guard_root=Path(os.environ["V3_ROOT"])/"e32-guard-lab"
-    if args.mode=="publish":
+    diagnostic=args.mode=="cache-diagnostic"
+    if diagnostic:
+        require(os.environ.get("GITHUB_EVENT_NAME")=="push" and
+                os.environ.get("GITHUB_REF_NAME")=="qa/v3-e32-first-cache-diagnostic-20261216",
+                "isolated first-cache diagnostic only")
+    if args.mode=="publish" or diagnostic:
         guard_root.mkdir(mode=0o700,exist_ok=False)
     else:
         require(guard_root.is_dir() and not guard_root.is_symlink(),"guard root unavailable")
@@ -147,13 +152,16 @@ def qualify(args):
             "result":"INCOMPLETE","freshness_limit_ns":MAX_AGE_NS,"model_attestations":[],
             "cases":[],"worker_executions":0,"policy_action_admissions":0,
             "production_authorized":False,"learn_eligible":False}
+    if diagnostic:
+        report.update(classification="V3_E32_FIRST_CACHE_DIAGNOSTIC_ONLY",
+                      integrated_qualified=False,baseline_failure_run=49106636475)
     save(report)
     for p,spec in zip(ports,SPECS):
         report["model_attestations"].append(attest(p,*spec))
         save(report)
     runs,targets,evidence,reviews=set(),set(),set(),set()
-    for repetition in (1,2):
-        for kind in ROOTS:
+    for repetition in ((1,) if diagnostic else (1,2)):
+        for kind in (("CACHE_CONNECTION_FAILURE",) if diagnostic else ROOTS):
             case={"incident_type":kind,"repetition":repetition,"result":"INCOMPLETE"}
             report["cases"].append(case);save(report)
             with DependencyFixture(kind) as target, guard_databases(guard_root,sha,repetition,kind,target.target_id,token,create=True) as (authority,witness,scope,key):
@@ -231,12 +239,20 @@ def qualify(args):
                   policy_preflights_passed=sum(c.get("policy_preflight",{}).get("decision")=="PREFLIGHT_PASSED" for c in report["cases"]),
                   policy_preflights_escalated=sum(c.get("policy_preflight",{}).get("decision")=="ESCALATE" for c in report["cases"]),
                   result="PASS_INTEGRATED_ADVISORY_ONLY" if complete else "INCOMPLETE")
+    if diagnostic:
+        # Never produce a four-case qualification or an admissible readback input.
+        observed=(len(report["cases"])==1 and len(reviews)==len(runs)==len(targets)==1
+                  and len(evidence)==3 and report["guarded_publications"]==1
+                  and report["cases"][0]["result"]=="VALIDATED_PAIR_PERSISTED")
+        report["result"]="CACHE_PAIR_OBSERVED_ONLY" if observed else "INCOMPLETE"
+        save(report)
+        return observed
     save(report)
     return complete
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
-    parser.add_argument("mode",choices=("publish","readback"))
+    parser.add_argument("mode",choices=("publish","readback","cache-diagnostic"))
     parser.add_argument("--analyst-port",type=int)
     parser.add_argument("--critic-port",type=int)
     parser.add_argument("--report",required=True)
