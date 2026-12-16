@@ -318,7 +318,6 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.startswith("/api/v1/e34/oci-live/"):
-            import re
             run_id = self.path[len("/api/v1/e34/oci-live/"):]
             callback = getattr(self.server, "e34_oci_readback", None)
             if callback is None or re.fullmatch(r"RUN-[A-F0-9]{16}", run_id) is None:

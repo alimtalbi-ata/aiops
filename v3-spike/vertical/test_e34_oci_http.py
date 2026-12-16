@@ -2,6 +2,7 @@
 import json
 import types
 import unittest
+from unittest.mock import patch
 from http_demo import Handler
 
 RUN = "RUN-0123456789ABCDEF"
@@ -26,6 +27,19 @@ class OCIHttpTests(unittest.TestCase):
         request = Request(path, callback)
         Handler.do_GET(request)
         return request.responses[0]
+    def test_resolution_memory_still_reachable_without_oci_callback(self):
+        request = Request("/api/v1/resolution-memory?run_id=" + RUN, None)
+        request.headers = {}
+        request.server.server_port = 18080
+        request.server.enterprise_clock = object()
+        request.server.core_config = (18110, "test", RUN)
+        core = {"run": {"run_id": RUN, "mode": "DEMO"}, "production_authorized": False}
+        with patch("http_demo.read_run", return_value=core), patch(
+                "autonomous_resolution_memory.catalog_for_run", return_value={"run_id": RUN}) as read:
+            Handler.do_GET(request)
+        self.assertEqual(request.responses, [(200, {"run_id": RUN})])
+        read.assert_called_once_with(request.server.enterprise_clock, RUN)
+
     def test_unwired_denied(self):
         self.assertEqual(self.invoke()[0], 503)
     def test_readonly_report_accepted(self):
