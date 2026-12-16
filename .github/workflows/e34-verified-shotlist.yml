@@ -19,6 +19,6 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - name: Verify shotlist contract (3 targeted tests)
+      - name: Verify shotlist and narration (4 targeted tests)
         working-directory: v3-spike/qa
         run: python3 -m unittest -v test_e34_verified_demo_shotlist
