@@ -23,6 +23,8 @@ class VerifiedShotlistTests(unittest.TestCase):
         output = shotlist(self.s3, self.gamma, self.manifest, self.root)
         narration = narration_text(output)
         self.assertIn(self.run, narration)
+        self.assertEqual(len(narration.splitlines()), 5)
+        self.assertNotIn(chr(92) + "n", narration)
         self.assertIn("refus d\u0027action", narration)
         self.assertIn("Aucune réparation automatique", narration)
         self.assertNotIn("réparé avec succès", narration)
