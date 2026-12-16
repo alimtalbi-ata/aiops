@@ -39,10 +39,23 @@ def shotlist(s3, gamma, manifest, screenshot_root):
     }
 
 
+def narration_text(result):
+    """Narration grounded only in the three validated observation receipts."""
+    run = result["run_id"]
+    return ("Incident NovaShop " + run + ".\\n"
+            "Première mesure : situation de référence enregistrée.\\n"
+            "Deuxième mesure : observation de l\u0027incident enregistrée.\\n"
+            "Troisième mesure : nouvelle observation enregistrée.\\n"
+            "La décision enregistrée est un refus d\u0027action. "
+            "Aucune réparation automatique, cause racine ni capitalisation "
+            "n\u0027est attestée par ces seules observations.\\n")
+
+
 def main():
     parser = argparse.ArgumentParser()
     for name in ("s3", "gamma", "manifest", "screenshots", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--narration", type=Path, help="optional truthful French narration; exclusive creation")
     args = parser.parse_args()
     s3 = json.loads(args.s3.read_text(encoding="utf-8"))
     gamma = json.loads(args.gamma.read_text(encoding="utf-8"))
@@ -51,6 +64,9 @@ def main():
     with args.output.open("x", encoding="utf-8") as file:
         json.dump(output, file, ensure_ascii=False, indent=2, sort_keys=True)
         file.write("\n")
+    if args.narration:
+        with args.narration.open("x", encoding="utf-8") as file:
+            file.write(narration_text(output))
     print(json.dumps({"result": "LINKED", "run_id": output["run_id"],
                       "screens": len(output["screens"])}, sort_keys=True))
 
