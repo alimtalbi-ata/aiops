@@ -44,3 +44,7 @@ Les outils de session locale sont regroupés dans un volet repliable ; la créat
 ### Diagnostic et Twin — troisième incrément
 
 Le commit cb2b6845fdd44440e58448d7250ec7882a0aabd4 clarifie les libellés de profondeur, les limites de l’impact potentiel et la distinction entre évaluation par règles et revue IA consultative. Aucun changement de données, de logique ou de droits. Vérifier les libellés accessibles, le rendu des preuves et le maintien de UNKNOWN/DENY dans le navigateur. Tests non exécutés. Rollback par revert du commit.
+
+### Décision HITL — quatrième incrément
+
+Commit 7def490a1ec23d8c0747dbb7e3b60caa46abf9c3 : clarification des titres et avertissements du panneau E17, distinction entre approbation, soumission et vérification. Aucun changement de commande, de droits ou de logique. Les boutons existants sont conservés. Vérifier les états désactivés et les transitions autorisées en LAB ; tests non exécutés. Rollback par revert du commit.
