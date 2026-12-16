@@ -48,3 +48,7 @@ Le commit cb2b6845fdd44440e58448d7250ec7882a0aabd4 clarifie les libellés de pro
 ### Décision HITL — quatrième incrément
 
 Commit 7def490a1ec23d8c0747dbb7e3b60caa46abf9c3 : clarification des titres et avertissements du panneau E17, distinction entre approbation, soumission et vérification. Aucun changement de commande, de droits ou de logique. Les boutons existants sont conservés. Vérifier les états désactivés et les transitions autorisées en LAB ; tests non exécutés. Rollback par revert du commit.
+
+### Verify et Learn — cinquième incrément
+
+Commit b50bbf2c368ee6bb88637b0fbf77266c87099ae4 : huit libellés et descriptions accessibles clarifient le suivi local, la lecture seule, les archives mesurées et les limites des revues historiques. Aucun changement de logique, de données ou de droits. Vérifier la séparation des archives S3/Redis et du Run courant, l’effacement des preuves pour un identifiant inconnu et l’absence de POST en navigation. Tests non exécutés. Rollback par revert du commit.
