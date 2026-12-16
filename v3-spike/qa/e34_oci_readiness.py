@@ -1,4 +1,10 @@
-"""Read-only E34 OCI readiness probe. Never imports CI artifacts as runtime evidence."""
+"""Read back an existing E34 measured report from a disposable source LAB.
+
+Pass the actual ephemeral loopback origin with --origin. For installed OCI
+GAMMA, use v3-spike/kit/e34_oci_http_smoke.py instead: that check verifies
+Core/Evidence only, and neither check qualifies an installation.
+The filename is retained for existing imports.
+"""
 import argparse
 import json
 import re
@@ -80,6 +86,9 @@ def local_open(request, timeout):
 def probe(origin, run_id, opener=local_open):
     if type(run_id) is not str or not RUN.fullmatch(run_id) or type(origin) is not str or not re.fullmatch(r"http://127\.0\.0\.1:[0-9]{1,5}", origin):
         raise ValueError("only explicit loopback origin and canonical Run allowed")
+    port = int(origin.rsplit(":", 1)[1])
+    if not 1 <= port <= 65535 or port == 18080:
+        raise ValueError("use the measured LAB port; for installed OCI GAMMA use e34_oci_http_smoke.py")
     request = urllib.request.Request(origin + "/api/v1/e34/measured-run/" + run_id,
                                      headers={"Accept": "application/json"}, method="GET")
     with opener(request, timeout=5) as response:
@@ -93,14 +102,14 @@ def probe(origin, run_id, opener=local_open):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--origin", default="http://127.0.0.1:18080")
+    parser.add_argument("--origin", required=True, help="actual loopback origin of the disposable measured LAB")
     parser.add_argument("--run", required=True)
     args = parser.parse_args()
     try:
         result = probe(args.origin, args.run)
         print(json.dumps(result, sort_keys=True))
     except (ValueError, KeyError, TypeError, urllib.error.URLError, json.JSONDecodeError) as exc:
-        print(json.dumps({"readiness": "E34_OCI_NOT_LINKED", "reason": str(exc),
+        print(json.dumps({"readiness": "E34_MEASURED_LAB_NOT_LINKED", "reason": str(exc),
                           "production_authorized": False}, sort_keys=True))
         raise SystemExit(2)
 
