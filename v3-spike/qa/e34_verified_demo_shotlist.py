@@ -42,13 +42,13 @@ def shotlist(s3, gamma, manifest, screenshot_root):
 def narration_text(result):
     """Narration grounded only in the three validated observation receipts."""
     run = result["run_id"]
-    return ("Incident NovaShop " + run + ".\\n"
-            "Première mesure : situation de référence enregistrée.\\n"
-            "Deuxième mesure : observation de l\u0027incident enregistrée.\\n"
-            "Troisième mesure : nouvelle observation enregistrée.\\n"
+    return ("Incident NovaShop " + run + ".\n"
+            "Première mesure : situation de référence enregistrée.\n"
+            "Deuxième mesure : observation de l\u0027incident enregistrée.\n"
+            "Troisième mesure : nouvelle observation enregistrée.\n"
             "La décision enregistrée est un refus d\u0027action. "
             "Aucune réparation automatique, cause racine ni capitalisation "
-            "n\u0027est attestée par ces seules observations.\\n")
+            "n\u0027est attestée par ces seules observations.\n")
 
 
 def main():
