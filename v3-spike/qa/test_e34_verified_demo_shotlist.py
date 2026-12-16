@@ -1,0 +1,31 @@
+"""Targeted shot-list tests reuse the existing synthetic E34 fixture."""
+import unittest
+from test_e34_demo_run_link import DemoLinkTests
+from e34_demo_run_link import LinkRejected
+from e34_verified_demo_shotlist import shotlist
+
+
+class VerifiedShotlistTests(DemoLinkTests):
+    def test_verified_shotlist_is_run_bound(self):
+        result = shotlist(self.s3, self.gamma, self.manifest, self.root)
+        self.assertEqual(result["result"], "LINKED")
+        self.assertEqual(result["run_id"], self.run)
+        self.assertEqual([x["role"] for x in result["evidence"]],
+                         ["BASELINE", "FAULT", "REFRESH"])
+        self.assertEqual(result["screens"][0]["run_id"], self.run)
+        self.assertFalse(result["narration_constraints"]["root_cause_proven"])
+        self.assertFalse(result["narration_constraints"]["automatic_remediation_proven"])
+
+    def test_offline_capture_cannot_generate_shotlist(self):
+        self.gamma["live_service_readback"] = False
+        with self.assertRaises(LinkRejected):
+            shotlist(self.s3, self.gamma, self.manifest, self.root)
+
+    def test_tampered_capture_cannot_generate_shotlist(self):
+        (self.root / "noc.png").write_bytes(b"tampered")
+        with self.assertRaises(LinkRejected):
+            shotlist(self.s3, self.gamma, self.manifest, self.root)
+
+
+if __name__ == "__main__":
+    unittest.main()
