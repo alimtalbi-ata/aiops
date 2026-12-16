@@ -40,3 +40,7 @@ Correctif de présentation dans `vertical/operator.html` : filtres, sélection, 
 ### File opérateur — second incrément
 
 Les outils de session locale sont regroupés dans un volet repliable ; la création LAB reste accessible directement. Les identifiants DOM et les commandes existantes sont conservés. Le message hors filtre rappelle que le dossier sélectionné reste inchangé. Vérification requise : ouverture du volet au clavier, création LAB, lecture du catalogue et absence de POST lors de la navigation. Tests non exécutés. Rollback : revert du commit 8e57f4213c25dad5dfbd2bb71fbad3e03c40e000.
+
+### Diagnostic et Twin — troisième incrément
+
+Le commit cb2b6845fdd44440e58448d7250ec7882a0aabd4 clarifie les libellés de profondeur, les limites de l’impact potentiel et la distinction entre évaluation par règles et revue IA consultative. Aucun changement de données, de logique ou de droits. Vérifier les libellés accessibles, le rendu des preuves et le maintien de UNKNOWN/DENY dans le navigateur. Tests non exécutés. Rollback par revert du commit.
