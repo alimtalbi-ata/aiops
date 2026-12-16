@@ -41,6 +41,32 @@ class VerifyReceiptComparisonTests(unittest.TestCase):
 
 
 class GammaHttpTests(unittest.TestCase):
+    def test_operator_stylesheet_http_contract(self):
+        from pathlib import Path
+        from urllib.request import build_opener, ProxyHandler
+        from urllib.error import HTTPError
+        opener = build_opener(ProxyHandler({}))
+        with server() as http:
+            thread = threading.Thread(target=http.serve_forever, daemon=True)
+            thread.start()
+            try:
+                origin = "http://127.0.0.1:%d" % http.server_port
+                with opener.open(origin + "/", timeout=5) as response:
+                    html = response.read(262145)
+                    self.assertLessEqual(len(html), 262144)
+                    self.assertIn(b'href="/operator.css"', html)
+                with opener.open(origin + "/operator.css", timeout=5) as response:
+                    self.assertEqual(response.headers.get_content_type(), "text/css")
+                    self.assertEqual(response.headers.get("Cache-Control"), "no-store")
+                    self.assertEqual(response.headers.get("X-Content-Type-Options"), "nosniff")
+                    self.assertEqual(response.read(), Path(__file__).with_name("operator.css").read_bytes())
+                with self.assertRaises(HTTPError) as rejected:
+                    opener.open(origin + "/operator.css?unexpected=1", timeout=5)
+                self.assertEqual(rejected.exception.code, 404)
+            finally:
+                http.shutdown()
+                thread.join(timeout=5)
+
     def test_operator_source_html_budget(self):
         from pathlib import Path
         size = Path(__file__).with_name("operator.html").stat().st_size
