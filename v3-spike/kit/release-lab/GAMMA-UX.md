@@ -52,3 +52,7 @@ Commit 7def490a1ec23d8c0747dbb7e3b60caa46abf9c3 : clarification des titres et av
 ### Verify et Learn — cinquième incrément
 
 Commit b50bbf2c368ee6bb88637b0fbf77266c87099ae4 : huit libellés et descriptions accessibles clarifient le suivi local, la lecture seule, les archives mesurées et les limites des revues historiques. Aucun changement de logique, de données ou de droits. Vérifier la séparation des archives S3/Redis et du Run courant, l’effacement des preuves pour un identifiant inconnu et l’absence de POST en navigation. Tests non exécutés. Rollback par revert du commit.
+
+### Qualification — constat de taille Gamma
+
+Run 49906875719, job 153808977615 : smoke initial GET / échoue sur la condition combinée taille <= 262144 et Cache-Control no-store. Taille UTF-8 du source operator.html : référence 52744d285ce4ae4368ada38488d78fd0f3ebec94 = 295114 octets ; UX 73cb15d43861a6d158371a1f54837de05b9c3112 = 295618 octets. Dépassement source préexistant ; taille HTTP et en-tête non mesurés indépendamment. Ne pas augmenter le seuil sans décision explicite ; distinguer les assertions puis qualifier le rendu et les limites API. Aucun PASS revendiqué. Production non autorisée.
