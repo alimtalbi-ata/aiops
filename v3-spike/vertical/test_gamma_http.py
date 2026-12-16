@@ -41,6 +41,11 @@ class VerifyReceiptComparisonTests(unittest.TestCase):
 
 
 class GammaHttpTests(unittest.TestCase):
+    def test_operator_source_html_budget(self):
+        from pathlib import Path
+        size = Path(__file__).with_name("operator.html").stat().st_size
+        self.assertLessEqual(size, 262144, "Gamma HTML source exceeds the LAB response budget; rendered HTTP must also be checked")
+
     def test_dependency_archive_desktop_readback_and_selection_fence(self):
         from copy import deepcopy
         from playwright.sync_api import sync_playwright,expect
