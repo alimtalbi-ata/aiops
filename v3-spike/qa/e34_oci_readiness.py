@@ -7,6 +7,31 @@ import urllib.request
 
 RUN = re.compile(r"RUN-[A-F0-9]{16}\Z")
 EVD = re.compile(r"EVD-[A-F0-9]{16}\Z")
+MEDIA_KEYS = frozenset({"products/1/image.png", "products/1/description.txt", "products/1/demo.mp4"})
+SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
+def media_index(rows, status, phase):
+    """Match the three NovaShop objects by key, independently of response order."""
+    if type(rows) is not list or len(rows) != len(MEDIA_KEYS):
+        raise ValueError("invalid media count: " + phase)
+    result = {}
+    for row in rows:
+        key = row.get("key") if isinstance(row, dict) else None
+        if not isinstance(key, str) or key not in MEDIA_KEYS or key in result:
+            raise ValueError("invalid media identity: " + phase)
+        if type(row.get("status")) is not int or row["status"] != status:
+            raise ValueError("unverified media phase: " + phase)
+        if status == 200:
+            digest, size = row.get("sha256"), row.get("bytes")
+            if (not isinstance(digest, str) or not SHA256.fullmatch(digest)
+                    or type(size) is not int or size <= 0):
+                raise ValueError("invalid media fingerprint: " + phase)
+            result[key] = (digest, size)
+        else:
+            # Error bodies are not the original media.
+            result[key] = None
+    return result
 
 
 def assess(payload, run_id):
@@ -31,9 +56,11 @@ def assess(payload, run_id):
     fault = observations.get("FAULT", {})
     if type(fault) is not dict or type(fault.get("s3")) is not dict or fault["s3"].get("scenario_id") != "NOVASHOP_S3_DOWN" or fault["s3"].get("triggered") is not True:
         raise ValueError("unverified S3 fault")
-    for label, media, status in (("before", payload.get("before"), 200), ("fault", fault.get("media"), 503), ("after", payload.get("after"), 200)):
-        if type(media) is not list or len(media) != 3 or any(type(m) is not dict or type(m.get("status")) is not int or m["status"] != status for m in media):
-            raise ValueError("unverified media phase: " + label)
+    before = media_index(payload.get("before"), 200, "before")
+    media_index(fault.get("media"), 503, "fault")
+    after = media_index(payload.get("after"), 200, "after")
+    if before != after:
+        raise ValueError("restored media differ from baseline")
     return {"readiness": "E34_LIVE_READBACK_VERIFIED", "run_id": run_id,
             "evidence_ids": [r["evidence_id"] for r in rows],
             "production_authorized": False, "worker_temporal_verified": False,
