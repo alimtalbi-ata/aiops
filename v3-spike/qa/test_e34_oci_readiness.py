@@ -1,4 +1,4 @@
-"""Focused negative-contract tests for installed GAMMA E34 readiness."""
+"""Focused tests for disposable E34 measured readback, not installed OCI."""
 import unittest
 from copy import deepcopy
 from e34_oci_readiness import assess, probe
@@ -115,20 +115,42 @@ class ReadinessTest(unittest.TestCase):
             def __exit__(self, *args):
                 return False
             def geturl(self):
-                return "http://127.0.0.1:18080/foreign"
+                return "http://127.0.0.1:39123/foreign"
             def read(self, n):
                 raise AssertionError("redirected content must not be read")
         def opener(request, timeout):
             self.assertEqual(timeout, 5)
             return Response()
         with self.assertRaisesRegex(ValueError, "endpoint unavailable"):
-            probe("http://127.0.0.1:18080", RID, opener)
+            probe("http://127.0.0.1:39123", RID, opener)
 
     def test_nonloopback_origin_rejected_without_network(self):
         def opener(*args, **kwargs):
             raise AssertionError("network must not be contacted")
         with self.assertRaises(ValueError):
             probe("http://core:810", RID, opener)
+
+    def test_installed_gamma_port_rejected_without_network(self):
+        def opener(*args, **kwargs):
+            raise AssertionError("installed GAMMA must not be contacted by this probe")
+        for port in ("18080", "0", "99999"):
+            with self.subTest(port=port), self.assertRaisesRegex(ValueError, "measured LAB port"):
+                probe("http://127.0.0.1:" + port, RID, opener)
+
+    def test_measured_lab_reads_only_the_measured_route(self):
+        import io
+        import json
+        expected = "http://127.0.0.1:39123/api/v1/e34/measured-run/" + RID
+        class Response(io.BytesIO):
+            status = 200
+            headers = Message()
+            headers.add_header("Content-Type", "application/json")
+            def geturl(self):
+                return expected
+        def opener(request, timeout):
+            self.assertEqual((request.full_url, request.get_method(), timeout), (expected, "GET", 5))
+            return Response(json.dumps(sample()).encode())
+        self.assertFalse(probe("http://127.0.0.1:39123", RID, opener)["oci_installation_verified"])
 
     def test_production_authorization_rejected(self):
         bad = sample()
