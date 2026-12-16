@@ -198,6 +198,12 @@ def main(args):
             run("exec","-T","postgres","psql","-v","ON_ERROR_STOP=1","-U","aiops","-d","aiops",stdin=p.read_bytes())
         def sql(query):
             return json.loads(run("exec","-T","postgres","psql","-v","ON_ERROR_STOP=1","-U","aiops","-d","aiops","-Atc",query))
+        if converged:
+            from full_enterprise_restart import verify_restart
+            restart=verify_restart(run,sql,docker,ids,cold)
+            write(out/"technical-restart.json",dict(restart,source_sha=SOURCE,
+                  receiver_sha=os.environ["GITHUB_SHA"],bom_sha256=args.bom_sha,
+                  archive_sha256=args.archive_sha))
         def counts():
             return sql("select json_build_object('aiops_runs_total',count(*),'aiops_runs_running',count(*) filter(where status='RUNNING'),'aiops_runs_blocked',count(*) filter(where status='BLOCKED'),'aiops_runs_resolved',count(*) filter(where status='RESOLVED')) from aiops.runs")
         def endpoint(n,p):

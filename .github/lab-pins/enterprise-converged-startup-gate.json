@@ -3,5 +3,7 @@
   "cold_source": "465e78073d1cb62882117b3881e6718571418ce7",
   "producer_run": 49129015851,
   "producer_source": "b35854e1bca2193b76a65e4ad06cbcb92ab09750",
-  "production_authorized": false
+  "production_authorized": false,
+  "startup_run": 49132635389,
+  "startup_source": "e6cac73e7ef72eb28b41d19f8bf1738781a3718b"
 }

@@ -1,5 +1,5 @@
 # The reviewed pin file is intentionally absent until the exact producer passes.
-name: V3 converged Enterprise installed startup
+name: V3 converged Enterprise technical restart
 on:
   push:
     branches: ['archive/v3-full-enterprise-novashop-receiver-20261213']
@@ -47,12 +47,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          (cd v3-spike/kit/release-lab && python3 -m unittest -v test_full_enterprise_restart)
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49132635389" > "$RUNNER_TEMP/startup-predecessor.json"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/49131984549" > "$RUNNER_TEMP/cold-predecessor.json"
-          python3 - "$RUNNER_TEMP/cold-predecessor.json" <<'PY'
+          python3 - "$RUNNER_TEMP/cold-predecessor.json" "$RUNNER_TEMP/startup-predecessor.json" <<'PY'
           import json,sys
           from pathlib import Path
           g=json.loads(Path(".github/lab-pins/enterprise-converged-startup-gate.json").read_text())
           p=json.loads(Path(sys.argv[1]).read_text())
+          s=json.loads(Path(sys.argv[2]).read_text())
+          assert g.pop("startup_run")==s["id"]==49132635389 and g.pop("startup_source")==s["head_sha"]=="e6cac73e7ef72eb28b41d19f8bf1738781a3718b"
+          assert s["head_branch"]==p["head_branch"] and s["repository"]["full_name"]=="alimtalbi-ata/aiops"
+          assert s["status"]=="completed" and s["conclusion"]=="success" and s["run_attempt"]==1
           assert g=={"cold_run":49131984549,"cold_source":"465e78073d1cb62882117b3881e6718571418ce7","producer_run":49129015851,"producer_source":"b35854e1bca2193b76a65e4ad06cbcb92ab09750","production_authorized":False}
           assert p["id"]==g["cold_run"] and p["head_sha"]==g["cold_source"] and p["head_branch"]=="archive/v3-full-enterprise-novashop-receiver-20261213"
           assert p["repository"]["full_name"]=="alimtalbi-ata/aiops" and p["status"]=="completed" and p["conclusion"]=="success"
@@ -217,7 +223,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: v3-converged-enterprise-startup-proof
+          name: v3-converged-enterprise-restart-proof
           path: |
             /tmp/aiops-v3-rootless-ci/full-receiver-proof/
             /tmp/aiops-v3-rootless-ci/named-receiver-profile/receipt.json
