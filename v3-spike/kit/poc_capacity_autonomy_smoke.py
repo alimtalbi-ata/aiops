@@ -5,6 +5,8 @@ target, no host/shell command supplied by an incident or a model.
 """
 import json,os,re,subprocess,sys
 from pathlib import Path
+from contextlib import contextmanager
+from urllib.error import HTTPError
 from pocctl import require,private
 from capacity_client_advisory import running_profile
 from poc_capacity_gamma_smoke import gamma
@@ -15,6 +17,28 @@ from enterprise_clock import EnterpriseClock
 HERE=Path(__file__).resolve().parent
 REPO=HERE.parents[1]
 FAMILIES={'CPU_SATURATION','DISK_CAPACITY','DB_CONNECTION_SATURATION'}
+
+@contextmanager
+def _http_stage(stage):
+    try:
+        yield
+    except HTTPError as exc:
+        # The CI entrypoint only prints bounded ValueError codes. Do not copy
+        # exc.url, the query, headers, response body or the exception text.
+        code=exc.code
+        status=str(code) if type(code) is int and 100<=code<=599 else 'UNKNOWN'
+        raise ValueError(f'CAPACITY_HTTP_{stage}_{status}') from None
+
+
+def _readback_call(call,path,payload=None):
+    route=path.partition('?')[0]
+    stage={
+        '/api/v1/ai-decision':'AI_DECISION',
+        '/api/v1/resolution-memory':'RESOLUTION_MEMORY',
+    }.get(route,'OTHER_READBACK')
+    with _http_stage(stage):
+        return call(path,payload)
+
 
 def qualify_autonomy(ctl,advisory):
     require(os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted'
@@ -48,10 +72,12 @@ def qualify_autonomy(ctl,advisory):
         private(path)
     # Reopen the real client launcher after the owner has been removed.
     visible=[]
-    with gamma(ctl,with_origin=True) as (call,origin):
+    with _http_stage('REOPEN_RUNTIME'), gamma(ctl,with_origin=True) as (call,origin):
+        def readback(path,payload=None):
+            return _readback_call(call,path,payload)
         for case in report['cases']+report['negative_cases']:
             review=case['review']
-            decision=call('/api/v1/ai-decision',{'review_id':review['review_id'],'run_ids':review['run_ids']})
+            decision=readback('/api/v1/ai-decision',{'review_id':review['review_id'],'run_ids':review['run_ids']})
             require(decision['decision_sha256']==review['handoff']['decision_sha256']
                     and decision['inference_performed'] is False,'GAMMA decision mismatch')
             ids=[case['original_run_id']]
@@ -60,7 +86,7 @@ def qualify_autonomy(ctl,advisory):
             for rid in ids:
                 expected=[{'case':case['learn']['record'],'case_sha256':case['learn']['case_sha256']}] if (
                     case['status']=='RECOVERED' and rid!=case['fresh_observation']['run_id']) else []
-                observed=call('/api/v1/resolution-memory?run_id='+rid)
+                observed=readback('/api/v1/resolution-memory?run_id='+rid)
                 require(observed['cases']==expected,'GAMMA Learn mismatch')
                 visible.append({'run_id':rid,'learned':bool(expected)})
         # The exact same desktop test used by the component campaign now
@@ -68,7 +94,8 @@ def qualify_autonomy(ctl,advisory):
         sys.path.insert(0,str(HERE.parent/'qa'))
         from capacity_learn_browser import readback_views
         clock=EnterpriseClock(str(ctl.root))
-        browser=readback_views(report,clock,call,origin,proof_root/'browser')
+        with _http_stage('BROWSER_READBACK'):
+            browser=readback_views(report,clock,readback,origin,proof_root/'browser')
         require(browser['result']=='PASS' and browser['source_sha']==sha
                 and browser['positive_views']==6 and browser['negative_views']==9
                 and len(browser['recurrence_views'])==3
