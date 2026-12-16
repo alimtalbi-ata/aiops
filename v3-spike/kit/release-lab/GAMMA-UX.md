@@ -32,3 +32,7 @@ Depuis le même bundle et le même projet isolé, recréer uniquement gamma sans
 ```bash
 docker compose -p v3-full-technical-ci -f compose.yml -f compose.consoles.yml up -d --no-deps --no-build --pull never --force-recreate --wait gamma
 ```
+
+## 2026-12-16 — Harmonisation UX française
+
+Correctif de présentation dans `vertical/operator.html` : filtres, sélection, suivi et libellés accessibles. Aucun changement de contrat API, image OCI, Policy ou Worker. Tests navigateur et vérification du package non exécutés. Revenir au commit parent du correctif pour annuler le changement, ou retirer la surcharge selon la procédure ci-dessus. La campagne OCI existante est liée à sa branche QA exacte ; ne pas contourner cette restriction.
