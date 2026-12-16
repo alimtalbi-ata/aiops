@@ -1,13 +1,13 @@
 """Targeted shot-list tests reuse the existing synthetic E34 fixture."""
 import unittest
-from test_e34_demo_run_link import DemoLinkTests
+import test_e34_demo_run_link as fixture
 from e34_demo_run_link import LinkRejected
 from e34_verified_demo_shotlist import shotlist
 
 
 class VerifiedShotlistTests(unittest.TestCase):
-    setUp = DemoLinkTests.setUp
-    tearDown = DemoLinkTests.tearDown
+    setUp = fixture.DemoLinkTests.setUp
+    tearDown = fixture.DemoLinkTests.tearDown
 
     def test_verified_shotlist_is_run_bound(self):
         result = shotlist(self.s3, self.gamma, self.manifest, self.root)
