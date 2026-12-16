@@ -1,0 +1,33 @@
+name: E32 guarded pair escalation (synthetic)
+on:
+  push:
+    branches: ['qa/v3-e32-guarded-escalation-20261216']
+permissions:
+  contents: read
+jobs:
+  policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.14'
+      - run: python .github/scripts/verify_v3_ci_checkout.py
+      - name: Check both dependency families with synthetic providers
+        run: |
+          set -euo pipefail
+          python -m unittest -v test_e32_guarded_pair test_dependency_preaction_review \
+            test_dependency_policy_preflight.PolicyPreflightTests.test_dispute_and_abstention \
+            test_dependency_policy_preflight.PolicyPreflightTests.test_both_families_current_fault_but_no_grant \
+            2>&1 | tee "$RUNNER_TEMP/escalation.log"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: e32-guarded-escalation-${{ github.sha }}
+          path: ${{ runner.temp }}/escalation.log
+          if-no-files-found: error

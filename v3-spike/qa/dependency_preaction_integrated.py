@@ -95,6 +95,44 @@ def guard_proof(authority, witness, scope, key, record, read_context):
             "operational_decision":"DENY"}
 
 
+def check_policy_pair(case,record,ledger,owner,receipt,read_context,guard):
+    """Record Policy escalation even if the Analyst stopped before the Critic.
+
+    Caller has checked ownership, Evidence and the persisted review. An escalation
+    cannot satisfy the two-model qualification or authorize any intervention.
+    """
+    binding=record["binding"]
+    rid=binding["run_id"]
+    calls=record["assessment"]["invocations"]
+    pair_valid=len(calls)==2 and all(c["status"]=="VALIDATED" and c["model"]==SPECS[i][0]
+            for i,c in enumerate(calls))
+    if not pair_valid:
+        analyst=record["assessment"]["analyst"]
+        critic=record["assessment"]["critic"]
+        # Retain only validated receipt metadata, never prompts or model output.
+        case["incomplete_pair"]={"review_id":record["review_id"],
+            "receipt_sha256":record["receipt_sha256"],
+            "state":record["assessment"]["state"],
+            "abstained_roles":[role for role,answer in (("ANALYST",analyst),("CRITIC",critic))
+                               if answer and answer["verdict"]=="ABSTAIN"],
+            "invocations":[
+                {k:c[k] for k in ("role","model","prompt_version","status","rejection_code",
+                    "latency_ms","retry_count","request_count","total_tokens") if k in c}
+                for c in calls]}
+        require(record["assessment"]["state"]!="OBSERVATION_SUPPORTED",
+                "incomplete validated model pair")
+    decision=preflight(ledger,owner,receipt,record["review_id"],rid,read_context,publication_guard=guard)
+    expected=("PREFLIGHT_PASSED" if record["assessment"]["state"]=="OBSERVATION_SUPPORTED" else "ESCALATE")
+    require(decision["decision"]==expected and decision["max_attempts"]==0
+            and decision["action_authorized"] is False and decision["production_authorized"] is False
+            and decision["operational_decision"]=="DENY","preflight mismatch or unexpected authority")
+    case["policy_preflight"]=decision
+    require(pair_valid, "incomplete validated model pair")
+    if expected=="PREFLIGHT_PASSED":
+        require(decision["binding_sha256"]==binding["binding_sha256"]
+                and decision["receipt_sha256"]==record["receipt_sha256"],"preflight evidence mismatch")
+
+
 def qualify(args):
     require(os.environ.get("GITHUB_ACTIONS")=="true"
             and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted"
@@ -189,18 +227,6 @@ def qualify(args):
                     record=ledger.execute_preaction(owner,receipt,publish,read_context,*providers,publication_guard=guard)
                     binding=record["binding"]
                     rid=binding["run_id"]
-                    calls=record["assessment"]["invocations"]
-                    pair_valid=len(calls)==2 and all(c["status"]=="VALIDATED" and c["model"]==SPECS[i][0]
-                            for i,c in enumerate(calls))
-                    if not pair_valid:
-                        # Retain only validated receipt metadata, never prompts or model output.
-                        case["incomplete_pair"]={"review_id":record["review_id"],
-                            "receipt_sha256":record["receipt_sha256"],
-                            "state":record["assessment"]["state"],"invocations":[
-                                {k:c[k] for k in ("role","model","prompt_version","status","rejection_code",
-                                    "latency_ms","retry_count","request_count","total_tokens") if k in c}
-                                for c in calls]}
-                    require(pair_valid, "incomplete validated model pair")
                     require(record["assessment"]["target_id"]==target.target_id
                             and binding["observation_sha256"]==receipt["observation_sha256"]
                             and record["receipt_persisted"] is True
@@ -215,15 +241,7 @@ def qualify(args):
                     except ValueError:pass
                     else:raise ValueError("preaction admitted as recovery archive")
                     require(ledger.read_preaction(record["review_id"],read_context,rid)==record,"immediate ledger mismatch")
-                    decision=preflight(ledger,owner,receipt,record["review_id"],rid,read_context,publication_guard=guard)
-                    case["policy_preflight"]=decision
-                    expected=("PREFLIGHT_PASSED" if record["assessment"]["state"]=="OBSERVATION_SUPPORTED" else "ESCALATE")
-                    require(decision["decision"]==expected and decision["max_attempts"]==0
-                            and decision["action_authorized"] is False and decision["production_authorized"] is False
-                            and decision["operational_decision"]=="DENY","preflight mismatch or unexpected authority")
-                    if expected=="PREFLIGHT_PASSED":
-                        require(decision["binding_sha256"]==binding["binding_sha256"]
-                                and decision["receipt_sha256"]==record["receipt_sha256"],"preflight evidence mismatch")
+                    check_policy_pair(case,record,ledger,owner,receipt,read_context,guard)
                     require(target.attempts==0 and target.state=="FAULT","unexpected intervention")
                     case["publication_guard"]=guard_proof(authority,witness,scope,key,record,read_context)
                     runs.add(rid);targets.add(target.target_id);evidence.update(refs);reviews.add(record["review_id"])
