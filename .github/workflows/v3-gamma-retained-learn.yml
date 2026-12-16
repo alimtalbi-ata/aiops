@@ -1,0 +1,52 @@
+name: GAMMA desktop - historical NovaShop Learn
+on:
+  push:
+    branches: ['qa/v3-gamma-retained-learn-20261216']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  retained:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - run: python3 -m pip install playwright==1.51.0
+      - run: python3 -m playwright install --with-deps chromium
+      - name: Fetch and verify retained LAB artifacts by immutable ID
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16643664486/zip" > s3.zip
+          echo 'fa0e7d0da3480cc11e9cde117f6c999260adb795929be0853f3e9df50fc74918  s3.zip' | sha256sum -c -
+          python3 -m zipfile -e s3.zip s3
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16671902327/zip" > rd.zip
+          echo '60d458e52c24b5bfc26d1475fc7ba3ae703c83cbfee4711ac8fbcdc6776691d0  rd.zip' | sha256sum -c -
+          python3 -m zipfile -e rd.zip rd
+      - name: Validate historical lookup and model citation isolation
+        run: |
+          set -euo pipefail
+          python3 -m unittest -v test_learned_rag_references
+          python3 v3-spike/qa/qualify_novashop_learn_lookup.py "$RUNNER_TEMP/s3" "$RUNNER_TEMP/rd"
+          python3 v3-spike/qa/novashop_learn_lookup.py "$RUNNER_TEMP/s3" "$RUNNER_TEMP/rd" > "$RUNNER_TEMP/learn-index.json"
+      - name: Check projection and exercise actual desktop in Chromium
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/gamma"
+          cp "$RUNNER_TEMP/learn-index.json" "$RUNNER_TEMP/gamma/"
+          python3 v3-spike/qa/gamma_learn_snapshot.py "$RUNNER_TEMP/s3" "$RUNNER_TEMP/rd" v3-spike/vertical/operator.html
+          python3 v3-spike/qa/gamma_learn_browser.py "$RUNNER_TEMP/s3" "$RUNNER_TEMP/rd" "$RUNNER_TEMP/gamma" "$GITHUB_SHA"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: gamma-learn-${{ github.sha }}
+          path: ${{ runner.temp }}/gamma/
+          if-no-files-found: error
