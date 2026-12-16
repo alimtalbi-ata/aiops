@@ -81,21 +81,28 @@ async def health():
         raise HTTPException(503,"Production Temporal unavailable")
     if not healthy:
         raise HTTPException(503,"Production Temporal unhealthy")
-    try:
-        queue = await client.workflow_service.describe_task_queue(
-            DescribeTaskQueueRequest(
-                namespace=client.namespace,
-                task_queue=TaskQueue(name="aiops-v3-production-readiness"),
-                task_queue_type=TaskQueueType.TASK_QUEUE_TYPE_WORKFLOW,
+
+    async def count_pollers(queue_type):
+        try:
+            queue = await client.workflow_service.describe_task_queue(
+                DescribeTaskQueueRequest(
+                    namespace=client.namespace,
+                    task_queue=TaskQueue(name="aiops-v3-production-readiness"),
+                    task_queue_type=queue_type,
+                )
             )
-        )
-        pollers = len(queue.pollers)
-    except Exception:
-        raise HTTPException(503,"Production readiness task queue unavailable")
+            return len(queue.pollers)
+        except Exception:
+            raise HTTPException(503, "Production readiness task queue unavailable")
+
+    pollers = await count_pollers(TaskQueueType.TASK_QUEUE_TYPE_WORKFLOW)
     if pollers < 1:
-        raise HTTPException(503,"Production readiness worker not polling")
+        raise HTTPException(503, "Production readiness worker not polling")
+    activity_pollers = await count_pollers(TaskQueueType.TASK_QUEUE_TYPE_ACTIVITY)
+    if activity_pollers < 1:
+        raise HTTPException(503, "Production readiness activity not polling")
     return {"status":"ok","environment":"PRODUCTION",
             "deployment_id":config["deployment_id"],"temporal_connected":True,
             "execution_enabled":False,"workflows_registered":True,
-            "workflow_pollers":pollers,
+            "workflow_pollers":pollers, "activity_pollers":activity_pollers,
             "classification":"PRODUCTION_READ_ONLY_BOOTSTRAP"}

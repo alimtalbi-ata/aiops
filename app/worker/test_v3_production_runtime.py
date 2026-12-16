@@ -66,6 +66,25 @@ class ProductionRuntimeTests(unittest.IsolatedAsyncioTestCase):
                     await runtime.health()
         self.assertEqual(ctx.exception.status_code, 503)
 
+    async def test_workflow_without_activity_poller_is_unhealthy(self):
+        client = AsyncMock()
+        client.namespace = "default"
+        client.service_client.check_health.return_value = True
+        queues = {runtime.TaskQueueType.TASK_QUEUE_TYPE_WORKFLOW: [object()],
+                  runtime.TaskQueueType.TASK_QUEUE_TYPE_ACTIVITY: []}
+
+        def describe(request):
+            from types import SimpleNamespace
+            return SimpleNamespace(pollers=queues[request.task_queue_type])
+
+        client.workflow_service.describe_task_queue.side_effect = describe
+        with patch.object(runtime, "settings", return_value=runtime.settings(self.env)), \
+                patch.object(runtime.Client, "connect", new=AsyncMock(return_value=client)):
+            with self.assertRaises(HTTPException) as ctx:
+                await runtime.health()
+        self.assertEqual(ctx.exception.status_code, 503)
+        self.assertEqual(ctx.exception.detail, "Production readiness activity not polling")
+
     async def test_connected_temporal_does_not_authorize_execution(self):
         client = AsyncMock()
         client.service_client.check_health.return_value = True
@@ -77,6 +96,7 @@ class ProductionRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result["execution_enabled"])
         self.assertTrue(result["workflows_registered"])
         self.assertEqual(result["workflow_pollers"], 1)
+        self.assertEqual(result["activity_pollers"], 1)
         self.assertTrue(result["temporal_connected"])
 
 
