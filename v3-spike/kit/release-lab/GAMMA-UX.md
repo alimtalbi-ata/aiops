@@ -1,0 +1,34 @@
+# GAMMA Enterprise · Parcours opérateur en LAB
+
+Extension de présentation pour le [package signé 49129015851](https://github.com/alimtalbi-ata/aiops/actions/runs/49129015851), source b35854e1bca2193b76a65e4ad06cbcb92ab09750. L’extension est distincte de la signature du producteur. Elle ne contient ni image, ni identifiant de connexion, ni service supplémentaire.
+
+## Préparation
+
+Utiliser exclusivement le LAB jetable rootless déjà installé et qualifié avec le projet Compose v3-full-technical-ci. Conserver sa configuration et son environnement. Les trois fichiers de cette extension doivent rester ensemble hors du bundle signé. Depuis le répertoire de l’extension, vérifier les sommes et définir le chemin absolu de la page.
+
+```bash
+sha256sum -c SHA256SUMS
+export GAMMA_UI_HTML="$PWD/operator.html"
+export GAMMA_UI_OVERRIDE="$PWD/compose.gamma-ux.yml"
+```
+
+Dans le répertoire du bundle, vérifier que le service gamma utilise la référence exacte du fichier de surcharge, et que la page embarquée a pour SHA-256 9bd10e960f4748d0f429069b0bc69a4113d7bd17cf4bdda3fdd11acf747cd7f9. En cas d’écart, arrêter la procédure. Appliquer le montage en lecture seule sur le seul service gamma.
+
+```bash
+docker compose -p v3-full-technical-ci -f compose.yml -f compose.consoles.yml -f "$GAMMA_UI_OVERRIDE" up -d --no-deps --no-build --pull never --wait gamma
+```
+
+## Parcours
+
+1. Actualiser la file et filtrer par priorité, état ou identifiant. Le bouton « Créer un exemple LAB » enregistre un incident synthétique dans le LAB.
+2. Ouvrir la ligne pour vérifier le contexte et consulter le Twin et les empreintes des preuves.
+3. Utiliser les étapes Décision, Vérification et Learn pour naviguer dans le dossier. La navigation ne soumet aucune commande.
+4. Les archives Learn S3 et Redis sont des instantanés historiques distincts du Run courant. Les identifiants de comparaison renvoient à leur dossier d’origine. Un identifiant inconnu efface les anciennes preuves.
+
+## Retour à la page d’origine
+
+Depuis le même bundle et le même projet isolé, recréer uniquement gamma sans surcharge. Aucun volume à supprimer.
+
+```bash
+docker compose -p v3-full-technical-ci -f compose.yml -f compose.consoles.yml up -d --no-deps --no-build --pull never --force-recreate --wait gamma
+```

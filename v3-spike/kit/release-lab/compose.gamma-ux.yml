@@ -1,0 +1,10 @@
+services:
+  gamma:
+    image: 127.0.0.1:15080/aiops-v3/gamma@sha256:0a9363e368cfc5b7aadaefc9f17512eba3667dc5d0416ff211ae87e6855d7d1d
+    volumes:
+      - type: bind
+        source: ${GAMMA_UI_HTML:?absolute path to the verified operator.html}
+        target: /lab/vertical/operator.html
+        read_only: true
+        bind:
+          create_host_path: false
