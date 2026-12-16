@@ -1,0 +1,75 @@
+name: D - CENTRAL pinned acceptance and evidence consistency
+on:
+  push:
+    branches: ['qa/v3-d-central-receipts-20261216']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  independent:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PRODUCT_SHA: 138bb53b75fbc7a50d7a7df72713743ea9f41c6f
+      QA: audit/v3-spike/qa/independent_20261216
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: audit
+          persist-credentials: false
+          sparse-checkout: v3-spike/qa/independent_20261216
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: product
+          ref: ${{ env.PRODUCT_SHA }}
+          persist-credentials: false
+      - name: Verify the two checkouts and run the pinned component tests
+        run: |
+          set -euo pipefail
+          test "$(git -C product rev-parse HEAD)" = "$PRODUCT_SHA"
+          test "$(git -C audit rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir out
+          { date -u; python3 -V; echo "$PRODUCT_SHA $GITHUB_SHA $GITHUB_RUN_ID"; } > out/environment.txt
+          export PYTHONPATH=product/app:product/v3-spike/vertical:product/v3-spike/qa:product/v3-spike/contracts:product/v3-spike/kit:product/v3-spike/kit/release-lab
+          python3 "$QA/accept.py" out/junit.xml 2>&1 | tee out/tests.log
+      - name: Bind exact jobs and download original archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+          mkdir originals
+          cp "$QA/pins.json" out/
+          python3 - <<'PY'
+          import json,subprocess
+          from pathlib import Path
+          def api(path):
+              return subprocess.check_output(["gh","api","repos/alimtalbi-ata/aiops/actions/"+path])
+          jobs={}
+          for key,pin in json.loads(Path("out/pins.json").read_text()).items():
+              id=pin["job"]
+              if id not in jobs:
+                  jobs[id]=json.loads(api(f"jobs/{id}"))
+              j=jobs[id]
+              if (j["id"],j["run_id"],j["head_sha"],j["conclusion"])!=(id,pin["run"],pin["head"],pin["conclusion"]):
+                  raise ValueError("foreign or changed job")
+              path="artifacts/"+str(pin["artifact"])
+              meta=json.loads(api(path))
+              if meta["workflow_run"]["id"]!=pin["run"] or meta["digest"]!="sha256:"+pin["sha256"] or meta["expired"]:
+                  raise ValueError("foreign or expired artifact")
+              Path(f"originals/{key}.zip").write_bytes(api(path+"/zip"))
+          PY
+      - name: Check receipts and negative control
+        run: |
+          set -euo pipefail
+          python3 -O "$QA/receipts.py" originals | tee out/verdict.json
+          printf X >> originals/cache.zip
+          if python3 -O "$QA/receipts.py" originals > /dev/null 2> out/negative.log; then exit 1; fi
+          grep -F 'ValueError: cache ZIP digest' out/negative.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: D-acceptance-${{ github.sha }}
+          path: out/
+          if-no-files-found: error
