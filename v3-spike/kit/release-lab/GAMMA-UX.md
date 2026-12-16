@@ -56,3 +56,7 @@ Commit b50bbf2c368ee6bb88637b0fbf77266c87099ae4 : huit libellés et descriptions
 ### Qualification — constat de taille Gamma
 
 Run 49906875719, job 153808977615 : smoke initial GET / échoue sur la condition combinée taille <= 262144 et Cache-Control no-store. Taille UTF-8 du source operator.html : référence 52744d285ce4ae4368ada38488d78fd0f3ebec94 = 295114 octets ; UX 73cb15d43861a6d158371a1f54837de05b9c3112 = 295618 octets. Dépassement source préexistant ; taille HTTP et en-tête non mesurés indépendamment. Ne pas augmenter le seuil sans décision explicite ; distinguer les assertions puis qualifier le rendu et les limites API. Aucun PASS revendiqué. Production non autorisée.
+
+### Qualification — garde de régression
+
+Les commits 49290cd88398ce06262ee413fe1f7cd6fd4d4d15 et 4584fbd3b278b923b6051907788962fee115f513 distinguent les assertions HTTP taille/cache et ajoutent un contrôle de taille source. Ce dernier est attendu en échec tant que le HTML dépasse 262144 octets. Aucun test exécuté. Le serveur existant `vertical/http_demo.py` utilise des routes explicites ; aucun montage CSS seul ne suffit. L’extraction CSS nécessite une évolution coordonnée du serveur et du packaging, distincte du bundle signé. Rollback : revert des deux commits de test. Production non autorisée.
