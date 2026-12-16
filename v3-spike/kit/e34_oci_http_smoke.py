@@ -7,25 +7,33 @@ import json
 import re
 import sys
 from urllib.error import HTTPError, URLError
-from urllib.request import build_opener, HTTPHandler, ProxyHandler, Request
+from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler, Request
 
 BASE = "http://127.0.0.1:18080/api/v1/e34/oci-live/"
 RUN = re.compile(r"RUN-[A-F0-9]{16}\Z")
 ROLES = {"BASELINE", "FAULT", "REFRESH"}
 
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
 def request(path):
-    opener = build_opener(ProxyHandler({}), HTTPHandler())
+    opener = build_opener(ProxyHandler({}), NoRedirect())
     try:
         with opener.open(Request(BASE + path, headers={"Accept": "application/json"}), timeout=5) as response:
             status = response.status
+            if response.geturl() != BASE + path or 300 <= status < 400:
+                raise ValueError("redirect refused")
             raw = response.read(65537)
-            if response.geturl() != BASE + path or len(raw) > 65536:
-                raise ValueError("redirect or oversized response")
     except HTTPError as exc:
-        status = exc.code
-        raw = exc.read(65537)
+        with exc:
+            status = exc.code
+            if exc.geturl() != BASE + path or 300 <= status < 400:
+                raise ValueError("redirect refused") from exc
+            raw = exc.read(65537)
     if len(raw) > 65536:
-        raise ValueError("oversized error")
+        raise ValueError("oversized response")
     return status, json.loads(raw)
 
 def verify(run_id, fetch=request):
