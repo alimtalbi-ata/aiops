@@ -21,7 +21,7 @@ REJECTIONS={"TRANSPORT_OR_ENVELOPE_INVALID","SCHEMA_FIELDS_INVALID","CANDIDATE_O
             "CITATION_SET_MISMATCH","ANALYST_VERDICT_INVALID","CRITIC_SELECTION_OR_VERDICT_INVALID","ABSTAIN_WITH_SELECTION"}
 TOKENS=("prompt_tokens","completion_tokens","total_tokens")
 def validate_receipt(r):
-    if not isinstance(r,dict) or not FIELDS<=set(r) or set(r)-FIELDS-{"rejection_code"}:
+    if not isinstance(r,dict) or not FIELDS<=set(r) or set(r)-FIELDS-{"rejection_code","diagnostic_code","http_status"}:
         raise ValueError("invalid receipt fields")
     if (r["role"] not in ("ANALYST","CRITIC") or r["status"] not in ("VALIDATED","REJECTED","UNAVAILABLE_OR_INVALID")
         or not isinstance(r["model"],str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}",r["model"])
@@ -33,6 +33,13 @@ def validate_receipt(r):
         or type(r["latency_ms"]) not in (int,float) or not math.isfinite(r["latency_ms"]) or not 0<=r["latency_ms"]<=86400000
         or ("rejection_code" in r and (r["rejection_code"] not in REJECTIONS or r["status"]=="VALIDATED"))):
         raise ValueError("invalid receipt semantics")
+    if "diagnostic_code" in r or "http_status" in r:
+        code=r.get("diagnostic_code")
+        if (r["status"]!="UNAVAILABLE_OR_INVALID" or r.get("rejection_code")!="TRANSPORT_OR_ENVELOPE_INVALID"
+                or type(code) is not str or code not in ("HTTP_ERROR","TIMEOUT","TRANSPORT_ERROR","INVALID_JSON","INVALID_ENVELOPE")
+                or (code=="HTTP_ERROR" and (type(r.get("http_status")) is not int or not 300<=r["http_status"]<=599))
+                or (code!="HTTP_ERROR" and "http_status" in r)):
+            raise ValueError("invalid transport diagnostic")
     if r["usage_source"]=="provider_reported":
         if not all(type(r[k]) is int and 0<=r[k]<=10**9 for k in TOKENS) or r["total_tokens"]!=r["prompt_tokens"]+r["completion_tokens"]:
             raise ValueError("invalid provider usage")
