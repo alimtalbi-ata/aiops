@@ -178,6 +178,18 @@ def run(args):
                 media=list(pool.map(lambda key:probe(key,503)[0],KEYS))
             s3=collect("NOVASHOP_S3_DOWN");pg=collect("NOVASHOP_POSTGRES_DOWN")
             return prepare(baseline["target"],before,s3,pg,media,scale_only_transition(baseline_service,read_service(),expected_oci_image=pin),now=int(time.time()),expected_oci_image=pin)
+        # Negative control before publication or admission: no owner endpoint exists yet.
+        phase("NEGATIVE_CONTROL")
+        control_start=time.monotonic_ns()
+        samples=[]
+        for index in range(7):
+            deadline=control_start+index*5_000_000_000
+            time.sleep(max(0,(deadline-time.monotonic_ns())/1e9))
+            sample=physical_probe()
+            samples.append({"elapsed_ns":time.monotonic_ns()-control_start,"observation":sample})
+        require(samples[-1]["elapsed_ns"]>=30_000_000_000)
+        out["negative_control"]={"samples":samples,"admission_issued":False,"worker_submitted":False}
+        save()
         phase("LIVE_OWNER")
         owner=LiveS3Owner(physical_probe,expected_oci_image=pin)
         out["fault_to_owner_ms"]=round((time.monotonic_ns()-fault_start)/1e6,3)
