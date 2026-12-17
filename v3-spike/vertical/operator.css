@@ -453,3 +453,14 @@ header nav a[href="#learn-desk"]{color:#1258a2;font-weight:650}
  #ux-case button[aria-current=step]{background:#123d68;color:white}
  #ux-case button:focus-visible{outline:3px solid #0871cf;outline-offset:1px}
 }
+
+/* Full HD density: reduce whitespace without hiding evidence or controls. */
+@media(min-width:1920px){
+ #operator-overview{gap:10px}
+ #operator-overview>.gamma-catalogue{gap:8px;padding:12px}
+ #operator-overview .gamma-journey button{padding:10px 12px}
+ #operator-overview .gamma-queue-kpi{padding:8px 12px}
+ #operator-overview .gamma-studio-context .grid{gap:10px}
+ #operator-overview .gamma-studio-context .grid>section{padding:12px}
+ #operator-overview .ux-stage-links{margin-top:8px}
+}
