@@ -1,7 +1,7 @@
 name: V3 NovaShop E34 combined closure and Learn
 on:
   push:
-    branches: [integration/novashop-e34-closure-learn-20261213, qa/e34-physical-s3-20261217]
+    branches: [integration/novashop-e34-closure-learn-20261213, qa/e34-physical-s3-20261217, qa/e34-s3-control-20261217]
     paths:
       - 'v3-spike/qa/novashop_temporal_history.py'
       - 'v3-spike/qa/novashop_worker_lab.py'
@@ -18,6 +18,7 @@ jobs:
     env:
       V3_ROOT: /tmp/aiops-v3-e34-closure-${{ github.run_id }}-${{ github.run_attempt }}
       NOVASHOP_S3_EFFECT_LAB: '1'
+      NOVASHOP_E34_CONTROL: '1'
       NOVASHOP_E34_COMPONENT_FIXTURE: '0'
       NOVASHOP_E34_LEARN: '1'
       NOVASHOP_E34_CLOSURE_READBACK: '1'
@@ -177,6 +178,21 @@ jobs:
           python3 - <<'PY'
           import json,os,pathlib
           r=json.loads((pathlib.Path(os.environ["RUNNER_TEMP"])/"novashop-e34/e34.json").read_text())
+          from datetime import datetime
+          control = r["untreated"]
+          samples = control["samples"]
+          effect = r["worker_effect"]
+          measured = r["private_verify"]["measurements"]
+          span = samples[-1]["elapsed_ns"] - samples[0]["elapsed_ns"]
+          delay = measured["observed_at_ns"] - int(datetime.fromisoformat(effect["completed_at"]).timestamp()*1e9)
+          if not (control["target"] == effect["binding"]["target"]
+                  and control["target"]["replicas"] == 0 and measured["target"]["replicas"] == 1
+                  and samples[-1]["at_ns"]/1e9 < datetime.fromisoformat(effect["consumed_at"]).timestamp()
+                  and len(samples) == 7 and span >= 30_000_000_000 and 0 <= delay <= span
+                  and all([m["status"] for m in s["media"]] == [503]*3 for s in samples)
+                  and r["private_verify"]["causality_established"] is False):
+              raise SystemExit("invalid untreated S3 window or intervention")
+          print("PASS_E34_CONTROL",span,delay)
           checks=(
               r["source_sha"]==os.environ["GITHUB_SHA"],
               r["oci_install"]["source_sha"]==os.environ["NOVA_SIGNED_SOURCE"],

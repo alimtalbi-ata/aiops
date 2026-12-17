@@ -47,6 +47,30 @@ def reread_history(worker,rid):
     require(len(raw)<=65536)
     return json.loads(raw)
 
+def observe_untreated(read_target):
+    """Same outage, before publication or admission. No actuator is called here."""
+    target = read_target()
+    require(target["replicas"] == 0)
+    samples = []
+    start = time.monotonic_ns()
+    for i in range(7):
+        if i:
+            time.sleep(5)
+        require(read_target() == target)
+        media = [probe(key, 503)[0] for key in KEYS]
+        s3 = collect("NOVASHOP_S3_DOWN")
+        pg = collect("NOVASHOP_POSTGRES_DOWN")
+        require(s3["triggered"] is True and pg["triggered"] is False
+                and read_target() == target)
+        samples.append({"elapsed_ns": time.monotonic_ns() - start,
+                        "at_ns": time.time_ns(), "media": media,
+                        "s3_sample": s3["observed_at"], "postgres_sample": pg["observed_at"]})
+    require(samples[-1]["elapsed_ns"] - samples[0]["elapsed_ns"] >= 30_000_000_000
+            and samples[-1]["s3_sample"] > samples[0]["s3_sample"]
+            and samples[-1]["postgres_sample"] > samples[0]["postgres_sample"])
+    return {"target": target, "samples": samples, "design": "PRE_ADMISSION_SAME_OUTAGE"}
+
+
 def run(args):
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted")
     component=bool(args.component_fixture)
@@ -170,6 +194,11 @@ def run(args):
         operator_scale(sid,0)
         wait_state("NOVASHOP_S3_DOWN",True,timeout=40)
         wait_media(503,timeout=30)
+        if os.getenv("NOVASHOP_E34_CONTROL") == "1":
+            require(oci_install is not None and worker is not None)
+            phase("UNTREATED_S3_CONTROL")
+            out["untreated"] = observe_untreated(lambda: target(read_service()))
+            save()
         def physical_probe():
             before=scale_only_transition(baseline_service,read_service() if oci_install is None else oci_install.check(0),expected_oci_image=pin)
             require(before["service_id"]==sid and before["replicas"]==0)
