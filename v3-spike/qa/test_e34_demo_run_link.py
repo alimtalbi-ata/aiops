@@ -11,9 +11,9 @@ class DemoLinkTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         (self.root / "noc.png").write_bytes(b"synthetic-test-only")
-        self.run = "RUN-TEST"
+        self.run = "RUN-" + "A" * 16
         self.sha = "a" * 40
-        self.evidence = {"BASELINE": "EVD-1", "FAULT": "EVD-2", "REFRESH": "EVD-3"}
+        self.evidence = {"BASELINE": "EVD-" + "1" * 16, "FAULT": "EVD-" + "2" * 16, "REFRESH": "EVD-" + "3" * 16}
         self.s3 = {"snapshot": {"run": {"run_id": self.run}, "evidence": [{"run_id": self.run, "observation_role": role, "evidence_id": eid} for role, eid in self.evidence.items()]},
                    "result": "PASS", "operational_decision": "DENY",
                    "production_authorized": False, "source_sha": self.sha}
@@ -39,6 +39,22 @@ class DemoLinkTests(unittest.TestCase):
     def test_valid_synthetic_contract(self):
         self.assertEqual(validate(self.s3, self.gamma, self.manifest, self.root)["result"], "LINKED")
 
+    def test_noncanonical_run_rejected(self):
+        self.s3["snapshot"]["run"]["run_id"] = "RUN-TEST"
+        self.manifest["run_id"] = "RUN-TEST"
+        self.gamma["run_id"] = "RUN-TEST"
+        self.gamma["live_readback"]["run_id"] = "RUN-TEST"
+        self.gamma["live_readback"]["dom_run_id"] = "RUN-TEST"
+        self.gamma["run_captures"][0]["run_id"] = "RUN-TEST"
+        self.manifest["captures"][0]["run_id"] = "RUN-TEST"
+        self.s3["snapshot"]["evidence"] = [dict(row, run_id="RUN-TEST") for row in self.s3["snapshot"]["evidence"]]
+        self.check_reject()
+
+    def test_noncanonical_evidence_rejected(self):
+        self.s3["snapshot"]["evidence"][0]["evidence_id"] = "EVD-1"
+        self.manifest["evidence"]["BASELINE"] = "EVD-1"
+        self.check_reject()
+
     def test_offline_replay_rejected(self):
         self.gamma["live_service_readback"] = False
         self.check_reject()
@@ -53,7 +69,7 @@ class DemoLinkTests(unittest.TestCase):
         self.check_reject()
 
     def test_duplicate_evidence_id_rejected(self):
-        self.s3["snapshot"]["evidence"][2]["evidence_id"] = "EVD-2"
+        self.s3["snapshot"]["evidence"][2]["evidence_id"] = "EVD-" + "2" * 16
         self.check_reject()
 
     def test_foreign_evidence_rejected(self):
