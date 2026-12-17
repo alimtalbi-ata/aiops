@@ -36,11 +36,26 @@ def novashop_prior_runs(case):
         raise ValueError("ambiguous NovaShop learned evidence")
     return prior
 
+def current_novashop_ids(current,evidence):
+    """Check identity on server-verified references, without inferring freshness from hashes."""
+    from evidence_retrieval import validated_reference
+    if not all(isinstance(r,str) and re.fullmatch(r"RUN-[A-F0-9]{16}",r) for r in current):
+        raise ValueError("invalid current NovaShop run")
+    ids=set()
+    for item in evidence:
+        ident=validated_reference(item)["evidence_id"]
+        if item.get("run_id") not in current or ident in ids:
+            raise ValueError("foreign or duplicate NovaShop evidence")
+        ids.add(ident)
+    return ids
+
 def references(clock,resource,history_run_ids,evidence):
     if resource not in SCOPES and resource!=NOVASHOP:return []
     if not evidence or not history_run_ids:raise ValueError("missing current context")
     cutoff=min(timestamp(e["occurred_at"]) for e in evidence).replace(tzinfo=timezone.utc)
     current=set(history_run_ids)
+    if resource==NOVASHOP:
+        current_ids=current_novashop_ids(current,evidence)
     kind,action,measurement,label=NOVASHOP_SCOPE if resource==NOVASHOP else SCOPES[resource]
     with closing(clock.connect()) as db:
         exists=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='measured_resolution_memory'").fetchone()
@@ -63,6 +78,9 @@ def references(clock,resource,history_run_ids,evidence):
             raise ValueError("invalid historical learned reference")
         if resource==NOVASHOP:
             prior=novashop_prior_runs(case)
+            if any(ref["evidence_id"] in current_ids for ref in
+                   case["original_evidence"]+case["comparison_evidence"]):
+                continue
         else:
             prior={case["source_run_id"],case["comparison_run_id"],case["refresh_run_id"]}
             if len(prior)!=3:raise ValueError("ambiguous learned runs")

@@ -13,7 +13,8 @@ class LearnedRagTest(unittest.TestCase):
         d=tempfile.TemporaryDirectory();self.addCleanup(d.cleanup)
         self.path=Path(d.name)/"memory.sqlite"
         self.current=["RUN-"+"D"*16,"RUN-"+"E"*16]
-        self.evidence=[{"occurred_at":"2026-02-01T00:00:00Z"}]
+        self.evidence=[{"occurred_at":"2026-02-01T00:00:00Z","run_id":self.current[0],
+                        "evidence_id":"EVD-9000000000000000","payload_hash":"a"*64}]
     def connect(self):return sqlite3.connect(self.path)
     def save(self,resource,**changes):
         kind,action,measurement,_=SCOPES[resource]
@@ -74,8 +75,25 @@ class LearnedRagTest(unittest.TestCase):
         self.assertFalse(out[0]["observed_evidence"])
         self.assertNotIn(row["action"],out[0]["excerpt"])
         for rid in (row["source_run_id"],row["comparison_run_id"]):
-            self.assertEqual(references(self,NOVASHOP,[rid],self.evidence),[])
-        self.assertEqual(references(self,NOVASHOP,self.current,[{"occurred_at":"2025-01-01T00:00:00Z"}]),[])
+            self.assertEqual(references(self,NOVASHOP,[rid],[dict(self.evidence[0],run_id=rid)]),[])
+        self.assertEqual(references(self,NOVASHOP,self.current,[dict(self.evidence[0],occurred_at="2025-01-01T00:00:00Z")]),[])
+    def test_novashop_prior_evidence_under_fresh_run(self):
+        row=self.save_novashop()
+        for item in row["original_evidence"]+row["comparison_evidence"]:
+            for sha in (item["payload_hash"],"f"*64):
+                with self.subTest(item=item,sha=sha):
+                    replay=dict(self.evidence[0],evidence_id=item["evidence_id"],payload_hash=sha)
+                    self.assertEqual(references(self,NOVASHOP,self.current,self.evidence+[replay]),[])
+
+    def test_novashop_unbound_current_evidence(self):
+        self.save_novashop()
+        ref=self.evidence[0]
+        for refs in ([ref,ref],[dict(ref,run_id="RUN-"+"F"*16)],
+                     [dict(ref,evidence_id="")],[dict(ref,payload_hash=None)],
+                     [{"occurred_at":ref["occurred_at"]}]):
+            with self.subTest(refs=refs),self.assertRaises(ValueError):
+                references(self,NOVASHOP,self.current,refs)
+
     def test_novashop_unattested_rejected(self):
         self.save_novashop(model_attestations=[])
         with self.assertRaises(ValueError):references(self,NOVASHOP,self.current,self.evidence)
