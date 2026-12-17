@@ -16,6 +16,6 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Syntax check
-        run: bash -n aiops && python3 -m py_compile gamma_v2_upgrade_*.py test_gamma_v2_upgrade_*.py
+        run: bash -n aiops && bash -n gamma_v2_links.sh && python3 -m py_compile gamma_v2_upgrade_*.py test_gamma_v2_upgrade_*.py
       - name: Unit tests
         run: python3 -m unittest discover -v -p "test_gamma_v2_upgrade_*.py"
