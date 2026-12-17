@@ -17,7 +17,7 @@ from http_demo import server
 
 TOKEN=os.environ["AIOPS_INTERNAL_TOKEN"]
 PORTS={
-    18110:("core",810,{"GET":r"/api/noc/(?:incident-catalog|runs/(?:RUN-CI-CONTEXT|RUN-[A-F0-9]{16})(?:/e17-receipt)?)","POST":r"/api/(?:incidents|runs|runs/RUN-[A-F0-9]{16}/gates)"}),
+    18110:("core",810,{"GET":r"/api/noc/(?:incident-catalog|runs/(?:RUN-CI-CONTEXT|RUN-[A-F0-9]{16})(?:/e17-receipt|\?include_ingestion_scenario=true)?)","POST":r"/api/(?:incidents|runs|runs/RUN-[A-F0-9]{16}/gates)"}),
     18111:("twin",811,{"GET":r"/api/twin/(?:graph|impact/NODE-CI-[A-Z0-9-]{1,80})"}),
     18112:("evidence",812,{"GET":r"/api/evidence\?run_id=(?:RUN-CI-CONTEXT|RUN-[A-F0-9]{16})&limit=20","POST":r"/api/evidence"}),
     18113:("policy",813,{"POST":r"/api/policy/check"}),
@@ -90,9 +90,11 @@ if __name__=="__main__":
         or not re.fullmatch(r"[a-f0-9]{64}",TOKEN) or root.resolve()!=root
         or not stat.S_ISDIR(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode&0o077):
         raise SystemExit("private nonroot synthetic GAMMA profile required")
+    from e34_oci_live_evidence import read_live
     with ExitStack() as stack:
         for port in PORTS: stack.enter_context(relay(port))
         with server(port=18080,core_config=(18110,TOKEN,"RUN-CI-CONTEXT"),
                     context_config=(18111,18112,"NODE-CI-ROOT","INC-CI-CONTEXT"),
-                    policy_port=18113,enterprise_clock=EnterpriseClock(root),container_lab=True) as gamma_http:
+                    policy_port=18113,enterprise_clock=EnterpriseClock(root),container_lab=True,
+                    e34_oci_readback=lambda run_id: read_live(run_id,TOKEN)) as gamma_http:
             gamma_http.serve_forever()
