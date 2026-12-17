@@ -38,7 +38,7 @@ def verify_environment(config, observed, role):
                 values[key].encode(), str(value).encode()):
             raise ValueError("live environment differs: " + role)
 
-def check_compose(current, target, live, old, new):
+def check_compose(current, target, live, old, new, *, active=0):
     project = live["project"]
     uid = os.getuid()
     runtime = f"/run/user/{uid}"
@@ -78,7 +78,7 @@ def check_compose(current, target, live, old, new):
             row = live["services"][role]
             observed = json.loads(docker("inspect", "--type", "container", "--format",
                                          "{{json .Config.Env}}", row["id"]))
-            verify_environment(configs[0]["services"][service], observed, role)
+            verify_environment(configs[active]["services"][service], observed, role)
     if docker("info", "--format", "{{.ID}}") != live["daemon"]:
         raise ValueError("daemon changed during Compose validation")
     return base_configs

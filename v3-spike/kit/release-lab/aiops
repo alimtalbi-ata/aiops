@@ -19,6 +19,7 @@ Usage:
   bash aiops modules
   bash aiops plan core [observability] [business] [lab_qa]
   bash aiops upgrade-plan CURRENT PROJECT TARGET
+  bash aiops {upgrade-apply|upgrade-check|upgrade-rollback} CURRENT PROJECT TARGET --authorized-lab
   bash aiops upgrade-rehearse CURRENT PROJECT TARGET BACKUP --authorized-lab
   bash aiops upgrade-stage CURRENT PROJECT TARGET --authorized-lab
   bash aiops upgrade-restore-test CURRENT PROJECT BACKUP --authorized-lab
@@ -75,6 +76,10 @@ case "$op" in
   upgrade-rehearse)
     [[ $# == 5 && "$5" == --authorized-lab ]] || { usage >&2; exit 2; }
     python3 "$kit/gamma_v2_upgrade_rehearse.py" "$@"
+    ;;
+  upgrade-apply|upgrade-check|upgrade-rollback)
+    [[ $# == 4 && "$4" == --authorized-lab ]] || { usage >&2; exit 2; }
+    python3 "$kit/gamma_v2_upgrade_live.py" "$op" "$@"
     ;;
   upgrade-plan)
     [[ $# == 3 ]] || { usage >&2; exit 2; }
