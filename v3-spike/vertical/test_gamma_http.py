@@ -476,7 +476,7 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#ai-runtime-review")).to_be_enabled()
                         page.locator("#ai-runtime-review").click()
                         expect(page.locator("#ai-runtime-state")).to_have_text(
-                            "Provider unavailable or invalid — review persisted / UNKNOWN / DENY")
+                            "Fournisseur indisponible ou invalide — revue persistée / UNKNOWN / DENY")
                         expect(page.locator("#ai-runtime-result")).to_contain_text("Persisted receipt verified")
                         expect(page.locator("#ai-runtime-result")).to_contain_text("Model: fixture-analyst")
                         expect(page.locator("#ai-runtime-result")).to_contain_text("Tokens IN/OUT/total unavailable / unavailable / unavailable")
@@ -487,7 +487,7 @@ class GammaHttpTests(unittest.TestCase):
                         # A distinct operator action can fail before receipt readback.
                         page.locator("#ai-runtime-review").click()
                         expect(page.locator("#ai-runtime-state")).to_contain_text(
-                            "check persisted measures before retrying")
+                            "Vérifiez les mesures enregistrées avant de réessayer.")
                         expect(page.locator("#ai-runtime-result")).to_have_text("")
                         expect(page.locator("#ai-runtime-measures")).to_be_disabled()
                         expect(page.locator("#ai-runtime-review")).to_be_enabled()
@@ -1096,6 +1096,8 @@ class GammaHttpTests(unittest.TestCase):
                                 expect(active).to_have_attribute("href", "#" + anchor)
                                 expect(page.locator("#" + anchor)).to_be_focused()
                                 expect(panel.locator("#ux-run")).to_have_text(b)
+                            expect(page.locator("#ai-telemetry h2")).to_have_text("Télémétrie IA")
+                            expect(page.locator("#ai-telemetry-read")).to_have_text("Lire les mesures enregistrées")
                             if output:
                                 page.screenshot(path=str(folder / f"gamma-{width}x{height}-telemetrie.png"))
                             for index, name in enumerate(("file","diagnostic","decision","verification","learn")):
