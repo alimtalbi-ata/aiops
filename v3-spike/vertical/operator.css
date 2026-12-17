@@ -431,3 +431,9 @@ header nav a[href="#learn-desk"]{color:#1258a2;font-weight:650}
 .capacity-trace b{font-size:1.04rem;margin-top:6px;font-variant-numeric:tabular-nums}
 .capacity-trace summary{font-size:.84rem;font-weight:650;cursor:pointer;color:#174e83}
 @media(max-width:600px){.capacity-trace ol{grid-template-columns:1fr}}
+
+#reuse-votes article{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:18px;border:1px solid #c5d6e7;border-radius:12px;background:#f4f8fc;margin:12px 0;color:#173653}
+#reuse-votes :is(strong,small){grid-column:1/-1;overflow-wrap:anywhere}
+#reuse-votes span{padding:10px;border-radius:7px;background:white;border:1px solid #d5e0eb;font-weight:600}
+#reuse-votes article[data-split=true]{background:#fff5e3;border-color:#e4bb77;color:#744304}
+@media(max-width:650px){#reuse-votes article{grid-template-columns:1fr}}

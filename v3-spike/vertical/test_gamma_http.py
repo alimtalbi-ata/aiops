@@ -385,6 +385,72 @@ class GammaHttpTests(unittest.TestCase):
                     finally:browser.close()
             finally:http.shutdown();thread.join(5)
 
+    def test_learn_reference_votes_and_reset(self):
+        import os
+        from pathlib import Path
+        from playwright.sync_api import sync_playwright, expect
+        ids=["RUN-"+k*16 for k in "AB"]
+        fence=dict(operational_decision="DENY", production_authorized=False, action_authorized=False)
+        review=dict(review_id="AI-"+"a"*32, receipt_sha256="b"*64, context_sha256="c"*64,
+                    run_ids=ids, state="CANDIDATE_ONLY", recorded_at="2026-12-17T10:00:00Z")
+        telemetry=dict(**fence,classification="SYNTHETIC_GAMMA_AI_TELEMETRY_E26",tenant_acl_qualified=False,
+                       run_ids=ids, reviews=[review], review_count=1, invocation_count=0, groups=[],state="AVAILABLE")
+        cid="REF-"+"d"*64
+        ref=dict(reference_id="LEARN-"+"e"*64, citation_id=cid, run_id="RUN-"+"C"*16,
+                 resource="NODE-CI-ENT-LINUX-PAR",sha256="f"*64,version=1,observed_evidence=False,
+                 model_reviews=dict(ANALYST="APPLICABLE_CHECK",CRITIC="NOT_APPLICABLE"))
+        decision=dict(**fence, **review, classification="SYNTHETIC_AI_DECISION_HANDOFF",
+                      observed_evidence=[],learned_references=[ref],
+                      analyst=dict(verdict="SELECT_CANDIDATE",candidate_id="HC-1",evidence_ids=[],reference_ids=[cid]),
+                      critic=dict(verdict="AGREE_CANDIDATE",candidate_id="HC-1",evidence_ids=[],reference_ids=[]))
+        packet=dict(**fence,**review,classification="SYNTHETIC_GAMMA_AI_DECISION_READBACK",
+                    decision_sha256="1"*64,decision=decision,inference_performed=False,tenant_acl_qualified=False)
+        with server() as http:
+            thread=threading.Thread(target=http.serve_forever,daemon=True)
+            thread.start()
+            try:
+                with sync_playwright() as pw:
+                    browser=pw.chromium.launch(headless=True)
+                    try:
+                        page=browser.new_page(viewport={"width":1440,"height":900})
+                        page.route("**/api/v1/ai-telemetry",lambda route:route.fulfill(json=telemetry))
+                        page.route("**/api/v1/ai-decision",lambda route:route.fulfill(json=packet))
+                        page.goto("http://127.0.0.1:%d/" % http.server_port)
+                        field=page.locator("#ai-telemetry-runs")
+                        field.fill(" ".join(ids))
+                        page.locator("#ai-telemetry-read").click()
+                        button=page.locator("#ai-decision-list button")
+                        votes=page.locator("#reuse-votes")
+                        for value,title,name in (("NOT_APPLICABLE","Désaccord sur la référence","split"),
+                                                 ("APPLICABLE_CHECK","Avis concordants","same")):
+                            ref["model_reviews"]["CRITIC"]=value
+                            decision["critic"]["reference_ids"]=[cid] if name=="same" else []
+                            button.click()
+                            expect(votes.locator("strong")).to_have_text(title)
+                            expect(votes).to_contain_text("Analyst · Piste à vérifier")
+                            expect(votes).to_contain_text("Critic · "+("Non applicable" if name=="split" else "Piste à vérifier"))
+                            expect(votes).to_contain_text("Aucune action autorisée")
+                            votes.evaluate("e=>e.scrollIntoView({block:'center',behavior:'instant'})")
+                            if os.environ.get("GAMMA_DESKTOP_SCREENSHOTS"):
+                                folder=Path(os.environ["GAMMA_DESKTOP_SCREENSHOTS"])
+                                folder.mkdir(parents=True,exist_ok=True)
+                                page.screenshot(path=str(folder / f"learn-votes-{name}.png"))
+                        decision["critic"]["reference_ids"]=[]
+                        button.click()
+                        expect(page.locator("#ai-decision-state")).to_contain_text("unavailable or unverified")
+                        expect(votes).to_be_empty()
+                        ref["model_reviews"].pop("CRITIC")
+                        button.click()
+                        expect(votes).to_contain_text("Avis incomplets")
+                        field.fill(ids[0])
+                        expect(votes).to_be_empty()
+                        expect(page.locator("#ai-decision-result")).to_be_empty()
+                    finally:
+                        browser.close()
+            finally:
+                http.shutdown()
+                thread.join(5)
+
     def test_walkthrough_keyboard_focus(self):
         from playwright.sync_api import sync_playwright, expect
         targets = ["dynamic-ingestion", "enterprise-workbench",
