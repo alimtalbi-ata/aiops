@@ -424,3 +424,9 @@ header nav a[href="#learn-desk"]{color:#1258a2;font-weight:650}
  #operator-overview .gamma-studio-context .grid section{padding:.75rem}
  #operator-overview .gamma-studio-context>details>summary{min-height:44px;box-sizing:border-box;align-content:center}
 }
+
+/* Adjacent dossier navigation: wrap without horizontal overflow. */
+.ux-stage-links{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin-top:1rem}
+.ux-stage-links button,.ux-stage-links a{min-height:44px;box-sizing:border-box;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.ux-stage-links a{display:inline-flex;align-items:center}
+@media(max-width:600px){.ux-stage-links button{flex:1 1 9rem}.ux-stage-links a{flex:1 0 100%}}
