@@ -415,3 +415,12 @@ header nav a[href="#learn-desk"]{color:#1258a2;font-weight:650}
  #operator-overview .gamma-studio-context .overview-kpis p{font-size:1.25rem}
  #operator-overview .gamma-studio-context .overview-kpis #overview-identity{overflow-wrap:anywhere}
 }
+
+/* Reduce vertical spacing only in the mobile incident dossier; keep all content visible. */
+@media(max-width:600px){
+ #operator-overview .gamma-studio-context>details,
+ #operator-overview .gamma-studio-intervention>section{margin:.5rem 0}
+ #operator-overview .gamma-studio-context .grid{gap:.5rem}
+ #operator-overview .gamma-studio-context .grid section{padding:.75rem}
+ #operator-overview .gamma-studio-context>details>summary{min-height:44px;box-sizing:border-box;align-content:center}
+}
