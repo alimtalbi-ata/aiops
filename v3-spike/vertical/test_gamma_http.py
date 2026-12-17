@@ -558,7 +558,7 @@ class GammaHttpTests(unittest.TestCase):
                             page.locator("#load-dynamic-context").click()
                             expect(page.locator("#context-result")).to_contain_text("Verified dynamic lab binding")
                             expect(page.locator("#context-result")).to_contain_text("Critic evidence: SUPPORTED")
-                            expect(page.locator("#overview-twin-levels")).to_contain_text("Depth 0")
+                            expect(page.locator("#overview-twin-levels")).to_contain_text("Profondeur 0")
                             expect(page.locator("#overview-twin-levels")).to_contain_text("NODE-CI-ROOT")
                             self.assertEqual(read.call_args.args[2],run_id)
                         # Exercise the overview Policy/HITL projection with isolated HTTP fixtures.
@@ -906,6 +906,7 @@ class GammaHttpTests(unittest.TestCase):
                             self.assertTrue(geometry["viewport"],geometry)
                             expect(page.locator("#overview-identity")).to_contain_text(a)
                             expect(page.locator("#overview-policy")).to_contain_text("DENY")
+                            expect(page.locator("#overview-twin-levels")).to_contain_text("Profondeur 0 · 1 nœud · Périmètre Twin initial")
                         shot(page,"02-context","#overview-content",a)
                         approve("03")
                         self.assertEqual([x[0] for x in posts],["request","decide"])
