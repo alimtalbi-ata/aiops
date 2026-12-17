@@ -1,0 +1,1743 @@
+name: V3 source POC kit static
+on:
+  push:
+    branches:
+      - v3-spike/po-capacity-kit-20261201
+      - v3-spike/po-next-convergence-20261201
+      - v3-spike/po-learn-recurrence-20261201
+      - v3-spike/po-worker-verify-20261201
+      - v3-spike/po-oci-capacity-transport-20261201
+      - v3-spike/po-enterprise-coverage-20261201
+      - v3-spike/po-dns-live-integration-20261201
+      - v3-spike/po-multiowner-20261201
+      - v3-spike/po-studio-queue-first-20261202
+      - v3-spike/po-e32-oci-support-fix-20261203
+  pull_request:
+    paths:
+      - 'v3-spike/kit/**'
+      - 'v3-spike/vertical/**'
+      - 'v3-spike/qa/**'
+      - '.github/workflows/v3-poc-source-kit.yml'
+      - '.github/scripts/**'
+jobs:
+  config:
+    if: github.ref != 'refs/heads/v3-spike/po-dns-live-integration-20261201' && github.ref != 'refs/heads/v3-spike/po-multiowner-20261201'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Verify exact event and checkout parents
+        run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - run: python3 -m unittest discover -s .github/scripts -p test_verify_v3_ci_checkout.py -v
+      - run: bash -n v3-spike/kit/poc-start.sh
+      - run: bash -n .github/scripts/retry-rootless-compose-port.sh .github/scripts/test_retry_rootless_compose_port.sh
+      - run: bash .github/scripts/test_retry_rootless_compose_port.sh
+      - run: python3 -m unittest discover -s v3-spike/kit -p test_gamma_relay_policy.py -v
+      - run: python3 -m unittest discover -s v3-spike/kit -p test_rootless_preflight.py -v
+      - run: python3 -m unittest discover -s v3-spike/kit -p test_pocctl.py -v
+      - run: python3 -m unittest discover -s v3-spike/kit -p test_capacity_client_advisory.py -v
+      - run: python3 -m unittest discover -s v3-spike/kit -p test_capacity_client_models.py -v
+      - run: python3 -m unittest discover -s v3-spike/kit -p test_capacity_client_demo.py -v
+      - run: python3 -m unittest discover -s v3-spike/kit -p test_poc_capacity_check_smoke.py -v
+      - run: python3 -m unittest discover -s v3-spike/kit -p test_e17_application_probe.py -v
+      - run: python3 -m unittest discover -s v3-spike/kit -p 'test_poc_restore*.py' -v
+      - run: python3 -m py_compile app/worker/v3_boundary.py app/worker/v3_boundary_workflow.py v3-spike/kit/poc-temporal-boundary-smoke.py v3-spike/kit/poc-temporal-ui-smoke.py
+      - name: Verify isolated runtime support imports before service tests
+        working-directory: v3-spike/kit/release-lab
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_stage_e17_support_isolation
+      - name: Validate Workbench JavaScript syntax before service tests
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' | node --check
+          from pathlib import Path
+          html=Path("v3-spike/vertical/operator.html").read_text()
+          assert html.count("<script>")==1 and html.count("</script>")==1
+          print(html.split("<script>",1)[1].split("</script>",1)[0])
+          PY
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_hitl_demo.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p 'test_e17_*submission*.py' -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_e17_operator_http.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_context.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_dual_model_advisory.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_ai_invocation_ledger.py -v
+      - run: python3 -m unittest discover -s app/policy -p test_lab_autonomy.py -v
+      - run: PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s app/policy -p test_lab_admission_journal.py -v
+      - run: PYTHONPATH=app python3 -m unittest discover -s app/policy -p test_lab_authority.py -v
+      - run: PYTHONPATH=app python3 -m unittest discover -s app/policy -p test_lab_admission_audit.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_autonomous_resolution_memory.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_autonomous_dispatch.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_periodic_incident_detector.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_catalog_v2.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_lab_dns_fixture.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_dns_measurement.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_dns_diagnostic.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_dns_ai_review.py -v
+      - name: Measure positive and negative DNS component recovery
+        run: |
+          mkdir -p "$RUNNER_TEMP/dns-component"
+          python3 v3-spike/vertical/lab_dns_fixture.py > "$RUNNER_TEMP/dns-component/measurements.json"
+      - name: Preserve DNS component metrics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dns-component-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dns-component/measurements.json
+          if-no-files-found: warn
+          retention-days: 90
+      - run: PYTHONPATH=app python3 -m unittest discover -s app/worker -p test_v3_autonomous_contract.py -v
+      - run: python3 -m py_compile app/worker/v3_autonomous_activity.py v3-spike/kit/poc-e17-product-worker-smoke.py v3-spike/kit/poc-multiasset-observed.py
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_historical_rag_context.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_real_rag_fixture.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p 'test_gamma_ai_telemetry*.py' -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_ai_runtime.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_clock.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_telemetry.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_activity.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_corpus.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_knowledge.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_hybrid.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_scenarios.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_case_knowledge.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_episodes.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_triage.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_parametric.py -v
+      - run: python3 -m py_compile v3-spike/kit/poc-gamma.py v3-spike/kit/poc-dynamic-smoke.py
+      - run: docker compose -f v3-spike/kit/compose.poc-source.yml config --quiet
+        env:
+          V3_ROOT: /tmp/aiops-v3-ci
+          V3_DB_PASSWORD: synthetic-ci-only
+          V3_LAB_TOKEN: synthetic-ci-only-not-real-credential-0000
+  real-services:
+    if: github.ref != 'refs/heads/v3-spike/po-dns-live-integration-20261201' && github.ref != 'refs/heads/v3-spike/po-multiowner-20261201'
+    runs-on: ubuntu-24.04
+    env:
+      V3_ROOT: /tmp/aiops-v3-ci
+      V3_DB_PASSWORD: synthetic-ci-only
+      V3_LAB_TOKEN: synthetic-ci-only-not-real-credential-0000
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Verify exact event and checkout parents
+        run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - run: mkdir -p "$V3_ROOT/data/postgres"
+      - run: docker compose -f v3-spike/kit/compose.poc-source.yml up --build --wait --wait-timeout 300
+      - name: Verify actual HTTP health
+        run: |
+          for pair in core:810 twin:811 evidence:812 policy:813; do
+            endpoint=$(docker compose -f v3-spike/kit/compose.poc-source.yml port "${pair%:*}" "${pair#*:}")
+            curl --fail --silent --show-error "http://$endpoint/health"
+          done
+      - name: Seed and verify persistent synthetic scenario
+        run: |
+          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml)
+          "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed.sql
+          endpoint=$("${compose[@]}" port evidence 812)
+          for sample in baseline:40 incident:160; do
+            phase="${sample%:*}"; value="${sample#*:}"
+            curl --fail --silent --show-error -H 'Content-Type: application/json' -d "{\"source\":\"poc-kit-$phase\",\"claim\":\"synthetic latency sample\",\"confidence\":0.5,\"provenance\":{\"run_id\":\"RUN-CI-CONTEXT\",\"synthetic\":true},\"payload\":{\"metric\":\"latency_ms\",\"phase\":\"$phase\",\"value\":$value}}" "http://$endpoint/api/evidence"
+          done
+          "${compose[@]}" down
+          "${compose[@]}" up --wait --wait-timeout 300
+          test "$("${compose[@]}" exec -T postgres psql -U aiops -d aiops -Atc "select count(*) from aiops.evidence where provenance->>'run_id'='RUN-CI-CONTEXT'")" = 2
+          test "$("${compose[@]}" exec -T postgres psql -U aiops -d aiops -Atc "select status from aiops.runs where run_id='RUN-CI-CONTEXT'")" = CREATED
+      - run: python3 -m pip install playwright==1.51.0
+      - run: python3 -m playwright install --with-deps chromium
+      - name: Verify explicit E17 operator browser controls (fixture transport)
+        run: |
+          set -euo pipefail
+          export GAMMA_CAPTURE_SHA="$(git rev-parse HEAD)"
+          export GAMMA_FIXTURE_CAPTURES="$RUNNER_TEMP/gamma-fixture"
+          python3 -m unittest discover -s v3-spike/vertical -p test_gamma_http.py -k test_e17_operator_explicit_controls_and_selection_fence -v
+      - name: Preserve Chromium fixture screenshots even on failure
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gamma-chromium-fixture-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/gamma-fixture/*.png
+            ${{ runner.temp }}/gamma-fixture/manifest.json
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Verify GAMMA context against actual containers
+        run: |
+          python3 - <<'PY'
+          import sys, subprocess, threading, urllib.request, json, os
+          sys.path.insert(0,"v3-spike/vertical")
+          from http_demo import server
+          from enterprise_clock import EnterpriseClock
+          def port(name,n):
+              return int(subprocess.check_output(["docker","compose","-f","v3-spike/kit/compose.poc-source.yml","port",name,str(n)],text=True).strip().rsplit(":",1)[1])
+          with server(core_config=(port("core",810),os.environ["V3_LAB_TOKEN"],"RUN-CI-CONTEXT"),context_config=(port("twin",811),port("evidence",812),"NODE-CI-ROOT","INC-CI-CONTEXT"),policy_port=port("policy",813),enterprise_clock=EnterpriseClock(os.environ["V3_ROOT"])) as http:
+              thread=threading.Thread(target=http.serve_forever,daemon=True)
+              thread.start()
+              try:
+                  with urllib.request.urlopen(f"http://127.0.0.1:{http.server_port}/api/v1/incident-context?decision=simulate",timeout=20) as response:
+                      body=json.load(response)
+                  assert body["core"]["run"]["incident_id"]=="INC-CI-CONTEXT"
+                  assert body["context"]["diagnosis"]["preview"]["conditional_reduction_ms"]==120
+                  assert body["context"]["rca"]=="UNKNOWN"
+                  assert body["copilot"]["sources"]==body["context"]["evidence"]
+                  assert body["copilot"]["confidence"] is None
+                  assert body["simulation"]["policy_decision"]=="SIMULATE"
+                  assert body["simulation"]["executed_on_host"] is False
+                  from playwright.sync_api import sync_playwright, expect
+                  with sync_playwright() as pw:
+                      browser=pw.chromium.launch(headless=True)
+                      try:
+                          page=browser.new_page()
+                          page.goto(f"http://127.0.0.1:{http.server_port}/")
+                          page.locator("#load-context").click()
+                          for value in ("INC-CI-CONTEXT","NODE-CI-CHILD","RCA: UNKNOWN","Policy: DENY","Conditional reduction: 120 ms","Copilot: Incident INC-CI-CONTEXT","Source: "):
+                              expect(page.locator("#context-result")).to_contain_text(value)
+                          page.locator("#context-sim").click()
+                          expect(page.locator("#context-result")).to_contain_text("Policy decision: SIMULATE")
+                          expect(page.locator("#context-result")).to_contain_text("Host execution: NONE")
+
+                          page.locator("#clock-read").click()
+                          expect(page.locator("#clock-result")).to_contain_text("Logical tick: 0")
+                          page.locator("#param-horizon").fill("8")
+                          page.locator("#param-frequency").fill("100")
+                          page.locator("#param-configure").click()
+                          expect(page.locator("#param-result")).to_contain_text("Planned episodes (not evidence): 7")
+                          expect(page.locator("#param-result")).to_contain_text("Materialized observations: 0")
+                          for tick in (1,2):
+                              page.locator("#clock-next").click()
+                              expect(page.locator("#clock-result")).to_contain_text("Logical tick: "+str(tick))
+                          page.locator("#clock-next").click()
+                          expect(page.locator("#clock-result")).to_contain_text("Logical tick: 3")
+                          page.locator("#clock-open").click()
+                          expect(page.locator("#enterprise-result")).to_contain_text("HISTORICAL_LOGICAL_VERSION")
+                          page.locator("#hybrid-query").fill("Payments latency runbook")
+                          page.locator("#hybrid-search").click()
+                          expect(page.locator("#hybrid-result")).to_contain_text("ENT-DOC-001 v2")
+                          expect(page.locator("#hybrid-result")).to_contain_text("BM25_CHAR_TRIGRAM_TFIDF_RRF_V1")
+                          page.locator("#hybrid-query").fill("zzzzzzzz")
+                          page.locator("#hybrid-search").click()
+                          expect(page.locator("#hybrid-result")).to_contain_text("NO_MATCH")
+                          page.locator("#scenario-catalog").click()
+                          expect(page.locator("#scenario-result")).to_contain_text("WAN_LOSS")
+                          expect(page.locator("#scenario-result")).to_contain_text("HR_DEVICE_FAILURE")
+                          expect(page.locator("#scenario-result")).to_contain_text("Model")
+                          page.locator("#clock-scenarios").click()
+                          expect(page.locator("#clock-result")).to_contain_text("Scenario campaign: PUBLISHED")
+                          expect(page.locator("#clock-run")).to_contain_text("CPU_SATURATION")
+                          # A: actual historical search, then select a different verified run.
+                          old_run=page.locator("#clock-run").input_value()
+                          page.locator("#clock-open").click()
+                          expect(page.locator("#enterprise-result")).to_contain_text(old_run)
+                          page.locator("#hybrid-query").fill("Payments latency runbook")
+                          page.locator("#hybrid-search").click()
+                          expect(page.locator("#hybrid-result")).to_contain_text("ENT-DOC-001 v2")
+                          hr_run=page.locator("#clock-run option").filter(has_text="HR_HTTP_ERRORS").get_attribute("value")
+                          assert hr_run and hr_run!=old_run
+                          page.locator("#clock-run").select_option(hr_run)
+                          page.locator("#clock-open").click()
+                          expect(page.locator("#enterprise-result")).to_contain_text(hr_run)
+                          expect(page.locator("#hybrid-result")).to_have_text("UNKNOWN / DENY — selection changed")
+                          expect(page.locator("#hybrid-result")).not_to_contain_text(old_run)
+                          # Delayed response from A must not reappear after selecting B.
+                          page.locator("#clock-run").select_option(old_run)
+                          page.locator("#clock-open").click()
+                          expect(page.locator("#enterprise-result")).to_contain_text(old_run)
+                          held=[]
+                          def hold_search(route):
+                              held.append((route,route.fetch()))
+                          page.route("**/api/v1/enterprise-search",hold_search)
+                          page.locator("#hybrid-search").click()
+                          for _ in range(50):
+                              if held: break
+                              page.wait_for_timeout(100)
+                          assert len(held)==1
+                          page.locator("#clock-run").select_option(hr_run)
+                          page.locator("#clock-open").click()
+                          expect(page.locator("#enterprise-result")).to_contain_text(hr_run)
+                          held[0][0].fulfill(response=held[0][1])
+                          page.unroute("**/api/v1/enterprise-search",hold_search)
+                          page.wait_for_timeout(250)
+                          expect(page.locator("#hybrid-result")).to_have_text("UNKNOWN / DENY — selection changed")
+                          page.locator("#clock-run").select_option(old_run)
+                          page.locator("#clock-open").click()
+                          expect(page.locator("#enterprise-result")).to_contain_text(old_run)
+                          print("A RAG run switch and late response isolation PASS")
+                          page.locator("#clock-next").click()
+                          expect(page.locator("#clock-result")).to_contain_text("Logical tick: 4")
+                          page.locator("#param-read").click()
+                          expect(page.locator("#param-result")).to_contain_text("Logical tick: 4")
+                          expect(page.locator("#param-result")).to_contain_text("ONSET")
+                          expect(page.locator("#param-result")).to_contain_text("Model only. Policy DENY.")
+                          page.locator("#triage-read").click()
+                          expect(page.locator("#triage-result")).to_contain_text("8 / 8 modeled triage cases")
+                          expect(page.locator("#triage-result")).to_contain_text("CPU_CONTRADICTORY_PROBES")
+                          page.locator("#triage-filter").select_option("SECURITY_REVIEW")
+                          expect(page.locator("#triage-result")).to_contain_text("IDENTITY_SUSPICIOUS_ACCESS")
+                          expect(page.locator("#triage-result")).not_to_contain_text("CPU_CONTRADICTORY_PROBES")
+                          expect(page.locator("#triage-result")).to_contain_text("No automatic incident, cause or compromise established")
+                          page.locator("#episodes-read").click()
+                          expect(page.locator("#episodes-result")).to_contain_text("STORAGE_CASCADE")
+                          page.locator("#episode-select").select_option("E12-0001-LYON_INTERMITTENT")
+                          expect(page.locator("#episodes-result")).to_contain_text("RECURRENCE")
+                          expect(page.locator("#episodes-result")).to_contain_text("Modeled only; cause and observed recovery UNKNOWN")
+                          page.locator("#episode-select").select_option("E12-0001-SHARED_IDENTITY")
+                          expect(page.locator("#episode-run")).to_contain_text("HR_HTTP_ERRORS")
+                          page.locator("#episode-open").click()
+                          expect(page.locator("#enterprise-result")).to_contain_text("HR_HTTP_ERRORS")
+                          page.locator("#cases-read").click()
+                          expect(page.locator("#cases-result")).to_contain_text("2 modeled case reports")
+                          expect(page.locator("#cases-result")).to_contain_text("ENT-CASE-00003-CPU_SATURATION")
+                          expect(page.locator("#cases-result")).to_contain_text("ENT-CASE-00003-HR_HTTP_ERRORS")
+                          page.locator("#knowledge-read").click()
+                          expect(page.locator("#knowledge-result")).to_contain_text("ENT-KNOW-00002-CHANGE")
+                          expect(page.locator("#knowledge-result")).to_contain_text("ENT-KNOW-00004-INCIDENT")
+                          page.locator("#corpus-read").click()
+                          expect(page.locator("#corpus-result")).to_contain_text("ENT-DOC-001 v2")
+                          expect(page.locator("#corpus-result")).to_contain_text("Valid from tick 2")
+                          expect(page.locator("#corpus-result")).to_contain_text("not observed evidence")
+                          page.locator("#activity-read").click()
+                          expect(page.locator("#activity-result")).to_contain_text("ALERT_ONLY")
+                          expect(page.locator("#activity-result")).to_contain_text("INCIDENT_LINKED")
+                          page.locator("#activity-filter").select_option("NODE-CI-ENT-APP-HR")
+                          expect(page.locator("#activity-result")).to_contain_text("NODE-CI-ENT-APP-HR")
+                          expect(page.locator("#activity-result")).not_to_contain_text("NODE-CI-ENT-APP-CRM")
+                          expect(page.locator("#activity-result")).not_to_contain_text("ALERT_ONLY")
+                          page.locator("#inventory-load").click()
+                          expect(page.locator("#inventory-result")).to_contain_text("34 nodes",timeout=30000)
+                          page.locator("#inventory-root").select_option("NODE-CI-ENT-IDENTITY")
+                          page.locator("#inventory-impact").click()
+                          for value in ("NODE-CI-ENT-APP-PAY","NODE-CI-ENT-APP-CRM","NODE-CI-ENT-APP-HR"):
+                              expect(page.locator("#inventory-impact-result")).to_contain_text(value)
+                          page.locator("#inventory-root").select_option("NODE-CI-ENT-PC-FIN-01")
+                          page.locator("#inventory-impact").click()
+                          expect(page.locator("#inventory-impact-result")).to_contain_text("INDIVIDUAL_ACCESS_ONLY")
+                          expect(page.locator("#inventory-impact-result")).to_contain_text("NODE-CI-ENT-USER-FIN-01")
+                          expect(page.locator("#inventory-impact-result")).not_to_contain_text("NODE-CI-ENT-USER-FIN-02")
+                          page.locator("#create-enterprise").click()
+                          expect(page.locator("#load-enterprise")).to_be_enabled(timeout=30000)
+                          page.locator("#load-enterprise").click()
+                          for value in ("Potential exposure", "Payments", "Customer CRM", "NODE-CI-ENT-USER-FIN-01", "Synthetic user reports slow payment", "ENT-DOC-001", "ENT-DOC-003", "Policy DENY"):
+                              expect(page.locator("#enterprise-result")).to_contain_text(value,timeout=30000)
+                          expect(page.locator("#enterprise-result")).not_to_contain_text("Independent HR portal")
+                          page.locator("#load-dynamic-context").click()
+                          expect(page.locator("#context-result")).to_contain_text("Conditional reduction: 120 ms",timeout=30000)
+                          measured=json.loads(subprocess.check_output([sys.executable,"v3-spike/kit/poc-multiasset-observed.py",f"http://127.0.0.1:{http.server_port}"],text=True))
+                          for incident in measured["incidents"]:
+                              page.locator("#enterprise-run-id").fill(incident["run_id"])
+                              page.locator("#enterprise-open-run").click()
+                              expect(page.locator("#enterprise-result")).to_contain_text(incident["run_id"],timeout=30000)
+                              expect(page.locator("#enterprise-result")).to_contain_text("MEASURED_SYNTHETIC_LAB")
+                              if incident["resource"]=="NODE-CI-ENT-ASSET-LYO":
+                                  expect(page.locator("#enterprise-result")).to_contain_text("ENT-DOC-004")
+                                  expect(page.locator("#enterprise-result")).not_to_contain_text("ENT-DOC-001")
+                          # E18 UI: real Core/Evidence/Twin on disposable containers, no mocks for success.
+                          import uuid
+                          from test_enterprise_correlation import row
+                          origin=f"http://127.0.0.1:{http.server_port}"
+                          run_ids=[]
+                          evidence_ids=[]
+                          for resource,stamp in (("NODE-CI-ENT-WAN","2026-01-01T09:00:00Z"),("NODE-CI-ENT-NET-LYO","2026-01-01T09:00:01Z")):
+                              item=row(uuid.uuid4().hex,resource,stamp)
+                              request=urllib.request.Request(origin+"/api/v1/ingest/create",data=json.dumps([item]).encode(),headers={"Origin":origin,"Content-Type":"application/json"})
+                              with urllib.request.urlopen(request,timeout=20) as response:
+                                  created=json.load(response)
+                              run_ids.append(created["core"]["run"]["run_id"])
+                              evidence_ids.append(created["stored_evidence"][0]["evidence_id"])
+                          page.locator("#assessment-runs").fill("\n".join(run_ids))
+                          page.locator("#assessment-read").click()
+                          for value in ("COMPATIBLE_NOT_PROOF","NODE-CI-ENT-WAN","NODE-CI-ENT-NET-LYO","RCA: UNKNOWN","Policy DENY",*run_ids,*evidence_ids):
+                              expect(page.locator("#assessment-result")).to_contain_text(value,timeout=30000)
+                          page.locator("#assessment-result button").first.click()
+                          expect(page.locator("#enterprise-result")).to_contain_text(run_ids[1],timeout=30000)
+                          page.locator("#assessment-runs").fill(run_ids[0]+" "+run_ids[0])
+                          expect(page.locator("#assessment-result")).to_be_empty()
+                          page.locator("#assessment-read").click()
+                          expect(page.locator("#assessment-state")).to_contain_text("2–5 distinct")
+                          page.locator("#assessment-runs").fill("\n".join(run_ids))
+                          held_assessment=[]
+                          def hold_assessment(route):
+                              held_assessment.append((route,route.fetch()))
+                          page.route("**/api/v1/enterprise-correlation/assessment",hold_assessment)
+                          page.locator("#assessment-read").click()
+                          for _ in range(50):
+                              if held_assessment: break
+                              page.wait_for_timeout(100)
+                          assert len(held_assessment)==1
+                          page.locator("#assessment-window").fill("60")
+                          held_assessment[0][0].fulfill(response=held_assessment[0][1])
+                          page.unroute("**/api/v1/enterprise-correlation/assessment",hold_assessment)
+                          page.wait_for_timeout(250)
+                          expect(page.locator("#assessment-result")).to_be_empty()
+                          expect(page.locator("#assessment-state")).to_contain_text("window changed")
+                          print("E18 GAMMA historical assessment actual evidence and stale response isolation PASS")
+                      finally:
+                          browser.close()
+              finally:
+                  http.shutdown()
+                  thread.join(5)
+          PY
+      - name: Verify actual GAMMA AI telemetry browser
+        run: PYTHONPATH=v3-spike/vertical python3 v3-spike/vertical/poc_gamma_ai_telemetry.py
+      - name: Verify actual GAMMA explicit AI review browser
+        run: PYTHONPATH=v3-spike/vertical python3 v3-spike/vertical/poc_gamma_ai_runtime.py
+      - name: Backup and restore into separate synthetic database
+        run: |
+          set -euo pipefail
+          umask 077
+          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml)
+          mkdir -p "$V3_ROOT/backup"
+          "${compose[@]}" exec -T postgres pg_dump -U aiops -Fc aiops > "$V3_ROOT/backup/poc.dump"
+          test -s "$V3_ROOT/backup/poc.dump"
+          "${compose[@]}" exec -T postgres createdb -U aiops aiops_restore_ci
+          "${compose[@]}" exec -T postgres pg_restore --exit-on-error -U aiops -d aiops_restore_ci < "$V3_ROOT/backup/poc.dump"
+          test "$("${compose[@]}" exec -T postgres psql -U aiops -d aiops_restore_ci -Atc "select count(*) from aiops.evidence where provenance->>'run_id'='RUN-CI-CONTEXT'")" = 2
+          test "$("${compose[@]}" exec -T postgres psql -U aiops -d aiops_restore_ci -Atc "select status from aiops.runs where run_id='RUN-CI-CONTEXT'")" = CREATED
+          "${compose[@]}" exec -T postgres dropdb -U aiops aiops_restore_ci
+      - name: Qualify expanded CMDB persistence and scenario catalogue
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$V3_ROOT" = /tmp/aiops-v3-ci
+          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml)
+          mkdir -p "$RUNNER_TEMP/expanded-cmdb"
+          "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed-expanded.sql
+          python3 v3-spike/kit/poc-expanded-cmdb-smoke.py publish > "$RUNNER_TEMP/expanded-cmdb/publish.json"
+          "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed-expanded.sql
+          "${compose[@]}" down
+          "${compose[@]}" up --no-build --wait --wait-timeout 300
+          python3 v3-spike/kit/poc-expanded-cmdb-smoke.py readback < "$RUNNER_TEMP/expanded-cmdb/publish.json" > "$RUNNER_TEMP/expanded-cmdb/readback.json"
+          cmp "$RUNNER_TEMP/expanded-cmdb/publish.json" "$RUNNER_TEMP/expanded-cmdb/readback.json"
+      - name: Persist measured DNS incident and independent comparison
+        run: |
+          set -euo pipefail
+          python3 v3-spike/kit/poc-dns-evidence-smoke.py > "$RUNNER_TEMP/expanded-cmdb/dns-evidence.json"
+      - name: Preserve expanded CMDB receipts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: expanded-cmdb-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/expanded-cmdb/*.json
+          if-no-files-found: warn
+          retention-days: 90
+      - if: always()
+        run: docker compose -f v3-spike/kit/compose.poc-source.yml down
+  rootless:
+    if: github.ref != 'refs/heads/v3-spike/po-dns-live-integration-20261201' && github.ref != 'refs/heads/v3-spike/po-multiowner-20261201'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      V3_ROOT: /tmp/aiops-v3-rootless-ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Verify exact event and checkout parents
+        run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Start isolated rootless daemon
+        run: |
+          sudo install -m 0755 -d /etc/apt/keyrings
+          sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker-rootless-ci.list
+          sudo apt-get update
+          sudo apt-get install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # Disposable runner only: provision dedicated daemon storage before starting Docker.
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Start and seed using actual rootless launcher
+        run: |
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          # The real launcher must refuse the same daemon under a different root, before writes.
+          rejected="$V3_ROOT-rejected"
+          test ! -e "$rejected"
+          if V3_ROOT="$rejected" bash v3-spike/kit/poc-start.sh; then exit 1; fi
+          test ! -e "$rejected"
+          python3 v3-spike/kit/pocctl.py install
+      - name: Prove installed capacity preflight does not mutate live source kit
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 v3-spike/kit/poc_capacity_check_smoke.py > "$V3_ROOT/capacity-preflight-proof.json"
+          cat "$V3_ROOT/capacity-preflight-proof.json"
+      - name: Qualify executable POC lifecycle and PostgreSQL backup
+        run: |
+          set -euo pipefail
+          project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
+          compose=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml)
+          snapshot() {
+            for table in incidents runs run_events evidence gates command_receipts execution_receipts; do
+              "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops -Atc "select count(*), md5(coalesce(string_agg(to_jsonb(t)::text, '|' order by to_jsonb(t)::text), '')) from aiops.$table t"
+            done
+          }
+          before=$(snapshot)
+          python3 v3-spike/kit/pocctl.py health
+          python3 v3-spike/kit/pocctl.py backup > "$V3_ROOT/poc-lifecycle-backup.json"
+          python3 - "$V3_ROOT/poc-lifecycle-backup.json" <<'PY'
+          import hashlib,json,pathlib,sys
+          report=json.loads(pathlib.Path(sys.argv[1]).read_text())
+          archive=pathlib.Path(report['archive'])
+          assert report['result']=='PASS' and report['restore_tested'] is False
+          assert archive.stat().st_size==report['bytes']>0
+          assert hashlib.sha256(archive.read_bytes()).hexdigest()==report['sha256']
+          assert archive.stat().st_mode & 0o077 == 0
+          PY
+          test "$before" = "$(snapshot)"
+          python3 v3-spike/kit/pocctl.py stop
+          if python3 v3-spike/kit/pocctl.py health; then exit 1; fi
+          python3 v3-spike/kit/pocctl.py start
+          python3 v3-spike/kit/pocctl.py health
+          test "$before" = "$(snapshot)"
+          echo 'POC lifecycle stop/start and backup preserve PostgreSQL snapshots PASS'
+      - name: Prove isolated PostgreSQL restore against quiesced source
+        run: |
+          set -euo pipefail
+          python3 v3-spike/kit/poc_restore_smoke.py > "$V3_ROOT/poc-restore-proof.json"
+          cat "$V3_ROOT/poc-restore-proof.json"
+      - name: Qualify upgrade from pre-008 schema on disposable runner
+        run: |
+          set -euo pipefail
+          project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
+          compose=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml)
+          "${compose[@]}" stop core twin evidence policy
+          # Only the disposable CI database, before any dynamic run is created.
+          test "$GITHUB_ACTIONS" = true
+          test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
+          test "$("${compose[@]}" exec -T postgres psql -U aiops -d aiops -Atc "select count(*) from aiops.execution_receipts")" = 0
+          "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops -c "drop table aiops.execution_receipts"
+          "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops -c "alter table aiops.run_events drop column event_key"
+          bash v3-spike/kit/poc-start.sh
+          test "$("${compose[@]}" exec -T postgres psql -U aiops -d aiops -Atc "select to_regclass('aiops.ux_run_events_event_key') is not null")" = t
+          test "$("${compose[@]}" exec -T postgres psql -U aiops -d aiops -Atc "select to_regclass('aiops.execution_receipts') is not null")" = t
+          test "$("${compose[@]}" exec -T postgres psql -U aiops -d aiops -Atc "select count(*) from aiops.evidence where provenance->>'run_id'='RUN-CI-CONTEXT'")" = 2
+          test "$("${compose[@]}" exec -T postgres psql -U aiops -d aiops -Atc "select status from aiops.runs where run_id='RUN-CI-CONTEXT'")" = CREATED
+          backup=$(find "$V3_ROOT/backup" -maxdepth 1 -type f -name 'pre-poc-schema.*' -print -quit)
+          test -s "$backup"
+          "${compose[@]}" exec -T postgres pg_restore --list < "$backup" >/dev/null
+          bash v3-spike/kit/poc-start.sh
+          test "$(find "$V3_ROOT/backup" -maxdepth 1 -type f -name 'pre-poc-schema.*' | wc -l)" = 1
+      - name: Verify actual GAMMA launcher
+        run: |
+          umask 077
+          printf "TOKEN=%s\nCHANNEL_ID=%s\n" "$(python3 -c 'import secrets; print(secrets.token_hex(13))')" "abcdefghijklmnopqrstuvwxyz" > "$V3_ROOT/mattermost.env"
+          python3 v3-spike/kit/poc-gamma.py > "$RUNNER_TEMP/gamma.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            url=$(sed -n 's/^POC GAMMA: //p' "$RUNNER_TEMP/gamma.log")
+            if [[ -n "$url" ]]; then break; fi
+            kill -0 "$pid"
+            sleep 1
+          done
+          [[ "$url" =~ ^http://127\.0\.0\.1:[0-9]+$ ]]
+          # E15: snapshot persisted Core/Evidence state around the read-only preview.
+          project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
+          compose=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml)
+          snapshot_correlation_state() {
+            local table
+            for table in runs run_events evidence gates twin_nodes twin_edges command_receipts; do
+              "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops -Atc "select count(*), md5(coalesce(string_agg(to_jsonb(t)::text, '|' order by to_jsonb(t)::text), '')) from aiops.$table t"
+            done
+          }
+          before=$(snapshot_correlation_state)
+          python3 v3-spike/kit/poc-enterprise-correlation-smoke.py "$url" > "$V3_ROOT/correlation-preview.json"
+          test "$before" = "$(snapshot_correlation_state)"
+          cat "$V3_ROOT/correlation-preview.json"
+          echo "E15 PostgreSQL read-only state comparison PASS"
+          python3 v3-spike/kit/poc-enterprise-clock-smoke.py "$url" > "$V3_ROOT/clock-first.json"
+          cat "$V3_ROOT/clock-first.json"
+          python3 v3-spike/kit/poc-dynamic-smoke.py "$url" > "$V3_ROOT/dynamic-smoke.json"
+          cat "$V3_ROOT/dynamic-smoke.json"
+          python3 v3-spike/kit/poc-dynamic-smoke.py "$url" --observed > "$V3_ROOT/observed-smoke.json"
+          cat "$V3_ROOT/observed-smoke.json"
+          python3 v3-spike/kit/poc-multiasset-observed.py "$url" > "$V3_ROOT/multiasset-observed.json"
+          cat "$V3_ROOT/multiasset-observed.json"
+          curl --fail --silent --show-error "$url/api/v1/incident-context?decision=simulate" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["simulation"]["policy_decision"]=="SIMULATE"; assert d["simulation"]["executed_on_host"] is False; assert d["context"]["rca"]=="UNKNOWN"; assert d["copilot"]["sources"]==d["context"]["evidence"]; assert d["copilot"]["confidence"] is None'
+          python3 - "$url" <<'PY'
+          import json,sys,urllib.request,urllib.parse,urllib.error,os,pathlib
+          config=dict(line.split("=",1) for line in (pathlib.Path(os.environ["V3_ROOT"])/"mattermost.env").read_text().splitlines())
+          form={"token":config["TOKEN"],"channel_id":config["CHANNEL_ID"],"command":"/aiops","text":"incident"}
+          def chat(fields):
+              req=urllib.request.Request(sys.argv[1]+"/api/v1/mattermost/command",data=urllib.parse.urlencode(fields).encode())
+              with urllib.request.urlopen(req,timeout=20) as response: return json.load(response)
+          result=chat(form)
+          assert result["response_type"]=="ephemeral" and "INC-CI-CONTEXT" in result["text"] and "DENY" in result["text"]
+          try: chat(dict(form,token="wrong"))
+          except urllib.error.HTTPError as exc: assert exc.code==403
+          else: raise AssertionError("invalid token accepted")
+          origin=sys.argv[1]
+          # Validate reference documents through the actual GAMMA launcher, for both
+          # deterministic and measured HTTP-latency runs. Do not count them as evidence.
+          import re
+          for receipt_name in ("dynamic-smoke.json","observed-smoke.json"):
+              receipt=json.loads((pathlib.Path(os.environ["V3_ROOT"])/receipt_name).read_text())
+              run=receipt["run_id"]
+              assert re.fullmatch(r"RUN-[A-F0-9]{16}",run)
+              endpoint=origin+"/api/v1/incident-context/dynamic?run_id="+run
+              with urllib.request.urlopen(endpoint,timeout=20) as response:
+                  projection=json.load(response)
+              copilot=projection["copilot"]
+              docs=copilot["document_retrieval"]
+              assert docs["run_id"]==run and docs["state"]=="MATCHED"
+              assert docs["classification"]=="SYNTHETIC_DOCUMENT_RETRIEVAL"
+              assert docs["operational_decision"]=="DENY" and docs["production_authorized"] is False
+              assert docs["llm_inference_performed"] is False and docs["causality_established"] is False
+              assert re.fullmatch(r"[a-f0-9]{64}",docs["catalog_sha256"])
+              citations=docs["citations"]
+              assert citations and citations[0]["doc_id"]=="SYN-LATENCY-001"
+              assert all(c["asset"]=="NODE-CI-ROOT" and c["provenance"]=="SYNTHETIC_REFERENCE_ONLY" and c["observed_evidence"] is False and re.fullmatch(r"[a-f0-9]{64}",c["doc_sha256"]) for c in citations)
+              assert copilot["sources"]==projection["context"]["evidence"]
+              assert len(copilot["sources"])==receipt["evidence_count"]
+              assert copilot["root_cause"]=="UNKNOWN" and copilot["confidence"] is None
+              with urllib.request.urlopen(endpoint,timeout=20) as response:
+                  assert json.load(response)["copilot"]["document_retrieval"]==docs
+              print(json.dumps({"scenario":receipt_name,"run_id":run,"document_retrieval":"PASS","catalog_sha256":docs["catalog_sha256"],"citation_ids":[c["doc_id"] for c in citations],"observed_evidence_count":len(copilot["sources"]),"production_authorized":False}))
+          # Enterprise E1: real persisted Core, Twin and Evidence, mixed signals.
+          def ingest_enterprise(rows):
+              req=urllib.request.Request(origin+"/api/v1/ingest/create",data=json.dumps(rows).encode(),headers={"Origin":origin,"Content-Type":"application/json"})
+              with urllib.request.urlopen(req,timeout=20) as response:
+                  return json.load(response)
+          def read_enterprise(run):
+              with urllib.request.urlopen(origin+"/api/v1/enterprise-context?run_id="+run,timeout=20) as response:
+                  return json.load(response)
+          p="NODE-CI-ENT-"
+          base={"kind":"metric","source":"ent-ci","resource":"NODE-CI-ROOT","severity":"critical","tenant":"synthetic-demo","synthetic":True}
+          scope={"asset_id":p+"ASSET-PAR","application_id":p+"APP-PAY"}
+          rows=[
+              dict(base,id="ent-ci-m1",enterprise=dict(scope,occurred_at="2026-01-01T09:00:00Z"),observation={"metric":"latency_ms","phase":"baseline","value":40}),
+              dict(base,id="ent-ci-m2",enterprise=dict(scope,occurred_at="2026-01-01T09:00:10Z"),observation={"metric":"latency_ms","phase":"incident","value":160}),
+              dict(base,id="ent-ci-l1",kind="log",enterprise=dict(scope,occurred_at="2026-01-01T09:00:11Z",group_id=p+"GROUP-FIN",user_id=p+"USER-FIN-01",message="Synthetic slow payment")),
+              dict(base,id="ent-ci-e1",kind="event",enterprise=dict(scope,occurred_at="2026-01-01T09:00:12Z",message="Synthetic latency alarm"))]
+          created=ingest_enterprise(rows)
+          run=created["core"]["run"]["run_id"]
+          assert created==ingest_enterprise(rows)
+          ent=read_enterprise(run)
+          assert ent["run_id"]==run and ent["incident_id"]==created["core"]["run"]["incident_id"]
+          assert len(ent["timeline"])==4 and ent["reported_user_ids"]==[p+"USER-FIN-01"]
+          assert [x["event_id"] for x in ent["timeline"]]==["ent-ci-m1","ent-ci-m2","ent-ci-l1","ent-ci-e1"]
+          assert {x["node_id"] for x in ent["potential_exposure"]["applications"]}=={p+"APP-PAY",p+"APP-CRM"}
+          assert {x["node_id"] for x in ent["potential_exposure"]["users"]}=={p+"USER-FIN-01",p+"USER-FIN-02",p+"USER-SALES-01",p+"USER-DIRECT-01"}
+          assert {x["id"] for x in ent["document_references"]}=={"ENT-DOC-001","ENT-DOC-003"}
+          assert ent["observed_outage_established"] is False and ent["production_authorized"] is False
+          assert {x["evidence_id"]:x["payload_hash"] for x in ent["timeline"]}=={x["evidence_id"]:x["payload_hash"] for x in created["stored_evidence"]}
+          with urllib.request.urlopen(origin+"/api/v1/incident-context/dynamic?run_id="+run,timeout=20) as response:
+              combined=json.load(response)
+          assert combined["enterprise_context"]==ent
+          assert combined["copilot"]["enterprise_document_retrieval"]["citations"]==ent["document_references"]
+          assert combined["copilot"]["sources"]==combined["context"]["evidence"]
+          single=dict(rows[2],id="ent-ci-user-only",enterprise=dict(scope,occurred_at="2026-01-01T09:01:00Z",user_id=p+"USER-DIRECT-01",message="Synthetic isolated user report"))
+          other=ingest_enterprise([single])
+          individual=read_enterprise(other["core"]["run"]["run_id"])
+          assert individual["run_id"]!=run and individual["reported_user_ids"]==[p+"USER-DIRECT-01"]
+          assert len(individual["timeline"])==1 and individual["observed_outage_established"] is False
+          with urllib.request.urlopen(origin+"/api/v1/incident-context/dynamic?run_id="+individual["run_id"],timeout=20) as response:
+              insufficient=json.load(response)
+          abstain=insufficient["context"]["diagnosis"]
+          assert insufficient["core"]["run"]==other["core"]["run"]
+          assert abstain["root_cause"]==abstain["hypothesis"]=="UNKNOWN" and abstain["confidence"] is None
+          assert abstain["evidence_ids"]==[] and abstain["preview"] is None
+          assert insufficient["context"]["policy"]=="DENY" and insufficient["production_authorized"] is False
+          assert insufficient["copilot"]["root_cause"]=="UNKNOWN"
+          print(json.dumps({"classification":"V3_L4_RCA_ABSTENTION","result":"PASS","run_id":individual["run_id"],"incident_id":individual["incident_id"],"signal_count":1,"hypothesis":"UNKNOWN","root_cause":"UNKNOWN","confidence":None,"operational_decision":"DENY","production_authorized":False}))
+          for bad in (dict(rows[2],id="ent-ci-invalid",enterprise=dict(rows[2]["enterprise"],user_id=p+"USER-HR-01")),dict(rows[2],id="ent-ci-foreign",tenant="foreign")):
+              try: ingest_enterprise([bad])
+              except urllib.error.HTTPError as exc: assert exc.code==503
+              else: raise AssertionError("foreign or contradictory scope accepted")
+          receipt={"result":"PASS","run_id":run,"evidence_count":4,"individual_run_id":individual["run_id"],"topology_sha256":ent["topology_sha256"],"production_authorized":False}
+          (pathlib.Path(os.environ["V3_ROOT"])/"enterprise-smoke.json").write_text(json.dumps(receipt))
+          print(json.dumps(receipt))
+          with urllib.request.urlopen(origin+"/api/v1/enterprise-inventory",timeout=20) as response:
+              inventory=json.load(response)
+          assert len(inventory["nodes"])==34 and len(inventory["incident_roots"])==17 and "NODE-CI-ENT-APP-PAY" in inventory["incident_roots"]
+          assert inventory["production_authorized"] is False
+          technical=[]
+          for name,app,expected_apps,expected_users,doc in (
+              ("IDENTITY",None,{"APP-PAY","APP-CRM","APP-HR"},{"USER-FIN-01","USER-FIN-02","USER-SALES-01","USER-HR-01","USER-DIRECT-01"},"ENT-DOC-009"),
+              ("PC-FIN-01","APP-PAY",{"APP-PAY"},{"USER-FIN-01"},"ENT-DOC-010"),
+              ("DB-PAY","APP-PAY",{"APP-PAY"},{"USER-FIN-01","USER-FIN-02","USER-DIRECT-01"},"ENT-DOC-007")):
+              scope={"asset_id":p+name,"occurred_at":"2026-01-01T09:10:00Z","message":"Synthetic technical dependency incident"}
+              if app: scope["application_id"]=p+app
+              if name=="PC-FIN-01": scope["user_id"]=p+"USER-FIN-01"
+              row=dict(base,id="e4-"+name.lower(),kind="log",resource=p+name,enterprise=scope)
+              created=ingest_enterprise([row])
+              run=created["core"]["run"]["run_id"]
+              ctx=read_enterprise(run)
+              assert ctx["root"]==p+name and ctx["observed_outage_established"] is False
+              assert {x["node_id"] for x in ctx["potential_exposure"]["applications"]}=={p+x for x in expected_apps}
+              assert {x["node_id"] for x in ctx["potential_exposure"]["users"]}=={p+x for x in expected_users}
+              assert doc in {x["id"] for x in ctx["document_references"]}
+              with urllib.request.urlopen(origin+"/api/v1/incident-context/dynamic?run_id="+run,timeout=20) as response:
+                  combined=json.load(response)
+              assert combined["enterprise_context"]==ctx
+              assert combined["copilot"]["enterprise_document_retrieval"]["citations"]==ctx["document_references"]
+              assert combined["copilot"]["enterprise_scope"]["potential_application_ids"]==[x["node_id"] for x in ctx["potential_exposure"]["applications"]]
+              assert combined["copilot"]["root_cause"]=="UNKNOWN" and combined["copilot"]["operational_decision"]=="DENY"
+              if name=="PC-FIN-01":
+                  assert ctx["exposure_semantics"]=="INDIVIDUAL_ACCESS_ONLY" and ctx["reported_user_ids"]==[p+"USER-FIN-01"] and not ctx["potential_exposure"]["groups"]
+                  bad=dict(row,id="e4-invalid",enterprise=dict(scope,user_id=p+"USER-FIN-02"))
+                  try: ingest_enterprise([bad])
+                  except urllib.error.HTTPError as exc: assert exc.code==503
+                  else: raise AssertionError("unbound workstation user accepted")
+              technical.append({"root":ctx["root"],"run_id":run,"potential_apps":len(expected_apps),"potential_users":len(expected_users)})
+          print(json.dumps({"classification":"E4_TECHNICAL_SCOPE","result":"PASS","incidents":technical,"production_authorized":False}))
+          (pathlib.Path(os.environ["V3_ROOT"])/"technical-smoke.json").write_text(json.dumps(technical))
+          def post(path,body):
+              req=urllib.request.Request(origin+"/api/v1/hitl/"+path,data=json.dumps(body).encode(),headers={"Origin":origin,"Content-Type":"application/json"})
+              with urllib.request.urlopen(req,timeout=20) as response:
+                  return json.load(response)
+          for approved,expected in ((True,"SIMULATE_ONLY"),(False,"DENY")):
+              pending=post("request",{})
+              payload={"request_id":pending["request_id"],"approved":approved}
+              receipt=post("decide",payload)
+              assert receipt["decision"]==expected
+              assert receipt["executed_on_host"] is False
+              assert post("decide",payload)["decision"]=="DENY"
+          PY
+      - name: Backup and restore into separate synthetic database
+        run: |
+          set -euo pipefail
+          umask 077
+          project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
+          compose=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml)
+          "${compose[@]}" down
+          bash v3-spike/kit/poc-start.sh
+          mkdir -p "$V3_ROOT/backup"
+          "${compose[@]}" exec -T postgres pg_dump -U aiops -Fc aiops > "$V3_ROOT/backup/poc.dump"
+          test -s "$V3_ROOT/backup/poc.dump"
+          "${compose[@]}" exec -T postgres createdb -U aiops aiops_restore_ci
+          "${compose[@]}" exec -T postgres pg_restore --exit-on-error -U aiops -d aiops_restore_ci < "$V3_ROOT/backup/poc.dump"
+          test "$("${compose[@]}" exec -T postgres psql -U aiops -d aiops_restore_ci -Atc "select count(*) from aiops.evidence where provenance->>'run_id'='RUN-CI-CONTEXT'")" = 2
+          test "$("${compose[@]}" exec -T postgres psql -U aiops -d aiops_restore_ci -Atc "select status from aiops.runs where run_id='RUN-CI-CONTEXT'")" = CREATED
+          python3 - "$V3_ROOT/dynamic-smoke.json" <<'PY'
+          import json,sys,subprocess,os,hashlib,re
+          receipt=json.load(open(sys.argv[1]))
+          run=receipt["run_id"]
+          assert re.fullmatch(r"RUN-[A-F0-9]{16}",run) and receipt["result"]=="PASS"
+          root=os.environ["V3_ROOT"]
+          compose=["docker","compose","--project-name","aiops-v3-poc-"+hashlib.sha256(root.encode()).hexdigest()[:12],"--env-file",root+"/poc.env","-f","v3-spike/kit/compose.poc-source.yml"]
+          for db in ("aiops","aiops_restore_ci"):
+              def query(sql): return subprocess.check_output(compose+["exec","-T","postgres","psql","-U","aiops","-d",db,"-Atc",sql],text=True).strip()
+              assert query("select status from aiops.runs where run_id=\'"+run+"\'")=="CREATED"
+              assert query("select count(*) from aiops.evidence where provenance->>\'run_id\'=\'"+run+"\'")==str(receipt["evidence_count"])
+          PY
+          python3 - "$V3_ROOT/enterprise-smoke.json" <<'PY'
+          import json,sys,subprocess,os,hashlib,re
+          receipt=json.load(open(sys.argv[1]))
+          root=os.environ["V3_ROOT"]
+          compose=["docker","compose","--project-name","aiops-v3-poc-"+hashlib.sha256(root.encode()).hexdigest()[:12],"--env-file",root+"/poc.env","-f","v3-spike/kit/compose.poc-source.yml"]
+          for run,count in ((receipt["run_id"],4),(receipt["individual_run_id"],1)):
+              assert re.fullmatch(r"RUN-[A-F0-9]{16}",run)
+              for db in ("aiops","aiops_restore_ci"):
+                  def query(sql): return subprocess.check_output(compose+["exec","-T","postgres","psql","-U","aiops","-d",db,"-Atc",sql],text=True).strip()
+                  assert query("select status from aiops.runs where run_id='"+run+"'")=="CREATED"
+                  assert query("select count(*) from aiops.evidence where provenance->>'run_id'='"+run+"' and payload->'signal' ? 'enterprise'")==str(count)
+                  assert query("select count(*) from aiops.twin_nodes where node_id like 'NODE-CI-ENT-%'")=="32"
+          measured=json.load(open(root+"/multiasset-observed.json"))
+          assert measured["result"]=="PASS" and len(measured["incidents"])==2
+          for item in measured["incidents"]:
+              run=item["run_id"]
+              resource=item["resource"]
+              assert re.fullmatch(r"RUN-[A-F0-9]{16}",run)
+              assert resource in ("NODE-CI-ROOT","NODE-CI-ENT-ASSET-LYO")
+              for db in ("aiops","aiops_restore_ci"):
+                  def query(sql): return subprocess.check_output(compose+["exec","-T","postgres","psql","-U","aiops","-d",db,"-Atc",sql],text=True).strip()
+                  assert query("select count(*) from aiops.evidence where provenance->>'run_id'='"+run+"' and payload->>'resource'='"+resource+"'")=="4"
+                  assert query("select count(*) from aiops.evidence where provenance->>'run_id'='"+run+"' and payload->'signal'->'enterprise'->'measurement'->>'classification'='MEASURED_SYNTHETIC_LAB'")=="2"
+          technical=json.load(open(root+"/technical-smoke.json"))
+          assert len(technical)==3
+          for item in technical:
+              run=item["run_id"]; resource=item["root"]
+              assert re.fullmatch(r"RUN-[A-F0-9]{16}",run) and resource in ("NODE-CI-ENT-IDENTITY","NODE-CI-ENT-PC-FIN-01","NODE-CI-ENT-DB-PAY")
+              for db in ("aiops","aiops_restore_ci"):
+                  def query(sql): return subprocess.check_output(compose+["exec","-T","postgres","psql","-U","aiops","-d",db,"-Atc",sql],text=True).strip()
+                  assert query("select count(*) from aiops.evidence where provenance->>'run_id'='"+run+"' and payload->>'resource'='"+resource+"'")=="1"
+                  assert query("select count(*) from aiops.twin_edges where edge_id like 'EDGE-CI-TECH-%'")=="32"
+          clock=json.load(open(root+"/clock-first.json"))
+          assert clock["result"]=="PASS" and len(set(clock["technical_run_ids"]))==4
+          for run in clock["technical_run_ids"]:
+              assert re.fullmatch(r"RUN-[A-F0-9]{16}",run)
+              for db in ("aiops","aiops_restore_ci"):
+                  def query(sql): return subprocess.check_output(compose+["exec","-T","postgres","psql","-U","aiops","-d",db,"-Atc",sql],text=True).strip()
+                  assert query("select count(*) from aiops.evidence where provenance->>'run_id'='"+run+"'")== "3"
+                  assert query("select count(*) from aiops.evidence where provenance->>'run_id'='"+run+"' and payload->'signal'->'enterprise'->'telemetry'->>'classification'='MEASURED_ISOLATED_WORKLOAD'")=="2"
+          cases=clock["scenario_runs"]
+          assert len(cases)==8 and len({r["run_id"] for r in cases})==8
+          for case in cases:
+              run=case["run_id"]; resource=case["resource"]; ident=case["scenario_id"]
+              assert re.fullmatch(r"RUN-[A-F0-9]{16}",run)
+              assert re.fullmatch(r"NODE-CI-[A-Z0-9-]{1,80}",resource)
+              assert re.fullmatch(r"[A-Z0-9_]{1,80}",ident)
+              for db in ("aiops","aiops_restore_ci"):
+                  def query(sql): return subprocess.check_output(compose+["exec","-T","postgres","psql","-U","aiops","-d",db,"-Atc",sql],text=True).strip()
+                  assert query("select count(*) from aiops.evidence where provenance->>'run_id'='"+run+"' and payload->>'resource'='"+resource+"' and payload->'signal'->'enterprise'->'scenario'->>'scenario_id'='"+ident+"'")=="4"
+                  assert query("select count(*) from aiops.runs where run_id='"+run+"'")=="1"
+          print("E10 first-cycle campaign PostgreSQL restore PASS: 8 runs / 32 evidence")
+          print("E5 technical evidence restore PASS")
+          print("E4 technical inventory and incident restore PASS")
+          print("E3 measured multiasset evidence restore PASS")
+          print("Enterprise E1 graph and signal restore PASS")
+          PY
+          "${compose[@]}" exec -T postgres dropdb -U aiops aiops_restore_ci
+      - name: Resume enterprise logical clock after service and launcher restart
+        run: |
+          set -euo pipefail
+          python3 v3-spike/kit/poc-gamma.py > "$RUNNER_TEMP/gamma-clock-restart.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            url=$(sed -n 's/^POC GAMMA: //p' "$RUNNER_TEMP/gamma-clock-restart.log")
+            if [[ -n "$url" ]]; then break; fi
+            kill -0 "$pid"
+            sleep 1
+          done
+          [[ "$url" =~ ^http://127\.0\.0\.1:[0-9]+$ ]]
+          python3 v3-spike/kit/poc-enterprise-correlation-smoke.py "$url" > "$V3_ROOT/correlation-preview-restart.json"
+          cmp "$V3_ROOT/correlation-preview.json" "$V3_ROOT/correlation-preview-restart.json"
+          echo "E15 deterministic preview after restart PASS"
+          python3 - "$url" <<'PY'
+          import json,os,sys,urllib.request,re
+          root=os.environ["V3_ROOT"]
+          measured=json.load(open(root+"/multiasset-observed.json"))
+          enterprise=json.load(open(root+"/enterprise-smoke.json"))
+          def read(rid):
+              assert re.fullmatch(r"RUN-[A-F0-9]{16}",rid)
+              with urllib.request.urlopen(sys.argv[1]+"/api/v1/incident-context/dynamic?run_id="+rid,timeout=20) as response:
+                  return json.load(response)
+          runs=[]
+          for ep in measured["incidents"]:
+              d=read(ep["run_id"]); ctx=d["context"]; ent=d["enterprise_context"]; rca=ctx["diagnosis"]
+              assert d["core"]["run"]["run_id"]==ep["run_id"] and d["core"]["run"]["incident_id"]==ep["incident_id"]
+              assert {e["evidence_id"]:e["payload_hash"] for e in ctx["evidence"]}==ep["evidence_sha256"]
+              assert {e["evidence_id"]:e["payload_hash"] for e in ent["timeline"]}==ep["evidence_sha256"]
+              assert sorted(x["node_id"] for x in ent["potential_exposure"]["applications"])==ep["potential_application_ids"]
+              assert rca["hypothesis"]==ep["rca_hypothesis"] and rca["root_cause"]=="UNKNOWN" and rca["confidence"] is None
+              assert rca["evidence_ids"]==ep["rca_evidence_ids"] and ctx["policy"]=="DENY" and d["production_authorized"] is False
+              runs.append(ep["run_id"])
+          d=read(enterprise["individual_run_id"]); rca=d["context"]["diagnosis"]
+          assert rca["root_cause"]==rca["hypothesis"]=="UNKNOWN" and rca["confidence"] is None and rca["preview"] is None and rca["evidence_ids"]==[]
+          assert d["context"]["policy"]=="DENY" and d["production_authorized"] is False
+          print(json.dumps({"classification":"V3_L4_MEASURED_BUSINESS_RESTART_READBACK","result":"PASS","run_ids":runs,"abstention_run_id":enterprise["individual_run_id"],"production_authorized":False}))
+          PY
+          python3 v3-spike/kit/poc-enterprise-clock-smoke.py "$url" --restart > "$V3_ROOT/clock-restart.json"
+          python3 v3-spike/kit/poc-measured-recovery-smoke.py "$url" > "$V3_ROOT/measured-recovery.json"
+          cat "$V3_ROOT/measured-recovery.json"
+          cat "$V3_ROOT/clock-restart.json"
+      - name: Verify isolated SQLite clock backup and restore
+        run: |
+          set -euo pipefail
+          python3 v3-spike/kit/poc-clock-backup-smoke.py "$V3_ROOT"
+      - name: Execute isolated Core to Temporal boundary and verify restart
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
+          compose=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml --profile orchestration)
+          # The dedicated SDK lab worker runs on this disposable runner only.
+          # RootlessKit can lose an ephemeral host port to an unrelated outbound
+          # connection during stop/start. Choose a free loopback port outside the
+          # kernel ephemeral range, only in this isolated CI override.
+          temporal_ci_port=$(python3 - <<'PY'
+          import socket
+          from pathlib import Path
+          low,high=map(int,Path("/proc/sys/net/ipv4/ip_local_port_range").read_text().split())
+          for port in range(18240,18256):
+              if low<=port<=high:
+                  continue
+              with socket.socket() as sock:
+                  try:sock.bind(("127.0.0.1",port))
+                  except OSError:continue
+                  print(port)
+                  break
+          else:raise SystemExit("No dedicated non-ephemeral Temporal CI loopback port")
+          PY
+          )
+          [[ "$temporal_ci_port" =~ ^182(4[0-9]|5[0-5])$ ]]
+          override="$V3_ROOT/temporal-e17-ci.yml"
+          (umask 077; set -o noclobber; printf '%s\n' 'services:' '  temporal:' "    ports: [\"127.0.0.1:$temporal_ci_port:7233\"]" '    networks: [backend, edge]' > "$override")
+          # An isolated target and dedicated credential exist only in this CI proof.
+          export V3_E17_ACTIVITY_TOKEN="$(openssl rand -hex 32)"
+          echo "::add-mask::$V3_E17_ACTIVITY_TOKEN"
+          echo "V3_E17_ACTIVITY_TOKEN=$V3_E17_ACTIVITY_TOKEN" >> "$GITHUB_ENV"
+          export V3_E17_AUDIT_VOLUME="${project}-e17-audit"
+          echo "V3_E17_AUDIT_VOLUME=$V3_E17_AUDIT_VOLUME" >> "$GITHUB_ENV"
+          # Provision a fresh named volume only on this disposable rootless daemon.
+          # The short initializer has no network and only CHOWN capability; the
+          # actual target always runs nonroot and never mounts host audit paths.
+          test "$GITHUB_ACTIONS" = true
+          test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          if docker volume inspect "$V3_E17_AUDIT_VOLUME" >/dev/null 2>&1; then
+            echo "Unexpected existing audit volume" >&2
+            exit 1
+          fi
+          docker volume create "$V3_E17_AUDIT_VOLUME" >/dev/null
+          compose+=(-f "$override" -f v3-spike/kit/compose.e17-product-ci.yml)
+          # Core and Evidence are already healthy from the preceding real-service
+          # qualification. Building worker with dependencies can recreate them
+          # and collide with rootless published ports; preserve both instances.
+          core_initial=$("${compose[@]}" ps -q core)
+          evidence_initial=$("${compose[@]}" ps -q evidence)
+          test -n "$core_initial" && test -n "$evidence_initial"
+          test "$(docker inspect -f '{{.State.Health.Status}}' "$core_initial")" = healthy
+          test "$(docker inspect -f '{{.State.Health.Status}}' "$evidence_initial")" = healthy
+          "${compose[@]}" up --no-deps --no-recreate --wait --wait-timeout 300 temporal-postgres
+          # Before the first execution only, recover a confirmed bind collision.
+          # Never remove the database, touch other services, or retry a history test.
+          temporal_log=$(mktemp "$V3_ROOT/.temporal-start.XXXXXX")
+          for attempt in 1 2 3; do
+            if "${compose[@]}" up --no-deps --no-recreate --wait --wait-timeout 300 temporal >"$temporal_log" 2>&1; then
+              cat "$temporal_log"
+              break
+            else
+              status=$?
+            fi
+            cat "$temporal_log" >&2
+            if [[ "$attempt" == 3 ]] || ! grep -Eqi 'RootlessKit PortManager.AddPort.*address already in use|port is already allocated' "$temporal_log"; then
+              exit "$status"
+            fi
+            echo "Initial Temporal loopback collision; retrying only this project's unqualified Temporal container" >&2
+            "${compose[@]}" rm -sf temporal
+            sleep "$attempt"
+          done
+          rm -f "$temporal_log"
+          "${compose[@]}" build worker
+          "${compose[@]}" up --no-deps --no-recreate --wait --wait-timeout 300 worker
+          test "$core_initial" = "$("${compose[@]}" ps -q core)"
+          test "$evidence_initial" = "$("${compose[@]}" ps -q evidence)"
+          test "$(docker inspect -f '{{.State.Health.Status}}' "$core_initial")" = healthy
+          test "$(docker inspect -f '{{.State.Health.Status}}' "$evidence_initial")" = healthy
+          # RootlessKit can race a host process for a dynamically allocated
+          # loopback port. Retry only an explicit bind collision, and only the
+          # disposable UI container; never restart the Temporal DB or app stack.
+          bash .github/scripts/retry-rootless-compose-port.sh "$V3_ROOT" temporal-ui "${compose[@]}"
+          ui=$("${compose[@]}" port temporal-ui 8080)
+          [[ "$ui" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+          case "${ui##*:}" in 7770|7777|7790) exit 1 ;; esac
+          test "$("${compose[@]}" exec -T temporal-ui printenv TEMPORAL_DISABLE_WRITE_ACTIONS)" = true
+          ui_image=$("${compose[@]}" images -q temporal-ui)
+          docker image inspect --format '{{json .RepoDigests}}' "$ui_image" > "$V3_ROOT/temporal-ui-digests.json"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert any("temporalio/ui@sha256:" in x for x in d)' "$V3_ROOT/temporal-ui-digests.json"
+          "${compose[@]}" exec -T worker python - < v3-spike/kit/poc-temporal-boundary-smoke.py > "$V3_ROOT/temporal-boundary.json"
+          cat "$V3_ROOT/temporal-boundary.json"
+          run=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["run_id"])' "$V3_ROOT/temporal-boundary.json")
+          [[ "$run" =~ ^RUN-[A-F0-9]{16}$ ]]
+          check_receipt() {
+            local result
+            result=$("${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops -Atc "select count(*) from aiops.execution_receipts where run_id='$run' and workflow_id='$run'")
+            [[ "$result" = 1 ]]
+          }
+          check_receipt
+          python3 v3-spike/kit/poc-temporal-ui-smoke.py "http://$ui" "$V3_ROOT/temporal-boundary.json" > "$V3_ROOT/temporal-ui.json"
+          cat "$V3_ROOT/temporal-ui.json"
+          temporal_endpoint=$("${compose[@]}" port temporal 7233)
+          test "$temporal_endpoint" = "127.0.0.1:$temporal_ci_port"
+          python3 -m venv "$V3_ROOT/temporal-e17-venv"
+          sdk=$(grep -xE 'temporalio==[0-9]+\.[0-9]+\.[0-9]+' app/requirements.txt)
+          "$V3_ROOT/temporal-e17-venv/bin/python" -m pip install --no-cache-dir "$sdk"
+          "$V3_ROOT/temporal-e17-venv/bin/python" v3-spike/kit/poc-temporal-e17-smoke.py "$V3_ROOT" "$temporal_endpoint" \
+            "$("${compose[@]}" port core 810)" "$("${compose[@]}" port twin 811)" \
+            "$("${compose[@]}" port evidence 812)" "$("${compose[@]}" port policy 813)" > "$V3_ROOT/temporal-e17.json"
+          cat "$V3_ROOT/temporal-e17.json"
+          "${compose[@]}" exec -T worker python -c "$(cat v3-spike/kit/poc-temporal-e17-worker-readback.py)" "$run" < "$V3_ROOT/temporal-e17.json" > "$V3_ROOT/temporal-e17-worker.json"
+          cat "$V3_ROOT/temporal-e17-worker.json"
+          # Independent negative SDK episode; preserve product Worker and guarded rearm semantics.
+          "$V3_ROOT/temporal-e17-venv/bin/python" v3-spike/kit/poc-temporal-e17-smoke.py "$V3_ROOT" "$temporal_endpoint" not-recovered \
+            "$("${compose[@]}" port core 810)" "$("${compose[@]}" port twin 811)" \
+            "$("${compose[@]}" port evidence 812)" "$("${compose[@]}" port policy 813)" > "$V3_ROOT/temporal-e17-not-recovered.json"
+          "${compose[@]}" exec -T worker python -c "$(cat v3-spike/kit/poc-temporal-e17-worker-readback.py)" "$run" < "$V3_ROOT/temporal-e17-not-recovered.json" > "$V3_ROOT/temporal-e17-not-recovered-worker.json"
+          cat "$V3_ROOT/temporal-e17-not-recovered.json"
+          # Target runs as nonroot in the isolated backend. The actual existing
+          # Worker container, not the runner SDK, executes its scheduled activity.
+          docker run --rm --network none --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --mount "type=volume,source=$V3_E17_AUDIT_VOLUME,target=/audit" --entrypoint python aiops-v3-e17-worker-ci:local -c 'import os; assert not os.listdir("/audit"); os.chmod("/audit",0o700); os.chown("/audit",1000,1000)'
+          "${compose[@]}" run --rm --no-deps --use-aliases -T e17-target > "$V3_ROOT/temporal-e17-product.json"
+          cat "$V3_ROOT/temporal-e17-product.json"
+          "${compose[@]}" exec -T worker python -c "$(cat v3-spike/kit/poc-temporal-e17-worker-readback.py)" "$run" < "$V3_ROOT/temporal-e17-product.json" > "$V3_ROOT/temporal-e17-product-worker.json"
+          cat "$V3_ROOT/temporal-e17-product-worker.json"
+          temporal_before=$("${compose[@]}" ps -q temporal)
+          temporal_db_before=$("${compose[@]}" ps -q temporal-postgres)
+          test -n "$temporal_before" && test -n "$temporal_db_before"
+          "${compose[@]}" stop temporal
+          "${compose[@]}" exec -T worker python - unavailable < v3-spike/kit/poc-temporal-boundary-smoke.py
+          "${compose[@]}" stop worker
+          # Restart only the stopped orchestration containers. Do not recreate
+          # Core/Evidence or reallocate their rootless loopback port mappings.
+          core_before=$("${compose[@]}" ps -q core)
+          evidence_before=$("${compose[@]}" ps -q evidence)
+          "${compose[@]}" up --no-deps --no-recreate --wait --wait-timeout 300 temporal
+          "${compose[@]}" up --no-deps --no-recreate --wait --wait-timeout 300 worker
+          test "$core_before" = "$("${compose[@]}" ps -q core)" || { echo "Core container changed" >&2; exit 1; }
+          test "$evidence_before" = "$("${compose[@]}" ps -q evidence)" || { echo "Evidence container changed" >&2; exit 1; }
+          test "$temporal_before" = "$("${compose[@]}" ps -q temporal)" || { echo "Temporal container changed" >&2; exit 1; }
+          test "$temporal_db_before" = "$("${compose[@]}" ps -q temporal-postgres)" || { echo "Temporal database container changed" >&2; exit 1; }
+          # Preserve the same non-ephemeral binding AND the same container.
+          # History and receipt equality remain mandatory after restart.
+          temporal_restarted=$("${compose[@]}" port temporal 7233)
+          test "$temporal_restarted" = "$temporal_endpoint"
+          printf 'Temporal loopback before=%s after=%s\n' "$temporal_endpoint" "$temporal_restarted"
+          "$V3_ROOT/temporal-e17-venv/bin/python" v3-spike/kit/poc-temporal-e17-smoke.py "$V3_ROOT" "$temporal_restarted" readback > "$V3_ROOT/temporal-e17-replay.json"
+          cat "$V3_ROOT/temporal-e17-replay.json"
+          echo "E17 action receipt history readback PASS"
+          "${compose[@]}" exec -T worker python -c "$(cat v3-spike/kit/poc-temporal-e17-worker-readback.py)" "$run" < "$V3_ROOT/temporal-e17.json" > "$V3_ROOT/temporal-e17-worker-replay.json"
+          cmp "$V3_ROOT/temporal-e17-worker.json" "$V3_ROOT/temporal-e17-worker-replay.json"
+          echo "Worker E17 authenticated receipt readback PASS"
+          "$V3_ROOT/temporal-e17-venv/bin/python" v3-spike/kit/poc-temporal-e17-smoke.py "$V3_ROOT" "$temporal_restarted" readback-not-recovered > "$V3_ROOT/temporal-e17-not-recovered-replay.json"
+          "${compose[@]}" exec -T worker python -c "$(cat v3-spike/kit/poc-temporal-e17-worker-readback.py)" "$run" < "$V3_ROOT/temporal-e17-not-recovered.json" > "$V3_ROOT/temporal-e17-not-recovered-worker-replay.json"
+          cmp "$V3_ROOT/temporal-e17-not-recovered-worker.json" "$V3_ROOT/temporal-e17-not-recovered-worker-replay.json"
+          echo "E17 measured NOT_RECOVERED history and authenticated receipt restart PASS"
+          "${compose[@]}" exec -T worker python -c "$(cat v3-spike/kit/poc-temporal-e17-worker-readback.py)" "$run" < "$V3_ROOT/temporal-e17-product.json" > "$V3_ROOT/temporal-e17-product-worker-replay.json"
+          cmp "$V3_ROOT/temporal-e17-product-worker.json" "$V3_ROOT/temporal-e17-product-worker-replay.json"
+          echo "Actual Worker E17 activity persisted receipt after restart PASS"
+          # The first target was destroyed by --rm. A fresh container reads the
+          # existing gate, rejects the consumed approval and measures no effect.
+          "${compose[@]}" run --rm --no-deps --use-aliases -T e17-target audit-recreated < "$V3_ROOT/temporal-e17-product.json" > "$V3_ROOT/temporal-e17-recreated-target.json"
+          cat "$V3_ROOT/temporal-e17-recreated-target.json"
+          docker volume rm "$V3_E17_AUDIT_VOLUME"
+          echo "Recreated target durable gate and old-approval rejection PASS"
+          "${compose[@]}" exec -T worker python - replay "$run" < v3-spike/kit/poc-temporal-boundary-smoke.py > "$V3_ROOT/temporal-boundary-replay.json"
+          cmp "$V3_ROOT/temporal-boundary.json" "$V3_ROOT/temporal-boundary-replay.json" || { echo "Boundary receipt changed" >&2; exit 1; }
+          check_receipt || { echo "Core execution receipt count changed" >&2; exit 1; }
+          echo "Boundary and Core readback PASS"
+          ui_restarted=$("${compose[@]}" port temporal-ui 8080)
+          [[ "$ui_restarted" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+          case "${ui_restarted##*:}" in 7770|7777|7790) exit 1 ;; esac
+          python3 v3-spike/kit/poc-temporal-ui-smoke.py "http://$ui_restarted" "$V3_ROOT/temporal-boundary-replay.json" > "$V3_ROOT/temporal-ui-replay.json"
+          cmp "$V3_ROOT/temporal-ui.json" "$V3_ROOT/temporal-ui-replay.json" || { echo "UI history changed" >&2; exit 1; }
+          echo "Temporal UI history readback PASS"
+          echo "V3 Temporal persisted history and Core state restore PASS"
+      - name: Verify actual GAMMA E17 receipt and recovery projection
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
+          compose=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml --profile orchestration -f "$V3_ROOT/temporal-e17-ci.yml")
+          snapshot() {
+            local table
+            for table in runs run_events evidence gates twin_nodes twin_edges command_receipts execution_receipts; do
+              "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops -Atc "select count(*), md5(coalesce(string_agg(to_jsonb(t)::text, '|' order by to_jsonb(t)::text), '')) from aiops.$table t"
+            done
+          }
+          python3 v3-spike/kit/poc-gamma.py > "$RUNNER_TEMP/gamma-e17.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            url=$(sed -n 's/^POC GAMMA: //p' "$RUNNER_TEMP/gamma-e17.log")
+            if [[ -n "$url" ]]; then break; fi
+            kill -0 "$pid"
+            sleep 1
+          done
+          [[ "$url" =~ ^http://127\.0\.0\.1:[0-9]+$ ]]
+          before=$(snapshot)
+          python3 v3-spike/kit/poc-e17-gamma-readback.py "$url" "$V3_ROOT" > "$V3_ROOT/temporal-e17-gamma.json"
+          python3 -m venv "$V3_ROOT/e17-browser-venv"
+          "$V3_ROOT/e17-browser-venv/bin/python" -m pip install --no-cache-dir playwright==1.51.0
+          "$V3_ROOT/e17-browser-venv/bin/python" -m playwright install --with-deps chromium
+          "$V3_ROOT/e17-browser-venv/bin/python" v3-spike/kit/poc-e17-gamma-browser.py "$url" "$V3_ROOT" > "$V3_ROOT/temporal-e17-gamma-browser.json"
+          cat "$V3_ROOT/temporal-e17-gamma-browser.json"
+          python3 v3-spike/kit/poc-e17-gamma-readback.py "$url" "$V3_ROOT" not-recovered > "$V3_ROOT/temporal-e17-not-recovered-gamma.json"
+          "$V3_ROOT/e17-browser-venv/bin/python" v3-spike/kit/poc-e17-gamma-browser.py "$url" "$V3_ROOT" not-recovered > "$V3_ROOT/temporal-e17-not-recovered-gamma-browser.json"
+          cat "$V3_ROOT/temporal-e17-not-recovered-gamma-browser.json"
+          "$V3_ROOT/e17-browser-venv/bin/python" v3-spike/kit/poc-l4-measured-browser.py "$url" "$V3_ROOT" > "$V3_ROOT/l4-measured-browser.json"
+          cat "$V3_ROOT/l4-measured-browser.json"
+          test "$before" = "$(snapshot)"
+          cat "$V3_ROOT/temporal-e17-gamma.json"
+          python3 v3-spike/kit/poc-e17-gamma-readback.py "$url" "$V3_ROOT" product > "$V3_ROOT/temporal-e17-product-gamma.json"
+          cat "$V3_ROOT/temporal-e17-product-gamma.json"
+          echo "E17 GAMMA read-only PostgreSQL snapshot PASS"
+      - name: Qualify measured incident admission against actual GAMMA
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
+          compose=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml --profile orchestration -f "$V3_ROOT/temporal-e17-ci.yml")
+          snapshot() {
+            local table
+            for table in incidents runs run_events evidence gates command_receipts execution_receipts; do
+              "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops -Atc "select count(*), md5(coalesce(string_agg(to_jsonb(t)::text, '|' order by to_jsonb(t)::text), '')) from aiops.$table t"
+            done
+          }
+          counts() {
+            "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops -Atc "select (select count(*) from aiops.incidents),(select count(*) from aiops.runs),(select count(*) from aiops.evidence),(select count(*) from aiops.execution_receipts)"
+          }
+          python3 v3-spike/kit/poc-gamma.py > "$RUNNER_TEMP/gamma-admission.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            url=$(sed -n 's/^POC GAMMA: //p' "$RUNNER_TEMP/gamma-admission.log")
+            if [[ -n "$url" ]]; then break; fi
+            kill -0 "$pid"
+            sleep 1
+          done
+          [[ "$url" =~ ^http://127\.0\.0\.1:[0-9]+$ ]]
+          before=$(snapshot)
+          python3 v3-spike/kit/poc-admission-smoke.py "$url" controls > "$V3_ROOT/admission-controls.json"
+          test "$before" = "$(snapshot)"
+          cat "$V3_ROOT/admission-controls.json"
+          echo "Admission controls no canonical writes PASS"
+          IFS='|' read -r i r e x <<< "$(counts)"
+          python3 v3-spike/kit/poc-admission-smoke.py "$url" fault > "$V3_ROOT/admission-fault.json"
+          test "$(counts)" = "$((i+1))|$((r+1))|$((e+3))|$x"
+          cat "$V3_ROOT/admission-fault.json"
+          echo "Admission exactly one incident/run, three evidence, zero execution receipts PASS"
+      - name: Qualify guarded continuous collector against real source kit
+        run: |
+          set -euo pipefail
+          python3 -m py_compile v3-spike/kit/poc-guarded-collector-smoke.py
+          python3 v3-spike/kit/poc-guarded-collector-smoke.py
+      - name: Prove restore against persisted post-E17 identities
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
+          compose=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml --profile orchestration -f "$V3_ROOT/temporal-e17-ci.yml" -f v3-spike/kit/compose.e17-product-ci.yml)
+          "${compose[@]}" exec -T core python -c "$(cat v3-spike/kit/poc-e17-core-change.py)" < "$V3_ROOT/temporal-e17-product.json" > "$V3_ROOT/temporal-e17-core-change.json"
+          cat "$V3_ROOT/temporal-e17-core-change.json"
+          "${compose[@]}" stop worker
+          test -z "$("${compose[@]}" ps -q --status running worker)"
+          python3 v3-spike/kit/poc_restore_e17_smoke.py > "$V3_ROOT/poc-restore-post-e17-proof.json"
+          cat "$V3_ROOT/poc-restore-post-e17-proof.json"
+      - name: Collect bounded Worker diagnostics on failure
+        if: failure()
+        run: |
+          set -euo pipefail
+          if [[ -f "$V3_ROOT/poc.env" ]]; then
+            project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
+            docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml --profile orchestration ps
+            compose=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml --profile orchestration)
+            "${compose[@]}" logs --no-color --tail 150 worker
+            # Server logs may contain connection settings; retain only operational errors,
+            # mask any actual lab password/token before emitting.
+            "${compose[@]}" logs --no-color --tail 500 temporal | python3 -c 'import sys,re,pathlib,os; env=dict(line.split("=",1) for line in (pathlib.Path(os.environ["V3_ROOT"])/"poc.env").read_text().splitlines() if "=" in line); secrets=[env.get(k,"") for k in ("V3_DB_PASSWORD","V3_LAB_TOKEN")]; lines=[]; exec("for line in sys.stdin:\n for secret in secrets:\n  if secret: line=line.replace(secret,\"[redacted]\")\n if re.search(r\"error|warn|namespace|matching|history|membership\",line,re.I): lines.append(line[:1200])"); print("".join(lines[-100:]))'
+          fi
+      - name: Upload synthetic orchestration receipts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: v3-temporal-orchestration-receipts
+          path: |
+            ${{ env.V3_ROOT }}/temporal-boundary.json
+            ${{ env.V3_ROOT }}/temporal-boundary-replay.json
+            ${{ env.V3_ROOT }}/temporal-ui.json
+            ${{ env.V3_ROOT }}/temporal-ui-replay.json
+            ${{ env.V3_ROOT }}/temporal-ui-digests.json
+            ${{ env.V3_ROOT }}/temporal-e17.json
+            ${{ env.V3_ROOT }}/temporal-e17-replay.json
+            ${{ env.V3_ROOT }}/temporal-e17-worker.json
+            ${{ env.V3_ROOT }}/temporal-e17-worker-replay.json
+            ${{ env.V3_ROOT }}/temporal-e17-gamma.json
+            ${{ env.V3_ROOT }}/temporal-e17-gamma-browser.json
+            ${{ env.V3_ROOT }}/temporal-e17-not-recovered.json
+            ${{ env.V3_ROOT }}/temporal-e17-not-recovered-replay.json
+            ${{ env.V3_ROOT }}/temporal-e17-not-recovered-worker.json
+            ${{ env.V3_ROOT }}/temporal-e17-not-recovered-worker-replay.json
+            ${{ env.V3_ROOT }}/temporal-e17-not-recovered-gamma.json
+            ${{ env.V3_ROOT }}/temporal-e17-not-recovered-gamma-browser.json
+            ${{ env.V3_ROOT }}/multiasset-observed.json
+            ${{ env.V3_ROOT }}/enterprise-smoke.json
+            ${{ env.V3_ROOT }}/l4-measured-browser.json
+            ${{ env.V3_ROOT }}/l4-browser-*.png
+            ${{ env.V3_ROOT }}/chromium-e17/**/*.png
+            ${{ env.V3_ROOT }}/chromium-e17/**/manifest.json
+            ${{ env.V3_ROOT }}/temporal-e17-product.json
+            ${{ env.V3_ROOT }}/temporal-e17-product-worker.json
+            ${{ env.V3_ROOT }}/temporal-e17-product-worker-replay.json
+            ${{ env.V3_ROOT }}/temporal-e17-product-gamma.json
+            ${{ env.V3_ROOT }}/temporal-e17-core-change.json
+            ${{ env.V3_ROOT }}/temporal-e17-recreated-target.json
+            ${{ env.V3_ROOT }}/admission-controls.json
+            ${{ env.V3_ROOT }}/admission-fault.json
+            ${{ env.V3_ROOT }}/guarded-collector-report.json
+            ${{ env.V3_ROOT }}/poc-lifecycle-backup.json
+            ${{ env.V3_ROOT }}/poc-restore-proof.json
+            ${{ env.V3_ROOT }}/capacity-preflight-proof.json
+            ${{ env.V3_ROOT }}/poc-restore-post-e17-proof.json
+          if-no-files-found: warn
+      - if: always()
+        run: |
+          if [[ -f "$V3_ROOT/poc.env" ]]; then
+            project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
+            docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml --profile orchestration down
+          fi
+  capacity-preparation:
+    if: github.ref != 'refs/heads/v3-spike/po-dns-live-integration-20261201' && github.ref != 'refs/heads/v3-spike/po-multiowner-20261201'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      V3_ROOT: /tmp/aiops-v3-ci
+      OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify exact event and checkout parents
+        run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Start isolated rootless daemon
+        run: |
+          sudo install -m 0755 -d /etc/apt/keyrings
+          sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker-rootless-ci.list
+          sudo apt-get update
+          sudo apt-get install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # Disposable runner only: provision dedicated daemon storage before starting Docker.
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Install dedicated source LAB and orchestration
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 v3-spike/kit/pocctl.py install
+          project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
+          compose=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml --profile orchestration)
+          "${compose[@]}" up --no-deps --wait --wait-timeout 300 temporal-postgres
+          "${compose[@]}" up --no-deps --wait --wait-timeout 300 temporal
+          "${compose[@]}" build worker
+          "${compose[@]}" up --no-deps --wait --wait-timeout 300 worker
+          bash .github/scripts/retry-rootless-compose-port.sh "$V3_ROOT" temporal-ui "${compose[@]}"
+          python3 v3-spike/kit/pocctl.py health --orchestration
+          python3 v3-spike/kit/pocctl.py stop --orchestration
+      - name: Prove durable preparation on nine stopped product services
+        run: |
+          set -euo pipefail
+          python3 v3-spike/kit/poc_capacity_prepare_smoke.py > "$RUNNER_TEMP/capacity-preparation-proof.json"
+          cat "$RUNNER_TEMP/capacity-preparation-proof.json"
+      - name: Provision exact pinned advisory models with the client CLI
+        run: |
+          set -euo pipefail
+          python3 v3-spike/kit/pocctl.py capacity-models-start --orchestration > "$RUNNER_TEMP/capacity-models-proof.json"
+          python3 v3-spike/kit/pocctl.py capacity-models-status --orchestration > "$RUNNER_TEMP/capacity-models-status.json"
+          python3 - "$RUNNER_TEMP/capacity-models-proof.json" "$RUNNER_TEMP/capacity-models-status.json" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1]))
+          assert r["result"]=="PASS" and r["installed_services_preserved"]==9
+          assert len(r["model_attestations"])==2 and r["product_network_attached"] is False
+          assert r["product_services_started"] is False and r["actions_submitted"]==0
+          s=json.load(open(sys.argv[2]))
+          assert s["classification"]=="SOURCE_LAB_PINNED_MODELS_VERIFIED" and s["result"]=="PASS"
+          assert all(s[k]==r[k] for k in ("image_id","model_containers","model_attestations"))
+          assert s["inference_performed"] is False and s["actions_submitted"]==0
+          PY
+      - name: Install Chromium for actual client desktop journey
+        run: |
+          python3 -m pip install --disable-pip-version-check playwright==1.51.0
+          python3 -m playwright install --with-deps chromium
+      - name: Activate resume review GAMMA and exercise autonomous LAB on same installed runtime
+        run: |
+          set -euo pipefail
+          python3 v3-spike/kit/poc_capacity_start_smoke.py --gamma-proof --autonomy-proof > "$RUNNER_TEMP/capacity-start-proof.json"
+          cat "$RUNNER_TEMP/capacity-start-proof.json"
+      - name: Independently audit the installed client proof bundle
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os,zipfile
+          from pathlib import Path
+          temp=Path(os.environ["RUNNER_TEMP"])
+          proof=Path(os.environ["V3_ROOT"])/"capacity-client-proof"
+          files=[temp/"capacity-preparation-proof.json",temp/"capacity-start-proof.json",
+                 *sorted(proof.glob("*.json")),*sorted((proof/"browser").glob("*.png"))]
+          assert len(files)==23 and len({p.name for p in files})==23
+          with zipfile.ZipFile(temp/"capacity-client-audit-input.zip","x",compression=zipfile.ZIP_DEFLATED) as z:
+              for path in files:
+                  assert path.is_file() and not path.is_symlink()
+                  z.write(path,path.name)
+          PY
+          python3 v3-spike/qa/audit_client_autonomy.py "$RUNNER_TEMP/capacity-client-audit-input.zip" "$GITHUB_SHA" --self-test --require-worker-history --require-detection --require-navigation > "$RUNNER_TEMP/capacity-client-audit.json"
+          python3 - "$RUNNER_TEMP/capacity-client-audit.json" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1]))
+          assert r["integrity_pass"] is True and r["post_action_restart_receipt_present"] is True
+          assert r["desktop_png"]==18 and r["mutations_rejected"]==12
+          worker=r["worker_history"]
+          assert worker["strict_pass"] is True and worker["worker_history_bound"]==3
+          detection=worker["periodic_detection"]
+          assert detection["strict_pass"] is True and detection["verified_episodes"]==9
+          assert detection["legacy_episodes"]==0 and detection["independent_first_windows"] is False
+          assert r["navigation"]=={"strict_pass":True,"transitions":7}
+          assert r["runtime_independently_executed"] is False and r["l4_ready"] is False
+          PY
+      - name: Preserve redacted preparation receipt
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: capacity-preparation-proof
+          path: |
+            ${{ runner.temp }}/capacity-preparation-proof.json
+            ${{ runner.temp }}/capacity-start-proof.json
+            ${{ runner.temp }}/capacity-client-pre-action.json
+            ${{ runner.temp }}/capacity-client-audit.json
+            ${{ runner.temp }}/capacity-models-proof.json
+            ${{ runner.temp }}/capacity-models-status.json
+            ${{ env.V3_ROOT }}/capacity-client-proof/*.json
+            ${{ env.V3_ROOT }}/capacity-client-proof/browser/*.png
+          if-no-files-found: warn
+      - name: Remove only disposable source containers
+        if: always()
+        run: |
+          if [[ -n "${DOCKER_HOST:-}" ]] && docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless; then
+            docker rm -f v3-client-advisory-a v3-client-advisory-c || true
+          fi
+          if [[ -f "$V3_ROOT/poc.env" ]]; then
+            project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
+            docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml --profile orchestration down
+          fi
+  e21-real-model:
+    name: E21 actual dual-model CPU experiment
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'v3-spike/real-dual-model-benchmark-d-20261126' || github.event.pull_request.head.ref == 'v3-spike/po-twin-index-20261130')
+    permissions:
+      contents: read
+    concurrency:
+      group: v3-e21-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      E21_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+      OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Record exact source and prepare receipt directory
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$(git rev-parse HEAD)" = "$E21_SOURCE_SHA"
+          test "$(uname -m)" = x86_64
+          mkdir -p "$RUNNER_TEMP/e21"
+          git rev-parse HEAD > "$RUNNER_TEMP/e21/source-sha.txt"
+      - name: Start isolated rootless daemon
+        run: |
+          set -euo pipefail
+          sudo install -m 0755 -d /etc/apt/keyrings
+          sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker-rootless-ci.list
+          sudo apt-get update
+          sudo apt-get install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Pull exact CPU runtime and start two local model services
+        run: |
+          set -euo pipefail
+          docker info --format '{{json .SecurityOptions}}' | tee "$RUNNER_TEMP/e21/docker-security.json" | grep -q name=rootless
+          timeout 420s docker pull --platform linux/amd64 "$OLLAMA_IMAGE"
+          docker image inspect --format '{{json .RepoDigests}}' "$OLLAMA_IMAGE" > "$RUNNER_TEMP/e21/runtime-digests.json"
+          python3 -c 'import json,os,sys; assert os.environ["OLLAMA_IMAGE"] in json.load(open(sys.argv[1]))' "$RUNNER_TEMP/e21/runtime-digests.json"
+          for role in a c; do
+            docker run -d --name "v3-e21-$role" --pull never --cap-drop ALL --security-opt no-new-privileges -e OLLAMA_NUM_PARALLEL=1 -e OLLAMA_MAX_LOADED_MODELS=1 -e OLLAMA_CONTEXT_LENGTH=4096 -p 127.0.0.1::11434 "$OLLAMA_IMAGE"
+            ready=0
+            for i in $(seq 1 60); do
+              if docker exec "v3-e21-$role" ollama list >/dev/null 2>&1; then ready=1; break; fi
+              sleep 1
+            done
+            test "$ready" = 1
+          done
+          timeout 420s docker exec v3-e21-a ollama pull qwen2.5:0.5b-instruct
+          timeout 420s docker exec v3-e21-c ollama pull qwen2.5:7b-instruct
+      - name: Actual model experiment with bounded process deadline
+        run: |
+          set -euo pipefail
+          a=$(docker port v3-e21-a 11434/tcp)
+          c=$(docker port v3-e21-c 11434/tcp)
+          [[ "$a" =~ ^127\.0\.0\.1:[0-9]+$ && "$c" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+          timeout --kill-after=10s 760s python3 v3-spike/vertical/poc_real_dual_model.py --analyst-port "${a##*:}" --critic-port "${c##*:}" --report "$RUNNER_TEMP/e21/experiment.json"
+      - name: Preserve experiment evidence including failures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: v3-e21-model-experiment-${{ github.run_id }}
+          path: ${{ runner.temp }}/e21/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Remove only isolated experiment containers
+        if: always()
+        run: |
+          if [[ -n "${DOCKER_HOST:-}" ]] && docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless; then
+            docker rm -f v3-e21-a v3-e21-c || true
+          fi
+  e25-real-model:
+    name: E25 actual RAG and ledger CPU experiment
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'v3-spike/real-rag-ledger-b-20261126' || github.event.pull_request.head.ref == 'v3-spike/po-twin-index-20261130')
+    permissions:
+      contents: read
+    concurrency:
+      group: v3-e25-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      E25_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+      OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Record exact source and prepare receipt directory
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$(git rev-parse HEAD)" = "$E25_SOURCE_SHA"
+          test "$(uname -m)" = x86_64
+          mkdir -p "$RUNNER_TEMP/e25"
+          git rev-parse HEAD > "$RUNNER_TEMP/e25/source-sha.txt"
+      - name: Start isolated rootless daemon
+        run: |
+          set -euo pipefail
+          sudo install -m 0755 -d /etc/apt/keyrings
+          sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker-rootless-ci.list
+          sudo apt-get update
+          sudo apt-get install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Pull exact CPU runtime and start two local model services
+        run: |
+          set -euo pipefail
+          docker info --format '{{json .SecurityOptions}}' | tee "$RUNNER_TEMP/e25/docker-security.json" | grep -q name=rootless
+          timeout 420s docker pull --platform linux/amd64 "$OLLAMA_IMAGE"
+          docker image inspect --format '{{json .RepoDigests}}' "$OLLAMA_IMAGE" > "$RUNNER_TEMP/e25/runtime-digests.json"
+          python3 -c 'import json,os,sys; assert os.environ["OLLAMA_IMAGE"] in json.load(open(sys.argv[1]))' "$RUNNER_TEMP/e25/runtime-digests.json"
+          for role in a c; do
+            docker run -d --name "v3-e25-$role" --pull never --cap-drop ALL --security-opt no-new-privileges -e OLLAMA_NUM_PARALLEL=1 -e OLLAMA_MAX_LOADED_MODELS=1 -e OLLAMA_CONTEXT_LENGTH=4096 -p 127.0.0.1::11434 "$OLLAMA_IMAGE"
+            ready=0
+            for i in $(seq 1 60); do
+              if docker exec "v3-e25-$role" ollama list >/dev/null 2>&1; then ready=1; break; fi
+              sleep 1
+            done
+            test "$ready" = 1
+          done
+          timeout 420s docker exec v3-e25-a ollama pull qwen2.5:0.5b-instruct
+          timeout 420s docker exec v3-e25-c ollama pull qwen2.5:7b-instruct
+      - name: Actual model experiment with bounded process deadline
+        run: |
+          set -euo pipefail
+          a=$(docker port v3-e25-a 11434/tcp)
+          c=$(docker port v3-e25-c 11434/tcp)
+          [[ "$a" =~ ^127\.0\.0\.1:[0-9]+$ && "$c" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+          timeout --kill-after=10s 760s python3 v3-spike/vertical/poc_real_rag.py --analyst-port "${a##*:}" --critic-port "${c##*:}" --report "$RUNNER_TEMP/e25/experiment.json"
+      - name: Preserve experiment evidence including failures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: v3-e25-model-experiment-${{ github.run_id }}
+          path: ${{ runner.temp }}/e25/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Remove only isolated experiment containers
+        if: always()
+        run: |
+          if [[ -n "${DOCKER_HOST:-}" ]] && docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless; then
+            docker rm -f v3-e25-a v3-e25-c || true
+          fi
+  e28-real-model:
+    name: E28 actual Core Evidence LLM GAMMA experiment
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/v3-spike/po-dns-live-integration-20261201' || github.ref == 'refs/heads/v3-spike/po-multiowner-20261201' || github.ref == 'refs/heads/v3-spike/po-studio-queue-first-20261202')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'v3-spike/full-ai-gamma-qualification-d-20261126' || github.event.pull_request.head.ref == 'v3-spike/prep-837-e28-convergence-20261128' || github.event.pull_request.head.ref == 'v3-spike/qa-l4-business-e28-20261128' || github.event.pull_request.head.ref == 'v3-spike/qa-l4-gamma-measured-browser-20261128' || github.event.pull_request.head.ref == 'v3-spike/prep-l4-verified-synthetic-changes-20261128' || github.event.pull_request.head.ref == 'v3-spike/gamma-catalog-overview-convergence-20261129' || github.event.pull_request.head.ref == 'v3-spike/prep-gamma-catalog-fix-20261129' || github.event.pull_request.head.ref == 'v3-spike/prep-e17-gamma-submission-20261129' || github.event.pull_request.head.ref == 'v3-spike/prep-e17-chromium-journey-20261129' || github.event.pull_request.head.ref == 'v3-spike/po-twin-index-20261130'))
+    permissions:
+      contents: read
+    concurrency:
+      group: v3-e28-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      V3_ROOT: /tmp/aiops-v3-e28-ci
+      E28_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Verify live DNS adapter contracts before runtime
+        run: |
+          set -euo pipefail
+          PYTHONPATH=app:v3-spike/vertical:v3-spike/qa python3 -m unittest discover -s v3-spike/qa -p 'test_dns_incident_readback.py' -v
+      - name: Record exact source and prepare receipt directory
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$(git rev-parse HEAD)" = "$E28_SOURCE_SHA"
+          test "$(uname -m)" = x86_64
+          mkdir -p "$RUNNER_TEMP/e28"
+          git rev-parse HEAD > "$RUNNER_TEMP/e28/source-sha.txt"
+      - name: Start isolated rootless daemon
+        run: |
+          set -euo pipefail
+          sudo install -m 0755 -d /etc/apt/keyrings
+          sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker-rootless-ci.list
+          sudo apt-get update
+          sudo apt-get install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # Disposable runner only: provision dedicated daemon storage before starting Docker.
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Pull exact CPU runtime and start two local model services
+        run: |
+          set -euo pipefail
+          docker info --format '{{json .SecurityOptions}}' | tee "$RUNNER_TEMP/e28/docker-security.json" | grep -q name=rootless
+          timeout 420s docker pull --platform linux/amd64 "$OLLAMA_IMAGE"
+          docker image inspect --format '{{json .RepoDigests}}' "$OLLAMA_IMAGE" > "$RUNNER_TEMP/e28/runtime-digests.json"
+          python3 -c 'import json,os,sys; assert os.environ["OLLAMA_IMAGE"] in json.load(open(sys.argv[1]))' "$RUNNER_TEMP/e28/runtime-digests.json"
+          for role in a c; do
+            docker run -d --name "v3-e28-$role" --pull never --cap-drop ALL --security-opt no-new-privileges -e OLLAMA_NUM_PARALLEL=1 -e OLLAMA_MAX_LOADED_MODELS=1 -e OLLAMA_CONTEXT_LENGTH=4096 -p 127.0.0.1::11434 "$OLLAMA_IMAGE"
+            ready=0
+            for i in $(seq 1 60); do
+              if docker exec "v3-e28-$role" ollama list >/dev/null 2>&1; then ready=1; break; fi
+              sleep 1
+            done
+            test "$ready" = 1
+          done
+          timeout 420s docker exec v3-e28-a ollama pull qwen2.5:0.5b-instruct
+          timeout 420s docker exec v3-e28-c ollama pull qwen2.5:7b-instruct
+      - name: Start fresh dedicated Core Evidence Twin laboratory
+        run: |
+          set -euo pipefail
+          test "$V3_ROOT" = /tmp/aiops-v3-e28-ci
+          test ! -e "$V3_ROOT/poc.env"
+          test ! -e "$V3_ROOT/data"
+          bash v3-spike/kit/poc-start.sh
+      - name: Execute both measured verdicts with the actual Worker in E28 LAB
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$V3_ROOT" = /tmp/aiops-v3-e28-ci
+          test "$(git rev-parse HEAD)" = "$E28_SOURCE_SHA"
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
+          export V3_E17_ACTIVITY_TOKEN="$(openssl rand -hex 32)"
+          echo "::add-mask::$V3_E17_ACTIVITY_TOKEN"
+          echo "V3_E17_ACTIVITY_TOKEN=$V3_E17_ACTIVITY_TOKEN" >> "$GITHUB_ENV"
+          export V3_E17_AUDIT_VOLUME="${project}-linked-audit"
+          echo "V3_E17_AUDIT_VOLUME=$V3_E17_AUDIT_VOLUME" >> "$GITHUB_ENV"
+          if docker volume inspect "$V3_E17_AUDIT_VOLUME" >/dev/null 2>&1; then exit 1; fi
+          docker volume create "$V3_E17_AUDIT_VOLUME" >/dev/null
+          compose=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml --profile orchestration -f v3-spike/kit/compose.e17-product-ci.yml)
+          core_before=$("${compose[@]}" ps -q core)
+          evidence_before=$("${compose[@]}" ps -q evidence)
+          test -n "$core_before" && test -n "$evidence_before"
+          "${compose[@]}" up --no-deps --no-recreate --wait --wait-timeout 300 temporal-postgres
+          "${compose[@]}" up --no-deps --no-recreate --wait --wait-timeout 300 temporal
+          "${compose[@]}" build worker
+          "${compose[@]}" up --no-deps --no-recreate --wait --wait-timeout 300 worker
+          test "$core_before" = "$("${compose[@]}" ps -q core)"
+          test "$evidence_before" = "$("${compose[@]}" ps -q evidence)"
+          docker run --rm --network none --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --mount "type=volume,source=$V3_E17_AUDIT_VOLUME,target=/audit" --entrypoint python aiops-v3-e17-worker-ci:local -c 'import os; assert not os.listdir("/audit"); os.chmod("/audit",0o700); os.chown("/audit",1000,1000)'
+          # Dedicated CI browser image, not a change to the actual product Worker.
+          browser_tag=mcr.microsoft.com/playwright/python:v1.51.0-noble
+          timeout 420s docker pull --platform linux/amd64 "$browser_tag"
+          browser_base=$(docker image inspect --format '{{index .RepoDigests 0}}' "$browser_tag")
+          [[ "$browser_base" =~ ^mcr\.microsoft\.com/playwright/python@sha256:[a-f0-9]{64}$ ]]
+          printf '%s\n' "$browser_base" > "$RUNNER_TEMP/e28/chromium-base-digest.txt"
+          timeout 420s docker build --build-arg "BROWSER_BASE=$browser_base" -t aiops-v3-e17-browser-ci:local -f v3-spike/kit/Dockerfile.e17-browser-ci .
+          docker image inspect --format '{{.Id}}' aiops-v3-e17-browser-ci:local > "$RUNNER_TEMP/e28/chromium-target-image.txt"
+          network="${project}_backend"
+          test "$(docker network inspect --format '{{.Internal}}' "$network")" = true
+          for role in a c; do docker network connect --alias "v3-e28-$role" "$network" "v3-e28-$role"; done
+          timeout --kill-after=10s 900s "${compose[@]}" -f v3-spike/kit/compose.e17-browser-ci.yml run --rm --no-deps --use-aliases -T e17-target linked-browser-campaign > "$V3_ROOT/linked-worker-campaign.json"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["classification"]=="V3_E17_LINKED_PRODUCT_CAMPAIGN" and d["result"]=="PASS" and d["application_probe_runs"]==1 and d["episodes"][0]["application_probe"]["ai_invoked"] is True and d["episodes"][0]["application_probe"]["pre_action_review"]["action_authorized"] is False and d["distinct_runs"]==4 and d["production_authorized"] is False; assert [e["verification"]["status"] for e in d["episodes"]]==["RECOVERED","NOT_RECOVERED"] and all(e["activity_executor"]=="V3_PRODUCT_WORKER" and e["scoped_submission_verified"] is True and e["browser_triggered_worker"] is True and e["browser_verify_match"] is True and e["browser_command_count"]==3 and e["browser_capture_count"]==8 for e in d["episodes"])' "$V3_ROOT/linked-worker-campaign.json"
+          cp "$V3_ROOT/linked-worker-campaign.json" "$RUNNER_TEMP/e28/linked-worker-campaign.json"
+      - name: Export only allowlisted live Chromium PNGs and manifests (including partial failures)
+        if: always()
+        run: |
+          set -euo pipefail
+          test "$V3_ROOT" = /tmp/aiops-v3-e28-ci
+          test "$(git rev-parse HEAD)" = "$E28_SOURCE_SHA"
+          project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
+          if [[ -z "${V3_E17_AUDIT_VOLUME:-}" ]]; then exit 0; fi
+          test "$V3_E17_AUDIT_VOLUME" = "${project}-linked-audit"
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          docker volume inspect "$V3_E17_AUDIT_VOLUME" >/dev/null
+          if ! docker image inspect aiops-v3-e17-worker-ci:local >/dev/null 2>&1; then exit 0; fi
+          bundle="$RUNNER_TEMP/e28-live-captures.zip"
+          docker run --rm --network none --read-only --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges \
+            --mount "type=volume,source=$V3_E17_AUDIT_VOLUME,target=/audit,readonly" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/v3-spike/kit/export-e17-browser-evidence.py,target=/export.py,readonly" \
+            --entrypoint python aiops-v3-e17-worker-ci:local /export.py "$E28_SOURCE_SHA" > "$bundle"
+          python3 -m zipfile -t "$bundle"
+          python3 -m zipfile -e "$bundle" "$RUNNER_TEMP/e28/chromium-live"
+          if [[ -f "$RUNNER_TEMP/e28/linked-worker-campaign.json" ]]; then
+            python3 -c 'import json,sys,pathlib; p=pathlib.Path(sys.argv[1]); assert all(json.loads((p/("episode-%d"%i)/"manifest.json").read_text())["result"]=="PASS" for i in range(2)); assert len(list(p.glob("episode-*/*.png")))==16; assert all(json.loads((p/("episode-%d"%i)/"desktop/manifest.json").read_text())["result"]=="PASS" for i in range(2)); assert len(list(p.glob("episode-*/desktop/*.png")))==32' "$RUNNER_TEMP/e28/chromium-live"
+          fi
+      - run: python3 -m pip install playwright==1.51.0
+      - run: python3 -m playwright install --with-deps chromium
+      - name: Actual model experiment with bounded process deadline
+        run: |
+          set -euo pipefail
+          a=$(docker port v3-e28-a 11434/tcp)
+          c=$(docker port v3-e28-c 11434/tcp)
+          [[ "$a" =~ ^127\.0\.0\.1:[0-9]+$ && "$c" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+          timeout --kill-after=10s 760s python3 v3-spike/vertical/poc_real_gamma_ai.py --analyst-port "${a##*:}" --critic-port "${c##*:}" --report "$RUNNER_TEMP/e28/experiment.json" --worker-campaign "$V3_ROOT/linked-worker-campaign.json"
+      - name: Restart linked orchestration and verify both persisted HITL audits
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$V3_ROOT" = /tmp/aiops-v3-e28-ci
+          test "$(git rev-parse HEAD)" = "$E28_SOURCE_SHA"
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
+          test "$V3_E17_AUDIT_VOLUME" = "${project}-linked-audit"
+          compose=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml --profile orchestration -f v3-spike/kit/compose.e17-product-ci.yml)
+          identities() {
+            local service
+            for service in core twin evidence policy postgres temporal-postgres temporal worker; do
+              local id
+              id=$("${compose[@]}" ps --all -q "$service")
+              [[ "$id" =~ ^[a-f0-9]{12,64}$ ]]
+              printf '%s %s\n' "$service" "$id"
+            done
+          }
+          before=$(identities)
+          "${compose[@]}" stop worker temporal
+          "${compose[@]}" up --no-deps --no-recreate --no-build --pull never --wait --wait-timeout 300 temporal
+          "${compose[@]}" up --no-deps --no-recreate --no-build --pull never --wait --wait-timeout 300 worker
+          test "$before" = "$(identities)"
+          timeout --kill-after=10s 240s "${compose[@]}" run --rm --no-deps --use-aliases -T e17-target linked-audit-recreated < "$V3_ROOT/linked-worker-campaign.json" > "$RUNNER_TEMP/e28/linked-audit-restart.json"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["classification"]=="V3_E17_LINKED_PRODUCT_AUDIT_RESTART" and d["result"]=="PASS" and d["production_authorized"] is False; assert [e["verification"] for e in d["episodes"]]==["RECOVERED","NOT_RECOVERED"] and all(e["old_approval_rejected"] and e["reservation_replay_blocked"] for e in d["episodes"])' "$RUNNER_TEMP/e28/linked-audit-restart.json"
+          cat "$RUNNER_TEMP/e28/linked-audit-restart.json"
+      - name: Qualify autonomous Policy Worker Verify on fresh measured incident
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$V3_ROOT" = /tmp/aiops-v3-e28-ci
+          test "$(git rev-parse HEAD)" = "$E28_SOURCE_SHA"
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
+          export V3_LAB_POLICY_VOLUME="$project-autonomous-policy"
+          export V3_AUTONOMOUS_AUDIT_VOLUME="$project-autonomous-target"
+          for role in ISSUER CONSUMER CONTEXT; do
+            secret=$(openssl rand -hex 32)
+            echo "::add-mask::$secret"
+            export "V3_LAB_POLICY_${role}_TOKEN=$secret"
+          done
+          base=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml --profile orchestration -f v3-spike/kit/compose.e17-product-ci.yml)
+          auto=("${base[@]}" -f v3-spike/kit/compose.e17-autonomous-ci.yml)
+          for volume in "$V3_LAB_POLICY_VOLUME" "$V3_AUTONOMOUS_AUDIT_VOLUME"; do
+            if docker volume inspect "$volume" >/dev/null 2>&1; then exit 1; fi
+            docker volume create "$volume" >/dev/null
+          done
+          cleanup() {
+            "${base[@]}" up --no-deps --force-recreate --no-build --pull never --wait --wait-timeout 300 policy worker || true
+            docker volume rm "$V3_LAB_POLICY_VOLUME" "$V3_AUTONOMOUS_AUDIT_VOLUME" || true
+          }
+          trap cleanup EXIT
+          docker run --rm --network none --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --mount "type=volume,source=$V3_LAB_POLICY_VOLUME,target=/audit" --entrypoint python aiops-v3-e17-worker-ci:local -c 'import os; assert not os.listdir("/audit"); os.chmod("/audit",0o700)'
+          docker run --rm --network none --user 0:0 --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges --mount "type=volume,source=$V3_AUTONOMOUS_AUDIT_VOLUME,target=/audit" --entrypoint python aiops-v3-e17-worker-ci:local -c 'import os; assert not os.listdir("/audit"); os.chmod("/audit",0o700); os.chown("/audit",1000,1000)'
+          bash .github/scripts/retry-rootless-compose-port.sh "$V3_ROOT" policy --recreate "${auto[@]}"
+          "${auto[@]}" up --no-deps --force-recreate --no-build --pull never --wait --wait-timeout 300 worker
+          timeout --kill-after=10s 420s "${auto[@]}" run --rm --no-deps --use-aliases -T e17-target autonomous-campaign > "$RUNNER_TEMP/e28/autonomous-campaign.json"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["classification"]=="V3_E17_AUTONOMOUS_CAMPAIGN" and d["result"]=="PASS" and d["worker_submissions"]==1 and d["hitl_receipts"]==0 and d["verification"]["status"]=="RECOVERED" and d["review"]["plan"]["state"]=="PROPOSED" and d["production_authorized"] is False' "$RUNNER_TEMP/e28/autonomous-campaign.json"
+          old_policy=$("${auto[@]}" ps -q policy)
+          test -n "$old_policy"
+          bash .github/scripts/retry-rootless-compose-port.sh "$V3_ROOT" policy --recreate "${auto[@]}"
+          test "$old_policy" != "$("${auto[@]}" ps -q policy)"
+          "${auto[@]}" exec -T policy python -m policy.lab_admission_audit < "$RUNNER_TEMP/e28/autonomous-campaign.json" > "$RUNNER_TEMP/e28/autonomous-policy-readback.json"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["result"]=="PASS" and d["admission_count"]==1 and d["production_authorized"] is False' "$RUNNER_TEMP/e28/autonomous-policy-readback.json"
+          python3 -c 'import json,sys; print(json.dumps({"report":json.load(open(sys.argv[1])),"policy":json.load(open(sys.argv[2]))}))' "$RUNNER_TEMP/e28/autonomous-campaign.json" "$RUNNER_TEMP/e28/autonomous-policy-readback.json" | timeout --kill-after=10s 120s "${auto[@]}" run --rm --no-deps --use-aliases -T e17-target autonomous-learn > "$RUNNER_TEMP/e28/autonomous-learn.json"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["result"]=="PASS" and d["case"]["outcome"]=="RECOVERED" and d["case"]["observed_evidence"] is False and d["production_authorized"] is False' "$RUNNER_TEMP/e28/autonomous-learn.json"
+          # Second episode: retain the same Core/Evidence/Temporal/Policy deployment.
+          # New target incarnation, review, admission, and audit directory.
+          timeout --kill-after=10s 420s "${auto[@]}" run --rm --no-deps --use-aliases -T e17-target autonomous-campaign-2 > "$RUNNER_TEMP/e28/autonomous-campaign-2.json"
+          python3 -c 'import json,sys; print(json.dumps([json.load(open(p)) for p in sys.argv[1:]]))' "$RUNNER_TEMP/e28/autonomous-campaign.json" "$RUNNER_TEMP/e28/autonomous-campaign-2.json" > "$RUNNER_TEMP/e28/autonomous-pair.json"
+          old_policy=$("${auto[@]}" ps -q policy)
+          bash .github/scripts/retry-rootless-compose-port.sh "$V3_ROOT" policy --recreate "${auto[@]}"
+          test "$old_policy" != "$("${auto[@]}" ps -q policy)"
+          "${auto[@]}" exec -T policy python -m policy.lab_admission_audit < "$RUNNER_TEMP/e28/autonomous-pair.json" > "$RUNNER_TEMP/e28/autonomous-pair-readback.json"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["result"]=="PASS" and d["admission_count"]==2 and d["distinct_runs"]==6 and d["distinct_evidence"]==22; assert d["episodes"][0]==json.load(open(sys.argv[2])); print(json.dumps({"report":json.load(open(sys.argv[3])),"policy":d["episodes"][1]}))' "$RUNNER_TEMP/e28/autonomous-pair-readback.json" "$RUNNER_TEMP/e28/autonomous-policy-readback.json" "$RUNNER_TEMP/e28/autonomous-campaign-2.json" | timeout --kill-after=10s 120s "${auto[@]}" run --rm --no-deps --use-aliases -T e17-target autonomous-learn-2 > "$RUNNER_TEMP/e28/autonomous-learn-2.json"
+          python3 -c 'import json,sys; a,b=[json.load(open(p)) for p in sys.argv[1:]]; assert a["result"]==b["result"]=="PASS" and a["case"]["case_id"]!=b["case"]["case_id"] and a["case"]["source_run_id"]!=b["case"]["source_run_id"] and b["case"]["outcome"]=="RECOVERED" and b["case"]["observed_evidence"] is False and b["production_authorized"] is False' "$RUNNER_TEMP/e28/autonomous-learn.json" "$RUNNER_TEMP/e28/autonomous-learn-2.json"
+      - name: Review measured DNS incident with actual Analyst and Critic
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$V3_ROOT" = /tmp/aiops-v3-e28-ci
+          test "$(git rev-parse HEAD)" = "$E28_SOURCE_SHA"
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
+          compose=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml --profile orchestration -f v3-spike/kit/compose.e17-product-ci.yml)
+          "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed-expanded.sql
+          timeout --kill-after=10s 300s "${compose[@]}" run --rm --no-deps --use-aliases -T e17-target dns-model-review > "$RUNNER_TEMP/e28/dns-model-review.json"
+          python3 - "$RUNNER_TEMP/e28/dns-model-review.json" <<'PY'
+          import json,sys
+          d=json.load(open(sys.argv[1]))
+          assert d["result"]=="PASS" and d["review"]["state"]=="CANDIDATE_ONLY" and len(d["review"]["invocations"])==2
+          assert d["worker_executions"]==0 and d["controller_restorations"]==0 and d["production_authorized"] is False
+          b=d["adapter_bridge"]; h=b["handoff"]; o=b["observation"]
+          assert h["run_id"]==o["run_id"]==d["review"]["run_id"]==d["diagnostic"]["run_id"]
+          assert h["incident_id"]==o["incident_id"]==d["review"]["incident_id"]
+          assert h["observation_sha256"]==o["observation_sha256"] and h["advice_sha256"]==b["advice_sha256"]
+          assert h["incident_type"]=="DNS_SERVFAIL" and h["state"]=="CANDIDATE_ONLY"
+          assert h["resolution_candidate"]=="RESET_LAB_DNS_FIXTURE" and h["worker_submission"] is None
+          assert h["action_authorized"] is False and h["production_authorized"] is False and h["operational_decision"]=="DENY"
+          assert b["review_persistence_attested"] is False
+          PY
+      - name: Preserve experiment evidence including failures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: v3-e28-gamma-experiment-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/e28/
+          if-no-files-found: error
+          retention-days: 90
+      - name: Remove only isolated experiment containers
+        if: always()
+        run: |
+          if [[ -n "${DOCKER_HOST:-}" ]] && docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless; then
+            docker rm -f v3-e28-a v3-e28-c || true
+            if [[ "$V3_ROOT" = /tmp/aiops-v3-e28-ci && -f "$V3_ROOT/poc.env" ]]; then
+              project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
+              if [[ -n "${V3_E17_ACTIVITY_TOKEN:-}" && "${V3_E17_AUDIT_VOLUME:-}" = "${project}-linked-audit" ]]; then
+                docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml --profile orchestration -f v3-spike/kit/compose.e17-product-ci.yml down || true
+                docker volume rm "$V3_E17_AUDIT_VOLUME" || true
+              else
+                docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml down || true
+              fi
+            fi
+          fi

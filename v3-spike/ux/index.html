@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GAMMA — synthetic incident fixture</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:1rem system-ui,sans-serif;color:#172435;background:#f5f7fa}main,header{max-width:80rem;margin:auto;padding:1rem}section{background:white;border:1px solid #aab5c2;border-radius:.5rem;padding:1rem;margin-bottom:1rem;min-width:0;overflow-wrap:anywhere}nav{display:flex;flex-wrap:wrap;gap:1rem}a{color:#174c87}select,button{font:inherit;max-width:100%;padding:.5rem}label{display:block;margin-bottom:.5rem}:focus-visible{outline:3px solid #174c87;outline-offset:3px}.panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:1rem}h1,h2{line-height:1.2}
+</style>
+<header><h1>GAMMA / DEMO</h1><p>Synthetic fixture — tenant UNBOUND — runtime UNKNOWN</p><nav aria-label="Incident sections"><a href="#incident">Incident</a><a href="#run">Run Journey</a><a href="#evidence">Evidence</a><a href="#itsm">ITSM</a></nav></header>
+<main><section id="incident"><h2>Incident DEMO-001</h2><p>Storage latency affecting a synthetic payment service. No observed production data.</p></section>
+<div class="panels"><section id="run"><h2>Run Journey / Twin</h2><label for="run-choice">Select synthetic Run</label><select id="run-choice"><option value="storage">DEMO-RUN-STORAGE</option><option value="network">DEMO-RUN-NETWORK</option></select><p id="run-result" role="status"></p></section>
+<section id="evidence"><h2>Evidence</h2><p>0/9 — MISSING. Runtime attested: false.</p><p>0/17 — NOT_RUN.</p><label for="admission">Synthetic admission receipt</label><select id="admission"><option value="unknown">No receipt</option><option value="accept">ACCEPT</option><option value="duplicate">DUPLICATE</option><option value="refused">REFUSED — storage unavailable</option></select><p id="admission-result" role="status"></p><p>Admission is not evidence verification. Declared digest unverified; no runtime attestation.</p></section></div>
+<section id="binding"><h2>Event / Twin / Evidence binding</h2><p>Contract v1 — synthetic projection only; no backend authorization.</p><p id="binding-result" role="status"></p><label for="binding-case">Synthetic binding scenario</label><select id="binding-case"><option value="unknown">UNKNOWN — unverified provenance</option><option value="matched">DEMO — matching identifiers</option><option value="twin-substituted">DEMO — substituted Twin</option><option value="evidence-substituted">DEMO — substituted Evidence</option><option value="revision-mismatch">DEMO — Twin R1 / Evidence R2</option><option value="unattested-snapshot">UNKNOWN — snapshot revision not attested</option></select><p id="snapshot-status" role="status">Snapshot: UNKNOWN — no transactional attestation.</p><p>ALLOW_SYNTHETIC is a fixture result, never operational permission. A matching label alone cannot attest atomicity.</p></section>
+<section id="itsm"><h2>ITSM / Copilot</h2><p>GLPI and Mattermost adapters: UNKNOWN — not connected.</p><button id="policy" type="button">Check action eligibility</button><p id="decision" role="status">No action requested.</p></section></main>
+<script>
+"use strict";
+const runs=Object.freeze({storage:"DEMO-RUN-STORAGE — simulated storage dependency — NOT_RUN",network:"DEMO-RUN-NETWORK — simulated network dependency — NOT_RUN"});
+const selector=document.getElementById("run-choice");
+const result=document.getElementById("run-result");
+function render(){result.textContent=runs[selector.value] || "UNKNOWN — NOT_RUN";document.getElementById("decision").textContent="No action requested.";}
+selector.addEventListener("change",render);
+document.getElementById("policy").addEventListener("click",()=>{document.getElementById("decision").textContent="DENIED — synthetic fixture, tenant UNBOUND; no action sent.";});
+const admission=document.getElementById("admission");
+const admissionStates=Object.freeze({unknown:"UNKNOWN — no admission receipt.",accept:"ACCEPT — synthetic event admitted; evidence MISSING.",duplicate:"DUPLICATE — synthetic replay; no additional evidence.",refused:"REFUSED — synthetic storage unavailable; evidence UNKNOWN."});
+function renderAdmission(){document.getElementById("admission-result").textContent=admissionStates[admission.value] || admissionStates.unknown;document.getElementById("decision").textContent="No action requested.";}
+admission.addEventListener("change",renderAdmission);
+selector.addEventListener("change",()=>{admission.value="unknown";renderAdmission();});
+const bindingCases=Object.freeze({unknown:"DENY — UNKNOWN provenance; Event/Twin/Evidence not verified.",matched:"ALLOW_SYNTHETIC — DEMO identifiers matched; operational action DENIED.", "twin-substituted":"DENY — DEMO Twin identifier mismatch.", "evidence-substituted":"DENY — DEMO Evidence identifier mismatch.", "revision-mismatch":"DENY — DEMO snapshot revision mismatch Twin R1 / Evidence R2.", "unattested-snapshot":"DENY — UNKNOWN snapshot provenance; atomicity not attested."});
+const bindingSelector=document.getElementById("binding-case");
+function renderBinding(){document.getElementById("binding-result").textContent=bindingCases[bindingSelector.value] || bindingCases.unknown;document.getElementById("snapshot-status").textContent="Snapshot: UNKNOWN — no transactional attestation; operational DENIED.";document.getElementById("decision").textContent="No action requested.";}
+bindingSelector.addEventListener("change",renderBinding);
+render();renderAdmission();renderBinding();
+</script></html>

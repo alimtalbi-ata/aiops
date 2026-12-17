@@ -1,4 +1,4 @@
-import os,json,requests,datetime,hmac,re
+import os,json,requests,datetime,hmac,re,hashlib
 from fastapi import FastAPI,HTTPException,Header
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel,Field
@@ -159,11 +159,140 @@ def add_event(rid:str,x:Event,authorization:str|None=Header(default=None)):
         if existing: return {'run_id':rid,'sequence':seq,'version':nv,'idempotent':True}
         nv=row[0]+1
         c.execute('update aiops.runs set version=%s,overall_confidence=coalesce(%s,overall_confidence) where run_id=%s',(nv,x.confidence,rid)); set_stage(c,rid,x.stage,'PASS' if x.status=='PASS' else x.status); return {'run_id':rid,'sequence':seq,'version':nv,'idempotent':False}
+def _record_ingestion_policy_gate(c, rid, run, body, *, legacy_plan=False, legacy_repair_sha=None):
+    """Server-evaluated, synthetic ingestion Policy only; never HITL approval."""
+    mode, scenario, incident_id, synthetic, severity, source, payload = run
+    if (mode != 'DEMO' or scenario != 'CI-INGEST' or synthetic is not True
+            or source != 'v3-synthetic-ingestion'
+            or not re.fullmatch(r'INC-CI-INGEST-[a-f0-9]{32}', incident_id or '')
+            or type(payload) is not dict or payload.get('classification') != 'SYNTHETIC_INGESTION'
+            or not isinstance(payload.get('batch_sha256'),str)
+            or not re.fullmatch(r'[a-f0-9]{64}', payload['batch_sha256'])
+            or incident_id != 'INC-CI-INGEST-' + payload['batch_sha256'][:32]):
+        raise HTTPException(422,'unverified synthetic ingestion Run')
+    try:
+        reject_unqualified_tenant_scope(payload)
+    except ValueError:
+        raise HTTPException(422,'unqualified ingestion scope')
+    if set(body) != {'stage','evidence_ids'} or body['stage'] != 'POLICY':
+        raise HTTPException(422,'server-owned synthetic Policy evaluation required')
+    refs = body['evidence_ids']
+    if (type(refs) is not list or not 1 <= len(refs) <= 20
+            or not all(isinstance(e,str) and re.fullmatch(r'EVD-[A-F0-9]{16}',e) for e in refs)
+            or len(set(refs)) != len(refs)):
+        raise HTTPException(422,'bounded distinct evidence required')
+    evidence = c.execute(
+        'select evidence_id,source,provenance,payload,payload_hash from aiops.evidence where evidence_id=any(%s)',
+        (refs,)).fetchall()
+    if len(evidence) != len(refs):
+        raise HTTPException(422,'missing ingestion evidence')
+    hashes = {}
+    for eid, origin, prov, document, digest in evidence:
+        if (origin != 'v3-synthetic-ingestion' or type(prov) is not dict
+                or prov.get('synthetic') is not True or prov.get('run_id') != rid
+                or type(document) is not dict or document.get('run_id') != rid
+                or document.get('incident_id') != incident_id
+                or type(document.get('signal')) is not dict
+                or hashlib.sha256(json.dumps(document,sort_keys=True,separators=(',',':')).encode()).hexdigest()!=digest):
+            raise HTTPException(422,'foreign or unverified ingestion evidence')
+        hashes[eid] = digest
+    from shared.v3_measured_observations import project as project_observations, persist as persist_observations
+    try:
+        observation_rows = project_observations(rid,incident_id,evidence)
+        from shared.v3_measured_impact import project as project_impact, persist as persist_impact
+        impact_rows = project_impact(rid,incident_id,observation_rows)
+    except ValueError:
+        raise HTTPException(422,'unverified measured observation')
+    # No client-supplied state, confidence, Critic or approval. Policy itself
+    # decides the limited simulation classification; the action gate is separate.
+    request = {'mode':'DEMO','command':'OBSERVE','severity':severity,'confidence':0.0,
+               'evidence_count':len(refs),'critic_validated':False,'redundancy_ok':False}
+    # The caller holds the run row lock. An exact retry is a read of the
+    # previously committed receipt, never another Policy invocation or write.
+    existing = c.execute(
+        "select gate_id,state,required_evidence,evidence_ids,decision,reason "
+        "from aiops.gates where run_id=%s and stage='POLICY'", (rid,)).fetchone()
+    if existing:
+        gid, state, required, stored_refs, decision, reason = existing
+        if (state != 'PASS' or decision != 'SIMULATE'
+                or required != ['verified_synthetic_ingestion']
+                or stored_refs != sorted(refs)
+                or not isinstance(reason,str) or not 1<=len(reason)<=512):
+            raise HTTPException(409,'synthetic Policy replay mismatch')
+        audits = c.execute(
+            "select audit_id,method,actor,request_id,status_code,payload "
+            "from aiops.api_audit where path=%s limit 2",
+            ('/api/runs/'+rid+'/gates',)).fetchall()
+        if len(audits)!=1:
+            raise HTTPException(409,'synthetic Policy replay audit mismatch')
+        aid, method, actor, request_id, status_code, saved = audits[0]
+        if (method!='POST' or actor!='internal-synthetic-policy' or request_id!=gid
+                or status_code!=200 or not isinstance(aid,str)
+                or not re.fullmatch(r'AUD-[A-F0-9]{16}',aid)
+                or not isinstance(gid,str) or not re.fullmatch(r'GATE-[A-F0-9]{16}',gid)):
+            raise HTTPException(409,'synthetic Policy replay audit mismatch')
+        record = {'classification':'V3_SYNTHETIC_INGESTION_POLICY_AUDIT','run_id':rid,
+                  'incident_id':incident_id,'gate_id':gid,'evidence_sha256':hashes,
+                  'policy_request':request,'policy_response':{'state':state,'decision':decision,'reason':reason},
+                  'hitl_approval_verified':False,'production_authorized':False}
+        record['record_sha256'] = hashlib.sha256(json.dumps(record,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+        # Canonical JSON comparison also distinguishes booleans from integers.
+        if (type(saved) is not dict or
+                json.dumps(saved,sort_keys=True,separators=(',',':')) != json.dumps(record,sort_keys=True,separators=(',',':'))):
+            raise HTTPException(409,'synthetic Policy replay audit mismatch')
+        if legacy_plan:
+            from shared.v3_legacy_measurement_migration import plan
+            return plan(c,rid,observation_rows,impact_rows,record['record_sha256'])
+        if legacy_repair_sha is not None:
+            from shared.v3_legacy_measurement_migration import repair
+            return repair(c,rid,observation_rows,impact_rows,record['record_sha256'],legacy_repair_sha)
+        try:
+            persist_observations(c,observation_rows,replay=True)
+            persist_impact(c,rid,impact_rows,replay=True)
+        except ValueError:
+            raise HTTPException(409,'measured observation replay mismatch')
+        return {**record,'audit_id':aid}
+    if legacy_plan or legacy_repair_sha is not None:
+        raise HTTPException(409,'existing verified Policy gate required for migration')
+    if c.execute("select 1 from aiops.api_audit where path=%s limit 1",('/api/runs/'+rid+'/gates',)).fetchone():
+        raise HTTPException(409,'synthetic Policy orphan audit')
+    try:
+        response = requests.post(POLICY+'/api/policy/check',json=request,timeout=5,allow_redirects=False)
+        if response.status_code != 200 or len(response.content)>16384:
+            raise ValueError('invalid Policy response')
+        decision = response.json()
+        if (type(decision) is not dict or set(decision)!={'state','decision','reason'}
+                or decision['state']!='PASS' or decision['decision']!='SIMULATE'
+                or not isinstance(decision['reason'],str) or not 1<=len(decision['reason'])<=512):
+            raise ValueError('unexpected synthetic Policy result')
+    except (requests.RequestException,ValueError):
+        raise HTTPException(503,'synthetic Policy unavailable or unverified')
+    gate_id, audit_id = new('GATE'), new('AUD')
+    record = {'classification':'V3_SYNTHETIC_INGESTION_POLICY_AUDIT','run_id':rid,
+              'incident_id':incident_id,'gate_id':gate_id,'evidence_sha256':hashes,
+              'policy_request':request,'policy_response':decision,
+              'hitl_approval_verified':False,'production_authorized':False}
+    record['record_sha256'] = hashlib.sha256(json.dumps(record,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+    try:
+        persist_observations(c,observation_rows,replay=False)
+        persist_impact(c,rid,impact_rows,replay=False)
+    except ValueError:
+        raise HTTPException(409,'measured observation persistence mismatch')
+    c.execute("insert into aiops.gates(gate_id,run_id,stage,state,required_evidence,evidence_ids,decision,reason) values(%s,%s,'POLICY',%s,%s,%s,%s,%s)",
+              (gate_id,rid,decision['state'],json.dumps(['verified_synthetic_ingestion']),json.dumps(sorted(refs)),decision['decision'],decision['reason']))
+    c.execute("insert into aiops.api_audit(audit_id,method,path,actor,request_id,status_code,payload) values(%s,'POST',%s,'internal-synthetic-policy',%s,200,%s)",
+              (audit_id,'/api/runs/'+rid+'/gates',gate_id,json.dumps(record)))
+    return {**record,'audit_id':audit_id}
+
+
 @app.post('/api/runs/{rid}/gates')
 def gate(rid:str,x:dict,authorization:str|None=Header(default=None)):
     auth(bearer(authorization))
     with db() as c:
-        if not c.execute('select 1 from aiops.runs where run_id=%s',(rid,)).fetchone(): raise HTTPException(404,'run not found')
+        run = c.execute("select r.mode,r.scenario_id,r.incident_id,i.synthetic,i.severity,i.source,i.payload from aiops.runs r left join aiops.incidents i on i.incident_id=r.incident_id where r.run_id=%s for update of r",(rid,)).fetchone()
+        if not run: raise HTTPException(404,'run not found')
+        if run[1]=='CI-INGEST' and x.get('stage')=='POLICY':
+            return _record_ingestion_policy_gate(c,rid,run,x)
         eids=x.get('evidence_ids',[]); required=x.get('required_evidence',[])
         if eids:
             n=c.execute('select count(*) from aiops.evidence where evidence_id=any(%s)',(eids,)).fetchone()[0]
@@ -215,8 +344,49 @@ def _noc_core_auth_failure(authorization: str | None):
     return None
 
 
+@app.get("/api/noc/incident-catalog")
+def noc_read_incident_catalog(authorization: str | None = Header(default=None)):
+    """Recent persisted DEMO ingestion identities; not an ACL or Evidence attestation."""
+    denial = _noc_core_auth_failure(authorization)
+    if denial is not None:
+        return denial
+    try:
+        with db() as c:
+            rows = c.execute(
+                "select r.run_id,r.incident_id,r.mode,r.status,i.severity,r.created_at,i.payload "
+                "from aiops.runs r join aiops.incidents i on i.incident_id=r.incident_id "
+                "where r.mode='DEMO' and i.synthetic is true "
+                "and r.run_id ~ '^RUN-[A-F0-9]{16}$' "
+                "and i.incident_id ~ '^INC-CI-INGEST-[a-f0-9]{32}$' "
+                "order by r.created_at desc,r.run_id desc limit 51"
+            ).fetchall()
+        items = []
+        for rid,iid,mode,status,severity,created,payload in rows[:50]:
+            if (not re.fullmatch(r"RUN-[A-F0-9]{16}",rid)
+                or not re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}",iid)
+                or mode != "DEMO" or status not in
+                ("CREATED","RUNNING","WAITING","BLOCKED","RESOLVED","FAILED","CANCELLED")
+                or severity not in ("P1","P2","P3","P4","UNKNOWN")
+                or not isinstance(created,datetime.datetime) or created.tzinfo is None
+                or not isinstance(payload,dict)):
+                raise ValueError("invalid catalog identity")
+            # Scope claims cannot be silently included in an unqualified LAB catalogue.
+            try:
+                reject_unqualified_tenant_scope(payload)
+            except ValueError:
+                continue
+            items.append({"run_id":rid,"incident_id":iid,"mode":mode,"status":status,
+                          "severity":severity,"created_at":created.isoformat()})
+        return _noc_core_response({"classification":"SYNTHETIC_GAMMA_INCIDENT_CATALOG",
+            "items":items,"bounded":True,"limit":50,"truncated":len(rows)>50,
+            "production_authorized":False,"tenant_acl_qualified":False,
+            "operational_decision":"DENY"})
+    except Exception:
+        return _noc_core_response({"detail":"noc_core_catalog_unavailable_or_unverified"},503)
+
+
 @app.get("/api/noc/runs/{rid}")
-def noc_read_synthetic_run(rid: str, authorization: str | None = Header(default=None)):
+def noc_read_synthetic_run(rid: str, authorization: str | None = Header(default=None), include_ingestion_scenario: bool = False):
     """Bounded synthetic-only Run identity for portal NOC correlation."""
     denial = _noc_core_auth_failure(authorization)
     if denial is not None:
@@ -226,13 +396,13 @@ def noc_read_synthetic_run(rid: str, authorization: str | None = Header(default=
     try:
         with db() as c:
             row = c.execute(
-                "select r.run_id,r.incident_id,r.mode,r.status,i.synthetic,i.payload "
+                "select r.run_id,r.incident_id,r.mode,r.status,i.synthetic,i.payload,r.scenario_id "
                 "from aiops.runs r join aiops.incidents i "
                 "on i.incident_id=r.incident_id where r.run_id=%s", (rid,)
             ).fetchone()
         if not row:
             raise ValueError("missing canonical Run or incident")
-        run_id, incident_id, mode, status, synthetic, incident_payload = row
+        run_id, incident_id, mode, status, synthetic, incident_payload, scenario_id = row
         if (not isinstance(run_id, str) or _NOC_CORE_ID.fullmatch(run_id) is None
                 or not isinstance(incident_id, str)
                 or _NOC_CORE_ID.fullmatch(incident_id) is None
@@ -241,16 +411,86 @@ def noc_read_synthetic_run(rid: str, authorization: str | None = Header(default=
                 or synthetic is not True or not isinstance(incident_payload, dict)):
             raise ValueError("not a qualified synthetic Run")
         reject_unqualified_tenant_scope(incident_payload)
+        if include_ingestion_scenario is True and (mode != "DEMO" or scenario_id != "CI-INGEST"
+                or not re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}", incident_id)):
+            raise ValueError("not a canonical ingestion scenario")
     except Exception:
         return _noc_core_response({"detail": "noc_core_run_unavailable_or_unverified"}, 503)
     return _noc_core_response({
         "run": {"run_id": run_id, "incident_id": incident_id,
-                "mode": mode, "status": status},
+                "mode": mode, "status": status,
+                **({"scenario_id": scenario_id} if include_ingestion_scenario is True else {})},
         "data_classification": "SYNTHETIC_CANONICAL_RUN",
         "runtime_authenticated": False,
         "tenant_acl_qualified": False,
         "live_remediation_authorized": False,
     })
+
+
+@app.get("/api/noc/runs/{rid}/e17-receipt")
+def noc_read_e17_receipt(rid: str, authorization: str | None = Header(default=None)):
+    """Internal synthetic relay, never a start/action endpoint or tenant grant."""
+    denial = _noc_core_auth_failure(authorization)
+    if denial is not None:
+        return denial
+    if WORKER != "http://worker:815" or not re.fullmatch(r"RUN-[A-F0-9]{16}", rid):
+        return _noc_core_response({"detail": "e17_receipt_unavailable"}, 503)
+    try:
+        # Reuse the canonical synthetic incident/tenant fence before contacting Worker.
+        canonical = noc_read_synthetic_run(rid, authorization)
+        if canonical.status_code != 200:
+            raise ValueError("unverified canonical run")
+        run = json.loads(canonical.body)["run"]
+        if run["mode"] != "DEMO" or not re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}", run["incident_id"]):
+            raise ValueError("not a synthetic ingestion run")
+        with requests.Session() as session:
+            session.trust_env = False
+            with session.get(WORKER + "/api/v3/lab/e17/receipt/" + rid,
+                             headers={"Authorization": authorization}, timeout=(3, 15),
+                             allow_redirects=False, stream=True) as response:
+                if response.status_code != 200:
+                    raise ValueError("Worker receipt unavailable")
+                raw = bytearray()
+                for chunk in response.iter_content(chunk_size=4096):
+                    raw.extend(chunk)
+                    if len(raw) > 65536:
+                        raise ValueError("oversized Worker receipt")
+        result = json.loads(raw)
+        binding = result["action_receipt"]["binding"]
+        if (result.get("classification") != "V3_E17_WORKER_RECEIPT_READBACK"
+                or result.get("run_id") != rid or binding.get("run_id") != rid
+                or binding.get("workflow_id") != rid or binding.get("incident_id") != run["incident_id"]
+                or result.get("production_authorized") is not False
+                or result.get("operational_decision") != "DENY"
+                or result.get("core_business_stages_qualified") is not False):
+            raise ValueError("unverified Worker projection")
+        return _noc_core_response(result)
+    except Exception:
+        return _noc_core_response({"detail": "e17_receipt_unavailable"}, 503)
+
+
+@app.post("/api/noc/runs/{rid}/e17-change")
+def noc_record_e17_change(rid: str, x: dict, authorization: str | None = Header(default=None)):
+    """Internal DEMO change readback/persistence only; never executes a command."""
+    denial = _noc_core_auth_failure(authorization)
+    if denial is not None:
+        return denial
+    if WORKER != "http://worker:815" or set(x)!={"comparison_run_id"}:
+        return _noc_core_response({"detail":"e17_change_unverified"},503)
+    try:
+        from shared.v3_core_verified_change import record
+        def read_worker(run_id):
+            response=noc_read_e17_receipt(run_id,authorization)
+            if response.status_code!=200:
+                raise ValueError("Worker unavailable")
+            return json.loads(response.body)
+        with db() as c:
+            c.execute("set transaction isolation level serializable")
+            result=record(c,rid,x["comparison_run_id"],read_worker=read_worker,
+                          verify_gate=_record_ingestion_policy_gate)
+        return _noc_core_response(result)
+    except Exception:
+        return _noc_core_response({"detail":"e17_change_unverified","production_authorized":False},503)
 
 
 @app.get("/api/noc/runs/{rid}/policy-status")

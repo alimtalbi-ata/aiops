@@ -1,0 +1,119 @@
+name: V3 HTTP vertical synthetic smoke
+on:
+  push:
+    branches: ['v3-spike/**']
+    paths:
+      - 'v3-spike/vertical/**'
+      - '.github/workflows/v3-http-vertical.yml'
+      - '.github/workflows/v3-e32-product-worker.yml'
+      - '.github/workflows/v3-e32-verify-service.yml'
+      - 'v3-spike/kit/release-lab/stage-e17-target.py'
+      - 'v3-spike/kit/release-lab/verify-e17-image-imports.py'
+  pull_request:
+    branches: [v3-spike/central-integration]
+concurrency:
+  group: v3-http-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    # Both Python modes and measured LAB probes now exceed five minutes in aggregate.
+    # This job budget is not an admission TTL or an action deadline.
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Verify GAMMA E32 historical readback
+        run: |
+          python3 -m unittest discover -s v3-spike/vertical -p test_gamma_preaction_readback.py -v
+          python3 -O -m unittest discover -s v3-spike/vertical -p test_gamma_preaction_readback.py -v
+      - name: Verify measured DNS before/after and learning boundaries
+        run: |
+          python3 -m unittest discover -s v3-spike/vertical -p test_dns_verify_binding.py -v
+          python3 -O -m unittest discover -s v3-spike/vertical -p test_dns_verify_binding.py -v
+          python3 -m unittest discover -s v3-spike/vertical -p test_dns_learn_candidate.py -v
+          python3 -O -m unittest discover -s v3-spike/vertical -p test_dns_learn_candidate.py -v
+      - name: Record exact tested revision
+        run: git rev-parse HEAD && python3 --version
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_http_demo.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_vertical_demo.py -v
+
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_core_read.py -v
+
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_core_http.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_rca_preview.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_copilot_context.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_hitl_demo.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_ingestion_demo.py -v
+
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_mattermost_demo.py -v
+
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_glpi_demo.py -v
+
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_glpi_rest.py -v
+
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_glpi_bridge.py -v
+
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_analyst_critic.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_evidence_integrity.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_correlation.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_historical_correlation.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_historical_analyst_critic.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_dual_model_advisory.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_historical_rag_context.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_ai_invocation_ledger.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_rag_model_advisory.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_gamma_ai_telemetry.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_real_rag_fixture.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_ai_runtime.py -v
+      - name: Validate parametric Twin observation boundary without ground truth
+        run: python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_parametric.py -v
+      - name: Validate versioned enterprise discovery links
+        run: |
+          python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_scenario_crosswalk.py -v
+          python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_catalog_contract.py -v
+          python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_incident_portfolio.py -v
+      - name: Validate NovaShop LAB observation and catalog binding
+        run: |
+          python3 -m unittest discover -s v3-spike/vertical -p test_novashop_lab.py -v
+          python3 -O -m unittest discover -s v3-spike/vertical -p test_novashop_lab.py -v
+      - name: Validate optional datacenter Twin scenario binding
+        run: python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_datacenter_scenarios.py -v
+      - name: Validate multidomain adapter and explicit no-action advice
+        run: |
+          python3 -m unittest discover -s v3-spike/qa -p test_incident_adapter_contract.py -v
+          python3 -m unittest discover -s v3-spike/vertical -p test_advisory_diagnosis_contract.py -v
+
+      - name: Validate simultaneous owned LAB targets over existing HTTP boundary
+        run: PYTHONPATH=app:v3-spike/vertical python3 -m unittest test_capacity_target_owner -v
+      - name: Measure bounded cache and broker dependency components
+        run: |
+          python3 -m unittest discover -s v3-spike/vertical -p test_lab_service_dependency_fixtures.py -v
+          python3 -O -m unittest discover -s v3-spike/vertical -p test_lab_service_dependency_fixtures.py -v
+          python3 -m unittest discover -s v3-spike/vertical -p test_dependency_component_archive.py -v
+          python3 -O -m unittest discover -s v3-spike/vertical -p test_dependency_component_archive.py -v
+          python3 -m unittest discover -s v3-spike/vertical -p test_dependency_verify_readback.py -v
+          python3 -O -m unittest discover -s v3-spike/vertical -p test_dependency_verify_readback.py -v
+          python3 -m unittest discover -s v3-spike/vertical -p test_dependency_ai_review.py -v
+          python3 -O -m unittest discover -s v3-spike/vertical -p test_dependency_ai_review.py -v
+          python3 -m unittest discover -s v3-spike/vertical -p test_dependency_ai_ledger.py -v
+          python3 -m unittest discover -s v3-spike/vertical -p test_dependency_preaction.py -v
+          python3 -O -m unittest discover -s v3-spike/vertical -p test_dependency_preaction.py -v
+          python3 -m unittest discover -s v3-spike/vertical -p test_dependency_preaction_review.py -v
+          python3 -O -m unittest discover -s v3-spike/vertical -p test_dependency_preaction_review.py -v
+          python3 -m unittest discover -s v3-spike/vertical -p test_dependency_preaction_evidence.py -v
+          python3 -O -m unittest discover -s v3-spike/vertical -p test_dependency_preaction_evidence.py -v
+          python3 -m unittest discover -s v3-spike/vertical -p test_dependency_preaction_review_binding.py -v
+          python3 -O -m unittest discover -s v3-spike/vertical -p test_dependency_preaction_review_binding.py -v
+          python3 -m unittest discover -s v3-spike/vertical -p test_dependency_preaction_ledger.py -v
+          python3 -O -m unittest discover -s v3-spike/vertical -p test_dependency_preaction_ledger.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/vertical -p test_dependency_policy_preflight.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -O -m unittest discover -s v3-spike/vertical -p test_dependency_policy_preflight.py -v
+          python3 v3-spike/vertical/lab_service_dependency_fixtures.py > "$RUNNER_TEMP/dependency-components.json"
+      - name: Preserve measured dependency component evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dependency-components-${{ github.run_id }}
+          path: ${{ runner.temp }}/dependency-components.json
+          if-no-files-found: error

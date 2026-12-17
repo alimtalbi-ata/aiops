@@ -1,0 +1,65 @@
+"""Actual validators, modeled inputs; no external service or vendor operation."""
+import re,unittest
+from copy import deepcopy
+from pathlib import Path
+from enterprise_context import Graph,P,normalize,digest
+from enterprise_catalog_v2 import describe as describe_v2
+from enterprise_datacenter_scenarios import ASSETS,EDGES,SCENARIOS,batch,describe,definitions
+from enterprise_catalog_contract import catalog_projection
+from ingestion_demo import ingest
+from test_enterprise_catalog_v2 import expanded_graph
+
+def graph():
+    base=expanded_graph()
+    sql=(Path(__file__).resolve().parent.parent/"kit"/"poc-seed-datacenter.sql").read_text()
+    nodes=[{"node_id":i,"type":k,"name":n,"site":s} for i,k,n,s in re.findall(r"\('([^']+)','([^']+)','([^']+)','([^']+)'\)",sql)]
+    edges=[{"source_id":a,"target_id":b,"relation_type":rel} for a,b,rel in re.findall(r"\('EDGE-CI-DC-\d+','([^']+)','([^']+)','([^']+)',1\)",sql)]
+    return Graph({"nodes":list(base.nodes.values())+nodes,"edges":[{"source_id":a,"target_id":b,"relation_type":rel} for a,b,rel in base.edges]+edges})
+
+class DatacenterTests(unittest.TestCase):
+    def test_inventory_and_catalog(self):
+        g=graph()
+        self.assertEqual(len(g.nodes),52)
+        self.assertEqual(len(g.edges),90)
+        self.assertEqual(len(describe_v2(g)["scenarios"]),16)
+        result=describe(g)
+        self.assertEqual(len(result["items"]),8)
+        self.assertEqual(catalog_projection()["datacenter_scenarios"],definitions())
+        self.assertEqual({r["domain"] for r in result["items"]},{"virtualization","cloud","storage","loadbalancing","security"})
+        for r in result["items"]:
+            self.assertTrue(r["potential_applications"])
+            self.assertFalse(r["measurement_performed"])
+            self.assertFalse(r["action_authorized"])
+            self.assertIsNone(r["worker_submission"])
+        with self.assertRaises((ValueError,KeyError)):describe(expanded_graph())
+    def test_ingestion_and_projection(self):
+        g=graph()
+        for row in SCENARIOS:
+            with self.subTest(scenario=row[0]):
+                records=batch(row[0],1,"2026-01-01T10:00:00Z")
+                root=records[0]["resource"]
+                for r in records:g.validate_signal(root,normalize(r["enterprise"],r["kind"]))
+                result=ingest(records)
+                self.assertEqual(len(result["incidents"]),1)
+                signals=result["incidents"][0]["evidence"]
+                self.assertEqual(len(signals),4)
+                refs=[{"evidence_id":"E-"+str(i),"payload_hash":digest(sig)} for i,sig in enumerate(signals)]
+                details={"root":root,"run_id":"RUN-CI-DC","policy":"DENY","production_authorized":False,"evidence":refs,
+                         "verified_signals":[{**e,"signal":s} for e,s in zip(refs,signals)]}
+                run={"run_id":"RUN-CI-DC","incident_id":"INC-CI-DC"}
+                b=g.project(details,run)["scenario_bindings"][0]
+                self.assertEqual(b["related_incident_type"],row[0])
+                self.assertEqual(b["state"],"COMPLETE_MODELED_WINDOW")
+                self.assertEqual(len(b["phases"]),4)
+                self.assertEqual(b["binding_sha256"],digest({k:v for k,v in b.items() if k!="binding_sha256"}))
+                self.assertFalse(b["measurement_performed"])
+                self.assertFalse(b["production_authorized"])
+                self.assertFalse(b["observed_outage_established"])
+                bad=deepcopy(records[0]);bad["enterprise"]["scenario"]["value"]=True
+                with self.assertRaises(ValueError):normalize(bad["enterprise"],"metric")
+                with self.assertRaises(ValueError):g.validate_signal(P+"DB-PAY",records[0]["enterprise"])
+    def test_modeled_only_new_roots(self):
+        g=graph()
+        for root,_,_,_ in ASSETS:
+            with self.assertRaises(ValueError):g.validate_signal(P+root,{"asset_id":P+root,"occurred_at":"2026-01-01T10:00:00Z"})
+if __name__=="__main__":unittest.main()

@@ -1,0 +1,915 @@
+name: V3 isolated E17 target OCI BOM
+on:
+  push:
+    branches:
+      - v3-spike/central-integration
+      - v3-spike/po-oci-central-receipt-20261130
+      - v3-spike/po-learn-recurrence-20261201
+      - v3-spike/po-oci-capacity-transport-20261201
+      - v3-spike/po-multiowner-20261201
+      - v3-spike/po-oci-datacenter-payload-20261202
+      - v3-spike/c-oci-datacenter-order-20261202
+      - v3-spike/po-studio-queue-first-20261202
+      - v3-spike/po-demo-installed-journey-20261203
+      - v3-spike/po-e32-gamma-consolidated-20261203
+    paths:
+      - 'app/**'
+      - 'db/migrations/**'
+      - 'v3-spike/kit/**'
+      - 'v3-spike/vertical/**'
+      - 'v3-spike/qa/**'
+      - '.github/workflows/v3-e17-target-bom-ci.yml'
+      - '.github/workflows/v3-e32-product-worker.yml'
+  pull_request:
+    branches: [v3-spike/central-integration, v3-spike/po-e17-product-pg-restore-20261127, v3-spike/prep-l4-measured-observations-20261128, v3-spike/qa-multidomain-release-book-20261130]
+    paths:
+      - 'v3-spike/kit/release-lab/distribution_manifest.py'
+      - 'v3-spike/kit/release-lab/test_distribution_manifest.py'
+      - 'v3-spike/kit/release-lab/sbom_contract.py'
+      - 'v3-spike/kit/release-lab/test_sbom_contract.py'
+      - 'v3-spike/kit/release-lab/runtime_payload.py'
+      - 'v3-spike/kit/release-lab/test_runtime_payload.py'
+      - 'db/migrations/**'
+      - 'app/core/**'
+      - 'app/shared/v3_*'
+      - 'v3-spike/kit/poc_restore_verified_change.py'
+      - 'v3-spike/kit/release-lab/oci_envelope.py'
+      - 'v3-spike/kit/release-lab/test_oci_envelope.py'
+      - 'v3-spike/kit/release-lab/oci_import.py'
+      - 'v3-spike/kit/release-lab/test_oci_import.py'
+      - 'v3-spike/kit/release-lab/oci_transport.py'
+      - 'v3-spike/kit/release-lab/test_oci_transport.py'
+      - 'v3-spike/kit/release-lab/stage-e17-target.py'
+      - 'v3-spike/kit/release-lab/test_stage_e17_support_isolation.py'
+      - 'v3-spike/kit/release-lab/verify-e17-image-imports.py'
+      - 'v3-spike/kit/release-lab/test_e17_image_imports.py'
+      - 'v3-spike/kit/release-lab/capacity_oci_probe.py'
+      - 'v3-spike/kit/release-lab/capacity_oci_idle.py'
+      - 'v3-spike/kit/release-lab/capacity_oci_campaign.py'
+      - 'v3-spike/kit/capacity_profile_contract.py'
+      - 'v3-spike/kit/test_capacity_profile_contract.py'
+      - 'v3-spike/kit/compose.capacity-lab.yml'
+      - 'v3-spike/kit/capacity-client-lab.Dockerfile'
+      - 'v3-spike/qa/**'
+      - 'v3-spike/kit/release-lab/e17_temporal_restore.py'
+      - 'v3-spike/kit/release-lab/test_e17_temporal_restore.py'
+      - 'v3-spike/kit/release-lab/e17_pg_restore.py'
+      - 'v3-spike/kit/release-lab/e17-runtime-ci.py'
+      - 'v3-spike/kit/release-lab/e17_history_reader.py'
+      - 'v3-spike/kit/release-lab/test_e17_history_reader.py'
+      - 'v3-spike/kit/release-lab/e17-history-evidence.py'
+      - 'v3-spike/kit/poc-image-bom.py'
+      - 'v3-spike/kit/gamma-container.py'
+      - 'v3-spike/kit/compose.poc-source.yml'
+      - 'v3-spike/kit/compose.gamma-ci.yml'
+      - 'v3-spike/kit/poc*e17*.py'
+      - 'v3-spike/kit/release-lab/assemble.py'
+      - 'v3-spike/vertical/**'
+      - '.github/workflows/v3-e17-target-bom-ci.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  target-bom:
+    if: github.event_name != 'pull_request' || github.event.pull_request.base.ref != 'v3-spike/qa-multidomain-release-book-20261130' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'v3-spike/po-twin-index-20261130')
+    outputs:
+      bom_sha256: ${{ steps.transport_identity.outputs.bom_sha256 }}
+      archive_sha256: ${{ steps.transport_identity.outputs.archive_sha256 }}
+      registry_ref: ${{ steps.transport_identity.outputs.registry_ref }}
+      daemon_id: ${{ steps.transport_identity.outputs.daemon_id }}
+      support_manifest: ${{ steps.runtime_support.outputs.manifest }}
+      support_verifier: ${{ steps.runtime_support.outputs.verifier }}
+      signing_key_sha: ${{ steps.sign_distribution.outputs.key_sha }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      V3_ROOT: /tmp/aiops-v3-rootless-ci
+      COMPOSE_PROJECT_NAME: v3-e17-target-build-ci
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact event and checkout parents
+        run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Qualify transport against isolated HTTP registry fixture
+        working-directory: v3-spike/kit/release-lab
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_oci_transport.TransportTests test_oci_import.RestoreTests test_oci_envelope.EnvelopeTests test_runtime_payload.RuntimePayloadTests test_distribution_manifest.DistributionTests test_sbom_contract.SBOMTests test_e17_temporal_restore.TemporalRestoreSchemaTests test_e17_history_reader.HistoryReaderTests test_e17_datacenter_order.DatacenterOrderTests
+      - name: Verify source and OCI capacity role contract
+        working-directory: v3-spike/kit
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_capacity_profile_contract
+      - name: Verify source and OCI runner binding without external dependencies
+        working-directory: v3-spike/kit
+        run: |
+          PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=../qa python3 - <<'PY'
+          from capacity_client_runner import binding
+          from pathlib import Path
+          marker={'classification':'SOURCE_CLIENT_DEMO_ATTEMPTED','source_sha':'a'*40,
+                  'project':'aiops-v3-poc-'+'a'*12,'worker_image_id':'sha256:'+'c'*64,
+                  'runner_image_id':'sha256:'+'d'*64}
+          env={'V3_ROOT':'/lab-state','V3_CLIENT_SOURCE_SHA':'a'*40,'V3_LAB_TOKEN':'b'*64,
+               'AIOPS_INTERNAL_TOKEN':'b'*64,'AIOPS_LAB_AUTONOMY_PROFILE':'CAPACITY_DISPOSABLE_LAB_V1'}
+          assert binding(env,marker,'a'*40,'publish')==Path('/lab-state')
+          oci={**marker,'classification':'OCI_CLIENT_DEMO_ATTEMPTED','project':'v3-capacity-oci-idle-ci',
+               'bom_sha256':'sha256:'+'e'*64}
+          bound={**env,'V3_CLIENT_BOM_SHA256':oci['bom_sha256']}
+          assert binding(bound,oci,'a'*40,'readback')==Path('/lab-state')
+          for e,m in ((env,oci),(bound,marker),({**bound,'GITHUB_ACTIONS':'true'},oci),
+                      ({**bound,'V3_CLIENT_BOM_SHA256':'sha256:'+'f'*64},oci),
+                      (bound,{**oci,'project':marker['project']})):
+              try: binding(e,m,'a'*40,'publish')
+              except ValueError: pass
+              else: raise AssertionError('unsafe binding accepted')
+          print('PASS source and OCI bindings; 5 unsafe mutations refused')
+          PY
+      - name: Verify isolated E17 support imports before image build
+        working-directory: v3-spike/kit/release-lab
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_stage_e17_support_isolation
+      - name: Start isolated rootless daemon
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          # Only Ubuntu and Docker repositories are required by this disposable runner.
+          # Scope APT for the entire job, including Playwright's dependency bootstrap.
+          # Do not modify the original source files or relax signature verification.
+          apt_sources=/etc/apt/v3-e17-ci-sources
+          apt_conf=/etc/apt/apt.conf.d/99v3e17-ci-sources
+          test ! -e "$apt_sources"
+          test ! -e "$apt_conf"
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo install -m 0755 -d "$apt_sources" /etc/apt/keyrings
+          sudo install -m 0644 /etc/apt/sources.list.d/ubuntu.sources "$apt_sources/ubuntu.sources"
+          sudo curl -fsSL --connect-timeout 15 --max-time 60 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee "$apt_sources/docker.list"
+          printf 'Dir::Etc::sourcelist "/dev/null";\nDir::Etc::sourceparts "%s";\nAPT::Get::List-Cleanup "false";\n' "$apt_sources" | sudo tee "$apt_conf"
+          apt-config dump | grep -F 'Dir::Etc::sourceparts "/etc/apt/v3-e17-ci-sources";'
+          # Bound mirror/network stalls; retain mandatory signed index validation.
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # Disposable runner only: provision dedicated daemon storage before starting Docker.
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Prepare actual nine-image immutable BOM
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_ACTIONS" = true
+          test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
+          test "$(id -u)" != 0
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          export V3_DB_PASSWORD="$(openssl rand -hex 24)"
+          export V3_LAB_TOKEN="$(openssl rand -hex 32)"
+          echo "::add-mask::$V3_DB_PASSWORD"
+          echo "::add-mask::$V3_LAB_TOKEN"
+          mkdir -p "$V3_ROOT/data/postgres" "$V3_ROOT/data/temporal-postgres" "$V3_ROOT/bom"
+          printf 'V3_DB_PASSWORD=%s\nV3_LAB_TOKEN=%s\n' "$V3_DB_PASSWORD" "$V3_LAB_TOKEN" > "$V3_ROOT/poc.env"
+          out="$V3_ROOT/bom"
+          base=v3-spike/kit/compose.poc-source.yml
+          compose=(docker compose --env-file "$V3_ROOT/poc.env" -f "$base" -f v3-spike/kit/compose.gamma-ci.yml --profile orchestration)
+          docker run -d --name v3-lab-kit-registry -p 127.0.0.1:15080:5000 registry:2
+          for i in $(seq 1 30); do
+            if curl -fsS --max-time 2 http://127.0.0.1:15080/v2/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS --max-time 5 http://127.0.0.1:15080/v2/ >/dev/null
+          python3 -m py_compile v3-spike/kit/poc-image-bom.py
+          python3 - "$V3_ROOT/build.json" <<'PY'
+          import json,sys
+          names=("core","twin","evidence","policy","worker","gamma")
+          with open(sys.argv[1],"x") as f:
+              json.dump({"services":{s:{"image":"127.0.0.1:15080/aiops-v3/"+s+":ci"} for s in names}},f)
+          PY
+          "${compose[@]}" -f "$V3_ROOT/build.json" build core twin evidence policy worker gamma
+          "${compose[@]}" pull postgres temporal
+          docker tag postgres:16-alpine 127.0.0.1:15080/aiops-v3/postgres:ci
+          docker tag postgres:16-alpine 127.0.0.1:15080/aiops-v3/temporal-postgres:ci
+          docker tag temporalio/auto-setup:1.29.7 127.0.0.1:15080/aiops-v3/temporal:ci
+          python3 v3-spike/kit/poc-image-bom.py create-gamma "$out" "$(git rev-parse HEAD)"
+      - name: Build and verify tenth image from immutable Worker base
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_ACTIONS" = true
+          test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
+          test "$(id -u)" != 0
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          worker=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["images"]["worker"]["reference"])' "$V3_ROOT/bom/image-bom.json")
+          python3 v3-spike/kit/release-lab/stage-e17-target.py v3-spike "$V3_ROOT/e17-context" "$worker" > "$V3_ROOT/e17-context-report.json"
+          docker build --network none --pull --platform linux/amd64 -t 127.0.0.1:15080/aiops-v3/e17-target:ci "$V3_ROOT/e17-context"
+          install -m 0700 -d "$V3_ROOT/target-bom"
+          python3 v3-spike/kit/poc-image-bom.py create-e17-target "$V3_ROOT/target-bom" "$GITHUB_SHA"
+          python3 v3-spike/kit/poc-image-bom.py extend-e17 "$V3_ROOT/bom" "$V3_ROOT/target-bom" "$V3_ROOT/e17-bom" "$GITHUB_SHA"
+          target=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["images"]["e17-target"]["reference"])' "$V3_ROOT/e17-bom/image-bom.json")
+          python3 -c 'import json,runpy,sys; runpy.run_path("v3-spike/kit/release-lab/stage-e17-target.py")["validate_report"](json.load(open(sys.argv[1])))' "$V3_ROOT/e17-context-report.json"
+          docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint python "$target" -I -B -c "$(cat v3-spike/kit/release-lab/verify-e17-image-imports.py)" < "$V3_ROOT/e17-context-report.json"
+      - name: Publish prebuilt capacity runner into signed LAB transport profile
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_ACTIONS" = true
+          test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          worker=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["images"]["worker"]["reference"])' "$V3_ROOT/bom/image-bom.json")
+          git archive --format=tar "$GITHUB_SHA" -- app/policy v3-spike/vertical v3-spike/qa v3-spike/kit/capacity-client-lab.Dockerfile |
+            docker build --network none --pull --platform linux/amd64 --build-arg "WORKER_BASE=$worker" --build-arg "SOURCE_SHA=$GITHUB_SHA" -f v3-spike/kit/capacity-client-lab.Dockerfile -t 127.0.0.1:15080/aiops-v3/capacity-client:ci -
+          install -m 0700 -d "$V3_ROOT/capacity-runner-bom"
+          python3 v3-spike/kit/poc-image-bom.py create-capacity-client "$V3_ROOT/capacity-runner-bom" "$GITHUB_SHA"
+          python3 v3-spike/kit/poc-image-bom.py extend-capacity "$V3_ROOT/e17-bom" "$V3_ROOT/capacity-runner-bom" "$V3_ROOT/distribution-bom" "$GITHUB_SHA"
+          python3 v3-spike/kit/release-lab/capacity_oci_probe.py "$V3_ROOT/distribution-bom/image-bom.json" "$GITHUB_SHA" > "$V3_ROOT/capacity-producer-probe.json"
+      - name: Prepare isolated Chromium from integrated checkout
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          probe=v3-spike/vertical/tests/gamma_oci_e17_readback.py
+          test -f "$probe"
+          git ls-files --error-unmatch "$probe" >/dev/null
+          echo "A probe blob=$(git hash-object "$probe")"
+          install -m 0600 "$probe" "$V3_ROOT/a-e17-probe.py"
+          python3 -m venv "$V3_ROOT/browser-venv"
+          "$V3_ROOT/browser-venv/bin/python" -m pip install --no-cache-dir playwright==1.51.0
+          PLAYWRIGHT_BROWSERS_PATH="$V3_ROOT/chromium" "$V3_ROOT/browser-venv/bin/python" -m playwright install --with-deps chromium
+      - name: Exercise pinned E17 Worker target and readback
+        env:
+          V3_GUARDED_CAMPAIGN: '1'
+        run: python3 v3-spike/kit/release-lab/e17-runtime-ci.py
+      - name: Export and independently verify original registry content
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_ACTIONS" = true
+          test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
+          test "$(id -u)" != 0
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          bom="$V3_ROOT/distribution-bom/image-bom.json"
+          expected="sha256:$(sha256sum "$bom" | cut -d' ' -f1)"
+          python3 v3-spike/kit/release-lab/oci_transport.py export "$bom" "$V3_ROOT/e17-content-export" > "$V3_ROOT/e17-content-export.json"
+          python3 v3-spike/kit/release-lab/oci_transport.py verify "$V3_ROOT/e17-content-export" "$expected" > "$V3_ROOT/e17-content-verify.json"
+          cmp "$V3_ROOT/e17-content-export.json" "$V3_ROOT/e17-content-verify.json"
+          cat "$V3_ROOT/e17-content-verify.json"
+      - name: Pack exact OCI content into deterministic archive
+        run: |
+          set -euo pipefail
+          umask 077
+          expected="sha256:$(sha256sum "$V3_ROOT/e17-content-export/image-bom.json" | cut -d' ' -f1)"
+          python3 v3-spike/kit/release-lab/oci_envelope.py pack "$V3_ROOT/e17-content-export" "$V3_ROOT/e17-content.tar" "$expected" > "$V3_ROOT/e17-envelope-pack.json"
+          cat "$V3_ROOT/e17-envelope-pack.json"
+      - name: Bind payload to producer and immutable registry bootstrap
+        id: transport_identity
+        run: |
+          set -euo pipefail
+          expected="sha256:$(sha256sum "$V3_ROOT/e17-content-export/image-bom.json" | cut -d' ' -f1)"
+          registry_ref=$(docker image inspect registry:2 --format '{{json .RepoDigests}}' | python3 -c 'import json,re,sys; refs=[r for r in json.load(sys.stdin) if re.fullmatch(r"(?:docker.io/library/)?registry@sha256:[a-f0-9]{64}",r)]; assert len(refs)==1; print("docker.io/library/registry@"+refs[0].split("@")[1])')
+          daemon_id=$(docker info --format '{{.ID}}')
+          test -n "$daemon_id"
+          archive="sha256:$(sha256sum "$V3_ROOT/e17-content.tar" | cut -d' ' -f1)"
+          python3 - "$V3_ROOT/e17-envelope-pack.json" "$archive" "$expected" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1]))
+          assert r["archive_sha256"] == sys.argv[2] and r["bom_sha256"] == sys.argv[3]
+          assert r["result"] == "PASS" and r["production_authorized"] is False
+          PY
+          printf 'bom_sha256=%s\narchive_sha256=%s\nregistry_ref=%s\ndaemon_id=%s\n' "$expected" "$archive" "$registry_ref" "$daemon_id" >> "$GITHUB_OUTPUT"
+      - name: Stage and bind exact runtime support
+        id: runtime_support
+        run: |
+          set -euo pipefail
+          umask 077
+          export PYTHONDONTWRITEBYTECODE=1
+          python3 - <<'PY'
+          import subprocess,sys
+          sys.path.insert(0,"v3-spike/kit/release-lab")
+          from runtime_payload import FILES
+          for name in sorted(FILES):
+              subprocess.run(["git","ls-files","--error-unmatch",name],check=True,stdout=subprocess.DEVNULL)
+          PY
+          python3 v3-spike/kit/release-lab/runtime_payload.py stage "$GITHUB_WORKSPACE" "$V3_ROOT/runtime-support" "$GITHUB_SHA" > "$V3_ROOT/runtime-support-stage.json"
+          manifest="sha256:$(sha256sum "$V3_ROOT/runtime-support/runtime-manifest.json" | cut -d' ' -f1)"
+          verifier="$(sha256sum "$GITHUB_WORKSPACE/v3-spike/kit/release-lab/runtime_payload.py" | cut -d' ' -f1)"
+          test "$(sha256sum "$V3_ROOT/runtime-support/v3-spike/kit/release-lab/runtime_payload.py" | cut -d' ' -f1)" = "$verifier"
+          python3 v3-spike/kit/release-lab/runtime_payload.py verify "$V3_ROOT/runtime-support" "$manifest" "$GITHUB_SHA" > "$V3_ROOT/runtime-support-verify.json"
+          cmp "$V3_ROOT/runtime-support-stage.json" "$V3_ROOT/runtime-support-verify.json"
+          printf 'manifest=%s\nverifier=%s\n' "$manifest" "$verifier" >> "$GITHUB_OUTPUT"
+      - name: Scan all eleven pinned OCI references with checksum-verified Syft
+        run: |
+          set -euo pipefail
+          umask 077
+          dir="$RUNNER_TEMP/v3-syft"
+          mkdir "$dir"
+          curl --fail --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 120 https://github.com/anchore/syft/releases/download/v1.38.0/syft_1.38.0_linux_amd64.tar.gz -o "$dir/syft.tar.gz"
+          printf '%s  %s\n' bc664debb00db1b9b4b9dae4ba1a29d99621e33b641b94b78b9048374b812a3d "$dir/syft.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/syft.tar.gz" -C "$dir" syft
+          install -m 0700 -d "$V3_ROOT/distribution-proof" "$V3_ROOT/distribution-proof/auth"
+          PYTHONDONTWRITEBYTECODE=1 python3 v3-spike/kit/release-lab/sbom_contract.py scan "$V3_ROOT/e17-content-export/image-bom.json" "$V3_ROOT/distribution-proof/sbom" "$dir/syft" > "$V3_ROOT/sbom-scan.json"
+          PYTHONDONTWRITEBYTECODE=1 python3 v3-spike/kit/release-lab/sbom_contract.py verify "$V3_ROOT/e17-content-export/image-bom.json" "$V3_ROOT/distribution-proof/sbom" > "$V3_ROOT/sbom-verify.json"
+          cmp "$V3_ROOT/sbom-scan.json" "$V3_ROOT/sbom-verify.json"
+      - name: Sign exact distribution statement with ephemeral LAB key
+        id: sign_distribution
+        env:
+          BOM_SHA: ${{ steps.transport_identity.outputs.bom_sha256 }}
+          ARCHIVE_SHA: ${{ steps.transport_identity.outputs.archive_sha256 }}
+          SUPPORT_SHA: ${{ steps.runtime_support.outputs.manifest }}
+          VERIFIER_SHA: ${{ steps.runtime_support.outputs.verifier }}
+          REGISTRY_REF: ${{ steps.transport_identity.outputs.registry_ref }}
+          PRODUCER_DAEMON: ${{ steps.transport_identity.outputs.daemon_id }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keydir=$(mktemp -d "$RUNNER_TEMP/v3-lab-sign.XXXXXXXX")
+          trap 'rm -f "$keydir/private.pem"; rmdir "$keydir"' EXIT
+          auth="$V3_ROOT/distribution-proof/auth"
+          sbom="sha256:$(sha256sum "$V3_ROOT/distribution-proof/sbom/index.json" | cut -d' ' -f1)"
+          python3 v3-spike/kit/release-lab/distribution_manifest.py create "$auth/manifest.json" "$GITHUB_SHA" "$BOM_SHA" "$ARCHIVE_SHA" "$SUPPORT_SHA" "sha256:$VERIFIER_SHA" "$sbom" "$REGISTRY_REF" "$PRODUCER_DAEMON"
+          openssl genpkey -algorithm ED25519 -out "$keydir/private.pem"
+          openssl pkey -in "$keydir/private.pem" -pubout -outform DER -out "$auth/public.der"
+          openssl pkeyutl -sign -rawin -inkey "$keydir/private.pem" -in "$auth/manifest.json" -out "$auth/manifest.sig"
+          key_sha="sha256:$(sha256sum "$auth/public.der" | cut -d' ' -f1)"
+          python3 v3-spike/kit/release-lab/distribution_manifest.py verify "$auth/manifest.json" "$auth/manifest.sig" "$auth/public.der" "$key_sha" "$GITHUB_SHA" "$PRODUCER_DAEMON" > "$V3_ROOT/distribution-signature-verify.json"
+          printf 'key_sha=%s\n' "$key_sha" >> "$GITHUB_OUTPUT"
+          cat "$V3_ROOT/distribution-signature-verify.json"
+      - name: Transfer signed statement and bound SPDX reports only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v3-e17-signed-distribution
+          path: /tmp/aiops-v3-rootless-ci/distribution-proof/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Transfer only allowlisted runtime support
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v3-e17-runtime-support
+          path: /tmp/aiops-v3-rootless-ci/runtime-support/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Transfer verified OCI payload only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v3-e17-content-payload
+          path: /tmp/aiops-v3-rootless-ci/e17-content.tar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - name: Restore exact content to a fresh registry with source stopped
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_ACTIONS" = true
+          test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
+          test "$(id -u)" != 0
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          registry_id=$(docker inspect --type container --format '{{.Image}}' v3-lab-kit-registry)
+          [[ "$registry_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          if docker container inspect v3-e17-import-registry >/dev/null 2>&1; then exit 1; fi
+          docker stop v3-lab-kit-registry >/dev/null
+          cid=$(docker run -d --pull never --name v3-e17-import-registry -p 127.0.0.1:15081:5000 "$registry_id")
+          [[ "$cid" =~ ^[a-f0-9]{64}$ ]]
+          trap 'docker rm -fv "$cid" >/dev/null' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS --max-time 2 http://127.0.0.1:15081/v2/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS --max-time 5 http://127.0.0.1:15081/v2/ >/dev/null
+          if curl -fsS --max-time 2 http://127.0.0.1:15080/v2/ >/dev/null; then exit 1; fi
+          expected="sha256:$(sha256sum "$V3_ROOT/distribution-bom/image-bom.json" | cut -d' ' -f1)"
+          python3 v3-spike/kit/release-lab/oci_import.py "$V3_ROOT/e17-content-export" "$expected" > "$V3_ROOT/e17-content-restore.json"
+          python3 - "$V3_ROOT" <<'PY'
+          import json, pathlib, runpy, subprocess, sys
+          root = pathlib.Path(sys.argv[1])
+          bom = json.loads((root / "distribution-bom/image-bom.json").read_text())
+          restore = json.loads((root / "e17-content-restore.json").read_text())
+          reader = runpy.run_path("v3-spike/kit/poc-image-bom.py")["platform_config"]
+          if restore["result"] != "PASS" or restore["manifests"] != {s:r["manifest_digest"] for s,r in bom["images"].items()}:
+              raise SystemExit("restore receipt mismatch")
+          for service, row in sorted(bom["images"].items()):
+              ref = "127.0.0.1:15081/aiops-v3/" + service + "@" + row["manifest_digest"]
+              subprocess.run(["docker", "pull", "--platform", "linux/amd64", ref], check=True)
+              if reader(ref, root) != row["config_digest"]:
+                  raise SystemExit("restored engine config mismatch")
+          receipt = {"classification":"V3_E17_RESTORED_REGISTRY_PULL", "result":"PASS",
+                     "source_sha":bom["source_sha"], "images":len(bom["images"]),
+                     "source_registry_stopped":True, "same_prepared_daemon":True,
+                     "production_authorized":False}
+          (root / "e17-content-pull.json").write_text(json.dumps(receipt, sort_keys=True) + "\n")
+          print(json.dumps(receipt, sort_keys=True))
+          PY
+      - name: Preserve OCI identity and build context receipts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v3-e17-target-bom
+          path: |
+            /tmp/aiops-v3-rootless-ci/sbom-scan.json
+            /tmp/aiops-v3-rootless-ci/sbom-verify.json
+            /tmp/aiops-v3-rootless-ci/distribution-signature-verify.json
+            /tmp/aiops-v3-rootless-ci/runtime-support-stage.json
+            /tmp/aiops-v3-rootless-ci/runtime-support-verify.json
+            /tmp/aiops-v3-rootless-ci/runtime-support/runtime-manifest.json
+            /tmp/aiops-v3-rootless-ci/e17-envelope-pack.json
+            /tmp/aiops-v3-rootless-ci/e17-content-restore.json
+            /tmp/aiops-v3-rootless-ci/e17-content-pull.json
+            /tmp/aiops-v3-rootless-ci/e17-content-export.json
+            /tmp/aiops-v3-rootless-ci/e17-content-verify.json
+            /tmp/aiops-v3-rootless-ci/e17-context-report.json
+            /tmp/aiops-v3-rootless-ci/distribution-bom/image-bom.json
+            /tmp/aiops-v3-rootless-ci/capacity-producer-probe.json
+            /tmp/aiops-v3-rootless-ci/e17-bom/image-bom.json
+            /tmp/aiops-v3-rootless-ci/e17-bom/compose.pinned.json
+            /tmp/aiops-v3-rootless-ci/temporal-e17-product.json
+            /tmp/aiops-v3-rootless-ci/temporal-e17-core-change.json
+            /tmp/aiops-v3-rootless-ci/e17-guarded-campaign.json
+            /tmp/aiops-v3-rootless-ci/temporal-e17-product-worker.json
+            /tmp/aiops-v3-rootless-ci/temporal-e17-product-worker-replay.json
+            /tmp/aiops-v3-rootless-ci/e17-history-before.json
+            /tmp/aiops-v3-rootless-ci/e17-history-after.json
+            /tmp/aiops-v3-rootless-ci/temporal-e17-recreated-target.json
+            /tmp/aiops-v3-rootless-ci/temporal-e17-product-gamma.json
+            /tmp/aiops-v3-rootless-ci/e17-browser/e17-browser.json
+            /tmp/aiops-v3-rootless-ci/e17-browser/e17-readback.png
+            /tmp/aiops-v3-rootless-ci/e17-browser/trace.zip
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Remove disposable registry only
+        if: always()
+        run: |
+          if docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless && test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"; then
+            docker rm -f v3-lab-kit-registry || true
+          fi
+
+      - name: Restore default APT source selection on disposable runner
+        if: always()
+        run: |
+          set -eu
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          sudo rm -f /etc/apt/apt.conf.d/99v3e17-ci-sources
+          sudo rm -f /etc/apt/v3-e17-ci-sources/ubuntu.sources /etc/apt/v3-e17-ci-sources/docker.list
+          if test -d /etc/apt/v3-e17-ci-sources; then sudo rmdir /etc/apt/v3-e17-ci-sources; fi
+
+  cold-install:
+    needs: target-bom
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    env:
+      V3_ROOT: /tmp/aiops-v3-rootless-ci
+      COMPOSE_PROJECT_NAME: v3-e17-cold-install-ci
+      EXPECTED_BOM_SHA: ${{ needs.target-bom.outputs.bom_sha256 }}
+      EXPECTED_ARCHIVE_SHA: ${{ needs.target-bom.outputs.archive_sha256 }}
+      REGISTRY_REF: ${{ needs.target-bom.outputs.registry_ref }}
+      PRODUCER_DAEMON: ${{ needs.target-bom.outputs.daemon_id }}
+      EXPECTED_SUPPORT_MANIFEST: ${{ needs.target-bom.outputs.support_manifest }}
+      EXPECTED_SUPPORT_VERIFIER: ${{ needs.target-bom.outputs.support_verifier }}
+      EXPECTED_SIGNING_KEY_SHA: ${{ needs.target-bom.outputs.signing_key_sha }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Assert no source checkout
+        run: |
+          set -eu
+          test -d "$GITHUB_WORKSPACE"
+          workspace_entry=$(find "$GITHUB_WORKSPACE" -mindepth 1 -maxdepth 1 -print -quit)
+          test -z "$workspace_entry"
+          if git -C "$GITHUB_WORKSPACE" rev-parse --is-inside-work-tree >/dev/null 2>&1; then exit 1; fi
+          echo "NO_SOURCE_CHECKOUT"
+      - name: Start isolated rootless daemon
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          # Only Ubuntu and Docker repositories are required by this disposable runner.
+          # Scope APT for the entire job, including Playwright's dependency bootstrap.
+          # Do not modify the original source files or relax signature verification.
+          apt_sources=/etc/apt/v3-e17-ci-sources
+          apt_conf=/etc/apt/apt.conf.d/99v3e17-ci-sources
+          test ! -e "$apt_sources"
+          test ! -e "$apt_conf"
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo install -m 0755 -d "$apt_sources" /etc/apt/keyrings
+          sudo install -m 0644 /etc/apt/sources.list.d/ubuntu.sources "$apt_sources/ubuntu.sources"
+          sudo curl -fsSL --connect-timeout 15 --max-time 60 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee "$apt_sources/docker.list"
+          printf 'Dir::Etc::sourcelist "/dev/null";\nDir::Etc::sourceparts "%s";\nAPT::Get::List-Cleanup "false";\n' "$apt_sources" | sudo tee "$apt_conf"
+          apt-config dump | grep -F 'Dir::Etc::sourceparts "/etc/apt/v3-e17-ci-sources";'
+          # Bound mirror/network stalls; retain mandatory signed index validation.
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # Disposable runner only: provision dedicated daemon storage before starting Docker.
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Assert a cold independent rootless daemon
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$(id -u)" != 0
+          test "$DOCKER_HOST" = "unix:///run/user/$(id -u)/docker.sock"
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          images=$(docker image ls -aq)
+          containers=$(docker container ls -aq)
+          volumes=$(docker volume ls -q)
+          test -z "$images"
+          test -z "$containers"
+          test -z "$volumes"
+          destination=$(docker info --format '{{.ID}}')
+          test -n "$PRODUCER_DAEMON"
+          test -n "$destination"
+          test "$destination" != "$PRODUCER_DAEMON"
+          echo "COLD_DAEMON_EMPTY_AND_DISTINCT"
+          install -m 0700 -d "$V3_ROOT/transport-inbox"
+      - name: Receive only the allowlisted runtime support
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: v3-e17-runtime-support
+          path: /tmp/aiops-v3-rootless-ci/runtime-support
+      - name: Verify bootstrap and support before executing any transferred code
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          support="$V3_ROOT/runtime-support"
+          verifier="$support/v3-spike/kit/release-lab/runtime_payload.py"
+          [[ "$EXPECTED_SUPPORT_VERIFIER" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$EXPECTED_SUPPORT_MANIFEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          python3 -I - "$support" "$EXPECTED_SUPPORT_VERIFIER" "$EXPECTED_SUPPORT_MANIFEST" <<'PY'
+          import hashlib, pathlib, sys
+          root=pathlib.Path(sys.argv[1])
+          for rel,expected in [("v3-spike/kit/release-lab/runtime_payload.py",sys.argv[2]),("runtime-manifest.json",sys.argv[3][7:])]:
+              path=root/rel
+              assert root.resolve()==root and path.resolve()==path and path.is_file()
+              assert 0<path.stat().st_size<=8*1024**2
+              assert hashlib.sha256(path.read_bytes()).hexdigest()==expected
+          PY
+          python3 -I -B "$verifier" verify "$support" "$EXPECTED_SUPPORT_MANIFEST" "$GITHUB_SHA" > "$V3_ROOT/cold-support-verify.json"
+          cat "$V3_ROOT/cold-support-verify.json"
+          test ! -e "$support/.git"
+      - name: Receive signed distribution and SPDX inventories
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: v3-e17-signed-distribution
+          path: /tmp/aiops-v3-rootless-ci/distribution-proof
+      - name: Verify signature against producer trust output and all transport identities
+        run: |
+          set -euo pipefail
+          umask 077
+          auth="$V3_ROOT/distribution-proof/auth"
+          python3 -I -B "$V3_ROOT/runtime-support/v3-spike/kit/release-lab/distribution_manifest.py" verify "$auth/manifest.json" "$auth/manifest.sig" "$auth/public.der" "$EXPECTED_SIGNING_KEY_SHA" "$GITHUB_SHA" "$PRODUCER_DAEMON" > "$V3_ROOT/cold-signature-verify.json"
+          python3 -I - <<'PY'
+          import hashlib,json,os,pathlib,re,subprocess
+          root=pathlib.Path(os.environ["V3_ROOT"])
+          proof=root/"distribution-proof"
+          assert {p.name for p in proof.iterdir()}=={"auth","sbom"}
+          assert {p.name for p in (proof/"auth").iterdir()}=={"manifest.json","manifest.sig","public.der"}
+          assert all(not p.is_symlink() for p in proof.rglob("*"))
+          index=proof/"sbom/index.json"
+          assert index.is_file() and 0<index.stat().st_size<=64*1024**2
+          receipt=json.loads((root/"cold-signature-verify.json").read_text())
+          doc=receipt["statement"]
+          assert receipt["result"]=="PASS" and receipt["production_authorized"] is False
+          assert doc["schema_version"]==3
+          for key,env in (("bom_sha256","EXPECTED_BOM_SHA"),("archive_sha256","EXPECTED_ARCHIVE_SHA"),("support_manifest_sha256","EXPECTED_SUPPORT_MANIFEST"),("registry_reference","REGISTRY_REF")):
+              assert doc[key]==os.environ[env]
+          assert doc["producer_daemon_id"]==os.environ["PRODUCER_DAEMON"]
+          destination=subprocess.check_output(["docker","info","--format","{{.ID}}"],text=True).strip()
+          assert re.fullmatch(r"[a-f0-9]{64}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",destination) and destination!=doc["producer_daemon_id"]
+          assert doc["support_verifier_sha256"]=="sha256:"+os.environ["EXPECTED_SUPPORT_VERIFIER"]
+          assert doc["sbom_index_sha256"]=="sha256:"+hashlib.sha256(index.read_bytes()).hexdigest()
+          print("PASS signed producer daemon identity, distinct cold daemon, transport identities and SBOM index")
+          PY
+      - name: Receive exact OCI payload from producer job
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: v3-e17-content-payload
+          path: /tmp/aiops-v3-rootless-ci/transport-inbox
+      - name: Validate and unpack archive before registry writes
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$V3_ROOT/runtime-support"
+          test "$(find "$V3_ROOT/transport-inbox" -mindepth 1 -maxdepth 1 | wc -l)" -eq 1
+          python3 v3-spike/kit/release-lab/oci_envelope.py unpack "$V3_ROOT/transport-inbox/e17-content.tar" "$V3_ROOT/e17-content-export" "$EXPECTED_ARCHIVE_SHA" "$EXPECTED_BOM_SHA" > "$V3_ROOT/cold-envelope-unpack.json"
+          python3 v3-spike/kit/release-lab/oci_transport.py verify "$V3_ROOT/e17-content-export" "$EXPECTED_BOM_SHA" > "$V3_ROOT/cold-content-verify.json"
+          cat "$V3_ROOT/cold-envelope-unpack.json"
+          python3 -c 'import json,os,sys; r=json.load(open(sys.argv[1])); assert r["source_sha"]==os.environ["GITHUB_SHA"] and r["production_authorized"] is False' "$V3_ROOT/cold-content-verify.json"
+      - name: Verify signed SPDX report closure before registry writes
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$V3_ROOT/runtime-support"
+          python3 v3-spike/kit/release-lab/sbom_contract.py verify "$V3_ROOT/e17-content-export/image-bom.json" "$V3_ROOT/distribution-proof/sbom" > "$V3_ROOT/cold-sbom-verify.json"
+          python3 -I - <<'PY'
+          import hashlib,json,os,pathlib
+          root=pathlib.Path(os.environ["V3_ROOT"])
+          index=root/"distribution-proof/sbom/index.json"
+          receipt=json.loads((root/"cold-signature-verify.json").read_text())
+          assert receipt["statement"]["sbom_index_sha256"]=="sha256:"+hashlib.sha256(index.read_bytes()).hexdigest()
+          report=json.loads((root/"cold-sbom-verify.json").read_text())
+          assert report["result"]=="PASS" and report["vulnerability_scan"]=="NOT_RUN" and len(report["images"])==11 and "capacity-client" in report["images"]
+          print("PASS verified eleven SPDX reports against signed index and original BOM")
+          PY
+      - name: Bootstrap only the pinned registry
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$REGISTRY_REF" =~ ^docker\.io/library/registry@sha256:[a-f0-9]{64}$ ]]
+          docker pull --platform linux/amd64 "$REGISTRY_REF"
+          docker run -d --pull never --name v3-lab-kit-registry -p 127.0.0.1:15080:5000 "$REGISTRY_REF"
+          for i in $(seq 1 30); do
+            if curl -fsS --max-time 2 http://127.0.0.1:15080/v2/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS --max-time 5 http://127.0.0.1:15080/v2/ >/dev/null
+      - name: Restore and cold pull all original image digests
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$V3_ROOT/runtime-support"
+          python3 - "$V3_ROOT" <<'PY'
+          import json, os, pathlib, runpy, subprocess, sys
+          root = pathlib.Path(sys.argv[1])
+          sys.path.insert(0, "v3-spike/kit/release-lab")
+          from oci_import import restore
+          from oci_transport import read_bom
+          archive = root / "e17-content-export"
+          expected = os.environ["EXPECTED_BOM_SHA"]
+          result = restore(archive, expected, port=15080)
+          raw = (archive / "image-bom.json").read_bytes()
+          bom = read_bom(raw)
+          assert bom["source_sha"] == os.environ["GITHUB_SHA"]
+          assert result["manifests"] == {s:r["manifest_digest"] for s,r in bom["images"].items()}
+          reader = runpy.run_path("v3-spike/kit/poc-image-bom.py")["platform_config"]
+          # Inspect all references before the first product pull (shared PG identity is legitimate).
+          for row in bom["images"].values():
+              assert subprocess.run(["docker","image","inspect",row["reference"]],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode != 0
+          for name, row in sorted(bom["images"].items()):
+              ref = row["reference"]
+              subprocess.run(["docker","pull","--platform","linux/amd64",ref],check=True)
+              assert reader(ref, root) == row["config_digest"]
+              # Engine-local IDs need not be portable; record destination identity
+              # only after the registry and platform config identity are verified.
+              info = json.loads(subprocess.check_output(["docker","image","inspect",ref]))[0]
+              assert info["Os"]=="linux" and info["Architecture"]=="amd64"
+              row["engine_image_id"] = info["Id"]
+          (root/"e17-bom").mkdir(mode=0o700)
+          (root/"bom").mkdir(mode=0o700)
+          assert bom["classification"]=="DISPOSABLE_POC_E17_CAPACITY_IMAGE_BOM" and len(bom["images"])==11
+          e17 = {**bom,"classification":"DISPOSABLE_POC_E17_IMAGE_BOM","images":{s:r for s,r in bom["images"].items() if s!="capacity-client"}}
+          (root/"e17-bom/image-bom.json").write_text(json.dumps(e17,sort_keys=True)+"\n")
+          base = {**e17,"classification":"DISPOSABLE_POC_IMAGE_BOM","images":{s:r for s,r in e17["images"].items() if s!="e17-target"}}
+          (root/"bom/image-bom.json").write_text(json.dumps(base,sort_keys=True)+"\n")
+          receipt = {**result,"classification":"V3_E17_COLD_RUNNER_PULL","source_sha":bom["source_sha"],
+                     "empty_distinct_daemon":True,"product_build":False,"product_references_present_before_pull":False}
+          (root/"cold-content-pull.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
+          print(json.dumps(receipt,sort_keys=True))
+          PY
+      - name: Verify prebuilt capacity runner after independent cold pull
+        run: |
+          set -euo pipefail
+          cd "$V3_ROOT/runtime-support"
+          python3 v3-spike/kit/release-lab/capacity_oci_probe.py "$V3_ROOT/e17-content-export/image-bom.json" "$GITHUB_SHA" > "$V3_ROOT/capacity-cold-probe.json"
+          cat "$V3_ROOT/capacity-cold-probe.json"
+      - name: Prepare isolated Chromium from verified runtime support
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$V3_ROOT/runtime-support"
+          probe=v3-spike/vertical/tests/gamma_oci_e17_readback.py
+          test -f "$probe"
+          test ! -L "$probe"
+          install -m 0600 "$probe" "$V3_ROOT/a-e17-probe.py"
+          python3 -m venv "$V3_ROOT/browser-venv"
+          "$V3_ROOT/browser-venv/bin/python" -m pip install --no-cache-dir playwright==1.51.0
+          PLAYWRIGHT_BROWSERS_PATH="$V3_ROOT/chromium" "$V3_ROOT/browser-venv/bin/python" -m playwright install --with-deps chromium
+      - name: Run E17 from support only without checkout or rebuild
+        env:
+          V3_DATACENTER_OCI_CHECK: '1'
+          V3_PG_RESTORE_CHECK: '1'
+          V3_TEMPORAL_RESTORE_CHECK: '1'
+          V3_GUARDED_CAMPAIGN: '1'
+        run: |
+          set -euo pipefail
+          cd "$V3_ROOT/runtime-support"
+          python3 v3-spike/kit/release-lab/e17-runtime-ci.py
+          test -s "$V3_ROOT/datacenter-oci-catalogue.json"
+          python3 -I -B v3-spike/kit/release-lab/runtime_payload.py verify "$V3_ROOT/runtime-support" "$EXPECTED_SUPPORT_MANIFEST" "$GITHUB_SHA" > "$V3_ROOT/cold-support-after.json"
+          cmp "$V3_ROOT/cold-support-verify.json" "$V3_ROOT/cold-support-after.json"
+          workspace_entry=$(find "$GITHUB_WORKSPACE" -mindepth 1 -maxdepth 1 -print -quit)
+          test -z "$workspace_entry"
+          python3 -I - <<'PY'
+          import json,os,pathlib
+          root=pathlib.Path(os.environ["V3_ROOT"])
+          support=json.loads((root/"cold-support-after.json").read_text())
+          pull=json.loads((root/"cold-content-pull.json").read_text())
+          report=json.loads((root/"temporal-e17-product.json").read_text())
+          browser=json.loads((root/"e17-browser/e17-browser.json").read_text())
+          campaign=json.loads((root/"e17-guarded-campaign.json").read_text())
+          assert campaign["result"]=="PASS" and campaign["source_sha"]==os.environ["GITHUB_SHA"]
+          assert campaign["distinct_runs"]==4 and campaign["authority_restart"] is True and campaign["production_authorized"] is False
+          assert support["result"]==pull["result"]==report["result"]==browser["result"]=="PASS"
+          assert support["source_sha"]==pull["source_sha"]==os.environ["GITHUB_SHA"]
+          assert report["production_authorized"] is False and browser["production_authorized"] is False
+          restored=json.loads((root/"e17-application-pg-restore.json").read_text())
+          assert restored["result"]=="PASS" and restored["source_sha"]==os.environ["GITHUB_SHA"] and restored["tables"]==17
+          assert restored["temporal_restore"]=="NOT_RUN" and restored["collector_authority_restore"]=="NOT_RUN"
+          assert restored["production_authorized"] is False
+          change=json.loads((root/"temporal-e17-core-change.json").read_text())
+          assert restored["verified_change"]["result"]=="PASS" and restored["verified_change"]["change_id"]==change["change_id"]
+          assert restored["verified_change"]["record_sha256"]==change["record_sha256"] and restored["snapshot"]["tables"]["changes"]["rows"]>=1
+          business=json.loads((root/"e17-business-pg-restore.json").read_text())
+          assert business["classification"]=="V3_E17_BUSINESS_PG_RESTORE" and business["result"]=="PASS"
+          assert business["source_sha"]==os.environ["GITHUB_SHA"] and business["business_policy_audit"]=="PASS"
+          assert business["hitl_restore"]=="NOT_RUN" and business["atomic_multistore_recovery"] is False
+          assert business["production_authorized"] is False and len(business["business_runs"])==2
+          assert business["verified_change"]==restored["verified_change"]
+          expected=[{k:ep["ingestion_policy_audit"][k] for k in ("run_id","incident_id","gate_id","audit_id","record_sha256","evidence_sha256")} for ep in campaign["episodes"]]
+          assert business["business_runs"]==expected
+          restored_hitl=[ep["hitl_sqlite_restore"] for ep in campaign["episodes"]]
+          assert len(restored_hitl)==2
+          for ep,hitl in zip(campaign["episodes"],restored_hitl):
+              policy=ep["ingestion_policy_audit"]
+              action=ep["action_receipt"]["binding"]
+              assert hitl["classification"]=="V3_E17_HITL_SQLITE_ISOLATED_RESTORE" and hitl["result"]=="PASS"
+              assert hitl["run_id"]==ep["workflow_id"]==policy["run_id"]==action["run_id"]
+              assert hitl["incident_id"]==policy["incident_id"]==action["incident_id"]
+              assert hitl["policy_record_sha256"]==policy["record_sha256"]
+              assert hitl["approval_receipt_id"]==action["receipt_id"] and hitl["approval_receipt_sha256"]==action["receipt_sha256"]
+              assert hitl["action_receipt_sha256"]==ep["action_receipt_sha256"]
+              assert hitl["audit"]["decision_count"]==2 and hitl["audit"]["reservation_count"]==1
+              for digest in (hitl["audit"]["audit_sha256"],hitl["audit"]["reservation_sha256"],hitl["backup_sha256"],hitl["sqlite_projection_sha256"]):
+                  assert isinstance(digest,str) and len(digest)==64 and all(c in "0123456789abcdef" for c in digest)
+              assert all(hitl[k] is True for k in ("distinct_file","source_unchanged","old_approval_rejected","reservation_replay_blocked"))
+              assert hitl["atomic_multistore_recovery"] is False and hitl["production_authorized"] is False
+          assert all(len({h[k] for h in restored_hitl})==2 for k in ("run_id","approval_receipt_id","backup_sha256","sqlite_projection_sha256"))
+          assert all(len({h["audit"][k] for h in restored_hitl})==2 for k in ("audit_sha256","reservation_sha256"))
+          (root/"e17-hitl-sqlite-restore.json").write_text(json.dumps({"classification":"V3_E17_HITL_SQLITE_RESTORE_CAMPAIGN","source_sha":os.environ["GITHUB_SHA"],"result":"PASS","episodes":restored_hitl,"atomic_multistore_recovery":False,"production_authorized":False},sort_keys=True)+"\n")
+          temporal=json.loads((root/"e17-temporal-restore.json").read_text())
+          assert temporal["result"]=="PASS" and temporal["source_sha"]==os.environ["GITHUB_SHA"]
+          assert temporal["workflow_id"]==report["workflow_id"] and temporal["action_receipt_sha256"]==report["action_receipt_sha256"]
+          assert temporal["history_projection_identical"] is True and temporal["worker_started"] is False
+          assert set(temporal["databases"])=={"temporal","temporal_visibility"} and temporal["production_authorized"] is False
+          capacity=json.loads((root/"capacity-cold-probe.json").read_text())
+          assert capacity["result"]=="PASS" and capacity["source_sha"]==os.environ["GITHUB_SHA"] and capacity["autonomy_qualified"] is False
+          assert capacity["actions_submitted"]==0 and capacity["inference_performed"] is False and capacity["product_build"] is False
+          receipt={"classification":"V3_E17_NO_CHECKOUT_RUNTIME","result":"PASS","source_sha":os.environ["GITHUB_SHA"],
+                   "support_manifest_sha256":support["manifest_sha256"],"bom_sha256":pull["bom_sha256"],
+                   "archive_sha256":os.environ["EXPECTED_ARCHIVE_SHA"],"checkout_present":False,
+                   "product_build":False,"support_unchanged":True,"production_authorized":False,
+                   "distribution_signature":"EPHEMERAL_LAB_VERIFIED","sbom_index_sha256":json.loads((root/"cold-signature-verify.json").read_text())["statement"]["sbom_index_sha256"],
+                   "capacity_runner_cold_imports":"PASS","capacity_autonomy_from_oci":"NOT_RUN",
+                   "vulnerability_scan":"NOT_RUN","application_pg_restore":"PASS","temporal_history_restore":"PASS",
+                   "guarded_two_episode_campaign":"PASS","business_policy_audit_restore":"PASS",
+                   "verified_change_restore":"PASS","verified_change":restored["verified_change"],
+                   "hitl_restore":"PASS_ISOLATED_SQLITE","atomic_multistore_recovery":False}
+          (root/"cold-no-checkout.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
+          print(json.dumps(receipt,sort_keys=True))
+          PY
+      - name: Activate pinned OCI capacity profile and run bounded real-model campaign
+        run: |
+          set -euo pipefail
+          cd "$V3_ROOT/runtime-support"
+          PYTHONDONTWRITEBYTECODE=1 python3 v3-spike/kit/release-lab/capacity_oci_idle.py > "$V3_ROOT/capacity-oci-idle.json"
+          cat "$V3_ROOT/capacity-oci-idle.json"
+          cat "$V3_ROOT/capacity-oci-campaign.json"
+          python3 -I -B v3-spike/kit/release-lab/runtime_payload.py verify "$V3_ROOT/runtime-support" "$EXPECTED_SUPPORT_MANIFEST" "$GITHUB_SHA" > "$V3_ROOT/cold-support-after-capacity.json"
+          cmp "$V3_ROOT/cold-support-verify.json" "$V3_ROOT/cold-support-after-capacity.json"
+          test -z "$(find "$GITHUB_WORKSPACE" -mindepth 1 -maxdepth 1 -print -quit)"
+      - name: Publish exact-source LAB release status without claiming product release
+        run: |
+          set -euo pipefail
+          python3 -I - <<'PY'
+          import hashlib,json,os,pathlib
+          root=pathlib.Path(os.environ["V3_ROOT"])
+          p=root/"cold-no-checkout.json"
+          raw=p.read_bytes()
+          r=json.loads(raw)
+          if (r["source_sha"]!=os.environ["GITHUB_SHA"] or r["result"]!="PASS"
+              or r["production_authorized"] is not False or r["checkout_present"] is not False
+              or r["product_build"] is not False or r["distribution_signature"]!="EPHEMERAL_LAB_VERIFIED"):
+              raise ValueError("unverified cold LAB receipt")
+          capacity_raw=(root/"capacity-oci-campaign.json").read_bytes()
+          capacity=json.loads(capacity_raw)
+          if (capacity["result"]!="PASS" or capacity["source_sha"]!=r["source_sha"] or capacity["bom_sha256"]!=r["bom_sha256"]
+              or capacity["recovered"]!=3 or capacity["learned"]!=3 or capacity["negative_escalated"]!=3 or capacity["recurrences"]!=3
+              or capacity["production_authorized"] is not False or capacity["product_build"] is not False
+              or capacity["worker_history"]["strict_pass"] is not True or capacity["worker_history"]["worker_history_bound"]!=3
+              or capacity["worker_history"]["causality_established"] is not False
+              or capacity["worker_history"]["periodic_detection"]["strict_pass"] is not True
+              or capacity["worker_history"]["periodic_detection"]["verified_episodes"]!=9
+              or capacity["concurrency"]["dispatch_mode"]!="SHARED_OWNER_CONCURRENT_REAL_AI_PLANS"
+              or capacity["concurrency"]["simultaneously_faulted_targets"]!=3
+              or capacity["dispatch_lifecycle"]["verified_journals"]!=3 or capacity["dispatch_lifecycle"]["verified_checkpoints"]!=3
+              or capacity["dispatch_lifecycle"]["new_workflow_submissions"]!=0 or capacity["dispatch_lifecycle"]["new_inference_calls"]!=0
+              or capacity["gamma_browser_views"]!=18 or capacity["gamma_browser_readback"]!="PASS"
+              or capacity["gamma_navigation"]!={"strict_pass":True,"transitions":7}
+              or capacity["l4_ready"] is not False or capacity["readback_inference_performed"] is not False
+              or capacity["readback_workflow_submissions"]!=0):
+              raise ValueError("unverified OCI capacity campaign")
+          status={"classification":"V3_LAB_RELEASE_STATUS","source_sha":r["source_sha"],
+                  "ci_run_id":os.environ["GITHUB_RUN_ID"],"ci_run_attempt":os.environ["GITHUB_RUN_ATTEMPT"],
+                  "cold_receipt_sha256":hashlib.sha256(raw).hexdigest(),
+                  "bom_sha256":r["bom_sha256"],"archive_sha256":r["archive_sha256"],
+                  "sbom_index_sha256":r["sbom_index_sha256"],
+                  "lab_installation":"PASS","distribution_signature":r["distribution_signature"],
+                  "capacity_runner_cold_imports":r["capacity_runner_cold_imports"],"capacity_autonomy_from_oci":"PASS_BOUNDED_LAB",
+                  "capacity_campaign_sha256":hashlib.sha256(capacity_raw).hexdigest(),"capacity_concurrency":capacity["concurrency"],
+                  "capacity_dispatch_lifecycle":capacity["dispatch_lifecycle"],"model_artifacts_fetched_separately":True,
+                  "hitl_topology":"EMBEDDED_IN_GAMMA","product_bom":"NOT_QUALIFIED",
+                  "vulnerability_scan":"NOT_RUN","production_authorized":False}
+          (root/"lab-release-status.json").write_text(json.dumps(status,sort_keys=True)+"\n")
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as out:
+              print("### Exact-source OCI LAB qualification",file=out)
+              print("Source: "+status["source_sha"],file=out)
+              print("Cold install: PASS; signed LAB distribution; no source checkout or product rebuild.",file=out)
+              print("HITL embedded in GAMMA. Product BOM, vulnerability gate and production release remain unqualified.",file=out)
+          PY
+      - name: Preserve cold-runner proof
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v3-e17-cold-runner
+          path: |
+            /tmp/aiops-v3-rootless-ci/cold-signature-verify.json
+            /tmp/aiops-v3-rootless-ci/cold-sbom-verify.json
+            /tmp/aiops-v3-rootless-ci/distribution-proof/auth/manifest.json
+            /tmp/aiops-v3-rootless-ci/distribution-proof/auth/manifest.sig
+            /tmp/aiops-v3-rootless-ci/distribution-proof/auth/public.der
+            /tmp/aiops-v3-rootless-ci/distribution-proof/sbom/index.json
+            /tmp/aiops-v3-rootless-ci/cold-support-verify.json
+            /tmp/aiops-v3-rootless-ci/cold-support-after.json
+            /tmp/aiops-v3-rootless-ci/cold-support-after-capacity.json
+            /tmp/aiops-v3-rootless-ci/e17-temporal-restore.json
+            /tmp/aiops-v3-rootless-ci/e17-application-pg-restore.json
+            /tmp/aiops-v3-rootless-ci/e17-business-pg-restore.json
+            /tmp/aiops-v3-rootless-ci/e17-hitl-sqlite-restore.json
+            /tmp/aiops-v3-rootless-ci/cold-no-checkout.json
+            /tmp/aiops-v3-rootless-ci/datacenter-oci-catalogue.json
+            /tmp/aiops-v3-rootless-ci/lab-release-status.json
+            /tmp/aiops-v3-rootless-ci/runtime-support/runtime-manifest.json
+            /tmp/aiops-v3-rootless-ci/cold-envelope-unpack.json
+            /tmp/aiops-v3-rootless-ci/cold-content-verify.json
+            /tmp/aiops-v3-rootless-ci/cold-content-pull.json
+            /tmp/aiops-v3-rootless-ci/capacity-cold-probe.json
+            /tmp/aiops-v3-rootless-ci/capacity-oci-idle.json
+            /tmp/aiops-v3-rootless-ci/capacity-oci-campaign.json
+            /tmp/aiops-v3-rootless-ci/capacity-oci-real-ai.json
+            /tmp/aiops-v3-rootless-ci/capacity-oci-real-ai-readback.json
+            /tmp/aiops-v3-rootless-ci/capacity-oci-browser.json
+            /tmp/aiops-v3-rootless-ci/capacity-oci-browser/*.png
+            /tmp/aiops-v3-rootless-ci/e17-bom/image-bom.json
+            /tmp/aiops-v3-rootless-ci/temporal-e17-product.json
+            /tmp/aiops-v3-rootless-ci/temporal-e17-core-change.json
+            /tmp/aiops-v3-rootless-ci/e17-guarded-campaign.json
+            /tmp/aiops-v3-rootless-ci/temporal-e17-product-worker.json
+            /tmp/aiops-v3-rootless-ci/temporal-e17-product-worker-replay.json
+            /tmp/aiops-v3-rootless-ci/e17-history-before.json
+            /tmp/aiops-v3-rootless-ci/e17-history-after.json
+            /tmp/aiops-v3-rootless-ci/temporal-e17-recreated-target.json
+            /tmp/aiops-v3-rootless-ci/temporal-e17-product-gamma.json
+            /tmp/aiops-v3-rootless-ci/e17-browser/e17-browser.json
+            /tmp/aiops-v3-rootless-ci/e17-browser/e17-readback.png
+            /tmp/aiops-v3-rootless-ci/e17-browser/trace.zip
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Remove cold disposable registry only
+        if: always()
+        run: |
+          if docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless && test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"; then
+            docker rm -fv v3-lab-kit-registry || true
+          fi
+      - name: Restore default APT source selection on disposable runner
+        if: always()
+        run: |
+          set -eu
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          sudo rm -f /etc/apt/apt.conf.d/99v3e17-ci-sources
+          sudo rm -f /etc/apt/v3-e17-ci-sources/ubuntu.sources /etc/apt/v3-e17-ci-sources/docker.list
+          if test -d /etc/apt/v3-e17-ci-sources; then sudo rmdir /etc/apt/v3-e17-ci-sources; fi

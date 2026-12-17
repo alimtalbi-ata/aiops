@@ -1,0 +1,6 @@
+# Disposable installed E34 only; no host TCP port for PostgreSQL.
+services:
+  postgres:
+    command: ["postgres", "-c", "unix_socket_directories=/var/run/postgresql,/run/e34"]
+    volumes:
+      - ${V3_ROOT:?required}/db-socket:/run/e34

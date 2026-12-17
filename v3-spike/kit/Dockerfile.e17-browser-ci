@@ -1,0 +1,6 @@
+# CI only: the workflow resolves the versioned Playwright image to a digest.
+ARG BROWSER_BASE
+FROM ${BROWSER_BASE}
+COPY app/requirements.txt /tmp/e17-requirements.txt
+RUN python -m pip install --no-cache-dir -r /tmp/e17-requirements.txt playwright==1.51.0
+ENV PYTHONDONTWRITEBYTECODE=1 HOME=/tmp PLAYWRIGHT_BROWSERS_PATH=/ms-playwright

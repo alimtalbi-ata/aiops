@@ -1,0 +1,87 @@
+name: P0 independent samples on disposable NovaShop
+on:
+  workflow_dispatch:
+  push:
+    branches: [integration/p0-gamma-noc-20261213, integration/p0-gamma-e34-20261213, feature/e34-demo-run-link-contract-20261215, isolated/e34-verified-demo-shotlist-20261216]
+    paths:
+      - 'v3-spike/qa/*novashop_s3_*.py'
+      - 'v3-spike/qa/e34_verified_demo_shotlist.py'
+      - 'v3-spike/qa/e34_gamma_live_http_dom.py'
+      - 'v3-spike/qa/novashop_e34_gamma_live_provider.py'
+      - 'v3-spike/vertical/e34_measured_http.py'
+      - 'v3-spike/vertical/e34_measured_operator.html'
+      - 'v3-spike/vertical/http_demo.py'
+      - '.github/workflows/v3-p0-independent-lab.yml'
+# Only the newest candidate on a branch needs the costly disposable Swarm/browser recipe.
+# Keep other branches independent; the final run still publishes its own receipts.
+concurrency:
+  group: e34-independent-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  samples:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    env:
+      V3_ROOT: /tmp/aiops-v3-novashop-e34-ci
+      V3_DB_PASSWORD: synthetic-ci-only
+      V3_LAB_TOKEN: synthetic-ci-only-not-real-credential-0000
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+      E34_GAMMA_BROWSER_CAPTURE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check frozen source, publication, review and admission
+        run: python3 -B -m unittest -v test_novashop_s3_review.ReviewTests test_novashop_s3_evidence.EvidenceTests test_novashop_s3_admission.AdmissionTests
+      - name: Deploy exact-source disposable NovaShop and Core Evidence
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -p "$RUNNER_TEMP/novashop-e34"
+          git rev-parse HEAD > "$RUNNER_TEMP/novashop-e34/sha.txt"
+          test "$(docker info --format '{{.Swarm.LocalNodeState}}')" = inactive
+          docker swarm init --advertise-addr 127.0.0.1
+          docker build -t novashop-api:lab v3-spike/qa/novashop/app
+          docker stack deploy --resolve-image never -c v3-spike/qa/novashop/stack.yml novashop
+          test ! -e "$V3_ROOT"
+          mkdir -p "$V3_ROOT/data/postgres"
+          docker compose -f v3-spike/kit/compose.poc-source.yml up --build --wait --wait-timeout 300 postgres core evidence twin policy
+      - name: Seed media and check availability
+        run: |
+          python3 - <<'PY'
+          from novashop_swarm_campaign import wait_healthy
+          from novashop_redis_campaign import wait_dependency
+          from novashop_s3_campaign import wait_state,exec_media,wait_media
+          wait_healthy(2,timeout=200)
+          wait_dependency(False,9090,timeout=120)
+          wait_state("NOVASHOP_S3_DOWN",False)
+          exec_media(["seed"])
+          wait_media(200)
+          PY
+      - name: Install Chromium for same-Run GAMMA evidence capture
+        run: |
+          python3 -m pip install playwright==1.51.0
+          python3 -m playwright install --with-deps chromium
+      - name: Confirm independent samples and persist three observations without action
+        run: timeout 300s python3 -B v3-spike/qa/novashop_s3_independent_lab.py
+      - name: Link original GAMMA capture and publish the measured French narrative
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/novashop-e34"
+          inputs=(--s3 "$root/independent.json" --gamma "$root/gamma-live-audit.json" --screenshots "$root")
+          python3 -B v3-spike/qa/e34_demo_run_link.py "${inputs[@]}" --emit-manifest "$root/manifest.json"
+          python3 -B v3-spike/qa/e34_verified_demo_shotlist.py "${inputs[@]}" --manifest "$root/manifest.json" \
+            --output "$root/shotlist.json" --narration "$root/narration-fr.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: novashop-independent-${{ github.run_id }}
+          path: ${{ runner.temp }}/novashop-e34/
+          if-no-files-found: warn
+      - name: Remove disposable services
+        if: always()
+        run: |
+          docker stack rm novashop || true
+          docker compose -f v3-spike/kit/compose.poc-source.yml down || true

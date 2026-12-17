@@ -1,0 +1,34 @@
+name: V3 capacity process interruption contract
+on:
+  push:
+    branches:
+      - v3-spike/po-multiowner-20261201
+    paths:
+      - '.github/scripts/test_v3_capacity_crash_contract.py'
+      - '.github/workflows/v3-capacity-process-crash.yml'
+  pull_request:
+    branches:
+      - v3-spike/central-integration
+    paths:
+      - '.github/scripts/test_v3_capacity_crash_contract.py'
+      - '.github/workflows/v3-capacity-process-crash.yml'
+      - 'v3-spike/vertical/autonomous_dispatch.py'
+      - 'v3-spike/vertical/autonomous_resolution_memory.py'
+permissions:
+  contents: read
+jobs:
+  crash-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.14'
+      - name: Terminate disposable process at both SQLite commit boundaries
+        env:
+          PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+        run: python .github/scripts/test_v3_capacity_crash_contract.py -v

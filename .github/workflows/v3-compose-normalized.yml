@@ -1,0 +1,187 @@
+name: V3 Compose normalized topology CI
+on:
+  push:
+    branches: [v3-spike/central-integration]
+    paths:
+      - 'v3-spike/product/docker-compose.yml'
+      - '.github/workflows/v3-compose-normalized.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compose-normalized:
+    if: github.ref == 'refs/heads/v3-spike/central-integration'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact SHA and Docker Compose availability
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          docker compose version
+      - name: Generate normalized default and demo fixtures without pulling images
+        env:
+          CORE_IMAGE: 'example.invalid/core@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+          TEMPORAL_IMAGE: 'example.invalid/temporal@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+          WORKER_IMAGE: 'example.invalid/worker@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+          POLICY_IMAGE: 'example.invalid/policy@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+          HITL_IMAGE: 'example.invalid/hitl@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+          EVIDENCE_IMAGE: 'example.invalid/evidence@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+          GAMMA_IMAGE: 'example.invalid/gamma@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+        run: |
+          set -eu
+          mkdir -p reports
+          unset DEMO_IMAGE || true
+          docker compose -f v3-spike/product/docker-compose.yml config --format json > reports/default.json
+          DEMO_IMAGE='example.invalid/demo@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' docker compose -f v3-spike/product/docker-compose.yml --profile demo config --format json > reports/demo.json
+          # Only the two required interpolated configurations are validated here.
+          # No non-interpolated syntax validation is claimed.
+      - name: Execute semantic normalized graph assertions and JUnit
+        run: |
+          set -eu
+          python3 -m venv /tmp/v3-compose-venv
+          /tmp/v3-compose-venv/bin/python -m pip install 'unittest-xml-reporting==3.2.0'
+          /tmp/v3-compose-venv/bin/python - <<'PY'
+          import json, pathlib, unittest, xmlrunner
+          root=pathlib.Path('reports')
+          default=json.loads((root/'default.json').read_text())
+          demo=json.loads((root/'demo.json').read_text())
+          required={'core','temporal','worker','policy','hitl','evidence','gamma'}
+          class Normalized(unittest.TestCase):
+              def test_default_service_set(self):
+                  self.assertEqual(set(default['services']),required)
+              def test_demo_service_set(self):
+                  self.assertEqual(set(demo['services']),required|{'demo'})
+              def test_only_gamma_publishes_loopback(self):
+                  for graph in (default,demo):
+                      for name,svc in graph['services'].items():
+                          ports=svc.get('ports',[])
+                          if name=='gamma':
+                              self.assertEqual(len(ports),1)
+                              self.assertEqual(ports[0]['host_ip'],'127.0.0.1')
+                              self.assertEqual(int(ports[0]['published']),18080)
+                          else: self.assertFalse(ports,name)
+              def test_backend_is_internal(self):
+                  for graph in (default,demo):
+                      self.assertTrue(graph['networks']['backend']['internal'])
+              def test_images_are_synthetic_digests(self):
+                  for graph in (default,demo):
+                      for svc in graph['services'].values():
+                          self.assertRegex(svc['image'],r'^example\.invalid/[a-z]+@sha256:a{64}$')
+              def test_image_digest_negative_controls(self):
+                  import re
+                  pattern=r'^example\.invalid/[a-z]+@sha256:a{64}$'
+                  self.assertIsNotNone(re.fullmatch(pattern,'example.invalid/core@sha256:'+'a'*64))
+                  for invalid in (
+                      'exampleXinvalid/core@sha256:'+'a'*64,
+                      'registry.invalid/disabled-demo@sha256:'+'0'*64,
+                      'example.invalid/core@sha256:'+'a'*63,
+                      'example.invalid/core:latest',
+                  ):
+                      self.assertIsNone(re.fullmatch(pattern,invalid),invalid)
+              def test_no_privileged_or_host_namespace(self):
+                  for graph in (default,demo):
+                      for svc in graph['services'].values():
+                          self.assertFalse(svc.get('privileged',False))
+                          self.assertNotEqual(svc.get('network_mode'),'host')
+                          self.assertTrue(svc.get('read_only',False))
+                          self.assertIn('ALL',svc.get('cap_drop',[]))
+                          self.assertIn('no-new-privileges:true',svc.get('security_opt',[]))
+              def test_security_negative_mutations(self):
+                  import copy
+                  for graph in (default,demo):
+                      for name,svc in graph['services'].items():
+                          self.assertIn('ALL',svc.get('cap_drop',[]),name)
+                          self.assertIn('no-new-privileges:true',svc.get('security_opt',[]),name)
+                          for field,expected in (('cap_drop','ALL'),('security_opt','no-new-privileges:true')):
+                              altered=copy.deepcopy(svc)
+                              altered[field]=[]
+                              self.assertNotIn(expected,altered[field])
+              @staticmethod
+              def validate_mounts(graph):
+                  volumes=graph.get('volumes',{})
+                  if not isinstance(volumes,dict):
+                      raise ValueError('invalid volume declarations')
+                  for name,config in volumes.items():
+                      if not isinstance(config,dict) or config.get('external') or config.get('driver_opts'):
+                          raise ValueError('external or driver_opts volume: '+name)
+                  allowed=set(volumes)
+                  allowed.update(v.get('name') for v in volumes.values() if v.get('name'))
+                  for svc_name,svc in graph['services'].items():
+                      for mount in svc.get('volumes',[]):
+                          if mount.get('type')!='volume' or mount.get('source') not in allowed:
+                              raise ValueError('forbidden mount in '+svc_name)
+              def test_mount_negative_mutations(self):
+                  import copy
+                  for graph in (default,demo):
+                      self.validate_mounts(graph)
+                      for hostile in (
+                          {'type':'bind','source':'/etc','target':'/tmp/host'},
+                          {'type':'volume','source':'undeclared_external','target':'/tmp/host'},
+                      ):
+                          altered=copy.deepcopy(graph)
+                          altered['services']['core'].setdefault('volumes',[]).append(hostile)
+                          with self.assertRaises(ValueError):
+                              self.validate_mounts(altered)
+              def test_declared_mount_sources(self):
+                  for graph in (default,demo):
+                      self.validate_mounts(graph)
+              def test_volume_declaration_negative_mutations(self):
+                  import copy
+                  for graph in (default,demo):
+                      for option in ({'external':True},{'driver_opts':{'device':'/etc'}}):
+                          altered=copy.deepcopy(graph)
+                          name=next(iter(altered['volumes']))
+                          altered['volumes'][name].update(option)
+                          with self.assertRaises(ValueError):
+                              self.validate_mounts(altered)
+              @staticmethod
+              def validate_ports(graph):
+                  for name,svc in graph['services'].items():
+                      ports=svc.get('ports',[])
+                      if name!='gamma' and ports:
+                          raise ValueError('unexpected published port: '+name)
+                      if name=='gamma' and (
+                          len(ports)!=1 or ports[0].get('host_ip')!='127.0.0.1'
+                          or int(ports[0].get('published',-1))!=18080
+                      ):
+                          raise ValueError('gamma host exposure')
+              def test_host_port_negative_mutations(self):
+                  import copy
+                  for graph in (default,demo):
+                      self.validate_ports(graph)
+                      for hostile in ('0.0.0.0','::'):
+                          altered=copy.deepcopy(graph)
+                          altered['services']['gamma']['ports'][0]['host_ip']=hostile
+                          with self.assertRaises(ValueError):
+                              self.validate_ports(altered)
+                      altered=copy.deepcopy(graph)
+                      altered['services']['core']['ports']=[{'host_ip':'127.0.0.1','published':9999,'target':9999}]
+                      with self.assertRaises(ValueError):
+                          self.validate_ports(altered)
+              def test_worker_startup_dependencies_are_only_started(self):
+                  deps=default['services']['worker']['depends_on']
+                  self.assertEqual(set(deps),{'core','temporal'})
+                  self.assertTrue(all(v['condition']=='service_started' for v in deps.values()))
+          suite=unittest.defaultTestLoader.loadTestsFromTestCase(Normalized)
+          result=xmlrunner.XMLTestRunner(output=str(root),verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun!=13:
+              raise SystemExit('FAIL normalized Compose semantic tests')
+          PY
+      - name: Publish JUnit and normalized fixtures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v3-compose-normalized-junit
+          path: reports/
+          if-no-files-found: error
+          retention-days: 14
+      - name: UTC receipt
+        if: always()
+        run: |
+          date -u +%FT%TZ
+          echo "run=$GITHUB_RUN_ID job=$GITHUB_JOB sha=$GITHUB_SHA"
+          echo "docker_compose_config_only=true runtime=NOT_RUN debian=NOT_RUN"

@@ -97,7 +97,7 @@ jobs:
 
 
   core-postgres-noc-real-integration:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     services:
       postgres:
@@ -121,6 +121,10 @@ jobs:
           python-version: "3.12"
       - name: Install real Core HTTP/PostgreSQL dependencies
         run: python -m pip install --disable-pip-version-check "fastapi==0.116.1" "pydantic==2.11.7" "psycopg[binary]==3.2.9" "requests==2.32.4" "uvicorn==0.35.0"
+      - name: Install Chromium for real GAMMA integration
+        run: |
+          python -m pip install playwright==1.51.0
+          python -m playwright install --with-deps chromium
       - name: Apply Core schema to ephemeral real PostgreSQL
         run: |
           python - <<'PY'
@@ -128,12 +132,12 @@ jobs:
           from pathlib import Path
           import psycopg
           with psycopg.connect(os.environ["DATABASE_URL"]) as c:
-              for name in ("001_schema.sql", "004_operational_model.sql"):
+              for name in ("001_schema.sql", "004_operational_model.sql", "008_event_idempotency.sql"):
                   c.execute((Path("db/migrations") / name).read_text())
           PY
       - name: Start actual Core HTTP service and verify readiness
         run: |
-          PYTHONPATH=app python -m uvicorn core.main:app --host 127.0.0.1 --port 1810 > /tmp/aiops-core-ci.log 2>&1 &
+          POLICY_URL=http://127.0.0.1:1813 PYTHONPATH=app python -m uvicorn core.main:app --host 127.0.0.1 --port 1810 > /tmp/aiops-core-ci.log 2>&1 &
           echo $! > /tmp/aiops-core-ci.pid
           python - <<'PY'
           import time, urllib.request
@@ -178,6 +182,29 @@ jobs:
         run: python -m unittest discover -s tests -p "test_core_demo_policy_real_integration.py" -v
       - name: Real Policy HTTP SIMULATE and LIVE refusal regression
         run: python -m unittest discover -s tests -p "test_policy_real_http_integration.py" -v
+      - name: Real Twin and Evidence synthetic lab context
+        env:
+          AIOPS_ADMIN_TOKEN: ci-twin-ephemeral-only
+        run: |
+          PYTHONPATH=app python -m uvicorn twin.main:app --host 127.0.0.1 --port 1814 >/tmp/aiops-twin-ci.log 2>&1 &
+          twin_pid=$!
+          PYTHONPATH=app python -m uvicorn evidence.main:app --host 127.0.0.1 --port 1815 >/tmp/aiops-evidence-ci.log 2>&1 &
+          evidence_pid=$!
+          trap 'kill "$twin_pid" "$evidence_pid" || true' EXIT
+          python - <<'PY'
+          import time, urllib.request
+          for port in (1814,1815):
+              for _ in range(30):
+                  try:
+                      with urllib.request.urlopen(f"http://127.0.0.1:{port}/health",timeout=2) as r:
+                          if r.status==200: break
+                  except Exception: pass
+                  time.sleep(1)
+              else: raise SystemExit("lab service unavailable")
+          PY
+          python -m unittest discover -s tests -p "test_v3_lab_context_real.py" -v
+          python -m unittest discover -s tests -p "test_v3_legacy_measurement_migration.py" -v
+          python -m unittest discover -s tests -p "test_v3_ingestion_policy_audit_real.py" -v
       - name: Stop ephemeral Core and Policy
         if: always()
         run: |

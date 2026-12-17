@@ -1,0 +1,36 @@
+name: V3 isolated Temporal restoration contract
+on:
+  push:
+    branches:
+      - v3-spike/po-multiowner-20261201
+    paths:
+      - '.github/workflows/v3-temporal-restore-contract.yml'
+      - 'v3-spike/kit/release-lab/e17_temporal_restore.py'
+      - 'v3-spike/kit/release-lab/test_e17_temporal_restore.py'
+      - 'v3-spike/kit/test_poc_restore_temporal_reader.py'
+  pull_request:
+    branches:
+      - v3-spike/central-integration
+    paths:
+      - '.github/workflows/v3-temporal-restore-contract.yml'
+      - 'v3-spike/kit/release-lab/e17_temporal_restore.py'
+      - 'v3-spike/kit/release-lab/test_e17_temporal_restore.py'
+      - 'v3-spike/kit/test_poc_restore_temporal_reader.py'
+permissions:
+  contents: read
+jobs:
+  restore-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.14'
+      - name: Validate logical PostgreSQL schema restoration
+        run: python -m unittest discover -s v3-spike/kit/release-lab -p test_e17_temporal_restore.py -v
+      - name: Inject reader timeout and semantic failure with no Docker daemon
+        run: python -m unittest discover -s v3-spike/kit -p test_poc_restore_temporal_reader.py -v

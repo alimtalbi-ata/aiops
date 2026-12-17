@@ -1,0 +1,29 @@
+# CI-only disposable autonomy profile, never apply to canonical install.
+services:
+  policy:
+    environment:
+      AIOPS_LAB_AUTONOMY_PROFILE: E17_DISPOSABLE_LAB_V1
+      V3_LAB_POLICY_ISSUER_TOKEN: ${V3_LAB_POLICY_ISSUER_TOKEN:?required}
+      V3_LAB_POLICY_CONSUMER_TOKEN: ${V3_LAB_POLICY_CONSUMER_TOKEN:?required}
+      V3_LAB_POLICY_CONTEXT_TOKEN: ${V3_LAB_POLICY_CONTEXT_TOKEN:?required}
+    volumes:
+      - lab-policy-audit:/var/lib/aiops-lab-policy
+  worker:
+    environment:
+      AIOPS_LAB_AUTONOMY_PROFILE: E17_DISPOSABLE_LAB_V1
+  e17-target:
+    environment:
+      AIOPS_LAB_AUTONOMY_PROFILE: E17_DISPOSABLE_LAB_V1
+      V3_LAB_POLICY_ISSUER_TOKEN: ${V3_LAB_POLICY_ISSUER_TOKEN:?required}
+      V3_LAB_POLICY_CONSUMER_TOKEN: ${V3_LAB_POLICY_CONSUMER_TOKEN:?required}
+      V3_LAB_POLICY_CONTEXT_TOKEN: ${V3_LAB_POLICY_CONTEXT_TOKEN:?required}
+    volumes:
+      - ${GITHUB_WORKSPACE:?required}/app/worker:/app/worker:ro
+      - autonomous-target-audit:/audit
+volumes:
+  lab-policy-audit:
+    external: true
+    name: ${V3_LAB_POLICY_VOLUME:?required}
+  autonomous-target-audit:
+    external: true
+    name: ${V3_AUTONOMOUS_AUDIT_VOLUME:?required}

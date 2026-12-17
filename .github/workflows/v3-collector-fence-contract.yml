@@ -1,0 +1,75 @@
+name: V3 collector authority contract (synthetic)
+on:
+  push:
+    branches: [v3-spike/po-1029-regression-fix-20261202]
+  pull_request:
+    branches:
+      - v3-spike/central-integration
+      - v3-spike/b-rearm-proof-binding-20261127
+      - v3-spike/collector-authority-restore-guard-lab-20261127
+      - v3-spike/guarded-collector-operations-lab-20261127
+      - v3-spike/qa-multidomain-release-book-20261130
+    paths:
+      - 'v3-spike/vertical/*collector*.py'
+      - 'v3-spike/vertical/test_recovery_verify_contract.py'
+      - 'v3-spike/vertical/recovery_verify.py'
+      - 'v3-spike/vertical/authority_restore_guard_candidate.py'
+      - 'v3-spike/vertical/test_authority_restore_guard_candidate.py'
+      - 'v3-spike/vertical/authority_guard_preflight_candidate.py'
+      - 'v3-spike/vertical/authority_guard_operations_candidate.py'
+      - 'v3-spike/vertical/test_authority_guard_preflight_candidate.py'
+      - 'v3-spike/vertical/test_authority_guard_operations_candidate.py'
+      - 'v3-spike/vertical/test_authority_guard_process_integration.py'
+      - 'v3-spike/vertical/ingestion_demo.py'
+      - 'v3-spike/vertical/incident_admission.py'
+      - 'v3-spike/vertical/enterprise_context.py'
+      - 'v3-spike/vertical/evidence_retrieval.py'
+      - 'v3-spike/vertical/rca_preview.py'
+      - 'v3-spike/vertical/bounded_http_transport.py'
+      - 'v3-spike/vertical/test_bounded_http_transport.py'
+      - 'v3-spike/vertical/core_read.py'
+      - 'v3-spike/vertical/core_ingest.py'
+      - 'v3-spike/vertical/ingestion_store.py'
+      - 'v3-spike/vertical/lab_context.py'
+      - 'v3-spike/vertical/e17_readback.py'
+      - 'v3-spike/vertical/test_e17_worker_transport.py'
+      - 'v3-spike/kit/release-lab/stage-e17-target.py'
+      - 'v3-spike/kit/release-lab/test_stage_e17_support_isolation.py'
+      - '.github/workflows/v3-collector-fence-contract.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collector-contract:
+    if: github.event_name != 'pull_request' || github.event.pull_request.base.ref != 'v3-spike/qa-multidomain-release-book-20261130' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'v3-spike/po-twin-index-20261130')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify checkout and run real SQLite and loopback HTTP contract tests
+        working-directory: v3-spike/vertical
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 --version
+          python3 -c 'import sqlite3; print("SQLite", sqlite3.sqlite_version)'
+          python3 -m unittest -v \
+            test_collector_receipt test_collector_transition \
+            test_collector_admission_fence test_collector_scope_history \
+            test_collector_persisted_receipt test_collector_admission_service \
+            test_collector_http_boundary test_fenced_durable_collector \
+            test_recovery_verify_contract test_authority_restore_guard_candidate \
+            test_authority_guard_preflight_candidate test_authority_guard_operations_candidate \
+            test_authority_guard_process_integration test_bounded_http_transport test_guarded_collector_rearm test_collector_rearm_verify \
+            test_collector_admission_archive test_collector_archived_rearm \
+            test_collector_archived_multiepisode test_collector_activation_restore test_e17_worker_transport
+          python3 ../kit/release-lab/test_stage_e17_support_isolation.py -v
+      - name: Qualification boundary
+        if: always()
+        run: |
+          echo "sha=$GITHUB_SHA run=$GITHUB_RUN_ID job=$GITHUB_JOB"
+          echo "qualification=synthetic_contract reader_fixtures=true gamma_pg_runtime=NOT_RUN production_authorized=false"

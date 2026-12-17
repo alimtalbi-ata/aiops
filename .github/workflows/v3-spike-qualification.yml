@@ -1,0 +1,617 @@
+name: V3 spike qualification
+on:
+  push:
+    branches: [v3-spike/central-integration, v3-spike/po-e32-compose-inventory-fix-20261203]
+    paths:
+      - 'v3-spike/kit/**'
+      - 'v3-spike/contracts/**'
+      - 'v3-spike/ux/**'
+      - '.github/workflows/v3-spike-qualification.yml'
+  pull_request:
+    branches: [v3-spike/central-integration]
+    paths:
+      - '.github/workflows/v3-spike-qualification.yml'
+      - 'v3-spike/kit/*compose*.yml'
+      - 'v3-spike/kit/*compose*.yaml'
+      - 'v3-spike/kit/preflight.py'
+      - 'v3-spike/kit/fixture.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contracts-unit:
+    if: github.ref == 'refs/heads/v3-spike/central-integration' || github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Exact SHA and clean checkout
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+      - name: Synthetic contract tests (locked dependency)
+        run: |
+          python3 -m pip install --disable-pip-version-check 'jsonschema==4.26.0' 'unittest-xml-reporting==3.2.0'
+          python3 -B - <<'PY'
+          import importlib.util
+          import pathlib
+          import sys
+          import unittest
+          import xmlrunner
+          import os
+          os.makedirs('reports', exist_ok=True)
+          path = pathlib.Path("v3-spike/contracts/event_store.py").resolve()
+          spec = importlib.util.spec_from_file_location("v3_event_store", path)
+          module = importlib.util.module_from_spec(spec)
+          sys.modules[spec.name] = module
+          spec.loader.exec_module(module)
+          suite = unittest.defaultTestLoader.loadTestsFromTestCase(module.Tests)
+          expected = 17
+          actual = suite.countTestCases()
+          print(f"contracts-unit collection: actual={actual} expected={expected}", flush=True)
+          if actual != expected:
+              raise SystemExit(f"FAIL contract test collection: {actual} != {expected}")
+          result = xmlrunner.XMLTestRunner(output='reports', verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun != expected:
+              raise SystemExit(f"FAIL contract tests: executed={result.testsRun} expected={expected}")
+          print(f"PASS contract tests: executed={result.testsRun}", flush=True)
+          PY
+      - name: Publish contracts JUnit
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-contracts-junit
+          path: reports/*.xml
+          if-no-files-found: error
+          retention-days: 14
+      - name: Receipt
+        if: always()
+        run: |
+          date -u +%FT%TZ
+          echo "run=$GITHUB_RUN_ID job=$GITHUB_JOB sha=$GITHUB_SHA"
+          echo "runtime=NOT_RUN deploy_authorized=false"
+  ux-browser:
+    if: github.ref == 'refs/heads/v3-spike/central-integration' || github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Exact SHA and clean checkout
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+      - name: Install isolated browser dependencies
+        run: |
+          set -eu
+          python3 -m pip install --disable-pip-version-check 'playwright==1.56.0' 'unittest-xml-reporting==3.2.0'
+          python3 -m playwright install --with-deps chromium
+      - name: Synthetic GAMMA browser acceptance (strict 5 tests)
+        run: |
+          python3 -B - <<'PY'
+          import importlib.util
+          import pathlib
+          import sys
+          import unittest
+          import xmlrunner
+          import os
+          os.makedirs('reports', exist_ok=True)
+          path = pathlib.Path("v3-spike/ux/test_gamma.py").resolve()
+          spec = importlib.util.spec_from_file_location("v3_gamma_browser", path)
+          module = importlib.util.module_from_spec(spec)
+          sys.modules[spec.name] = module
+          spec.loader.exec_module(module)
+          suite = unittest.defaultTestLoader.loadTestsFromTestCase(module.GammaAcceptance)
+          expected = 5
+          actual = suite.countTestCases()
+          print(f"ux-browser collection: actual={actual} expected={expected}", flush=True)
+          if actual != expected:
+              raise SystemExit(f"FAIL UX test collection: {actual} != {expected}")
+          result = xmlrunner.XMLTestRunner(output='reports', verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun != expected:
+              raise SystemExit(f"FAIL UX tests: executed={result.testsRun} expected={expected}")
+          print(f"PASS UX tests: executed={result.testsRun}", flush=True)
+          PY
+      - name: Offline GAMMA Chromium (strict 9 synthetic tests; no HTTP)
+        run: |
+          mkdir -p reports/offline
+          python3 -B - <<'PY'
+          import importlib.util, pathlib, sys, unittest, xmlrunner
+          path = pathlib.Path("v3-spike/ux/test_gamma_offline.py").resolve()
+          spec = importlib.util.spec_from_file_location("v3_gamma_offline", path)
+          module = importlib.util.module_from_spec(spec)
+          sys.modules[spec.name] = module
+          spec.loader.exec_module(module)
+          suite = unittest.defaultTestLoader.loadTestsFromTestCase(module.GammaOffline)
+          expected = 9
+          actual = suite.countTestCases()
+          print(f"offline collection: actual={actual} expected={expected}", flush=True)
+          if actual != expected:
+              raise SystemExit("FAIL offline collection")
+          result = xmlrunner.XMLTestRunner(output="reports/offline", verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun != expected:
+              raise SystemExit("FAIL offline Chromium suite")
+          print("PASS offline Chromium9; production NOT_ATTESTED", flush=True)
+          PY
+      - name: Publish gamma JUnit
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-gamma-junit
+          path: reports/**/*.xml
+          if-no-files-found: error
+          retention-days: 14
+      - name: Receipt
+        if: always()
+        run: |
+          date -u +%FT%TZ
+          echo "run=$GITHUB_RUN_ID job=$GITHUB_JOB sha=$GITHUB_SHA"
+          echo "runtime=NOT_RUN deploy_authorized=false"
+
+  kit-unit:
+    if: github.ref == 'refs/heads/v3-spike/central-integration' || github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Exact SHA and clean checkout
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          date -u +%FT%TZ
+          git rev-parse HEAD
+          python3 --version
+      - name: BOM Markdown structure and CI inventory lint
+        run: |
+          python3 -B - <<'PY'
+          from pathlib import Path
+          text = Path("v3-spike/kit/BOM-BUILD-PLAN.md").read_text(encoding="utf-8")
+          assert chr(92) + "n" not in text, "FAIL literal escaped newlines in BOM"
+          def validate_table(source):
+              lines = source.splitlines()
+              matches = [i for i, line in enumerate(lines) if line.startswith("| Liaison Event/Twin/Evidence |")]
+              assert len(matches) == 1, "FAIL binding row missing or duplicated"
+              i = matches[0]
+              assert i > 0 and lines[i-1].startswith("| CI |"), "FAIL binding row detached from inventory table"
+              start = next((j for j in range(i, -1, -1) if lines[j].startswith("| Élément |")), None)
+              assert start is not None, "FAIL inventory header absent"
+              assert all(line.startswith("|") and line.endswith("|") for line in lines[start:i+1]), "FAIL inventory table discontinuity"
+          validate_table(text)
+          # Both real blank lines and literal escaped newlines must be rejected.
+          for label, prefix in (("blank-line", "\n"), ("literal-backslash-n", "\\n")):
+              mutated = text.replace("| Liaison Event/Twin/Evidence |", prefix + "| Liaison Event/Twin/Evidence |", 1)
+              assert mutated != text, f"FAIL mutation not applied: {label}"
+              try:
+                  validate_table(mutated)
+              except AssertionError:
+                  pass
+              else:
+                  raise AssertionError(f"FAIL BOM lint accepted {label} mutation")
+          assert "\n## État de qualification" in text, "FAIL missing qualification section"
+          for term in ("SQLite 17", "sécurité 9", "GAMMA 5", "kit 7", "resource-binding 6", "authenticated-binding 4", "pair-decision 7", "Compose default/DEMO"):
+              assert term in text, f"FAIL BOM missing {term}"
+          print("PASS BOM structure and six-job inventory; no runtime qualification")
+          PY
+      - name: Synthetic kit unit tests (strict 7 methods)
+        working-directory: v3-spike/kit
+        run: |
+          python3 -m pip install --disable-pip-version-check 'unittest-xml-reporting==3.2.0'
+          mkdir -p reports
+          python3 -B - <<'PY'
+          import xmlrunner
+          import unittest
+          import xmlrunner
+          import os
+          os.makedirs('reports', exist_ok=True)
+          import test_preflight
+          suite = unittest.defaultTestLoader.loadTestsFromTestCase(test_preflight.IsolationTests)
+          expected = 7
+          actual = suite.countTestCases()
+          print(f"kit-unit collection: actual={actual} expected={expected}", flush=True)
+          if actual != expected:
+              raise SystemExit(f"FAIL kit test collection: {actual} != {expected}")
+          result = xmlrunner.XMLTestRunner(output='reports', verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun != expected:
+              raise SystemExit(f"FAIL kit tests: executed={result.testsRun} expected={expected}")
+          print(f"PASS kit tests: executed={result.testsRun}", flush=True)
+          PY
+      - name: OCI BOM structural tests (strict 5 methods, NOT attestation)
+        working-directory: v3-spike/kit
+        run: |
+          python3 -B - <<'PY'
+          import unittest
+          import xmlrunner
+          import os
+          os.makedirs('reports', exist_ok=True)
+          import xmlrunner
+          import test_oci_release_gate
+          suite = unittest.defaultTestLoader.loadTestsFromTestCase(test_oci_release_gate.OCIReleaseStructureTests)
+          expected = 5
+          actual = suite.countTestCases()
+          print(f"oci-structure collection: actual={actual} expected={expected}", flush=True)
+          if actual != expected:
+              raise SystemExit(f"FAIL OCI structural collection: {actual} != {expected}")
+          result = xmlrunner.XMLTestRunner(output='reports', verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun != expected:
+              raise SystemExit(f"FAIL OCI structural tests: executed={result.testsRun} expected={expected}")
+          print("OCI_STRUCTURE_ONLY_PASS; registry/signature/license/provenance NOT_ATTESTED", flush=True)
+          PY
+      - name: Receipt
+        if: always()
+        run: |
+          date -u +%FT%TZ
+          echo "run=$GITHUB_RUN_ID job=$GITHUB_JOB sha=$GITHUB_SHA"
+          echo "deploy_authorized=false activation_authorized=false"
+          echo "runtime=NOT_RUN"
+      - name: Publish kit JUnit (preflight6 and OCI5)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-kit-junit
+          path: v3-spike/kit/reports/*.xml
+          if-no-files-found: error
+          retention-days: 14
+
+  secure-boundary:
+    if: github.ref == 'refs/heads/v3-spike/central-integration' || github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Exact SHA and clean checkout
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+      - name: Install isolated security integration dependency
+        run: python3 -m pip install --disable-pip-version-check 'jsonschema==4.26.0' 'unittest-xml-reporting==3.2.0'
+      - name: Fail-closed security dependency closure
+        run: |
+          python3 -B - <<'PY'
+          import importlib.util
+          assert importlib.util.find_spec("xmlrunner") is not None, "FAIL missing xmlrunner"
+          assert importlib.util.find_spec("jsonschema") is not None, "FAIL missing jsonschema"
+          print("PASS secure-boundary dependency closure")
+          PY
+      - name: Synthetic security boundary tests (strict 9 methods)
+        run: |
+          python3 -B - <<'PY'
+          import ast
+          import pathlib
+          import sys
+          import unittest
+          import xmlrunner
+          import os
+          os.makedirs('reports', exist_ok=True)
+          from unittest import mock
+          path = pathlib.Path("v3-spike/contracts/secure_boundary.py").resolve()
+          # The SQLite integration test imports event_store from this directory.
+          sys.path.insert(0, str(path.parent))
+          source = path.read_text(encoding="utf-8")
+          tree = ast.parse(source, filename=str(path))
+          classes = [node for node in ast.walk(tree) if isinstance(node, ast.ClassDef) and node.name == "SecurityTests"]
+          if len(classes) != 1:
+              raise SystemExit(f"FAIL security test class collection: {len(classes)} != 1")
+          tests = [node for node in classes[0].body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_")]
+          expected = 9
+          if len(tests) != expected:
+              raise SystemExit(f"FAIL security test AST collection: {len(tests)} != {expected}")
+          # Tests live under __main__; execute the source as __main__ while intercepting unittest.main.
+          namespace = {"__name__": "__main__", "__file__": str(path)}
+          with mock.patch.object(unittest, "main", return_value=None):
+              exec(compile(source, str(path), "exec"), namespace)
+          cls = namespace.get("SecurityTests")
+          if not isinstance(cls, type) or not issubclass(cls, unittest.TestCase):
+              raise SystemExit("FAIL SecurityTests not available")
+          suite = unittest.defaultTestLoader.loadTestsFromTestCase(cls)
+          actual = suite.countTestCases()
+          print(f"secure-boundary collection: actual={actual} expected={expected}", flush=True)
+          if actual != expected:
+              raise SystemExit(f"FAIL security test collection: {actual} != {expected}")
+          result = xmlrunner.XMLTestRunner(output='reports', verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun != expected:
+              raise SystemExit(f"FAIL security tests: executed={result.testsRun} expected={expected}")
+          print(f"PASS security tests: executed={result.testsRun}", flush=True)
+          PY
+      - name: Publish security JUnit
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-security-junit
+          path: reports/*.xml
+          if-no-files-found: error
+          retention-days: 14
+      - name: Receipt
+        if: always()
+        run: |
+          date -u +%FT%TZ
+          echo "run=$GITHUB_RUN_ID job=$GITHUB_JOB sha=$GITHUB_SHA"
+          echo "security_boundary=synthetic_only runtime=NOT_RUN deploy_authorized=false"
+
+
+  resource-binding:
+    if: github.ref == 'refs/heads/v3-spike/central-integration' || github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Exact SHA and clean checkout
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+      - name: Install pinned synthetic test dependencies
+        run: python3 -m pip install --disable-pip-version-check 'jsonschema==4.26.0' 'unittest-xml-reporting==3.2.0'
+      - name: Synthetic resource binding contract (strict 6 methods)
+        run: |
+          python3 -B - <<'PY'
+          import importlib.util
+          import pathlib
+          import sys
+          import unittest
+          import xmlrunner
+          import os
+          os.makedirs('reports', exist_ok=True)
+          path = pathlib.Path("v3-spike/contracts/resource_binding.py").resolve()
+          spec = importlib.util.spec_from_file_location("v3_resource_binding", path)
+          module = importlib.util.module_from_spec(spec)
+          sys.modules[spec.name] = module
+          spec.loader.exec_module(module)
+          suite = unittest.defaultTestLoader.loadTestsFromTestCase(module.BindingContractTests)
+          expected = 6
+          actual = suite.countTestCases()
+          print(f"resource-binding collection: actual={actual} expected={expected}", flush=True)
+          if actual != expected:
+              raise SystemExit(f"FAIL binding collection: {actual} != {expected}")
+          result = xmlrunner.XMLTestRunner(output='reports', verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun != expected:
+              raise SystemExit(f"FAIL binding tests: executed={result.testsRun} expected={expected}")
+          print(f"PASS binding tests: executed={result.testsRun}", flush=True)
+          PY
+      - name: Authenticated binding integration (strict 4 methods)
+        run: |
+          python3 -B - <<'PY'
+          import pathlib
+          import sys
+          import unittest
+          import xmlrunner
+          import os
+          os.makedirs('reports', exist_ok=True)
+          root = pathlib.Path("v3-spike/contracts").resolve()
+          sys.path.insert(0, str(root))
+          import test_authenticated_binding
+          suite = unittest.defaultTestLoader.loadTestsFromTestCase(test_authenticated_binding.AuthenticatedBindingTests)
+          expected = 4
+          actual = suite.countTestCases()
+          print(f"authenticated-binding collection: actual={actual} expected={expected}", flush=True)
+          if actual != expected:
+              raise SystemExit(f"FAIL authenticated binding collection: {actual} != {expected}")
+          result = xmlrunner.XMLTestRunner(output='reports', verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun != expected:
+              raise SystemExit(f"FAIL authenticated binding: executed={result.testsRun} expected={expected}")
+          print(f"PASS authenticated binding: executed={result.testsRun}", flush=True)
+          PY
+      - name: Paired authenticated decision (strict 7 methods)
+        run: |
+          python3 -B - <<'PY'
+          import pathlib
+          import sys
+          import unittest
+          import xmlrunner
+          import os
+          os.makedirs('reports', exist_ok=True)
+          root = pathlib.Path("v3-spike/contracts").resolve()
+          sys.path.insert(0, str(root))
+          import test_pair_decision
+          suite = unittest.defaultTestLoader.loadTestsFromTestCase(test_pair_decision.PairDecisionTests)
+          expected = 7
+          actual = suite.countTestCases()
+          print(f"pair-decision collection: actual={actual} expected={expected}", flush=True)
+          if actual != expected:
+              raise SystemExit(f"FAIL pair decision collection: {actual} != {expected}")
+          result = xmlrunner.XMLTestRunner(output='reports', verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun != expected:
+              raise SystemExit(f"FAIL pair decision: executed={result.testsRun} expected={expected}")
+          print(f"PASS pair decision: executed={result.testsRun}", flush=True)
+          PY
+      - name: ADR-003 SnapshotPair5 and adversarial7 (instrumented synthetic only)
+        run: |
+          set -eu
+          mkdir -p reports
+          PYTHONPATH=v3-spike/contracts python3 -B - <<'PY'
+          import importlib
+          import unittest
+          import xmlrunner
+          import os
+          os.makedirs('reports', exist_ok=True)
+          import xmlrunner
+          specs = (("test_snapshot_pair", "SnapshotPairTests", 5),
+                   ("test_snapshot_adversarial", "SnapshotAdversarialTests", 7))
+          good = True
+          for module_name, class_name, expected in specs:
+              module = importlib.import_module(module_name)
+              suite = unittest.defaultTestLoader.loadTestsFromTestCase(getattr(module, class_name))
+              actual = suite.countTestCases()
+              print(f"COLLECT {module_name}.{class_name}: {actual}/{expected}", flush=True)
+              if actual != expected:
+                  good = False
+                  continue
+              result = xmlrunner.XMLTestRunner(output="reports", verbosity=2).run(suite)
+              good = result.wasSuccessful() and result.testsRun == expected and good
+          if not good:
+              raise SystemExit("FAIL synthetic SnapshotPair/adversarial gate")
+          print("PASS synthetic SnapshotPair5/adversarial7; backend atomicity NOT_ATTESTED")
+          PY
+      - name: Independently witnessed snapshot (strict 40 synthetic methods)
+        run: |
+          set -eu
+          mkdir -p reports
+          PYTHONPATH=v3-spike/contracts python3 -B - <<'PY'
+          import unittest
+          import xmlrunner
+          import test_attested_snapshot
+          suite = unittest.defaultTestLoader.loadTestsFromTestCase(test_attested_snapshot.AttestedSnapshotTests)
+          expected = 40
+          actual = suite.countTestCases()
+          print(f"attested-snapshot collection: actual={actual} expected={expected}", flush=True)
+          if actual != expected:
+              raise SystemExit(f"FAIL attested snapshot collection: {actual} != {expected}")
+          result = xmlrunner.XMLTestRunner(output="reports", verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun != expected:
+              raise SystemExit(f"FAIL attested snapshot: executed={result.testsRun} expected={expected}")
+          print("PASS synthetic witnessed snapshot40; real backend transaction/ACL NOT_ATTESTED", flush=True)
+          PY
+      - name: Receipt
+        if: always()
+        run: |
+          date -u +%FT%TZ
+          echo "run=$GITHUB_RUN_ID job=$GITHUB_JOB sha=$GITHUB_SHA"
+          echo "resource_binding=synthetic_only runtime=NOT_RUN deploy_authorized=false"
+      - name: Publish snapshot JUnit
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-snapshot-junit
+          path: reports/*.xml
+          if-no-files-found: error
+          retention-days: 14
+
+  compose-static:
+    if: github.ref == 'refs/heads/v3-spike/central-integration' || github.event_name == 'pull_request' || github.ref == 'refs/heads/v3-spike/po-e32-compose-inventory-fix-20261203'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      # Syntax-only fixture references: never pull or execute these images.
+      GAMMA_IMAGE: fixture/gamma@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      CORE_IMAGE: fixture/core@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+      DEMO_IMAGE: fixture/demo@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Exact SHA and clean checkout
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+      - name: Validate canonical Compose for default and demo (no containers)
+        working-directory: v3-spike/kit
+        run: |
+          set -eu
+          docker compose version
+          # The fixture remains canonical; specialized LAB/integration overlays coexist.
+          expected=$(printf '%s\n' compose.capacity-lab.yml compose.dependency-lab.yml compose.e17-autonomous-ci.yml compose.e17-browser-ci.yml compose.e17-product-ci.yml compose.gamma-ci.yml compose.novashop-e34-db-socket.yml compose.poc-source.yml docker-compose.yml glpi-native.compose.yml mattermost-native.compose.yml | LC_ALL=C sort)
+          actual=$(find . -maxdepth 1 \( -name '*compose*.yml' -o -name '*compose*.yaml' \) -printf '%f\n' | LC_ALL=C sort)
+          if [ "$actual" != "$expected" ]; then
+            printf 'Expected Compose inventory:\n%s\nActual Compose inventory:\n%s\n' "$expected" "$actual"
+            exit 1
+          fi
+          while IFS= read -r name; do test -f "$name" && test ! -L "$name"; done <<< "$expected"
+          echo "PASS canonical fixture and eleven-file Compose inventory"
+          # The E32 overlay changes only the disposable Worker's environment.
+          # Fail closed on new keys, services, ports, mounts or target changes.
+          python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
+          python3 -B - <<'PY'
+          import pathlib
+          import yaml
+          class UniqueLoader(yaml.SafeLoader):
+              pass
+          def mapping(loader, node):
+              result = {}
+              for key_node, value_node in node.value:
+                  key = loader.construct_object(key_node)
+                  if key in result:
+                      raise ValueError("duplicate LAB overlay key")
+                  result[key] = loader.construct_object(value_node)
+              return result
+          UniqueLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, mapping)
+          actual = yaml.load(pathlib.Path("compose.dependency-lab.yml").read_text(), Loader=UniqueLoader)
+          expected = {"services": {"worker": {"environment": {
+              "AIOPS_LAB_AUTONOMY_PROFILE": "E32_DISPOSABLE_DEPENDENCY_LAB_V1",
+              "AIOPS_V3_DEPENDENCY_TARGET": "http://dependency-target:818",
+              "V3_DEPENDENCY_ACTIVITY_TOKEN": "${V3_DEPENDENCY_ACTIVITY_TOKEN:?required}",
+              "V3_DEPENDENCY_READBACK_TOKEN": "${V3_DEPENDENCY_READBACK_TOKEN:?required}",
+          }}}}
+          if actual != expected:
+              raise ValueError("E32 LAB overlay differs from reviewed worker-only contract")
+          print("PASS E32 worker-only LAB overlay")
+          actual = yaml.load(pathlib.Path("compose.novashop-e34-db-socket.yml").read_text(), Loader=UniqueLoader)
+          expected = {"services": {"postgres": {
+              "command": ["postgres", "-c", "unix_socket_directories=/var/run/postgresql,/run/e34"],
+              "volumes": ["${V3_ROOT:?required}/db-socket:/run/e34"],
+          }}}
+          if actual != expected:
+              raise ValueError("NovaShop E34 LAB overlay differs from reviewed PostgreSQL socket-only delta")
+          print("PASS NovaShop E34 PostgreSQL socket-only overlay; no additional TCP ports, privileges or services")
+          PY
+          mkdir -p reports
+          for profile in default demo; do
+            if [ "$profile" = default ]; then
+              docker compose -f docker-compose.yml config --format json > /tmp/v3-compose.json
+              docker compose -f docker-compose.yml config --services > /tmp/v3-services.txt
+            else
+              docker compose -f docker-compose.yml --profile demo config --format json > /tmp/v3-compose.json
+              docker compose -f docker-compose.yml --profile demo config --services > /tmp/v3-services.txt
+            fi
+            python3 -B -c 'import json; c=json.load(open("/tmp/v3-compose.json")); print("COMPOSE_NETWORK_KEYS", {k: sorted(v) for k,v in c["networks"].items()}, "COMPOSE_SERVICE_KEYS", {k: sorted(v) for k,v in c["services"].items()}, flush=True)'
+          python3 -B preflight.py < /tmp/v3-compose.json
+            python3 -B - "$profile" /tmp/v3-services.txt <<'PY'
+          import sys
+          profile=sys.argv[1]
+          actual=set(open(sys.argv[2]).read().splitlines())
+          expected={"gamma","core"} | ({"demo"} if profile=="demo" else set())
+          if actual!=expected:
+              raise SystemExit(f"FAIL profile={profile} services={actual} expected={expected}")
+          print(f"PASS compose-static profile={profile} services={sorted(actual)}")
+          PY
+          echo PASS > "reports/compose-${profile}.status"
+          done
+          echo "NO_PULL NO_UP NO_RUNTIME"
+      - name: Compose static JUnit (strict default/demo receipts)
+        if: always()
+        working-directory: v3-spike/kit
+        run: |
+          python3 -B - <<'PY'
+          import os
+          import pathlib
+          import xml.etree.ElementTree as ET
+          reports = pathlib.Path("reports")
+          reports.mkdir(exist_ok=True)
+          root = ET.Element("testsuite", name="compose-static", tests="2", failures="0")
+          for profile in ("default", "demo"):
+              testcase = ET.SubElement(root, "testcase", classname="ComposeStatic", name=profile)
+              result_file = pathlib.Path(f"reports/compose-{profile}.status")
+              if not result_file.exists() or result_file.read_text().strip() != "PASS":
+                  ET.SubElement(testcase, "failure", message=f"{profile} Compose validation not passed").text = "Missing successful config/preflight/services receipt"
+                  root.set("failures", str(int(root.get("failures")) + 1))
+          ET.ElementTree(root).write(reports / "compose-static.xml", encoding="utf-8", xml_declaration=True)
+          if root.get("failures") != "0":
+              raise SystemExit("FAIL Compose static JUnit")
+          print("PASS Compose static JUnit default/demo")
+          PY
+      - name: Publish Compose JUnit
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-compose-junit
+          path: v3-spike/kit/reports/compose-static.xml
+          if-no-files-found: error
+          retention-days: 14
+      - name: Receipt
+        if: always()
+        run: |
+          date -u +%FT%TZ
+          echo "run=$GITHUB_RUN_ID job=$GITHUB_JOB sha=$GITHUB_SHA"
+          echo "compose_static_only=true runtime=NOT_RUN deploy_authorized=false"

@@ -1,0 +1,42 @@
+name: V3 NovaShop GAMMA retained real replay
+on:
+  push:
+    branches: [integration/p0-gamma-noc-20261213, integration/gamma-signal-triage-20261213, integration/novashop-n8n-historical-20261212]
+    paths:
+      - 'v3-spike/vertical/operator.html'
+      - 'v3-spike/qa/novashop_gamma_replay_browser.py'
+      - 'v3-spike/qa/gamma_dossiers.py'
+      - '.github/workflows/v3-novashop-gamma-replay.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -m pip install playwright==1.51.0
+      - run: python3 -m playwright install --with-deps chromium
+      - name: Replay exact qualified archive in actual GAMMA operator HTML
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download 49040643796 --repo "$GITHUB_REPOSITORY" --name novashop-retained-learn-49040643796 --dir "$RUNNER_TEMP/nova-replay-source"
+          args=()
+          if [[ "$GITHUB_REF_NAME" == "integration/p0-gamma-noc-20261213" ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16677069486/zip" > "$RUNNER_TEMP/e34.zip"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16628408685/zip" > "$RUNNER_TEMP/e32.zip"
+            args+=(--dossiers "$RUNNER_TEMP/e34.zip" "$RUNNER_TEMP/e32.zip")
+          fi
+          python3 -O v3-spike/qa/novashop_gamma_replay_browser.py "$RUNNER_TEMP/nova-replay-source/retained-learn.json" "$RUNNER_TEMP/nova-replay-browser" --source-sha "$GITHUB_SHA" "${args[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: novashop-gamma-replay-${{ github.run_id }}
+          path: ${{ runner.temp }}/nova-replay-browser/
+          if-no-files-found: warn

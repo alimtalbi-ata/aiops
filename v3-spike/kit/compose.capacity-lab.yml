@@ -1,0 +1,17 @@
+# Explicit bounded LAB overlay; no additional published ports.
+services:
+  policy:
+    environment:
+      AIOPS_LAB_AUTONOMY_PROFILE: CAPACITY_DISPOSABLE_LAB_V1
+      V3_CAPACITY_ISSUER_TOKEN: ${V3_CAPACITY_ISSUER_TOKEN:?required}
+      V3_CAPACITY_CONSUMER_TOKEN: ${V3_CAPACITY_CONSUMER_TOKEN:?required}
+      V3_CAPACITY_CONTEXT_TOKEN: ${V3_CAPACITY_CONTEXT_TOKEN:?required}
+      V3_CAPACITY_READBACK_TOKEN: ${V3_CAPACITY_READBACK_TOKEN:?required}
+    volumes:
+      - ${V3_ROOT:?required}/policy-capacity:/var/lib/aiops-lab-policy
+  worker:
+    environment:
+      AIOPS_LAB_AUTONOMY_PROFILE: CAPACITY_DISPOSABLE_LAB_V1
+      AIOPS_V3_CAPACITY_TARGET: http://capacity-target:817
+      V3_CAPACITY_ACTIVITY_TOKEN: ${V3_CAPACITY_ACTIVITY_TOKEN:?required}
+      V3_CAPACITY_READBACK_TOKEN: ${V3_CAPACITY_READBACK_TOKEN:?required}
