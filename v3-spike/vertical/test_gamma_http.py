@@ -1137,7 +1137,7 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#ux-run")).to_have_text("")
                         expect(page.locator("#ux-counts")).to_have_text("")
                         expect(page.locator("#overview-memory-cases")).to_be_hidden()
-                        expect(page.locator("#overview-memory-state")).to_have_text("No memory read for this selection.")
+                        expect(page.locator("#overview-memory-state")).to_have_text("Aucun historique consulté pour cette sélection.")
                         unavailable[0]=True
                         page.locator("#overview-persisted-refresh").click()
                         expect(page.locator("#overview-persisted-status")).to_contain_text("unavailable or unverified")
