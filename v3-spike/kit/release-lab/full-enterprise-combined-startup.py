@@ -328,7 +328,11 @@ def main(args):
                 "runtime_qualified":False,"cold_install_qualified":False,"production_authorized":False})
         if converged:
             from gamma_oci_journey import exercise
-            exercise(compose,env,bundle,out,ids,docker,gamma,counts)
+            rid, evidence = exercise(compose,env,bundle,out,ids,docker,gamma,counts)
+            from gamma_pg_restore import prove
+            proof = prove(docker, ids["postgres"], cold, rid, evidence)
+            write(out/"gamma-postgres-restore.json", dict(proof, receiver_sha=os.environ["GITHUB_SHA"],
+                  source_sha=SOURCE, archive_sha256=args.archive_sha, bom_sha256=args.bom_sha))
     finally:
         run("stop",timeout=120)
 

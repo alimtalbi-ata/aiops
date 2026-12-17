@@ -14,7 +14,7 @@ TARGET = "/lab/vertical/operator.html"
 
 
 def exercise(compose, env, bundle, out, ids, docker, gamma, counts):
-    require(os.getenv("GITHUB_REF_NAME") == "qa/v3-d-oci-1056-20261217"
+    require(os.getenv("GITHUB_REF_NAME") == "qa/v3-c-oci-restore-gamma-20261217"
             and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted"
             and "name=rootless" in docker("info", "--format", "{{json .SecurityOptions}}"),
             "disposable UI campaign only")
@@ -140,6 +140,7 @@ def exercise(compose, env, bundle, out, ids, docker, gamma, counts):
                         evidence_count=4,synthetic=True,production_authorized=False,
                         worker_action_requested=False,non_get=posts,screenshots=shots)
             (ui/"report.json").write_text(json.dumps(report,indent=2)+"\n")
+            return rid, [ev["evidence_id"] for ev in publication["stored_evidence"]]
         except Exception:
             shot("failure")
             raise
