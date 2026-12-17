@@ -1,0 +1,141 @@
+name: C - isolated capacity resume and client proof
+on:
+  push:
+    branches: ['qa/v3-c-resume-proof-20261217']
+permissions:
+  contents: read
+jobs:
+  capacity-preparation:
+    if: github.ref != 'refs/heads/v3-spike/po-dns-live-integration-20261201' && github.ref != 'refs/heads/v3-spike/po-multiowner-20261201'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      V3_ROOT: /tmp/aiops-v3-ci
+      OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify exact event and checkout parents
+        run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Check CLI errors and replay controls
+        working-directory: v3-spike/kit
+        run: python3 -m unittest -v test_pocctl test_capacity_resume_cli
+      - name: Start isolated rootless daemon
+        run: |
+          sudo install -m 0755 -d /etc/apt/keyrings
+          sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker-rootless-ci.list
+          sudo apt-get update
+          sudo apt-get install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # Disposable runner only: provision dedicated daemon storage before starting Docker.
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Install dedicated source LAB and orchestration
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 v3-spike/kit/pocctl.py install
+          project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
+          compose=(docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml --profile orchestration)
+          "${compose[@]}" up --no-deps --wait --wait-timeout 300 temporal-postgres
+          "${compose[@]}" up --no-deps --wait --wait-timeout 300 temporal
+          "${compose[@]}" build worker
+          "${compose[@]}" up --no-deps --wait --wait-timeout 300 worker
+          bash .github/scripts/retry-rootless-compose-port.sh "$V3_ROOT" temporal-ui "${compose[@]}"
+          python3 v3-spike/kit/pocctl.py health --orchestration
+          python3 v3-spike/kit/pocctl.py stop --orchestration
+      - name: Prove durable preparation on nine stopped product services
+        run: |
+          set -euo pipefail
+          python3 v3-spike/kit/poc_capacity_prepare_smoke.py > "$RUNNER_TEMP/capacity-preparation-proof.json"
+          cat "$RUNNER_TEMP/capacity-preparation-proof.json"
+      - name: Provision exact pinned advisory models with the client CLI
+        run: |
+          set -euo pipefail
+          python3 v3-spike/kit/pocctl.py capacity-models-start --orchestration > "$RUNNER_TEMP/capacity-models-proof.json"
+          python3 v3-spike/kit/pocctl.py capacity-models-status --orchestration > "$RUNNER_TEMP/capacity-models-status.json"
+          python3 - "$RUNNER_TEMP/capacity-models-proof.json" "$RUNNER_TEMP/capacity-models-status.json" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1]))
+          assert r["result"]=="PASS" and r["installed_services_preserved"]==9
+          assert len(r["model_attestations"])==2 and r["product_network_attached"] is False
+          assert r["product_services_started"] is False and r["actions_submitted"]==0
+          s=json.load(open(sys.argv[2]))
+          assert s["classification"]=="SOURCE_LAB_PINNED_MODELS_VERIFIED" and s["result"]=="PASS"
+          assert all(s[k]==r[k] for k in ("image_id","model_containers","model_attestations"))
+          assert s["inference_performed"] is False and s["actions_submitted"]==0
+          PY
+      - name: Install Chromium for actual client desktop journey
+        run: |
+          python3 -m pip install --disable-pip-version-check playwright==1.51.0
+          python3 -m playwright install --with-deps chromium
+      - name: Activate resume review GAMMA and exercise autonomous LAB on same installed runtime
+        run: |
+          set -euo pipefail
+          python3 v3-spike/kit/poc_capacity_start_smoke.py --gamma-proof --autonomy-proof > "$RUNNER_TEMP/capacity-start-proof.json"
+          cat "$RUNNER_TEMP/capacity-start-proof.json"
+      - name: Independently audit the installed client proof bundle
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os,zipfile
+          from pathlib import Path
+          temp=Path(os.environ["RUNNER_TEMP"])
+          proof=Path(os.environ["V3_ROOT"])/"capacity-client-proof"
+          files=[temp/"capacity-preparation-proof.json",temp/"capacity-start-proof.json",
+                 *sorted(proof.glob("*.json")),*sorted((proof/"browser").glob("*.png"))]
+          assert len(files)==23 and len({p.name for p in files})==23
+          with zipfile.ZipFile(temp/"capacity-client-audit-input.zip","x",compression=zipfile.ZIP_DEFLATED) as z:
+              for path in files:
+                  assert path.is_file() and not path.is_symlink()
+                  z.write(path,path.name)
+          PY
+          python3 v3-spike/qa/audit_client_autonomy.py "$RUNNER_TEMP/capacity-client-audit-input.zip" "$GITHUB_SHA" --self-test --require-worker-history --require-detection --require-navigation > "$RUNNER_TEMP/capacity-client-audit.json"
+          python3 - "$RUNNER_TEMP/capacity-client-audit.json" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1]))
+          assert r["integrity_pass"] is True and r["post_action_restart_receipt_present"] is True
+          assert r["desktop_png"]==18 and r["mutations_rejected"]==12
+          worker=r["worker_history"]
+          assert worker["strict_pass"] is True and worker["worker_history_bound"]==3
+          detection=worker["periodic_detection"]
+          assert detection["strict_pass"] is True and detection["verified_episodes"]==9
+          assert detection["legacy_episodes"]==0 and detection["independent_first_windows"] is False
+          assert r["navigation"]=={"strict_pass":True,"transitions":7}
+          assert r["runtime_independently_executed"] is False and r["l4_ready"] is False
+          PY
+      - name: Preserve redacted preparation receipt
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: capacity-preparation-proof
+          path: |
+            ${{ runner.temp }}/capacity-preparation-proof.json
+            ${{ runner.temp }}/capacity-start-proof.json
+            ${{ runner.temp }}/capacity-client-pre-action.json
+            ${{ runner.temp }}/capacity-client-audit.json
+            ${{ runner.temp }}/capacity-models-proof.json
+            ${{ runner.temp }}/capacity-models-status.json
+            ${{ env.V3_ROOT }}/capacity-client-proof/*.json
+            ${{ env.V3_ROOT }}/capacity-client-proof/browser/*.png
+          if-no-files-found: warn
+      - name: Remove only disposable source containers
+        if: always()
+        run: |
+          if [[ -n "${DOCKER_HOST:-}" ]] && docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless; then
+            docker rm -f v3-client-advisory-a v3-client-advisory-c || true
+          fi
+          if [[ -f "$V3_ROOT/poc.env" ]]; then
+            project="aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)"
+            docker compose --project-name "$project" --env-file "$V3_ROOT/poc.env" -f v3-spike/kit/compose.poc-source.yml --profile orchestration down
+          fi

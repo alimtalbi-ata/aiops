@@ -25,6 +25,8 @@ def cli(ctl,action,expected=0):
         cwd=Path(__file__).parent,env=ctl.env,capture_output=True,text=True,
         timeout=920 if action in ('capacity-start','capacity-resume') else 60)
     if proc.returncode!=expected:
+        if action=="capacity-resume" and expected==2 and proc.returncode==0:
+            raise ValueError("CAPACITY_RESUME_REPLAY_ACCEPTED")
         import re
         match=re.fullmatch(r'POC command failed: (CAPACITY_[A-Z0-9_]{1,80})\s*',proc.stderr)
         raise ValueError(match.group(1) if match else 'CLI_'+action.upper().replace('-','_'))
