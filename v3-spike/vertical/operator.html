@@ -1638,7 +1638,7 @@ function describeMeasuredMemory(c){
  if(phases.some(p=>!m[p]||m[p].p!==p||!m[p].m||!Number.isFinite(Date.parse(m[p].at)))
   ||!m.baseline.t||m.baseline.t!==m.fault.t||m.fault.t!==m.after.t
   ||!sha(m.after.a)||m.after.a!==c.action_receipt_sha256
-  ||Date.parse(m.baseline.at)>Date.parse(m.fault.at)||Date.parse(m.fault.at)>Date.parse(m.after.at))throw Error("invalid capacity phases");
+  ||capacityMicros(m.baseline.at)>capacityMicros(m.fault.at)||capacityMicros(m.fault.at)>capacityMicros(m.after.at))throw Error("invalid capacity phases");
  const [b,f,a]=phases.map(p=>m[p].m);
  let metric;
  if(c.incident_type==="CPU_SATURATION"){
@@ -1655,6 +1655,17 @@ function describeMeasuredMemory(c){
  }
  return {title:"RECOVERED · "+title,metric,scope,refresh:c.refresh_run_id,review:c.review_id};
 }
+function capacityMicros(at){
+ const m=typeof at==="string"&&at.match(/^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,6}))?(Z|[+-]\d\d:\d\d)$/);
+ if(!m)throw Error("invalid capacity timestamp");
+ return BigInt(Date.parse(m[1]+m[3]))*1000n+BigInt((m[2]||"").padEnd(6,"0"));
+}
+function capacitySeconds(start,end){
+ const us=capacityMicros(end)-capacityMicros(start);
+ if(us<0n)throw Error("reversed measurements");
+ const hundredths=(us+5000n)/10000n;
+ return String(hundredths/100n)+","+String(hundredths%100n).padStart(2,"0");
+}
 function renderCapacityTimeline(c,root){
  const phases=["baseline","fault","after"].map(k=>c.measurements[k]);
  const panel=document.createElement("section");panel.className="capacity-trace";
@@ -1668,8 +1679,8 @@ function renderCapacityTimeline(c,root){
   add(cell,"b",cpu?(m.load_process_active?"Actif":"Inactif"):disk?m.free_bytes/1024+" Kio":m.active_connections+" / 3");
   if(!cpu&&!disk)add(cell,"small",m.query_ok?"Requête réussie":"Requête en échec");
  });
- const elapsed=(Date.parse(phases[2].at)-Date.parse(phases[1].at))/1000;
- add(panel,"p","Incident → mesure après action · "+elapsed.toFixed(2).replace(".",",")+" s");
+ const elapsed=capacitySeconds(phases[1].at,phases[2].at);
+ add(panel,"p","Incident → mesure après action · "+elapsed+" s");
  add(panel,"p","Historique LAB · Cause non établie · Aucune action autorisée");
  const details=add(panel,"details","");
  add(details,"summary","Historique Temporal et relecture Policy");

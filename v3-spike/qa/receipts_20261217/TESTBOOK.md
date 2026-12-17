@@ -2,6 +2,30 @@
 
 **HOLD L4.** Les contrôles ci-dessous portent sur plusieurs versions. La présence d’un fichier identique ne transfère aucun verdict fonctionnel. La branche de regroupement sert à la qualification. Aucune fusion, aucune autorisation de production.
 
+## Contre-recette D · Mesures Capacity du 17 décembre 2026 à 08 h 42, heure de Paris
+
+**HOLD L4.** Les trois versions ci-dessous restent distinctes. Les résultats des sections précédentes dans le temps sont conservés à titre historique.
+
+| Étapes | Périmètre vérifié |
+|---|---|
+| T1–T2 | Le [récepteur 4eebac4902c82f55daf48148df9f13d1cffe03ad](https://github.com/alimtalbi-ata/aiops/actions/runs/49995699918) a restauré 24 images, redémarré 13 services techniques et lancé six services métier. La campagne Capacity utilise un autre runtime. |
+| T3–T4 | [Kit source e475fc892872de4e60e8d562b92b090ccef23756](https://github.com/alimtalbi-ata/aiops/actions/runs/49999604902/artifacts/17092180376). Neuf épisodes de détection, 18 appels réels, 8 137 jetons. Incidents provoqués en LAB. Les premières fenêtres ne sont pas indépendantes. |
+| T5–T6 | Trois historiques Worker liés, trois récupérations, trois refus Policy avec escalade et trois récidives consultatives. L’identité du Worker et la causalité restent non attestées. Le [bureau 40aec87b13768ad7603a101520421bb7c13df0fa](https://github.com/alimtalbi-ata/aiops/actions/runs/50001258514/artifacts/17091237052) emploie des réponses synthétiques à 12 s. Les contrôles D portent sur les paires réelles de relevés du LAB. |
+| T7 | Relecture des trois cas Learn après redémarrage du kit source. Sur le récepteur, RUN-E5977BC66E15B395 a quatre preuves, 20 tables et 110 lignes cumulées dans le reçu de restauration PostgreSQL. La restauration de Temporal et du collecteur reste ouverte. |
+| T8 | [Trois archives d’origine](capacity-kpi-pins.json). Le HTML et le CSS de la vue Capacity diffèrent de la surcouche OCI vérifiée. Le refus de correspondance est attendu. Le rapprochement de la barre latérale sur 4eebac4 demeure valide pour cette version. |
+
+### Défaut → relevé après action
+
+| Famille | Run | Délai brut | Affichage corrigé |
+|---|---|---:|---:|
+| Charge CPU | RUN-0B922F0EB963623E | 44,626457 s | 44,63 s |
+| Quota disque | RUN-4C94A0905A7D30F2 | 122,615019 s | 122,62 s |
+| Pool SQL simulé | RUN-42D1A6B6E0B3C7A4 | 82,523195 s | 82,52 s |
+
+Médiane sur ces trois récupérations de 82,523195 s. Ces durées ne mesurent pas une indisponibilité client. Sur le disque, la conversion préalable en millisecondes et l’arrondi flottant produisaient 122,61 s. Le correctif conserve les microsecondes et arrondit une seule fois au centième le plus proche, vers le haut à égalité.
+
+Depuis ce répertoire, exécuter `python3 audit_capacity_kpi.py originals` puis `node check_capacity_display.cjs`. La recette vérifie les 12 altérations du parcours, 42 de la décision et 36 de la mémoire, puis trois durées, cinq limites et quatre refus. L’option `--require-installed` refuse les empreintes différentes. Cet audit relit les reçus sans réexécuter le runtime. Le correctif d’affichage doit encore être installé par C et revu indépendamment sur le candidat de livraison avant toute fusion.
+
 ## État du 17 décembre 2026 après la restauration et la nouvelle barre GAMMA
 
 **HOLD sur 253c8e645f53e0121ffcd89995fd314165b09f86.** Ce candidat descend de B puis de C. Le contenu HTML et CSS de la surcouche C diffère du contenu testé sur A. La filiation Git ne prouve pas l’installation de la nouvelle interface. Les résultats précédents restent historiques.

@@ -1,0 +1,64 @@
+name: D - verify Capacity timing on recorded source measurements
+on:
+  push:
+    branches: ['qa/v3-d-capacity-clock-20261217']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - run: python3 .github/scripts/check_gamma_scripts.py v3-spike/vertical/operator.html
+      - name: Validate lifecycle, redaction and restart contracts
+        working-directory: v3-spike/kit
+        run: |
+          set -euo pipefail
+          python3 -m unittest -v test_pocctl test_capacity_resume_cli
+          (cd release-lab && python3 -m unittest -v test_full_enterprise_restart test_gamma_pg_restore)
+      - name: Fetch digest-pinned GitHub artifacts on their original commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: v3-spike/qa/receipts_20261217
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir originals
+          python3 - <<'PY'
+          import json,subprocess
+          from pathlib import Path
+          def get(path):
+              return subprocess.check_output(["gh","api","repos/alimtalbi-ata/aiops/actions/"+path])
+          for pin in json.loads(Path("capacity-kpi-pins.json").read_text()):
+              run=json.loads(get("runs/"+str(pin["run"])))
+              if run["head_sha"]!=pin["head"] or run["conclusion"]!="success":
+                  raise ValueError("unverified producer")
+              path="artifacts/"+str(pin["id"])
+              m=json.loads(get(path))
+              if m["expired"] or m["name"]!=pin["name"] or m["workflow_run"]["head_sha"]!=pin["head"] or m["workflow_run"]["id"]!=pin["run"] or m["digest"]!=pin["digest"]:
+                  raise ValueError("foreign, expired or changed archive")
+              Path("originals",str(pin["id"])+".zip").write_bytes(get(path+"/zip"))
+          PY
+      - name: Compare raw measurements, UI and installed profile
+        working-directory: v3-spike/qa/receipts_20261217
+        run: |
+          set -euo pipefail
+          python3 audit_capacity_kpi.py originals
+          node check_capacity_display.cjs
+          if python3 audit_capacity_kpi.py originals --require-installed 2>negative.log; then exit 1; fi
+          grep -Fx 'ValueError: capacity UI not installed on reviewed OCI' negative.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: D-capacity-kpi-${{ github.sha }}
+          path: |
+            v3-spike/qa/receipts_20261217/kpi.json
+            v3-spike/qa/receipts_20261217/capacity-kpi-pins.json
+            v3-spike/qa/receipts_20261217/TESTBOOK.md
+            v3-spike/qa/receipts_20261217/negative.log
+          if-no-files-found: error
