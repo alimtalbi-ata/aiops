@@ -41,6 +41,37 @@ class VerifyReceiptComparisonTests(unittest.TestCase):
 
 
 class GammaHttpTests(unittest.TestCase):
+    def test_operator_stylesheet_http_contract(self):
+        from pathlib import Path
+        from urllib.request import build_opener, ProxyHandler
+        from urllib.error import HTTPError
+        opener = build_opener(ProxyHandler({}))
+        with server() as http:
+            thread = threading.Thread(target=http.serve_forever, daemon=True)
+            thread.start()
+            try:
+                origin = "http://127.0.0.1:%d" % http.server_port
+                with opener.open(origin + "/", timeout=5) as response:
+                    html = response.read(262145)
+                    self.assertLessEqual(len(html), 262144)
+                    self.assertIn(b'href="/operator.css"', html)
+                with opener.open(origin + "/operator.css", timeout=5) as response:
+                    self.assertEqual(response.headers.get_content_type(), "text/css")
+                    self.assertEqual(response.headers.get("Cache-Control"), "no-store")
+                    self.assertEqual(response.headers.get("X-Content-Type-Options"), "nosniff")
+                    self.assertEqual(response.read(), Path(__file__).with_name("operator.css").read_bytes())
+                with self.assertRaises(HTTPError) as rejected:
+                    opener.open(origin + "/operator.css?unexpected=1", timeout=5)
+                self.assertEqual(rejected.exception.code, 404)
+            finally:
+                http.shutdown()
+                thread.join(timeout=5)
+
+    def test_operator_source_html_budget(self):
+        from pathlib import Path
+        size = Path(__file__).with_name("operator.html").stat().st_size
+        self.assertLessEqual(size, 262144, "Gamma HTML source exceeds the LAB response budget; rendered HTTP must also be checked")
+
     def test_dependency_archive_desktop_readback_and_selection_fence(self):
         from copy import deepcopy
         from playwright.sync_api import sync_playwright,expect
@@ -150,8 +181,11 @@ class GammaHttpTests(unittest.TestCase):
         import os
         from pathlib import Path
         from copy import deepcopy
+        from test_enterprise_datacenter_scenarios import graph
         from playwright.sync_api import sync_playwright,expect
-        with server() as http:
+        g=graph()
+        raw={"nodes":list(g.nodes.values()),"edges":[{"source_id":a,"target_id":b,"relation_type":r} for a,b,r in g.edges]}
+        with server(core_config=(18001,"unused","unused"),context_config=(18101,18102,"NODE-CI-ROOT","unused")) as http,patch("http_demo.get",return_value=raw):
             thread=threading.Thread(target=http.serve_forever,daemon=True);thread.start()
             try:
                 with sync_playwright() as pw:
@@ -174,11 +208,45 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#novashop-rows")).to_contain_text("NovaShop images")
                         expect(page.locator("#novashop-rows")).not_to_contain_text("NovaShop commandes")
                         expect(page.locator("#novashop-status")).to_contain_text("UNKNOWN / DENY")
+                        page.locator("#discovery-mapped-only").check()
+                        mapped_rows=page.locator("#discovery-rows tr")
+                        expect(mapped_rows.first).to_be_visible()
+                        self.assertLess(mapped_rows.count(),72)
+                        self.assertEqual(mapped_rows.filter(has_text="No mapped scenario").count(),0)
+                        page.locator("#discovery-mapped-only").uncheck()
+                        expect(mapped_rows).to_have_count(72)
                         page.locator("#discovery-domain").select_option("cache")
                         expect(page.locator("#discovery-rows tr")).to_have_count(2)
                         expect(page.locator("#discovery-rows")).to_contain_text("ENTERPRISE_EXPANDED_V2 / CACHE_EVICTION")
+                        page.get_by_role("button",name="Open modeled Twin scenario CACHE_EVICTION",exact=True).click()
+                        expect(page.locator("#inventory-root")).to_have_value("NODE-CI-ENT-CACHE-PAY")
+                        expect(page.locator("#inventory-graph")).to_contain_text("Payments Redis cache")
+                        expect(page.locator("#inventory-impact")).to_be_enabled()
                         page.locator("#discovery-domain").select_option("virtualization")
                         expect(page.locator("#discovery-rows")).to_contain_text("ENTERPRISE_DATACENTER_V3 / ESXI_HOST_DOWN")
+                        page.get_by_role("button",name="Open modeled Twin asset NODE-CI-ENT-ESXI-PAR",exact=True).click()
+                        expect(page.locator("#inventory-root")).to_have_value("NODE-CI-ENT-ESXI-PAR")
+                        expect(page.locator("#inventory-graph")).to_contain_text("Paris ESXi host")
+                        expect(page.locator("#inventory-impact")).to_be_enabled()
+                        from enterprise_datacenter_scenarios import batch
+                        from enterprise_clock import model
+                        from ingestion_demo import ingest
+                        rid="RUN-"+"A"*16
+                        iid="INC-CI-INGEST-"+"a"*32
+                        records=batch("ESXI_HOST_DOWN",7,model(7)["simulated_at"])
+                        core={"classification":"SYNTHETIC_CANONICAL_RUN","production_authorized":False,"policy":"DENY","rca":"UNKNOWN","run":{"run_id":rid,"incident_id":iid,"mode":"DEMO","status":"CREATED"}}
+                        refs=[{"evidence_id":"EVD-"+format(i,"016X"),"payload_hash":"a"*64} for i in range(1,5)]
+                        with patch("http_demo.create_and_persist",return_value={"core":core,"stored_evidence":refs,"correlation":ingest(records),"production_authorized":False}) as publish:
+                            page.locator("#discovery-tick").fill("7")
+                            page.get_by_role("button",name="Create modeled incident ESXI_HOST_DOWN",exact=True).click()
+                            expect(page.locator("#dynamic-result")).to_contain_text(rid)
+                            expect(page.locator("#dynamic-result")).to_contain_text("MODEL_GENERATED")
+                            expect(page.locator("#load-enterprise")).to_be_enabled()
+                            self.assertEqual(publish.call_args.args[0],records)
+                            self.assertEqual(publish.call_count,1)
+                            response=page.request.post(base+"/api/v1/ingest/create",data={"campaign":"ENTERPRISE_DATACENTER_V3","scenario_id":"UNREGISTERED","tick":7},headers={"Origin":base,"Content-Type":"application/json"})
+                            self.assertFalse(response.ok)
+                            self.assertEqual(publish.call_count,1)
                         target=os.environ.get("GAMMA_MODELED_SCREENSHOTS")
                         if target:
                             Path(target).mkdir(parents=True,exist_ok=True)
@@ -191,9 +259,10 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#discovery-status")).to_contain_text("UNKNOWN / DENY")
                         expect(page.locator("#discovery-rows")).to_be_empty()
                         expect(page.locator("#discovery-domain")).to_be_disabled()
-                        expect(page.locator("#discovery-coverage")).to_contain_text("No verified scenario links")
+                        expect(page.locator("#discovery-mapped-only")).to_be_disabled()
                         expect(page.locator("#novashop-rows")).to_be_empty()
                         expect(page.locator("#novashop-resource")).to_be_disabled()
+                        expect(page.locator("#discovery-coverage")).to_contain_text("No verified scenario links")
                     finally:browser.close()
             finally:http.shutdown();thread.join(5)
 
@@ -328,7 +397,7 @@ class GammaHttpTests(unittest.TestCase):
                 with sync_playwright() as pw:
                     browser = pw.chromium.launch(headless=True)
                     try:
-                        for width,height in ((390,800),(1280,800),(1440,900),(1920,1080)):
+                        for width,height in ((390,800),(1280,800),(1366,768),(1440,900),(1600,1000),(1920,1080)):
                             with self.subTest(width=width,height=height):
                                 page = browser.new_page(viewport={"width": width, "height": height})
                                 try:
@@ -489,7 +558,7 @@ class GammaHttpTests(unittest.TestCase):
                             page.locator("#load-dynamic-context").click()
                             expect(page.locator("#context-result")).to_contain_text("Verified dynamic lab binding")
                             expect(page.locator("#context-result")).to_contain_text("Critic evidence: SUPPORTED")
-                            expect(page.locator("#overview-twin-levels")).to_contain_text("Depth 0")
+                            expect(page.locator("#overview-twin-levels")).to_contain_text("Profondeur 0")
                             expect(page.locator("#overview-twin-levels")).to_contain_text("NODE-CI-ROOT")
                             self.assertEqual(read.call_args.args[2],run_id)
                         # Exercise the overview Policy/HITL projection with isolated HTTP fixtures.
@@ -602,7 +671,7 @@ class GammaHttpTests(unittest.TestCase):
         self._verify_chart(390,800)
 
     def test_desktop_verify_chart(self):
-        for width,height in ((1440,900),(1920,1080)):
+        for width,height in ((1366,768),(1440,900),(1600,1000),(1920,1080)):
             with self.subTest(width=width,height=height):
                 self._verify_chart(width,height)
 
@@ -737,7 +806,7 @@ class GammaHttpTests(unittest.TestCase):
         self._e17_operator_controls(390,800)
 
     def test_desktop_e17_operator_controls(self):
-        for width,height in ((1440,900),(1920,1080)):
+        for width,height in ((1366,768),(1440,900),(1600,1000),(1920,1080)):
             with self.subTest(width=width,height=height):
                 self._e17_operator_controls(width,height)
 
@@ -821,6 +890,30 @@ class GammaHttpTests(unittest.TestCase):
                         select(a)
                         expect(page.locator("#e17-op-request")).to_be_enabled()
                         self.assertEqual(posts,[])
+                        if width==390:
+                            cards=page.locator("#operator-overview .gamma-studio-context .overview-kpis")
+                            expect(cards).to_be_visible()
+                            geometry=cards.evaluate("""el => {
+                                const bounds=el.getBoundingClientRect();
+                                const children=Array.from(el.children);
+                                return {columns:getComputedStyle(el).gridTemplateColumns.split(' ').length,
+                                        fits:children.every(c=>c.getBoundingClientRect().right<=bounds.right+1 &&
+                                            c.scrollWidth<=c.clientWidth+1),
+                                        viewport:bounds.right<=window.innerWidth+1};
+                            }""")
+                            self.assertEqual(geometry["columns"],2)
+                            self.assertTrue(geometry["fits"],geometry)
+                            self.assertTrue(geometry["viewport"],geometry)
+                            expect(page.locator("#overview-identity")).to_contain_text(a)
+                            expect(page.locator("#overview-policy")).to_contain_text("DENY")
+                            expect(page.locator("#overview-twin-levels")).to_contain_text("Profondeur 0 · 1 nœud · Périmètre Twin initial")
+                            dossier=page.locator("#overview-content")
+                            height_px=dossier.evaluate("el => Math.ceil(el.getBoundingClientRect().height)")
+                            self.assertGreater(height_px,0)
+                            print(f"GAMMA mobile dossier height: {height_px} CSS px",flush=True)
+                            expect(page.locator("#overview-evidence")).to_be_visible()
+                            expect(page.locator("#overview-evidence li")).to_have_count(2)
+
                         shot(page,"02-context","#overview-content",a)
                         approve("03")
                         self.assertEqual([x[0] for x in posts],["request","decide"])
@@ -857,7 +950,7 @@ class GammaHttpTests(unittest.TestCase):
         self._persisted_catalog_selection_fence(390, 800)
 
     def test_operations_studio_desktop_catalog_and_selection_fence(self):
-        for width, height in ((1440, 900), (1600, 1000), (1920, 1080)):
+        for width, height in ((1366, 768), (1440, 900), (1600, 1000), (1920, 1080)):
             with self.subTest(width=width, height=height):
                 self._persisted_catalog_selection_fence(width, height)
 
@@ -982,6 +1075,26 @@ class GammaHttpTests(unittest.TestCase):
                                 folder.mkdir(parents=True, exist_ok=True)
                                 page.locator("#operator-overview").scroll_into_view_if_needed()
                                 page.screenshot(path=str(folder / f"gamma-{width}x{height}-catalog-context.png"))
+                            panel = page.locator("#ux-case")
+                            expect(panel).to_be_visible()
+                            expect(panel.locator("#ux-run")).to_have_text(b)
+                            expect(panel.locator("#ux-counts")).to_have_text("2 preuves · 1 nœud")
+                            shortcuts = panel.get_by_role("button")
+                            expect(shortcuts).to_have_count(5)
+                            traffic = []
+                            def track(request):
+                                traffic.append(request.method)
+                            page.on("request", track)
+                            for index, name in enumerate(("file","diagnostic","decision","verification","learn")):
+                                shortcuts.nth(index).press("Enter")
+                                expect(shortcuts.nth(index)).to_have_attribute("aria-current","step")
+                                expect(page.locator(f".gamma-journey [data-ux='{index}']")).to_have_attribute("aria-current","step")
+                                self.assertTrue(page.evaluate("document.activeElement.tabIndex===-1 && !!document.activeElement.closest('#operator-overview')"))
+                                self.assertTrue(panel.evaluate("el=>el.getBoundingClientRect().bottom<=innerHeight"))
+                                if output:
+                                    page.screenshot(path=str(folder / f"gamma-{width}x{height}-{name}.png"))
+                            page.remove_listener("request", track)
+                            self.assertEqual(traffic, [])
                         page.evaluate("""async payload=>{
                             window.__releaseCatalogueContext({ok:true,json:async()=>payload});
                             await Promise.resolve();
@@ -1011,7 +1124,7 @@ class GammaHttpTests(unittest.TestCase):
                             if request.method!="GET":posts.append(request.method)
                         page.on("request",observe)
                         page.locator("#overview-journey-read").click()
-                        expect(page.locator("#overview-autonomy-state")).to_contain_text("No local autonomous dispatch")
+                        expect(page.locator("#overview-autonomy-state")).to_contain_text("Aucun déclenchement autonome local pour ce Run.")
                         expect(page.locator("#overview-memory-state")).to_contain_text("No local measured resolution reference")
                         self.assertCountEqual(calls,[("GET","/api/v1/autonomous-progress",b),
                             ("GET","/api/v1/resolution-memory",b)])
@@ -1020,8 +1133,11 @@ class GammaHttpTests(unittest.TestCase):
                         page.locator("#overview-persisted").select_option(a)
                         expect(page.locator("#overview-content")).to_be_hidden()
                         expect(page.locator("#overview-autonomy-cards")).to_be_hidden()
+                        expect(page.locator("#ux-case")).to_be_hidden()
+                        expect(page.locator("#ux-run")).to_have_text("")
+                        expect(page.locator("#ux-counts")).to_have_text("")
                         expect(page.locator("#overview-memory-cases")).to_be_hidden()
-                        expect(page.locator("#overview-memory-state")).to_have_text("No memory read for this selection.")
+                        expect(page.locator("#overview-memory-state")).to_have_text("Aucun historique consulté pour cette sélection.")
                         unavailable[0]=True
                         page.locator("#overview-persisted-refresh").click()
                         expect(page.locator("#overview-persisted-status")).to_contain_text("unavailable or unverified")
