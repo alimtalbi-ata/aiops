@@ -1,0 +1,28 @@
+name: V3 production Worker readiness contract
+on:
+  pull_request:
+    paths:
+      - 'app/worker/v3_production_runtime.py'
+      - 'app/worker/v3_production_workflow.py'
+      - 'app/worker/test_v3_production_runtime.py'
+      - 'app/worker/test_v3_production_workflow.py'
+      - '.github/workflows/v3-production-worker-readiness.yml'
+permissions:
+  contents: read
+jobs:
+  readiness-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+      - name: Install only Worker contract dependencies
+        run: python -m pip install --disable-pip-version-check fastapi==0.116.1 temporalio==1.17.0
+      - name: Verify production readiness timeouts and LAB isolation
+        env:
+          PYTHONPATH: app
+        run: python -m unittest worker.test_v3_production_runtime worker.test_v3_production_workflow -v
