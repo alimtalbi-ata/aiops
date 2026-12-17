@@ -8,7 +8,7 @@ from test_historical_analyst_critic import HistoricalAnalystCriticTest
 from dual_model_advisory import review,usage,config
 
 @contextmanager
-def provider(model,role,mutation=None):
+def provider(model,role,mutation=None,http_status=200):
     received=[]
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):pass
@@ -22,7 +22,7 @@ def provider(model,role,mutation=None):
             payload={"model":model,"choices":[{"finish_reason":"stop","message":{"content":json.dumps(result)}}],
                      "usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}
             if mutation:mutation(payload,result)
-            self.send_response(200)
+            self.send_response(http_status)
             self.send_header("Content-Type","application/json")
             self.end_headers()
             self.wfile.write(json.dumps(payload).encode())
@@ -91,6 +91,23 @@ class DualModelTest(unittest.TestCase):
         self.assertEqual(d["state"],"UNKNOWN")
         self.assertEqual(d["invocations"][0]["rejection_code"],"SCHEMA_FIELDS_INVALID")
         self.assertNotIn("do not echo this",json.dumps(d))
+        self.assertEqual(cr,[])
+    def test_critic_http_error_diagnostic(self):
+        h=HistoricalAnalystCriticTest().history()
+        with provider("fixture-a","ANALYST") as (a,ar),provider("fixture-c","CRITIC",http_status=500) as (c,cr):
+            d=review(h,a,c)
+        self.assertEqual((len(ar),len(cr)),(1,1))
+        self.assertEqual(d["state"],"UNKNOWN")
+        self.assertEqual(d["operational_decision"],"DENY")
+        receipt=d["invocations"][1]
+        self.assertEqual(receipt["rejection_code"],"TRANSPORT_OR_ENVELOPE_INVALID")
+        self.assertEqual(receipt["diagnostic_code"],"HTTP_ERROR")
+        self.assertEqual(receipt["http_status"],500)
+        self.assertEqual(receipt["retry_count"],0)
+    def test_invalid_content_diagnostic_redacted(self):
+        d,_,cr=self.run_review(a_mut=lambda p,r:p["choices"][0]["message"].update(content="secret-invalid-json"))
+        self.assertEqual(d["invocations"][0]["diagnostic_code"],"INVALID_JSON")
+        self.assertNotIn("secret-invalid-json",json.dumps(d))
         self.assertEqual(cr,[])
     def test_configuration_fail_closed(self):
         for endpoint in ("https://example.com/v1/chat/completions","http://127.0.0.1:7777/v1/chat/completions","http://localhost:12345/v1/chat/completions"):
