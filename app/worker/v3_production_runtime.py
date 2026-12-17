@@ -5,6 +5,7 @@ executor must be wired to approved, tenant-scoped activities before enabling
 mutating operations. This is intentionally a read-only readiness surface.
 """
 import asyncio
+import ipaddress
 import os
 from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException
@@ -50,6 +51,13 @@ def settings(environ=None):
             (host.startswith("[") != host.endswith("]")) or
             (":" in host and not (host.startswith("[") and host.endswith("]")))):
         raise ValueError("invalid production Temporal endpoint")
+    if host.startswith("[") and host.endswith("]"):
+        try:
+            ipaddress.IPv6Address(host[1:-1])
+        except ValueError as exc:
+            raise ValueError("invalid production Temporal IPv6 endpoint") from exc
+    elif any(char in host for char in "[]"):
+        raise ValueError("invalid production Temporal host")
     if env.get("AIOPS_V3_TEMPORAL_TLS") != "1":
         raise ValueError("production Temporal TLS must be explicitly enabled")
     return {"environment":"PRODUCTION","deployment_id":env["AIOPS_V3_DEPLOYMENT_ID"],

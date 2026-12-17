@@ -48,9 +48,15 @@ class ProductionRuntimeTests(unittest.IsolatedAsyncioTestCase):
                         "temporal.example.invalid :7233",
                         "temporal.example.invalid\\\\share:7233",
                         "temporal.example.invalid:7233:7234",
-                        "[temporal.example.invalid:7233"):
+                        "[temporal.example.invalid:7233",
+                        "[]:7233", "[not-ipv6]:7233", "[::gg]:7233",
+                        "temporal[bad].example.invalid:7233"):
             with self.subTest(address=address), self.assertRaises(ValueError):
                 runtime.settings(dict(self.env, TEMPORAL_ADDRESS=address))
+
+    def test_valid_ipv6_temporal_address(self):
+        config = runtime.settings(dict(self.env, TEMPORAL_ADDRESS="[2001:db8::1]:7233"))
+        self.assertEqual(config["temporal_address"], "[2001:db8::1]:7233")
 
     def test_secret_not_returned(self):
         config = runtime.settings(self.env)
