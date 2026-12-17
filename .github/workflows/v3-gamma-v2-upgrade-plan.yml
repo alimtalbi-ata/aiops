@@ -1,0 +1,21 @@
+name: GAMMA V2 upgrade planner
+on:
+  push:
+    branches:
+      - v3-spike/gamma-v2-persistent-upgrade
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: v3-spike/kit/release-lab
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Syntax check
+        run: python3 -m py_compile gamma_v2_upgrade_plan.py test_gamma_v2_upgrade_plan.py
+      - name: Unit tests
+        run: python3 -m unittest -v test_gamma_v2_upgrade_plan
