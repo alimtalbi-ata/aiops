@@ -407,3 +407,11 @@ header nav a[href="#learn-desk"]{color:#1258a2;font-weight:650}
  #operator-overview .gamma-queue-table tbody{display:table-row-group}
  #operator-overview .gamma-queue-table{display:table;width:100%}
 }
+
+/* Compact context cards on narrow screens without hiding safety information. */
+@media(min-width:360px) and (max-width:600px){
+ #operator-overview .gamma-studio-context .overview-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}
+ #operator-overview .gamma-studio-context .overview-kpis>div{padding:.6rem;min-width:0;overflow-wrap:anywhere}
+ #operator-overview .gamma-studio-context .overview-kpis p{font-size:1.25rem}
+ #operator-overview .gamma-studio-context .overview-kpis #overview-identity{overflow-wrap:anywhere}
+}
