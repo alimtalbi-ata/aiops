@@ -890,6 +890,22 @@ class GammaHttpTests(unittest.TestCase):
                         select(a)
                         expect(page.locator("#e17-op-request")).to_be_enabled()
                         self.assertEqual(posts,[])
+                        if width==390:
+                            cards=page.locator("#operator-overview .gamma-studio-context .overview-kpis")
+                            expect(cards).to_be_visible()
+                            geometry=cards.evaluate("""el => {
+                                const bounds=el.getBoundingClientRect();
+                                const children=Array.from(el.children);
+                                return {columns:getComputedStyle(el).gridTemplateColumns.split(' ').length,
+                                        fits:children.every(c=>c.getBoundingClientRect().right<=bounds.right+1 &&
+                                            c.scrollWidth<=c.clientWidth+1),
+                                        viewport:bounds.right<=window.innerWidth+1};
+                            }""")
+                            self.assertEqual(geometry["columns"],2)
+                            self.assertTrue(geometry["fits"],geometry)
+                            self.assertTrue(geometry["viewport"],geometry)
+                            expect(page.locator("#overview-identity")).to_contain_text(a)
+                            expect(page.locator("#overview-policy")).to_contain_text("DENY")
                         shot(page,"02-context","#overview-content",a)
                         approve("03")
                         self.assertEqual([x[0] for x in posts],["request","decide"])
