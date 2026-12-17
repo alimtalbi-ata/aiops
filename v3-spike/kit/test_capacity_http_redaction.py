@@ -1,6 +1,6 @@
-"""Focused regression checks for capacity HTTP error redaction.
+"""Focused regression checks for capacity error redaction.
 
-Extract only the two pure HTTP helpers from the installed-client smoke script:
+Extract only the pure helpers from the installed-client smoke script:
 importing that script would also import the full OCI/CI runtime dependencies.
 """
 import ast
@@ -14,7 +14,7 @@ SOURCE = Path(__file__).with_name("poc_capacity_autonomy_smoke.py")
 
 def _helpers():
     tree = ast.parse(SOURCE.read_text(encoding="utf-8"), filename=str(SOURCE))
-    names = {"_http_stage", "_readback_call"}
+    names = {"_http_stage", "_readback_call", "_client_demo_error"}
     nodes = [node for node in tree.body
              if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
              and node.name in names]
@@ -22,12 +22,12 @@ def _helpers():
         raise AssertionError("capacity HTTP helpers missing")
     scope = {"contextmanager": contextmanager, "HTTPError": HTTPError}
     exec(compile(ast.Module(body=nodes, type_ignores=[]), str(SOURCE), "exec"), scope)
-    return scope["_readback_call"]
+    return scope
 
 
 class CapacityHttpRedactionTests(unittest.TestCase):
     def setUp(self):
-        self.readback = _helpers()
+        self.readback = _helpers()["_readback_call"]
 
     def test_decision_http_error_has_bounded_status_and_no_secrets(self):
         def fail(path, payload):
@@ -66,6 +66,37 @@ class CapacityHttpRedactionTests(unittest.TestCase):
         payload = {"review_id": "r1"}
         self.assertIs(self.readback(ok, "/api/v1/ai-decision", payload), expected)
         self.assertEqual(seen, [("/api/v1/ai-decision", payload)])
+
+
+class ClientDemoErrorTests(unittest.TestCase):
+    def setUp(self):
+        self.parse = _helpers()["_client_demo_error"]
+
+    def test_exact_terminal_marker(self):
+        self.assertEqual(self.parse("POC command failed: CAPACITY_DEMO_RESTART\n"),
+                         "CAPACITY_DEMO_RESTART")
+
+    def test_compose_progress_does_not_hide_terminal_marker(self):
+        stderr = " Container demo Stopping\nprivate=DO_NOT_LOG\n"
+        stderr += "POC command failed: CAPACITY_DEMO_READBACK_ROLES\n"
+        result = self.parse(stderr)
+        self.assertEqual(result, "CAPACITY_DEMO_READBACK_ROLES")
+        self.assertNotIn("DO_NOT_LOG", result)
+
+    def test_ambiguous_unknown_and_nonterminal_markers_fall_back(self):
+        marker = "POC command failed: CAPACITY_DEMO_VERIFY\n"
+        for stderr in (
+            marker + marker,
+            "POC command failed: ValueError\n" + marker,
+            "POC command failed: CAPACITY_DEMO_SECRET\n",
+            "POC command failed: CAPACITY_DEMO_READBACK_SECRET\n",
+            marker + "trailing Compose output\n",
+            marker + "\n",
+            "embedded " + marker,
+            "",
+        ):
+            with self.subTest(stderr=stderr):
+                self.assertEqual(self.parse(stderr), "CLIENT_DEMO_FAILED")
 
 
 if __name__ == "__main__":
