@@ -1,7 +1,7 @@
 name: C - isolated capacity resume and client proof
 on:
   push:
-    branches: ['qa/v3-b-capacity-real-handoff-20261217', 'qa/v3-c-resume-proof-20261217']
+    branches: ['qa/v3-c-oci-temporal-restore-20261217', 'qa/v3-b-capacity-real-handoff-20261217', 'qa/v3-c-resume-proof-20261217']
 permissions:
   contents: read
 jobs:

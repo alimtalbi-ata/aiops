@@ -70,3 +70,9 @@ Les commits 49290cd88398ce06262ee413fe1f7cd6fd4d4d15 et 4584fbd3b278b923b6051907
 Cette version reprend les fichiers HTML et CSS du [parcours desktop](https://github.com/alimtalbi-ata/aiops/actions/runs/49992500579). Sur un écran de bureau, ouvrir le dossier et comparer son Run et le nombre de preuves avec le volet de gauche. Actualiser la file doit effacer les compteurs. Rouvrir la ligne et utiliser Tab puis Entrée sur les cinq raccourcis. Le focus rejoint chaque étape sans requête réseau. La sélection de Vérification ou Learn ne lance aucune intervention.
 
 Les quatre vues initiales et cinq captures supplémentaires sont conservées dans le dossier gamma-ux des reçus CI. Comparer les empreintes du rapport et celles du paquet. Le contrôle porte sur un incident synthétique, sans inférence ni soumission au Worker.
+
+## Mesures Capacity et portée de la restauration
+
+Le contrôle Chromium applique la fonction de durée installée aux deux horodatages du cas disque de la campagne source e475fc89. L’affichage attendu est 122,62 s. Ce test n’exécute pas de remédiation sur le récepteur.
+
+Le reçu gamma-postgres-restore.json décrit uniquement la base applicative. Le reçu distinct gamma-temporal-databases.json vérifie les bases de persistance et de visibilité après arrêt des écrivains. Il compare les lignes, les colonnes, les index et les contraintes avant et après copie dans un conteneur sans réseau. Les sauvegardes restent en mémoire. Les copies ne sont pas atomiques entre services. Ni le rejeu de l’historique par le serveur ni le collecteur ne sont qualifiés.

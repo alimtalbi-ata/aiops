@@ -333,6 +333,11 @@ def main(args):
             proof = prove(docker, ids["postgres"], cold, rid, evidence)
             write(out/"gamma-postgres-restore.json", dict(proof, receiver_sha=os.environ["GITHUB_SHA"],
                   source_sha=SOURCE, archive_sha256=args.archive_sha, bom_sha256=args.bom_sha))
+            from gamma_temporal_restore import prove_temporal
+            temporal = prove_temporal(docker, run, ids, cold)
+            write(out/"gamma-temporal-databases.json", dict(temporal, receiver_sha=os.environ["GITHUB_SHA"],
+                  source_sha=SOURCE, archive_sha256=args.archive_sha, bom_sha256=args.bom_sha,
+                  application_backup_sha256=proof["backup_sha256"], gamma_run_id=rid))
     finally:
         run("stop",timeout=120)
 

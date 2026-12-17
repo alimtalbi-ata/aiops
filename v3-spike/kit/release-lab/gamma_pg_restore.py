@@ -1,4 +1,5 @@
 """Isolated logical restore after the signed OCI receiver's synthetic GAMMA journey."""
+from contextlib import contextmanager
 import json
 import os
 import re
@@ -7,7 +8,7 @@ import time
 
 from e17_pg_restore import MAX_BYTES, require, sha, snapshot
 
-BRANCH = "qa/v3-c-oci-sidebar-20261217"
+BRANCH = "qa/v3-c-oci-temporal-restore-20261217"
 PSQL = ("psql", "-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-U", "aiops", "-d", "aiops")
 
 
@@ -44,7 +45,8 @@ def compare(before, restored, after):
     require(before == restored, "restore mismatch")
 
 
-def prove(docker, source, daemon, rid, evidence):
+def checked_source(docker, source, daemon, role):
+    require(role in ("postgres", "temporal-postgres"), "unexpected source")
     require(os.getenv("GITHUB_REF_NAME") == BRANCH and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted"
             and os.getenv("GITHUB_ACTIONS") == "true" and os.getuid() != 0
             and os.getenv("DOCKER_HOST") == f"unix:///run/user/{os.getuid()}/docker.sock"
@@ -54,19 +56,18 @@ def prove(docker, source, daemon, rid, evidence):
     row, = json.loads(docker("inspect", src))
     require(row["Id"] == src and row["Image"] == image and row["State"]["Running"]
             and row["Config"]["Labels"]["com.docker.compose.project"] == "v3-full-technical-ci"
-            and row["Config"]["Labels"]["com.docker.compose.service"] == "postgres", "source identity")
+            and row["Config"]["Labels"]["com.docker.compose.service"] == role, "source identity")
 
-    def execute(cid, *args, data=None):
-        return subprocess.check_output(["docker", "exec", "-i", cid, *args], input=data or b"",
-                                       stderr=subprocess.PIPE, timeout=90)
+    return row
 
-    def query(cid, sql):
-        return execute(cid, *PSQL, data=("SET TIME ZONE 'UTC';\n"+sql).encode())
 
-    before = inventory(lambda sql: query(src, sql), rid, evidence)
-    raw = execute(src, "pg_dump", "-Fc", "--schema=aiops", "--no-owner", "--no-privileges",
-                  "-U", "aiops", "-d", "aiops")
-    checksum = sha(raw)
+def execute(cid, *args, data=None):
+    return subprocess.check_output(["docker", "exec", "-i", cid, *args], input=data or b"",
+                                   stderr=subprocess.PIPE, timeout=90)
+
+@contextmanager
+def isolated_clone(docker, row):
+    src, image = row["Id"], row["Image"]
     # Private Unix socket only. No host paths, inherited credentials or published ports.
     cid = docker("run", "-d", "--pull", "never", "--network", "none", "--user", "postgres",
                  "--security-opt", "no-new-privileges", "--entrypoint", "sh", image, "-ec",
@@ -87,6 +88,22 @@ def prove(docker, source, daemon, rid, evidence):
                 time.sleep(1)
         else:
             raise ValueError("isolated PostgreSQL unavailable")
+        yield cid
+    finally:
+        docker("rm", "-f", "-v", cid)
+
+
+def prove(docker, source, daemon, rid, evidence):
+    row = checked_source(docker, source, daemon, "postgres")
+    src, image = row["Id"], row["Image"]
+    def query(cid, sql):
+        return execute(cid, *PSQL, data=("SET TIME ZONE 'UTC';\n"+sql).encode())
+
+    before = inventory(lambda sql: query(src, sql), rid, evidence)
+    raw = execute(src, "pg_dump", "-Fc", "--schema=aiops", "--no-owner", "--no-privileges",
+                  "-U", "aiops", "-d", "aiops")
+    checksum = sha(raw)
+    with isolated_clone(docker, row) as cid:
         execute(cid, "createdb", "-h", "/tmp", "-U", "aiops", "aiops")
         def dest(sql):
             return execute(cid, *PSQL, "-h", "/tmp", data=("SET TIME ZONE 'UTC';\n"+sql).encode())
@@ -102,8 +119,6 @@ def prove(docker, source, daemon, rid, evidence):
             raise ValueError("overwrite permitted")
         compare(before, restored, inventory(lambda sql: query(src, sql), rid, evidence))
         require(docker("info", "--format", "{{.ID}}") == daemon, "receiver changed")
-    finally:
-        docker("rm", "-f", "-v", cid)
     return dict(result="PASS", run_id=rid, evidence_count=4, backup_sha256=checksum,
                 backup_bytes=len(raw), image_id=image, receiver_daemon=daemon, snapshot=restored,
                 network="none", overwrite_rejected=True, source_unchanged=True, synthetic=True,

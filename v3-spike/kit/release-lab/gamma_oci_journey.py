@@ -14,7 +14,7 @@ TARGET = "/lab/vertical/operator.html"
 
 
 def exercise(compose, env, bundle, out, ids, docker, gamma, counts):
-    require(os.getenv("GITHUB_REF_NAME") == "qa/v3-c-oci-sidebar-20261217"
+    require(os.getenv("GITHUB_REF_NAME") == "qa/v3-c-oci-temporal-restore-20261217"
             and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted"
             and "name=rootless" in docker("info", "--format", "{{json .SecurityOptions}}"),
             "disposable UI campaign only")
@@ -35,8 +35,8 @@ def exercise(compose, env, bundle, out, ids, docker, gamma, counts):
         return docker("exec", container, "python", "-c",
                       "import hashlib;print(hashlib.sha256(open('/lab/vertical/http_demo.py','rb').read()).hexdigest())")
     require(server_hash(base)=="1efd3b1b1b81a3bcfa1b054ee5067ec53974ac547cff369711d2d9d6b6eada85", "unknown base handler")
-    require(sha=="be009b2eac61b3882d6bfd252315b5610bc98995c6b1a78323e678bba5959305"
-            and hashlib.sha256(css.read_bytes()).hexdigest()=="fcd4074ee05e6927e2d88334b0dbc2481d3887595cf28a57a6be1ce98d371857"
+    require(sha=="8ffc8b54f4d0a99c732cd4a50535b8cb71c9c54d9dcf04d1b30680bb32eb7964"
+            and hashlib.sha256(css.read_bytes()).hexdigest()=="794bda8fadf0c9ec3aa1e669dd39cb26eb315e55faeb27b12ef55ee3f912527d"
             and hashlib.sha256(handler.read_bytes()).hexdigest()=="6e589c570de41e7f2c3c361ca746096a35f0ee1492fe792fd55ea4bd27906b3e"
             and not css.is_symlink() and not handler.is_symlink(), "unexpected candidate")
     args = [*compose, "-f", str(overlay)]
@@ -83,6 +83,8 @@ def exercise(compose, env, bundle, out, ids, docker, gamma, counts):
             require(style.value.ok and style.value.body()==css.read_bytes(), "stylesheet integrity")
             require(p.request.get(gamma+"/operator.css",headers={"Origin":"http://foreign.invalid"}).status==403,
                     "foreign origin accepted")
+            require(p.evaluate("""() => capacitySeconds('2026-12-17T07:24:06.145730+00:00',
+                    '2026-12-17T07:26:08.760749+00:00')""") == "122,62", "installed time precision")
             expect(p.locator("[data-ux='1']")).to_be_disabled()
             expect(p.locator("#ld-result")).to_be_visible()
             p.locator("a[href='#learn-desk']").first.click()
@@ -162,7 +164,7 @@ def exercise(compose, env, bundle, out, ids, docker, gamma, counts):
             require(not requests,"unexpected sidebar traffic")
             require(not errors and posts==["/api/v1/ingest/create"],"unexpected client activity")
             require(counts()["aiops_runs_total"]==before["aiops_runs_total"]+1,"unexpected run count")
-            report=dict(css_sha256=hashlib.sha256(css.read_bytes()).hexdigest(),
+            report=dict(disk_time_regression="122,62",css_sha256=hashlib.sha256(css.read_bytes()).hexdigest(),
                         http_sha256=server_hash(cid),foreign_origin_denied=True,
                         result="PASS",source_sha=os.environ["GITHUB_SHA"],base_image=IMAGE,
                         original_html_sha256=ORIGINAL,overlay_html_sha256=sha,run_id=rid,
