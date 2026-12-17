@@ -7,6 +7,7 @@ mutating operations. This is intentionally a read-only readiness surface.
 import asyncio
 import ipaddress
 import os
+import re
 from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException
 from temporalio.client import Client
@@ -56,7 +57,9 @@ def settings(environ=None):
             ipaddress.IPv6Address(host[1:-1])
         except ValueError as exc:
             raise ValueError("invalid production Temporal IPv6 endpoint") from exc
-    elif any(char in host for char in "[]"):
+    elif (any(char in host for char in "[]") or len(host) > 253 or
+          any(len(label) > 63 or not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?", label)
+              for label in host.split("."))):
         raise ValueError("invalid production Temporal host")
     if env.get("AIOPS_V3_TEMPORAL_TLS") != "1":
         raise ValueError("production Temporal TLS must be explicitly enabled")
