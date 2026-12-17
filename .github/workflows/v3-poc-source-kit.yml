@@ -53,9 +53,9 @@ jobs:
           import subprocess
           html = Path("v3-spike/vertical/operator.html").read_text()
           scripts = re.findall(r"<script([^>]*)>(.*?)</script>", html, re.DOTALL | re.IGNORECASE)
-          assert scripts and len(scripts) == len(re.findall(r"<script\\b", html, re.IGNORECASE)) == len(re.findall(r"</script>", html, re.IGNORECASE))
+          assert scripts and len(scripts) == len(re.findall(r"<script\b", html, re.IGNORECASE)) == len(re.findall(r"</script>", html, re.IGNORECASE))
           for attributes, code in scripts:
-              if re.search(r'type\\s*=\\s*["\\\']application/json["\\\']', attributes, re.IGNORECASE):
+              if "application/json" in attributes.lower():
                   continue
               subprocess.run(["node", "--check"], input=code, text=True, check=True)
           PY
