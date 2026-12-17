@@ -2,6 +2,20 @@
 
 **HOLD L4.** Les contrôles ci-dessous portent sur plusieurs versions. La présence d’un fichier identique ne transfère aucun verdict fonctionnel. La branche de regroupement sert à la qualification. Aucune fusion, aucune autorisation de production.
 
+## État du 17 décembre 2026 après la restauration et la nouvelle barre GAMMA
+
+**HOLD sur 253c8e645f53e0121ffcd89995fd314165b09f86.** Ce candidat descend de B puis de C. Le contenu HTML et CSS de la surcouche C diffère du contenu testé sur A. La filiation Git ne prouve pas l’installation de la nouvelle interface. Les résultats précédents restent historiques.
+
+| Étapes | Preuve et portée |
+|---|---|
+| T1–T2 | [Récepteur C](https://github.com/alimtalbi-ata/aiops/actions/runs/49989542563/job/154089584208) sur 965ba916f9b24b7e6d45d217423e41f3d7aed0c9. 24 images, 13 services techniques redémarrés et 6 métiers. L’installation client complète et le refus d’un moteur privilégié restent à qualifier. |
+| T3–T4 | [B](https://github.com/alimtalbi-ata/aiops/actions/runs/49990474027/artifacts/17086302492) sur 727bef1c9cfab5bb93179e304a785ddc35ce3f34. Neuf dossiers et 42 mutations rejetées selon le rapport, sur traces Capacity 5d8e23fc. Aucune nouvelle inférence. |
+| T5–T6 | [A](https://github.com/alimtalbi-ata/aiops/actions/runs/49992500579/artifacts/17087842621) sur le candidat. 24 captures du parcours synthétique à quatre résolutions, 36 captures de commandes et cinq autres vues modélisées. Le récepteur C a quatre captures distinctes. Sur ce parcours installé, seul le POST de création LAB est constaté, sans action Worker. |
+| T7 | [Restauration C](https://github.com/alimtalbi-ata/aiops/actions/runs/49989542563/artifacts/17087745606). RUN-C3AF0FF46852EDE6 et quatre preuves. Le reçu indique un clone PostgreSQL sans réseau, la source inchangée et le refus d’écrasement. 47 031 octets de sauvegarde déclarés, 20 tables, 110 lignes cumulées. D relit les reçus sans disposer du dump ni restaurer de nouveau la base. Temporal et collecteur non restaurés. |
+| T8 | [Six archives épinglées](journey-pins.json). Huit mutations du reçu rejetées et refus du rapprochement des interfaces. Le succès de la CI de contrôle atteste le refus attendu. Aucune validation D de livraison. |
+
+Depuis ce dossier, lancer `python3 -O audit_journey.py DOSSIER_DES_ZIP` avec les archives nommées par ID. L’option `--require-installed` doit refuser ce jeu historique. Le prochain essai doit installer les nouveaux fichiers dans le récepteur isolé, rejouer la sélection et son invalidation, puis vérifier les mesures, l’historique Temporal, la relecture Learn et la reprise sur un SHA commun. Conserver les preuves d’origine pour comparaison.
+
 ## Ce que l’opérateur peut vérifier
 
 1. Sur le récepteur éphémère, les archives Learn s’ouvrent sans création de Run. Un identifiant inconnu efface les preuves affichées.

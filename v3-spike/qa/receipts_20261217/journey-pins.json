@@ -1,0 +1,44 @@
+[
+  {
+    "id": 17088225188,
+    "run": 49992500579,
+    "head": "253c8e645f53e0121ffcd89995fd314165b09f86",
+    "digest": "sha256:c4e77b79e462446f0902f2f9a45c63427ce262383031cb3d1fb9c449c63bb942",
+    "name": "gamma-modeled-desktop-49992500579"
+  },
+  {
+    "id": 17087842621,
+    "run": 49992500579,
+    "head": "253c8e645f53e0121ffcd89995fd314165b09f86",
+    "digest": "sha256:7a4843c6df738de055e159f0bebf162e05443f35d6bafab1bd13ce89cca67fbf",
+    "name": "gamma-operations-studio-desktop-49992500579"
+  },
+  {
+    "id": 17087613582,
+    "run": 49992500579,
+    "head": "253c8e645f53e0121ffcd89995fd314165b09f86",
+    "digest": "sha256:3cc4640b4c78530814595afc8ad93581a5f83014c8edf8b6f1a7fa5157ca29fa",
+    "name": "gamma-desktop-fixture-commands-49992500579"
+  },
+  {
+    "id": 17086302492,
+    "run": 49990474027,
+    "head": "727bef1c9cfab5bb93179e304a785ddc35ce3f34",
+    "digest": "sha256:e4072f8734d4d628582b2dc80eb2a4805bb7c382784f1f8972b8d9f456d4ee71",
+    "name": "D-OCI-audit-727bef1c9cfab5bb93179e304a785ddc35ce3f34"
+  },
+  {
+    "id": 17087745606,
+    "run": 49989542563,
+    "head": "965ba916f9b24b7e6d45d217423e41f3d7aed0c9",
+    "digest": "sha256:bb91115cb3c6ecf8f791766e232e0307d3cdeb49be44094565c87d52a5165ef8",
+    "name": "gamma-oci-receipts-965ba916f9b24b7e6d45d217423e41f3d7aed0c9"
+  },
+  {
+    "id": 17086659944,
+    "run": 49989542563,
+    "head": "965ba916f9b24b7e6d45d217423e41f3d7aed0c9",
+    "digest": "sha256:21071b080c9dd4ceef8563dded57e2d90b530077dc0151489a1f6e809b625abd",
+    "name": "gamma-ux-overlay-965ba916f9b24b7e6d45d217423e41f3d7aed0c9"
+  }
+]
