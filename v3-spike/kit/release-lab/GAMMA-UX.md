@@ -2,12 +2,16 @@
 
 Extension de présentation pour le [package signé 49129015851](https://github.com/alimtalbi-ata/aiops/actions/runs/49129015851), source b35854e1bca2193b76a65e4ad06cbcb92ab09750. L’extension est distincte de la signature du producteur. Elle ne contient ni image, ni identifiant de connexion, ni service supplémentaire.
 
+La page et ses styles sont séparés. Le gestionnaire HTTP livré avec la surcharge ajoute seulement la route de lecture /operator.css avec la même vérification d’origine. Les trois montages sont en lecture seule. La signature OCI ne couvre pas ces fichiers supplémentaires.
+
 ## Préparation
 
-Utiliser exclusivement le LAB jetable rootless déjà installé et qualifié avec le projet Compose v3-full-technical-ci. Conserver sa configuration et son environnement. Les trois fichiers de cette extension doivent rester ensemble hors du bundle signé. Depuis le répertoire de l’extension, vérifier les sommes et définir le chemin absolu de la page.
+Utiliser exclusivement le LAB jetable rootless déjà installé et qualifié avec le projet Compose v3-full-technical-ci. Conserver sa configuration et son environnement. Les fichiers de cette extension doivent rester ensemble hors du bundle signé. Depuis le répertoire de l’extension, vérifier les sommes et définir le chemin absolu de la page.
 
 ```bash
 sha256sum -c SHA256SUMS
+export GAMMA_UI_CSS="$PWD/operator.css"
+export GAMMA_UI_HTTP="$PWD/http_demo.py"
 export GAMMA_UI_HTML="$PWD/operator.html"
 export GAMMA_UI_OVERRIDE="$PWD/compose.gamma-ux.yml"
 ```
@@ -60,3 +64,9 @@ Run 49906875719, job 153808977615 : smoke initial GET / échoue sur la condition
 ### Qualification — garde de régression
 
 Les commits 49290cd88398ce06262ee413fe1f7cd6fd4d4d15 et 4584fbd3b278b923b6051907788962fee115f513 distinguent les assertions HTTP taille/cache et ajoutent un contrôle de taille source. Ce dernier est attendu en échec tant que le HTML dépasse 262144 octets. Aucun test exécuté. Le serveur existant `vertical/http_demo.py` utilise des routes explicites ; aucun montage CSS seul ne suffit. L’extraction CSS nécessite une évolution coordonnée du serveur et du packaging, distincte du bundle signé. Rollback : revert des deux commits de test. Production non autorisée.
+
+## Barre latérale du dossier
+
+Cette version conserve le HTML et les styles de #1052 (bd7c825b). Le montage en lecture seule et les contrôles de navigation proviennent de 4eebac49. Sur un écran de bureau, ouvrir le dossier et comparer son Run et le nombre de preuves avec le volet de gauche. Actualiser la file doit effacer les compteurs. Ouvrir « Rechercher et filtrer », saisir NO-MATCH-000 et vérifier que la liste est vide. Effacer les filtres doit rétablir le dossier et rendre le focus au champ. Rouvrir la ligne et utiliser Tab puis Entrée sur les cinq raccourcis. Le focus rejoint chaque étape sans requête réseau. La sélection de Vérification ou Learn ne lance aucune intervention.
+
+Les quatre vues initiales et cinq captures supplémentaires sont conservées dans le dossier gamma-ux des reçus CI. Comparer les empreintes du rapport et celles du paquet. Le contrôle porte sur un incident synthétique, sans inférence ni soumission au Worker.

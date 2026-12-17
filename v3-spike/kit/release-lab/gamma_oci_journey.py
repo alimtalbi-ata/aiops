@@ -29,10 +29,20 @@ def exercise(compose, env, bundle, out, ids, docker, gamma, counts):
     require(page.is_file() and not page.is_symlink() and overlay.is_file(), "UI files missing")
     sha = hashlib.sha256(page.read_bytes()).hexdigest()
     require(sha != ORIGINAL, "operator unchanged")
+    css = page.with_name("operator.css")
+    handler = page.with_name("http_demo.py")
+    def server_hash(container):
+        return docker("exec", container, "python", "-c",
+                      "import hashlib;print(hashlib.sha256(open('/lab/vertical/http_demo.py','rb').read()).hexdigest())")
+    require(server_hash(base)=="1efd3b1b1b81a3bcfa1b054ee5067ec53974ac547cff369711d2d9d6b6eada85", "unknown base handler")
+    require(sha=="43273270019d592166f1edaab2592546338efdb99ca7882b86dfdb3fc12ee65f"
+            and hashlib.sha256(css.read_bytes()).hexdigest()=="943086bc19695dbbc5e1368f4ed7cefaa7a20b7e25503642b158ea003d6124d1"
+            and hashlib.sha256(handler.read_bytes()).hexdigest()=="6e589c570de41e7f2c3c361ca746096a35f0ee1492fe792fd55ea4bd27906b3e"
+            and not css.is_symlink() and not handler.is_symlink(), "unexpected candidate")
     args = [*compose, "-f", str(overlay)]
     def invoke(*cmd):
         return subprocess.check_output([*args,*cmd], cwd=bundle,
-            env=dict(env,GAMMA_UI_HTML=str(page)), timeout=240, stderr=subprocess.PIPE)
+            env=dict(env,GAMMA_UI_HTML=str(page),GAMMA_UI_HTTP=str(handler),GAMMA_UI_CSS=str(css)), timeout=240, stderr=subprocess.PIPE)
     before = counts()
     invoke("up","-d","--no-deps","--no-build","--pull","never","--wait","--wait-timeout","120","gamma")
     cid = invoke("ps","-q","gamma").decode().strip()
@@ -42,6 +52,10 @@ def exercise(compose, env, bundle, out, ids, docker, gamma, counts):
             and mount["RW"] is False and mount["Source"]==str(page)
             and info["State"]["Health"]["Status"]=="healthy" and html_hash(cid)==sha,
             "unverified GAMMA mount")
+    for file in (css,handler):
+        extra, = [v for v in info["Mounts"] if v["Destination"]=="/lab/vertical/"+file.name]
+        require(extra["Source"]==str(file) and extra["RW"] is False,"unexpected bind")
+    require(server_hash(cid)=="6e589c570de41e7f2c3c361ca746096a35f0ee1492fe792fd55ea4bd27906b3e","handler mismatch")
     require("http://"+invoke("port","gamma","18080").decode().strip()==gamma
             and urlsplit(gamma).hostname=="127.0.0.1", "loopback only")
     for role,original in ids.items():
@@ -64,7 +78,11 @@ def exercise(compose, env, bundle, out, ids, docker, gamma, counts):
         def focus(selector):
             p.locator(selector).evaluate("e=>e.scrollIntoView({block:'start',behavior:'instant'})")
         try:
-            p.goto(gamma+"/",wait_until="networkidle")
+            with p.expect_response(lambda r:r.url==gamma+"/operator.css") as style:
+                p.goto(gamma+"/",wait_until="networkidle")
+            require(style.value.ok and style.value.body()==css.read_bytes(), "stylesheet integrity")
+            require(p.request.get(gamma+"/operator.css",headers={"Origin":"http://foreign.invalid"}).status==403,
+                    "foreign origin accepted")
             expect(p.locator("[data-ux='1']")).to_be_disabled()
             expect(p.locator("#ld-result")).to_be_visible()
             p.locator("a[href='#learn-desk']").first.click()
@@ -86,13 +104,27 @@ def exercise(compose, env, bundle, out, ids, docker, gamma, counts):
             require(publication["production_authorized"] is False and publication["core"]["policy"]=="DENY",
                     "unexpected authority")
             expect(p.locator("#overview-identity")).to_contain_text(rid)
+            panel = p.locator("#ux-case")
+            expect(panel).to_be_visible()
+            expect(p.locator("#ux-run")).to_have_text(rid)
             with p.expect_response(lambda r:r.url.endswith("/api/v1/incident-catalog")) as catalogue:
                 p.locator("#overview-persisted-refresh").click()
             require(catalogue.value.ok,"catalogue")
             expect(p.locator("#overview-content")).to_be_hidden()
+            expect(panel).to_be_hidden()
+            expect(p.locator("#ux-run")).to_have_text("")
+            expect(p.locator("#ux-counts")).to_have_text("")
+            query = p.locator("#queue-query")
+            expect(query).to_be_hidden()
+            p.locator(".gamma-queue-filter-panel > summary").click()
+            expect(query).to_be_editable()
+            expect(query).to_be_visible()
             p.locator("#queue-query").fill("NO-MATCH-000")
             expect(p.locator("#queue-view tbody button")).to_have_count(0)
             p.locator("#ux-reset").click()
+            expect(query).to_have_value("")
+            expect(query).to_be_focused()
+            expect(p.locator("#queue-view tbody button")).to_have_count(1)
             p.locator("#queue-query").fill(rid)
             expect(p.locator("#queue-view tbody button")).to_have_count(1)
             focus("#operator-overview")
@@ -112,13 +144,40 @@ def exercise(compose, env, bundle, out, ids, docker, gamma, counts):
             p.set_viewport_size({"width":1920,"height":1080})
             focus("#overview-content")
             shot("04-dossier-large")
+            expect(panel).to_be_visible()
+            expect(p.locator("#ux-run")).to_have_text(rid)
+            expect(p.locator("#ux-counts")).to_contain_text("4 preuves")
+            shortcuts = panel.get_by_role("button")
+            expect(shortcuts).to_have_count(5)
+            keyboard = []
+            requests = []
+            def record(request):
+                requests.append(request.method)
+            p.on("request", record)
+            for index, name in enumerate(("file","diagnostic","decision","verification","learn")):
+                button = shortcuts.nth(index)
+                button.press("Enter")
+                expect(button).to_have_attribute("aria-current","step")
+                expect(p.locator(f"[data-ux='{index}']")).to_have_attribute("aria-current","step")
+                expect(p.locator("#ux-run")).to_have_text(rid)
+                require(p.evaluate("document.activeElement.tabIndex===-1 && !!document.activeElement.closest('#operator-overview')"),
+                        "missing destination focus")
+                path = ui / ("sidebar-"+name+".png")
+                p.screenshot(path=str(path), animations="disabled")
+                keyboard.append({"name":name,"sha256":hashlib.sha256(path.read_bytes()).hexdigest()})
+            p.remove_listener("request", record)
+            require(not requests,"unexpected sidebar traffic")
             require(not errors and posts==["/api/v1/ingest/create"],"unexpected client activity")
             require(counts()["aiops_runs_total"]==before["aiops_runs_total"]+1,"unexpected run count")
-            report=dict(result="PASS",source_sha=os.environ["GITHUB_SHA"],base_image=IMAGE,
+            report=dict(css_sha256=hashlib.sha256(css.read_bytes()).hexdigest(),
+                        http_sha256=server_hash(cid),foreign_origin_denied=True,
+                        result="PASS",source_sha=os.environ["GITHUB_SHA"],base_image=IMAGE,
                         original_html_sha256=ORIGINAL,overlay_html_sha256=sha,run_id=rid,
                         evidence_count=4,synthetic=True,production_authorized=False,
+                        sidebar_screenshots=keyboard,sidebar_requests=len(requests),selection_cleared=True,
                         worker_action_requested=False,non_get=posts,screenshots=shots)
             (ui/"report.json").write_text(json.dumps(report,indent=2)+"\n")
+            return rid, [ev["evidence_id"] for ev in publication["stored_evidence"]]
         except Exception:
             shot("failure")
             raise
