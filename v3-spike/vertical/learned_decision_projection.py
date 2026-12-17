@@ -137,3 +137,25 @@ def verify_capacity_memory(case, ref, family, record):
             and case['operational_decision'] == 'DENY'
             and all(case[k] is False for k in ('production_authorized', 'action_authorized',
                                                'observed_evidence', 'causality_established')))
+
+
+def capacity_reuse_receipt(receipt, handoff, context, family, memory):
+    """Report each persisted vote without turning advisory agreement into admission."""
+    verify_capacity_handoff(receipt, handoff, context)
+    decision = handoff['decision']
+    refs = decision.get('learned_references', [])
+    require(len(refs) == len(context['references']) == 1)
+    ref = refs[0]
+    verify_capacity_memory(memory, ref, family, receipt['record'])
+    votes = ref['model_reviews']
+    require(set(votes) == {'ANALYST', 'CRITIC'})
+    if votes['ANALYST'] != votes['CRITIC']:
+        assessment = 'DISAGREEMENT'
+    elif votes['ANALYST'] == 'APPLICABLE_CHECK':
+        assessment = 'CHECK_ONLY'
+    else:
+        assessment = 'NO_REUSE'
+    return dict(review_id=decision['review_id'], decision_sha256=handoff['decision_sha256'],
+                source_run_id=memory['source_run_id'], case_sha256=ref['sha256'],
+                assessment=assessment, model_reviews=dict(votes), action_authorized=False,
+                production_authorized=False, operational_decision='DENY')

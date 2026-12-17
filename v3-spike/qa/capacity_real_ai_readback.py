@@ -84,6 +84,13 @@ def readback(root,path,read_context,read_policy,verify,*,clock_root,source_sha):
             core,ctx=read_context(run)
             assert core["run"]["run_id"]==ctx["run_id"]==run
         assert decision["decision"]["production_authorized"] is False
+        reuse = None
+        if case["status"] in ("ESCALATED", "ADVISORY_ONLY") and review.get("learned_context", {}).get("references"):
+            from learned_decision_projection import capacity_reuse_receipt
+            context = review["learned_context"]
+            reference, = context["references"]
+            memory = load(ledger.clock, reference["reference_id"])
+            reuse = capacity_reuse_receipt(saved, decision, context, case["incident_type"], memory)
         if case["status"]=="ADVISORY_ONLY":
             from capacity_real_ai import assert_no_workflow
             assert case["worker_submissions"]==case["action_attempts"]==0 and case["workflow_readback"]==assert_no_workflow(rid)=="NOT_FOUND"
@@ -99,7 +106,7 @@ def readback(root,path,read_context,read_policy,verify,*,clock_root,source_sha):
                 assert output is not None
                 assert {k for k,v in decisions.items() if v=="APPLICABLE_CHECK"}==set(output["reference_ids"])&{r["citation_id"] for r in proof["references"]}
             results.append({"incident_type":case["incident_type"],"run_id":rid,"review_id":ident,
-                "status":"ADVISORY_ONLY","learned":False,"learned_context":proof,"detection_sha256":detection_sha256,"detection_witness_sha256":witness_sha256})
+                "status":"ADVISORY_ONLY","reuse_receipt":reuse,"learned":False,"learned_context":proof,"detection_sha256":detection_sha256,"detection_witness_sha256":witness_sha256})
             continue
         if case["status"]=="ESCALATED":
             assert case["worker_submissions"]==case["action_attempts"]==0 and "learn" not in case
@@ -116,7 +123,7 @@ def readback(root,path,read_context,read_policy,verify,*,clock_root,source_sha):
                     read_context(run)
                     assert catalog_for_run(ledger.clock,run)["cases"]==[]
             results.append({"incident_type":case["incident_type"],"run_id":rid,"review_id":ident,
-                "status":"ESCALATED","review_sha256":saved["receipt_sha256"],"learned":False,"detection_sha256":detection_sha256,"detection_witness_sha256":witness_sha256})
+                "status":"ESCALATED","reuse_receipt":reuse,"review_sha256":saved["receipt_sha256"],"learned":False,"detection_sha256":detection_sha256,"detection_witness_sha256":witness_sha256})
             continue
         assert case["status"]=="RECOVERED" and case["worker_submissions"]==case["action_attempts"]==1
         receipt_id=case["receipt_id"]
