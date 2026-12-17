@@ -1050,7 +1050,7 @@ $("ai-runtime-review").addEventListener("click",async()=>{
  if(!aiEnabled||aiBusy)return;
  resetAI();const generation=aiGeneration,overviewGeneration=dynamicGeneration,overviewRun=selectedDynamicRun,runIds=assessmentIds(),input=$("assessment-window"),window_seconds=input.valueAsNumber;
  if(runIds.length<2||runIds.length>5||new Set(runIds).size!==runIds.length||!runIds.every(assessmentRunId)||!input.checkValidity()||!Number.isInteger(window_seconds)||window_seconds<1||window_seconds>3600){$("ai-runtime-state").textContent="UNKNOWN / DENY — invalid historical selection";return;}
- aiBusy=true;$("ai-runtime-review").disabled=true;$("ai-runtime-state").textContent="Review in progress / DENY";
+ aiBusy=true;$("ai-runtime-review").disabled=true;$("ai-runtime-state").textContent="Revue en cours / DENY";
  try{
   const options=body=>({method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),cache:"no-store"});
   const response=await fetch("/api/v1/enterprise-correlation/ai-review",options({run_ids:runIds,window_seconds}));
@@ -1069,11 +1069,11 @@ $("ai-runtime-review").addEventListener("click",async()=>{
    $("overview-ai-result").textContent=[...lines,"Reçu d’invocation persisté et vérifié ; le contenu consultatif provient de cette session."].join("\n");
    $("overview-ai-details").hidden=false;
    renderOverviewAIcards(d,$("overview-ai-cards"));
-   $("overview-ai-scope").textContent="Linked review "+d.review_id+" · "+d.assessment.state+" · "+runIds.length+" Runs · DENY";
+   $("overview-ai-scope").textContent="Revue liée "+d.review_id+" · "+d.assessment.state+" · "+runIds.length+" Runs · DENY";
   }
   const unavailable=d.assessment.invocations.some(call=>call.status==="UNAVAILABLE_OR_INVALID");
   $("ai-runtime-state").textContent=unavailable?
-   "Provider unavailable or invalid — review persisted / UNKNOWN / DENY":"Review persisted / DENY";
+   "Fournisseur indisponible ou invalide — revue persistée / UNKNOWN / DENY":"Revue persistée / DENY";
   aiRunIds=[...runIds];$("ai-runtime-measures").disabled=false;
  }catch(_err){if(generation===aiGeneration)resetAI("UNKNOWN / DENY — review or receipt unavailable; check persisted measures before retrying");}
  finally{aiBusy=false;$("ai-runtime-review").disabled=!aiEnabled;}
