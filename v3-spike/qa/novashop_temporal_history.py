@@ -1,5 +1,6 @@
 """Standalone reader sent to the installed Worker via docker exec."""
 import asyncio
+from datetime import datetime, timezone
 import hashlib
 import json
 import re
@@ -43,6 +44,21 @@ def validate(events):
     return selected
 
 
+def bind_effect(selected, admission, receipt):
+    # This LAB runs the owner and Temporal on the same host clock.
+    fields = {"admission_id", "admission_sha256", "review_id", "plan_sha256"}
+    if (type(admission) is not dict or set(admission) != fields or type(receipt) is not dict
+            or any(type(v) is not str or not v or receipt.get(k) != v for k, v in admission.items())):
+        raise ValueError("foreign effect admission")
+    begin = selected["activity_task_started"].event_time.ToDatetime(tzinfo=timezone.utc)
+    end = selected["activity_task_completed"].event_time.ToDatetime(tzinfo=timezone.utc)
+    consumed = datetime.fromisoformat(receipt["consumed_at"])
+    completed = datetime.fromisoformat(receipt["completed_at"])
+    if not (consumed.utcoffset() == completed.utcoffset() == timezone.utc.utcoffset(None)
+            and begin <= consumed <= completed <= end):
+        raise ValueError("effect outside activity")
+
+
 async def read_history(client, rid):
     handle = client.get_workflow_handle(rid)
     result = await asyncio.wait_for(handle.result(), timeout=26)
@@ -56,6 +72,8 @@ async def read_history(client, rid):
     final = selected["workflow_execution_completed"].workflow_execution_completed_event_attributes
     if await client.data_converter.decode(final.result.payloads) != [result]:
         raise ValueError("workflow result changed")
+    admission, = await client.data_converter.decode(schedule.input.payloads)
+    bind_effect(selected, admission, result)
     encoded = [e.SerializeToString(deterministic=True).hex() for e in events]
     if sum(map(len, encoded)) > 4194304:
         raise ValueError("history bound")
