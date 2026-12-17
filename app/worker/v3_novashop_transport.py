@@ -34,7 +34,9 @@ def validate_image(image,expected_oci_image=None):
     """
     require(isinstance(image,str))
     if expected_oci_image is None:
-        require(image.split("@")[0]=="chrislusf/seaweedfs:4.54")
+        # A digest suffix must be a complete immutable SHA-256 reference.
+        require(image == "chrislusf/seaweedfs:4.54" or
+                match(image, r"chrislusf/seaweedfs:4\.54@sha256:[a-f0-9]{64}"))
     else:
         require(match(expected_oci_image,r"127\.0\.0\.1:15080/aiops-v3/nova-s3@sha256:[a-f0-9]{64}")
                 and image==expected_oci_image)

@@ -8,9 +8,22 @@ from temporalio.exceptions import ApplicationError
 from temporalio.testing import ActivityEnvironment
 
 from worker import v3_novashop_compose as compose
+from worker import v3_novashop_transport as transport
 
 
 class ComposeBoundary(unittest.IsolatedAsyncioTestCase):
+    def test_s3_image_reference_rejects_malformed_digest(self):
+        transport.validate_image("chrislusf/seaweedfs:4.54")
+        transport.validate_image("chrislusf/seaweedfs:4.54@sha256:" + "a" * 64)
+        for image in (
+            "chrislusf/seaweedfs:4.54@anything",
+            "chrislusf/seaweedfs:4.54@sha256:abc",
+            "chrislusf/seaweedfs:4.54@sha256:" + "g" * 64,
+            "chrislusf/seaweedfs:4x54@sha256:" + "a" * 64,
+        ):
+            with self.subTest(image=image), self.assertRaises(Exception):
+                transport.validate_image(image)
+
     def test_explicit_lab_and_separate_credentials(self):
         env = dict(AIOPS_V3_ENVIRONMENT="LAB", AIOPS_V3_BOUNDARY="1",
                    CORE_URL="http://core:810", TEMPORAL_ADDRESS="temporal:7233",
