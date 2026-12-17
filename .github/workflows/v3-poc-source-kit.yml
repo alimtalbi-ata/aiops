@@ -47,11 +47,48 @@ jobs:
       - name: Validate Workbench JavaScript syntax before service tests
         run: |
           set -euo pipefail
-          python3 - <<'PY' | node --check
+          python3 - <<'PY'
+          from html.parser import HTMLParser
           from pathlib import Path
-          html=Path("v3-spike/vertical/operator.html").read_text()
-          assert html.count("<script>")==1 and html.count("</script>")==1
-          print(html.split("<script>",1)[1].split("</script>",1)[0])
+          import json
+          import subprocess
+
+          class Scripts(HTMLParser):
+              def __init__(self):
+                  super().__init__(convert_charrefs=False)
+                  self.active = None
+                  self.blocks = []
+              def handle_starttag(self, tag, attrs):
+                  if tag == "script":
+                      assert self.active is None
+                      self.active = (dict(attrs), [])
+              def handle_data(self, data):
+                  if self.active is not None:
+                      self.active[1].append(data)
+              def handle_endtag(self, tag):
+                  if tag == "script":
+                      assert self.active is not None
+                      self.blocks.append(self.active)
+                      self.active = None
+
+          parser = Scripts()
+          parser.feed(Path("v3-spike/vertical/operator.html").read_text())
+          parser.close()
+          assert parser.active is None
+          checked = 0
+          for attrs, parts in parser.blocks:
+              assert "src" not in attrs, "External script requires explicit qualification"
+              source = "".join(parts)
+              kind = attrs.get("type", "").lower()
+              if kind == "application/json":
+                  json.loads(source)
+              else:
+                  assert kind in ("", "text/javascript", "application/javascript"), kind
+                  assert source.strip()
+                  subprocess.run(["node", "--check"], input=source, text=True, check=True)
+                  checked += 1
+          assert checked >= 1, "No executable Workbench script checked"
+          print(f"Validated {checked} executable scripts")
           PY
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_hitl_demo.py -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p 'test_e17_*submission*.py' -v
@@ -146,6 +183,18 @@ jobs:
           export GAMMA_CAPTURE_SHA="$(git rev-parse HEAD)"
           export GAMMA_FIXTURE_CAPTURES="$RUNNER_TEMP/gamma-fixture"
           python3 -m unittest discover -s v3-spike/vertical -p test_gamma_http.py -k test_e17_operator_explicit_controls_and_selection_fence -v
+      - name: Verify existing desktop active Run sidebar and selection fence
+        run: |
+          export GAMMA_DESKTOP_SCREENSHOTS="$RUNNER_TEMP/gamma-desktop"
+          python3 -m unittest discover -s v3-spike/vertical -p test_gamma_http.py -k test_operations_studio_desktop_catalog_and_selection_fence -v
+      - name: Preserve desktop fixture screenshots even on failure
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gamma-desktop-fixture-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/gamma-desktop/*.png
+          if-no-files-found: warn
+          retention-days: 90
       - name: Preserve Chromium fixture screenshots even on failure
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
