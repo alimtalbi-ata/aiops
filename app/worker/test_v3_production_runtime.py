@@ -55,6 +55,25 @@ class ProductionRuntimeTests(unittest.IsolatedAsyncioTestCase):
                     await runtime.health()
         self.assertEqual(ctx.exception.status_code, 503)
 
+    async def test_temporal_connect_timeout_fails_closed(self):
+        with patch.object(runtime, "settings", return_value=runtime.settings(self.env)):
+            with patch.object(runtime.Client, "connect", new=AsyncMock(side_effect=TimeoutError)):
+                with self.assertRaises(HTTPException) as ctx:
+                    await runtime.health()
+        self.assertEqual(ctx.exception.status_code, 503)
+
+    async def test_temporal_queue_timeout_fails_closed(self):
+        client = AsyncMock()
+        client.namespace = "default"
+        client.service_client.check_health.return_value = True
+        client.workflow_service.describe_task_queue.side_effect = TimeoutError
+        with patch.object(runtime, "settings", return_value=runtime.settings(self.env)):
+            with patch.object(runtime.Client, "connect", new=AsyncMock(return_value=client)):
+                with self.assertRaises(HTTPException) as ctx:
+                    await runtime.health()
+        self.assertEqual(ctx.exception.status_code, 503)
+        self.assertEqual(ctx.exception.detail, "Production readiness task queue unavailable")
+
     async def test_connected_temporal_without_poller_is_unhealthy(self):
         client = AsyncMock()
         client.namespace = "default"
