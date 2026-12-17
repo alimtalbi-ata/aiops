@@ -402,7 +402,7 @@ class GammaHttpTests(unittest.TestCase):
                                 page = browser.new_page(viewport={"width": width, "height": height})
                                 try:
                                     page.goto("http://127.0.0.1:%d/" % http.server_port)
-                                    links = page.get_by_role("navigation", name="Mono-incident demonstration").get_by_role("link")
+                                    links = page.get_by_role("navigation", name="Parcours guidé en simulation").get_by_role("link")
                                     expect(links).to_have_count(len(targets))
                                     for index, target in enumerate(targets):
                                         link = links.nth(index)
@@ -1085,8 +1085,22 @@ class GammaHttpTests(unittest.TestCase):
                             def track(request):
                                 traffic.append(request.method)
                             page.on("request", track)
+                            sections = page.get_by_role("navigation", name="Rubriques opérateur")
+                            expect(page.locator("html")).to_have_attribute("lang", "fr")
+                            active = sections.locator('[aria-current="location"]')
+                            for title, anchor in (("Jumeau et preuves", "twin"),
+                                                  ("Politique et validation", "policy"),
+                                                  ("Télémétrie IA", "ai-telemetry")):
+                                link = sections.get_by_role("link", name=title, exact=True)
+                                link.press("Enter")
+                                expect(active).to_have_attribute("href", "#" + anchor)
+                                expect(page.locator("#" + anchor)).to_be_focused()
+                                expect(panel.locator("#ux-run")).to_have_text(b)
+                            if output:
+                                page.screenshot(path=str(folder / f"gamma-{width}x{height}-telemetrie.png"))
                             for index, name in enumerate(("file","diagnostic","decision","verification","learn")):
                                 shortcuts.nth(index).press("Enter")
+                                expect(active).to_have_attribute("href", "#operator-overview")
                                 expect(shortcuts.nth(index)).to_have_attribute("aria-current","step")
                                 expect(page.locator(f".gamma-journey [data-ux='{index}']")).to_have_attribute("aria-current","step")
                                 self.assertTrue(page.evaluate("document.activeElement.tabIndex===-1 && !!document.activeElement.closest('#operator-overview')"))

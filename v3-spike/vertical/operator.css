@@ -58,7 +58,7 @@ header>p{font-size:.8rem;color:var(--nav-muted);line-height:1.5;margin:1rem 0}
 header nav{display:grid;gap:.15rem;margin:1rem 0}
 header nav a{color:#e4edf7;text-decoration:none;padding:.55rem .65rem;border-radius:.35rem;font-size:.86rem}
 header nav a:hover,header nav a:focus-visible{background:#27435f;color:#fff}
-header nav a[href="#operator-overview"]{background:#1b465e;border-left:3px solid #35c2c1;font-weight:650}
+header #ux-sections a[aria-current="location"]{background:#1b465e;border-left:3px solid #35c2c1;font-weight:650}
 header nav p{color:var(--nav-muted);font-size:.75rem;margin:.5rem .3rem}
 .gamma-nav-label{font-size:.69rem;color:#91aac2;letter-spacing:.12em;text-transform:uppercase;font-weight:700;margin:.5rem .65rem 0}
 main{width:100%;max-width:100rem;min-width:0;padding:1.2rem clamp(1rem,2.4vw,2.2rem)}
@@ -145,7 +145,7 @@ header h1{letter-spacing:-.04em;font-weight:720}
 .gamma-nav-label{color:var(--muted);font-size:.68rem}
 header nav a{color:#39465a;border-radius:9px;padding:.6rem .7rem}
 header nav a:hover,header nav a:focus-visible{background:#e8edf5;color:#164b85}
-header nav a[href="#operator-overview"]{background:var(--studio-soft);color:#0056b8;border-left:3px solid var(--studio-blue)}
+header #ux-sections a[aria-current="location"]{background:var(--studio-soft);color:#0056b8;border-left:3px solid var(--studio-blue)}
 header>p,header nav p{color:var(--nav-muted)}
 main{padding-top:1.75rem}
 section,#operator-overview .grid>section{border-radius:var(--studio-radius);box-shadow:var(--studio-shadow);background:var(--surface)}
@@ -347,8 +347,6 @@ input:not([type=file]),select,textarea{border:1px solid #c9d1de;border-radius:9p
 #learn-desk summary{color:#125bac;font-weight:650;cursor:pointer;font-size:14px}
 #learn-desk details p{margin:8px 0}
 #learn-desk:target h2{color:#132e51}
-body:has(#learn-desk:target) header nav a[href="#operator-overview"]{background:none;border:0;color:#39465a}
-body:has(#learn-desk:target) header nav a[href="#learn-desk"]{background:#e2eeff;color:#1158ac;font-weight:700}
 @media(max-width:1150px){#learn-desk .ld-grid{grid-template-columns:1fr}#learn-desk .ld-flow{grid-template-columns:1fr 1fr}}
 
 /* Enterprise OCI: keep the original controls and expose their selection state. */
