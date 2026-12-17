@@ -1,8 +1,10 @@
 name: V3 NovaShop E34 combined closure and Learn
 on:
   push:
-    branches: [integration/novashop-e34-closure-learn-20261213, qa/e34-physical-s3-20261217, qa/e34-physical-s3-reconciled-20261217]
+    branches: [qa/v3-c-e34-warmup-20261217, integration/novashop-e34-closure-learn-20261213, qa/e34-physical-s3-20261217, qa/e34-physical-s3-reconciled-20261217]
     paths:
+      - 'v3-spike/qa/novashop_e34_warmup.py'
+      - 'v3-spike/qa/test_novashop_e34_warmup.py'
       - 'v3-spike/qa/novashop_temporal_history.py'
       - 'v3-spike/qa/novashop_worker_lab.py'
       - 'v3-spike/qa/novashop_e34_worker.py'
@@ -48,6 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m py_compile v3-spike/qa/novashop_e34_worker.py
+          python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_e34_warmup.py -v
           python3 -O -m unittest discover -s v3-spike/vertical -p test_dual_model_advisory.py -v
           PYTHONPATH="$PYTHONPATH:v3-spike/vertical" python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_s3_review.py -v
           for test in test_novashop_s3_closure_acquire.py test_novashop_s3_closure_live_bridge.py test_novashop_s3_closure_plan.py test_novashop_s3_learn.py; do
@@ -171,8 +174,10 @@ jobs:
           done
           timeout 420s docker exec nova-e34-a ollama pull qwen2.5:0.5b-instruct
           timeout 420s docker exec nova-e34-c ollama pull qwen2.5:7b-instruct
-          timeout 120s docker exec nova-e34-a ollama run qwen2.5:0.5b-instruct "Reply with OK only." >/dev/null
-          timeout 120s docker exec nova-e34-c ollama run qwen2.5:7b-instruct "Reply with OK only." >/dev/null
+          a=$(docker port nova-e34-a 11434/tcp)
+          c=$(docker port nova-e34-c 11434/tcp)
+          [[ "$a" =~ ^127\.0\.0\.1:[0-9]+$ && "$c" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+          timeout 225s python3 v3-spike/qa/novashop_e34_warmup.py "${a##*:}" "${c##*:}" > "$RUNNER_TEMP/novashop-e34/preload.json"
           docker exec nova-e34-a ollama ps
           docker exec nova-e34-c ollama ps
       - name: Physical E34 fault publication model review and admission
