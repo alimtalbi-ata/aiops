@@ -1,7 +1,7 @@
 name: D - check combined candidate and independently audit delivery
 on:
   push:
-    branches: ['qa/v3-d-capacity-receipts-20261217', 'qa/v3-central-oci-journey-candidate-20261217']
+    branches: ['qa/v3-b-learn-handoff-20261217', 'qa/v3-d-capacity-receipts-20261217', 'qa/v3-central-oci-journey-candidate-20261217']
 permissions:
   contents: read
   actions: read
@@ -59,6 +59,8 @@ jobs:
           set -euo pipefail
           python3 -O audit.py originals pins.json | tee result.json
           python3 check_capacity.py originals | tee capacity.json
+          python3 -m py_compile ../capacity_real_ai.py ../../vertical/learned_decision_projection.py
+          python3 -O check_learn_handoff.py originals | tee learn-handoff.json
           printf 'X' >> originals/17067078106.zip
           if python3 -O audit.py originals pins.json > /dev/null 2>negative.log; then exit 1; fi
           grep -F 'ValueError: foreign ZIP' negative.log
@@ -69,6 +71,7 @@ jobs:
             v3-spike/qa/receipts_20261217/files.json
             v3-spike/qa/receipts_20261217/result.json
             v3-spike/qa/receipts_20261217/capacity.json
+            v3-spike/qa/receipts_20261217/learn-handoff.json
             v3-spike/qa/receipts_20261217/pins.json
             v3-spike/qa/receipts_20261217/TESTBOOK.md
             v3-spike/qa/receipts_20261217/negative.log

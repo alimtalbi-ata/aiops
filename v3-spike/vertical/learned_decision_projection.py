@@ -80,3 +80,43 @@ def project_learned_references(record, assessment, context, decision):
     result = [learned[k] for k in sorted(learned)]
     validate_learned_projection({**decision, 'learned_references': result})
     return result
+
+
+def verify_capacity_handoff(receipt, handoff, learned_context):
+    """Match the single-candidate Capacity retrieval to the persisted advisory."""
+    record, decision = receipt['record'], handoff['decision']
+    require(digest(record) == receipt['receipt_sha256'] == decision['receipt_sha256']
+            and digest(decision) == handoff['decision_sha256'])
+    require(all(record[k] == decision[k] for k in ('review_id', 'state', 'context_sha256', 'run_ids'))
+            and decision['context_sha256'] == learned_context['context_sha256'])
+    require(record['production_authorized'] is decision['production_authorized'] is False
+            and decision['action_authorized'] is False
+            and decision['operational_decision'] == record['operational_decision'] == 'DENY')
+    validate_learned_projection(decision)
+    refs = learned_context['references']
+    by_id = {r['citation_id']: r for r in refs}
+    require(len(by_id) == len(refs))
+    current = set(decision['run_ids'])
+    observed = decision['observed_evidence']
+    require(all(e['run_id'] in current for e in observed)
+            and not set(by_id).intersection(e['evidence_id'] for e in observed))
+    roles = learned_context['model_reviews']
+    require(set(roles) <= {'ANALYST', 'CRITIC'})
+    selected = set()
+    for role in ('ANALYST', 'CRITIC'):
+        output = decision[role.lower()]
+        if output is not None and output['candidate_id'] is not None:
+            require(role in roles and set(roles[role]) == set(by_id))
+            selected.add(role)
+        else:
+            require(not roles.get(role))
+    for ref in refs:
+        require(ref['observed_evidence'] is False and ref['run_id'] not in current
+                and type(ref['version']) is int and ref['version'] == 1)
+    expected = []
+    if selected:
+        for cid, ref in sorted(by_id.items()):
+            item = {k: ref[k] for k in FIELDS - {'model_reviews'}}
+            item['model_reviews'] = {role: roles[role][cid] for role in selected}
+            expected.append(item)
+    require(decision.get('learned_references', []) == expected)

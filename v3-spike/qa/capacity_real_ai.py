@@ -91,10 +91,13 @@ def review_live(ai,kind,target,rid,fault,cp,token,ep,tp,load,*,prior_support=Non
     assert handoff["decision"]["production_authorized"] is False
     assert handoff["decision"]["action_authorized"] is False
     assert saved["record"]["invocations"] and saved["record"]["invocations"][0]["role"]=="ANALYST"
+    from learned_decision_projection import verify_capacity_handoff
+    learned_context = {"references":learned,"context_sha256":digest(context),"model_reviews":learned_reviews}
+    verify_capacity_handoff(saved, handoff, learned_context)
     return history,{"review_id":response["review_id"],"receipt":saved,"handoff":handoff,
         "run_ids":response["run_ids"],"invocations":len(saved["record"]["invocations"]),
         "state":response["assessment"]["state"],"support_run_id":support,
-        "learned_context":{"references":learned,"context_sha256":digest(context),"model_reviews":learned_reviews}}
+        "learned_context":learned_context}
 
 def make_proposal(ai,review,history,load,original,refresh):
     # Re-open persisted review on each Policy request; no model replay.
