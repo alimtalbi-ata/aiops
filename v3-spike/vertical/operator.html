@@ -1394,7 +1394,7 @@ function renderOverview(data){
  $("overview-evidence-count").textContent=String(c.evidence.length);
  $("overview-hypothesis").textContent="Hypothèse issue des règles : "+String(a.hypothesis);
  $("overview-critic").textContent="Évaluation par règles : "+(k.evidence_supported?"Étayée (SUPPORTED)":"Non étayée (UNSUPPORTED)");
- for(const [id,items] of [["overview-impact",c.affected.map(n=>n.node_id+" · depth "+n.depth)],["overview-evidence",c.evidence.map(e=>e.evidence_id+" · "+e.payload_hash)]]){
+ for(const [id,items] of [["overview-impact",c.affected.map(n=>n.node_id+" · profondeur "+n.depth)],["overview-evidence",c.evidence.map(e=>e.evidence_id+" · "+e.payload_hash)]]){
   const fragment=document.createDocumentFragment();
   for(const item of items){const li=document.createElement("li");li.textContent=item;fragment.appendChild(li);}
   $(id).replaceChildren(fragment);
