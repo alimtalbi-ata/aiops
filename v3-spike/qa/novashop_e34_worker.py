@@ -178,6 +178,18 @@ def run(args):
                 media=list(pool.map(lambda key:probe(key,503)[0],KEYS))
             s3=collect("NOVASHOP_S3_DOWN");pg=collect("NOVASHOP_POSTGRES_DOWN")
             return prepare(baseline["target"],before,s3,pg,media,scale_only_transition(baseline_service,read_service(),expected_oci_image=pin),now=int(time.time()),expected_oci_image=pin)
+        # Negative control before publication or admission: no owner endpoint exists yet.
+        phase("NEGATIVE_CONTROL")
+        control_start=time.monotonic_ns()
+        samples=[]
+        for index in range(7):
+            deadline=control_start+index*5_000_000_000
+            time.sleep(max(0,(deadline-time.monotonic_ns())/1e9))
+            sample=physical_probe()
+            samples.append({"elapsed_ns":time.monotonic_ns()-control_start,"observation":sample})
+        require(samples[-1]["elapsed_ns"]>=30_000_000_000)
+        out["negative_control"]={"samples":samples,"admission_issued":False,"worker_submitted":False}
+        save()
         phase("LIVE_OWNER")
         owner=LiveS3Owner(physical_probe,expected_oci_image=pin)
         out["fault_to_owner_ms"]=round((time.monotonic_ns()-fault_start)/1e6,3)
@@ -272,6 +284,25 @@ def run(args):
             v=verify.verify(journal,admission["admission_id"],baseline_sha,
                 read_original=publisher.read_exact,read_history=lambda:reread_history(worker,binding["run_id"]),
                 measure=measure,operator_cleanup=out["operator_cleanup_performed"])
+            require(v["status"]=="RECOVERED")
+            phase("RECOVERY_STABILITY")
+            stability_start=time.monotonic_ns()
+            stability=[]
+            for index in range(7):
+                deadline=stability_start+index*5_000_000_000
+                time.sleep(max(0,(deadline-time.monotonic_ns())/1e9))
+                require(target(read_service())==receipt["after_target"])
+                with ThreadPoolExecutor(max_workers=3) as pool:
+                    media=list(pool.map(lambda key:probe(key,200)[0],KEYS))
+                require([(x["key"],x["sha256"]) for x in media]==[(x["key"],x["sha256"]) for x in healthy])
+                require(probe(marker)[0]["sha256"]==witness["sha256"])
+                require(collect("NOVASHOP_S3_DOWN")["triggered"] is False)
+                require(collect("NOVASHOP_POSTGRES_DOWN")["triggered"] is False)
+                require(target(read_service())==receipt["after_target"])
+                stability.append({"elapsed_ns":time.monotonic_ns()-stability_start,"media":media})
+            require(stability[-1]["elapsed_ns"]>=30_000_000_000)
+            out["recovery_stability"]={"samples":stability,"status":"PASS"}
+            save()
             out["private_verify"]=v
             out["private_verify_sha256"]=digest(v)
             out["worker_physical_readback"]=v["measurements"]
