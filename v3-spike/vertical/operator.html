@@ -1383,17 +1383,17 @@ function renderOverview(data){
  }
  const scopeSummary=document.createElement("p");
  const initialCount=c.affected.filter(n=>n.depth===0).length;
- scopeSummary.textContent="Initial scope: "+initialCount+" · Propagated scope: "+(c.affected.length-initialCount)+" · Modeled topology, not independently measured outages.";
+ scopeSummary.textContent="Périmètre initial : "+initialCount+" · Périmètre propagé : "+(c.affected.length-initialCount)+" · Topologie modélisée, pas de mesure indépendante des pannes.";
  $("overview-twin-levels").replaceChildren(scopeSummary,fragment);
  overviewIncident=r.incident_id;
  const preview=remediationPreview(c.diagnosis,c.evidence);
- $("overview-remediation").textContent=preview?"Conditional target: "+preview.observed_ms+" → "+preview.target_ms+" ms; modeled reduction "+preview.conditional_reduction_ms+" ms. "+preview.assumption:"No supported conditional remediation preview." ;
+ $("overview-remediation").textContent=preview?"Conditional target: "+preview.observed_ms+" → "+preview.target_ms+" ms; modeled reduction "+preview.conditional_reduction_ms+" ms. "+preview.assumption:"Aucun aperçu de remédiation conditionnelle étayé." ;
  $("overview-identity").textContent=r.run_id+" · "+r.incident_id;
  $("overview-core-status").textContent=r.status;
  $("overview-impact-count").textContent=String(c.affected.length);
  $("overview-evidence-count").textContent=String(c.evidence.length);
- $("overview-hypothesis").textContent="Rule-based hypothesis: "+String(a.hypothesis);
- $("overview-critic").textContent="Rule-based critic: "+(k.evidence_supported?"SUPPORTED":"UNSUPPORTED");
+ $("overview-hypothesis").textContent="Hypothèse issue des règles : "+String(a.hypothesis);
+ $("overview-critic").textContent="Évaluation par règles : "+(k.evidence_supported?"Étayée (SUPPORTED)":"Non étayée (UNSUPPORTED)");
  for(const [id,items] of [["overview-impact",c.affected.map(n=>n.node_id+" · depth "+n.depth)],["overview-evidence",c.evidence.map(e=>e.evidence_id+" · "+e.payload_hash)]]){
   const fragment=document.createDocumentFragment();
   for(const item of items){const li=document.createElement("li");li.textContent=item;fragment.appendChild(li);}
