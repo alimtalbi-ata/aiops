@@ -1,0 +1,45 @@
+name: D final PR 1056 receipt audit
+on:
+  push:
+    branches: ['qa/v3-d-1056-final-e17-20261217']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch pinned LAB receipts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir "$RUNNER_TEMP/proof"
+          jq -er '.[].id' v3-spike/qa/d_final_1056/pr1056-pins.json | while read -r id; do
+            [[ "$id" =~ ^[0-9]+$ ]]
+            gh api "repos/alimtalbi-ata/aiops/actions/artifacts/$id/zip" > "$RUNNER_TEMP/proof/$id.zip"
+          done
+      - name: Verify both sets and reject a swapped installation
+        shell: bash
+        run: |
+          set -euo pipefail
+          audit=v3-spike/qa/d_final_1056/audit_1056.py
+          python3 -O "$audit" "$RUNNER_TEMP/proof" > result.json
+          cp "$RUNNER_TEMP/proof/17152440126.zip" "$RUNNER_TEMP/proof/17148937673.zip"
+          if python3 -O "$audit" "$RUNNER_TEMP/proof" 2>negative.log; then exit 1; fi
+          grep -F 'ValueError: foreign artifact' negative.log
+          echo "$GITHUB_SHA" > revision.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: D-1056-final-${{ github.sha }}
+          path: |
+            revision.txt
+            result.json
+            negative.log
+          if-no-files-found: error
