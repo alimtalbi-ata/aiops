@@ -2,9 +2,10 @@ name: P0 independent samples on disposable NovaShop
 on:
   workflow_dispatch:
   push:
-    branches: [integration/p0-gamma-noc-20261213, integration/p0-gamma-e34-20261213, feature/e34-demo-run-link-contract-20261215]
+    branches: [integration/p0-gamma-noc-20261213, integration/p0-gamma-e34-20261213, feature/e34-demo-run-link-contract-20261215, isolated/e34-verified-demo-shotlist-20261216]
     paths:
       - 'v3-spike/qa/*novashop_s3_*.py'
+      - 'v3-spike/qa/e34_verified_demo_shotlist.py'
       - 'v3-spike/qa/e34_gamma_live_http_dom.py'
       - 'v3-spike/qa/novashop_e34_gamma_live_provider.py'
       - 'v3-spike/vertical/e34_measured_http.py'
@@ -65,6 +66,14 @@ jobs:
           python3 -m playwright install --with-deps chromium
       - name: Confirm independent samples and persist three observations without action
         run: timeout 300s python3 -B v3-spike/qa/novashop_s3_independent_lab.py
+      - name: Link original GAMMA capture and publish the measured French narrative
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/novashop-e34"
+          inputs=(--s3 "$root/independent.json" --gamma "$root/gamma-live-audit.json" --screenshots "$root")
+          python3 -B v3-spike/qa/e34_demo_run_link.py "${inputs[@]}" --emit-manifest "$root/manifest.json"
+          python3 -B v3-spike/qa/e34_verified_demo_shotlist.py "${inputs[@]}" --manifest "$root/manifest.json" \
+            --output "$root/shotlist.json" --narration "$root/narration-fr.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:

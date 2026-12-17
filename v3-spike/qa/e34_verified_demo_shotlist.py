@@ -6,7 +6,7 @@ presentation metadata only, not a new proof of successful remediation.
 import argparse
 import json
 from pathlib import Path
-from e34_demo_run_link import validate
+from e34_demo_run_link import require, validate
 
 
 def shotlist(s3, gamma, manifest, screenshot_root):
@@ -15,11 +15,11 @@ def shotlist(s3, gamma, manifest, screenshot_root):
     captions = {
         "BASELINE": "Situation avant l'incident",
         "FAULT": "Incident observé",
-        "REFRESH": "Nouvelle mesure après l'incident",
+        "REFRESH": "Nouvelle observation du service",
     }
     evidence = [{"role": role, "evidence_id": manifest["evidence"][role],
                  "caption": captions[role]} for role in ("BASELINE", "FAULT", "REFRESH")]
-    return {
+    result = {
         "schema": "E34_VERIFIED_SHOTLIST_V1",
         "result": "LINKED",
         "run_id": run_id,
@@ -30,7 +30,7 @@ def shotlist(s3, gamma, manifest, screenshot_root):
         "screens": [{"file": item["file"], "sha256": item["sha256"],
                      "run_id": run_id} for item in manifest["captures"]],
         "narration_constraints": {
-            "human_approval_required_for_denied_action": True,
+            "human_approval_proven": False,
             "automatic_remediation_proven": False,
             "root_cause_proven": False,
             "learning_proven": False,
@@ -38,10 +38,32 @@ def shotlist(s3, gamma, manifest, screenshot_root):
         },
     }
 
+    if s3.get("classification") == "E34_INDEPENDENT_SAMPLE_LAB":
+        fault = s3["snapshot"]["observations"]["FAULT"]
+        require(s3.get("action_owner") == "LAB_TEST_CLEANUP"
+                and fault["s3"]["scenario_id"] == "NOVASHOP_S3_DOWN"
+                and fault["s3"]["triggered"] is True, "unexpected S3 scenario or cleanup owner")
+        timeline = {}
+        for phase, rows, status in (("before", s3["before"], 200),
+                                    ("fault", fault["media"], 503), ("after", s3["after"], 200)):
+            require(isinstance(rows, list) and len(rows) == 3
+                    and all(type(row.get("status")) is int and row["status"] == status for row in rows),
+                    "unexpected media response during " + phase)
+            timeline[phase] = [row["status"] for row in rows]
+        result["media_http"] = timeline
+    return result
+
 
 def narration_text(result):
     """Narration grounded only in the three validated observation receipts."""
     run = result["run_id"]
+    if "media_http" in result:
+        return (f"Incident NovaShop {run}.\n"
+                "Avant la panne, les trois médias répondent en HTTP 200.\n"
+                "Pendant la panne S3, les trois requêtes échouent en HTTP 503.\n"
+                "Une nouvelle observation est enregistrée. La décision reste un refus d’action.\n"
+                "Le test LAB remet le service en route. Les trois médias répondent à nouveau "
+                "en HTTP 200. Aucune réparation automatique par AIOps n’est attestée.\n")
     return ("Incident NovaShop " + run + ".\n"
             "Première mesure : situation de référence enregistrée.\n"
             "Deuxième mesure : observation de l\u0027incident enregistrée.\n"

@@ -29,6 +29,20 @@ class VerifiedShotlistTests(unittest.TestCase):
         self.assertIn("Aucune réparation automatique", narration)
         self.assertNotIn("réparé avec succès", narration)
 
+    def test_lab_cleanup_is_distinct_from_refresh_and_automation(self):
+        self.s3.update(classification="E34_INDEPENDENT_SAMPLE_LAB", action_owner="LAB_TEST_CLEANUP",
+                       before=[{"status": 200}] * 3, after=[{"status": 200}] * 3)
+        self.s3["snapshot"]["observations"] = {"FAULT": {
+            "s3": {"triggered": True, "scenario_id": "NOVASHOP_S3_DOWN"},
+            "media": [{"status": 503}] * 3}}
+        result = shotlist(self.s3, self.gamma, self.manifest, self.root)
+        self.assertFalse(result["narration_constraints"]["human_approval_proven"])
+        self.assertIn("HTTP 503", narration_text(result))
+        self.assertIn("Le test LAB", narration_text(result))
+        self.s3["after"][1] = {"status": 503}
+        with self.assertRaises(LinkRejected):
+            shotlist(self.s3, self.gamma, self.manifest, self.root)
+
     def test_offline_capture_cannot_generate_shotlist(self):
         self.gamma["live_service_readback"] = False
         with self.assertRaises(LinkRejected):
