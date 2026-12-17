@@ -29,7 +29,7 @@ def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_
         assert decision["inference_performed"] is False
     with sync_playwright() as pw:
         browser=pw.chromium.launch()
-        page=browser.new_page(viewport={"width":1600,"height":1000},service_workers="block")
+        page=browser.new_page(viewport={"width":1920,"height":1080},service_workers="block")
         blocked=[]
         if read_only_network:
             def fence(route):
@@ -63,7 +63,7 @@ def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_
                 page.locator("#overview-autonomy-read").click()
                 progress_state=page.locator("#overview-autonomy-state")
                 journal=case.get("dispatch_journal") if rid==case["original_run_id"] else None
-                progress_target="Persisted capacity RECOVERED" if journal else "Historical RECOVERED" if positive else "No local autonomous dispatch"
+                progress_target="Persisted capacity RECOVERED" if journal else "Historical RECOVERED" if positive else "Aucun déclenchement autonome local pour ce Run."
                 if journal:
                     with build_opener(ProxyHandler({}),NoRedirect()).open(origin+"/api/v1/autonomous-progress?run_id="+rid,timeout=10) as res:
                         projected=json.load(res)
