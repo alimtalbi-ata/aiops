@@ -6,6 +6,7 @@ The manifest must be generated from independently collected originals.
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 
 
@@ -21,7 +22,7 @@ def require(condition, reason):
 def validate(s3, gamma, manifest, screenshot_root):
     run = s3.get("snapshot", {}).get("run", {}).get("run_id")
     evidence = s3.get("snapshot", {}).get("evidence", [])
-    require(isinstance(run, str) and run.startswith("RUN-"), "missing S3 Run")
+    require(isinstance(run, str) and re.fullmatch(r"RUN-[A-F0-9]{16}", run) is not None, "missing S3 Run")
     require(s3.get("result") == "PASS", "S3 sample not qualified")
     require(s3.get("operational_decision") == "DENY", "unexpected S3 decision")
     require(s3.get("production_authorized") is False, "production guard missing")
@@ -38,7 +39,7 @@ def validate(s3, gamma, manifest, screenshot_root):
     require(len({row.get("observation_role") for row in evidence}) == 3, "duplicate Evidence roles")
     require(len({row.get("evidence_id") for row in evidence}) == 3, "duplicate Evidence IDs")
     actual = {row.get("observation_role"): row.get("evidence_id") for row in evidence}
-    require(set(actual) == set(expected) and all(expected[k] == actual[k] and isinstance(expected[k], str) and expected[k].startswith("EVD-") for k in expected), "Evidence identity mismatch")
+    require(set(actual) == set(expected) and all(expected[k] == actual[k] and isinstance(expected[k], str) and re.fullmatch(r"EVD-[A-F0-9]{16}", expected[k]) is not None for k in expected), "Evidence identity mismatch")
     # An untrusted manifest alone cannot attest to a browser capture. The producer
     # audit must independently identify the same Run and each capture digest.
     require(gamma.get("run_id") == run, "GAMMA audit missing/foreign Run")
