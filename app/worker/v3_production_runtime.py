@@ -4,6 +4,7 @@ No LAB workflow is registered or submitted by this module. The production
 executor must be wired to approved, tenant-scoped activities before enabling
 mutating operations. This is intentionally a read-only readiness surface.
 """
+import asyncio
 import os
 from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException
@@ -59,7 +60,7 @@ async def production_readiness_probe(deployment_id: str) -> dict:
 
 async def run_readiness_worker() -> None:
     config = settings()
-    client = await Client.connect(config["temporal_address"], tls=TLSConfig())
+    client = await asyncio.wait_for(Client.connect(config["temporal_address"], tls=TLSConfig()), timeout=10)
     worker = Worker(
         client, task_queue="aiops-v3-production-readiness",
         workflows=[ProductionReadinessWorkflow],
@@ -75,8 +76,8 @@ async def health():
     except ValueError:
         raise HTTPException(503,"Production runtime configuration unavailable")
     try:
-        client=await Client.connect(config["temporal_address"], tls=TLSConfig())
-        healthy=await client.service_client.check_health()
+        client=await asyncio.wait_for(Client.connect(config["temporal_address"], tls=TLSConfig()), timeout=5)
+        healthy=await asyncio.wait_for(client.service_client.check_health(), timeout=3)
     except Exception:
         raise HTTPException(503,"Production Temporal unavailable")
     if not healthy:
@@ -84,13 +85,13 @@ async def health():
 
     async def count_pollers(queue_type):
         try:
-            queue = await client.workflow_service.describe_task_queue(
+            queue = await asyncio.wait_for(client.workflow_service.describe_task_queue(
                 DescribeTaskQueueRequest(
                     namespace=client.namespace,
                     task_queue=TaskQueue(name="aiops-v3-production-readiness"),
                     task_queue_type=queue_type,
                 )
-            )
+            ), timeout=3)
             return len(queue.pollers)
         except Exception:
             raise HTTPException(503, "Production readiness task queue unavailable")
