@@ -43,7 +43,7 @@ with sync_playwright() as pw:
         page.locator("#e17-original").fill(a)
         page.locator("#e17-comparison").fill(b)
     def verified():
-        expect(page.locator("#e17-state")).to_have_text(status+" — server-verified synthetic lab measurements / DENY",timeout=45000)
+        expect(page.locator("#e17-state")).to_have_text(status+" — mesures du LAB synthétique vérifiées par le serveur / DENY",timeout=45000)
         expect(page.locator("#e17-measures")).to_be_visible()
         expect(page.locator("#e17-chart")).to_be_visible()
         for field,key in (("baseline","baseline_ms"),("incident","incident_ms"),("after","recovery_ms")):
@@ -72,7 +72,7 @@ with sync_playwright() as pw:
     page.locator("#overview-verify-open").click()
     expect(page.locator("#e17-original")).to_have_value(rid)
     page.locator("#e17-catalog-read").click()
-    expect(page.locator("#e17-catalog-state")).to_contain_text("distinct candidates")
+    expect(page.locator("#e17-catalog-state")).to_contain_text("Comparaisons disponibles ·")
     assert rid not in page.locator("#e17-catalog-choice option").evaluate_all("(options)=>options.map(o=>o.value)")
     page.locator("#e17-catalog-choice").select_option(comparison)
     expect(page.locator("#e17-comparison")).to_have_value(comparison)
@@ -90,7 +90,7 @@ with sync_playwright() as pw:
     select(comparison,rid)
     cleared()
     page.locator("#e17-read").click()
-    expect(page.locator("#e17-state")).to_have_text("UNKNOWN / DENY — recovery not verified",timeout=45000)
+    expect(page.locator("#e17-state")).to_have_text("UNKNOWN / DENY — rétablissement non vérifié",timeout=45000)
     cleared()
     captures.capture(page,"04-mismatched-run-denied","#e17-recovery",run_id=rid,verdict="UNKNOWN")
     select(rid,comparison)

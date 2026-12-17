@@ -467,3 +467,10 @@ header nav a[href="#learn-desk"]{color:#1258a2;font-weight:650}
 #overview-remediation>span{flex:1 1 92px;min-width:0;background:#f2f6fc;border:1px solid #d5e0ed;border-radius:10px;padding:10px;overflow-wrap:anywhere}
 #overview-remediation>span:first-child{background:#e6f4f3;border-color:#afd8d3;color:#0c5653}
 #overview-remediation strong{display:block;color:#112f52;font-size:1.1rem;font-variant-numeric:tabular-nums;margin-top:4px}
+
+#e17-operation-fields{display:grid;grid-template-columns:minmax(8rem,1fr) minmax(0,2fr);margin:0;gap:1px;background:#d9e3ed;border:1px solid #d9e3ed;border-radius:10px;overflow:hidden}
+#e17-operation-fields>*{padding:.6rem .8rem;margin:0;overflow-wrap:anywhere}
+#e17-operation-fields dt{color:#40556f;background:#eff4fa}
+#e17-operation-fields dd{background:white;color:#163756;font-weight:600}
+#e17-proof{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem}
+@media(max-width:600px){#e17-operation-fields{grid-template-columns:minmax(0,1fr)}}

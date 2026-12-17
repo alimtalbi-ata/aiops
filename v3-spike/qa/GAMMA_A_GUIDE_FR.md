@@ -13,3 +13,13 @@ Contrôler les sept captures par taille, de 1366 × 768 à 1920 × 1080. Vérifi
 ## Lecture de la décision
 
 Dans la capture « decision », vérifier les trois indicateurs de latence. La mesure synthétique vaut 160,5 ms. Le retour hypothétique à 40 ms correspond à un gain estimé de 120,5 ms. Seule une vérification indépendante peut établir la récupération. Le gain ne doit pas servir de valeur après intervention. Après actualisation indisponible, le dossier et ses valeurs doivent disparaître. La simulation et le reçu de validation conservent le refus opérationnel DENY.
+
+## Détail E17 et historique Temporal
+
+L’artefact gamma-desktop-fixture-commands contient les dossiers verify par résolution. Comparer les mesures et la synthèse Worker et Temporal pour chacune des trois captures. La référence est de 40 ms et la latence pendant l’incident de 200 ms.
+
+- 01-recovered montre 45 ms et RECOVERED.
+- 01b-not-recovered montre 210 ms et NOT_RECOVERED.
+- 02-mismatch-denied montre UNKNOWN et l’effacement des données du dossier précédent.
+
+La consultation conserve DENY. Les chiffres proviennent des réponses HTTP simulées du test. Le compteur Temporal synthétique de huit événements ne qualifie aucun Worker réel.
