@@ -1,7 +1,7 @@
-name: D - audit installed and browser journeys
+name: CENTRAL - audit installed and browser journeys
 on:
   push:
-    branches: ['qa/v3-d-oci-desktop-parity-20261217']
+    branches: ['qa/v3-central-oci-gamma-proof-20261217', 'qa/v3-d-oci-desktop-parity-20261217']
 permissions:
   contents: read
   actions: read
@@ -35,7 +35,7 @@ jobs:
           from pathlib import Path
           def get(path):
               return subprocess.check_output(["gh","api","repos/alimtalbi-ata/aiops/actions/"+path])
-          for pin in json.loads(Path("journey-pins.json").read_text()):
+          for pin in json.loads(Path("journey-pins.json").read_text()) + json.loads(Path("installed-pins.json").read_text()):
               run=json.loads(get("runs/"+str(pin["run"])))
               if run["head_sha"]!=pin["head"] or run["conclusion"]!="success":
                   raise ValueError("unverified producer")
@@ -49,13 +49,17 @@ jobs:
         working-directory: v3-spike/qa/receipts_20261217
         run: |
           set -euo pipefail
+          python3 -O audit_installed.py originals | tee installed.json
           python3 -O audit_journey.py originals | tee journey.json
           if python3 -O audit_journey.py originals --require-installed 2>negative.log; then exit 1; fi
           grep -Fx 'ValueError: desktop differs from OCI' negative.log
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: D-journey-${{ github.sha }}
+          name: CENTRAL-journey-${{ github.sha }}
           path: |
+            v3-spike/qa/receipts_20261217/installed.json
+            v3-spike/qa/receipts_20261217/installed-pins.json
+            v3-spike/qa/receipts_20261217/CENTRAL.md
             v3-spike/qa/receipts_20261217/journey.json
             v3-spike/qa/receipts_20261217/journey-pins.json
             v3-spike/qa/receipts_20261217/TESTBOOK.md

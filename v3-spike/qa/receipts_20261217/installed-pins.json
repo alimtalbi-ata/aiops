@@ -1,0 +1,37 @@
+[
+  {
+    "id": 17088228618,
+    "run": 49995699904,
+    "head": "4eebac4902c82f55daf48148df9f13d1cffe03ad",
+    "name": "gamma-operations-studio-desktop-49995699904",
+    "digest": "sha256:2d6b7d98824608e5eefa5c08d0c609a38a2840d54655c6486fa64020e25c6e88"
+  },
+  {
+    "id": 17088183738,
+    "run": 49995699904,
+    "head": "4eebac4902c82f55daf48148df9f13d1cffe03ad",
+    "name": "gamma-desktop-fixture-commands-49995699904",
+    "digest": "sha256:0e58bd2c8a0dcbd1918dfe8f4aa576ef58fc95d4d336b5131a2a49937ba87715"
+  },
+  {
+    "id": 17088044105,
+    "run": 49995699904,
+    "head": "4eebac4902c82f55daf48148df9f13d1cffe03ad",
+    "name": "gamma-modeled-desktop-49995699904",
+    "digest": "sha256:1b5628391999cf093823f045cf9d97b5138f927f9aecf9329bf7fcec7290f935"
+  },
+  {
+    "id": 17089601905,
+    "run": 49995699918,
+    "head": "4eebac4902c82f55daf48148df9f13d1cffe03ad",
+    "name": "gamma-oci-receipts-4eebac4902c82f55daf48148df9f13d1cffe03ad",
+    "digest": "sha256:417669b500d64b2936c35189e59adb17ba6d1882e9312a01858c0d92e5cc26c2"
+  },
+  {
+    "id": 17089378816,
+    "run": 49995699918,
+    "head": "4eebac4902c82f55daf48148df9f13d1cffe03ad",
+    "name": "gamma-ux-overlay-4eebac4902c82f55daf48148df9f13d1cffe03ad",
+    "digest": "sha256:89e63ba316965582271dc9071f96c715c531a7ca214acbf74d72422771746f5e"
+  }
+]

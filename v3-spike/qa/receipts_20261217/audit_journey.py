@@ -28,6 +28,28 @@ def check_restore(pg, cold, ui, image, receiver):
     return sum(t["rows"] for t in tables.values())
 
 
+def desktop_sources(path, head):
+    with zipfile.ZipFile(path) as z:
+        require(z.read("commit.txt").decode().strip() == head, "browser SHA")
+        files = z.read("SHA256SUMS").decode().splitlines()
+        require({line.split()[1] for line in files} == set(z.namelist())-{"SHA256SUMS"}, "missing checksums")
+        for line in files:
+            h, name = line.split()
+            require(sha(z.read(name)) == h, "desktop checksum")
+        for w,h in ((1366,768),(1440,900),(1600,1000),(1920,1080)):
+            for view in ("catalog-context","file","diagnostic","decision","verification","learn"):
+                raw = z.read(f"gamma-{w}x{h}-{view}.png")
+                require(raw[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II",raw[16:24]) == (w,h), "viewport")
+        sources = {}
+        for line in z.read("sources.sha256").decode().splitlines():
+            h, name = line.split()
+            require(name in ("v3-spike/vertical/operator.html","v3-spike/vertical/operator.css")
+                    and sha((BASE.parents[2]/name).read_bytes()) == h, "foreign candidate UI")
+            sources[Path(name).name] = h
+        require(set(sources) == {"operator.html","operator.css"}, "UI inventory")
+    return sources
+
+
 def audit(folder):
     pins = json.loads((BASE / "journey-pins.json").read_text())
     by_id = {p["id"]: p for p in pins}
@@ -61,24 +83,7 @@ def audit(folder):
         except ValueError:
             continue
         raise ValueError("accepted mutation "+k)
-    with archive(17087842621) as z:
-        require(z.read("commit.txt").decode().strip() == by_id[17087842621]["head"], "browser SHA")
-        files = z.read("SHA256SUMS").decode().splitlines()
-        require({line.split()[1] for line in files} == set(z.namelist())-{"SHA256SUMS"}, "missing checksums")
-        for line in files:
-            h, name = line.split()
-            require(sha(z.read(name)) == h, "desktop checksum")
-        for w,h in ((1366,768),(1440,900),(1600,1000),(1920,1080)):
-            for view in ("catalog-context","file","diagnostic","decision","verification","learn"):
-                raw = z.read(f"gamma-{w}x{h}-{view}.png")
-                require(raw[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II",raw[16:24]) == (w,h), "viewport")
-        sources = {}
-        for line in z.read("sources.sha256").decode().splitlines():
-            h, name = line.split()
-            require(name in ("v3-spike/vertical/operator.html","v3-spike/vertical/operator.css")
-                    and sha((BASE.parents[2]/name).read_bytes()) == h, "foreign candidate UI")
-            sources[Path(name).name] = h
-        require(set(sources) == {"operator.html","operator.css"}, "UI inventory")
+    sources = desktop_sources(folder / "17087842621.zip", by_id[17087842621]["head"])
     with archive(17086302492) as z:
         handoff = json.loads(z.read("learn-handoff.json"))
         require(handoff["checked"] == 9 and handoff["rejected"] == 42 and
