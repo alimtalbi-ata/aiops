@@ -269,8 +269,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/novashop-e34"
           docker stack services novashop > "$RUNNER_TEMP/novashop-e34/services.txt" 2>&1 || true
           docker stack ps --no-trunc novashop > "$RUNNER_TEMP/novashop-e34/tasks.txt" 2>&1 || true
-          docker logs --tail 60 nova-e34-a > "$RUNNER_TEMP/novashop-e34/model-a.log" 2>&1 || true
-          docker logs --tail 60 nova-e34-c > "$RUNNER_TEMP/novashop-e34/model-c.log" 2>&1 || true
+          docker logs --timestamps nova-e34-a > "$RUNNER_TEMP/novashop-e34/model-a.log" 2>&1 || true
+          docker logs --timestamps nova-e34-c > "$RUNNER_TEMP/novashop-e34/model-c.log" 2>&1 || true
           {
             date -u
             free -m
