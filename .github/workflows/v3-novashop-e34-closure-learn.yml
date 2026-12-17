@@ -263,6 +263,15 @@ jobs:
           docker stack ps --no-trunc novashop > "$RUNNER_TEMP/novashop-e34/tasks.txt" 2>&1 || true
           docker logs --tail 60 nova-e34-a > "$RUNNER_TEMP/novashop-e34/model-a.log" 2>&1 || true
           docker logs --tail 60 nova-e34-c > "$RUNNER_TEMP/novashop-e34/model-c.log" 2>&1 || true
+          {
+            date -u
+            free -m
+            docker stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}} {{.MemPerc}}' nova-e34-a nova-e34-c || true
+            for role in a c; do
+              docker inspect --format '{{.Name}} status={{.State.Status}} oom={{.State.OOMKilled}} exit={{.State.ExitCode}} restarts={{.RestartCount}}' "nova-e34-$role" || true
+              timeout 10s docker exec "nova-e34-$role" ollama ps || true
+            done
+          } > "$RUNNER_TEMP/novashop-e34/model-runtime-diagnostics.txt" 2>&1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
