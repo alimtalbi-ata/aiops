@@ -39,7 +39,16 @@ class ProductionRuntimeTests(unittest.IsolatedAsyncioTestCase):
 
     def test_rejects_malformed_temporal_address(self):
         for address in ("temporal.example.invalid", "temporal.example.invalid:0",
-                        "temporal.example.invalid:65536", "temporal.example.invalid:abc"):
+                        "temporal.example.invalid:65536", "temporal.example.invalid:abc",
+                        "https://temporal.example.invalid:7233",
+                        "user@temporal.example.invalid:7233",
+                        "temporal.example.invalid:7233/path",
+                        "temporal.example.invalid:7233?token=x",
+                        "temporal.example.invalid:7233#fragment",
+                        "temporal.example.invalid :7233",
+                        "temporal.example.invalid\\\\share:7233",
+                        "temporal.example.invalid:7233:7234",
+                        "[temporal.example.invalid:7233"):
             with self.subTest(address=address), self.assertRaises(ValueError):
                 runtime.settings(dict(self.env, TEMPORAL_ADDRESS=address))
 
