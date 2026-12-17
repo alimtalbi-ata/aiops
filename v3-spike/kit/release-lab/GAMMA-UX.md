@@ -32,3 +32,31 @@ Depuis le même bundle et le même projet isolé, recréer uniquement gamma sans
 ```bash
 docker compose -p v3-full-technical-ci -f compose.yml -f compose.consoles.yml up -d --no-deps --no-build --pull never --force-recreate --wait gamma
 ```
+
+## 2026-12-16 — Harmonisation UX française
+
+Correctif de présentation dans `vertical/operator.html` : filtres, sélection, suivi et libellés accessibles. Aucun changement de contrat API, image OCI, Policy ou Worker. Tests navigateur et vérification du package non exécutés. Revenir au commit parent du correctif pour annuler le changement, ou retirer la surcharge selon la procédure ci-dessus. La campagne OCI existante est liée à sa branche QA exacte ; ne pas contourner cette restriction.
+
+### File opérateur — second incrément
+
+Les outils de session locale sont regroupés dans un volet repliable ; la création LAB reste accessible directement. Les identifiants DOM et les commandes existantes sont conservés. Le message hors filtre rappelle que le dossier sélectionné reste inchangé. Vérification requise : ouverture du volet au clavier, création LAB, lecture du catalogue et absence de POST lors de la navigation. Tests non exécutés. Rollback : revert du commit 8e57f4213c25dad5dfbd2bb71fbad3e03c40e000.
+
+### Diagnostic et Twin — troisième incrément
+
+Le commit cb2b6845fdd44440e58448d7250ec7882a0aabd4 clarifie les libellés de profondeur, les limites de l’impact potentiel et la distinction entre évaluation par règles et revue IA consultative. Aucun changement de données, de logique ou de droits. Vérifier les libellés accessibles, le rendu des preuves et le maintien de UNKNOWN/DENY dans le navigateur. Tests non exécutés. Rollback par revert du commit.
+
+### Décision HITL — quatrième incrément
+
+Commit 7def490a1ec23d8c0747dbb7e3b60caa46abf9c3 : clarification des titres et avertissements du panneau E17, distinction entre approbation, soumission et vérification. Aucun changement de commande, de droits ou de logique. Les boutons existants sont conservés. Vérifier les états désactivés et les transitions autorisées en LAB ; tests non exécutés. Rollback par revert du commit.
+
+### Verify et Learn — cinquième incrément
+
+Commit b50bbf2c368ee6bb88637b0fbf77266c87099ae4 : huit libellés et descriptions accessibles clarifient le suivi local, la lecture seule, les archives mesurées et les limites des revues historiques. Aucun changement de logique, de données ou de droits. Vérifier la séparation des archives S3/Redis et du Run courant, l’effacement des preuves pour un identifiant inconnu et l’absence de POST en navigation. Tests non exécutés. Rollback par revert du commit.
+
+### Qualification — constat de taille Gamma
+
+Run 49906875719, job 153808977615 : smoke initial GET / échoue sur la condition combinée taille <= 262144 et Cache-Control no-store. Taille UTF-8 du source operator.html : référence 52744d285ce4ae4368ada38488d78fd0f3ebec94 = 295114 octets ; UX 73cb15d43861a6d158371a1f54837de05b9c3112 = 295618 octets. Dépassement source préexistant ; taille HTTP et en-tête non mesurés indépendamment. Ne pas augmenter le seuil sans décision explicite ; distinguer les assertions puis qualifier le rendu et les limites API. Aucun PASS revendiqué. Production non autorisée.
+
+### Qualification — garde de régression
+
+Les commits 49290cd88398ce06262ee413fe1f7cd6fd4d4d15 et 4584fbd3b278b923b6051907788962fee115f513 distinguent les assertions HTTP taille/cache et ajoutent un contrôle de taille source. Ce dernier est attendu en échec tant que le HTML dépasse 262144 octets. Aucun test exécuté. Le serveur existant `vertical/http_demo.py` utilise des routes explicites ; aucun montage CSS seul ne suffit. L’extraction CSS nécessite une évolution coordonnée du serveur et du packaging, distincte du bundle signé. Rollback : revert des deux commits de test. Production non autorisée.

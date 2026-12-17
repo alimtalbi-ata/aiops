@@ -17,7 +17,11 @@ def call(path,body=None,headers=None,raw=False):
     req=Request(ORIGIN+path,data=data,headers={"Origin":ORIGIN,"Content-Type":"application/json",**(headers or {})})
     with opener.open(req,timeout=30) as response:
         payload=response.read(262145)
-        require(len(payload)<=262144 and response.headers.get("Cache-Control")=="no-store","invalid response")
+        require(len(payload)<=262144,"response exceeds 262144-byte budget")
+        require(response.headers.get("Cache-Control")=="no-store","response Cache-Control must be no-store")
+        if path == "/operator.css":
+            require(response.headers.get_content_type()=="text/css","invalid stylesheet MIME")
+            require(response.headers.get("X-Content-Type-Options")=="nosniff","stylesheet nosniff missing")
         return payload if raw else json.loads(payload)
 def reject(path,headers,code):
     try: call(path,headers=headers)
@@ -25,7 +29,13 @@ def reject(path,headers,code):
     else: raise AssertionError("foreign request accepted")
 
 def main(mode):
-    require(b"<html" in call("/",raw=True).lower(),"GAMMA UI missing")
+    html=call("/",raw=True)
+    require(b"<html" in html.lower(),"GAMMA UI missing")
+    require(b'href="/operator.css"' in html,"stylesheet link missing")
+    css=call("/operator.css",raw=True)
+    require(b"box-sizing:border-box" in css,"stylesheet content missing")
+    reject("/operator.css",{"Host":"foreign.invalid"},403)
+    reject("/operator.css",{"Origin":"http://foreign.invalid"},403)
     reject("/api/v1/incident-context",{"Host":"foreign.invalid"},403)
     reject("/api/v1/incident-context",{"Origin":"http://foreign.invalid"},403)
     seeded=call("/api/v1/incident-context?decision=simulate")

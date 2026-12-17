@@ -1,418 +1,9 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>GAMMA V3 — synthetic vertical operator</title>
-<style>*{box-sizing:border-box}body{font:1rem system-ui,sans-serif;background:#f5f7fa;color:#182638;margin:0}header,main{max-width:82rem;margin:auto;padding:1rem}nav{display:flex;flex-wrap:wrap;gap:1rem}a{color:#164b85}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr));gap:1rem}section{background:white;border:1px solid #a5b2c1;border-radius:.5rem;padding:1rem;margin:.75rem 0;overflow-wrap:anywhere}textarea{width:100%;min-height:12rem;font:0.85rem ui-monospace,monospace}button{font:inherit;padding:.6rem;margin:.5rem .5rem .5rem 0}:focus-visible{outline:3px solid #164b85;outline-offset:3px}pre{white-space:pre-wrap;overflow-wrap:anywhere}.warning{color:#8b2500}.overview-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:.75rem}.overview-kpis>div{border:1px solid #a5b2c1;border-radius:.5rem;padding:.75rem}.overview-controls select{max-width:100%;font:inherit;padding:.45rem}#operator-overview{border-top:4px solid #164b85}#overview-content[hidden]{display:none}
-/* GAMMA operator-first presentation; all workflow controls remain explicit. */
-#operator-overview{--gamma-accent:#164b85;--gamma-muted:#43576b;--gamma-line:#c8d4e0;background:#f8fafc;padding:clamp(.8rem,2vw,1.5rem)}
-#operator-overview h2,#e17-recovery h2{margin:.25rem 0 .65rem;font-size:1.55rem}
-#operator-overview h3{margin:.15rem 0 .65rem;font-size:1.1rem}
-#operator-overview p{line-height:1.5}
-.gamma-safety{background:#fff3dc;border:1px solid #c88d32;border-left:4px solid #a3630b;padding:.75rem 1rem;border-radius:.45rem;color:#663c00;font-weight:650}
-.gamma-catalogue{background:white;border:1px solid var(--gamma-line);border-radius:.6rem;padding:1rem;margin:1rem 0}
-.gamma-catalogue label{font-weight:650;display:block;margin-bottom:.4rem}
-.gamma-catalogue select{width:min(100%,36rem)}
-.gamma-catalogue p{color:var(--gamma-muted);margin:.45rem 0 0}
-.gamma-secondary{border-top:1px solid var(--gamma-line);margin-top:.75rem;padding-top:.75rem}
-.gamma-journey{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:.5rem;padding:0;list-style:none;margin:.85rem 0}
-.gamma-journey li{border:1px solid var(--gamma-line);background:#fff;border-radius:.45rem;padding:.65rem;color:#243b53;font-weight:650}
-.gamma-journey small{display:block;color:var(--gamma-muted);font-weight:400;margin-top:.25rem}
-#operator-overview .overview-kpis{margin:.85rem 0}
-#operator-overview .overview-kpis>div{background:white;border-color:var(--gamma-line);min-width:0}
-#operator-overview .overview-kpis strong{font-size:.82rem;color:var(--gamma-muted);display:block}
-#operator-overview .overview-kpis p{font-size:1.6rem;font-weight:700;margin:.4rem 0;line-height:1.25;color:#164b85}
-#operator-overview #overview-identity{font-family:ui-monospace,monospace;font-size:.88rem;color:#243b53}
-#operator-overview #overview-core-status{font-size:1.15rem}
-#operator-overview section{border-color:var(--gamma-line);box-shadow:0 1px 2px #1826380c}
-#operator-overview [role=status],#e17-recovery #e17-state{background:#edf3f9;border-left:3px solid #54718b;padding:.65rem .8rem;border-radius:.2rem}
-#operator-overview button,#e17-recovery button{background:#fff;color:#164b85;border:1px solid #54718b;border-radius:.4rem;font-weight:600;min-height:44px}
-#operator-overview button:disabled,#e17-recovery button:disabled{background:#edf1f5;color:#687888;border-color:#c8d4e0;cursor:not-allowed}
-#overview-persisted-open:not(:disabled),#e17-op-submit:not(:disabled),#e17-read:not(:disabled){background:#164b85;color:white}
-#operator-overview details,#e17-recovery details{padding:.5rem .75rem;border:1px solid #c8d4e0;border-radius:.4rem;margin:.5rem 0;background:#fff}
-#operator-overview summary,#e17-recovery summary{cursor:pointer;font-weight:600;color:#164b85}
-#e17-operator-panel{background:#f5f8fc;border:1px solid #9eb4cd;border-radius:.6rem;padding:1rem;margin-top:1rem}
-#e17-operator-panel h4{font-size:1.05rem;margin:.1rem 0 .6rem}
-.gamma-command-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:.6rem}
-.gamma-command-grid>div{background:#fff;border:1px solid #c8d4e0;border-radius:.4rem;padding:.65rem}
-.gamma-command-grid strong{display:block;font-size:.9rem;color:#243b53}
-.gamma-command-grid button{margin:.4rem 0 0}
-#e17-op-receipt{font-size:.82rem;color:#43576b}
-#e17-recovery{border-top:4px solid #164b85}
-#e17-chart{max-width:100%;overflow:auto}
-@media(max-width:600px){#operator-overview button,#e17-recovery button{max-width:100%;white-space:normal}#operator-overview .overview-kpis p{font-size:1.25rem}#operator-overview #overview-identity{font-size:.85rem}}
-
-.gamma-context-summary{padding:.75rem 1rem;background:#edf3f9;border-left:4px solid #164b85;border-radius:.35rem}
-.gamma-ai-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:.5rem;margin:.75rem 0}
-.gamma-ai-cards[hidden]{display:none}
-.gamma-summary-card{min-width:0;background:#f8fafc;border:1px solid #c8d4e0;border-radius:.5rem;padding:.75rem}
-.gamma-summary-card strong{display:block;color:#164b85}
-#operator-overview .gamma-summary-card p{margin:.35rem 0;font-size:.88rem}
-.gamma-depth-bar{height:.45rem;background:#dbe5ef;border-radius:.25rem;overflow:hidden;margin:.4rem 0}
-.gamma-depth-bar span{display:block;height:100%;background:#54718b}
-
-/* GAMMA product console: local-only assets, native controls, no new authority. */
-:root{--surface:#fff;--canvas:#edf2f7;--ink:#172b42;--muted:#52677d;--line:#d5e0eb;--nav:#10253d;--nav-muted:#adbed0;--accent:#116e82}
-body{background:var(--canvas);color:var(--ink);font:15px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-header{background:var(--nav);color:#eaf2fa;padding:1.25rem 1rem;margin:0;max-width:none}
-.gamma-brand{display:flex;align-items:center;gap:.65rem;margin-bottom:1.1rem}
-.gamma-brand-mark{display:grid;place-items:center;background:#20b4ba;color:#10253d;font-size:1.25rem;font-weight:900;width:2.5rem;height:2.5rem;border-radius:.65rem;flex:none}
-header h1{font-size:1.2rem;margin:0;line-height:1.25;letter-spacing:.025em}
-header .gamma-brand small{color:var(--nav-muted);font-size:.72rem}
-header>p{font-size:.8rem;color:var(--nav-muted);line-height:1.5;margin:1rem 0}
-header nav{display:grid;gap:.15rem;margin:1rem 0}
-header nav a{color:#e4edf7;text-decoration:none;padding:.55rem .65rem;border-radius:.35rem;font-size:.86rem}
-header nav a:hover,header nav a:focus-visible{background:#27435f;color:#fff}
-header nav a[href="#operator-overview"]{background:#1b465e;border-left:3px solid #35c2c1;font-weight:650}
-header nav p{color:var(--nav-muted);font-size:.75rem;margin:.5rem .3rem}
-.gamma-nav-label{font-size:.69rem;color:#91aac2;letter-spacing:.12em;text-transform:uppercase;font-weight:700;margin:.5rem .65rem 0}
-main{width:100%;max-width:100rem;min-width:0;padding:1.2rem clamp(1rem,2.4vw,2.2rem)}
-body>section{min-width:0;margin:1rem clamp(1rem,2.4vw,2.2rem)}
-section{border:1px solid var(--line);border-radius:.7rem;box-shadow:0 2px 6px #19355108;padding:1.25rem}
-section h2{font-size:1.25rem;letter-spacing:-.02em;color:var(--ink);margin:0 0 .7rem}
-section h3{color:var(--ink)}
-button{border:1px solid #b7c8d8;border-radius:.45rem;background:#fff;color:#194765;font-weight:600;min-height:40px}
-button:disabled{opacity:.68}
-input:not([type=file]),select{max-width:100%;border:1px solid #b7c8d8;border-radius:.4rem;background:#fff;color:var(--ink);padding:.55rem;font:inherit}
-#operator-overview{background:transparent;border:0;border-top:0;box-shadow:none;padding:0;margin:0 0 1.5rem;--gamma-line:var(--line);--gamma-muted:var(--muted)}
-.gamma-workspace-heading{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:.6rem;margin-bottom:1rem}
-.gamma-workspace-heading h2{font-size:clamp(1.65rem,3vw,2.25rem)!important;margin:0!important;letter-spacing:-.045em}
-.gamma-eyebrow{display:block;color:#17677a;font-size:.72rem;letter-spacing:.12em;font-weight:750;text-transform:uppercase}
-.gamma-environment{border:1px solid #d5b579;background:#fff8e9;color:#754800;padding:.4rem .7rem;font-size:.75rem;font-weight:700;border-radius:20px}
-#operator-overview .gamma-safety{background:#fff7e7;border-color:#e4c792;border-left-color:#ac710e;color:#76500d;font-size:.83rem;margin:.5rem 0 1rem}
-.gamma-journey{gap:0;grid-template-columns:repeat(5,minmax(0,1fr));border:1px solid var(--line);border-radius:.65rem;background:white;padding:.75rem;margin:1rem 0}
-.gamma-journey li{border:0;border-radius:0;border-right:1px solid var(--line);background:transparent;font-size:.9rem;padding:.5rem .7rem}
-.gamma-journey li:last-child{border-right:0}
-.gamma-journey small{font-size:.74rem;line-height:1.3}
-.gamma-catalogue{border:1px solid var(--line);box-shadow:0 4px 12px #203b5510;border-radius:.75rem;padding:1.15rem;display:flex;flex-direction:column;gap:.45rem}
-.gamma-catalogue .gamma-primary{order:0}
-.gamma-catalogue #overview-persisted-status{order:0;margin-bottom:.5rem}
-.gamma-catalogue .gamma-secondary{margin-top:.25rem}
-.gamma-panel-title{font-size:1.05rem;font-weight:700;color:var(--ink);margin:0 0 .6rem}
-#operator-overview .overview-kpis{grid-template-columns:repeat(auto-fit,minmax(min(100%,11.5rem),1fr));gap:.8rem}
-#operator-overview .overview-kpis>div{border:1px solid var(--line);border-top:3px solid #21899b;border-radius:.65rem;padding:1rem;box-shadow:0 3px 9px #203b5509}
-#operator-overview .overview-kpis p{color:#165769;font-size:1.85rem}
-#operator-overview .overview-kpis strong{font-size:.77rem;letter-spacing:.03em;text-transform:uppercase}
-#operator-overview .overview-kpis #overview-identity{font-size:.82rem;line-height:1.45}
-#operator-overview .overview-kpis #overview-core-status{font-size:1.2rem}
-#operator-overview .grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:.9rem}
-#operator-overview .grid>section{margin:0;padding:1.1rem;background:#fff;border-radius:.7rem}
-.gamma-context-summary{border:1px solid #d0e0ec;border-left:4px solid #21899b;background:#f7fbfd}
-#operator-overview [role=status],#e17-recovery #e17-state{background:#f3f7fa;border-left-color:#217e93;font-size:.85rem}
-#operator-overview button,#e17-recovery button{color:#174c65;border-color:#b1c6d6}
-#overview-persisted-open:not(:disabled),#e17-op-submit:not(:disabled),#e17-read:not(:disabled){background:#146b80;color:white;border-color:#146b80}
-#operator-overview details,#e17-recovery details{background:#f7f9fc}
-#e17-operator-panel{background:#f1f6fa;border-color:#c5d5e4;border-radius:.7rem}
-#e17-operator-panel .gamma-command-grid>div{border-top:3px solid #21899b;border-radius:.55rem;padding:.8rem}
-#e17-recovery{border-top:4px solid #21899b}
-#e17-measures:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.6rem .8rem;background:#f5f9fc;border:1px solid var(--line);padding:1rem;border-radius:.6rem}
-#e17-measures dt{grid-row:1;color:var(--muted);font-size:.8rem;font-weight:650}
-#e17-measures dd{grid-row:2;margin:0;font-size:clamp(1rem,2vw,1.6rem);font-weight:750;color:#165769}
-#e17-chart{border:1px solid var(--line);border-radius:.7rem;background:#fff;padding:1rem;margin:1rem 0}
-#e17-chart figcaption{font-weight:650}
-#e17-bars p{margin:.65rem 0 .3rem}
-#timeline-signals{list-style:none;padding-left:0}
-#timeline-signals li{background:#f7fafc;border-radius:.4rem}
-#timeline-signals small{color:var(--muted)}
-@media(min-width:1000px){body{display:grid;grid-template-columns:220px minmax(0,1fr);align-items:start}header{grid-column:1;grid-row:1;position:sticky;top:0;max-height:100vh;min-height:100vh;overflow:auto}main,body>section{grid-column:2}main{grid-row:1}}
-@media(max-width:999px){header nav{display:flex;flex-wrap:wrap;gap:.2rem}header nav a{padding:.35rem .5rem}header nav p{width:100%}header{padding:1rem}header>p{margin:.5rem 0}}
-@media(max-width:650px){.gamma-journey{grid-template-columns:1fr;gap:.3rem}.gamma-journey li{border-right:0;border-bottom:1px solid var(--line)}.gamma-journey li:last-child{border-bottom:0}#e17-measures:not([hidden]){display:block}#e17-measures dd{margin-bottom:.65rem}main{padding:.8rem}body>section{margin:.8rem}}
-
-.gamma-queue{order:-1;min-width:0}
-.gamma-queue-filters{display:flex;flex-wrap:wrap;gap:.7rem;align-items:end;margin:.75rem 0}
-.gamma-queue-filters label{display:grid;gap:.25rem;font-size:.8rem;color:#52677d;font-weight:650}
-.gamma-queue-filters input{width:17rem;max-width:100%}
-.gamma-queue-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:12px 0}
-.gamma-queue-kpi{border:1px solid #d5e0eb;background:#f8fbfd;border-radius:8px;padding:14px;display:grid;gap:4px}
-.gamma-queue-kpi span{color:#52677d;font-size:12px;font-weight:650;text-transform:uppercase;letter-spacing:.04em}
-.gamma-queue-kpi strong{font-size:28px;color:#165769;line-height:1.15}
-.gamma-queue-note{font-size:12px;color:#52677d;margin:8px 0}
-.gamma-queue-scroll{max-height:420px;overflow:auto;border:1px solid #d5e0eb;border-radius:8px}
-.gamma-queue-table{border-collapse:separate;border-spacing:0;width:100%;font-size:13px;text-align:left;background:#fff}
-.gamma-queue-table th{position:sticky;top:0;background:#eaf1f7;color:#314b63;padding:10px 12px;z-index:1;white-space:nowrap}
-.gamma-queue-table td{border-bottom:1px solid #e6edf4;padding:10px 12px;vertical-align:middle}
-.gamma-queue-table td strong,.gamma-queue-table td small{display:block;overflow-wrap:anywhere;line-height:1.5}
-.gamma-queue-table td small{color:#52677d;font-family:ui-monospace,monospace}
-.gamma-queue-table tr.gamma-queue-selected td{background:#e8f6f7}
-.gamma-priority,.gamma-queue-state{display:inline-block;font-size:12px;font-weight:650;border-radius:5px;padding:4px 8px;white-space:nowrap;background:#edf2f7;color:#334d63}
-.gamma-priority-p1{background:#fde8e8;color:#9e2525}.gamma-priority-p2{background:#fff0d9;color:#92520a}
-#operator-overview .gamma-queue-table button{background:#fff;border:1px solid #b1c6d6;border-radius:5px;padding:6px 12px;color:#174c65;font:inherit;font-weight:650;cursor:pointer;margin:0}
-#operator-overview .gamma-queue-table button:disabled{background:#dcebed;cursor:default}
-.gamma-queue-table button:focus-visible{outline:3px solid #146b80;outline-offset:2px}
-
-/* Operations Studio — desktop design tokens; presentation only, no authority. */
-:root{--surface:#fff;--canvas:#f4f5f8;--ink:#1d2534;--muted:#586579;--line:#e1e5ed;--nav:#f9fafc;--nav-muted:#526075;--accent:#0066d6;--studio-blue:#0066d6;--studio-soft:#eaf3ff;--studio-radius:18px;--studio-shadow:0 2px 6px #15233c06,0 12px 30px #15233c08}
-body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;letter-spacing:-.012em}
-header{background:var(--nav);color:var(--ink);border-right:1px solid var(--line);padding:1.5rem .85rem}
-.gamma-brand{padding:.15rem .35rem;gap:.7rem}
-.gamma-brand-mark{background:linear-gradient(145deg,#428fff,#005ad8);color:#fff;border-radius:11px;box-shadow:0 4px 12px #007aff30}
-header h1{letter-spacing:-.04em;font-weight:720}
-.gamma-nav-label{color:var(--muted);font-size:.68rem}
-header nav a{color:#39465a;border-radius:9px;padding:.6rem .7rem}
-header nav a:hover,header nav a:focus-visible{background:#e8edf5;color:#164b85}
-header nav a[href="#operator-overview"]{background:var(--studio-soft);color:#0056b8;border-left:3px solid var(--studio-blue)}
-header>p,header nav p{color:var(--nav-muted)}
-main{padding-top:1.75rem}
-section,#operator-overview .grid>section{border-radius:var(--studio-radius);box-shadow:var(--studio-shadow);background:var(--surface)}
-#operator-overview{background:transparent;box-shadow:none;--gamma-accent:var(--studio-blue)}
-.gamma-workspace-heading h2{font-weight:730;letter-spacing:-.05em}
-.gamma-eyebrow{color:#005fb8}
-.gamma-catalogue,.gamma-journey{border-radius:var(--studio-radius);box-shadow:var(--studio-shadow);background:var(--surface)}
-.gamma-catalogue{padding:1.25rem}
-.gamma-journey{padding:.85rem}
-.gamma-journey li{color:#29384b}
-#operator-overview .overview-kpis>div,.gamma-queue-kpi{border:1px solid var(--line);border-radius:15px;background:#fff;box-shadow:var(--studio-shadow)}
-#operator-overview .overview-kpis p,.gamma-queue-kpi strong,#e17-measures dd{color:var(--ink);letter-spacing:-.04em;font-variant-numeric:tabular-nums}
-#operator-overview .overview-kpis strong,.gamma-queue-kpi span,.gamma-queue-note,.gamma-queue-filters label{color:var(--muted)}
-.gamma-queue-scroll{border-color:var(--line);border-radius:12px}
-.gamma-queue-table th{background:#f0f3f8;color:#344258}
-.gamma-queue-table td{border-color:#e8ebf1}
-.gamma-queue-table tr.gamma-queue-selected td{background:#eaf3ff}
-.gamma-context-summary{background:#edf5ff;border-color:#d6e5fa;border-left-color:var(--studio-blue)}
-.gamma-summary-card{background:linear-gradient(140deg,#f0f6ff,#f8f6ff);border-color:#e0e6f4;border-radius:12px}
-.gamma-summary-card strong{color:#2456a5}
-.gamma-depth-bar{background:#e4e9f2}
-.gamma-depth-bar span{background:#3979c4}
-button,#operator-overview button,#e17-recovery button,#operator-overview .gamma-queue-table button{border:1px solid #c9d1de;border-radius:9px;color:#23436d;background:#fff}
-button:not(:disabled):hover,#operator-overview button:not(:disabled):hover,#e17-recovery button:not(:disabled):hover{border-color:#689ce0}
-#overview-persisted-open:not(:disabled),#e17-op-submit:not(:disabled),#e17-read:not(:disabled){background:var(--studio-blue);border-color:var(--studio-blue);color:#fff;box-shadow:0 2px 8px #007aff20}
-#operator-overview button:disabled,#e17-recovery button:disabled,#operator-overview .gamma-queue-table button:disabled{background:#eef1f5;color:#626f80;border-color:#d5dbe5;cursor:not-allowed;opacity:1}
-input:not([type=file]),select,textarea{border:1px solid #c9d1de;border-radius:9px;color:var(--ink);background:#fff}
-:focus-visible,.gamma-queue-table button:focus-visible{outline:3px solid var(--studio-blue);outline-offset:3px}
-#operator-overview details,#e17-recovery details{border-radius:10px;background:#f8f9fb;border-color:var(--line)}
-#operator-overview summary,#e17-recovery summary{color:#0056b8}
-#e17-operator-panel,#e17-measures:not([hidden]),#e17-chart{border-radius:14px;border-color:var(--line);background:#f8faff}
-#e17-operator-panel .gamma-command-grid>div{border:1px solid var(--line);border-radius:12px;background:#fff}
-#e17-recovery{border-top:4px solid var(--studio-blue)}
-/* Keep warning/deny presentation distinct from ordinary actions and selection. */
-#operator-overview .gamma-safety{background:#fff5e3;border-color:#e3c18a;border-left-color:#9c610a;color:#684300}
-#operator-overview [role=status],#e17-recovery #e17-state{background:#f3f5f8;border-left-color:#60738d;color:var(--ink)}
-.gamma-priority-p1{background:#fde8e8;color:#9e2525}
-.gamma-priority-p2{background:#fff0d9;color:#92520a}
-@media(min-width:1200px){body{grid-template-columns:236px minmax(0,1fr)}main{padding-inline:clamp(1.5rem,2.4vw,2.5rem)}}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
-
-/* Operations Studio — three-pane desktop workspace; existing run binding is unchanged. */
-.gamma-studio-context,.gamma-studio-intervention{min-width:0}
-.gamma-studio-context>details,.gamma-studio-intervention>section{margin:.85rem 0}
-.gamma-studio-intervention>p{overflow-wrap:anywhere}
-.gamma-studio-intervention button{max-width:100%;white-space:normal;text-align:left}
-.gamma-studio-intervention pre{max-width:100%;overflow-wrap:anywhere}
-@media(min-width:1360px){
- #operator-overview{display:grid;grid-template-columns:minmax(290px, .87fr) minmax(0,2.13fr);gap:14px;align-items:start}
- #operator-overview>.gamma-workspace-heading,#operator-overview>.gamma-safety,#operator-overview>p:not(#overview-status),#operator-overview>.gamma-journey{grid-column:1/-1;margin:0}
- #operator-overview>.gamma-catalogue{grid-column:1;grid-row:5/span 2;margin:0;min-width:0;padding:14px;align-self:start}
- #operator-overview>#overview-status{grid-column:2;grid-row:5;margin:0;min-width:0}
- #overview-content:not([hidden]){grid-column:2;grid-row:6;display:grid;grid-template-columns:minmax(0,1.22fr) minmax(0,1fr);gap:14px;align-items:start;min-width:0}
- #overview-content[hidden]{display:none}
- #operator-overview .gamma-studio-context .overview-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 12px}
- #operator-overview .gamma-studio-context .overview-kpis>div{padding:.75rem}
- #operator-overview .gamma-studio-context .overview-kpis p{font-size:1.45rem}
- #operator-overview .gamma-studio-context .grid{grid-template-columns:minmax(0,1fr);gap:12px}
- #operator-overview .gamma-studio-context .gamma-ai-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
- #operator-overview .gamma-studio-intervention>section:first-child{margin-top:0}
- #operator-overview .gamma-studio-intervention>section{padding:14px}
- .gamma-studio-intervention .gamma-command-grid,.gamma-studio-intervention .gamma-ai-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
- .gamma-catalogue .overview-controls select,.gamma-queue-filters input{width:100%;min-width:0}
- .gamma-queue-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
- .gamma-queue-filters label:first-child{grid-column:1/-1}
- .gamma-queue-filters select{width:100%;min-width:0}
- .gamma-queue-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
- .gamma-queue-kpi{padding:10px}
- .gamma-queue-kpi strong{font-size:22px}
- .gamma-queue-scroll{max-height:520px;overflow:auto}
-}
-@media(min-width:1750px){
- #operator-overview{grid-template-columns:minmax(340px,.9fr) minmax(0,2.1fr);gap:18px}
- #overview-content:not([hidden]){gap:18px}
-}
-
-/* Queue-first desktop: preserve native controls, tab order and full table data. */
-@media(min-width:1360px){
- #operator-overview .gamma-catalogue .gamma-primary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;align-items:end}
- #operator-overview .gamma-primary h3,#operator-overview .gamma-primary label,#overview-persisted{grid-column:1/-1}
- #operator-overview .gamma-primary button{margin:0;min-width:0;padding:6px;font-size:.82rem;white-space:normal}
- #operator-overview #overview-persisted-status{margin:0;padding:.45rem .6rem;font-size:.8rem}
- #operator-overview .gamma-queue-filter-panel{margin:.35rem 0;padding:.4rem .6rem}
- #operator-overview .gamma-queue-kpis{gap:6px;margin:8px 0}
- #operator-overview .gamma-queue-kpi{padding:7px;gap:2px}
- #operator-overview .gamma-queue-kpi strong{font-size:19px}
- #operator-overview .gamma-queue-table th,#operator-overview .gamma-queue-table td{padding:7px 8px}
-}
-
-/* Desktop readback: keep catalogue above the selected run, not beside a narrow context. */
-@media(min-width:1360px){
- #operator-overview{grid-template-columns:minmax(0,1fr);gap:12px}
- #operator-overview>.gamma-catalogue,#operator-overview>#overview-status,#overview-content:not([hidden]){grid-column:1/-1;grid-row:auto}
- #operator-overview .gamma-catalogue{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:8px 16px}
- #operator-overview .gamma-catalogue .gamma-queue{grid-column:1/-1;order:0}
- #operator-overview .gamma-catalogue .gamma-secondary{margin:0;padding:0;border:0}
- #operator-overview .gamma-queue-scroll{max-height:180px}
- #operator-overview .gamma-queue-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
- #overview-content:not([hidden]){grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
- #operator-overview .gamma-studio-context .overview-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
- #operator-overview .gamma-studio-context .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-}
-
-/* Desktop evidence layout: retain native control order and full receipt text. */
-@media(min-width:1360px){
- #overview-content:not([hidden]){grid-template-columns:minmax(0, .95fr) minmax(0,1.05fr);gap:16px}
- .gamma-studio-context,.gamma-studio-intervention{min-width:0;max-width:100%}
- #operator-overview .gamma-studio-context .grid{grid-template-columns:minmax(0,1fr)}
- #overview-autonomy-cards:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:stretch}
- #overview-autonomy-cards>div{min-width:0;border:1px solid var(--line);border-left:3px solid #54718b;border-radius:10px;background:#f8fafc;padding:10px 12px}
- #overview-autonomy-cards>div:last-child:nth-child(odd){grid-column:1/-1}
- #overview-autonomy-cards strong{display:block;color:#334d63;font-size:.78rem;line-height:1.35}
- #operator-overview #overview-autonomy-cards p{font-size:.84rem;line-height:1.45;margin:.35rem 0 0;overflow-wrap:anywhere;white-space:normal}
- #overview-autonomy-state{overflow-wrap:anywhere}
- #ai-decision-result,#ai-telemetry-result{max-width:100%;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.82rem;line-height:1.65;padding:1rem;background:#f8fafc;border:1px solid var(--line);border-radius:12px}
- #ai-decision-result:empty,#ai-telemetry-result:empty{display:none}
-}
-@media(min-width:1750px){
- #overview-content:not([hidden]){grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:18px}
- #operator-overview .gamma-studio-context .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-}
-#overview-component-result>section[aria-label="Historical NAS wire evidence"]{grid-column:1/-1;min-width:0}
-#overview-component-result table{width:100%;border-collapse:collapse;font-size:.92rem;margin:10px 0}
-#overview-component-result td:nth-child(2){font-variant-numeric:tabular-nums;white-space:nowrap}
-#overview-component-result th,#overview-component-result td{text-align:left;padding:.45em;border-bottom:1px solid var(--line)}
-#overview-component-result td[data-success="true"]{font-weight:700;color:#176447;background:#e4f6ed}
-#overview-component-result td[data-success="false"]{font-weight:700;color:#9e2525;background:#fde8e8}
-#overview-component-result>section[aria-label="Diagnostic NAS historique"]{grid-column:1/-1;min-width:0}
-#overview-component-result .nas-cli-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:.5rem}
-#overview-component-result .nas-cli-columns>div{border:1px solid var(--line);border-radius:8px;padding:.65rem;overflow-wrap:anywhere}
-#overview-component-result td[data-success] small{display:block;color:var(--ink);font-weight:500;white-space:nowrap}
-#overview-component-result .nas-cli-table td:nth-child(2){white-space:normal}
-/* NovaShop read-only incident proof: scoped visual treatment, never action controls. */
-#novashop-run-details{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.65rem;margin:.75rem 0 1rem}
-#novashop-run-details[hidden]{display:none}
-#novashop-run-details .nova-proof{min-width:0;background:#f7fafc;border:1px solid #d5e0eb;border-left:4px solid #47749b;border-radius:.5rem;padding:.65rem .8rem}
-#novashop-run-details dt{font-size:.76rem;font-weight:700;color:#425870;letter-spacing:.025em;margin:0 0 .25rem}
-#novashop-run-details dd{margin:0;color:#172b42;font-size:.92rem;font-weight:650;overflow-wrap:anywhere}
-#novashop-run-details .nova-identity dd{font: .84rem/1.45 ui-monospace,monospace}
-#novashop-run-details .nova-observation{background:#fff3f0;border-left-color:#b74831}
-#novashop-run-details .nova-observation dd{color:#8e2c1b;font-size:1.15rem}
-#novashop-run-details .nova-evidence{background:#effaf5;border-left-color:#24815c}
-#novashop-run-details .nova-twin{background:#eef6ff;border-left-color:#3072b7}
-#novashop-run-details .nova-decision{background:#fff6e5;border-left-color:#a3630b}
-#novashop-run-details .nova-decision dd{color:#754800}
-#novashop-run-details .nova-proof small{display:block;color:#43576b;font-size:.75rem;margin-top:.25rem;font-weight:400}
-#novashop-run-status{padding:.55rem .8rem;border-left:4px solid #54718b;background:#edf3f9;border-radius:.3rem}
-#novashop-run-status[data-verified="true"]{border-left-color:#24815c;background:#effaf5;color:#175a41;font-weight:650}
-@media(max-width:1050px){#novashop-run-details{grid-template-columns:repeat(2,minmax(0,1fr))}}
-#nova-replay{border-top:4px solid #164b85;background:#f8fafc;padding:1.2rem}
-#nova-replay h2{margin:.25rem 0 .6rem;font-size:1.5rem}
-#nova-replay .nova-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.75rem;margin:.9rem 0}
-#nova-replay .nova-kpis>div{background:white;border:1px solid #c8d4e0;border-radius:.6rem;padding:.75rem;min-width:0}
-#nova-replay .nova-kpis strong{display:block;color:#164b85;font-size:1.75rem;margin:.25rem 0}
-#nova-replay .nova-kpis small{display:block;color:#43576b;line-height:1.35}
-#nova-replay .nova-stages{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:.35rem;list-style:none;padding:0}
-#nova-replay .nova-stages li{background:#e8f4ec;border:1px solid #9dbfa9;border-radius:.45rem;padding:.55rem .35rem;text-align:center;color:#165332;font-weight:650;font-size:.86rem}
-#nova-replay .nova-detail{display:grid;grid-template-columns:1fr 1fr;gap:.8rem}
-#nova-replay .nova-detail>div{border:1px solid #c8d4e0;background:white;border-radius:.55rem;padding:.85rem;min-width:0}
-#nova-replay .nova-detail h3{margin:0 0 .55rem;font-size:1.06rem}
-#nova-replay .nova-availability{display:flex;gap:.5rem;align-items:stretch}
-#nova-replay .nova-availability span{flex:1;padding:.7rem .35rem;border-radius:.4rem;background:#e8f4ec;color:#165332;text-align:center;font-weight:650}
-#nova-replay .nova-availability span:nth-child(2){background:#fce7e7;color:#9b2424}
-#nova-replay .nova-ident{font-size:.84rem;font-family:ui-monospace,monospace;overflow-wrap:anywhere}
-#nova-replay .nova-checks{padding-left:1.25rem;color:#165332;margin:.4rem 0}
-#nova-replay [hidden]{display:none!important}
-#nova-replay table{width:100%;font-size:.88rem}
-#nova-replay .nova-status{font-weight:650}
-@media(max-width:850px){#nova-replay .nova-kpis,#nova-replay .nova-stages{grid-template-columns:repeat(2,minmax(0,1fr))}#nova-replay .nova-detail{grid-template-columns:1fr}}
-#learn-desk{scroll-margin-top:16px;padding:24px;color:#192f4c;background:#fff;border:1px solid #d5deeb;border-radius:16px}
-#learn-desk [hidden]{display:none!important}
-#learn-desk :is(h2,h3,p){margin:0;letter-spacing:normal;color:inherit}
-#learn-desk h2{font-size:26px;letter-spacing:-.7px;margin:4px 0}
-#learn-desk h3{font-size:16px;font-weight:700}
-#learn-desk .ld-line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-#learn-desk .ld-cap{color:#235fb0;letter-spacing:1.55px;font-weight:750;font-size:11px;text-transform:uppercase}
-#learn-desk .ld-muted{color:#50627a;font-size:13px;line-height:1.55}
-#learn-desk .ld-guard{padding:7px 12px;color:#854719;background:#fff4df;border-radius:8px;font-size:13px;font-weight:650}
-#learn-desk .ld-controls{margin:18px 0;padding:12px;background:#f1f5fb;border-radius:12px}
-#learn-desk form{display:flex;gap:6px;align-items:center;margin:0}
-#learn-desk :is(button,input){font-weight:600;line-height:20px;font-family:inherit;font-size:14px;min-height:38px;margin:0;padding:8px 14px;border:1px solid #bacbe1;border-radius:8px;background:#fff;color:#284567;cursor:pointer}
-#learn-desk input{cursor:text;width:260px;max-width:100%;font:14px monospace}
-#learn-desk button[aria-pressed=true],#learn-desk button[type=submit]{background:#125bac;border-color:#125bac;color:white}
-#learn-desk button:focus-visible{outline:3px solid #53b4ff;outline-offset:2px}
-#learn-desk .ld-grid{display:grid;grid-template-columns:1.07fr 1fr;gap:14px;margin:16px 0}
-#learn-desk .ld-box{min-width:0;border:1px solid #d9e3ef;border-radius:12px;padding:18px}
-#learn-desk .ld-meter{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}
-#learn-desk .ld-meter div{background:#e5f6ef;color:#11604a;border-top:4px solid #239675;border-radius:6px;padding:10px;font-size:13px}
-#learn-desk .ld-meter div:nth-child(2){background:#fff0eb;color:#992f21;border-color:#d35942}
-#learn-desk .ld-meter b{display:block;font-size:16px;margin-top:3px}
-#learn-desk table{width:100%;margin:12px 0;font-size:13px;border-collapse:collapse;table-layout:auto}
-#learn-desk :is(td,th){background:none;border:0;border-bottom:1px solid #e2e8f0;text-align:left;padding:8px 4px;white-space:normal;color:#223a56;word-break:normal}
-#learn-desk th{color:#516681;font-size:12px;text-transform:none;letter-spacing:normal}
-#learn-desk .ld-flow{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:#d7e3ef;border:1px solid #d7e3ef;border-radius:10px;overflow:hidden;margin-bottom:14px}
-#learn-desk .ld-flow div{background:#f6f9fd;padding:14px;font-size:13px;color:#516681}
-#learn-desk .ld-flow b{display:block;color:#19395c;font-size:14px;margin:5px 0}
-#learn-desk .ld-id{font:13px/1.6 ui-monospace,monospace;overflow-wrap:anywhere}
-#learn-desk details{border-top:1px solid #dde4ee;margin-top:12px;padding-top:12px}
-#learn-desk summary{color:#125bac;font-weight:650;cursor:pointer;font-size:14px}
-#learn-desk details p{margin:8px 0}
-#learn-desk:target h2{color:#132e51}
-body:has(#learn-desk:target) header nav a[href="#operator-overview"]{background:none;border:0;color:#39465a}
-body:has(#learn-desk:target) header nav a[href="#learn-desk"]{background:#e2eeff;color:#1158ac;font-weight:700}
-@media(max-width:1150px){#learn-desk .ld-grid{grid-template-columns:1fr}#learn-desk .ld-flow{grid-template-columns:1fr 1fr}}
-
-/* Enterprise OCI: keep the original controls and expose their selection state. */
-#operator-overview .gamma-journey{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;padding:0;background:transparent;border:0;margin:0}
-#operator-overview .gamma-journey li{display:block;min-width:0;background:none;padding:0;border:0}
-#operator-overview .gamma-journey button{background:#f5f8fc;box-shadow:none;border:1px solid #dfe6ef;border-radius:12px;padding:13px;width:100%;margin:0;text-align:left;color:#183852;font-size:15px;font-weight:700;line-height:1.35;white-space:normal;height:100%}
-#operator-overview .gamma-journey button small{display:block;font-weight:450;color:inherit;font-size:12px;margin:4px 0 0}
-#operator-overview .gamma-journey button[aria-current=step]{background:#123d68;color:#fff;border-color:#123d68}
-#operator-overview .gamma-journey button:disabled{opacity:1;color:#657588;background:#f6f7fa;cursor:not-allowed}
-#operator-overview .gamma-journey button:enabled:hover{box-shadow:inset 0 0 0 2px #3985dc}
-#operator-overview .gamma-workspace-heading h2{font-size:clamp(24px,2vw,34px);line-height:1.18}
-#operator-overview .gamma-catalogue .gamma-primary,#operator-overview .gamma-catalogue .gamma-secondary{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-#operator-overview .gamma-catalogue :is(select,label,h3){min-width:0;max-width:100%}
-#operator-overview #overview-persisted,#operator-overview #overview-run{flex:1 1 200px;width:100%;min-width:0}
-#operator-overview :is(.gamma-primary,.gamma-secondary) button{margin:0;padding:9px 13px;font-size:14px}
-#operator-overview #overview-create{background:#fff;border:1px solid #1f67b0;color:#145797;box-shadow:none}
-#operator-overview #overview-persisted-refresh:not(:disabled){background:#145ba8;color:white}
-#operator-overview .gamma-queue-filter-panel summary{cursor:pointer;color:#135ca1}
-#operator-overview .gamma-queue-table th{color:#435675}
-#operator-overview .gamma-queue-table td{font-size:13px}
-#operator-overview .gamma-queue-table td:first-child{width:auto}
-#operator-overview #overview-identity{font-family:ui-monospace,monospace;font-size:13px;overflow-wrap:anywhere;line-height:1.45}
-#operator-overview #overview-status{overflow-wrap:anywhere;font-weight:600;line-height:1.5}
-#operator-overview #overview-content [tabindex="-1"]:focus{outline:2px solid #3684d3;outline-offset:3px}
-#operator-overview [tabindex="-1"]{scroll-margin:20px}
-#operator-overview .ux-back{font-size:13px;font-weight:600;display:inline-block;margin:8px 0}
-#operator-overview .gamma-queue-kpi strong{font-variant-numeric:tabular-nums}
-#operator-overview .gamma-queue-kpi span{font-size:13px}
-#operator-overview .gamma-catalogue{background:white}
-#operator-overview .gamma-queue-table{min-width:0}
-#operator-overview .gamma-queue-table td:nth-child(2){overflow-wrap:anywhere}
-#operator-overview .gamma-queue-table button:not(:disabled){color:#0756ae;border-color:#8eb6e2}
-#operator-overview .gamma-queue-kpis{gap:8px}
-#operator-overview #ux-reset{background:#fff;color:#1559a0;border:1px solid #b5cce6;box-shadow:none;margin:0;font-size:13px}
-#operator-overview #overview-evidence{overflow-wrap:anywhere}
-#operator-overview .gamma-studio-context .grid section{box-shadow:none}
-header nav a[href="#learn-desk"]{color:#1258a2;font-weight:650}
-@media(min-width:1000px){
- #operator-overview{display:flex;flex-direction:column;align-items:stretch;gap:12px}
- #operator-overview>p{margin:0}
- #operator-overview>.gamma-catalogue{display:flex;flex-direction:column;gap:10px;width:100%;box-sizing:border-box;padding:16px}
- #operator-overview .gamma-catalogue .gamma-primary h3{margin:0;flex-basis:100%}
- #operator-overview .gamma-catalogue .gamma-secondary{margin-top:0;border-top:1px solid #e1e8f1;padding-top:10px}
- #operator-overview .gamma-catalogue>p{margin:0}
- #operator-overview .gamma-queue-filters{display:grid;grid-template-columns:2fr 1fr 1fr 1fr auto;align-items:end;gap:12px}
- #operator-overview .gamma-queue-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
- #operator-overview .gamma-queue-kpi{padding:10px 14px;display:flex;justify-content:space-between;align-items:center}
- #operator-overview .gamma-queue-kpi strong{font-size:21px}
- #operator-overview .gamma-queue-scroll{max-height:250px}
- #operator-overview #overview-content:not([hidden]){display:grid;grid-template-columns:1.12fr 1fr;gap:20px}
- #operator-overview .gamma-studio-context .grid{grid-template-columns:1fr}
- #operator-overview #overview-content:not([hidden]) .gamma-studio-context .overview-kpis{grid-template-columns:1fr 1fr}
- #operator-overview .gamma-queue-table :is(td,th){display:table-cell;width:auto}
- #operator-overview .gamma-queue-table tr{display:table-row}
- #operator-overview .gamma-queue-table thead{display:table-header-group}
- #operator-overview .gamma-queue-table tbody{display:table-row-group}
- #operator-overview .gamma-queue-table{display:table;width:100%}
-}
-</style>
-<header><div class="gamma-brand"><span class="gamma-brand-mark" aria-hidden="true">G</span><div><h1>GAMMA / V3</h1><small>AIOps · Enterprise LAB</small></div></div><div class="gamma-nav-label">Espace opérateur</div><p>Données synthétiques · Locataire non lié · Production interdite</p><nav aria-label="Vertical sections"><a href="#operator-overview">Incidents</a><a href="#learn-desk">Archives Learn</a><a href="#input">Input</a><a href="#incident">Incident</a><a href="#twin">Twin & Evidence</a><a href="#policy">Policy & HITL</a><a href="#receipt">Run & Receipt</a><a href="#e17-recovery">Measured E17 recovery</a><a href="#historical-assessment">Historical assessment</a><a href="#ai-telemetry">AI telemetry</a><a href="#modeled-ops">Twin observations / AI</a></nav><div class="gamma-nav-label">Outils du LAB</div><nav aria-label="Mono-incident demonstration"><p>LAB walkthrough: create or open a synthetic run, inspect its context and potential impact, request simulation approval, then read independent recovery evidence. Historical references are not Evidence; no live action.</p><a href="#dynamic-ingestion">1. Create incident</a><a href="#enterprise-workbench">2. Timeline / historical references</a><a href="#incident-context">3. Context / Policy</a><a href="#enterprise-inventory">4. Twin impact</a><a href="#dynamic-ingestion">5. Request simulation approval</a><a href="#e17-recovery">6. Verify recovery</a></nav></header>
-<main><section id="operator-overview" tabindex="-1"><div class="gamma-workspace-heading"><div><span class="gamma-eyebrow">Exploitation · NOC / SOC</span><h2>Centre des incidents</h2></div><span class="gamma-environment">DEMO · Production DENY</span></div><p class="gamma-safety">Environnement isolé · Simulation uniquement · Aucune action sur les hôtes</p><p id="ux-instruction" aria-live="polite"></p><ol class="gamma-journey" aria-label="Parcours du dossier"><li><button type="button" data-ux="0" >01 · File<small>Sélection et recherche</small></button></li><li><button type="button" data-ux="1" disabled>02 · Diagnostic<small>Twin et preuves</small></button></li><li><button type="button" data-ux="2" disabled>03 · Décision<small>Policy et validation</small></button></li><li><button type="button" data-ux="3" disabled>04 · Vérification<small>Suivi et mesures</small></button></li><li><button type="button" data-ux="4" disabled>05 · Learn<small>Résolutions passées</small></button></li></ol><div class="gamma-catalogue"><div class="overview-controls gamma-primary"><h3 class="gamma-panel-title">File des incidents</h3><label for="overview-persisted">Catalogue · 50 derniers Runs maximum</label> <select id="overview-persisted"><option value="">Sélectionner un Run</option></select><button id="overview-persisted-refresh" type="button">Actualiser la file</button><button id="overview-persisted-open" type="button" disabled>Ouvrir le dossier</button></div><p id="overview-persisted-status" role="status" aria-live="polite">Catalogue non chargé · DENY</p><div class="gamma-queue"><details class="gamma-queue-filter-panel" open><summary>Rechercher et filtrer</summary><div class="gamma-queue-filters"><label>Recherche<input id="queue-query" type="search" maxlength="128" placeholder="Incident, Run, status"></label><label>Priorité<select id="queue-severity"><option value="">All</option><option>P1</option><option>P2</option><option>P3</option><option>P4</option><option>UNKNOWN</option></select></label><label>Statut<select id="queue-status"><option value="">All</option><option>CREATED</option><option>RUNNING</option><option>WAITING</option><option>BLOCKED</option><option>RESOLVED</option><option>FAILED</option><option>CANCELLED</option></select></label><label>Tri<select id="queue-sort"><option value="severity">Priority / newest</option><option value="recent">Plus récents</option></select></label><button type="button" id="ux-reset">Effacer les filtres</button></div></details><div id="queue-view" aria-label="Persisted incident queue"></div></div><div class="overview-controls gamma-secondary"><label for="overview-run">Session locale</label> <select id="overview-run"><option value="">Select a run</option></select><button id="overview-refresh" type="button">Lire la session</button><button id="overview-open" type="button" disabled>Ouvrir la sélection</button><button id="overview-create" type="button">Créer un exemple LAB</button></div><p id="overview-catalog-status" role="status">La session locale et le catalogue PostgreSQL sont distincts.</p></div><p id="overview-status" role="status" aria-live="polite">Aucun dossier ouvert · DENY</p><div id="overview-content" hidden><div class="gamma-studio-context" role="region" aria-label="Selected incident context"><div class="overview-kpis"><div><strong>Run et incident</strong><p id="overview-identity"></p></div><div><strong>État Core</strong><p id="overview-core-status"></p></div><div><strong>Nœuds potentiellement touchés</strong><p id="overview-impact-count"></p></div><div><strong>Preuves vérifiées</strong><p id="overview-evidence-count"></p></div></div><p id="overview-context-summary" class="gamma-context-summary"></p><section id="overview-modeled-scenario" aria-label="Modeled incident scenario" hidden><h3 id="overview-modeled-title"></h3><p id="overview-modeled-scope"></p><div id="overview-modeled-values"></div><p id="overview-modeled-safety">MODELED SCENARIO · Not measured · No observed outage · No execution authority · DENY</p><details><summary>Scenario binding fingerprint</summary><p id="overview-modeled-hash"></p></details></section><div class="grid"><section><h3>Topologie et impact potentiel</h3><p>Une dépendance ne prouve pas une panne.</p><p><small>Depth distribution of potentially affected nodes; bars are counts, not dependency edges or measured outages.</small></p><div id="overview-twin-levels" aria-label="Potential impact by depth"></div><details><summary>Node identifiers</summary><ul id="overview-impact"></ul></details><small>Depth groups do not assert direct edges. Typed relationships are available in the Twin inventory.</small></section><section><h3>Diagnostic et preuves</h3><p id="overview-hypothesis"></p><p id="overview-critic"></p><p>Rule-based assessment; actual LLM review is separate. Cause UNKNOWN; confidence unavailable. Policy DENY.</p><a href="#historical-assessment">Historical assessment and RAG</a> · <a href="#ai-runtime">Explicit AI review</a><p><button id="overview-ai-add" type="button">Add selected Run to AI assessment</button></p><p id="overview-ai-scope" role="status">No linked review in this selection. Select 2–5 distinct Runs for an explicit review.</p><div id="overview-ai-cards" class="gamma-ai-cards" aria-label="Verified AI review summary" aria-live="polite" hidden></div><details id="overview-ai-details" hidden><summary>Latest linked advisory review / DENY</summary><pre id="overview-ai-result"></pre></details></section></div><details><summary>Identifiants des preuves et SHA-256</summary><ul id="overview-evidence"></ul></details></div><div class="gamma-studio-intervention" role="region" aria-label="Incident intervention and verification"><section aria-label="Simulation and human approval"><h3>Décision et validation humaine</h3><p id="overview-remediation">No conditional preview.</p><p id="overview-policy" role="status">UNKNOWN / DENY — no simulation decision requested</p><pre id="overview-hitl" role="status">UNKNOWN / DENY</pre><button id="overview-policy-request" type="button">Request Policy simulation decision</button><button id="overview-hitl-open" type="button">Open human approval controls</button><p>Conditional preview is not an executed remediation. Human approval is simulation-only. Verify requires separate evidence.</p><div id="e17-operator-panel"><h4>Measured LAB intervention — E17</h4><p>Only a server-bound synthetic target is eligible. Approval is not execution. Verify is independent.</p><p id="e17-op-state" role="status" aria-live="polite">UNKNOWN / DENY — no active target</p><div class="gamma-command-grid" aria-label="Explicit intervention commands"><div><strong>1. Request approval</strong><button id="e17-op-request" type="button" disabled>Request E17 approval</button></div><div><strong>2. Human decision</strong><button id="e17-op-approve" type="button" disabled>Approve E17 simulation</button><button id="e17-op-deny" type="button" disabled>Refuse E17 simulation</button></div><div><strong>3. Submit to LAB Worker</strong><button id="e17-op-submit" type="button" disabled>Submit LAB Worker intervention</button></div></div><pre id="e17-op-receipt"></pre><p>Operational DENY · No host action · No production authorization</p></div></section><section aria-label="Autonomous incident progress"><h3>Suivi de la résolution</h3><p>Local persisted dispatcher status. An interrupted submission is not proof of completion.</p><button id="overview-journey-read" type="button">Lire le suivi et les connaissances</button><button id="overview-autonomy-read" type="button">Read autonomous progress</button><small>Read-only: no new inference, submission or approval. Each panel reports its own verified state.</small><p id="overview-autonomy-state" role="status">No autonomous progress read for this selection.</p><div id="overview-autonomy-cards" class="gamma-ai-cards" hidden></div></section><section id="overview-component-panel" aria-label="Measured component archive"><h3>Verify / component archive</h3><p>Measured LAB archives: cache, broker and NAS network reads. Not live status or verified Worker actions.</p><button id="overview-component-read" type="button" disabled>Read component verification</button><p id="overview-component-state" role="status" aria-live="polite">No component archive read for this selection.</p><div id="overview-component-result" class="gamma-ai-cards" hidden></div><h4>Analyst / Critic — archived observations</h4><p>Explicit advisory review only. No causal claim or permission to act.</p><button id="overview-dependency-ai" type="button" disabled>Review verified archive with AI</button> <button id="overview-dependency-replay" type="button" disabled>Read persisted AI review</button><p id="overview-dependency-state" role="status" aria-live="polite">No AI review for this selection.</p><div id="overview-dependency-result" class="gamma-ai-cards" hidden></div></section><section id="overview-preaction-panel" aria-label="Historical pre-action AI review"><h3>AI diagnosis / pre-action history</h3><p>Persisted E32 review of LAB proxy observations. Historical evidence only; no fresh diagnosis, recovery or action permission.</p><button id="overview-preaction-read" type="button" disabled>Read persisted pre-action review</button><p id="overview-preaction-state" role="status" aria-live="polite">No pre-action review read for this selection.</p><div id="overview-preaction-result" class="gamma-ai-cards" hidden></div></section><section aria-label="Measured resolution memory"><h3>Historique des résolutions mesurées</h3><a href="#learn-desk">Ouvrir les archives S3 et Redis, indépendantes du Run courant</a><p>Références du LAB local. Elles ne constituent ni une preuve actuelle ni une autorisation.</p><button id="overview-memory-read" type="button">Consulter les résolutions vérifiées</button><p id="overview-memory-state" role="status">No memory read for this selection.</p><div id="overview-memory-cases" class="gamma-ai-cards" hidden></div></section><p><button id="overview-timeline-open" type="button">Lire la chronologie</button><button id="overview-verify-open" type="button">Comparer les mesures</button></p><p><a href="#enterprise-workbench">Timeline and historical references</a> · <a href="#dynamic-ingestion">Policy / human approval</a> · <a href="#e17-recovery">Measured recovery (explicit comparison required)</a> · <a href="#ai-telemetry">AI invocation telemetry</a></p><p class="warning">No host action. No production authorization. No automatic attribution of recovery or multi-run AI review.</p></div></div></section><section id="input"><h2>Import C vertical CLI JSON</h2><p>Paste the output of <code>python v3-spike/vertical/vertical_demo.py</code> or its <code>--approved-synthetic</code> variant. When served by the loopback demo, load a synthetic projection directly.</p><label for="projection-file">Import CLI JSON file (local only, max 1 MiB)</label><input id="projection-file" type="file" accept=".json,application/json"><p id="file-status" role="status" aria-live="polite">No file selected.</p><label for="payload">Synthetic JSON projection</label><textarea id="payload" spellcheck="false" placeholder="Paste complete JSON output from C's vertical_demo.py"></textarea><div><button id="http-deny" type="button">Load HTTP demo (DENY)</button><button id="http-sim" type="button">Load HTTP demo (SIMULATE_ONLY)</button><button id="load" type="button">Inspect synthetic projection</button><button id="clear" type="button">Clear / reset</button></div><p id="state" role="status" aria-live="polite" aria-atomic="true">UNKNOWN — no projection loaded; DENY.</p></section>
+<link rel="stylesheet" href="/operator.css">
+<header><div class="gamma-brand"><span class="gamma-brand-mark" aria-hidden="true">G</span><div><h1>GAMMA / V3</h1><small>AIOps · Enterprise LAB</small></div></div><div id="ux-case" hidden><span>Dossier actif · LAB</span><strong id="ux-run"></strong><p id="ux-counts"></p><nav aria-label="Étapes du dossier actif"></nav></div><div class="gamma-nav-label">Espace opérateur</div><p>Données synthétiques · Locataire non lié · Production interdite</p><nav aria-label="Vertical sections"><a href="#operator-overview">Incidents</a><a href="#learn-desk">Archives Learn</a><a href="#input">Input</a><a href="#incident">Incident</a><a href="#twin">Twin & Evidence</a><a href="#policy">Policy & HITL</a><a href="#receipt">Run & Receipt</a><a href="#e17-recovery">Measured E17 recovery</a><a href="#historical-assessment">Historical assessment</a><a href="#ai-telemetry">AI telemetry</a><a href="#modeled-ops">Twin observations / AI</a></nav><div class="gamma-nav-label">Outils du LAB</div><nav aria-label="Mono-incident demonstration"><p>LAB walkthrough: create or open a synthetic run, inspect its context and potential impact, request simulation approval, then read independent recovery evidence. Historical references are not Evidence; no live action.</p><a href="#dynamic-ingestion">1. Créer un incident</a><a href="#enterprise-workbench">2. Chronologie et historique</a><a href="#incident-context">3. Contexte et politique</a><a href="#enterprise-inventory">4. Impact sur le Twin</a><a href="#dynamic-ingestion">5. Demander l’approbation de simulation</a><a href="#e17-recovery">6. Vérifier le rétablissement</a></nav></header>
+<main><section id="operator-overview" tabindex="-1"><div class="gamma-workspace-heading"><div><span class="gamma-eyebrow">Exploitation · NOC / SOC</span><h2>Centre des incidents</h2></div><span class="gamma-environment">DEMO · Production DENY</span></div><p class="gamma-safety">Environnement isolé · Simulation uniquement · Aucune action sur les hôtes</p><p id="ux-instruction" aria-live="polite"></p><ol class="gamma-journey" aria-label="Parcours du dossier"><li><button type="button" data-ux="0" >01 · File<small>Sélection et recherche</small></button></li><li><button type="button" data-ux="1" disabled>02 · Diagnostic<small>Twin et preuves</small></button></li><li><button type="button" data-ux="2" disabled>03 · Décision<small>Policy et validation</small></button></li><li><button type="button" data-ux="3" disabled>04 · Vérification<small>Suivi et mesures</small></button></li><li><button type="button" data-ux="4" disabled>05 · Learn<small>Résolutions passées</small></button></li></ol><div class="gamma-catalogue"><div class="overview-controls gamma-primary"><h3 class="gamma-panel-title">File des incidents</h3><label for="overview-persisted">Catalogue · 50 derniers Runs maximum</label> <select id="overview-persisted"><option value="">Sélectionner un Run</option></select><button id="overview-persisted-refresh" type="button">Actualiser la file</button><button id="overview-persisted-open" type="button" disabled>Ouvrir le dossier</button></div><p id="overview-persisted-status" role="status" aria-live="polite">Catalogue non chargé · DENY</p><div class="gamma-queue"><details class="gamma-queue-filter-panel"><summary>Rechercher et filtrer</summary><div class="gamma-queue-filters"><label>Recherche<input id="queue-query" type="search" maxlength="128" placeholder="Incident, Run, état"></label><label>Priorité<select id="queue-severity"><option value="">Tous</option><option>P1</option><option>P2</option><option>P3</option><option>P4</option><option>UNKNOWN</option></select></label><label>Statut<select id="queue-status"><option value="">Tous</option><option>CREATED</option><option>RUNNING</option><option>WAITING</option><option>BLOCKED</option><option>RESOLVED</option><option>FAILED</option><option>CANCELLED</option></select></label><label>Tri<select id="queue-sort"><option value="severity">Priorité / plus récents</option><option value="recent">Plus récents</option></select></label><button type="button" id="ux-reset">Effacer les filtres</button></div></details><div id="queue-view" aria-label="File des incidents enregistrés"></div></div><button id="overview-create" type="button">Créer un exemple LAB</button><details class="gamma-session-tools"><summary>Outils de session LAB</summary><div class="overview-controls gamma-secondary"><label for="overview-run">Session locale</label> <select id="overview-run"><option value="">Sélectionner un Run</option></select><button id="overview-refresh" type="button">Lire la session</button><button id="overview-open" type="button" disabled>Ouvrir la sélection</button></div><p id="overview-catalog-status" role="status">La session locale et le catalogue PostgreSQL sont distincts.</p></details></div><p id="overview-status" role="status" aria-live="polite">Aucun dossier ouvert · DENY</p><div id="overview-content" hidden><div class="gamma-studio-context" role="region" aria-label="Contexte du dossier sélectionné"><div class="overview-kpis"><div><strong>Run et incident</strong><p id="overview-identity"></p></div><div><strong>État Core</strong><p id="overview-core-status"></p></div><div><strong>Nœuds potentiellement touchés</strong><p id="overview-impact-count"></p></div><div><strong>Preuves vérifiées</strong><p id="overview-evidence-count"></p></div></div><p id="overview-context-summary" class="gamma-context-summary"></p><section id="overview-modeled-scenario" aria-label="Modeled incident scenario" hidden><h3 id="overview-modeled-title"></h3><p id="overview-modeled-scope"></p><div id="overview-modeled-values"></div><p id="overview-modeled-safety">MODELED SCENARIO · Not measured · No observed outage · No execution authority · DENY</p><details><summary>Scenario binding fingerprint</summary><p id="overview-modeled-hash"></p></details></section><div class="grid"><section><h3>Topologie et impact potentiel</h3><p>Une dépendance ne prouve pas une panne.</p><p><small>Répartition des nœuds potentiellement touchés par profondeur. Les barres indiquent des nombres de nœuds, pas des liens ni des pannes mesurées.</small></p><div id="overview-twin-levels" aria-label="Impact potentiel par profondeur"></div><details><summary>Identifiants des nœuds</summary><ul id="overview-impact"></ul></details><small>Les groupes par profondeur ne prouvent pas de liens directs. Les relations typées sont consultables dans l’inventaire Twin.</small></section><section><h3>Diagnostic et preuves</h3><p id="overview-hypothesis"></p><p id="overview-critic"></p><p>Évaluation par règles, distincte de la revue LLM. Cause UNKNOWN ; confiance indisponible. Policy DENY.</p><a href="#historical-assessment">Historique des analyses et RAG</a> · <a href="#ai-runtime">Revue IA explicite</a><p><button id="overview-ai-add" type="button">Ajouter le Run sélectionné à la revue IA</button></p><p id="overview-ai-scope" role="status">Aucune revue liée à cette sélection. Sélectionnez 2 à 5 Runs distincts pour une revue explicite.</p><div id="overview-ai-cards" class="gamma-ai-cards" aria-label="Synthèse de la revue IA vérifiée" aria-live="polite" hidden></div><details id="overview-ai-details" hidden><summary>Dernière revue consultative liée / DENY</summary><pre id="overview-ai-result"></pre></details></section></div><details open><summary>Identifiants des preuves et SHA-256</summary><p>Références du Run sélectionné. Leur présence ne confirme pas à elle seule la cause de l’incident.</p><ul id="overview-evidence"></ul></details></div><div class="gamma-studio-intervention" role="region" aria-label="Incident intervention and verification"><section aria-label="Simulation et validation humaine"><h3>Décision et validation humaine</h3><p id="overview-remediation">Aucun aperçu conditionnel.</p><p id="overview-policy" role="status">UNKNOWN / DENY — no simulation decision requested</p><pre id="overview-hitl" role="status">UNKNOWN / DENY</pre><button id="overview-policy-request" type="button">Simuler la décision Policy</button><button id="overview-hitl-open" type="button">Ouvrir la validation humaine</button><p>Une prévisualisation ne constitue pas une remédiation exécutée. La validation humaine concerne uniquement la simulation. La vérification exige des preuves distinctes.</p><div id="e17-operator-panel"><h4>Intervention mesurée en LAB — E17</h4><p>Seule une cible synthétique liée côté serveur est admissible. Une approbation ne vaut pas exécution. La vérification reste indépendante.</p><p id="e17-op-state" role="status" aria-live="polite">UNKNOWN / DENY — no active target</p><div class="gamma-command-grid" aria-label="Explicit intervention commands"><div><strong>1. Demander la validation</strong><button id="e17-op-request" type="button" disabled>Request E17 approval</button></div><div><strong>2. Décision humaine</strong><button id="e17-op-approve" type="button" disabled>Approuver la simulation E17</button><button id="e17-op-deny" type="button" disabled>Refuser la simulation E17</button></div><div><strong>3. Soumettre au Worker LAB</strong><button id="e17-op-submit" type="button" disabled>Soumettre au Worker LAB</button></div></div><pre id="e17-op-receipt"></pre><p>Operational DENY · No host action · No production authorization</p></div></section><section aria-label="Autonomous incident progress"><h3>Suivi de la résolution</h3><p>État enregistré du dispatcher local. Une soumission interrompue ne prouve pas la fin de l’intervention.</p><button id="overview-journey-read" type="button">Lire le suivi et les connaissances</button><button id="overview-autonomy-read" type="button">Lire la progression autonome</button><small>Lecture seule : aucune nouvelle inférence, soumission ou approbation. Chaque panneau affiche son propre état vérifié.</small><p id="overview-autonomy-state" role="status">No autonomous progress read for this selection.</p><div id="overview-autonomy-cards" class="gamma-ai-cards" hidden></div></section><section id="overview-component-panel" aria-label="Archives des mesures des composants"><h3>Vérification / archives des composants</h3><p>Archives de mesures LAB : cache, broker et lectures réseau NAS. Elles ne décrivent ni l’état en direct ni des actions Worker vérifiées.</p><button id="overview-component-read" type="button" disabled>Read component verification</button><p id="overview-component-state" role="status" aria-live="polite">Aucune archive de composant consultée pour cette sélection.</p><div id="overview-component-result" class="gamma-ai-cards" hidden></div><h4>Analyst / Critic — archived observations</h4><p>Revue consultative explicite uniquement. Aucun lien causal établi ni autorisation d’agir.</p><button id="overview-dependency-ai" type="button" disabled>Review verified archive with AI</button> <button id="overview-dependency-replay" type="button" disabled>Read persisted AI review</button><p id="overview-dependency-state" role="status" aria-live="polite">Aucune revue IA pour cette sélection.</p><div id="overview-dependency-result" class="gamma-ai-cards" hidden></div></section><section id="overview-preaction-panel" aria-label="Historical pre-action AI review"><h3>AI diagnosis / pre-action history</h3><p>Revue E32 enregistrée des observations du proxy LAB. Preuves historiques uniquement : aucun nouveau diagnostic, rétablissement ou droit d’action.</p><button id="overview-preaction-read" type="button" disabled>Read persisted pre-action review</button><p id="overview-preaction-state" role="status" aria-live="polite">Aucune revue préalable consultée pour cette sélection.</p><div id="overview-preaction-result" class="gamma-ai-cards" hidden></div></section><section aria-label="Mémoire des résolutions mesurées"><h3>Historique des résolutions mesurées</h3><a href="#learn-desk">Ouvrir les archives S3 et Redis, indépendantes du Run courant</a><p>Références du LAB local. Elles ne constituent ni une preuve actuelle ni une autorisation.</p><button id="overview-memory-read" type="button">Consulter les résolutions vérifiées</button><p id="overview-memory-state" role="status">Aucun historique consulté pour cette sélection.</p><div id="overview-memory-cases" class="gamma-ai-cards" hidden></div></section><p><button id="overview-timeline-open" type="button">Lire la chronologie</button><button id="overview-verify-open" type="button">Comparer les mesures</button></p><p><a href="#enterprise-workbench">Timeline and historical references</a> · <a href="#dynamic-ingestion">Policy / human approval</a> · <a href="#e17-recovery">Measured recovery (explicit comparison required)</a> · <a href="#ai-telemetry">AI invocation telemetry</a></p><p class="warning">No host action. No production authorization. No automatic attribution of recovery or multi-run AI review.</p></div></div></section><section id="input"><h2>Import C vertical CLI JSON</h2><p>Paste the output of <code>python v3-spike/vertical/vertical_demo.py</code> or its <code>--approved-synthetic</code> variant. When served by the loopback demo, load a synthetic projection directly.</p><label for="projection-file">Import CLI JSON file (local only, max 1 MiB)</label><input id="projection-file" type="file" accept=".json,application/json"><p id="file-status" role="status" aria-live="polite">Aucun fichier sélectionné.</p><label for="payload">Synthetic JSON projection</label><textarea id="payload" spellcheck="false" placeholder="Paste complete JSON output from C's vertical_demo.py"></textarea><div><button id="http-deny" type="button">Load HTTP demo (DENY)</button><button id="http-sim" type="button">Load HTTP demo (SIMULATE_ONLY)</button><button id="load" type="button">Inspect synthetic projection</button><button id="clear" type="button">Clear / reset</button></div><p id="state" role="status" aria-live="polite" aria-atomic="true">UNKNOWN — no projection loaded; DENY.</p></section>
 <div class="grid"><section id="incident"><h2>Incident</h2><p id="incident-value">UNKNOWN — no event</p></section><section id="twin"><h2>Twin / Evidence</h2><p id="twin-value">UNKNOWN — correlation unverified</p></section><section id="policy"><h2>Policy / HITL</h2><p id="policy-value">DENY — no verified decision</p><p class="warning">SIMULATE_ONLY is a synthetic label, never a production ALLOW.</p></section><section id="receipt"><h2>Simulated Run / Receipt</h2><p id="run-value">NOT_RUN — no receipt</p><p id="receipt-value">UNKNOWN — no receipt</p></section></div>
 <section id="enterprise-discovery"><h2>Enterprise technology catalogue</h2><p>Reference taxonomy only — not observed inventory or qualified autonomous capabilities.</p><button id="discovery-load" type="button">Load technology catalogue</button> <label for="discovery-domain">Domain</label> <select id="discovery-domain"><option value="">All domains</option></select><label><input id="discovery-mapped-only" type="checkbox" disabled> Show modeled scenarios only</label> <label for="discovery-tick">Modeled logical tick</label> <input id="discovery-tick" type="number" min="1" max="10000" value="1"><p>Explicit creation stores a synthetic DEMO incident only; repeating the same scenario and tick refers to the same modeled inputs. No measured outage or execution.</p><p id="discovery-status" role="status">Not loaded</p><table><thead><tr><th>Incident type</th><th>Asset type</th><th>Signal</th><th>Maturity</th><th>Candidate</th><th>Modeled Twin scenarios</th></tr></thead><tbody id="discovery-rows"></tbody></table><p id="discovery-coverage" role="status">No verified scenario links loaded</p></section>
 <section id="novashop-discovery"><h2>NovaShop — scénarios et dépendances métier</h2><p>Catalogue LAB et exposition potentielle. Ni télémétrie en direct, ni diagnostic causal, ni autorisation de remédiation.</p><p id="novashop-status" role="status">Non chargé — utiliser le bouton du catalogue Enterprise</p><div id="novashop-summary" style="display:flex;flex-wrap:wrap;gap:12px;margin:12px 0"></div><label for="novashop-resource">Composant</label> <select id="novashop-resource" disabled><option value="">Tous</option></select><table><thead><tr><th>Scénario</th><th>Composant</th><th>Signal / seuil</th><th>Capacités potentiellement exposées</th><th>Conseil diagnostic</th></tr></thead><tbody id="novashop-rows"></tbody></table><p>Les incidents physiques et leur récupération nécessitent leurs propres preuves. Policy : DENY.</p>
@@ -486,7 +77,7 @@ $("projection-file").addEventListener("change",async event=>{
  const generation=++importGeneration;
  reset();
  $("payload").value="";
- if(!file){$("file-status").textContent="No file selected.";return;}
+ if(!file){$("file-status").textContent="Aucun fichier sélectionné.";return;}
  if(file.size>1048576){$("file-status").textContent="REJECTED — file exceeds 1 MiB.";return;}
  try{
    const content=await file.text();
@@ -520,7 +111,7 @@ $("load").addEventListener("click",()=>{
  $("state").textContent="DEMO — structurally consistent C V0 projection; integrity and provenance UNKNOWN; operational DENY.";
  }catch(err){reset("UNKNOWN / DENY — invalid or incomplete synthetic projection: "+String(err.message));}
 });
-$("clear").addEventListener("click",()=>{++importGeneration;$("payload").value="";$("projection-file").value="";$("file-status").textContent="No file selected.";reset();});
+$("clear").addEventListener("click",()=>{++importGeneration;$("payload").value="";$("projection-file").value="";$("file-status").textContent="Aucun fichier sélectionné.";reset();});
 $("eligibility").addEventListener("click",()=>{$("decision").textContent="DENIED — synthetic-only UI; no operational or host execution.";});
 async function loadHttp(simulate){
  const generation=++importGeneration;
@@ -539,7 +130,7 @@ $("http-deny").addEventListener("click",()=>loadHttp(false));
 $("http-sim").addEventListener("click",()=>loadHttp(true));
 $("load-incidents").addEventListener("click",async()=>{
  const target=$("correlated-result");
- target.textContent="Loading synthetic incidents";
+ target.textContent="Chargement des incidents synthétiques";
  try{
   if(location.protocol!=="http:"||location.hostname!=="127.0.0.1")throw Error("loopback required");
   const response=await fetch("/api/v1/incidents",{cache:"no-store"});
@@ -558,7 +149,7 @@ $("clear").addEventListener("click",()=>{++coreGeneration;$("core-result").textC
 $("load-core").addEventListener("click",async()=>{
  const generation=++coreGeneration;
  const target=$("core-result");
- target.textContent="Loading canonical Core run";
+ target.textContent="Chargement du Run Core de référence";
  try{
   if(location.protocol!=="http:"||location.hostname!=="127.0.0.1")throw Error("loopback required");
   const response=await fetch("/api/v1/core-run",{cache:"no-store"});
@@ -574,7 +165,7 @@ async function loadContext(simulate=false,dynamicRun=null){
  const generation=++contextGeneration,target=$("context-result"),expectedIncident=dynamicRun===selectedDynamicRun?selectedCatalogueIncident:null;
  if(dynamicRun===selectedDynamicRun&&!simulate)resetE17Operator();
  if(simulate&&dynamicRun===selectedDynamicRun)$("overview-policy").textContent="UNKNOWN / DENY — reading Policy";
- target.textContent="Loading incident context";
+ target.textContent="Chargement du contexte incident";
  try{
   if(location.protocol!=="http:"||location.hostname!=="127.0.0.1")throw Error("loopback required");
   const endpoint=dynamicRun?"/api/v1/incident-context/dynamic?run_id="+encodeURIComponent(dynamicRun)+(simulate?"&decision=simulate":""):"/api/v1/incident-context"+(simulate?"?decision=simulate":"");
@@ -731,7 +322,7 @@ async function loadEnterpriseContext(reason="context refresh"){
  const generation=++dynamicGeneration;
  hybridVerifiedRun=null;++hybridGeneration;$("hybrid-result").textContent="UNKNOWN / DENY — "+reason;
  ++contextGeneration;resetDynamicApproval();$("dynamic-hitl-request").disabled=true;$("context-result").textContent="UNKNOWN / DENY — not loaded";$("load-dynamic-context").disabled=true;$("simulate-dynamic-context").disabled=true;
- target.textContent="Loading enterprise context";resetSignalTimeline();
+ target.textContent="Chargement du contexte Enterprise";resetSignalTimeline();
  try{
   const response=await fetch("/api/v1/enterprise-context?run_id="+encodeURIComponent(run),{cache:"no-store"});
   if(!response.ok)throw Error("context unavailable");
@@ -1459,7 +1050,7 @@ $("ai-runtime-review").addEventListener("click",async()=>{
  if(!aiEnabled||aiBusy)return;
  resetAI();const generation=aiGeneration,overviewGeneration=dynamicGeneration,overviewRun=selectedDynamicRun,runIds=assessmentIds(),input=$("assessment-window"),window_seconds=input.valueAsNumber;
  if(runIds.length<2||runIds.length>5||new Set(runIds).size!==runIds.length||!runIds.every(assessmentRunId)||!input.checkValidity()||!Number.isInteger(window_seconds)||window_seconds<1||window_seconds>3600){$("ai-runtime-state").textContent="UNKNOWN / DENY — invalid historical selection";return;}
- aiBusy=true;$("ai-runtime-review").disabled=true;$("ai-runtime-state").textContent="Review in progress / DENY";
+ aiBusy=true;$("ai-runtime-review").disabled=true;$("ai-runtime-state").textContent="Revue en cours / DENY";
  try{
   const options=body=>({method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),cache:"no-store"});
   const response=await fetch("/api/v1/enterprise-correlation/ai-review",options({run_ids:runIds,window_seconds}));
@@ -1475,14 +1066,14 @@ $("ai-runtime-review").addEventListener("click",async()=>{
    !telemetry.reviews.some(r=>r.review_id===d.review_id&&r.receipt_sha256===d.receipt_sha256&&r.context_sha256===d.assessment.context_sha256&&r.state===d.assessment.state&&JSON.stringify(r.run_ids)===JSON.stringify(d.run_ids)))throw Error("receipt mismatch");
   $("ai-runtime-result").textContent=[...lines,"Persisted receipt verified"].join("\n");
   if(overviewGeneration===dynamicGeneration&&overviewRun===selectedDynamicRun&&runIds.includes(overviewRun)){
-   $("overview-ai-result").textContent=[...lines,"Persisted invocation receipt verified; advisory content is this session's response."].join("\n");
+   $("overview-ai-result").textContent=[...lines,"Reçu d’invocation persisté et vérifié ; le contenu consultatif provient de cette session."].join("\n");
    $("overview-ai-details").hidden=false;
    renderOverviewAIcards(d,$("overview-ai-cards"));
-   $("overview-ai-scope").textContent="Linked review "+d.review_id+" · "+d.assessment.state+" · "+runIds.length+" Runs · DENY";
+   $("overview-ai-scope").textContent="Revue liée "+d.review_id+" · "+d.assessment.state+" · "+runIds.length+" Runs · DENY";
   }
   const unavailable=d.assessment.invocations.some(call=>call.status==="UNAVAILABLE_OR_INVALID");
   $("ai-runtime-state").textContent=unavailable?
-   "Provider unavailable or invalid — review persisted / UNKNOWN / DENY":"Review persisted / DENY";
+   "Fournisseur indisponible ou invalide — revue persistée / UNKNOWN / DENY":"Revue persistée / DENY";
   aiRunIds=[...runIds];$("ai-runtime-measures").disabled=false;
  }catch(_err){if(generation===aiGeneration)resetAI("UNKNOWN / DENY — review or receipt unavailable; check persisted measures before retrying");}
  finally{aiBusy=false;$("ai-runtime-review").disabled=!aiEnabled;}
@@ -1662,9 +1253,9 @@ function renderOverviewAIcards(d, root) {
   root.hidden = false;
 }
 function renderOverviewContextSummary(c, a, k, root) {
-  root.textContent = 'Verified context: ' + c.evidence.length + ' Evidence references · ' + c.affected.length + ' potentially affected nodes. ' +
-    'Rule-based hypothesis: ' + String(a.hypothesis) + '. Evidence support: ' + (k.evidence_supported ? 'SUPPORTED' : 'UNSUPPORTED') +
-    '. Root cause UNKNOWN; topology does not establish an outage. Operational DENY.';
+  root.textContent = 'Contexte vérifié : ' + c.evidence.length + (c.evidence.length===1?' référence Evidence · ':' références Evidence · ') + c.affected.length + (c.affected.length===1?' nœud potentiellement affecté. ':' nœuds potentiellement affectés. ') +
+    'Hypothèse issue des règles : ' + String(a.hypothesis) + '. Appui des preuves : ' + (k.evidence_supported ? 'Étayé (SUPPORTED)' : 'Non étayé (UNSUPPORTED)') +
+    '. Cause racine inconnue (UNKNOWN) ; la topologie ne démontre pas une panne. Exécution interdite (DENY).';
 }
 // Only an exact canonical readback of the selected Core Run may populate this
 // optional summary. It never influences simulation, approval or execution.
@@ -1741,21 +1332,21 @@ async function readModeledOverview(r,c){
 function clearOverviewAI(){
  $("overview-ai-cards").replaceChildren();$("overview-ai-cards").hidden=true;
  $("overview-ai-details").hidden=true;$("overview-ai-result").textContent="";
- $("overview-ai-scope").textContent="No linked review in this selection. Select 2–5 distinct Runs for an explicit review.";
+ $("overview-ai-scope").textContent="Aucune revue liée à cette sélection. Sélectionnez 2 à 5 Runs distincts pour une revue explicite.";
 }
 let memoryGeneration=0,autonomyGeneration=0;
 let componentGeneration=0,componentScope=null,dependencyProof=null,dependencyReview=null,dependencyGeneration=0;
-function clearDependencyReview(){dependencyGeneration++;dependencyProof=null;dependencyReview=null;$("overview-dependency-ai").disabled=true;$("overview-dependency-replay").disabled=true;$("overview-dependency-state").textContent="No AI review for this selection.";$("overview-dependency-result").replaceChildren();$("overview-dependency-result").hidden=true;}
+function clearDependencyReview(){dependencyGeneration++;dependencyProof=null;dependencyReview=null;$("overview-dependency-ai").disabled=true;$("overview-dependency-replay").disabled=true;$("overview-dependency-state").textContent="Aucune revue IA pour cette sélection.";$("overview-dependency-result").replaceChildren();$("overview-dependency-result").hidden=true;}
 let preactionGeneration=0;
-function clearPreactionOverview(){preactionGeneration++;$("overview-preaction-read").disabled=true;$("overview-preaction-state").textContent="No pre-action review read for this selection.";$("overview-preaction-result").replaceChildren();$("overview-preaction-result").hidden=true;}
-function clearComponentOverview(){clearDependencyReview();clearPreactionOverview();componentGeneration++;componentScope=null;$("overview-component-read").disabled=true;$("overview-component-state").textContent="No component archive read for this selection.";$("overview-component-result").replaceChildren();$("overview-component-result").hidden=true;}
+function clearPreactionOverview(){preactionGeneration++;$("overview-preaction-read").disabled=true;$("overview-preaction-state").textContent="Aucune revue préalable consultée pour cette sélection.";$("overview-preaction-result").replaceChildren();$("overview-preaction-result").hidden=true;}
+function clearComponentOverview(){clearDependencyReview();clearPreactionOverview();componentGeneration++;componentScope=null;$("overview-component-read").disabled=true;$("overview-component-state").textContent="Aucune archive de composant consultée pour cette sélection.";$("overview-component-result").replaceChildren();$("overview-component-result").hidden=true;}
 function resetOverview(message){
  clearComponentOverview();
  clearModeledSummary();
  autonomyGeneration++;$("overview-autonomy-cards").replaceChildren();$("overview-autonomy-cards").hidden=true;$("overview-autonomy-state").textContent="No autonomous progress read for this selection.";
- memoryGeneration++;$("overview-memory-cases").replaceChildren();$("overview-memory-cases").hidden=true;$("overview-memory-state").textContent="No memory read for this selection.";
+ memoryGeneration++;$("overview-memory-cases").replaceChildren();$("overview-memory-cases").hidden=true;$("overview-memory-state").textContent="Aucun historique consulté pour cette sélection.";
  resetE17Operator();
- overviewIncident=null;$("overview-remediation").textContent="No conditional preview.";$("overview-policy").textContent="UNKNOWN / DENY — no simulation decision requested";$("overview-hitl").textContent="UNKNOWN / DENY";
+ overviewIncident=null;$("overview-remediation").textContent="Aucun aperçu conditionnel.";$("overview-policy").textContent="UNKNOWN / DENY — no simulation decision requested";$("overview-hitl").textContent="UNKNOWN / DENY";
  $("overview-twin-levels").replaceChildren();
  clearOverviewAI();
  $("overview-content").hidden=true;$("overview-status").textContent=message;
@@ -1784,7 +1375,7 @@ function renderOverview(data){
  for(const [depth,ids] of levels){
   const group=document.createElement("div"),title=document.createElement("strong"),list=document.createElement("ul");
   group.style.cssText="border-left:3px solid #54718b;padding:.5rem;margin:.5rem 0;background:#f5f7fa";
-  title.textContent="Depth "+depth+" · "+ids.length+" node(s) · "+(Number(depth)===0?"Initial Twin scope":"Propagated dependency scope");
+  title.textContent="Profondeur "+depth+" · "+ids.length+(ids.length===1?" nœud · ":" nœuds · ")+(Number(depth)===0?"Périmètre Twin initial":"Périmètre des dépendances propagées");
   for(const id of ids){const li=document.createElement("li");li.textContent=id;list.appendChild(li);}
   const bar=document.createElement("div"),fill=document.createElement("span");
   bar.className="gamma-depth-bar";bar.setAttribute("aria-hidden","true");fill.style.width=(100*ids.length/c.affected.length)+"%";bar.appendChild(fill);
@@ -1792,18 +1383,18 @@ function renderOverview(data){
  }
  const scopeSummary=document.createElement("p");
  const initialCount=c.affected.filter(n=>n.depth===0).length;
- scopeSummary.textContent="Initial scope: "+initialCount+" · Propagated scope: "+(c.affected.length-initialCount)+" · Modeled topology, not independently measured outages.";
+ scopeSummary.textContent="Périmètre initial : "+initialCount+" · Périmètre propagé : "+(c.affected.length-initialCount)+" · Topologie modélisée, pas de mesure indépendante des pannes.";
  $("overview-twin-levels").replaceChildren(scopeSummary,fragment);
  overviewIncident=r.incident_id;
  const preview=remediationPreview(c.diagnosis,c.evidence);
- $("overview-remediation").textContent=preview?"Conditional target: "+preview.observed_ms+" → "+preview.target_ms+" ms; modeled reduction "+preview.conditional_reduction_ms+" ms. "+preview.assumption:"No supported conditional remediation preview." ;
+ $("overview-remediation").textContent=preview?"Conditional target: "+preview.observed_ms+" → "+preview.target_ms+" ms; modeled reduction "+preview.conditional_reduction_ms+" ms. "+preview.assumption:"Aucun aperçu de remédiation conditionnelle étayé." ;
  $("overview-identity").textContent=r.run_id+" · "+r.incident_id;
  $("overview-core-status").textContent=r.status;
  $("overview-impact-count").textContent=String(c.affected.length);
  $("overview-evidence-count").textContent=String(c.evidence.length);
- $("overview-hypothesis").textContent="Rule-based hypothesis: "+String(a.hypothesis);
- $("overview-critic").textContent="Rule-based critic: "+(k.evidence_supported?"SUPPORTED":"UNSUPPORTED");
- for(const [id,items] of [["overview-impact",c.affected.map(n=>n.node_id+" · depth "+n.depth)],["overview-evidence",c.evidence.map(e=>e.evidence_id+" · "+e.payload_hash)]]){
+ $("overview-hypothesis").textContent="Hypothèse issue des règles : "+String(a.hypothesis);
+ $("overview-critic").textContent="Évaluation par règles : "+(k.evidence_supported?"Étayée (SUPPORTED)":"Non étayée (UNSUPPORTED)");
+ for(const [id,items] of [["overview-impact",c.affected.map(n=>n.node_id+" · profondeur "+n.depth)],["overview-evidence",c.evidence.map(e=>e.evidence_id+" · "+e.payload_hash)]]){
   const fragment=document.createDocumentFragment();
   for(const item of items){const li=document.createElement("li");li.textContent=item;fragment.appendChild(li);}
   $(id).replaceChildren(fragment);
@@ -1828,7 +1419,7 @@ $("overview-open").addEventListener("click",()=>{
  if(!/^RUN-[A-F0-9]{16}$/.test(run))return;
  ++dynamicGeneration;++contextGeneration;selectDynamicRun(run);resetDynamicApproval();
  // Read-only overview: do not implicitly start LLM inference or a simulation.
- $("overview-status").textContent="Loading verified context…";
+ $("overview-status").textContent="Chargement du contexte vérifié…";
  $("load-enterprise").disabled=false;
  loadContext(false,run);
 });
@@ -1887,7 +1478,7 @@ function renderDesktopCatalogue(root, items, options = {}) {
  const stats=[['Runs chargés',values.length],['P1 / P2',values.filter(i=>['P1','P2'].includes(i.severity)).length],['En attente ou bloqués',values.filter(i=>['WAITING','BLOCKED'].includes(i.status)).length],['Résolus',values.filter(i=>i.status==='RESOLVED').length]];
  for(const [label,value] of stats){const card=el('div',undefined,'gamma-queue-kpi');card.append(el('span',label),el('strong',loaded?String(value):'—'));metrics.append(card);}
  const note=el('p',loaded?rows.length+' sur '+values.length+' Runs DEMO affichés · Totaux limités à cette sélection.':'En attente du catalogue · Totaux inconnus.','gamma-queue-note');note.setAttribute('role','status');frag.append(note);
- if(loaded&&selected&&items.has(selected)&&!rows.some(i=>i.run_id===selected))frag.append(el('p','Selected Run is outside the current filter. Context is unchanged.','gamma-queue-note'));
+ if(loaded&&selected&&items.has(selected)&&!rows.some(i=>i.run_id===selected))frag.append(el('p','Le Run sélectionné est hors filtre. Le dossier reste inchangé.','gamma-queue-note'));
  const scroll=el('div',undefined,'gamma-queue-scroll'),table=el('table',undefined,'gamma-queue-table'),thead=el('thead'),header=el('tr');
  for(const name of ['Priorité','Incident et Run','État Core','Création','Dossier']){const th=el('th',name);th.scope='col';header.append(th);}
  thead.append(header);table.append(thead);const tbody=el('tbody');
@@ -1943,7 +1534,7 @@ $("overview-persisted-open").addEventListener("click",()=>{
  const run=$("overview-persisted").value;
  const item=persistedOverviewRuns.get(run);if(!item)return;
  invalidateCatalogueContext();selectDynamicRun(run,item.incident_id);resetDynamicApproval();
- $("enterprise-run-id").value=run;$("overview-status").textContent="Loading verified context…";
+ $("enterprise-run-id").value=run;$("overview-status").textContent="Chargement du contexte vérifié…";
  loadContext(false,run);
 });
 
@@ -1958,15 +1549,15 @@ $("overview-journey-read").addEventListener("click",()=>{
 $("overview-autonomy-read").addEventListener("click",async()=>{
  const run=selectedDynamicRun,g=++autonomyGeneration,root=$("overview-autonomy-cards"),state=$("overview-autonomy-state");
  root.replaceChildren();root.hidden=true;
- if(!/^RUN-[A-F0-9]{16}$/.test(run||"")||$("overview-content").hidden){state.textContent="Select a verified Run.";return;}
- state.textContent="Reading persisted autonomous progress…";
+ if(!/^RUN-[A-F0-9]{16}$/.test(run||"")||$("overview-content").hidden){state.textContent="Sélectionnez un Run vérifié.";return;}
+ state.textContent="Lecture de la progression autonome enregistrée…";
  try{
   const response=await fetch("/api/v1/autonomous-progress?run_id="+encodeURIComponent(run),{cache:"no-store"});
   if(!response.ok)throw Error("unavailable");
   const d=await response.json();
   if(g!==autonomyGeneration||run!==selectedDynamicRun||$("overview-content").hidden)return;
   if(d.classification!=="SYNTHETIC_AUTONOMOUS_PROGRESS"||d.run_id!==run||d.production_authorized!==false||d.action_authorized!==false||d.operational_decision!=="DENY")throw Error("unverified");
-  if(d.state==="NO_LOCAL_DISPATCH"&&d.journal===null&&d.learn===null){state.textContent="No local autonomous dispatch for this Run.";return;}
+  if(d.state==="NO_LOCAL_DISPATCH"&&d.journal===null&&d.learn===null){state.textContent="Aucun déclenchement autonome local pour ce Run.";return;}
   if(d.journal_kind==="CAPACITY"){
    const j=d.journal,c=d.learn?.case,sha=x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x);
    if(!j||j.classification!=="SYNTHETIC_LAB_CAPACITY_DISPATCH"||j.run_id!==run||j.state!==d.state||
@@ -2207,9 +1798,9 @@ function renderNasCliDiagnostic(d,scope){
 $("overview-component-read").addEventListener("click",async()=>{
  const scope=componentScope,generation=++componentGeneration,state=$("overview-component-state"),result=$("overview-component-result"),button=$("overview-component-read");
  clearDependencyReview();result.replaceChildren();result.hidden=true;
- if(!scope||scope.run!==selectedDynamicRun||scope.incident!==overviewIncident||$("overview-content").hidden){state.textContent="Select a verified Run.";return;}
+ if(!scope||scope.run!==selectedDynamicRun||scope.incident!==overviewIncident||$("overview-content").hidden){state.textContent="Sélectionnez un Run vérifié.";return;}
  const current=()=>generation===componentGeneration&&scope===componentScope&&scope.run===selectedDynamicRun&&scope.incident===overviewIncident&&!$("overview-content").hidden;
- button.disabled=true;state.textContent="Reading independent archive verification…";
+ button.disabled=true;state.textContent="Lecture de la vérification indépendante des archives…";
  try{
   const response=await fetch("/api/v1/component-verification?run_id="+encodeURIComponent(scope.run),{cache:"no-store"});
   if(!response.ok)throw Error("unavailable");
@@ -2314,9 +1905,9 @@ function preactionReviewView(d,scope){
 $("overview-preaction-read").addEventListener("click",async()=>{
  const scope=componentScope,generation=++preactionGeneration,button=$("overview-preaction-read"),state=$("overview-preaction-state"),result=$("overview-preaction-result");
  result.replaceChildren();result.hidden=true;
- if(!scope||scope.run!==selectedDynamicRun||scope.incident!==overviewIncident||$("overview-content").hidden){state.textContent="Select a verified Run.";return;}
+ if(!scope||scope.run!==selectedDynamicRun||scope.incident!==overviewIncident||$("overview-content").hidden){state.textContent="Sélectionnez un Run vérifié.";return;}
  const current=()=>generation===preactionGeneration&&scope===componentScope&&scope.run===selectedDynamicRun&&scope.incident===overviewIncident&&!$("overview-content").hidden;
- button.disabled=true;state.textContent="Reading persisted pre-action review…";
+ button.disabled=true;state.textContent="Lecture de la revue préalable enregistrée…";
  try{
   const response=await fetch("/api/v1/dependency/preaction-readback",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({run_id:scope.run}),cache:"no-store"});
   if(!response.ok)throw Error("unavailable");
@@ -2338,7 +1929,7 @@ $("overview-preaction-read").addEventListener("click",async()=>{
 $("overview-memory-read").addEventListener("click",async()=>{
  const run=selectedDynamicRun,generation=++memoryGeneration,root=$("overview-memory-cases"),state=$("overview-memory-state");
  root.replaceChildren();root.hidden=true;
- if(!/^RUN-[A-F0-9]{16}$/.test(run||"")||$("overview-content").hidden){state.textContent="Select a verified Run.";return;}
+ if(!/^RUN-[A-F0-9]{16}$/.test(run||"")||$("overview-content").hidden){state.textContent="Sélectionnez un Run vérifié.";return;}
  state.textContent="Reading local verified references…";
  try{
   const response=await fetch("/api/v1/resolution-memory?run_id="+encodeURIComponent(run),{cache:"no-store"});
@@ -2373,7 +1964,7 @@ $("overview-memory-read").addEventListener("click",async()=>{
 $("overview-ai-add").addEventListener("click",()=>{
  const run=selectedDynamicRun,ids=assessmentIds();
  if(!assessmentRunId(run)||$("overview-content").hidden)return;
- if(ids.includes(run)){$("overview-ai-scope").textContent="Selected Run already in the assessment scope; explicit review required.";return;}
+ if(ids.includes(run)){$("overview-ai-scope").textContent="Run déjà inclus dans le périmètre ; une revue explicite est requise.";return;}
  if(ids.length>=5||!ids.every(assessmentRunId)||new Set(ids).size!==ids.length){
   $("overview-ai-scope").textContent="Invalid or full scope. Select 2–5 distinct Run IDs in historical assessment.";return;
  }
@@ -2906,7 +2497,11 @@ function discoveryScenarioIndex(d){
  const content=by("overview-content"), steps=[...document.querySelectorAll(".gamma-journey [data-ux]")];
  const targets=[document.querySelector(".gamma-catalogue"),document.querySelector(".gamma-studio-context"),
   by("overview-policy").closest("section"),by("overview-journey-read").closest("section"),by("overview-memory-read").closest("section")];
- const mark=i=>steps.forEach((b,j)=>{if(j===i)b.setAttribute("aria-current","step");else b.removeAttribute("aria-current");});
+ const panel=by("ux-case"), quick=steps.map((step,i)=>{
+  const b=document.createElement("button");b.type="button";b.textContent=step.firstChild.textContent;
+  b.onclick=()=>visit(i);panel.querySelector("nav").append(b);return b;
+ });
+ const mark=i=>[...steps,...quick].forEach((b,j)=>{if(j%steps.length===i)b.setAttribute("aria-current","step");else b.removeAttribute("aria-current");});
  function visit(i){
   if(i && content.hidden)return;
   mark(i);
@@ -2914,15 +2509,31 @@ function discoveryScenarioIndex(d){
  }
  steps.forEach((b,i)=>b.addEventListener("click",()=>visit(i)));
  function sync(){
+  const id=by("overview-identity").textContent.split(" · ")[0];
+  const open=!content.hidden&&/^RUN-[A-F0-9]{16}$/.test(id);
+  panel.hidden=!open;
+  by("ux-run").textContent=open?id:"";
+  const count=(key,noun)=>{const n=by("overview-"+key+"-count").textContent;return n+" "+noun+(n==="1"?"":"s");};
+  by("ux-counts").textContent=open?count("evidence","preuve")+" · "+count("impact","nœud"):"";
   steps.forEach((b,i)=>b.disabled=i>0&&content.hidden);
   mark(content.hidden?0:1);
   by("ux-instruction").textContent=content.hidden?"Chargez les incidents du LAB ou créez un exemple synthétique. Ouvrez un dossier pour accéder aux étapes suivantes.":"Dossier ouvert. Les étapes ci-dessous permettent de consulter le contexte, la décision et les preuves sans déclencher d’action.";
  }
+ for(const key of ["identity","impact-count","evidence-count"])new MutationObserver(sync).observe(by("overview-"+key),{childList:true,subtree:true,characterData:true});
  new MutationObserver(sync).observe(content,{attributes:true,attributeFilter:["hidden"]});
  sync();
- for(const target of targets.slice(1)){
+ for(const [index,target] of targets.entries()){
+  if(!index)continue;
+  const nav=document.createElement("nav");nav.className="ux-stage-links";nav.setAttribute("aria-label","Navigation entre les étapes");
   const back=document.createElement("a");back.className="ux-back";back.href="#operator-overview";
-  back.textContent="↑ Retour au parcours";target.append(back);
+  back.textContent="↑ Retour au parcours";nav.append(back);
+  for(const next of [index-1,index+1]){
+   if(next<0||next>=targets.length)continue;
+   const button=document.createElement("button");button.type="button";
+   button.textContent=(next<index?"← ":"→ ")+steps[next].firstChild.textContent.trim();
+   button.addEventListener("click",()=>visit(next));nav.append(button);
+  }
+  target.append(nav);
  }
  by("ux-reset").addEventListener("click",()=>{
   for(const id of ["queue-query","queue-severity","queue-status"])by(id).value="";

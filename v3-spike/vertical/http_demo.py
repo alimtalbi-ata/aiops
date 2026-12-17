@@ -374,6 +374,8 @@ class Handler(BaseHTTPRequestHandler):
             if getattr(self.server, "enterprise_status_enabled", False):
                 operator = enterprise_link(operator)
             self.reply(200, operator, "text/html; charset=utf-8")
+        elif self.path == "/operator.css":
+            self.reply(200, Path(__file__).with_name("operator.css").read_bytes(), "text/css; charset=utf-8")
         elif self.path in ("/api/v1/demo", "/api/v1/demo?simulate=1"):
             result = execute(EVENT, approved=self.path.endswith("?simulate=1"))
             self.reply(200, json.dumps(result).encode())
@@ -803,7 +805,7 @@ class HistoricalLabHandler(Handler):
         return self.headers.get("Host")==host and self.headers.get("Origin","http://"+host)=="http://"+host
 
     def do_GET(self):
-        if not self.trusted_origin() or (self.path not in ("/","/api/v1/incident-catalog") and not re.fullmatch(
+        if not self.trusted_origin() or (self.path not in ("/","/operator.css","/api/v1/incident-catalog") and not re.fullmatch(
                 r"/api/v1/(?:incident-context/dynamic|resolution-memory)\?run_id=RUN-[A-F0-9]{16}",self.path)):
             self.reply(403,b'{"policy":"DENY","production_authorized":false}')
             return
