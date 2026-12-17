@@ -2511,9 +2511,18 @@ function discoveryScenarioIndex(d){
  }
  new MutationObserver(sync).observe(content,{attributes:true,attributeFilter:["hidden"]});
  sync();
- for(const target of targets.slice(1)){
+ for(const [index,target] of targets.entries()){
+  if(!index)continue;
+  const nav=document.createElement("nav");nav.className="ux-stage-links";nav.setAttribute("aria-label","Navigation entre les étapes");
   const back=document.createElement("a");back.className="ux-back";back.href="#operator-overview";
-  back.textContent="↑ Retour au parcours";target.append(back);
+  back.textContent="↑ Retour au parcours";nav.append(back);
+  for(const next of [index-1,index+1]){
+   if(next<0||next>=targets.length)continue;
+   const button=document.createElement("button");button.type="button";
+   button.textContent=(next<index?"← ":"→ ")+steps[next].firstChild.textContent.trim();
+   button.addEventListener("click",()=>visit(next));nav.append(button);
+  }
+  target.append(nav);
  }
  by("ux-reset").addEventListener("click",()=>{
   for(const id of ["queue-query","queue-severity","queue-status"])by(id).value="";
