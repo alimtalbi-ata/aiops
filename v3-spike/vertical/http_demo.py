@@ -83,7 +83,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 self.reply(403,b'{"error":"CHATOPS_UNVERIFIED","policy":"DENY"}')
             return
-        if self.path not in ("/api/v1/hitl/dynamic/request","/api/v1/hitl/dynamic/decide","/api/v1/hitl/request","/api/v1/hitl/decide","/api/v1/ingest","/api/v1/ingest/persist","/api/v1/ingest/create","/api/v1/ingest/admit","/api/v1/glpi/preview","/api/v1/enterprise-clock/advance","/api/v1/enterprise-clock/capture","/api/v1/enterprise-clock/capture-technical","/api/v1/enterprise-clock/capture-scenarios","/api/v1/enterprise-search","/api/v1/enterprise-parametric/configure","/api/v1/enterprise-parametric/ai-review","/api/v1/enterprise-correlation/preview","/api/v1/enterprise-correlation/historical","/api/v1/enterprise-correlation/assessment","/api/v1/enterprise-correlation/rag-context","/api/v1/ai-telemetry","/api/v1/ai-decision","/api/v1/enterprise-correlation/ai-review","/api/v1/dependency/ai-review","/api/v1/dependency/ai-readback","/api/v1/dependency/preaction-readback"):
+        if self.path not in ("/api/v1/hitl/dynamic/request","/api/v1/hitl/dynamic/decide","/api/v1/hitl/request","/api/v1/hitl/decide","/api/v1/ingest","/api/v1/ingest/persist","/api/v1/ingest/create","/api/v1/ingest/admit","/api/v1/glpi/preview","/api/v1/enterprise-clock/advance","/api/v1/enterprise-clock/capture","/api/v1/enterprise-clock/capture-technical","/api/v1/enterprise-clock/capture-scenarios","/api/v1/enterprise-search","/api/v1/enterprise-parametric/configure","/api/v1/enterprise-parametric/ai-review","/api/v1/enterprise-correlation/preview","/api/v1/enterprise-correlation/historical","/api/v1/enterprise-correlation/assessment","/api/v1/enterprise-correlation/rag-context","/api/v1/ai-telemetry","/api/v1/ai-decision","/api/v1/enterprise-correlation/ai-review","/api/v1/dependency/ai-review","/api/v1/dependency/ai-readback","/api/v1/dependency/preaction-readback","/api/v1/enterprise-proxy/ai-readback","/api/v1/enterprise-proxy/history"):
             self.reply(404,b'{"error":"NOT_FOUND"}')
             return
         try:
@@ -95,6 +95,32 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= 4096:
                 raise ValueError("Invalid length")
             data=json.loads(self.rfile.read(length))
+            if self.path=="/api/v1/enterprise-proxy/history":
+                if (self.headers.get("Host")!="127.0.0.1:%d"%self.server.server_port
+                    or self.headers.get("Transfer-Encoding") is not None
+                    or type(data) is not dict or set(data)!={"run_id"}
+                    or not isinstance(data["run_id"],str) or not re.fullmatch(r"RUN-[A-F0-9]{16}",data["run_id"])
+                    or self.server.enterprise_proxy_history is None):
+                    raise ValueError("verified historical LAB scope required")
+                result=self.server.enterprise_proxy_history.snapshot(data["run_id"])
+                self.reply(200,json.dumps(result).encode())
+                return
+            if self.path=="/api/v1/enterprise-proxy/ai-readback":
+                from ai_invocation_ledger import InvocationLedger
+                if (self.headers.get("Host")!="127.0.0.1:%d"%self.server.server_port
+                    or self.headers.get("Transfer-Encoding") is not None
+                    or type(data) is not dict or set(data) not in ({"run_id"},{"run_id","review_id"})
+                    or self.server.enterprise_clock is None
+                    or self.server.core_config is None or self.server.context_config is None):
+                    raise ValueError("verified LAB readback scope required")
+                port,token,_=self.server.core_config
+                twin,evidence,node,_=self.server.context_config
+                def load(rid):
+                    return dynamic_context(port,token,rid,twin,evidence,node,include_signals=True,multiasset=True)
+                result=InvocationLedger.enterprise_proxy_snapshot(self.server.enterprise_clock,load,
+                    data["run_id"],data.get("review_id"))
+                self.reply(200,json.dumps(result).encode())
+                return
             if self.path=="/api/v1/dependency/preaction-readback":
                 from ai_invocation_ledger import InvocationLedger
                 if (self.headers.get("Host")!="127.0.0.1:%d"%self.server.server_port
@@ -258,6 +284,19 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=="/api/v1/ingest/create":
                 port,token,_=self.server.core_config
                 twin,evidence,node,_=self.server.context_config
+                # Explicit modeled catalogue selection, using the existing canonical
+                # generators and the same graph/ingestion checks as raw signals.
+                if type(data) is dict:
+                    from enterprise_clock import model
+                    import enterprise_catalog_v2 as v2
+                    import enterprise_datacenter_scenarios as v3
+                    if set(data)!={"campaign","scenario_id","tick"} or type(data["campaign"]) is not str or type(data["scenario_id"]) is not str:
+                        raise ValueError("invalid modeled scenario selection")
+                    library={v2.VERSION:v2,v3.VERSION:v3}.get(data["campaign"])
+                    if library is None or data["scenario_id"] not in library.BY_ID:
+                        raise ValueError("unknown modeled scenario")
+                    step=model(data["tick"])
+                    data=library.batch(data["scenario_id"],step["tick"],step["simulated_at"])
                 if isinstance(data,list) and any(isinstance(row,dict) and "enterprise" in row for row in data):
                     graph=Graph(get(twin,"/api/twin/graph"))
                     roots={row["resource"] for row in data}
@@ -317,42 +356,26 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(503,b'{"error":"REQUEST_UNVERIFIED","policy":"DENY"}')
 
     def do_GET(self):
-        if self.path.startswith("/api/v1/e34/oci-live/"):
-            run_id = self.path[len("/api/v1/e34/oci-live/"):]
-            callback = getattr(self.server, "e34_oci_readback", None)
-            if callback is None or re.fullmatch(r"RUN-[A-F0-9]{16}", run_id) is None:
-                self.reply(503, b'{"error":"E34_OCI_LIVE_UNAVAILABLE","production_authorized":false}')
-                return
-            try:
-                payload = callback(run_id)
-                if (type(payload) is not dict or payload.get("classification") != "E34_OCI_LIVE_CORE_EVIDENCE"
-                        or payload.get("run_id") != run_id or payload.get("production_authorized") is not False
-                        or payload.get("operational_decision") != "DENY"
-                        or payload.get("e34_full_report_verified") is not False
-                        or payload.get("worker_temporal_verified") is not False
-                        or payload.get("core_authenticated") is not True
-                        or payload.get("evidence_live_readback") is not True):
-                    raise ValueError("unverified OCI readback")
-                self.reply(200, json.dumps(payload).encode())
-            except Exception:
-                self.reply(503, b'{"error":"E34_OCI_LIVE_UNAVAILABLE","production_authorized":false}')
+        from enterprise_status_portal import dispatch as enterprise_dispatch, with_link as enterprise_link
+        if enterprise_dispatch(self):
             return
-        if self.path.startswith("/e34/measured?"):
-            if getattr(self.server, "e34_readback", None) is None:
-                self.reply(503, b'{"error":"E34_LIVE_READBACK_UNAVAILABLE"}')
-            else:
-                self.reply(200, Path(__file__).with_name("e34_measured_operator.html").read_bytes(), "text/html; charset=utf-8")
+        from e32_archive_portal import dispatch as archive_dispatch, with_link
+        page = getattr(self.server, "e32_archive_html", None)
+        if archive_dispatch(self, page):
             return
-        if self.path.startswith("/api/v1/e34/measured-run/"):
-            from e34_measured_http import dispatch
-            dispatch(self, getattr(self.server, "e34_readback", None))
+        from n8n_gamma_referral import dispatch as n8n_referral_dispatch
+        if n8n_referral_dispatch(self):
             return
         from e17_operator_http import dispatch_read
         if dispatch_read(self, getattr(self.server, 'e17_operator', None)):
             return
         if self.path == "/":
-            self.reply(200, Path(__file__).with_name("operator.html").read_bytes(),
-                       "text/html; charset=utf-8")
+            operator = with_link(Path(__file__).with_name("operator.html").read_bytes(), page)
+            if getattr(self.server, "enterprise_status_enabled", False):
+                operator = enterprise_link(operator)
+            self.reply(200, operator, "text/html; charset=utf-8")
+        elif self.path == "/operator.css":
+            self.reply(200, Path(__file__).with_name("operator.css").read_bytes(), "text/css; charset=utf-8")
         elif self.path in ("/api/v1/demo", "/api/v1/demo?simulate=1"):
             result = execute(EVENT, approved=self.path.endswith("?simulate=1"))
             self.reply(200, json.dumps(result).encode())
@@ -627,6 +650,21 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200,json.dumps(self.server.enterprise_clock.status()).encode())
             except Exception:
                 self.reply(503,b'{"error":"CLOCK_UNVERIFIED","policy":"DENY"}')
+        elif self.path.startswith("/api/v1/novashop-context?run_id="):
+            try:
+                origin="http://127.0.0.1:%d"%self.server.server_port
+                rid=self.path.split("=",1)[1]
+                if (self.headers.get("Host")!=origin.removeprefix("http://")
+                    or self.headers.get("Origin",origin)!=origin
+                    or not re.fullmatch(r"RUN-[A-F0-9]{16}",rid)):
+                    raise ValueError("verified local Run required")
+                from novashop_context import read_context
+                port,token,_=self.server.core_config
+                twin,evidence,_,_=self.server.context_config
+                result=read_context(port,token,rid,twin,evidence)
+                self.reply(200,json.dumps(result).encode())
+            except Exception:
+                self.reply(503,b'{"error":"NOVASHOP_CONTEXT_UNVERIFIED","operational_decision":"DENY","production_authorized":false}')
         elif self.path.startswith("/api/v1/enterprise-context?run_id="):
             try:
                 run_id=self.path.split("=",1)[1]
@@ -683,6 +721,17 @@ class Handler(BaseHTTPRequestHandler):
                     run_id=run_id.removesuffix("&decision=simulate")
                 port,token,_=self.server.core_config
                 twin,evidence,node,_=self.server.context_config
+                historical=self.server.enterprise_proxy_history
+                owned=historical.original_context(run_id) if historical is not None else None
+                if owned is not None:
+                    if simulate:
+                        raise ValueError("historical proxy dossier is read-only")
+                    core,details=owned
+                    result={"core":core,"context":details,"copilot":answer(core,details),
+                            "binding":"VERIFIED_DYNAMIC_LAB_NODE","production_authorized":False,
+                            "historical_proxy_only":True}
+                    self.reply(200,json.dumps(result).encode())
+                    return
                 core,details=dynamic_context(port,token,run_id,twin,evidence,node,include_signals=True,multiasset=True)
                 scoped=any("enterprise" in row["signal"] for row in details.get("verified_signals",[]))
                 enterprise=enterprise_projection(Graph(get(twin,"/api/twin/graph")),details,core["run"],self.server.enterprise_clock) if scoped else None
@@ -749,7 +798,57 @@ class ContainerLabHandler(Handler):
         else:
             super().do_POST()
 
-def server(port=0, core_config=None, context_config=None, policy_port=None, mattermost_config=None, enterprise_clock=None, enterprise_collector=None, technical_collector=None, ai_providers=None, *, container_lab=False, collector_guard=None, e17_operator=None, e34_readback=None, e34_oci_readback=None):
+class HistoricalLabHandler(Handler):
+    """Fixed read-only HTTP surface for the deployment-owned historical LAB."""
+    def trusted_origin(self):
+        host="127.0.0.1:%d" % self.server.server_port
+        return self.headers.get("Host")==host and self.headers.get("Origin","http://"+host)=="http://"+host
+
+    def do_GET(self):
+        if not self.trusted_origin() or (self.path not in ("/","/operator.css","/api/v1/incident-catalog") and not re.fullmatch(
+                r"/api/v1/(?:incident-context/dynamic|resolution-memory)\?run_id=RUN-[A-F0-9]{16}",self.path)):
+            self.reply(403,b'{"policy":"DENY","production_authorized":false}')
+            return
+        super().do_GET()
+
+    def do_POST(self):
+        if not self.trusted_origin() or self.path!="/api/v1/enterprise-proxy/history":
+            self.reply(403,b'{"policy":"DENY","production_authorized":false}')
+            return
+        super().do_POST()
+
+
+def server(port=0, core_config=None, context_config=None, policy_port=None, mattermost_config=None, enterprise_clock=None, enterprise_collector=None, technical_collector=None, ai_providers=None, *, container_lab=False, collector_guard=None, e17_operator=None, enterprise_proxy_history=None, historical_container_lab=False, e32_archive_html=None, enterprise_status_enabled=False, n8n_evidence_readback=None):
+    if n8n_evidence_readback is not None:
+        from n8n_guarded_evidence import N8nEvidenceReadback
+        if (type(n8n_evidence_readback) is not N8nEvidenceReadback or core_config is None
+            or enterprise_clock is None or historical_container_lab or enterprise_proxy_history is not None
+            or n8n_evidence_readback.evidence_port==core_config[0]):
+            raise ValueError("explicit synthetic guarded readback required")
+    if type(enterprise_status_enabled) is not bool or (enterprise_status_enabled and (not container_lab or historical_container_lab or enterprise_proxy_history is not None)):
+        raise ValueError("enterprise status requires explicit synthetic container profile")
+    if e32_archive_html is not None:
+        from e32_archive_portal import checked
+        if not container_lab or historical_container_lab or enterprise_proxy_history is not None:
+            raise ValueError("archive requires explicit synthetic container profile")
+        checked(e32_archive_html)
+    if historical_container_lab and enterprise_proxy_history is None:
+        raise ValueError("explicit historical catalogue required")
+    if enterprise_proxy_history is not None:
+        from enterprise_proxy_gamma_history import EnterpriseProxyHistoryCatalog
+        if (type(enterprise_proxy_history) is not EnterpriseProxyHistoryCatalog or container_lab
+                or core_config is None or context_config is None
+                or not getattr(enterprise_clock,"_historical_read_only",False)
+                or any(x is not None for x in (policy_port,mattermost_config,enterprise_collector,
+                        technical_collector,ai_providers,collector_guard,e17_operator))):
+            raise ValueError("explicit read-only historical LAB required")
+        if historical_container_lab:
+            if (os.getenv("AIOPS_V3_GAMMA_CONTAINER_LAB")!="1"
+                    or os.getenv("AIOPS_V3_GAMMA_HISTORY_LAB")!="1"
+                    or os.getuid()!=1000 or port!=18080
+                    or any(k in os.environ for k in ("V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN",
+                        "V3_ENTERPRISE_PROXY_READBACK_TOKEN","ENTERPRISE_PROXY_OWNER_INTERNAL_LAB"))):
+                raise ValueError("explicit nonroot historical container LAB required")
     if e17_operator is not None:
         from e17_scoped_submission import ScopedSubmission
         if (type(e17_operator) is not ScopedSubmission or container_lab or collector_guard is not None
@@ -757,14 +856,6 @@ def server(port=0, core_config=None, context_config=None, policy_port=None, matt
                 or port!=0 or enterprise_clock is not e17_operator.gate.clock
                 or not isinstance(e17_operator.gate, DurableApprovalGate)):
             raise ValueError('explicit disposable E17 operator episode required')
-    if e34_readback is not None and (not callable(e34_readback) or container_lab or port != 0
-                                    or os.environ.get("GITHUB_ACTIONS") != "true"
-                                    or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
-                                    or os.environ.get("GITHUB_REPOSITORY") != "alimtalbi-ata/aiops"):
-        raise ValueError("E34 readback requires explicit loopback-only LAB callback")
-    if e34_oci_readback is not None and (not callable(e34_oci_readback) or not container_lab
-                                        or port != 18080 or e34_readback is not None):
-        raise ValueError("E34 OCI requires explicit container LAB readback")
     # Explicit, loopback-only LAB activation. No automatic provisioning or
     # trust in request-supplied scope, database paths, or publisher callbacks.
     guarded_config = None
@@ -799,14 +890,18 @@ def server(port=0, core_config=None, context_config=None, policy_port=None, matt
         if os.environ.get("AIOPS_V3_GAMMA_CONTAINER_LAB")!="1" or os.getuid()==0 or port!=18080 or enterprise_clock is None:
             raise ValueError("explicit nonroot synthetic container profile required")
         http=ThreadingHTTPServer(("0.0.0.0",port),ContainerLabHandler)
+    elif enterprise_proxy_history is not None:
+        http=ThreadingHTTPServer(("0.0.0.0" if historical_container_lab else "127.0.0.1",port),HistoricalLabHandler)
     else:
         http = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     if guarded_config is not None and (http.server_port in ports or http.server_port in (7770, 7777, 7790)):
         http.server_close()
         raise ValueError('unverified collector listener port')
+    http.n8n_evidence_readback = n8n_evidence_readback
+    http.enterprise_status_enabled = enterprise_status_enabled
+    http.e32_archive_html = e32_archive_html
+    http.enterprise_proxy_history = enterprise_proxy_history
     http.e17_operator = e17_operator
-    http.e34_readback = e34_readback
-    http.e34_oci_readback = e34_oci_readback
     http.collector_guard = guarded_config
     http.core_config = core_config
     http.context_config = context_config
