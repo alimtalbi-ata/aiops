@@ -2,12 +2,16 @@
 
 Extension de présentation pour le [package signé 49129015851](https://github.com/alimtalbi-ata/aiops/actions/runs/49129015851), source b35854e1bca2193b76a65e4ad06cbcb92ab09750. L’extension est distincte de la signature du producteur. Elle ne contient ni image, ni identifiant de connexion, ni service supplémentaire.
 
+La page et ses styles sont séparés. Le gestionnaire HTTP livré avec la surcharge ajoute seulement la route de lecture /operator.css avec la même vérification d’origine. Les trois montages sont en lecture seule. La signature OCI ne couvre pas ces fichiers supplémentaires.
+
 ## Préparation
 
-Utiliser exclusivement le LAB jetable rootless déjà installé et qualifié avec le projet Compose v3-full-technical-ci. Conserver sa configuration et son environnement. Les trois fichiers de cette extension doivent rester ensemble hors du bundle signé. Depuis le répertoire de l’extension, vérifier les sommes et définir le chemin absolu de la page.
+Utiliser exclusivement le LAB jetable rootless déjà installé et qualifié avec le projet Compose v3-full-technical-ci. Conserver sa configuration et son environnement. Les fichiers de cette extension doivent rester ensemble hors du bundle signé. Depuis le répertoire de l’extension, vérifier les sommes et définir le chemin absolu de la page.
 
 ```bash
 sha256sum -c SHA256SUMS
+export GAMMA_UI_CSS="$PWD/operator.css"
+export GAMMA_UI_HTTP="$PWD/http_demo.py"
 export GAMMA_UI_HTML="$PWD/operator.html"
 export GAMMA_UI_OVERRIDE="$PWD/compose.gamma-ux.yml"
 ```

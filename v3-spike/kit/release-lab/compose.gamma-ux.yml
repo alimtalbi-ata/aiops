@@ -8,3 +8,15 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      - type: bind
+        source: ${GAMMA_UI_CSS:?absolute path to operator.css}
+        target: /lab/vertical/operator.css
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${GAMMA_UI_HTTP:?absolute path to http_demo.py}
+        target: /lab/vertical/http_demo.py
+        read_only: true
+        bind:
+          create_host_path: false

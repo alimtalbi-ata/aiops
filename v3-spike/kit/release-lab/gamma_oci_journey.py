@@ -14,7 +14,7 @@ TARGET = "/lab/vertical/operator.html"
 
 
 def exercise(compose, env, bundle, out, ids, docker, gamma, counts):
-    require(os.getenv("GITHUB_REF_NAME") == "qa/v3-gamma-enterprise-oci-journey-20261216"
+    require(os.getenv("GITHUB_REF_NAME") == "qa/v3-d-oci-1056-20261217"
             and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted"
             and "name=rootless" in docker("info", "--format", "{{json .SecurityOptions}}"),
             "disposable UI campaign only")
@@ -29,10 +29,20 @@ def exercise(compose, env, bundle, out, ids, docker, gamma, counts):
     require(page.is_file() and not page.is_symlink() and overlay.is_file(), "UI files missing")
     sha = hashlib.sha256(page.read_bytes()).hexdigest()
     require(sha != ORIGINAL, "operator unchanged")
+    css = page.with_name("operator.css")
+    handler = page.with_name("http_demo.py")
+    def server_hash(container):
+        return docker("exec", container, "python", "-c",
+                      "import hashlib;print(hashlib.sha256(open('/lab/vertical/http_demo.py','rb').read()).hexdigest())")
+    require(server_hash(base)=="1efd3b1b1b81a3bcfa1b054ee5067ec53974ac547cff369711d2d9d6b6eada85", "unknown base handler")
+    require(sha=="852aa85f29bfeccbce67e3f08f2aab3e80d2f077f8029f9220059bdde19b6296"
+            and hashlib.sha256(css.read_bytes()).hexdigest()=="618b68573672905db864c41f18f77c6efc0a96d26bb76bd37b9d947444f9e865"
+            and hashlib.sha256(handler.read_bytes()).hexdigest()=="6e589c570de41e7f2c3c361ca746096a35f0ee1492fe792fd55ea4bd27906b3e"
+            and not css.is_symlink() and not handler.is_symlink(), "unexpected candidate")
     args = [*compose, "-f", str(overlay)]
     def invoke(*cmd):
         return subprocess.check_output([*args,*cmd], cwd=bundle,
-            env=dict(env,GAMMA_UI_HTML=str(page)), timeout=240, stderr=subprocess.PIPE)
+            env=dict(env,GAMMA_UI_HTML=str(page),GAMMA_UI_HTTP=str(handler),GAMMA_UI_CSS=str(css)), timeout=240, stderr=subprocess.PIPE)
     before = counts()
     invoke("up","-d","--no-deps","--no-build","--pull","never","--wait","--wait-timeout","120","gamma")
     cid = invoke("ps","-q","gamma").decode().strip()
@@ -42,6 +52,10 @@ def exercise(compose, env, bundle, out, ids, docker, gamma, counts):
             and mount["RW"] is False and mount["Source"]==str(page)
             and info["State"]["Health"]["Status"]=="healthy" and html_hash(cid)==sha,
             "unverified GAMMA mount")
+    for file in (css,handler):
+        extra, = [v for v in info["Mounts"] if v["Destination"]=="/lab/vertical/"+file.name]
+        require(extra["Source"]==str(file) and extra["RW"] is False,"unexpected bind")
+    require(server_hash(cid)=="6e589c570de41e7f2c3c361ca746096a35f0ee1492fe792fd55ea4bd27906b3e","handler mismatch")
     require("http://"+invoke("port","gamma","18080").decode().strip()==gamma
             and urlsplit(gamma).hostname=="127.0.0.1", "loopback only")
     for role,original in ids.items():
@@ -64,7 +78,11 @@ def exercise(compose, env, bundle, out, ids, docker, gamma, counts):
         def focus(selector):
             p.locator(selector).evaluate("e=>e.scrollIntoView({block:'start',behavior:'instant'})")
         try:
-            p.goto(gamma+"/",wait_until="networkidle")
+            with p.expect_response(lambda r:r.url==gamma+"/operator.css") as style:
+                p.goto(gamma+"/",wait_until="networkidle")
+            require(style.value.ok and style.value.body()==css.read_bytes(), "stylesheet integrity")
+            require(p.request.get(gamma+"/operator.css",headers={"Origin":"http://foreign.invalid"}).status==403,
+                    "foreign origin accepted")
             expect(p.locator("[data-ux='1']")).to_be_disabled()
             expect(p.locator("#ld-result")).to_be_visible()
             p.locator("a[href='#learn-desk']").first.click()
@@ -115,7 +133,9 @@ def exercise(compose, env, bundle, out, ids, docker, gamma, counts):
             shot("04-dossier-large")
             require(not errors and posts==["/api/v1/ingest/create"],"unexpected client activity")
             require(counts()["aiops_runs_total"]==before["aiops_runs_total"]+1,"unexpected run count")
-            report=dict(result="PASS",source_sha=os.environ["GITHUB_SHA"],base_image=IMAGE,
+            report=dict(css_sha256=hashlib.sha256(css.read_bytes()).hexdigest(),
+                        http_sha256=server_hash(cid),foreign_origin_denied=True,
+                        result="PASS",source_sha=os.environ["GITHUB_SHA"],base_image=IMAGE,
                         original_html_sha256=ORIGINAL,overlay_html_sha256=sha,run_id=rid,
                         evidence_count=4,synthetic=True,production_authorized=False,
                         worker_action_requested=False,non_get=posts,screenshots=shots)

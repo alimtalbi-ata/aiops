@@ -104,7 +104,20 @@ def readback(args, *, source, producer_run, branch, named_e17):
     write(out/"unpack.json",unpacked)
     reg=signed["statement"]["registry_reference"]
     require(re.fullmatch(r"docker\.io/library/registry@sha256:[a-f0-9]{64}",reg),"registry reference")
-    docker("pull","--platform","linux/amd64",reg)
+    # Retry only bounded transport failures on the exact signed digest.
+    for attempt in range(1,4):
+        try:
+            docker("pull","--platform","linux/amd64",reg)
+            break
+        except subprocess.CalledProcessError as exc:
+            detail=(exc.stderr or "").lower()
+            reason=next((key for key in ("too many requests","toomanyrequests","429","timeout",
+                        "connection reset","unexpected eof","tls handshake","502","503","504",
+                        "unauthorized","forbidden","denied","not found","x509") if key in detail),"unknown")
+            print("Registry bootstrap",attempt,reason,flush=True)
+            if attempt==3 or reason in ("unauthorized","forbidden","denied","not found","x509","unknown"):
+                raise
+            time.sleep(10*attempt)
     cid=docker("run","-d","--pull","never","--name","v3-full-enterprise-cold-registry","-p","127.0.0.1:15080:5000",reg)
     require(re.fullmatch(r"[a-f0-9]{64}",cid),"registry identity")
     try:
