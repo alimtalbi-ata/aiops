@@ -2,6 +2,10 @@ name: V3 E34 closure bridge negative contract
 on:
   pull_request:
     paths:
+      - 'app/core/v3_novashop_s3_reconcile.py'
+      - 'app/shared/novashop_s3_closure.py'
+      - 'v3-spike/qa/test_e34_postgres_atomicity.py'
+      - 'v3-spike/qa/test_novashop_s3_closure_plan.py'
       - 'v3-spike/qa/novashop_s3_closure_live_bridge.py'
       - 'v3-spike/qa/test_novashop_s3_closure_live_bridge.py'
       - '.github/workflows/v3-e34-closure-negative-contract.yml'
@@ -25,3 +29,13 @@ jobs:
         run: |
           set -euo pipefail
           python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_s3_closure_live_bridge.py -v
+
+      - name: E34 PostgreSQL rollback, retry and replay
+        env:
+          PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+          E34_TEST_POSTGRES: '1'
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check 'psycopg[binary]==3.2.9'
+          export PATH="$(pg_config --bindir):$PATH"
+          python3 -O -m unittest -v test_e34_postgres_atomicity
