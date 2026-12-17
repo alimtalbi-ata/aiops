@@ -282,6 +282,7 @@ class Lifecycle:
 
     def _capacity_resume_verified(self, *, reopen):
         """Never recreate or resume a partially completed prior attempt."""
+        self._resume_stage = 'PREREQUISITES'
         from capacity_profile_contract import ROLES,validate
         require(self.orchestration,'capacity-resume requires --orchestration')
         self.installed()
@@ -296,39 +297,52 @@ class Lifecycle:
         if reopen:
             private(self.root/'capacity-resume.pending')
             private(self.root/'capacity-resume.verified.json')
+        self._resume_stage = 'CREDENTIALS'
         raw=(self.root/'capacity.env').read_text()
         names=['V3_CAPACITY_'+role+'_TOKEN' for role in ROLES]
         require(re.fullmatch(''.join(k+'=[a-f0-9]{64}\\n' for k in names),raw),'invalid capacity credential file')
         roles=dict(line.split('=',1) for line in raw.splitlines())
+        self._resume_stage = 'STOPPED_INVENTORY'
         before=self._capacity_inventory('exited')
+        self._resume_stage = 'STOPPED_NETWORK'
         self._capacity_network(before)
+        self._resume_stage = 'BINDING'
         binding=self._capacity_binding(before)
         require(json.loads((self.root/'capacity-activation.verified.json').read_text())==binding,
                 'activation identity or credentials changed')
         if reopen:
             require(json.loads((self.root/'capacity-resume.verified.json').read_text())==binding,
                     'first resume identity changed')
+        self._resume_stage = 'IMAGES'
         for row in before.values():
             current=self.command(['docker','image','inspect','--format','{{.Id}}',row['Config']['Image']],
                 capture_output=True,text=True,timeout=20).stdout.strip()
             require(current==row['Image'],'installed image identity changed')
+        self._resume_stage = 'CONFIG'
         env={k:v for k,v in self.env.items() if not k.startswith('V3_CAPACITY_')}
         env.update(roles)
         cmd=self.base+['-f',str(HERE/'compose.capacity-lab.yml'),'--profile','orchestration']
         result=self.run(cmd+['config','--format','json'],env=env,cwd=HERE,check=True,capture_output=True,text=True,timeout=30)
         require(len(result.stdout)<=1024*1024,'oversize normalized graph')
         validate(json.loads(result.stdout),self.root)
+        self._resume_stage = 'RESERVATION'
         self._capacity_write_once(pending,{'classification':'SOURCE_CAPACITY_REOPEN_ATTEMPTED' if reopen else 'SOURCE_IDLE_RESUME_ATTEMPTED'})
         self._capacity_up(cmd,env,'RESUME_DATABASES',('postgres','temporal-postgres'))
         self._capacity_up(cmd,env,'RESUME_CORE_TEMPORAL',('core','twin','evidence','temporal'))
         self._capacity_up(cmd,env,'RESUME_CONSOLE',('temporal-ui',))
         self._capacity_up(cmd,env,'RESUME_POLICY_WORKER',('policy','worker'))
+        self._resume_stage = 'RUNNING_INVENTORY'
         after=self._capacity_inventory('running')
+        self._resume_stage = 'RUNNING_NETWORK'
         self._capacity_network(after)
+        self._resume_stage = 'IDENTITY'
         require(self._capacity_binding(after)==binding,'resume identity changed')
+        self._resume_stage = 'ROLES'
         self._capacity_roles(after,roles)
+        self._resume_stage = 'HEALTH'
         health=self.health()
         require(health['result']=='PASS','resume health failed')
+        self._resume_stage = 'RECEIPT'
         self._capacity_write_once(verified,binding)
         return {'result':'PASS','classification':'SOURCE_CAPACITY_REOPENED' if reopen else 'SOURCE_CAPACITY_IDLE_RESUMED',
                 'services_healthy':len(health['services']),'containers_preserved':9,
@@ -482,6 +496,24 @@ class Lifecycle:
         self.command(args)
 
 
+def resume_for_cli(ctl, *, reopen):
+    """Emit only a fixed phase and exception category. Never emit captured streams."""
+    ctl._resume_stage = 'PREREQUISITES'
+    try:
+        return ctl.capacity_reopen() if reopen else ctl.capacity_resume()
+    except CapacityActivationError:
+        raise
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        phase = ctl._resume_stage
+        if phase not in ["PREREQUISITES","CREDENTIALS","STOPPED_INVENTORY","STOPPED_NETWORK","BINDING","IMAGES","CONFIG","RESERVATION","RUNNING_INVENTORY","RUNNING_NETWORK","IDENTITY","ROLES","HEALTH","RECEIPT"]:
+            phase = 'UNKNOWN'
+        kind = ('TIMEOUT' if isinstance(exc, subprocess.TimeoutExpired) else
+                'PROCESS' if isinstance(exc, subprocess.SubprocessError) else
+                'IO' if isinstance(exc, OSError) else 'CONTRACT')
+        prefix = 'CAPACITY_REOPEN_' if reopen else 'CAPACITY_RESUME_'
+        raise CapacityActivationError(prefix + phase + '_' + kind) from None
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('install', 'start', 'stop', 'health', 'backup', 'restore-check', 'provision', 'gamma', 'capacity-check', 'capacity-prepare', 'capacity-status', 'capacity-start', 'capacity-resume', 'capacity-reopen', 'capacity-models-start', 'capacity-models-status', 'capacity-demo', 'capacity-gamma'))
@@ -517,9 +549,9 @@ def main(argv=None):
             elif args.action == 'capacity-start':
                 report = ctl.capacity_start()
             elif args.action == 'capacity-resume':
-                report = ctl.capacity_resume()
+                report = resume_for_cli(ctl, reopen=False)
             elif args.action == 'capacity-reopen':
-                report = ctl.capacity_reopen()
+                report = resume_for_cli(ctl, reopen=True)
             elif args.action == 'capacity-models-start':
                 report = ctl.capacity_models_start()
             elif args.action == 'capacity-models-status':

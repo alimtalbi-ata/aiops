@@ -1,0 +1,72 @@
+[
+  {
+    "id": 17067495439,
+    "run": 49944649445,
+    "head": "1e9a318f635e788bb36fed542513b0c55b384443",
+    "digest": "sha256:430255901691318febb4aba7dac47c5017e3ab4d79041ce9246e1286a07f3760",
+    "name": "gamma-operations-studio-desktop-49944649445"
+  },
+  {
+    "id": 17067370991,
+    "run": 49944649445,
+    "head": "1e9a318f635e788bb36fed542513b0c55b384443",
+    "digest": "sha256:9613a4f9d3b60806128c69da4253641991697a6ade586f904ba14f613ebe7bc1",
+    "name": "gamma-desktop-fixture-commands-49944649445"
+  },
+  {
+    "id": 17067230921,
+    "run": 49944649445,
+    "head": "1e9a318f635e788bb36fed542513b0c55b384443",
+    "digest": "sha256:26a23941fbbb6ad45c15ca547ed8c27a79e06576459fe3d51adf82027244e56f",
+    "name": "gamma-modeled-desktop-49944649445"
+  },
+  {
+    "id": 17067226849,
+    "run": 49944649512,
+    "head": "1e9a318f635e788bb36fed542513b0c55b384443",
+    "digest": "sha256:1d4fe604f024a5fa7e2a8d9ea82a2eafb467e70ebf491b0c6331ea3e1007fd91",
+    "name": "v3-temporal-orchestration-receipts"
+  },
+  {
+    "id": 17066163271,
+    "run": 49944649512,
+    "head": "1e9a318f635e788bb36fed542513b0c55b384443",
+    "digest": "sha256:00821de01b4c989792f1c5be27307e3a0da3f5c7a14a9cfe9c67f5fd9abd3a2b",
+    "name": "expanded-cmdb-49944649512-1"
+  },
+  {
+    "id": 17065683586,
+    "run": 49944649512,
+    "head": "1e9a318f635e788bb36fed542513b0c55b384443",
+    "digest": "sha256:f52d3d02ec63f8c60269c4f479d426e76cc3dd416db0fe5023e87087777855d6",
+    "name": "dns-component-49944649512-1"
+  },
+  {
+    "id": 17065573675,
+    "run": 49944649512,
+    "head": "1e9a318f635e788bb36fed542513b0c55b384443",
+    "digest": "sha256:c204c1fca3e4bf76ba22b3bf651853fe590ea6f89a3f9df1576a23bfdc478e01",
+    "name": "gamma-chromium-fixture-49944649512-1"
+  },
+  {
+    "id": 17065144535,
+    "run": 49944649512,
+    "head": "1e9a318f635e788bb36fed542513b0c55b384443",
+    "digest": "sha256:5aadad4b167c85730f8acf35ad0aa81127dfdf844d2cdc10eded035c708b8178",
+    "name": "capacity-preparation-proof"
+  },
+  {
+    "id": 17067378510,
+    "run": 49945157414,
+    "head": "dedf81155493e7198d0fa606a1e692f3c8b98cba",
+    "digest": "sha256:abdbb20a89631d71bc91b947a5e1eabec3996b18cc6e5b92a80454a229e67d18",
+    "name": "gamma-oci-receipts-dedf81155493e7198d0fa606a1e692f3c8b98cba"
+  },
+  {
+    "id": 17067078106,
+    "run": 49945157414,
+    "head": "dedf81155493e7198d0fa606a1e692f3c8b98cba",
+    "digest": "sha256:fa254a105cbba8d06af2f3125bcfa02daef015e265041af316e73005ba8813c9",
+    "name": "gamma-ux-overlay-dedf81155493e7198d0fa606a1e692f3c8b98cba"
+  }
+]

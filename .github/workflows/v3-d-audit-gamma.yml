@@ -1,0 +1,73 @@
+name: CENTRAL - check combined candidate and independently audit delivery
+on:
+  push:
+    branches: ['qa/v3-central-oci-journey-candidate-20261217']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - run: python3 .github/scripts/check_gamma_scripts.py v3-spike/vertical/operator.html
+      - name: Validate lifecycle, redaction and restart contracts
+        working-directory: v3-spike/kit
+        run: |
+          set -euo pipefail
+          python3 -m unittest -v test_pocctl test_capacity_resume_cli
+          (cd release-lab && python3 -m unittest -v test_full_enterprise_restart)
+      - name: Verify the exact installed overlay files are present in this candidate
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,pathlib,json
+          files=json.loads(pathlib.Path("v3-spike/qa/receipts_20261217/files.json").read_text())
+          for path,sha in files.items():
+              if hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()!=sha:
+                  raise ValueError("foreign file "+path)
+          print("Candidate matches the five files delivered in the overlay")
+          PY
+      - name: Fetch digest-pinned GitHub artifacts on their original commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: v3-spike/qa/receipts_20261217
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir originals
+          python3 - <<'PY'
+          import json,subprocess
+          from pathlib import Path
+          def get(path):
+              return subprocess.check_output(["gh","api","repos/alimtalbi-ata/aiops/actions/"+path])
+          for pin in json.loads(Path("pins.json").read_text()):
+              path="artifacts/"+str(pin["id"])
+              m=json.loads(get(path))
+              if m["expired"] or m["workflow_run"]["head_sha"]!=pin["head"] or m["workflow_run"]["id"]!=pin["run"] or m["digest"]!=pin["digest"]:
+                  raise ValueError("foreign, expired or changed archive")
+              Path("originals",str(pin["id"])+".zip").write_bytes(get(path+"/zip"))
+          PY
+      - name: Verify evidence and reject mutated copy
+        working-directory: v3-spike/qa/receipts_20261217
+        run: |
+          set -euo pipefail
+          python3 -O audit.py originals pins.json | tee result.json
+          printf 'X' >> originals/17067078106.zip
+          if python3 -O audit.py originals pins.json > /dev/null 2>negative.log; then exit 1; fi
+          grep -F 'ValueError: foreign ZIP' negative.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: D-OCI-audit-${{ github.sha }}
+          path: |
+            v3-spike/qa/receipts_20261217/files.json
+            v3-spike/qa/receipts_20261217/result.json
+            v3-spike/qa/receipts_20261217/pins.json
+            v3-spike/qa/receipts_20261217/TESTBOOK.md
+            v3-spike/qa/receipts_20261217/negative.log
+          if-no-files-found: error
