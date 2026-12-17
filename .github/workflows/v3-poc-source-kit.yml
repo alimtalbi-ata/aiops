@@ -47,11 +47,17 @@ jobs:
       - name: Validate Workbench JavaScript syntax before service tests
         run: |
           set -euo pipefail
-          python3 - <<'PY' | node --check
+          python3 - <<'PY'
           from pathlib import Path
-          html=Path("v3-spike/vertical/operator.html").read_text()
-          assert html.count("<script>")==1 and html.count("</script>")==1
-          print(html.split("<script>",1)[1].split("</script>",1)[0])
+          import re
+          import subprocess
+          html = Path("v3-spike/vertical/operator.html").read_text()
+          scripts = re.findall(r"<script([^>]*)>(.*?)</script>", html, re.DOTALL | re.IGNORECASE)
+          assert scripts and len(scripts) == len(re.findall(r"<script\\b", html, re.IGNORECASE)) == len(re.findall(r"</script>", html, re.IGNORECASE))
+          for attributes, code in scripts:
+              if re.search(r'type\\s*=\\s*["\\\']application/json["\\\']', attributes, re.IGNORECASE):
+                  continue
+              subprocess.run(["node", "--check"], input=code, text=True, check=True)
           PY
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_hitl_demo.py -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p 'test_e17_*submission*.py' -v
