@@ -1051,6 +1051,28 @@ class GammaHttpTests(unittest.TestCase):
                                 folder.mkdir(parents=True, exist_ok=True)
                                 page.locator("#operator-overview").scroll_into_view_if_needed()
                                 page.screenshot(path=str(folder / f"gamma-{width}x{height}-catalog-context.png"))
+                            panel = page.locator("#ux-case")
+                            expect(panel).to_be_visible()
+                            expect(panel.locator("#ux-run")).to_have_text(b)
+                            expect(panel.locator("#ux-counts")).to_have_text("2 preuves · 1 nœud")
+                            shortcuts = panel.get_by_role("button")
+                            expect(shortcuts).to_have_count(5)
+                            traffic = []
+                            def track(request):
+                                traffic.append(request.method)
+                            page.on("request", track)
+                            for index, name in enumerate(("file","diagnostic","decision","verification","learn")):
+                                shortcuts.nth(index).press("Enter")
+                                expect(shortcuts.nth(index)).to_have_attribute("aria-current","step")
+                                expect(page.locator(f".gamma-journey [data-ux='{index}']")).to_have_attribute("aria-current","step")
+                                self.assertTrue(page.evaluate("document.activeElement.tabIndex===-1 && !!document.activeElement.closest('#operator-overview')"))
+                                self.assertTrue(panel.evaluate("el=>el.getBoundingClientRect().bottom<=innerHeight"))
+                                if output:
+                                    page.screenshot(path=str(folder / f"gamma-{width}x{height}-{name}.png"))
+                            page.remove_listener("request", track)
+                            self.assertEqual(traffic, [])
+                        else:
+                            expect(page.locator("#ux-case")).to_be_hidden()
                         page.evaluate("""async payload=>{
                             window.__releaseCatalogueContext({ok:true,json:async()=>payload});
                             await Promise.resolve();
@@ -1091,6 +1113,9 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#overview-autonomy-cards")).to_be_hidden()
                         expect(page.locator("#overview-memory-cases")).to_be_hidden()
                         expect(page.locator("#overview-memory-state")).to_have_text("No memory read for this selection.")
+                        expect(page.locator("#ux-case")).to_be_hidden()
+                        expect(page.locator("#ux-run")).to_have_text("")
+                        expect(page.locator("#ux-counts")).to_have_text("")
                         unavailable[0]=True
                         page.locator("#overview-persisted-refresh").click()
                         expect(page.locator("#overview-persisted-status")).to_contain_text("unavailable or unverified")

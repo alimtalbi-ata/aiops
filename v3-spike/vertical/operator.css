@@ -407,3 +407,16 @@ header nav a[href="#learn-desk"]{color:#1258a2;font-weight:650}
  #operator-overview .gamma-queue-table tbody{display:table-row-group}
  #operator-overview .gamma-queue-table{display:table;width:100%}
 }
+
+#ux-case{display:none}
+@media(min-width:1000px){
+ #ux-case:not([hidden]){display:block;padding:14px 10px 10px;background:#edf4fc;border:1px solid #d5e4f6;border-radius:12px;margin:12px 0 18px}
+ #ux-case span{display:block;color:#415f82;font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase}
+ #ux-case strong{display:block;color:#113e6b;font:600 12px/1.5 monospace;margin:5px 0}
+ #ux-case p{font-size:13px;color:#304863;margin:0 0 10px}
+ #ux-case nav{display:grid;gap:3px}
+ #ux-case button{display:block;text-align:left;width:100%;margin:0;padding:8px 9px;border:0;border-radius:7px;box-shadow:none;background:transparent;color:#253f5e;font-size:14px;font-weight:600}
+ #ux-case button:hover{background:#dbe9fb}
+ #ux-case button[aria-current=step]{background:#123d68;color:white}
+ #ux-case button:focus-visible{outline:3px solid #0871cf;outline-offset:1px}
+}
