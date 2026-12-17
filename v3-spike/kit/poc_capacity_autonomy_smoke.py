@@ -3,7 +3,7 @@
 Reuse the existing guarded campaign runner; no production launcher or arbitrary
 target, no host/shell command supplied by an incident or a model.
 """
-import json,os,re,subprocess,sys
+import json,os,subprocess,sys
 from pathlib import Path
 from contextlib import contextmanager
 from urllib.error import HTTPError
@@ -40,6 +40,29 @@ def _readback_call(call,path,payload=None):
         return call(path,payload)
 
 
+def _client_demo_error(stderr):
+    """Report one known CLI phase, never the captured Compose output."""
+    prefix = 'POC command failed: '
+    lines = stderr.removesuffix('\n').split('\n')
+    markers = [line for line in lines if line.startswith(prefix)]
+    if not markers or len(markers) != 1 or markers[0] != lines[-1]:
+        return 'CLIENT_DEMO_FAILED'
+    phase = lines[-1].removeprefix(prefix + 'CAPACITY_DEMO_')
+    fixed = {
+        'PRECHECK', 'SOURCE', 'STATE', 'LEDGER', 'PROFILE', 'MODELS', 'INVENTORY',
+        'BUILD_BASE', 'BUILD_ARCHIVE', 'BUILD_IMAGE', 'BUILD_VERIFY', 'BINDING',
+        'ATTACH', 'PUBLISH', 'DETACH', 'VERIFY', 'RESTART', 'READBACK', 'FINAL',
+    }
+    runner = {
+        'CREATE', 'INSPECT', 'EXECUTE', 'RESULT',
+        'BINDING', 'STORES', 'IMPORTS', 'ROLES', 'RELAYS', 'CAMPAIGN',
+    }
+    stage, _, detail = phase.partition('_')
+    if phase in fixed or (stage in {'PUBLISH', 'READBACK'} and detail in runner):
+        return 'CAPACITY_DEMO_' + phase
+    return 'CLIENT_DEMO_FAILED'
+
+
 def qualify_autonomy(ctl,advisory):
     require(os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted'
         and str(ctl.root)=='/tmp/aiops-v3-ci','CI scope')
@@ -51,8 +74,7 @@ def qualify_autonomy(ctl,advisory):
         cwd=HERE,env=env,capture_output=True,text=True,timeout=2000)
     if proc.returncode!=0:
         # Allow only fixed phase codes, never captured subprocess output.
-        match=re.fullmatch(r'POC command failed: (CAPACITY_DEMO_[A-Z_]{1,40})\n?',proc.stderr)
-        raise ValueError(match.group(1) if match else 'CLIENT_DEMO_FAILED')
+        raise ValueError(_client_demo_error(proc.stderr))
     demo=json.loads(proc.stdout)
     require(demo['result']=='PASS' and demo['source_sha']==sha and demo['ci_execution_flags_used'] is False
             and demo['prior_reviews_preserved']==1,'client demo receipt')
