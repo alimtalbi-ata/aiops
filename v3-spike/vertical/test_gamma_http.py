@@ -1124,7 +1124,7 @@ class GammaHttpTests(unittest.TestCase):
                             if request.method!="GET":posts.append(request.method)
                         page.on("request",observe)
                         page.locator("#overview-journey-read").click()
-                        expect(page.locator("#overview-autonomy-state")).to_contain_text("No local autonomous dispatch")
+                        expect(page.locator("#overview-autonomy-state")).to_contain_text("Aucun déclenchement autonome local pour ce Run.")
                         expect(page.locator("#overview-memory-state")).to_contain_text("No local measured resolution reference")
                         self.assertCountEqual(calls,[("GET","/api/v1/autonomous-progress",b),
                             ("GET","/api/v1/resolution-memory",b)])
