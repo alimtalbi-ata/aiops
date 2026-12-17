@@ -1253,7 +1253,7 @@ function renderOverviewAIcards(d, root) {
   root.hidden = false;
 }
 function renderOverviewContextSummary(c, a, k, root) {
-  root.textContent = 'Contexte vérifié : ' + c.evidence.length + ' références Evidence · ' + c.affected.length + ' nœuds potentiellement affectés. ' +
+  root.textContent = 'Contexte vérifié : ' + c.evidence.length + (c.evidence.length===1?' référence Evidence · ':' références Evidence · ') + c.affected.length + (c.affected.length===1?' nœud potentiellement affecté. ':' nœuds potentiellement affectés. ') +
     'Hypothèse issue des règles : ' + String(a.hypothesis) + '. Appui des preuves : ' + (k.evidence_supported ? 'Étayé (SUPPORTED)' : 'Non étayé (UNSUPPORTED)') +
     '. Cause racine inconnue (UNKNOWN) ; la topologie ne démontre pas une panne. Exécution interdite (DENY).';
 }
@@ -1375,7 +1375,7 @@ function renderOverview(data){
  for(const [depth,ids] of levels){
   const group=document.createElement("div"),title=document.createElement("strong"),list=document.createElement("ul");
   group.style.cssText="border-left:3px solid #54718b;padding:.5rem;margin:.5rem 0;background:#f5f7fa";
-  title.textContent="Depth "+depth+" · "+ids.length+" node(s) · "+(Number(depth)===0?"Initial Twin scope":"Propagated dependency scope");
+  title.textContent="Profondeur "+depth+" · "+ids.length+(ids.length===1?" nœud · ":" nœuds · ")+(Number(depth)===0?"Périmètre Twin initial":"Périmètre des dépendances propagées");
   for(const id of ids){const li=document.createElement("li");li.textContent=id;list.appendChild(li);}
   const bar=document.createElement("div"),fill=document.createElement("span");
   bar.className="gamma-depth-bar";bar.setAttribute("aria-hidden","true");fill.style.width=(100*ids.length/c.affected.length)+"%";bar.appendChild(fill);
