@@ -462,3 +462,8 @@ header nav a[href="#learn-desk"]{color:#1258a2;font-weight:650}
  #operator-overview .gamma-studio-context .grid>section{padding:12px}
  #operator-overview .ux-stage-links{margin-top:8px}
 }
+
+#overview-remediation:has(span){display:flex;flex-wrap:wrap;gap:8px;font-size:.86rem;line-height:1.45;color:#455770}
+#overview-remediation>span{flex:1 1 92px;min-width:0;background:#f2f6fc;border:1px solid #d5e0ed;border-radius:10px;padding:10px;overflow-wrap:anywhere}
+#overview-remediation>span:first-child{background:#e6f4f3;border-color:#afd8d3;color:#0c5653}
+#overview-remediation strong{display:block;color:#112f52;font-size:1.1rem;font-variant-numeric:tabular-nums;margin-top:4px}

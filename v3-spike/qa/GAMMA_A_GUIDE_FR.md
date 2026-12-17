@@ -9,3 +9,7 @@ GAMMA_DESKTOP_SCREENSHOTS="$(mktemp -d)" python3 -m unittest discover -s v3-spik
 Dans la console synthétique, ouvrir un dossier après avoir changé de sélection. Naviguer avec Entrée vers Jumeau et preuves, Politique et validation puis Télémétrie IA. Vérifier la rubrique active, le focus de destination et l’identifiant du dossier. Revenir depuis les raccourcis du dossier et suivre File, Diagnostic, Décision, Vérification et Learn. Les changements de rubrique et d’étape ne doivent produire aucune requête réseau. Le contrôle de sélection tardive reste actif.
 
 Contrôler les sept captures par taille, de 1366 × 768 à 1920 × 1080. Vérifier les fichiers avec `sha256sum -c SHA256SUMS`. Captures Chromium réelles sur données simulées, sans validation du runtime OCI ni de l’IA réelle. HOLD L4.
+
+## Lecture de la décision
+
+Dans la capture « decision », vérifier les trois indicateurs de latence. La mesure synthétique vaut 160,5 ms. Le retour hypothétique à 40 ms correspond à un gain estimé de 120,5 ms. Seule une vérification indépendante peut établir la récupération. Le gain ne doit pas servir de valeur après intervention. Après actualisation indisponible, le dossier et ses valeurs doivent disparaître. La simulation et le reçu de validation conservent le refus opérationnel DENY.

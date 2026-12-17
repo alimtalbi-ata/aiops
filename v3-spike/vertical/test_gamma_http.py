@@ -566,7 +566,7 @@ class GammaHttpTests(unittest.TestCase):
                         policy={**fence,"policy_decision":"SIMULATE","simulation_only":True}
                         with patch("http_demo.dynamic_context",return_value=(core,details)), patch("http_demo.simulation_decision",return_value=policy):
                             page.locator("#overview-policy-request").click()
-                            expect(page.locator("#overview-policy")).to_contain_text("SIMULATE — no host execution")
+                            expect(page.locator("#overview-policy")).to_contain_text("SIMULATE — aucune exécution sur hôte · décision opérationnelle DENY")
                         pending={**fence,"run_id":run_id,"incident_id":incident_id,"decision":"HUMAN_APPROVAL","request_id":"fixture-request"}
                         receipt={**fence,"run_id":run_id,"incident_id":incident_id,"decision":"SIMULATE_ONLY",
                                  "receipt_id":"HITL-"+"a"*32,"receipt_sha256":"b"*64}
@@ -574,9 +574,9 @@ class GammaHttpTests(unittest.TestCase):
                         page.route("**/api/v1/hitl/dynamic/decide",lambda route:route.fulfill(json=receipt))
                         page.locator("#overview-hitl-open").click()
                         page.locator("#dynamic-hitl-request").click()
-                        expect(page.locator("#overview-hitl")).to_contain_text("HUMAN_APPROVAL — pending")
+                        expect(page.locator("#overview-hitl")).to_contain_text("HUMAN_APPROVAL — en attente")
                         page.locator("#dynamic-hitl-approve").click()
-                        expect(page.locator("#overview-hitl")).to_contain_text("Returned audit receipt")
+                        expect(page.locator("#overview-hitl")).to_contain_text("Reçu de validation")
                         expect(page.locator("#overview-hitl")).to_contain_text(receipt["receipt_sha256"])
                         receipt["incident_id"]="INC-CI-FOREIGN"
                         page.locator("#dynamic-hitl-request").click()
@@ -918,7 +918,7 @@ class GammaHttpTests(unittest.TestCase):
                         approve("03")
                         self.assertEqual([x[0] for x in posts],["request","decide"])
                         select(b)
-                        expect(page.locator("#e17-op-state")).to_contain_text("no verified active LAB target")
+                        expect(page.locator("#e17-op-state")).to_contain_text("aucune cible LAB active vérifiée")
                         expect(page.locator("#e17-op-submit")).to_be_disabled()
                         expect(page.locator("#e17-op-receipt")).to_have_text("")
                         shot(page,"04-selection-invalidated",run_id=b)
@@ -977,6 +977,12 @@ class GammaHttpTests(unittest.TestCase):
             return {"core":core,"context":details,"copilot":answer(core,details),
                     "binding":"VERIFIED_DYNAMIC_LAB_NODE","production_authorized":False}
         payload_a,payload_b=context(a,ia),context(b,ib)
+        payload_b["context"]["diagnosis"] = {
+            "classification":"SYNTHETIC_MODEL_ONLY", "hypothesis":"LATENCY_REGRESSION_OBSERVED",
+            "root_cause":"UNKNOWN", "confidence":None, "operational_decision":"DENY",
+            "executed_on_host":False, "evidence_ids":["E1","E2"],
+            "preview":{"observed_ms":160.5, "target_ms":40, "conditional_reduction_ms":120.5,
+                       "assumption":"restore measured baseline; not a validated remediation"}}
         mismatch=context(b,ia)
         unavailable=[False]
         bad_identity=[False]
@@ -1075,6 +1081,12 @@ class GammaHttpTests(unittest.TestCase):
                                 folder.mkdir(parents=True, exist_ok=True)
                                 page.locator("#operator-overview").scroll_into_view_if_needed()
                                 page.screenshot(path=str(folder / f"gamma-{width}x{height}-catalog-context.png"))
+                            metrics = page.locator("#overview-remediation")
+                            expect(metrics.locator("strong")).to_have_text(["160,5 ms","40 ms","120,5 ms"])
+                            expect(metrics).to_contain_text("Cible simulée")
+                            expect(metrics).to_contain_text("Gain estimé")
+                            expect(metrics).to_contain_text("Cet aperçu ne prouve aucun rétablissement.")
+                            expect(page.locator("#overview-policy")).to_contain_text("UNKNOWN / DENY")
                             panel = page.locator("#ux-case")
                             expect(panel).to_be_visible()
                             expect(panel.locator("#ux-run")).to_have_text(b)
@@ -1159,6 +1171,7 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#overview-persisted-status")).to_contain_text("unavailable or unverified")
                         expect(page.locator("#overview-content")).to_be_hidden()
                         expect(page.locator("#overview-identity")).to_have_text("")
+                        expect(page.locator("#overview-remediation")).to_have_text("Aucun aperçu conditionnel.")
                         expect(page.locator("#dynamic-hitl-request")).to_be_disabled()
                         unavailable[0]=False
                         bad_identity[0]=True
