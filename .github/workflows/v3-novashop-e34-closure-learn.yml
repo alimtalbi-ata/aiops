@@ -1,7 +1,7 @@
 name: V3 NovaShop E34 combined closure and Learn
 on:
   push:
-    branches: [integration/novashop-e34-closure-learn-20261213, qa/e34-physical-s3-20261217]
+    branches: [integration/novashop-e34-closure-learn-20261213, qa/e34-physical-s3-20261217, qa/e34-physical-s3-reconciled-20261217]
     paths:
       - 'v3-spike/qa/novashop_temporal_history.py'
       - 'v3-spike/qa/novashop_worker_lab.py'
