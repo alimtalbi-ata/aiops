@@ -1234,6 +1234,17 @@ function renderOverviewAIcards(d, root) {
     }
     fragment.appendChild(panel);
   }
+  // This is a readback of validated advisory receipts, not an invented remediation timeline.
+  const analyst = a.invocations.find(call => call.role === 'ANALYST');
+  const critic = a.invocations.find(call => call.role === 'CRITIC');
+  const stage = call => call ? call.status + ' · ' + (a[call.role.toLowerCase()]?.verdict || 'aucun avis validé') : 'aucune invocation enregistrée';
+  card('Parcours de l’investigation IA', [
+    '1. Contexte : ' + d.run_ids.length + ' Runs liés ; reçu de revue vérifié.',
+    '2. Analyse : ' + stage(analyst) + '.',
+    '3. Contre-analyse : ' + stage(critic) + '.',
+    '4. Décision : ' + a.state + ' ; cause racine non établie, aucune action autorisée (DENY).',
+    '5. Vérification du rétablissement : non démontrée par cette revue consultative.'
+  ]);
   card('Advisory outcome', [a.state, 'Root cause UNKNOWN · confidence unavailable', 'Policy DENY · causality not established', d.run_ids.length + ' linked Runs · persisted receipt verified']);
   if (a.invocations.length === 0) {
     card('No model invocation', ['No model diagnosis recorded.', 'No inference, latency or token measurements to display.']);
