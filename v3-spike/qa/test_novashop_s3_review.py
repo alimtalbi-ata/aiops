@@ -45,6 +45,28 @@ class ReviewTests(unittest.TestCase):
             self.assertFalse(result["review"]["action_authorized"])
             with self.assertRaises(ValueError):self.journal.execute(self.owner,self.loader,*self.providers)
             self.assertEqual(calls.call_count,2)
+    def test_critic_http_error_persisted_without_replay(self):
+        from test_dual_model_advisory import provider
+        from ai_invocation_ledger import validate_receipt
+        with provider("fixture-a","ANALYST") as (a,ar), provider("fixture-c","CRITIC",http_status=500) as (c,cr):
+            result=self.journal.execute(self.owner,self.loader,a,c)
+            receipt=result["review"]
+            self.assertEqual(receipt["state"],"UNKNOWN")
+            self.assertEqual(receipt["operational_decision"],"DENY")
+            self.assertTrue(receipt["receipt_persisted"])
+            self.assertFalse(receipt["action_authorized"])
+            self.assertFalse(receipt["production_authorized"])
+            self.assertIsNone(receipt["critic"])
+            self.assertEqual(len(receipt["invocations"]),2)
+            inv=receipt["invocations"][1]
+            self.assertEqual(validate_receipt(inv),inv)
+            self.assertEqual(inv["diagnostic_code"],"HTTP_ERROR")
+            self.assertEqual(inv["http_status"],500)
+            self.assertEqual(inv["retry_count"],0)
+            with self.assertRaises(ValueError):
+                self.journal.execute(self.owner,self.loader,a,c)
+            self.assertEqual((len(ar),len(cr)),(1,1))
+
     def test_reserve_prevents_second_call(self):
         def fake(role,provider,payload,timeout,domain):
             return {"candidate_id":"C001","evidence_ids":["O001","O002","O003"],"verdict":"SELECT_CANDIDATE"},{

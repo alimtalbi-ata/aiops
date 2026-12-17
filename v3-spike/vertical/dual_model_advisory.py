@@ -5,6 +5,7 @@ E18 is the trusted deterministic baseline; a model cannot establish causation.
 import json
 import re
 import time
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
 from enterprise_context import digest
 from historical_analyst_critic import assess
@@ -188,11 +189,13 @@ def call(role,provider,context,timeout_seconds=10,*,domain=None):
              "request_count":1,"retry_count":0,"cost":None,"ttft_ms":None,"provider_identity_attested":False,
              "usage_source":"unavailable","prompt_tokens":None,"completion_tokens":None,"total_tokens":None}
     start=time.monotonic_ns()
+    phase="TRANSPORT"
     try:
         req=Request(provider["endpoint"],data=body,headers={"Content-Type":"application/json"})
         with build_opener(ProxyHandler({}),NoRedirect()).open(req,timeout=timeout_seconds) as response:
             raw=response.read(MAX_RESPONSE_BYTES+1)
             if len(raw)>MAX_RESPONSE_BYTES:raise ValueError("response too large")
+        phase="ENVELOPE"
         payload=strict_json(raw)
         if payload.get("model")!=provider["model"]:raise ValueError("response model mismatch")
         receipt.update(usage(payload))
@@ -204,12 +207,24 @@ def call(role,provider,context,timeout_seconds=10,*,domain=None):
             raise ValueError("non-advisory response")
         raw_content=message["content"]
         if not isinstance(raw_content,str):raise ValueError("JSON text required")
+        phase="CONTENT_JSON"
         result=strict_json(raw_content)
         receipt["status"]="RECEIVED"
-    except Exception:
+    except Exception as exc:
         result=None
         receipt["status"]="UNAVAILABLE_OR_INVALID"
         receipt["rejection_code"]="TRANSPORT_OR_ENVELOPE_INVALID"
+        if isinstance(exc,HTTPError):
+            receipt["diagnostic_code"]="HTTP_ERROR"
+            receipt["http_status"]=exc.code
+        elif isinstance(exc,TimeoutError) or (isinstance(exc,URLError) and isinstance(exc.reason,TimeoutError)):
+            receipt["diagnostic_code"]="TIMEOUT"
+        elif phase=="TRANSPORT":
+            receipt["diagnostic_code"]="TRANSPORT_ERROR"
+        elif phase=="CONTENT_JSON":
+            receipt["diagnostic_code"]="INVALID_JSON"
+        else:
+            receipt["diagnostic_code"]="INVALID_ENVELOPE"
     receipt["latency_ms"]=round((time.monotonic_ns()-start)/1e6,3)
     return result,receipt
 
