@@ -64,6 +64,15 @@ class DemoLinkTests(unittest.TestCase):
         (self.root / "noc.png").write_bytes(b"changed")
         self.check_reject()
 
+    def test_symlink_capture_rejected_even_with_matching_digest(self):
+        # The target lives outside the capture directory, but its digest matches.
+        with tempfile.TemporaryDirectory() as external:
+            target = Path(external) / "outside.png"
+            target.write_bytes((self.root / "noc.png").read_bytes())
+            (self.root / "noc.png").unlink()
+            (self.root / "noc.png").symlink_to(target)
+            self.check_reject()
+
     def test_path_traversal_rejected(self):
         self.manifest["captures"][0]["file"] = "../noc.png"
         self.check_reject()

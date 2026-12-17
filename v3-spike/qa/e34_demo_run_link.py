@@ -63,6 +63,8 @@ def validate(s3, gamma, manifest, screenshot_root):
         sha = item["sha256"]
         require(isinstance(sha, str) and len(sha) == 64 and all(c in "0123456789abcdef" for c in sha), "invalid capture digest")
         file = screenshot_root / name
+        # A digest match must not allow a capture symlink to escape the audited directory.
+        require(not file.is_symlink(), "capture symlink rejected")
         require(file.is_file() and hashlib.sha256(file.read_bytes()).hexdigest() == sha, "capture digest mismatch")
     return {"result": "LINKED", "run_id": run, "capture_count": len(captures), "production_authorized": False}
 
