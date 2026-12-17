@@ -30,7 +30,7 @@ def inventory(query, rid, evidence):
             sql = sql.replace(key, "column_name,row_number() over (partition by table_name "
                                    "order by ordinal_position) as ordinal_position,data_type")
         return query(sql)
-    return dict(snapshot(logical), evidence_sha256=sha(json.dumps(rows, sort_keys=True).encode()))
+    return dict(snapshot(logical, enterprise=True), evidence_sha256=sha(json.dumps(rows, sort_keys=True).encode()))
 
 
 def admit(raw, expected, query):

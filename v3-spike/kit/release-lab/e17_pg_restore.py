@@ -30,13 +30,19 @@ def sha(raw):
     return "sha256:" + hashlib.sha256(raw).hexdigest()
 
 
-def snapshot(query):
+ENTERPRISE_TABLES = frozenset(TABLES) | {
+    "e17_lab_ownership", "e17_lab_decision_grants", "e17_lab_read_grants",
+}
+
+
+def snapshot(query, *, enterprise=False):
+    require(type(enterprise) is bool, "explicit restore profile")
     tables = set(query("SELECT tablename FROM pg_tables WHERE schemaname='aiops' ORDER BY tablename;").decode().splitlines())
-    require(tables == TABLES, "unexpected LAB application tables")
+    require(tables == (ENTERPRISE_TABLES if enterprise else TABLES), "unexpected LAB application tables")
     result = {}
     total = 0
     for table in sorted(tables):
-        require(re.fullmatch(r"[a-z_]+", table), "invalid table identifier")
+        require(re.fullmatch(r"[a-z_][a-z_0-9]*", table), "invalid table identifier")
         raw = query('SELECT to_jsonb(t)::text FROM aiops.'+table+' t ORDER BY to_jsonb(t)::text COLLATE "C";')
         count = int(query("SELECT count(*) FROM aiops."+table+";"))
         total += len(raw)
