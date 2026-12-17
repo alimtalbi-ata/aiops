@@ -907,6 +907,13 @@ class GammaHttpTests(unittest.TestCase):
                             expect(page.locator("#overview-identity")).to_contain_text(a)
                             expect(page.locator("#overview-policy")).to_contain_text("DENY")
                             expect(page.locator("#overview-twin-levels")).to_contain_text("Profondeur 0 · 1 nœud · Périmètre Twin initial")
+                            dossier=page.locator("#overview-content")
+                            height_px=dossier.evaluate("el => Math.ceil(el.getBoundingClientRect().height)")
+                            self.assertGreater(height_px,0)
+                            print(f"GAMMA mobile dossier height: {height_px} CSS px",flush=True)
+                            expect(page.locator("#overview-evidence")).to_be_visible()
+                            expect(page.locator("#overview-evidence li")).to_have_count(2)
+
                         shot(page,"02-context","#overview-content",a)
                         approve("03")
                         self.assertEqual([x[0] for x in posts],["request","decide"])
