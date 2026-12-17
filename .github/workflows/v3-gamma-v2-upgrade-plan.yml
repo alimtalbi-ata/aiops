@@ -16,6 +16,6 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Syntax check
-        run: python3 -m py_compile gamma_v2_upgrade_plan.py test_gamma_v2_upgrade_plan.py
+        run: python3 -m py_compile gamma_v2_upgrade_plan.py test_gamma_v2_upgrade_plan.py gamma_v2_upgrade_inventory.py test_gamma_v2_upgrade_inventory.py
       - name: Unit tests
-        run: python3 -m unittest -v test_gamma_v2_upgrade_plan
+        run: python3 -m unittest -v test_gamma_v2_upgrade_plan test_gamma_v2_upgrade_inventory
