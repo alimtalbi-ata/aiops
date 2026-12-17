@@ -90,6 +90,7 @@ def exercise(compose, env, bundle, out, ids, docker, gamma, counts):
                 p.locator("#overview-persisted-refresh").click()
             require(catalogue.value.ok,"catalogue")
             expect(p.locator("#overview-content")).to_be_hidden()
+            p.locator(".gamma-queue-filter-panel > summary").click()
             p.locator("#queue-query").fill("NO-MATCH-000")
             expect(p.locator("#queue-view tbody button")).to_have_count(0)
             p.locator("#ux-reset").click()

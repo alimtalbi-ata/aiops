@@ -66,7 +66,12 @@ with sync_playwright() as pw:
     expect(page.locator("#overview-identity")).to_contain_text(report["action_receipt"]["binding"]["incident_id"])
     for ref in report["verification"]["original_evidence"]:
         expect(page.locator("#overview-evidence")).to_contain_text(ref["evidence_id"]+" · "+ref["payload_hash"])
-    page.get_by_text("Evidence identifiers and SHA-256",exact=True).evaluate("(e)=>e.parentElement.open=true")
+    # Keep the test bound to the selected Run, regardless of UI language.
+    disclosure = page.locator("#overview-content details").filter(has=page.locator("#overview-evidence"))
+    expect(disclosure).to_have_count(1)
+    if not disclosure.evaluate("(el) => el.open"):
+        disclosure.locator(":scope > summary").click()
+    expect(page.locator("#overview-evidence")).to_be_visible()
     captures.capture(page,"02-context","#overview-content",run_id=rid)
     page.locator("#overview-verify-open").click()
     expect(page.locator("#e17-original")).to_have_value(rid)
