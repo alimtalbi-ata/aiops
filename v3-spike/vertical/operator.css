@@ -407,3 +407,60 @@ header nav a[href="#learn-desk"]{color:#1258a2;font-weight:650}
  #operator-overview .gamma-queue-table tbody{display:table-row-group}
  #operator-overview .gamma-queue-table{display:table;width:100%}
 }
+
+/* Compact context cards on narrow screens without hiding safety information. */
+@media(min-width:360px) and (max-width:600px){
+ #operator-overview .gamma-studio-context .overview-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}
+ #operator-overview .gamma-studio-context .overview-kpis>div{padding:.6rem;min-width:0;overflow-wrap:anywhere}
+ #operator-overview .gamma-studio-context .overview-kpis p{font-size:1.25rem}
+ #operator-overview .gamma-studio-context .overview-kpis #overview-identity{overflow-wrap:anywhere}
+}
+
+/* Reduce vertical spacing only in the mobile incident dossier; keep all content visible. */
+@media(max-width:600px){
+ #operator-overview .gamma-studio-context>details,
+ #operator-overview .gamma-studio-intervention>section{margin:.5rem 0}
+ #operator-overview .gamma-studio-context .grid{gap:.5rem}
+ #operator-overview .gamma-studio-context .grid section{padding:.75rem}
+ #operator-overview .gamma-studio-context>details>summary{min-height:44px;box-sizing:border-box;align-content:center}
+}
+
+/* Adjacent dossier navigation: wrap without horizontal overflow. */
+.ux-stage-links{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin-top:1rem}
+.ux-stage-links button,.ux-stage-links a{min-height:44px;box-sizing:border-box;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.ux-stage-links a{display:inline-flex;align-items:center}
+@media(max-width:600px){.ux-stage-links button{flex:1 1 9rem}.ux-stage-links a{flex:1 0 100%}}
+
+/* Full HD operator workspace: keep existing dossier panels and stage controls. */
+@media(min-width:1600px){
+ #operator-overview #overview-content:not([hidden]){grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-items:start;gap:16px}
+ #operator-overview .gamma-studio-context .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+ #operator-overview .gamma-studio-context .grid>section{min-width:0;overflow-wrap:anywhere}
+ #operator-overview .gamma-studio-context .overview-kpis>div{min-width:0;overflow-wrap:anywhere}
+ #operator-overview .ux-stage-links{justify-content:flex-end}
+ #operator-overview .ux-stage-links .ux-back{margin-right:auto}
+}
+
+#ux-case{display:none}
+@media(min-width:1000px){
+ #ux-case:not([hidden]){display:block;padding:14px 10px 10px;background:#edf4fc;border:1px solid #d5e4f6;border-radius:12px;margin:12px 0 18px}
+ #ux-case span{display:block;color:#415f82;font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase}
+ #ux-case strong{display:block;color:#113e6b;font:600 12px/1.5 monospace;margin:5px 0}
+ #ux-case p{font-size:13px;color:#304863;margin:0 0 10px}
+ #ux-case nav{display:grid;gap:3px}
+ #ux-case button{display:block;text-align:left;width:100%;margin:0;padding:8px 9px;border:0;border-radius:7px;box-shadow:none;background:transparent;color:#253f5e;font-size:14px;font-weight:600}
+ #ux-case button:hover{background:#dbe9fb}
+ #ux-case button[aria-current=step]{background:#123d68;color:white}
+ #ux-case button:focus-visible{outline:3px solid #0871cf;outline-offset:1px}
+}
+
+/* Full HD density: reduce whitespace without hiding evidence or controls. */
+@media(min-width:1920px){
+ #operator-overview{gap:10px}
+ #operator-overview>.gamma-catalogue{gap:8px;padding:12px}
+ #operator-overview .gamma-journey button{padding:10px 12px}
+ #operator-overview .gamma-queue-kpi{padding:8px 12px}
+ #operator-overview .gamma-studio-context .grid{gap:10px}
+ #operator-overview .gamma-studio-context .grid>section{padding:12px}
+ #operator-overview .ux-stage-links{margin-top:8px}
+}
