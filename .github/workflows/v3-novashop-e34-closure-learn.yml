@@ -177,24 +177,50 @@ jobs:
           python3 - <<'PY'
           import json,os,pathlib
           r=json.loads((pathlib.Path(os.environ["RUNNER_TEMP"])/"novashop-e34/e34.json").read_text())
-          control=r["negative_control"]
-          recovery=r["recovery_stability"]
-          for label,phase in (("negative_control",control),("recovery_stability",recovery)):
-              samples=phase["samples"]
-              if len(samples)!=7:
-                  raise SystemExit(label+": expected seven samples")
-              times=[s["elapsed_ns"] for s in samples]
-              if any(type(t) is not int or t<0 for t in times) or any(b<=a for a,b in zip(times,times[1:])) or times[-1]<30_000_000_000:
-                  raise SystemExit(label+": invalid observation duration")
-          if control["admission_issued"] is not False or control["worker_submitted"] is not False or recovery["status"]!="PASS":
-              raise SystemExit("physical observation gate rejected")
-          if any(len(s["media"])!=3 for s in recovery["samples"]):
-              raise SystemExit("recovery media evidence incomplete")
-          if any(s["media"]!=recovery["samples"][0]["media"] for s in recovery["samples"]):
-              # Compare only stable identity fields, not probe timing metadata.
-              identities=lambda s: [(m["key"],m["sha256"]) for m in s["media"]]
-              if any(identities(s)!=identities(recovery["samples"][0]) for s in recovery["samples"]):
-                  raise SystemExit("recovery media identity changed")
+          def physical_gate(r):
+              control=r["negative_control"]
+              recovery=r["recovery_stability"]
+              for label,phase in (("negative_control",control),("recovery_stability",recovery)):
+                  samples=phase["samples"]
+                  if len(samples)!=7:
+                      raise SystemExit(label+": expected seven samples")
+                  times=[s["elapsed_ns"] for s in samples]
+                  if any(type(t) is not int or t<0 for t in times) or any(b<=a for a,b in zip(times,times[1:])) or times[-1]<30_000_000_000:
+                      raise SystemExit(label+": invalid observation duration")
+              if control["admission_issued"] is not False or control["worker_submitted"] is not False or recovery["status"]!="PASS":
+                  raise SystemExit("physical observation gate rejected")
+              if any(len(s["media"])!=3 for s in recovery["samples"]):
+                  raise SystemExit("recovery media evidence incomplete")
+              if any(s["media"]!=recovery["samples"][0]["media"] for s in recovery["samples"]):
+                  # Compare only stable identity fields, not probe timing metadata.
+                  identities=lambda s: [(m["key"],m["sha256"]) for m in s["media"]]
+                  if any(identities(s)!=identities(recovery["samples"][0]) for s in recovery["samples"]):
+                      raise SystemExit("recovery media identity changed")
+          import copy
+          physical_gate(r)
+          mutations=[
+              ("missing control",lambda x:x.pop("negative_control")),
+              ("missing recovery",lambda x:x.pop("recovery_stability")),
+              ("short control",lambda x:x["negative_control"]["samples"].pop()),
+              ("short recovery",lambda x:x["recovery_stability"]["samples"].pop()),
+              ("short duration",lambda x:x["recovery_stability"]["samples"][-1].update(elapsed_ns=29_999_999_999)),
+              ("reversed time",lambda x:x["negative_control"]["samples"][1].update(elapsed_ns=0)),
+              ("admission during control",lambda x:x["negative_control"].update(admission_issued=True)),
+              ("worker during control",lambda x:x["negative_control"].update(worker_submitted=True)),
+              ("failed recovery",lambda x:x["recovery_stability"].update(status="FAIL")),
+              ("missing media",lambda x:x["recovery_stability"]["samples"][0]["media"].pop()),
+              ("changed media hash",lambda x:x["recovery_stability"]["samples"][-1]["media"][0].update(sha256="0"*64)),
+          ]
+          for label,mutate in mutations:
+              altered=copy.deepcopy(r)
+              mutate(altered)
+              try:
+                  physical_gate(altered)
+              except (SystemExit,KeyError,TypeError,ValueError):
+                  print("REJECTED:",label)
+              else:
+                  raise SystemExit("negative gate test accepted: "+label)
+          print("PASS_PHYSICAL_GATE_NEGATIVE_TESTS",len(mutations))
           checks=(
               r["source_sha"]==os.environ["GITHUB_SHA"],
               r["oci_install"]["source_sha"]==os.environ["NOVA_SIGNED_SOURCE"],
