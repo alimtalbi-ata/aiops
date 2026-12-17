@@ -1,7 +1,7 @@
 name: C - isolated capacity resume and client proof
 on:
   push:
-    branches: ['qa/v3-c-resume-proof-20261217']
+    branches: ['qa/v3-b-capacity-real-handoff-20261217', 'qa/v3-c-resume-proof-20261217']
 permissions:
   contents: read
 jobs:
@@ -114,6 +114,10 @@ jobs:
           assert r["navigation"]=={"strict_pass":True,"transitions":7}
           assert r["runtime_independently_executed"] is False and r["l4_ready"] is False
           PY
+      - name: Reconcile persisted Learn with both model reviews on this commit
+        run: |
+          set -euo pipefail
+          python3 -O v3-spike/qa/receipts_20261217/check_learn_handoff.py "$RUNNER_TEMP/capacity-client-audit-input.zip" "$GITHUB_SHA" "$RUNNER_TEMP/capacity-memory.json"
       - name: Preserve redacted preparation receipt
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -126,6 +130,7 @@ jobs:
             ${{ runner.temp }}/capacity-client-audit.json
             ${{ runner.temp }}/capacity-models-proof.json
             ${{ runner.temp }}/capacity-models-status.json
+            ${{ runner.temp }}/capacity-memory.json
             ${{ env.V3_ROOT }}/capacity-client-proof/*.json
             ${{ env.V3_ROOT }}/capacity-client-proof/browser/*.png
           if-no-files-found: warn

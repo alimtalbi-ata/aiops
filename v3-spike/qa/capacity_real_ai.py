@@ -94,6 +94,11 @@ def review_live(ai,kind,target,rid,fault,cp,token,ep,tp,load,*,prior_support=Non
     from learned_decision_projection import verify_capacity_handoff
     learned_context = {"references":learned,"context_sha256":digest(context),"model_reviews":learned_reviews}
     verify_capacity_handoff(saved, handoff, learned_context)
+    from autonomous_resolution_memory import load as load_memory
+    from learned_decision_projection import verify_capacity_memory
+    for ref in learned:
+        durable = load_memory(ledger.clock, ref["reference_id"])
+        verify_capacity_memory(durable, ref, kind, saved["record"])
     return history,{"review_id":response["review_id"],"receipt":saved,"handoff":handoff,
         "run_ids":response["run_ids"],"invocations":len(saved["record"]["invocations"]),
         "state":response["assessment"]["state"],"support_run_id":support,

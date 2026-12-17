@@ -120,3 +120,20 @@ def verify_capacity_handoff(receipt, handoff, learned_context):
             item['model_reviews'] = {role: roles[role][cid] for role in selected}
             expected.append(item)
     require(decision.get('learned_references', []) == expected)
+
+
+def verify_capacity_memory(case, ref, family, record):
+    """Check durable Learn again after inference, before passing the review to Policy."""
+    from datetime import datetime
+    require(case['case_id'] == ref['reference_id'] and digest(case) == ref['sha256'])
+    require(case['incident_type'] == family and case['scope'] == ref['resource']
+            and case['source_run_id'] == ref['run_id'])
+    prior = {case[k] for k in ('source_run_id', 'refresh_run_id', 'comparison_run_id')}
+    require(len(prior) == 3 and not prior.intersection(record['run_ids']))
+    learned = datetime.fromisoformat(case['learned_at'])
+    reviewed = datetime.fromisoformat(record['recorded_at'])
+    require(learned.utcoffset() is not None and reviewed.utcoffset() is not None and learned < reviewed)
+    require(case['outcome'] == 'RECOVERED' and case['root_cause'] == 'UNKNOWN'
+            and case['operational_decision'] == 'DENY'
+            and all(case[k] is False for k in ('production_authorized', 'action_authorized',
+                                               'observed_evidence', 'causality_established')))
