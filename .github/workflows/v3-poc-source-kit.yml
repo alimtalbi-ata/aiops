@@ -47,12 +47,7 @@ jobs:
       - name: Validate Workbench JavaScript syntax before service tests
         run: |
           set -euo pipefail
-          python3 - <<'PY' | node --check
-          from pathlib import Path
-          html=Path("v3-spike/vertical/operator.html").read_text()
-          assert html.count("<script>")==1 and html.count("</script>")==1
-          print(html.split("<script>",1)[1].split("</script>",1)[0])
-          PY
+          python3 .github/scripts/check_gamma_scripts.py v3-spike/vertical/operator.html
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_hitl_demo.py -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p 'test_e17_*submission*.py' -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_e17_operator_http.py -v
