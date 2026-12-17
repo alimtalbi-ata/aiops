@@ -1,4 +1,4 @@
-"""Replay a pinned private LAB case, without executing any service or model."""
+"""Replay a pinned private LAB case, using loopback fixture providers only."""
 from contextlib import closing
 from datetime import datetime, timedelta
 from hashlib import sha256
@@ -31,6 +31,68 @@ class Snapshot:
         db.execute("PRAGMA trusted_schema=OFF")
         db.execute("PRAGMA query_only=ON")
         return db
+
+
+def review_reuse(clock, learned, citation):
+    """E18-shaped synthetic projection only. Does not extend CMDB admission."""
+    from rag_model_advisory import review_with_rag
+    from test_rag_model_advisory import provider
+
+    class ReplayClock:
+        connect = clock.connect
+
+        def historical_documents(self, rid, scope, query):
+            # No unrelated catalog entries in this isolated Learn test.
+            return {"state": "PRE_E7_UNAVAILABLE", "logical_tick": None}
+
+    groups = []
+    runs = []
+    for index, resource in enumerate((NOVASHOP, "NODE-CI-ENT-NOVASHOP-MEDIA")):
+        rid = "RUN-" + ("D" if index == 0 else "E") * 16
+        runs.append(rid)
+        time = (learned + timedelta(seconds=index + 2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        ref = dict(evidence_id=f"EVD-{9000+index:016X}", run_id=rid,
+                   incident_id="INC-CI-INGEST-" + rid[-1].lower()*32,
+                   payload_hash=digest([resource, time]))
+        signal = dict(event_id=f"demo-{index}", source="metric:lab-monitor",
+                      occurred_at=time, sha256=digest(ref), evidence_refs=[ref])
+        groups.append(dict(candidate_group_id=f"demo-group-{index}", resource=resource,
+                           first_at=time, last_at=time, signals=[signal]))
+    edge = dict(source_id=groups[1]["resource"], target_id=NOVASHOP, relation_type="requires")
+    link = dict(dependent_group_id=groups[1]["candidate_group_id"],
+                dependency_group_id=groups[0]["candidate_group_id"],
+                dependent_resource=edge["source_id"], dependency_resource=NOVASHOP,
+                relationship="TEMPORAL_DEPENDENCY_CANDIDATE_NOT_CAUSAL_PROOF", path=[edge])
+    history = dict(classification="SYNTHETIC_HISTORICAL_CORRELATION_PREVIEW",
+                   tenant="synthetic-demo", run_ids=runs, groups=groups, undated=[],
+                   candidates=[link], candidates_truncated=False, graph_sha256=digest([edge]),
+                   production_authorized=False, causality_established=False,
+                   incidents_created=False, tenant_acl_qualified=False, operational_decision="DENY")
+
+    def uncertain(out):
+        out["reference_reviews"] = {key: "UNCERTAIN" for key in out["reference_reviews"]}
+
+    outcomes = {}
+    for name, am, cm, expected in (("agreement", None, None, "CANDIDATE_ONLY"),
+                                   ("critic_uncertain", None, uncertain, "DISPUTED"),
+                                   ("analyst_uncertain", uncertain, None, "DISPUTED")):
+        with provider("fixture-a", "ANALYST", am) as (a, ar), provider("fixture-c", "CRITIC", cm) as (c, cr):
+            result = review_with_rag(history, ReplayClock(), a, c)
+        require(len(ar) == len(cr) == 1 and len(result["invocations"]) == 2, "fixture calls")
+        for role, payloads, change in (("ANALYST", ar, am), ("CRITIC", cr, cm)):
+            candidate, = payloads[0]["candidates"]
+            projected, = candidate["reference_context"]
+            require(projected["citation_id"] == "R001" and projected["observed_evidence"] is False
+                    and candidate["evidence_ids"] == ["E001", "E002"], "wire namespaces")
+            require(all(value not in json.dumps(payloads) for value in
+                        (citation["reference_id"], citation["run_id"], citation["sha256"],
+                         citation["citation_id"])), "private identity disclosed")
+            verdict = "UNCERTAIN" if change else "APPLICABLE_CHECK"
+            require(result["reference_reviews"][role] == {citation["citation_id"]: verdict}, "binding")
+        require(result["operational_decision"] == "DENY" and result["production_authorized"] is False
+                and result["causality_established"] is False and result["state"] == expected, name)
+        outcomes[name] = result["state"]
+    return outcomes
 
 
 def replay(path):
@@ -87,11 +149,12 @@ def replay(path):
     old = case["original_evidence"] + case["comparison_evidence"]
     for ref in old:
         require(not lookup([fresh, dict(fresh, evidence_id=ref["evidence_id"])]), "replayed evidence")
+    outcomes = review_reuse(clock, learned, citation)
     require(load(clock, ident) == case, "case changed")
     return dict(source_sha=SOURCE, archive_sha256=ARCHIVE, private_case_sha256=sha,
                 citation_id=citation["citation_id"], synthetic_lookup=True, new_model_calls=0,
                 historical_ids_excluded=len(old), historical_runs_excluded=2,
-                cutoff_excluded=True, production_authorized=False, l4="HOLD")
+                fixture_reviews=outcomes, fixture_http_calls=6, cutoff_excluded=True, production_authorized=False, l4="HOLD")
 
 
 if __name__ == "__main__":

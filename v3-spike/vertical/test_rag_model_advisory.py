@@ -106,6 +106,20 @@ class RagModelTest(unittest.TestCase):
             self.assertEqual(out["critic"]["verdict"],"CHALLENGE_CANDIDATE")
             self.assertEqual(out["state"],"DISPUTED")
 
+    def test_learn_dispute_is_per_reference_and_symmetric(self):
+        from rag_model_advisory import learned_reference_dispute
+        candidate = {"reference_context": [
+            {"reference_id": "LEARN-" + "a"*64, "citation_id": "R1"},
+            {"reference_id": "LEARN-" + "b"*64, "citation_id": "R2"},
+            {"reference_id": "ENT-DOC-005", "citation_id": "R3"}]}
+        for left, right, expected in (([], [], False), (["R1"], ["R1"], False),
+                (["R1", "R2"], ["R1"], True), (["R1"], ["R2"], True),
+                (["R3"], [], False), ([], ["R2"], True)):
+            for a, c in ((left, right), (right, left)):
+                with self.subTest(a=a, c=c):
+                    self.assertIs(learned_reference_dispute(candidate,
+                        {"reference_ids": a}, {"reference_ids": c}), expected)
+
     def test_critic_rejects_foreign_reference(self):
         out,_,_=self.run_review(cm=lambda o:o.update(reference_reviews={"invented":"APPLICABLE_CHECK"}))
         self.assertEqual(out["state"],"UNKNOWN")

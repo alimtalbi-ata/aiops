@@ -180,6 +180,16 @@ def invoke(provider,role,context,candidates,timeout_seconds):
     receipt["latency_ms"]=round((time.monotonic_ns()-start)/1e6,3)
     return result,receipt
 
+def learned_reference_dispute(candidate, analyst, critic):
+    """Only a unilateral positive Learn citation needs this additional guard.
+    Keep each role's actual verdict, including two non-positive opinions.
+    """
+    learned = {r["citation_id"] for r in candidate["reference_context"]
+               if r["reference_id"].startswith("LEARN-")}
+    unilateral = set(analyst["reference_ids"]) ^ set(critic["reference_ids"])
+    return bool(learned & unilateral)
+
+
 def review_with_rag(history,clock,analyst_provider,critic_provider,*,timeout_seconds=10,context_sink=None):
     if type(timeout_seconds) is not int or not 1<=timeout_seconds<=120:raise ValueError("invalid socket timeout")
     a,c=config(analyst_provider),config(critic_provider)
@@ -221,5 +231,8 @@ def review_with_rag(history,clock,analyst_provider,critic_provider,*,timeout_sec
         if role=="ANALYST":
             candidates=[x for x in candidates if x["candidate_id"]==output["candidate_id"]]
             wire_candidates=[x for x in wire_candidates if x["candidate_id"]==maps["candidate_id"][output["candidate_id"]]]
-    result["state"]="DISPUTED" if result["critic"]["verdict"]=="CHALLENGE_CANDIDATE" or candidates[0]["temporal_order"]!="DEPENDENCY_OBSERVED_FIRST" else "CANDIDATE_ONLY"
+    disputed = (result["critic"]["verdict"] == "CHALLENGE_CANDIDATE"
+                or candidates[0]["temporal_order"] != "DEPENDENCY_OBSERVED_FIRST"
+                or learned_reference_dispute(candidates[0], result["analyst"], result["critic"]))
+    result["state"] = "DISPUTED" if disputed else "CANDIDATE_ONLY"
     return result
