@@ -6,6 +6,8 @@ on:
       - 'v3-spike/qa/novashop_temporal_history.py'
       - 'v3-spike/qa/novashop_worker_lab.py'
       - 'v3-spike/qa/novashop_e34_worker.py'
+      - 'v3-spike/vertical/dual_model_advisory.py'
+      - 'v3-spike/vertical/test_dual_model_advisory.py'
       - '.github/workflows/v3-novashop-e34-closure-learn.yml'
 permissions:
   contents: read
@@ -42,6 +44,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m py_compile v3-spike/qa/novashop_e34_worker.py
+          python3 -O -m unittest discover -s v3-spike/vertical -p test_dual_model_advisory.py -v
           for test in test_novashop_s3_closure_acquire.py test_novashop_s3_closure_live_bridge.py test_novashop_s3_closure_plan.py test_novashop_s3_learn.py; do
             python3 -O -m unittest discover -s v3-spike/qa -p "$test" -v
           done
