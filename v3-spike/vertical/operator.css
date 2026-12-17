@@ -420,3 +420,14 @@ header nav a[href="#learn-desk"]{color:#1258a2;font-weight:650}
  #ux-case button[aria-current=step]{background:#123d68;color:white}
  #ux-case button:focus-visible{outline:3px solid #0871cf;outline-offset:1px}
 }
+
+#overview-autonomy-cards .capacity-trace{grid-column:1/-1;background:white;border:1px solid #cbd9eb;border-radius:12px;padding:14px;margin:0;color:#173653}
+.capacity-trace h4{margin:0 0 12px;font-size:1rem}
+.capacity-trace ol{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:0;gap:6px;margin:0 0 12px;list-style:none}
+.capacity-trace li{background:#edf3fa;border-radius:8px;padding:10px;font-size:.8rem;overflow-wrap:anywhere}
+.capacity-trace li:nth-child(2){background:#fff1dd;color:#804504}
+.capacity-trace li:last-child{background:#e2f6ef;color:#075b48}
+.capacity-trace b,.capacity-trace small{display:block}
+.capacity-trace b{font-size:1.04rem;margin-top:6px;font-variant-numeric:tabular-nums}
+.capacity-trace summary{font-size:.84rem;font-weight:650;cursor:pointer;color:#174e83}
+@media(max-width:600px){.capacity-trace ol{grid-template-columns:1fr}}

@@ -1107,6 +1107,34 @@ class GammaHttpTests(unittest.TestCase):
                         self.assertCountEqual(calls,[("GET","/api/v1/autonomous-progress",b),
                             ("GET","/api/v1/resolution-memory",b)])
                         self.assertEqual(posts,[])
+                        if width == 1440:
+                            def capacity_route(route):
+                                route.fulfill(json=progress)
+                            page.route("**/api/v1/autonomous-progress?*", capacity_route)
+                            cards = page.locator("#overview-autonomy-cards")
+                            panel = cards.locator(".capacity-trace")
+                            for family, label, values in (
+                                ("CPU_SATURATION","cpu",["Inactif","Actif","Inactif"]),
+                                ("DISK_CAPACITY","disk",["64 Kio","4 Kio","64 Kio"]),
+                                ("DB_CONNECTION_SATURATION","sql",["0 / 3","3 / 3","0 / 3"])):
+                                progress = capacity_progress_fixture(b,ib,family)
+                                page.locator("#overview-autonomy-read").click()
+                                expect(panel.locator("b")).to_have_text(values)
+                                expect(panel).to_contain_text("12,00 s")
+                                panel.locator("summary").click()
+                                expect(panel).to_contain_text("Empreinte Temporal")
+                                expect(panel).to_contain_text("Empreinte Policy")
+                                panel.evaluate("e=>e.scrollIntoView({block:'center',behavior:'instant'})")
+                                if output:
+                                    page.screenshot(path=str(folder / f"capacity-{label}.png"))
+                                for key in ("incident_id","history_sha256","target_id","review_sha256"):
+                                    progress = capacity_progress_fixture(b,ib,family)
+                                    progress["journal"][key]="foreign"
+                                    page.locator("#overview-autonomy-read").click()
+                                    expect(page.locator("#overview-autonomy-state")).to_have_text("Autonomous progress unavailable / DENY")
+                                    expect(cards).to_be_hidden()
+                                    expect(panel).to_have_count(0)
+                            self.assertEqual(posts,[])
                         page.remove_listener("request",observe)
                         page.locator("#overview-persisted").select_option(a)
                         expect(page.locator("#overview-content")).to_be_hidden()
@@ -1136,3 +1164,46 @@ class GammaHttpTests(unittest.TestCase):
             finally:
                 http.shutdown()
                 worker.join(5)
+
+
+def capacity_progress_fixture(run, incident, kind):
+    """Synthetic read-only API fixture, never a Worker receipt."""
+    action, node, measurement = {
+        "CPU_SATURATION": ("STOP_LAB_CPU_LOAD","LINUX-PAR","LAB_BOUNDED_PROCESS_PROXY"),
+        "DISK_CAPACITY": ("REMOVE_LAB_FIXTURE_FILES","STORAGE-PAR","LAB_LOGICAL_QUOTA"),
+        "DB_CONNECTION_SATURATION": ("RELEASE_LAB_CONNECTIONS","DB-PAY","LAB_SIMULATED_POOL"),
+    }[kind]
+    h = "a"*64
+    def evidence(i):
+        return dict(evidence_id="EVD-"+str(i)*16,payload_hash=h)
+    measurements = {}
+    for i,phase in enumerate(("baseline","fault","after")):
+        fault = i == 1
+        if kind == "CPU_SATURATION":
+            m = dict(load_process_active=fault)
+        elif kind == "DISK_CAPACITY":
+            used = 61440 if fault else 0
+            m = dict(used_bytes=used,free_bytes=65536-used,quota_bytes=65536)
+        else:
+            m = dict(active_connections=3 if fault else 0,query_ok=not fault)
+        measurements[phase] = dict(p=phase,m=m,t="fixture",at=f"2026-01-01T10:00:{12*i:02d}Z")
+    measurements["after"]["a"]=h
+    fence = dict(production_authorized=False,action_authorized=False,operational_decision="DENY")
+    common = dict(**fence,incident_id=incident,incident_type=kind,review_id="AI-"+"b"*32,
+                  decision_sha256=h,plan_sha256=h,verification_sha256=h)
+    case = dict(**common,source_run_id=run,comparison_run_id="RUN-"+"C"*16,
+                refresh_run_id="RUN-"+"D"*16,scope="NODE-CI-ENT-"+node,action=action,
+                measurement_classification=measurement,measurements=measurements,
+                observed_evidence=False,causality_established=False,root_cause="UNKNOWN",
+                original_evidence=[evidence(1),evidence(2)],comparison_evidence=[evidence(3)],
+                refresh_evidence=evidence(4),case_id="LEARN-"+h,outcome="RECOVERED",
+                action_receipt_sha256=h,temporal_history_sha256=h,policy_readback_sha256=h,
+                review_receipt_sha256=h)
+    journal = dict(**common,classification="SYNTHETIC_LAB_CAPACITY_DISPATCH",run_id=run,
+                   resource=case["scope"],state="RECOVERED",target_id="fixture",history_sha256=h,
+                   receipt_sha256=h,review_sha256=h,learn_sha256=h,detection_sha256=h,
+                   witness_sha256=h,witness_run_id="RUN-"+"E"*16)
+    return dict(**fence,classification="SYNTHETIC_AUTONOMOUS_PROGRESS",journal_kind="CAPACITY",
+                run_id=run,state="RECOVERED",journal=journal,journal_sha256=h,
+                learn=dict(case=case,case_sha256=h),selected_role="source",retry_authorized=False,
+                live_execution_verified=False,reconciliation_required=False)

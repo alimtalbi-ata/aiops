@@ -1567,6 +1567,11 @@ $("overview-autonomy-read").addEventListener("click",async()=>{
     d.reconciliation_required!==(d.state==="SUBMITTING")||!sha(j.detection_sha256)||!sha(j.witness_sha256))throw Error("unverified capacity journal");
    if(d.state==="RECOVERED"){
     if(!c||c.source_run_id!==run||c.review_id!==j.review_id||c.plan_sha256!==j.plan_sha256||
+     c.scope!==j.resource||c.incident_type!==j.incident_type||c.incident_id!==j.incident_id||j.incident_id!==overviewIncident||
+     c.review_receipt_sha256!==j.review_sha256||c.decision_sha256!==j.decision_sha256||
+     c.measurements?.after?.t!==j.target_id||c.outcome!=="RECOVERED"||c.operational_decision!=="DENY"||
+     c.causality_established!==false||c.root_cause!=="UNKNOWN"||!sha(j.learn_sha256)||
+     !/^LEARN-[a-f0-9]{64}$/.test(c.case_id)||!/^RUN-[A-F0-9]{16}$/.test(c.comparison_run_id)||
      c.action_receipt_sha256!==j.receipt_sha256||c.temporal_history_sha256!==j.history_sha256||
      c.verification_sha256!==j.verification_sha256||d.learn.case_sha256!==j.learn_sha256||
      c.production_authorized!==false||c.action_authorized!==false||c.observed_evidence!==false)throw Error("unverified capacity Learn");
@@ -1577,6 +1582,7 @@ $("overview-autonomy-read").addEventListener("click",async()=>{
     ["Verify",c?describeMeasuredMemory(c).metric+" · comparison "+c.comparison_run_id:"No confirmed recovery"],
     ["Learn",c?c.case_id:"No finalized learned reference"]];
    for(const [label,value] of entries){const card=document.createElement("div"),title=document.createElement("strong"),body=document.createElement("p");title.textContent=label;body.textContent=value;card.append(title,body);root.append(card);}
+   if(c)renderCapacityTimeline(c,root);
    root.hidden=false;state.textContent="Persisted capacity "+d.state+" · "+run+(d.reconciliation_required?" · reconciliation required / no retry":"")+" · not live execution / DENY";return;
   }
   if(d.state==="HISTORICAL_RECOVERY"){
@@ -1648,6 +1654,28 @@ function describeMeasuredMemory(c){
   metric="Connections: "+[b,f,a].map(v=>v.active_connections).join(" → ")+" · query available";
  }
  return {title:"RECOVERED · "+title,metric,scope,refresh:c.refresh_run_id,review:c.review_id};
+}
+function renderCapacityTimeline(c,root){
+ const phases=["baseline","fault","after"].map(k=>c.measurements[k]);
+ const panel=document.createElement("section");panel.className="capacity-trace";
+ const add=(parent,tag,text)=>{const e=document.createElement(tag);e.textContent=text;parent.append(e);return e;};
+ const cpu=c.incident_type==="CPU_SATURATION",disk=c.incident_type==="DISK_CAPACITY";
+ add(panel,"h4",cpu?"Processus de charge":disk?"Quota disponible":"Connexions au pool SQL");
+ const track=add(panel,"ol","");
+ phases.forEach(({m},i)=>{
+  const cell=add(track,"li","");
+  add(cell,"span",["Référence","Incident","Après action"][i]);
+  add(cell,"b",cpu?(m.load_process_active?"Actif":"Inactif"):disk?m.free_bytes/1024+" Kio":m.active_connections+" / 3");
+  if(!cpu&&!disk)add(cell,"small",m.query_ok?"Requête réussie":"Requête en échec");
+ });
+ const elapsed=(Date.parse(phases[2].at)-Date.parse(phases[1].at))/1000;
+ add(panel,"p","Incident → mesure après action · "+elapsed.toFixed(2).replace(".",",")+" s");
+ add(panel,"p","Historique LAB · Cause non établie · Aucune action autorisée");
+ const details=add(panel,"details","");
+ add(details,"summary","Historique Temporal et relecture Policy");
+ add(details,"p","Empreinte Temporal · "+c.temporal_history_sha256);
+ add(details,"p","Empreinte Policy · "+c.policy_readback_sha256);
+ root.prepend(panel);
 }
 function describeDependencyArchive(d,scope){
  const kinds={CACHE_CONNECTION_FAILURE:"MEASURED_LOOPBACK_CACHE_PROXY",BROKER_CONSUMER_FAILURE:"MEASURED_INPROCESS_QUEUE_PROXY"};
