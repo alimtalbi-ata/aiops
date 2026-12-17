@@ -738,6 +738,10 @@ class GammaHttpTests(unittest.TestCase):
                         self.assertEqual(page.locator("#e17-bars [aria-hidden=true] > div").evaluate_all(
                             "(bars) => bars.map(b => b.style.width)"),["20%","100%","22.5%"])
                         summary = page.locator("#e17-operation-fields")
+                        expect(page.locator("#e17-recovery")).to_contain_text("droits par locataire et étapes métier Core non qualifiés")
+                        if width >= 1366:
+                            for field in ("#e17-original", "#e17-comparison"):
+                                self.assertTrue(page.locator(field).evaluate("el=>el.scrollWidth<=el.clientWidth+1"))
                         expect(summary.locator("dt")).to_have_text(["Action","Cible","Périmètre",
                             "Workflow Temporal","Activités terminées","Événements","Verdict de vérification","Preuves"])
                         expect(summary.locator("dd")).to_have_text(["RESET_LAB_HTTP_DELAY","NODE-CI-ROOT",

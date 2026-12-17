@@ -474,3 +474,5 @@ header nav a[href="#learn-desk"]{color:#1258a2;font-weight:650}
 #e17-operation-fields dd{background:white;color:#163756;font-weight:600}
 #e17-proof{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem}
 @media(max-width:600px){#e17-operation-fields{grid-template-columns:minmax(0,1fr)}}
+#e17-recovery .grid>div{min-width:0}
+#e17-original,#e17-comparison{display:block;width:100%;max-width:32ch;margin:.4rem 0;font:1rem/1.5 monospace;box-sizing:border-box}
