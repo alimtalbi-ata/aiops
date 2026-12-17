@@ -2,6 +2,7 @@
 from datetime import timedelta
 from temporalio import workflow
 from temporalio.common import RetryPolicy
+from temporalio.exceptions import ApplicationError
 
 RETRY=RetryPolicy(initial_interval=timedelta(seconds=1),maximum_attempts=3)
 
@@ -66,3 +67,19 @@ class NovaShopS3RecoveryWorkflow:
         return await workflow.execute_activity("v3_novashop_s3_restore",admission,result_type=dict,
             start_to_close_timeout=timedelta(seconds=20),schedule_to_close_timeout=timedelta(seconds=25),
             retry_policy=RetryPolicy(maximum_attempts=1))
+
+
+@workflow.defn
+class NovaShopS3ComposeRecoveryWorkflow:
+    """One bounded attempt. A lost owner reply is an uncertain outcome."""
+
+    @workflow.run
+    async def run(self, admission: dict) -> dict:
+        if workflow.info().attempt != 1:
+            raise ApplicationError("Compose workflow retry refused", non_retryable=True)
+        return await workflow.execute_activity(
+            "v3_novashop_s3_compose_restore", admission, result_type=dict,
+            start_to_close_timeout=timedelta(seconds=45),
+            schedule_to_close_timeout=timedelta(seconds=50),
+            retry_policy=RetryPolicy(maximum_attempts=1),
+        )

@@ -97,3 +97,80 @@ Archive `16690764102` (`novashop-gamma-replay-49149407524`) téléchargée et `b
 Comparaison directe des archives `16690219667` (S3) et `16690764102` (GAMMA) : le Run `RUN-844335CE9B65ACCB` figure dans `independent.json` S3 mais **n'apparaît ni dans `browser-audit.json` ni dans `GAMMA-NOC.html`**. L'audit navigateur référence `dossier_sources=[49117451819,49002041790]` et `audit_run=49040643796`, qui sont des identifiants de runs de recette, pas une preuve de correspondance avec le Run métier S3. `live_service_readback=false`.
 
 **Verdict de liaison : `NOT_LINKED`**. La restitution GAMMA hors ligne ne peut pas être décrite comme la vue du Run S3 mesuré. Pour passer à `LINKED`, fournir un reçu ou manifeste qui relie explicitement le même Run métier, les Evidence `BASELINE/FAULT/REFRESH`, le SHA du scénario et les captures du dossier GAMMA, puis vérifier l'intégrité de ce manifeste. **Ne pas contourner ce verrou en renommant les captures ou en injectant un identifiant dans un HTML statique.**
+
+
+## Contrat automatisé de liaison — vérification avant démonstration
+
+Le vérificateur `v3-spike/qa/e34_demo_run_link.py` accepte les originaux `independent.json` S3, `browser-audit.json` GAMMA et le répertoire des PNG. La génération d'un manifeste candidat est **conditionnée** par un audit navigateur live portant le même Run et les empreintes des captures. Les anciennes archives rejouées sont rejetées.
+
+```bash
+python3 v3-spike/qa/e34_demo_run_link.py \
+  --s3 independent.json --gamma browser-audit.json \
+  --screenshots ./captures --emit-manifest ./e34-link-candidate.json
+```
+
+La commande ne doit pas créer de candidat lorsque `live_service_readback=false`, lorsque `run_id` ou `run_captures` sont absents, lorsque les Evidence diffèrent, ou lorsque les PNG ne correspondent pas aux SHA-256. La sortie `LINKED` ne vaut **ni admission indépendante, ni autorisation Worker, ni autorisation de production**. Ne jamais fabriquer les champs live pour obtenir un succès. Le producteur live GAMMA reste à raccorder et à qualifier séparément.
+
+
+
+## Collecteur HTTP/DOM GAMMA — mode LAB strict
+
+Le collecteur `v3-spike/qa/e34_gamma_live_http_dom.py` est une **sonde de lecture**, pas un endpoint. Il ne fabrique pas une mesure et n'expose aucun service. La réponse HTTP doit provenir d'un endpoint **déjà existant**, sur la même origine loopback que la page GAMMA, avec la classification `E34_INDEPENDENT_SAMPLE_LAB`, `result=PASS`, `operational_decision=DENY`, `production_authorized=false` et le Run mesuré sous `snapshot.run.run_id`. L'endpoint `/api/v1/core-run` actuel, de classification `SYNTHETIC_CANONICAL_RUN`, **ne satisfait pas** ce contrat. Ne pas l'utiliser comme source S3.
+
+Lorsque l'intégrateur dispose d'une véritable route de lecture du rapport S3 et d'un contrôle GAMMA affichant son Run à l'écran, exécuter :
+
+```bash
+mkdir -p ./captures-e34
+python3 v3-spike/qa/e34_gamma_live_http_dom.py \
+  --page-url http://127.0.0.1:18080/operator.html \
+  --api-url http://127.0.0.1:18080/ROUTE_REELLE_DE_LECTURE_S3 \
+  --run-id RUN-844335CE9B65ACCB \
+  --source-sha 960728fbfea3ffc1fb5326a7d69ebeef438d96cb \
+  --dom-run-selector 'SELECTEUR_REEL_DU_RUN' \
+  --trigger-selector 'SELECTEUR_REEL_DU_BOUTON_LECTURE' \
+  --s3-receipt ./independent.json \
+  --out ./captures-e34
+```
+
+**Attention :** les valeurs `ROUTE_REELLE_DE_LECTURE_S3` et `SELECTEUR_REEL_...` sont des **emplacements à renseigner**, pas des routes ou sélecteurs existants attestés. Sans route live et identité DOM correspondante, la commande doit échouer ; le verdict reste `NOT_LINKED`. Le collecteur écrit `gamma-live-audit.json` et un PNG seulement après la lecture HTTP et la comparaison DOM ; le vérificateur de liaison doit ensuite contrôler les reçus S3 et les SHA-256. Aucune exécution live n'est attestée par l'ajout de cette procédure.
+
+**Mise à jour collecteur :** ajouter obligatoirement `--s3-receipt ./independent.json` à la commande ci-dessus. Le collecteur compare les Evidence `BASELINE`, `FAULT`, `REFRESH` de la réponse HTTP aux identifiants du reçu S3 original. Un Run seul ne suffit pas.
+
+
+## Recette live E34 réalisée — référence opérateur (15 décembre 2026)
+
+**Ce chapitre remplace les placeholders de démonstration live pour la recette CI ci-dessous, sans réécrire les constats historiques des archives #1047.** La démonstration doit distinguer trois statuts indépendants : (1) qualité de la recette S3, (2) preuve de liaison navigateur GAMMA au même Run, (3) autorisation d'une action de remédiation. Un succès sur les deux premiers ne vaut pas succès du troisième.
+
+| Élément | Reçu vérifiable |
+|---|---|
+| Workflow et statut | [Actions #49649501439](https://github.com/alimtalbi-ata/aiops/actions/runs/49649501439), `samples=SUCCESS` |
+| Code exécuté | `37917e9239b4d7a476b0737156910f3e5322bfb2` (PR #1051) |
+| ZIP original | `novashop-independent-49649501439`, artifact `16932461067`, SHA-256 déclaré `048a07b71034582871ac8492e382a4a557d997710c9b74087959eeb730cb50ff` |
+| Run métier commun | `RUN-9980EBC346989D24` |
+| Evidence BASELINE | `EVD-547D507266CB6D7F` |
+| Evidence FAULT | `EVD-24DAE19DDE56E4C0` |
+| Evidence REFRESH | `EVD-4DC2CC7BB31E1A71` |
+| Provenance GAMMA | `HTTP_RESPONSE`, `new_http_requests=1`, Run visible dans le DOM |
+| Capture | `gamma-live-run-1920x1080.png`, SHA-256 `a29baec6c457133ff110d20ae0ec7a960a844a169948cff2684a3c9949efcc32` |
+| Décision et retour du service | `DENY` ; remise en état par `LAB_TEST_CLEANUP`, **pas** par Worker/Temporal |
+
+**Parcours opérateur concret :** dans l'archive du workflow, ouvrir `independent.json` et relever `snapshot.run.run_id` et les trois `snapshot.evidence[*]` ; ouvrir `gamma-live-audit.json` et confirmer la lecture HTTP et les mêmes identités ; ouvrir le PNG réellement capturé ; comparer son SHA-256 à l'audit. Le point d'entrée de cette recette est la page loopback `/e34/measured?run=RUN-9980EBC346989D24` pendant l'exécution CI, alimentée par `/api/v1/e34/measured-run/RUN-9980EBC346989D24`. **Ces URLs loopback sont éphémères : ne pas les présenter comme un endpoint permanent du produit OCI installé.**
+
+**Narration fidèle à l'entreprise :** les médias NovaShop deviennent indisponibles lors de la panne S3 ; le système collecte les mesures et les trois Evidence, et GAMMA affiche une lecture réelle du même Run. La Policy refuse l'action ; la restauration observée est réalisée par le banc de test. L'absence de reçu d'action Worker/Temporal ne doit jamais être convertie en succès de remédiation. Les autres vues NOC/Twin/IA peuvent illustrer le contexte, mais ne doivent pas être présentées comme des observations de ce Run sans reçu portant son identité.
+
+**Critère de livraison démo :** liaison S3→GAMMA établie sur cette exécution ; parcours OCI complet, Worker/Temporal et revue indépendante restent des qualifications distinctes. Les limites de la recette E34 ne bloquent pas le développement des autres composants. Ne pas remplacer les anciens constats `NOT_LINKED` par un `LINKED` rétroactif : ils concernent d'autres archives et d'autres Runs.
+
+
+## Relais vers la démonstration OCI — qualification du 15 décembre 2026
+
+La recette de référence desktop est [Actions 49657141503](https://github.com/alimtalbi-ata/aiops/actions/runs/49657141503), source `0dd48863e963ee5b7578ec5dac189114e1c0cd4b`, artefact original `novashop-independent-49657141503` (ID `16934248136`, SHA-256 d'archive déclaré par GitHub `d9aa9a3ef2309104c4a21339b3e0e4425f0bf386dc0779ff6ef23d7a7cdc3d1d`). Le job `samples` est SUCCESS : déploiement temporaire, médias, Chromium, observations et publication. La capture desktop montre les trois Evidence, la chronologie et les cinq étapes AIOPS. Ce reçu qualifie **le banc éphémère CI**, pas l'installation OCI autonome.
+
+### Contrat de reprise sans falsification
+
+1. Installer le kit OCI à partir de ses propres images/BOM et conserver le reçu d'installation, le SHA source et la topologie réellement démarrée. Le transport existant `v3-spike/kit/release-lab/novashop_oci_transport.py` est un transport d'octets, **pas** une preuve d'installation ni une signature de release.
+2. Ouvrir GAMMA sur l'instance installée et contrôler que le Run présenté provient de **cette** instance : lecture HTTP, Evidence BASELINE/FAULT/REFRESH, scénario S3, mesures 200/503/200 et empreinte de la capture. Ne jamais présenter le Run CI comme un Run de l'installation OCI.
+3. Si l'instance OCI ne fournit pas le fournisseur de lecture E34, signaler `NON RACCORDE` ; le fournisseur E34 CI est volontairement restreint au loopback GitHub-hosted et n'est pas activable par défaut en conteneur. Ne pas contourner cette restriction pour afficher un succès.
+4. Ne déclarer Worker/Temporal, Verify ou Learn exécutés qu'en présence de reçus propres au Run OCI. Le nettoyage physique du banc reste distinct d'une remédiation AIOPS.
+5. Avant toute affirmation « OCI démontrable », fournir un artefact d'installation autonome et une capture GAMMA du même Run, avec les identités des images et le SHA des preuves. En l'absence de ces éléments, le statut exact est « recette CI E34 PASS ; reprise OCI non qualifiée ».
+
+**Priorité d'intégration :** raccorder un fournisseur E34 authentifié et en lecture seule aux Core/Evidence du kit installé, avec contrôle d'identité Run et Evidence, plutôt que d'importer un rapport CI statique. Ce raccordement est une tâche restante, non une fonctionnalité livrée par la présente recette.
