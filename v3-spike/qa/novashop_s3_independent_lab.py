@@ -50,13 +50,13 @@ def main():
 
     save()
     started = time.monotonic_ns()
-    try:
-        scale(sid, 0)
-        wait_state("NOVASHOP_S3_DOWN", True, timeout=40)
-        wait_media(503, timeout=30)
-        owner = LiveS3Owner(read_fault)
-        deadline = owner.deadline()
-        with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            scale(sid, 0)
+            wait_state("NOVASHOP_S3_DOWN", True, timeout=40)
+            wait_media(503, timeout=30)
+            owner = LiveS3Owner(read_fault)
+            deadline = owner.deadline()
             def connect():
                 return sqlite3.connect(Path(tmp)/"publication.sqlite", timeout=2)
             pub = EvidencePublisher(owner, baseline, connect, cp, token, ep)
@@ -72,19 +72,53 @@ def main():
             report["remaining_ms"] = (deadline-now)//1_000_000
             report["fault_to_readback_ms"] = (now-started)//1_000_000
             require(deadline-now >= RESERVE_NS)
-    finally:
-        scale(sid, 1)
+        finally:
+            scale(sid, 1)
+            save()
+            report["restored"] = wait_state("NOVASHOP_S3_DOWN", False)
+            after = wait_media(200)
+            report["after"] = after
+            require([(x["key"],x["sha256"]) for x in healthy] == [(x["key"],x["sha256"]) for x in after])
+            catalog_probe()
+            save()
+        report["result"] = "PASS"
         save()
-        report["restored"] = wait_state("NOVASHOP_S3_DOWN", False)
-        after = wait_media(200)
-        report["after"] = after
-        require([(x["key"],x["sha256"]) for x in healthy] == [(x["key"],x["sha256"]) for x in after])
-        catalog_probe()
-        save()
-    report["result"] = "PASS"
-    save()
-    print("S3 and PostgreSQL independent samples, Core readback and operator cleanup verified",
-          snapshot["run"]["run_id"], report["fault_to_readback_ms"], "ms")
+        from novashop_e34_gamma_live_provider import live_readback
+        callback = live_readback(pub, report)
+        require(callback(snapshot["run"]["run_id"]) == report)
+        require(pub.read_exact() == snapshot)
+        import sys
+        vertical = str(Path(__file__).resolve().parents[1] / "vertical")
+        if vertical not in sys.path:
+            sys.path.insert(0, vertical)
+        from http_demo import server as gamma_server
+        gamma = gamma_server(port=0, e34_readback=callback)
+        try:
+            from threading import Thread
+            from urllib.request import urlopen
+            worker = Thread(target=gamma.serve_forever, daemon=True)
+            worker.start()
+            try:
+                url = "http://127.0.0.1:%d/api/v1/e34/measured-run/%s" % (gamma.server_port, snapshot["run"]["run_id"])
+                with urlopen(url, timeout=5) as response:
+                    require(response.status == 200 and json.load(response) == report)
+                if os.environ.get("E34_GAMMA_BROWSER_CAPTURE") == "1":
+                    from e34_gamma_live_http_dom import collect as capture_gamma
+                    capture_dir = Path(os.environ["RUNNER_TEMP"]) / "novashop-e34"
+                    page_url = "http://127.0.0.1:%d/e34/measured?run=%s" % (
+                        gamma.server_port, snapshot["run"]["run_id"])
+                    audit = capture_gamma(page_url, url, snapshot["run"]["run_id"],
+                                          capture_dir, report["source_sha"], "#run-id",
+                                          s3_receipt=dest)
+                    require(audit["live_service_readback"] is True
+                            and audit["run_id"] == snapshot["run"]["run_id"])
+            finally:
+                gamma.shutdown()
+                worker.join(timeout=5)
+        finally:
+            gamma.server_close()
+        print("S3 and PostgreSQL independent samples, Core readback and operator cleanup verified",
+              snapshot["run"]["run_id"], report["fault_to_readback_ms"], "ms")
 
 
 if __name__ == "__main__":

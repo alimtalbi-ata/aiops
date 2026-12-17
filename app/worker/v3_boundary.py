@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Header, HTTPException
 from temporalio import activity
 from temporalio.client import Client
-from temporalio.common import WorkflowIDReusePolicy
+from temporalio.common import RetryPolicy, WorkflowIDReusePolicy
 from temporalio.api.enums.v1 import TaskQueueType, TaskQueueKind
 from temporalio.api.taskqueue.v1 import TaskQueue
 from temporalio.api.workflowservice.v1 import DescribeTaskQueueRequest
@@ -27,7 +27,8 @@ from worker.v3_dependency_activity import dependency_enabled,dependency_restore,
 from worker.v3_dependency_transport import validate_dependency_args
 from worker.v3_novashop_transport import validate_args as validate_novashop_args
 from worker.v3_novashop_activity import novashop_enabled,novashop_restore,novashop_run
-from worker.v3_boundary_workflow import NovaShopS3RecoveryWorkflow
+from worker.v3_boundary_workflow import NovaShopS3RecoveryWorkflow, NovaShopS3ComposeRecoveryWorkflow
+from worker import v3_novashop_compose as compose_s3
 from worker.v3_boundary_workflow import DependencyAutonomousRecoveryWorkflow
 from worker.v3_autonomous_contract import validate_admission
 from worker.v3_e17_activity import enabled as e17_enabled, canonical_run, validate_approval, reset_lab_http_delay
@@ -139,6 +140,10 @@ async def worker_loop():
             if novashop_enabled():
                 workflows.append(NovaShopS3RecoveryWorkflow)
                 activities.append(novashop_restore)
+            if compose_s3.configured():
+                compose_s3.transport()  # refuse a missing or mismatched private adapter
+                workflows.append(NovaShopS3ComposeRecoveryWorkflow)
+                activities.append(compose_s3.restore)
             engine=Worker(connected,task_queue=QUEUE,identity=identity,
                           workflows=workflows,
                           activities=activities,
@@ -380,3 +385,28 @@ async def novashop_start(run_id:str,args:dict,authorization:str|None=Header(defa
                 "classification":"V3_NOVASHOP_S3_WORKER_SUBMITTED","production_authorized":False}
     except WorkflowAlreadyStartedError:
         raise HTTPException(409,"Workflow identity already consumed")
+
+
+@app.post("/api/v3/lab/novashop-s3-compose/autonomous-start/{run_id}", include_in_schema=False)
+async def compose_s3_start(run_id: str, args: dict, authorization: str | None = Header(default=None)):
+    if not compose_s3.configured():
+        raise HTTPException(404, "Compose LAB unavailable")
+    if not hmac.compare_digest(authorization or "", "Bearer " + TOKEN):
+        raise HTTPException(401, "Invalid internal token")
+    c = await ready()
+    try:
+        await asyncio.to_thread(compose_s3.preflight, run_id, args)
+    except Exception:
+        raise HTTPException(422, "Unverified Compose submission") from None
+    try:
+        h = await c.start_workflow(
+            NovaShopS3ComposeRecoveryWorkflow.run, args, id=run_id, task_queue=QUEUE,
+            id_reuse_policy=WorkflowIDReusePolicy.REJECT_DUPLICATE,
+            retry_policy=RetryPolicy(maximum_attempts=1),
+            execution_timeout=timedelta(seconds=55),
+        )
+    except WorkflowAlreadyStartedError:
+        raise HTTPException(409, "Workflow identity already consumed") from None
+    return {"workflow_id": h.id, "run_id": run_id, "temporal_run_id": h.first_execution_run_id,
+            "executor": "temporal", "classification": "V3_NOVASHOP_COMPOSE_SUBMITTED",
+            "production_authorized": False}

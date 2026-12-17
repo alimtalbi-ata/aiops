@@ -1,0 +1,86 @@
+name: E34 demo run-link negative contract
+on:
+  pull_request:
+    paths:
+      - 'v3-spike/vertical/e34_measured_browser_check.py'
+      - 'v3-spike/vertical/e34_measured_operator.html'
+      - 'app/worker/test_v3_novashop_compose.py'
+      - 'app/worker/v3_boundary.py'
+      - 'app/worker/v3_boundary_workflow.py'
+      - 'app/worker/v3_novashop_compose.py'
+      - 'v3-spike/qa/e34_demo_run_link.py'
+      - 'v3-spike/qa/test_e34_demo_run_link.py'
+      - 'v3-spike/qa/e34_oci_readiness.py'
+      - 'v3-spike/qa/test_e34_oci_readiness.py'
+      - 'v3-spike/qa/e34_gamma_live_http_dom.py'
+      - 'v3-spike/qa/test_e34_gamma_live_http_dom.py'
+      - '.github/workflows/v3-e34-demo-run-link.yml'
+      - 'v3-spike/vertical/e34_measured_http.py'
+      - 'v3-spike/vertical/test_e34_measured_http.py'
+      - 'v3-spike/vertical/test_e34_oci_http.py'
+      - 'v3-spike/vertical/http_demo.py'
+      - 'v3-spike/kit/e34_oci_live_evidence.py'
+      - 'v3-spike/kit/test_e34_oci_live_evidence.py'
+      - 'v3-spike/kit/e34_oci_http_smoke.py'
+      - 'v3-spike/kit/test_e34_oci_http_smoke.py'
+      - 'v3-spike/kit/gamma-container.py'
+      - 'v3-spike/kit/production_profile.py'
+      - 'v3-spike/kit/test_production_profile.py'
+      - 'v3-spike/kit/production_preflight.py'
+      - 'v3-spike/kit/test_production_preflight.py'
+      - 'app/worker/v3_production_runtime.py'
+      - 'app/worker/test_v3_production_runtime.py'
+      - 'app/worker/v3_production_workflow.py'
+      - 'app/worker/v3_production_entrypoint.py'
+      - 'app/worker/Dockerfile.production'
+      - 'v3-spike/kit/release-production/compose.yml'
+      - 'v3-spike/kit/test_gamma_relay_policy.py'
+      - 'v3-spike/qa/novashop_e34_gamma_live_provider.py'
+      - 'v3-spike/qa/test_novashop_e34_gamma_live_provider.py'
+  workflow_dispatch:
+jobs:
+  negative-contract:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run focused fail-closed tests
+        working-directory: v3-spike/qa
+        env:
+          PYTHONPATH: ${{ github.workspace }}/app:${{ github.workspace }}/v3-spike:${{ github.workspace }}/v3-spike/vertical
+        run: python3 -m unittest -v test_e34_demo_run_link.py test_e34_gamma_live_http_dom.py test_novashop_e34_gamma_live_provider.py test_e34_oci_readiness.py
+      - name: Run focused E34 runtime HTTP boundary tests
+        working-directory: v3-spike/vertical
+        run: PYTHONPATH="${GITHUB_WORKSPACE}/app:${GITHUB_WORKSPACE}/v3-spike/vertical" python3 -m unittest -v test_e34_measured_http.py test_e34_oci_http.py
+      - name: Run packaged GAMMA E34 live readback and relay tests
+        working-directory: v3-spike/kit
+        run: python3 -m unittest -v test_e34_oci_live_evidence.py test_gamma_relay_policy.py test_e34_oci_http_smoke.py test_production_profile.py test_production_preflight.py
+      - name: Run production Worker readiness contract tests
+        working-directory: app
+        run: |
+          python3 -m pip install -q fastapi temporalio
+          python3 -m unittest -v worker.test_v3_production_runtime worker.test_v3_production_workflow worker.test_v3_novashop_compose
+      - name: Validate production Worker Compose configuration
+        env:
+          V3_PRODUCTION_WORKER_IMAGE: example.invalid/aiops/worker@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          V3_PRODUCTION_DEPLOYMENT_ID: ci-readiness
+          V3_PRODUCTION_CORE_URL: https://core.example.invalid
+          V3_PRODUCTION_TEMPORAL_ADDRESS: temporal.example.invalid:7233
+          V3_PRODUCTION_INTERNAL_TOKEN: 0123456789abcdef0123456789abcdef
+        run: |
+          docker compose -f v3-spike/kit/release-production/compose.yml config --quiet
+          python3 - <<'PY'
+          import json, subprocess
+          result=subprocess.check_output(["docker","compose","-f","v3-spike/kit/release-production/compose.yml","config","--format","json"],text=True)
+          service=json.loads(result)["services"]["worker"]
+          assert "ports" not in service, "production readiness must not publish host ports"
+          assert service["read_only"] is True
+          assert service["user"] == "65532:65532"
+          assert service["environment"]["AIOPS_V3_ENVIRONMENT"] == "PRODUCTION"
+          PY
+      - name: Check synthetic GAMMA media counts and rejected Worker claims in Chrome
+        working-directory: v3-spike/vertical
+        run: |
+          python3 -m pip install -q playwright
+          python3 e34_measured_browser_check.py
