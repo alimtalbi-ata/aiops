@@ -558,7 +558,7 @@ class GammaHttpTests(unittest.TestCase):
                             page.locator("#load-dynamic-context").click()
                             expect(page.locator("#context-result")).to_contain_text("Verified dynamic lab binding")
                             expect(page.locator("#context-result")).to_contain_text("Critic evidence: SUPPORTED")
-                            expect(page.locator("#overview-twin-levels")).to_contain_text("Depth 0")
+                            expect(page.locator("#overview-twin-levels")).to_contain_text("Profondeur 0")
                             expect(page.locator("#overview-twin-levels")).to_contain_text("NODE-CI-ROOT")
                             self.assertEqual(read.call_args.args[2],run_id)
                         # Exercise the overview Policy/HITL projection with isolated HTTP fixtures.
@@ -890,6 +890,30 @@ class GammaHttpTests(unittest.TestCase):
                         select(a)
                         expect(page.locator("#e17-op-request")).to_be_enabled()
                         self.assertEqual(posts,[])
+                        if width==390:
+                            cards=page.locator("#operator-overview .gamma-studio-context .overview-kpis")
+                            expect(cards).to_be_visible()
+                            geometry=cards.evaluate("""el => {
+                                const bounds=el.getBoundingClientRect();
+                                const children=Array.from(el.children);
+                                return {columns:getComputedStyle(el).gridTemplateColumns.split(' ').length,
+                                        fits:children.every(c=>c.getBoundingClientRect().right<=bounds.right+1 &&
+                                            c.scrollWidth<=c.clientWidth+1),
+                                        viewport:bounds.right<=window.innerWidth+1};
+                            }""")
+                            self.assertEqual(geometry["columns"],2)
+                            self.assertTrue(geometry["fits"],geometry)
+                            self.assertTrue(geometry["viewport"],geometry)
+                            expect(page.locator("#overview-identity")).to_contain_text(a)
+                            expect(page.locator("#overview-policy")).to_contain_text("DENY")
+                            expect(page.locator("#overview-twin-levels")).to_contain_text("Profondeur 0 · 1 nœud · Périmètre Twin initial")
+                            dossier=page.locator("#overview-content")
+                            height_px=dossier.evaluate("el => Math.ceil(el.getBoundingClientRect().height)")
+                            self.assertGreater(height_px,0)
+                            print(f"GAMMA mobile dossier height: {height_px} CSS px",flush=True)
+                            expect(page.locator("#overview-evidence")).to_be_visible()
+                            expect(page.locator("#overview-evidence li")).to_have_count(2)
+
                         shot(page,"02-context","#overview-content",a)
                         approve("03")
                         self.assertEqual([x[0] for x in posts],["request","decide"])
@@ -1051,6 +1075,26 @@ class GammaHttpTests(unittest.TestCase):
                                 folder.mkdir(parents=True, exist_ok=True)
                                 page.locator("#operator-overview").scroll_into_view_if_needed()
                                 page.screenshot(path=str(folder / f"gamma-{width}x{height}-catalog-context.png"))
+                            panel = page.locator("#ux-case")
+                            expect(panel).to_be_visible()
+                            expect(panel.locator("#ux-run")).to_have_text(b)
+                            expect(panel.locator("#ux-counts")).to_have_text("2 preuves · 1 nœud")
+                            shortcuts = panel.get_by_role("button")
+                            expect(shortcuts).to_have_count(5)
+                            traffic = []
+                            def track(request):
+                                traffic.append(request.method)
+                            page.on("request", track)
+                            for index, name in enumerate(("file","diagnostic","decision","verification","learn")):
+                                shortcuts.nth(index).press("Enter")
+                                expect(shortcuts.nth(index)).to_have_attribute("aria-current","step")
+                                expect(page.locator(f".gamma-journey [data-ux='{index}']")).to_have_attribute("aria-current","step")
+                                self.assertTrue(page.evaluate("document.activeElement.tabIndex===-1 && !!document.activeElement.closest('#operator-overview')"))
+                                self.assertTrue(panel.evaluate("el=>el.getBoundingClientRect().bottom<=innerHeight"))
+                                if output:
+                                    page.screenshot(path=str(folder / f"gamma-{width}x{height}-{name}.png"))
+                            page.remove_listener("request", track)
+                            self.assertEqual(traffic, [])
                         page.evaluate("""async payload=>{
                             window.__releaseCatalogueContext({ok:true,json:async()=>payload});
                             await Promise.resolve();
@@ -1080,7 +1124,7 @@ class GammaHttpTests(unittest.TestCase):
                             if request.method!="GET":posts.append(request.method)
                         page.on("request",observe)
                         page.locator("#overview-journey-read").click()
-                        expect(page.locator("#overview-autonomy-state")).to_contain_text("No local autonomous dispatch")
+                        expect(page.locator("#overview-autonomy-state")).to_contain_text("Aucun déclenchement autonome local pour ce Run.")
                         expect(page.locator("#overview-memory-state")).to_contain_text("No local measured resolution reference")
                         self.assertCountEqual(calls,[("GET","/api/v1/autonomous-progress",b),
                             ("GET","/api/v1/resolution-memory",b)])
@@ -1089,8 +1133,11 @@ class GammaHttpTests(unittest.TestCase):
                         page.locator("#overview-persisted").select_option(a)
                         expect(page.locator("#overview-content")).to_be_hidden()
                         expect(page.locator("#overview-autonomy-cards")).to_be_hidden()
+                        expect(page.locator("#ux-case")).to_be_hidden()
+                        expect(page.locator("#ux-run")).to_have_text("")
+                        expect(page.locator("#ux-counts")).to_have_text("")
                         expect(page.locator("#overview-memory-cases")).to_be_hidden()
-                        expect(page.locator("#overview-memory-state")).to_have_text("No memory read for this selection.")
+                        expect(page.locator("#overview-memory-state")).to_have_text("Aucun historique consulté pour cette sélection.")
                         unavailable[0]=True
                         page.locator("#overview-persisted-refresh").click()
                         expect(page.locator("#overview-persisted-status")).to_contain_text("unavailable or unverified")
