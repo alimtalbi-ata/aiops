@@ -2,6 +2,7 @@
 import argparse
 import json
 from pathlib import Path
+from gamma_v2_upgrade_compose import check_compose
 from gamma_v2_upgrade_inventory import enterprise
 from gamma_v2_upgrade_continuity import mount_identity
 from gamma_v2_upgrade_state import validate_state
@@ -49,7 +50,13 @@ def main():
     mount_identity(live)
     _, pins = base_identity(PINS / "e17-named-ab91c2c9.json")
     validate_state(args.current, live, source, pins.bom_sha)
-    report.update(source=source, target=delta["target"], snapshot=live,
+    target, new = admitted(args.target, PINS / "gamma-status-v2-8fd050c6.json")
+    if target != delta["target"] or source != delta["source"]:
+        raise ValueError("release identity changed")
+    check_compose(args.current.absolute(), args.target.absolute(), live, current, new)
+    report["pending"].remove("compose compatibility")
+    report.update(compose_delta_verified=True, live_compose_environment_matched=True,
+                  source=source, target=delta["target"], snapshot=live,
                   private_layout_verified=True, secret_continuity_verified=False,
                   local_repo_digests_verified=True, rollback_rehearsed=False,
                   rollback_images={name: current[name]["reference"] for name in sorted(CHANGED_ACTIVE)})
