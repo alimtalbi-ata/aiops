@@ -72,6 +72,8 @@ def check_compose(current, target, live, old, new):
                 flags.extend(["-f", str(path)])
             configs.append(json.loads(docker(*flags, "config", "--format", "json")))
         verify_delta(*configs, old, new, roles)
+        if not business:
+            base_configs = configs
         for service, role in roles.items():
             row = live["services"][role]
             observed = json.loads(docker("inspect", "--type", "container", "--format",
@@ -79,3 +81,4 @@ def check_compose(current, target, live, old, new):
             verify_environment(configs[0]["services"][service], observed, role)
     if docker("info", "--format", "{{.ID}}") != live["daemon"]:
         raise ValueError("daemon changed during Compose validation")
+    return base_configs

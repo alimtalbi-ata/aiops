@@ -32,6 +32,8 @@ def archive_for(folder, name, mysql):
                 raise ValueError("unsafe or oversized database archive")
             if item.isfile() and item.size:
                 files.add(str(part))
+    if mysql is None:
+        return path
     if mysql:
         valid = all(any(f.startswith(prefix) for f in files) for prefix in ("mysql/", "glpi/"))
     else:
