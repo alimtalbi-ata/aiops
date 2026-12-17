@@ -48,7 +48,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          (cd v3-spike/kit/release-lab && python3 -m unittest -v test_full_enterprise_restart test_gamma_pg_restore test_e17_temporal_restore test_gamma_temporal_restore)
+          (cd v3-spike/kit/release-lab && python3 -m unittest -v test_full_enterprise_restart test_gamma_pg_restore test_e17_temporal_restore test_gamma_temporal_restore test_technical_startup)
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/49132635389" > "$RUNNER_TEMP/startup-predecessor.json"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/49131984549" > "$RUNNER_TEMP/cold-predecessor.json"
           python3 - "$RUNNER_TEMP/cold-predecessor.json" "$RUNNER_TEMP/startup-predecessor.json" <<'PY'

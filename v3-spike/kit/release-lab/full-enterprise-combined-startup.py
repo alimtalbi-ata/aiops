@@ -5,6 +5,7 @@ import argparse,base64,hashlib,importlib,json,os,pathlib,re,secrets,subprocess,t
 from urllib.parse import urlencode,urlsplit
 from urllib.request import build_opener,ProxyHandler,HTTPRedirectHandler,Request
 from oci_transport import require
+from technical_startup import category as startup_category, start as start_technical
 cold_module=importlib.import_module("full-enterprise-cold-oci")
 business_module=importlib.import_module("full-enterprise-business-startup")
 ROOT=cold_module.ROOT
@@ -138,6 +139,7 @@ def main(args):
         p.chmod(0o644)
     env={k:v for k,v in os.environ.items() if not k.startswith(("COMPOSE_","V3_"))}
     env.update(business_module.technical_credentials())
+    env["COMPOSE_PARALLEL_LIMIT"]="1"
     for k in ("V3_DB_PASSWORD","V3_LAB_TOKEN","V3_GRAFANA_PASSWORD"): print("::add-mask::"+env[k],flush=True)
     compose=["docker","compose","--project-name","v3-full-technical-ci","-f",str(bundle/"compose.yml"),"-f",str(bundle/"compose.consoles.yml")]
     def run(*a,stdin=None,timeout=600):
@@ -153,7 +155,8 @@ def main(args):
             require(v["target"]!="/var/run/docker.sock","socket")
     try:
         try:
-            run("up","-d","--no-build","--pull","never","--wait","--wait-timeout","300")
+            startup = {"receiver_sha":os.environ["GITHUB_SHA"]}
+            start_technical(run, startup)
         except (subprocess.CalledProcessError,subprocess.TimeoutExpired):
             # Never export container environment, raw logs or health output.
             states={}
@@ -168,12 +171,14 @@ def main(args):
                     states[role]={"status":status if status in ("created","running","paused","restarting","removing","exited","dead") else "UNKNOWN",
                         "health":health if health in ("starting","healthy","unhealthy") else None,
                         "exit_code":s["ExitCode"] if type(s.get("ExitCode")) is int else None,
+                        "error_category":startup_category(s.get("Error")),
                         "oom_killed":s.get("OOMKilled") is True}
                 except Exception:
                     states[role]={"status":"DIAGNOSTIC_UNAVAILABLE"}
             write(out/"startup-failure.json",{"classification":"E32_COLD_STARTUP_FAILURE_ONLY","source_sha":SOURCE,
-                "producer_run":producer_run,"services":states,"production_authorized":False,"runtime_qualified":False})
+                "producer_run":producer_run,"startup":startup,"services":states,"production_authorized":False,"runtime_qualified":False})
             raise
+        write(out/"technical-stages.json",dict(startup,production_authorized=False))
         ids={}
         for n in sorted(SERVICES):
             cid=run("ps","-q",n).decode().strip()
