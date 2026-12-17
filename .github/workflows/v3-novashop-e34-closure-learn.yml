@@ -7,6 +7,8 @@ on:
       - 'v3-spike/qa/novashop_worker_lab.py'
       - 'v3-spike/qa/novashop_e34_worker.py'
       - 'v3-spike/vertical/dual_model_advisory.py'
+      - 'v3-spike/vertical/ai_invocation_ledger.py'
+      - 'v3-spike/vertical/novashop_ai_review.py'
       - 'v3-spike/vertical/test_dual_model_advisory.py'
       - '.github/workflows/v3-novashop-e34-closure-learn.yml'
 permissions:
