@@ -19,7 +19,7 @@ NAMED_RECEIVER = "archive/v3-e17-named-browser-read-20261210"
 CONVERGED_SOURCE = "b35854e1bca2193b76a65e4ad06cbcb92ab09750"
 CONVERGED_RUN = 49129015851
 CONVERGED_PRODUCER = "v3-spike/po-enterprise-convergence-20261211"
-CONVERGED_RECEIVER = "qa/v3-c-oci-restore-gamma-20261217"
+CONVERGED_RECEIVER = "qa/v3-c-oci-sidebar-20261217"
 NAMES = ("v3-full-enterprise-release-signed-producer",
          "v3-full-enterprise-release-oci-content")
 TUPLE = ("source_sha", "producer_checkout_sha", "public_der_sha256",

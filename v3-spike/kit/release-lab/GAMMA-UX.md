@@ -64,3 +64,9 @@ Run 49906875719, job 153808977615 : smoke initial GET / échoue sur la condition
 ### Qualification — garde de régression
 
 Les commits 49290cd88398ce06262ee413fe1f7cd6fd4d4d15 et 4584fbd3b278b923b6051907788962fee115f513 distinguent les assertions HTTP taille/cache et ajoutent un contrôle de taille source. Ce dernier est attendu en échec tant que le HTML dépasse 262144 octets. Aucun test exécuté. Le serveur existant `vertical/http_demo.py` utilise des routes explicites ; aucun montage CSS seul ne suffit. L’extraction CSS nécessite une évolution coordonnée du serveur et du packaging, distincte du bundle signé. Rollback : revert des deux commits de test. Production non autorisée.
+
+## Barre latérale du dossier
+
+Cette version reprend les fichiers HTML et CSS du [parcours desktop](https://github.com/alimtalbi-ata/aiops/actions/runs/49992500579). Sur un écran de bureau, ouvrir le dossier et comparer son Run et le nombre de preuves avec le volet de gauche. Actualiser la file doit effacer les compteurs. Rouvrir la ligne et utiliser Tab puis Entrée sur les cinq raccourcis. Le focus rejoint chaque étape sans requête réseau. La sélection de Vérification ou Learn ne lance aucune intervention.
+
+Les quatre vues initiales et cinq captures supplémentaires sont conservées dans le dossier gamma-ux des reçus CI. Comparer les empreintes du rapport et celles du paquet. Le contrôle porte sur un incident synthétique, sans inférence ni soumission au Worker.

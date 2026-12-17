@@ -7,7 +7,7 @@ import time
 
 from e17_pg_restore import MAX_BYTES, require, sha, snapshot
 
-BRANCH = "qa/v3-c-oci-restore-gamma-20261217"
+BRANCH = "qa/v3-c-oci-sidebar-20261217"
 PSQL = ("psql", "-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-U", "aiops", "-d", "aiops")
 
 

@@ -14,7 +14,7 @@ TARGET = "/lab/vertical/operator.html"
 
 
 def exercise(compose, env, bundle, out, ids, docker, gamma, counts):
-    require(os.getenv("GITHUB_REF_NAME") == "qa/v3-c-oci-restore-gamma-20261217"
+    require(os.getenv("GITHUB_REF_NAME") == "qa/v3-c-oci-sidebar-20261217"
             and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted"
             and "name=rootless" in docker("info", "--format", "{{json .SecurityOptions}}"),
             "disposable UI campaign only")
@@ -35,8 +35,8 @@ def exercise(compose, env, bundle, out, ids, docker, gamma, counts):
         return docker("exec", container, "python", "-c",
                       "import hashlib;print(hashlib.sha256(open('/lab/vertical/http_demo.py','rb').read()).hexdigest())")
     require(server_hash(base)=="1efd3b1b1b81a3bcfa1b054ee5067ec53974ac547cff369711d2d9d6b6eada85", "unknown base handler")
-    require(sha=="852aa85f29bfeccbce67e3f08f2aab3e80d2f077f8029f9220059bdde19b6296"
-            and hashlib.sha256(css.read_bytes()).hexdigest()=="618b68573672905db864c41f18f77c6efc0a96d26bb76bd37b9d947444f9e865"
+    require(sha=="be009b2eac61b3882d6bfd252315b5610bc98995c6b1a78323e678bba5959305"
+            and hashlib.sha256(css.read_bytes()).hexdigest()=="fcd4074ee05e6927e2d88334b0dbc2481d3887595cf28a57a6be1ce98d371857"
             and hashlib.sha256(handler.read_bytes()).hexdigest()=="6e589c570de41e7f2c3c361ca746096a35f0ee1492fe792fd55ea4bd27906b3e"
             and not css.is_symlink() and not handler.is_symlink(), "unexpected candidate")
     args = [*compose, "-f", str(overlay)]
@@ -104,10 +104,16 @@ def exercise(compose, env, bundle, out, ids, docker, gamma, counts):
             require(publication["production_authorized"] is False and publication["core"]["policy"]=="DENY",
                     "unexpected authority")
             expect(p.locator("#overview-identity")).to_contain_text(rid)
+            panel = p.locator("#ux-case")
+            expect(panel).to_be_visible()
+            expect(p.locator("#ux-run")).to_have_text(rid)
             with p.expect_response(lambda r:r.url.endswith("/api/v1/incident-catalog")) as catalogue:
                 p.locator("#overview-persisted-refresh").click()
             require(catalogue.value.ok,"catalogue")
             expect(p.locator("#overview-content")).to_be_hidden()
+            expect(panel).to_be_hidden()
+            expect(p.locator("#ux-run")).to_have_text("")
+            expect(p.locator("#ux-counts")).to_have_text("")
             p.locator(".gamma-queue-filter-panel > summary").click()
             p.locator("#queue-query").fill("NO-MATCH-000")
             expect(p.locator("#queue-view tbody button")).to_have_count(0)
@@ -131,6 +137,29 @@ def exercise(compose, env, bundle, out, ids, docker, gamma, counts):
             p.set_viewport_size({"width":1920,"height":1080})
             focus("#overview-content")
             shot("04-dossier-large")
+            expect(panel).to_be_visible()
+            expect(p.locator("#ux-run")).to_have_text(rid)
+            expect(p.locator("#ux-counts")).to_contain_text("4 preuves")
+            shortcuts = panel.get_by_role("button")
+            expect(shortcuts).to_have_count(5)
+            keyboard = []
+            requests = []
+            def record(request):
+                requests.append(request.method)
+            p.on("request", record)
+            for index, name in enumerate(("file","diagnostic","decision","verification","learn")):
+                button = shortcuts.nth(index)
+                button.press("Enter")
+                expect(button).to_have_attribute("aria-current","step")
+                expect(p.locator(f"[data-ux='{index}']")).to_have_attribute("aria-current","step")
+                expect(p.locator("#ux-run")).to_have_text(rid)
+                require(p.evaluate("document.activeElement.tabIndex===-1 && !!document.activeElement.closest('#operator-overview')"),
+                        "missing destination focus")
+                path = ui / ("sidebar-"+name+".png")
+                p.screenshot(path=str(path), animations="disabled")
+                keyboard.append({"name":name,"sha256":hashlib.sha256(path.read_bytes()).hexdigest()})
+            p.remove_listener("request", record)
+            require(not requests,"unexpected sidebar traffic")
             require(not errors and posts==["/api/v1/ingest/create"],"unexpected client activity")
             require(counts()["aiops_runs_total"]==before["aiops_runs_total"]+1,"unexpected run count")
             report=dict(css_sha256=hashlib.sha256(css.read_bytes()).hexdigest(),
@@ -138,6 +167,7 @@ def exercise(compose, env, bundle, out, ids, docker, gamma, counts):
                         result="PASS",source_sha=os.environ["GITHUB_SHA"],base_image=IMAGE,
                         original_html_sha256=ORIGINAL,overlay_html_sha256=sha,run_id=rid,
                         evidence_count=4,synthetic=True,production_authorized=False,
+                        sidebar_screenshots=keyboard,sidebar_requests=len(requests),selection_cleared=True,
                         worker_action_requested=False,non_get=posts,screenshots=shots)
             (ui/"report.json").write_text(json.dumps(report,indent=2)+"\n")
             return rid, [ev["evidence_id"] for ev in publication["stored_evidence"]]

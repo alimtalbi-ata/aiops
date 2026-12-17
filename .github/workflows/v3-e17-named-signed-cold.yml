@@ -2,7 +2,7 @@
 name: C - cold OCI GAMMA and isolated application restore
 on:
   push:
-    branches: ['qa/v3-c-oci-restore-gamma-20261217']
+    branches: ['qa/v3-c-oci-sidebar-20261217']
 permissions:
   contents: read
   actions: read
@@ -35,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
-          test "$GITHUB_REF_NAME" = qa/v3-c-oci-restore-gamma-20261217
+          test "$GITHUB_REF_NAME" = qa/v3-c-oci-sidebar-20261217
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test ! -e app
