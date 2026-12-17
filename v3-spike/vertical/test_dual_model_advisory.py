@@ -104,6 +104,20 @@ class DualModelTest(unittest.TestCase):
         self.assertEqual(receipt["diagnostic_code"],"HTTP_ERROR")
         self.assertEqual(receipt["http_status"],500)
         self.assertEqual(receipt["retry_count"],0)
+        from ai_invocation_ledger import validate_receipt
+        self.assertEqual(validate_receipt(receipt),receipt)
+        legacy={k:v for k,v in receipt.items() if k not in ("diagnostic_code","http_status")}
+        self.assertEqual(validate_receipt(legacy),legacy)
+        for changes in ({"http_status":True},{"http_status":200},{"http_status":600},
+                        {"diagnostic_code":"secret"},{"diagnostic_code":"TIMEOUT"},
+                        {"status":"VALIDATED"}):
+            with self.subTest(changes=changes),self.assertRaises(ValueError):
+                validate_receipt({**receipt,**changes})
+        with self.assertRaises(ValueError):
+            validate_receipt({k:v for k,v in receipt.items() if k!="http_status"})
+        with self.assertRaises(ValueError):
+            validate_receipt({k:v for k,v in receipt.items() if k!="diagnostic_code"})
+
     def test_invalid_content_diagnostic_redacted(self):
         d,_,cr=self.run_review(a_mut=lambda p,r:p["choices"][0]["message"].update(content="secret-invalid-json"))
         self.assertEqual(d["invocations"][0]["diagnostic_code"],"INVALID_JSON")
