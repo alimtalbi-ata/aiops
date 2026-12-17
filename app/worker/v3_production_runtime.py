@@ -43,7 +43,12 @@ def settings(environ=None):
     if temporal == "temporal:7233":
         raise ValueError("LAB Temporal address forbidden")
     host, sep, port = temporal.rpartition(":")
-    if not sep or not host or not port.isascii() or not port.isdecimal() or not 1 <= int(port) <= 65535:
+    if (not sep or not host or not port.isascii() or not port.isdecimal() or
+            not 1 <= int(port) <= 65535 or
+            any(char.isspace() for char in temporal) or
+            any(char in temporal for char in ("/", "@", "?", "#", "\\")) or
+            (host.startswith("[") != host.endswith("]")) or
+            (":" in host and not (host.startswith("[") and host.endswith("]")))):
         raise ValueError("invalid production Temporal endpoint")
     if env.get("AIOPS_V3_TEMPORAL_TLS") != "1":
         raise ValueError("production Temporal TLS must be explicitly enabled")
