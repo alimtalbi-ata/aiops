@@ -1,0 +1,34 @@
+name: E34 Temporal Worker binding
+on:
+  pull_request:
+    paths:
+      - 'v3-spike/qa/novashop_temporal_history.py'
+      - 'v3-spike/qa/novashop_worker_lab.py'
+      - 'v3-spike/qa/e34_temporal_binding_smoke.py'
+      - 'app/worker/v3_boundary*.py'
+      - '.github/workflows/v3-e34-temporal-binding.yml'
+permissions:
+  contents: read
+jobs:
+  temporal-binding:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    env:
+      V3_ROOT: /tmp/e34-binding-${{ github.run_id }}-${{ github.run_attempt }}
+      V3_DB_PASSWORD: synthetic-ci-only
+      V3_LAB_TOKEN: synthetic-ci-only
+      COMPOSE_FILE: v3-spike/kit/compose.poc-source.yml
+      COMPOSE_PROFILES: orchestration
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exercise NovaShop workflow with synthetic activity on private Temporal
+        run: |
+          set -euo pipefail
+          mkdir -p "$V3_ROOT/data"
+          docker compose up -d --wait --wait-timeout 200 temporal
+          docker compose build worker
+          timeout 90 docker compose run --rm --no-deps -T -v "$PWD/v3-spike/qa:/qa:ro" worker python -O /qa/e34_temporal_binding_smoke.py
+      - if: always()
+        run: docker compose down

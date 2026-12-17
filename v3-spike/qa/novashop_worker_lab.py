@@ -1,4 +1,5 @@
 """Hosted runner bridge identity and real Temporal history for E34 Worker LAB."""
+from pathlib import Path
 import hashlib
 import http.client
 import ipaddress
@@ -106,30 +107,7 @@ def call_worker(identity,method,path,body=None):
         return json.loads(raw)
     finally:conn.close()
 
-HISTORY_SCRIPT="""import asyncio,hashlib,json,sys
-from temporalio.client import Client
-async def main():
- c=await Client.connect('temporal:7233')
- h=c.get_workflow_handle(sys.argv[1])
- result=await asyncio.wait_for(h.result(),timeout=26)
- history=await asyncio.wait_for(h.fetch_history(),timeout=5)
- events=history.events
- names=['workflow_execution_started','activity_task_scheduled','activity_task_started','activity_task_completed','workflow_execution_completed']
- selected={}
- for name in names:
-  found=[e for e in events if e.HasField(name+'_event_attributes')]
-  if len(found)!=1:raise ValueError('unexpected history')
-  selected[name]=found[0]
- start,sched,started,completed,end=[selected[k] for k in names]
- sa=sched.activity_task_scheduled_event_attributes
- aa=started.activity_task_started_event_attributes
- ca=completed.activity_task_completed_event_attributes
- if not (start.workflow_execution_started_event_attributes.workflow_type.name=='NovaShopS3RecoveryWorkflow' and sa.activity_type.name=='v3_novashop_s3_restore' and sa.retry_policy.maximum_attempts==aa.attempt==1 and aa.scheduled_event_id==sched.event_id and ca.scheduled_event_id==sched.event_id and ca.started_event_id==started.event_id):raise ValueError('foreign history')
- encoded=[e.SerializeToString(deterministic=True).hex() for e in events]
- if not 0<len(events)<=100 or sum(map(len,encoded))>4194304:raise ValueError('history bound')
- print(json.dumps({'classification':'NOVASHOP_TEMPORAL_SERVER_HISTORY','workflow_id':sys.argv[1],'activity_attempt':aa.attempt,'maximum_attempts':sa.retry_policy.maximum_attempts,'history_event_count':len(events),'history_sha256':hashlib.sha256(json.dumps(encoded,sort_keys=True,separators=(',',':')).encode()).hexdigest(),'event_ids':{k:v.event_id for k,v in selected.items()},'result':result,'production_authorized':False},separators=(',',':')))
-asyncio.run(main())
-"""
+HISTORY_SCRIPT = Path(__file__).with_name("novashop_temporal_history.py").read_text(encoding="utf-8")
 def execute_worker(identity,rid,args):
     require(re.fullmatch(r"RUN-[A-F0-9]{16}",rid))
     submitted=call_worker(identity,"POST","/api/v3/lab/novashop-s3/autonomous-start/"+rid,args)
