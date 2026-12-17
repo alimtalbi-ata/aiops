@@ -1,7 +1,7 @@
-name: CENTRAL - check combined candidate and independently audit delivery
+name: D - check combined candidate and independently audit delivery
 on:
   push:
-    branches: ['qa/v3-central-oci-journey-candidate-20261217']
+    branches: ['qa/v3-d-capacity-receipts-20261217', 'qa/v3-central-oci-journey-candidate-20261217']
 permissions:
   contents: read
   actions: read
@@ -49,7 +49,7 @@ jobs:
           for pin in json.loads(Path("pins.json").read_text()):
               path="artifacts/"+str(pin["id"])
               m=json.loads(get(path))
-              if m["expired"] or m["workflow_run"]["head_sha"]!=pin["head"] or m["workflow_run"]["id"]!=pin["run"] or m["digest"]!=pin["digest"]:
+              if m["expired"] or m["name"]!=pin["name"] or m["workflow_run"]["head_sha"]!=pin["head"] or m["workflow_run"]["id"]!=pin["run"] or m["digest"]!=pin["digest"]:
                   raise ValueError("foreign, expired or changed archive")
               Path("originals",str(pin["id"])+".zip").write_bytes(get(path+"/zip"))
           PY
@@ -58,6 +58,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -O audit.py originals pins.json | tee result.json
+          python3 check_capacity.py originals | tee capacity.json
           printf 'X' >> originals/17067078106.zip
           if python3 -O audit.py originals pins.json > /dev/null 2>negative.log; then exit 1; fi
           grep -F 'ValueError: foreign ZIP' negative.log
@@ -67,6 +68,7 @@ jobs:
           path: |
             v3-spike/qa/receipts_20261217/files.json
             v3-spike/qa/receipts_20261217/result.json
+            v3-spike/qa/receipts_20261217/capacity.json
             v3-spike/qa/receipts_20261217/pins.json
             v3-spike/qa/receipts_20261217/TESTBOOK.md
             v3-spike/qa/receipts_20261217/negative.log

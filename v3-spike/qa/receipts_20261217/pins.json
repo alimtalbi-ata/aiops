@@ -68,5 +68,33 @@
     "head": "dedf81155493e7198d0fa606a1e692f3c8b98cba",
     "digest": "sha256:fa254a105cbba8d06af2f3125bcfa02daef015e265041af316e73005ba8813c9",
     "name": "gamma-ux-overlay-dedf81155493e7198d0fa606a1e692f3c8b98cba"
+  },
+  {
+    "id": 17068311416,
+    "run": 49946144544,
+    "head": "5d8e23fca3c87b24f49d637112d7e3d49393f1fe",
+    "digest": "sha256:5bdce6ca05959de2b767d63a98e7938011959dd910dcdfa181bd5cb008555ed2",
+    "name": "capacity-preparation-proof"
+  },
+  {
+    "id": 17068770064,
+    "run": 49947277601,
+    "head": "09c806df0074576367be98c2d1f84cf30b1acd70",
+    "digest": "sha256:c3dafa6a663bbdeaa529e162314e080925b6f4006981cc39ee54ff86b6604a91",
+    "name": "gamma-modeled-desktop-49947277601"
+  },
+  {
+    "id": 17067489363,
+    "run": 49947277601,
+    "head": "09c806df0074576367be98c2d1f84cf30b1acd70",
+    "digest": "sha256:f7ba8f9391f251ca7614b7a27f3456f5ef778148ece09a796d632df48cbfdb72",
+    "name": "gamma-operations-studio-desktop-49947277601"
+  },
+  {
+    "id": 17067208666,
+    "run": 49947277601,
+    "head": "09c806df0074576367be98c2d1f84cf30b1acd70",
+    "digest": "sha256:af5182d39be4a7c8aa12f1452078a2bbfb45bb1aaae2d0500bc2179cff973197",
+    "name": "gamma-desktop-fixture-commands-49947277601"
   }
 ]

@@ -19,7 +19,7 @@
 | T5/T6 · [Chromium synthétique](https://github.com/alimtalbi-ata/aiops/actions/runs/49944649445/job/153941199596) | 17 tests réussis, 45 PNG dont 36 liés à huit manifestes. Le filtre reste replié à l’ouverture. Le contrôle des preuves s’appuie sur leur identifiant DOM, indépendamment de la langue. |
 | T5/T6 · [Dossier OCI](https://github.com/alimtalbi-ata/aiops/actions/runs/49945157414/artifacts/17067378510) | RUN-65B7E62F1991B4BA, 4 captures réelles de Chromium, origine étrangère refusée. La [surcouche](https://github.com/alimtalbi-ata/aiops/actions/runs/49945157414/artifacts/17067078106) ajoute trois fichiers en lecture seule. La signature de l’image ne couvre pas cette extension. |
 | T7 · [PostgreSQL et Temporal E17 du kit source](https://github.com/alimtalbi-ata/aiops/actions/runs/49944649512/job/153941200494) | Deux restaurations dans une base distincte. Après E17, 17 tables, 106 065 octets, schéma logique et données vérifiés, source inchangée. Compaction physique documentée de run_events.event_key. Restauration Temporal et autorité du collecteur non exécutées. |
-| T8 · Traçabilité | [Dix archives d’origine](pins.json) et [cinq fichiers livrés](files.json). Rejouer python3 -O audit.py DOSSIER_DES_ZIP pins.json avec les archives nommées par ID. Toute altération doit échouer. |
+| T8 · Traçabilité | [Quatorze archives d’origine](pins.json) et [cinq fichiers livrés](files.json). Rejouer python3 -O audit.py DOSSIER_DES_ZIP pins.json avec les archives nommées par ID. Toute altération doit échouer. |
 
 Les tests source T3, T5 et T7 ci-dessus portent sur 1e9a318f635e788bb36fed542513b0c55b384443. Son workflow global est en échec sur [Capacity](https://github.com/alimtalbi-ata/aiops/actions/runs/49944649512/job/153941200239), code CLI_CAPACITY_RESUME. La reprise et l’acceptation inattendue d’un rejeu sont distinguées sur [le candidat C](https://github.com/alimtalbi-ata/aiops/actions/runs/49946144544/job/153946239611). Le diagnostic ne confère aucune nouvelle tentative.
 
@@ -35,3 +35,24 @@ Une activité et onze événements Temporal par essai. Huit captures E17 vérifi
 ## Intégration à vérifier
 
 Le parent commun 1e9a318f contient les adaptations des PR #1052 et #1056. Le récepteur et C y ajoutent respectivement six et quatre chemins disjoints. Le candidat commun en reprend les fichiers au SHA près. La comparaison avec CENTRAL 138bb53b recense 698 chemins différents sur le récepteur avant regroupement. Ne pas importer ce delta en bloc. Priorité à une recette autonome et à la restauration sur le même SHA, puis à la revue indépendante D avant toute fusion par C.
+
+## Contre-recette D · Capacity et candidat commun
+
+**HOLD sur 09c806df0074576367be98c2d1f84cf30b1acd70.** [Audit et 29 tests](https://github.com/alimtalbi-ata/aiops/actions/runs/49947277560) et [17 tests Chromium](https://github.com/alimtalbi-ata/aiops/actions/runs/49947277601) réussis. Les trois ZIP du navigateur contiennent 45 captures synthétiques, dont 36 liées à huit manifestes. Le candidat commun n'a pas exécuté la campagne Capacity ci-dessous.
+
+### T3 à T7 · Kit source 5d8e23fca3c87b24f49d637112d7e3d49393f1fe
+
+[Job C](https://github.com/alimtalbi-ata/aiops/actions/runs/49946144544/job/153946239611) · [Archive originale](https://github.com/alimtalbi-ata/aiops/actions/runs/49946144544/artifacts/17068311416). Services et inférences réels sur incidents provoqués en LAB. Les observations dépendent de la cible et ne mesurent pas la disponibilité d'un parc client.
+
+| Famille et Run | Avant | Défaut | Après | Défaut → après |
+|---|---|---|---|---:|
+| CPU · RUN-D0B6D62E8881DE7E | charge inactive | active | inactive | 40,164 s |
+| Disque · RUN-6A58AC407B16D29A | 65 536 octets libres | 4 096 | 65 536 | 99,833 s |
+| Base · RUN-FDF53629924CD1BC | 0 connexion, requête OK | 3, requête KO | 0, requête OK | 68,849 s |
+
+- T3/T4. Neuf épisodes de détection, premières fenêtres non indépendantes. Dix-huit appels validés, 8 137 jetons. Les revues de modèles sont séquentielles. Aucune causalité démontrée.
+- T5/T6. Trois historiques Temporal liés, identité Worker non attestée. Trois récupérations, trois refus Policy HTTP 409 avec escalade et trois récurrences. Médiane sur les trois récupérations de 68,849197 s. GAMMA présente 15 vues et sept transitions vérifiées, avec 18 PNG.
+- T7. Les rejeux d'activation et de reprise sont refusés. Neuf conteneurs conservés, neuf services sains après redémarrage. Trois cas Learn retrouvés par identifiant et empreinte sans nouvelle inférence ni soumission. Une réouverture ne qualifie pas une restauration de sauvegarde.
+- T8. Depuis ce répertoire, exécuter `python3 check_capacity.py DOSSIER_DES_ZIP` après audit.py. Les 17 champs du rapport sont recalculés hors empreinte du ZIP intermédiaire CI, absent de la livraison. Le SHA-256 du ZIP publié est contrôlé séparément. Douze mutations existantes et six supplémentaires doivent échouer (rejeu, images, périmètre OCI, Learn, cible, retour à la référence).
+
+La contre-recette D relit les preuves sans exécuter le runtime. Restent ouverts sur un SHA unique T1/T2 avec installation vierge et isolation, T3–T6 sur distribution OCI, T7 avec restauration des autorités et T8 avec nouvelle exécution indépendante et contrôles CENTRAL. Aucun transfert de validation vers CENTRAL.
