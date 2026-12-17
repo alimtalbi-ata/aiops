@@ -121,7 +121,7 @@ def audit(files, sha, *, require_worker_history=False, require_detection=False, 
         shots=set()
         for v in browser['views']:
             name=v['screenshot'];raw=files[name];h=hashlib.sha256(raw).hexdigest()
-            check(h==v['screenshot_sha256'] and h not in shots and raw[:8]==b'\x89PNG\r\n\x1a\n' and struct.unpack('>II',raw[16:24])==(1600,1000),'PNG hash/dimensions');shots.add(h)
+            check(h==v['screenshot_sha256'] and h not in shots and raw[:8]==b'\x89PNG\r\n\x1a\n' and struct.unpack('>II',raw[16:24])==(1920,1080),'PNG hash/dimensions');shots.add(h)
         # New receipts include independent UI readback of prior Learn references.
         # Old campaign archives remain auditable without implying this coverage.
         if 'recurrence_views' in browser:
@@ -137,7 +137,7 @@ def audit(files, sha, *, require_worker_history=False, require_detection=False, 
                       'recurrence browser binding')
                 raw=files[v['screenshot']];h=hashlib.sha256(raw).hexdigest()
                 check(h==v['screenshot_sha256'] and h not in shots and raw[:8]==b'\x89PNG\r\n\x1a\n'
-                      and struct.unpack('>II',raw[16:24])==(1600,1000),'recurrence PNG hash/dimensions')
+                      and struct.unpack('>II',raw[16:24])==(1920,1080),'recurrence PNG hash/dimensions')
                 shots.add(h)
         png_count=len(shots)
         navigation=validate_navigation(r,browser,strict=require_navigation)
