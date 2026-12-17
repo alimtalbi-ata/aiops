@@ -60,6 +60,23 @@ class BridgeContract(unittest.TestCase):
             self.call()
         self.record.assert_not_called()
 
+    def test_no_closure_when_source_identity_missing(self):
+        for invalid in (None, {}, [], "untrusted"):
+            with self.subTest(invalid=invalid):
+                self.source.return_value=invalid
+                with self.assertRaises(ValueError):
+                    self.call()
+                self.record.assert_not_called()
+
+    def test_no_closure_when_evidence_readback_is_foreign(self):
+        self.owner.return_value=({"evidence":["foreign"]}, {}, {}, {}, {})
+        self.report["evidence_sha256"]=m.digest([])
+        # The owner reader is called inside the transactional closure callback.
+        self.record.side_effect=lambda *args, **kwargs: kwargs["read_owner"]()
+        with self.assertRaises(ValueError):
+            self.call()
+        self.record.assert_called_once()
+
     def test_no_default_permission(self):
         self.environment.pop("NOVASHOP_E34_CLOSURE_READBACK")
         with self.assertRaises(ValueError):

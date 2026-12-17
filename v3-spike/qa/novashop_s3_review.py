@@ -6,7 +6,7 @@ from contextlib import closing
 from copy import deepcopy
 import json
 import time
-from novashop_s3_admission import LiveS3Owner,validate_observation,require
+from novashop_s3_admission import LiveS3Owner,independent_pair,require
 from policy.lab_autonomy import digest,matches
 from dual_model_advisory import config,call,_validate,AdvisoryRejection
 from ai_invocation_ledger import validate_receipt
@@ -21,10 +21,24 @@ def model_budget(owner):
 ROLES=("BASELINE","FAULT","REFRESH")
 ALIASES=["O001","O002","O003"]
 
+def confirm(owner):
+    """Poll sensors only, before reserving any writes, with no deadline renewal."""
+    original=owner.original()
+    end=min(owner.deadline()-RESERVE_NS, time.monotonic_ns()+10_000_000_000)
+    while time.monotonic_ns()<end:
+        current=owner.refresh()
+        remaining=end-time.monotonic_ns()
+        if remaining<=0:
+            break
+        if independent_pair(original,current):
+            return current
+        time.sleep(min(1.0,remaining/1e9))
+    raise ValueError("No independent S3 and PostgreSQL samples within the review budget")
+
 def prepare(owner,read_verified):
     require(type(owner) is LiveS3Owner and callable(read_verified))
     original=owner.original()
-    fresh=owner.refresh()
+    fresh=confirm(owner)
     # The loader independently reads the original baseline and the exact two
     # fault observations from Evidence, not just identifiers supplied by a caller.
     snapshot=deepcopy(read_verified(original,fresh))
@@ -61,6 +75,7 @@ def review(owner,snapshot,analyst,critic):
     require(a["model"]!=c["model"] and a["endpoint"]!=c["endpoint"])
     obs=snapshot["observations"];refs=snapshot["evidence"];run=snapshot["run"]
     require(obs["FAULT"]==owner.original())
+    owner.check_confirmation(obs["REFRESH"])
     target=owner.refresh()["target"]
     candidate={"candidate_id":"C001","evidence_ids":ALIASES,
                "s3_up":[obs[role]["s3"]["value"] for role in ROLES],
@@ -126,6 +141,8 @@ class ReviewJournal:
         # a new Evidence ID on each call. The owner separately remeasures live.
         require(type(owner) is LiveS3Owner and callable(read_exact))
         snapshot=deepcopy(read_exact());owner.refresh()
+        require(snapshot["observations"]["FAULT"]==owner.original()
+                and independent_pair(owner.original(),snapshot["observations"]["REFRESH"]))
         with closing(self._connect()) as db:
             row=db.execute("SELECT run_id,snapshot_sha256,payload,payload_hash FROM novashop_live_review WHERE review_id=?",(review_id,)).fetchone()
         require(row is not None and row[2] is not None and row[0]==snapshot["run"]["run_id"] and row[1]==digest(snapshot))

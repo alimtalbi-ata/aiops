@@ -16,8 +16,9 @@ def call(path,body=None,headers=None,raw=False):
     data=None if body is None else json.dumps(body).encode()
     req=Request(ORIGIN+path,data=data,headers={"Origin":ORIGIN,"Content-Type":"application/json",**(headers or {})})
     with opener.open(req,timeout=30) as response:
-        payload=response.read(262145)
-        require(len(payload)<=262144 and response.headers.get("Cache-Control")=="no-store","invalid response")
+        cap=524288 if path=="/" and raw and body is None else 262144
+        payload=response.read(cap+1)
+        require(len(payload)<=cap and response.headers.get("Cache-Control")=="no-store","invalid response")
         return payload if raw else json.loads(payload)
 def reject(path,headers,code):
     try: call(path,headers=headers)

@@ -15,8 +15,11 @@ class ReviewTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.args=PreactionTests().fixture()
+        first=True
         def probe():
-            a=copy.deepcopy(self.args);now=int(time.time())
+            nonlocal first
+            a=copy.deepcopy(self.args);now=int(time.time())-(3 if first else 0)
+            first=False
             for row in a[2:4]:row.update(observed_at=now,oldest_sample_at=now-1)
             return prepare(*a,now=now)
         self.owner=LiveS3Owner(probe)
@@ -52,6 +55,44 @@ class ReviewTests(unittest.TestCase):
             self.assertIsNone(result["review"]["critic"])
             self.assertTrue(result["review"]["receipt_persisted"])
             calls.assert_called_once()
+    def test_measured_e34_timing(self):
+        # UTC query and minimum sample timestamps from LAB archive 16688213181.
+        # This checks chronology alone; the late sample cannot revive an expired review.
+        from novashop_s3_admission import independent_pair
+        def pair(at,oldest):
+            return {k:dict(observed_at=at,oldest_sample_at=oldest) for k in ("s3","postgres")}
+        old=pair(1797184163,1797184160.745)
+        self.assertFalse(independent_pair(old,pair(1797184164,1797184160.745)))
+        self.assertFalse(independent_pair(old,pair(1797184164,1797184163)))
+        with self.assertRaises(ValueError):independent_pair(old,pair(1797184164,1797184165))
+        with self.assertRaises(ValueError):independent_pair(old,pair(1797184164,1797184159))
+        self.assertTrue(independent_pair(old,pair(1797184295,1797184290.745)))
+
+    def test_waits_until_both_dependencies_advance(self):
+        from novashop_s3_review import confirm
+        start=self.owner.deadline()
+        old=self.owner.original()
+        valid=self.owner.refresh()
+        partial=copy.deepcopy(valid)
+        partial["postgres"]=copy.deepcopy(old["postgres"])
+        partial["observation_sha256"]=digest({k:v for k,v in partial.items() if k!="observation_sha256"})
+        with patch.object(self.owner,"_probe",side_effect=[old,partial,valid]),patch("novashop_s3_review.time.sleep") as pause:
+            self.assertEqual(confirm(self.owner),valid)
+            self.assertEqual(pause.call_count,2)
+            self.assertEqual(self.owner.deadline(),start)
+
+    def test_frozen_scrape_exits_before_publication(self):
+        from unittest.mock import Mock
+        publish=Mock()
+        start=self.owner.deadline()-60_000_000_000
+        with patch.object(self.owner,"refresh",return_value=self.owner.original()), \
+             patch("novashop_s3_review.time.monotonic_ns",side_effect=[start,start,start,start,start+10_000_000_000]), \
+             patch("novashop_s3_review.time.sleep"),patch("novashop_s3_review.call") as calls:
+            with self.assertRaisesRegex(ValueError,"No independent"):
+                self.journal.execute(self.owner,publish,*self.providers)
+            publish.assert_not_called()
+            calls.assert_not_called()
+
     def test_foreign_payload_rejected(self):
         def altered(o,f):
             x=self.loader(o,f);x["evidence"][0]["payload_hash"]="a"*64;return x
