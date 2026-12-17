@@ -1119,6 +1119,7 @@ class GammaHttpTests(unittest.TestCase):
                                 ("DB_CONNECTION_SATURATION","sql",["0 / 3","3 / 3","0 / 3"])):
                                 progress = capacity_progress_fixture(b,ib,family)
                                 page.locator("#overview-autonomy-read").click()
+                                expect(page.locator("#ux-case [aria-current=step]")).to_contain_text("Vérification")
                                 expect(panel.locator("b")).to_have_text(values)
                                 expect(panel).to_contain_text("12,00 s")
                                 panel.locator("summary").click()
@@ -1134,6 +1135,10 @@ class GammaHttpTests(unittest.TestCase):
                                     expect(page.locator("#overview-autonomy-state")).to_have_text("Autonomous progress unavailable / DENY")
                                     expect(cards).to_be_hidden()
                                     expect(panel).to_have_count(0)
+                            page.locator("#overview-memory-read").click()
+                            expect(page.locator("#ux-case [aria-current=step]")).to_contain_text("Learn")
+                            page.locator("#overview-journey-read").click()
+                            expect(page.locator("#ux-case [aria-current=step]")).to_contain_text("Vérification")
                             self.assertEqual(posts,[])
                         page.remove_listener("request",observe)
                         page.locator("#overview-persisted").select_option(a)

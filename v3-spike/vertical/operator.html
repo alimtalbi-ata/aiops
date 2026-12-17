@@ -2530,6 +2530,9 @@ function discoveryScenarioIndex(d){
   b.onclick=()=>visit(i);panel.querySelector("nav").append(b);return b;
  });
  const mark=i=>[...steps,...quick].forEach((b,j)=>{if(j%steps.length===i)b.setAttribute("aria-current","step");else b.removeAttribute("aria-current");});
+ for(const [id,index] of [["overview-autonomy-read",3],["overview-memory-read",4],["overview-journey-read",3]]){
+  by(id).addEventListener("click",()=>{if(!content.hidden)mark(index);});
+ }
  function visit(i){
   if(i && content.hidden)return;
   mark(i);
