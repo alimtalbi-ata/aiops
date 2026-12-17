@@ -2,8 +2,10 @@
 import argparse
 import json
 from pathlib import Path
+from gamma_v2_upgrade_state import validate_layout
 
 def mount_identity(snapshot):
+    validate_layout(snapshot)
     result = {}
     for service, row in snapshot["services"].items():
         mounts = row["volumes"]
@@ -15,11 +17,13 @@ def mount_identity(snapshot):
             by_destination[dest] = (mount["name"], mount["rw"])
         result[service] = by_destination
     actual = {name for mounts in result.values() for name, rw in mounts.values()}
-    if len(actual) != 9 or actual != set(snapshot["volumes"]):
+    if len(snapshot["volumes"]) != 9 or len(actual) != 9 or actual != set(snapshot["volumes"]):
         raise ValueError("inconsistent nine-volume inventory")
     return result
 
 def compare(before, after):
+    before = before.get("snapshot", before)
+    after = after.get("snapshot", after)
     for key in ("project", "daemon"):
         if not before[key] or before[key] != after[key]:
             raise ValueError("changed " + key)

@@ -18,6 +18,7 @@ Usage:
   bash aiops publish-status RECEIVER PROJECT --authorized-lab
   bash aiops modules
   bash aiops plan core [observability] [business] [lab_qa]
+  bash aiops upgrade-plan CURRENT PROJECT TARGET
   bash aiops config-plan CONFIG
   bash aiops deploy CONFIG ARCHIVES NEW_RECEIVER --authorized-lab
   bash aiops storage-enable STORAGE_ARCHIVES NEW_MODULE_DIR PROJECT {san|nas|capacity} --source SHA --manifest-sha256 HASH --authorized-lab
@@ -59,6 +60,10 @@ op="$1"; shift
 case "$op" in
   storage-enable)
     python3 "$kit/storage-companion-enable.py" "$@"
+    ;;
+  upgrade-plan)
+    [[ $# == 3 ]] || { usage >&2; exit 2; }
+    python3 "$kit/gamma_v2_upgrade_preflight.py" "$1" "$3" "$2"
     ;;
   config-plan)
     [[ $# == 1 ]] || { usage >&2; exit 2; }

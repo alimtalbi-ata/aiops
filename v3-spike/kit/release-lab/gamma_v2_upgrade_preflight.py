@@ -2,7 +2,10 @@
 import argparse
 import json
 from pathlib import Path
-from gamma_v2_upgrade_inventory import inventory
+from gamma_v2_upgrade_inventory import enterprise
+from gamma_v2_upgrade_continuity import mount_identity
+from gamma_v2_upgrade_state import validate_state
+from gamma_v2_upgrade_plan import PINS, base_identity
 from gamma_v2_upgrade_plan import admitted, plan, CHANGED_ACTIVE
 
 SERVICES = set("alertmanager core evidence gamma glpi glpi-db grafana n8n n8n-intake policy postgres prometheus temporal temporal-postgres temporal-ui twin worker".split())
@@ -17,7 +20,8 @@ def reconcile(current, delta, live):
         if not digest.startswith("sha256:"):
             raise ValueError("invalid manifest digest")
         expected = "127.0.0.1:15080/aiops-v3/" + name + "@" + digest
-        if row["image_reference"] != expected or not row["running"]:
+        if (row["image_reference"] != expected or expected != current[name]["reference"]
+                or row["image_id"] != current[name]["engine_image_id"] or not row["running"]):
             raise ValueError("unexpected running service: " + name)
         if row["health"] not in (None, "healthy"):
             raise ValueError("unhealthy service: " + name)
@@ -28,7 +32,7 @@ def reconcile(current, delta, live):
             "image_references_matched": True,
             "migration_authorized": False, "runtime_qualified": False,
             "production_authorized": False,
-            "pending": ["image ID and RepoDigests verification",
+            "pending": ["database restore startup", "compose compatibility",
                         "volume mount continuity", "secret continuity",
                         "isolated import and rollback rehearsal"]}
 
@@ -38,9 +42,18 @@ def main():
     parser.add_argument("target", type=Path)
     parser.add_argument("project")
     args = parser.parse_args()
-    _, current = admitted(args.current)
+    source, current = admitted(args.current)
     delta = plan(args.current, args.target)
-    print(json.dumps(reconcile(current, delta, inventory(args.project)), indent=2))
+    live = enterprise(args.project)
+    report = reconcile(current, delta, live)
+    mount_identity(live)
+    _, pins = base_identity(PINS / "e17-named-ab91c2c9.json")
+    validate_state(args.current, live, source, pins.bom_sha)
+    report.update(source=source, target=delta["target"], snapshot=live,
+                  private_layout_verified=True, secret_continuity_verified=False,
+                  local_repo_digests_verified=True, rollback_rehearsed=False,
+                  rollback_images={name: current[name]["reference"] for name in sorted(CHANGED_ACTIVE)})
+    print(json.dumps(report, indent=2, sort_keys=True))
 
 if __name__ == "__main__":
     main()

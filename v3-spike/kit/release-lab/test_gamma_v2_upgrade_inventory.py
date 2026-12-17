@@ -24,7 +24,7 @@ class InventoryTests(unittest.TestCase):
                "State":{"Running":True,"Health":{"Status":"healthy"}},
                "Mounts":[{"Type":"volume","Name":"data","Destination":"/data","RW":True}]}
         outputs = ['["name=rootless"]', "daemon", "container", json.dumps([row]), "daemon"]
-        with patch.object(inv.os,"getuid",return_value=1000), patch.object(inv.Path,"stat",return_value=SimpleNamespace(st_mode=stat.S_IFSOCK,st_uid=1000)), patch.object(inv.subprocess,"check_output",side_effect=outputs):
+        with patch.object(inv.os,"getuid",return_value=1000), patch.object(inv.Path,"lstat",return_value=SimpleNamespace(st_mode=stat.S_IFSOCK,st_uid=1000)), patch.object(inv.subprocess,"check_output",side_effect=outputs):
             result = inv.inventory("v3-lab-enterprise")
         self.assertEqual(result["volumes"], ["data"])
         self.assertNotIn("private", json.dumps(result))

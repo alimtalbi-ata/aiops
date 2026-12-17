@@ -16,6 +16,6 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Syntax check
-        run: python3 -m py_compile gamma_v2_upgrade_plan.py test_gamma_v2_upgrade_plan.py gamma_v2_upgrade_inventory.py test_gamma_v2_upgrade_inventory.py gamma_v2_upgrade_preflight.py test_gamma_v2_upgrade_preflight.py
+        run: bash -n aiops && python3 -m py_compile gamma_v2_upgrade_*.py test_gamma_v2_upgrade_*.py
       - name: Unit tests
-        run: python3 -m unittest -v test_gamma_v2_upgrade_plan test_gamma_v2_upgrade_inventory test_gamma_v2_upgrade_preflight
+        run: python3 -m unittest discover -v -p "test_gamma_v2_upgrade_*.py"

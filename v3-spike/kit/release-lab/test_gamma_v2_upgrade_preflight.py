@@ -9,6 +9,14 @@ class PreflightTests(unittest.TestCase):
                      "volumes": [str(i) for i in range(9)],
                      "services": {n: {"image_reference": "127.0.0.1:15080/aiops-v3/"+n+"@sha256:"+"a"*64,
                                       "running": True, "health": "healthy"} for n in SERVICES}}
+        for name, row in self.live["services"].items():
+            row["image_id"] = "sha256:" + "b"*64
+            self.bom[name].update(reference=row["image_reference"], engine_image_id=row["image_id"])
+
+    def test_wrong_local_id(self):
+        self.live["services"]["gamma"]["image_id"] = "changed"
+        with self.assertRaises(ValueError): self.check()
+
     def check(self):
         return reconcile(self.bom, self.delta, self.live)
     def test_valid(self):
