@@ -217,6 +217,12 @@ jobs:
           cold.SOURCE = pins["source_sha"]
           cold.PRODUCER_RUN = pins["producer_run"]
           cold.BRANCH = "fix/oci-gamma-cold-transport-20261218"
+          # admit() captured the historical SOURCE as a Python default argument.
+          # Bind the qualified GAMMA source explicitly for combined and business startup.
+          original_admit = cold.admit
+          def gamma_admit(root, args, *, source=pins["source_sha"], named_e17=False):
+              return original_admit(root, args, source=source, named_e17=named_e17)
+          cold.admit = gamma_admit
           combined = importlib.import_module("full-enterprise-combined-startup")
           combined.SOURCE = pins["source_sha"]
           args = SimpleNamespace(key_sha=pins["public_der_sha256"],
