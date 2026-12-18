@@ -2885,9 +2885,8 @@ function discoveryScenarioIndex(d){
  },true);
  window.addEventListener("hashchange",()=>revealTechnical(location.hash.slice(1)));
  technicalMenu.addEventListener("toggle",syncTechnical);
- // Keep the existing automation and ingestion controls accessible by default
- // until the contextual action entry points have been migrated.
- technicalMenu.open=true;
+ // Operator workspace first; direct technical links reopen the disclosure.
+ technicalMenu.open=false;
  syncTechnical();
  revealTechnical(location.hash.slice(1));
  const intervention=document.querySelector(".gamma-studio-intervention");
