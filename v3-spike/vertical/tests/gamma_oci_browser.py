@@ -1,5 +1,6 @@
 """Real packaged GAMMA browser gate; no intercepted or fabricated responses."""
 import json
+import hashlib
 import os
 import subprocess
 import re
@@ -10,6 +11,7 @@ from playwright.sync_api import sync_playwright, expect
 ORIGIN = "http://127.0.0.1:18080"
 
 def main(out):
+    os.umask(0o077)
     qa = os.environ.get('AIOPS_GAMMA_QA_PROXY') == '1'
     if qa:
         assert os.getuid() == 1001, 'QA account required'
@@ -22,7 +24,7 @@ def main(out):
     with sync_playwright() as pw:
         proxy = {'server': 'http://127.0.0.1:28180'} if qa else None
         browser = pw.chromium.launch(**({'proxy': proxy, 'args': ['--proxy-bypass-list=<-loopback>']} if qa else {}))
-        context = browser.new_context(**({'viewport': {'width': 1920, 'height': 1080}, 'device_scale_factor': 1} if qa else {}))
+        context = browser.new_context(viewport={'width': 1920, 'height': 1080}, device_scale_factor=1)
         context.tracing.start(screenshots=True, snapshots=True, sources=False)
         page = context.new_page()
         errors = []
@@ -35,8 +37,7 @@ def main(out):
             return response.json()
         try:
             page.goto(ORIGIN, wait_until="domcontentloaded")
-            if qa:
-                page.screenshot(path=str(out / "gamma-desktop.png"))
+            page.screenshot(path=str(out / "gamma-desktop.png"))
             expect(page.locator("#dynamic-hitl-approve")).to_be_disabled()
             publication = click_api("#create-dynamic", "/api/v1/ingest/create")
             run = publication["core"]["run"]["run_id"]
@@ -76,6 +77,12 @@ def main(out):
         finally:
             context.tracing.stop(path=str(out / "trace.zip"))
             browser.close()
+    if (out / "browser.json").is_file():
+        names = ("browser.json", "gamma-desktop.png", "gamma-hitl.png", "trace.zip")
+        manifest = {"classification": "GAMMA_BROWSER_EVIDENCE", "viewport": [1920, 1080],
+                    "files": {name: hashlib.sha256((out / name).read_bytes()).hexdigest() for name in names},
+                    "production_authorized": False}
+        (out / "evidence-manifest.json").write_text(json.dumps(manifest, sort_keys=True))
 
 if __name__ == "__main__":
     main(Path(sys.argv[1]))
