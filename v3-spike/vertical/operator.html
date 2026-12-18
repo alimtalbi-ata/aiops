@@ -2856,10 +2856,21 @@ function discoveryScenarioIndex(d){
   b.onclick=()=>visit(i);panel.querySelector("nav").append(b);return b;
  });
  let activeStage=0, wasOpen=false;
+ const intervention=document.querySelector(".gamma-studio-intervention");
+ const stageGroups=[[],[targets[1],by("overview-preaction-panel")],[targets[2]],[targets[3],by("overview-component-panel")],[targets[4]]];
+ const managed=[targets[1],...intervention.querySelectorAll(":scope > section")];
+ const style=document.createElement("style");
+ style.textContent="[data-ux-inactive]{display:none!important}";
+ document.head.append(style);
+ function renderStage(i){
+  // Separate presentation state from server-verified hidden attributes.
+  managed.forEach(el=>el.toggleAttribute("data-ux-inactive",!stageGroups[i].includes(el)));
+ }
  const mark=i=>[...steps,...quick].forEach((b,j)=>{if(j%steps.length===i)b.setAttribute("aria-current","step");else b.removeAttribute("aria-current");});
  function visit(i){
   if(i && content.hidden)return;
   activeStage=i;
+  renderStage(i);
   mark(i);
   const target=targets[i];target.tabIndex=-1;target.focus({preventScroll:true});target.scrollIntoView({block:"start",behavior:"instant"});
  }
@@ -2875,6 +2886,7 @@ function discoveryScenarioIndex(d){
   if(content.hidden)activeStage=0;
   else if(!wasOpen)activeStage=1;
   wasOpen=!content.hidden;
+  renderStage(activeStage);
   mark(activeStage);
   by("ux-instruction").textContent=content.hidden?"Chargez les incidents du LAB ou créez un exemple synthétique. Ouvrez un dossier pour accéder aux étapes suivantes.":"Dossier ouvert. Les étapes ci-dessous permettent de consulter le contexte, la décision et les preuves sans déclencher d’action.";
  }
