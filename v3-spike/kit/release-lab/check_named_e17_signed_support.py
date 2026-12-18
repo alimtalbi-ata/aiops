@@ -24,11 +24,17 @@ from full_enterprise_receiver_stage import extract
 cold = import_module("full-enterprise-cold-oci")
 
 
-def check(pin_path, original):
+def check(pin_path, original, *, qualified_gamma=False):
     pins = read_json(pin_path)
     canonical = json.dumps(pins, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-    require(hashlib.sha256(canonical.encode()).hexdigest() == RETAINED_NAMED_PINS_SHA256,
-            "unreviewed delivery pins")
+    if qualified_gamma:
+        reviewed = read_json(Path(__file__).resolve().parents[3] / ".github/lab-pins/full-enterprise-19b752ae.json")
+        require(pins == reviewed, "unreviewed GAMMA delivery pins")
+        source, run = "19b752ae6429ca9b847b78ce6b30865d3e87e235", 50346794493
+    else:
+        require(hashlib.sha256(canonical.encode()).hexdigest() == RETAINED_NAMED_PINS_SHA256,
+                "unreviewed delivery pins")
+        source, run = NAMED_SOURCE, NAMED_RUN
     row = pins["artifacts"][NAMES[0]]
     args = SimpleNamespace(key_sha=pins["public_der_sha256"],
                            producer_daemon=pins["producer_daemon_id"],
@@ -50,10 +56,10 @@ def check(pin_path, original):
             require(not source.read(1), "original grew while copying")
         check_zip(staged, row)
         extract(staged, root / "receiver-inbox", oci=False)
-        signed, support, bom, sbom = cold.admit(root, args, source=NAMED_SOURCE, named_e17=True)
+        signed, support, bom, sbom = cold.admit(root, args, source=source, named_e17=True)
         return {
             "stage": "SIGNED_SUPPORT_VERIFIED_ONLY",
-            "source_sha": NAMED_SOURCE, "producer_run": NAMED_RUN,
+            "source_sha": source, "producer_run": run,
             "support_zip_sha256": row["digest"],
             "statement_sha256": signed["statement_sha256"],
             "bom_sha256": support["bom_sha256"],
@@ -68,9 +74,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pins", type=Path)
     parser.add_argument("support_zip", type=Path)
+    parser.add_argument("--qualified-gamma", action="store_true")
     args = parser.parse_args()
     try:
-        result = check(args.pins, args.support_zip)
+        result = check(args.pins, args.support_zip, qualified_gamma=args.qualified_gamma)
     except (OSError, ValueError, TypeError, KeyError, zipfile.BadZipFile):
         raise SystemExit("V3_E17_SIGNED_SUPPORT_REJECTED") from None
     print(json.dumps(result, sort_keys=True))
