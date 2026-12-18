@@ -421,6 +421,90 @@ class GammaHttpTests(unittest.TestCase):
                 http.shutdown()
                 worker.join(5)
 
+    def test_learn_disagreement_readback(self):
+        import os
+        from pathlib import Path
+        from enterprise_context import digest
+        from playwright.sync_api import sync_playwright, expect
+        runs = ["RUN-" + k*16 for k in "AB"]
+        fence = dict(production_authorized=False, operational_decision="DENY", run_ids=runs)
+        review = dict(review_id="AI-"+"1"*32, receipt_sha256="b"*64, context_sha256="c"*64,
+                      run_ids=runs, state="CANDIDATE_ONLY", recorded_at="2026-01-01T10:00:00Z")
+        groups = [dict(role=role, model="fixture-"+role.lower(), prompt_version="E25_V5",
+                       invocations=1, validated=1, usage_reported_count=0, latency_p50_ms=10,
+                       latency_p95_ms=10, cost=None, ttft_ms=None, prompt_tokens=None,
+                       completion_tokens=None, total_tokens=None, reported_partial_total_tokens=None)
+                  for role in ("ANALYST","CRITIC")]
+        telemetry = dict(**fence, classification="SYNTHETIC_GAMMA_AI_TELEMETRY_E26", state="AVAILABLE",
+                         tenant_acl_qualified=False, reviews=[review], review_count=1, invocation_count=2, groups=groups)
+        ref = dict(resource="NODE-CI-ENT-NOVASHOP-S3", reference_id="LEARN-"+"a"*64,
+                   run_id="RUN-"+"C"*16, sha256="d"*64, observed_evidence=False, version=1)
+        cid = digest(dict(learned_case=ref["reference_id"], sha256=ref["sha256"], resource=ref["resource"]))
+        ref["citation_id"] = "REF-"+cid
+        votes = ref["model_reviews"] = {"ANALYST":"APPLICABLE_CHECK","CRITIC":"UNCERTAIN"}
+        evidence = [dict(evidence_id=f"E{i}", run_id=r, incident_id="INC-CI-INGEST-"+str(i)*32,
+                         payload_hash=str(i)*64) for i,r in enumerate(runs,1)]
+        choice = dict(candidate_id="HC-"+"f"*24, evidence_ids=["E1","E2"])
+        decision = {**fence, **review, "classification":"SYNTHETIC_AI_DECISION_HANDOFF",
+                    "action_authorized":False, "observed_evidence":evidence, "learned_references":[ref],
+                    "analyst":dict(choice, verdict="SELECT_CANDIDATE", reference_ids=[ref["citation_id"]]),
+                    "critic":dict(choice, verdict="AGREE_CANDIDATE", reference_ids=[])}
+        del decision["recorded_at"]
+        def reply(route):
+            route.fulfill(json=dict(**fence, classification="SYNTHETIC_GAMMA_AI_DECISION_READBACK",
+                review_id=review["review_id"], receipt_sha256=review["receipt_sha256"],
+                decision=decision, decision_sha256=digest(decision), action_authorized=False,
+                inference_performed=False, tenant_acl_qualified=False))
+        with server() as http:
+            thread=threading.Thread(target=http.serve_forever,daemon=True)
+            thread.start()
+            try:
+                with sync_playwright() as pw:
+                    browser=pw.chromium.launch(headless=True)
+                    try:
+                        page=browser.new_page()
+                        page.route("**/api/v1/ai-telemetry",lambda r:r.fulfill(json=telemetry))
+                        page.route("**/api/v1/ai-decision",reply)
+                        page.goto("http://127.0.0.1:%d/" % http.server_port)
+                        posts=[]
+                        page.on("request",lambda r:posts.append(r.url.split("/")[-1]) if r.method!="GET" else None)
+                        entry=page.locator("#ai-telemetry-runs")
+                        entry.fill("\\n".join(runs))
+                        page.locator("#ai-telemetry-read").click()
+                        read=page.locator("#ai-decision-list button")
+                        read.click()
+                        status=page.locator("#ai-decision-state")
+                        result=page.locator("#ai-decision-result")
+                        expect(status).to_contain_text("revue humaine requise · DENY")
+                        expect(status).to_contain_text("CANDIDATE_ONLY")
+                        expect(status).to_contain_text("Analyst APPLICABLE_CHECK · Critic UNCERTAIN")
+                        expect(result).to_contain_text(ref["citation_id"])
+                        expect(result).to_contain_text("Preuves citées · E1, E2")
+                        for width,height in ((1366,768),(1440,900),(1600,1000),(1920,1080)):
+                            page.set_viewport_size(dict(width=width,height=height))
+                            status.evaluate("el=>el.scrollIntoView({block:'center',behavior:'instant'})")
+                            self.assertTrue(status.evaluate("el=>el.scrollWidth<=el.clientWidth+1"))
+                            if output:=os.environ.get("GAMMA_DESKTOP_SCREENSHOTS"):
+                                Path(output).mkdir(parents=True,exist_ok=True)
+                                page.screenshot(path=str(Path(output)/f"gamma-{width}x{height}-avis.png"))
+                        votes["CRITIC"]="APPLICABLE_CHECK"
+                        read.click()
+                        expect(status).to_have_text("UNKNOWN / DENY — décision indisponible ou non vérifiée")
+                        expect(result).to_be_empty()
+                        decision["critic"]["reference_ids"]=[ref["citation_id"]]
+                        read.click()
+                        expect(status).to_have_text("Décision vérifiée · aucune nouvelle inférence · DENY")
+                        expect(status).not_to_have_attribute("data-review","dispute")
+                        entry.fill(runs[0])
+                        expect(result).to_be_empty()
+                        expect(status).to_have_text("Aucune analyse sélectionnée / DENY")
+                        self.assertEqual(posts,["ai-telemetry"]+["ai-decision"]*3)
+                    finally:
+                        browser.close()
+            finally:
+                http.shutdown()
+                thread.join(5)
+
     def test_ai_provider_outage_receipt_and_no_automatic_retry(self):
         from playwright.sync_api import sync_playwright, expect
         ids=["RUN-"+"A"*16,"RUN-"+"B"*16]

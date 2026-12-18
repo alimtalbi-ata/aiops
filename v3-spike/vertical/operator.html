@@ -867,7 +867,7 @@ $("assessment-read").addEventListener("click",async()=>{
 
 let telemetryGeneration=0,decisionGeneration=0;
 function resetDecision(message="Aucune analyse sélectionnée / DENY"){
- ++decisionGeneration;$("ai-decision-state").textContent=message;$("ai-decision-result").textContent="";
+ ++decisionGeneration;$("ai-decision-state").removeAttribute("data-review");$("ai-decision-state").textContent=message;$("ai-decision-result").textContent="";
 }
 function resetTelemetry(message="UNKNOWN / DENY"){
  ++telemetryGeneration;$("ai-telemetry-result").textContent="";$("ai-telemetry-state").textContent=message;$("ai-decision-list").replaceChildren();resetDecision();
@@ -876,7 +876,7 @@ $("ai-telemetry-runs").addEventListener("input",()=>resetTelemetry("UNKNOWN / DE
 $("clear").addEventListener("click",()=>{$("ai-telemetry-runs").value="";resetTelemetry();});
 $("ai-telemetry-use-assessment").addEventListener("click",()=>{$("ai-telemetry-runs").value=$("assessment-runs").value;resetTelemetry("UNKNOWN / DENY — selection changed");});
 async function readPersistedDecision(review){
- resetDecision("Loading persisted decision / DENY");
+ resetDecision("Lecture de la décision / DENY");
  const generation=decisionGeneration;
  try{
   const response=await fetch("/api/v1/ai-decision",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({review_id:review.review_id,run_ids:review.run_ids}),cache:"no-store"});
@@ -894,7 +894,7 @@ async function readPersistedDecision(review){
   for(const item of r.observed_evidence){
    if(!validString(item.evidence_id)||evidence.has(item.evidence_id)||!assessmentHash(item.payload_hash)||!r.run_ids.includes(item.run_id)||!validString(item.incident_id))throw Error("evidence binding");
    evidence.add(item.evidence_id);
-   lines.push("Observed Evidence: "+item.evidence_id+" | "+item.run_id+" | "+item.incident_id+" | "+item.payload_hash);
+   lines.push("Preuve observée · "+item.evidence_id+" | "+item.run_id+" | "+item.incident_id+" | "+item.payload_hash);
   }
   for(const role of ["analyst","critic"]){
    const output=r[role];
@@ -906,10 +906,11 @@ async function readPersistedDecision(review){
     !(output.candidate_id===null||validString(output.candidate_id)))throw Error("decision output");
    if(output.verdict==="ABSTAIN"&&(output.candidate_id!==null||output.evidence_ids.length||output.reference_ids.length))throw Error("abstention");
    lines.push(role.toUpperCase()+": "+output.verdict+" | Candidate "+(output.candidate_id??"none"),
-    "Evidence citations: "+output.evidence_ids.join(", "), "RAG references (not Evidence): "+output.reference_ids.join(", "));
+    "Preuves citées · "+output.evidence_ids.join(", "), "Références RAG hors preuves · "+output.reference_ids.join(", "));
   }
+  const disputes=[];
   if(r.learned_references===undefined){
-   lines.push("Historical Learn review details not recorded (legacy receipt).");
+   lines.push("Ancien reçu sans détail Learn.");
   }else{
    if(!Array.isArray(r.learned_references)||r.learned_references.length>6)throw Error("Learn reference inventory");
    const seenLearn=new Set();
@@ -920,7 +921,7 @@ async function readPersistedDecision(review){
      !ref.model_reviews||Array.isArray(ref.model_reviews)||!Object.keys(ref.model_reviews).length||
      !Object.keys(ref.model_reviews).every(k=>["ANALYST","CRITIC"].includes(k)))throw Error("Learn reference binding");
     seenLearn.add(ref.citation_id);
-    lines.push("Historical Learn (not Evidence): "+ref.reference_id+" | prior Run "+ref.run_id+" | "+ref.resource);
+    lines.push("Historique Learn hors preuves · "+ref.reference_id+" | exécution antérieure "+ref.run_id+" | "+ref.resource);
     for(const role of ["ANALYST","CRITIC"]){
      const verdict=ref.model_reviews[role],output=r[role.toLowerCase()];
      const cited=output!==null&&output.reference_ids.includes(ref.citation_id);
@@ -929,12 +930,20 @@ async function readPersistedDecision(review){
         cited!==(verdict==="APPLICABLE_CHECK"))throw Error("Learn model verdict");
      lines.push(role+" Learn: "+verdict);
     }
-    lines.push("Reference SHA256 "+ref.sha256+" | no action authority");
+    const votes=ref.model_reviews;
+    if(votes.ANALYST&&votes.CRITIC&&(votes.ANALYST==="APPLICABLE_CHECK")!==(votes.CRITIC==="APPLICABLE_CHECK")){
+     disputes.push(ref.resource+" · Analyst "+votes.ANALYST+" · Critic "+votes.CRITIC);
+    }
+    lines.push("Citation "+ref.citation_id,"SHA256 "+ref.sha256+" | aucune autorisation");
    }
   }
   $("ai-decision-result").textContent=lines.join("\n");
-  $("ai-decision-state").textContent="Persisted decision verified / no new inference / DENY";
- }catch(_err){if(generation===decisionGeneration)resetDecision("UNKNOWN / DENY — decision unavailable or unverified");}
+  const status=$("ai-decision-state");
+  if(disputes.length){
+   status.dataset.review="dispute";
+   status.textContent=["Désaccord Learn · revue humaine requise · DENY","État enregistré · "+r.state+" · aucune action déclenchée",...disputes].join("\n");
+  }else status.textContent="Décision vérifiée · aucune nouvelle inférence · DENY";
+ }catch(_err){if(generation===decisionGeneration)resetDecision("UNKNOWN / DENY — décision indisponible ou non vérifiée");}
 }
 function renderTelemetry(d,ids){
  const count=n=>Number.isSafeInteger(n)&&n>=0, number=n=>typeof n==="number"&&Number.isFinite(n)&&n>=0;
@@ -964,8 +973,8 @@ function renderTelemetry(d,ids){
  }
  if(sum!==d.invocation_count||sum>2*d.review_count)throw Error("inconsistent invocation count");
  $("ai-telemetry-result").textContent=lines.join("\n");
- const buttons=document.createDocumentFragment();for(const review of d.reviews){const button=document.createElement("button");button.type="button";button.textContent="Read decision "+review.review_id;button.addEventListener("click",()=>readPersistedDecision(review));buttons.appendChild(button);} $("ai-decision-list").replaceChildren(buttons);
- $("ai-telemetry-state").textContent=d.state==="NO_RECEIPTS"?"NO_RECEIPTS / DENY":"Persisted synthetic telemetry / DENY";
+ const buttons=document.createDocumentFragment();for(const review of d.reviews){const button=document.createElement("button");button.type="button";button.textContent="Lire la décision · "+review.review_id;button.addEventListener("click",()=>readPersistedDecision(review));buttons.appendChild(button);} $("ai-decision-list").replaceChildren(buttons);
+ $("ai-telemetry-state").textContent=d.state==="NO_RECEIPTS"?"NO_RECEIPTS / DENY":"Télémétrie synthétique · DENY";
 }
 $("ai-telemetry-read").addEventListener("click",async()=>{
  resetTelemetry();const generation=telemetryGeneration,ids=$("ai-telemetry-runs").value.trim().split(/[\s,]+/).filter(Boolean);
@@ -1244,7 +1253,7 @@ function renderOverviewAIcards(d, root) {
       'Tokens: ' + (call.total_tokens === null ? 'unavailable' : call.total_tokens + ' total (' + call.prompt_tokens + ' input / ' + call.completion_tokens + ' output)'),
       'Retries: ' + call.retry_count];
     if (result !== null && result !== undefined) {
-      rows.push('Verdict: ' + result.verdict, 'Observed Evidence citations: ' + result.evidence_ids.length, 'RAG reference citations: ' + result.reference_ids.length);
+      rows.push('Verdict: ' + result.verdict, 'Observed Preuves citées · ' + result.evidence_ids.length, 'RAG reference citations: ' + result.reference_ids.length);
       if (result.verdict === 'ABSTAIN') rows.push('Model abstained; no supported cause inferred.');
     } else rows.push('No validated advisory content.');
     card(call.role, rows);

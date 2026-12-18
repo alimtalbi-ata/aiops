@@ -33,7 +33,7 @@ jobs:
           sha256sum v3-spike/vertical/operator.{html,css} > "$target/sources.sha256"
           cd "$target"
           for size in 1366x768 1440x900 1600x1000 1920x1080; do
-            for view in catalog-context telemetrie file diagnostic decision verification learn; do
+            for view in catalog-context telemetrie avis file diagnostic decision verification learn; do
               test -s "gamma-$size-$view.png"
             done
           done

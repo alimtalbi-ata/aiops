@@ -476,3 +476,7 @@ header nav a[href="#learn-desk"]{color:#1258a2;font-weight:650}
 @media(max-width:600px){#e17-operation-fields{grid-template-columns:minmax(0,1fr)}}
 #e17-recovery .grid>div{min-width:0}
 #e17-original,#e17-comparison{display:block;width:100%;max-width:32ch;margin:.4rem 0;font:1rem/1.5 monospace;box-sizing:border-box}
+
+#ai-decision-state[data-review=dispute]{white-space:pre-line;overflow-wrap:anywhere;border:1px solid #ebc287;border-left:5px solid #ac540c;border-radius:10px;padding:14px 18px;background:#fff6e8;color:#633008;font-size:.94rem;line-height:1.75}
+#ai-decision-state[data-review=dispute]::first-line{font-weight:750;font-size:1.04rem}
+#ai-decision-list button{max-width:100%;overflow-wrap:anywhere}
