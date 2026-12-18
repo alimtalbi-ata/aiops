@@ -1254,7 +1254,8 @@ function renderOverviewAIcards(d, root) {
     navigation.appendChild(heading);
     for (const [label, target] of [
       ['Lire les événements de l’incident', 'overview-timeline-open'],
-      ['Comparer les mesures avant / après', 'overview-verify-open']
+      ['Comparer les mesures avant / après', 'overview-verify-open'],
+      ['Consulter les reçus d’action et de vérification', 'overview-autonomy-read']
     ]) {
       const button = document.createElement('button');
       button.type = 'button';
