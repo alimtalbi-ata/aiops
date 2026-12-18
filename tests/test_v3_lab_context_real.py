@@ -76,6 +76,10 @@ class LabContextReal(unittest.TestCase):
                         try:
                             page=browser.new_page()
                             page.goto("http://127.0.0.1:%d/" % http.server_port)
+                            menu = page.locator("header details")
+                            if menu.count() and not menu.evaluate("(el) => el.open"):
+                                menu.locator("summary").click()
+                            expect(page.locator("#load-context")).to_be_visible()
                             page.locator("#load-context").click()
                             for value in ("INC-CI-CONTEXT","RUN-CI-CONTEXT","NODE-CI-CHILD",result["evidence"][0]["evidence_id"],"RCA: UNKNOWN","Policy: DENY","Conditional reduction: 120 ms","Copilot: Incident INC-CI-CONTEXT","Source: "):
                                 expect(page.locator("#context-result")).to_contain_text(value)
