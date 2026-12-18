@@ -1277,17 +1277,17 @@ function renderOverviewAIcards(d, root) {
   }
   for (const call of a.invocations) {
     const result = a[call.role.toLowerCase()];
-    const rows = [call.status, 'Model: ' + call.model, 'Latency: ' + call.latency_ms + ' ms',
-      'Tokens: ' + (call.total_tokens === null ? 'unavailable' : call.total_tokens + ' total (' + call.prompt_tokens + ' input / ' + call.completion_tokens + ' output)'),
-      'Retries: ' + call.retry_count];
+    const rows = [call.status, 'Modèle : ' + call.model, 'Latence : ' + call.latency_ms + ' ms',
+      'Tokens : ' + (call.total_tokens === null ? 'indisponibles' : call.total_tokens + ' au total (' + call.prompt_tokens + ' en entrée / ' + call.completion_tokens + ' en sortie)'),
+      'Tentatives supplémentaires : ' + call.retry_count];
     if (result !== null && result !== undefined) {
-      rows.push('Verdict: ' + result.verdict, 'Observed Evidence citations: ' + result.evidence_ids.length, 'RAG reference citations: ' + result.reference_ids.length);
+      rows.push('Verdict : ' + result.verdict, 'Citations Evidence observées : ' + result.evidence_ids.length, 'Références RAG citées : ' + result.reference_ids.length);
       // Surface exact cited identifiers from the validated advisory, not just totals.
       // References remain historical context, never current Evidence or causal proof.
       rows.push('Evidence citées : ' + (result.evidence_ids.length ? result.evidence_ids.slice(0, 3).join(', ') + (result.evidence_ids.length > 3 ? ' …' : '') : 'aucune'));
       rows.push('Références RAG citées (historiques) : ' + (result.reference_ids.length ? result.reference_ids.slice(0, 3).join(', ') + (result.reference_ids.length > 3 ? ' …' : '') : 'aucune'));
-      if (result.verdict === 'ABSTAIN') rows.push('Model abstained; no supported cause inferred.');
-    } else rows.push('No validated advisory content.');
+      if (result.verdict === 'ABSTAIN') rows.push('Le modèle s’abstient : aucune cause étayée.');
+    } else rows.push('Aucun avis consultatif validé.');
     card(call.role, rows);
   }
   root.replaceChildren(fragment);
