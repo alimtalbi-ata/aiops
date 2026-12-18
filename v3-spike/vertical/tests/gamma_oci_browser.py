@@ -1,5 +1,7 @@
 """Real packaged GAMMA browser gate; no intercepted or fabricated responses."""
 import json
+import os
+import subprocess
 import re
 import sys
 from pathlib import Path
@@ -8,10 +10,20 @@ from playwright.sync_api import sync_playwright, expect
 ORIGIN = "http://127.0.0.1:18080"
 
 def main(out):
-    out.mkdir(parents=True, exist_ok=True)
+    qa = os.environ.get('AIOPS_GAMMA_QA_PROXY') == '1'
+    if qa:
+        assert os.getuid() == 1001, 'QA account required'
+        daemon = subprocess.check_output(['docker', '--host', 'unix:///run/user/1001/docker.sock', 'info', '--format', '{{.ID}}'], text=True).strip()
+        assert daemon == '173c657c-9afa-4fbc-8757-377e050c7848', 'foreign daemon'
+        out.mkdir(parents=True, exist_ok=False)
+        out.chmod(0o700)
+    else:
+        out.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as pw:
-        browser = pw.chromium.launch()
-        context = browser.new_context()
+        proxy = {'server': 'http://127.0.0.1:28180'} if qa else None
+        browser = pw.chromium.launch(**({'proxy': proxy, 'args': ['--proxy-bypass-list=<-loopback>']} if qa else {}))
+        context = browser.new_context(**({'viewport': {'width': 1920, 'height': 1080}, 'device_scale_factor': 1} if qa else {}))
+        api = pw.request.new_context(proxy=proxy) if qa else context.request
         context.tracing.start(screenshots=True, snapshots=True, sources=False)
         page = context.new_page()
         errors = []
@@ -24,6 +36,8 @@ def main(out):
             return response.json()
         try:
             page.goto(ORIGIN, wait_until="domcontentloaded")
+            if qa:
+                page.screenshot(path=str(out / "gamma-desktop.png"))
             expect(page.locator("#dynamic-hitl-approve")).to_be_disabled()
             publication = click_api("#create-dynamic", "/api/v1/ingest/create")
             run = publication["core"]["run"]["run_id"]
@@ -38,7 +52,7 @@ def main(out):
                 assert result["run_id"] == run and result["decision"] == expected
                 assert result["production_authorized"] is False and result["executed_on_host"] is False
                 expect(page.locator("#dynamic-hitl-result")).to_contain_text(expected + " — " + run)
-                replay = page.request.post(ORIGIN + "/api/v1/hitl/dynamic/decide", headers={"Origin": ORIGIN}, data={"run_id":run,"request_id":pending["request_id"],"approved":approved})
+                replay = api.post(ORIGIN + "/api/v1/hitl/dynamic/decide", headers={"Origin": ORIGIN}, data={"run_id":run,"request_id":pending["request_id"],"approved":approved})
                 assert replay.ok and replay.json()["decision"] == "DENY"
                 decisions.append(expected)
             page.screenshot(path=str(out / "gamma-hitl.png"), full_page=True)
@@ -56,6 +70,8 @@ def main(out):
             print(json.dumps(report, sort_keys=True))
         finally:
             context.tracing.stop(path=str(out / "trace.zip"))
+            if qa:
+                api.dispose()
             browser.close()
 
 if __name__ == "__main__":
