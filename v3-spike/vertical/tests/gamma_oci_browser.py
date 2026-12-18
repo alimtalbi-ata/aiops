@@ -54,6 +54,8 @@ def main(out):
             # Open technical controls through the existing operator entry when present.
             entry = page.locator(".gamma-catalogue .gamma-primary a[href='#dynamic-ingestion']")
             if entry.count():
+                expect(page.locator("#dynamic-ingestion")).to_be_hidden()
+                expect(page.locator("#ux-case")).to_be_hidden()
                 entry.click()
                 expect(page.locator("#dynamic-ingestion")).to_be_visible()
             publication = click_api("#create-dynamic", "/api/v1/ingest/create")
