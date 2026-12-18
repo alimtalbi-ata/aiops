@@ -206,7 +206,7 @@ jobs:
           set -euo pipefail
           umask 077
           python3 - "$GITHUB_WORKSPACE" <<'PY'
-          import importlib, json, pathlib, sys
+          import importlib, json, pathlib, subprocess, sys
           from types import SimpleNamespace
           checkout = pathlib.Path(sys.argv[1])
           sys.path.insert(0, str(checkout / "v3-spike/kit/release-lab"))
@@ -229,7 +229,14 @@ jobs:
                                  producer_daemon=pins["producer_daemon_id"],
                                  bom_sha=pins["bom_sha256"],
                                  archive_sha=pins["content_tar_sha256"])
-          combined.main(args)
+          try:
+              combined.main(args)
+          except subprocess.CalledProcessError as exc:
+              print('Enterprise startup command failed:', exc.cmd, 'exit:', exc.returncode, file=sys.stderr)
+              print('Enterprise startup stderr:', (exc.stderr or b'').decode(errors='replace')[-12000:], file=sys.stderr)
+              print('Enterprise startup stdout:', (exc.stdout or b'').decode(errors='replace')[-6000:], file=sys.stderr)
+              subprocess.run(['docker', 'compose', '--project-name', 'v3-full-technical-ci', '-f', str(cold.ROOT / 'receiver-inbox/bundle/compose.yml'), '-f', str(cold.ROOT / 'receiver-inbox/bundle/compose.consoles.yml'), 'ps', '-a'], check=False, timeout=30)
+              raise
           receipt = json.loads((cold.ROOT / "full-receiver-proof/combined-startup.json").read_text())
           assert receipt["result"] == "PASS" and receipt["source_sha"] == pins["source_sha"]
           assert receipt["technical_services"] >= 9 and receipt["business_services"] == 6
