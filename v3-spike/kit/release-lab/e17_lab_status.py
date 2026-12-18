@@ -91,6 +91,10 @@ def status(root, project, *, v2_pins=None, v2_modules=False, qualified_gamma=Fal
                 and name in rows and name not in seen, "foreign or ambiguous service")
         seen.add(name)
         image = bom["images"][name]
+        if qualified_gamma and name == "gamma":
+            require(row["HostConfig"]["PortBindings"] == {
+                "18080/tcp": [{"HostIp": "127.0.0.1", "HostPort": "28080"}]
+            }, "foreign GAMMA port binding")
         state = row["State"]
         rows[name] = {
             "id": cid,

@@ -138,6 +138,16 @@ def operate(args, *, v2_pins=None, v2_observability=False, v2_n8n=False, qualifi
     require(not enabling or not active, "observability already staged; inspect state")
     compose = ("compose", "--project-name", args.project, "--project-directory", str(bundle),
                "--env-file", str(secret), "-f", str(bundle / "compose.yml"))
+    if qualified_gamma:
+        # Local deployment override only; signed bundle remains byte-identical.
+        override = state / "qualified-gamma-port.yml"
+        payload_port = b'services:\n  gamma:\n    ports: !override\n      - "127.0.0.1:28080:18080"\n'
+        if args.operation == "install":
+            with override.open("xb") as f:
+                f.write(payload_port)
+        private_file(override)
+        require(read_regular(override) == payload_port, "foreign GAMMA port override")
+        compose += ("-f", str(override))
     if enabling or active:
         from observability_preflight import inspect as inspect_overlay
         proof = inspect_overlay(root, v2_pins=v2_pins, qualified_gamma=qualified_gamma)
@@ -199,7 +209,8 @@ def operate(args, *, v2_pins=None, v2_observability=False, v2_n8n=False, qualifi
         ports = row.get("ports", [])
         require((name == "gamma" and len(ports) == 1
                  and ports[0]["host_ip"] == "127.0.0.1"
-                 and str(ports[0]["published"]) == "18080")
+                 and str(ports[0]["published"]) == ("28080" if qualified_gamma else "18080")
+                 and int(ports[0]["target"]) == 18080)
                 or (name in obs_roles and len(ports) == 1
                     and ports[0].get("host_ip") == "127.0.0.1")
                 or (name != "gamma" and name not in obs_roles and not ports), "unexpected exposure")
@@ -271,8 +282,30 @@ def operate(args, *, v2_pins=None, v2_observability=False, v2_n8n=False, qualifi
                "--pull", "never", "--wait", "--wait-timeout", "300", timeout=600)
     else:
         docker(*compose, "stop", timeout=180)
+    seeded = False
+    if qualified_gamma and args.operation == "install":
+        # Fresh project only. Reuse sealed SQL; never mutate the signed bundle.
+        for name in ("poc-seed.sql", "poc-seed-datacenter.sql", "poc-seed-expanded.sql"):
+            relative = "sql/" + name
+            raw = read_regular(safe_path(bundle, relative))
+            require(sha(raw)[7:] == files[relative], "unsealed LAB seed")
+            require(docker("info", "--format", "{{.ID}}") == daemon, "daemon changed")
+            subprocess.run(
+                ["docker", "--host", "unix://" + str(socket), *compose,
+                 "exec", "-T", "postgres", "sh", "-c",
+                 'psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1'],
+                input=raw, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                check=True, timeout=120)
+        docker(*compose, "exec", "-T", "gamma", "python", "-c",
+               'import json,urllib.request; b="http://twin:811/api/twin/"; '
+               'g=json.load(urllib.request.urlopen(b+"graph",timeout=10)); '
+               'assert g["edges"] and any(n["node_id"]=="NODE-CI-ROOT" for n in g["nodes"]); '
+               'i=json.load(urllib.request.urlopen(b+"impact/NODE-CI-ROOT",timeout=10)); '
+               'assert i["root"]=="NODE-CI-ROOT" and i["affected"]')
+        seeded = True
     print(json.dumps({"classification": "V3_SYNTHETIC_BASE_LIFECYCLE",
                       "operation": args.operation, "project": args.project,
+                      "lab_seed_verified": seeded,
                       "observability_staged": enabling or active,
                       "n8n_staged": n8n_enabling or n8n_active,
                       "n8n_workflow_registered": False,
