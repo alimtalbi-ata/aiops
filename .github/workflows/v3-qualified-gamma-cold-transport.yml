@@ -129,7 +129,7 @@ jobs:
                      "oci_imported": False, "runtime_qualified": False,
                      "production_authorized": False}
           dest = pathlib.Path(__import__("os").environ["RUNNER_TEMP"]) / "qualified-gamma" / "signed-receipt.json"
-          dest.write_text(json.dumps(receipt, sort_keys=True) + "\\n")
+          dest.write_text(json.dumps(receipt, sort_keys=True) + "\n")
           print("Signed enterprise manifest, support, BOM and SBOM verified; Docker NOT run")
           PY
       - name: Preserve bounded transport receipt
