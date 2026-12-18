@@ -81,6 +81,17 @@ def main(out):
                 assert replay["ok"] and replay["body"]["decision"] == "DENY", replay
                 decisions.append(expected)
             page.screenshot(path=str(out / "gamma-hitl.png"), full_page=True)
+            if entry.count():
+                page.locator("#overview-run").select_option(run)
+                page.locator("#overview-open").click()
+                expect(page.locator("#ux-case")).to_be_visible(timeout=30000)
+                expect(page.locator("#ux-run")).to_have_text(run)
+                expect(page.locator(".gamma-catalogue")).to_be_hidden()
+                page.locator("#ux-case nav button").first.click()
+                expect(page.locator(".gamma-catalogue")).to_be_visible()
+                page.locator("#ux-case nav button").nth(1).click()
+                expect(page.locator(".gamma-catalogue")).to_be_hidden()
+
             menu = page.locator("header details")
             if menu.count() and not menu.evaluate("(el) => el.open"):
                 menu.locator("summary").click()
