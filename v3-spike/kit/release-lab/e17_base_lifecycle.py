@@ -36,7 +36,7 @@ def main():
 
 def operate(args, *, v2_pins=None, v2_observability=False, v2_n8n=False, qualified_gamma=False):
     require(not qualified_gamma or (v2_pins is None and not v2_observability and not v2_n8n), "exclusive base profile")
-    require(not qualified_gamma or args.operation in ("install", "start", "stop"), "qualified GAMMA base-only scope")
+    require(not qualified_gamma or args.operation in ("install", "start", "stop", "enable-observability", "enable-n8n"), "qualified GAMMA module scope")
     require(not v2_observability or v2_pins is not None, "explicit V2 pins required")
     require(not v2_n8n or (v2_observability and v2_pins is not None), "explicit V2 n8n scope required")
     uid = os.getuid()
@@ -138,10 +138,9 @@ def operate(args, *, v2_pins=None, v2_observability=False, v2_n8n=False, qualifi
     require(not enabling or not active, "observability already staged; inspect state")
     compose = ("compose", "--project-name", args.project, "--project-directory", str(bundle),
                "--env-file", str(secret), "-f", str(bundle / "compose.yml"))
-    require(not qualified_gamma or not active, "qualified GAMMA observability not yet admitted")
     if enabling or active:
         from observability_preflight import inspect as inspect_overlay
-        proof = inspect_overlay(root, v2_pins=v2_pins)
+        proof = inspect_overlay(root, v2_pins=v2_pins, qualified_gamma=qualified_gamma)
         source = inbox / "bundle"
         names = {"compose.consoles.yml": proof["profile_sha256"], **proof["assets"]}
         payload = {}
@@ -170,7 +169,6 @@ def operate(args, *, v2_pins=None, v2_observability=False, v2_n8n=False, qualifi
     n8n_active = os.path.lexists(n8n_overlay)
     n8n_enabling = args.operation == "enable-n8n"
     require(not n8n_enabling or (active and not n8n_active), "enable observability first; n8n must be fresh")
-    require(not qualified_gamma or not n8n_active, "qualified GAMMA n8n not yet admitted")
     if n8n_active or n8n_enabling:
         require(n8n_roles <= GROUPS["business"], "foreign n8n roles")
         n8n_payload = {}
