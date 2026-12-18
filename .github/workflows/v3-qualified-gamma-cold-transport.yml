@@ -197,6 +197,39 @@ jobs:
                           branch="fix/oci-gamma-cold-transport-20261218",
                           named_e17=False)
           PY
+      - name: Start installed Enterprise technical and business services
+        timeout-minutes: 45
+        env:
+          V3_FULL_INSTALLED_N8N_INTAKE: '0'
+          V3_FULL_RETAINED_DOSSIER: '0'
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - "$GITHUB_WORKSPACE" <<'PY'
+          import importlib, json, pathlib, sys
+          from types import SimpleNamespace
+          checkout = pathlib.Path(sys.argv[1])
+          sys.path.insert(0, str(checkout / "v3-spike/kit/release-lab"))
+          pins = json.loads((checkout / ".github/lab-pins/full-enterprise-19b752ae.json").read_text())
+          cold = importlib.import_module("full-enterprise-cold-oci")
+          # This receiver is explicitly pinned to the GAMMA producer, not the
+          # historical retained/E17 profile baked into the shared helper.
+          cold.SOURCE = pins["source_sha"]
+          cold.PRODUCER_RUN = pins["producer_run"]
+          cold.BRANCH = "fix/oci-gamma-cold-transport-20261218"
+          combined = importlib.import_module("full-enterprise-combined-startup")
+          combined.SOURCE = pins["source_sha"]
+          args = SimpleNamespace(key_sha=pins["public_der_sha256"],
+                                 producer_daemon=pins["producer_daemon_id"],
+                                 bom_sha=pins["bom_sha256"],
+                                 archive_sha=pins["content_tar_sha256"])
+          combined.main(args)
+          receipt = json.loads((cold.ROOT / "full-receiver-proof/combined-startup.json").read_text())
+          assert receipt["result"] == "PASS" and receipt["source_sha"] == pins["source_sha"]
+          assert receipt["technical_services"] >= 9 and receipt["business_services"] == 6
+          assert receipt["production_authorized"] is False
+          print("Signed cold OCI installed services checked; production NOT qualified")
+          PY
       - name: Preserve bounded transport receipt
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
