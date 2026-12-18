@@ -1,6 +1,10 @@
 name: V3 qualified GAMMA OCI cold transport
 on:
   workflow_dispatch:
+  push:
+    branches: [fix/oci-gamma-cold-transport-20261218]
+    paths:
+      - '.github/workflows/v3-qualified-gamma-cold-transport.yml'
 permissions:
   contents: read
   actions: read
