@@ -138,6 +138,16 @@ def operate(args, *, v2_pins=None, v2_observability=False, v2_n8n=False, qualifi
     require(not enabling or not active, "observability already staged; inspect state")
     compose = ("compose", "--project-name", args.project, "--project-directory", str(bundle),
                "--env-file", str(secret), "-f", str(bundle / "compose.yml"))
+    if qualified_gamma:
+        # Local deployment override only; signed bundle remains byte-identical.
+        override = state / "qualified-gamma-port.yml"
+        payload_port = b'services:\n  gamma:\n    ports: !override\n      - "127.0.0.1:28080:18080"\n'
+        if args.operation == "install":
+            with override.open("xb") as f:
+                f.write(payload_port)
+        private_file(override)
+        require(read_regular(override) == payload_port, "foreign GAMMA port override")
+        compose += ("-f", str(override))
     if enabling or active:
         from observability_preflight import inspect as inspect_overlay
         proof = inspect_overlay(root, v2_pins=v2_pins, qualified_gamma=qualified_gamma)
@@ -199,7 +209,8 @@ def operate(args, *, v2_pins=None, v2_observability=False, v2_n8n=False, qualifi
         ports = row.get("ports", [])
         require((name == "gamma" and len(ports) == 1
                  and ports[0]["host_ip"] == "127.0.0.1"
-                 and str(ports[0]["published"]) == "18080")
+                 and str(ports[0]["published"]) == ("28080" if qualified_gamma else "18080")
+                 and int(ports[0]["target"]) == 18080)
                 or (name in obs_roles and len(ports) == 1
                     and ports[0].get("host_ip") == "127.0.0.1")
                 or (name != "gamma" and name not in obs_roles and not ports), "unexpected exposure")
