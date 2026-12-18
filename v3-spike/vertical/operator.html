@@ -2855,9 +2855,11 @@ function discoveryScenarioIndex(d){
   const b=document.createElement("button");b.type="button";b.textContent=step.firstChild.textContent;
   b.onclick=()=>visit(i);panel.querySelector("nav").append(b);return b;
  });
+ let activeStage=0, wasOpen=false;
  const mark=i=>[...steps,...quick].forEach((b,j)=>{if(j%steps.length===i)b.setAttribute("aria-current","step");else b.removeAttribute("aria-current");});
  function visit(i){
   if(i && content.hidden)return;
+  activeStage=i;
   mark(i);
   const target=targets[i];target.tabIndex=-1;target.focus({preventScroll:true});target.scrollIntoView({block:"start",behavior:"instant"});
  }
@@ -2870,7 +2872,10 @@ function discoveryScenarioIndex(d){
   const count=(key,noun)=>{const n=by("overview-"+key+"-count").textContent;return n+" "+noun+(n==="1"?"":"s");};
   by("ux-counts").textContent=open?count("evidence","preuve")+" · "+count("impact","nœud"):"";
   steps.forEach((b,i)=>b.disabled=i>0&&content.hidden);
-  mark(content.hidden?0:1);
+  if(content.hidden)activeStage=0;
+  else if(!wasOpen)activeStage=1;
+  wasOpen=!content.hidden;
+  mark(activeStage);
   by("ux-instruction").textContent=content.hidden?"Chargez les incidents du LAB ou créez un exemple synthétique. Ouvrez un dossier pour accéder aux étapes suivantes.":"Dossier ouvert. Les étapes ci-dessous permettent de consulter le contexte, la décision et les preuves sans déclencher d’action.";
  }
  for(const key of ["identity","impact-count","evidence-count"])new MutationObserver(sync).observe(by("overview-"+key),{childList:true,subtree:true,characterData:true});
