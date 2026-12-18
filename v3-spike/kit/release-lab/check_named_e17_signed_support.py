@@ -43,17 +43,17 @@ def check(pin_path, original, *, qualified_gamma=False):
         root = Path(work)
         staged = root / "support.zip"
         fd = os.open(original, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        with os.fdopen(fd, "rb") as source, staged.open("xb") as target:
-            info = os.fstat(source.fileno())
+        with os.fdopen(fd, "rb") as archive_stream, staged.open("xb") as target:
+            info = os.fstat(archive_stream.fileno())
             require(stat.S_ISREG(info.st_mode) and info.st_size == row["size_in_bytes"],
                     "wrong original length or type")
             remaining = row["size_in_bytes"]
             while remaining:
-                data = source.read(min(1024**2, remaining))
+                data = archive_stream.read(min(1024**2, remaining))
                 require(data, "truncated original")
                 target.write(data)
                 remaining -= len(data)
-            require(not source.read(1), "original grew while copying")
+            require(not archive_stream.read(1), "original grew while copying")
         check_zip(staged, row)
         extract(staged, root / "receiver-inbox", oci=False)
         signed, support, bom, sbom = cold.admit(root, args, source=source, named_e17=True)
