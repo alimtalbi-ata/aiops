@@ -175,3 +175,5 @@ jobs:
           compression-level: 0
           # Exact original bytes; cold receiver remains a separate qualification.
           retention-days: 14
+
+# OCI rebuild: qualified GAMMA UX PR 1096
