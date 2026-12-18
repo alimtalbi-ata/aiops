@@ -57,6 +57,14 @@ def _propose(ledger,review_id,history,target,scope_validator):
             "lab_action":None,"observed_evidence":[],"max_attempts":0,
             "root_cause":"UNKNOWN","causality_established":False,"action_authorized":False,
             "production_authorized":False,"operational_decision":"DENY","approval_required":True}
+    # Recheck persisted votes even on legacy receipts that predate the RAG
+    # disagreement guard. Preserve the original inputs and fail closed at planning.
+    learned = d.get("learned_references")
+    if learned and d["analyst"] and d["critic"]:
+        from rag_model_advisory import learned_reference_dispute
+        if learned_reference_dispute({"reference_context": learned}, d["analyst"], d["critic"]):
+            result["reason"] = "LEARN_REFERENCE_DISPUTE"
+            return {"plan":result,"plan_sha256":digest(result)}
     if d["state"]!="CANDIDATE_ONLY":
         return {"plan":result,"plan_sha256":digest(result)}
     a,c=d["analyst"],d["critic"]

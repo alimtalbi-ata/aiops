@@ -135,6 +135,20 @@ class LedgerTest(unittest.TestCase):
         reopened=InvocationLedger(self.root.name)
         self.assertEqual(reopened.read_decision(record["review_id"])["decision"],decision)
         self.assertEqual(decision_snapshot(reopened.clock,record["review_id"],record["run_ids"])["decision"],decision)
+        # A pre-guard receipt can be valid and still have a unilateral Learn vote.
+        # Preserve its original state and hash, but never turn it into a proposal.
+        from incident_resolution_plan import propose
+        self.assertEqual(decision["state"], "CANDIDATE_ONLY")
+        view = propose(reopened, record["review_id"], self.history, self._plan_target())
+        plan = view["plan"]
+        self.assertEqual(plan["state"], "ESCALATE")
+        self.assertEqual(plan["reason"], "LEARN_REFERENCE_DISPUTE")
+        self.assertEqual(plan["max_attempts"], 0)
+        self.assertIsNone(plan["lab_action"])
+        self.assertFalse(plan["action_authorized"])
+        self.assertEqual(plan["operational_decision"], "DENY")
+        self.assertEqual(view["plan_sha256"], digest(plan))
+        self.assertEqual(reopened.read_decision(record["review_id"])["decision"], decision)
         for mutate in (lambda x:x[0].update(run_id=decision["run_ids"][0]),
                        lambda x:x[0].update(observed_evidence=True),
                        lambda x:x[0]["model_reviews"].update(CRITIC="APPLICABLE_CHECK"),

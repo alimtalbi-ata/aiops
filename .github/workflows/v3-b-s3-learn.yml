@@ -21,7 +21,7 @@ jobs:
       - name: Check revision and private Learn and RAG regressions
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          python3 -m unittest -v test_learned_rag_references test_rag_model_advisory.RagModelTest test_novashop_s3_learn
+          python3 -m unittest -v test_learned_rag_references test_rag_model_advisory.RagModelTest test_novashop_s3_learn test_ai_invocation_ledger.LedgerTest
       - name: Read E34 archive from run 50095433661
         env:
           GH_TOKEN: ${{ github.token }}

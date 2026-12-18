@@ -35,15 +35,13 @@ class Snapshot:
 
 def review_reuse(clock, learned, citation):
     """E18-shaped synthetic projection only. Does not extend CMDB admission."""
-    from rag_model_advisory import review_with_rag
+    from tempfile import TemporaryDirectory
+    from ai_invocation_ledger import InvocationLedger
+    from gamma_ai_telemetry import decision_snapshot
     from test_rag_model_advisory import provider
 
-    class ReplayClock:
-        connect = clock.connect
-
-        def historical_documents(self, rid, scope, query):
-            # No unrelated catalog entries in this isolated Learn test.
-            return {"state": "PRE_E7_UNAVAILABLE", "logical_tick": None}
+    def empty_catalog(rid, scope, query):
+        return {"state": "PRE_E7_UNAVAILABLE", "logical_tick": None}
 
     groups = []
     runs = []
@@ -76,8 +74,41 @@ def review_reuse(clock, learned, citation):
     for name, am, cm, expected in (("agreement", None, None, "CANDIDATE_ONLY"),
                                    ("critic_uncertain", None, uncertain, "DISPUTED"),
                                    ("analyst_uncertain", uncertain, None, "DISPUTED")):
-        with provider("fixture-a", "ANALYST", am) as (a, ar), provider("fixture-c", "CRITIC", cm) as (c, cr):
-            result = review_with_rag(history, ReplayClock(), a, c)
+        with TemporaryDirectory() as root:
+            ledger = InvocationLedger(root)
+            # Copy just the verified historical row. Never write to the E34 snapshot.
+            with closing(clock.connect()) as src, closing(ledger.clock.connect()) as db, db:
+                row, = src.execute("SELECT case_id,source_run_id,payload,payload_hash "
+                                   "FROM measured_resolution_memory WHERE case_id=?",
+                                   (citation["reference_id"],)).fetchall()
+                db.execute("CREATE TABLE measured_resolution_memory (case_id TEXT PRIMARY KEY, "
+                           "source_run_id TEXT UNIQUE NOT NULL, payload TEXT NOT NULL, payload_hash TEXT NOT NULL)")
+                db.execute("INSERT INTO measured_resolution_memory VALUES(?,?,?,?)", row)
+            ledger.clock.historical_documents = empty_catalog
+            with provider("fixture-a", "ANALYST", am) as (a, ar), provider("fixture-c", "CRITIC", cm) as (c, cr):
+                saved = ledger.execute_rag(history, a, c)
+            result = saved["assessment"]
+            reopened = InvocationLedger(root)
+            view = decision_snapshot(reopened.clock, saved["review_id"], runs)
+            decision = view["decision"]
+            require(view["receipt_sha256"] == saved["receipt_sha256"] and
+                    view["decision_sha256"] == digest(decision) and
+                    view["inference_performed"] is view["action_authorized"] is False and
+                    decision["state"] == expected and decision["operational_decision"] == "DENY",
+                    "reopened decision")
+            ref, = decision["learned_references"]
+            require(ref["citation_id"] == citation["citation_id"] and
+                    ref["observed_evidence"] is False and "excerpt" not in ref and
+                    ref["model_reviews"] == {role: votes[ref["citation_id"]]
+                                             for role, votes in result["reference_reviews"].items()} and
+                    {r["run_id"] for r in decision["observed_evidence"]} == set(runs),
+                    "reopened Learn votes")
+            try:
+                decision_snapshot(reopened.clock, saved["review_id"], [runs[0], citation["run_id"]])
+            except ValueError:
+                pass
+            else:
+                raise ValueError("foreign readback accepted")
         require(len(ar) == len(cr) == 1 and len(result["invocations"]) == 2, "fixture calls")
         for role, payloads, change in (("ANALYST", ar, am), ("CRITIC", cr, cm)):
             candidate, = payloads[0]["candidates"]
@@ -154,7 +185,8 @@ def replay(path):
     return dict(source_sha=SOURCE, archive_sha256=ARCHIVE, private_case_sha256=sha,
                 citation_id=citation["citation_id"], synthetic_lookup=True, new_model_calls=0,
                 historical_ids_excluded=len(old), historical_runs_excluded=2,
-                fixture_reviews=outcomes, fixture_http_calls=6, cutoff_excluded=True, production_authorized=False, l4="HOLD")
+                fixture_reviews=outcomes, reopened_reviews=len(outcomes), foreign_scopes_denied=len(outcomes),
+                fixture_http_calls=6, cutoff_excluded=True, production_authorized=False, l4="HOLD")
 
 
 if __name__ == "__main__":
