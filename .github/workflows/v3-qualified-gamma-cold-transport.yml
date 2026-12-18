@@ -1,0 +1,104 @@
+name: V3 qualified GAMMA OCI cold transport
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: v3-qualified-gamma-cold-transport
+  cancel-in-progress: false
+jobs:
+  receiver-transport:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Validate exact producer metadata before any download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/qualified-gamma"
+          cd "$RUNNER_TEMP/qualified-gamma"
+          gh api repos/alimtalbi-ata/aiops/actions/runs/50346794493 > run.json
+          gh api 'repos/alimtalbi-ata/aiops/actions/runs/50346794493/artifacts?per_page=100' > artifacts.json
+          python3 - "$GITHUB_WORKSPACE" <<'PY'
+          import json, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          sys.path.insert(0, str(root / "v3-spike/kit/release-lab"))
+          from full_enterprise_producer_pins import verify_qualified_gamma_oci
+          pins = json.loads((root / ".github/lab-pins/full-enterprise-19b752ae.json").read_text())
+          result = verify_qualified_gamma_oci(pins, json.loads(pathlib.Path("run.json").read_text()),
+                                               json.loads(pathlib.Path("artifacts.json").read_text()))
+          assert result["stage"] == "METADATA_VERIFIED_ONLY"
+          assert result["production_authorized"] is False
+          print("Exact producer metadata admitted; no OCI import or runtime qualification")
+          PY
+      - name: Fetch and verify exact original ZIP bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP/qualified-gamma"
+          python3 - "$GITHUB_WORKSPACE" <<'PY'
+          import json, pathlib, sys
+          pins = json.loads((pathlib.Path(sys.argv[1]) / ".github/lab-pins/full-enterprise-19b752ae.json").read_text())
+          for name, row in pins["artifacts"].items():
+              print(f"{name} {row['id']} {row['size_in_bytes']} {row['digest']}", file=open("expected.txt", "a"))
+          PY
+          while read -r name id size digest; do
+            test "$size" -gt 0
+            curl --fail --location --silent --show-error --retry 2 --retry-delay 5 \
+              --connect-timeout 20 --max-time 2400 --proto '=https' --proto-redir '=https' \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H 'Accept: application/vnd.github+json' \
+              -o "$name.zip" "https://api.github.com/repos/alimtalbi-ata/aiops/actions/artifacts/$id/zip"
+            test "$(stat -c %s "$name.zip")" = "$size"
+            test "sha256:$(sha256sum "$name.zip" | cut -d' ' -f1)" = "$digest"
+          done < expected.txt
+          python3 - "$GITHUB_WORKSPACE" <<'PY'
+          import json, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          sys.path.insert(0, str(root / "v3-spike/kit/release-lab"))
+          from full_enterprise_producer_pins import verify_qualified_gamma_oci
+          pins = json.loads((root / ".github/lab-pins/full-enterprise-19b752ae.json").read_text())
+          result = verify_qualified_gamma_oci(pins, json.loads(pathlib.Path("run.json").read_text()),
+                                               json.loads(pathlib.Path("artifacts.json").read_text()),
+                                               zip_dir=pathlib.Path.cwd())
+          assert result["stage"] == "ZIP_BYTES_VERIFIED"
+          assert result["signature_verified"] is False
+          print("Original ZIP bytes verified; signature and installed runtime NOT qualified")
+          PY
+      - name: Stage verified archives in a private receiver directory
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$RUNNER_TEMP/qualified-gamma-receiver"
+          install -m 0700 -d "$root"
+          cd "$RUNNER_TEMP/qualified-gamma"
+          python3 "$GITHUB_WORKSPACE/v3-spike/kit/release-lab/full_enterprise_receiver_stage.py" \
+            "$GITHUB_WORKSPACE/.github/lab-pins/full-enterprise-19b752ae.json" \
+            run.json artifacts.json "$PWD" "$root" --qualified-gamma > staged.json
+          python3 - <<'PY'
+          import json
+          r = json.load(open("staged.json"))
+          assert r["stage"] == "ZIP_BYTES_VERIFIED"
+          assert r["production_authorized"] is False and r["signature_verified"] is False
+          print("Cold transport staged; no Docker import or business replay")
+          PY
+      - name: Preserve bounded transport receipt
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-qualified-gamma-transport-receipt
+          path: |
+            ${{ runner.temp }}/qualified-gamma/staged.json
+          if-no-files-found: warn
+          retention-days: 7
