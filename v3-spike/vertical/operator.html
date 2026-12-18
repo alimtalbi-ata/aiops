@@ -2792,8 +2792,9 @@ function discoveryScenarioIndex(d){
  });
  by("clear").addEventListener("click",()=>{generation++;file.value="";reset("Aucune preuve chargée.");});
 })();
-</script><script id="learn-data" type="application/json">[{"action_authorized":false,"archive_artifact_id":16643664486,"archive_run_id":49039929327,"attempts":1,"availability":[1,0,1],"calls":[{"latency_ms":2871.148,"model":"qwen2.5:0.5b-instruct","role":"ANALYST","status":"VALIDATED","total_tokens":236},{"latency_ms":42380.907,"model":"qwen2.5:7b-instruct","role":"CRITIC","status":"VALIDATED","total_tokens":302}],"case_id":"LEARN-114d2821ef3525645b2b308b7699859376dc3fe051b0a0ed100ea923d18f5a73","case_sha256":"f0a8b574690d04edb382d1df50a9fe6c7711bed8f9775c8a713b7ce6ab1057b1","comparison":["EVD-86D8C3B627314787"],"comparison_run_id":"RUN-8B63B3F368D1D812","evidence":["EVD-33A2BD71DBECAF43","EVD-877A10EA4082013E","EVD-F8550A1BBD4B9328"],"historical_only":true,"history_sha256":"f913bce1c3d7f48fc8946d6a034d4de2d5de96b55ea599bad400247989f3aba9","incident_type":"NOVASHOP_S3_DOWN","learned_at":"2026-12-12T23:28:19.552248+00:00","observed_evidence":false,"operational_decision":"DENY","outcome":"RECOVERED","production_authorized":false,"scope":"NODE-CI-ENT-NOVASHOP-S3","source_run_id":"RUN-F9A42F9DBBB17009","source_sha":"aef5f87c6edc16c93f196b2f539a163b8a67fc70"},{"action_authorized":false,"archive_artifact_id":16671902327,"archive_run_id":49103359849,"attempts":1,"availability":[1.0,0.0,1.0],"calls":[{"latency_ms":3976.776,"model":"qwen2.5:0.5b-instruct","role":"ANALYST","status":"VALIDATED","total_tokens":239},{"latency_ms":46749.413,"model":"qwen2.5:7b-instruct","role":"CRITIC","status":"VALIDATED","total_tokens":304}],"case_id":"LEARN-b117fc00e8737fb8df08d2a5451d575980e940a412655e74c90367f19c6b1ed4","case_sha256":"a2cab8b123ddf285496450b9a36d69037ed99781d1b78dc92a386055cae44bcf","comparison":["EVD-CE03120A2DCBFA5F"],"comparison_run_id":"RUN-28DC8686C195678E","evidence":["EVD-7A125DA96938259A"],"historical_only":true,"history_sha256":"6021cc3295ed0fe9b602d903d74886817e881205f196af695695431c0ea5e006","incident_type":"NOVASHOP_REDIS_DOWN","learned_at":"2026-12-13T11:26:56.855657+00:00","observed_evidence":false,"operational_decision":"DENY","outcome":"RECOVERED","production_authorized":false,"scope":"NODE-CI-ENT-NOVASHOP-REDIS","source_run_id":"RUN-B261D76B29354398","source_sha":"aee11d62c347ba86efe731ee9847dc0bbaeeacf9"}]</script>
-<script>
+
+;
+
 (async()=>{
  const el=k=>document.getElementById("ld-"+k), text=(k,v)=>el(k).textContent=v;
  const tabs=["s3","redis"];
@@ -2805,7 +2806,7 @@ function discoveryScenarioIndex(d){
  }
  el("search").addEventListener("submit",e=>e.preventDefault());
  try{
-  const raw=document.getElementById("learn-data").textContent;
+  const raw="[{\"action_authorized\":false,\"archive_artifact_id\":16643664486,\"archive_run_id\":49039929327,\"attempts\":1,\"availability\":[1,0,1],\"calls\":[{\"latency_ms\":2871.148,\"model\":\"qwen2.5:0.5b-instruct\",\"role\":\"ANALYST\",\"status\":\"VALIDATED\",\"total_tokens\":236},{\"latency_ms\":42380.907,\"model\":\"qwen2.5:7b-instruct\",\"role\":\"CRITIC\",\"status\":\"VALIDATED\",\"total_tokens\":302}],\"case_id\":\"LEARN-114d2821ef3525645b2b308b7699859376dc3fe051b0a0ed100ea923d18f5a73\",\"case_sha256\":\"f0a8b574690d04edb382d1df50a9fe6c7711bed8f9775c8a713b7ce6ab1057b1\",\"comparison\":[\"EVD-86D8C3B627314787\"],\"comparison_run_id\":\"RUN-8B63B3F368D1D812\",\"evidence\":[\"EVD-33A2BD71DBECAF43\",\"EVD-877A10EA4082013E\",\"EVD-F8550A1BBD4B9328\"],\"historical_only\":true,\"history_sha256\":\"f913bce1c3d7f48fc8946d6a034d4de2d5de96b55ea599bad400247989f3aba9\",\"incident_type\":\"NOVASHOP_S3_DOWN\",\"learned_at\":\"2026-12-12T23:28:19.552248+00:00\",\"observed_evidence\":false,\"operational_decision\":\"DENY\",\"outcome\":\"RECOVERED\",\"production_authorized\":false,\"scope\":\"NODE-CI-ENT-NOVASHOP-S3\",\"source_run_id\":\"RUN-F9A42F9DBBB17009\",\"source_sha\":\"aef5f87c6edc16c93f196b2f539a163b8a67fc70\"},{\"action_authorized\":false,\"archive_artifact_id\":16671902327,\"archive_run_id\":49103359849,\"attempts\":1,\"availability\":[1.0,0.0,1.0],\"calls\":[{\"latency_ms\":3976.776,\"model\":\"qwen2.5:0.5b-instruct\",\"role\":\"ANALYST\",\"status\":\"VALIDATED\",\"total_tokens\":239},{\"latency_ms\":46749.413,\"model\":\"qwen2.5:7b-instruct\",\"role\":\"CRITIC\",\"status\":\"VALIDATED\",\"total_tokens\":304}],\"case_id\":\"LEARN-b117fc00e8737fb8df08d2a5451d575980e940a412655e74c90367f19c6b1ed4\",\"case_sha256\":\"a2cab8b123ddf285496450b9a36d69037ed99781d1b78dc92a386055cae44bcf\",\"comparison\":[\"EVD-CE03120A2DCBFA5F\"],\"comparison_run_id\":\"RUN-28DC8686C195678E\",\"evidence\":[\"EVD-7A125DA96938259A\"],\"historical_only\":true,\"history_sha256\":\"6021cc3295ed0fe9b602d903d74886817e881205f196af695695431c0ea5e006\",\"incident_type\":\"NOVASHOP_REDIS_DOWN\",\"learned_at\":\"2026-12-13T11:26:56.855657+00:00\",\"observed_evidence\":false,\"operational_decision\":\"DENY\",\"outcome\":\"RECOVERED\",\"production_authorized\":false,\"scope\":\"NODE-CI-ENT-NOVASHOP-REDIS\",\"source_run_id\":\"RUN-B261D76B29354398\",\"source_sha\":\"aee11d62c347ba86efe731ee9847dc0bbaeeacf9\"}]";
   const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(raw));
   if(Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,"0")).join("")!=="dfeb5977ee268e4bd01c989d804bf73b9a958fba8c6a128318619728919e2b5a")throw Error();
   const rows=JSON.parse(raw);
@@ -2842,8 +2843,9 @@ function discoveryScenarioIndex(d){
   show(rows[0]);
  }catch{reset("Archive non vérifiée · UNKNOWN / DENY");}
 })();
-</script>
-<script>
+
+;
+
 (()=>{
  const by=id=>document.getElementById(id);
  const content=by("overview-content"), steps=[...document.querySelectorAll(".gamma-journey [data-ux]")];
@@ -2889,5 +2891,8 @@ function discoveryScenarioIndex(d){
  }
 
 })();
+
 </script>
+
+
 </html>
