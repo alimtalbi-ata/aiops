@@ -213,6 +213,10 @@ class LabContextReal(unittest.TestCase):
                             try:
                                 page=browser.new_page()
                                 page.goto(origin+"/")
+                                menu = page.locator("header details")
+                                if menu.count() and not menu.evaluate("(el) => el.open"):
+                                    menu.locator("summary").click()
+                                expect(page.locator("#create-dynamic")).to_be_visible()
                                 page.locator("#create-dynamic").click()
                                 for value in ("Incident: INC-","Run: RUN-","Mode: DEMO","RCA: UNKNOWN","Policy: DENY","Evidence: "):
                                     expect(page.locator("#dynamic-result")).to_contain_text(value,timeout=20000)
