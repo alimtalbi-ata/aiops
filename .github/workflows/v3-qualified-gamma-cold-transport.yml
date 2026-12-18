@@ -13,7 +13,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   receiver-transport:
-    if: github.run_attempt == 1
+    # Allow explicit retries after transient runner or checkout failures.
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
