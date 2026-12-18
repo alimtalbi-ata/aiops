@@ -248,6 +248,12 @@ jobs:
                   if re.search(r'(?i)fatal|panic|error|permission denied|invalid permissions|database files|initdb', line):
                       kind = next((k for k in ('permission denied', 'invalid permissions', 'database files', 'initdb', 'FATAL', 'PANIC', 'ERROR') if k.lower() in line.lower()), 'other')
                       print('PostgreSQL startup diagnostic category:', kind, file=sys.stderr)
+                      if kind == 'permission denied':
+                          # Only report recognized initdb operation and fixed PGDATA
+                          # path class; never print arbitrary container log content.
+                          operation = next((op for op in ('chmod', 'chown', 'mkdir', 'open', 'initdb') if re.search(r'(?i)\\b'+op+r'\\b', line)), 'unknown')
+                          path_class = 'PGDATA' if '/var/lib/postgresql/data' in line else ('run-directory' if '/var/run/postgresql' in line else 'other')
+                          print('PostgreSQL permission diagnostic:', json.dumps({'operation':operation,'path_class':path_class}), file=sys.stderr)
               raise
           receipt = json.loads((cold.ROOT / "full-receiver-proof/combined-startup.json").read_text())
           assert receipt["result"] == "PASS" and receipt["source_sha"] == pins["source_sha"]
