@@ -1245,6 +1245,28 @@ function renderOverviewAIcards(d, root) {
     '4. Décision : ' + a.state + ' ; cause racine non établie, aucune action autorisée (DENY).',
     '5. Vérification du rétablissement : non démontrée par cette revue consultative.'
   ]);
+  // Keep the investigation read-only; navigate only when the selected Run belongs to this review.
+  if (selectedDynamicRun && d.run_ids.includes(selectedDynamicRun)) {
+    const navigation = document.createElement('div');
+    navigation.className = 'gamma-summary-card';
+    const heading = document.createElement('strong');
+    heading.textContent = 'Explorer les reçus du Run sélectionné';
+    navigation.appendChild(heading);
+    for (const [label, target] of [
+      ['Lire les événements de l’incident', 'overview-timeline-open'],
+      ['Comparer les mesures avant / après', 'overview-verify-open']
+    ]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.addEventListener('click', () => {
+        if (selectedDynamicRun && d.run_ids.includes(selectedDynamicRun) && !$('overview-content').hidden)
+          $(target).click();
+      });
+      navigation.appendChild(button);
+    }
+    fragment.appendChild(navigation);
+  }
   card('Advisory outcome', [a.state, 'Root cause UNKNOWN · confidence unavailable', 'Policy DENY · causality not established', d.run_ids.length + ' linked Runs · persisted receipt verified']);
   if (a.invocations.length === 0) {
     card('No model invocation', ['No model diagnosis recorded.', 'No inference, latency or token measurements to display.']);
