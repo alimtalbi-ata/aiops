@@ -469,8 +469,9 @@ class GammaHttpTests(unittest.TestCase):
                         posts=[]
                         page.on("request",lambda r:posts.append(r.url.split("/")[-1]) if r.method!="GET" else None)
                         entry=page.locator("#ai-telemetry-runs")
-                        entry.fill("\\n".join(runs))
+                        entry.fill("\n".join(runs))
                         page.locator("#ai-telemetry-read").click()
+                        expect(page.locator("#ai-telemetry-state")).to_have_text("Télémétrie synthétique · DENY")
                         read=page.locator("#ai-decision-list button")
                         read.click()
                         status=page.locator("#ai-decision-state")
