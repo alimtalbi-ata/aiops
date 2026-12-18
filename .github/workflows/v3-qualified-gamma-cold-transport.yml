@@ -235,7 +235,18 @@ jobs:
               print('Enterprise startup command failed:', exc.cmd, 'exit:', exc.returncode, file=sys.stderr)
               print('Enterprise startup stderr:', (exc.stderr or b'').decode(errors='replace')[-12000:], file=sys.stderr)
               print('Enterprise startup stdout:', (exc.stdout or b'').decode(errors='replace')[-6000:], file=sys.stderr)
-              subprocess.run(['docker', 'compose', '--project-name', 'v3-full-technical-ci', '-f', str(cold.ROOT / 'receiver-inbox/bundle/compose.yml'), '-f', str(cold.ROOT / 'receiver-inbox/bundle/compose.consoles.yml'), 'ps', '-a'], check=False, timeout=30)
+              failure = cold.ROOT / 'full-receiver-proof/startup-failure.json'
+              if failure.is_file():
+                  states = json.loads(failure.read_text()).get('services', {})
+                  print('Sanitized container states:', json.dumps(states, sort_keys=True), file=sys.stderr)
+              # The helper deliberately keeps credentials private. Read only
+              # PostgreSQL startup error categories, never raw container logs.
+              pg = subprocess.run(['docker', 'logs', '--tail', '120', 'v3-full-technical-ci-postgres-1'], capture_output=True, text=True, timeout=20, check=False)
+              import re
+              for line in (pg.stdout + '\\n' + pg.stderr).splitlines():
+                  if re.search(r'(?i)fatal|panic|error|permission denied|invalid permissions|database files|initdb', line):
+                      kind = next((k for k in ('permission denied', 'invalid permissions', 'database files', 'initdb', 'FATAL', 'PANIC', 'ERROR') if k.lower() in line.lower()), 'other')
+                      print('PostgreSQL startup diagnostic category:', kind, file=sys.stderr)
               raise
           receipt = json.loads((cold.ROOT / "full-receiver-proof/combined-startup.json").read_text())
           assert receipt["result"] == "PASS" and receipt["source_sha"] == pins["source_sha"]
