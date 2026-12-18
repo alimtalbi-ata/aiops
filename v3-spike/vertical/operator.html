@@ -1535,9 +1535,9 @@ function renderOverviewAIcards(d, root) {
     }
     fragment.appendChild(panel);
   }
-  card('Advisory outcome', [a.state, 'Root cause UNKNOWN · confidence unavailable', 'Policy DENY · causality not established', d.run_ids.length + ' linked Runs · persisted receipt verified']);
+  card('Limites du diagnostic consultatif', [a.state, 'Cause racine inconnue (UNKNOWN) · confiance non disponible', 'Policy DENY · causalité non établie', d.run_ids.length + ' Runs liés · reçu enregistré vérifié']);
   if (a.invocations.length === 0) {
-    card('No model invocation', ['No model diagnosis recorded.', 'No inference, latency or token measurements to display.']);
+    card('Aucune invocation de modèle', ['Aucun diagnostic de modèle enregistré.', 'Aucune mesure d’inférence, de latence ou de tokens à afficher.']);
   }
   for (const call of a.invocations) {
     const result = a[call.role.toLowerCase()];
