@@ -2856,6 +2856,32 @@ function discoveryScenarioIndex(d){
   b.onclick=()=>visit(i);panel.querySelector("nav").append(b);return b;
  });
  let activeStage=0, wasOpen=false;
+ const technicalMenu=document.querySelector("header details");
+ const technicalIds=["input","enterprise-discovery","novashop-discovery","nova-replay","nova-terminal","dynamic-ingestion","enterprise-clock","enterprise-parametric","modeled-ops","enterprise-triage","enterprise-episodes","enterprise-case-knowledge","enterprise-knowledge","enterprise-corpus","enterprise-activity","enterprise-inventory","enterprise-workbench","enterprise-timeline","e17-recovery","historical-assessment","incident-context","canonical-core","correlated","ai-runtime","ai-telemetry"];
+ const technical=technicalIds.map(by).filter(Boolean);
+ const technicalStyle=document.createElement("style");
+ technicalStyle.textContent="[data-ux-technical-closed]{display:none!important}";
+ document.head.append(technicalStyle);
+ function syncTechnical(){
+  technical.forEach(el=>el.toggleAttribute("data-ux-technical-closed",!technicalMenu.open));
+ }
+ function revealTechnical(id){
+  const target=by(id);
+  if(target&&technical.some(el=>el===target||el.contains(target))){
+   technicalMenu.open=true;syncTechnical();
+  }
+ }
+ document.addEventListener("click",event=>{
+  const link=event.target.closest('a[href^="#"]');
+  if(link)revealTechnical(link.getAttribute("href").slice(1));
+ },true);
+ window.addEventListener("hashchange",()=>revealTechnical(location.hash.slice(1)));
+ technicalMenu.addEventListener("toggle",syncTechnical);
+ // Keep the existing automation and ingestion controls accessible by default
+ // until the contextual action entry points have been migrated.
+ technicalMenu.open=true;
+ syncTechnical();
+ revealTechnical(location.hash.slice(1));
  const intervention=document.querySelector(".gamma-studio-intervention");
  const stageGroups=[[],[targets[1],by("overview-preaction-panel")],[targets[2]],[targets[3],by("overview-component-panel")],[targets[4]]];
  const managed=[targets[1],...intervention.querySelectorAll(":scope > section")];
