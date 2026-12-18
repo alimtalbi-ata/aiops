@@ -51,6 +51,11 @@ def main(out):
             page.goto(ORIGIN, wait_until="domcontentloaded")
             page.screenshot(path=str(out / "gamma-desktop.png"))
             expect(page.locator("#dynamic-hitl-approve")).to_be_disabled()
+            # Open technical controls through the existing operator entry when present.
+            entry = page.locator(".gamma-catalogue .gamma-primary a[href='#dynamic-ingestion']")
+            if entry.count():
+                entry.click()
+                expect(page.locator("#dynamic-ingestion")).to_be_visible()
             publication = click_api("#create-dynamic", "/api/v1/ingest/create")
             run = publication["core"]["run"]["run_id"]
             assert re.fullmatch(r"RUN-[A-F0-9]{16}", run)
@@ -74,6 +79,9 @@ def main(out):
                 assert replay["ok"] and replay["body"]["decision"] == "DENY", replay
                 decisions.append(expected)
             page.screenshot(path=str(out / "gamma-hitl.png"), full_page=True)
+            menu = page.locator("header details")
+            if menu.count() and not menu.evaluate("(el) => el.open"):
+                menu.locator("summary").click()
             page.locator("#clear").click()
             expect(page.locator("#dynamic-result")).to_have_text("UNKNOWN / DENY")
             expect(page.locator("#dynamic-hitl-approve")).to_be_disabled()
