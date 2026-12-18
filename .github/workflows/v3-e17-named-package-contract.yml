@@ -18,6 +18,7 @@ on:
       - 'v3-spike/kit/release-lab/import_prepared_e17.py'
       - '.github/lab-pins/full-enterprise-19b752ae.json'
       - 'v3-spike/vertical/tests/gamma_oci_browser.py'
+      - 'v3-spike/vertical/tests/gamma_qa_proxy.py'
       - 'v3-spike/kit/release-lab/aiops'
       - 'v3-spike/kit/release-lab/gamma_v2_base_identity.py'
       - 'v3-spike/kit/release-lab/e17_base_lifecycle.py'
@@ -52,7 +53,7 @@ jobs:
           set -euo pipefail
           bash -n v3-spike/kit/release-lab/console-release-ci.sh
           bash -n v3-spike/kit/release-lab/enterprise-console-appliances.sh
-          python3 -m py_compile v3-spike/vertical/tests/gamma_oci_browser.py
+          python3 -m py_compile v3-spike/vertical/tests/gamma_oci_browser.py v3-spike/vertical/tests/gamma_qa_proxy.py
           cd v3-spike/kit/release-lab
           python3 -m py_compile full_enterprise_producer_pins.py full_enterprise_receiver_stage.py full-enterprise-cold-oci.py named_e17_runtime_ci.py named_e17_glpi_native.py named_e17_glpi_capture.py named_e17_n8n_handoff.py
           python3 -m py_compile verify_prepared_e17.py check_named_e17_signed_support.py import_prepared_e17.py test_qualified_gamma_oci.py
