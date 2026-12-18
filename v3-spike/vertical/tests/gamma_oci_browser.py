@@ -23,7 +23,6 @@ def main(out):
         proxy = {'server': 'http://127.0.0.1:28180'} if qa else None
         browser = pw.chromium.launch(**({'proxy': proxy, 'args': ['--proxy-bypass-list=<-loopback>']} if qa else {}))
         context = browser.new_context(**({'viewport': {'width': 1920, 'height': 1080}, 'device_scale_factor': 1} if qa else {}))
-        api = pw.request.new_context(proxy=proxy) if qa else context.request
         context.tracing.start(screenshots=True, snapshots=True, sources=False)
         page = context.new_page()
         errors = []
@@ -52,8 +51,14 @@ def main(out):
                 assert result["run_id"] == run and result["decision"] == expected
                 assert result["production_authorized"] is False and result["executed_on_host"] is False
                 expect(page.locator("#dynamic-hitl-result")).to_contain_text(expected + " — " + run)
-                replay = api.post(ORIGIN + "/api/v1/hitl/dynamic/decide", headers={"Origin": ORIGIN}, data={"run_id":run,"request_id":pending["request_id"],"approved":approved})
-                assert replay.ok and replay.json()["decision"] == "DENY"
+                replay = page.evaluate("""async payload => {
+                    const response = await fetch('/api/v1/hitl/dynamic/decide', {
+                        method: 'POST', headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify(payload)
+                    });
+                    return {status: response.status, ok: response.ok, body: await response.json()};
+                }""", {"run_id":run,"request_id":pending["request_id"],"approved":approved})
+                assert replay["ok"] and replay["body"]["decision"] == "DENY", replay
                 decisions.append(expected)
             page.screenshot(path=str(out / "gamma-hitl.png"), full_page=True)
             page.locator("#clear").click()
@@ -70,8 +75,6 @@ def main(out):
             print(json.dumps(report, sort_keys=True))
         finally:
             context.tracing.stop(path=str(out / "trace.zip"))
-            if qa:
-                api.dispose()
             browser.close()
 
 if __name__ == "__main__":
