@@ -91,6 +91,7 @@ def main(out):
                 expect(page.locator(".gamma-catalogue")).to_be_visible()
                 page.locator("#ux-case nav button").nth(1).click()
                 expect(page.locator(".gamma-catalogue")).to_be_hidden()
+                page.screenshot(path=str(out / "gamma-active-dossier.png"))
 
             menu = page.locator("header details")
             if menu.count() and not menu.evaluate("(el) => el.open"):
@@ -112,6 +113,8 @@ def main(out):
             browser.close()
     if (out / "browser.json").is_file():
         names = ("browser.json", "gamma-desktop.png", "gamma-hitl.png", "trace.zip")
+        if (out / "gamma-active-dossier.png").is_file():
+            names += ("gamma-active-dossier.png",)
         manifest = {"classification": "GAMMA_BROWSER_EVIDENCE", "viewport": [1920, 1080],
                     "files": {name: hashlib.sha256((out / name).read_bytes()).hexdigest() for name in names},
                     "production_authorized": False}
