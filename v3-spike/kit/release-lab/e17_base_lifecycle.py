@@ -26,14 +26,17 @@ def main():
     parser.add_argument("receiver", type=Path)
     parser.add_argument("project")
     parser.add_argument("--authorized-lab", action="store_true", required=True)
+    parser.add_argument("--qualified-gamma", action="store_true")
     args = parser.parse_args()
     os.umask(0o077)
     try:
-        operate(args)
+        operate(args, qualified_gamma=args.qualified_gamma)
     except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
         raise SystemExit("V3_BASE_LIFECYCLE_REJECTED; inspect private LAB state; no automatic cleanup") from None
 
-def operate(args, *, v2_pins=None, v2_observability=False, v2_n8n=False):
+def operate(args, *, v2_pins=None, v2_observability=False, v2_n8n=False, qualified_gamma=False):
+    require(not qualified_gamma or (v2_pins is None and not v2_observability and not v2_n8n), "exclusive base profile")
+    require(not qualified_gamma or args.operation in ("install", "start", "stop"), "qualified GAMMA base-only scope")
     require(not v2_observability or v2_pins is not None, "explicit V2 pins required")
     require(not v2_n8n or (v2_observability and v2_pins is not None), "explicit V2 n8n scope required")
     uid = os.getuid()
@@ -58,7 +61,7 @@ def operate(args, *, v2_pins=None, v2_observability=False, v2_n8n=False):
             "rootless engine required")
     daemon = docker("info", "--format", "{{.ID}}")
     from gamma_v2_base_identity import base_identity
-    source_sha,expected=base_identity(HERE.parents[2] / ".github/lab-pins/e17-named-ab91c2c9.json",v2_pins=v2_pins)
+    source_sha,expected=base_identity(HERE.parents[2] / ".github/lab-pins/e17-named-ab91c2c9.json",v2_pins=v2_pins, qualified_gamma=qualified_gamma)
     require(daemon != expected.producer_daemon,"producer daemon refused")
     if v2_pins is not None:
         allowed = ("install", "start", "stop")
@@ -135,6 +138,7 @@ def operate(args, *, v2_pins=None, v2_observability=False, v2_n8n=False):
     require(not enabling or not active, "observability already staged; inspect state")
     compose = ("compose", "--project-name", args.project, "--project-directory", str(bundle),
                "--env-file", str(secret), "-f", str(bundle / "compose.yml"))
+    require(not qualified_gamma or not active, "qualified GAMMA observability not yet admitted")
     if enabling or active:
         from observability_preflight import inspect as inspect_overlay
         proof = inspect_overlay(root, v2_pins=v2_pins)
@@ -166,6 +170,7 @@ def operate(args, *, v2_pins=None, v2_observability=False, v2_n8n=False):
     n8n_active = os.path.lexists(n8n_overlay)
     n8n_enabling = args.operation == "enable-n8n"
     require(not n8n_enabling or (active and not n8n_active), "enable observability first; n8n must be fresh")
+    require(not qualified_gamma or not n8n_active, "qualified GAMMA n8n not yet admitted")
     if n8n_active or n8n_enabling:
         require(n8n_roles <= GROUPS["business"], "foreign n8n roles")
         n8n_payload = {}
