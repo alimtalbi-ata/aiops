@@ -26,6 +26,8 @@ Usage:
   bash aiops qualified-gamma-import RECEIVER --authorized-lab
   bash aiops qualified-gamma-base {install|start|stop|enable-observability|enable-n8n} RECEIVER PROJECT --authorized-lab
   bash aiops qualified-gamma-status RECEIVER PROJECT
+  bash aiops qualified-gamma-glpi enable RECEIVER PROJECT PORT --authorized-lab
+  bash aiops qualified-gamma-glpi {start|stop|status} RECEIVER PROJECT --authorized-lab
 Linux amd64, non-root, dedicated rootless Docker, Compose v2, Python 3.11+
 with PyYAML, OpenSSL and the exact signed registry image preprovisioned.
 Synthetic LAB only. Observability activation candidate; no production or named operator.
@@ -82,6 +84,14 @@ case "$op" in
   qualified-gamma-base)
     [[ $# == 4 && "$4" == --authorized-lab ]] || { usage >&2; exit 2; }
     python3 "$kit/e17_base_lifecycle.py" "$@" --qualified-gamma
+    ;;
+  qualified-gamma-glpi)
+    if [[ $# == 5 && "$1" == enable && "$5" == --authorized-lab ]]; then
+      python3 "$kit/glpi_lab_lifecycle.py" enable "$2" "$3" --module glpi --port "$4" --qualified-gamma --authorized-lab
+    else
+      [[ $# == 4 && ( "$1" == start || "$1" == stop || "$1" == status ) && "$4" == --authorized-lab ]] || { usage >&2; exit 2; }
+      python3 "$kit/glpi_lab_lifecycle.py" "$1" "$2" "$3" --module glpi --qualified-gamma --authorized-lab
+    fi
     ;;
   qualified-gamma-status)
     [[ $# == 2 ]] || { usage >&2; exit 2; }
