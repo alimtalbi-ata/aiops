@@ -2875,7 +2875,7 @@ function discoveryScenarioIndex(d){
   const b=document.createElement("button");b.type="button";b.textContent=step.firstChild.textContent;
   b.onclick=()=>visit(i);panel.querySelector("nav").append(b);return b;
  });
- let activeStage=0, wasOpen=false;
+ let activeStage=0, previousRun="";
  const technicalMenu=document.querySelector("header details");
  const entry=document.createElement("a");
  entry.href="#dynamic-ingestion";
@@ -2936,9 +2936,9 @@ function discoveryScenarioIndex(d){
   const count=(key,noun)=>{const n=by("overview-"+key+"-count").textContent;return n+" "+noun+(n==="1"?"":"s");};
   by("ux-counts").textContent=open?count("evidence","preuve")+" · "+count("impact","nœud"):"";
   steps.forEach((b,i)=>b.disabled=i>0&&content.hidden);
-  if(content.hidden)activeStage=0;
-  else if(!wasOpen)activeStage=1;
-  wasOpen=!content.hidden;
+  if(!open)activeStage=0;
+  else if(previousRun!==id)activeStage=1;
+  previousRun=open?id:"";
   renderStage(activeStage);
   mark(activeStage);
   by("ux-instruction").textContent=content.hidden?"Chargez les incidents du LAB ou créez un exemple synthétique. Ouvrez un dossier pour accéder aux étapes suivantes.":"Dossier ouvert. Les étapes ci-dessous permettent de consulter le contexte, la décision et les preuves sans déclencher d’action.";
