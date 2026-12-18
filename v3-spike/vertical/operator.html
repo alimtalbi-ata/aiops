@@ -353,6 +353,18 @@ input:not([type=file]),select,textarea{border:1px solid #c9d1de;border-radius:9p
 .ux-stage-links{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin-top:1rem}
 .ux-stage-links button,.ux-stage-links a{min-height:44px;box-sizing:border-box;max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .ux-stage-links a{display:inline-flex;align-items:center}
+@media (min-width:1600px) and (min-height:900px){
+ #operator-overview .gamma-workspace-heading{margin-bottom:.5rem}
+ #operator-overview .gamma-safety{margin:.5rem 0}
+ #operator-overview .gamma-journey{margin:.65rem 0;gap:.5rem}
+ #operator-overview .gamma-journey button{padding:.65rem .75rem;min-height:0}
+ #operator-overview .gamma-catalogue{padding:.85rem}
+ #operator-overview .overview-controls{gap:.5rem;margin:.5rem 0}
+ #operator-overview .gamma-queue-scroll{max-height:340px}
+ #operator-overview .overview-kpis{gap:.65rem;margin:.65rem 0}
+ #operator-overview .overview-kpis>div{padding:.75rem}
+ #operator-overview .gamma-studio-intervention>section{margin:.65rem 0}
+}
 #ux-case[hidden]{display:none!important}
 #ux-case:not([hidden]){display:block;border:1px solid var(--line);border-radius:10px;padding:.7rem;margin:.75rem 0;background:var(--studio-soft);overflow-wrap:anywhere}
 #ux-case>span{display:block;font-size:.72rem;font-weight:650}
