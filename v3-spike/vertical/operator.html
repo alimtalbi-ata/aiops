@@ -1261,8 +1261,11 @@ function renderOverviewAIcards(d, root) {
       button.type = 'button';
       button.textContent = label;
       button.addEventListener('click', () => {
-        if (selectedDynamicRun && d.run_ids.includes(selectedDynamicRun) && !$('overview-content').hidden)
+        if (selectedDynamicRun && d.run_ids.includes(selectedDynamicRun) && !$('overview-content').hidden) {
           $(target).click();
+          // The receipt reader lives below the AI cards: reveal its status after requesting it.
+          if (target === 'overview-autonomy-read') $('overview-autonomy-state').scrollIntoView({block: 'center'});
+        }
       });
       navigation.appendChild(button);
     }
