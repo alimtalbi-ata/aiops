@@ -2918,6 +2918,7 @@ function discoveryScenarioIndex(d){
  function renderStage(i){
   // Separate presentation state from server-verified hidden attributes.
   managed.forEach(el=>el.toggleAttribute("data-ux-inactive",!stageGroups[i].includes(el)));
+  targets[0].toggleAttribute("data-ux-inactive",i!==0);
  }
  const mark=i=>[...steps,...quick].forEach((b,j)=>{if(j%steps.length===i)b.setAttribute("aria-current","step");else b.removeAttribute("aria-current");});
  function visit(i){
@@ -2935,7 +2936,8 @@ function discoveryScenarioIndex(d){
   by("ux-run").textContent=open?id:"";
   const count=(key,noun)=>{const n=by("overview-"+key+"-count").textContent;return n+" "+noun+(n==="1"?"":"s");};
   by("ux-counts").textContent=open?count("evidence","preuve")+" · "+count("impact","nœud"):"";
-  steps.forEach((b,i)=>b.disabled=i>0&&content.hidden);
+  steps.forEach((b,i)=>b.disabled=i>0&&!open);
+  quick.forEach((b,i)=>b.disabled=i>0&&!open);
   if(!open)activeStage=0;
   else if(previousRun!==id)activeStage=1;
   previousRun=open?id:"";
