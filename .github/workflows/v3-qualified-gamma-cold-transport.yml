@@ -253,7 +253,28 @@ jobs:
                           # path class; never print arbitrary container log content.
                           operation = next((op for op in ('chmod', 'chown', 'mkdir', 'open', 'initdb') if re.search(r'(?i)\\b'+op+r'\\b', line)), 'unknown')
                           path_class = 'PGDATA' if '/var/lib/postgresql/data' in line else ('run-directory' if '/var/run/postgresql' in line else 'other')
+                          if operation == 'unknown':
+                              operation = next((name for pattern,name in (
+                                  (r'(?i)could not create directory|mkdir:', 'create-directory'),
+                                  (r'(?i)could not change permissions|chmod:', 'change-permissions'),
+                                  (r'(?i)could not change ownership|chown:', 'change-ownership'),
+                                  (r'(?i)could not open|could not write', 'open-or-write')) if re.search(pattern,line)), 'unknown')
+                          if path_class == 'other':
+                              path_class = next((name for fragment,name in (
+                                  ('/var/lib/postgresql', 'postgresql-parent'),
+                                  ('/docker-entrypoint-initdb.d', 'init-scripts'),
+                                  ('/tmp/', 'temporary-directory')) if fragment in line), 'other')
                           print('PostgreSQL permission diagnostic:', json.dumps({'operation':operation,'path_class':path_class}), file=sys.stderr)
+              # Rootless identity/mount metadata only: no environment or log text.
+              try:
+                  info = json.loads(subprocess.check_output(['docker','inspect','v3-full-technical-ci-postgres-1'],timeout=15))[0]
+                  mounts = [{'type':m.get('Type'),'destination':m.get('Destination'),'rw':m.get('RW')}
+                            for m in info.get('Mounts',[]) if m.get('Destination','').startswith('/var/lib/postgresql')]
+                  print('PostgreSQL mount metadata:', json.dumps(mounts,sort_keys=True),file=sys.stderr)
+                  image = json.loads(subprocess.check_output(['docker','image','inspect',info['Image']],timeout=15))[0]
+                  print('PostgreSQL image user:', json.dumps(image.get('Config',{}).get('User','')),file=sys.stderr)
+              except (subprocess.CalledProcessError,ValueError,KeyError,IndexError) as err:
+                  print('PostgreSQL inspect diagnostic unavailable:',type(err).__name__,file=sys.stderr)
               raise
           receipt = json.loads((cold.ROOT / "full-receiver-proof/combined-startup.json").read_text())
           assert receipt["result"] == "PASS" and receipt["source_sha"] == pins["source_sha"]
