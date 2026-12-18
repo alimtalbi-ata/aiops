@@ -184,6 +184,10 @@ jobs:
                       try:
                           page=browser.new_page()
                           page.goto(f"http://127.0.0.1:{http.server_port}/")
+                          menu=page.locator("header details")
+                          if menu.count() and not menu.evaluate("(el) => el.open"):
+                              menu.locator("summary").click()
+                          expect(page.locator("#load-context")).to_be_visible()
                           page.locator("#load-context").click()
                           for value in ("INC-CI-CONTEXT","NODE-CI-CHILD","RCA: UNKNOWN","Policy: DENY","Conditional reduction: 120 ms","Copilot: Incident INC-CI-CONTEXT","Source: "):
                               expect(page.locator("#context-result")).to_contain_text(value)
