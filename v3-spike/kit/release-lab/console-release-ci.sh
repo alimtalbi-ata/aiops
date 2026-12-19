@@ -6,7 +6,7 @@ test "$RUNNER_ENVIRONMENT" = github-hosted
 case "${V3_CONSOLE_PROFILE:-technical}" in
  full-enterprise)
    case "${V3_NAMED_E17_SCHEMA:-0}:$GITHUB_REF_NAME" in
-     0:archive/v3-enterprise-integrated-prep-20261208|1:archive/v3-e17-named-signed-product-20261209|1:archive/v3-e17-named-signed-product-read-20261210|1:archive/v3-oci-named-gamma-status-producer-20261211|1:v3-spike/po-enterprise-convergence-20261211|1:fix/enterprise-verify-regression-20261219) ;;
+     0:archive/v3-enterprise-integrated-prep-20261208|1:archive/v3-e17-named-signed-product-20261209|1:archive/v3-e17-named-signed-product-read-20261210|1:archive/v3-oci-named-gamma-status-producer-20261211|1:v3-spike/po-enterprise-convergence-20261211|1:fix/enterprise-verify-regression-20261219|1:fix/enterprise-consensus-verdict-20261219) ;;
      *) exit 2 ;;
    esac ;;
  *) test "$GITHUB_REF_NAME" = archive/v3-e32-central-native-confirmation-20261208 ;;
@@ -155,7 +155,7 @@ expected="sha256:$(sha256sum "$bom" | cut -d' ' -f1)"
 python3 "$kit/oci_transport.py" export "$bom" "$root/content" > "$root/proof/export.json"
 python3 "$kit/oci_transport.py" verify "$root/content" "$expected" > "$root/proof/verify.json"
 cmp "$root/proof/export.json" "$root/proof/verify.json"
-if [[ ( "$GITHUB_REF_NAME" == v3-spike/po-enterprise-convergence-20261211 || "$GITHUB_REF_NAME" == fix/enterprise-verify-regression-20261219 ) && "$profile" == full-enterprise ]]; then
+if [[ ( "$GITHUB_REF_NAME" == v3-spike/po-enterprise-convergence-20261211 || "$GITHUB_REF_NAME" == fix/enterprise-verify-regression-20261219 || "$GITHUB_REF_NAME" == fix/enterprise-consensus-verdict-20261219 ) && "$profile" == full-enterprise ]]; then
   # The exact same Core package auditor used for the qualified E34 producer.
   # Project only the nine base runtime roles from the validated full BOM.
   python3 - "$repo" "$kit" "$bom" "$source_sha" "$root/proof/novashop-e34-core-package.json" <<'PY'
