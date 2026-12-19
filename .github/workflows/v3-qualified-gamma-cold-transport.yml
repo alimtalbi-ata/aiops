@@ -291,6 +291,14 @@ jobs:
           assert discovery["result"] == "PASS" and discovery["source_sha"] == pins["source_sha"]
           assert discovery["reference_types"] == 72 and discovery["modeled_scenarios"] == 24
           assert discovery["production_authorized"] is False and discovery["business_campaign_executed"] is False
+          admission = json.loads((cold.ROOT / "full-receiver-proof/appliance-admission.json").read_text())
+          assert admission["classification"] == "FULL_ENTERPRISE_APPLIANCE_ADMISSION_ONLY"
+          assert admission["result"] == "PASS" and admission["source_sha"] == pins["source_sha"]
+          assert admission["producer_run"] == pins["producer_run"] and admission["bom_sha256"] == pins["bom_sha256"]
+          assert admission["receiver_daemon"] == cold.docker("info", "--format", "{{.ID}}")
+          assert set(admission["appliances"]) == {"e17-target", "capacity-client", "enterprise-owner", "enterprise-browser"}
+          assert set(admission["recipes"]) == {"enterprise_oci_campaign.sh", "compose.enterprise-proxy-lab.yml", "compose.gamma-history-lab.yml"}
+          assert admission["production_authorized"] is False and admission["appliance_campaign_executed"] is False
           print("Signed cold OCI installed services checked; production NOT qualified")
           PY
       - name: Preserve bounded transport receipt
