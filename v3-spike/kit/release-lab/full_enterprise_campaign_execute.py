@@ -1,0 +1,60 @@
+"""Explicit disposable Full Enterprise campaign entry point.
+Requires independently admitted cold receiver and an empty application daemon.
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+from oci_transport import require
+from full_enterprise_campaign_preflight import prepare
+
+def execute(root, *, profile, admission, inventory, receipt):
+    root = Path(root)
+    require(profile in ("historical-six", "unified-two"), "explicit campaign profile")
+    require(os.getenv("V3_FULL_CAMPAIGN_EXECUTE") == "1", "explicit campaign opt-in")
+    bundle = root/"receiver-inbox/bundle"
+    body = prepare(root, admission, inventory, receipt, bundle)
+    state = root/"full-enterprise-appliance-campaign"
+    workspace = root/"full-enterprise-empty-workspace"
+    require(not state.exists() and not workspace.exists(), "fresh campaign paths")
+    state.mkdir(mode=0o700)
+    workspace.mkdir(mode=0o700)
+    (state/"base-bom.json").write_text(json.dumps(inventory, sort_keys=True)+"\n")
+    receipt_path = root/"full-receiver-proof/receipt.json"
+    env = {k:v for k,v in os.environ.items() if not k.startswith(("V3_", "COMPOSE_", "PYTHON"))}
+    env.update(V3_ROOT=str(root), V3_PRODUCT_SOURCE_SHA=inventory["source_sha"],
+               V3_ENTERPRISE_CAMPAIGN_PROFILE=profile,
+               V3_EXPECTED_EPISODES="6" if profile=="historical-six" else "2",
+               EXPECTED_BOM_SHA=inventory["bom_sha256"],
+               V3_FULL_RECEIPT_SHA="sha256:"+hashlib.sha256(receipt_path.read_bytes()).hexdigest(),
+               V3_FULL_ARCHIVE_SHA=receipt["archive_sha256"],
+               V3_FULL_RECEIVER_DAEMON=inventory["receiver_daemon"],
+               RUNNER_TEMP=str(state), FULL_CAMPAIGN_STATE=str(state),
+               FULL_CAMPAIGN_BUNDLE=str(bundle), FULL_CAMPAIGN_WORKSPACE=str(workspace))
+    preamble = """set -euo pipefail
+umask 077
+unset PYTHONOPTIMIZE
+console=1
+state="$FULL_CAMPAIGN_STATE"
+bundle="$FULL_CAMPAIGN_BUNDLE"
+workspace="$FULL_CAMPAIGN_WORKSPACE"
+bom="$bundle/full-enterprise-bom.json"
+worker_overlay="$bundle/compose.enterprise-proxy-lab.yml"
+history_overlay="$bundle/compose.gamma-history-lab.yml"
+test -z "$(find "$workspace" -mindepth 1 -maxdepth 1 -print -quit)"
+cd "$bundle"
+"""
+    script = state/"receiver-campaign.sh"
+    script.write_text(preamble+body)
+    script.chmod(0o600)
+    subprocess.run(["bash", "-n", str(script)], check=True, env=env, timeout=30)
+    subprocess.run(["bash", str(script)], check=True, env=env, timeout=7200)
+    status = json.loads((state/"enterprise-cold-runtime-status.json").read_text())
+    require(status["classification"]=="V3_FULL_ENTERPRISE_APPLIANCE_LAB"
+            and status["result"]=="PASS" and status["production_authorized"] is False
+            and status["source_sha"]==inventory["source_sha"]
+            and status["bom_sha256"]==inventory["bom_sha256"]
+            and status["receiver_daemon"]==inventory["receiver_daemon"]
+            and status["campaign_profile"]==profile, "campaign result binding")
+    return status
