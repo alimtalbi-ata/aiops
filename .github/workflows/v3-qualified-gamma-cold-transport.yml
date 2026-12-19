@@ -5,10 +5,10 @@ on:
       campaign:
         description: 'Optional isolated appliance campaign'
         type: choice
-        options: [none, unified-two, historical-six]
-        default: none
+        options: [unified-two, historical-six]
+        default: unified-two
   push:
-    branches: [fix/oci-gamma-consolidated-20261219, fix/gamma-scenario-entry-20261219]
+    branches: [fix/enterprise-verify-regression-20261219]
     paths:
       - '.github/workflows/v3-qualified-gamma-cold-transport.yml'
       - 'v3-spike/kit/release-lab/full-enterprise-combined-startup.py'
@@ -19,7 +19,7 @@ permissions:
   actions: read
 concurrency:
   group: v3-qualified-gamma-cold-transport-${{ github.ref_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'push' }}
-  cancel-in-progress: ${{ github.event_name == 'push' && github.ref_name == 'fix/gamma-scenario-entry-20261219' }}
+  cancel-in-progress: ${{ github.event_name == 'push' && github.ref_name == 'fix/enterprise-verify-regression-20261219' }}
 jobs:
   receiver-transport:
     # Allow explicit retries after transient runner or checkout failures.
@@ -45,14 +45,14 @@ jobs:
           umask 077
           mkdir -p "$RUNNER_TEMP/qualified-gamma"
           cd "$RUNNER_TEMP/qualified-gamma"
-          gh api repos/alimtalbi-ata/aiops/actions/runs/50346794493 > run.json
-          gh api 'repos/alimtalbi-ata/aiops/actions/runs/50346794493/artifacts?per_page=100' > artifacts.json
+          gh api repos/alimtalbi-ata/aiops/actions/runs/50532633100 > run.json
+          gh api 'repos/alimtalbi-ata/aiops/actions/runs/50532633100/artifacts?per_page=100' > artifacts.json
           python3 - "$GITHUB_WORKSPACE" <<'PY'
           import json, pathlib, sys
           root = pathlib.Path(sys.argv[1])
           sys.path.insert(0, str(root / "v3-spike/kit/release-lab"))
           from full_enterprise_producer_pins import verify_qualified_gamma_oci
-          pins = json.loads((root / ".github/lab-pins/full-enterprise-19b752ae.json").read_text())
+          pins = json.loads((root / ".github/lab-pins/full-enterprise-7001b19.json").read_text())
           result = verify_qualified_gamma_oci(pins, json.loads(pathlib.Path("run.json").read_text()),
                                                json.loads(pathlib.Path("artifacts.json").read_text()))
           assert result["stage"] == "METADATA_VERIFIED_ONLY"
@@ -68,7 +68,7 @@ jobs:
           cd "$RUNNER_TEMP/qualified-gamma"
           python3 - "$GITHUB_WORKSPACE" <<'PY'
           import json, pathlib, sys
-          pins = json.loads((pathlib.Path(sys.argv[1]) / ".github/lab-pins/full-enterprise-19b752ae.json").read_text())
+          pins = json.loads((pathlib.Path(sys.argv[1]) / ".github/lab-pins/full-enterprise-7001b19.json").read_text())
           for name, row in pins["artifacts"].items():
               print(f"{name} {row['id']} {row['size_in_bytes']} {row['digest']}", file=open("expected.txt", "a"))
           PY
@@ -87,7 +87,7 @@ jobs:
           root = pathlib.Path(sys.argv[1])
           sys.path.insert(0, str(root / "v3-spike/kit/release-lab"))
           from full_enterprise_producer_pins import verify_qualified_gamma_oci
-          pins = json.loads((root / ".github/lab-pins/full-enterprise-19b752ae.json").read_text())
+          pins = json.loads((root / ".github/lab-pins/full-enterprise-7001b19.json").read_text())
           result = verify_qualified_gamma_oci(pins, json.loads(pathlib.Path("run.json").read_text()),
                                                json.loads(pathlib.Path("artifacts.json").read_text()),
                                                zip_dir=pathlib.Path.cwd())
@@ -103,7 +103,7 @@ jobs:
           install -m 0700 -d "$root"
           cd "$RUNNER_TEMP/qualified-gamma"
           python3 "$GITHUB_WORKSPACE/v3-spike/kit/release-lab/full_enterprise_receiver_stage.py" \
-            "$GITHUB_WORKSPACE/.github/lab-pins/full-enterprise-19b752ae.json" \
+            "$GITHUB_WORKSPACE/.github/lab-pins/full-enterprise-7001b19.json" \
             run.json artifacts.json "$PWD" "$root" --qualified-gamma > staged.json
           python3 - <<'PY'
           import json
@@ -129,7 +129,7 @@ jobs:
           spec = spec_from_loader(loader.name, loader)
           module = module_from_spec(spec)
           loader.exec_module(module)
-          pins = read_json(checkout / ".github/lab-pins/full-enterprise-19b752ae.json")
+          pins = read_json(checkout / ".github/lab-pins/full-enterprise-7001b19.json")
           args = SimpleNamespace(key_sha=pins["public_der_sha256"],
                                  producer_daemon=pins["producer_daemon_id"],
                                  bom_sha=pins["bom_sha256"],
@@ -203,8 +203,8 @@ jobs:
           loader.exec_module(module)
           import os
           receiver_branch = os.environ["GITHUB_REF_NAME"]
-          assert receiver_branch in ("fix/oci-gamma-consolidated-20261219", "fix/gamma-scenario-entry-20261219")
-          pins = json.loads((checkout / ".github/lab-pins/full-enterprise-19b752ae.json").read_text())
+          assert receiver_branch in ("fix/enterprise-verify-regression-20261219",)
+          pins = json.loads((checkout / ".github/lab-pins/full-enterprise-7001b19.json").read_text())
           args = SimpleNamespace(key_sha=pins["public_der_sha256"],
                                  producer_daemon=pins["producer_daemon_id"],
                                  bom_sha=pins["bom_sha256"],
@@ -212,13 +212,13 @@ jobs:
           module.readback(args, source=pins["source_sha"],
                           producer_run=pins["producer_run"],
                           branch=receiver_branch,
-                          named_e17=False)
+                          named_e17=True)
           PY
       - name: Start installed Enterprise technical and business services
         timeout-minutes: 120
         env:
-          V3_FULL_CAMPAIGN_EXECUTE: ${{ (inputs.campaign == 'unified-two' || inputs.campaign == 'historical-six' || (github.event_name == 'push' && github.ref_name == 'fix/gamma-scenario-entry-20261219')) && '1' || '0' }}
-          V3_ENTERPRISE_CAMPAIGN_PROFILE: ${{ inputs.campaign || (github.event_name == 'push' && github.ref_name == 'fix/gamma-scenario-entry-20261219' && 'unified-two') || 'none' }}
+          V3_FULL_CAMPAIGN_EXECUTE: ${{ (inputs.campaign == 'unified-two' || inputs.campaign == 'historical-six' || (github.event_name == 'push' && github.ref_name == 'fix/enterprise-verify-regression-20261219')) && '1' || '0' }}
+          V3_ENTERPRISE_CAMPAIGN_PROFILE: ${{ inputs.campaign || (github.event_name == 'push' && github.ref_name == 'fix/enterprise-verify-regression-20261219' && 'unified-two') || 'none' }}
           V3_FULL_INSTALLED_N8N_INTAKE: '0'
           V3_FULL_RETAINED_DOSSIER: '0'
         run: |
@@ -231,8 +231,8 @@ jobs:
           sys.path.insert(0, str(checkout / "v3-spike/kit/release-lab"))
           import os
           receiver_branch = os.environ["GITHUB_REF_NAME"]
-          assert receiver_branch in ("fix/oci-gamma-consolidated-20261219", "fix/gamma-scenario-entry-20261219")
-          pins = json.loads((checkout / ".github/lab-pins/full-enterprise-19b752ae.json").read_text())
+          assert receiver_branch in ("fix/enterprise-verify-regression-20261219",)
+          pins = json.loads((checkout / ".github/lab-pins/full-enterprise-7001b19.json").read_text())
           cold = importlib.import_module("full-enterprise-cold-oci")
           # This receiver is explicitly pinned to the GAMMA producer, not the
           # historical retained/E17 profile baked into the shared helper.
@@ -242,7 +242,7 @@ jobs:
           # admit() captured the historical SOURCE as a Python default argument.
           # Bind the qualified GAMMA source explicitly for combined and business startup.
           original_admit = cold.admit
-          def gamma_admit(root, args, *, source=pins["source_sha"], named_e17=False):
+          def gamma_admit(root, args, *, source=pins["source_sha"], named_e17=True):
               return original_admit(root, args, source=source, named_e17=named_e17)
           cold.admit = gamma_admit
           combined = importlib.import_module("full-enterprise-combined-startup")
@@ -252,7 +252,7 @@ jobs:
                                  bom_sha=pins["bom_sha256"],
                                  archive_sha=pins["content_tar_sha256"])
           if os.environ.get("V3_FULL_CAMPAIGN_EXECUTE") == "1":
-              assert receiver_branch == "fix/gamma-scenario-entry-20261219"
+              assert receiver_branch == "fix/enterprise-verify-regression-20261219"
               combined.main(args)
               result = json.loads((cold.ROOT / "full-receiver-proof/appliance-campaign-status.json").read_text())
               assert result["classification"] == "V3_FULL_ENTERPRISE_APPLIANCE_LAB" and result["result"] == "PASS"

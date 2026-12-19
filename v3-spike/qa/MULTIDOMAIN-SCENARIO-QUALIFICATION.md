@@ -101,3 +101,32 @@ Run 50507184362 now reports SUCCESS for all four active jobs: config, real-servi
 - Run [50530570743](https://github.com/alimtalbi-ata/aiops/actions/runs/50530570743), job 155915906644, commit `3caa5766bdda8abc5e0f1bfee28aa56bf72820d2`: SUCCESS, synthetic GAMMA browser suite. This does not qualify subsequent commits or installed physical campaign execution.
 - Physical campaign runs 50530336174 and 50530571052: no jobs visible at this checkpoint. No physical verdict.
 - Production remains DENY.
+
+
+## 2026-12-19 — Enterprise appliance Verify regression
+
+- Original signed producer `19b752ae6429ca9b847b78ce6b30865d3e87e235`: campaigns [50531171608](https://github.com/alimtalbi-ata/aiops/actions/runs/50531171608) and [50532206488](https://github.com/alimtalbi-ata/aiops/actions/runs/50532206488) both failed: vCenter ADMISSION ValueError, NAS VERIFY ImportError; four validated model calls, one Temporal history, one Worker receipt, zero completed cases. No Learn or production qualification.
+- NAS source defect: journal imports missing `recovery_verify.verify_enterprise_proxy_fixture`. Exact historical implementation restored from `v3-spike/po-shared-runtime-20261204`, blob `c9440ec53ae5118697a1b17c6fb55361e67e35b7`, commit `3b6c629` in [PR 1111](https://github.com/alimtalbi-ata/aiops/pull/1111). Static contract test `a26ab2d`, CI integration `530f145`.
+- New signed producer [50532633100](https://github.com/alimtalbi-ata/aiops/actions/runs/50532633100), source `7001b19`, pending. Source POC [50533356243](https://github.com/alimtalbi-ata/aiops/actions/runs/50533356243), pending. Do not transfer earlier runtime proof to this source.
+- Failure report collector failed on original receiver; explicit historical UID 1000:1000 and volume existence check added on receiver branch `c5e7d84`; [50533533112](https://github.com/alimtalbi-ata/aiops/actions/runs/50533533112) pending. vCenter root cause remains unconfirmed; freshness hypothesis only. No deadline relaxation or Policy bypass.
+- Exit gate: independent cold import of new signed candidate, both positive and negative measured outcomes, persisted comparison and Learn evidence, installed GAMMA readback. L4 HOLD; production DENY.
+
+
+### Corrected producer and independent receiver
+
+- Producer [50532633100](https://github.com/alimtalbi-ata/aiops/actions/runs/50532633100) SUCCESS, exact source `7001b19b20faf8d466a1f1eeb09244a623874723`. Signed producer only; runtime and production not qualified.
+- Reviewed candidate pins `.github/lab-pins/full-enterprise-7001b19.json` (`9d1f4bf`), strict producer admission `d616256`, receiver workflow `cb8c3b6`. Artifacts 17328226301 and 17328481544 expire 2027-01-02. Preserve original bytes before expiry.
+- Source POC [50533356243](https://github.com/alimtalbi-ata/aiops/actions/runs/50533356243): config (including Verify contract test), real-services and rootless PASS; capacity-preparation pending at observation. E21/E25/E28 skipped.
+- Independent receiver [50534627502](https://github.com/alimtalbi-ata/aiops/actions/runs/50534627502): inventory and recipe tests and producer metadata PASS; ZIP download pending at observation.
+- Old producer repeat [50533533112](https://github.com/alimtalbi-ata/aiops/actions/runs/50533533112) FAIL, same NAS and vCenter failure classes; supplemental collector still fails. Artifact 17328950197. Do not retry old distribution merely to repeat this result.
+- Admission phase instrumentation `a329793` is source-only and not in the signed `7001b19` package. No runtime proof transfer. L4 HOLD / production DENY.
+
+
+### Source qualification completed
+
+[50533356243](https://github.com/alimtalbi-ata/aiops/actions/runs/50533356243): all four active jobs PASS, including capacity-preparation (155924635913). E21/E25/E28 skipped. Quality [50534627481](https://github.com/alimtalbi-ata/aiops/actions/runs/50534627481): all three jobs PASS. Independent corrected OCI receiver 50534627502: cold import still in progress at observation. The signed candidate's historical-six contract covers VCENTER_API_DOWN, NAS_PROTOCOL_UNAVAILABLE and NETWORK_PACKET_LOSS, each RECOVERED and NOT_RECOVERED; unified-two is a strict subset. No extended campaign executed yet on this candidate. Proxy LAB only; no physical equipment or production qualification. L4 HOLD / production DENY.
+
+
+### Corrected candidate cold transport milestone
+
+Receiver [50534627502](https://github.com/alimtalbi-ata/aiops/actions/runs/50534627502), job 155928606959: original ZIP verification, signed manifest/support, isolated rootless daemon and independent import/readback of all 24 signed images completed successfully. This is a transport milestone, not campaign qualification. The runtime campaign and final artifact remain separate gates. Do not infer NAS recovery or vCenter admission success from image admission.

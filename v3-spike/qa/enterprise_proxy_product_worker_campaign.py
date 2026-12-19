@@ -194,9 +194,12 @@ def qualify(path):
                     require(review["assessment"]["state"]=="OBSERVATION_SUPPORTED" and len(inv)==2
                             and all(i["status"]=="VALIDATED" and i["model"]==providers[n]["model"] for n,i in enumerate(inv)),
                             "dual model not validated")
+                    case["phase"]="ADMISSION_PREFLIGHT";save()
                     prepared=prepare(ledger,owner,obs,review_id,rid,read,publication_guard=guard,enabled=True)
+                    case["phase"]="ADMISSION_JOURNAL";save()
                     j=EnterpriseProxyAdmissionJournal(connect,ledger=ledger,owner=owner,receipt=obs,
                         review_id=review_id,run_id=rid,read_context=read,publication_guard=guard,enabled=lambda:True)
+                    case["phase"]="ADMISSION_ISSUE";save()
                     grant=j.issue(review_id);args={**grant,"review_id":review_id,"plan_sha256":digest(prepared)}
                     case.update(admission_id=grant["admission_id"],remaining_after_admission_ns=max(0,deadline-monotonic_ns()),
                                 phase="WORKER_SUBMISSION");save()
