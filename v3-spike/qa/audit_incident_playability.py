@@ -9,6 +9,15 @@ from pathlib import Path
 MATRIX = Path(__file__).with_name("scenario-matrix.csv")
 NON_PLAYABLE = {"NOT_IMPLEMENTED_FOR_THIS_SCENARIO", "DOCUMENTED_ONLY"}
 
+def measured_duration(value):
+    """Require a finite, non-negative measured number of seconds."""
+    try:
+        duration = float(value)
+    except (TypeError, ValueError):
+        return False
+    return 0 <= duration < float("inf")
+
+
 def audit(path=MATRIX):
     with open(path, newline="", encoding="utf-8") as handle:
         rows = list(csv.DictReader(handle))
@@ -24,9 +33,9 @@ def audit(path=MATRIX):
         qualified = (
             mode not in NON_PLAYABLE and mode not in ("", "N/M")
             and recovery.upper() in ("RECOVERED", "VERIFIED")
-            and duration not in ("", "N/M")
-            and bool(source)
-            and row["evidence_class"] != "MODEL_GENERATED"
+            and measured_duration(duration)
+            and bool(source) and source.upper() not in ("N/M", "N/A", "NONE")
+            and row["evidence_class"].strip().upper() not in ("", "MODEL_GENERATED", "N/M")
         )
         results.append({
             "scenario_id": row["scenario_id"],
