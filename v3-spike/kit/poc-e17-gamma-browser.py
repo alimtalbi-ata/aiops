@@ -68,7 +68,11 @@ with sync_playwright() as pw:
         expect(page.locator("#overview-evidence")).to_contain_text(ref["evidence_id"]+" · "+ref["payload_hash"])
     page.get_by_text("Evidence identifiers and SHA-256",exact=True).evaluate("(e)=>e.parentElement.open=true")
     captures.capture(page,"02-context","#overview-content",run_id=rid)
+    menu=page.locator("header details")
+    if menu.count() and not menu.evaluate("(el) => el.open"):
+        menu.locator("summary").click()
     page.locator("#overview-verify-open").click()
+    expect(page.locator("#e17-catalog-read")).to_be_visible()
     expect(page.locator("#e17-original")).to_have_value(rid)
     page.locator("#e17-catalog-read").click()
     expect(page.locator("#e17-catalog-state")).to_contain_text("distinct candidates")
