@@ -120,3 +120,8 @@ Run 50507184362 now reports SUCCESS for all four active jobs: config, real-servi
 - Independent receiver [50534627502](https://github.com/alimtalbi-ata/aiops/actions/runs/50534627502): inventory and recipe tests and producer metadata PASS; ZIP download pending at observation.
 - Old producer repeat [50533533112](https://github.com/alimtalbi-ata/aiops/actions/runs/50533533112) FAIL, same NAS and vCenter failure classes; supplemental collector still fails. Artifact 17328950197. Do not retry old distribution merely to repeat this result.
 - Admission phase instrumentation `a329793` is source-only and not in the signed `7001b19` package. No runtime proof transfer. L4 HOLD / production DENY.
+
+
+### Source qualification completed
+
+[50533356243](https://github.com/alimtalbi-ata/aiops/actions/runs/50533356243): all four active jobs PASS, including capacity-preparation (155924635913). E21/E25/E28 skipped. Quality [50534627481](https://github.com/alimtalbi-ata/aiops/actions/runs/50534627481): all three jobs PASS. Independent corrected OCI receiver 50534627502: cold import still in progress at observation. The signed candidate's historical-six contract covers VCENTER_API_DOWN, NAS_PROTOCOL_UNAVAILABLE and NETWORK_PACKET_LOSS, each RECOVERED and NOT_RECOVERED; unified-two is a strict subset. No extended campaign executed yet on this candidate. Proxy LAB only; no physical equipment or production qualification. L4 HOLD / production DENY.
