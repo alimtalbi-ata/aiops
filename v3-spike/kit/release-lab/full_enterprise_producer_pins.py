@@ -94,6 +94,12 @@ def verify(pins, run, listing, *, zip_dir=None, now=None, named_e17=False,
 
 def verify_qualified_gamma_oci(pins, run, listing, *, zip_dir=None, now=None):
     """Exact online LAB transport profile for the qualified GAMMA UX producer."""
+    if pins.get("source_sha") == "584264a8a7982edafe7579cfb1bd1f1c87e946fe":
+        reviewed = read_json(Path(__file__).resolve().parents[3] / ".github/lab-pins/full-enterprise-584264a.json")
+        require(pins == reviewed, "vCenter admission diagnostic OCI pins mismatch")
+        return _verify_for_exact_producer(pins, run, listing,
+            ("584264a8a7982edafe7579cfb1bd1f1c87e946fe", 50545359760,
+             "fix/enterprise-verify-regression-20261219"), zip_dir=zip_dir, now=now)
     if pins.get("source_sha") == "7001b19b20faf8d466a1f1eeb09244a623874723":
         reviewed = read_json(Path(__file__).resolve().parents[3] / ".github/lab-pins/full-enterprise-7001b19.json")
         require(pins == reviewed, "Verify regression OCI pins mismatch")
