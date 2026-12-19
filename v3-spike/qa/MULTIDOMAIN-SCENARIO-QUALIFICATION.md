@@ -130,3 +130,10 @@ Run 50507184362 now reports SUCCESS for all four active jobs: config, real-servi
 ### Corrected candidate cold transport milestone
 
 Receiver [50534627502](https://github.com/alimtalbi-ata/aiops/actions/runs/50534627502), job 155928606959: original ZIP verification, signed manifest/support, isolated rootless daemon and independent import/readback of all 24 signed images completed successfully. This is a transport milestone, not campaign qualification. The runtime campaign and final artifact remain separate gates. Do not infer NAS recovery or vCenter admission success from image admission.
+
+
+### Receiver failure-report correction and concurrency incident
+
+Commit `b675752` reuses the signed recipe's existing private report export before EXIT cleanup. The receiver reads the bounded file with O_NOFOLLOW, validates identity, and exports only allowlisted summary fields; the original failure is re-raised. No signed bundle modification. Runtime validation pending.
+
+The push cancelled receiver 50534627502 after successful 24-image readback but before campaign completion. Replacement receiver [50535609575](https://github.com/alimtalbi-ata/aiops/actions/runs/50535609575) and quality [50535609699](https://github.com/alimtalbi-ata/aiops/actions/runs/50535609699) started. Avoid further workflow-triggering commits on this branch while the replacement runs; use isolated development branches. No campaign success claimed.
