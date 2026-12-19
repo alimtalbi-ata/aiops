@@ -142,3 +142,8 @@ The push cancelled receiver 50534627502 after successful 24-image readback but b
 ### Independent diagnostic regression suite
 
 Branch `fix/enterprise-receiver-diagnostics-tests-20261219` isolates receiver development from the running OCI campaign. `d492bca` extracts the bounded summary reader; `c1bee53` adds seven regression tests; `7049dd0` adds a five-minute Ubuntu unit workflow without OCI downloads. [50535974604](https://github.com/alimtalbi-ata/aiops/actions/runs/50535974604) SUCCESS, seven tests covering field filtering, missing file, symlink, oversized report, invalid JSON, wrong source and production authorization. These are unit tests, not runtime proof. Receiver 50535609575 remained active during this work. L4 HOLD / production DENY.
+
+
+### Diagnostic follow-up and replacement receiver
+
+`d3876dd` adds original exception preservation when the diagnostic report is missing. [50536254029](https://github.com/alimtalbi-ata/aiops/actions/runs/50536254029) SUCCESS (8 tests); [50536254044](https://github.com/alimtalbi-ata/aiops/actions/runs/50536254044) all three quality jobs PASS. Draft [PR 1114](https://github.com/alimtalbi-ata/aiops/pull/1114) comparison at creation: five ahead, zero behind, four files; mergeable false unexplained. Replacement receiver [50535609575](https://github.com/alimtalbi-ata/aiops/actions/runs/50535609575) completed cold import/readback of all 24 images, Enterprise execution in progress. Do not merge until the active receiver completes. No physical recovery or production proof.
