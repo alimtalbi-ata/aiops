@@ -2,7 +2,7 @@ name: V3 qualified GAMMA OCI cold transport
 on:
   workflow_dispatch:
   push:
-    branches: [fix/oci-gamma-consolidated-20261219]
+    branches: [fix/oci-gamma-consolidated-20261219, fix/gamma-scenario-entry-20261219]
     paths:
       - '.github/workflows/v3-qualified-gamma-cold-transport.yml'
       - 'v3-spike/kit/release-lab/full-enterprise-combined-startup.py'
@@ -189,6 +189,9 @@ jobs:
           spec = spec_from_loader(loader.name, loader)
           module = module_from_spec(spec)
           loader.exec_module(module)
+          import os
+          receiver_branch = os.environ["GITHUB_REF_NAME"]
+          assert receiver_branch in ("fix/oci-gamma-consolidated-20261219", "fix/gamma-scenario-entry-20261219")
           pins = json.loads((checkout / ".github/lab-pins/full-enterprise-19b752ae.json").read_text())
           args = SimpleNamespace(key_sha=pins["public_der_sha256"],
                                  producer_daemon=pins["producer_daemon_id"],
@@ -196,7 +199,7 @@ jobs:
                                  archive_sha=pins["content_tar_sha256"])
           module.readback(args, source=pins["source_sha"],
                           producer_run=pins["producer_run"],
-                          branch="fix/oci-gamma-consolidated-20261219",
+                          branch=receiver_branch,
                           named_e17=False)
           PY
       - name: Start installed Enterprise technical and business services
@@ -212,13 +215,16 @@ jobs:
           from types import SimpleNamespace
           checkout = pathlib.Path(sys.argv[1])
           sys.path.insert(0, str(checkout / "v3-spike/kit/release-lab"))
+          import os
+          receiver_branch = os.environ["GITHUB_REF_NAME"]
+          assert receiver_branch in ("fix/oci-gamma-consolidated-20261219", "fix/gamma-scenario-entry-20261219")
           pins = json.loads((checkout / ".github/lab-pins/full-enterprise-19b752ae.json").read_text())
           cold = importlib.import_module("full-enterprise-cold-oci")
           # This receiver is explicitly pinned to the GAMMA producer, not the
           # historical retained/E17 profile baked into the shared helper.
           cold.SOURCE = pins["source_sha"]
           cold.PRODUCER_RUN = pins["producer_run"]
-          cold.BRANCH = "fix/oci-gamma-consolidated-20261219"
+          cold.BRANCH = receiver_branch
           # admit() captured the historical SOURCE as a Python default argument.
           # Bind the qualified GAMMA source explicitly for combined and business startup.
           original_admit = cold.admit
@@ -281,6 +287,10 @@ jobs:
           assert receipt["result"] == "PASS" and receipt["source_sha"] == pins["source_sha"]
           assert receipt["technical_services"] >= 9 and receipt["business_services"] == 6
           assert receipt["production_authorized"] is False
+          discovery = json.loads((cold.ROOT / "full-receiver-proof/multidomain-discovery.json").read_text())
+          assert discovery["result"] == "PASS" and discovery["source_sha"] == pins["source_sha"]
+          assert discovery["reference_types"] == 72 and discovery["modeled_scenarios"] == 24
+          assert discovery["production_authorized"] is False and discovery["business_campaign_executed"] is False
           print("Signed cold OCI installed services checked; production NOT qualified")
           PY
       - name: Preserve bounded transport receipt
