@@ -127,6 +127,25 @@ def main(args):
         p=bundle/n
         require(n in actual and digest(p)[7:]==actual[n],"signed bind input")
         p.chmod(0o644)
+    # The verified ZIP extractor creates directories mode 0700. Rootless
+    # PostgreSQL accesses its read-only SQL bind as a remapped non-root UID;
+    # readable files alone are insufficient without directory search bits.
+    # Open only the three signed bind-input subdirectories, not the receiver
+    # root, credential files, archives, or arbitrary bundle contents.
+    for subdir in ("sql", "multiconsole", "observability"):
+        d=bundle/subdir
+        require(d.is_dir() and not d.is_symlink() and d.parent==bundle,
+                "signed bind directory")
+        d.chmod(0o755)
+    # PostgreSQL entrypoint scans the whole mounted initdb directory, not
+    # just the four scripts consumed by the application. Verify each signed
+    # regular SQL file before making it readable to the remapped UID.
+    for p in (bundle/"sql").iterdir():
+        if p.is_file():
+            n=p.relative_to(bundle).as_posix()
+            require(not p.is_symlink() and n in actual and digest(p)[7:]==actual[n],
+                    "signed SQL initdb input")
+            p.chmod(0o644)
     env={k:v for k,v in os.environ.items() if not k.startswith(("COMPOSE_","V3_"))}
     env.update(business_module.technical_credentials())
     for k in ("V3_DB_PASSWORD","V3_LAB_TOKEN","V3_GRAFANA_PASSWORD"): print("::add-mask::"+env[k],flush=True)
