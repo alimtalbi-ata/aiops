@@ -178,3 +178,4 @@ jobs:
 
 # OCI rebuild: qualified GAMMA UX PR 1096
 # OCI rebuild: qualified GAMMA desktop convergence PR 1101
+# OCI rebuild: include vCenter admission diagnostics (5f45858, 9b49fea); LAB only.
