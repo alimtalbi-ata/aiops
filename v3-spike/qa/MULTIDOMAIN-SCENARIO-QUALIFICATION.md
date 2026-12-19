@@ -1,0 +1,58 @@
+# Qualification multidomaine GAMMA — registre de continuité
+
+Date : 2026-12-19. Scope LAB uniquement. L4 HOLD, production DENY.
+
+## Sources et périmètres
+
+- Producteur OCI signé : 19b752ae6429ca9b847b78ce6b30865d3e87e235, run [50346794493](https://github.com/alimtalbi-ata/aiops/actions/runs/50346794493).
+- Transport et démarrage Enterprise : [50504736914](https://github.com/alimtalbi-ata/aiops/actions/runs/50504736914), SUCCESS sur 0cb6ca31. Ne prouve pas une campagne métier.
+- GAMMA source : [50504640518](https://github.com/alimtalbi-ata/aiops/actions/runs/50504640518), quatre jobs actifs SUCCESS sur a6fa7d6f.
+- Catalogue : enterprise_incident_portfolio.py (72 types de référence), enterprise_catalog_v2.py (16 générateurs), enterprise_datacenter_scenarios.py (8 générateurs). Les périmètres ne s'additionnent pas.
+- E10 [#907](https://github.com/alimtalbi-ata/aiops/pull/907), E12 [#909](https://github.com/alimtalbi-ata/aiops/pull/909), E14 [#911](https://github.com/alimtalbi-ata/aiops/pull/911), campagne indépendante [#940](https://github.com/alimtalbi-ata/aiops/pull/940) (produit NOT_QUALIFIED).
+
+## Matrice des générateurs existants
+
+Chaque ligne est MODEL_GENERATED dans le producteur source. Une résolution documentée ne vaut pas autorisation ni preuve d'exécution. La qualification physique individuelle sur le package Enterprise signé est NON_ETABLIE pour toutes les lignes.
+
+| Campagne | Identifiant | Signal | Nominal → incident |
+|---|---|---|---|
+| V2 | K8S_CAPACITY | unschedulable_pods | 0 → 8 |
+| V2 | POD_CRASH_LOOP | restart_count_delta | 0 → 12 |
+| V2 | REGISTRY_PULL_FAILURE | pull_error_rate | 0 → 65 % |
+| V2 | DNS_FAILURE | dns_failure_rate | 0 → 70 % |
+| V2 | LB_UNHEALTHY | healthy_backends | 4 → 0 |
+| V2 | FIREWALL_DENIAL | blocked_request_rate | 1 → 80 % |
+| V2 | TLS_EXPIRY | remaining_validity_days | 90 → 0 |
+| V2 | CACHE_EVICTION | eviction_rate | 2 → 900/min |
+| V2 | BROKER_BACKLOG | consumer_lag | 20 → 12000 |
+| V2 | BACKUP_FAILURE | failed_backup_jobs | 0 → 3 |
+| V2 | OBJECT_STORAGE_ERRORS | request_error_rate | 0 → 55 % |
+| V2 | VPN_TUNNEL_LOSS | tunnel_availability | 100 → 0 % |
+| V2 | CACHE_CONNECTION_FAILURE | connection_failure_rate | 0 → 75 % |
+| V2 | BROKER_CONSUMER_FAILURE | active_consumers | 4 → 0 |
+| V2 | DNS_HIGH_LATENCY | resolution_latency_ms | 5 → 400 ms |
+| V2 | POD_MEMORY_PRESSURE | memory_utilization | 35 → 98 % |
+| V3 Datacenter | ESXI_HOST_DOWN | host_health | 1 → 0 |
+| V3 Datacenter | NOVA_COMPUTE_DOWN | service_health | 1 → 0 |
+| V3 Datacenter | NEUTRON_NETWORK_FAILURE | probe_loss_pct | 0 → 100 % |
+| V3 Datacenter | SAN_MULTIPATH_DEGRADED | active_paths | 4 → 1 |
+| V3 Datacenter | NAS_QUOTA_EXHAUSTION | quota_free_bytes | 1073741824 → 0 |
+| V3 Datacenter | LB_SATURATION | active_connections | 120 → 10000 |
+| V3 Datacenter | FIREWALL_SESSION_FULL | session_utilization_pct | 25 → 100 % |
+| V3 Datacenter | OBJECT_CAPACITY | usable_bytes | 10737418240 → 0 |
+
+## Preuves complémentaires, non équivalentes
+
+- [#1018](https://github.com/alimtalbi-ata/aiops/pull/1018) : trois workflows Temporal réels, CPU proxy borné, quota logique et pool SQLite simulé; plan advisory fixture, pas décision modèle.
+- [#1060](https://github.com/alimtalbi-ata/aiops/pull/1060) : NovaShop S3 physique sur candidat historique distinct; ne qualifie pas OBJECT_STORAGE_ERRORS ou OBJECT_CAPACITY sur Enterprise.
+- [#1107](https://github.com/alimtalbi-ata/aiops/pull/1107) : deux accès catalogue et test Chromium 1920x1080 sur 908ca631; CI en cours au relevé. Test ESXi avec publication doublée.
+
+## Critères de qualification par scénario
+
+1. Identité catalogue et asset Twin exacts; signal, unité, baseline et provenance vérifiés.
+2. Création explicite LAB, Run et Evidence persistés, rejet des entrées inconnues, aucune action implicite.
+3. Pour une qualification mesurée : observation indépendante fraîche et ground truth distincte des données générées.
+4. Pour une qualification physique : cible isolée, Policy et Worker autorisés uniquement dans le LAB, Verify indépendant, preuve Learn et restauration si applicable.
+5. Conserver SHA, run/job, artefact, résultat et limites. Ne jamais transférer une preuve entre candidats sans vérification.
+
+Priorité : tester les 24 parcours modélisés puis sélectionner les adaptateurs mesurés existants; ne pas réinventer les générateurs. Aucune autorisation de production.
