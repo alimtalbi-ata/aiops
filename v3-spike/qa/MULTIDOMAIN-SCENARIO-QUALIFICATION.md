@@ -82,3 +82,12 @@ Receiver-side integration gates:
 6. Only expose verified scenario results in GAMMA; distinguish modeled catalogue entries from observed LAB incidents.
 
 Status: admission implemented, runtime qualification pending; campaign profile and operator launch not implemented. Production remains DENY.
+
+
+### Qualified signed GAMMA readback — 2026-12-19
+
+- Exact receiver commit: `8dd8c381d8618389645ee063986d001c48670f8e`.
+- [OCI run 50507500297](https://github.com/alimtalbi-ata/aiops/actions/runs/50507500297): SUCCESS, 24 signed images imported, technical/business startup and read-only 72-type/24-scenario discovery gate passed.
+- [Receipt artifact 17318057581](https://github.com/alimtalbi-ata/aiops/actions/runs/50507500297/artifacts/17318057581), 17122 bytes, GitHub-declared SHA256 `d3687a51eca8531981520b0db54bf50fd2dc6e72d8df61e7316a85c983fface4`, expires 2026-12-26 16:03:17 UTC. Not independently downloaded or rehashed.
+- [Aggregate source run 50507184362](https://github.com/alimtalbi-ata/aiops/actions/runs/50507184362): real-services, config and rootless SUCCESS; capacity-preparation pending at observation. The combined inventory step passed 24 distinct scenario/run/incident IDs and 96 distinct evidence IDs across the two modeled reports. Not a physical fault campaign.
+- Later appliance admission and campaign inventory commits are not covered by the signed readback success. Production DENY.
