@@ -130,6 +130,11 @@ def main(args):
         "bom_sha256":args.bom_sha,"appliances":{k:images[k] for k in sorted(appliances)},
         "recipes":{k:actual[k] for k in recipes},"result":"PASS",
         "appliance_campaign_executed":False,"production_authorized":False})
+    from full_enterprise_campaign_inventory import campaign_inventory
+    inventory=campaign_inventory(bom,images,proof,json.loads((out/"appliance-admission.json").read_bytes()),
+                                 SOURCE,producer_run,cold,args.bom_sha)
+    write(out/"campaign-inventory.json",inventory)
+
 
     # Private ZIP extraction uses 0600. Only signed, read-only bind inputs
     # must be readable by the remapped non-root container users.
