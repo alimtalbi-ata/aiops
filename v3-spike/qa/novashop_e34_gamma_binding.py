@@ -27,7 +27,7 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def manifest(archive, screenshot, *, claimed_run, viewport):
+def manifest(archive, screenshot, *, claimed_run, viewport, browser_receipt):
     require(claimed_run == RUN_ID, "GAMMA screenshot run ID does not match E34")
     require(viewport in ("1920x1080", "1440x900"), "unqualified viewport")
     raw = Path(archive).read_bytes()
@@ -55,6 +55,23 @@ def manifest(archive, screenshot, *, claimed_run, viewport):
     height = int.from_bytes(png[20:24], "big")
     expected = tuple(map(int, viewport.split("x")))
     require((width, height) == expected, "PNG viewport does not match")
+    # A caller-supplied run ID is not proof that the PNG depicts that run.
+    # Require a separate browser-capture receipt bound to these exact bytes.
+    capture = json.loads(Path(browser_receipt).read_text())
+    require(capture.get("capture_method") == "PLAYWRIGHT_GAMMA_E34_HISTORICAL_REPLAY",
+            "missing qualified browser capture method")
+    require(capture.get("run_id") == RUN_ID, "browser captured another run")
+    require(capture.get("original_archive_sha256") == ARCHIVE_SHA256,
+            "browser capture used another source archive")
+    require(capture.get("screenshot_sha256") == sha256(png),
+            "browser screenshot digest mismatch")
+    require(capture.get("viewport") == [width, height], "browser viewport mismatch")
+    require(capture.get("gamma_run_visible") is True,
+            "browser did not attest visible run identity")
+    require(capture.get("live_service_readback") is False,
+            "historical replay cannot claim live readback")
+    require(capture.get("production_authorized") is False,
+            "unexpected browser production claim")
     return {
         "classification": "GAMMA_E34_HISTORICAL_SCREENSHOT_BINDING",
         "result": "EVIDENCE_BOUND_NOT_CAUSALITY_ATTESTED",
@@ -66,8 +83,9 @@ def manifest(archive, screenshot, *, claimed_run, viewport):
         "github_artifact_id": ACTION_ARTIFACT,
         "original_archive_sha256": ARCHIVE_SHA256,
         "screenshot_sha256": sha256(png),
+        "browser_capture_receipt_sha256": sha256(Path(browser_receipt).read_bytes()),
         "viewport": [width, height],
-        "screenshot_provenance": "CLAIMED_SAME_RUN_REPLAY_NOT_LIVE_ATTESTED",
+        "screenshot_provenance": "BROWSER_ATTESTED_HISTORICAL_REPLAY_NOT_LIVE",
         "same_run_live_attested": False,
         "causality_established": False,
         "playable_verified": False,
@@ -82,9 +100,11 @@ def main():
     parser.add_argument("output_json", type=Path)
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--viewport", required=True)
+    parser.add_argument("--browser-receipt", type=Path, required=True)
     args = parser.parse_args()
     result = manifest(args.original_zip, args.gamma_png,
-                      claimed_run=args.run_id, viewport=args.viewport)
+                      claimed_run=args.run_id, viewport=args.viewport,
+                      browser_receipt=args.browser_receipt)
     args.output_json.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
 
 
