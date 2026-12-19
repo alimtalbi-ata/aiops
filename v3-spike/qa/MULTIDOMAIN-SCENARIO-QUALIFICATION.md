@@ -65,3 +65,20 @@ Priorité : tester les 24 parcours modélisés puis sélectionner les adaptateur
 - 7aa76365 : gate agrégé, [50507184362](https://github.com/alimtalbi-ata/aiops/actions/runs/50507184362) en attente. Critères : 24 Run/incident/scénario distincts, 96 Evidence distinctes, SHA commun, zéro Worker, production DENY. Reçu attendu : expanded-cmdb/multidomain-inventory.json.
 
 Aucune preuve physique nouvelle. Les résultats des SHA précédents ne sont pas transférés au dernier candidat. Ne pas relancer une campagne identique uniquement pour obtenir un nouveau statut.
+
+
+### Existing signed appliance campaign integration
+
+The original producer `19b752ae6429ca9b847b78ce6b30865d3e87e235` ships 13 technical images, four LAB appliances and seven business images. The signed support includes `enterprise_oci_campaign.sh`, `compose.enterprise-proxy-lab.yml` and `compose.gamma-history-lab.yml`.
+
+The historical campaign supports `historical-six` and `unified-two`. Its Console receiver path requires a distinct 17-image receipt, 13 stopped containers and a specific historical branch. The Full Enterprise cold receiver instead attests 24 images and zero application containers at import. Do not fabricate a Console receipt, change the historical branch guard, or treat an admission receipt as an executed campaign.
+
+Receiver-side integration gates:
+1. Admit the original signed Full Enterprise tuple and independently verify local image identities.
+2. Verify the four appliance identities and signed recipe digests (commits 79e6a666 and 57a61a17).
+3. Introduce a separate explicit Full Enterprise campaign profile; preserve the historical profile unchanged.
+4. Reuse the owner, browser and Worker campaign commands with a fresh isolated project, no host ports for the owner, no source mounts and no image rebuild.
+5. Keep active owner and retained GAMMA history mutually exclusive. Bind each campaign receipt to the exact source, daemon and run.
+6. Only expose verified scenario results in GAMMA; distinguish modeled catalogue entries from observed LAB incidents.
+
+Status: admission implemented, runtime qualification pending; campaign profile and operator launch not implemented. Production remains DENY.
