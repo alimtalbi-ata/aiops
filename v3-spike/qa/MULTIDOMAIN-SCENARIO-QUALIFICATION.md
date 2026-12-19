@@ -110,3 +110,13 @@ Run 50507184362 now reports SUCCESS for all four active jobs: config, real-servi
 - New signed producer [50532633100](https://github.com/alimtalbi-ata/aiops/actions/runs/50532633100), source `7001b19`, pending. Source POC [50533356243](https://github.com/alimtalbi-ata/aiops/actions/runs/50533356243), pending. Do not transfer earlier runtime proof to this source.
 - Failure report collector failed on original receiver; explicit historical UID 1000:1000 and volume existence check added on receiver branch `c5e7d84`; [50533533112](https://github.com/alimtalbi-ata/aiops/actions/runs/50533533112) pending. vCenter root cause remains unconfirmed; freshness hypothesis only. No deadline relaxation or Policy bypass.
 - Exit gate: independent cold import of new signed candidate, both positive and negative measured outcomes, persisted comparison and Learn evidence, installed GAMMA readback. L4 HOLD; production DENY.
+
+
+### Corrected producer and independent receiver
+
+- Producer [50532633100](https://github.com/alimtalbi-ata/aiops/actions/runs/50532633100) SUCCESS, exact source `7001b19b20faf8d466a1f1eeb09244a623874723`. Signed producer only; runtime and production not qualified.
+- Reviewed candidate pins `.github/lab-pins/full-enterprise-7001b19.json` (`9d1f4bf`), strict producer admission `d616256`, receiver workflow `cb8c3b6`. Artifacts 17328226301 and 17328481544 expire 2027-01-02. Preserve original bytes before expiry.
+- Source POC [50533356243](https://github.com/alimtalbi-ata/aiops/actions/runs/50533356243): config (including Verify contract test), real-services and rootless PASS; capacity-preparation pending at observation. E21/E25/E28 skipped.
+- Independent receiver [50534627502](https://github.com/alimtalbi-ata/aiops/actions/runs/50534627502): inventory and recipe tests and producer metadata PASS; ZIP download pending at observation.
+- Old producer repeat [50533533112](https://github.com/alimtalbi-ata/aiops/actions/runs/50533533112) FAIL, same NAS and vCenter failure classes; supplemental collector still fails. Artifact 17328950197. Do not retry old distribution merely to repeat this result.
+- Admission phase instrumentation `a329793` is source-only and not in the signed `7001b19` package. No runtime proof transfer. L4 HOLD / production DENY.
