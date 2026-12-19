@@ -116,6 +116,21 @@ def main(args):
         info,=json.loads(docker("image","inspect",row["reference"]))
         require(info["Id"]==row["engine_image_id"] and row["reference"] in info["RepoDigests"],"local identity changed")
     actual=json.loads((bundle/"console-distribution-manifest.json").read_bytes())["files"]
+    # Admit the existing appliances without launching or rebuilding them.
+    from oci_transport import ENTERPRISE_CONSOLE_SERVICES, BUSINESS_SERVICES
+    appliances=ENTERPRISE_CONSOLE_SERVICES-SERVICES
+    require(appliances=={"e17-target","capacity-client","enterprise-owner","enterprise-browser"}
+            and set(images)==SERVICES|appliances|BUSINESS_SERVICES,"appliance closure")
+    recipes=("enterprise_oci_campaign.sh","compose.enterprise-proxy-lab.yml","compose.gamma-history-lab.yml")
+    for name in recipes:
+        require(name in actual and digest(bundle/name)[7:]==actual[name],"signed appliance recipe")
+    write(out/"appliance-admission.json",{
+        "classification":"FULL_ENTERPRISE_APPLIANCE_ADMISSION_ONLY",
+        "source_sha":SOURCE,"producer_run":producer_run,"receiver_daemon":cold,
+        "bom_sha256":args.bom_sha,"appliances":{k:images[k] for k in sorted(appliances)},
+        "recipes":{k:actual[k] for k in recipes},"result":"PASS",
+        "appliance_campaign_executed":False,"production_authorized":False})
+
     # Private ZIP extraction uses 0600. Only signed, read-only bind inputs
     # must be readable by the remapped non-root container users.
     bind_inputs=("sql/001_schema.sql","sql/004_operational_model.sql",
