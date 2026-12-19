@@ -12,7 +12,7 @@ def digest(value):
 
 def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_network=False):
     """Reuse the actual desktop journey against either qualified launcher."""
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import sync_playwright, expect
     if catalog_reader is None:
         from autonomous_resolution_memory import catalog_for_run
         catalog_reader=lambda rid:catalog_for_run(clock,rid)
@@ -44,6 +44,14 @@ def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_
         page.locator("#overview-persisted-refresh").click()
         page.wait_for_function("document.querySelector('#overview-persisted-status').textContent.includes('persisted DEMO runs')")
         selected=page.locator("#overview-persisted")
+        def stage(index):
+            nav=page.locator("#ux-case nav button")
+            if nav.count() and page.locator("#ux-case").is_visible():
+                nav.nth(index).click()
+        def technical():
+            menu=page.locator("header details")
+            if menu.count() and not menu.evaluate("(el)=>el.open"):
+                menu.locator("summary").click()
         for case in report["cases"]+report["negative_cases"]:
             runs=[case["original_run_id"]]
             if case["status"]=="RECOVERED":runs.append(case["comparison_run_id"])
@@ -57,9 +65,12 @@ def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_
                     learned=case["learn"]["record"]
                     assert expected["cases"]==[{"case":learned,"case_sha256":digest(learned)}]
                 else:assert expected["cases"]==[]
+                stage(0)
                 selected.select_option(rid)
                 page.locator("#overview-persisted-open").click()
                 page.wait_for_function("(rid)=>!document.querySelector('#overview-content').hidden && document.querySelector('#overview-identity').textContent.includes(rid)",arg=rid)
+                stage(3)
+                expect(page.locator("#overview-autonomy-read")).to_be_visible()
                 page.locator("#overview-autonomy-read").click()
                 progress_state=page.locator("#overview-autonomy-state")
                 journal=case.get("dispatch_journal") if rid==case["original_run_id"] else None
@@ -91,12 +102,15 @@ def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_
                         operator_views.append({"run_id":rid,"incident_type":case["incident_type"],
                             "review_id":case["review"]["review_id"],"stage":stage,"screenshot":shot.name,
                             "screenshot_sha256":hashlib.sha256(shot.read_bytes()).hexdigest()})
+                    stage(1)
                     operator_capture("context","#overview-context-summary")
                     progress=page.locator("#overview-autonomy-cards")
                     assert all(v in progress.inner_text() for v in (case["review"]["review_id"],
                         case["receipt_sha256"],case["comparison_run_id"],learned["case_id"]))
+                    stage(3)
                     operator_capture("worker-verify","#overview-autonomy-cards")
                     review=case["review"]
+                    technical()
                     page.locator("#ai-telemetry-runs").fill("\n".join(review["run_ids"]))
                     page.locator("#ai-telemetry-read").click()
                     page.get_by_role("button",name="Read decision "+review["review_id"],exact=True).click()
@@ -105,6 +119,8 @@ def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_
                     assert all(v in shown for v in (review["review_id"],rid,review["handoff"]["decision_sha256"]))
                     operator_capture("ai-decision","#ai-decision-result")
                     assert rid in page.locator("#overview-identity").inner_text()
+                stage(4)
+                expect(page.locator("#overview-memory-read")).to_be_visible()
                 page.locator("#overview-memory-read").click()
                 state=page.locator("#overview-memory-state")
                 target="local historical reference(s)" if positive else "No local measured resolution reference"
@@ -127,6 +143,7 @@ def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_
         navigation_views=[]
         for record in navigation_plan(report):
             rid=record["run_id"]
+            stage(0)
             previous=selected.input_value()
             selected.select_option(rid)
             if previous!=rid:
@@ -140,6 +157,8 @@ def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_
                     assert page.locator(selector).is_disabled(),selector
             page.locator("#overview-persisted-open").click()
             page.wait_for_function("(rid)=>!document.querySelector('#overview-content').hidden && document.querySelector('#overview-identity').textContent.includes(rid)",arg=rid)
+            stage(4)
+            expect(page.locator("#overview-memory-read")).to_be_visible()
             page.locator("#overview-memory-read").click()
             state=page.locator("#overview-memory-state")
             target="local historical reference(s)" if record["learned_reference_present"] else "No local measured resolution reference"
@@ -175,6 +194,7 @@ def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_
             assert all(ref[k]==prior[k] for k in ("citation_id","reference_id","run_id","sha256","resource","version","observed_evidence"))
             assert ref["model_reviews"]=={role:v[ref["citation_id"]] for role,v in expected["model_reviews"].items()}
             assert case["worker_submissions"]==case["action_attempts"]==0 and case["workflow_readback"]=="NOT_FOUND"
+            technical()
             page.locator("#ai-telemetry-runs").fill("\n".join(review["run_ids"]))
             page.locator("#ai-telemetry-read").click()
             page.get_by_role("button",name="Read decision "+review["review_id"],exact=True).click()
