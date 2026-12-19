@@ -33,6 +33,8 @@ jobs:
           persist-credentials: false
       - name: Test Full Enterprise campaign inventory admission and rejection
         run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_full_enterprise_campaign_inventory.py -v
+      - name: Test signed recipe adaptation before downloading OCI
+        run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_full_enterprise_campaign_recipe.py -v
       - name: Validate exact producer metadata before any download
         env:
           GH_TOKEN: ${{ github.token }}
