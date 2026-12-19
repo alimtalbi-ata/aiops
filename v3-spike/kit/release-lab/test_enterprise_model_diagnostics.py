@@ -15,3 +15,16 @@ class ModelDiagnostics(unittest.TestCase):
         for assessment in (None, {}, {"state": [], "analyst": {"verdict": "AGREE_CANDIDATE"},
                                      "critic": {"verdict": "private"}}):
             self.assertEqual(model_diagnostics({"review": {"assessment": assessment}}), {})
+
+    def test_only_bounded_invocation_diagnostics(self):
+        for status, code in (("REJECTED", "CITATION_SET_MISMATCH"),
+                             ("UNAVAILABLE_OR_INVALID", "TRANSPORT_OR_ENVELOPE_INVALID")):
+            calls = [{"role": "ANALYST", "status": "VALIDATED", "rejection_code": code},
+                     {"role": "CRITIC", "status": status, "rejection_code": code, "raw": "private"}]
+            case = {"review": {"assessment": {"invocations": calls}}}
+            self.assertEqual(model_diagnostics(case), {"analyst_status": "VALIDATED",
+                             "critic_status": status, "critic_rejection_code": code})
+            calls[1]["rejection_code"] = "private"
+            self.assertNotIn("critic_rejection_code", model_diagnostics(case))
+            calls.reverse()
+            self.assertEqual(model_diagnostics(case), {})
