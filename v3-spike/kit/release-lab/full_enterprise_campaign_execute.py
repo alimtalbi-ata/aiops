@@ -9,6 +9,26 @@ import subprocess
 from oci_transport import require
 from full_enterprise_campaign_preflight import prepare
 
+def read_failure_summary(state, source_sha):
+    report = state/"enterprise-worker-report.json"
+    require(report.is_file() and not report.is_symlink()
+            and report.resolve().is_relative_to(state), "failure report path")
+    fd = os.open(report, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as stream:
+        raw = stream.read(8388609)
+    require(0 < len(raw) <= 8388608, "failure report size")
+    doc = json.loads(raw)
+    require(doc["source_sha"]==source_sha and doc["production_authorized"] is False,
+            "failure report identity")
+    # Export only bounded status and failure types, not raw model prompts or tokens.
+    summary = {k:doc.get(k) for k in ("source_sha","campaign_profile","classification","result",
+        "completed","runs","evidence","validated_model_calls","worker_receipts","temporal_histories")}
+    summary["cases"] = [{k:c.get(k) for k in ("incident_type","phase","result","error_type","http_status")}
+                        for c in doc["cases"]]
+    summary["production_authorized"] = False
+    return summary
+
+
 def execute(root, *, profile, admission, inventory, receipt):
     root = Path(root)
     require(profile in ("historical-six", "unified-two"), "explicit campaign profile")
@@ -57,22 +77,7 @@ cd "$bundle"
         failure_dir = root/"full-receiver-proof"/"campaign-failure"
         failure_dir.mkdir(mode=0o700, exist_ok=True)
         try:
-            report = state/"enterprise-worker-report.json"
-            require(report.is_file() and not report.is_symlink()
-                    and report.resolve().is_relative_to(state), "failure report path")
-            fd = os.open(report, os.O_RDONLY | os.O_NOFOLLOW)
-            with os.fdopen(fd, "rb") as stream:
-                raw = stream.read(8388609)
-            require(0 < len(raw) <= 8388608, "failure report size")
-            doc = json.loads(raw)
-            require(doc["source_sha"]==inventory["source_sha"] and doc["production_authorized"] is False,
-                    "failure report identity")
-            # Export only bounded status and failure types, not raw model prompts or tokens.
-            summary = {k:doc.get(k) for k in ("source_sha","campaign_profile","classification","result",
-                "completed","runs","evidence","validated_model_calls","worker_receipts","temporal_histories")}
-            summary["cases"] = [{k:c.get(k) for k in ("incident_type","phase","result","error_type","http_status")}
-                                for c in doc["cases"]]
-            summary["production_authorized"] = False
+            summary = read_failure_summary(state, inventory["source_sha"])
             (failure_dir/"summary.json").write_text(json.dumps(summary,sort_keys=True)+"\n")
         except Exception as diagnostic_error:
             print("Failure report collection unavailable:",type(diagnostic_error).__name__,flush=True)
