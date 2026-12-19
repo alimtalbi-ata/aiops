@@ -1,4 +1,4 @@
-"""Offline regression for the exact vCenter diagnostic producer profile.
+"""Offline regression for the exact vCenter HTTP producer profile.
 
 Inline metadata below is synthetic, never transport evidence or a reviewed pin.
 """
@@ -15,12 +15,12 @@ class VCenterProducerPinsTest(unittest.TestCase):
     def setUp(self):
         self.now = datetime(2026, 12, 19, tzinfo=timezone.utc)
         self.root = Path(gate.__file__).resolve().parents[3]
-        self.historical = gate.read_json(self.root / ".github/lab-pins/full-enterprise-7001b19.json")
+        self.historical = gate.read_json(self.root / ".github/lab-pins/full-enterprise-584264a.json")
         self.pins = copy.deepcopy(self.historical)
-        self.pins["source_sha"] = self.pins["producer_checkout_sha"] = "584264a8a7982edafe7579cfb1bd1f1c87e946fe"
-        self.pins["producer_run"] = 50545359760
+        self.pins["source_sha"] = self.pins["producer_checkout_sha"] = "7efedfaf4a2df00124714235a36ae243f180d134"
+        self.pins["producer_run"] = 50548557735
         self.reviewed = copy.deepcopy(self.pins)
-        self.pin_path = self.root / ".github/lab-pins/full-enterprise-584264a.json"
+        self.pin_path = self.root / ".github/lab-pins/full-enterprise-7efedfa.json"
         self.run, self.listing = self.metadata(self.pins)
 
     @staticmethod

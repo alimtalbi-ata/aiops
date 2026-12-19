@@ -1,0 +1,23 @@
+{
+  "source_sha": "7efedfaf4a2df00124714235a36ae243f180d134",
+  "producer_checkout_sha": "7efedfaf4a2df00124714235a36ae243f180d134",
+  "public_der_sha256": "sha256:481c217f16d730a1ee0d0ecb972c8c6428f84663e509a9bb5d7b8546e6eeeb3a",
+  "producer_daemon_id": "5c519613-2188-4fef-8c26-d322b00d53d5",
+  "bom_sha256": "sha256:2ee5d8788274ff302a97e44442b1af877f507de04ad73cb9b381b4558652895b",
+  "content_tar_sha256": "sha256:e4f9ecba0aa2b90e70a8171f232a7c3063f1d902cfee9181b76e36ed01c4580d",
+  "producer_run": 50548557735,
+  "artifacts": {
+    "v3-full-enterprise-release-oci-content": {
+      "id": 17334905696,
+      "size_in_bytes": 3567902856,
+      "digest": "sha256:6138183038c9b3b01c0828d544e151c8fcfc2f92f86dc2947854b38b46f80d03",
+      "expires_at": "2027-01-02T22:45:25Z"
+    },
+    "v3-full-enterprise-release-signed-producer": {
+      "id": 17334587031,
+      "size_in_bytes": 8889240,
+      "digest": "sha256:13b29ac946c59c7fe97f12c22c7294af3dfdd50caba2ae4c0b07ebef04b3fe25",
+      "expires_at": "2027-01-02T22:45:24Z"
+    }
+  }
+}
