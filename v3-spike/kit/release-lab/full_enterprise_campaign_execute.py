@@ -57,4 +57,24 @@ cd "$bundle"
             and status["bom_sha256"]==inventory["bom_sha256"]
             and status["receiver_daemon"]==inventory["receiver_daemon"]
             and status["campaign_profile"]==profile, "campaign result binding")
+    # Copy only the final allowlisted evidence files, verifying their hashes.
+    proof_dir = root/"full-receiver-proof"/"appliance-campaign"
+    proof_dir.mkdir(mode=0o700)
+    allowed = {"enterprise-worker-report.json","enterprise-restart-report.json",
+               "enterprise-gamma-captures/receipt.json","enterprise-owner-mounts.json",
+               "enterprise-browser-mounts.json","enterprise-gamma-installed-image.json",
+               "enterprise-gamma-installed-readback.json","enterprise-gamma-installed-db-hashes.json"}
+    require(set(status["proof_sha256"]) == allowed, "campaign proof closure")
+    for name in sorted(allowed):
+        src = state/name
+        require(src.is_file() and not src.is_symlink() and src.resolve().is_relative_to(state),
+                "campaign proof path")
+        require(src.stat().st_size <= 16*1024*1024, "campaign proof size")
+        raw = src.read_bytes()
+        require(hashlib.sha256(raw).hexdigest() == status["proof_sha256"][name],
+                "campaign proof digest")
+        dest = proof_dir/name
+        dest.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+        dest.write_bytes(raw)
+        dest.chmod(0o600)
     return status
