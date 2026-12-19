@@ -31,6 +31,12 @@ try:
                 errors=[]
                 page.on("pageerror",lambda e: errors.append(str(e)))
                 page.goto(f"http://127.0.0.1:{http.server_port}/operator.html")
+                page.get_by_role("link",name="Scénarios LAB",exact=True).click()
+                expect(page.locator("#enterprise-discovery")).to_be_visible()
+                expect(page.locator("#novashop-discovery")).to_be_visible()
+                expect(page.get_by_role("link",name="Choisir un scénario multidomaine")).to_have_attribute("href","#enterprise-discovery")
+                page.get_by_role("link",name="Relecture NovaShop S3 physique E34").click()
+                expect(page.locator("#nova-e34-physical")).to_be_visible()
                 page.get_by_role("link",name="Simulation stockage").click()
                 expect(page.locator("#storage-demo")).to_be_visible()
                 for family,order,metric,expected in [
