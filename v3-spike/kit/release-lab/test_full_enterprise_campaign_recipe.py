@@ -43,3 +43,13 @@ if os.environ.get("V3_CONSOLE_BUSINESS")=="1":
     def test_unknown_receipt_contract(self):
         with self.assertRaises(ValueError):
             self.render(self.original.replace("V3_EXPECTED_CONSOLE_RECEIPT","OTHER"))
+
+    def test_repository_recipe_syntax(self):
+        import subprocess
+        recipe=pathlib.Path(__file__).with_name('enterprise_oci_campaign.sh')
+        raw=recipe.read_bytes()
+        body=render_campaign(recipe,hashlib.sha256(raw).hexdigest())
+        subprocess.run(['bash','-n'],input=body,text=True,check=True,timeout=30)
+        self.assertIn('enterprise-gamma-installed-readback.json',body)
+        self.assertIn('production_authorized',body)
+        self.assertEqual(recipe.read_bytes(),raw)
