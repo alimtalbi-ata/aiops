@@ -166,6 +166,14 @@ def main(args):
             require(not p.is_symlink() and n in actual and digest(p)[7:]==actual[n],
                     "signed SQL initdb input")
             p.chmod(0o644)
+    # Explicit alternate path: same admission, before any application startup.
+    if os.getenv("V3_FULL_CAMPAIGN_EXECUTE")=="1":
+        from full_enterprise_campaign_execute import execute
+        status=execute(ROOT,profile=os.environ["V3_ENTERPRISE_CAMPAIGN_PROFILE"],
+                       admission=json.loads((out/"appliance-admission.json").read_bytes()),
+                       inventory=inventory,receipt=proof)
+        write(out/"appliance-campaign-status.json",status)
+        return
     env={k:v for k,v in os.environ.items() if not k.startswith(("COMPOSE_","V3_"))}
     env.update(business_module.technical_credentials())
     for k in ("V3_DB_PASSWORD","V3_LAB_TOKEN","V3_GRAFANA_PASSWORD"): print("::add-mask::"+env[k],flush=True)
