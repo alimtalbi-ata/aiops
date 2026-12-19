@@ -18,7 +18,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: v3-qualified-gamma-cold-transport
+  group: v3-qualified-gamma-cold-transport-${{ github.ref_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'push' }}
   cancel-in-progress: ${{ github.event_name == 'push' && github.ref_name == 'fix/gamma-scenario-entry-20261219' }}
 jobs:
   receiver-transport:
