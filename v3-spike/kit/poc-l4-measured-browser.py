@@ -28,6 +28,10 @@ with sync_playwright() as pw:
         errors = []
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         page.goto(origin, wait_until="domcontentloaded")
+        menu = page.locator("header details")
+        if menu.count() and not menu.evaluate("(el) => el.open"):
+            menu.locator("summary").click()
+        expect(page.locator("#enterprise-run-id")).to_be_visible()
         def select(rid):
             assert re.fullmatch(r"RUN-[A-F0-9]{16}", rid)
             page.locator("#enterprise-run-id").fill(rid)

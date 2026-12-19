@@ -1,5 +1,7 @@
 """Real packaged GAMMA browser gate; no intercepted or fabricated responses."""
 import json
+import hashlib
+import os
 import re
 import sys
 from pathlib import Path
@@ -8,10 +10,11 @@ from playwright.sync_api import sync_playwright, expect
 ORIGIN = "http://127.0.0.1:18080"
 
 def main(out):
+    os.umask(0o077)
     out.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
-        context = browser.new_context()
+        context = browser.new_context(viewport={'width': 1920, 'height': 1080}, device_scale_factor=1)
         context.tracing.start(screenshots=True, snapshots=True, sources=False)
         page = context.new_page()
         errors = []
@@ -24,7 +27,15 @@ def main(out):
             return response.json()
         try:
             page.goto(ORIGIN, wait_until="domcontentloaded")
+            page.screenshot(path=str(out / "gamma-desktop.png"))
             expect(page.locator("#dynamic-hitl-approve")).to_be_disabled()
+            # Open technical controls through the existing operator entry when present.
+            entry = page.locator(".gamma-catalogue .gamma-primary a[href='#dynamic-ingestion']")
+            if entry.count():
+                expect(page.locator("#dynamic-ingestion")).to_be_hidden()
+                expect(page.locator("#ux-case")).to_be_hidden()
+                entry.click()
+                expect(page.locator("#dynamic-ingestion")).to_be_visible()
             publication = click_api("#create-dynamic", "/api/v1/ingest/create")
             run = publication["core"]["run"]["run_id"]
             assert re.fullmatch(r"RUN-[A-F0-9]{16}", run)
@@ -38,10 +49,31 @@ def main(out):
                 assert result["run_id"] == run and result["decision"] == expected
                 assert result["production_authorized"] is False and result["executed_on_host"] is False
                 expect(page.locator("#dynamic-hitl-result")).to_contain_text(expected + " — " + run)
-                replay = page.request.post(ORIGIN + "/api/v1/hitl/dynamic/decide", headers={"Origin": ORIGIN}, data={"run_id":run,"request_id":pending["request_id"],"approved":approved})
-                assert replay.ok and replay.json()["decision"] == "DENY"
+                replay = page.evaluate("""async payload => {
+                    const response = await fetch('/api/v1/hitl/dynamic/decide', {
+                        method: 'POST', headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify(payload)
+                    });
+                    return {status: response.status, ok: response.ok, body: await response.json()};
+                }""", {"run_id":run,"request_id":pending["request_id"],"approved":approved})
+                assert replay["ok"] and replay["body"]["decision"] == "DENY", replay
                 decisions.append(expected)
             page.screenshot(path=str(out / "gamma-hitl.png"), full_page=True)
+            if entry.count():
+                page.locator("#overview-run").select_option(run)
+                page.locator("#overview-open").click()
+                expect(page.locator("#ux-case")).to_be_visible(timeout=30000)
+                expect(page.locator("#ux-run")).to_have_text(run)
+                expect(page.locator(".gamma-catalogue")).to_be_hidden()
+                page.locator("#ux-case nav button").first.click()
+                expect(page.locator(".gamma-catalogue")).to_be_visible()
+                page.locator("#ux-case nav button").nth(1).click()
+                expect(page.locator(".gamma-catalogue")).to_be_hidden()
+                page.screenshot(path=str(out / "gamma-active-dossier.png"))
+
+            menu = page.locator("header details")
+            if menu.count() and not menu.evaluate("(el) => el.open"):
+                menu.locator("summary").click()
             page.locator("#clear").click()
             expect(page.locator("#dynamic-result")).to_have_text("UNKNOWN / DENY")
             expect(page.locator("#dynamic-hitl-approve")).to_be_disabled()
@@ -57,6 +89,14 @@ def main(out):
         finally:
             context.tracing.stop(path=str(out / "trace.zip"))
             browser.close()
+    if (out / "browser.json").is_file():
+        names = ("browser.json", "gamma-desktop.png", "gamma-hitl.png", "trace.zip")
+        if (out / "gamma-active-dossier.png").is_file():
+            names += ("gamma-active-dossier.png",)
+        manifest = {"classification": "GAMMA_BROWSER_EVIDENCE", "viewport": [1920, 1080],
+                    "files": {name: hashlib.sha256((out / name).read_bytes()).hexdigest() for name in names},
+                    "production_authorized": False}
+        (out / "evidence-manifest.json").write_text(json.dumps(manifest, sort_keys=True))
 
 if __name__ == "__main__":
     main(Path(sys.argv[1]))
