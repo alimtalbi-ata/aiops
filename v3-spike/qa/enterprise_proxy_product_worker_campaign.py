@@ -194,6 +194,8 @@ def qualify(path):
                     inv=review["assessment"]["invocations"]
                     case["admission_diagnostics"]={
                         "observation_supported":review["assessment"]["state"]=="OBSERVATION_SUPPORTED",
+                        "assessment_state":review["assessment"]["state"],
+                        "critic_verdict":(review["assessment"].get("critic") or {}).get("verdict"),
                         "invocation_count":len(inv),
                         "validated_count":sum(i["status"]=="VALIDATED" for i in inv),
                         "expected_model_order":len(inv)==2 and all(i["model"]==providers[n]["model"] for n,i in enumerate(inv)),
