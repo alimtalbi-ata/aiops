@@ -7,16 +7,20 @@ on:
         type: choice
         options: [unified-two, historical-six]
         default: unified-two
+  push:
+    branches: [fix/enterprise-verify-regression-20261219]
+    paths:
+      - '.github/lab-pins/full-enterprise-584264a.json'
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: v3-qualified-gamma-cold-transport-${{ github.ref_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'push' }}
+  group: v3-qualified-gamma-cold-transport-${{ github.ref_name }}-${{ github.run_id }}
   cancel-in-progress: false
 jobs:
   receiver-transport:
-    # Allow explicit retries after transient runner or checkout failures.
-    if: github.event_name == 'workflow_dispatch'
+    # A new reviewed exact pin is an explicit opt-in; unrelated commits do not launch a receiver.
+    if: github.ref_name == 'fix/enterprise-verify-regression-20261219' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
@@ -26,10 +30,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Require reviewed vCenter diagnostic producer pin
+        run: test -s .github/lab-pins/full-enterprise-584264a.json
       - name: Test Full Enterprise campaign inventory admission and rejection
         run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_full_enterprise_campaign_inventory.py -v
       - name: Test signed recipe adaptation before downloading OCI
         run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_full_enterprise_campaign_recipe.py -v
+      - name: Test exact vCenter diagnostic producer admission and refusals
+        run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_full_enterprise_vcenter_producer_pins.py -v
       - name: Validate exact producer metadata before any download
         env:
           GH_TOKEN: ${{ github.token }}
@@ -38,14 +46,14 @@ jobs:
           umask 077
           mkdir -p "$RUNNER_TEMP/qualified-gamma"
           cd "$RUNNER_TEMP/qualified-gamma"
-          gh api repos/alimtalbi-ata/aiops/actions/runs/50532633100 > run.json
-          gh api 'repos/alimtalbi-ata/aiops/actions/runs/50532633100/artifacts?per_page=100' > artifacts.json
+          gh api repos/alimtalbi-ata/aiops/actions/runs/50545359760 > run.json
+          gh api 'repos/alimtalbi-ata/aiops/actions/runs/50545359760/artifacts?per_page=100' > artifacts.json
           python3 - "$GITHUB_WORKSPACE" <<'PY'
           import json, pathlib, sys
           root = pathlib.Path(sys.argv[1])
           sys.path.insert(0, str(root / "v3-spike/kit/release-lab"))
           from full_enterprise_producer_pins import verify_qualified_gamma_oci
-          pins = json.loads((root / ".github/lab-pins/full-enterprise-7001b19.json").read_text())
+          pins = json.loads((root / ".github/lab-pins/full-enterprise-584264a.json").read_text())
           result = verify_qualified_gamma_oci(pins, json.loads(pathlib.Path("run.json").read_text()),
                                                json.loads(pathlib.Path("artifacts.json").read_text()))
           assert result["stage"] == "METADATA_VERIFIED_ONLY"
@@ -61,7 +69,7 @@ jobs:
           cd "$RUNNER_TEMP/qualified-gamma"
           python3 - "$GITHUB_WORKSPACE" <<'PY'
           import json, pathlib, sys
-          pins = json.loads((pathlib.Path(sys.argv[1]) / ".github/lab-pins/full-enterprise-7001b19.json").read_text())
+          pins = json.loads((pathlib.Path(sys.argv[1]) / ".github/lab-pins/full-enterprise-584264a.json").read_text())
           for name, row in pins["artifacts"].items():
               print(f"{name} {row['id']} {row['size_in_bytes']} {row['digest']}", file=open("expected.txt", "a"))
           PY
@@ -80,7 +88,7 @@ jobs:
           root = pathlib.Path(sys.argv[1])
           sys.path.insert(0, str(root / "v3-spike/kit/release-lab"))
           from full_enterprise_producer_pins import verify_qualified_gamma_oci
-          pins = json.loads((root / ".github/lab-pins/full-enterprise-7001b19.json").read_text())
+          pins = json.loads((root / ".github/lab-pins/full-enterprise-584264a.json").read_text())
           result = verify_qualified_gamma_oci(pins, json.loads(pathlib.Path("run.json").read_text()),
                                                json.loads(pathlib.Path("artifacts.json").read_text()),
                                                zip_dir=pathlib.Path.cwd())
@@ -96,7 +104,7 @@ jobs:
           install -m 0700 -d "$root"
           cd "$RUNNER_TEMP/qualified-gamma"
           python3 "$GITHUB_WORKSPACE/v3-spike/kit/release-lab/full_enterprise_receiver_stage.py" \
-            "$GITHUB_WORKSPACE/.github/lab-pins/full-enterprise-7001b19.json" \
+            "$GITHUB_WORKSPACE/.github/lab-pins/full-enterprise-584264a.json" \
             run.json artifacts.json "$PWD" "$root" --qualified-gamma > staged.json
           python3 - <<'PY'
           import json
@@ -122,7 +130,7 @@ jobs:
           spec = spec_from_loader(loader.name, loader)
           module = module_from_spec(spec)
           loader.exec_module(module)
-          pins = read_json(checkout / ".github/lab-pins/full-enterprise-7001b19.json")
+          pins = read_json(checkout / ".github/lab-pins/full-enterprise-584264a.json")
           args = SimpleNamespace(key_sha=pins["public_der_sha256"],
                                  producer_daemon=pins["producer_daemon_id"],
                                  bom_sha=pins["bom_sha256"],
@@ -197,7 +205,7 @@ jobs:
           import os
           receiver_branch = os.environ["GITHUB_REF_NAME"]
           assert receiver_branch in ("fix/enterprise-verify-regression-20261219",)
-          pins = json.loads((checkout / ".github/lab-pins/full-enterprise-7001b19.json").read_text())
+          pins = json.loads((checkout / ".github/lab-pins/full-enterprise-584264a.json").read_text())
           args = SimpleNamespace(key_sha=pins["public_der_sha256"],
                                  producer_daemon=pins["producer_daemon_id"],
                                  bom_sha=pins["bom_sha256"],
@@ -225,7 +233,7 @@ jobs:
           import os
           receiver_branch = os.environ["GITHUB_REF_NAME"]
           assert receiver_branch in ("fix/enterprise-verify-regression-20261219",)
-          pins = json.loads((checkout / ".github/lab-pins/full-enterprise-7001b19.json").read_text())
+          pins = json.loads((checkout / ".github/lab-pins/full-enterprise-584264a.json").read_text())
           cold = importlib.import_module("full-enterprise-cold-oci")
           # This receiver is explicitly pinned to the GAMMA producer, not the
           # historical retained/E17 profile baked into the shared helper.
