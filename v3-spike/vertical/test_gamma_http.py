@@ -92,10 +92,12 @@ class GammaHttpTests(unittest.TestCase):
                         page.locator("#overview-persisted-refresh").click()
                         expect(page.locator("#overview-persisted-status")).to_contain_text("2 persisted DEMO runs")
                         def select(rid):
+                            page.locator('.gamma-journey button[data-ux="0"]').click()
                             page.locator("#overview-persisted").select_option(rid)
                             page.locator("#overview-persisted-open").click()
                             expect(page.locator("#overview-component-read")).to_be_enabled()
                         select(a)
+                        page.locator('.gamma-journey button[data-ux="3"]').click()
                         page.locator("#overview-component-read").click()
                         expect(page.locator("#overview-component-state")).to_contain_text("Verified component archive / DENY")
                         expect(page.locator("#overview-component-result")).to_contain_text("5/5 → 0/5 → 5/5")
@@ -119,6 +121,7 @@ class GammaHttpTests(unittest.TestCase):
                         if target:
                             Path(target).mkdir(parents=True,exist_ok=True)
                             page.locator("#overview-component-panel").screenshot(path=str(Path(target)/"dependency-archive-desktop.png"))
+                        page.locator('.gamma-journey button[data-ux="0"]').click()
                         page.locator("#overview-persisted").select_option(b)
                         expect(page.locator("#overview-component-result")).to_be_empty()
                         expect(page.locator("#overview-dependency-result")).to_be_empty()
@@ -127,10 +130,12 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#overview-component-read")).to_be_disabled()
                         page.locator("#overview-persisted-open").click()
                         expect(page.locator("#overview-component-read")).to_be_enabled()
+                        page.locator('.gamma-journey button[data-ux="3"]').click()
                         page.locator("#overview-component-read").click()
                         expect(page.locator("#overview-component-state")).to_contain_text("UNKNOWN / DENY")
                         expect(page.locator("#overview-component-result")).to_be_empty()
                         select(a)
+                        page.locator('.gamma-journey button[data-ux="3"]').click()
                         page.locator("#overview-component-read").click()
                         expect(page.locator("#overview-dependency-replay")).to_be_enabled()
                         page.locator("#overview-dependency-replay").click()
@@ -160,13 +165,20 @@ class GammaHttpTests(unittest.TestCase):
                 with sync_playwright() as pw:
                     browser=pw.chromium.launch(headless=True)
                     try:
-                        page=browser.new_page(viewport={"width":1440,"height":900})
+                        page=browser.new_page(viewport={"width":1920,"height":1080})
                         base="http://127.0.0.1:%d"%http.server_port
                         response=page.request.get(base+"/api/v1/enterprise-discovery")
                         self.assertEqual(response.status,200)
                         data=response.json()
                         self.assertEqual(len(data["items"]),72)
                         page.goto(base+"/")
+                        expect(page.locator("#enterprise-discovery")).to_be_hidden()
+                        page.get_by_role("navigation",name="Espace opérateur",exact=True).get_by_role("link",name="Scénarios LAB",exact=True).click()
+                        expect(page.locator("#enterprise-discovery")).to_be_visible()
+                        page.goto(base+"/")
+                        expect(page.locator("#enterprise-discovery")).to_be_hidden()
+                        page.get_by_role("link",name="Choisir un scénario multidomaine",exact=True).click()
+                        expect(page.locator("#enterprise-discovery")).to_be_visible()
                         page.locator("#discovery-load").click()
                         expect(page.locator("#discovery-status")).to_contain_text("72 reference types")
                         expect(page.locator("#discovery-coverage")).to_contain_text("24/24 modeled scenario links")
@@ -261,6 +273,7 @@ class GammaHttpTests(unittest.TestCase):
                                 page=browser.new_page(viewport={"width":1440,"height":1000})
                                 page.goto("http://127.0.0.1:%d/"%http.server_port)
                                 expect(page.locator("#modeled-review")).to_be_disabled()
+                                page.locator("header details > summary").click()
                                 page.locator("#modeled-tick").fill(str(tick))
                                 page.locator("#modeled-read").click()
                                 expect(page.locator("#modeled-state")).to_contain_text("observations loaded")
@@ -329,6 +342,7 @@ class GammaHttpTests(unittest.TestCase):
                         page=browser.new_page(viewport={"width":1440,"height":900})
                         page.route("**/api/v1/enterprise-parametric/correlation?*",lambda r:r.fulfill(json=projection))
                         page.goto("http://127.0.0.1:%d/"%http.server_port)
+                        page.locator("header details > summary").click()
                         page.locator("#modeled-tick").fill("4")
                         page.locator("#modeled-read").click()
                         expect(page.locator("#modeled-coverage-state")).to_contain_text("PARTIAL COVERAGE / UNKNOWN")
@@ -371,6 +385,7 @@ class GammaHttpTests(unittest.TestCase):
                                 page = browser.new_page(viewport={"width": width, "height": height})
                                 try:
                                     page.goto("http://127.0.0.1:%d/" % http.server_port)
+                                    page.locator("header details > summary").click()
                                     links = page.get_by_role("navigation", name="Mono-incident demonstration").get_by_role("link")
                                     expect(links).to_have_count(len(targets))
                                     for index, target in enumerate(targets):
@@ -441,6 +456,7 @@ class GammaHttpTests(unittest.TestCase):
                         page.route("**/api/v1/enterprise-correlation/ai-review",review_route)
                         page.route("**/api/v1/ai-telemetry",lambda r:r.fulfill(json=telemetry))
                         page.goto("http://127.0.0.1:%d/" % http.server_port)
+                        page.locator("header details > summary").click()
                         page.locator("#assessment-runs").fill("\n".join(ids))
                         expect(page.locator("#ai-runtime-review")).to_be_enabled()
                         page.locator("#ai-runtime-review").click()
@@ -479,6 +495,7 @@ class GammaHttpTests(unittest.TestCase):
                     try:
                         page = browser.new_page()
                         page.goto("http://127.0.0.1:%d/" % http.server_port)
+                        page.locator("header details > summary").click()
                         page.locator("#load-core").click()
                         expect(page.locator("#core-result")).to_contain_text("UNKNOWN / DENY")
                         http.core_config=(1810,"x"*32,"RUN-01")
@@ -534,6 +551,7 @@ class GammaHttpTests(unittest.TestCase):
                         fence={"production_authorized":False,"operational_decision":"DENY","executed_on_host":False}
                         policy={**fence,"policy_decision":"SIMULATE","simulation_only":True}
                         with patch("http_demo.dynamic_context",return_value=(core,details)), patch("http_demo.simulation_decision",return_value=policy):
+                            page.locator('.gamma-journey button[data-ux="2"]').click()
                             page.locator("#overview-policy-request").click()
                             expect(page.locator("#overview-policy")).to_contain_text("SIMULATE — no host execution")
                         pending={**fence,"run_id":run_id,"incident_id":incident_id,"decision":"HUMAN_APPROVAL","request_id":"fixture-request"}
@@ -686,6 +704,7 @@ class GammaHttpTests(unittest.TestCase):
                         page.route("**/api/v1/e17/recovery?*",lambda route:route.fulfill(json=payload))
                         page.goto("http://127.0.0.1:%d/" % http.server_port)
                         expect(page.locator("#e17-chart")).to_be_hidden()
+                        page.locator("header details > summary").click()
                         page.locator("#e17-original").fill(original)
                         catalog={"classification":"SYNTHETIC_GAMMA_INCIDENT_CATALOG","bounded":True,"limit":50,"truncated":False,
                                  "production_authorized":False,"tenant_acl_qualified":False,"operational_decision":"DENY",
@@ -753,6 +772,7 @@ class GammaHttpTests(unittest.TestCase):
                         page=browser.new_page(viewport={"width":390,"height":800})
                         page.route("**/api/v1/enterprise-inventory",lambda route:route.fulfill(json=payload))
                         page.goto("http://127.0.0.1:%d/" % http.server_port)
+                        page.locator("header details > summary").click()
                         page.locator("#inventory-load").click()
                         expect(page.locator("#inventory-graph-state")).to_contain_text("1 direct typed relationships")
                         expect(page.locator("#inventory-graph")).to_contain_text("Child (service)")
@@ -972,11 +992,13 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#dynamic-hitl-request")).to_be_enabled()
                         if width >= 1360:
                             expect(page.locator("#overview-content")).to_be_visible()
+                            page.locator(".gamma-journey button[data-ux=\"0\"]").click()
+                            expect(page.locator(".gamma-catalogue")).to_be_visible()
                             queue = page.locator("#queue-view")
                             expect(queue.locator("tbody tr")).to_have_count(2)
                             filters = page.locator(".gamma-queue-filter-panel")
                             self.assertFalse(filters.evaluate("(el) => el.open"))
-                            page.locator("#operator-overview").evaluate("(el) => el.scrollIntoView({block:'start'})")
+                            queue.scroll_into_view_if_needed()
                             row = queue.locator("tbody tr").first.bounding_box()
                             self.assertIsNotNone(row)
                             self.assertGreaterEqual(row["y"], 0)
@@ -995,28 +1017,26 @@ class GammaHttpTests(unittest.TestCase):
                             page.locator("#queue-query").fill("")
                             expect(queue.locator("tbody tr")).to_have_count(2)
                             filters.locator("summary").click()
-                            panes = page.evaluate("""() => {
-                                const box = s => {
-                                    const r = document.querySelector(s).getBoundingClientRect();
-                                    return {left:r.left, right:r.right, top:r.top, bottom:r.bottom, width:r.width};
-                                };
-                                return {queue:box(".gamma-catalogue"),
-                                        context:box(".gamma-studio-context"),
-                                        intervention:box(".gamma-studio-intervention"),
-                                        main:box("#operator-overview"),
-                                        mode:getComputedStyle(document.querySelector("#overview-content")).display};
-                            }""")
-                            self.assertEqual(panes["mode"], "grid")
-                            self.assertLessEqual(panes["queue"]["bottom"], panes["context"]["top"] + 1)
-                            self.assertLessEqual(panes["queue"]["bottom"], panes["intervention"]["top"] + 1)
-                            self.assertGreaterEqual(panes["queue"]["width"], panes["context"]["width"] + panes["intervention"]["width"])
-                            self.assertGreaterEqual(panes["context"]["left"], panes["main"]["left"] - 1)
-                            self.assertLessEqual(panes["context"]["right"], panes["intervention"]["left"] + 1)
-                            self.assertGreaterEqual(panes["queue"]["left"], panes["main"]["left"] - 1)
-                            self.assertLessEqual(panes["intervention"]["right"], panes["main"]["right"] + 1)
-                            for key in ("queue", "context", "intervention"):
-                                self.assertGreater(panes[key]["width"], 300)
-                            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"))
+                            # The current desktop journey displays one stage at a time.
+                            # Check actual visible geometry, not the retired simultaneous panes.
+                            expect(page.locator(".gamma-studio-context")).to_be_hidden()
+                            def assert_stage_geometry(selector):
+                                target = page.locator(selector)
+                                expect(target).to_be_visible()
+                                box = target.bounding_box()
+                                self.assertIsNotNone(box)
+                                self.assertGreater(box["width"], 300)
+                                self.assertGreaterEqual(box["x"], 0)
+                                self.assertLessEqual(box["x"] + box["width"], width + 1)
+                                self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"))
+                            assert_stage_geometry(".gamma-catalogue")
+                            page.locator('.gamma-journey button[data-ux="1"]').click()
+                            expect(page.locator(".gamma-catalogue")).to_be_hidden()
+                            assert_stage_geometry(".gamma-studio-context")
+                            page.locator('.gamma-journey button[data-ux="2"]').click()
+                            expect(page.locator(".gamma-studio-context")).to_be_hidden()
+                            assert_stage_geometry("#overview-policy")
+                            page.locator('.gamma-journey button[data-ux="0"]').click()
                             # Optional evidence capture; synthetic API fixtures, not runtime proof.
                             import os
                             from pathlib import Path
@@ -1054,6 +1074,7 @@ class GammaHttpTests(unittest.TestCase):
                         def observe(request):
                             if request.method!="GET":posts.append(request.method)
                         page.on("request",observe)
+                        page.locator('.gamma-journey button[data-ux="3"]').click()
                         page.locator("#overview-journey-read").click()
                         expect(page.locator("#overview-autonomy-state")).to_contain_text("No local autonomous dispatch")
                         expect(page.locator("#overview-memory-state")).to_contain_text("No local measured resolution reference")
@@ -1061,6 +1082,7 @@ class GammaHttpTests(unittest.TestCase):
                             ("GET","/api/v1/resolution-memory",b)])
                         self.assertEqual(posts,[])
                         page.remove_listener("request",observe)
+                        page.locator('.gamma-journey button[data-ux="0"]').click()
                         page.locator("#overview-persisted").select_option(a)
                         expect(page.locator("#overview-content")).to_be_hidden()
                         expect(page.locator("#overview-autonomy-cards")).to_be_hidden()
