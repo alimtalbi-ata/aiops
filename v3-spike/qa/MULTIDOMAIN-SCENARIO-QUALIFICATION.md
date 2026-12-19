@@ -56,3 +56,12 @@ Chaque ligne est MODEL_GENERATED dans le producteur source. Une résolution docu
 5. Conserver SHA, run/job, artefact, résultat et limites. Ne jamais transférer une preuve entre candidats sans vérification.
 
 Priorité : tester les 24 parcours modélisés puis sélectionner les adaptateurs mesurés existants; ne pas réinventer les générateurs. Aucune autorisation de production.
+
+## Journal de qualification — 2026-12-19
+
+- 7eb8a54a : [50506995310](https://github.com/alimtalbi-ata/aiops/actions/runs/50506995310), étape des 24 générateurs et bindings Twin SUCCESS ; navigateur encore en cours au relevé.
+- 908ca631 : [50506824767](https://github.com/alimtalbi-ata/aiops/actions/runs/50506824767), real-services SUCCESS (V2 et DNS mesuré).
+- 38e64fc9 : réactivation du mode Datacenter existant, [50507102109](https://github.com/alimtalbi-ata/aiops/actions/runs/50507102109) en attente.
+- 7aa76365 : gate agrégé, [50507184362](https://github.com/alimtalbi-ata/aiops/actions/runs/50507184362) en attente. Critères : 24 Run/incident/scénario distincts, 96 Evidence distinctes, SHA commun, zéro Worker, production DENY. Reçu attendu : expanded-cmdb/multidomain-inventory.json.
+
+Aucune preuve physique nouvelle. Les résultats des SHA précédents ne sont pas transférés au dernier candidat. Ne pas relancer une campagne identique uniquement pour obtenir un nouveau statut.
