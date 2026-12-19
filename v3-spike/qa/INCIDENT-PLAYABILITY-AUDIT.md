@@ -57,3 +57,10 @@ The `--strict` command intentionally exits nonzero while any scenario lacks revi
 2. Reconcile NovaShop physical receipts and the E34 PostgreSQL/Temporal/S3 stack with the Enterprise install, preserving source SHA and run identity.
 3. Add a machine-readable per-scenario receipt manifest with evidence URLs and independent Verify result; avoid duplicate scenario execution already qualified.
 4. Produce a final GAMMA demo catalog with statuses `PLAYABLE_VERIFIED`, `MODEL_ONLY`, `BLOCKED`, and `NOT_TESTED` backed by receipts.
+
+## Post-merge evidence validation hardening (2026-12-19)
+
+- PR #1106 was merged as commit `2cf4d97abb9f38b8bbafd1e48aa8871773fad38b` after both final workflows passed: [quality gates 50506800278](https://github.com/alimtalbi-ata/aiops/actions/runs/50506800278) and [source POC kit 50506800261](https://github.com/alimtalbi-ata/aiops/actions/runs/50506800261).
+- This follow-up rejects negative, non-numeric, NaN and infinite recovery durations, placeholder evidence sources and empty/modeled evidence classes before flagging a row for independent review.
+- It **does not** convert any modeled-only scenario to physically playable, infer independent Verify, or alter the 32 historical rows.
+- Targeted regression command: `python3 -m unittest discover -s v3-spike/qa -p 'test_audit_incident_playability.py' -v`. CI status for this follow-up must be recorded separately; no success is claimed before its run completes.
