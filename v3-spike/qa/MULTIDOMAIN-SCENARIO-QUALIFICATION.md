@@ -95,3 +95,9 @@ Status: admission implemented, runtime qualification pending; campaign profile a
 ### Source qualification completion
 
 Run 50507184362 now reports SUCCESS for all four active jobs: config, real-services, rootless and capacity-preparation (155843248870). The latter completed the installed-runtime GAMMA autonomous LAB exercise. E21/E25/E28 were skipped, not qualified. This evidence is scoped to the run's original commit, not subsequent desktop or OCI inventory changes. Production DENY.
+
+### Browser regression qualification
+
+- Run [50530570743](https://github.com/alimtalbi-ata/aiops/actions/runs/50530570743), job 155915906644, commit `3caa5766bdda8abc5e0f1bfee28aa56bf72820d2`: SUCCESS, synthetic GAMMA browser suite. This does not qualify subsequent commits or installed physical campaign execution.
+- Physical campaign runs 50530336174 and 50530571052: no jobs visible at this checkpoint. No physical verdict.
+- Production remains DENY.
