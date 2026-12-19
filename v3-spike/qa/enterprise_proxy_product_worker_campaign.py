@@ -190,7 +190,15 @@ def qualify(path):
                     rid=review["binding"]["run_id"];review_id=review["review_id"]
                     case.update(review=review,run_id=rid,review_id=review_id,
                                 remaining_after_ledger_ns=max(0,deadline-monotonic_ns()),phase="ADMISSION");save()
+                    case["phase"]="ADMISSION_MODEL_AGREEMENT";save()
                     inv=review["assessment"]["invocations"]
+                    case["admission_diagnostics"]={
+                        "observation_supported":review["assessment"]["state"]=="OBSERVATION_SUPPORTED",
+                        "invocation_count":len(inv),
+                        "validated_count":sum(i["status"]=="VALIDATED" for i in inv),
+                        "expected_model_order":len(inv)==2 and all(i["model"]==providers[n]["model"] for n,i in enumerate(inv)),
+                        "lease_remaining":deadline>monotonic_ns()}
+                    save()
                     require(review["assessment"]["state"]=="OBSERVATION_SUPPORTED" and len(inv)==2
                             and all(i["status"]=="VALIDATED" and i["model"]==providers[n]["model"] for n,i in enumerate(inv)),
                             "dual model not validated")
