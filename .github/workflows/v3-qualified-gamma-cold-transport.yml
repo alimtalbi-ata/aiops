@@ -299,6 +299,12 @@ jobs:
           assert set(admission["appliances"]) == {"e17-target", "capacity-client", "enterprise-owner", "enterprise-browser"}
           assert set(admission["recipes"]) == {"enterprise_oci_campaign.sh", "compose.enterprise-proxy-lab.yml", "compose.gamma-history-lab.yml"}
           assert admission["production_authorized"] is False and admission["appliance_campaign_executed"] is False
+          inventory = json.loads((cold.ROOT / "full-receiver-proof/campaign-inventory.json").read_text())
+          assert inventory["classification"] == "FULL_ENTERPRISE_CAMPAIGN_INVENTORY_ONLY"
+          assert all(inventory[k] == admission[k] for k in ("source_sha", "producer_run", "receiver_daemon", "bom_sha256", "appliances"))
+          assert set(inventory["images"]) == set("postgres core twin evidence policy temporal-postgres temporal worker gamma temporal-ui prometheus grafana alertmanager".split())
+          assert all(row["engine_image_id"] == cold.docker("image", "inspect", "--format", "{{.Id}}", row["reference"]) for row in inventory["images"].values())
+          assert inventory["campaign_executed"] is False and inventory["production_authorized"] is False
           print("Signed cold OCI installed services checked; production NOT qualified")
           PY
       - name: Preserve bounded transport receipt
