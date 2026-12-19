@@ -196,7 +196,7 @@ jobs:
                                  archive_sha=pins["content_tar_sha256"])
           module.readback(args, source=pins["source_sha"],
                           producer_run=pins["producer_run"],
-                          branch="fix/oci-gamma-cold-transport-20261218",
+                          branch="fix/oci-gamma-consolidated-20261219",
                           named_e17=False)
           PY
       - name: Start installed Enterprise technical and business services
@@ -218,7 +218,7 @@ jobs:
           # historical retained/E17 profile baked into the shared helper.
           cold.SOURCE = pins["source_sha"]
           cold.PRODUCER_RUN = pins["producer_run"]
-          cold.BRANCH = "fix/oci-gamma-cold-transport-20261218"
+          cold.BRANCH = "fix/oci-gamma-consolidated-20261219"
           # admit() captured the historical SOURCE as a Python default argument.
           # Bind the qualified GAMMA source explicitly for combined and business startup.
           original_admit = cold.admit
