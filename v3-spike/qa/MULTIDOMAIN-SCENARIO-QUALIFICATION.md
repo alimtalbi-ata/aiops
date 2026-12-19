@@ -137,3 +137,13 @@ Receiver [50534627502](https://github.com/alimtalbi-ata/aiops/actions/runs/50534
 Commit `b675752` reuses the signed recipe's existing private report export before EXIT cleanup. The receiver reads the bounded file with O_NOFOLLOW, validates identity, and exports only allowlisted summary fields; the original failure is re-raised. No signed bundle modification. Runtime validation pending.
 
 The push cancelled receiver 50534627502 after successful 24-image readback but before campaign completion. Replacement receiver [50535609575](https://github.com/alimtalbi-ata/aiops/actions/runs/50535609575) and quality [50535609699](https://github.com/alimtalbi-ata/aiops/actions/runs/50535609699) started. Avoid further workflow-triggering commits on this branch while the replacement runs; use isolated development branches. No campaign success claimed.
+
+
+### Independent diagnostic regression suite
+
+Branch `fix/enterprise-receiver-diagnostics-tests-20261219` isolates receiver development from the running OCI campaign. `d492bca` extracts the bounded summary reader; `c1bee53` adds seven regression tests; `7049dd0` adds a five-minute Ubuntu unit workflow without OCI downloads. [50535974604](https://github.com/alimtalbi-ata/aiops/actions/runs/50535974604) SUCCESS, seven tests covering field filtering, missing file, symlink, oversized report, invalid JSON, wrong source and production authorization. These are unit tests, not runtime proof. Receiver 50535609575 remained active during this work. L4 HOLD / production DENY.
+
+
+### Diagnostic follow-up and replacement receiver
+
+`d3876dd` adds original exception preservation when the diagnostic report is missing. [50536254029](https://github.com/alimtalbi-ata/aiops/actions/runs/50536254029) SUCCESS (8 tests); [50536254044](https://github.com/alimtalbi-ata/aiops/actions/runs/50536254044) all three quality jobs PASS. Draft [PR 1114](https://github.com/alimtalbi-ata/aiops/pull/1114) comparison at creation: five ahead, zero behind, four files; mergeable false unexplained. Replacement receiver [50535609575](https://github.com/alimtalbi-ata/aiops/actions/runs/50535609575) completed cold import/readback of all 24 images, Enterprise execution in progress. Do not merge until the active receiver completes. No physical recovery or production proof.
