@@ -32,6 +32,15 @@ class FreshReviewTests(unittest.TestCase):
                     self.assertEqual(calls.call_count,2)
                     with self.assertRaises(ValueError):review(owner,receipt,A,C)
                     self.assertEqual(calls.call_count,2)
+                for invocation in calls.call_args_list:
+                    candidate = invocation.args[2]["candidates"][0]
+                    if kind == "VCENTER_API_DOWN":
+                        self.assertEqual(candidate["http_observations"], {
+                            "O001": {"phase": "baseline", "healthy_200": 5, "unavailable_503": 0},
+                            "O002": {"phase": "incident", "healthy_200": 0, "unavailable_503": 5},
+                            "O003": {"phase": "fresh", "healthy_200": 0, "unavailable_503": 5}})
+                    else:
+                        self.assertNotIn("http_observations", candidate)
                 out=result["review"]
                 self.assertEqual(out["state"],"OBSERVATION_SUPPORTED")
                 self.assertEqual(out["observation_aliases"],{

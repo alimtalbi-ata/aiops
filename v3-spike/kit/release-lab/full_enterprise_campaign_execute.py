@@ -9,6 +9,22 @@ import subprocess
 from oci_transport import require
 from full_enterprise_campaign_preflight import prepare
 
+def model_diagnostics(case):
+    review = case.get("review")
+    assessment = review.get("assessment") if isinstance(review, dict) else None
+    if not isinstance(assessment, dict):
+        return {}
+    result = {}
+    if assessment.get("state") in ("OBSERVATION_SUPPORTED", "DISPUTED", "UNKNOWN"):
+        result["assessment_state"] = assessment["state"]
+    for role, allowed in (("analyst", ("SELECT_CANDIDATE", "ABSTAIN")),
+                          ("critic", ("AGREE_CANDIDATE", "CHALLENGE_CANDIDATE", "ABSTAIN"))):
+        answer = assessment.get(role)
+        if isinstance(answer, dict) and answer.get("verdict") in allowed:
+            result[role + "_verdict"] = answer["verdict"]
+    return result
+
+
 def execute(root, *, profile, admission, inventory, receipt):
     root = Path(root)
     require(profile in ("historical-six", "unified-two"), "explicit campaign profile")
@@ -78,6 +94,7 @@ cd "$bundle"
                     row["admission_diagnostics"] = {
                         k: diagnostics[k] for k in ("observation_supported", "expected_model_order", "lease_remaining")
                         if type(diagnostics.get(k)) is bool}
+                    row["admission_diagnostics"].update(model_diagnostics(case))
                     row["admission_diagnostics"].update({
                         k: diagnostics[k] for k in ("invocation_count", "validated_count")
                         if type(diagnostics.get(k)) is int and 0 <= diagnostics[k] <= 2})

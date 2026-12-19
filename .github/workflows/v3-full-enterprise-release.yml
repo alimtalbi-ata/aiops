@@ -65,6 +65,10 @@ jobs:
           PY
           fi
           df -h "$RUNNER_TEMP" /tmp
+      - name: Check proxy observations and bounded refusal diagnostics
+        run: |
+          python3 -m unittest discover -s v3-spike/qa -p test_enterprise_proxy_preaction_review.py -v
+          python3 -m unittest discover -s v3-spike/kit/release-lab -p test_enterprise_model_diagnostics.py -v
       - name: Start isolated rootless daemon
         timeout-minutes: 12
         run: |

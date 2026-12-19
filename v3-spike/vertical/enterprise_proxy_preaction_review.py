@@ -21,6 +21,18 @@ def review(owner,receipt,analyst_provider,critic_provider,*,timeout_seconds=60):
                "successful_probes":{"baseline":count(obs["baseline"],"SUCCESS"),
                                     "incident":count(obs["incident"],"UNAVAILABLE"),
                                     "fresh":count(fresh,"UNAVAILABLE")},"probes_per_phase":5}
+    if obs["incident_type"] == "VCENTER_API_DOWN":
+        # _sample accepts only HTTP 200 + healthy or HTTP 503 for these
+        # validated phases. Bind each measured count to its evidence alias.
+        candidate["scope"] = "Loopback GET /health availability only"
+        candidate["http_observations"] = {
+            alias: {"phase": phase, "healthy_200": successes,
+                    "unavailable_503": len(probe["samples"]) - successes}
+            for alias, phase, probe in (("O001", "baseline", obs["baseline"]),
+                                        ("O002", "incident", obs["incident"]),
+                                        ("O003", "fresh", fresh))
+            for successes in (candidate["successful_probes"][phase],)
+        }
     wire={"classification":"SYNTHETIC_LIVE_ENTERPRISE_PROXY_ONLY","candidates":[candidate]}
     out={"classification":"SYNTHETIC_ENTERPRISE_PROXY_PREACTION_MODEL_REVIEW",
          "owner_id":obs["owner_id"],"target_id":obs["target_id"],"incident_type":obs["incident_type"],
