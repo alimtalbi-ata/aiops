@@ -49,7 +49,34 @@ cd "$bundle"
     script.write_text(preamble+body)
     script.chmod(0o600)
     subprocess.run(["bash", "-n", str(script)], check=True, env=env, timeout=30)
-    subprocess.run(["bash", str(script)], check=True, env=env, timeout=7200)
+    try:
+        subprocess.run(["bash", str(script)], check=True, env=env, timeout=7200)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        # Read the existing report volume using only the admitted owner image.
+        # Never turn a failed campaign into a successful qualification.
+        image = inventory["appliances"]["enterprise-owner"]["engine_image_id"]
+        failure_dir = root/"full-receiver-proof"/"campaign-failure"
+        failure_dir.mkdir(mode=0o700)
+        reader = 'import os,sys; f=os.open("/report/enterprise-worker-report.json",os.O_RDONLY|os.O_NOFOLLOW); b=os.read(f,8388609); assert 0<len(b)<=8388608; sys.stdout.buffer.write(b)'
+        try:
+            result = subprocess.run(["docker","run","--rm","--pull","never","--network","none",
+                "--read-only","--cap-drop","ALL","--security-opt","no-new-privileges",
+                "--mount","type=volume,source=enterprise-proxy-report,target=/report,readonly",
+                "--entrypoint","python",image,"-I","-B","-c",reader],
+                env=env,check=True,capture_output=True,timeout=60)
+            doc = json.loads(result.stdout)
+            require(doc["source_sha"]==inventory["source_sha"] and doc["production_authorized"] is False,
+                    "failure report identity")
+            # Export only bounded status and failure types, not raw model prompts or tokens.
+            summary = {k:doc.get(k) for k in ("source_sha","campaign_profile","classification","result",
+                "completed","runs","evidence","validated_model_calls","worker_receipts","temporal_histories")}
+            summary["cases"] = [{k:c.get(k) for k in ("incident_type","phase","result","error_type","http_status")}
+                                for c in doc["cases"]]
+            summary["production_authorized"] = False
+            (failure_dir/"summary.json").write_text(json.dumps(summary,sort_keys=True)+"\n")
+        except Exception as diagnostic_error:
+            print("Failure report collection unavailable:",type(diagnostic_error).__name__,flush=True)
+        raise
     status = json.loads((state/"enterprise-cold-runtime-status.json").read_text())
     require(status["classification"]=="V3_FULL_ENTERPRISE_APPLIANCE_LAB"
             and status["result"]=="PASS" and status["production_authorized"] is False
