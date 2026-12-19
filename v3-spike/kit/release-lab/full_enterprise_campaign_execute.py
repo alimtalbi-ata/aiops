@@ -54,12 +54,13 @@ cd "$bundle"
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
         # Read the existing report volume using only the admitted owner image.
         # Never turn a failed campaign into a successful qualification.
-        image = inventory["appliances"]["enterprise-owner"]["engine_image_id"]
-        failure_dir = root/"full-receiver-proof"/"campaign-failure"
-        failure_dir.mkdir(mode=0o700)
         reader = 'import os,sys; f=os.open("/report/enterprise-worker-report.json",os.O_RDONLY|os.O_NOFOLLOW); b=os.read(f,8388609); assert 0<len(b)<=8388608; sys.stdout.buffer.write(b)'
         try:
-            result = subprocess.run(["docker","run","--rm","--pull","never","--network","none",
+            image = inventory["appliances"]["enterprise-owner"]["engine_image_id"]
+            failure_dir = root/"full-receiver-proof"/"campaign-failure"
+            failure_dir.mkdir(mode=0o700)
+            subprocess.run(["docker","volume","inspect","enterprise-proxy-report"], env=env,check=True,capture_output=True,timeout=15)
+            result = subprocess.run(["docker","run","--rm","--pull","never","--network","none","--user","1000:1000",
                 "--read-only","--cap-drop","ALL","--security-opt","no-new-privileges",
                 "--mount","type=volume,source=enterprise-proxy-report,target=/report,readonly",
                 "--entrypoint","python",image,"-I","-B","-c",reader],
