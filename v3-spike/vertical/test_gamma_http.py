@@ -846,8 +846,14 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#overview-persisted-status")).to_contain_text("2 persisted DEMO runs")
                         shot(page,"01-catalogue","#operator-overview")
                         def select(rid):
+                            journey=page.locator("#ux-case nav button")
+                            if journey.count() and page.locator("#ux-case").is_visible():
+                                journey.first.click()
                             page.locator("#overview-persisted").select_option(rid)
                             page.locator("#overview-persisted-open").click()
+                            if journey.count():
+                                expect(page.locator("#ux-run")).to_have_text(rid)
+                                journey.nth(2).click()
                         def approve(prefix=None):
                             expect(page.locator("#e17-op-request")).to_be_enabled()
                             page.locator("#e17-op-request").click()
