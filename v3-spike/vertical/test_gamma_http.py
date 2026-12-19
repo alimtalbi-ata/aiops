@@ -92,6 +92,7 @@ class GammaHttpTests(unittest.TestCase):
                         page.locator("#overview-persisted-refresh").click()
                         expect(page.locator("#overview-persisted-status")).to_contain_text("2 persisted DEMO runs")
                         def select(rid):
+                            page.locator('.gamma-journey button[data-ux="0"]').click()
                             page.locator("#overview-persisted").select_option(rid)
                             page.locator("#overview-persisted-open").click()
                             expect(page.locator("#overview-component-read")).to_be_enabled()
@@ -120,6 +121,7 @@ class GammaHttpTests(unittest.TestCase):
                         if target:
                             Path(target).mkdir(parents=True,exist_ok=True)
                             page.locator("#overview-component-panel").screenshot(path=str(Path(target)/"dependency-archive-desktop.png"))
+                        page.locator('.gamma-journey button[data-ux="0"]').click()
                         page.locator("#overview-persisted").select_option(b)
                         expect(page.locator("#overview-component-result")).to_be_empty()
                         expect(page.locator("#overview-dependency-result")).to_be_empty()
@@ -128,10 +130,12 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#overview-component-read")).to_be_disabled()
                         page.locator("#overview-persisted-open").click()
                         expect(page.locator("#overview-component-read")).to_be_enabled()
+                        page.locator('.gamma-journey button[data-ux="3"]').click()
                         page.locator("#overview-component-read").click()
                         expect(page.locator("#overview-component-state")).to_contain_text("UNKNOWN / DENY")
                         expect(page.locator("#overview-component-result")).to_be_empty()
                         select(a)
+                        page.locator('.gamma-journey button[data-ux="3"]').click()
                         page.locator("#overview-component-read").click()
                         expect(page.locator("#overview-dependency-replay")).to_be_enabled()
                         page.locator("#overview-dependency-replay").click()
@@ -547,6 +551,7 @@ class GammaHttpTests(unittest.TestCase):
                         fence={"production_authorized":False,"operational_decision":"DENY","executed_on_host":False}
                         policy={**fence,"policy_decision":"SIMULATE","simulation_only":True}
                         with patch("http_demo.dynamic_context",return_value=(core,details)), patch("http_demo.simulation_decision",return_value=policy):
+                            page.locator('.gamma-journey button[data-ux="2"]').click()
                             page.locator("#overview-policy-request").click()
                             expect(page.locator("#overview-policy")).to_contain_text("SIMULATE — no host execution")
                         pending={**fence,"run_id":run_id,"incident_id":incident_id,"decision":"HUMAN_APPROVAL","request_id":"fixture-request"}
@@ -1079,6 +1084,7 @@ class GammaHttpTests(unittest.TestCase):
                             ("GET","/api/v1/resolution-memory",b)])
                         self.assertEqual(posts,[])
                         page.remove_listener("request",observe)
+                        page.locator('.gamma-journey button[data-ux="0"]').click()
                         page.locator("#overview-persisted").select_option(a)
                         expect(page.locator("#overview-content")).to_be_hidden()
                         expect(page.locator("#overview-autonomy-cards")).to_be_hidden()
