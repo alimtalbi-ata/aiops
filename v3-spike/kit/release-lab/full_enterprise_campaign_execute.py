@@ -72,6 +72,15 @@ cd "$bundle"
                 "completed","runs","evidence","validated_model_calls","worker_receipts","temporal_histories")}
             summary["cases"] = [{k:c.get(k) for k in ("incident_type","phase","result","error_type","http_status")}
                                 for c in doc["cases"]]
+            for row, case in zip(summary["cases"], doc["cases"]):
+                diagnostics = case.get("admission_diagnostics", {})
+                if isinstance(diagnostics, dict):
+                    row["admission_diagnostics"] = {
+                        k: diagnostics[k] for k in ("observation_supported", "expected_model_order", "lease_remaining")
+                        if type(diagnostics.get(k)) is bool}
+                    row["admission_diagnostics"].update({
+                        k: diagnostics[k] for k in ("invocation_count", "validated_count")
+                        if type(diagnostics.get(k)) is int and 0 <= diagnostics[k] <= 2})
             summary["production_authorized"] = False
             (failure_dir/"summary.json").write_text(json.dumps(summary,sort_keys=True)+"\n")
         except Exception as diagnostic_error:
