@@ -1,0 +1,117 @@
+{
+  "rows": [
+    {
+      "id": "gamma-ent-m1",
+      "kind": "metric",
+      "source": "gamma-demo",
+      "resource": "NODE-CI-ROOT",
+      "severity": "critical",
+      "tenant": "synthetic-demo",
+      "synthetic": true,
+      "enterprise": {
+        "asset_id": "NODE-CI-ENT-ASSET-PAR",
+        "application_id": "NODE-CI-ENT-APP-PAY",
+        "occurred_at": "2026-01-01T09:00:00Z"
+      },
+      "observation": {
+        "metric": "latency_ms",
+        "phase": "baseline",
+        "value": 40
+      }
+    },
+    {
+      "id": "gamma-ent-m2",
+      "kind": "metric",
+      "source": "gamma-demo",
+      "resource": "NODE-CI-ROOT",
+      "severity": "critical",
+      "tenant": "synthetic-demo",
+      "synthetic": true,
+      "enterprise": {
+        "asset_id": "NODE-CI-ENT-ASSET-PAR",
+        "application_id": "NODE-CI-ENT-APP-PAY",
+        "occurred_at": "2026-01-01T09:00:10Z"
+      },
+      "observation": {
+        "metric": "latency_ms",
+        "phase": "incident",
+        "value": 160
+      }
+    },
+    {
+      "id": "gamma-ent-l1",
+      "kind": "log",
+      "source": "gamma-demo",
+      "resource": "NODE-CI-ROOT",
+      "severity": "critical",
+      "tenant": "synthetic-demo",
+      "synthetic": true,
+      "enterprise": {
+        "asset_id": "NODE-CI-ENT-ASSET-PAR",
+        "application_id": "NODE-CI-ENT-APP-PAY",
+        "occurred_at": "2026-01-01T09:00:11Z",
+        "group_id": "NODE-CI-ENT-GROUP-FIN",
+        "user_id": "NODE-CI-ENT-USER-FIN-01",
+        "message": "Synthetic user reports slow payment"
+      }
+    },
+    {
+      "id": "gamma-ent-e1",
+      "kind": "event",
+      "source": "gamma-demo",
+      "resource": "NODE-CI-ROOT",
+      "severity": "critical",
+      "tenant": "synthetic-demo",
+      "synthetic": true,
+      "enterprise": {
+        "asset_id": "NODE-CI-ENT-ASSET-PAR",
+        "application_id": "NODE-CI-ENT-APP-PAY",
+        "occurred_at": "2026-01-01T09:00:12Z",
+        "message": "Synthetic latency alarm"
+      }
+    }
+  ],
+  "installed": {
+    "result": "PASS",
+    "receiver_sha": "8d1e63273e09a7ec99c2fd804ba3602b67b65e58",
+    "source_sha": "19b752ae6429ca9b847b78ce6b30865d3e87e235",
+    "producer_run": 50346794493,
+    "run_id": "RUN-44FB328DD14DBD92",
+    "incident_id": "INC-CI-INGEST-748eb90dfaeebece2b9a31daedfcd46a",
+    "counts_before": {
+      "aiops_runs_total": 1,
+      "aiops_runs_running": 0,
+      "aiops_runs_blocked": 0,
+      "aiops_runs_resolved": 0
+    },
+    "counts_after": {
+      "aiops_runs_total": 2,
+      "aiops_runs_running": 0,
+      "aiops_runs_blocked": 0,
+      "aiops_runs_resolved": 0
+    },
+    "raw": 4,
+    "incidents": 1,
+    "evidence": {
+      "EVD-03EEFC6AEC1D1901": "b377a4e1cefb5d8f489924e8255fdf744e79b8b9ce30b1029c6e405945235d29",
+      "EVD-61D2671C482B93E4": "20eeca2edfbac72078a688f5ad862345482db962501e3c1816544aac92ccbc13",
+      "EVD-73408C81ACF0FC97": "4035fd0aacbe74b9f9794c795d157f961c8ea5c4a7eb86b6cf00c8516c657c07",
+      "EVD-1EA170B9848CB502": "b20ccd3fafad707bcfe9e9c33249e8ef8094869c9b42d07b30825e8950954936"
+    },
+    "screenshots": {
+      "01-queue": "f7981a256e817699c47b200e5017ab2d1aefd22a668122543655c212ce6065de",
+      "02-diagnosis": "205efab80314c5e95f61421050bc8eb78ee8a71e5ee65b5b470777e2ff172dc0",
+      "03-policy": "1fdb74a9dce4bd0ba67d81d6ca7ab5958b680355d32dd37245139bc293e054e5"
+    },
+    "affected_nodes": 2,
+    "hypothesis": "INCIDENT_OBSERVED",
+    "policy": "SIMULATE",
+    "operational_decision": "DENY",
+    "synthetic": true,
+    "production_authorized": false,
+    "new_inference": false,
+    "worker_requested": false,
+    "measured_recovery": false,
+    "l4": "HOLD"
+  }
+}
