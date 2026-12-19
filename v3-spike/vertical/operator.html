@@ -435,7 +435,7 @@ input:not([type=file]),select,textarea{border:1px solid #c9d1de;border-radius:9p
 <p><strong>Incident :</strong> <span id="nova-e34-physical-incident"></span></p>
 <p><strong>Admission LAB :</strong> <span id="nova-e34-physical-admission"></span></p>
 <div class="grid"><section><h3>Restauration et contrôles</h3><p id="nova-e34-physical-worker"></p></section><section><h3>Limites des preuves</h3><p id="nova-e34-physical-scope"></p></section></div>
-<p>Source : campagne physique S3 E34. Relecture locale uniquement ; aucune preuve de causalité indépendante, de Learn ou de validation production.</p>
+<p>Source : campagne physique S3 E34. Relecture locale du reçu original uniquement ; aucune causalité indépendante, aucune éligibilité Learn ni validation production.</p>
 </div></section>
 <section id="nova-terminal" aria-labelledby="nova-terminal-title">
 <h2 id="nova-terminal-title">NovaShop — clôture native Core / PostgreSQL</h2>
@@ -2981,39 +2981,44 @@ function discoveryScenarioIndex(d){
 
 
 /* Original E34 physical-S3 evidence viewer; never modifies qualified terminal replay. */
+async function validateE34PhysicalReceipt(raw,subtle=globalThis.crypto?.subtle){
+ const ensure=ok=>{if(!ok)throw Error("unverified E34");};
+ ensure(subtle&&raw.byteLength===62606);
+ const hash=Array.from(new Uint8Array(await subtle.digest("SHA-256",raw)),x=>x.toString(16).padStart(2,"0")).join("");
+ ensure(hash==="e4f64b4e6d47b370e27733f961584d2b879d7164111cc868bc5d2cf180e00b92");
+ const d=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(raw)),v=d.private_verify,a=d.admission.record,b=a.binding,t=d.temporal_history;
+ const run="RUN-4D25F55E0F06F27E",incident="INC-CI-INGEST-4f370104d52a08875220ca7cfa1cb3b4",lab="LAB-c0c2efccb22645889613734322e421c4";
+ const checks=["catalog_available","order_replayed","s3_available","three_media_intact","witness_intact"];
+ ensure(d.classification==="NOVASHOP_E34_PHYSICAL_WORKER_LAB"&&d.result==="PASS"&&d.source_sha==="c560e1410f466e4c17df62dd28693c5d0cea7c6b"&&d.aiops_worker_executed===true&&d.private_verify_attested===true&&d.aiops_verify_attested===false&&d.learn_eligible===false&&d.production_authorized===false);
+ ensure(v.run_id===run&&v.incident_id===incident&&v.admission_id===lab&&a.admission_id===lab&&b.run_id===run&&b.incident_id===incident&&b.workflow_id===run&&t.workflow_id===run&&t.activity_attempt===1&&t.maximum_attempts===1);
+ ensure(v.status==="RECOVERED"&&v.causality_established===false&&v.learn_eligible===false&&v.production_authorized===false&&v.operational_decision==="DENY"&&Object.keys(v.checks).length===checks.length&&checks.every(k=>v.checks[k]===true)&&d.observation.s3.scenario_id==="NOVASHOP_S3_DOWN");
+ return {run:v.run_id,incident:v.incident_id,admission:v.admission_id,checks:checks.length,status:v.status,hash};
+}
+/* END_E34_PHYSICAL_CODEC */
 (()=>{
 const by=id=>document.getElementById("nova-e34-physical-"+id);
-const RUN="RUN-4D25F55E0F06F27E";
-const INC="INC-CI-INGEST-4f370104d52a08875220ca7cfa1cb3b4";
-const LAB="LAB-c0c2efccb22645889613734322e421c4";
-const SOURCE="c560e1410f466e4c17df62dd28693c5d0cea7c6b";
+let generation=0;
+const link=document.createElement("a");link.href="#nova-e34-physical";link.textContent="Relecture NovaShop S3 physique E34";
+document.querySelector("header nav[aria-label='Espace opérateur']").append(link);
 function clear(message="Aucune preuve chargée."){
  by("content").hidden=true;
  for(const id of ["run","incident","admission","worker","scope"])by(id).textContent="";
  by("status").textContent=message;
 }
-by("clear").addEventListener("click",()=>{by("file").value="";clear();});
+by("clear").addEventListener("click",()=>{++generation;by("file").value="";clear();});
 by("file").addEventListener("change",async e=>{
- clear("Vérification du reçu en cours…");
+ const ticket=++generation;clear("Vérification de l’empreinte du reçu original…");
  try{
-  const file=e.target.files[0];if(!file)return clear();
-  if(file.size>2_000_000)throw Error("reçu trop volumineux");
-  const d=JSON.parse(await file.text());
-  if(!d||typeof d!=="object"||Array.isArray(d))throw Error("format invalide");
-  const raw=JSON.stringify(d);
-  if(d.result!=="PASS"||d.source_sha!==SOURCE||d.aiops_worker_executed!==true||
-    d.aiops_verify_attested!==false||d.causality_established!==false||
-    d.learn_eligible!==false||d.production_authorized!==false||
-    !raw.includes(RUN)||!raw.includes(INC)||!raw.includes(LAB))
-   throw Error("identité ou périmètre de preuve non conforme");
-  by("run").textContent=RUN;
-  by("incident").textContent=INC;
-  by("admission").textContent=LAB;
-  by("worker").textContent="Worker exécuté : OUI · Verify privé : "+(d.private_verify_attested===true?"attesté":"non attesté")+".";
-  by("scope").textContent="Verify AIOps : NON · causalité : NON · Learn : NON · production : NON.";
+  const file=e.target.files[0];if(!file||file.size!==62606)throw Error("invalid file");
+  const v=await validateE34PhysicalReceipt(await file.arrayBuffer());if(ticket!==generation)return;
+  by("run").textContent=v.run;
+  by("incident").textContent=v.incident;
+  by("admission").textContent=v.admission;
+  by("worker").textContent="Worker exécuté : OUI · 1 tentative Temporal · Verify privé : "+v.status+" · "+v.checks+"/5 contrôles.";
+  by("scope").textContent="Verify AIOps : NON · causalité indépendante : NON · éligibilité Learn : NON · production : NON.";
   by("content").hidden=false;
-  by("status").textContent="Reçu cohérent avec les identifiants E34 attendus — provenance ZIP non attestée dans le navigateur.";
- }catch(err){clear("UNKNOWN / DENY — reçu E34 refusé : "+String(err.message||err));}
+  by("status").textContent="Reçu original e34.json : SHA-256 exact vérifié. Relecture historique, sans accès direct au ZIP ni aux services.";
+ }catch(_err){if(ticket===generation)clear("UNKNOWN / DENY — reçu E34 absent, altéré ou non conforme.");}
 });
 })();
 
