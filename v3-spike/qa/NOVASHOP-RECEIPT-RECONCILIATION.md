@@ -13,10 +13,10 @@ This is a **read-only evidence inventory**, not an incident execution, new quali
 | NOVASHOP_HTTP_5XX | `v3-spike/vertical/novashop_lab.py`; `v3-spike/qa/novashop_native_campaign.py` | NOT YET RECONCILED |
 | NOVASHOP_HIGH_LOAD | `v3-spike/vertical/novashop_lab.py`; `v3-spike/qa/novashop_swarm_campaign.py` | NOT YET RECONCILED |
 | NOVASHOP_REDIS_DOWN | `v3-spike/qa/novashop_redis_campaign.py`; `v3-spike/qa/novashop_redis_recovery.py` | NOT YET RECONCILED |
-| NOVASHOP_POSTGRES_DOWN | `v3-spike/qa/novashop_e34_physical.py`; `v3-spike/qa/novashop_temporal_campaign.py` | NOT YET RECONCILED |
+| NOVASHOP_POSTGRES_DOWN | `v3-spike/qa/novashop_temporal_campaign.py` (hosted QA Temporal history only); **no physical PostgreSQL fault injector verified in these pointers**. `novashop_e34_physical.py` is an S3 fault, not PostgreSQL. | NOT YET RECONCILED |
 | NOVASHOP_GATEWAY_DOWN | `v3-spike/qa/novashop_native_campaign.py`; `v3-spike/qa/novashop_n8n_campaign.py` | NOT YET RECONCILED |
 | NOVASHOP_S3_DOWN | `v3-spike/qa/novashop_s3_campaign.py`; `v3-spike/qa/novashop_s3_verify.py` | NOT YET RECONCILED |
-| NOVASHOP_S3_LATENCY | `v3-spike/qa/novashop_s3_latency_campaign.py` | NOT YET RECONCILED |
+| NOVASHOP_S3_LATENCY | `v3-spike/qa/novashop_s3_latency_campaign.py` (source confirms 800 ms proxy injection, observed media latency >=650 ms, S3 healthy and rollback; original Actions receipt not yet matched) | SOURCE_PATH_VERIFIED / PHYSICAL_RECEIPT_NOT_RECONCILED |
 | NOVASHOP_S3_MEDIA_MISSING | `v3-spike/qa/novashop_s3_campaign.py`; `v3-spike/qa/novashop_s3_verify_evidence.py` | NOT YET RECONCILED |
 
 The paths are **candidate investigation pointers**, not proof that each script injects, repairs, or verifies the named fault. A script's existence, a successful generic CI run, or a modeled result is insufficient for `PLAYABLE_VERIFIED`.
@@ -34,3 +34,10 @@ Never synthesize missing IDs, durations, screenshots or hashes. Keep independent
 - **Next bounded step:** inspect existing physical campaign artifacts and run receipts first, populate a per-scenario evidence manifest only with verified exact IDs/hashes/links, then promote individual scenarios to `PLAYABLE_VERIFIED` after independent readback. Do not rerun an already qualified campaign or mutate `scenario-matrix.csv` merely to make a dashboard green.
 
 Related baseline: [incident playability audit](INCIDENT-PLAYABILITY-AUDIT.md), [NovaShop LAB scenarios](novashop-lab-scenarios.md). This inventory does not grant production authorization.
+
+## Source audit correction (2026-12-19)
+
+- `novashop_e34_physical.py`: `scale(sid,0)` acts on `checked_service()` imported from the S3 campaign; `wait_state("NOVASHOP_S3_DOWN",True)` confirms the fault; `collect("NOVASHOP_POSTGRES_DOWN")` is only a context check. Its `finally` scales the S3 service back to 1, and its own header explicitly disclaims product Worker effect. Do **not** count this script as a PostgreSQL outage campaign.
+- `novashop_temporal_campaign.py` explicitly identifies its history as hosted QA, with `product_worker_executed=False`. It is not proof of a physical PostgreSQL outage or product Worker remediation.
+- `novashop_s3_latency_campaign.py`: checks API and proxy identities, redirects `S3_ENDPOINT` from direct to delayed, observes `NOVASHOP_S3_LATENCY=True` while `NOVASHOP_S3_DOWN=False`, verifies all three media latencies >=650 ms and stable SHA256, then restores the direct endpoint and rechecks media and order replay. Its output explicitly records `aiops_worker_executed=False` and `aiops_verify_attested=False`.
+- **Decision:** code path exists for S3 latency, but no original workflow run, artifact bytes, installed OCI digest, or same-run GAMMA/Worker/Verify evidence was verified in this source-only audit. PostgreSQL physical campaign remains unverified. No scenario promoted to `PLAYABLE_VERIFIED`.
