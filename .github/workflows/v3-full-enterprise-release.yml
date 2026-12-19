@@ -1,7 +1,7 @@
 name: V3 full Enterprise signed OCI producer
 on:
   push:
-    branches: ['archive/v3-enterprise-integrated-prep-20261208', 'archive/v3-e17-named-signed-product-20261209', 'archive/v3-e17-named-signed-product-read-20261210', 'archive/v3-oci-named-gamma-status-producer-20261211', 'v3-spike/po-enterprise-convergence-20261211', 'fix/enterprise-verify-regression-20261219']
+    branches: ['archive/v3-enterprise-integrated-prep-20261208', 'archive/v3-e17-named-signed-product-20261209', 'archive/v3-e17-named-signed-product-read-20261210', 'archive/v3-oci-named-gamma-status-producer-20261211', 'v3-spike/po-enterprise-convergence-20261211', 'fix/enterprise-verify-regression-20261219', 'qa/gamma-oci-demo-package-20261219']
     paths:
       - '.github/workflows/v3-full-enterprise-release.yml'
 permissions:
@@ -14,7 +14,7 @@ jobs:
     env:
       V3_ROOT: /tmp/aiops-v3-rootless-ci
       V3_CONSOLE_PROFILE: full-enterprise
-      V3_NAMED_E17_SCHEMA: ${{ (github.ref_name == 'archive/v3-e17-named-signed-product-20261209' || github.ref_name == 'archive/v3-e17-named-signed-product-read-20261210' || github.ref_name == 'archive/v3-oci-named-gamma-status-producer-20261211' || github.ref_name == 'v3-spike/po-enterprise-convergence-20261211' || github.ref_name == 'fix/enterprise-verify-regression-20261219') && '1' || '0' }}
+      V3_NAMED_E17_SCHEMA: ${{ (github.ref_name == 'archive/v3-e17-named-signed-product-20261209' || github.ref_name == 'archive/v3-e17-named-signed-product-read-20261210' || github.ref_name == 'archive/v3-oci-named-gamma-status-producer-20261211' || github.ref_name == 'v3-spike/po-enterprise-convergence-20261211' || github.ref_name == 'fix/enterprise-verify-regression-20261219' || github.ref_name == 'qa/gamma-oci-demo-package-20261219') && '1' || '0' }}
       GLPI_LAB_IMAGE: glpi/glpi@sha256:6bebc8758e2b8dbc1d9d197378ac8b89c2f312ca064f3b28df9d2b3842865900
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -43,7 +43,7 @@ jobs:
           if [[ "$GITHUB_REF_NAME" == archive/v3-oci-named-gamma-status-producer-20261211 ]]; then
             python3 -m unittest discover -s v3-spike/kit/release-lab -p test_assemble_gamma_enterprise_status.py -v
           fi
-          if [[ "$GITHUB_REF_NAME" == v3-spike/po-enterprise-convergence-20261211 || "$GITHUB_REF_NAME" == fix/enterprise-verify-regression-20261219 ]]; then
+          if [[ "$GITHUB_REF_NAME" == v3-spike/po-enterprise-convergence-20261211 || "$GITHUB_REF_NAME" == fix/enterprise-verify-regression-20261219 || "$GITHUB_REF_NAME" == qa/gamma-oci-demo-package-20261219 ]]; then
             python3 v3-spike/kit/release-lab/stage-e17-target.py --check-source "$PWD/v3-spike"
             python3 v3-spike/kit/release-lab/stage-e17-target.py --check-source "$PWD/v3-spike" --named-owner
             python3 -B - <<'PY'
@@ -128,7 +128,7 @@ jobs:
               for name in ("e17_named_operator_app.py","e17_read_permission.py","e17_core_read_source.py"):
                   raw=pathlib.Path("app/portal",name).read_bytes()
                   assert staged["vertical/portal/"+name]==hashlib.sha256(raw).hexdigest()
-          if os.environ["GITHUB_REF_NAME"] in ("archive/v3-oci-named-gamma-status-producer-20261211","v3-spike/po-enterprise-convergence-20261211","fix/enterprise-verify-regression-20261219"):
+          if os.environ["GITHUB_REF_NAME"] in ("archive/v3-oci-named-gamma-status-producer-20261211","v3-spike/po-enterprise-convergence-20261211","fix/enterprise-verify-regression-20261219","qa/gamma-oci-demo-package-20261219"):
               import hashlib,yaml
               bundle=p/"bundle"
               raw=(bundle/"compose.yml").read_bytes()
@@ -143,13 +143,21 @@ jobs:
               assert gamma["environment"]["AIOPS_V3_GAMMA_ENTERPRISE_STATUS"]=="1"
               assert gamma["image"]==bom["images"]["gamma"]["reference"]
               assert gamma["ports"]==["127.0.0.1:18080:18080"]
-              if os.environ["GITHUB_REF_NAME"] in ("v3-spike/po-enterprise-convergence-20261211","fix/enterprise-verify-regression-20261219"):
+              if os.environ["GITHUB_REF_NAME"] in ("v3-spike/po-enterprise-convergence-20261211","fix/enterprise-verify-regression-20261219","qa/gamma-oci-demo-package-20261219"):
                   audit=json.loads((p/"proof/novashop-e34-core-package.json").read_text())
                   assert audit["result"]=="PASS" and len(audit["files"])==7
                   assert audit["source_sha"]==r["source_sha"] and audit["distribution_bom_sha256"]==r["bom_sha256"]
                   assert audit["manifest_digest"]==bom["images"]["core"]["manifest_digest"]
                   assert audit["engine_image_id"]==bom["images"]["core"]["engine_image_id"]
                   assert audit["container_started"] is False and audit["production_authorized"] is False
+              if os.environ["GITHUB_REF_NAME"]=="qa/gamma-oci-demo-package-20261219":
+                  demo=json.loads((p/"proof/gamma-demo-package.json").read_text())
+                  row=bom["images"]["gamma"]
+                  assert demo["result"]=="PASS" and demo["source_sha"]==r["source_sha"]
+                  assert demo["distribution_bom_sha256"]==r["bom_sha256"]
+                  assert demo["image_reference"]==row["reference"] and demo["engine_image_id"]==row["engine_image_id"]
+                  assert demo["manifest_digest"]==row["manifest_digest"]
+                  assert demo["container_started"] is False and demo["production_authorized"] is False
               print(json.dumps({"result":"PASS","source":r["source_sha"],
                     "signed_compose_sha256":actual,"gamma_reference":gamma["image"],
                     "native_status_enabled":True,"runtime_qualified":False,
