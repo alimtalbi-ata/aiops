@@ -30,5 +30,17 @@ class PlayabilityAuditTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.run_matrix([row, row])
 
+    def test_invalid_duration_never_becomes_reviewable(self):
+        for duration in ("N/M", "", "-1", "NaN", "inf", "not-a-number"):
+            with self.subTest(duration=duration):
+                row = dict(zip(FIELDS, ["DNS_FAILURE", "PHYSICAL_LAB", "RECOVERED", duration, "actions/runs/123", "MEASURED"]))
+                self.assertEqual(self.run_matrix([row])["counts"], {"NOT_PROVEN_END_TO_END": 1})
+
+    def test_placeholder_or_modeled_evidence_never_becomes_reviewable(self):
+        for source, evidence_class in (("N/M", "MEASURED"), ("N/A", "MEASURED"), ("actions/runs/123", " MODEL_GENERATED "), ("actions/runs/123", "")):
+            with self.subTest(source=source, evidence_class=evidence_class):
+                row = dict(zip(FIELDS, ["DNS_FAILURE", "PHYSICAL_LAB", "VERIFIED", "12", source, evidence_class]))
+                self.assertEqual(self.run_matrix([row])["counts"], {"NOT_PROVEN_END_TO_END": 1})
+
 if __name__ == "__main__":
     unittest.main()
