@@ -52,19 +52,19 @@ cd "$bundle"
     try:
         subprocess.run(["bash", str(script)], check=True, env=env, timeout=7200)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-        # Read the existing report volume using only the admitted owner image.
-        # Never turn a failed campaign into a successful qualification.
-        image = inventory["appliances"]["enterprise-owner"]["engine_image_id"]
+        # The signed recipe already exports the report before its EXIT cleanup.
+        # Read that private bounded copy; never recreate a deleted Docker volume.
         failure_dir = root/"full-receiver-proof"/"campaign-failure"
-        failure_dir.mkdir(mode=0o700)
-        reader = 'import os,sys; f=os.open("/report/enterprise-worker-report.json",os.O_RDONLY|os.O_NOFOLLOW); b=os.read(f,8388609); assert 0<len(b)<=8388608; sys.stdout.buffer.write(b)'
+        failure_dir.mkdir(mode=0o700, exist_ok=True)
         try:
-            result = subprocess.run(["docker","run","--rm","--pull","never","--network","none",
-                "--read-only","--cap-drop","ALL","--security-opt","no-new-privileges",
-                "--mount","type=volume,source=enterprise-proxy-report,target=/report,readonly",
-                "--entrypoint","python",image,"-I","-B","-c",reader],
-                env=env,check=True,capture_output=True,timeout=60)
-            doc = json.loads(result.stdout)
+            report = state/"enterprise-worker-report.json"
+            require(report.is_file() and not report.is_symlink()
+                    and report.resolve().is_relative_to(state), "failure report path")
+            fd = os.open(report, os.O_RDONLY | os.O_NOFOLLOW)
+            with os.fdopen(fd, "rb") as stream:
+                raw = stream.read(8388609)
+            require(0 < len(raw) <= 8388608, "failure report size")
+            doc = json.loads(raw)
             require(doc["source_sha"]==inventory["source_sha"] and doc["production_authorized"] is False,
                     "failure report identity")
             # Export only bounded status and failure types, not raw model prompts or tokens.
