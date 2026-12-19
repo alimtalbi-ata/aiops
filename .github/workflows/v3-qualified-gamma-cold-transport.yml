@@ -213,8 +213,8 @@ jobs:
       - name: Start installed Enterprise technical and business services
         timeout-minutes: 120
         env:
-          V3_FULL_CAMPAIGN_EXECUTE: ${{ (inputs.campaign == 'unified-two' || inputs.campaign == 'historical-six') && '1' || '0' }}
-          V3_ENTERPRISE_CAMPAIGN_PROFILE: ${{ inputs.campaign || 'none' }}
+          V3_FULL_CAMPAIGN_EXECUTE: ${{ (inputs.campaign == 'unified-two' || inputs.campaign == 'historical-six' || (github.event_name == 'push' && github.ref_name == 'fix/gamma-scenario-entry-20261219')) && '1' || '0' }}
+          V3_ENTERPRISE_CAMPAIGN_PROFILE: ${{ inputs.campaign || (github.event_name == 'push' && github.ref_name == 'fix/gamma-scenario-entry-20261219' && 'unified-two') || 'none' }}
           V3_FULL_INSTALLED_N8N_INTAKE: '0'
           V3_FULL_RETAINED_DOSSIER: '0'
         run: |
