@@ -96,6 +96,7 @@ class GammaHttpTests(unittest.TestCase):
                             page.locator("#overview-persisted-open").click()
                             expect(page.locator("#overview-component-read")).to_be_enabled()
                         select(a)
+                        page.locator('.gamma-journey button[data-ux="3"]').click()
                         page.locator("#overview-component-read").click()
                         expect(page.locator("#overview-component-state")).to_contain_text("Verified component archive / DENY")
                         expect(page.locator("#overview-component-result")).to_contain_text("5/5 → 0/5 → 5/5")
@@ -268,6 +269,7 @@ class GammaHttpTests(unittest.TestCase):
                                 page=browser.new_page(viewport={"width":1440,"height":1000})
                                 page.goto("http://127.0.0.1:%d/"%http.server_port)
                                 expect(page.locator("#modeled-review")).to_be_disabled()
+                                page.locator("header details > summary").click()
                                 page.locator("#modeled-tick").fill(str(tick))
                                 page.locator("#modeled-read").click()
                                 expect(page.locator("#modeled-state")).to_contain_text("observations loaded")
@@ -336,6 +338,7 @@ class GammaHttpTests(unittest.TestCase):
                         page=browser.new_page(viewport={"width":1440,"height":900})
                         page.route("**/api/v1/enterprise-parametric/correlation?*",lambda r:r.fulfill(json=projection))
                         page.goto("http://127.0.0.1:%d/"%http.server_port)
+                        page.locator("header details > summary").click()
                         page.locator("#modeled-tick").fill("4")
                         page.locator("#modeled-read").click()
                         expect(page.locator("#modeled-coverage-state")).to_contain_text("PARTIAL COVERAGE / UNKNOWN")
@@ -449,6 +452,7 @@ class GammaHttpTests(unittest.TestCase):
                         page.route("**/api/v1/enterprise-correlation/ai-review",review_route)
                         page.route("**/api/v1/ai-telemetry",lambda r:r.fulfill(json=telemetry))
                         page.goto("http://127.0.0.1:%d/" % http.server_port)
+                        page.locator("header details > summary").click()
                         page.locator("#assessment-runs").fill("\n".join(ids))
                         expect(page.locator("#ai-runtime-review")).to_be_enabled()
                         page.locator("#ai-runtime-review").click()
@@ -487,6 +491,7 @@ class GammaHttpTests(unittest.TestCase):
                     try:
                         page = browser.new_page()
                         page.goto("http://127.0.0.1:%d/" % http.server_port)
+                        page.locator("header details > summary").click()
                         page.locator("#load-core").click()
                         expect(page.locator("#core-result")).to_contain_text("UNKNOWN / DENY")
                         http.core_config=(1810,"x"*32,"RUN-01")
@@ -694,6 +699,7 @@ class GammaHttpTests(unittest.TestCase):
                         page.route("**/api/v1/e17/recovery?*",lambda route:route.fulfill(json=payload))
                         page.goto("http://127.0.0.1:%d/" % http.server_port)
                         expect(page.locator("#e17-chart")).to_be_hidden()
+                        page.locator("header details > summary").click()
                         page.locator("#e17-original").fill(original)
                         catalog={"classification":"SYNTHETIC_GAMMA_INCIDENT_CATALOG","bounded":True,"limit":50,"truncated":False,
                                  "production_authorized":False,"tenant_acl_qualified":False,"operational_decision":"DENY",
@@ -761,6 +767,7 @@ class GammaHttpTests(unittest.TestCase):
                         page=browser.new_page(viewport={"width":390,"height":800})
                         page.route("**/api/v1/enterprise-inventory",lambda route:route.fulfill(json=payload))
                         page.goto("http://127.0.0.1:%d/" % http.server_port)
+                        page.locator("header details > summary").click()
                         page.locator("#inventory-load").click()
                         expect(page.locator("#inventory-graph-state")).to_contain_text("1 direct typed relationships")
                         expect(page.locator("#inventory-graph")).to_contain_text("Child (service)")
@@ -1064,6 +1071,7 @@ class GammaHttpTests(unittest.TestCase):
                         def observe(request):
                             if request.method!="GET":posts.append(request.method)
                         page.on("request",observe)
+                        page.locator('.gamma-journey button[data-ux="3"]').click()
                         page.locator("#overview-journey-read").click()
                         expect(page.locator("#overview-autonomy-state")).to_contain_text("No local autonomous dispatch")
                         expect(page.locator("#overview-memory-state")).to_contain_text("No local measured resolution reference")
