@@ -77,4 +77,27 @@ cd "$bundle"
         dest.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
         dest.write_bytes(raw)
         dest.chmod(0o600)
+    # Keep only bounded PNG captures, never arbitrary browser output.
+    captures = state/"enterprise-gamma-captures"
+    pngs = sorted(captures.rglob("*.png"))
+    expected = 12*(6 if profile=="historical-six" else 2)
+    require(len(pngs)==expected, "campaign screenshot count")
+    capture_index = []
+    for src in pngs:
+        require(src.is_file() and not src.is_symlink() and src.resolve().is_relative_to(captures),
+                "campaign screenshot path")
+        require(src.stat().st_size <= 8*1024*1024, "campaign screenshot size")
+        raw = src.read_bytes()
+        require(raw.startswith(b"\x89PNG\r\n\x1a\n"), "campaign screenshot format")
+        rel = src.relative_to(state)
+        dest = proof_dir/rel
+        dest.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+        dest.write_bytes(raw)
+        dest.chmod(0o600)
+        capture_index.append({"path":rel.as_posix(),"sha256":hashlib.sha256(raw).hexdigest(),
+                              "size":len(raw)})
+    (proof_dir/"capture-index.json").write_text(json.dumps({
+        "classification":"LAB_SCREENSHOT_EXPORT_ONLY","source_sha":inventory["source_sha"],
+        "campaign_profile":profile,"captures":capture_index,"production_authorized":False
+    },sort_keys=True)+"\n")
     return status
