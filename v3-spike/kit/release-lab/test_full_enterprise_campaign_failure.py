@@ -1,8 +1,11 @@
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
+import subprocess
+import os
 from pathlib import Path
-from full_enterprise_campaign_execute import read_failure_summary
+from full_enterprise_campaign_execute import read_failure_summary, execute
 
 
 class FailureReportTests(unittest.TestCase):
@@ -58,6 +61,24 @@ class FailureReportTests(unittest.TestCase):
         self.write()
         with self.assertRaises(ValueError):
             read_failure_summary(self.state, "source")
+
+
+    def test_original_failure_preserved_when_report_missing(self):
+        root = self.state
+        proof = root / "full-receiver-proof"
+        proof.mkdir()
+        (proof / "receipt.json").write_text("{}")
+        inventory = {"source_sha": "source", "bom_sha256": "bom",
+                     "receiver_daemon": "daemon"}
+        failure = subprocess.CalledProcessError(42, ["bash"])
+        with patch.dict(os.environ, {"V3_FULL_CAMPAIGN_EXECUTE": "1"}), \
+             patch("full_enterprise_campaign_execute.prepare", return_value="exit 42"), \
+             patch("full_enterprise_campaign_execute.subprocess.run",
+                   side_effect=[None, failure]):
+            with self.assertRaises(subprocess.CalledProcessError) as caught:
+                execute(root, profile="unified-two", admission={}, inventory=inventory,
+                        receipt={"archive_sha256": "archive"})
+        self.assertIs(caught.exception, failure)
 
 
 if __name__ == "__main__":
