@@ -92,6 +92,16 @@ def verify(pins, run, listing, *, zip_dir=None, now=None, named_e17=False,
         (expected_source, expected_run, expected_branch), zip_dir=zip_dir, now=now, retained=retained)
 
 
+def verify_qualified_gamma_oci(pins, run, listing, *, zip_dir=None, now=None):
+    """Exact online LAB transport profile for the qualified GAMMA UX producer."""
+    reviewed = read_json(Path(__file__).resolve().parents[3] / ".github/lab-pins/full-enterprise-19b752ae.json")
+    require(pins == reviewed, "qualified GAMMA OCI pins mismatch")
+    return _verify_for_exact_producer(pins, run, listing,
+        ("19b752ae6429ca9b847b78ce6b30865d3e87e235", 50346794493,
+         "v3-spike/po-enterprise-convergence-20261211"),
+        zip_dir=zip_dir, now=now)
+
+
 def verify_gamma_status_producer(pins, run, listing, *, reviewed_run, zip_dir=None, now=None):
     """New transport profile; independent of all historical retained modes."""
     require(positive(reviewed_run), "reviewed producer run required")

@@ -22,6 +22,12 @@ Usage:
   bash aiops deploy CONFIG ARCHIVES NEW_RECEIVER --authorized-lab
   bash aiops storage-enable STORAGE_ARCHIVES NEW_MODULE_DIR PROJECT {san|nas|capacity} --source SHA --manifest-sha256 HASH --authorized-lab
   bash aiops preflight
+  bash aiops qualified-gamma-prepare ARCHIVES RUN_JSON ARTIFACTS_JSON NEW_RECEIVER
+  bash aiops qualified-gamma-import RECEIVER --authorized-lab
+  bash aiops qualified-gamma-base {install|start|stop|enable-observability|enable-n8n} RECEIVER PROJECT --authorized-lab
+  bash aiops qualified-gamma-status RECEIVER PROJECT
+  bash aiops qualified-gamma-glpi enable RECEIVER PROJECT PORT --authorized-lab
+  bash aiops qualified-gamma-glpi {start|stop|status} RECEIVER PROJECT --authorized-lab
 Linux amd64, non-root, dedicated rootless Docker, Compose v2, Python 3.11+
 with PyYAML, OpenSSL and the exact signed registry image preprovisioned.
 Synthetic LAB only. Observability activation candidate; no production or named operator.
@@ -57,6 +63,40 @@ preflight() {
 }
 op="$1"; shift
 case "$op" in
+  qualified-gamma-prepare)
+    [[ $# == 4 ]] || { usage >&2; exit 2; }
+    archives="$(cd -- "$1" && pwd -P)"
+    run="$(realpath -e -- "$2")"
+    artifacts="$(realpath -e -- "$3")"
+    receiver="$(realpath -m -- "$4")"
+    pins="$kit/../../../.github/lab-pins/full-enterprise-19b752ae.json"
+    [[ ! -e "$receiver" && ! -L "$receiver" && "$(id -u)" != 0 ]] || exit 2
+    python3 "$kit/check_named_e17_signed_support.py" "$pins" "$archives/v3-full-enterprise-release-signed-producer.zip" --qualified-gamma
+    mkdir -m 700 -- "$receiver"
+    python3 "$kit/full_enterprise_receiver_stage.py" "$pins" "$run" "$artifacts" "$archives" "$receiver" --qualified-gamma
+    python3 "$kit/verify_prepared_e17.py" "$receiver" --qualified-gamma
+    ;;
+  qualified-gamma-import)
+    [[ $# == 2 && "$2" == --authorized-lab ]] || { usage >&2; exit 2; }
+    preflight
+    python3 "$kit/import_prepared_e17.py" "$1" --qualified-gamma --authorized-lab
+    ;;
+  qualified-gamma-base)
+    [[ $# == 4 && "$4" == --authorized-lab ]] || { usage >&2; exit 2; }
+    python3 "$kit/e17_base_lifecycle.py" "$@" --qualified-gamma
+    ;;
+  qualified-gamma-glpi)
+    if [[ $# == 5 && "$1" == enable && "$5" == --authorized-lab ]]; then
+      python3 "$kit/glpi_lab_lifecycle.py" enable "$2" "$3" --module glpi --port "$4" --qualified-gamma --authorized-lab
+    else
+      [[ $# == 4 && ( "$1" == start || "$1" == stop || "$1" == status ) && "$4" == --authorized-lab ]] || { usage >&2; exit 2; }
+      python3 "$kit/glpi_lab_lifecycle.py" "$1" "$2" "$3" --module glpi --qualified-gamma --authorized-lab
+    fi
+    ;;
+  qualified-gamma-status)
+    [[ $# == 2 ]] || { usage >&2; exit 2; }
+    python3 "$kit/e17_lab_status.py" "$@" --qualified-gamma
+    ;;
   storage-enable)
     python3 "$kit/storage-companion-enable.py" "$@"
     ;;

@@ -2,6 +2,7 @@
 import json
 import hashlib
 import os
+import subprocess
 import re
 import sys
 from pathlib import Path
@@ -11,9 +12,30 @@ ORIGIN = "http://127.0.0.1:18080"
 
 def main(out):
     os.umask(0o077)
-    out.mkdir(parents=True, exist_ok=True)
+    qa = os.environ.get('AIOPS_GAMMA_QA_PROXY') == '1'
+    ci = os.environ.get("AIOPS_GAMMA_HOSTED_CI") == "1"
+    assert not (qa and ci), "exclusive browser profiles"
+    if ci:
+        assert os.environ.get("GITHUB_ACTIONS") == "true"
+        assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+        assert os.environ.get("GITHUB_REPOSITORY") == "alimtalbi-ata/aiops"
+        assert os.getuid() != 0
+        socket = f"unix:///run/user/{os.getuid()}/docker.sock"
+        info = subprocess.check_output(["docker", "--host", socket, "info", "--format", "{{json .SecurityOptions}}"], text=True)
+        assert "name=rootless" in info
+        out.mkdir(parents=True, exist_ok=False)
+        out.chmod(0o700)
+    if qa:
+        assert os.getuid() == 1001, 'QA account required'
+        daemon = subprocess.check_output(['docker', '--host', 'unix:///run/user/1001/docker.sock', 'info', '--format', '{{.ID}}'], text=True).strip()
+        assert daemon == '173c657c-9afa-4fbc-8757-377e050c7848', 'foreign daemon'
+        out.mkdir(parents=True, exist_ok=False)
+        out.chmod(0o700)
+    elif not ci:
+        out.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as pw:
-        browser = pw.chromium.launch()
+        proxy = {'server': 'http://127.0.0.1:28180'} if (qa or ci) else None
+        browser = pw.chromium.launch(**({'proxy': proxy, 'args': ['--proxy-bypass-list=<-loopback>']} if (qa or ci) else {}))
         context = browser.new_context(viewport={'width': 1920, 'height': 1080}, device_scale_factor=1)
         context.tracing.start(screenshots=True, snapshots=True, sources=False)
         page = context.new_page()

@@ -19,7 +19,7 @@ from oci_import import restore
 
 PHASE = "receiver-preflight"
 
-def run(root):
+def run(root, *, qualified_gamma=False):
     global PHASE
     uid = os.getuid()
     st = root.stat()
@@ -40,11 +40,16 @@ def run(root):
             "rootless engine required")
     daemon = docker("info", "--format", "{{.ID}}")
     PHASE = "signed-pins"
-    pins = read_json(Path(__file__).resolve().parents[3] /
-                     ".github/lab-pins/e17-named-ab91c2c9.json")
+    pin_name = "full-enterprise-19b752ae.json" if qualified_gamma else "e17-named-ab91c2c9.json"
+    pins = read_json(Path(__file__).resolve().parents[3] / ".github/lab-pins" / pin_name)
+    source = "19b752ae6429ca9b847b78ce6b30865d3e87e235" if qualified_gamma else NAMED_SOURCE
     canonical = json.dumps(pins, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-    require(hashlib.sha256(canonical.encode()).hexdigest() == RETAINED_NAMED_PINS_SHA256
-            and daemon != pins["producer_daemon_id"], "foreign pins or producer daemon")
+    require(daemon != pins["producer_daemon_id"], "producer daemon forbidden")
+    require(pins["source_sha"] == pins["producer_checkout_sha"] == source, "foreign source")
+    if qualified_gamma:
+        require(pins["producer_run"] == 50346794493, "foreign producer run")
+    else:
+        require(hashlib.sha256(canonical.encode()).hexdigest() == RETAINED_NAMED_PINS_SHA256, "foreign pins")
     expected = SimpleNamespace(key_sha=pins["public_der_sha256"],
                                producer_daemon=pins["producer_daemon_id"],
                                bom_sha=pins["bom_sha256"], archive_sha=pins["content_tar_sha256"])
@@ -52,7 +57,7 @@ def run(root):
             "private inbox required")
     PHASE = "signed-admission"
     signed, _, bom, _ = import_module("full-enterprise-cold-oci").admit(
-        root, expected, source=NAMED_SOURCE, named_e17=True)
+        root, expected, source=source, named_e17=True)
     # This first import is limited to a dedicated empty engine apart from its
     # already provisioned signed registry bootstrap image.
     PHASE = "empty-engine"
@@ -131,7 +136,7 @@ def run(root):
         if docker("info", "--format", "{{.ID}}") == daemon:
             docker("rm", "-f", "-v", cid)
     require(docker("info", "--format", "{{.ID}}") == daemon, "daemon changed")
-    receipt = {"classification": "V3_E17_LAB_IMPORT_ONLY", "source_sha": NAMED_SOURCE,
+    receipt = {"classification": "V3_E17_LAB_IMPORT_ONLY", "source_sha": source,
                "bom_sha256": expected.bom_sha, "receiver_daemon": daemon,
                "images": len(bom["images"]), "application_containers_started": 0,
                "runtime_qualified": False, "production_authorized": False}
@@ -143,10 +148,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("receiver", type=Path)
     parser.add_argument("--authorized-lab", action="store_true", required=True)
+    parser.add_argument("--qualified-gamma", action="store_true")
     args = parser.parse_args()
     os.umask(0o077)
     try:
-        run(args.receiver.absolute())
+        run(args.receiver.absolute(), qualified_gamma=args.qualified_gamma)
     except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as error:
         raise SystemExit(f"V3_E17_LAB_IMPORT_REJECTED phase={PHASE} type={type(error).__name__}; no automatic retry") from None
 

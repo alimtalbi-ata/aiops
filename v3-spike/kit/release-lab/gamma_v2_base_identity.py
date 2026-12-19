@@ -7,8 +7,14 @@ from full_enterprise_producer_pins import NAMED_SOURCE, RETAINED_NAMED_PINS_SHA2
 from runtime_payload import read_regular
 from verify_gamma_status_v2_transport import IDENTITY, PINS_SHA256
 
-def base_identity(historical_path, *, v2_pins=None):
-    if v2_pins is None:
+def base_identity(historical_path, *, v2_pins=None, qualified_gamma=False):
+    require(not qualified_gamma or v2_pins is None, "exclusive base profile")
+    if qualified_gamma:
+        p=read_json(Path(__file__).resolve().parents[3] / ".github/lab-pins/full-enterprise-19b752ae.json")
+        source="19b752ae6429ca9b847b78ce6b30865d3e87e235"
+        require(p["source_sha"]==p["producer_checkout_sha"]==source and p["producer_run"]==50346794493,
+                "foreign qualified GAMMA source")
+    elif v2_pins is None:
         p=read_json(historical_path)
         raw=json.dumps(p,sort_keys=True,separators=(",",":"),ensure_ascii=True).encode()
         require(hashlib.sha256(raw).hexdigest()==RETAINED_NAMED_PINS_SHA256,"foreign historical pins")

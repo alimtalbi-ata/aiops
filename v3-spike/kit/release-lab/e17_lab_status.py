@@ -24,7 +24,7 @@ def docker(*args):
     return subprocess.check_output(["docker", "--host", "unix://" + str(socket), *args],
                                    env=env, timeout=30, stderr=subprocess.PIPE, text=True).strip()
 
-def status(root, project, *, v2_pins=None, v2_modules=False):
+def status(root, project, *, v2_pins=None, v2_modules=False, qualified_gamma=False):
     require(not v2_modules or v2_pins is not None, "explicit V2 pins required")
     require(os.getuid() != 0, "non-root LAB account required")
     require(re.fullmatch(r"v3-lab-[a-z0-9][a-z0-9-]{0,40}", project),
@@ -35,7 +35,7 @@ def status(root, project, *, v2_pins=None, v2_modules=False):
             "private receiver required")
     from gamma_v2_base_identity import base_identity
     source_sha,expected=base_identity(Path(__file__).resolve().parents[3] /
-        ".github/lab-pins/e17-named-ab91c2c9.json",v2_pins=v2_pins)
+        ".github/lab-pins/e17-named-ab91c2c9.json",v2_pins=v2_pins, qualified_gamma=qualified_gamma)
     require(not (root / "receiver-inbox").is_symlink(), "invalid inbox")
     signed, _, bom, _ = import_module("full-enterprise-cold-oci").admit(
         root, expected, source=source_sha, named_e17=True)
@@ -60,7 +60,7 @@ def status(root, project, *, v2_pins=None, v2_modules=False):
     roles = set(SERVICES)
     if active:
         from observability_preflight import inspect as inspect_overlay
-        proof = inspect_overlay(root, v2_pins=v2_pins)
+        proof = inspect_overlay(root, v2_pins=v2_pins, qualified_gamma=qualified_gamma)
         for name, digest in {"compose.consoles.yml": proof["profile_sha256"], **proof["assets"]}.items():
             require(sha(read_regular(safe_path(bundle, name))) == digest, "local overlay changed")
         roles |= GROUPS["observability"]
@@ -91,6 +91,10 @@ def status(root, project, *, v2_pins=None, v2_modules=False):
                 and name in rows and name not in seen, "foreign or ambiguous service")
         seen.add(name)
         image = bom["images"][name]
+        if qualified_gamma and name == "gamma":
+            require(row["HostConfig"]["PortBindings"] == {
+                "18080/tcp": [{"HostIp": "127.0.0.1", "HostPort": "28080"}]
+            }, "foreign GAMMA port binding")
         state = row["State"]
         rows[name] = {
             "id": cid,
@@ -128,9 +132,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("receiver", type=Path)
     parser.add_argument("project")
+    parser.add_argument("--qualified-gamma", action="store_true")
     args = parser.parse_args()
     try:
-        result = status(args.receiver.absolute(), args.project)
+        result = status(args.receiver.absolute(), args.project, qualified_gamma=args.qualified_gamma)
     except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
         raise SystemExit("V3_E17_BASE_STATUS_REJECTED") from None
     print(json.dumps(result, sort_keys=True))
