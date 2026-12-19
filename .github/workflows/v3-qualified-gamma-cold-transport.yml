@@ -5,6 +5,7 @@ on:
     branches: [fix/oci-gamma-cold-transport-20261218]
     paths:
       - '.github/workflows/v3-qualified-gamma-cold-transport.yml'
+      - 'v3-spike/kit/release-lab/full-enterprise-combined-startup.py'
 permissions:
   contents: read
   actions: read
