@@ -16,6 +16,10 @@ with tempfile.TemporaryDirectory() as root:
                 try:
                     page=browser.new_page()
                     page.goto("http://127.0.0.1:%d"%http.server_port)
+                    menu=page.locator("header details")
+                    if menu.count() and not menu.evaluate("(el) => el.open"):
+                        menu.locator("summary").click()
+                    expect(page.locator("#ai-telemetry-runs")).to_be_visible()
                     page.locator("#ai-telemetry-runs").fill(" ".join(ids))
                     page.locator("#ai-telemetry-read").click()
                     result=page.locator("#ai-telemetry-result")
