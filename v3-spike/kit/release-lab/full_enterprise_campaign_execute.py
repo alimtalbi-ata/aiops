@@ -81,6 +81,11 @@ cd "$bundle"
                     row["admission_diagnostics"].update({
                         k: diagnostics[k] for k in ("invocation_count", "validated_count")
                         if type(diagnostics.get(k)) is int and 0 <= diagnostics[k] <= 2})
+                    for key, allowed in (("assessment_state", ("OBSERVATION_SUPPORTED", "DISPUTED", "UNKNOWN")),
+                                         ("critic_verdict", ("AGREE_CANDIDATE", "CHALLENGE_CANDIDATE", "ABSTAIN"))):
+                        value = diagnostics.get(key)
+                        if type(value) is str and value in allowed:
+                            row["admission_diagnostics"][key] = value
             summary["production_authorized"] = False
             (failure_dir/"summary.json").write_text(json.dumps(summary,sort_keys=True)+"\n")
         except Exception as diagnostic_error:
