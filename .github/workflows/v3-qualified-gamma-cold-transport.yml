@@ -1,16 +1,17 @@
-name: V3 qualified GAMMA OCI cold transport
+name: CENTRAL 845 installed Enterprise desktop latency
 on:
   workflow_dispatch:
   push:
-    branches: [fix/oci-gamma-cold-transport-20261218]
+    branches: [qa/v3-central-845-installed-latency-20261219]
     paths:
       - '.github/workflows/v3-qualified-gamma-cold-transport.yml'
       - 'v3-spike/kit/release-lab/full-enterprise-combined-startup.py'
+      - 'v3-spike/kit/release-lab/*installed_latency_845.py'
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: v3-qualified-gamma-cold-transport
+  group: central-845-installed-latency
   cancel-in-progress: false
 jobs:
   receiver-transport:
@@ -25,6 +26,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Check synthetic incident contract
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -m unittest discover -s v3-spike/kit/release-lab -p test_installed_latency_845.py -v
       - name: Validate exact producer metadata before any download
         env:
           GH_TOKEN: ${{ github.token }}
@@ -196,9 +201,13 @@ jobs:
                                  archive_sha=pins["content_tar_sha256"])
           module.readback(args, source=pins["source_sha"],
                           producer_run=pins["producer_run"],
-                          branch="fix/oci-gamma-cold-transport-20261218",
+                          branch="qa/v3-central-845-installed-latency-20261219",
                           named_e17=False)
           PY
+      - name: Prepare desktop Chromium for the isolated installed service
+        run: |
+          python3 -m pip install playwright==1.51.0
+          python3 -m playwright install --with-deps chromium
       - name: Start installed Enterprise technical and business services
         timeout-minutes: 45
         env:
@@ -218,7 +227,7 @@ jobs:
           # historical retained/E17 profile baked into the shared helper.
           cold.SOURCE = pins["source_sha"]
           cold.PRODUCER_RUN = pins["producer_run"]
-          cold.BRANCH = "fix/oci-gamma-cold-transport-20261218"
+          cold.BRANCH = "qa/v3-central-845-installed-latency-20261219"
           # admit() captured the historical SOURCE as a Python default argument.
           # Bind the qualified GAMMA source explicitly for combined and business startup.
           original_admit = cold.admit
@@ -281,13 +290,15 @@ jobs:
           assert receipt["result"] == "PASS" and receipt["source_sha"] == pins["source_sha"]
           assert receipt["technical_services"] >= 9 and receipt["business_services"] == 6
           assert receipt["production_authorized"] is False
+          report = json.loads((cold.ROOT / "full-receiver-proof/latency-845/report.json").read_text())
+          assert report["receiver_sha"] == __import__("os").environ["GITHUB_SHA"] and report["result"] == "PASS"
           print("Signed cold OCI installed services checked; production NOT qualified")
           PY
       - name: Preserve bounded transport receipt
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: v3-qualified-gamma-transport-receipt
+          name: installed-latency-845-${{ github.sha }}
           path: |
             ${{ runner.temp }}/qualified-gamma/staged.json
             ${{ runner.temp }}/qualified-gamma/signed-receipt.json
