@@ -7,23 +7,16 @@ on:
         type: choice
         options: [unified-two, historical-six]
         default: unified-two
-  push:
-    branches: [fix/enterprise-verify-regression-20261219]
-    paths:
-      - '.github/workflows/v3-qualified-gamma-cold-transport.yml'
-      - 'v3-spike/kit/release-lab/full-enterprise-combined-startup.py'
-      - 'v3-spike/kit/release-lab/full_enterprise_campaign_*.py'
-      - 'v3-spike/kit/release-lab/test_full_enterprise_campaign_*.py'
 permissions:
   contents: read
   actions: read
 concurrency:
   group: v3-qualified-gamma-cold-transport-${{ github.ref_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'push' }}
-  cancel-in-progress: ${{ github.event_name == 'push' && github.ref_name == 'fix/enterprise-verify-regression-20261219' }}
+  cancel-in-progress: false
 jobs:
   receiver-transport:
     # Allow explicit retries after transient runner or checkout failures.
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
