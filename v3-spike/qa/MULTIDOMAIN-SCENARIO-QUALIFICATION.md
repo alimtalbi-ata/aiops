@@ -91,3 +91,7 @@ Status: admission implemented, runtime qualification pending; campaign profile a
 - [Receipt artifact 17318057581](https://github.com/alimtalbi-ata/aiops/actions/runs/50507500297/artifacts/17318057581), 17122 bytes, GitHub-declared SHA256 `d3687a51eca8531981520b0db54bf50fd2dc6e72d8df61e7316a85c983fface4`, expires 2026-12-26 16:03:17 UTC. Not independently downloaded or rehashed.
 - [Aggregate source run 50507184362](https://github.com/alimtalbi-ata/aiops/actions/runs/50507184362): real-services, config and rootless SUCCESS; capacity-preparation pending at observation. The combined inventory step passed 24 distinct scenario/run/incident IDs and 96 distinct evidence IDs across the two modeled reports. Not a physical fault campaign.
 - Later appliance admission and campaign inventory commits are not covered by the signed readback success. Production DENY.
+
+### Source qualification completion
+
+Run 50507184362 now reports SUCCESS for all four active jobs: config, real-services, rootless and capacity-preparation (155843248870). The latter completed the installed-runtime GAMMA autonomous LAB exercise. E21/E25/E28 were skipped, not qualified. This evidence is scoped to the run's original commit, not subsequent desktop or OCI inventory changes. Production DENY.
