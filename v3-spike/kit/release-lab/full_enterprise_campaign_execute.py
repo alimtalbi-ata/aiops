@@ -82,6 +82,9 @@ cd "$bundle"
     pngs = sorted(captures.rglob("*.png"))
     expected = 12*(6 if profile=="historical-six" else 2)
     require(len(pngs)==expected, "campaign screenshot count")
+    browser = json.loads((proof_dir/"enterprise-gamma-captures/receipt.json").read_bytes())
+    declared = {f["file"]:f["sha256"] for case in browser["cases"] for f in case["captures"]}
+    require(len(declared)==expected and set(declared)=={p.name for p in pngs}, "browser receipt capture closure")
     capture_index = []
     for src in pngs:
         require(src.is_file() and not src.is_symlink() and src.resolve().is_relative_to(captures),
@@ -89,6 +92,7 @@ cd "$bundle"
         require(src.stat().st_size <= 8*1024*1024, "campaign screenshot size")
         raw = src.read_bytes()
         require(raw.startswith(b"\x89PNG\r\n\x1a\n"), "campaign screenshot format")
+        require(hashlib.sha256(raw).hexdigest()==declared[src.name], "browser receipt screenshot digest")
         rel = src.relative_to(state)
         dest = proof_dir/rel
         dest.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
