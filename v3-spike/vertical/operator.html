@@ -423,6 +423,20 @@ input:not([type=file]),select,textarea{border:1px solid #c9d1de;border-radius:9p
 <p class="nova-ident" id="nova-replay-provenance"></p>
 <p>Récidive : contexte de recherche hypothétique uniquement. Aucun nouvel incident, modèle ou effet exécuté par cette relecture.</p>
 </div></section>
+<section id="nova-e34-physical" aria-labelledby="nova-e34-physical-title">
+<h2 id="nova-e34-physical-title">NovaShop — incident S3 physique E34</h2>
+<p class="gamma-safety">RELECTURE HISTORIQUE LAB · source Actions 50042682782 · aucun effet exécuté · causalité non démontrée · production non autorisée.</p>
+<label for="nova-e34-physical-file">Importer le reçu original e34.json (archive E34 vérifiée hors navigateur)</label>
+<input id="nova-e34-physical-file" type="file" accept=".json,application/json">
+<button id="nova-e34-physical-clear" type="button">Effacer</button>
+<p id="nova-e34-physical-status" role="status">Aucune preuve chargée.</p>
+<div id="nova-e34-physical-content" hidden>
+<p><strong>Run :</strong> <span id="nova-e34-physical-run"></span></p>
+<p><strong>Incident :</strong> <span id="nova-e34-physical-incident"></span></p>
+<p><strong>Admission LAB :</strong> <span id="nova-e34-physical-admission"></span></p>
+<div class="grid"><section><h3>Restauration et contrôles</h3><p id="nova-e34-physical-worker"></p></section><section><h3>Limites des preuves</h3><p id="nova-e34-physical-scope"></p></section></div>
+<p>Source : campagne physique S3 E34. Relecture locale uniquement ; aucune preuve de causalité indépendante, de Learn ou de validation production.</p>
+</div></section>
 <section id="nova-terminal" aria-labelledby="nova-terminal-title">
 <h2 id="nova-terminal-title">NovaShop — clôture native Core / PostgreSQL</h2>
 <p class="gamma-safety">RELECTURE HISTORIQUE LAB · campagne 49117451819. Aucun accès en direct, aucune nouvelle action. Production : DENY.</p>
@@ -2967,4 +2981,42 @@ function discoveryScenarioIndex(d){
 </script>
 
 
+<script>
+/* Original E34 physical-S3 evidence viewer; never modifies qualified terminal replay. */
+(()=>{
+const by=id=>document.getElementById("nova-e34-physical-"+id);
+const RUN="RUN-4D25F55E0F06F27E";
+const INC="INC-CI-INGEST-4f370104d52a08875220ca7cfa1cb3b4";
+const LAB="LAB-c0c2efccb22645889613734322e421c4";
+const SOURCE="c560e1410f466e4c17df62dd28693c5d0cea7c6b";
+function clear(message="Aucune preuve chargée."){
+ by("content").hidden=true;
+ for(const id of ["run","incident","admission","worker","scope"])by(id).textContent="";
+ by("status").textContent=message;
+}
+by("clear").addEventListener("click",()=>{by("file").value="";clear();});
+by("file").addEventListener("change",async e=>{
+ clear("Vérification du reçu en cours…");
+ try{
+  const file=e.target.files[0];if(!file)return clear();
+  if(file.size>2_000_000)throw Error("reçu trop volumineux");
+  const d=JSON.parse(await file.text());
+  if(!d||typeof d!=="object"||Array.isArray(d))throw Error("format invalide");
+  const raw=JSON.stringify(d);
+  if(d.result!=="PASS"||d.source_sha!==SOURCE||d.aiops_worker_executed!==true||
+    d.aiops_verify_attested!==false||d.causality_established!==false||
+    d.learn_eligible!==false||d.production_authorized!==false||
+    !raw.includes(RUN)||!raw.includes(INC)||!raw.includes(LAB))
+   throw Error("identité ou périmètre de preuve non conforme");
+  by("run").textContent=RUN;
+  by("incident").textContent=INC;
+  by("admission").textContent=LAB;
+  by("worker").textContent="Worker exécuté : OUI · Verify privé : "+(d.private_verify_attested===true?"attesté":"non attesté")+".";
+  by("scope").textContent="Verify AIOps : NON · causalité : NON · Learn : NON · production : NON.";
+  by("content").hidden=false;
+  by("status").textContent="Reçu cohérent avec les identifiants E34 attendus — provenance ZIP non attestée dans le navigateur.";
+ }catch(err){clear("UNKNOWN / DENY — reçu E34 refusé : "+String(err.message||err));}
+});
+})();
+</script>
 </html>
