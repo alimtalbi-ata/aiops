@@ -1,7 +1,7 @@
 name: V3 full Enterprise signed OCI producer
 on:
   push:
-    branches: ['archive/v3-enterprise-integrated-prep-20261208', 'archive/v3-e17-named-signed-product-20261209', 'archive/v3-e17-named-signed-product-read-20261210', 'archive/v3-oci-named-gamma-status-producer-20261211', 'v3-spike/po-enterprise-convergence-20261211', 'fix/enterprise-verify-regression-20261219']
+    branches: ['archive/v3-enterprise-integrated-prep-20261208', 'archive/v3-e17-named-signed-product-20261209', 'archive/v3-e17-named-signed-product-read-20261210', 'archive/v3-oci-named-gamma-status-producer-20261211', 'v3-spike/po-enterprise-convergence-20261211', 'fix/enterprise-verify-regression-20261219', 'fix/enterprise-consensus-verdict-20261219']
     paths:
       - '.github/workflows/v3-full-enterprise-release.yml'
 permissions:
@@ -14,7 +14,7 @@ jobs:
     env:
       V3_ROOT: /tmp/aiops-v3-rootless-ci
       V3_CONSOLE_PROFILE: full-enterprise
-      V3_NAMED_E17_SCHEMA: ${{ (github.ref_name == 'archive/v3-e17-named-signed-product-20261209' || github.ref_name == 'archive/v3-e17-named-signed-product-read-20261210' || github.ref_name == 'archive/v3-oci-named-gamma-status-producer-20261211' || github.ref_name == 'v3-spike/po-enterprise-convergence-20261211' || github.ref_name == 'fix/enterprise-verify-regression-20261219') && '1' || '0' }}
+      V3_NAMED_E17_SCHEMA: ${{ (github.ref_name == 'archive/v3-e17-named-signed-product-20261209' || github.ref_name == 'archive/v3-e17-named-signed-product-read-20261210' || github.ref_name == 'archive/v3-oci-named-gamma-status-producer-20261211' || github.ref_name == 'v3-spike/po-enterprise-convergence-20261211' || (github.ref_name == 'fix/enterprise-verify-regression-20261219' || github.ref_name == 'fix/enterprise-consensus-verdict-20261219')) && '1' || '0' }}
       GLPI_LAB_IMAGE: glpi/glpi@sha256:6bebc8758e2b8dbc1d9d197378ac8b89c2f312ca064f3b28df9d2b3842865900
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -43,7 +43,7 @@ jobs:
           if [[ "$GITHUB_REF_NAME" == archive/v3-oci-named-gamma-status-producer-20261211 ]]; then
             python3 -m unittest discover -s v3-spike/kit/release-lab -p test_assemble_gamma_enterprise_status.py -v
           fi
-          if [[ "$GITHUB_REF_NAME" == v3-spike/po-enterprise-convergence-20261211 || "$GITHUB_REF_NAME" == fix/enterprise-verify-regression-20261219 ]]; then
+          if [[ "$GITHUB_REF_NAME" == v3-spike/po-enterprise-convergence-20261211 || "$GITHUB_REF_NAME" == fix/enterprise-verify-regression-20261219 || "$GITHUB_REF_NAME" == fix/enterprise-consensus-verdict-20261219 ]]; then
             python3 v3-spike/kit/release-lab/stage-e17-target.py --check-source "$PWD/v3-spike"
             python3 v3-spike/kit/release-lab/stage-e17-target.py --check-source "$PWD/v3-spike" --named-owner
             python3 -B - <<'PY'
