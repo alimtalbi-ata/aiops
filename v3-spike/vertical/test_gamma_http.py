@@ -160,13 +160,20 @@ class GammaHttpTests(unittest.TestCase):
                 with sync_playwright() as pw:
                     browser=pw.chromium.launch(headless=True)
                     try:
-                        page=browser.new_page(viewport={"width":1440,"height":900})
+                        page=browser.new_page(viewport={"width":1920,"height":1080})
                         base="http://127.0.0.1:%d"%http.server_port
                         response=page.request.get(base+"/api/v1/enterprise-discovery")
                         self.assertEqual(response.status,200)
                         data=response.json()
                         self.assertEqual(len(data["items"]),72)
                         page.goto(base+"/")
+                        expect(page.locator("#enterprise-discovery")).to_be_hidden()
+                        page.get_by_role("navigation",name="Espace opérateur",exact=True).get_by_role("link",name="Scénarios LAB",exact=True).click()
+                        expect(page.locator("#enterprise-discovery")).to_be_visible()
+                        page.goto(base+"/")
+                        expect(page.locator("#enterprise-discovery")).to_be_hidden()
+                        page.get_by_role("link",name="Choisir un scénario multidomaine",exact=True).click()
+                        expect(page.locator("#enterprise-discovery")).to_be_visible()
                         page.locator("#discovery-load").click()
                         expect(page.locator("#discovery-status")).to_contain_text("72 reference types")
                         expect(page.locator("#discovery-coverage")).to_contain_text("24/24 modeled scenario links")
