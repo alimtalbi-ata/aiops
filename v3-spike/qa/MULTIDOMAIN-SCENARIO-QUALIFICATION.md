@@ -125,3 +125,8 @@ Run 50507184362 now reports SUCCESS for all four active jobs: config, real-servi
 ### Source qualification completed
 
 [50533356243](https://github.com/alimtalbi-ata/aiops/actions/runs/50533356243): all four active jobs PASS, including capacity-preparation (155924635913). E21/E25/E28 skipped. Quality [50534627481](https://github.com/alimtalbi-ata/aiops/actions/runs/50534627481): all three jobs PASS. Independent corrected OCI receiver 50534627502: cold import still in progress at observation. The signed candidate's historical-six contract covers VCENTER_API_DOWN, NAS_PROTOCOL_UNAVAILABLE and NETWORK_PACKET_LOSS, each RECOVERED and NOT_RECOVERED; unified-two is a strict subset. No extended campaign executed yet on this candidate. Proxy LAB only; no physical equipment or production qualification. L4 HOLD / production DENY.
+
+
+### Corrected candidate cold transport milestone
+
+Receiver [50534627502](https://github.com/alimtalbi-ata/aiops/actions/runs/50534627502), job 155928606959: original ZIP verification, signed manifest/support, isolated rootless daemon and independent import/readback of all 24 signed images completed successfully. This is a transport milestone, not campaign qualification. The runtime campaign and final artifact remain separate gates. Do not infer NAS recovery or vCenter admission success from image admission.
