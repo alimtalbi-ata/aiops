@@ -77,3 +77,10 @@ Critères (pas encore résultats) : 46 CI, 78 relations, 16 Runs et 64 Evidence 
 - [Recette DNS composant mesurée — 69ada0bf](runs/2026-11-29-69ada0bf-dns.md) : résultats positifs et négatifs, distincts des scénarios modélisés et des futures résolutions autonomes.
 
 - [Recette CMDB Enterprise V2 — résultats mesurés](runs/2026-11-29-69ada0bf-cmdb.md) et [CSV 16 scénarios](runs/2026-11-29-69ada0bf-cmdb-kpi.csv) : persistance et relecture réelle PASS, pas remédiation. Le SHA de checkout est le merge de test GitHub, documenté avec head/base. Cette campagne remplace le statut NOT_RUN V2 dans la matrice, sans effacer l'historique.
+
+## Parcours GAMMA desktop
+
+Le test de navigation rapide utilise le vrai HTML GAMMA avec un dossier synthétique côté navigateur, sans service ni action :
+`python3 v3-spike/qa/test_capacity_learn_navigation_browser.py -v` après installation de Playwright et Chromium.
+
+La recette complète continue de vérifier les reçus sur GAMMA démarré, côté source ou OCI. Les étapes doivent être atteintes via les commandes visibles du parcours ; aucun clic forcé. Un PASS de navigation à 1920×1080 ne qualifie ni l’import OCI, ni le démarrage Enterprise, ni le rejeu NovaShop. Pour chacun, consigner le SHA exact, le run GitHub Actions et le périmètre réellement exécuté.
