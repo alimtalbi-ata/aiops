@@ -1,6 +1,12 @@
 name: V3 qualified GAMMA OCI cold transport
 on:
   workflow_dispatch:
+    inputs:
+      campaign:
+        description: 'Optional isolated appliance campaign'
+        type: choice
+        options: [none, unified-two, historical-six]
+        default: none
   push:
     branches: [fix/oci-gamma-consolidated-20261219, fix/gamma-scenario-entry-20261219]
     paths:
@@ -205,8 +211,10 @@ jobs:
                           named_e17=False)
           PY
       - name: Start installed Enterprise technical and business services
-        timeout-minutes: 45
+        timeout-minutes: 120
         env:
+          V3_FULL_CAMPAIGN_EXECUTE: ${{ (inputs.campaign == 'unified-two' || inputs.campaign == 'historical-six') && '1' || '0' }}
+          V3_ENTERPRISE_CAMPAIGN_PROFILE: ${{ inputs.campaign || 'none' }}
           V3_FULL_INSTALLED_N8N_INTAKE: '0'
           V3_FULL_RETAINED_DOSSIER: '0'
         run: |
@@ -239,6 +247,13 @@ jobs:
                                  producer_daemon=pins["producer_daemon_id"],
                                  bom_sha=pins["bom_sha256"],
                                  archive_sha=pins["content_tar_sha256"])
+          if os.environ.get("V3_FULL_CAMPAIGN_EXECUTE") == "1":
+              assert receiver_branch == "fix/gamma-scenario-entry-20261219"
+              combined.main(args)
+              result = json.loads((cold.ROOT / "full-receiver-proof/appliance-campaign-status.json").read_text())
+              assert result["classification"] == "V3_FULL_ENTERPRISE_APPLIANCE_LAB" and result["result"] == "PASS"
+              assert result["production_authorized"] is False
+              sys.exit(0)
           try:
               combined.main(args)
           except subprocess.CalledProcessError as exc:
