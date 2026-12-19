@@ -378,6 +378,7 @@ class GammaHttpTests(unittest.TestCase):
                                 page = browser.new_page(viewport={"width": width, "height": height})
                                 try:
                                     page.goto("http://127.0.0.1:%d/" % http.server_port)
+                                    page.locator("header details > summary").click()
                                     links = page.get_by_role("navigation", name="Mono-incident demonstration").get_by_role("link")
                                     expect(links).to_have_count(len(targets))
                                     for index, target in enumerate(targets):
@@ -979,6 +980,8 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#dynamic-hitl-request")).to_be_enabled()
                         if width >= 1360:
                             expect(page.locator("#overview-content")).to_be_visible()
+                            page.locator(".gamma-journey button[data-ux=\"0\"]").click()
+                            expect(page.locator(".gamma-catalogue")).to_be_visible()
                             queue = page.locator("#queue-view")
                             expect(queue.locator("tbody tr")).to_have_count(2)
                             filters = page.locator(".gamma-queue-filter-panel")
