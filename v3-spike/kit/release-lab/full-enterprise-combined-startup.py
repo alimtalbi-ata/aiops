@@ -250,6 +250,27 @@ def main(args):
                         "production_authorized":False,"runtime_qualified":False})
                     raise
                 time.sleep(2)
+        # Read-only discovery from the actual signed GAMMA container, not source fixtures.
+        if SOURCE=="19b752ae6429ca9b847b78ce6b30865d3e87e235":
+            discovery=get(gamma,"/api/v1/enterprise-discovery")
+            items=discovery["items"]
+            links=discovery["scenario_links_by_campaign"]
+            require(discovery["schema"]=="enterprise-discovery/v1" and discovery["inventory_authority"] is False
+                    and len(items)==72 and len({r["incident_type"] for r in items})==72,"discovery inventory")
+            require(set(links)=={"ENTERPRISE_EXPANDED_V2","ENTERPRISE_DATACENTER_V3"}
+                    and len(links["ENTERPRISE_EXPANDED_V2"])==16 and len(links["ENTERPRISE_DATACENTER_V3"])==8,"campaign inventory")
+            scenarios=[r for rows in links.values() for r in rows]
+            require(len({r["scenario_id"] for r in scenarios})==24
+                    and all(r["incident_type"] in {i["incident_type"] for i in items}
+                            and r["classification"]=="MODEL_GENERATED" for r in scenarios),"scenario identity")
+            require(all(r["action_authorized"] is False and r["production_authorized"] is False
+                        and r["operational_decision"]=="DENY" for r in items+scenarios),"discovery authority")
+            require(discovery["coverage"]["runtime_qualification_attested"] is False,"discovery scope")
+            require(counts()==expected,"discovery changed Run counts")
+            write(out/"multidomain-discovery.json",{"classification":"SIGNED_GAMMA_DISCOVERY_READBACK_ONLY",
+                "source_sha":SOURCE,"producer_run":producer_run,"receiver_daemon":cold,
+                "reference_types":72,"modeled_scenarios":24,"campaigns":links,
+                "result":"PASS","production_authorized":False,"business_campaign_executed":False})
         require(counts()==expected,"SQL changed on consultation")
         write(out/"dashboard.json",{"classification":"SIGNED_DASHBOARD_QUERY_READBACK",
             "source_sha":SOURCE,"dashboard_sha256":digest(dashboard_path),
