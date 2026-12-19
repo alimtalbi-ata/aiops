@@ -998,7 +998,7 @@ class GammaHttpTests(unittest.TestCase):
                             expect(queue.locator("tbody tr")).to_have_count(2)
                             filters = page.locator(".gamma-queue-filter-panel")
                             self.assertFalse(filters.evaluate("(el) => el.open"))
-                            page.locator("#operator-overview").evaluate("(el) => el.scrollIntoView({block:'start'})")
+                            queue.scroll_into_view_if_needed()
                             row = queue.locator("tbody tr").first.bounding_box()
                             self.assertIsNotNone(row)
                             self.assertGreaterEqual(row["y"], 0)
@@ -1017,28 +1017,26 @@ class GammaHttpTests(unittest.TestCase):
                             page.locator("#queue-query").fill("")
                             expect(queue.locator("tbody tr")).to_have_count(2)
                             filters.locator("summary").click()
-                            panes = page.evaluate("""() => {
-                                const box = s => {
-                                    const r = document.querySelector(s).getBoundingClientRect();
-                                    return {left:r.left, right:r.right, top:r.top, bottom:r.bottom, width:r.width};
-                                };
-                                return {queue:box(".gamma-catalogue"),
-                                        context:box(".gamma-studio-context"),
-                                        intervention:box(".gamma-studio-intervention"),
-                                        main:box("#operator-overview"),
-                                        mode:getComputedStyle(document.querySelector("#overview-content")).display};
-                            }""")
-                            self.assertEqual(panes["mode"], "grid")
-                            self.assertLessEqual(panes["queue"]["bottom"], panes["context"]["top"] + 1)
-                            self.assertLessEqual(panes["queue"]["bottom"], panes["intervention"]["top"] + 1)
-                            self.assertGreaterEqual(panes["queue"]["width"], panes["context"]["width"] + panes["intervention"]["width"])
-                            self.assertGreaterEqual(panes["context"]["left"], panes["main"]["left"] - 1)
-                            self.assertLessEqual(panes["context"]["right"], panes["intervention"]["left"] + 1)
-                            self.assertGreaterEqual(panes["queue"]["left"], panes["main"]["left"] - 1)
-                            self.assertLessEqual(panes["intervention"]["right"], panes["main"]["right"] + 1)
-                            for key in ("queue", "context", "intervention"):
-                                self.assertGreater(panes[key]["width"], 300)
-                            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"))
+                            # The current desktop journey displays one stage at a time.
+                            # Check actual visible geometry, not the retired simultaneous panes.
+                            expect(page.locator(".gamma-studio-context")).to_be_hidden()
+                            def assert_stage_geometry(selector):
+                                target = page.locator(selector)
+                                expect(target).to_be_visible()
+                                box = target.bounding_box()
+                                self.assertIsNotNone(box)
+                                self.assertGreater(box["width"], 300)
+                                self.assertGreaterEqual(box["x"], 0)
+                                self.assertLessEqual(box["x"] + box["width"], width + 1)
+                                self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"))
+                            assert_stage_geometry(".gamma-catalogue")
+                            page.locator('.gamma-journey button[data-ux="1"]').click()
+                            expect(page.locator(".gamma-catalogue")).to_be_hidden()
+                            assert_stage_geometry(".gamma-studio-context")
+                            page.locator('.gamma-journey button[data-ux="2"]').click()
+                            expect(page.locator(".gamma-studio-context")).to_be_hidden()
+                            assert_stage_geometry("#overview-policy")
+                            page.locator('.gamma-journey button[data-ux="0"]').click()
                             # Optional evidence capture; synthetic API fixtures, not runtime proof.
                             import os
                             from pathlib import Path
