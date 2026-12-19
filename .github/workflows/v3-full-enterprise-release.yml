@@ -128,7 +128,7 @@ jobs:
               for name in ("e17_named_operator_app.py","e17_read_permission.py","e17_core_read_source.py"):
                   raw=pathlib.Path("app/portal",name).read_bytes()
                   assert staged["vertical/portal/"+name]==hashlib.sha256(raw).hexdigest()
-          if os.environ["GITHUB_REF_NAME"] in ("archive/v3-oci-named-gamma-status-producer-20261211","v3-spike/po-enterprise-convergence-20261211","fix/enterprise-verify-regression-20261219"):
+          if os.environ["GITHUB_REF_NAME"] in ("archive/v3-oci-named-gamma-status-producer-20261211","v3-spike/po-enterprise-convergence-20261211","fix/enterprise-verify-regression-20261219","fix/enterprise-consensus-verdict-20261219"):
               import hashlib,yaml
               bundle=p/"bundle"
               raw=(bundle/"compose.yml").read_bytes()
@@ -143,7 +143,7 @@ jobs:
               assert gamma["environment"]["AIOPS_V3_GAMMA_ENTERPRISE_STATUS"]=="1"
               assert gamma["image"]==bom["images"]["gamma"]["reference"]
               assert gamma["ports"]==["127.0.0.1:18080:18080"]
-              if os.environ["GITHUB_REF_NAME"] in ("v3-spike/po-enterprise-convergence-20261211","fix/enterprise-verify-regression-20261219"):
+              if os.environ["GITHUB_REF_NAME"] in ("v3-spike/po-enterprise-convergence-20261211","fix/enterprise-verify-regression-20261219","fix/enterprise-consensus-verdict-20261219"):
                   audit=json.loads((p/"proof/novashop-e34-core-package.json").read_text())
                   assert audit["result"]=="PASS" and len(audit["files"])==7
                   assert audit["source_sha"]==r["source_sha"] and audit["distribution_bom_sha256"]==r["bom_sha256"]
