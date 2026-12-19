@@ -101,3 +101,12 @@ Run 50507184362 now reports SUCCESS for all four active jobs: config, real-servi
 - Run [50530570743](https://github.com/alimtalbi-ata/aiops/actions/runs/50530570743), job 155915906644, commit `3caa5766bdda8abc5e0f1bfee28aa56bf72820d2`: SUCCESS, synthetic GAMMA browser suite. This does not qualify subsequent commits or installed physical campaign execution.
 - Physical campaign runs 50530336174 and 50530571052: no jobs visible at this checkpoint. No physical verdict.
 - Production remains DENY.
+
+
+## 2026-12-19 — Enterprise appliance Verify regression
+
+- Original signed producer `19b752ae6429ca9b847b78ce6b30865d3e87e235`: campaigns [50531171608](https://github.com/alimtalbi-ata/aiops/actions/runs/50531171608) and [50532206488](https://github.com/alimtalbi-ata/aiops/actions/runs/50532206488) both failed: vCenter ADMISSION ValueError, NAS VERIFY ImportError; four validated model calls, one Temporal history, one Worker receipt, zero completed cases. No Learn or production qualification.
+- NAS source defect: journal imports missing `recovery_verify.verify_enterprise_proxy_fixture`. Exact historical implementation restored from `v3-spike/po-shared-runtime-20261204`, blob `c9440ec53ae5118697a1b17c6fb55361e67e35b7`, commit `3b6c629` in [PR 1111](https://github.com/alimtalbi-ata/aiops/pull/1111). Static contract test `a26ab2d`, CI integration `530f145`.
+- New signed producer [50532633100](https://github.com/alimtalbi-ata/aiops/actions/runs/50532633100), source `7001b19`, pending. Source POC [50533356243](https://github.com/alimtalbi-ata/aiops/actions/runs/50533356243), pending. Do not transfer earlier runtime proof to this source.
+- Failure report collector failed on original receiver; explicit historical UID 1000:1000 and volume existence check added on receiver branch `c5e7d84`; [50533533112](https://github.com/alimtalbi-ata/aiops/actions/runs/50533533112) pending. vCenter root cause remains unconfirmed; freshness hypothesis only. No deadline relaxation or Policy bypass.
+- Exit gate: independent cold import of new signed candidate, both positive and negative measured outcomes, persisted comparison and Learn evidence, installed GAMMA readback. L4 HOLD; production DENY.
