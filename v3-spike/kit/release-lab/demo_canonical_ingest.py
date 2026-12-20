@@ -1,0 +1,40 @@
+"""Offline bridge to existing GAMMA canonical ingestion; no HTTP writes."""
+import copy
+from demo_campaign_receipt import receipt
+
+
+def prepare_batches(document):
+    validated = receipt(document)
+    return {"classification": "DEMO_CANONICAL_INGEST_PREPARED",
+            "source_sha256": validated["source_sha256"],
+            "batches": copy.deepcopy(document["batches"]),
+            "scenarios": validated["scenarios"],
+            "signals": validated["signals"],
+            "enterprise_ingested": False,
+            "production_authorized": False}
+
+
+def validate_result(result, expected_count=4):
+    import re
+    core = result["core"]
+    run = core["run"]
+    evidence = result["stored_evidence"]
+    if (result.get("production_authorized") is not False
+            or core.get("production_authorized") is not False
+            or core.get("classification") != "SYNTHETIC_CANONICAL_RUN"
+            or core.get("policy") != "DENY" or core.get("rca") != "UNKNOWN"
+            or run.get("mode") != "DEMO"
+            or not re.fullmatch(r"RUN-[A-F0-9]{16}", run.get("run_id", ""))
+            or not re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}", run.get("incident_id", ""))
+            or not isinstance(evidence, list) or len(evidence) != expected_count):
+        raise ValueError("Invalid canonical ingestion result")
+    ids = set()
+    for item in evidence:
+        eid = item.get("evidence_id", "")
+        if (not re.fullmatch(r"EVD-[A-F0-9]{16}", eid) or eid in ids
+                or not re.fullmatch(r"[a-f0-9]{64}", item.get("payload_hash", ""))):
+            raise ValueError("Invalid Evidence citation")
+        ids.add(eid)
+    return {"run_id": run["run_id"], "incident_id": run["incident_id"],
+            "evidence_count": len(ids), "response_shape_valid": True,
+            "readback_verified": False, "production_authorized": False}
