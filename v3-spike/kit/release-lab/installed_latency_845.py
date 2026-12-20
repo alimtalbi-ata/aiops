@@ -39,7 +39,7 @@ def refs(items):
 
 def exercise(gamma, counts, out, source, producer):
     from playwright.sync_api import sync_playwright, expect
-    check(os.getenv("GITHUB_REF_NAME") == BRANCH and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted"
+    check(os.getenv("GITHUB_REF_NAME") in (BRANCH, "qa/v3-d-e4e006c-845-restart-20261220") and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted"
           and source == SOURCE and producer == 50549280079 and os.getuid() != 0, "scope")
     check(re.fullmatch(r"http://127\.0\.0\.1:[0-9]+", gamma) and
           1024 <= urlsplit(gamma).port <= 65535 and urlsplit(gamma).port not in (7770,7777,7790), "endpoint")
@@ -150,6 +150,26 @@ def exercise(gamma, counts, out, source, producer):
             expect(page.locator("#overview-memory-state")).to_contain_text("No local measured resolution reference")
             expect(page.locator("#overview-memory-state")).to_contain_text(rid)
             shot("05-learn")
+            if os.environ["GITHUB_REF_NAME"] == "qa/v3-d-e4e006c-845-restart-20261220":
+                phase = "timeline"
+                with page.expect_response(lambda r:r.url == gamma+"/api/v1/enterprise-context?run_id="+rid) as timeline:
+                    page.locator("#overview-timeline-open").click()
+                info = timeline.value.json()
+                check(timeline.value.ok and info["run_id"] == rid and info["incident_id"] == iid
+                      and info["production_authorized"] is False and info["operational_decision"] == "DENY",
+                      "timeline binding")
+                rows = page.locator("#timeline-signals")
+                expect(rows.locator("li")).to_have_count(4)
+                if not rows.is_visible():
+                    page.locator('#operator-overview a[href="#enterprise-workbench"]').filter(
+                        has_text="Timeline and historical references").click()
+                expect(rows).to_be_visible()
+                expect(page.locator("#timeline-state")).to_contain_text(rid)
+                for ident, value in evidence.items():
+                    expect(rows).to_contain_text(ident)
+                    expect(rows).to_contain_text(value)
+                rows.evaluate("el=>el.scrollIntoView({block:'center',behavior:'instant'})")
+                shot("06-timeline")
             phase = "runtime-status"
             status = page.request.get(gamma+"/api/v1/ai-runtime/status", max_redirects=0)
             check(status.ok, "AI status HTTP")
