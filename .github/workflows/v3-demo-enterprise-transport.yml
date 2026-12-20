@@ -342,3 +342,40 @@ jobs:
               "demo_projects_running":2,"classification":"LAB_CONTAINER_COEXISTENCE_ONLY",
               "functional_qualified":False,"production_authorized":False}))
           PY
+      - name: Remove only Demo and verify Enterprise continuity
+        run: |
+          set -euo pipefail
+          storage="$RUNNER_TEMP/demo-storage-admission"
+          python3 v3-spike/kit/release-lab/democtl.py remove-novashop "$RUNNER_TEMP/demo-installed"
+          python3 v3-spike/kit/release-lab/democtl.py remove storage "$storage/bundle" "$storage/trusted-storage.pem"
+          python3 - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"])
+          def docker(*args):
+              return set(subprocess.check_output(["docker",*args],text=True).splitlines())
+          checks = (
+              ("enterprise-running-before.txt", ("ps","-q","--no-trunc")),
+              ("enterprise-volumes-before.txt", ("volume","ls","-q")),
+              ("enterprise-networks-before.txt", ("network","ls","-q","--no-trunc")))
+          counts = {}
+          for filename, command in checks:
+              original = set((root/filename).read_text().splitlines())
+              assert original <= docker(*command), filename
+              counts[filename] = len(original)
+          for project in ("aiops-demo-lab","aiops-demo-novashop"):
+              assert not docker("ps","-aq","--filter","label=com.docker.compose.project="+project), project
+          receipt = {"classification":"LAB_DEMO_REMOVAL_RESOURCE_CONTINUITY_ONLY",
+              "result":"PASS","preserved_resources":counts,"demo_containers_remaining":0,
+              "enterprise_functional_qualified":False,"evidence_persistence_qualified":False,
+              "production_authorized":False}
+          with (root/"demo-removal-receipt.json").open("x") as f:
+              json.dump(receipt,f,sort_keys=True)
+          print(json.dumps(receipt,sort_keys=True))
+          PY
+      - name: Preserve bounded Demo removal receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: demo-removal-resource-continuity
+          path: ${{ runner.temp }}/demo-removal-receipt.json
+          if-no-files-found: error
