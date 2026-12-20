@@ -35,6 +35,7 @@ jobs:
           cd v3-spike/kit/release-lab
           python3 -m py_compile democtl.py full-enterprise-combined-startup.py
           python3 -m unittest -q test_democtl.py
+          python3 -m unittest -q test_demo_native_evidence.py
           python3 democtl.py install-all --help
       - name: Admit and download exact original ZIPs
         env:
