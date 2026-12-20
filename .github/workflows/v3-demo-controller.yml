@@ -6,6 +6,8 @@ on:
       - '.github/workflows/v3-demo-controller.yml'
       - 'v3-spike/kit/release-lab/democtl.py'
       - 'v3-spike/kit/release-lab/test_democtl.py'
+      - 'v3-spike/kit/release-lab/demo_campaign_receipt.py'
+      - 'v3-spike/kit/release-lab/test_demo_campaign_receipt.py'
 permissions:
   contents: read
 jobs:
@@ -19,4 +21,5 @@ jobs:
       - name: Test isolated controller
         run: |
           python3 -m unittest discover -s v3-spike/kit/release-lab -p test_democtl.py -v
+          python3 -m unittest discover -s v3-spike/kit/release-lab -p test_demo_campaign_receipt.py -v
           python3 v3-spike/kit/release-lab/democtl.py inventory
