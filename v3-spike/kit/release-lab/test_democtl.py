@@ -266,6 +266,22 @@ class DemoControllerTests(unittest.TestCase):
             nova.assert_not_called()
 
     @patch.object(democtl, "check_enterprise_contract", return_value={"compatible": True})
+    def test_install_all_refuses_journal_created_during_preflight(self, compatibility):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "demo"
+            root.mkdir()
+            journal = root / "install-state.json"
+            def raced_preflight(*args, **kwargs):
+                journal.write_text("external-journal")
+            with patch.object(democtl, "preflight_all", side_effect=raced_preflight), \
+                 patch.object(democtl, "storage_lifecycle") as storage:
+                with self.assertRaises(FileExistsError):
+                    democtl.install_all("storage", "key", "nova", root,
+                                        "source", "producer", "sha",
+                                        enterprise_contract="contract.json")
+                storage.assert_not_called()
+            self.assertEqual(journal.read_text(), "external-journal")
+
     def test_install_all_refuses_existing_or_symlink_journal(self, compatibility):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "demo"
