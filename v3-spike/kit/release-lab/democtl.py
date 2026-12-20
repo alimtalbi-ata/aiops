@@ -175,9 +175,16 @@ def preflight_all(storage_bundle, storage_key, nova_bundle, destination,
     validate_storage_lifecycle_inputs(storage_bundle, storage_key, runner)
     storage = {"module": "storage", "signature_and_checksums_verified": True,
                "lifecycle_inputs_verified": True, "production_authorized": False}
-    nova = prepare_novashop(Path(nova_bundle), Path(destination), source, producer, key_sha)
+    root = Path(destination).resolve()
+    root.mkdir(mode=0o700)
+    nova = prepare_novashop(Path(nova_bundle), root / "layout", source, producer, key_sha)
+    rendered = render_novashop(Path(nova_bundle), root / "compose", source, producer, key_sha)
+    compose = root / "compose"
+    runner(["docker", "compose", "-p", MODULES["novashop"]["project"],
+            "-f", str(compose / "compose.json"), "--env-file", str(compose / ".env"),
+            "config", "--quiet"], cwd=compose, env={"PATH": "/usr/bin:/bin"}, check=True)
     return {"classification": "DEMO_PREFLIGHT_ONLY", "storage": storage,
-            "novashop": nova, "docker_mutated": False,
+            "novashop": nova, "novashop_compose": rendered, "docker_mutated": False,
             "runtime_qualified": False, "production_authorized": False}
 
 
