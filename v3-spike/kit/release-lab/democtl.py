@@ -1,4 +1,4 @@
-"""Demo LAB controller: inventory and status only; no installation authority."""
+"""Demo LAB controller: inventory, status and NovaShop preparation; no installation authority."""
 import argparse
 import json
 from pathlib import Path
@@ -28,14 +28,32 @@ def status(module, runner=subprocess.run):
             "production_authorized": False}
 
 
+def prepare_novashop(bundle, destination, source, producer, key_sha):
+    # Reuse the authenticated archive and full OCI blob verifier.
+    from novashop_demo_layout import prepare
+    return prepare(bundle, destination, source, producer, key_sha)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("inventory")
     p = commands.add_parser("status")
     p.add_argument("module", choices=sorted(MODULES))
+    p = commands.add_parser("prepare-novashop")
+    p.add_argument("bundle", type=Path)
+    p.add_argument("destination", type=Path)
+    p.add_argument("source")
+    p.add_argument("producer")
+    p.add_argument("trusted_key_sha")
     args = parser.parse_args()
-    result = inventory() if args.command == "inventory" else status(args.module)
+    if args.command == "inventory":
+        result = inventory()
+    elif args.command == "status":
+        result = status(args.module)
+    else:
+        result = prepare_novashop(args.bundle, args.destination, args.source,
+                                  args.producer, args.trusted_key_sha)
     print(json.dumps(result, sort_keys=True))
 
 
