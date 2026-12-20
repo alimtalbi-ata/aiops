@@ -53,6 +53,8 @@ jobs:
           assert html.count("<script>")==1 and html.count("</script>")==1
           print(html.split("<script>",1)[1].split("</script>",1)[0])
           PY
+      - name: Validate GAMMA storage simulator receipt codec
+        run: node v3-spike/kit/san-sim/test-gamma-storage-reader.mjs
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_hitl_demo.py -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p 'test_e17_*submission*.py' -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_e17_operator_http.py -v
@@ -143,6 +145,26 @@ jobs:
       - run: python3 -m playwright install --with-deps chromium
       - name: Verify desktop stage navigation used by the Learn recipe
         run: python3 v3-spike/qa/test_capacity_learn_navigation_browser.py -v
+      - name: Capture storage simulator demo with existing mock drafts
+        run: |
+          set -euo pipefail
+          export STORAGE_DEMO_FIXTURE_DIR="$RUNNER_TEMP/storage-demo-fixtures"
+          export STORAGE_DEMO_CAPTURE_DIR="$RUNNER_TEMP/storage-demo-captures"
+          export GAMMA_CAPTURE_SHA="$(git rev-parse HEAD)"
+          node v3-spike/kit/san-sim/test-gamma-storage-reader.mjs
+          python3 v3-spike/qa/gamma_storage_demo_browser.py
+      - name: Preserve storage simulator desktop captures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gamma-storage-demo-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/storage-demo-captures/
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Verify direct incident timeline navigation and Run scope at desktop sizes
+        run: python3 -m unittest discover -s v3-spike/vertical -p test_gamma_http.py -k test_operator_timeline_desktop_navigation_and_scope -v
+      - name: Verify direct E17 navigation at desktop sizes (synthetic selection)
+        run: python3 -m unittest discover -s v3-spike/vertical -p test_gamma_http.py -k test_e17_verify_open_desktop_navigation -v
       - name: Verify explicit E17 operator browser controls (fixture transport)
         run: |
           set -euo pipefail
