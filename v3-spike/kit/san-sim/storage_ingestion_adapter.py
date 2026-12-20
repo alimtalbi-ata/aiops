@@ -48,7 +48,10 @@ def publish_lab(scenario_id, tick, core_port, evidence_port, token, *, publisher
         # Reuse the pre-existing authenticated Core -> Evidence -> readback -> Policy path.
         from pathlib import Path
         import sys
-        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "vertical"))
+        vertical = Path(__file__).resolve().parents[2] / "vertical"
+        if not (vertical / "core_ingest.py").is_file():
+            raise ValueError("Enterprise publisher unavailable; explicit trusted publisher required")
+        sys.path.insert(0, str(vertical))
         from core_ingest import create_and_persist
         publisher = create_and_persist
     receipt = publisher(batch, core_port, token, evidence_port)
