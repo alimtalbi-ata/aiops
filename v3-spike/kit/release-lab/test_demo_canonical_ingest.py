@@ -64,3 +64,56 @@ class CanonicalTests(unittest.TestCase):
         for count in (0, 3, 5, True, 4.0):
             with self.subTest(count=count), self.assertRaises(ValueError):
                 validate_result(fixture(), count)
+
+
+class SequentialFixtureTests(unittest.TestCase):
+    def setUp(self):
+        from unittest.mock import patch
+        self.selections = [{"campaign": "ENTERPRISE_DATACENTER_V3",
+                            "scenario_id": str(i), "tick": 1} for i in range(8)]
+        patcher = patch("demo_canonical_ingest.prepare_selections",
+                        return_value={"selections": self.selections, "source_sha256": "a"*64})
+        self.prepare = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_eight_distinct_runs(self):
+        from demo_canonical_ingest import exercise_fixture
+        calls = []
+        def submit(selection):
+            calls.append(selection)
+            item = fixture()
+            i = len(calls)
+            item["core"]["run"]["run_id"] = "RUN-" + format(i, "016X")
+            item["core"]["run"]["incident_id"] = "INC-CI-INGEST-" + format(i, "032x")
+            return item
+        result = exercise_fixture({}, submit)
+        self.assertEqual(calls, self.selections)
+        self.assertEqual(len(result["results"]), 8)
+        self.assertFalse(result["enterprise_ingested"])
+        self.assertFalse(result["readback_verified"])
+
+    def test_duplicate_stops(self):
+        from unittest.mock import Mock
+        from demo_canonical_ingest import exercise_fixture
+        submit = Mock(return_value=fixture())
+        with self.assertRaises(ValueError):
+            exercise_fixture({}, submit)
+        self.assertEqual(submit.call_count, 2)
+
+    def test_invalid_or_ambiguous_response_no_retry(self):
+        from unittest.mock import Mock
+        from demo_canonical_ingest import exercise_fixture
+        for submit, error in ((Mock(return_value={}), ValueError),
+                              (Mock(side_effect=TimeoutError), TimeoutError)):
+            with self.assertRaises(error):
+                exercise_fixture({}, submit)
+            self.assertEqual(submit.call_count, 1)
+
+    def test_invalid_campaign_blocks_submission(self):
+        from unittest.mock import Mock
+        from demo_canonical_ingest import exercise_fixture
+        self.prepare.side_effect = ValueError("invalid campaign")
+        submit = Mock()
+        with self.assertRaises(ValueError):
+            exercise_fixture({}, submit)
+        submit.assert_not_called()
