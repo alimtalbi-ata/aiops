@@ -47,6 +47,12 @@ Le point d'entrée historique `03-Sources/storagescope_windows.py` de la même b
 
 **Réutilisation candidate** : extraire ou adapter le normaliseur en module de lecture **optionnel Demo**, conserver les champs source/UTC/quarantaine et son schéma d'origine ; ne pas importer le frontend Tkinter/Windows dans l'OCI, ni publier de vraies Evidence sans liaison explicite de Run. Avant copie de code : vérifier licence et tests d'origine, comparer schémas avec le mock actuel, qualifier les fixtures positives et négatives. Cela n'ajoute **aucun** profil HPE/Hitachi/IBM ; la recherche de ces familles demeure ouverte.
 
+## Contrôle de provenance/licence avant extraction
+
+Inspection ciblée de `alimtalbi-ata/StorageScope-Architecte` à `feature/storagescope-v6.202-frozen-vendor-cli-20261023` : `LICENSE` et `LICENSE.md` à la racine non trouvés (HTTP 404). Le module `03-Sources/vendor_snapshot_import_v6201.py` (blob `86fe991a79a75dd36c931c8b11cb3e2fa1e682d0`) porte une mention d'auteur mais aucune licence explicite dans son en-tête. Les chemins de tests ciblés `03-Sources/test_vendor_snapshot_import_v6201.py` et `tests/test_vendor_snapshot_import_v6201.py` n'ont pas été trouvés : **les tests peuvent exister ailleurs**.
+
+**Décision : extraction de code différée** jusqu'à vérification du statut de licence et localisation des tests. La présence d'un dépôt GitHub ne suffit pas à autoriser la redistribution d'un module dans une OCI. Une implémentation indépendante du contrat de snapshots reste possible, mais doit conserver ses propres tests et une provenance distincte. Ne pas importer Tkinter ni le runtime Windows.
+
 ## Architecture d'intégration et critères d'admission
 
 1. **OCI Demo optionnel** : modules `demo-storage-block`, `demo-storage-nas`, `demo-san-fabric` et `demo-storage-observer` ; dépendances uniquement internes à Demo et adaptateur sortant. Aucun service Enterprise ne doit importer un module, une image ou un secret Demo. Images, BOM, signatures et installation indépendants ; pas de port public implicite.
