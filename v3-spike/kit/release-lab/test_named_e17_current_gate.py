@@ -1,0 +1,80 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+import named_e17_current_gate as gate
+
+
+class CurrentGateTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.directory = Path(self.tmp.name)
+        self.pins = {"source_sha": gate.SOURCE, "producer_run": gate.RUN}
+        self.run = {}
+        self.listing = {}
+
+    def check(self, receiver=gate.RECEIVER, directory=None):
+        return gate.verify(self.pins, self.run, self.listing,
+                           zip_dir=self.directory if directory is None else directory,
+                           receiver=receiver)
+
+    @patch.object(gate, "verify_qualified_gamma_oci")
+    def test_exact_profile_delegates(self, delegate):
+        delegate.return_value = {"stage": "ZIP_BYTES_VERIFIED",
+                                 "production_authorized": False}
+        result = self.check()
+        delegate.assert_called_once_with(self.pins, self.run, self.listing,
+                                         zip_dir=self.directory)
+        self.assertEqual(result["profile"], "E17_CURRENT_LAB")
+        self.assertIs(result["runtime_authorized"], False)
+
+    @patch.object(gate, "verify_qualified_gamma_oci")
+    def test_foreign_receiver(self, delegate):
+        with self.assertRaises(ValueError):
+            self.check(receiver="foreign")
+        delegate.assert_not_called()
+
+    @patch.object(gate, "verify_qualified_gamma_oci")
+    def test_crossed_source(self, delegate):
+        self.pins["source_sha"] = "ab91c2c9e84a390145c46cb45c00e7cd3ccccb3f"
+        with self.assertRaises(ValueError):
+            self.check()
+        delegate.assert_not_called()
+
+    @patch.object(gate, "verify_qualified_gamma_oci")
+    def test_crossed_run(self, delegate):
+        self.pins["producer_run"] = 48478999083
+        with self.assertRaises(ValueError):
+            self.check()
+        delegate.assert_not_called()
+
+    @patch.object(gate, "verify_qualified_gamma_oci")
+    def test_missing_directory(self, delegate):
+        with self.assertRaises(ValueError):
+            self.check(directory=self.directory / "missing")
+        delegate.assert_not_called()
+
+    @patch.object(gate, "verify_qualified_gamma_oci")
+    def test_metadata_only_rejected(self, delegate):
+        delegate.return_value = {"stage": "METADATA_VERIFIED_ONLY",
+                                 "production_authorized": False}
+        with self.assertRaises(ValueError):
+            self.check()
+
+    @patch.object(gate, "verify_qualified_gamma_oci")
+    def test_production_rejected(self, delegate):
+        delegate.return_value = {"stage": "ZIP_BYTES_VERIFIED",
+                                 "production_authorized": True}
+        with self.assertRaises(ValueError):
+            self.check()
+
+    @patch.object(gate, "verify_qualified_gamma_oci")
+    def test_delegate_failure_propagates(self, delegate):
+        delegate.side_effect = ValueError("ZIP digest")
+        with self.assertRaises(ValueError):
+            self.check()
+
+
+if __name__ == "__main__":
+    unittest.main()
