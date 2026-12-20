@@ -55,3 +55,19 @@ Comparaisons directes avec `main` (HEAD observé `779daff6ab7e16742d29c478d3eecc
 | #1134 | `dbc80b11e47371f65f177f112f18cbc0259c2132` | diverged | 2515 | 17 |
 
 **Conséquence** : ne pas lancer de fusion mécanique de ces branches sur `main`. Les compteurs portent sur l'historique Git complet, pas sur le nombre de modifications métier utiles. Déterminer le merge-base et les commits pertinents, comparer les arbres des chemins critiques, puis construire un train de convergence minimal sur une base commune. Aucun conflit de merge n'a été simulé ni résolu par ce constat.
+
+## Comparaison directe des trains — décision de base commune
+
+Comparaison GitHub des SHA figés ci-dessus :
+
+- `#1130...#1134` : **ahead 13 / behind 0**, merge-base **égal au HEAD #1130** `a48a29d7c80db905f512878a5e6bb3006b78b3fe`. Le candidat Grafana #1134 est déjà descendant du candidat Enterprise #1130. **Ne pas réintégrer #1130 dans #1134** ; retenir le HEAD #1134 comme base candidate, sous réserve d'une nouvelle vérification si les branches avancent.
+- `#1130...#1138` : **diverged, ahead 67 / behind 60**, merge-base `e4e006cff5cd36828135a31c550b767aaad444d3`. Ce train GAMMA exige une réconciliation sélective, pas un fast-forward.
+
+Chemins critiques identifiés par la comparaison directe :
+
+1. `v3-spike/kit/release-lab/console-release-ci.sh` : vérifier les deux contrôles producteur et conserver l'empreinte GAMMA.
+2. `.github/workflows/v3-full-enterprise-release.yml` : le HEAD #1134 porte déjà les modifications Enterprise et Grafana ; ne pas remplacer ce workflow par celui de #1138 sans revue de chaque hunk.
+3. `v3-spike/vertical/operator.html` : intégrer la présentation GAMMA, préserver les IDs et API, vérifier les octets installés.
+4. `v3-spike/kit/observability/grafana-dashboard.json` : conserver les 16 panneaux et la preuve du support manifest signé.
+
+**Étape d'exécution** : figer le HEAD #1134, comparer les fichiers critiques à #1138 et appliquer uniquement les changements manquants sur une branche dédiée. Les tests de source et les preuves de distribution doivent porter sur le nouvel arbre, jamais sur les SHA historiques. Aucun merge ni CI de cet arbre n'a été exécuté dans cette analyse.
