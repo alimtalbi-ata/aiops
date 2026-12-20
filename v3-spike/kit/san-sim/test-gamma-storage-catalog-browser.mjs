@@ -1,0 +1,34 @@
+// Execute the actual inline viewer script in an isolated Node VM, no browser/network.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import {execFileSync} from 'node:child_process';
+const html=fs.readFileSync(new URL('./gamma-storage-catalog.html',import.meta.url),'utf8');
+const match=html.match(/<script>([\s\S]*?)<\/script>/);
+assert.ok(match,'inline browser controller missing');
+const source=JSON.parse(execFileSync('python3',['multivendor_catalog.py'],{cwd:new URL('.',import.meta.url)}).toString());
+const view=JSON.parse(execFileSync('python3',['gamma_storage_catalog.py','/dev/stdin'],{cwd:new URL('.',import.meta.url),input:JSON.stringify(source)}).toString());
+function node(){
+ return {value:'',textContent:'',children:[],addEventListener(){},replaceChildren(){this.children=[]},appendChild(x){this.children.push(x)}};
+}
+async function run(payload){
+ const ids=['search','family','rows','status','block','nas','total'];
+ const elements=Object.fromEntries(ids.map(id=>[id,node()]));
+ const document={getElementById(id){assert.ok(elements[id]);return elements[id]},createElement(){return node()}};
+ const sandbox={document,fetch:async()=>({ok:true,json:async()=>payload}),Object,Set,Error};
+ vm.runInNewContext(match[1],sandbox,{timeout:1000});
+ await new Promise(resolve=>setImmediate(resolve));
+ await new Promise(resolve=>setImmediate(resolve));
+ return elements;
+}
+const good=await run(view);
+assert.equal(good.total.textContent,42);
+assert.equal(good.block.textContent,24);
+assert.equal(good.nas.textContent,18);
+assert.equal(good.rows.children.length,42);
+const invalid=structuredClone(view);
+invalid.scenarios[0]=structuredClone(invalid.scenarios[1]);
+const bad=await run(invalid);
+assert.match(bad.status.textContent,/Catalogue indisponible/);
+assert.equal(bad.rows.children.length,0);
+console.log('GAMMA Demo Storage browser controller: PASS (42 rows; fail-closed duplicate)');
