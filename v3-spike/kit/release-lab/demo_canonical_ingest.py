@@ -46,3 +46,18 @@ def validate_result(result, expected_count=4):
     return {"run_id": run["run_id"], "incident_id": run["incident_id"],
             "evidence_count": len(ids), "response_shape_valid": True,
             "readback_verified": False, "production_authorized": False}
+
+
+def prepare_selections(document):
+    """Prepare native GAMMA requests without sending or admitting any run."""
+    validated = receipt(document)
+    selections = []
+    for batch in document["batches"]:
+        scenario = batch[0]["enterprise"]["scenario"]
+        selections.append({"campaign": "ENTERPRISE_DATACENTER_V3",
+                           "scenario_id": scenario["scenario_id"],
+                           "tick": scenario["tick"]})
+    return {"classification": "DEMO_NATIVE_SELECTIONS_PREPARED",
+            "source_sha256": validated["source_sha256"],
+            "selections": selections, "enterprise_ingested": False,
+            "production_authorized": False}
