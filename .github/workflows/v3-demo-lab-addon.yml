@@ -180,6 +180,36 @@ jobs:
           handler_for(".")
           PY
           python3 - <<'PY'
+          import json, threading, urllib.error, urllib.request
+          from http.server import ThreadingHTTPServer
+          from serve_storage_catalog import handler_for
+          server=ThreadingHTTPServer(("127.0.0.1",0),handler_for("."))
+          worker=threading.Thread(target=server.serve_forever,daemon=True)
+          worker.start()
+          try:
+              root=f"http://127.0.0.1:{server.server_port}"
+              with urllib.request.urlopen(root+"/",timeout=5) as response:
+                  assert response.status==200
+                  assert b"gamma-storage-view.json" in response.read()
+              with urllib.request.urlopen(root+"/gamma-storage-view.json",timeout=5) as response:
+                  doc=json.load(response)
+                  assert doc["read_only"] is True
+                  assert doc["connected_to_enterprise"] is False
+                  assert len(doc["scenarios"])==42
+              for path in ("/missing", "/../SHA256SUMS"):
+                  try: urllib.request.urlopen(root+path,timeout=5)
+                  except urllib.error.HTTPError as error: assert error.code==404
+                  else: raise AssertionError("unexpected exposed path")
+              for method in ("POST","PUT","DELETE"):
+                  try: urllib.request.urlopen(urllib.request.Request(root+"/",method=method),timeout=5)
+                  except urllib.error.HTTPError as error: assert error.code==405
+                  else: raise AssertionError("mutation accepted")
+          finally:
+              server.shutdown()
+              server.server_close()
+              worker.join(timeout=5)
+          PY
+          python3 - <<'PY'
           from pathlib import Path
           html=Path("gamma-storage-catalog.html").read_text()
           assert "gamma-storage-view.json" in html
