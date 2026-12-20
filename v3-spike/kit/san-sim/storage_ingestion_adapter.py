@@ -1,6 +1,8 @@
-"""Read-only, bounded Storage Demo -> existing Enterprise synthetic ingestion schema.
+"""Bounded Storage Demo adapter for the existing Enterprise synthetic ingestion schema.
 
-Generates an offline candidate batch; never POSTs, opens sockets or grants action authority.
+Preview is offline and read-only. The explicit publish_lab function performs LAB
+Core/Evidence writes only when called with a trusted receiver and token.
+No automatic Demo startup publication or production action authority.
 """
 import argparse
 import hashlib
