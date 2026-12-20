@@ -37,6 +37,8 @@ jobs:
           cp compose.yml compose.mock.yml compose.observer.yml compose.offline.yml README.md addonctl.sh enterprise_compat.py ENTERPRISE-DEMO-CONTRACT.md "$out/"
           mkdir -p "$out/tests"
           cp smoke.mjs nas-observer-seed.mjs nas-observer-check.mjs "$out/tests/"
+          cp acme_san_catalog.py "$out/"
+          python3 "$out/acme_san_catalog.py" > "$out/acme-san.json"
           cp demo_catalog.py ../../vertical/enterprise_scenarios.py ../../qa/scenario-matrix.csv "$out/"
           cp ../../vertical/enterprise_datacenter_scenarios.py ../../vertical/enterprise_context.py ../../vertical/enterprise_catalog_v2.py ../../vertical/enterprise_incident_portfolio.py ../../vertical/incident_portfolio.py ../../vertical/datacenter_incident_catalog.py "$out/"
           python3 "$out/demo_catalog.py" > "$out/catalog.json"
@@ -59,7 +61,7 @@ jobs:
               rows.append({"name":p.name,"manifest":desc["digest"],"config":manifest["config"]["digest"],"layers":[x["digest"] for x in manifest["layers"]]})
           pathlib.Path("demo-bom.json").write_text(json.dumps({"source_sha":pathlib.Path("source-sha.txt").read_text().strip(),"signature_scope":"EPHEMERAL_LAB","images":rows},sort_keys=True)+"\n")
           PY
-          sha256sum demo-bom.json images.tar compose*.yml README.md addonctl.sh enterprise_compat.py ENTERPRISE-DEMO-CONTRACT.md source-sha.txt image-ids.txt demo_catalog.py enterprise_scenarios.py scenario-matrix.csv catalog.json datacenter.json enterprise_datacenter_scenarios.py enterprise_context.py enterprise_catalog_v2.py enterprise_incident_portfolio.py incident_portfolio.py datacenter_incident_catalog.py > SHA256SUMS
+          sha256sum acme_san_catalog.py acme-san.json demo-bom.json images.tar compose*.yml README.md addonctl.sh enterprise_compat.py ENTERPRISE-DEMO-CONTRACT.md source-sha.txt image-ids.txt demo_catalog.py enterprise_scenarios.py scenario-matrix.csv catalog.json datacenter.json enterprise_datacenter_scenarios.py enterprise_context.py enterprise_catalog_v2.py enterprise_incident_portfolio.py incident_portfolio.py datacenter_incident_catalog.py > SHA256SUMS
           find reference oci tests -type f -print0 | sort -z | xargs -0 sha256sum >> SHA256SUMS
           openssl genpkey -algorithm ED25519 -out "$RUNNER_TEMP/demo-signing.key"
           openssl pkey -in "$RUNNER_TEMP/demo-signing.key" -pubout -out demo-lab-public.pem
@@ -118,6 +120,7 @@ jobs:
           if openssl pkeyutl -verify -rawin -pubin -inkey demo-lab-public.pem -in "$RUNNER_TEMP/tampered-sums" -sigfile SHA256SUMS.sig; then exit 1; fi
           sha256sum -c SHA256SUMS
           test "$(cat source-sha.txt)" = "$GITHUB_SHA"
+          python3 acme_san_catalog.py | diff - acme-san.json
           python3 enterprise_compat.py --selftest
           python3 demo_catalog.py | diff - catalog.json
           python3 - <<'PY'
