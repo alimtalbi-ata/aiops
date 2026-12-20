@@ -292,6 +292,14 @@ jobs:
                       with z.open(i) as inp, target.open("xb") as out:
                           shutil.copyfileobj(inp,out,1024**2)
           PY
+      - name: Snapshot standalone Enterprise container identities
+        run: |
+          set -euo pipefail
+          umask 077
+          docker ps -q --no-trunc | sort > "$RUNNER_TEMP/enterprise-running-before.txt"
+          test -s "$RUNNER_TEMP/enterprise-running-before.txt"
+          docker volume ls -q | sort > "$RUNNER_TEMP/enterprise-volumes-before.txt"
+          docker network ls -q --no-trunc | sort > "$RUNNER_TEMP/enterprise-networks-before.txt"
       - name: Install optional Demo modules on the admitted Enterprise daemon
         run: |
           set -euo pipefail
@@ -316,3 +324,21 @@ jobs:
             f5c8a4f0-e844-4a68-8e0e-aef6d6f4d520 \
             sha256:930e3df2d44c7fd32698a282433cb14934012b00b8d493ac73eca4c361929df5 \
             --enterprise-contract "$contract"
+      - name: Verify Demo coexistence without replacing Enterprise
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"])
+          def docker(*args):
+              return subprocess.check_output(["docker",*args],text=True).splitlines()
+          before = set((root/"enterprise-running-before.txt").read_text().splitlines())
+          assert before and before <= set(docker("ps","-q","--no-trunc"))
+          for project, expected in (("aiops-demo-lab",3),("aiops-demo-novashop",9)):
+              ids = docker("ps","-q","--no-trunc","--filter","label=com.docker.compose.project="+project)
+              assert len(ids) >= expected and not before.intersection(ids), project
+          print(json.dumps({"enterprise_original_containers_running":len(before),
+              "demo_projects_running":2,"classification":"LAB_CONTAINER_COEXISTENCE_ONLY",
+              "functional_qualified":False,"production_authorized":False}))
+          PY
