@@ -18,6 +18,7 @@ class GammaStorageCatalogTests(unittest.TestCase):
             lambda d: d.update(production_authorized=True),
             lambda d: d.update(enterprise_dependency=True),
             lambda d: d.update(source_blob_sha="not-a-sha"),
+            lambda d: d.update(source_blob_sha="0" * 40),
             lambda d: d["scenarios"].pop(),
             lambda d: d["scenarios"][0].update(id=d["scenarios"][1]["id"]),
             lambda d: d["scenarios"][0].update(real_io_qualified=True),
