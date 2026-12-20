@@ -19,14 +19,21 @@ def summarize(redis, s3):
             raise ValueError(name + " unexpected Verify claim")
         if not isinstance(row.get("before"), dict) or not isinstance(row.get("during"), dict) or not isinstance(row.get("after"), dict):
             raise ValueError(name + " incomplete physical lifecycle")
-    for name, row, key in (("redis", redis, "redis"), ("s3", s3, "observation")):
-        before = row["before"].get(key)
-        during = row["during"].get(key)
-        after = row["after"].get(key)
-        if not all(isinstance(x, dict) for x in (before, during, after)):
-            raise ValueError(name + " missing before/during/after observations")
-        if (before.get("triggered"), during.get("triggered"), after.get("triggered")) != (False, True, False):
-            raise ValueError(name + " fault/recovery transition not observed")
+    redis_before = redis["before"].get("redis")
+    redis_during = redis["during"].get("redis")
+    redis_after = redis["after"].get("redis")
+    if not all(isinstance(x, dict) for x in (redis_before, redis_during, redis_after)):
+        raise ValueError("Redis missing measured lifecycle")
+    if tuple(x.get("triggered") for x in (redis_before, redis_during, redis_after)) != (False, True, False):
+        raise ValueError("Redis fault/recovery transition not observed")
+    if s3["during"].get("observation", {}).get("triggered") is not True:
+        raise ValueError("S3 outage not observed")
+    if s3["after"].get("observation", {}).get("triggered") is not False:
+        raise ValueError("S3 recovery not observed")
+    for phase in ("before", "after"):
+        media = s3[phase].get("media")
+        if not isinstance(media, list) or len(media) != 3 or any(x.get("status") != 200 for x in media):
+            raise ValueError("S3 baseline/recovery media not healthy")
     if s3.get("persistent_objects") != "VERIFIED_SHA256":
         raise ValueError("S3 persistence not verified")
     if not isinstance(redis["during"].get("redis"), dict) or not isinstance(s3["during"].get("observation"), dict):
