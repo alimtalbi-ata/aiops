@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - lab/e17-current-pin-gate-20261220
+      - qa/e17-current-runtime-receipt-binding-20261220
     paths:
       - 'v3-spike/kit/release-lab/named_e17_current_gate.py'
       - 'v3-spike/kit/release-lab/test_named_e17_current_gate.py'
@@ -23,4 +24,6 @@ jobs:
         with:
           persist-credentials: false
       - name: Test offline gate
-        run: python3 -m unittest -v test_named_e17_current_gate
+        run: |
+          python3 -m unittest -v test_named_e17_current_gate
+          python3 -m py_compile named_e17_current_gate.py named_e17_runtime_ci.py test_named_e17_current_gate.py
