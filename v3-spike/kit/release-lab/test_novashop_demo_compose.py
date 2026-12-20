@@ -19,6 +19,16 @@ class ComposeTest(unittest.TestCase):
             m = json.loads((a / "compose.json").read_bytes())
             self.assertEqual(m["name"], PROJECT)
             self.assertEqual(len(m["services"]), 9)
+            services = m["services"]
+            self.assertEqual(services["nginx"]["depends_on"],
+                             {"api": {"condition": "service_healthy"}})
+            self.assertEqual(services["api"]["deploy"]["replicas"], 2)
+            proxy = services["s3-latency"]["healthcheck"]
+            self.assertFalse(proxy.get("disable", False))
+            self.assertEqual(proxy["test"][:3], ["CMD", "python", "-c"])
+            self.assertIn("127.0.0.1", proxy["test"][3])
+            self.assertIn("8333", proxy["test"][3])
+            self.assertIn("getresponse()", proxy["test"][3])
             self.assertEqual(len({s["image"] for s in m["services"].values()}), 8)
             self.assertTrue(m["networks"]["shop"]["internal"])
             self.assertEqual(set(m["volumes"]), {"pgdata", "s3data"})
