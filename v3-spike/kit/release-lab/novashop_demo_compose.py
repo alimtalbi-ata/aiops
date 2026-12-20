@@ -106,10 +106,12 @@ def render(bundle, root, source, producer, key_sha, *, loopback=False):
         write_new(root / "compose.json", compose)
         env = {k: secrets.token_hex(24) for k in (
             "NOVA_DB_PASSWORD", "NOVA_S3_KEY", "NOVA_S3_SECRET", "NOVA_GRAFANA_PASSWORD")}
-        write_new(root / ".env", "".join(k + "=" + v + "\n" for k,v in env.items()).encode())
+        env_raw = "".join(k + "=" + v + "\n" for k,v in env.items()).encode()
+        write_new(root / ".env", env_raw)
         receipt = {"classification": "V3_DEMO_NOVASHOP_COMPOSE_RENDER_ONLY",
                    "project": PROJECT, "source_sha": source, "services": 9,
                    "images": 8, "compose_sha256": sha(compose),
+                   "env_sha256": sha(env_raw),
                    "loopback_gateway": loopback, "runtime_qualified": False,
                    "enterprise_interop_qualified": False, "production_authorized": False}
         write_new(root / "receipt.json", canonical(receipt))
