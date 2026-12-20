@@ -92,6 +92,40 @@ class SequentialFixtureTests(unittest.TestCase):
         self.assertFalse(result["enterprise_ingested"])
         self.assertFalse(result["readback_verified"])
 
+
+    def test_lab_batch_bridge_eight_and_no_implicit_retry(self):
+        from unittest.mock import patch, Mock
+        from demo_canonical_ingest import publish_lab_batches
+        batches = [[{"id":str(i)}] for i in range(8)]
+        with patch("demo_canonical_ingest.prepare_batches",
+                   return_value={"batches": batches, "source_sha256": "a"*64}):
+            calls=[]
+            def submit(batch):
+                calls.append(batch)
+                result=fixture()
+                index=len(calls)
+                result["core"]["run"]["run_id"]="RUN-"+format(index,"016X")
+                result["core"]["run"]["incident_id"]="INC-CI-INGEST-"+format(index,"032x")
+                return result
+            report=publish_lab_batches({},submit)
+            self.assertEqual(report["submitted_count"],8)
+            self.assertEqual(len(calls),8)
+            self.assertFalse(report["independent_readback_qualified"])
+            self.assertFalse(report["gamma_browser_readback_qualified"])
+            self.assertFalse(report["production_authorized"])
+            duplicate=Mock(return_value=fixture())
+            with self.assertRaisesRegex(ValueError,"Duplicate canonical identity"):
+                publish_lab_batches({},duplicate)
+            self.assertEqual(duplicate.call_count,2)
+            timeout=Mock(side_effect=TimeoutError)
+            with self.assertRaises(TimeoutError):
+                publish_lab_batches({},timeout)
+            self.assertEqual(timeout.call_count,1)
+        invalid=Mock()
+        with self.assertRaises(ValueError):
+            publish_lab_batches({"production_authorized":True},invalid)
+        invalid.assert_not_called()
+
     def test_duplicate_stops(self):
         from unittest.mock import Mock
         from demo_canonical_ingest import exercise_fixture
