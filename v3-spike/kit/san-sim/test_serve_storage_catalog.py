@@ -1,0 +1,58 @@
+"""Narrow loopback viewer tests: only signed static assets, no mutation endpoints."""
+import http.client
+import json
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from http.server import ThreadingHTTPServer
+from serve_storage_catalog import handler_for
+from gamma_storage_catalog import view
+from multivendor_catalog import catalog
+
+class ViewerTests(unittest.TestCase):
+    def test_serves_only_two_static_resources(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "gamma-storage-catalog.html").write_text("<h1>Storage Demo</h1>")
+            (root / "gamma-storage-view.json").write_text(json.dumps(view(catalog())))
+            server = ThreadingHTTPServer(("127.0.0.1", 0), handler_for(root))
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                for path, code in (("/", 200), ("/gamma-storage-view.json", 200),
+                                   ("/not-found", 404), ("/../secrets", 404)):
+                    with self.subTest(path=path):
+                        connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+                        connection.request("GET", path)
+                        response = connection.getresponse()
+                        self.assertEqual(response.status, code)
+                        if code == 200:
+                            self.assertEqual(response.getheader("Cache-Control"), "no-store")
+                        response.read()
+                        connection.close()
+                for method in ("POST", "PUT", "DELETE"):
+                    with self.subTest(method=method):
+                        connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+                        connection.request(method, "/")
+                        response = connection.getresponse()
+                        self.assertEqual(response.status, 405)
+                        response.read()
+                        connection.close()
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=3)
+
+    def test_rejects_missing_or_symlinked_assets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "gamma-storage-catalog.html").write_text("ok")
+            with self.assertRaises(ValueError):
+                handler_for(root)
+            (root / "gamma-storage-view.json").symlink_to(root / "gamma-storage-catalog.html")
+            with self.assertRaises(ValueError):
+                handler_for(root)
+
+if __name__ == "__main__":
+    unittest.main()
