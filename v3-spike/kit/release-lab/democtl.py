@@ -35,6 +35,12 @@ def prepare_novashop(bundle, destination, source, producer, key_sha):
     return prepare(bundle, destination, source, producer, key_sha)
 
 
+def render_novashop(bundle, destination, source, producer, key_sha, *, loopback=False):
+    from novashop_demo_compose import render
+    return render(Path(bundle), Path(destination), source, producer, key_sha,
+                  loopback=loopback)
+
+
 def verify_storage(bundle, trusted_key, runner=subprocess.run):
     # Same signature/checksum protocol as addonctl.sh; never execute bundle code.
     bundle = Path(bundle).resolve(strict=True)
@@ -55,6 +61,8 @@ def storage_lifecycle(action, bundle, trusted_key, runner=subprocess.run):
     key = Path(trusted_key).resolve(strict=True)
     if key.is_relative_to(bundle):
         raise ValueError("Trusted key must be supplied outside the bundle")
+    if (bundle / ".env").exists() or (bundle / ".env").is_symlink():
+        raise ValueError("Unexpected Compose .env in Storage bundle")
     verify_storage(bundle, key, runner)
     # Require signed coverage of every executable lifecycle input.
     required = {"addonctl.sh", "compose.yml", "compose.mock.yml",
@@ -94,6 +102,13 @@ def main():
     p.add_argument("source")
     p.add_argument("producer")
     p.add_argument("trusted_key_sha")
+    p = commands.add_parser("render-novashop")
+    p.add_argument("bundle", type=Path)
+    p.add_argument("destination", type=Path)
+    p.add_argument("source")
+    p.add_argument("producer")
+    p.add_argument("trusted_key_sha")
+    p.add_argument("--loopback-gateway", action="store_true")
     p = commands.add_parser("verify-storage")
     p.add_argument("bundle", type=Path)
     p.add_argument("trusted_key", type=Path)
@@ -107,6 +122,10 @@ def main():
         result = inventory()
     elif args.command == "status":
         result = status(args.module)
+    elif args.command == "render-novashop":
+        result = render_novashop(args.bundle, args.destination, args.source,
+                                 args.producer, args.trusted_key_sha,
+                                 loopback=args.loopback_gateway)
     elif args.command == "verify-storage":
         result = verify_storage(args.bundle, args.trusted_key)
     elif args.command in ("install", "stop", "remove"):
