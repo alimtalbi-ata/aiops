@@ -7,7 +7,7 @@ const html=fs.readFileSync(new URL('./gamma-storage-catalog.html',import.meta.ur
 const match=html.match(/<script>([\s\S]*?)<\/script>/);
 assert.ok(match,'inline browser controller missing');
 const source=JSON.parse(execFileSync('python3',['multivendor_catalog.py'],{cwd:new URL('.',import.meta.url)}).toString());
-const view=JSON.parse(execFileSync('python3',['gamma_storage_catalog.py','/dev/stdin'],{cwd:new URL('.',import.meta.url),input:JSON.stringify(source)}).toString());
+const view=JSON.parse(execFileSync('python3',['-c','import json,sys; from gamma_storage_catalog import view; print(json.dumps(view(json.load(sys.stdin))))'],{cwd:new URL('.',import.meta.url),input:JSON.stringify(source)}).toString());
 function node(){
  return {value:'',textContent:'',children:[],listeners:{},addEventListener(event,fn){this.listeners[event]=fn},replaceChildren(){this.children=[]},appendChild(x){this.children.push(x)}};
 }
