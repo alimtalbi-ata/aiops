@@ -87,7 +87,13 @@ jobs:
           assert actual["RootFS"]["Layers"]==expected["rootfs"]["diff_ids"]
           assert (actual["Os"],actual["Architecture"])==("linux","amd64")
           for key in ("User","Entrypoint","Cmd","Env","WorkingDir"):
-              assert actual["Config"].get(key)==expected["config"].get(key),key
+              a=actual["Config"].get(key)
+              b=expected["config"].get(key)
+              # Docker inspect renders omitted OCI string defaults as empty strings.
+              if key in ("User","WorkingDir"):
+                  a="" if a is None else a
+                  b="" if b is None else b
+              assert a==b,key
           PY
           done < "$proof/inventory.tsv"
           printf '%s\n' 'NOVASHOP_NATIVE_ROUNDTRIP_8_PASS; runtime not executed; production not authorized' > "$proof/result.txt"
