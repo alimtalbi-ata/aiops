@@ -27,6 +27,12 @@ jobs:
             file=${pair#*:}
             docker build -f "$file" -t "aiops-demo-lab/$name:local" .
           done
+          sudo apt-get update -qq
+          sudo apt-get install -y skopeo
+          mkdir -p "$out/oci"
+          for name in san-sim storage-mock-api storage-observer; do
+            skopeo copy "docker-daemon:aiops-demo-lab/$name:local" "oci:$out/oci/$name:local"
+          done
           docker save -o "$out/images.tar" aiops-demo-lab/san-sim:local aiops-demo-lab/storage-mock-api:local aiops-demo-lab/storage-observer:local
           cp compose.yml compose.mock.yml compose.observer.yml compose.offline.yml README.md addonctl.sh "$out/"
           cp demo_catalog.py ../../vertical/enterprise_scenarios.py ../../qa/scenario-matrix.csv "$out/"
@@ -42,7 +48,7 @@ jobs:
           docker image inspect aiops-demo-lab/san-sim:local aiops-demo-lab/storage-mock-api:local aiops-demo-lab/storage-observer:local --format '{{.Id}} {{index .RepoTags 0}}' > "$out/image-ids.txt"
           cd "$out"
           sha256sum images.tar compose*.yml README.md addonctl.sh source-sha.txt image-ids.txt demo_catalog.py enterprise_scenarios.py scenario-matrix.csv catalog.json datacenter.json enterprise_datacenter_scenarios.py enterprise_context.py enterprise_catalog_v2.py enterprise_incident_portfolio.py incident_portfolio.py datacenter_incident_catalog.py > SHA256SUMS
-          find reference -type f -print0 | sort -z | xargs -0 sha256sum >> SHA256SUMS
+          find reference oci -type f -print0 | sort -z | xargs -0 sha256sum >> SHA256SUMS
           openssl genpkey -algorithm ED25519 -out "$RUNNER_TEMP/demo-signing.key"
           openssl pkey -in "$RUNNER_TEMP/demo-signing.key" -pubout -out demo-lab-public.pem
           openssl pkeyutl -sign -rawin -inkey "$RUNNER_TEMP/demo-signing.key" -in SHA256SUMS -out SHA256SUMS.sig
@@ -120,6 +126,13 @@ jobs:
               assert row["action_authorized"] is False
               assert row["production_authorized"] is False
           PY
+          sudo apt-get update -qq
+          sudo apt-get install -y skopeo
+          for name in san-sim storage-mock-api storage-observer; do
+            skopeo inspect --raw "oci:oci/$name:local" > "$RUNNER_TEMP/$name-manifest.json"
+            skopeo copy "oci:oci/$name:local" "docker-daemon:aiops-demo-lab/$name:oci-check"
+            test "$(docker image inspect --format '{{.Id}}' "aiops-demo-lab/$name:oci-check")" = "$(awk -v tag="aiops-demo-lab/$name:local" '$2==tag {print $1}' image-ids.txt)"
+          done
           trap 'bash addonctl.sh remove' EXIT
           bash addonctl.sh install
           bash addonctl.sh install
