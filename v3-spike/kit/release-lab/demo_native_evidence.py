@@ -6,6 +6,9 @@ from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHand
 
 SOURCE = "7001b19b20faf8d466a1f1eeb09244a623874723"
 BRANCH = "feat/v3-demo-lab-oci-addon-20261220"
+SCENARIOS = ("SAN_MULTIPATH_DEGRADED", "NAS_QUOTA_EXHAUSTION", "ESXI_HOST_DOWN",
+             "NOVA_COMPUTE_DOWN", "NEUTRON_NETWORK_FAILURE", "LB_SATURATION",
+             "FIREWALL_SESSION_FULL", "OBJECT_CAPACITY")
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
@@ -40,10 +43,11 @@ def refs(rows):
         for k,v in result.items()), "four distinct Evidence references")
     return result
 
-def publish(origin, source, producer):
+def publish(origin, source, producer, scenario="SAN_MULTIPATH_DEGRADED"):
+    require(scenario in SCENARIOS, "unknown scenario")
     scope(origin,source,producer)
     data = request(origin,"/api/v1/ingest/create",{
-        "campaign":"ENTERPRISE_DATACENTER_V3","scenario_id":"SAN_MULTIPATH_DEGRADED","tick":1})
+        "campaign":"ENTERPRISE_DATACENTER_V3","scenario_id":scenario,"tick":1})
     run = data["core"]["run"]
     require(run["mode"]=="DEMO" and data["production_authorized"] is False and
             data["core"]["production_authorized"] is False and data["core"]["policy"]=="DENY",
@@ -64,4 +68,18 @@ def readback(origin, source, producer, receipt):
             data["copilot"]["operational_decision"]=="DENY", "readback authority")
     require(refs(data["context"]["evidence"])==receipt["evidence"]==
             refs(data["copilot"]["sources"]), "Evidence identity/hash continuity")
+    return True
+
+def publish_campaign(origin, source, producer):
+    records = {scenario:publish(origin,source,producer,scenario) for scenario in SCENARIOS}
+    require(len({r["run_id"] for r in records.values()})==8 and
+            len({r["incident_id"] for r in records.values()})==8 and
+            len({e for r in records.values() for e in r["evidence"]})==32,
+            "distinct campaign identities")
+    return records
+
+def readback_campaign(origin, source, producer, records):
+    require(set(records)==set(SCENARIOS), "complete campaign")
+    for record in records.values():
+        readback(origin,source,producer,record)
     return True
