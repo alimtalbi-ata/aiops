@@ -15,6 +15,8 @@ on:
       - 'v3-spike/kit/san-sim/enterprise_compat.py'
       - 'v3-spike/kit/release-lab/demo_evidence_exchange.py'
       - 'v3-spike/kit/release-lab/test_demo_evidence_exchange.py'
+      - 'v3-spike/kit/release-lab/demo_evidence_http.py'
+      - 'v3-spike/kit/release-lab/test_demo_evidence_http.py'
 permissions:
   contents: read
 jobs:
