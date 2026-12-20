@@ -10,6 +10,7 @@ on:
     branches: ['archive/v3-enterprise-integrated-prep-20261208', 'archive/v3-e17-named-signed-product-20261209', 'archive/v3-e17-named-signed-product-read-20261210', 'archive/v3-oci-named-gamma-status-producer-20261211', 'v3-spike/po-enterprise-convergence-20261211', 'fix/enterprise-verify-regression-20261219', 'fix/enterprise-consensus-verdict-20261219', 'v3-spike/enterprise-grafana-gamma-convergence-20261220']
     paths:
       - '.github/workflows/v3-full-enterprise-release.yml'
+      - 'v3-spike/kit/release-lab/console-release-ci.sh'
 permissions:
   contents: read
 jobs:
