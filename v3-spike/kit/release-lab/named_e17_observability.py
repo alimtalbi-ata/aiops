@@ -203,7 +203,20 @@ def observe_episode(docker, root, source, sql, emit, *, measured=False,
     def run(*a,**kw): return docker(*args,*a,**kw)
     def identity(role):
         cid=run("ps","-q",role).decode().strip()
-        require(re.fullmatch(r"[a-f0-9]{64}",cid),"missing companion")
+        if not re.fullmatch(r"[a-f0-9]{64}",cid):
+            # Compose ps hides stopped services. Preserve a bounded, non-secret
+            # lifecycle witness before failing closed; never accept a replacement.
+            rows=json.loads(run("ps","-a","--format","json").decode())
+            if isinstance(rows,dict):
+                rows=[rows]
+            witness=[{"service":r.get("Service"),"state":r.get("State"),
+                      "exit_code":r.get("ExitCode")} for r in rows
+                     if r.get("Service") in ("grafana","prometheus")]
+            emit("named-observability-companion-failure.json",{
+                "classification":"V3_E17_OBSERVABILITY_COMPANION_FAILURE",
+                "source_sha":source,"role":role,"phase":"IDENTITY_READBACK",
+                "services":witness,"result":"FAIL","production_authorized":False})
+            raise ValueError("missing companion")
         row,=json.loads(docker("inspect","--type","container",cid))
         nets={project+"_observability"}|({NETWORK} if role=="prometheus" else set())
         require(row["State"]["Running"] is True and row["Image"]==images[role]["engine_image_id"]
