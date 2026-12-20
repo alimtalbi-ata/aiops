@@ -17,3 +17,6 @@ Demo owns NovaShop/S3 fixtures, SAN/NAS/datacenter/network simulators, bounded l
 
 ## PR 1136 current gaps
 Current offline Storage package and addonctl are candidates, not signed OCI. Existing isolated startup is not Enterprise detection or interoperability. No connected installation may be claimed until compatibility and authorization gates pass. Historical GAMMA tests are reference tests, not a deployed UI integration. Capacity overlay that changes Enterprise Policy/Worker must not be installed by Demo.
+
+## Controller integration checkpoint
+`democtl check-enterprise` and `install-all --enterprise-contract` reuse the proposed local document validator. The latter requires a compatible document before preflight. This is not discovery, authentication, authorization, or connected interoperability. The proposed synthetic_ingest/evidence_read names must be mapped to actual versioned Enterprise APIs before connected use. Default-branch code searches for these names, openapi, evidence and ingest returned no matches; search coverage is inconclusive, so inspect the pinned Enterprise source and distribution rather than inventing endpoints. Keep LAB-only and production DENY. The sibling san-sim/enterprise_compat.py must be included in the Demo distribution. Require exact SHA CI evidence for the 17 controller tests before qualification.
