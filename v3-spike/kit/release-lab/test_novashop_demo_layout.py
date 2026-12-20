@@ -35,9 +35,12 @@ def fixture(root):
         config = canonical({"os": "linux", "architecture": "amd64",
                             "rootfs": {"type": "layers", "diff_ids": [layer_sha]}})
         cfg = blob(config)
+        docker = i % 2 == 0
         manifest = canonical({
-            "schemaVersion": 2, "mediaType": "application/vnd.oci.image.manifest.v1+json",
-            "config": {"mediaType": "application/vnd.oci.image.config.v1+json",
+            "schemaVersion": 2, "mediaType": ("application/vnd.docker.distribution.manifest.v2+json"
+                                             if docker else "application/vnd.oci.image.manifest.v1+json"),
+            "config": {"mediaType": ("application/vnd.docker.container.image.v1+json"
+                                    if docker else "application/vnd.oci.image.config.v1+json"),
                        "digest": cfg, "size": len(config)},
             "layers": [{"mediaType": "application/vnd.oci.image.layer.v1.tar",
                         "digest": layer_sha, "size": len(layer)}]})
@@ -88,10 +91,20 @@ class LayoutTest(unittest.TestCase):
             self.assertEqual(len(index["manifests"]), 8)
             for desc in index["manifests"]:
                 role = desc["annotations"]["org.opencontainers.image.ref.name"]
-                self.assertEqual(desc["digest"], images[role]["manifest_digest"])
+                row = next(x for x in receipt["images"] if x["role"] == role)
+                original = (output / "original-manifests" / (role + ".json")).read_bytes()
+                self.assertEqual(sha(original), images[role]["manifest_digest"])
+                self.assertEqual(desc["digest"], row["native_manifest_digest"])
+                self.assertEqual(desc["mediaType"], "application/vnd.oci.image.manifest.v1+json")
                 raw = (output / "oci/blobs/sha256" / desc["digest"][7:]).read_bytes()
                 self.assertEqual(sha(raw), desc["digest"])
                 self.assertEqual(len(raw), desc["size"])
+                before, after = json.loads(original), json.loads(raw)
+                for k in ("config",):
+                    self.assertEqual(before[k]["digest"], after[k]["digest"])
+                self.assertEqual([x["digest"] for x in before["layers"]],
+                                 [x["digest"] for x in after["layers"]])
+            self.assertEqual(sum(x["manifest_normalized"] for x in receipt["images"]), 4)
             marker = output / "marker"
             marker.write_text("preserve")
             with self.assertRaises(FileExistsError):

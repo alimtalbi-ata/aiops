@@ -59,13 +59,22 @@ jobs:
           python3 - "$root/receipt.json" <<'PY' > "$proof/inventory.tsv"
           import json,sys
           for i in json.load(open(sys.argv[1]))["images"]:
-              print(i["role"], i["manifest_digest"], i["candidate_local_tag"], sep="\t")
+              print(i["role"], i["manifest_digest"], i["native_manifest_digest"], i["candidate_local_tag"], sep="\t")
           PY
-          while IFS=$'\t' read -r role digest tag; do
+          while IFS=$'\t' read -r role original digest tag; do
             [[ "$tag" =~ ^aiops-demo-lab/nova-[a-z]+:[a-f0-9]{64}$ ]] || exit 1
             if docker image inspect "$tag" >/dev/null 2>&1; then exit 1; fi
+            test "sha256:$(sha256sum "$root/original-manifests/$role.json" | cut -d' ' -f1)" = "$original"
+            cp "$root/original-manifests/$role.json" "$proof/$role.original.json"
             skopeo inspect --raw "oci:$root/oci:$role" > "$proof/$role.manifest"
             test "sha256:$(sha256sum "$proof/$role.manifest" | cut -d' ' -f1)" = "$digest"
+            python3 - "$proof/$role.original.json" "$proof/$role.manifest" <<'PY'
+          import json,sys
+          a,b=[json.load(open(p)) for p in sys.argv[1:]]
+          assert b["mediaType"]=="application/vnd.oci.image.manifest.v1+json"
+          assert (a["config"]["digest"],a["config"]["size"])==(b["config"]["digest"],b["config"]["size"])
+          assert [(x["digest"],x["size"]) for x in a["layers"]]==[(x["digest"],x["size"]) for x in b["layers"]]
+          PY
             skopeo inspect --config "oci:$root/oci:$role" > "$proof/$role.config.json"
             skopeo copy "oci:$root/oci:$role" "docker-daemon:$tag"
             docker image inspect "$tag" > "$proof/$role.engine.json"

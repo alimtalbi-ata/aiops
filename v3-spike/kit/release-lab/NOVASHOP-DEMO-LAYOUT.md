@@ -4,7 +4,9 @@ Reuse the existing signed distribution rather than rebuilding the eight images.
 This adapter is a **preparation step**, not an installer. It authenticates the
 original signed statement using an explicitly supplied key digest, verifies the
 archive and BOM with the existing strict envelope verifier, and produces a tagged
-OCI image layout with unchanged manifest and blob bytes. It never loads the
+OCI image layout with unchanged config/layer bytes and retained original signed
+manifest bytes. Docker v2 media types are converted to native OCI descriptors;
+original and derived manifest digests are recorded separately. It never loads the
 registry bootstrap, contacts port 15080, initializes Swarm, starts Docker services,
 or touches Enterprise.
 
@@ -27,10 +29,12 @@ The source archive is preserved. No existing destination is overwritten.
 
 The dedicated GitHub Actions workflow first runs a synthetic signed fixture with
 negative key, tamper and destination controls; then downloads the historical
-artifact, pins the expected BOM/archive hashes and compares each original raw
-manifest and imported rootfs/config after a skopeo round-trip. No application
-runtime is started by this workflow. Historical Docker media types are preserved;
-transport compatibility is gated by this actual round-trip, not assumed.
+artifact, pins the expected BOM/archive hashes and compares original and derived manifest digests, config/layer descriptor identities,
+and imported rootfs/config after a skopeo round-trip. No application
+runtime is started by this workflow. Historical Docker manifest files remain available as proof; only derived manifests
+are addressed by the native index. Run 50662881533 verified 82 blobs but Skopeo 1.13
+rejected Docker v2 MIME in an OCI index; this normalization addresses that failure.
+Transport compatibility is gated by the new round-trip, not assumed.
 
 Next gates: isolate the nine-service Compose project from Enterprise, generate
 Demo-owned secrets, map original Swarm DNS discovery to Compose, test
