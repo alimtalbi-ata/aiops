@@ -6,6 +6,21 @@ set -euo pipefail
 umask 077
 docker ps -q --no-trunc | sort > "$RUNNER_TEMP/enterprise-running-before.txt"
 test -s "$RUNNER_TEMP/enterprise-running-before.txt"
+# Preserve runtime start timestamps to detect hidden Enterprise restarts.
+python3 - <<'PY'
+import json, os, subprocess
+from pathlib import Path
+root = Path(os.environ["RUNNER_TEMP"])
+ids = (root/"enterprise-running-before.txt").read_text().splitlines()
+assert ids
+states = {}
+for cid in ids:
+    row = json.loads(subprocess.check_output(["docker","inspect",cid],text=True))[0]
+    assert row["State"]["Running"] is True
+    states[cid] = row["State"]["StartedAt"]
+with (root/"enterprise-started-before.json").open("x") as f:
+    json.dump(states,f,sort_keys=True)
+PY
 docker volume ls -q | sort > "$RUNNER_TEMP/enterprise-volumes-before.txt"
 docker network ls -q --no-trunc | sort > "$RUNNER_TEMP/enterprise-networks-before.txt"
 
@@ -69,6 +84,13 @@ checks = (
     ("enterprise-running-before.txt", ("ps","-q","--no-trunc")),
     ("enterprise-volumes-before.txt", ("volume","ls","-q")),
     ("enterprise-networks-before.txt", ("network","ls","-q","--no-trunc")))
+# A preserved container ID alone does not prove absence of restart.
+started = json.loads((root/"enterprise-started-before.json").read_text())
+assert started
+for cid, original_start in started.items():
+    row = json.loads(subprocess.check_output(["docker","inspect",cid],text=True))[0]
+    assert row["State"]["Running"] is True, cid
+    assert row["State"]["StartedAt"] == original_start, "Enterprise restarted: " + cid
 counts = {}
 for filename, command in checks:
     original = set((root/filename).read_text().splitlines())
@@ -77,7 +99,7 @@ for filename, command in checks:
 for project in ("aiops-demo-lab","aiops-demo-novashop"):
     assert not docker("ps","-aq","--filter","label=com.docker.compose.project="+project), project
 receipt = {"classification":"LAB_DEMO_REMOVAL_RESOURCE_CONTINUITY_ONLY",
-    "result":"PASS","preserved_resources":counts,"demo_containers_remaining":0,
+    "result":"PASS","preserved_resources":counts,"enterprise_containers_not_restarted":len(started),"demo_containers_remaining":0,
     "enterprise_functional_qualified":False,"evidence_persistence_qualified":False,
     "production_authorized":False}
 with (root/"demo-removal-receipt.json").open("x") as f:
