@@ -116,3 +116,31 @@ jobs:
           assert receipt["production_authorized"] is False
           print(json.dumps(receipt, sort_keys=True))
           PY
+      - name: Start standalone Enterprise using historical signed recipe
+        env:
+          V3_ROOT: /tmp/aiops-v3-rootless-ci
+        run: |
+          set -euo pipefail
+          PYTHONPATH=v3-spike/kit/release-lab python3 - <<'PY'
+          import importlib, os
+          from pathlib import Path
+          from types import SimpleNamespace
+          from full_enterprise_producer_pins import read_json
+          branch = "feat/v3-demo-lab-oci-addon-20261220"
+          assert os.environ["GITHUB_REF_NAME"] == branch
+          pins = read_json(Path(".github/lab-pins/full-enterprise-7001b19.json"))
+          cold = importlib.import_module("full-enterprise-cold-oci")
+          cold.SOURCE = pins["source_sha"]
+          cold.PRODUCER_RUN = pins["producer_run"]
+          cold.BRANCH = branch
+          original_admit = cold.admit
+          def gamma_admit(root, args, *, source=pins["source_sha"], named_e17=True):
+              return original_admit(root, args, source=source, named_e17=named_e17)
+          cold.admit = gamma_admit
+          combined = importlib.import_module("full-enterprise-combined-startup")
+          combined.SOURCE = pins["source_sha"]
+          args = SimpleNamespace(key_sha=pins["public_der_sha256"],
+              producer_daemon=pins["producer_daemon_id"],
+              bom_sha=pins["bom_sha256"], archive_sha=pins["content_tar_sha256"])
+          combined.main(args)
+          PY
