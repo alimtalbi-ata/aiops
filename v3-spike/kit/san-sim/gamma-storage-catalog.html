@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AIOps — Catalogue Storage Demo</title>
+<style>
+:root{color-scheme:dark;font:15px system-ui,Arial,sans-serif;background:#0b1423;color:#edf4fc}
+*{box-sizing:border-box}body{margin:0 auto;padding:32px;max-width:1380px}
+header{display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap}
+h1{font-size:28px;margin:6px 0}h2{font-size:18px;margin:0 0 12px}
+small,.muted{color:#a7bad1}.tag{border:1px solid #53677d;border-radius:20px;padding:5px 12px;color:#c5d5e8}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:25px 0}
+.stat,.panel{background:#142338;border:1px solid #2a4059;border-radius:14px;padding:20px}
+.stat strong{font-size:30px;display:block;margin:8px 0}
+.toolbar{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+input,select{background:#0d1b2d;color:white;border:1px solid #526985;border-radius:8px;padding:11px;min-width:190px}
+table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:12px;border-bottom:1px solid #2a4059}
+th{color:#acc1d9;font-size:13px}tbody tr:hover{background:#1b3049}
+.note{margin-top:20px;color:#c3d3e6;line-height:1.6}
+@media(max-width:700px){body{padding:16px}.stats{grid-template-columns:1fr}table{font-size:12px}th,td{padding:8px}}
+</style></head>
+<body><header><div><small>AIOps V3 · Extension optionnelle</small><h1>Catalogue Storage multiconstructeur</h1></div><span class="tag">Simulation logique · Lecture seule</span></header>
+<div class="stats"><div class="stat"><small>Baies bloc</small><strong id="block">—</strong><small>PowerMax · PowerStore · FlashArray · ONTAP</small></div>
+<div class="stat"><small>Stockage NAS</small><strong id="nas">—</strong><small>ONTAP NAS · FlashBlade · PowerScale</small></div>
+<div class="stat"><small>Scénarios référencés</small><strong id="total">—</strong><small>Evidence / Verify Enterprise non qualifiés</small></div></div>
+<section class="panel"><h2>Explorateur des scénarios</h2><div class="toolbar">
+<input id="search" type="search" placeholder="Rechercher un constructeur ou une panne" aria-label="Rechercher">
+<select id="family" aria-label="Famille"><option value="">Toutes les familles</option><option value="block">Baies bloc</option><option value="nas">NAS</option></select>
+</div><table><thead><tr><th>Famille</th><th>Profil</th><th>Incident simulé</th><th>Qualification</th></tr></thead><tbody id="rows"><tr><td colspan="4">Chargement du catalogue signé…</td></tr></tbody></table>
+<p id="status" role="status" class="muted"></p></section>
+<p class="note">Ce panneau est une vue locale de l'OCI Demo, et non la console Enterprise GAMMA. Il ne pilote aucune panne et n'affiche aucune Evidence attestée. Les données sont chargées depuis un fichier JSON du paquet signé, sans appel réseau vers Enterprise.</p>
+<script>
+'use strict';
+const allowed={block:['powermax','powerstore','flasharray','ontap'],nas:['ontap-nas','flashblade','powerscale']};
+const faults={block:['capacity','path-loss','replication-link','replication-lag','snapshot-failure','snapshot-copy-lag'],nas:['nfs-unavailable','smb-unavailable','quota-saturated','snapshot-failure','replication-link','replication-lag']};
+let records=[];
+function validate(doc){
+ if(!doc||doc.schema!=='aiops.gamma.demo-storage-view.v1'||doc.source_schema!=='aiops.demo.storage-catalog.v1'||doc.read_only!==true||doc.connected_to_enterprise!==false||doc.production_authorized!==false||doc.enterprise_evidence_qualified!==false||doc.enterprise_verify_qualified!==false||doc.real_io_qualified!==false||doc.classification!=='MODEL_GENERATED'||!Array.isArray(doc.scenarios)||doc.scenarios.length!==42)throw Error('Contrat de catalogue incompatible');
+ const seen=new Set();
+ for(const r of doc.scenarios){
+  if(!r||!Object.hasOwn(allowed,r.family)||!allowed[r.family].includes(r.profile)||!faults[r.family].includes(r.scenario)||r.id!==`storage.${r.family}.${r.profile}.${r.scenario}`||seen.has(r.id)||r.simulation_level!=='LOGICAL_MODEL'||r.real_io_qualified!==false||r.enterprise_evidence_qualified!==false||r.enterprise_verify_qualified!==false||r.gamma_readback_qualified!==false)throw Error('Scénario non fiable');
+  seen.add(r.id);
+ }
+ if(seen.size!==42)throw Error('Catalogue incomplet');
+ return doc.scenarios;
+}
+function render(){
+ const q=document.getElementById('search').value.toLowerCase(),family=document.getElementById('family').value;
+ const subset=records.filter(r=>(!family||r.family===family)&&(`${r.profile} ${r.scenario}`.toLowerCase().includes(q)));
+ const body=document.getElementById('rows');body.replaceChildren();
+ for(const r of subset){
+  const tr=document.createElement('tr');
+  for(const value of [r.family==='block'?'Baie bloc':'NAS',r.profile,r.scenario,'Modèle uniquement']){
+   const td=document.createElement('td');td.textContent=value;tr.appendChild(td);
+  }body.appendChild(tr);
+ }
+ document.getElementById('status').textContent=`${subset.length} scénario(s) affiché(s) sur ${records.length}`;
+}
+document.getElementById('search').addEventListener('input',render);
+document.getElementById('family').addEventListener('change',render);
+fetch('./gamma-storage-view.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Fichier absent');return r.json()}).then(doc=>{
+ records=validate(doc);
+ document.getElementById('block').textContent=records.filter(r=>r.family==='block').length;
+ document.getElementById('nas').textContent=records.filter(r=>r.family==='nas').length;
+ document.getElementById('total').textContent=records.length;render();
+}).catch(e=>{document.getElementById('rows').replaceChildren();document.getElementById('status').textContent='Catalogue indisponible : '+e.message;});
+</script></body></html>
