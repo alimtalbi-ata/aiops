@@ -100,3 +100,20 @@ jobs:
           finally:
               fixture.doCleanups()
           PY
+      - name: Preserve canonical Datacenter signal batches
+        run: |
+          PYTHONPATH=v3-spike/kit/release-lab python3 - "$RUNNER_TEMP/datacenter-events.json" <<'PY'
+          import json, sys
+          from demo_canonical_ingest import prepare_batches
+          from demo_campaign_receipt import receipt
+          document = json.load(open(sys.argv[1]))
+          prepared = prepare_batches(document)
+          assert prepared["batches"] == document["batches"]
+          assert len(prepared["batches"]) == 8
+          assert all(len(batch) == 4 for batch in prepared["batches"])
+          assert prepared["source_sha256"] == receipt(document)["source_sha256"]
+          assert prepared["enterprise_ingested"] is False
+          assert prepared["production_authorized"] is False
+          prepared["batches"][0][0]["id"] = "changed"
+          assert document["batches"][0][0]["id"] != "changed"
+          PY
