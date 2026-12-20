@@ -9,6 +9,42 @@ import subprocess
 from oci_transport import require
 from full_enterprise_campaign_preflight import prepare
 
+# Keep the cold receiver independent of application imports.
+REVIEW_REJECTIONS = (
+    "TRANSPORT_OR_ENVELOPE_INVALID", "SCHEMA_FIELDS_INVALID",
+    "CANDIDATE_OR_CITATION_TYPE_INVALID", "CITATION_SET_MISMATCH",
+    "ANALYST_VERDICT_INVALID", "CRITIC_SELECTION_OR_VERDICT_INVALID",
+    "ABSTAIN_WITH_SELECTION",
+)
+
+
+def model_diagnostics(case):
+    review = case.get("review")
+    assessment = review.get("assessment") if isinstance(review, dict) else None
+    if not isinstance(assessment, dict):
+        return {}
+    result = {}
+    if assessment.get("state") in ("OBSERVATION_SUPPORTED", "DISPUTED", "UNKNOWN"):
+        result["assessment_state"] = assessment["state"]
+    for role, allowed in (("analyst", ("SELECT_CANDIDATE", "ABSTAIN")),
+                          ("critic", ("AGREE_CANDIDATE", "CHALLENGE_CANDIDATE", "ABSTAIN"))):
+        answer = assessment.get(role)
+        if isinstance(answer, dict) and answer.get("verdict") in allowed:
+            result[role + "_verdict"] = answer["verdict"]
+    calls = assessment.get("invocations")
+    if isinstance(calls, list) and len(calls) <= 2:
+        for role, call in zip(("analyst", "critic"), calls):
+            if not isinstance(call, dict) or call.get("role") != role.upper():
+                continue
+            status = call.get("status")
+            if status in ("VALIDATED", "REJECTED", "UNAVAILABLE_OR_INVALID"):
+                result[role + "_status"] = status
+                code = call.get("rejection_code")
+                if status != "VALIDATED" and code in REVIEW_REJECTIONS:
+                    result[role + "_rejection_code"] = code
+    return result
+
+
 def execute(root, *, profile, admission, inventory, receipt):
     root = Path(root)
     require(profile in ("historical-six", "unified-two"), "explicit campaign profile")
@@ -86,6 +122,7 @@ cd "$bundle"
                         value = diagnostics.get(key)
                         if type(value) is str and value in allowed:
                             row["admission_diagnostics"][key] = value
+                    row["admission_diagnostics"].update(model_diagnostics(case))
             summary["production_authorized"] = False
             (failure_dir/"summary.json").write_text(json.dumps(summary,sort_keys=True)+"\n")
         except Exception as diagnostic_error:
