@@ -3024,6 +3024,7 @@ function storageDemoSymptom(row){
  document.querySelector(".gamma-catalogue .gamma-primary").append(entry);
  const openHitl=by("overview-hitl-open");
  openHitl.addEventListener("click",()=>revealTechnical("dynamic-ingestion"),true);
+ by("overview-verify-open").addEventListener("click",()=>revealTechnical("e17-recovery"),true);
 
  const technicalIds=["input","storage-demo","enterprise-discovery","novashop-discovery","nova-replay","nova-terminal","dynamic-ingestion","enterprise-clock","enterprise-parametric","modeled-ops","enterprise-triage","enterprise-episodes","enterprise-case-knowledge","enterprise-knowledge","enterprise-corpus","enterprise-activity","enterprise-inventory","enterprise-workbench","enterprise-timeline","e17-recovery","historical-assessment","incident-context","canonical-core","correlated","ai-runtime","ai-telemetry"];
  const technical=technicalIds.map(by).filter(Boolean);
