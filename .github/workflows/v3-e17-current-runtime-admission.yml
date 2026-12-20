@@ -30,6 +30,8 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python3 -m unittest discover -s v3-spike/kit/release-lab -p 'test_*845*.py' -v
+      - name: Test current E17 signed gate before any download
+        run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_named_e17_current_gate.py -v
       - name: Validate exact producer metadata before any download
         env:
           GH_TOKEN: ${{ github.token }}
@@ -213,23 +215,16 @@ jobs:
                           branch=receiver_branch,
                           named_e17=True)
           PY
-      - name: Render existing signed private E17 profile
+      - name: Validate signed private E17 profile emitted by cold receiver
         run: |
           set -euo pipefail
           umask 077
-          python3 -c 'import yaml'
           python3 - "$GITHUB_WORKSPACE" "$V3_ROOT" <<'PY'
           import json, pathlib, sys
           checkout, receiver = map(pathlib.Path, sys.argv[1:])
           sys.path.insert(0, str(checkout / "v3-spike/kit/release-lab"))
-          from named_e17_signed_render import main
           pins = json.loads((checkout / ".github/lab-pins/full-enterprise-e4e006c.json").read_text())
-          inbox = receiver / "receiver-inbox"
-          auth = inbox / "proof/auth"
           out = receiver / "named-receiver-profile"
-          main(inbox / "bundle", inbox / "proof/full-enterprise-support.py",
-               auth / "manifest.json", auth / "manifest.sig", auth / "public.der",
-               pins["public_der_sha256"], pins["source_sha"], pins["producer_daemon_id"], out)
           receipt = json.loads((out / "receipt.json").read_text())
           profile = json.loads((out / "profile/compose.named.json").read_text())
           assert receipt["classification"] == "V3_E17_SIGNED_NAMED_RENDER_ONLY"
@@ -256,15 +251,59 @@ jobs:
           assert cold["production_authorized"] is sealed["production_authorized"] is False
           print("Same-daemon cold and sealed admission PASS; runtime NOT_RUN")
           PY
-      - name: Preserve cold readback receipts
+      - name: Execute the signed E17 functional LAB episode
+        timeout-minutes: 45
+        env:
+          E17_SIGNED_COLD: '1'
+          E17_SIGNED_PROFILE: current
+          E17_SIGNED_READ_ONLY: '0'
+          E17_SIGNED_READ_BROWSER: '0'
+          E17_SIGNED_CONSOLES: '0'
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 v3-spike/kit/release-lab/named_e17_runtime_ci.py
+      - name: Verify recovered functional receipt against current signed admission
+        run: |
+          set -euo pipefail
+          python3 - "$V3_ROOT" <<'PY'
+          import json, os, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          def receipt(name):
+              return json.loads((root / name).read_text())
+          cold = receipt("full-receiver-proof/receipt.json")
+          sealed = receipt("named-receiver-profile/receipt.json")
+          installed = receipt("named-installed-result.json")
+          functional = receipt("named-signed-cold-functional.json")
+          assert functional["classification"] == "V3_E17_SIGNED_COLD_FUNCTIONAL_LAB"
+          assert functional["result"] == installed["result"] == "PASS"
+          assert functional["verification"] == installed["verification"] == "RECOVERED"
+          assert functional["source_sha"] == installed["source_sha"] == cold["source_sha"] == sealed["source_sha"]
+          assert functional["producer_run"] == cold["producer_run"] == 50549280079
+          assert functional["receiver_sha"] == os.environ["GITHUB_SHA"]
+          assert functional["receiver_daemon"] == cold["receiver_daemon"]
+          assert functional["bom_sha256"] == cold["bom_sha256"]
+          assert functional["profile_sha256"] == sealed["profile_sha256"]
+          assert functional["run_id"] == installed["run_id"]
+          assert functional["product_build"] is functional["external_idp_in_signed_bom"] is False
+          assert functional["companion_consoles_replayed"] is False
+          assert installed["learn_qualified"] is installed["browser_qualified"] is False
+          assert functional["production_authorized"] is installed["production_authorized"] is False
+          print("Signed E17 functional LAB recovered; Learn/browser/production NOT qualified")
+          PY
+      - name: Preserve allowlisted transport and functional receipts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: e17-current-cold-${{ github.sha }}
+          name: e17-current-functional-${{ github.sha }}
           path: |
             ${{ runner.temp }}/qualified-gamma/signed-receipt.json
             /tmp/aiops-v3-rootless-ci/full-receiver-proof/receipt.json
             /tmp/aiops-v3-rootless-ci/full-receiver-proof/cold-images.json
             /tmp/aiops-v3-rootless-ci/named-receiver-profile/receipt.json
+            /tmp/aiops-v3-rootless-ci/named-base-ready.json
+            /tmp/aiops-v3-rootless-ci/named-installed-result.json
+            /tmp/aiops-v3-rootless-ci/named-signed-cold-functional.json
+            /tmp/aiops-v3-rootless-ci/named-failure-diagnostic.json
           if-no-files-found: warn
           retention-days: 7
