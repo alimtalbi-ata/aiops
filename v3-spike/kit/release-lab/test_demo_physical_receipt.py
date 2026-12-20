@@ -37,6 +37,14 @@ class PhysicalReceiptTests(unittest.TestCase):
         a,b=sample();b["after"]["observation"]["triggered"]=True
         with self.assertRaises(ValueError):summarize(a,b)
 
+    def test_rejects_malformed_s3_baseline_and_recovery(self):
+        for phase in ("before", "after"):
+            with self.subTest(phase=phase):
+                redis, s3 = sample()
+                s3[phase]["media"][0] = None
+                with self.assertRaises(ValueError):
+                    summarize(redis, s3)
+
     def test_rejects_missing_observation(self):
         a,b=sample();a["during"]={}
         with self.assertRaises(ValueError):summarize(a,b)
