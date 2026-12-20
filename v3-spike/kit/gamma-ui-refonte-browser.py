@@ -26,12 +26,63 @@ with sync_playwright() as pw:
         assert page.get_by_text("Evidence identifiers and SHA-256", exact=True).count() == 1
         assert page.locator("body").evaluate("(el) => el.scrollWidth <= window.innerWidth + 2"), "Horizontal page overflow"
         page.screenshot(path=str(out / f"gamma-noc-{width}x{height}.png"), full_page=True)
+        # A clearly marked presentation fixture exercises bounded catalogue
+        # counts, filters, state colours and layout without calling the backend.
+        expect(page.locator(".gamma-queue-kpi strong").first).to_have_text("—")
+        page.evaluate("""() => {
+            const rows = [
+                ["P1","BLOCKED"],["P1","RUNNING"],["P2","WAITING"],
+                ["P3","CREATED"],["P4","RESOLVED"],["UNKNOWN","FAILED"],
+                ["P3","CANCELLED"],["P3","RUNNING"]
+            ].map(([severity,status],i)=>({
+                run_id:"RUN-"+String(i+1).padStart(16,"0"),
+                incident_id:"INC-CI-INGEST-"+String(i+1).padStart(32,"0"),
+                mode:"DEMO",status,severity,created_at:"2026-01-01T10:0"+i+":00Z"
+            }));
+            const data=validatedOverviewCatalogue({
+                classification:"SYNTHETIC_GAMMA_INCIDENT_CATALOG",items:rows,
+                bounded:true,limit:50,truncated:false,production_authorized:false,
+                tenant_acl_qualified:false,operational_decision:"DENY"
+            });
+            for(const [key,value] of data)persistedOverviewRuns.set(key,value);
+            queueLoaded=true;refreshDesktopCatalogue();
+            document.getElementById("overview-persisted-status").textContent=
+                "FIXTURE VISUELLE · 8 Runs fictifs · aucun backend ni incident attesté / DENY";
+        }""")
+        queue = page.locator("#queue-view")
+        expect(queue.locator(".gamma-queue-kpi strong")).to_have_text(["8","3","2","1"])
+        expect(queue.locator("tbody tr")).to_have_count(8)
+        p1 = queue.locator('[data-filter-field="severity"][data-filter-value="P1"]')
+        p1.click()
+        expect(p1).to_have_attribute("aria-pressed","true")
+        expect(p1).to_be_focused()
+        expect(queue.locator("tbody tr")).to_have_count(2)
+        expect(queue.locator(".gamma-queue-kpi strong")).to_have_text(["8","3","2","1"])
+        p1.click()
+        expect(queue.locator("tbody tr")).to_have_count(8)
+        blocked = queue.locator('[data-filter-field="status"][data-filter-value="BLOCKED"]')
+        blocked.click()
+        expect(queue.locator("tbody tr")).to_have_count(1)
+        expect(queue.locator("tbody tr")).to_contain_text("BLOCKED")
+        blocked.click()
+        expect(queue.locator("tbody tr")).to_have_count(8)
+        assert page.locator("body").evaluate("(el) => el.scrollWidth <= window.innerWidth + 2"), "Horizontal page overflow with populated dashboard"
+        page.locator("#operator-overview").evaluate("(el) => el.scrollIntoView({block:'start'})")
+        page.screenshot(path=str(out / f"gamma-noc-catalogue-fixture-{width}x{height}.png"), full_page=False)
+        page.evaluate("clearPersistedOverview()")
+        expect(queue.locator(".gamma-queue-kpi strong").first).to_have_text("—")
+        expect(p1).to_be_disabled()
         # Presentation-only fixture: expose the selected-case workspace without
         # creating a backend Run, evidence, approval or recovery receipt.
         page.evaluate("""() => {
             document.getElementById("overview-identity").textContent = "RUN-0000000000000000";
+            document.getElementById("overview-core-status").textContent = "CREATED";
+            document.getElementById("overview-evidence-count").textContent = "0";
             document.getElementById("overview-content").hidden = false;
         }""")
+        expect(page.locator("#noc-selected-run")).to_have_text("RUN-0000000000000000")
+        expect(page.locator("#noc-selected-state")).to_have_text("CREATED")
+        expect(page.locator("#noc-selected-evidence")).to_have_text("0")
         evidence_drawer = page.locator(".gamma-evidence-drawer")
         expect(evidence_drawer).to_be_visible()
         expect(evidence_drawer).not_to_have_attribute("open", "")
@@ -54,6 +105,11 @@ with sync_playwright() as pw:
         # The presentation fixture has not set the real selectedDynamicRun.
         expect(page.locator("#e17-original")).to_have_value("")
         expect(page.locator("#e17-state")).to_contain_text("UNKNOWN / DENY")
+        page.evaluate("""() => {
+            document.getElementById("overview-content").hidden = true;
+        }""")
+        expect(page.locator("#noc-selected-run")).to_have_text("À sélectionner")
+        expect(page.locator("#noc-selected-evidence")).to_have_text("—")
         page.close()
     browser.close()
-print(f"PASS static Chromium GAMMA UI smoke, navigation and screenshots: {out}")
+print(f"PASS static Chromium GAMMA UI smoke, scoped catalogue, navigation and screenshots: {out}")
