@@ -22,10 +22,16 @@ PR #1134 preserves dashboard UID `aiops-v3-lab`, datasource UID `v3-lab-promethe
 4. Verify the running Grafana actually provisions that dashboard and datasource, with the five existing Prometheus jobs. Record a screenshot/readback tied to the exact source SHA and run. Distinguish missing targets, failed scrapes, and observed application health.
 5. Keep PR draft until these signed-bundle and rendering proofs exist. Source-kit Quality Gates / Rootless success alone does not satisfy steps 1–4.
 
+## Located Enterprise manifest producer
+
+- `v3-spike/kit/release-lab/full-enterprise-support.py` is the full Enterprise support-manifest producer. Its `main()` first verifies the technical-console manifest against `assemble-console-addon.files(bundle)`, adds the business profiles, switches classification to `V3_FULL_ENTERPRISE_BUNDLE_CONTENT`, and rebuilds `manifest["files"]` from `addon.files(bundle)` before writing `console-distribution-manifest.json`. The source Grafana dashboard must therefore be staged into the console bundle **before** this closure; editing it afterwards invalidates the signed support digest.
+- `v3-spike/kit/release-lab/distribution_manifest.py` constructs the Ed25519 statement with `support_manifest_sha256`; the signed statement authenticates the support manifest, not just the OCI images. The trusted public key must still be independently pinned.
+- Producer discovery is complete. Remaining evidence is a newly produced bundle with the intended dashboard bytes, its signed statement, receiver verification and Grafana readback.
+
 ## Existing implementation references
 
 - `v3-spike/kit/release-lab/named_e17_observability.py`: `signed_assets` (manifest/asset SHA checks), `render` (source versus sealed selection), Grafana read-only mounts.
 - `v3-spike/kit/release-lab/named_e17_runtime_ci.py`: signature statement and `support_manifest_sha256` handoff.
 - `v3-spike/kit/release-lab/assemble.py`: produces a **different** `V3_DISPOSABLE_LAB_KIT` `manifest.json`; this is not the Enterprise support manifest generator.
 
-**Status:** source CI qualified at commit `3fe66a993f4dd8e4f8b9f1dd045d4f3be9c43dd9`; signed Enterprise packaging and Grafana runtime rendering not yet qualified.
+**Status:** Enterprise manifest producer identified; source CI qualified at commit `3fe66a993f4dd8e4f8b9f1dd045d4f3be9c43dd9`; signed Enterprise packaging and Grafana runtime rendering not yet qualified.
