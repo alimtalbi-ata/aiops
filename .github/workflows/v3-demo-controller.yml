@@ -124,3 +124,28 @@ jobs:
           prepared["batches"][0][0]["id"] = "changed"
           assert document["batches"][0][0]["id"] != "changed"
           PY
+      - name: Validate native GAMMA selections against historical generator
+        run: |
+          PYTHONPATH=v3-spike/kit/release-lab:v3-spike/vertical python3 - "$RUNNER_TEMP/datacenter-events.json" <<'PY'
+          import json, sys
+          import enterprise_datacenter_scenarios as dc
+          from demo_canonical_ingest import prepare_selections
+          from demo_campaign_receipt import receipt
+          document = json.load(open(sys.argv[1]))
+          prepared = prepare_selections(document)
+          selections = prepared["selections"]
+          assert len(selections) == 8
+          assert {s["scenario_id"] for s in selections} == set(dc.BY_ID)
+          assert all(s["campaign"] == dc.VERSION and s["tick"] == 1 for s in selections)
+          assert all(len(json.dumps(s).encode()) <= 4096 for s in selections)
+          assert prepared["source_sha256"] == receipt(document)["source_sha256"]
+          assert prepared["enterprise_ingested"] is False
+          assert prepared["production_authorized"] is False
+          document["production_authorized"] = True
+          try:
+              prepare_selections(document)
+          except ValueError:
+              pass
+          else:
+              raise AssertionError("Unsafe campaign accepted")
+          PY
