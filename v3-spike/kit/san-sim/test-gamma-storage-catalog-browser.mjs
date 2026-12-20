@@ -9,7 +9,7 @@ assert.ok(match,'inline browser controller missing');
 const source=JSON.parse(execFileSync('python3',['multivendor_catalog.py'],{cwd:new URL('.',import.meta.url)}).toString());
 const view=JSON.parse(execFileSync('python3',['gamma_storage_catalog.py','/dev/stdin'],{cwd:new URL('.',import.meta.url),input:JSON.stringify(source)}).toString());
 function node(){
- return {value:'',textContent:'',children:[],addEventListener(){},replaceChildren(){this.children=[]},appendChild(x){this.children.push(x)}};
+ return {value:'',textContent:'',children:[],listeners:{},addEventListener(event,fn){this.listeners[event]=fn},replaceChildren(){this.children=[]},appendChild(x){this.children.push(x)}};
 }
 async function run(payload){
  const ids=['search','family','rows','status','block','nas','total'];
@@ -26,9 +26,16 @@ assert.equal(good.total.textContent,42);
 assert.equal(good.block.textContent,24);
 assert.equal(good.nas.textContent,18);
 assert.equal(good.rows.children.length,42);
+good.family.value='nas';good.family.listeners.change();
+assert.equal(good.rows.children.length,18);
+good.search.value='quota';good.search.listeners.input();
+assert.equal(good.rows.children.length,1);
+assert.equal(good.rows.children[0].children[1].textContent,'ontap-nas');
+good.family.value='';good.family.listeners.change();
+assert.equal(good.rows.children.length,1);
 const invalid=structuredClone(view);
 invalid.scenarios[0]=structuredClone(invalid.scenarios[1]);
 const bad=await run(invalid);
 assert.match(bad.status.textContent,/Catalogue indisponible/);
 assert.equal(bad.rows.children.length,0);
-console.log('GAMMA Demo Storage browser controller: PASS (42 rows; fail-closed duplicate)');
+console.log('GAMMA Demo Storage browser controller: PASS (42 rows, NAS/search filters, fail-closed duplicate)');
