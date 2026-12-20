@@ -32,6 +32,8 @@ on:
       - 'v3-spike/kit/release-lab/test_full_enterprise_campaign*.py'
       - 'v3-spike/kit/release-lab/full_enterprise_producer_pins.py'
       - '.github/lab-pins/full-enterprise-7001b19.json'
+      - 'v3-spike/kit/release-lab/full_enterprise_receiver_stage.py'
+      - 'v3-spike/kit/release-lab/test_demo_enterprise_archive_boundary.py'
 permissions:
   contents: read
 jobs:
@@ -48,6 +50,8 @@ jobs:
         run: |
           python3 -m unittest discover -s v3-spike/kit/release-lab -p test_full_enterprise_campaign_inventory.py -v
           python3 -m unittest discover -s v3-spike/kit/release-lab -p test_full_enterprise_campaign_recipe.py -v
+      - name: Test Enterprise archive boundary
+        run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_demo_enterprise_archive_boundary.py -v
       - name: Test isolated controller
         run: |
           python3 -m unittest discover -s v3-spike/kit/release-lab -p test_democtl.py -v
