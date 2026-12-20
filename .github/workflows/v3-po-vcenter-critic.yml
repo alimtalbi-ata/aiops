@@ -14,6 +14,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - run: python3 -m unittest discover -s v3-spike/qa -p test_vcenter_claim.py -v
       - name: Load Enterprise Critic on loopback
         run: |
           set -euo pipefail
@@ -21,7 +22,7 @@ jobs:
           docker run -d --name critic --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1:18115:11434 -e OLLAMA_NUM_PARALLEL=1 -e OLLAMA_MAX_LOADED_MODELS=1 -e OLLAMA_CONTEXT_LENGTH=4096 -e OLLAMA_KEEP_ALIVE=10m "$image"
           for i in {1..30}; do docker exec critic ollama list && break || sleep 1; done
           timeout 420 docker exec critic ollama pull qwen2.5:7b-instruct
-      - name: Check measured outage and restoration with chronological samples
+      - name: Check measured outage and restoration with independent citation checks
         run: python3 v3-spike/qa/vcenter_critic_lab.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
