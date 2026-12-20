@@ -1,0 +1,17 @@
+{
+  "scope": "LAB",
+  "production_authorized": false,
+  "source_sha": "902dd2235fb15a5c56865d0d42cae77997a3d414",
+  "producer_run": 50683394506,
+  "producer_job": 156393868790,
+  "repository_id": 1424325332,
+  "head_branch": "feat/v3-demo-lab-oci-addon-20261220",
+  "artifact": {
+    "id": 17389545689,
+    "name": "v3-demo-lab-offline-candidate",
+    "size_in_bytes": 335609328,
+    "digest": "sha256:6b02c37962f235478c25efcc44d3344974e11b713b806d621e1d8766fb23a912",
+    "expires_at": "2027-03-20T21:38:38Z"
+  },
+  "public_der_sha256": "sha256:f88bb4c9491d2274786c58c5a49e0cb0bde5e5887ef5ae9e88099f6458e98b50"
+}
