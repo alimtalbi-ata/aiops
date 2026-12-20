@@ -280,7 +280,13 @@ class DemoControllerTests(unittest.TestCase):
             compose = root / "compose"
             def render(*args, **kwargs):
                 compose.mkdir(parents=True)
-                (compose / "compose.json").write_text('{"name":"aiops-enterprise"}')
+                raw = b'{"name":"aiops-enterprise"}'
+                (compose / "compose.json").write_bytes(raw)
+                (compose / ".env").write_bytes(b"")
+                (compose / "receipt.json").write_text(json.dumps({
+                    "project": "aiops-demo-novashop",
+                    "compose_sha256": "sha256:" + hashlib.sha256(raw).hexdigest(),
+                    "env_sha256": "sha256:" + hashlib.sha256(b"").hexdigest()}))
                 return {}
             runner = Mock()
             runner.return_value.stdout = ""
