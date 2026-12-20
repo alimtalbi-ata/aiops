@@ -90,6 +90,35 @@ def storage_lifecycle(action, bundle, trusted_key, runner=subprocess.run):
             "runtime_qualified": False, "production_authorized": False}
 
 
+def install_novashop(bundle, destination, source, producer, key_sha, runner=subprocess.run):
+    # Candidate installation on a disposable LAB receiver only.
+    import os
+    if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
+        raise ValueError("NovaShop installation requires disposable GitHub-hosted LAB")
+    bundle = Path(bundle).resolve(strict=True)
+    root = Path(destination).resolve()
+    root.mkdir(mode=0o700)
+    layout = root / "layout"
+    compose = root / "compose"
+    proof = root / "proof"
+    prepare_novashop(bundle, layout, source, producer, key_sha)
+    render_novashop(bundle, compose, source, producer, key_sha)
+    env = {"PATH": "/usr/bin:/bin"}
+    importer = Path(__file__).resolve().with_name("novashop_demo_import.sh")
+    runner(["bash", str(importer), str(layout), str(proof)], cwd=root,
+           env=env, check=True)
+    command = ["docker", "compose", "-p", "aiops-demo-novashop",
+               "-f", str(compose / "compose.json"), "--env-file",
+               str(compose / ".env")]
+    runner(command + ["config", "--quiet"], cwd=compose, env=env, check=True)
+    runner(command + ["up", "-d", "--no-build", "--pull", "never",
+                      "--wait", "--wait-timeout", "200"],
+           cwd=compose, env=env, check=True)
+    return {"module": "novashop", "compose_start_completed": True,
+            "runtime_qualified": False, "enterprise_interop_qualified": False,
+            "production_authorized": False}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -117,11 +146,20 @@ def main():
         p.add_argument("module", choices=["storage"])
         p.add_argument("bundle", type=Path)
         p.add_argument("trusted_key", type=Path)
+    p = commands.add_parser("install-novashop")
+    p.add_argument("bundle", type=Path)
+    p.add_argument("destination", type=Path)
+    p.add_argument("source")
+    p.add_argument("producer")
+    p.add_argument("trusted_key_sha")
     args = parser.parse_args()
     if args.command == "inventory":
         result = inventory()
     elif args.command == "status":
         result = status(args.module)
+    elif args.command == "install-novashop":
+        result = install_novashop(args.bundle, args.destination, args.source,
+                                  args.producer, args.trusted_key_sha)
     elif args.command == "render-novashop":
         result = render_novashop(args.bundle, args.destination, args.source,
                                  args.producer, args.trusted_key_sha,
