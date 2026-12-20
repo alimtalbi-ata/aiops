@@ -183,3 +183,14 @@ checks. Do not equate fixture screenshots with installed runtime readback.
 - Enterprise GAMMA transport receipt artifact 17329102882, run 50535609575, source b6757527d7724b33d97d6333f75f46e321f63768, archive SHA256 7d0e444bc99e903f81aee0b1e45f9afdd57a7a9050a2eece85fd85eddddfc6ae.
 - Archive digests are provider metadata, not independent content verification.
 - The transport receipt is not an Enterprise image distribution. Do not substitute it for the signed distribution or its independent trust root.
+
+
+### Existing Enterprise distribution admission
+
+Reuse .github/lab-pins/full-enterprise-7001b19.json (Git blob
+63c83a8758363e64c3d88e9a886b4fc0240f4ce4, identical on the historical
+receiver b6757527 and Demo branch at inspection). Producer run 50532633100.
+Use the existing full_enterprise_producer_pins.verify_qualified_gamma_oci
+gate before staging or importing. The two archives expire on 2027-01-02;
+do not bypass expiry or replace the pinned key with a bundle-supplied key.
+This reference is not a new signature verification or runtime result.
