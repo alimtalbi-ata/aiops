@@ -29,6 +29,12 @@ class NativeEvidenceTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     m.scope(endpoint,m.SOURCE,50532633100)
 
+            # Never accept a foreign signed Enterprise source or producer run.
+            for source, producer in (("b812ad4b412b55571aadc262c4fdd3e6d490e252",50532633100),
+                                     (m.SOURCE,48168782921)):
+                with self.assertRaises(ValueError):
+                    m.scope("http://127.0.0.1:18080",source,producer)
+
     def test_readback(self):
         items=rows()
         receipt={"run_id":"RUN-0123456789ABCDEF","incident_id":"INC-test","evidence":m.refs(items)}
