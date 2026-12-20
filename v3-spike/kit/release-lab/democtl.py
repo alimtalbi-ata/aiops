@@ -126,6 +126,32 @@ def install_novashop(bundle, destination, source, producer, key_sha, runner=subp
             "production_authorized": False}
 
 
+def novashop_lifecycle(action, destination, runner=subprocess.run):
+    import os
+    if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
+        raise ValueError("NovaShop lifecycle requires disposable GitHub-hosted LAB")
+    if action not in ("stop", "remove"):
+        raise ValueError("Unsupported NovaShop action")
+    compose = Path(destination).resolve(strict=True) / "compose"
+    for name in ("compose.json", ".env", "receipt.json"):
+        path = compose / name
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("Missing regular lifecycle input: " + name)
+    receipt = json.loads((compose / "receipt.json").read_text())
+    raw = (compose / "compose.json").read_bytes()
+    if receipt["project"] != MODULES["novashop"]["project"] or receipt["compose_sha256"] != "sha256:" + hashlib.sha256(raw).hexdigest():
+        raise ValueError("Compose receipt mismatch")
+    model = json.loads(raw)
+    if model["name"] != MODULES["novashop"]["project"]:
+        raise ValueError("Unexpected project")
+    command = ["docker", "compose", "-p", MODULES["novashop"]["project"],
+               "-f", str(compose / "compose.json"), "--env-file", str(compose / ".env")]
+    runner(command + ["stop" if action == "stop" else "down"],
+           cwd=compose, env={"PATH": "/usr/bin:/bin"}, check=True)
+    return {"module": "novashop", "action": action,
+            "volumes_deleted": False, "production_authorized": False}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -159,11 +185,16 @@ def main():
     p.add_argument("source")
     p.add_argument("producer")
     p.add_argument("trusted_key_sha")
+    for action in ("stop-novashop", "remove-novashop"):
+        p = commands.add_parser(action)
+        p.add_argument("destination", type=Path)
     args = parser.parse_args()
     if args.command == "inventory":
         result = inventory()
     elif args.command == "status":
         result = status(args.module)
+    elif args.command in ("stop-novashop", "remove-novashop"):
+        result = novashop_lifecycle(args.command.split("-")[0], args.destination)
     elif args.command == "install-novashop":
         result = install_novashop(args.bundle, args.destination, args.source,
                                   args.producer, args.trusted_key_sha)
