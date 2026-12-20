@@ -1,0 +1,17 @@
+{
+  "scope": "LAB",
+  "production_authorized": false,
+  "source_sha": "941d9e70cb5452013614420ff3b0d86e6d48c6e0",
+  "producer_run": 49042843966,
+  "repository_id": 1424325332,
+  "head_branch": "integration/novashop-n8n-historical-20261212",
+  "producer_daemon_id": "f5c8a4f0-e844-4a68-8e0e-aef6d6f4d520",
+  "public_der_sha256": "sha256:930e3df2d44c7fd32698a282433cb14934012b00b8d493ac73eca4c361929df5",
+  "artifact": {
+    "id": 16646236728,
+    "name": "novashop-signed-distribution-49042843966",
+    "size_in_bytes": 883247954,
+    "digest": "sha256:f619f3ae2be85d720891c56f6d647d144ea2b72ea634880e618995802ba7c479",
+    "expires_at": "2027-03-12T23:55:59Z"
+  }
+}
