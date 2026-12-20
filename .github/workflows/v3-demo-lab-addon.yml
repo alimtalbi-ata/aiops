@@ -131,6 +131,15 @@ jobs:
           python3 v3-spike/qa/novashop_s3_campaign.py --execute-lab > "$RUNNER_TEMP/novashop/s3.json"
           python3 v3-spike/qa/novashop_redis_campaign.py --execute-lab > "$RUNNER_TEMP/novashop/redis.json"
           python3 v3-spike/kit/release-lab/demo_physical_receipt.py "$RUNNER_TEMP/novashop/redis.json" "$RUNNER_TEMP/novashop/s3.json" > "$RUNNER_TEMP/novashop/physical-index.json"
+          python3 - "$RUNNER_TEMP/novashop/physical-index.json" <<'PY'
+          import json,sys
+          receipt=json.load(open(sys.argv[1]))
+          assert receipt["classification"]=="DEMO_PHYSICAL_RECEIPTS_INDEX"
+          assert len(receipt["redis_sha256"])==len(receipt["s3_sha256"])==64
+          assert receipt["enterprise_readback_qualified"] is False
+          assert receipt["gamma_readback_qualified"] is False
+          assert receipt["production_authorized"] is False
+          PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
