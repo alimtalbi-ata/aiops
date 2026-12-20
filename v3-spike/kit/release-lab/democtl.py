@@ -220,6 +220,11 @@ def preflight_all(storage_bundle, storage_key, nova_bundle, destination,
     nova = prepare_novashop(Path(nova_bundle), root / "layout", source, producer, key_sha)
     rendered = render_novashop(Path(nova_bundle), root / "compose", source, producer, key_sha)
     compose = root / "compose"
+    # Reject an authenticated but foreign Compose project during preflight,
+    # before the combined installer can start Storage or import OCI images.
+    compose_model = json.loads((compose / "compose.json").read_text())
+    if compose_model.get("name") != MODULES["novashop"]["project"]:
+        raise ValueError("Unexpected NovaShop Compose project")
     runner(["docker", "compose", "-p", MODULES["novashop"]["project"],
             "-f", str(compose / "compose.json"), "--env-file", str(compose / ".env"),
             "config", "--quiet"], cwd=compose, env=docker_environment(), check=True)
