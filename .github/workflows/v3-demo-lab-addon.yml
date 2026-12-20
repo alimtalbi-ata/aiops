@@ -98,6 +98,43 @@ jobs:
           name: storage-gamma-modeled-fixtures
           path: ${{ runner.temp }}/storage-fixtures
           if-no-files-found: error
+  novashop-isolated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Replay existing NovaShop physical LAB without Enterprise
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(docker info --format '{{.Swarm.LocalNodeState}}')" = inactive
+          mkdir -p "$RUNNER_TEMP/novashop"
+          trap 'docker stack rm novashop || true; docker swarm leave --force || true' EXIT
+          docker swarm init --advertise-addr 127.0.0.1
+          docker build -t novashop-api:lab v3-spike/qa/novashop/app
+          docker stack deploy --resolve-image never -c v3-spike/qa/novashop/stack.yml novashop
+          export PYTHONPATH="$PWD/v3-spike/qa:$PWD/v3-spike/vertical"
+          python3 - <<'PY'
+          from novashop_swarm_campaign import wait_healthy
+          from novashop_redis_campaign import wait_dependency
+          from novashop_s3_campaign import wait_state,exec_media,wait_media
+          wait_healthy(2,timeout=200)
+          wait_dependency(False,9090,timeout=120)
+          wait_state("NOVASHOP_S3_DOWN",False)
+          exec_media(["seed"])
+          wait_media(200)
+          PY
+          python3 v3-spike/qa/novashop_s3_campaign.py --execute-lab > "$RUNNER_TEMP/novashop/s3.json"
+          python3 v3-spike/qa/novashop_redis_campaign.py --execute-lab > "$RUNNER_TEMP/novashop/redis.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: novashop-isolated-receipts
+          path: ${{ runner.temp }}/novashop
+          if-no-files-found: warn
   receiver:
     needs: package
     runs-on: ubuntu-24.04
