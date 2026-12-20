@@ -39,7 +39,9 @@ function validate(doc){
   if(!r||!Object.hasOwn(allowed,r.family)||!allowed[r.family].includes(r.profile)||!faults[r.family].includes(r.scenario)||r.id!==`storage.${r.family}.${r.profile}.${r.scenario}`||seen.has(r.id)||r.simulation_level!=='LOGICAL_MODEL'||r.real_io_qualified!==false||r.enterprise_evidence_qualified!==false||r.enterprise_verify_qualified!==false||r.gamma_readback_qualified!==false)throw Error('Scénario non fiable');
   seen.add(r.id);
  }
- if(seen.size!==42)throw Error('Catalogue incomplet');
+ const expected=new Set();
+ for(const family of Object.keys(allowed))for(const profile of allowed[family])for(const fault of faults[family])expected.add(`storage.${family}.${profile}.${fault}`);
+ if(seen.size!==expected.size||[...expected].some(id=>!seen.has(id)))throw Error('Catalogue incomplet');
  return doc.scenarios;
 }
 function render(){
