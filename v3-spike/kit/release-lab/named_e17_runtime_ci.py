@@ -75,18 +75,26 @@ def main():
     require(not read_only or console_mode=="0","no companion replay during read-only witness")
     signed_console_images=None
     if cold_mode:
-        from named_e17_current_gate import select_runtime_tuple
+        from named_e17_current_gate import select_runtime_tuple, verify_current_runtime_receipts
+        selected_profile = os.getenv("E17_SIGNED_PROFILE", "historical")
         NAMED_SOURCE, NAMED_RUN, NAMED_RECEIVER = select_runtime_tuple(
-            os.getenv("E17_SIGNED_PROFILE", "historical"), os.getenv("GITHUB_REF_NAME"))
+            selected_profile, os.getenv("GITHUB_REF_NAME"))
         require(os.getenv("GITHUB_REF_NAME")==NAMED_RECEIVER
                 and all(os.getenv(k,"0")=="0" for k in ("E17_NATIVE_OBSERVABILITY",
                     "E17_NATIVE_MEASURED","E17_NATIVE_GLPI","E17_NATIVE_N8N_HANDOFF")),
                 "dedicated signed receiver; no companion replay")
         restored=ROOT/"full-receiver-proof"
         received=ROOT/"named-receiver-profile"
-        cold=json.loads((restored/"receipt.json").read_text())
-        sealed=json.loads((received/"receipt.json").read_text())
+        if selected_profile == "current":
+            from full_enterprise_producer_pins import read_json
+            cold = read_json(restored/"receipt.json")
+            sealed = read_json(received/"receipt.json")
+        else:
+            cold=json.loads((restored/"receipt.json").read_text())
+            sealed=json.loads((received/"receipt.json").read_text())
         daemon=docker("info","--format","{{.ID}}").decode().strip()
+        if selected_profile == "current":
+            verify_current_runtime_receipts(cold, sealed, daemon)
         require(cold["classification"]=="V3_FULL_ENTERPRISE_COLD_OCI_READBACK_ONLY"
                 and cold["result"]=="PASS" and cold["source_sha"]==NAMED_SOURCE
                 and cold["producer_run"]==NAMED_RUN and cold["receiver_daemon"]==daemon
