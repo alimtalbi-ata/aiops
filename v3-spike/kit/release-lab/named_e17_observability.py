@@ -204,7 +204,42 @@ def observe_episode(docker, root, source, sql, emit, *, measured=False,
     def run(*a,**kw): return docker(*args,*a,**kw)
     def identity(role):
         cid=run("ps","-q",role).decode().strip()
-        require(re.fullmatch(r"[a-f0-9]{64}",cid),"missing companion")
+        if not re.fullmatch(r"[a-f0-9]{64}",cid):
+            # Compose ps -q omits stopped containers; keep a bounded lifecycle
+            # witness for diagnosis while retaining the strict identity refusal.
+            # Diagnostic collection must never mask the missing identity.
+            rows=[]
+            diagnostic="UNAVAILABLE"
+            try:
+                payload=run("ps","-a","--format","json")
+                if len(payload)>65536:
+                    raise ValueError("oversized compose lifecycle response")
+                raw=payload.decode("utf-8").strip()
+                # Compose emits either an array or newline-delimited objects.
+                try:
+                    parsed=json.loads(raw) if raw else []
+                except json.JSONDecodeError:
+                    parsed=[json.loads(line) for line in raw.splitlines() if line.strip()]
+                if isinstance(parsed,dict):
+                    parsed=[parsed]
+                if not isinstance(parsed,list) or not all(isinstance(item,dict) for item in parsed):
+                    raise ValueError("invalid compose ps response")
+                rows=parsed
+                diagnostic="CAPTURED"
+            except (OSError,ValueError,RuntimeError,KeyError,TypeError):
+                diagnostic="UNAVAILABLE"
+            try:
+                emit("named-observability-companion-failure.json",{
+                    "classification":"V3_E17_OBSERVABILITY_COMPANION_FAILURE",
+                    "source_sha":source,"role":role,"phase":"IDENTITY_READBACK",
+                    "diagnostic":diagnostic,
+                    "services":[{"service":item.get("Service"),"state":item.get("State"),
+                                 "exit_code":item.get("ExitCode")} for item in rows
+                                if item.get("Service") in ("grafana","prometheus")],
+                    "result":"FAIL","production_authorized":False})
+            except (OSError,ValueError,RuntimeError,KeyError,TypeError):
+                pass  # The original identity failure remains authoritative.
+            raise ValueError("missing companion")
         row,=json.loads(docker("inspect","--type","container",cid))
         nets={project+"_observability"}|({NETWORK} if role=="prometheus" else set())
         require(row["State"]["Running"] is True and row["Image"]==images[role]["engine_image_id"]
