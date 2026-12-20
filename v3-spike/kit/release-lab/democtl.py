@@ -97,6 +97,8 @@ def install_novashop(bundle, destination, source, producer, key_sha, runner=subp
         raise ValueError("NovaShop installation requires disposable GitHub-hosted LAB")
     bundle = Path(bundle).resolve(strict=True)
     root = Path(destination).resolve()
+    if status("novashop", runner)["containers"]:
+        raise ValueError("Existing NovaShop project; refusing fresh installation")
     root.mkdir(mode=0o700)
     layout = root / "layout"
     compose = root / "compose"
@@ -111,9 +113,14 @@ def install_novashop(bundle, destination, source, producer, key_sha, runner=subp
                "-f", str(compose / "compose.json"), "--env-file",
                str(compose / ".env")]
     runner(command + ["config", "--quiet"], cwd=compose, env=env, check=True)
-    runner(command + ["up", "-d", "--no-build", "--pull", "never",
-                      "--wait", "--wait-timeout", "200"],
-           cwd=compose, env=env, check=True)
+    try:
+        runner(command + ["up", "-d", "--no-build", "--pull", "never",
+                          "--wait", "--wait-timeout", "200"],
+               cwd=compose, env=env, check=True)
+    except subprocess.CalledProcessError:
+        # Preserve evidence and volumes; never automatically delete images.
+        runner(command + ["stop"], cwd=compose, env=env, check=False)
+        raise
     return {"module": "novashop", "compose_start_completed": True,
             "runtime_qualified": False, "enterprise_interop_qualified": False,
             "production_authorized": False}
