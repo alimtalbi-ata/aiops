@@ -110,6 +110,13 @@ def install_novashop(bundle, destination, source, producer, key_sha, runner=subp
     proof = root / "proof"
     prepare_novashop(bundle, layout, source, producer, key_sha)
     render_novashop(bundle, compose, source, producer, key_sha)
+    return start_prepared_novashop(root, runner)
+
+
+def start_prepared_novashop(root, runner=subprocess.run):
+    layout, compose, proof = root / "layout", root / "compose", root / "proof"
+    if status("novashop", runner)["containers"]:
+        raise ValueError("Existing NovaShop project")
     env = {"PATH": "/usr/bin:/bin"}
     importer = Path(__file__).resolve().with_name("novashop_demo_import.sh")
     runner(["bash", str(importer), str(layout), str(proof)], cwd=root,
@@ -188,6 +195,30 @@ def preflight_all(storage_bundle, storage_key, nova_bundle, destination,
             "runtime_qualified": False, "production_authorized": False}
 
 
+def install_all(storage_bundle, storage_key, nova_bundle, destination,
+                source, producer, key_sha, runner=subprocess.run):
+    root = Path(destination).resolve()
+    preflight_all(storage_bundle, storage_key, nova_bundle, root,
+                  source, producer, key_sha, runner)
+    journal = root / "install-state.json"
+    def record(state):
+        journal.write_text(json.dumps({"state": state, "production_authorized": False}))
+    record("preflight-complete")
+    if status("storage", runner)["containers"]:
+        raise ValueError("Existing Storage project")
+    record("storage-starting")
+    try:
+        storage_lifecycle("install", storage_bundle, storage_key, runner)
+        record("novashop-starting")
+        start_prepared_novashop(root, runner)
+    except Exception:
+        record("partial-failure-inspect-before-retry")
+        raise
+    record("both-start-commands-completed")
+    return {"modules": sorted(MODULES), "runtime_qualified": False,
+            "enterprise_interop_qualified": False, "production_authorized": False}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -224,14 +255,15 @@ def main():
     for action in ("stop-novashop", "remove-novashop"):
         p = commands.add_parser(action)
         p.add_argument("destination", type=Path)
-    p = commands.add_parser("preflight-all")
-    p.add_argument("storage_bundle", type=Path)
-    p.add_argument("storage_key", type=Path)
-    p.add_argument("nova_bundle", type=Path)
-    p.add_argument("destination", type=Path)
-    p.add_argument("source")
-    p.add_argument("producer")
-    p.add_argument("trusted_key_sha")
+    for action in ("preflight-all", "install-all"):
+        p = commands.add_parser(action)
+        p.add_argument("storage_bundle", type=Path)
+        p.add_argument("storage_key", type=Path)
+        p.add_argument("nova_bundle", type=Path)
+        p.add_argument("destination", type=Path)
+        p.add_argument("source")
+        p.add_argument("producer")
+        p.add_argument("trusted_key_sha")
     args = parser.parse_args()
     if args.command == "inventory":
         result = inventory()
@@ -239,6 +271,9 @@ def main():
         result = status(args.module)
     elif args.command in ("stop-novashop", "remove-novashop"):
         result = novashop_lifecycle(args.command.split("-")[0], args.destination)
+    elif args.command == "install-all":
+        result = install_all(args.storage_bundle, args.storage_key, args.nova_bundle,
+                             args.destination, args.source, args.producer, args.trusted_key_sha)
     elif args.command == "preflight-all":
         result = preflight_all(args.storage_bundle, args.storage_key, args.nova_bundle,
                                args.destination, args.source, args.producer, args.trusted_key_sha)
