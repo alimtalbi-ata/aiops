@@ -44,6 +44,39 @@ class ViewerTests(unittest.TestCase):
                 server.server_close()
                 thread.join(timeout=3)
 
+    def test_serves_validated_snapshot_after_file_change(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            html = root / "gamma-storage-catalog.html"
+            html.write_text("<h1>Original validated view</h1>")
+            view_path = root / "gamma-storage-view.json"
+            original = json.dumps(view(catalog()))
+            view_path.write_text(original)
+            handler = handler_for(root)
+            html.write_text("<h1>Untrusted replacement</h1>")
+            view_path.write_text('{"scenarios":[]}')
+            server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                for route, expected in (("/", b"Original validated view"),
+                                        ("/gamma-storage-view.json", original.encode())):
+                    connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+                    connection.request("GET", route)
+                    response = connection.getresponse()
+                    self.assertEqual(response.status, 200)
+                    body = response.read()
+                    if route == "/":
+                        self.assertIn(expected, body)
+                        self.assertNotIn(b"Untrusted replacement", body)
+                    else:
+                        self.assertEqual(body, expected)
+                    connection.close()
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=3)
+
     def test_rejects_forged_view_before_bind(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
