@@ -27,6 +27,9 @@ def settings(environ=None):
     env=os.environ if environ is None else environ
     if any(not env.get(k) for k in _REQUIRED):
         raise ValueError("missing production runtime configuration")
+    deployment_id = env["AIOPS_V3_DEPLOYMENT_ID"]
+    if not 1 <= len(deployment_id) <= 128 or deployment_id.strip() != deployment_id:
+        raise ValueError("invalid production deployment identifier")
     if env["AIOPS_V3_ENVIRONMENT"]!="PRODUCTION":
         raise ValueError("explicit production environment required")
     try:
