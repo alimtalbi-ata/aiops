@@ -26,3 +26,40 @@ Reference: `lab/e17-current-pin-gate-20261220:.github/workflows/v3-poc-source-ki
 
 ## Evidence implementation audit
 Inspected `app/evidence/main.py` and `v3-spike/kit/compose.poc-source.yml` on Enterprise reference branch. FastAPI version 2.0.0; POST /api/evidence, GET /api/evidence?run_id=..., GET /api/evidence/{eid}, GET /health and /metrics. General evidence handlers have no explicit token check; do not expose or connect Demo directly until authorized boundary is established. Deduplication is by source + payload hash, not run ID: include unique run identity in synthetic payload as well as provenance to avoid cross-run collisions. Source compose binds Evidence to loopback dynamic port. The authenticated internal E32 cache readback is fixed-scope and not a generic Demo API. `enterprise_context.py` already validates synthetic identities, modeled vs measured telemetry, datacenter scenario scope. Reuse those constraints; no new API or direct DB access. Source inspection only, no runtime proof.
+
+## Storage -> Enterprise real-source interoperability qualification (2026-12-20)
+
+The optional Demo workflow `.github/workflows/v3-demo-lab-addon.yml` now has
+`storage-enterprise-core-evidence`. On an isolated GitHub-hosted runner it
+starts the existing `compose.poc-source.yml` Enterprise source services, uses
+`storage_ingestion_adapter.publish_lab("storage.block.powermax.path-loss", 1, ...)`,
+and preserves `demo-storage-enterprise-core-evidence/receipt.json`. This is
+**source-services LAB interoperability**, not a cold OCI Enterprise install,
+not OCI Demo installation, and not a production authorization.
+
+The existing `v3-spike/vertical/core_ingest.py:create_and_persist` implements
+Core incident/run creation, authenticated canonical run readback, Evidence
+persistence, **independent Evidence HTTP readback with payload/provenance/hash
+comparison**, and server-owned Policy `SIMULATE/OBSERVE` audit. Reuse this
+chain rather than duplicating ingestion. `storage_ingestion_adapter.py`
+validates the 42 modeled scenarios and the returned canonical incident
+digest, 4 distinct Evidence references and safety classification. The
+`test_storage_ingestion_adapter.py` suite covers 84 distinct
+scenario/tick incident identities and foreign/forged receipt rejection.
+
+Qualification is **PENDING until the exact job and its artifact pass**. Even
+on PASS, this proves only one PowerMax modeled signal batch against a
+disposable Enterprise source receiver. It does not prove a physical SAN
+failure, signed OCI receiver, full 42-scenario connected coverage, GAMMA
+display, Verify/Learn, tenant ACL, or an authenticated generic Evidence API.
+The publisher is an explicit opt-in LAB function and is not exposed as an
+automatic Demo startup action. Enterprise remains installable without Demo.
+
+Next acceptance steps, without retesting already qualified components:
+1. Inspect the exact `storage-enterprise-core-evidence` job log and archived
+   run/evidence receipt. Fix only an observed failure.
+2. On the same disposable receiver, verify the run appears through the
+   existing GAMMA/NOC authenticated read interface; preserve its response
+   tied to the same run ID, without inventing a new endpoint.
+3. Qualify an independently signed Enterprise cold receiver and optional
+   Demo OCI connection/removal before claiming OCI interoperability.
