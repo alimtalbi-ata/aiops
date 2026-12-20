@@ -13,6 +13,8 @@ on:
       - 'v3-spike/kit/release-lab/demo_evidence.py'
       - 'v3-spike/kit/release-lab/test_demo_evidence.py'
       - 'v3-spike/kit/san-sim/enterprise_compat.py'
+      - 'v3-spike/kit/release-lab/demo_evidence_exchange.py'
+      - 'v3-spike/kit/release-lab/test_demo_evidence_exchange.py'
 permissions:
   contents: read
 jobs:
@@ -28,7 +30,7 @@ jobs:
           python3 -m unittest discover -s v3-spike/kit/release-lab -p test_democtl.py -v
           python3 -m unittest discover -s v3-spike/kit/release-lab -p test_demo_campaign_receipt.py -v
           python3 -m unittest discover -s v3-spike/kit/release-lab -p test_demo_physical_receipt.py -v
-          python3 -m unittest discover -s v3-spike/kit/release-lab -p test_demo_evidence.py -v
+          python3 -m unittest discover -s v3-spike/kit/release-lab -p 'test_demo_evidence*.py' -v
           python3 v3-spike/kit/san-sim/enterprise_compat.py --selftest
           python3 v3-spike/kit/release-lab/democtl.py inventory
       - name: Validate receipt against actual Datacenter generator
