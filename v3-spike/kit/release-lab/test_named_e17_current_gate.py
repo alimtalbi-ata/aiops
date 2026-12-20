@@ -100,6 +100,84 @@ class RuntimeProfileTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             gate.select_runtime_tuple("current", None)
 
+class CurrentRuntimeReceiptTests(unittest.TestCase):
+    def setUp(self):
+        pins = gate.read_json(gate.PINS_PATH)
+        self.daemon = "f4166fb3-7a50-4757-b5d7-37a419c603a1"
+        self.cold = {
+            "classification": "V3_FULL_ENTERPRISE_COLD_OCI_READBACK_ONLY",
+            "result": "PASS", "source_sha": gate.SOURCE, "producer_run": gate.RUN,
+            "producer_daemon": pins["producer_daemon_id"], "receiver_daemon": self.daemon,
+            "archive_sha256": pins["content_tar_sha256"], "bom_sha256": pins["bom_sha256"],
+            "images": 24, "restored_manifests": 24, "application_containers_started": 0,
+            "signature_verified": True, "support_verified": True, "sbom_verified": True,
+            "product_build": False, "cold_install_qualified": False,
+            "runtime_qualified": False, "production_authorized": False,
+        }
+        self.sealed = {
+            "classification": "V3_E17_SIGNED_NAMED_RENDER_ONLY", "result": "PASS",
+            "source_sha": gate.SOURCE, "bom_sha256": pins["bom_sha256"],
+            "profile_sha256": gate.PROFILE_SHA256, "cold_install_qualified": False,
+            "runtime_qualified": False, "production_authorized": False,
+        }
+
+    def check(self, cold=None, sealed=None, daemon=None):
+        return gate.verify_current_runtime_receipts(
+            self.cold if cold is None else cold, self.sealed if sealed is None else sealed,
+            self.daemon if daemon is None else daemon)
+
+    def test_exact_pins(self):
+        self.assertIsNone(self.check())
+
+    def test_forged_cold_tuple(self):
+        for key, value in (("source_sha", "foreign"), ("producer_run", 48478999083),
+                           ("producer_daemon", self.daemon), ("archive_sha256", "sha256:" + "0"*64),
+                           ("bom_sha256", "sha256:" + "1"*64)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                self.check(cold={**self.cold, key: value})
+        with self.assertRaises(ValueError):
+            self.check(daemon="different-receiver")
+
+    def test_consistent_but_foreign_bom(self):
+        fake = "sha256:" + "2"*64
+        with self.assertRaises(ValueError):
+            self.check(cold={**self.cold, "bom_sha256": fake},
+                       sealed={**self.sealed, "bom_sha256": fake})
+
+    def test_profile_digest_changed(self):
+        with self.assertRaises(ValueError):
+            self.check(sealed={**self.sealed, "profile_sha256": "sha256:" + "3"*64})
+
+    def test_scope_and_type_substitutions(self):
+        for row, keys in ((self.cold, ("product_build", "cold_install_qualified",
+                                      "runtime_qualified", "production_authorized")),
+                          (self.sealed, ("cold_install_qualified", "runtime_qualified",
+                                         "production_authorized"))):
+            for key in keys:
+                for bad in (True, 0, None):
+                    with self.subTest(key=key, bad=bad), self.assertRaises(ValueError):
+                        if row is self.cold:
+                            self.check(cold={**row, key: bad})
+                        else:
+                            self.check(sealed={**row, key: bad})
+        for key, value in (("images", 24.0), ("restored_manifests", 23),
+                           ("application_containers_started", False),
+                           ("signature_verified", 1), ("support_verified", False),
+                           ("sbom_verified", None)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                self.check(cold={**self.cold, key: value})
+
+    def test_missing_fields(self):
+        for row in (self.cold, self.sealed):
+            for key in row:
+                changed = dict(row)
+                del changed[key]
+                with self.subTest(key=key), self.assertRaises(ValueError):
+                    if row is self.cold:
+                        self.check(cold=changed)
+                    else:
+                        self.check(sealed=changed)
+
 
 if __name__ == "__main__":
     unittest.main()
