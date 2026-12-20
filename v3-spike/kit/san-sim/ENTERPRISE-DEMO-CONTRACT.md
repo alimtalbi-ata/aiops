@@ -79,3 +79,16 @@ may differ. A future isolated integration test must independently read back
 the persisted run and Evidence and verify scenario, tick, resource and synthetic
 scope. No automatic retry of writes; no live service or production admission.
 Enterprise remains independent of Demo.
+
+
+### Reuse existing real-service qualification
+
+Use `kit/poc-expanded-cmdb-smoke.py publish datacenter` and its readback mode
+from the existing source POC workflow as the reference, not a duplicate
+persistence engine. It checks 52 nodes, 90 edges, eight distinct runs and
+32 distinct Evidence IDs, scenario bindings, historical correlation and
+eight GAMMA context readbacks. Its deliberate replay tests are not automatic
+retries after ambiguous failures. Publication uses create_and_persist directly,
+not the native GAMMA POST route. Source-built qualification does not prove
+signed OCI interoperability. Preserve the existing hosted-runner and loopback
+guards. Require exact commit and successful run evidence before claiming PASS.
