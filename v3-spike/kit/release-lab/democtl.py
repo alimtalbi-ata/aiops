@@ -199,6 +199,10 @@ def install_all(storage_bundle, storage_key, nova_bundle, destination,
                 source, producer, key_sha, runner=subprocess.run, *, enterprise_contract):
     compatibility = check_enterprise_contract(enterprise_contract)
     root = Path(destination).resolve()
+    # Never overwrite an earlier partial install journal: it requires inspection.
+    # Refuse before preflight can create or modify any destination files.
+    if (root / "install-state.json").exists() or (root / "install-state.json").is_symlink():
+        raise ValueError("Existing Demo install journal; inspect before retry")
     preflight_all(storage_bundle, storage_key, nova_bundle, root,
                   source, producer, key_sha, runner)
     journal = root / "install-state.json"
