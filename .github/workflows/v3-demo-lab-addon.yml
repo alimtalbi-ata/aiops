@@ -43,6 +43,11 @@ jobs:
           cd "$out"
           sha256sum images.tar compose*.yml README.md addonctl.sh source-sha.txt image-ids.txt demo_catalog.py enterprise_scenarios.py scenario-matrix.csv catalog.json datacenter.json enterprise_datacenter_scenarios.py enterprise_context.py enterprise_catalog_v2.py enterprise_incident_portfolio.py incident_portfolio.py datacenter_incident_catalog.py > SHA256SUMS
           find reference -type f -print0 | sort -z | xargs -0 sha256sum >> SHA256SUMS
+          openssl genpkey -algorithm ED25519 -out "$RUNNER_TEMP/demo-signing.key"
+          openssl pkey -in "$RUNNER_TEMP/demo-signing.key" -pubout -out demo-lab-public.pem
+          openssl pkeyutl -sign -rawin -inkey "$RUNNER_TEMP/demo-signing.key" -in SHA256SUMS -out SHA256SUMS.sig
+          rm -f "$RUNNER_TEMP/demo-signing.key"
+          openssl pkey -pubin -in demo-lab-public.pem -outform DER | sha256sum
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: v3-demo-lab-offline-candidate
@@ -87,6 +92,10 @@ jobs:
         run: |
           set -euo pipefail
           cd addon
+          openssl pkeyutl -verify -rawin -pubin -inkey demo-lab-public.pem -in SHA256SUMS -sigfile SHA256SUMS.sig
+          cp SHA256SUMS "$RUNNER_TEMP/tampered-sums"
+          printf "\\n" >> "$RUNNER_TEMP/tampered-sums"
+          if openssl pkeyutl -verify -rawin -pubin -inkey demo-lab-public.pem -in "$RUNNER_TEMP/tampered-sums" -sigfile SHA256SUMS.sig; then exit 1; fi
           sha256sum -c SHA256SUMS
           test "$(cat source-sha.txt)" = "$GITHUB_SHA"
           python3 demo_catalog.py | diff - catalog.json
