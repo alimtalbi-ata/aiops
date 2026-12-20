@@ -40,3 +40,20 @@ Next gates: isolate the nine-service Compose project from Enterprise, generate
 Demo-owned secrets, map original Swarm DNS discovery to Compose, test
 NovaShop/S3/Redis and persistent-data uninstall behavior; only then incorporate
 this transport into the unified Demo installer. No production authorization.
+
+## Compose candidate
+
+The separate renderer `novashop_demo_compose.py` authenticates the same
+historical bundle and copies only the six named signed runtime configurations;
+the Prometheus Swarm DNS entries are adapted to Compose service DNS. It renders
+nine services, eight content-derived tags, an internal Demo bridge and two
+Demo-scoped volumes, no published ports by default, four per-render random
+credentials in a mode-0600 env file. An optional loopback-only gateway uses
+18082. No Swarm, Docker socket, host networking, privileged container, build,
+upstream pull or Enterprise dependency is configured. Internal Redis is not
+authenticated separately; keep this private LAB network isolated.
+Fault endpoints default to disabled. The CI smoke tests catalog, Redis, S3 media
+and PostgreSQL/S3 persistence across targeted down/up. It does not yet test
+fault campaigns on this Compose variant or Enterprise interoperability.
+Use the renderer only in a fresh destination; do not regenerate secrets over
+persisted volumes. No automatic installation or volume deletion is provided.

@@ -6,6 +6,8 @@ on:
       - '.github/workflows/v3-demo-novashop-layout.yml'
       - 'v3-spike/kit/release-lab/novashop_demo_layout.py'
       - 'v3-spike/kit/release-lab/test_novashop_demo_layout.py'
+      - 'v3-spike/kit/release-lab/novashop_demo_compose.py'
+      - 'v3-spike/kit/release-lab/test_novashop_demo_compose.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,7 +23,7 @@ jobs:
       - name: Signed synthetic fixture and negative controls
         run: |
           cd v3-spike/kit/release-lab
-          python3 -m unittest -v test_novashop_demo_layout
+          python3 -m unittest -v test_novashop_demo_layout test_novashop_demo_compose
       - name: Recover original historical signed NovaShop distribution
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
@@ -89,6 +91,47 @@ jobs:
           PY
           done < "$proof/inventory.tsv"
           printf '%s\n' 'NOVASHOP_NATIVE_ROUNDTRIP_8_PASS; runtime not executed; production not authorized' > "$proof/result.txt"
+      - name: Render isolated nine-service Compose project
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd v3-spike/kit/release-lab
+          python3 novashop_demo_compose.py "$RUNNER_TEMP/nova-source" "$RUNNER_TEMP/nova-compose" \
+            941d9e70cb5452013614420ff3b0d86e6d48c6e0 f5c8a4f0-e844-4a68-8e0e-aef6d6f4d520 \
+            sha256:930e3df2d44c7fd32698a282433cb14934012b00b8d493ac73eca4c361929df5
+          cd "$RUNNER_TEMP/nova-compose"
+          docker compose -p aiops-demo-novashop -f compose.json --env-file .env config --quiet
+          cp receipt.json "$RUNNER_TEMP/nova-layout-proof/compose-receipt.json"
+      - name: Start offline Compose, test media and persistent volumes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          cd "$RUNNER_TEMP/nova-compose"
+          c=(docker compose -p aiops-demo-novashop -f compose.json --env-file .env)
+          trap '"${c[@]}" down || true' EXIT
+          "${c[@]}" up -d --no-build --pull never --wait --wait-timeout 200
+          "${c[@]}" exec -T redis redis-cli ping | grep -Fx PONG
+          "${c[@]}" exec -T postgres psql -U shop -d shop -v ON_ERROR_STOP=1 -c "CREATE TABLE demo_persistence_probe (marker text); INSERT INTO demo_persistence_probe VALUES ('retain-demo');"
+          for i in $(seq 1 30); do
+            if "${c[@]}" exec -T api python /app/media_store.py seed; then break; fi
+            test "$i" -lt 30
+            sleep 2
+          done
+          "${c[@]}" exec -T nginx wget -q -O /dev/null http://127.0.0.1:8080/api/catalog
+          media() { "${c[@]}" exec -T nginx wget -q -O - http://127.0.0.1:8080/api/media/products/1/image.png | sha256sum; }
+          before=$(media)
+          "${c[@]}" down
+          docker volume inspect aiops-demo-novashop_pgdata aiops-demo-novashop_s3data >/dev/null
+          "${c[@]}" up -d --no-build --pull never --wait --wait-timeout 200
+          test "$("${c[@]}" exec -T postgres psql -U shop -d shop -At -c 'SELECT marker FROM demo_persistence_probe')" = retain-demo
+          for i in $(seq 1 30); do
+            if after=$(media) && test "$after" = "$before"; then break; fi
+            test "$i" -lt 30
+            sleep 2
+          done
+          "${c[@]}" down
+          printf '%s\n' 'NOVASHOP_COMPOSE_SMOKE_AND_PERSISTENCE_PASS; standalone LAB only' > "$RUNNER_TEMP/nova-layout-proof/compose-smoke.txt"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

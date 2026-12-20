@@ -55,7 +55,8 @@ def fixture(root):
     for name in FILES:
         path = support / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(bom if name == "image-bom.json" else b"fixture\n")
+        path.write_bytes(bom if name == "image-bom.json" else
+                         b"tasks.api tasks.api\n" if name == "prometheus.yml" else b"fixture\n")
     receipt = pack(store, bundle / "images.tar", sha(bom), novashop=True)
     # Bootstrap is authenticated by the original statement, never executed.
     (bundle / "registry.tar").write_bytes(b"fixture registry")
