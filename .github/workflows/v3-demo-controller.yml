@@ -36,6 +36,7 @@ on:
       - 'v3-spike/kit/release-lab/test_demo_enterprise_archive_boundary.py'
 permissions:
   contents: read
+  actions: read
 jobs:
   controller:
     runs-on: ubuntu-24.04
@@ -52,6 +53,28 @@ jobs:
           python3 -m unittest discover -s v3-spike/kit/release-lab -p test_full_enterprise_campaign_recipe.py -v
       - name: Test Enterprise archive boundary
         run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_demo_enterprise_archive_boundary.py -v
+      - name: Admit exact historical Enterprise producer metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          gh api repos/alimtalbi-ata/aiops/actions/runs/50532633100 > "$RUNNER_TEMP/enterprise-run.json"
+          gh api 'repos/alimtalbi-ata/aiops/actions/runs/50532633100/artifacts?per_page=100' > "$RUNNER_TEMP/enterprise-artifacts.json"
+          PYTHONPATH=v3-spike/kit/release-lab python3 - "$RUNNER_TEMP" <<'PY'
+          import json, sys
+          from pathlib import Path
+          from full_enterprise_producer_pins import read_json, verify_qualified_gamma_oci
+          root = Path(sys.argv[1])
+          result = verify_qualified_gamma_oci(
+              read_json(Path(".github/lab-pins/full-enterprise-7001b19.json")),
+              read_json(root / "enterprise-run.json"),
+              read_json(root / "enterprise-artifacts.json"))
+          assert result["stage"] == "METADATA_VERIFIED_ONLY"
+          assert result["signature_verified"] is False
+          assert result["production_authorized"] is False
+          print(json.dumps(result, sort_keys=True))
+          PY
       - name: Test isolated controller
         run: |
           python3 -m unittest discover -s v3-spike/kit/release-lab -p test_democtl.py -v
