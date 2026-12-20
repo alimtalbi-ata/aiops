@@ -406,6 +406,28 @@ jobs:
           catalog=read_catalog(core_port,os.environ["V3_LAB_TOKEN"])
           assert any(item["run_id"]==result["run_id"] and
                      item["incident_id"]==result["incident_id"] for item in catalog["items"]), "Run absent from NOC catalogue"
+          from core_ingest import read_ingestion_evidence
+          from storage_ingestion_adapter import records
+          from ingestion_demo import ingest
+          from evidence_retrieval import index_references
+          from bounded_http_transport import get_ingestion_evidence
+          from hashlib import sha256
+          from json import dumps
+          incident=ingest(records("storage.block.powermax.path-loss",1))["incidents"][0]
+          snapshot=get_ingestion_evidence(port("evidence",812),result["run_id"])
+          evidence_rows=snapshot["items"]
+          expected_docs={e["event_id"]:{"run_id":result["run_id"],
+                        "incident_id":result["incident_id"],"signal":e,
+                        "correlation_id":incident["id"],"resource":incident["resource"]}
+                        for e in incident["evidence"]}
+          assert len(evidence_rows)==4
+          assert len(index_references(evidence_rows))==4
+          for row in evidence_rows:
+              doc=row["payload"]
+              assert doc==expected_docs[doc["signal"]["event_id"]]
+              assert sha256(dumps(doc,sort_keys=True,separators=(",",":")).encode()).hexdigest()==row["payload_hash"]
+          result["evidence_independent_readback_qualified"]=True
+          result["evidence_payload_hashes"]={r["evidence_id"]:r["payload_hash"] for r in evidence_rows}
           result["noc_catalog_readback_qualified"]=True
           result["noc_catalog_classification"]=catalog["classification"]
           result["gamma_browser_readback_qualified"]=False
