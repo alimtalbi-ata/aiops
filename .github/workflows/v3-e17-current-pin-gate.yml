@@ -1,0 +1,26 @@
+name: V3 E17 current pin gate
+on:
+  push:
+    branches:
+      - lab/e17-current-pin-gate-20261220
+    paths:
+      - 'v3-spike/kit/release-lab/named_e17_current_gate.py'
+      - 'v3-spike/kit/release-lab/test_named_e17_current_gate.py'
+      - 'v3-spike/kit/release-lab/full_enterprise_producer_pins.py'
+      - '.github/lab-pins/full-enterprise-e4e006c.json'
+      - '.github/workflows/v3-e17-current-pin-gate.yml'
+permissions:
+  contents: read
+jobs:
+  gate-unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: v3-spike/kit/release-lab
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test offline gate
+        run: python3 -m unittest -v test_named_e17_current_gate
