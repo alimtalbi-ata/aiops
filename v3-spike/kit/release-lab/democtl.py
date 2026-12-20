@@ -152,6 +152,28 @@ def novashop_lifecycle(action, destination, runner=subprocess.run):
             "volumes_deleted": False, "production_authorized": False}
 
 
+def preflight_all(storage_bundle, storage_key, nova_bundle, destination,
+                  source, producer, key_sha, runner=subprocess.run):
+    # Read-only Docker checks and authenticated preparation; no image import.
+    import os
+    if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
+        raise ValueError("Combined preflight requires disposable GitHub-hosted LAB")
+    storage_bundle = Path(storage_bundle).resolve(strict=True)
+    storage_key = Path(storage_key).resolve(strict=True)
+    if storage_key.is_relative_to(storage_bundle):
+        raise ValueError("Storage trust key must be external")
+    if (storage_bundle / ".env").exists() or (storage_bundle / ".env").is_symlink():
+        raise ValueError("Unexpected Storage .env")
+    for module in MODULES:
+        if status(module, runner)["containers"]:
+            raise ValueError("Existing Demo project: " + module)
+    storage = verify_storage(storage_bundle, storage_key, runner)
+    nova = prepare_novashop(Path(nova_bundle), Path(destination), source, producer, key_sha)
+    return {"classification": "DEMO_PREFLIGHT_ONLY", "storage": storage,
+            "novashop": nova, "docker_mutated": False,
+            "runtime_qualified": False, "production_authorized": False}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -188,6 +210,14 @@ def main():
     for action in ("stop-novashop", "remove-novashop"):
         p = commands.add_parser(action)
         p.add_argument("destination", type=Path)
+    p = commands.add_parser("preflight-all")
+    p.add_argument("storage_bundle", type=Path)
+    p.add_argument("storage_key", type=Path)
+    p.add_argument("nova_bundle", type=Path)
+    p.add_argument("destination", type=Path)
+    p.add_argument("source")
+    p.add_argument("producer")
+    p.add_argument("trusted_key_sha")
     args = parser.parse_args()
     if args.command == "inventory":
         result = inventory()
@@ -195,6 +225,9 @@ def main():
         result = status(args.module)
     elif args.command in ("stop-novashop", "remove-novashop"):
         result = novashop_lifecycle(args.command.split("-")[0], args.destination)
+    elif args.command == "preflight-all":
+        result = preflight_all(args.storage_bundle, args.storage_key, args.nova_bundle,
+                               args.destination, args.source, args.producer, args.trusted_key_sha)
     elif args.command == "install-novashop":
         result = install_novashop(args.bundle, args.destination, args.source,
                                   args.producer, args.trusted_key_sha)
