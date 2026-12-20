@@ -196,3 +196,8 @@ Aucune publication Evidence ni activation dans le kit principal.
 `python3 multivendor_catalog.py` produit `aiops.demo.storage-catalog.v1` avec 24 scénarios bloc et 18 NAS, et référence trois profils SAN. Chaque entrée est `LOGICAL_MODEL` et les qualifications I/O réelle, Evidence Enterprise, Verify Enterprise et lecture GAMMA sont `false`. Aucune panne ni Evidence n'est exécutée ou publiée par ce générateur ; GAMMA ne le charge pas encore.
 
 Test ciblé : `cd v3-spike/kit/san-sim && python3 -m unittest -v test_multivendor_catalog.py`.
+
+
+### Ouvrir le catalogue Demo hors ligne
+
+Après extraction et vérification de la signature du paquet OCI Demo, dans son répertoire : `python3 serve_storage_catalog.py --port 18083`, puis ouvrir `http://127.0.0.1:18083/` sur le poste local. Le serveur ne se lance pas par défaut, ne publie que l'interface et son JSON, et refuse POST/PUT/DELETE. Le fichier `gamma-storage-view.json` doit provenir du paquet vérifié ; ne pas lancer ce serveur sur un répertoire non fiable. Cette interface **n'est pas** encore un onglet de GAMMA Enterprise et ne constitue pas une preuve de qualification runtime.
