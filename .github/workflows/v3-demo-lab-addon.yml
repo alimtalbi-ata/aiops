@@ -41,6 +41,7 @@ jobs:
           cp multivendor_catalog.py "$out/"
           python3 "$out/acme_san_catalog.py" > "$out/acme-san.json"
           python3 "$out/multivendor_catalog.py" > "$out/multivendor-catalog.json"
+          (cd .; python3 -m unittest -q test_multivendor_catalog.py)
           cp demo_catalog.py ../../vertical/enterprise_scenarios.py ../../qa/scenario-matrix.csv "$out/"
            cp ../release-lab/demo_campaign_receipt.py "$out/"
           cp ../../vertical/enterprise_datacenter_scenarios.py ../../vertical/enterprise_context.py ../../vertical/enterprise_catalog_v2.py ../../vertical/enterprise_incident_portfolio.py ../../vertical/incident_portfolio.py ../../vertical/datacenter_incident_catalog.py "$out/"
