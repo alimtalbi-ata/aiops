@@ -39,7 +39,7 @@ def refs(items):
 
 def exercise(gamma, counts, out, source, producer):
     from playwright.sync_api import sync_playwright, expect
-    check(os.getenv("GITHUB_REF_NAME") in (BRANCH, "qa/v3-d-e4e006c-845-restart-20261220") and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted"
+    check(os.getenv("GITHUB_REF_NAME") in (BRANCH, "qa/v3-d-e4e006c-845-restart-20261220", "qa/v3-d-e4e006c-845-pg-restore-20261220") and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted"
           and source == SOURCE and producer == 50549280079 and os.getuid() != 0, "scope")
     check(re.fullmatch(r"http://127\.0\.0\.1:[0-9]+", gamma) and
           1024 <= urlsplit(gamma).port <= 65535 and urlsplit(gamma).port not in (7770,7777,7790), "endpoint")
@@ -150,7 +150,7 @@ def exercise(gamma, counts, out, source, producer):
             expect(page.locator("#overview-memory-state")).to_contain_text("No local measured resolution reference")
             expect(page.locator("#overview-memory-state")).to_contain_text(rid)
             shot("05-learn")
-            if os.environ["GITHUB_REF_NAME"] == "qa/v3-d-e4e006c-845-restart-20261220":
+            if os.environ["GITHUB_REF_NAME"] in ("qa/v3-d-e4e006c-845-restart-20261220", "qa/v3-d-e4e006c-845-pg-restore-20261220"):
                 phase = "timeline"
                 with page.expect_response(lambda r:r.url == gamma+"/api/v1/enterprise-context?run_id="+rid) as timeline:
                     page.locator("#overview-timeline-open").click()

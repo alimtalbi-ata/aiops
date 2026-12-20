@@ -34,7 +34,7 @@ def match(doc, report):
 
 def qualify(run, docker, ids, endpoint, counts, get, out):
     report = json.loads((out / "latency-845/report.json").read_text())
-    check(os.environ.get("GITHUB_REF_NAME") == "qa/v3-d-e4e006c-845-restart-20261220"
+    check(os.environ.get("GITHUB_REF_NAME") in ("qa/v3-d-e4e006c-845-restart-20261220", "qa/v3-d-e4e006c-845-pg-restore-20261220")
           and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted" and os.getuid() != 0
           and report["source_sha"] == SOURCE and report["producer_run"] == 50549280079
           and report["receiver_sha"] == os.environ["GITHUB_SHA"] and report["synthetic"] is True

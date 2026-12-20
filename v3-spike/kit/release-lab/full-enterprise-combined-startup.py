@@ -379,13 +379,16 @@ def main(args):
                 "technical_services":len(ids),"business_services":len(result),"containers":len(ids)+len(result),
                 "mattermost_callback":"NOT_STARTED_UNBOUND","n8n_intake_executed":intake_mode=="1","business_campaign_executed":False,"retained_dossier_readback":retained=="1",
                 "runtime_qualified":False,"cold_install_qualified":False,"production_authorized":False})
-            if os.environ.get("GITHUB_REF_NAME") in ("qa/v3-central-e4e006c-845-20261220", "qa/v3-d-e4e006c-845-restart-20261220"):
+            if os.environ.get("GITHUB_REF_NAME") in ("qa/v3-central-e4e006c-845-20261220", "qa/v3-d-e4e006c-845-restart-20261220", "qa/v3-d-e4e006c-845-pg-restore-20261220"):
                 require(intake_mode == retained == "0", "separate incident required")
                 from installed_latency_845 import exercise
                 exercise(gamma, counts, out, SOURCE, producer_run)
-                if os.environ["GITHUB_REF_NAME"] == "qa/v3-d-e4e006c-845-restart-20261220":
+                if os.environ["GITHUB_REF_NAME"] in ("qa/v3-d-e4e006c-845-restart-20261220", "qa/v3-d-e4e006c-845-pg-restore-20261220"):
                     from d_845_restart import qualify
                     qualify(run, docker, ids, endpoint, counts, get, out)
+                    if os.environ["GITHUB_REF_NAME"] == "qa/v3-d-e4e006c-845-pg-restore-20261220":
+                        from d_845_restore import prove_restore
+                        prove_restore(run, ids, images, out)
     finally:
         run("stop",timeout=120)
 
