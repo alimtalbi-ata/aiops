@@ -4,7 +4,11 @@ from demo_campaign_receipt import receipt
 def fixture():
     return {"classification":"MODEL_GENERATED","production_authorized":False,
             "batches":[[
-                {"id":f"dc-{i}-{j}","synthetic":True,"tenant":"synthetic-demo","kind":kind}
+                {"id":f"dc-{i}-{j}","synthetic":True,"tenant":"synthetic-demo","kind":kind,
+                 "resource":f"asset-{i}","enterprise":{"asset_id":f"asset-{i}",
+                 "scenario":{"classification":"MODEL_GENERATED","campaign":"ENTERPRISE_DATACENTER_V3",
+                             "scenario_id":f"DC_{i}","tick":1,
+                             "phase":("baseline","incident","log","event")[j]}}}
                 for j,kind in enumerate(("metric","metric","log","event"))]
                 for i in range(8)]}
 
@@ -30,6 +34,18 @@ class CampaignReceiptTests(unittest.TestCase):
 
     def test_rejects_wrong_kinds(self):
         d=fixture();d["batches"][0][0]["kind"]="event"
+        with self.assertRaises(ValueError):receipt(d)
+
+    def test_rejects_mixed_scenario(self):
+        d=fixture();d["batches"][0][1]["enterprise"]["scenario"]["scenario_id"]="DC_7"
+        with self.assertRaises(ValueError):receipt(d)
+
+    def test_rejects_mixed_tick(self):
+        d=fixture();d["batches"][0][1]["enterprise"]["scenario"]["tick"]=2
+        with self.assertRaises(ValueError):receipt(d)
+
+    def test_rejects_mixed_asset(self):
+        d=fixture();d["batches"][0][1]["enterprise"]["asset_id"]="foreign"
         with self.assertRaises(ValueError):receipt(d)
 
     def test_rejects_authority(self):
