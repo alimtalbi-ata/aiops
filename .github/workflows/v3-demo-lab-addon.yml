@@ -47,7 +47,17 @@ jobs:
           printf '%s\n' "$GITHUB_SHA" > "$out/source-sha.txt"
           docker image inspect aiops-demo-lab/san-sim:local aiops-demo-lab/storage-mock-api:local aiops-demo-lab/storage-observer:local --format '{{.Id}} {{index .RepoTags 0}}' > "$out/image-ids.txt"
           cd "$out"
-          sha256sum images.tar compose*.yml README.md addonctl.sh source-sha.txt image-ids.txt demo_catalog.py enterprise_scenarios.py scenario-matrix.csv catalog.json datacenter.json enterprise_datacenter_scenarios.py enterprise_context.py enterprise_catalog_v2.py enterprise_incident_portfolio.py incident_portfolio.py datacenter_incident_catalog.py > SHA256SUMS
+          python3 - <<'PY'
+          import json, pathlib
+          rows=[]
+          for p in sorted(pathlib.Path("oci").iterdir()):
+              idx=json.loads((p/"index.json").read_text())
+              desc=idx["manifests"][0]
+              manifest=json.loads((p/"blobs/sha256"/desc["digest"].split(":")[1]).read_text())
+              rows.append({"name":p.name,"manifest":desc["digest"],"config":manifest["config"]["digest"],"layers":[x["digest"] for x in manifest["layers"]]})
+          pathlib.Path("demo-bom.json").write_text(json.dumps({"source_sha":pathlib.Path("source-sha.txt").read_text().strip(),"signature_scope":"EPHEMERAL_LAB","images":rows},sort_keys=True)+"\n")
+          PY
+          sha256sum demo-bom.json images.tar compose*.yml README.md addonctl.sh source-sha.txt image-ids.txt demo_catalog.py enterprise_scenarios.py scenario-matrix.csv catalog.json datacenter.json enterprise_datacenter_scenarios.py enterprise_context.py enterprise_catalog_v2.py enterprise_incident_portfolio.py incident_portfolio.py datacenter_incident_catalog.py > SHA256SUMS
           find reference oci -type f -print0 | sort -z | xargs -0 sha256sum >> SHA256SUMS
           openssl genpkey -algorithm ED25519 -out "$RUNNER_TEMP/demo-signing.key"
           openssl pkey -in "$RUNNER_TEMP/demo-signing.key" -pubout -out demo-lab-public.pem
@@ -131,7 +141,20 @@ jobs:
           for name in san-sim storage-mock-api storage-observer; do
             skopeo inspect --raw "oci:oci/$name:local" > "$RUNNER_TEMP/$name-manifest.json"
             skopeo copy "oci:oci/$name:local" "docker-daemon:aiops-demo-lab/$name:oci-check"
-            test "$(docker image inspect --format '{{.Id}}' "aiops-demo-lab/$name:oci-check")" = "$(awk -v tag="aiops-demo-lab/$name:local" '$2==tag {print $1}' image-ids.txt)"
+            expected=$(python3 -c 'import json,sys; print(next(x["config"] for x in json.load(open("demo-bom.json"))["images"] if x["name"]==sys.argv[1]))' "$name")
+            actual=$(docker image inspect --format '{{.Id}}' "aiops-demo-lab/$name:oci-check")
+            echo "OCI config=$expected imported Docker ID=$actual"
+            # Docker image stores may expose manifest rather than config identity.
+            docker image inspect "aiops-demo-lab/$name:oci-check" > "$RUNNER_TEMP/$name-inspect.json"
+            skopeo inspect --config "oci:oci/$name:local" > "$RUNNER_TEMP/$name-config.json"
+            python3 - "$RUNNER_TEMP/$name-inspect.json" "$RUNNER_TEMP/$name-config.json" <<'PY'
+          import json,sys
+          actual=json.load(open(sys.argv[1]))[0]
+          expected=json.load(open(sys.argv[2]))
+          assert actual["RootFS"]["Layers"]==expected["rootfs"]["diff_ids"]
+          for key in ("User","Entrypoint","Cmd","Env","WorkingDir"):
+              assert actual["Config"].get(key)==expected["config"].get(key),key
+          PY
           done
           trap 'bash addonctl.sh remove' EXIT
           bash addonctl.sh install
@@ -142,4 +165,4 @@ jobs:
             cid=$("${compose[@]}" ps -q "$service")
             test "$(docker inspect --format '{{.HostConfig.Privileged}} {{.HostConfig.ReadonlyRootfs}} {{len .HostConfig.PortBindings}}' "$cid")" = 'false true 0'
           done
-          echo 'OFFLINE_STORAGE_ADDON_START_PASS; enterprise coexistence and signature not qualified'
+          echo 'OFFLINE_STORAGE_ADDON_START_PASS; enterprise coexistence and external trust not qualified'
