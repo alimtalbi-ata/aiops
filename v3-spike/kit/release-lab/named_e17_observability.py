@@ -211,7 +211,10 @@ def observe_episode(docker, root, source, sql, emit, *, measured=False,
             rows=[]
             diagnostic="UNAVAILABLE"
             try:
-                raw=run("ps","-a","--format","json").decode().strip()
+                payload=run("ps","-a","--format","json")
+                if len(payload)>65536:
+                    raise ValueError("oversized compose lifecycle response")
+                raw=payload.decode("utf-8").strip()
                 # Compose emits either an array or newline-delimited objects.
                 try:
                     parsed=json.loads(raw) if raw else []
