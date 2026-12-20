@@ -45,3 +45,12 @@ Source inspection on this branch:
 5. Keep OCI Enterprise installable and operational with Demo absent. Demo removal must preserve Enterprise containers, volumes, networks and run history.
 
 Current status: **source capability inspected; physical-to-Enterprise-to-GAMMA runtime proof NOT QUALIFIED**. No production authorization follows from this inventory.
+
+
+## Qualification physique observée — 20 décembre 2026
+
+- [GitHub Actions 50675853343](https://github.com/alimtalbi-ata/aiops/actions/runs/50675853343) : jobs `novashop-isolated`, `package` et `storage-gamma-contract` SUCCESS. Le job `receiver` reste en attente au dernier relevé. Ces résultats concernent le SHA de cette campagne, pas automatiquement les commits ultérieurs.
+- [Producteur Enterprise 50675047785](https://github.com/alimtalbi-ata/aiops/actions/runs/50675047785) : `producer` SUCCESS, 24 images et preuves signées conservées ; installation réceptrice Enterprise non qualifiée par ce seul succès.
+- Le reçu `physical-index.json` conserve les empreintes des reçus Redis et S3, exige panne puis récupération observées et, pour S3, trois HTTP 503 pendant la panne puis trois HTTP 200 avant/après, avec persistance SHA256. Le succès du job physique d'une révision antérieure ne qualifie pas automatiquement ces exigences nouvelles.
+- Aucune preuve de lecture indépendante Core/Evidence/GAMMA n'est encore attachée à ces deux campagnes. Ne pas convertir `redis_publication_reported` en `enterprise_readback_qualified` : la publication déclarée n'est pas une lecture API indépendante.
+- Suite : terminer la réception OCI Demo, réutiliser le `--publish` existant de `novashop_redis_campaign.py` sur Enterprise LAB installé, puis conserver les réponses Core/Evidence et la vue GAMMA du même `run_id`. Ne pas ajouter de dépendance Demo au producteur Enterprise.
