@@ -1,0 +1,39 @@
+name: B 845 Learn and admission evidence
+on:
+  push:
+    branches: ['qa/v3-b-845-learn-scope-20261220']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch four pinned receipt archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git cat-file -p HEAD | sed -n 's/^parent //p')" = "241572f8682cdd56174b36bffc5f9d5264c2a71e"
+          mkdir "$RUNNER_TEMP/records"
+          for id in 17358182218 17346567410 17371613760 17377569396; do
+            gh api "repos/alimtalbi-ata/aiops/actions/artifacts/$id/zip" > "$RUNNER_TEMP/records/$id.zip"
+          done
+      - name: Verify measured payment, disputed admission and source-only Learn
+        run: |
+          python3 v3-spike/qa/check_payment_845_negative.py "$RUNNER_TEMP/records/17358182218.zip" -v
+          python3 v3-spike/qa/check_845_learn_scope.py "$RUNNER_TEMP/records" -v
+          python3 -O v3-spike/qa/verify_845_learn_scope.py "$RUNNER_TEMP/records" > scope.json
+          echo "$GITHUB_SHA" > revision.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: B-845-scope-${{ github.sha }}
+          path: |
+            revision.txt
+            scope.json
+          if-no-files-found: error
