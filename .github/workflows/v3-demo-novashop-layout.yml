@@ -116,7 +116,21 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           cd "$RUNNER_TEMP/nova-compose"
           c=(docker compose -p aiops-demo-novashop -f compose.json --env-file .env)
-          trap '"${c[@]}" down || true' EXIT
+          cleanup() {
+            rc=$?
+            trap - EXIT
+            if [ "$rc" -ne 0 ]; then
+              proof="$RUNNER_TEMP/nova-layout-proof"
+              "${c[@]}" ps -a > "$proof/runtime-status.txt" 2>&1 || true
+              "${c[@]}" logs --no-color --tail=100 nginx > "$proof/nginx.log" 2>&1 || true
+              "${c[@]}" exec -T nginx cat /etc/resolv.conf > "$proof/nginx-resolver.txt" 2>&1 || true
+              "${c[@]}" exec -T nginx nslookup api > "$proof/nginx-dns.txt" 2>&1 || true
+              "${c[@]}" exec -T nginx wget -S -T 5 -O /dev/null http://api:8000/api/catalog > "$proof/nginx-direct-api.txt" 2>&1 || true
+            fi
+            "${c[@]}" down || true
+            exit "$rc"
+          }
+          trap cleanup EXIT
           "${c[@]}" up -d --no-build --pull never --wait --wait-timeout 200
           "${c[@]}" exec -T redis redis-cli ping | grep -Fx PONG
           "${c[@]}" exec -T postgres psql -U shop -d shop -v ON_ERROR_STOP=1 -c "CREATE TABLE demo_persistence_probe (marker text); INSERT INTO demo_persistence_probe VALUES ('retain-demo');"
