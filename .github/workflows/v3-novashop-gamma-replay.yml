@@ -8,7 +8,7 @@ on:
       - '.github/workflows/v3-novashop-gamma-replay.yml'
   # Exercise the actual stacked merge tree only when the relevant contract changes.
   pull_request:
-    branches: [v3-spike/novashop-incident-lab-20261212]
+    branches: [v3-spike/novashop-incident-lab-20261212, v3-spike/po-enterprise-convergence-20261211]
     paths:
       - 'v3-spike/vertical/operator.html'
       - 'v3-spike/qa/novashop_gamma_replay_browser.py'
@@ -34,7 +34,7 @@ jobs:
           set -euo pipefail
           gh run download 49040643796 --repo "$GITHUB_REPOSITORY" --name novashop-retained-learn-49040643796 --dir "$RUNNER_TEMP/nova-replay-source"
           args=()
-          if [[ "$GITHUB_REF_NAME" == "v3-spike/po-enterprise-convergence-20261211" ]]; then
+          if [[ "${GITHUB_BASE_REF:-$GITHUB_REF_NAME}" == "v3-spike/po-enterprise-convergence-20261211" ]]; then
             gh run download 49117451819 --repo "$GITHUB_REPOSITORY" --name dual-signed-lab-proof-49117451819 --dir "$RUNNER_TEMP/nova-terminal-source"
             args+=(--terminal "$RUNNER_TEMP/nova-terminal-source/e34/e34.json")
           fi
