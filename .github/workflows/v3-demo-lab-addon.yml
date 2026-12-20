@@ -28,7 +28,7 @@ jobs:
             docker build -f "$file" -t "aiops-demo-lab/$name:local" .
           done
           docker save -o "$out/images.tar" aiops-demo-lab/san-sim:local aiops-demo-lab/storage-mock-api:local aiops-demo-lab/storage-observer:local
-          cp compose.yml compose.mock.yml compose.observer.yml compose.offline.yml README.md "$out/"
+          cp compose.yml compose.mock.yml compose.observer.yml compose.offline.yml README.md addonctl.sh "$out/"
           cp demo_catalog.py ../../vertical/enterprise_scenarios.py ../../qa/scenario-matrix.csv "$out/"
           cp ../../vertical/enterprise_datacenter_scenarios.py ../../vertical/enterprise_context.py ../../vertical/enterprise_catalog_v2.py ../../vertical/enterprise_incident_portfolio.py ../../vertical/incident_portfolio.py ../../vertical/datacenter_incident_catalog.py "$out/"
           python3 "$out/demo_catalog.py" > "$out/catalog.json"
@@ -41,7 +41,7 @@ jobs:
           printf '%s\n' "$GITHUB_SHA" > "$out/source-sha.txt"
           docker image inspect aiops-demo-lab/san-sim:local aiops-demo-lab/storage-mock-api:local aiops-demo-lab/storage-observer:local --format '{{.Id}} {{index .RepoTags 0}}' > "$out/image-ids.txt"
           cd "$out"
-          sha256sum images.tar compose*.yml README.md source-sha.txt image-ids.txt demo_catalog.py enterprise_scenarios.py scenario-matrix.csv catalog.json datacenter.json enterprise_datacenter_scenarios.py enterprise_context.py enterprise_catalog_v2.py enterprise_incident_portfolio.py incident_portfolio.py datacenter_incident_catalog.py > SHA256SUMS
+          sha256sum images.tar compose*.yml README.md addonctl.sh source-sha.txt image-ids.txt demo_catalog.py enterprise_scenarios.py scenario-matrix.csv catalog.json datacenter.json enterprise_datacenter_scenarios.py enterprise_context.py enterprise_catalog_v2.py enterprise_incident_portfolio.py incident_portfolio.py datacenter_incident_catalog.py > SHA256SUMS
           find reference -type f -print0 | sort -z | xargs -0 sha256sum >> SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -111,17 +111,11 @@ jobs:
               assert row["action_authorized"] is False
               assert row["production_authorized"] is False
           PY
-          docker load -i images.tar
-          docker image inspect aiops-demo-lab/san-sim:local aiops-demo-lab/storage-mock-api:local aiops-demo-lab/storage-observer:local --format '{{.Id}} {{index .RepoTags 0}}' | diff - image-ids.txt
-          umask 077
-          mkdir .secrets
-          for name in sim_observer sim_controller mock_api_reader; do
-            openssl rand -hex 32 > ".secrets/$name"
-            chmod 0444 ".secrets/$name"
-          done
-          compose=(docker compose -p aiops-demo-lab-ci -f compose.yml -f compose.mock.yml -f compose.observer.yml -f compose.offline.yml)
-          trap '"${compose[@]}" down' EXIT
-          "${compose[@]}" up -d --no-build --pull never --wait --wait-timeout 75
+          trap 'bash addonctl.sh remove' EXIT
+          bash addonctl.sh install
+          bash addonctl.sh install
+          bash addonctl.sh status
+          compose=(docker compose -p aiops-demo-lab -f compose.yml -f compose.mock.yml -f compose.observer.yml -f compose.offline.yml)
           for service in san-sim storage-mock-api; do
             cid=$("${compose[@]}" ps -q "$service")
             test "$(docker inspect --format '{{.HostConfig.Privileged}} {{.HostConfig.ReadonlyRootfs}} {{len .HostConfig.PortBindings}}' "$cid")" = 'false true 0'
