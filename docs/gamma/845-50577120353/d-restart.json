@@ -1,0 +1,33 @@
+{
+  "source_sha": "e4e006cff5cd36828135a31c550b767aaad444d3",
+  "producer_run": 50549280079,
+  "receiver_sha": "cbc42307127be48cf0ae7f0c66b2051a6e1ddb0e",
+  "run_id": "RUN-91376C7ED0197A8C",
+  "incident_id": "INC-CI-INGEST-748eb90dfaeebece2b9a31daedfcd46a",
+  "evidence": {
+    "EVD-740F0A9E8CB95A5A": "c9b8d8ec78e1fe417ab2a5c309dc085ad007e7b8700a9154ad9436ae8669a5f8",
+    "EVD-95637A47AC93CD07": "0df92154b27b8e338be7ec519463a3fa6cfeb48cc2f75c31010396521db33d33",
+    "EVD-BFF5758880BA85E5": "0a1f4a008c0fcf58a31e655ec420b9ebb2dff84b305fdb239d3058d1bf3d9094",
+    "EVD-D795DDC45C9BC345": "3dd7f241940153471a87a5162b2efa03d6fa0fc406c15f32cab588fe9fed0dd8"
+  },
+  "production_authorized": false,
+  "result": "PASS",
+  "restore": "NOT_RUN",
+  "l4": "HOLD",
+  "job_run": "50577120353",
+  "phase": "after",
+  "before_denial_http": 503,
+  "before": {
+    "postgres": "2026-12-20T03:50:19.169225132Z",
+    "evidence": "2026-12-20T03:50:24.955041161Z",
+    "core": "2026-12-20T03:50:24.958186187Z",
+    "gamma": "2026-12-20T03:50:30.743210309Z"
+  },
+  "after": {
+    "postgres": "2026-12-20T03:51:45.474219385Z",
+    "evidence": "2026-12-20T03:51:52.044292935Z",
+    "core": "2026-12-20T03:51:52.135189631Z",
+    "gamma": "2026-12-20T03:52:01.949799336Z"
+  },
+  "after_denial_http": 503
+}

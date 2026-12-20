@@ -21,3 +21,21 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python3 -I docs/gamma/845-50573774584/verify.py "$RUNNER_TEMP/receipt.zip"
+      - name: Fetch independent timeline and restart archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api repos/alimtalbi-ata/aiops/actions/artifacts/17346012312/zip > "$RUNNER_TEMP/timeline.zip"
+      - name: Verify the seven captures and build a portable offline presentation
+        working-directory: docs/gamma/845-50577120353
+        run: python3 -I verify.py "$RUNNER_TEMP/timeline.zip"
+      - name: Exercise both viewers offline in Chromium HD
+        working-directory: docs/gamma/845-50577120353
+        run: |
+          python3 -m pip install playwright==1.51.0
+          python3 -m playwright install --with-deps chromium
+          python3 test_viewer.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: GAMMA-845-HD-${{ github.sha }}
+          path: docs/gamma/845-50577120353/GAMMA-845.html
+          if-no-files-found: error

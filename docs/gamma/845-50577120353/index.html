@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>GAMMA · Paiement lent · LAB #845</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b1528;color:#f0f6ff;font:18px/1.5 system-ui;min-width:1100px}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:20px}
+header,footer{padding:0 2vw;height:8vh;min-height:58px;background:#111f36}
+header strong{letter-spacing:.1em}small,footer{color:#bbcee9;font-size:15px}
+em{color:#61e4cf;font-style:normal}b{color:#ffcb78}
+main{display:grid;grid-template-columns: minmax(0,1fr) min(25vw,410px);gap:2vw;align-items:center;height:84vh;min-height:640px;padding:1.6vw 2vw}
+button{color:inherit;background:#203654;border:1px solid #42597a;border-radius:8px;font:inherit;cursor:pointer;padding:9px 16px}
+button:focus-visible{outline:3px solid #ffc659;outline-offset:3px}button:hover{background:#324e76}button:disabled{opacity:.42;cursor:default}
+#frame{display:block;width:100%;padding:0;border:0;overflow:hidden;cursor:zoom-in;background:#fff}
+img{display:block;width:100%;height:auto}#frame.zoom{position:fixed;inset:0;z-index:2;height:100vh;overflow:auto;cursor:zoom-out;border-radius:0}
+.zoom img{width:1920px;max-width:none}h1{font-size:clamp(25px,2vw,40px);line-height:1.13;margin:14px 0}
+#step{font-weight:600;color:#89bcff}p{margin:12px 0 20px}
+nav{display:grid;gap:3px;margin-top:18px}nav button{background:transparent;text-align:left;border-color:transparent;font-size:16px;padding:6px 12px;color:#b9c9de}
+nav button[aria-current=true]{background:#153853;color:#89f4dd;border-color:#307777}
+aside{max-height:100%;overflow:auto;padding:6px}
+footer button{font-size:16px}#next{background:#87ecd9;color:#092238;font-weight:650}
+.row{margin-top:12px}code{color:#afc6e5;font-size:14px}
+</style></head>
+<body><header><strong>GAMMA / V3　<em>LAB synthétique</em></strong><span>Paiement lent · #845</span><b>Production interdite · L4 HOLD</b></header>
+<main><section><button id="frame" aria-label="Afficher la capture à taille réelle" aria-pressed="false"><img id="shot" alt=""></button>
+<div class="row"><small>Capture Chromium originale · 1920 × 1080 · Avant redémarrage</small><small>Cliquer pour agrandir · Échap pour revenir</small></div></section>
+<aside><div aria-live="polite"><em id="count"></em><h1 id="title"></h1><div id="step"></div><p id="detail"></p></div>
+<nav aria-label="Étapes de la démonstration"></nav></aside></main>
+<footer><button id="prev">← Précédent</button><code>e4e006c · 50577120353 · RUN-91376C7ED0197A8C</code><span>Lecture seule · Hors ligne</span><button id="next">Suivant →</button></footer>
+<script>
+const slides=[["Ouvrir le dossier","File → Créer un exemple modélisé","Un seul clic crée le dossier du paiement lent. La capture montre la file avant création. Les quatre signaux sont synthétiques.","01-queue.png"],["Évaluer l’impact","Diagnostic → Digital Twin","Deux nœuds sont potentiellement touchés. Les règles confirment l’incident. La cause reste inconnue et aucune nouvelle inférence IA n’a eu lieu.","02-diagnosis.png"],["Vérifier les sources","Evidence identifiers and SHA-256","Les quatre références du dossier actif correspondent aux deux métriques, au journal et à l’événement. Les cartes historiques en dessous ont un autre périmètre.","02-citations.png"],["Lire la décision","Décision → Demander une décision de simulation Policy","La latence passe de 40 à 160 ms dans le scénario. Le retour à 40 ms est une projection. Policy autorise la simulation et interdit toute action réelle.","03-policy.png"],["Contrôler l’exécution","Vérification → Read lifecycle and Learn together","Aucune demande au Worker. Aucun historique Temporal d’intervention sur ce dossier. Le rétablissement du paiement reste à mesurer.","04-progress.png"],["Consulter les résolutions","Learn → Historique des résolutions mesurées","Ce Run ne contient aucune résolution apprise. Le panneau NovaShop présente un historique distinct.","05-learn.png"],["Relire les quatre signaux","Read selected Run timeline → Timeline and historical references si nécessaire","À 09:00:00 UTC, la référence est de 40 ms. À +10 s, elle monte à 160 ms. Le journal signale un paiement lent à +11 s, puis l’alarme arrive à +12 s.","06-timeline.png"]];
+const el=id=>document.getElementById(id),frame=el('frame'),nav=document.querySelector('nav');
+let current=0;
+function zoom(active){
+ frame.classList.toggle('zoom',active);
+ frame.setAttribute('aria-pressed',String(active));
+ frame.setAttribute('aria-label',active?'Revenir à la vue complète':'Afficher la capture à taille réelle');
+ frame.scrollTo(0,0);
+}
+function show(index){
+ if(index<0||index>=slides.length)return;
+ zoom(false);current=index;
+ const [title,step,detail,src]=slides[index];
+ el('count').textContent='ÉTAPE '+(index+1)+' / '+slides.length;
+ el('title').textContent=title;el('step').textContent=step;el('detail').textContent=detail;
+ el('shot').alt=title;el('shot').src=src;
+ el('prev').disabled=index===0;el('next').disabled=index===slides.length-1;
+ Array.from(nav.children).forEach((btn,i)=>btn.setAttribute('aria-current',String(i===index)));
+}
+slides.forEach(([title],i)=>{
+ const btn=document.createElement('button');btn.textContent='0'+(i+1)+'　'+title;
+ btn.onclick=()=>show(i);nav.append(btn);
+});
+frame.onclick=()=>zoom(!frame.classList.contains('zoom'));
+el('prev').onclick=()=>show(current-1);el('next').onclick=()=>show(current+1);
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape')zoom(false);
+ if(frame.classList.contains('zoom'))return;
+ if(e.key==='ArrowRight')show(current+1);
+ if(e.key==='ArrowLeft')show(current-1);
+});
+show(0);
+</script></body></html>

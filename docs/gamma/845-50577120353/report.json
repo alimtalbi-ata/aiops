@@ -1,0 +1,51 @@
+{
+  "result": "PASS",
+  "receiver_sha": "cbc42307127be48cf0ae7f0c66b2051a6e1ddb0e",
+  "source_sha": "e4e006cff5cd36828135a31c550b767aaad444d3",
+  "producer_run": 50549280079,
+  "run_id": "RUN-91376C7ED0197A8C",
+  "incident_id": "INC-CI-INGEST-748eb90dfaeebece2b9a31daedfcd46a",
+  "counts_before": {
+    "aiops_runs_total": 1,
+    "aiops_runs_running": 0,
+    "aiops_runs_blocked": 0,
+    "aiops_runs_resolved": 0
+  },
+  "counts_after": {
+    "aiops_runs_total": 2,
+    "aiops_runs_running": 0,
+    "aiops_runs_blocked": 0,
+    "aiops_runs_resolved": 0
+  },
+  "raw": 4,
+  "incidents": 1,
+  "evidence": {
+    "EVD-740F0A9E8CB95A5A": "c9b8d8ec78e1fe417ab2a5c309dc085ad007e7b8700a9154ad9436ae8669a5f8",
+    "EVD-95637A47AC93CD07": "0df92154b27b8e338be7ec519463a3fa6cfeb48cc2f75c31010396521db33d33",
+    "EVD-BFF5758880BA85E5": "0a1f4a008c0fcf58a31e655ec420b9ebb2dff84b305fdb239d3058d1bf3d9094",
+    "EVD-D795DDC45C9BC345": "3dd7f241940153471a87a5162b2efa03d6fa0fc406c15f32cab588fe9fed0dd8"
+  },
+  "screenshots": {
+    "01-queue": "f1bf2dfeb062a366d363ae9245b031b6471a834abf21331169760a41193ae66d",
+    "02-diagnosis": "eb0354a0ef43907109eb056e12ef09c72cbf4a870dcb2cf16a93a56ff933788e",
+    "02-citations": "b40a2fad9e7d586188b201d6b84495620858be5962b0a9f818be33a4fc5016f9",
+    "03-policy": "85023e61e82f6cda2bc95b397bfefea27a2aa69e1b9aa5b109a2c841339fefa5",
+    "04-progress": "5e57d1cca446a58335b3d29b7880e33a24cbdc3e9bcd63db85334d1d8f26cd8b",
+    "05-learn": "84cc056a8bea62fc044b9977029c7def4068612f423c512a9f0ed08b91e9440c",
+    "06-timeline": "385ddace989582f4861a14adc004104c993f4987065330cc1a6980f112082684"
+  },
+  "affected_nodes": 2,
+  "hypothesis": "INCIDENT_OBSERVED",
+  "policy": "SIMULATE",
+  "operational_decision": "DENY",
+  "synthetic": true,
+  "production_authorized": false,
+  "new_inference": false,
+  "worker_requested": false,
+  "critic_supported": true,
+  "ai_runtime_enabled": false,
+  "dispatcher": "NO_LOCAL_DISPATCH",
+  "learned_cases": 0,
+  "measured_recovery": false,
+  "l4": "HOLD"
+}
