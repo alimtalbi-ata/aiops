@@ -58,7 +58,12 @@ def initialize(root):
     dirs={role:root/name for role,name in (("discovery","measured-discovery"),
                                           ("dashboards","measured-dashboards"),
                                           ("exporter","measured-exporter"))}
-    for path in dirs.values(): path.mkdir(mode=0o755)
+    for path in dirs.values():
+        path.mkdir(mode=0o755)
+        # The receiver intentionally runs with umask 077. These three bind
+        # roots contain only synthetic public scrape/dashboard assets, read by
+        # non-root service users. Keep the parent receiver directory private.
+        path.chmod(0o755)
     atomic_new(dirs["discovery"]/"targets.json",b"[]\n")
     return dirs
 
