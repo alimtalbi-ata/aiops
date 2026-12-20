@@ -207,21 +207,35 @@ def observe_episode(docker, root, source, sql, emit, *, measured=False,
         if not re.fullmatch(r"[a-f0-9]{64}",cid):
             # Compose ps -q omits stopped containers; keep a bounded lifecycle
             # witness for diagnosis while retaining the strict identity refusal.
-            raw=run("ps","-a","--format","json").decode().strip()
-            # Compose versions may return a JSON array or one object per line.
+            # Diagnostic collection must never mask the missing identity.
+            rows=[]
+            diagnostic="UNAVAILABLE"
             try:
-                rows=json.loads(raw) if raw else []
-            except json.JSONDecodeError:
-                rows=[json.loads(line) for line in raw.splitlines() if line.strip()]
-            if isinstance(rows,dict):
-                rows=[rows]
-            emit("named-observability-companion-failure.json",{
-                "classification":"V3_E17_OBSERVABILITY_COMPANION_FAILURE",
-                "source_sha":source,"role":role,"phase":"IDENTITY_READBACK",
-                "services":[{"service":r.get("Service"),"state":r.get("State"),
-                             "exit_code":r.get("ExitCode")} for r in rows
-                            if r.get("Service") in ("grafana","prometheus")],
-                "result":"FAIL","production_authorized":False})
+                raw=run("ps","-a","--format","json").decode().strip()
+                # Compose emits either an array or newline-delimited objects.
+                try:
+                    parsed=json.loads(raw) if raw else []
+                except json.JSONDecodeError:
+                    parsed=[json.loads(line) for line in raw.splitlines() if line.strip()]
+                if isinstance(parsed,dict):
+                    parsed=[parsed]
+                if not isinstance(parsed,list) or not all(isinstance(item,dict) for item in parsed):
+                    raise ValueError("invalid compose ps response")
+                rows=parsed
+                diagnostic="CAPTURED"
+            except (OSError,ValueError,RuntimeError,KeyError,TypeError):
+                diagnostic="UNAVAILABLE"
+            try:
+                emit("named-observability-companion-failure.json",{
+                    "classification":"V3_E17_OBSERVABILITY_COMPANION_FAILURE",
+                    "source_sha":source,"role":role,"phase":"IDENTITY_READBACK",
+                    "diagnostic":diagnostic,
+                    "services":[{"service":item.get("Service"),"state":item.get("State"),
+                                 "exit_code":item.get("ExitCode")} for item in rows
+                                if item.get("Service") in ("grafana","prometheus")],
+                    "result":"FAIL","production_authorized":False})
+            except (OSError,ValueError,RuntimeError,KeyError,TypeError):
+                pass  # The original identity failure remains authoritative.
             raise ValueError("missing companion")
         row,=json.loads(docker("inspect","--type","container",cid))
         nets={project+"_observability"}|({NETWORK} if role=="prometheus" else set())
