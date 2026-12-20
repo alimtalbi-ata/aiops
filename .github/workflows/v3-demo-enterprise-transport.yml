@@ -55,3 +55,27 @@ jobs:
           assert result["production_authorized"] is False
           print(json.dumps(result, sort_keys=True))
           PY
+      - name: Verify signed Enterprise support before Docker
+        run: |
+          set -euo pipefail
+          PYTHONPATH=v3-spike/kit/release-lab python3 - "$RUNNER_TEMP/enterprise-transport/receiver" <<'PY'
+          import json, sys, importlib.util
+          from pathlib import Path
+          from types import SimpleNamespace
+          from full_enterprise_producer_pins import read_json
+          path = Path("v3-spike/kit/release-lab/full-enterprise-cold-oci.py")
+          spec = importlib.util.spec_from_file_location("qualified_gamma_cold", path)
+          module = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(module)
+          pins = read_json(Path(".github/lab-pins/full-enterprise-7001b19.json"))
+          args = SimpleNamespace(key_sha=pins["public_der_sha256"],
+              producer_daemon=pins["producer_daemon_id"],
+              bom_sha=pins["bom_sha256"], archive_sha=pins["content_tar_sha256"])
+          signed, support, bom, sbom = module.admit(Path(sys.argv[1]), args, source=pins["source_sha"])
+          assert len(bom["images"]) == 24
+          print(json.dumps({"stage":"SIGNED_ENTERPRISE_SUPPORT_VERIFIED",
+              "source_sha":pins["source_sha"], "producer_run":pins["producer_run"],
+              "signature_verified":True, "support_verified":True, "sbom_verified":True,
+              "images":24, "oci_imported":False, "runtime_qualified":False,
+              "production_authorized":False}, sort_keys=True))
+          PY
