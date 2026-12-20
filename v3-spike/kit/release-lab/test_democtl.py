@@ -1,4 +1,7 @@
 import unittest
+import subprocess
+import tempfile
+from pathlib import Path
 from unittest.mock import Mock, patch
 import democtl
 
@@ -33,6 +36,45 @@ class DemoControllerTests(unittest.TestCase):
     def test_prepare_rejects_invalid_signature(self, prepare):
         with self.assertRaisesRegex(ValueError, "signature"):
             democtl.prepare_novashop("bundle", "destination", "source", "producer", "key")
+
+    def test_storage_verification_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp) / "bundle"
+            bundle.mkdir()
+            key = Path(tmp) / "trusted.pem"
+            key.touch()
+            runner = Mock()
+            result = democtl.verify_storage(bundle, key, runner)
+            self.assertEqual(runner.call_count, 2)
+            first, second = runner.call_args_list
+            self.assertEqual(first.args[0], ["openssl", "pkeyutl", "-verify",
+                "-rawin", "-pubin", "-inkey", str(key.resolve()), "-in",
+                "SHA256SUMS", "-sigfile", "SHA256SUMS.sig"])
+            self.assertEqual(second.args[0], ["sha256sum", "--strict", "-c", "SHA256SUMS"])
+            for call in (first, second):
+                self.assertEqual(call.kwargs["cwd"], bundle.resolve())
+                self.assertTrue(call.kwargs["check"])
+            self.assertTrue(result["signature_and_checksums_verified"])
+            self.assertFalse(result["runtime_qualified"])
+            self.assertFalse(result["production_authorized"])
+
+    def test_storage_invalid_signature_stops_before_checksums(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            key = Path(tmp) / "trusted.pem"
+            key.touch()
+            runner = Mock(side_effect=subprocess.CalledProcessError(1, "openssl"))
+            with self.assertRaises(subprocess.CalledProcessError):
+                democtl.verify_storage(tmp, key, runner)
+            runner.assert_called_once()
+
+    def test_storage_invalid_checksum_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            key = Path(tmp) / "trusted.pem"
+            key.touch()
+            runner = Mock(side_effect=[None, subprocess.CalledProcessError(1, "sha256sum")])
+            with self.assertRaises(subprocess.CalledProcessError):
+                democtl.verify_storage(tmp, key, runner)
+            self.assertEqual(runner.call_count, 2)
 
     def test_unknown_module_rejected_before_docker(self):
         runner = Mock()
