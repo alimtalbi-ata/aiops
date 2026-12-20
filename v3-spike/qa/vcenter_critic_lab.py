@@ -33,6 +33,10 @@ def inputs():
         counts = [count(p, s) for p, s in zip(probes, statuses, strict=True)]
         values = dict(zip(("baseline", "incident", "fresh"), counts))
         candidate["successful_probes"] = values
+        candidate["timeline"] = [
+            {"alias": alias, "phase": phase, "samples": [s["status"] for s in probe["samples"]]}
+            for alias, phase, probe in zip(candidate["evidence_ids"], values, probes, strict=True)
+        ]
         rows.append((label, ctx, [digest(p) for p in probes]))
     return rows
 
