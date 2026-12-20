@@ -1,5 +1,6 @@
 name: E17 current signed native multiconsole LAB
 on:
+  workflow_dispatch:
   push:
     branches: ['lab/e17-current-pin-gate-20261220']
     paths: ['.github/workflows/v3-e17-current-multiconsole.yml']
@@ -7,12 +8,12 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: v3-e17-current-multiconsole-${{ github.ref_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'push' }}
+  group: v3-e17-current-multiconsole-${{ github.ref_name }}
   cancel-in-progress: false
 jobs:
   multiconsole:
     # Allow explicit retries after transient runner or checkout failures.
-    if: github.event_name == 'push' && github.ref_name == 'lab/e17-current-pin-gate-20261220'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_name == 'lab/e17-current-pin-gate-20261220'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
@@ -285,6 +286,7 @@ jobs:
                             "test":(root/"test_e17_demo_console_browser_navigation.py").read_text()}))
           PY
       - name: Execute a fresh signed E17 episode and native companion consoles
+        id: replay
         timeout-minutes: 70
         env:
           E17_SIGNED_COLD: '1'
@@ -297,6 +299,7 @@ jobs:
           umask 077
           python3 v3-spike/kit/release-lab/named_e17_runtime_ci.py
       - name: Verify recovered functional receipt against current signed admission
+        if: ${{ !cancelled() && (steps.replay.outcome == 'success' || steps.replay.outcome == 'failure') }}
         run: |
           set -euo pipefail
           python3 - "$V3_ROOT" <<'PY'
@@ -393,5 +396,6 @@ jobs:
             /tmp/aiops-v3-rootless-ci/named-signed-business-consoles.json
             /tmp/aiops-v3-rootless-ci/named-current-multiconsole-result.json
             /tmp/aiops-v3-rootless-ci/named-console-capture.json
+            /tmp/aiops-v3-rootless-ci/named-signed-console-deferred.json
           if-no-files-found: warn
           retention-days: 7
