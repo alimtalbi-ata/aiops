@@ -43,7 +43,7 @@ jobs:
       - name: Validate receipt against actual Datacenter generator
         run: |
           set -euo pipefail
-          python3 v3-spike/kit/san-sim/demo_catalog.py --datacenter --tick 1 > "$RUNNER_TEMP/datacenter-events.json"
+          PYTHONPATH=v3-spike/vertical python3 v3-spike/kit/san-sim/demo_catalog.py --datacenter --tick 1 > "$RUNNER_TEMP/datacenter-events.json"
           python3 v3-spike/kit/release-lab/demo_campaign_receipt.py "$RUNNER_TEMP/datacenter-events.json" > "$RUNNER_TEMP/datacenter-receipt.json"
           python3 - "$RUNNER_TEMP/datacenter-receipt.json" <<'PY'
           import json,sys
