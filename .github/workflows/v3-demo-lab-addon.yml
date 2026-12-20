@@ -267,3 +267,12 @@ jobs:
           docker volume inspect enterprise-fixture-data >/dev/null
           echo 'ISOLATED_COEXISTENCE_FIXTURE_PASS'
           echo 'OFFLINE_STORAGE_ADDON_START_PASS; enterprise coexistence and external trust not qualified'
+      - name: Preserve generated Datacenter campaign and validation receipt
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: demo-datacenter-campaign-receipt
+          path: |
+            ${{ runner.temp }}/datacenter-events.json
+            ${{ runner.temp }}/datacenter-receipt.json
+          if-no-files-found: warn
