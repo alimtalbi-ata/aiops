@@ -505,7 +505,7 @@
     {
       "id": 15,
       "type": "timeseries",
-      "title": "Blocked runs — observed count",
+      "title": "Prometheus scrape duration — seconds",
       "gridPos": {
         "x": 0,
         "y": 31,
@@ -519,13 +519,13 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "aiops_runs_blocked{job=\"v3-core\"}",
+          "expr": "scrape_duration_seconds{job=~\"v3-(core|twin|evidence|policy|worker)\"}",
           "legendFormat": "{{job}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short"
+          "unit": "s"
         },
         "overrides": []
       },
@@ -539,12 +539,12 @@
           "sort": "none"
         }
       },
-      "description": "Direct value of the existing aiops_runs_blocked metric exposed by v3-core. No rate, incident impact or root-cause inference."
+      "description": "Native Prometheus scrape_duration_seconds per discovered V3 target. Measures collector request duration, not application response latency or E17 verified user experience."
     },
     {
       "id": 16,
       "type": "timeseries",
-      "title": "Resolved runs — observed count",
+      "title": "Prometheus scrape samples — observed",
       "gridPos": {
         "x": 12,
         "y": 31,
@@ -558,7 +558,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "aiops_runs_resolved{job=\"v3-core\"}",
+          "expr": "scrape_samples_scraped{job=~\"v3-(core|twin|evidence|policy|worker)\"}",
           "legendFormat": "{{job}}"
         }
       ],
@@ -578,7 +578,7 @@
           "sort": "none"
         }
       },
-      "description": "Direct value of the existing aiops_runs_resolved metric exposed by v3-core. No resolution-rate or remediation-effectiveness inference."
+      "description": "Native Prometheus scrape_samples_scraped per discovered V3 target. Tracks samples obtained during a scrape, not incidents, coverage guarantees, or evidence quality."
     }
   ],
   "schemaVersion": 39,
