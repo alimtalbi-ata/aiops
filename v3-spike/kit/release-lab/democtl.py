@@ -2,6 +2,7 @@
 import argparse
 import json
 import hashlib
+import os
 from pathlib import Path
 import subprocess
 
@@ -9,6 +10,20 @@ MODULES = {
     "storage": {"project": "aiops-demo-lab", "images": 3},
     "novashop": {"project": "aiops-demo-novashop", "images": 8},
 }
+
+
+def docker_environment():
+    env = {"PATH": "/usr/bin:/bin"}
+    host = os.environ.get("DOCKER_HOST")
+    if host is not None:
+        expected = f"unix:///run/user/{os.getuid()}/docker.sock"
+        if (host != expected or os.getuid() == 0
+                or os.environ.get("GITHUB_ACTIONS") != "true"
+                or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"):
+            raise ValueError("Unsupported explicit Docker endpoint")
+        env["DOCKER_HOST"] = expected
+        env["XDG_RUNTIME_DIR"] = f"/run/user/{os.getuid()}"
+    return env
 
 
 def inventory():
@@ -22,7 +37,7 @@ def status(module, runner=subprocess.run):
     result = runner(["docker", "ps", "-a", "--filter",
                      "label=com.docker.compose.project=" + project,
                      "--format", "{{json .}}"], check=True,
-                    capture_output=True, text=True)
+                    capture_output=True, text=True, env=docker_environment())
     return {"module": module, "project": project,
             "containers": [json.loads(line) for line in result.stdout.splitlines()
                            if line.strip()],
@@ -89,7 +104,7 @@ def storage_lifecycle(action, bundle, trusted_key, runner=subprocess.run):
     bundle, key = validate_storage_lifecycle_inputs(bundle, trusted_key, runner)
     # Use a minimal environment; do not inherit Compose project overrides.
     runner(["bash", str(bundle / "addonctl.sh"), action], cwd=bundle,
-           env={"PATH": "/usr/bin:/bin", "DEMO_TRUSTED_PUBLIC_KEY": str(key)},
+           env={**docker_environment(), "DEMO_TRUSTED_PUBLIC_KEY": str(key)},
            check=True, capture_output=True, text=True)
     return {"module": "storage", "action": action,
             "runtime_qualified": False, "production_authorized": False}
@@ -128,7 +143,7 @@ def start_prepared_novashop(root, runner=subprocess.run):
         raise ValueError("Compose receipt mismatch")
     if receipt.get("env_sha256") != "sha256:" + hashlib.sha256((compose / ".env").read_bytes()).hexdigest():
         raise ValueError("Environment receipt mismatch")
-    env = {"PATH": "/usr/bin:/bin"}
+    env = docker_environment()
     importer = Path(__file__).resolve().with_name("novashop_demo_import.sh")
     runner(["bash", str(importer), str(layout), str(proof)], cwd=root,
            env=env, check=True)
@@ -173,7 +188,7 @@ def novashop_lifecycle(action, destination, runner=subprocess.run):
     command = ["docker", "compose", "-p", MODULES["novashop"]["project"],
                "-f", str(compose / "compose.json"), "--env-file", str(compose / ".env")]
     runner(command + ["stop" if action == "stop" else "down"],
-           cwd=compose, env={"PATH": "/usr/bin:/bin"}, check=True)
+           cwd=compose, env=docker_environment(), check=True)
     return {"module": "novashop", "action": action,
             "volumes_deleted": False, "production_authorized": False}
 
@@ -203,7 +218,7 @@ def preflight_all(storage_bundle, storage_key, nova_bundle, destination,
     compose = root / "compose"
     runner(["docker", "compose", "-p", MODULES["novashop"]["project"],
             "-f", str(compose / "compose.json"), "--env-file", str(compose / ".env"),
-            "config", "--quiet"], cwd=compose, env={"PATH": "/usr/bin:/bin"}, check=True)
+            "config", "--quiet"], cwd=compose, env=docker_environment(), check=True)
     return {"classification": "DEMO_PREFLIGHT_ONLY", "storage": storage,
             "novashop": nova, "novashop_compose": rendered, "docker_mutated": False,
             "runtime_qualified": False, "production_authorized": False}
