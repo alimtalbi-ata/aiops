@@ -285,6 +285,23 @@ class DemoControllerTests(unittest.TestCase):
                                  if fail else "both-start-commands-completed")
 
     @patch.object(democtl, "check_enterprise_contract", return_value={"compatible": True})
+    def test_install_all_storage_status_failure_is_journaled(self, compatibility):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "demo"
+            def preflight(*args):
+                root.mkdir()
+            with patch.object(democtl, "preflight_all", side_effect=preflight), \
+                 patch.object(democtl, "status", return_value={"containers": [{"ID": "existing"}]}), \
+                 patch.object(democtl, "storage_lifecycle") as storage:
+                with self.assertRaisesRegex(ValueError, "Existing Storage project"):
+                    democtl.install_all("storage", "key", "nova", root,
+                                        "source", "producer", "sha",
+                                        enterprise_contract="contract.json")
+                storage.assert_not_called()
+            journal = json.loads((root / "install-state.json").read_text())
+            self.assertEqual(journal["state"], "partial-failure-inspect-before-retry")
+
+    @patch.object(democtl, "check_enterprise_contract", return_value={"compatible": True})
     def test_install_all_preflight_failure_blocks_mutations(self, compatibility):
         with patch.object(democtl, "preflight_all", side_effect=ValueError("signature")), \
              patch.object(democtl, "storage_lifecycle") as storage, \
