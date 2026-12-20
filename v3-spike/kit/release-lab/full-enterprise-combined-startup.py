@@ -384,7 +384,19 @@ def main(args, *, demo_lab_callback=None):
                         and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
                         and os.environ.get("GITHUB_REF_NAME") == "feat/v3-demo-lab-oci-addon-20261220",
                         "Demo callback restricted to dedicated hosted LAB")
+                discovery_before = get(gamma, "/api/v1/enterprise-discovery")
+                counts_before = counts()
                 demo_lab_callback()
+                require(bool(get(gamma, "/", parse=False)), "GAMMA unavailable after Demo removal")
+                require(get(gamma, "/api/v1/enterprise-discovery") == discovery_before,
+                        "GAMMA discovery changed after Demo removal")
+                require(counts() == counts_before, "Enterprise inventory changed during resource-only Demo lifecycle")
+                write(out/"demo-enterprise-continuity.json", {
+                    "classification":"LAB_ENTERPRISE_DISCOVERY_AND_INVENTORY_CONTINUITY_ONLY",
+                    "result":"PASS", "source_sha":SOURCE, "producer_run":producer_run,
+                    "receiver_daemon":cold, "gamma_http_readback":True,
+                    "discovery_unchanged":True, "inventory_unchanged":True,
+                    "evidence_payload_persistence_qualified":False, "production_authorized":False})
             if os.environ.get("GITHUB_REF_NAME") in ("qa/v3-central-e4e006c-845-20261220", "qa/v3-d-e4e006c-845-restart-20261220", "qa/v3-d-e4e006c-845-pg-restore-20261220"):
                 require(intake_mode == retained == "0", "separate incident required")
                 from installed_latency_845 import exercise
