@@ -219,10 +219,23 @@ def install_all(storage_bundle, storage_key, nova_bundle, destination,
             "enterprise_interop_qualified": False, "production_authorized": False}
 
 
+def check_enterprise_contract(document):
+    # Reuse the sibling Demo contract without importing an Enterprise runtime.
+    import importlib.util
+    path = Path(__file__).resolve().parent.parent / "san-sim" / "enterprise_compat.py"
+    spec = importlib.util.spec_from_file_location("demo_enterprise_compat", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    with Path(document).open() as stream:
+        return module.negotiate(json.load(stream))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("inventory")
+    p = commands.add_parser("check-enterprise")
+    p.add_argument("document", type=Path)
     p = commands.add_parser("status")
     p.add_argument("module", choices=sorted(MODULES))
     p = commands.add_parser("prepare-novashop")
@@ -264,17 +277,23 @@ def main():
         p.add_argument("source")
         p.add_argument("producer")
         p.add_argument("trusted_key_sha")
+        p.add_argument("--enterprise-contract", type=Path, required=(action == "install-all"))
     args = parser.parse_args()
     if args.command == "inventory":
         result = inventory()
+    elif args.command == "check-enterprise":
+        result = check_enterprise_contract(args.document)
     elif args.command == "status":
         result = status(args.module)
     elif args.command in ("stop-novashop", "remove-novashop"):
         result = novashop_lifecycle(args.command.split("-")[0], args.destination)
     elif args.command == "install-all":
+        check_enterprise_contract(args.enterprise_contract)
         result = install_all(args.storage_bundle, args.storage_key, args.nova_bundle,
                              args.destination, args.source, args.producer, args.trusted_key_sha)
     elif args.command == "preflight-all":
+        if args.enterprise_contract:
+            check_enterprise_contract(args.enterprise_contract)
         result = preflight_all(args.storage_bundle, args.storage_key, args.nova_bundle,
                                args.destination, args.source, args.producer, args.trusted_key_sha)
     elif args.command == "install-novashop":
