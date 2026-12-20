@@ -19,6 +19,13 @@ on:
       - 'v3-spike/kit/release-lab/test_demo_evidence_http.py'
       - 'v3-spike/kit/release-lab/demo_datacenter_evidence.py'
       - 'v3-spike/kit/san-sim/demo_catalog.py'
+      - 'v3-spike/vertical/enterprise_scenarios.py'
+      - 'v3-spike/vertical/enterprise_datacenter_scenarios.py'
+      - 'v3-spike/vertical/enterprise_context.py'
+      - 'v3-spike/vertical/enterprise_catalog_v2.py'
+      - 'v3-spike/vertical/enterprise_incident_portfolio.py'
+      - 'v3-spike/vertical/incident_portfolio.py'
+      - 'v3-spike/vertical/datacenter_incident_catalog.py'
       - 'v3-spike/kit/release-lab/demo_canonical_ingest.py'
       - 'v3-spike/kit/release-lab/test_demo_canonical_ingest.py'
 permissions:
