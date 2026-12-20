@@ -394,6 +394,21 @@ jobs:
           assert result["gamma_readback_qualified"] is False
           assert result["verify_qualified"] is False
           assert result["production_authorized"] is False
+          from pathlib import Path
+          sys.path.insert(0,"v3-spike/vertical")
+          from core_read import read_run,read_catalog
+          core_port=port("core",810)
+          canonical=read_run(core_port,os.environ["V3_LAB_TOKEN"],result["run_id"],
+                             include_ingestion_scenario=True)
+          assert canonical["run"]["incident_id"]==result["incident_id"]
+          assert canonical["run"]["mode"]=="DEMO"
+          assert canonical["production_authorized"] is False
+          catalog=read_catalog(core_port,os.environ["V3_LAB_TOKEN"])
+          assert any(item["run_id"]==result["run_id"] and
+                     item["incident_id"]==result["incident_id"] for item in catalog["items"]), "Run absent from NOC catalogue"
+          result["noc_catalog_readback_qualified"]=True
+          result["noc_catalog_classification"]=catalog["classification"]
+          result["gamma_browser_readback_qualified"]=False
           print(json.dumps(result,sort_keys=True))
           PY
       - name: Preserve exact-run interoperability evidence
