@@ -771,6 +771,71 @@ class GammaHttpTests(unittest.TestCase):
                 http.shutdown()
                 worker.join(5)
 
+    def test_operator_timeline_desktop_navigation_and_scope(self):
+        """Actual GAMMA HTML with a synthetic read-only enterprise context."""
+        from pathlib import Path
+        from urllib.parse import urlsplit, parse_qs
+        from playwright.sync_api import sync_playwright, expect
+        html=Path(__file__).with_name("operator.html").read_text()
+        a,b="RUN-"+"A"*16,"RUN-"+"B"*16
+        ia,ib="INC-FIXTURE-A","INC-FIXTURE-B"
+        enterprise={"classification":"SYNTHETIC_ENTERPRISE_CONTEXT_E1",
+                    "run_id":a,"incident_id":ia,"production_authorized":False,
+                    "operational_decision":"DENY","observed_outage_established":False,
+                    "causality_established":False,"potential_exposure":{},
+                    "reported_user_ids":[],"root":"NODE-CI-ROOT","document_references":[],
+                    "timeline":[{"source":"log:fixture","event_id":"EV1","resource":"NODE-CI-ROOT",
+                                 "evidence_id":"E-FIXTURE-A","payload_hash":"a"*64,
+                                 "occurred_at":"2026-01-01T10:00:00Z","message":"fixture incident A"}]}
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch(headless=True)
+            try:
+                for width,height in ((1920,1080),(1440,900)):
+                    with self.subTest(width=width,height=height):
+                        page=browser.new_page(viewport={"width":width,"height":height})
+                        requests=[]
+                        def route_request(route):
+                            url=urlsplit(route.request.url)
+                            if url.path=="/" and url.netloc=="127.0.0.1:18080":
+                                route.fulfill(content_type="text/html; charset=utf-8",body=html)
+                            elif url.path=="/api/v1/enterprise-context":
+                                requests.append((route.request.method,parse_qs(url.query)))
+                                # The second request deliberately receives A, never B.
+                                route.fulfill(json=enterprise)
+                            else:
+                                route.abort()
+                        try:
+                            page.route("**/*",route_request)
+                            page.goto("http://127.0.0.1:18080/")
+                            def select(rid,iid):
+                                page.evaluate("""([rid,iid])=>{
+                                    selectDynamicRun(rid,iid);
+                                    document.querySelector('#overview-identity').textContent=rid+' · '+iid;
+                                    document.querySelector('#overview-content').hidden=false;
+                                }""",[rid,iid])
+                            select(a,ia)
+                            expect(page.locator("#enterprise-workbench")).to_be_hidden()
+                            page.locator("#overview-timeline-open").click()
+                            expect(page.locator("#enterprise-workbench")).to_be_visible()
+                            expect(page.locator("#enterprise-workbench")).to_be_focused()
+                            expect(page.locator("#enterprise-result")).to_contain_text(a)
+                            expect(page.locator("#timeline-state")).to_have_text("1 scoped signals · "+a+" · DENY")
+                            expect(page.locator("#timeline-signals")).to_contain_text("E-FIXTURE-A")
+                            self.assertEqual(requests,[("GET",{"run_id":[a]})])
+                            select(b,ib)
+                            expect(page.locator("#enterprise-result")).to_have_text("UNKNOWN / DENY — selection changed")
+                            expect(page.locator("#timeline-signals")).to_be_empty()
+                            page.locator("header details > summary").click()
+                            expect(page.locator("#enterprise-workbench")).to_be_hidden()
+                            page.locator("#overview-timeline-open").click()
+                            expect(page.locator("#enterprise-result")).to_have_text("UNKNOWN / DENY — enterprise context unavailable")
+                            expect(page.locator("#timeline-signals")).to_be_empty()
+                            self.assertEqual(requests,[("GET",{"run_id":[a]}),("GET",{"run_id":[b]})])
+                        finally:
+                            page.close()
+            finally:
+                browser.close()
+
     def test_e17_verify_open_desktop_navigation(self):
         """Real GAMMA HTML, synthetic selected Run; navigation must not call Verify."""
         from pathlib import Path
