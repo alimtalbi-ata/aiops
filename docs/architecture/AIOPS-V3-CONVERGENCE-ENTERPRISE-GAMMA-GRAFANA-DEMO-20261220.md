@@ -1,0 +1,45 @@
+# AIOps V3 — plan de convergence Enterprise / GAMMA / Grafana / Demo (20 décembre 2026)
+
+## Portée et état des preuves
+
+Ce document est un **plan d'intégration**, pas une preuve de qualification ni une autorisation de fusion. État observé des PR : #1138 (GAMMA, draft), #1134 (Grafana, draft), #1130 (Enterprise convergence, draft), #1136 (Demo, draft), #1137 (ADR, draft). #1133 est fusionnée.
+
+## Matrice de recouvrement constatée dans les fichiers des PR
+
+| Fichier | PR concernées | Arbitrage |
+| --- | --- | --- |
+| `v3-spike/kit/release-lab/console-release-ci.sh` | #1138, #1130 | Intégrer le reçu SHA HTML GAMMA et conserver intégralement les pins/gates du producteur Enterprise. |
+| `.github/workflows/v3-full-enterprise-release.yml` | #1134, #1130 | Préserver le contrôle du dashboard signé ET les contrôles d'admission/recette Enterprise. |
+| `v3-spike/kit/release-lab/enterprise_oci_campaign.sh` | #1138 seulement dans ce groupe | Conserver la comparaison récepteur du SHA HTML installé au reçu producteur. |
+| `v3-spike/kit/observability/grafana-dashboard.json` | #1134 seulement | Qualifier les octets du dashboard réellement embarqué, pas seulement la source. |
+| `v3-spike/vertical/operator.html` | #1138 seulement | Vérifier les captures et la navigation sur l'image installée. |
+| `v3-spike/kit/san-sim/*` et layout NovaShop | #1136 seulement | Adapter Demo à Enterprise, sans changement ni redéploiement du coeur. |
+
+Les recouvrements sont établis par les listes de fichiers modifiés, **pas** par une simulation de merge : les conflits effectifs restent à tester.
+
+## Ordre de convergence sans double travail
+
+1. **CENTRAL** : figer les SHA des candidats #1130, #1138, #1134, #1136 ; vérifier base et écarts, et choisir une seule branche d'intégration autorisée.
+2. **C / D** : intégrer #1130 avec #1138, en conservant les deux ensembles de vérifications producteur/récepteur et le SHA HTML GAMMA. Ne jamais modifier les reçus historiques.
+3. **D / observabilité** : intégrer #1134 ; contrôler que le support manifest signé couvre le dashboard et que le récepteur lit les mêmes octets. Un PASS source-kit ne vaut pas PASS OCI signé.
+4. **A** : exécuter le parcours GAMMA réel (Run, Evidence, IA, Policy/HITL, Verify, Learn), sur le candidat intégré ; conserver les états UNKNOWN/DENY lorsqu'aucune preuve serveur ne justifie mieux.
+5. **C / Demo** : qualifier #1136 comme extension facultative, avec préflight de compatibilité versionné. Installer/désinstaller Demo sans changement d'image, volume, réseau ou configuration Enterprise ; refuser une version incompatible.
+6. **D indépendant** : vérifier bundle signé, cold install, readback des octets GAMMA et Grafana, signatures, manifestes, preuves de scénarios et échec fermé sur altération. Réutiliser les recettes existantes et ne relancer que les vérifications invalidées par l'intégration.
+7. **CENTRAL** : fusion uniquement si la preuve CI et les reçus correspondent au SHA exact de la branche candidate ; publier limites et statut dans les PR concernées.
+
+## Conditions bloquantes
+
+- Enterprise doit fonctionner sans OCI Demo ; aucune dépendance au simulateur ni redéploiement du coeur.
+- Ne pas confondre captures de fixtures Chromium, exécution backend réelle, et preuve de distribution signée.
+- Ne pas transformer une décision IA, un état Core RESOLVED ou une simulation en preuve de remédiation effective.
+- Ne pas assouplir les protections d'admission LAB, ni autoriser la production par simple passage des tests LAB.
+- Aucun merge automatique de branches divergentes sans inspection des différences sur les fichiers partagés.
+
+## Critères d'acceptation minimaux
+
+- SHA exact source / merge CI / bundle / installation traçable.
+- HTML GAMMA installé égal au reçu du producteur ; mismatch rejeté.
+- Dashboard Grafana installé égal à l'actif du support manifest signé ; mismatch rejeté.
+- Un Run E17 réel RECOVERED et un NOT_RECOVERED avec Evidence/Verify et captures cohérentes.
+- Demo optionnelle compatible, et Enterprise inchangée avant/après installation et retrait de Demo.
+- Résultats et limites documentés sur GitHub ; aucune promotion de statut sans preuve.
