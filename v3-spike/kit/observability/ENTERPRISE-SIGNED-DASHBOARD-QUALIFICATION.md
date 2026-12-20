@@ -28,10 +28,14 @@ PR #1134 preserves dashboard UID `aiops-v3-lab`, datasource UID `v3-lab-promethe
 - `v3-spike/kit/release-lab/distribution_manifest.py` constructs the Ed25519 statement with `support_manifest_sha256`; the signed statement authenticates the support manifest, not just the OCI images. The trusted public key must still be independently pinned.
 - Producer discovery is complete. Remaining evidence is a newly produced bundle with the intended dashboard bytes, its signed statement, receiver verification and Grafana readback.
 
+## Producer CI trigger gap (verified at current PR head)
+
+The existing `.github/workflows/v3-full-enterprise-release.yml` is push-triggered only on a fixed list of historical Enterprise branches; **this PR branch is not in that list**. Therefore the source-kit CI on this PR cannot produce a new signed Enterprise distribution. Do not treat the absence of a producer run as a passing producer qualification, and do not rewrite historical release branches merely to obtain a green badge. The next controlled release action must run the authorized producer at the exact candidate SHA, retain its 24-image signed receipt and independently validate the dashboard bytes in the resulting bundle. A producer-only receipt is not a cold-install or Grafana provisioning proof.
+
 ## Existing implementation references
 
 - `v3-spike/kit/release-lab/named_e17_observability.py`: `signed_assets` (manifest/asset SHA checks), `render` (source versus sealed selection), Grafana read-only mounts.
 - `v3-spike/kit/release-lab/named_e17_runtime_ci.py`: signature statement and `support_manifest_sha256` handoff.
 - `v3-spike/kit/release-lab/assemble.py`: produces a **different** `V3_DISPOSABLE_LAB_KIT` `manifest.json`; this is not the Enterprise support manifest generator.
 
-**Status:** Enterprise manifest producer identified; source CI qualified at commit `3fe66a993f4dd8e4f8b9f1dd045d4f3be9c43dd9`; signed Enterprise packaging and Grafana runtime rendering not yet qualified.
+**Status:** Enterprise manifest producer identified; Quality Gates 3/3 PASS on `9f8f744c5e10d4b8f9f66a2a4e4e7a6cf0fb4ad7` ([run 50654013689](https://github.com/alimtalbi-ata/aiops/actions/runs/50654013689)); source kit and three-install runs were still active at last inspection. Signed Enterprise packaging and Grafana runtime rendering not yet qualified.
