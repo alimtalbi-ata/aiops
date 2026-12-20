@@ -271,6 +271,25 @@ class DemoControllerTests(unittest.TestCase):
             democtl.novashop_lifecycle("remove", "new", runner)
         runner.assert_not_called()
 
+    @patch.dict("os.environ", {"RUNNER_ENVIRONMENT": "github-hosted"})
+    def test_preflight_rejects_foreign_novashop_project_before_compose(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "prepared"
+            compose = root / "compose"
+            def render(*args, **kwargs):
+                compose.mkdir(parents=True)
+                (compose / "compose.json").write_text('{"name":"aiops-enterprise"}')
+                return {}
+            runner = Mock()
+            runner.return_value.stdout = ""
+            with patch.object(democtl, "status", return_value={"containers": []}), \
+                 patch.object(democtl, "validate_storage_lifecycle_inputs"), \
+                 patch.object(democtl, "prepare_novashop", return_value={}), \
+                 patch.object(democtl, "render_novashop", side_effect=render):
+                with self.assertRaisesRegex(ValueError, "Unexpected NovaShop Compose project"):
+                    democtl.preflight_all(tmp, tmp, tmp, root, "source", "producer", "key", runner)
+            runner.assert_not_called()
+
     @patch.object(democtl, "check_enterprise_contract", return_value={"compatible": True})
     def test_install_all_order_and_failure_journal(self, compatibility):
         for fail in (False, True):
