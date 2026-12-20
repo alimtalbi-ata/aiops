@@ -149,3 +149,25 @@ jobs:
           else:
               raise AssertionError("Unsafe campaign accepted")
           PY
+      - name: Exercise historical selections with canonical response fixtures
+        run: |
+          PYTHONPATH=v3-spike/kit/release-lab python3 - "$RUNNER_TEMP/datacenter-events.json" <<'PY'
+          import json, sys
+          from demo_canonical_ingest import exercise_fixture
+          from test_demo_canonical_ingest import fixture
+          document = json.load(open(sys.argv[1]))
+          calls = []
+          def submit(selection):
+              calls.append(selection)
+              i = len(calls)
+              item = fixture()
+              item["core"]["run"]["run_id"] = "RUN-" + format(i, "016X")
+              item["core"]["run"]["incident_id"] = "INC-CI-INGEST-" + format(i, "032x")
+              return item
+          result = exercise_fixture(document, submit)
+          assert len(calls) == len(result["results"]) == 8
+          assert sum(row["result"]["evidence_count"] for row in result["results"]) == 32
+          assert result["enterprise_ingested"] is False
+          assert result["readback_verified"] is False
+          assert result["production_authorized"] is False
+          PY
