@@ -42,3 +42,25 @@ class CanonicalTests(unittest.TestCase):
         item["stored_evidence"].pop()
         with self.assertRaises(ValueError):
             validate_result(item)
+
+    def test_malformed_envelopes(self):
+        for item in (None, [], {}, {"core": None}, {"core": {"run": []}}):
+            with self.subTest(item=item), self.assertRaises(ValueError):
+                validate_result(item)
+
+    def test_malformed_fields(self):
+        for key in ("run_id", "incident_id"):
+            item = fixture()
+            item["core"]["run"][key] = 123
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                validate_result(item)
+        for record in (None, [], {"evidence_id": 123}, {"evidence_id": "EVD-0000000000000000", "payload_hash": None}):
+            item = fixture()
+            item["stored_evidence"][0] = record
+            with self.subTest(record=record), self.assertRaises(ValueError):
+                validate_result(item)
+
+    def test_fixed_cardinality(self):
+        for count in (0, 3, 5, True, 4.0):
+            with self.subTest(count=count), self.assertRaises(ValueError):
+                validate_result(fixture(), count)
