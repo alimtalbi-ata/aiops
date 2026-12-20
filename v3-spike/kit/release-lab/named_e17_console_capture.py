@@ -162,3 +162,38 @@ def capture(docker,root,network,emit,episode,report,source_sha,*,gamma,signed_im
         require(status=="PASS","browser phase failed: "+phase)
     finally:
         docker("rm","-f",cid,timeout=30)
+
+
+def deferrable_navigation_failure(receipt, *, source, run_id, signed_images, failure):
+    """Allow independent companions to run after a bounded read-only UI failure.
+
+    Never convert failure to success; caller must fail the aggregate campaign.
+    Identity, envelope, write-fence, verification-readback and cleanup failures
+    must remain immediate hard stops.
+    """
+    try:
+        if not (receipt["classification"]=="V3_E17_NATIVE_CONSOLE_CAPTURE"
+                and receipt["result"]=="FAIL" and receipt["source_sha"]==source
+                and receipt["run_id"]==run_id and receipt["signed_console_images"]==signed_images
+                and type(receipt["same_origin_write_attempts"]) is int
+                and receipt["same_origin_write_attempts"]==0
+                and receipt["production_authorized"] is False
+                and receipt["named_operator_browser_qualified"] is False
+                and str(failure)=="browser phase failed: "+receipt["phase"]):
+            return False
+        outcomes=receipt["console_results"]
+        if set(outcomes)!={"gamma","temporal"}:
+            return False
+        allowed={"gamma":{"GAMMA_NAVIGATION","GAMMA_CATALOGUE","GAMMA_VERIFY_SELECTION"},
+                 "temporal":{"TEMPORAL_UI_NAVIGATION","TEMPORAL_UI_DOM_IDENTITY"}}
+        failed=[]
+        for name,row in outcomes.items():
+            if row["result"]=="PASS" and row["phase"]=="FINAL_READBACK":
+                continue
+            if (row["result"]!="FAIL" or row["phase"] not in allowed[name]
+                    or row["error_type"] not in {"TimeoutError","AssertionError"}):
+                return False
+            failed.append(row["phase"])
+        return bool(failed) and receipt["phase"]==failed[0]
+    except (TypeError, KeyError, ValueError):
+        return False
