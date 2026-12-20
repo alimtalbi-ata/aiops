@@ -57,6 +57,8 @@ with sync_playwright() as pw:
         expect(page.locator("#e17-measures")).to_be_hidden()
         expect(page.locator("#e17-chart")).to_be_hidden()
         expect(page.locator("#e17-proof")).to_be_empty()
+        expect(page.locator(".gamma-verify-proof")).to_be_hidden()
+        expect(page.locator(".gamma-verify-deltas dd")).to_have_count(0)
     # Both real verdicts must be available through the business catalogue.
     page.locator("#overview-persisted-refresh").click()
     expect(page.locator("#overview-persisted-status")).to_contain_text("persisted DEMO runs")
@@ -98,6 +100,18 @@ with sync_playwright() as pw:
     assert response.json()["worker"]["action_receipt_sha256"]==digest
     assert "authorization" not in response.request.headers
     verified()
+    proof_drawer=page.locator(".gamma-verify-proof")
+    expect(proof_drawer).to_be_visible()
+    expect(proof_drawer).not_to_have_attribute("open","")
+    proof_drawer.locator("summary").click()
+    expect(page.locator("#e17-proof")).to_be_visible()
+    for value in (rid,comparison,receipt,digest):
+        expect(page.locator("#e17-proof")).to_contain_text(value)
+    proof_drawer.locator("summary").click()
+    expect(page.locator("#e17-proof")).to_be_hidden()
+    chart=page.locator("#e17-chart").bounding_box()
+    operation=page.locator("#e17-operation-summary").bounding_box()
+    assert chart and operation and abs(chart["y"]-operation["y"])<=2 and operation["x"]>chart["x"], "Verify panels not aligned"
     captures.capture(page,"03-verify","#e17-recovery",run_id=rid,verdict=status)
     # Selection change instantly clears the displayed proof; wrong run fails closed.
     select(comparison,rid)

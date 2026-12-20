@@ -185,6 +185,87 @@ with sync_playwright() as pw:
             expect(page.locator(target)).to_be_visible()
             menu.locator("summary").click()
             expect(page.locator(target)).to_be_hidden()
+        page.locator(".gamma-journey [data-ux='2']").click()
+        decision = page.locator(".gamma-action-panel")
+        expect(decision.locator(".gamma-decision-readouts .gamma-action-readout")).to_have_count(3)
+        expect(decision.locator("#e17-op-submit")).to_be_disabled()
+        expect(decision.locator("#e17-op-approve")).to_be_disabled()
+        decision.screenshot(path=str(out / f"gamma-decision-fixture-{width}x{height}.png"))
+        page.locator(".gamma-noc-shortcuts a[href='#e17-recovery']").click()
+        expect(menu).to_have_attribute("open", "")
+        expect(page.locator("#e17-recovery")).to_be_visible()
+        # A fictitious receipt passes the unchanged presentation validator,
+        # without reading or mutating any backend. Label both rendered verdicts.
+        page.evaluate("""() => {
+            const a="RUN-0000000000000001",b="RUN-0000000000000002",hash="a".repeat(64),id="ACT-"+"b".repeat(32);
+            const ref=n=>({evidence_id:"EVD-FIXTURE-"+n,payload_hash:hash});
+            window.verifyFixture={
+                classification:"SYNTHETIC_GAMMA_E17_VERIFIED_READBACK",operational_decision:"DENY",
+                production_authorized:false,tenant_acl_qualified:false,core_business_stages_qualified:false,
+                worker:{classification:"V3_E17_WORKER_RECEIPT_READBACK",run_id:a,operational_decision:"DENY",
+                    production_authorized:false,core_business_stages_qualified:false,activities_completed:1,history_events:11,
+                    action_receipt_sha256:hash,action_receipt:{classification:"SYNTHETIC_LAB_ACTION_RECEIPT",status:"SIMULATED",
+                    operational_decision:"DENY",executed_on_host:false,production_authorized:false,receipt_id:id,
+                    completed_at:"2026-01-01T10:00:00Z",binding:{run_id:a,workflow_id:a,context_sha256:hash,receipt_sha256:hash,
+                    lab_action:{action:"RESET_LAB_HTTP_DELAY",resource:"NODE-CI-ROOT"}}}},
+                verification:{classification:"SYNTHETIC_LAB_VERIFY",original_run_id:a,comparison_run_id:b,
+                    action_receipt_id:id,action_receipt_sha256:hash,production_authorized:false,operational_decision:"DENY",
+                    causality_established:false,status:"RECOVERED",original_evidence:[ref(1),ref(2)],comparison_evidence:[ref(3)],
+                    measurements:{classification:"MEASURED_LAB_RECOVERY_COMPARISON",causality_established:false,
+                        production_authorized:false,operational_decision:"DENY",baseline_ms:10,incident_ms:120,
+                        recovery_ms:11,within_baseline_tolerance:true}}
+            };
+            window.drawVerifyFixture=(recovered)=>{
+                resetE17();const d=window.verifyFixture,v=d.verification;
+                v.status=recovered?"RECOVERED":"NOT_RECOVERED";
+                v.measurements.recovery_ms=recovered?11:150;v.measurements.within_baseline_tolerance=recovered;
+                document.getElementById("e17-original").value=a;document.getElementById("e17-comparison").value=b;
+                renderE17(d,a,b);
+                document.getElementById("e17-state").textContent=v.status+" · FIXTURE VISUELLE · aucun backend ni mesure attestée · DENY";
+            };
+            window.drawVerifyFixture(true);
+        }""")
+        verify = page.locator("#e17-recovery")
+        proof = verify.locator(".gamma-verify-proof")
+        expect(verify.locator("#e17-state")).to_have_attribute("data-verdict","RECOVERED")
+        expect(verify.locator("#e17-after")).to_have_text("11.000 ms")
+        expect(verify.locator(".gamma-verify-deltas dd")).to_have_text(["-109.000 ms","-90.8%","+1.000 ms"])
+        expect(proof).to_be_visible()
+        expect(proof).not_to_have_attribute("open","")
+        expect(verify.locator("#e17-proof")).to_be_hidden()
+        expect(verify.locator("#e17-proof")).to_contain_text("EVD-FIXTURE-3")
+        proof.locator("summary").click()
+        expect(verify.locator("#e17-proof")).to_be_visible()
+        proof.locator("summary").click()
+        chart = verify.locator("#e17-chart").bounding_box()
+        operation = verify.locator("#e17-operation-summary").bounding_box()
+        assert chart and operation and abs(chart["y"]-operation["y"]) <= 2 and operation["x"] > chart["x"], "Verify chart and receipt must be aligned on desktop"
+        assert page.locator("body").evaluate("(el) => el.scrollWidth <= window.innerWidth + 2"), "Horizontal overflow in Verify"
+        verify.screenshot(path=str(out / f"gamma-verify-recovered-fixture-{width}x{height}.png"))
+        page.evaluate("window.drawVerifyFixture(false)")
+        expect(verify.locator("#e17-state")).to_have_attribute("data-verdict","NOT_RECOVERED")
+        expect(verify.locator("#e17-after")).to_have_text("150.000 ms")
+        expect(verify.locator(".gamma-verify-deltas dd")).to_have_text(["+30.000 ms","+25.0%","+140.000 ms"])
+        verify.screenshot(path=str(out / f"gamma-verify-not-recovered-fixture-{width}x{height}.png"))
+        proof.locator("summary").click()
+        expect(verify.locator("#e17-proof")).to_be_visible()
+        page.locator("#e17-comparison").fill("RUN-0000000000000003")
+        expect(proof).to_be_hidden()
+        expect(verify.locator("#e17-proof")).to_be_empty()
+        expect(verify.locator("#e17-state")).not_to_have_attribute("data-verdict","NOT_RECOVERED")
+        expect(verify.locator("#e17-chart")).to_be_hidden()
+        expect(verify.locator(".gamma-verify-deltas dd")).to_have_count(0)
+        page.evaluate("""() => {
+            const d=window.verifyFixture;
+            let rejected=false;
+            try{renderE17(d,"RUN-0000000000000003",d.verification.comparison_run_id)}catch(_){rejected=true}
+            if(!rejected)throw Error("foreign fixture accepted");
+            document.getElementById("e17-original").value="";
+            document.getElementById("e17-comparison").value="";
+            resetE17();
+        }""")
+        expect(proof).to_be_hidden()
+        menu.locator("summary").click()
         # The presentation fixture has not set the real selectedDynamicRun.
         expect(page.locator("#e17-original")).to_have_value("")
         expect(page.locator("#e17-state")).to_contain_text("UNKNOWN / DENY")
