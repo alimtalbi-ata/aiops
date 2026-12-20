@@ -171,6 +171,7 @@ jobs:
           assert all(r["synthetic"] and r["tenant"]=="synthetic-demo" for r in records)
           assert all([r["kind"] for r in b]==["metric","metric","log","event"] for b in doc["batches"])
           PY
+          python3 ../release-lab/demo_campaign_receipt.py "$RUNNER_TEMP/datacenter-events.json" > "$RUNNER_TEMP/datacenter-receipt.json"
           python3 - <<'PY'
           import json, subprocess
           seen=set()
