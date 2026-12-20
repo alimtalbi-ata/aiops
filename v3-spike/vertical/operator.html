@@ -2957,8 +2957,13 @@ function discoveryScenarioIndex(d){
  document.querySelector(".gamma-catalogue .gamma-primary").append(scenarioEntry);
  entry.className="ux-back";
  document.querySelector(".gamma-catalogue .gamma-primary").append(entry);
- const openHitl=by("overview-hitl-open");
- openHitl.addEventListener("click",()=>revealTechnical("dynamic-ingestion"),true);
+ // Reveal the destination before the existing selected-Run handlers focus it.
+ for(const [button,target] of [["overview-hitl-open","dynamic-ingestion"],["overview-timeline-open","enterprise-workbench"],["overview-verify-open","e17-recovery"]]){
+  by(button).addEventListener("click",()=>revealTechnical(target),true);
+ }
+ document.querySelector(".gamma-case-evidence-link").addEventListener("click",()=>{
+  by("overview-evidence").closest("details").open=true;
+ });
 
  const technicalIds=["input","enterprise-discovery","novashop-discovery","nova-replay","nova-terminal","dynamic-ingestion","enterprise-clock","enterprise-parametric","modeled-ops","enterprise-triage","enterprise-episodes","enterprise-case-knowledge","enterprise-knowledge","enterprise-corpus","enterprise-activity","enterprise-inventory","enterprise-workbench","enterprise-timeline","e17-recovery","historical-assessment","incident-context","canonical-core","correlated","ai-runtime","ai-telemetry"];
  const technical=technicalIds.map(by).filter(Boolean);
