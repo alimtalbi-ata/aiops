@@ -35,6 +35,8 @@ jobs:
           done
           docker save -o "$out/images.tar" aiops-demo-lab/san-sim:local aiops-demo-lab/storage-mock-api:local aiops-demo-lab/storage-observer:local
           cp compose.yml compose.mock.yml compose.observer.yml compose.offline.yml README.md addonctl.sh enterprise_compat.py ENTERPRISE-DEMO-CONTRACT.md "$out/"
+          mkdir -p "$out/tests"
+          cp smoke.mjs nas-observer-seed.mjs nas-observer-check.mjs "$out/tests/"
           cp demo_catalog.py ../../vertical/enterprise_scenarios.py ../../qa/scenario-matrix.csv "$out/"
           cp ../../vertical/enterprise_datacenter_scenarios.py ../../vertical/enterprise_context.py ../../vertical/enterprise_catalog_v2.py ../../vertical/enterprise_incident_portfolio.py ../../vertical/incident_portfolio.py ../../vertical/datacenter_incident_catalog.py "$out/"
           python3 "$out/demo_catalog.py" > "$out/catalog.json"
@@ -58,7 +60,7 @@ jobs:
           pathlib.Path("demo-bom.json").write_text(json.dumps({"source_sha":pathlib.Path("source-sha.txt").read_text().strip(),"signature_scope":"EPHEMERAL_LAB","images":rows},sort_keys=True)+"\n")
           PY
           sha256sum demo-bom.json images.tar compose*.yml README.md addonctl.sh enterprise_compat.py ENTERPRISE-DEMO-CONTRACT.md source-sha.txt image-ids.txt demo_catalog.py enterprise_scenarios.py scenario-matrix.csv catalog.json datacenter.json enterprise_datacenter_scenarios.py enterprise_context.py enterprise_catalog_v2.py enterprise_incident_portfolio.py incident_portfolio.py datacenter_incident_catalog.py > SHA256SUMS
-          find reference oci -type f -print0 | sort -z | xargs -0 sha256sum >> SHA256SUMS
+          find reference oci tests -type f -print0 | sort -z | xargs -0 sha256sum >> SHA256SUMS
           openssl genpkey -algorithm ED25519 -out "$RUNNER_TEMP/demo-signing.key"
           openssl pkey -in "$RUNNER_TEMP/demo-signing.key" -pubout -out demo-lab-public.pem
           openssl pkeyutl -sign -rawin -inkey "$RUNNER_TEMP/demo-signing.key" -in SHA256SUMS -out SHA256SUMS.sig
@@ -175,6 +177,16 @@ jobs:
             cid=$("${compose[@]}" ps -q "$service")
             test "$(docker inspect --format '{{.HostConfig.Privileged}} {{.HostConfig.ReadonlyRootfs}} {{len .HostConfig.PortBindings}}' "$cid")" = 'false true 0'
           done
+          "${compose[@]}" exec -T san-sim node --input-type=module < tests/smoke.mjs
+          nas=$("${compose[@]}" exec -T san-sim node --input-type=module < tests/nas-observer-seed.mjs)
+          instance=$(printf '%s' "$nas" | python3 -c 'import json,sys; print(json.load(sys.stdin)["simulator_instance"])')
+          observe() { "${compose[@]}" --profile collect run --rm --no-deps -T storage-observer "$@"; }
+          observe ontap-nas RUN-1A60000000000001 "$instance" 2 --prepare-evidence > "$RUNNER_TEMP/nas-snapshot.json"
+          observe flashblade RUN-1A60000000000002 "$instance" 3 --prepare-evidence > "$RUNNER_TEMP/nas-replica.json"
+          observe powerscale RUN-1A60000000000003 "$instance" 2 --prepare-evidence > "$RUNNER_TEMP/nas-quota.json"
+          node tests/nas-observer-check.mjs "$RUNNER_TEMP/nas-snapshot.json" "$RUNNER_TEMP/nas-replica.json" "$RUNNER_TEMP/nas-quota.json"
+          if observe flashblade RUN-1A60000000000002 "$instance" 2 --prepare-evidence > "$RUNNER_TEMP/nas-stale.json"; then exit 1; fi
+          test ! -s "$RUNNER_TEMP/nas-stale.json"
           bash addonctl.sh remove
           test "$(docker inspect --format '{{.Id}} {{.State.Running}}' enterprise-fixture)" = "$fixture_id true"
           test "$(docker exec enterprise-fixture cat /fixture/marker)" = preserve
