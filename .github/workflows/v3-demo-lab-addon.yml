@@ -40,6 +40,7 @@ jobs:
           cp acme_san_catalog.py "$out/"
           python3 "$out/acme_san_catalog.py" > "$out/acme-san.json"
           cp demo_catalog.py ../../vertical/enterprise_scenarios.py ../../qa/scenario-matrix.csv "$out/"
+           cp ../release-lab/demo_campaign_receipt.py "$out/"
           cp ../../vertical/enterprise_datacenter_scenarios.py ../../vertical/enterprise_context.py ../../vertical/enterprise_catalog_v2.py ../../vertical/enterprise_incident_portfolio.py ../../vertical/incident_portfolio.py ../../vertical/datacenter_incident_catalog.py "$out/"
           python3 "$out/demo_catalog.py" > "$out/catalog.json"
           mkdir -p "$out/reference/benchmarks" "$out/reference/novashop"
@@ -61,7 +62,7 @@ jobs:
               rows.append({"name":p.name,"manifest":desc["digest"],"config":manifest["config"]["digest"],"layers":[x["digest"] for x in manifest["layers"]]})
           pathlib.Path("demo-bom.json").write_text(json.dumps({"source_sha":pathlib.Path("source-sha.txt").read_text().strip(),"signature_scope":"EPHEMERAL_LAB","images":rows},sort_keys=True)+"\n")
           PY
-          sha256sum acme_san_catalog.py acme-san.json demo-bom.json images.tar compose*.yml README.md addonctl.sh enterprise_compat.py ENTERPRISE-DEMO-CONTRACT.md source-sha.txt image-ids.txt demo_catalog.py enterprise_scenarios.py scenario-matrix.csv catalog.json datacenter.json enterprise_datacenter_scenarios.py enterprise_context.py enterprise_catalog_v2.py enterprise_incident_portfolio.py incident_portfolio.py datacenter_incident_catalog.py > SHA256SUMS
+          sha256sum acme_san_catalog.py acme-san.json demo-bom.json images.tar compose*.yml README.md addonctl.sh enterprise_compat.py ENTERPRISE-DEMO-CONTRACT.md source-sha.txt image-ids.txt demo_catalog.py demo_campaign_receipt.py enterprise_scenarios.py scenario-matrix.csv catalog.json datacenter.json enterprise_datacenter_scenarios.py enterprise_context.py enterprise_catalog_v2.py enterprise_incident_portfolio.py incident_portfolio.py datacenter_incident_catalog.py > SHA256SUMS
           find reference oci tests -type f -print0 | sort -z | xargs -0 sha256sum >> SHA256SUMS
           openssl genpkey -algorithm ED25519 -out "$RUNNER_TEMP/demo-signing.key"
           openssl pkey -in "$RUNNER_TEMP/demo-signing.key" -pubout -out demo-lab-public.pem
@@ -171,7 +172,7 @@ jobs:
           assert all(r["synthetic"] and r["tenant"]=="synthetic-demo" for r in records)
           assert all([r["kind"] for r in b]==["metric","metric","log","event"] for b in doc["batches"])
           PY
-          python3 ../release-lab/demo_campaign_receipt.py "$RUNNER_TEMP/datacenter-events.json" > "$RUNNER_TEMP/datacenter-receipt.json"
+          python3 demo_campaign_receipt.py "$RUNNER_TEMP/datacenter-events.json" > "$RUNNER_TEMP/datacenter-receipt.json"
           python3 - <<'PY'
           import json, subprocess
           seen=set()
