@@ -194,3 +194,7 @@ Use the existing full_enterprise_producer_pins.verify_qualified_gamma_oci
 gate before staging or importing. The two archives expire on 2027-01-02;
 do not bypass expiry or replace the pinned key with a bundle-supplied key.
 This reference is not a new signature verification or runtime result.
+
+### Native GAMMA Evidence qualification boundary
+
+Reuse release-lab/installed_latency_845.py as the existing browser contract reference: 1920x1080, one synthetic incident, four unique Evidence IDs and payload hashes, native dynamic context, simulated policy, no dispatch or measured Learn. Its exact source e4e006cff5cd36828135a31c550b767aaad444d3 and producer 50549280079 guards must not be bypassed to claim qualification of the different 7001b19 Enterprise distribution. First verify the signed installed API contract for that producer. A separate LAB campaign must retain the exact run/incident and four Evidence ID/hash pairs, read them back after Demo removal, and reject any production or action authorization. Existing resource-only continuity and bounded SQL fingerprints are not substitutes for this nonempty API proof.
