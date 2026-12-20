@@ -30,6 +30,10 @@ def summarize(redis, s3):
         raise ValueError("S3 outage not observed")
     if s3["after"].get("observation", {}).get("triggered") is not False:
         raise ValueError("S3 recovery not observed")
+    during_media = s3["during"].get("media")
+    if not isinstance(during_media, list) or len(during_media) != 3 or any(
+            not isinstance(item, dict) or item.get("status") != 503 for item in during_media):
+        raise ValueError("S3 media HTTP 503 outage not observed")
     for phase in ("before", "after"):
         media = s3[phase].get("media")
         if not isinstance(media, list) or len(media) != 3 or any(x.get("status") != 200 for x in media):
