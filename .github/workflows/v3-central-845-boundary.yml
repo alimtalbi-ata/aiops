@@ -1,0 +1,22 @@
+name: CENTRAL 845 Enterprise e4e006c offline operator boundary
+on:
+  push:
+    branches: ['qa/v3-central-845-boundary-e4e006c-20261220']
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify the three pinned sources and unconfigured operator refusals
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 v3-spike/kit/release-lab/check_central_845_boundary.py -v
+      - name: Check consensus export and bounded per-role diagnostics
+        run: |
+          python3 -m unittest discover -s v3-spike/kit/release-lab -p test_consensus_diagnostics.py -v
+          python3 -m unittest discover -s v3-spike/kit/release-lab -p test_enterprise_model_diagnostics.py -v
