@@ -505,6 +505,8 @@ FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND te
             companion=json.loads((ROOT/"named-observability-companion-failure.json").read_text())
             if (type(companion) is dict
                     and companion.get("classification")=="V3_E17_OBSERVABILITY_COMPANION_FAILURE"
+                    and companion.get("source_sha")==expected_source
+                    and companion.get("phase")=="IDENTITY_READBACK"
                     and companion.get("role") in ("grafana","prometheus")
                     and companion.get("diagnostic") in ("CAPTURED","UNAVAILABLE")
                     and companion.get("result")=="FAIL"
