@@ -63,6 +63,33 @@ def prepare_selections(document):
             "production_authorized": False}
 
 
+
+def publish_lab_batches(document, submit):
+    """Explicit eight-scenario LAB bridge; caller supplies the existing trusted publisher.
+
+    No built-in network transport or Enterprise dependency. A failure stops immediately;
+    never retry an ambiguous write. Result shape validation is not independent readback.
+    """
+    if not callable(submit):
+        raise ValueError("Trusted LAB publisher required")
+    prepared = prepare_batches(document)
+    results = []
+    runs = set()
+    incidents = set()
+    for batch in prepared["batches"]:
+        response = validate_result(submit(copy.deepcopy(batch)))
+        if response["run_id"] in runs or response["incident_id"] in incidents:
+            raise ValueError("Duplicate canonical identity")
+        runs.add(response["run_id"])
+        incidents.add(response["incident_id"])
+        results.append(response)
+    return {"classification": "DEMO_CANONICAL_LAB_SUBMISSION_RESPONSES",
+            "source_sha256": prepared["source_sha256"],
+            "results": results, "submitted_count": len(results),
+            "independent_readback_qualified": False,
+            "gamma_browser_readback_qualified": False,
+            "production_authorized": False}
+
 def exercise_fixture(document, submit):
     """Exercise an injected LAB fixture only; no network client is supplied."""
     prepared = prepare_selections(document)
