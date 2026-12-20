@@ -199,7 +199,8 @@ class DemoControllerTests(unittest.TestCase):
             democtl.novashop_lifecycle("remove", "new", runner)
         runner.assert_not_called()
 
-    def test_install_all_order_and_failure_journal(self):
+    @patch.object(democtl, "check_enterprise_contract", return_value={"compatible": True})
+    def test_install_all_order_and_failure_journal(self, compatibility):
         for fail in (False, True):
             with tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp) / "new"
@@ -220,23 +221,43 @@ class DemoControllerTests(unittest.TestCase):
                     args = ("storage", "key", "nova", root, "source", "producer", "sha")
                     if fail:
                         with self.assertRaises(RuntimeError):
-                            democtl.install_all(*args)
+                            democtl.install_all(*args, enterprise_contract="contract.json")
                     else:
-                        result = democtl.install_all(*args)
+                        result = democtl.install_all(*args, enterprise_contract="contract.json")
                         self.assertFalse(result["production_authorized"])
                 self.assertEqual(calls, ["preflight", "storage", "novashop"])
                 journal = json.loads((root / "install-state.json").read_text())
                 self.assertEqual(journal["state"], "partial-failure-inspect-before-retry"
                                  if fail else "both-start-commands-completed")
 
-    def test_install_all_preflight_failure_blocks_mutations(self):
+    @patch.object(democtl, "check_enterprise_contract", return_value={"compatible": True})
+    def test_install_all_preflight_failure_blocks_mutations(self, compatibility):
         with patch.object(democtl, "preflight_all", side_effect=ValueError("signature")), \
              patch.object(democtl, "storage_lifecycle") as storage, \
              patch.object(democtl, "start_prepared_novashop") as nova:
             with self.assertRaisesRegex(ValueError, "signature"):
-                democtl.install_all("storage", "key", "nova", "new", "source", "producer", "sha")
+                democtl.install_all("storage", "key", "nova", "new", "source", "producer", "sha", enterprise_contract="contract.json")
             storage.assert_not_called()
             nova.assert_not_called()
+
+    def test_enterprise_document_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            doc = Path(tmp) / "contract.json"
+            valid = {"product": "AIOps Enterprise", "contract_major": 1,
+                     "capabilities": {"synthetic_ingest": 1, "evidence_read": 1}}
+            doc.write_text(json.dumps(valid))
+            result = democtl.check_enterprise_contract(doc)
+            self.assertTrue(result["compatible"])
+            self.assertFalse(result["connected"])
+            for bad in ({}, {**valid, "contract_major": 2},
+                        {**valid, "capabilities": {}}):
+                doc.write_text(json.dumps(bad))
+                with patch.object(democtl, "preflight_all") as preflight:
+                    with self.assertRaises(ValueError):
+                        democtl.install_all("storage", "key", "nova", "new",
+                                            "source", "producer", "sha",
+                                            enterprise_contract=doc)
+                    preflight.assert_not_called()
 
     def test_unknown_module_rejected_before_docker(self):
         runner = Mock()
