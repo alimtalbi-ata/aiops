@@ -353,3 +353,56 @@ jobs:
             ${{ runner.temp }}/datacenter-events.json
             ${{ runner.temp }}/datacenter-receipt.json
           if-no-files-found: warn
+
+  storage-enterprise-core-evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      V3_ROOT: /tmp/aiops-storage-interop-ci
+      V3_DB_PASSWORD: synthetic-ci-only
+      V3_LAB_TOKEN: synthetic-ci-only-not-real-credential-0000
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Start existing Enterprise source services on isolated receiver
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p "$V3_ROOT/data/postgres"
+          docker compose -f v3-spike/kit/compose.poc-source.yml up --build --wait --wait-timeout 300
+      - name: Publish one Storage fault through existing Core and Evidence contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/storage-interop"
+          python3 - <<'PY' > "$RUNNER_TEMP/storage-interop/receipt.json"
+          import json,os,subprocess,sys
+          sys.path.insert(0,"v3-spike/kit/san-sim")
+          from storage_ingestion_adapter import publish_lab
+          def port(service,number):
+              address=subprocess.check_output(
+                  ["docker","compose","-f","v3-spike/kit/compose.poc-source.yml",
+                   "port",service,str(number)],text=True).strip()
+              return int(address.rsplit(":",1)[1])
+          result=publish_lab("storage.block.powermax.path-loss",1,
+                             port("core",810),port("evidence",812),
+                             os.environ["V3_LAB_TOKEN"])
+          assert result["evidence_count"]==4
+          assert result["core_evidence_readback_reported"] is True
+          assert result["gamma_readback_qualified"] is False
+          assert result["verify_qualified"] is False
+          assert result["production_authorized"] is False
+          print(json.dumps(result,sort_keys=True))
+          PY
+      - name: Preserve exact-run interoperability evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: demo-storage-enterprise-core-evidence
+          path: ${{ runner.temp }}/storage-interop/receipt.json
+          if-no-files-found: warn
+      - name: Stop disposable receiver
+        if: always()
+        run: docker compose -f v3-spike/kit/compose.poc-source.yml down
