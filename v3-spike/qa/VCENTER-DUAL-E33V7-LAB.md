@@ -13,3 +13,9 @@ E33_V7 isolé avait déjà discriminé deux états mesurés (CI 50623885585), av
 - Digest Critic imposé, digest Analyst lu et rapporté (non épinglé par ce banc), identité provider non attestée. Le délai partagé inclut le chargement du modèle lors de l'appel si applicable ; aucune garantie d'interruption serveur sur timeout.
 
 Aucun changement des services produits, aucune admission, aucun Worker ni Learn, aucun déploiement. Pas de promotion E33_V7. Prochaine décision après lecture du reçu exact : si échec, distinguer délai, sélection, citation ou état final avant toute nouvelle expérience ; si succès, préparer un raccord contrôlé à l'owner sans confondre classification et autorisation.
+
+## Résultat de la paire réelle et raccord au contrôleur
+
+[Reçu 17365219151](https://github.com/alimtalbi-ata/aiops/actions/runs/50624843130/artifacts/17365219151) relu et vérifié par SHA-256 1326baf0b3c6fffdd1401150425b5708644ae2a8e88d66f372dc150353a018c9. Deux cas réussis, quatre appels validés. Panne persistante en 45,711611 s et rétablissement entre rôles en 21,090777 s avec O003 contradictoire. Les deux rôles avaient chacun une mesure fraîche distincte.
+
+Le banc vcenter_owner_pair.py conserve une seule O003 et deux représentations dérivées des mêmes sondes. Le délai démarre avec la détection de panne par EnterprisePreactionOwner. Une relecture avant et après chaque rôle vérifie la persistance sans remplacer O003. Les empreintes des deux modèles sont fixées à celles du reçu précédent. Le test local vérifie accord, restauration pendant le Critic, citation incohérente, abstention, refus de rejeu et refus de publication. Les réponses locales sont simulées. La CI dédiée utilise les vrais modèles uniquement sur la panne persistante. Le résultat ne délivre aucun droit d'action.
