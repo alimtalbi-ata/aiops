@@ -1,0 +1,72 @@
+name: V3 Demo LAB offline addon
+on:
+  push:
+    branches: [feat/v3-demo-lab-oci-addon-20261220]
+    paths: ['.github/workflows/v3-demo-lab-addon.yml', 'v3-spike/kit/san-sim/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build existing simulator images and export offline bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cd v3-spike/kit/san-sim
+          mkdir -p "$RUNNER_TEMP/demo-lab"
+          out="$RUNNER_TEMP/demo-lab"
+          for pair in 'san-sim:Dockerfile' 'storage-mock-api:Dockerfile.mock' 'storage-observer:Dockerfile.observer'; do
+            name=${pair%%:*}
+            file=${pair#*:}
+            docker build -f "$file" -t "aiops-demo-lab/$name:local" .
+          done
+          docker save -o "$out/images.tar" aiops-demo-lab/san-sim:local aiops-demo-lab/storage-mock-api:local aiops-demo-lab/storage-observer:local
+          cp compose.yml compose.mock.yml compose.observer.yml compose.offline.yml README.md "$out/"
+          printf '%s\n' "$GITHUB_SHA" > "$out/source-sha.txt"
+          docker image inspect aiops-demo-lab/san-sim:local aiops-demo-lab/storage-mock-api:local aiops-demo-lab/storage-observer:local --format '{{.Id}} {{index .RepoTags 0}}' > "$out/image-ids.txt"
+          cd "$out"
+          sha256sum images.tar compose*.yml README.md source-sha.txt image-ids.txt > SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v3-demo-lab-offline-candidate
+          path: ${{ runner.temp }}/demo-lab
+          if-no-files-found: error
+  receiver:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: v3-demo-lab-offline-candidate
+          path: addon
+      - name: Verify and start without build or pull
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd addon
+          sha256sum -c SHA256SUMS
+          test "$(cat source-sha.txt)" = "$GITHUB_SHA"
+          docker load -i images.tar
+          docker image inspect aiops-demo-lab/san-sim:local aiops-demo-lab/storage-mock-api:local aiops-demo-lab/storage-observer:local --format '{{.Id}} {{index .RepoTags 0}}' | diff - image-ids.txt
+          umask 077
+          mkdir .secrets
+          for name in sim_observer sim_controller mock_api_reader; do
+            openssl rand -hex 32 > ".secrets/$name"
+            chmod 0444 ".secrets/$name"
+          done
+          compose=(docker compose -p aiops-demo-lab-ci -f compose.yml -f compose.mock.yml -f compose.observer.yml -f compose.offline.yml)
+          trap '"${compose[@]}" down' EXIT
+          "${compose[@]}" up -d --no-build --pull never --wait --wait-timeout 75
+          for service in san-sim storage-mock-api; do
+            cid=$("${compose[@]}" ps -q "$service")
+            test "$(docker inspect --format '{{.HostConfig.Privileged}} {{.HostConfig.ReadonlyRootfs}} {{len .HostConfig.PortBindings}}' "$cid")" = 'false true 0'
+          done
+          echo 'OFFLINE_STORAGE_ADDON_START_PASS; enterprise coexistence and signature not qualified'
