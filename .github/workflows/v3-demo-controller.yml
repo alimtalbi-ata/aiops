@@ -1,0 +1,22 @@
+name: V3 Demo controller
+on:
+  push:
+    branches: [feat/v3-demo-lab-oci-addon-20261220]
+    paths:
+      - '.github/workflows/v3-demo-controller.yml'
+      - 'v3-spike/kit/release-lab/democtl.py'
+      - 'v3-spike/kit/release-lab/test_democtl.py'
+permissions:
+  contents: read
+jobs:
+  controller:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Test isolated controller
+        run: |
+          python3 -m unittest discover -s v3-spike/kit/release-lab -p test_democtl.py -v
+          python3 v3-spike/kit/release-lab/democtl.py inventory
