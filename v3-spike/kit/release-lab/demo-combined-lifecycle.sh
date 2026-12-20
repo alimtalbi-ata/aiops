@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Snapshot standalone Enterprise container identities
+set -euo pipefail
+umask 077
+docker ps -q --no-trunc | sort > "$RUNNER_TEMP/enterprise-running-before.txt"
+test -s "$RUNNER_TEMP/enterprise-running-before.txt"
+docker volume ls -q | sort > "$RUNNER_TEMP/enterprise-volumes-before.txt"
+docker network ls -q --no-trunc | sort > "$RUNNER_TEMP/enterprise-networks-before.txt"
+
+
+# Install optional Demo modules on the admitted Enterprise daemon
+set -euo pipefail
+umask 077
+test "$DOCKER_HOST" = "unix:///run/user/$(id -u)/docker.sock"
+test "$(docker info --format '{{.DockerRootDir}}')" = /tmp/aiops-v3-rootless-ci/docker-data
+python3 - <<'PY'
+import json, subprocess
+from pathlib import Path
+proof = json.loads(Path("/tmp/aiops-v3-rootless-ci/full-receiver-proof/receipt.json").read_text())
+daemon = subprocess.check_output(["docker","info","--format","{{.ID}}"],text=True).strip()
+assert proof["receiver_daemon"] == daemon and proof["result"] == "PASS"
+PY
+sudo timeout 240 apt-get install -y skopeo
+storage="$RUNNER_TEMP/demo-storage-admission"
+nova="$RUNNER_TEMP/demo-novashop-admission"
+contract="$RUNNER_TEMP/demo-compatibility-fixture.json"
+printf '%s\n' '{"product":"AIOps Enterprise","contract_major":1,"capabilities":{"synthetic_ingest":1,"evidence_read":1}}' > "$contract"
+python3 v3-spike/kit/release-lab/democtl.py install-all \
+  "$storage/bundle" "$storage/trusted-storage.pem" "$nova/bundle" \
+  "$RUNNER_TEMP/demo-installed" 941d9e70cb5452013614420ff3b0d86e6d48c6e0 \
+  f5c8a4f0-e844-4a68-8e0e-aef6d6f4d520 \
+  sha256:930e3df2d44c7fd32698a282433cb14934012b00b8d493ac73eca4c361929df5 \
+  --enterprise-contract "$contract"
+
+
+# Verify Demo coexistence without replacing Enterprise
+set -euo pipefail
+python3 - <<'PY'
+import json, os, subprocess
+from pathlib import Path
+root = Path(os.environ["RUNNER_TEMP"])
+def docker(*args):
+    return subprocess.check_output(["docker",*args],text=True).splitlines()
+before = set((root/"enterprise-running-before.txt").read_text().splitlines())
+assert before and before <= set(docker("ps","-q","--no-trunc"))
+for project, expected in (("aiops-demo-lab",3),("aiops-demo-novashop",9)):
+    ids = docker("ps","-q","--no-trunc","--filter","label=com.docker.compose.project="+project)
+    assert len(ids) >= expected and not before.intersection(ids), project
+print(json.dumps({"enterprise_original_containers_running":len(before),
+    "demo_projects_running":2,"classification":"LAB_CONTAINER_COEXISTENCE_ONLY",
+    "functional_qualified":False,"production_authorized":False}))
+PY
+
+
+# Remove only Demo and verify Enterprise continuity
+set -euo pipefail
+storage="$RUNNER_TEMP/demo-storage-admission"
+python3 v3-spike/kit/release-lab/democtl.py remove-novashop "$RUNNER_TEMP/demo-installed"
+python3 v3-spike/kit/release-lab/democtl.py remove storage "$storage/bundle" "$storage/trusted-storage.pem"
+python3 - <<'PY'
+import json, os, subprocess
+from pathlib import Path
+root = Path(os.environ["RUNNER_TEMP"])
+def docker(*args):
+    return set(subprocess.check_output(["docker",*args],text=True).splitlines())
+checks = (
+    ("enterprise-running-before.txt", ("ps","-q","--no-trunc")),
+    ("enterprise-volumes-before.txt", ("volume","ls","-q")),
+    ("enterprise-networks-before.txt", ("network","ls","-q","--no-trunc")))
+counts = {}
+for filename, command in checks:
+    original = set((root/filename).read_text().splitlines())
+    assert original <= docker(*command), filename
+    counts[filename] = len(original)
+for project in ("aiops-demo-lab","aiops-demo-novashop"):
+    assert not docker("ps","-aq","--filter","label=com.docker.compose.project="+project), project
+receipt = {"classification":"LAB_DEMO_REMOVAL_RESOURCE_CONTINUITY_ONLY",
+    "result":"PASS","preserved_resources":counts,"demo_containers_remaining":0,
+    "enterprise_functional_qualified":False,"evidence_persistence_qualified":False,
+    "production_authorized":False}
+with (root/"demo-removal-receipt.json").open("x") as f:
+    json.dump(receipt,f,sort_keys=True)
+print(json.dumps(receipt,sort_keys=True))
+PY
+
