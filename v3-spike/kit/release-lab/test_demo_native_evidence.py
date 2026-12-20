@@ -34,7 +34,9 @@ class NativeEvidenceTests(unittest.TestCase):
         receipt={"run_id":"RUN-0123456789ABCDEF","incident_id":"INC-test","evidence":m.refs(items)}
         data={"core":{"run":{"run_id":receipt["run_id"],"incident_id":receipt["incident_id"],"mode":"DEMO"}},
               "production_authorized":False,"context":{"evidence":items},
-              "copilot":{"operational_decision":"DENY","sources":rows()}}
+              "copilot":{"operational_decision":"DENY","sources":rows(),
+                         "production_authorized":False,"run_id":receipt["run_id"],
+                         "incident_id":receipt["incident_id"]}}
         with patch.object(m,"scope"),patch.object(m,"request",return_value=data):
             self.assertTrue(m.readback("unused",m.SOURCE,50532633100,receipt))
             data["copilot"]["sources"][0]["payload_hash"]="f"*64
