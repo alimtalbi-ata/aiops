@@ -12,7 +12,7 @@ out.mkdir(parents=True, exist_ok=True)
 assert source.is_file()
 with sync_playwright() as pw:
     browser = pw.chromium.launch(headless=True)
-    for width, height in ((1920, 1080), (1440, 900)):
+    for width, height in ((1920, 1080), (1600, 1000), (1440, 900)):
         page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1)
         page.goto(source.as_uri(), wait_until="domcontentloaded")
         expect(page.locator(".gamma-noc-hero")).to_be_visible()
@@ -68,6 +68,12 @@ with sync_playwright() as pw:
         expect(queue.locator("tbody tr")).to_have_count(8)
         assert page.locator("body").evaluate("(el) => el.scrollWidth <= window.innerWidth + 2"), "Horizontal page overflow with populated dashboard"
         page.locator("#operator-overview").evaluate("(el) => el.scrollIntoView({block:'start'})")
+        first_row = queue.locator("tbody tr").first.bounding_box()
+        assert first_row is not None, "Populated catalogue row has no layout"
+        assert first_row["y"] >= 0 and first_row["y"] + first_row["height"] <= height, (
+            f"First incident row must be visible at {width}x{height}: {first_row}"
+        )
+        expect(page.locator("#operator-overview > .gamma-safety")).to_be_visible()
         page.screenshot(path=str(out / f"gamma-noc-catalogue-fixture-{width}x{height}.png"), full_page=False)
         page.evaluate("clearPersistedOverview()")
         expect(queue.locator(".gamma-queue-kpi strong").first).to_have_text("—")
@@ -113,3 +119,4 @@ with sync_playwright() as pw:
         page.close()
     browser.close()
 print(f"PASS static Chromium GAMMA UI smoke, scoped catalogue, navigation and screenshots: {out}")
+

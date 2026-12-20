@@ -545,6 +545,33 @@ main{padding-top:1rem}
  #operator-overview .gamma-primary button{min-height:36px;padding:5px 10px}
  #operator-overview .gamma-primary a{font-size:.76rem;align-self:start;margin:0}
 }
+/* Compact operator viewport: favour visible incident rows over duplicate
+   headings. The LAB safety strip and catalogue provenance stay visible. */
+@media(min-width:1360px){
+ #operator-overview{gap:5px}
+ #operator-overview .gamma-workspace-heading{display:none}
+ .gamma-noc-hero{margin:0;gap:.55rem}
+ .gamma-noc-intro{padding:.65rem .85rem}
+ #operator-overview .gamma-noc-intro h2{margin:.08rem 0;font-size:1.55rem}
+ #operator-overview .gamma-noc-intro p{margin:.15rem 0 .4rem}
+ .gamma-noc-integrity{padding:.45rem .7rem}
+ #operator-overview .gamma-noc-integrity h3{margin:0 0 .15rem}
+ .gamma-noc-integrity dl{gap:.15rem .65rem}
+ .gamma-noc-integrity dl>div{padding-bottom:.15rem}
+ .gamma-noc-integrity small{margin-top:.25rem}
+ #operator-overview .gamma-journey{margin:0;padding:.1rem .3rem}
+ #operator-overview .gamma-journey li{padding:.1rem .25rem}
+ #operator-overview .gamma-journey button{padding:.25rem .4rem;margin:0}
+ #operator-overview .gamma-catalogue{padding:.6rem .8rem;gap:.2rem .65rem}
+ #operator-overview .gamma-catalogue .gamma-primary{margin:0;gap:3px 7px}
+ #operator-overview .gamma-primary h3{margin:.1rem 0 .35rem}
+ #operator-overview #overview-persisted-status{padding:.3rem .6rem}
+ #operator-overview .gamma-queue-filter-panel{margin:.25rem 0;padding:.25rem .6rem}
+ #operator-overview .gamma-queue-kpis{margin:.3rem 0}
+ .gamma-noc-distributions{margin:.3rem 0}
+ .gamma-noc-distribution{padding:.4rem .55rem}
+ #operator-overview #queue-view [role=status]{padding:.35rem .65rem;margin:.3rem 0}
+}
 @media(min-width:1750px){#operator-overview .gamma-queue-scroll{max-height:345px}}
 @media(max-width:1150px){.gamma-noc-hero,.gamma-noc-distributions{grid-template-columns:1fr}#e17-operation-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
