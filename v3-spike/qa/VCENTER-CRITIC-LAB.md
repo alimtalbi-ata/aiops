@@ -17,3 +17,17 @@ La référence locale reproduit CHALLENGE_CANDIDATE. Avec une description explic
 [8006081](https://github.com/alimtalbi-ata/aiops/commit/8006081688a0080becbb777e03f01b33ccbd5d1a) · [CI 50619549018](https://github.com/alimtalbi-ata/aiops/actions/runs/50619549018) · [reçu 17363536697](https://github.com/alimtalbi-ata/aiops/actions/runs/50619549018/artifacts/17363536697).
 
 E33_V4 compare les trois comptes dans une consigne réservée au Critic LAB. Les contextes diffèrent uniquement par fresh. Le Critic valide encore les deux hypothèses. La règle numérique seule ne suffit pas pour ce modèle sur ces deux entrées.
+
+## Chronologie écartée
+
+[4566e01](https://github.com/alimtalbi-ata/aiops/commit/4566e0188d49cbb0d25d2ac4dfae797ca97f7da6) · [CI 50619796803](https://github.com/alimtalbi-ata/aiops/actions/runs/50619796803) · [reçu 17363448555](https://github.com/alimtalbi-ata/aiops/actions/runs/50619796803/artifacts/17363448555).
+
+Le contexte ajoute les cinq statuts de chaque phase sous son alias. Même résultat malgré cinq SUCCESS dans la dernière phase restaurée. Le premier appel a pris 60,451 s, au-delà du budget maximal de 60 s de la revue intégrée. Le banc isolé autorise 90 s par appel et ne mesure pas un cycle complet.
+
+Les trois ZIP ont été contrôlés par SHA-256. Les trois essais rapportent le même digest Ollama `845dbda0ea48ed749caafd9e6037047aa19acfcfd82e704d7ca97d631a0b697e`. Les sept réponses respectent le schéma. Les trois variantes acceptent à tort le contre-exemple. Ce petit échantillon ne mesure pas un taux d'erreur général et ne prouve pas la cause du désaccord historique.
+
+## Décision
+
+Aucune promotion E33_V4, aucun rejeu OCI. Le domaine expérimental reste sur la branche QA. Le runtime conserve son contrôle indépendant de fraîcheur et de panne. Le nouveau test local test_vcenter_restored_during_critic_blocks_agreement_and_replay passe avec sonde réelle et réponses simulées. Il restaure la cible pendant le second appel, vérifie cinq succès HTTP, le refus de la revue malgré l'accord, le refus de rejouer et l'impossibilité de publier. Les contre-exemples hors admission ne démontrent donc pas une exécution Worker indue.
+
+Étape suivante proposée pour le LAB, demander au Critic d'identifier les mesures contradictoires par alias et valider ces citations contre les sondes avant de considérer un changement de modèle. Conserver la contestation et l'abstention. Production exclue.

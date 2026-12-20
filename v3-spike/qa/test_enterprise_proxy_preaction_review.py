@@ -78,6 +78,29 @@ class FreshReviewTests(unittest.TestCase):
                         self.assertEqual(calls.call_count,1 if expired_role=="ANALYST" else 2)
                         with self.assertRaises(ValueError):review(owner,receipt,A,C)
 
+    def test_vcenter_restored_during_critic_blocks_agreement_and_replay(self):
+        with EnterpriseProxy("VCENTER_API_DOWN") as target:
+            owner = EnterprisePreactionOwner(target)
+            target.inject()
+            receipt = owner.observe()
+
+            def response(role, *args, **kwargs):
+                output, invocation = answer(role, *args, **kwargs)
+                if role == "CRITIC":
+                    self.assertEqual(output["verdict"], "AGREE_CANDIDATE")
+                    target.restore(target_id=target.target_id)
+                    self.assertEqual([s["status"] for s in target.probe()["samples"]], ["SUCCESS"] * 5)
+                return output, invocation
+
+            with patch("enterprise_proxy_preaction_review.call", side_effect=response) as calls:
+                with self.assertRaisesRegex(ValueError, "live owned fault required"):
+                    review(owner, receipt, A, C)
+                with self.assertRaisesRegex(ValueError, "review already attempted"):
+                    review(owner, receipt, A, C)
+                self.assertEqual([c.args[0] for c in calls.call_args_list], ["ANALYST", "CRITIC"])
+                with self.assertRaisesRegex(ValueError, "unowned review"):
+                    owner.begin_publication(receipt, {})
+
     def test_restoration_during_inference_and_wrong_owner(self):
         with EnterpriseProxy("VCENTER_API_DOWN") as target:
             owner=EnterprisePreactionOwner(target);target.inject();receipt=owner.observe()

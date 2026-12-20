@@ -1,0 +1,16 @@
+name: LAB vCenter restoration guard
+on:
+  push:
+    branches: [qa/po-vcenter-critic-20261220]
+    paths: ['v3-spike/qa/test_enterprise_proxy_preaction_review.py', '.github/workflows/v3-po-vcenter-guard.yml']
+permissions:
+  contents: read
+jobs:
+  guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 v3-spike/qa/test_enterprise_proxy_preaction_review.py FreshReviewTests.test_vcenter_restored_during_critic_blocks_agreement_and_replay -v
