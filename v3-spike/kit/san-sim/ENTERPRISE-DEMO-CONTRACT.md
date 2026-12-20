@@ -121,3 +121,24 @@ readback. The remaining product-level gap is **signed Enterprise OCI cold
 receiver + independently installed optional Demo OCI + browser-visible
 GAMMA/NOC confirmation tied to the same Run IDs**, not another mocked
 campaign or another standalone source POC.
+
+
+### Qualified source baseline for OCI convergence
+
+Source push SHA `527527e57e2939e0dfd51dc81650c9222136ac16`,
+run 50682806753, job 156392002808: real-services SUCCESS, including
+Datacenter durable readback and combined inventory (24 runs, 96 Evidence).
+Artifact 17388862682 (expanded CMDB), SHA256
+`c6aa6daf75a2e7f3eb600f82bac8afc44eee062934566c1548375dd7a6ee1c2c`
+is the GitHub-reported archive digest; contents not independently inspected.
+This is a source baseline, not OCI qualification.
+
+For OCI acceptance, reuse signed Enterprise and Demo distributions, verify
+their independent trust roots and image inventories, start Enterprise alone,
+then install Demo in separate projects. Use the supported application APIs
+for synthetic publication and readback; do not transplant source-only SQL
+seeding or source Compose port discovery into the installer. Compare the
+scenario coverage and durable identities, not timestamp-dependent hashes
+across unrelated campaigns. Stop/remove Demo without volumes deletion and
+recheck Enterprise health and previously persisted Evidence. Record exact
+distribution digests, commit, run, and artifacts. No production authorization.
