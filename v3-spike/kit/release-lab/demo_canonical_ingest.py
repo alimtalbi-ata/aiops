@@ -61,3 +61,22 @@ def prepare_selections(document):
             "source_sha256": validated["source_sha256"],
             "selections": selections, "enterprise_ingested": False,
             "production_authorized": False}
+
+
+def exercise_fixture(document, submit):
+    """Exercise an injected LAB fixture only; no network client is supplied."""
+    prepared = prepare_selections(document)
+    results = []
+    runs = set()
+    incidents = set()
+    for selection in prepared["selections"]:
+        result = validate_result(submit(copy.deepcopy(selection)))
+        if result["run_id"] in runs or result["incident_id"] in incidents:
+            raise ValueError("Duplicate canonical identity")
+        runs.add(result["run_id"])
+        incidents.add(result["incident_id"])
+        results.append({"selection": selection, "result": result})
+    return {"classification": "DEMO_CANONICAL_FIXTURE_RESPONSES",
+            "source_sha256": prepared["source_sha256"], "results": results,
+            "enterprise_ingested": False, "readback_verified": False,
+            "production_authorized": False}
