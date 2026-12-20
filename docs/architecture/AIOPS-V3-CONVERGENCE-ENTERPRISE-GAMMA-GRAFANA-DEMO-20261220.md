@@ -43,3 +43,15 @@ Les recouvrements sont établis par les listes de fichiers modifiés, **pas** pa
 - Un Run E17 réel RECOVERED et un NOT_RECOVERED avec Evidence/Verify et captures cohérentes.
 - Demo optionnelle compatible, et Enterprise inchangée avant/après installation et retrait de Demo.
 - Résultats et limites documentés sur GitHub ; aucune promotion de statut sans preuve.
+
+## Vérification de divergence (GitHub compare, 20/12)
+
+Comparaisons directes avec `main` (HEAD observé `779daff6ab7e16742d29c478d3eecc14a78c2de5`) :
+
+| Candidat | SHA exact | GitHub compare vs main | Ahead | Behind |
+| --- | --- | --- | ---: | ---: |
+| #1130 | `a48a29d7c80db905f512878a5e6bb3006b78b3fe` | diverged | 2502 | 17 |
+| #1138 | `6ecdd10d88a9fc1215a324987ed141c3daa271f8` | diverged | 2509 | 17 |
+| #1134 | `dbc80b11e47371f65f177f112f18cbc0259c2132` | diverged | 2515 | 17 |
+
+**Conséquence** : ne pas lancer de fusion mécanique de ces branches sur `main`. Les compteurs portent sur l'historique Git complet, pas sur le nombre de modifications métier utiles. Déterminer le merge-base et les commits pertinents, comparer les arbres des chemins critiques, puis construire un train de convergence minimal sur une base commune. Aucun conflit de merge n'a été simulé ni résolu par ce constat.
