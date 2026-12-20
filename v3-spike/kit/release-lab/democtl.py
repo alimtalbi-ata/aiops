@@ -243,10 +243,10 @@ def install_all(storage_bundle, storage_key, nova_bundle, destination,
         if journal.is_symlink():
             raise ValueError("Demo install journal changed to symlink")
         journal.write_text(json.dumps({"state": state, "production_authorized": False}))
-    if status("storage", runner)["containers"]:
-        raise ValueError("Existing Storage project")
-    record("storage-starting")
     try:
+        if status("storage", runner)["containers"]:
+            raise ValueError("Existing Storage project")
+        record("storage-starting")
         storage_lifecycle("install", storage_bundle, storage_key, runner)
         record("novashop-starting")
         start_prepared_novashop(root, runner)
