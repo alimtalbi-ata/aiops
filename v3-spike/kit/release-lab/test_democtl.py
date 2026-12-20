@@ -9,6 +9,35 @@ import democtl
 
 
 class DemoControllerTests(unittest.TestCase):
+    def test_rootless_environment(self):
+        with patch.dict("os.environ", {"DOCKER_HOST": "unix:///run/user/1001/docker.sock",
+                "GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted"}, clear=True):
+            with patch("os.getuid", return_value=1001):
+                env = democtl.docker_environment()
+                self.assertEqual(env["DOCKER_HOST"], "unix:///run/user/1001/docker.sock")
+                self.assertEqual(env["XDG_RUNTIME_DIR"], "/run/user/1001")
+                runner = Mock()
+                runner.return_value.stdout = ""
+                democtl.status("storage", runner)
+                self.assertEqual(runner.call_args.kwargs["env"], env)
+
+    def test_reject_foreign_docker_endpoints(self):
+        for host in ("tcp://127.0.0.1:2375", "unix:///var/run/docker.sock",
+                     "unix:///run/user/1002/docker.sock"):
+            with patch.dict("os.environ", {"DOCKER_HOST": host,
+                    "GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted"}, clear=True):
+                with patch("os.getuid", return_value=1001):
+                    runner = Mock()
+                    with self.assertRaises(ValueError):
+                        democtl.status("storage", runner)
+                    runner.assert_not_called()
+
+    def test_explicit_socket_outside_hosted_lab_rejected(self):
+        with patch.dict("os.environ", {"DOCKER_HOST": "unix:///run/user/1001/docker.sock"}, clear=True):
+            with patch("os.getuid", return_value=1001):
+                with self.assertRaises(ValueError):
+                    democtl.docker_environment()
+
     def test_inventory(self):
         result = democtl.inventory()
         self.assertEqual(sum(m["images"] for m in result["modules"].values()), 11)
@@ -24,7 +53,7 @@ class DemoControllerTests(unittest.TestCase):
                 ["docker", "ps", "-a", "--filter",
                  "label=com.docker.compose.project=" + data["project"],
                  "--format", "{{json .}}"], check=True,
-                capture_output=True, text=True)
+                capture_output=True, text=True, env=democtl.docker_environment())
             self.assertEqual(result["containers"], [{"State": "running"}])
 
     @patch("novashop_demo_layout.prepare")
