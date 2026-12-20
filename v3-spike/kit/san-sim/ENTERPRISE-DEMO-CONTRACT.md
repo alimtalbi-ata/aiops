@@ -174,3 +174,12 @@ browser, then stop/remove Demo without deleting volumes and verify Enterprise
 health and the same persisted records. Preserve exact SHA, producer and
 receiver job IDs, distribution digests, screenshots, and failed/abstained
 checks. Do not equate fixture screenshots with installed runtime readback.
+
+
+### Historical evidence references (not combined OCI acceptance)
+
+- Demo run 50683394506, source 902dd2235fb15a5c56865d0d42cae77997a3d414: all five jobs SUCCESS.
+- Storage offline candidate artifact 17389545689, archive SHA256 6b02c37962f235478c25efcc44d3344974e11b713b806d621e1d8766fb23a912.
+- Enterprise GAMMA transport receipt artifact 17329102882, run 50535609575, source b6757527d7724b33d97d6333f75f46e321f63768, archive SHA256 7d0e444bc99e903f81aee0b1e45f9afdd57a7a9050a2eece85fd85eddddfc6ae.
+- Archive digests are provider metadata, not independent content verification.
+- The transport receipt is not an Enterprise image distribution. Do not substitute it for the signed distribution or its independent trust root.
