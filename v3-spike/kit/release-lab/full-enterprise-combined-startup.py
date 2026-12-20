@@ -90,7 +90,7 @@ def dashboard_contract(doc):
     return result
 
 
-def main(args):
+def main(args, *, demo_lab_callback=None):
     os.umask(0o077)
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
             and os.getenv("GITHUB_REF_NAME")==cold_module.BRANCH and os.getuid()!=0
@@ -379,6 +379,12 @@ def main(args):
                 "technical_services":len(ids),"business_services":len(result),"containers":len(ids)+len(result),
                 "mattermost_callback":"NOT_STARTED_UNBOUND","n8n_intake_executed":intake_mode=="1","business_campaign_executed":False,"retained_dossier_readback":retained=="1",
                 "runtime_qualified":False,"cold_install_qualified":False,"production_authorized":False})
+            if demo_lab_callback is not None:
+                require(os.environ.get("GITHUB_ACTIONS") == "true"
+                        and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+                        and os.environ.get("GITHUB_REF_NAME") == "feat/v3-demo-lab-oci-addon-20261220",
+                        "Demo callback restricted to dedicated hosted LAB")
+                demo_lab_callback()
             if os.environ.get("GITHUB_REF_NAME") in ("qa/v3-central-e4e006c-845-20261220", "qa/v3-d-e4e006c-845-restart-20261220", "qa/v3-d-e4e006c-845-pg-restore-20261220"):
                 require(intake_mode == retained == "0", "separate incident required")
                 from installed_latency_845 import exercise
