@@ -316,3 +316,9 @@ jobs:
           name: demo-removal-resource-continuity
           path: ${{ runner.temp }}/demo-removal-receipt.json
           if-no-files-found: error
+      - name: Preserve bounded Enterprise continuity receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: demo-enterprise-functional-continuity
+          path: /tmp/aiops-v3-rootless-ci/full-receiver-proof/demo-enterprise-continuity.json
+          if-no-files-found: error
