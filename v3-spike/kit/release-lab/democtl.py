@@ -1,6 +1,7 @@
-"""Demo LAB controller: inventory, status and NovaShop preparation; no installation authority."""
+"""Demo LAB controller: isolated candidate module lifecycle; no production authority."""
 import argparse
 import json
+import hashlib
 from pathlib import Path
 import subprocess
 
@@ -47,6 +48,40 @@ def verify_storage(bundle, trusted_key, runner=subprocess.run):
             "runtime_qualified": False, "production_authorized": False}
 
 
+def storage_lifecycle(action, bundle, trusted_key, runner=subprocess.run):
+    if action not in ("install", "stop", "remove"):
+        raise ValueError("Unsupported storage action")
+    bundle = Path(bundle).resolve(strict=True)
+    key = Path(trusted_key).resolve(strict=True)
+    if key.is_relative_to(bundle):
+        raise ValueError("Trusted key must be supplied outside the bundle")
+    verify_storage(bundle, key, runner)
+    # Require signed coverage of every executable lifecycle input.
+    required = {"addonctl.sh", "compose.yml", "compose.mock.yml",
+                "compose.observer.yml", "compose.offline.yml",
+                "images.tar", "image-ids.txt"}
+    entries = {}
+    for line in (bundle / "SHA256SUMS").read_text().splitlines():
+        digest, name = line.split("  ", 1)
+        if name in entries:
+            raise ValueError("Duplicate manifest entry")
+        entries[name] = digest
+    for name in required:
+        path = bundle / name
+        if (name not in entries or path.is_symlink() or not path.is_file()
+                ):
+            raise ValueError("Missing or invalid signed lifecycle input: " + name)
+        with path.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != entries[name]:
+                raise ValueError("Invalid signed lifecycle digest: " + name)
+    # Use a minimal environment; do not inherit Compose project overrides.
+    runner(["bash", str(bundle / "addonctl.sh"), action], cwd=bundle,
+           env={"PATH": "/usr/bin:/bin", "DEMO_TRUSTED_PUBLIC_KEY": str(key)},
+           check=True, capture_output=True, text=True)
+    return {"module": "storage", "action": action,
+            "runtime_qualified": False, "production_authorized": False}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -62,6 +97,11 @@ def main():
     p = commands.add_parser("verify-storage")
     p.add_argument("bundle", type=Path)
     p.add_argument("trusted_key", type=Path)
+    for action in ("install", "stop", "remove"):
+        p = commands.add_parser(action)
+        p.add_argument("module", choices=["storage"])
+        p.add_argument("bundle", type=Path)
+        p.add_argument("trusted_key", type=Path)
     args = parser.parse_args()
     if args.command == "inventory":
         result = inventory()
@@ -69,6 +109,8 @@ def main():
         result = status(args.module)
     elif args.command == "verify-storage":
         result = verify_storage(args.bundle, args.trusted_key)
+    elif args.command in ("install", "stop", "remove"):
+        result = storage_lifecycle(args.command, args.bundle, args.trusted_key)
     else:
         result = prepare_novashop(args.bundle, args.destination, args.source,
                                   args.producer, args.trusted_key_sha)
