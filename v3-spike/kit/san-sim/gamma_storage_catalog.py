@@ -3,10 +3,9 @@
 No Enterprise imports, network, Docker, file writes, or action authority.
 """
 import json
-import re
 import sys
 
-SHA = re.compile(r"^[0-9a-f]{40}$")
+SOURCE_BLOB = "e67515adb6d0f4dfa9317d919e9ac17eb69b4018"
 FAMILIES = {"block": {"powermax", "powerstore", "flasharray", "ontap"},
             "nas": {"ontap-nas", "flashblade", "powerscale"}}
 FAULTS = {"block": {"capacity", "path-loss", "replication-link",
@@ -25,7 +24,7 @@ def view(doc):
         raise ValueError("unsafe demo authority/dependency")
     if doc.get("san_scenarios_qualified") is not False or doc.get("san_profiles") != ["brocade-fos", "cisco-mds", "iscsi"]:
         raise ValueError("unsupported SAN declaration")
-    if not isinstance(doc.get("source_blob_sha"), str) or not SHA.fullmatch(doc["source_blob_sha"]):
+    if doc.get("source_blob_sha") != SOURCE_BLOB:
         raise ValueError("missing source provenance")
     rows = doc.get("scenarios")
     if not isinstance(rows, list) or len(rows) != 42:
