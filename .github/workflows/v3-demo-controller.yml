@@ -69,3 +69,31 @@ jobs:
           else:
               raise AssertionError("Unsafe campaign accepted")
           PY
+      - name: Datacenter HTTP roundtrip on isolated fixture
+        run: |
+          PYTHONPATH=v3-spike/kit/release-lab python3 - "$RUNNER_TEMP/datacenter-events.json" <<'PY'
+          import json, sys
+          from test_demo_evidence_http import HttpTests
+          from demo_evidence_exchange import exchange_datacenter
+          fixture = HttpTests()
+          fixture.setUp()
+          try:
+              document = json.load(open(sys.argv[1]))
+              result = exchange_datacenter(fixture.transport, document, "RUN-0123456789ABCDEF")
+              assert result["readback_matches"] is True
+              assert result["production_authorized"] is False
+              assert len(fixture.server.items) == 1
+              item = next(iter(fixture.server.items.values()))
+              assert item["payload"]["signals"] == 32
+              assert item["payload"]["scenarios"] == 8
+              document["production_authorized"] = True
+              try:
+                  exchange_datacenter(fixture.transport, document, "RUN-0123456789ABCDEF")
+              except ValueError:
+                  pass
+              else:
+                  raise AssertionError("Unsafe campaign accepted")
+              assert len(fixture.server.items) == 1
+          finally:
+              fixture.doCleanups()
+          PY
