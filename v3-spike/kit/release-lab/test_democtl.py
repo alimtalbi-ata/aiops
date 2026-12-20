@@ -287,7 +287,7 @@ class DemoControllerTests(unittest.TestCase):
                  patch.object(democtl, "prepare_novashop", return_value={}), \
                  patch.object(democtl, "render_novashop", side_effect=render):
                 with self.assertRaisesRegex(ValueError, "Unexpected NovaShop Compose project"):
-                    democtl.preflight_all(tmp, tmp, tmp, root, "source", "producer", "key", runner)
+                    democtl.preflight_all(Path(tmp) / "storage", Path(tmp) / "external-key", tmp, root, "source", "producer", "key", runner)
             runner.assert_not_called()
 
     @patch.object(democtl, "check_enterprise_contract", return_value={"compatible": True})
