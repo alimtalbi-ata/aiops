@@ -43,3 +43,16 @@ Panne persistante, abstention avec O002 et O003 inconnues. Après restauration, 
 [CI 50623595810](https://github.com/alimtalbi-ata/aiops/actions/runs/50623595810) · [reçu 17364684901](https://github.com/alimtalbi-ata/aiops/actions/runs/50623595810/artifacts/17364684901) · 25a2b45. ZIP vérifié par SHA-256 067a5f64c0de918f59beb8383fd2c06caa64841e7040f77c22c95df5f0a073a0.
 
 Les six états sont exacts. Restauration contestée avec O003 correctement identifié. Panne persistante contestée également, verdict incohérent refusé. Essai E33_V7 limité à la classification de l'état final par le modèle, sans conversion en autorisation ou en consensus produit.
+
+## E33_V7 · classification isolée réussie
+
+[Commit aa2a7bb](https://github.com/alimtalbi-ata/aiops/commit/aa2a7bb1e1bc0d3d4ec3971212beb5ddee92c6f2) · [CI 50623885585](https://github.com/alimtalbi-ata/aiops/actions/runs/50623885585) · [reçu 17365530969](https://github.com/alimtalbi-ata/aiops/actions/runs/50623885585/artifacts/17365530969). ZIP vérifié par SHA-256 fcd463391e42d4bbe96d7de417568dfdd9d12eec1b008130972ea5ab00cb6af6.
+
+| Succès par phase sur cinq | Conclusion du 7B | Contradiction vérifiée | Temps |
+|---|---|---|---|
+| 5, 0, 0 | OUTAGE_PERSISTS | Aucune | 42,022 s |
+| 5, 0, 5 | SERVICE_RESTORED | O003 | 19,732 s |
+
+Le modèle restitue les trois états par cas puis classe l'état final. Le validateur compare chaque citation aux cinq sondes de sa phase et refuse toute conclusion incompatible. Il déduit O003 de la comparaison des états cités avec la panne persistante. ABSTAIN reste sans effet. Les deux appels Qwen 2.5 7B ont le même digest que les essais précédents et zéro nouvelle tentative. Les deux tests unitaires de rejet passent dans le même job.
+
+Décision du 20 décembre 2026, conserver E33_V7 comme candidat LAB. Cette paire ne mesure ni la répétabilité ni le consensus avec un Analyst actif. La sonde est un proxy HTTP local. Aucun Worker ni changement du domaine d'admission Enterprise. Avant intégration, mesurer la paire réelle sous le délai partagé et vérifier le refus de toute conclusion périmée ou contradictoire. Conserver les deux états métier séparés de la permission de remédier. La qualification Enterprise reste ouverte.
