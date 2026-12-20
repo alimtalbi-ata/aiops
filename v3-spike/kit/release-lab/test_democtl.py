@@ -240,6 +240,31 @@ class DemoControllerTests(unittest.TestCase):
             storage.assert_not_called()
             nova.assert_not_called()
 
+    @patch.object(democtl, "check_enterprise_contract", return_value={"compatible": True})
+    def test_install_all_refuses_existing_or_symlink_journal(self, compatibility):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "demo"
+            root.mkdir()
+            journal = root / "install-state.json"
+            journal.write_text('{"state":"partial-failure-inspect-before-retry"}')
+            with patch.object(democtl, "preflight_all") as preflight, \\
+                 patch.object(democtl, "storage_lifecycle") as storage:
+                with self.assertRaisesRegex(ValueError, "Existing Demo install journal"):
+                    democtl.install_all("storage", "key", "nova", root,
+                                        "source", "producer", "sha",
+                                        enterprise_contract="contract.json")
+                preflight.assert_not_called()
+                storage.assert_not_called()
+            self.assertIn("partial-failure", journal.read_text())
+            journal.unlink()
+            journal.symlink_to(Path(tmp) / "absent")
+            with patch.object(democtl, "preflight_all") as preflight:
+                with self.assertRaisesRegex(ValueError, "Existing Demo install journal"):
+                    democtl.install_all("storage", "key", "nova", root,
+                                        "source", "producer", "sha",
+                                        enterprise_contract="contract.json")
+                preflight.assert_not_called()
+
     def test_enterprise_document_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
             doc = Path(tmp) / "contract.json"
