@@ -28,6 +28,33 @@ class Tests(unittest.TestCase):
             if panel["id"] in expected:
                 self.assertEqual([t["expr"] for t in panel["targets"]],[expected[panel["id"]]])
 
+    def test_new_bundle_preserves_dashboard_bytes_and_rejects_tampering(self):
+        """Simulate a freshly staged support closure; no historical bundle is changed."""
+        kit=Path(__file__).resolve().parents[1]
+        names=("multiconsole/alert-prometheus.yml","observability/grafana-datasource.yml",
+               "observability/grafana-provider.yml","observability/grafana-dashboard.json")
+        with tempfile.TemporaryDirectory() as temp:
+            bundle=Path(temp).resolve()
+            digests={}
+            for name in names:
+                path=bundle/name
+                path.parent.mkdir(exist_ok=True)
+                path.write_bytes((kit/name).read_bytes())
+                digests[name]=hashlib.sha256(path.read_bytes()).hexdigest()
+            manifest=bundle/"console-distribution-manifest.json"
+            manifest.write_text(json.dumps({"classification":"V3_FULL_ENTERPRISE_BUNDLE_CONTENT",
+                    "production_authorized":False,"files":digests}))
+            pin=sha(manifest.read_bytes())
+            sealed=signed_assets(bundle,pin)
+            self.assertEqual(sealed["observability/grafana-dashboard.json"],
+                             (kit/"observability/grafana-dashboard.json").read_text())
+            dashboard=json.loads(sealed["observability/grafana-dashboard.json"])
+            self.assertEqual(dashboard["uid"],"aiops-v3-lab")
+            self.assertEqual({p["id"] for p in dashboard["panels"]},set(range(1,17)))
+            (bundle/"observability/grafana-dashboard.json").write_text("{}")
+            with self.assertRaises(ValueError):
+                signed_assets(bundle,pin)
+
     def test_exact_support_assets(self):
         names=("multiconsole/alert-prometheus.yml","observability/grafana-datasource.yml",
                "observability/grafana-provider.yml","observability/grafana-dashboard.json")
