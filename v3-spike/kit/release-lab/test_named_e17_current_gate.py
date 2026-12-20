@@ -76,5 +76,30 @@ class CurrentGateTests(unittest.TestCase):
             self.check()
 
 
+class RuntimeProfileTests(unittest.TestCase):
+    def test_current(self):
+        self.assertEqual(gate.select_runtime_tuple("current", gate.RECEIVER),
+                         (gate.SOURCE, gate.RUN, gate.RECEIVER))
+
+    def test_historical(self):
+        from full_enterprise_producer_pins import NAMED_SOURCE, NAMED_RUN, NAMED_RECEIVER
+        self.assertEqual(gate.select_runtime_tuple("historical", NAMED_RECEIVER),
+                         (NAMED_SOURCE, NAMED_RUN, NAMED_RECEIVER))
+
+    def test_crossed_profiles(self):
+        from full_enterprise_producer_pins import NAMED_RECEIVER
+        for profile, receiver in (("current", NAMED_RECEIVER), ("historical", gate.RECEIVER)):
+            with self.subTest(profile=profile), self.assertRaises(ValueError):
+                gate.select_runtime_tuple(profile, receiver)
+
+    def test_unknown_profile(self):
+        with self.assertRaises(ValueError):
+            gate.select_runtime_tuple("auto", gate.RECEIVER)
+
+    def test_missing_receiver(self):
+        with self.assertRaises(ValueError):
+            gate.select_runtime_tuple("current", None)
+
+
 if __name__ == "__main__":
     unittest.main()
