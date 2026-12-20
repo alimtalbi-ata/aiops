@@ -17,6 +17,8 @@ on:
       - 'v3-spike/kit/release-lab/test_demo_evidence_exchange.py'
       - 'v3-spike/kit/release-lab/demo_evidence_http.py'
       - 'v3-spike/kit/release-lab/test_demo_evidence_http.py'
+      - 'v3-spike/kit/release-lab/demo_datacenter_evidence.py'
+      - 'v3-spike/kit/san-sim/demo_catalog.py'
 permissions:
   contents: read
 jobs:
@@ -46,4 +48,24 @@ jobs:
           assert r["scenarios"]==8 and r["signals"]==32
           assert r["enterprise_ingested"] is False
           assert r["production_authorized"] is False
+          PY
+      - name: Validate Datacenter Evidence against actual generator
+        run: |
+          PYTHONPATH=v3-spike/kit/release-lab python3 - "$RUNNER_TEMP/datacenter-events.json" <<'PY'
+          import json, sys
+          from demo_datacenter_evidence import build_campaign_observation
+          from demo_campaign_receipt import receipt
+          document = json.load(open(sys.argv[1]))
+          observation = build_campaign_observation(document, "RUN-0123456789ABCDEF")
+          assert observation["provenance"]["synthetic"] is True
+          assert observation["payload"]["scenarios"] == 8
+          assert observation["payload"]["signals"] == 32
+          assert observation["payload"]["source_sha256"] == receipt(document)["source_sha256"]
+          document["production_authorized"] = True
+          try:
+              build_campaign_observation(document, "RUN-0123456789ABCDEF")
+          except ValueError:
+              pass
+          else:
+              raise AssertionError("Unsafe campaign accepted")
           PY
