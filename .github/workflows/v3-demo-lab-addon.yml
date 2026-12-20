@@ -365,10 +365,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Verify exact event and checkout parents
+        run: python3 .github/scripts/verify_v3_ci_checkout.py
       - name: Start existing Enterprise source services on isolated receiver
         shell: bash
         run: |
           set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$V3_ROOT" = /tmp/aiops-storage-interop-ci
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           mkdir -p "$V3_ROOT/data/postgres"
           docker compose -f v3-spike/kit/compose.poc-source.yml up --build --wait --wait-timeout 300
