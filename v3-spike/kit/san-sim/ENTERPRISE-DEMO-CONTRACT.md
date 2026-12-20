@@ -142,3 +142,35 @@ scenario coverage and durable identities, not timestamp-dependent hashes
 across unrelated campaigns. Stop/remove Demo without volumes deletion and
 recheck Enterprise health and previously persisted Evidence. Record exact
 distribution digests, commit, run, and artifacts. No production authorization.
+
+
+### Exact qualification checkpoint — 20 December 2026
+
+The optional Demo workflow run
+https://github.com/alimtalbi-ata/aiops/actions/runs/50683394506
+completed **5/5 jobs SUCCESS** at branch commit
+`902dd2235fb15a5c56865d0d42cae77997a3d414`:
+`package`, `receiver`, `novashop-isolated`,
+`storage-gamma-contract`, and `storage-enterprise-core-evidence`.
+The receiver verifies its Demo package independently; the NovaShop job
+exercises the isolated physical LAB campaigns; the Storage interop job
+uses disposable Enterprise **source** services. These are three distinct
+proof scopes, not a single signed Enterprise+Demo installation.
+
+Source workflow https://github.com/alimtalbi-ata/aiops/actions/runs/50683394508
+has confirmed `config` and `real-services` SUCCESS. `rootless` and
+`capacity-preparation` were still in progress at this checkpoint; do not
+inherit the previous run's PASS for these jobs on the new commit.
+Earlier source run https://github.com/alimtalbi-ata/aiops/actions/runs/50682806753
+confirmed `config`, `real-services`, and `rootless` SUCCESS, with
+`capacity-preparation` still pending at last observation.
+
+**Remaining release gate, not covered by the five-job Demo PASS:** independently
+verify the signed Enterprise cold receiver; start it alone, then install the
+optional signed Demo receiver without replacing any Enterprise image,
+configuration, project, volume, or identity. Capture the same canonical
+Run/Evidence IDs through the authorized Enterprise API and actual GAMMA/NOC
+browser, then stop/remove Demo without deleting volumes and verify Enterprise
+health and the same persisted records. Preserve exact SHA, producer and
+receiver job IDs, distribution digests, screenshots, and failed/abstained
+checks. Do not equate fixture screenshots with installed runtime readback.
