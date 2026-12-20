@@ -32,11 +32,17 @@ jobs:
           cp demo_catalog.py ../../vertical/enterprise_scenarios.py ../../qa/scenario-matrix.csv "$out/"
           cp ../../vertical/enterprise_datacenter_scenarios.py ../../vertical/enterprise_context.py ../../vertical/enterprise_catalog_v2.py ../../vertical/enterprise_incident_portfolio.py ../../vertical/incident_portfolio.py ../../vertical/datacenter_incident_catalog.py "$out/"
           python3 "$out/demo_catalog.py" > "$out/catalog.json"
+          mkdir -p "$out/reference/benchmarks" "$out/reference/novashop"
+          cp ../../vertical/E21-REAL-MODEL.md ../../vertical/E22-HISTORICAL-RAG.md ../../vertical/E23-AI-LEDGER.md "$out/reference/benchmarks/"
+          cp ../../qa/nas_capacity_twin_bench.py "$out/reference/benchmarks/"
+          cp ../../qa/novashop/CONVERGENCE-L4.md "$out/reference/novashop/"
+          printf '%s\n' 'Historical reference assets only; benchmark runners require their original disposable CI dependencies. No runtime or production qualification.' > "$out/reference/README.txt"
           (cd "$out"; python3 -c 'import json,enterprise_datacenter_scenarios as d; print(json.dumps(d.definitions(),sort_keys=True))' > datacenter.json)
           printf '%s\n' "$GITHUB_SHA" > "$out/source-sha.txt"
           docker image inspect aiops-demo-lab/san-sim:local aiops-demo-lab/storage-mock-api:local aiops-demo-lab/storage-observer:local --format '{{.Id}} {{index .RepoTags 0}}' > "$out/image-ids.txt"
           cd "$out"
           sha256sum images.tar compose*.yml README.md source-sha.txt image-ids.txt demo_catalog.py enterprise_scenarios.py scenario-matrix.csv catalog.json datacenter.json enterprise_datacenter_scenarios.py enterprise_context.py enterprise_catalog_v2.py enterprise_incident_portfolio.py incident_portfolio.py datacenter_incident_catalog.py > SHA256SUMS
+          find reference -type f -print0 | sort -z | xargs -0 sha256sum >> SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: v3-demo-lab-offline-candidate
