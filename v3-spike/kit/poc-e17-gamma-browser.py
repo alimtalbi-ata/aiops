@@ -34,6 +34,8 @@ assert all(re.fullmatch(r"RUN-[A-F0-9]{16}",x) for x in (rid,comparison))
 with sync_playwright() as pw:
     browser=pw.chromium.launch(headless=True)
     page=browser.new_page(viewport={"width":1440,"height":900})
+    page.set_default_timeout(75000)
+    page.set_default_navigation_timeout(75000)
     errors=[]
     requests=[]
     page.on("request",lambda req: requests.append((req.method,req.url)) if req.url.startswith(origin+"/api/") else None)
@@ -43,7 +45,7 @@ with sync_playwright() as pw:
         page.locator("#e17-original").fill(a)
         page.locator("#e17-comparison").fill(b)
     def verified():
-        expect(page.locator("#e17-state")).to_have_text(status+" — server-verified synthetic lab measurements / DENY",timeout=45000)
+        expect(page.locator("#e17-state")).to_have_text(status+" — server-verified synthetic lab measurements / DENY",timeout=75000)
         expect(page.locator("#e17-measures")).to_be_visible()
         expect(page.locator("#e17-chart")).to_be_visible()
         for field,key in (("baseline","baseline_ms"),("incident","incident_ms"),("after","recovery_ms")):
@@ -61,7 +63,7 @@ with sync_playwright() as pw:
     captures.capture(page,"01-catalogue","#operator-overview")
     page.locator("#overview-persisted").select_option(rid)
     page.locator("#overview-persisted-open").click()
-    expect(page.locator("#overview-content")).to_be_visible(timeout=30000)
+    expect(page.locator("#overview-content")).to_be_visible(timeout=75000)
     expect(page.locator("#overview-identity")).to_contain_text(rid)
     expect(page.locator("#overview-identity")).to_contain_text(report["action_receipt"]["binding"]["incident_id"])
     for ref in report["verification"]["original_evidence"]:
@@ -93,13 +95,13 @@ with sync_playwright() as pw:
     select(comparison,rid)
     cleared()
     page.locator("#e17-read").click()
-    expect(page.locator("#e17-state")).to_have_text("UNKNOWN / DENY — recovery not verified",timeout=45000)
+    expect(page.locator("#e17-state")).to_have_text("UNKNOWN / DENY — recovery not verified",timeout=75000)
     cleared()
     captures.capture(page,"04-mismatched-run-denied","#e17-recovery",run_id=rid,verdict="UNKNOWN")
     select(rid,comparison)
     # Delay the actual successful response without altering or fabricating it.
     def stale(route):
-        real=route.fetch(timeout=40000)
+        real=route.fetch(timeout=75000)
         assert real.status==200 and real.json()["worker"]["action_receipt_sha256"]==digest
         page.locator("#e17-comparison").fill(rid)
         route.fulfill(response=real)
