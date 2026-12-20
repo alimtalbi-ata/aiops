@@ -34,6 +34,50 @@ def verify(pins, run, listing, *, zip_dir, receiver):
     return dict(result, profile="E17_CURRENT_LAB",
                 runtime_authorized=False)
 
+# The exact profile digest is also enforced by the current sealed-render CI.
+PROFILE_SHA256 = "sha256:ff4cbc53183f5ca2c141def907fbd40dbfa59341a3f1ceac5134048b95b39d58"
+PINS_PATH = Path(__file__).resolve().parents[3] / ".github/lab-pins/full-enterprise-e4e006c.json"
+
+
+def verify_current_runtime_receipts(cold, sealed, daemon):
+    """Check current receipt's pinned tuple before the first service launch.
+
+    This is additional to the launcher checks of the local daemon, profile
+    bytes, manifests and image identities. It grants no action authority.
+    Historical retained mode deliberately does not call this helper.
+    """
+    pins = read_json(PINS_PATH)
+    require(pins["source_sha"] == SOURCE and pins["producer_run"] == RUN,
+            "foreign current pin tuple")
+    require(type(cold) is dict and type(sealed) is dict, "receipt objects required")
+    require(cold.get("classification") == "V3_FULL_ENTERPRISE_COLD_OCI_READBACK_ONLY"
+            and cold.get("result") == "PASS"
+            and cold.get("source_sha") == SOURCE
+            and type(cold.get("producer_run")) is int and cold["producer_run"] == RUN
+            and cold.get("producer_daemon") == pins["producer_daemon_id"]
+            and cold.get("archive_sha256") == pins["content_tar_sha256"]
+            and cold.get("bom_sha256") == pins["bom_sha256"]
+            and type(daemon) is str and bool(daemon)
+            and cold.get("receiver_daemon") == daemon
+            and daemon != pins["producer_daemon_id"],
+            "cold receipt does not match reviewed current producer/receiver")
+    require(all(type(cold.get(key)) is int and cold[key] == expected
+                for key, expected in (("images", 24), ("restored_manifests", 24),
+                                      ("application_containers_started", 0)))
+            and all(cold.get(key) is True for key in
+                    ("signature_verified", "support_verified", "sbom_verified"))
+            and all(cold.get(key) is False for key in
+                    ("product_build", "cold_install_qualified", "runtime_qualified",
+                     "production_authorized")), "cold receipt scope")
+    require(sealed.get("classification") == "V3_E17_SIGNED_NAMED_RENDER_ONLY"
+            and sealed.get("result") == "PASS"
+            and sealed.get("source_sha") == SOURCE
+            and sealed.get("bom_sha256") == pins["bom_sha256"]
+            and sealed.get("profile_sha256") == PROFILE_SHA256
+            and all(sealed.get(key) is False for key in
+                    ("cold_install_qualified", "runtime_qualified", "production_authorized")),
+            "sealed receipt does not match reviewed current profile")
+
 
 def main():
     if len(sys.argv) != 6:
