@@ -163,7 +163,8 @@ class DemoControllerTests(unittest.TestCase):
             (compose / ".env").touch()
             (compose / "receipt.json").write_text(json.dumps({
                 "project": "aiops-demo-novashop",
-                "compose_sha256": "sha256:" + hashlib.sha256(raw).hexdigest()}))
+                "compose_sha256": "sha256:" + hashlib.sha256(raw).hexdigest(),
+                "env_sha256": "sha256:" + hashlib.sha256(b"").hexdigest()}))
             for action, expected in (("stop", "stop"), ("remove", "down")):
                 runner = Mock()
                 result = democtl.novashop_lifecycle(action, root, runner)
@@ -174,6 +175,12 @@ class DemoControllerTests(unittest.TestCase):
                 self.assertNotIn("-v", command)
                 self.assertNotIn("--volumes", command)
                 self.assertFalse(result["volumes_deleted"])
+            (compose / ".env").write_text("UNEXPECTED=1\n")
+            runner = Mock()
+            with self.assertRaisesRegex(ValueError, "Environment receipt mismatch"):
+                democtl.novashop_lifecycle("remove", root, runner)
+            runner.assert_not_called()
+            (compose / ".env").write_bytes(b"")
             (compose / "compose.json").write_text("{}")
             runner = Mock()
             with self.assertRaises(ValueError):
