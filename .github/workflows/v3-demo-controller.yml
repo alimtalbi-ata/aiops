@@ -39,6 +39,9 @@ on:
       - '.github/lab-pins/full-enterprise-7001b19.json'
       - 'v3-spike/kit/release-lab/full_enterprise_receiver_stage.py'
       - 'v3-spike/kit/release-lab/test_demo_enterprise_archive_boundary.py'
+concurrency:
+  group: v3-demo-controller-${{ github.ref }}
+  cancel-in-progress: false
 permissions:
   contents: read
   actions: read
