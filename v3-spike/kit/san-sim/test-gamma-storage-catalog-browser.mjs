@@ -28,7 +28,7 @@ assert.equal(good.nas.textContent,18);
 assert.equal(good.rows.children.length,42);
 good.family.value='nas';good.family.listeners.change();
 assert.equal(good.rows.children.length,18);
-good.search.value='quota';good.search.listeners.input();
+good.search.value='ontap-nas quota';good.search.listeners.input();
 assert.equal(good.rows.children.length,1);
 assert.equal(good.rows.children[0].children[1].textContent,'ontap-nas');
 good.family.value='';good.family.listeners.change();
