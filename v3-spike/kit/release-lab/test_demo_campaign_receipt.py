@@ -1,12 +1,11 @@
-import copy
 import unittest
 from demo_campaign_receipt import receipt
 
 def fixture():
     return {"classification":"MODEL_GENERATED","production_authorized":False,
-            "batches":[{"scenario_id":f"dc-{i}","signals":[
-                {"classification":"MODEL_GENERATED","tenant":"lab","type":kind}
-                for kind in ("metric_nominal","metric_incident","log","event")]}
+            "batches":[[
+                {"id":f"dc-{i}-{j}","synthetic":True,"tenant":"synthetic-demo","kind":kind}
+                for j,kind in enumerate(("metric","metric","log","event"))]
                 for i in range(8)]}
 
 class CampaignReceiptTests(unittest.TestCase):
@@ -17,17 +16,21 @@ class CampaignReceiptTests(unittest.TestCase):
         self.assertFalse(out["production_authorized"])
 
     def test_rejects_missing_signal(self):
-        d=fixture();d["batches"][0]["signals"].pop()
+        d=fixture();d["batches"][0].pop()
         with self.assertRaises(ValueError):receipt(d)
 
-    def test_rejects_duplicate_scenario(self):
-        d=fixture();d["batches"][1]["scenario_id"]=d["batches"][0]["scenario_id"]
+    def test_rejects_duplicate_record_id(self):
+        d=fixture();d["batches"][1][0]["id"]=d["batches"][0][0]["id"]
         with self.assertRaises(ValueError):receipt(d)
 
-    def test_rejects_foreign_tenant_and_classification(self):
-        for field,value in (("tenant",""),("classification","REAL")):
-            d=fixture();d["batches"][0]["signals"][0][field]=value
+    def test_rejects_foreign_tenant_and_synthetic(self):
+        for field,value in (("tenant","other"),("synthetic",False)):
+            d=fixture();d["batches"][0][0][field]=value
             with self.assertRaises(ValueError):receipt(d)
+
+    def test_rejects_wrong_kinds(self):
+        d=fixture();d["batches"][0][0]["kind"]="event"
+        with self.assertRaises(ValueError):receipt(d)
 
     def test_rejects_authority(self):
         d=fixture();d["production_authorized"]=True
