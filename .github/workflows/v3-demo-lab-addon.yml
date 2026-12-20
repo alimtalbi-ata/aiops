@@ -160,7 +160,9 @@ jobs:
           # Isolated coexistence fixture: never label this a real Enterprise runtime.
           docker network create enterprise-fixture-net
           docker volume create enterprise-fixture-data
-          docker run -d --name enterprise-fixture --network enterprise-fixture-net -v enterprise-fixture-data:/fixture --entrypoint node aiops-demo-lab/san-sim:oci-check -e 'require("fs").writeFileSync("/fixture/marker","preserve");setInterval(()=>{},1000)'
+          docker run -d --user 0:0 --name enterprise-fixture --network enterprise-fixture-net -v enterprise-fixture-data:/fixture --entrypoint node aiops-demo-lab/san-sim:oci-check -e 'require("fs").writeFileSync("/fixture/marker","preserve");setInterval(()=>{},1000)'
+          for i in $(seq 1 30); do docker exec enterprise-fixture test -f /fixture/marker && break; sleep 1; done
+          test "$(docker exec enterprise-fixture cat /fixture/marker)" = preserve
           fixture_id=$(docker inspect --format '{{.Id}}' enterprise-fixture)
           trap 'bash addonctl.sh remove; docker rm -f enterprise-fixture; docker volume rm enterprise-fixture-data; docker network rm enterprise-fixture-net' EXIT
           bash addonctl.sh install
