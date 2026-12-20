@@ -5,6 +5,7 @@ Generates an offline candidate batch; never POSTs, opens sockets or grants actio
 import argparse
 import hashlib
 import json
+import re
 from gamma_storage_catalog import view
 from multivendor_catalog import catalog
 
@@ -53,9 +54,27 @@ def publish_lab(scenario_id, tick, core_port, evidence_port, token, *, publisher
         raise ValueError("missing canonical Core receipt")
     core = receipt["core"]
     run = core.get("run")
-    if not isinstance(run, dict) or run.get("mode") != "DEMO" or not isinstance(run.get("run_id"), str):
-        raise ValueError("invalid Core run readback")
-    if not isinstance(receipt.get("stored_evidence"), list) or len(receipt["stored_evidence"]) != 4:
+    if (not isinstance(run, dict) or run.get("mode") != "DEMO"
+            or not isinstance(run.get("run_id"), str)
+            or not re.fullmatch(r"RUN-[A-F0-9]{16}", run["run_id"])
+            or not isinstance(run.get("incident_id"), str)
+            or not re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}", run["incident_id"])):
+        raise ValueError("invalid canonical Core run readback")
+    correlation = receipt.get("correlation")
+    if (not isinstance(correlation, dict)
+            or not isinstance(correlation.get("incidents"), list)
+            or len(correlation["incidents"]) != 1
+            or correlation["incidents"][0].get("resource") != batch[0]["resource"]
+            or correlation["incidents"][0].get("alert_count") != 4):
+        raise ValueError("Core receipt does not match Storage campaign")
+    from pathlib import Path
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "vertical"))
+    from ingestion_demo import ingest
+    if correlation != ingest(batch):
+        raise ValueError("Core correlation differs from canonical Storage batch")
+    evidence = receipt.get("stored_evidence")
+    if not isinstance(evidence, list) or len(evidence) != 4:
         raise ValueError("invalid Evidence readback count")
     return {"schema": "aiops.demo.storage-publication-receipt.v1",
             "classification": "SYNTHETIC_LAB_PUBLICATION",
