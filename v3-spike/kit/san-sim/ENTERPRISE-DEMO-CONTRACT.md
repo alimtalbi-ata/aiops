@@ -92,3 +92,32 @@ retries after ambiguous failures. Publication uses create_and_persist directly,
 not the native GAMMA POST route. Source-built qualification does not prove
 signed OCI interoperability. Preserve the existing hosted-runner and loopback
 guards. Require exact commit and successful run evidence before claiming PASS.
+
+
+### Datacenter LAB bridge — exact CI qualification (2026-12-20)
+
+The optional `release-lab/demo_canonical_ingest.py:publish_lab_batches` accepts
+the existing validated eight-batch campaign and an **injected trusted publisher**.
+It does not create an Enterprise client, mutate Enterprise, retry writes, or
+assert independent readback. It stops on invalid responses, duplicate Run or
+Incident IDs, or an ambiguous transport failure. It returns
+`independent_readback_qualified: false` and
+`gamma_browser_readback_qualified: false`.
+
+GitHub Actions controller run
+https://github.com/alimtalbi-ata/aiops/actions/runs/50682725411
+completed SUCCESS on commit
+`d177a7f86871db3baaf28ea63bcd2981c930588c`.
+This is **fixture-based bridge qualification only**, not eight live submissions.
+Earlier full Demo five-job qualification:
+https://github.com/alimtalbi-ata/aiops/actions/runs/50681975140
+at `710cf416c56f60ff852f75da1411e9777ba65df5`.
+Later commits must not inherit that full package qualification automatically.
+
+Before adding another end-to-end harness, reuse and inspect
+`kit/poc-expanded-cmdb-smoke.py publish datacenter`: it already implements
+eight source-service Run publications, 32 Evidence IDs and GAMMA context
+readback. The remaining product-level gap is **signed Enterprise OCI cold
+receiver + independently installed optional Demo OCI + browser-visible
+GAMMA/NOC confirmation tied to the same Run IDs**, not another mocked
+campaign or another standalone source POC.
