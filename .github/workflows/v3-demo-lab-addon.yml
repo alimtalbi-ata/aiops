@@ -173,6 +173,26 @@ jobs:
           assert all([r["kind"] for r in b]==["metric","metric","log","event"] for b in doc["batches"])
           PY
           python3 demo_campaign_receipt.py "$RUNNER_TEMP/datacenter-events.json" > "$RUNNER_TEMP/datacenter-receipt.json"
+          python3 - "$RUNNER_TEMP/datacenter-events.json" "$RUNNER_TEMP/datacenter-receipt.json" <<'PY'
+          import copy,json,sys
+          from demo_campaign_receipt import receipt
+          original=json.load(open(sys.argv[1]))
+          result=json.load(open(sys.argv[2]))
+          assert result["scenarios"]==8 and result["signals"]==32
+          assert result["enterprise_ingested"] is False and result["production_authorized"] is False
+          for mutate in (
+              lambda d: d["batches"][0].pop(),
+              lambda d: d["batches"][1][0].update(id=d["batches"][0][0]["id"]),
+              lambda d: d["batches"][0][0].update(tenant="foreign"),
+              lambda d: d["batches"][0][0].update(synthetic=False),
+              lambda d: d.update(production_authorized=True),
+          ):
+              invalid=copy.deepcopy(original)
+              mutate(invalid)
+              try: receipt(invalid)
+              except ValueError: pass
+              else: raise AssertionError("invalid real generator output accepted")
+          PY
           python3 - <<'PY'
           import json, subprocess
           seen=set()
