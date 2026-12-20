@@ -54,9 +54,7 @@ def verify_storage(bundle, trusted_key, runner=subprocess.run):
             "runtime_qualified": False, "production_authorized": False}
 
 
-def storage_lifecycle(action, bundle, trusted_key, runner=subprocess.run):
-    if action not in ("install", "stop", "remove"):
-        raise ValueError("Unsupported storage action")
+def validate_storage_lifecycle_inputs(bundle, trusted_key, runner=subprocess.run):
     bundle = Path(bundle).resolve(strict=True)
     key = Path(trusted_key).resolve(strict=True)
     if key.is_relative_to(bundle):
@@ -82,6 +80,13 @@ def storage_lifecycle(action, bundle, trusted_key, runner=subprocess.run):
         with path.open("rb") as stream:
             if hashlib.file_digest(stream, "sha256").hexdigest() != entries[name]:
                 raise ValueError("Invalid signed lifecycle digest: " + name)
+    return bundle, key
+
+
+def storage_lifecycle(action, bundle, trusted_key, runner=subprocess.run):
+    if action not in ("install", "stop", "remove"):
+        raise ValueError("Unsupported storage action")
+    bundle, key = validate_storage_lifecycle_inputs(bundle, trusted_key, runner)
     # Use a minimal environment; do not inherit Compose project overrides.
     runner(["bash", str(bundle / "addonctl.sh"), action], cwd=bundle,
            env={"PATH": "/usr/bin:/bin", "DEMO_TRUSTED_PUBLIC_KEY": str(key)},
@@ -167,7 +172,9 @@ def preflight_all(storage_bundle, storage_key, nova_bundle, destination,
     for module in MODULES:
         if status(module, runner)["containers"]:
             raise ValueError("Existing Demo project: " + module)
-    storage = verify_storage(storage_bundle, storage_key, runner)
+    validate_storage_lifecycle_inputs(storage_bundle, storage_key, runner)
+    storage = {"module": "storage", "signature_and_checksums_verified": True,
+               "lifecycle_inputs_verified": True, "production_authorized": False}
     nova = prepare_novashop(Path(nova_bundle), Path(destination), source, producer, key_sha)
     return {"classification": "DEMO_PREFLIGHT_ONLY", "storage": storage,
             "novashop": nova, "docker_mutated": False,
