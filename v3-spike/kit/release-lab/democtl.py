@@ -143,6 +143,10 @@ def start_prepared_novashop(root, runner=subprocess.run):
         raise ValueError("Compose receipt mismatch")
     if receipt.get("env_sha256") != "sha256:" + hashlib.sha256((compose / ".env").read_bytes()).hexdigest():
         raise ValueError("Environment receipt mismatch")
+    # The receipt binds bytes, but the rendered Compose must also target the
+    # isolated Demo project before any authenticated OCI image is imported.
+    if json.loads(compose_raw).get("name") != MODULES["novashop"]["project"]:
+        raise ValueError("Unexpected NovaShop Compose project")
     env = docker_environment()
     importer = Path(__file__).resolve().with_name("novashop_demo_import.sh")
     runner(["bash", str(importer), str(layout), str(proof)], cwd=root,
