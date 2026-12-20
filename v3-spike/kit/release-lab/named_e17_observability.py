@@ -123,6 +123,32 @@ def render(root, source, images, *, network=NETWORK, measured=False, sealed_asse
     return path,receipt
 
 
+def companion_exit_summary(docker, compose, role, project, image, *, known_id=None):
+    """Bounded diagnostic only; never grant or substitute a container identity."""
+    result={"classification":"V3_E17_OBSERVABILITY_COMPANION_EXIT",
+            "role":role,"status":"UNAVAILABLE","container_id":None,
+            "exit_code":None,"oom_killed":None,"production_authorized":False}
+    try:
+        require(role in ("prometheus","grafana"),"unexpected companion role")
+        cid=known_id if known_id is not None else compose("ps","-a","-q",role).decode().strip()
+        require(isinstance(cid,str) and re.fullmatch(r"[a-f0-9]{64}",cid),"missing diagnostic container")
+        row,=json.loads(docker("inspect","--type","container",cid))
+        require(row["Id"]==cid and row["Image"]==image
+                and row["Config"]["Labels"]["com.docker.compose.project"]==project
+                and row["Config"]["Labels"]["com.docker.compose.service"]==role,
+                "foreign diagnostic container")
+        state=row["State"]
+        require(state["Status"] in ("created","running","paused","restarting","removing","exited","dead")
+                and type(state["ExitCode"]) is int and 0<=state["ExitCode"]<=255
+                and type(state["OOMKilled"]) is bool,"invalid diagnostic state")
+        result.update(status=state["Status"].upper(),container_id=cid,
+                      exit_code=state["ExitCode"],oom_killed=state["OOMKilled"])
+    except Exception:
+        # Docker/JSON/identity failure must not mask the original qualification error.
+        pass
+    return result
+
+
 @contextmanager
 def observe_episode(docker, root, source, sql, emit, *, measured=False,
                     signed_images=None, support_sha=None):
@@ -201,13 +227,24 @@ def observe_episode(docker, root, source, sql, emit, *, measured=False,
     with os.fdopen(fd,"w") as f: f.write("V3_GRAFANA_PASSWORD="+env["V3_GRAFANA_PASSWORD"]+"\n")
     args=("compose","--project-name",project,"--env-file",str(envfile),"-f",str(path))
     def run(*a,**kw): return docker(*args,*a,**kw)
+    known_companions={}
+    def emit_exit(role, cid=None):
+        try:
+            diagnostic=companion_exit_summary(docker,run,role,project,images[role]["engine_image_id"],
+                                              known_id=known_companions.get(role,cid))
+            emit("named-observability-companion-exit.json",{**diagnostic,"source_sha":source})
+            print("Companion exit diagnostic: "+json.dumps(diagnostic,sort_keys=True),flush=True)
+        except Exception:
+            pass
     def identity(role):
         cid=run("ps","-a","-q",role).decode().strip()
+        if not re.fullmatch(r"[a-f0-9]{64}",cid):
+            emit_exit(role)
         require(re.fullmatch(r"[a-f0-9]{64}",cid),f"missing or duplicate companion: {role}")
         row,=json.loads(docker("inspect","--type","container",cid))
         state=row["State"]
         if state["Running"] is not True:
-            print("Companion stopped: "+json.dumps({"role":role,"exit_code":state["ExitCode"],"oom_killed":state["OOMKilled"]},sort_keys=True),flush=True)
+            emit_exit(role,cid)
             raise ValueError(f"stopped companion: {role}")
         nets={project+"_observability"}|({NETWORK} if role=="prometheus" else set())
         require(row["State"]["Running"] is True and row["Image"]==images[role]["engine_image_id"]
@@ -215,6 +252,7 @@ def observe_episode(docker, root, source, sql, emit, *, measured=False,
                 and row["Config"]["Labels"]["com.docker.compose.project"]==project
                 and set(row["NetworkSettings"]["Networks"])==nets and not row["HostConfig"]["PortBindings"]
                 and not row["HostConfig"]["Privileged"],"foreign companion")
+        known_companions.setdefault(role,cid)
         return cid
     def counts():
         q="""BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;

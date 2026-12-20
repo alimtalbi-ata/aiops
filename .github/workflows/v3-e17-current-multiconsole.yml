@@ -55,6 +55,8 @@ jobs:
         run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_named_e17_signed_companion.py -v
       - name: Test measured companion bind permissions under private receiver umask
         run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_named_e17_measured_bind_permissions.py -v
+      - name: Test bounded missing companion exit diagnostics before OCI download
+        run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_named_e17_companion_exit_summary.py -v
       - name: Validate exact producer metadata before any download
         env:
           GH_TOKEN: ${{ github.token }}
@@ -379,6 +381,7 @@ jobs:
           (root/"named-current-multiconsole-result.json").write_text(json.dumps(unified,sort_keys=True)+"\n")
           print("Six native consoles bound to one recovered LAB incident; production and Learn NOT qualified")
           PY
+      # The GAMMA/Temporal proof is independent of later observability/business failures.
       - name: Validate independently completed native GAMMA and Temporal capture bytes
         id: independent_ui_captures
         if: always()
@@ -486,9 +489,10 @@ jobs:
             /tmp/aiops-v3-rootless-ci/named-failure-diagnostic.json
             /tmp/aiops-v3-rootless-ci/named-signed-console-result.json
             /tmp/aiops-v3-rootless-ci/named-signed-observability-result.json
+            /tmp/aiops-v3-rootless-ci/named-observability-companion-exit.json
+            /tmp/aiops-v3-rootless-ci/named-signed-console-deferred.json
             /tmp/aiops-v3-rootless-ci/named-signed-business-consoles.json
             /tmp/aiops-v3-rootless-ci/named-current-multiconsole-result.json
             /tmp/aiops-v3-rootless-ci/named-console-capture.json
-            /tmp/aiops-v3-rootless-ci/named-signed-console-deferred.json
           if-no-files-found: warn
           retention-days: 7
