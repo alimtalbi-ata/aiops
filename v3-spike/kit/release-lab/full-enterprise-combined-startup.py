@@ -384,6 +384,8 @@ def main(args, *, demo_lab_callback=None):
                         and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
                         and os.environ.get("GITHUB_REF_NAME") == "feat/v3-demo-lab-oci-addon-20261220",
                         "Demo callback restricted to dedicated hosted LAB")
+                from demo_native_evidence import publish as publish_demo_evidence, readback as read_demo_evidence
+                demo_evidence = publish_demo_evidence(gamma, SOURCE, producer_run)
                 discovery_before = get(gamma, "/api/v1/enterprise-discovery")
                 counts_before = counts()
                 def evidence_snapshot():
@@ -395,6 +397,13 @@ def main(args, *, demo_lab_callback=None):
                                "from aiops.evidence")
                 evidence_before = evidence_snapshot()
                 demo_lab_callback()
+                read_demo_evidence(gamma, SOURCE, producer_run, demo_evidence)
+                write(out/"demo-native-evidence-continuity.json", {
+                    "classification":"LAB_MODELED_NATIVE_EVIDENCE_CONTINUITY",
+                    "result":"PASS", "source_sha":SOURCE, "producer_run":producer_run,
+                    "receiver_sha":os.environ["GITHUB_SHA"], "receiver_daemon":cold,
+                    "scenario_id":"SAN_MULTIPATH_DEGRADED", **demo_evidence,
+                    "physical_recovery_qualified":False, "production_authorized":False})
                 require(evidence_snapshot() == evidence_before,
                         "Existing Evidence inventory or sampled rows changed during Demo lifecycle")
                 require(bool(get(gamma, "/", parse=False)), "GAMMA unavailable after Demo removal")
