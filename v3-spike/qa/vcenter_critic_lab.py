@@ -33,9 +33,9 @@ def inputs():
         counts = [count(p, s) for p, s in zip(probes, statuses, strict=True)]
         aliases = candidate["evidence_ids"]
         require(aliases == ["O001", "O002", "O003"], "unexpected aliases")
-        candidate["comparisons"] = {
-            alias: dict(observed=n, required=expected)
-            for alias, n, expected in zip(aliases, counts, (5, 0, 0), strict=True)}
+        candidate["observations"] = {
+            alias: "HEALTHY" if n == 5 else "UNAVAILABLE"
+            for alias, n in zip(aliases, counts, strict=True)}
         del candidate["successful_probes"]
         rows.append((label, ctx, probes))
     return rows
@@ -45,7 +45,7 @@ def check_claim(answer, probes):
     aliases = ("O001", "O002", "O003")
     if type(answer) is not dict or set(answer) != {*aliases, "verdict"}:
         raise AdvisoryRejection("SCHEMA_FIELDS_INVALID")
-    if any(answer[a] not in ("MATCH", "MISMATCH", "UNKNOWN") for a in aliases):
+    if any(answer[a] not in ("HEALTHY", "UNAVAILABLE", "UNKNOWN") for a in aliases):
         raise AdvisoryRejection("SCHEMA_FIELDS_INVALID")
     if answer["verdict"] == "ABSTAIN":
         return "ABSTAIN", []
@@ -55,8 +55,9 @@ def check_claim(answer, probes):
         observed = count(probe)
         require(all(s["status"] in ("SUCCESS", "UNAVAILABLE") for s in probe["samples"]),
                 "invalid HTTP sample")
+        require(observed in (0, 5), "mixed samples")
         mismatch = observed != expected
-        if answer[alias] != ("MISMATCH" if mismatch else "MATCH"):
+        if answer[alias] != ("HEALTHY" if observed == 5 else "UNAVAILABLE"):
             raise AdvisoryRejection("CITATION_SET_MISMATCH")
         if mismatch:
             conflicts.append(alias)
@@ -76,9 +77,9 @@ def evaluate(rows, model_digest):
     sys.addaudithook(trace)
     results = {}
     for label, ctx, probes in rows:
-        result, inv = call("CRITIC", config(C), ctx, 60, domain="VCENTER_CRITIC_LAB_V2")
+        result, inv = call("CRITIC", config(C), ctx, 60, domain="VCENTER_CRITIC_LAB_V3")
         require(len(hashes) == len(results)+1 and len(set(hashes)) == len(hashes), "request count")
-        require(inv["prompt_version"] == "E33_V5", "wrong experiment")
+        require(inv["prompt_version"] == "E33_V6", "wrong experiment")
         verdict, conflicts = None, None
         if inv["status"] == "RECEIVED":
             try:
@@ -90,7 +91,7 @@ def evaluate(rows, model_digest):
         reported = {}
         if isinstance(result, dict):
             for key in ("O001", "O002", "O003"):
-                if result.get(key) in ("MATCH", "MISMATCH", "UNKNOWN"):
+                if result.get(key) in ("HEALTHY", "UNAVAILABLE", "UNKNOWN"):
                     reported[key] = result[key]
             if result.get("verdict") in ("ABSTAIN", "AGREE_CANDIDATE", "CHALLENGE_CANDIDATE"):
                 reported["verdict"] = result["verdict"]

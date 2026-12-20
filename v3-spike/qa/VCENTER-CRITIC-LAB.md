@@ -31,3 +31,9 @@ Les trois ZIP ont été contrôlés par SHA-256. Les trois essais rapportent le 
 Aucune promotion E33_V4, aucun rejeu OCI. Le domaine expérimental reste sur la branche QA. Le runtime conserve son contrôle indépendant de fraîcheur et de panne. Le nouveau test local test_vcenter_restored_during_critic_blocks_agreement_and_replay passe avec sonde réelle et réponses simulées. Il restaure la cible pendant le second appel, vérifie cinq succès HTTP, le refus de la revue malgré l'accord, le refus de rejouer et l'impossibilité de publier. Les contre-exemples hors admission ne démontrent donc pas une exécution Worker indue.
 
 Étape suivante proposée pour le LAB, demander au Critic d'identifier les mesures contradictoires par alias et valider ces citations contre les sondes avant de considérer un changement de modèle. Conserver la contestation et l'abstention. Production exclue.
+
+## E33_V5 · comparaison des comptes par alias
+
+[CI 50623333355](https://github.com/alimtalbi-ata/aiops/actions/runs/50623333355) · [reçu 17365395460](https://github.com/alimtalbi-ata/aiops/actions/runs/50623333355/artifacts/17365395460) · b494586. ZIP vérifié par SHA-256 c1cc7115c2dd6b2fb7cab98213825ca9f6b55441bc62a6c0bcf1c1bf8f9bf584.
+
+Panne persistante, abstention avec O002 et O003 inconnues. Après restauration, le modèle conteste mais signale O002 au lieu de O003. Le contrôle indépendant des échantillons refuse la citation. Le verdict isolé aurait masqué cette erreur. Aucune promotion. Essai suivant sur les états observés HTTP avec contrôle sur les échantillons d'origine. Le banc fixe toujours la sélection Analyst et interdit toute action.
