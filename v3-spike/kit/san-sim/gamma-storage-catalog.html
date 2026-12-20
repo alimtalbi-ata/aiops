@@ -31,9 +31,10 @@ th{color:#acc1d9;font-size:13px}tbody tr:hover{background:#1b3049}
 'use strict';
 const allowed={block:['powermax','powerstore','flasharray','ontap'],nas:['ontap-nas','flashblade','powerscale']};
 const faults={block:['capacity','path-loss','replication-link','replication-lag','snapshot-failure','snapshot-copy-lag'],nas:['nfs-unavailable','smb-unavailable','quota-saturated','snapshot-failure','replication-link','replication-lag']};
+const APPROVED_SOURCE_BLOB='e67515adb6d0f4dfa9317d919e9ac17eb69b4018';
 let records=[];
 function validate(doc){
- if(!doc||doc.schema!=='aiops.gamma.demo-storage-view.v1'||doc.source_schema!=='aiops.demo.storage-catalog.v1'||doc.read_only!==true||doc.connected_to_enterprise!==false||doc.production_authorized!==false||doc.enterprise_evidence_qualified!==false||doc.enterprise_verify_qualified!==false||doc.real_io_qualified!==false||doc.classification!=='MODEL_GENERATED'||!Array.isArray(doc.scenarios)||doc.scenarios.length!==42)throw Error('Contrat de catalogue incompatible');
+ if(!doc||doc.source_blob_sha!==APPROVED_SOURCE_BLOB||doc.schema!=='aiops.gamma.demo-storage-view.v1'||doc.source_schema!=='aiops.demo.storage-catalog.v1'||doc.read_only!==true||doc.connected_to_enterprise!==false||doc.production_authorized!==false||doc.enterprise_evidence_qualified!==false||doc.enterprise_verify_qualified!==false||doc.real_io_qualified!==false||doc.classification!=='MODEL_GENERATED'||!Array.isArray(doc.scenarios)||doc.scenarios.length!==42)throw Error('Contrat de catalogue incompatible');
  const seen=new Set();
  for(const r of doc.scenarios){
   if(!r||!Object.hasOwn(allowed,r.family)||!allowed[r.family].includes(r.profile)||!faults[r.family].includes(r.scenario)||r.id!==`storage.${r.family}.${r.profile}.${r.scenario}`||seen.has(r.id)||r.simulation_level!=='LOGICAL_MODEL'||r.real_io_qualified!==false||r.enterprise_evidence_qualified!==false||r.enterprise_verify_qualified!==false||r.gamma_readback_qualified!==false)throw Error('Scénario non fiable');
