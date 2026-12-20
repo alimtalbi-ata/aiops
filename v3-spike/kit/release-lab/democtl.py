@@ -117,6 +117,17 @@ def start_prepared_novashop(root, runner=subprocess.run):
     layout, compose, proof = root / "layout", root / "compose", root / "proof"
     if status("novashop", runner)["containers"]:
         raise ValueError("Existing NovaShop project")
+    # Validate the authenticated render receipt before importing images or starting containers.
+    for name in ("compose.json", ".env", "receipt.json"):
+        item = compose / name
+        if item.is_symlink() or not item.is_file():
+            raise ValueError("Missing regular lifecycle input: " + name)
+    receipt = json.loads((compose / "receipt.json").read_text())
+    compose_raw = (compose / "compose.json").read_bytes()
+    if receipt.get("project") != MODULES["novashop"]["project"] or receipt.get("compose_sha256") != "sha256:" + hashlib.sha256(compose_raw).hexdigest():
+        raise ValueError("Compose receipt mismatch")
+    if receipt.get("env_sha256") != "sha256:" + hashlib.sha256((compose / ".env").read_bytes()).hexdigest():
+        raise ValueError("Environment receipt mismatch")
     env = {"PATH": "/usr/bin:/bin"}
     importer = Path(__file__).resolve().with_name("novashop_demo_import.sh")
     runner(["bash", str(importer), str(layout), str(proof)], cwd=root,
