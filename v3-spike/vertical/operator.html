@@ -390,7 +390,7 @@ input:not([type=file]),select,textarea{border:1px solid #c9d1de;border-radius:9p
 <p id="storage-demo-status" role="status" aria-live="polite">Aucune observation chargée / DENY.</p>
 <div id="storage-demo-results" hidden>
 <dl id="storage-demo-identity" style="overflow-wrap:anywhere;display:grid;grid-template-columns:minmax(120px,auto) 1fr;gap:6px 16px"></dl><div style="overflow-x:auto"><table style="table-layout:fixed;width:100%;overflow-wrap:anywhere"><thead id="storage-demo-head"></thead><tbody id="storage-demo-rows"></tbody></table></div>
-<p>Intégrité SHA-256 des octets inclus, non signature d'origine. Les fichiers restent dans le navigateur. Mesures du modèle uniquement : aucun Run Core, aucune Evidence publiée, aucun Verify canonique ni autorisation d’action. Un lien remonté ne prouve pas une réplication dans le RPO.</p>
+<p>Intégrité SHA-256 des octets inclus, non signature d'origine. Les fichiers restent dans le navigateur. Mesures du modèle uniquement : aucun Run Core, aucune Evidence publiée, aucun Verify canonique ni autorisation d’action. L’état du symptôme est déduit des signaux du scénario uniquement, pas d’une remédiation. Un lien remonté ne prouve pas une réplication dans le RPO.</p>
 </div></section>
 
 <section id="learn-desk" aria-labelledby="ld-title">
@@ -2826,6 +2826,27 @@ function storageDemoSeries(rows){
  }
  return sorted;
 }
+// Read only the signals already reconstructed by the draft codec.
+// These labels describe the modeled symptom, never Core/Worker/Verify outcomes.
+function storageDemoSymptom(row){
+ const s=row.signals;
+ switch(row.scenario){
+  case "capacity": return s.pool_free_bytes<s.pool_min_free_bytes?"Capacité sous le seuil":"Capacité au-dessus ou au seuil";
+  case "path-loss": return s.active_paths<2?"Multipath dégradé":"Deux chemins disponibles";
+  case "nfs-unavailable": return s.nfs_available?"NFS disponible":"NFS indisponible";
+  case "smb-unavailable": return s.smb_available?"SMB disponible":"SMB indisponible";
+  case "quota-exhaustion": return s.quota_free_bytes===0?"Quota épuisé":"Quota disponible";
+  case "snapshot-failure": return s.snapshot_job_state==="FAILED"?"Snapshot local en échec":"Snapshot local prêt";
+  case "snapshot-copy-lag":
+   return s.snapshot_copy_state==="SYNCED"&&s.snapshot_copy_lag_seconds<=s.snapshot_copy_rpo_seconds?"Copie distante dans le RPO":"Copie distante hors RPO";
+  case "replication-link": case "replication-lag":{
+   const within=s.replication_within_rpo??s.target_within_rpo;
+   if(!s.replication_link_up)return "Lien de réplication indisponible";
+   return within?"Lien disponible · dans le RPO":"Lien disponible · hors RPO";
+  }
+  default: throw Error("unknown storage symptom");
+ }
+}
 /* END_STORAGE_DEMO_READER */
 (()=>{
  const by=id=>document.getElementById(id);
@@ -2844,7 +2865,7 @@ function storageDemoSeries(rows){
    const first=rows[0];
    for(const [k,v] of [["Profil",first.profile],["Run simulateur",first.run],["Instance",first.instance],["Cible",first.target],["Scénario",first.scenario],["Famille candidate",first.candidate??"Non mappée"]])by("storage-demo-identity").append(el("dt",k),el("dd",v));
    const header=el("tr","");header.append(el("th","Observation"),...rows.map(r=>el("th","Révision "+r.revision)));by("storage-demo-head").append(header);
-   for(const [label,vals] of [["Date UTC",rows.map(r=>r.observedAt)],["SHA-256 (paquet inclus)",rows.map(r=>r.digest)],...Object.keys(first.signals).map(k=>[labels[k]??k,rows.map(r=>display(r.signals[k]))])]){
+   for(const [label,vals] of [["État du symptôme simulé",rows.map(storageDemoSymptom)],["Date UTC déclarée",rows.map(r=>r.observedAt)],["SHA-256 (paquet inclus)",rows.map(r=>r.digest)],...Object.keys(first.signals).map(k=>[labels[k]??k,rows.map(r=>display(r.signals[k]))])]){
     const tr=el("tr","");tr.append(el("th",label),...vals.map(v=>el("td",v)));by("storage-demo-rows").append(tr);
    }
    results.hidden=false;status.textContent=rows.length+" observation(s) simulée(s), intégrité interne vérifiée / DENY.";
