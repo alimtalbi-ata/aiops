@@ -157,7 +157,12 @@ jobs:
               assert actual["Config"].get(key)==expected["config"].get(key),key
           PY
           done
-          trap 'bash addonctl.sh remove' EXIT
+          # Isolated coexistence fixture: never label this a real Enterprise runtime.
+          docker network create enterprise-fixture-net
+          docker volume create enterprise-fixture-data
+          docker run -d --name enterprise-fixture --network enterprise-fixture-net -v enterprise-fixture-data:/fixture --entrypoint node aiops-demo-lab/san-sim:oci-check -e 'require("fs").writeFileSync("/fixture/marker","preserve");setInterval(()=>{},1000)'
+          fixture_id=$(docker inspect --format '{{.Id}}' enterprise-fixture)
+          trap 'bash addonctl.sh remove; docker rm -f enterprise-fixture; docker volume rm enterprise-fixture-data; docker network rm enterprise-fixture-net' EXIT
           bash addonctl.sh install
           bash addonctl.sh install
           bash addonctl.sh status
@@ -166,4 +171,10 @@ jobs:
             cid=$("${compose[@]}" ps -q "$service")
             test "$(docker inspect --format '{{.HostConfig.Privileged}} {{.HostConfig.ReadonlyRootfs}} {{len .HostConfig.PortBindings}}' "$cid")" = 'false true 0'
           done
+          bash addonctl.sh remove
+          test "$(docker inspect --format '{{.Id}} {{.State.Running}}' enterprise-fixture)" = "$fixture_id true"
+          test "$(docker exec enterprise-fixture cat /fixture/marker)" = preserve
+          docker network inspect enterprise-fixture-net >/dev/null
+          docker volume inspect enterprise-fixture-data >/dev/null
+          echo 'ISOLATED_COEXISTENCE_FIXTURE_PASS'
           echo 'OFFLINE_STORAGE_ADDON_START_PASS; enterprise coexistence and external trust not qualified'
