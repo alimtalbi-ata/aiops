@@ -26,6 +26,46 @@ def records(scenario_id, tick=1):
         for i,kind in enumerate(("metric","metric","log","event"))
     ]
 
+def publish_lab(scenario_id, tick, core_port, evidence_port, token, *, publisher=None):
+    """Explicit, single-run LAB publication through the existing Core/Evidence API.
+
+    No CLI exposure or implicit network call. The caller must supply a trusted,
+    isolated receiver and valid scoped credential; no Demo service opens ports.
+    """
+    if type(core_port) is not int or type(evidence_port) is not int:
+        raise ValueError("invalid LAB ports")
+    if not 1024 <= core_port <= 65535 or not 1024 <= evidence_port <= 65535:
+        raise ValueError("invalid LAB ports")
+    if core_port == evidence_port or core_port in (7770, 7777, 7790) or evidence_port in (7770, 7777, 7790):
+        raise ValueError("unsafe LAB port")
+    if not isinstance(token, str) or not 32 <= len(token) <= 256 or any(not 33 <= ord(c) <= 126 for c in token):
+        raise ValueError("invalid scoped Core token")
+    batch = records(scenario_id, tick)
+    if publisher is None:
+        # Reuse the pre-existing authenticated Core -> Evidence -> readback -> Policy path.
+        from pathlib import Path
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "vertical"))
+        from core_ingest import create_and_persist
+        publisher = create_and_persist
+    receipt = publisher(batch, core_port, token, evidence_port)
+    if not isinstance(receipt, dict) or not isinstance(receipt.get("core"), dict):
+        raise ValueError("missing canonical Core receipt")
+    core = receipt["core"]
+    run = core.get("run")
+    if not isinstance(run, dict) or run.get("mode") != "DEMO" or not isinstance(run.get("run_id"), str):
+        raise ValueError("invalid Core run readback")
+    if not isinstance(receipt.get("stored_evidence"), list) or len(receipt["stored_evidence"]) != 4:
+        raise ValueError("invalid Evidence readback count")
+    return {"schema": "aiops.demo.storage-publication-receipt.v1",
+            "classification": "SYNTHETIC_LAB_PUBLICATION",
+            "scenario_id": scenario_id, "tick": tick,
+            "run_id": run["run_id"], "incident_id": run.get("incident_id"),
+            "evidence_count": len(receipt["stored_evidence"]),
+            "core_evidence_readback_reported": True,
+            "gamma_readback_qualified": False, "verify_qualified": False,
+            "production_authorized": False}
+
 def preview(scenario_id,tick=1):
     batch=records(scenario_id,tick)
     return {"schema":"aiops.demo.storage-ingestion-preview.v1",
