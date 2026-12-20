@@ -73,9 +73,21 @@ def publish_lab(scenario_id, tick, core_port, evidence_port, token, *, publisher
     from ingestion_demo import ingest
     if correlation != ingest(batch):
         raise ValueError("Core correlation differs from canonical Storage batch")
+    expected_digest = hashlib.sha256(json.dumps(
+        correlation["incidents"][0], sort_keys=True, separators=(",", ":")
+    ).encode()).hexdigest()
+    if run["incident_id"] != "INC-CI-INGEST-" + expected_digest[:32]:
+        raise ValueError("Core incident identity does not match canonical correlation")
     evidence = receipt.get("stored_evidence")
     if not isinstance(evidence, list) or len(evidence) != 4:
         raise ValueError("invalid Evidence readback count")
+    from evidence_retrieval import index_references
+    if len(index_references(evidence)) != 4:
+        raise ValueError("invalid or duplicate Evidence references")
+    if (core.get("production_authorized") is not False
+            or core.get("classification") != "SYNTHETIC_CANONICAL_RUN"
+            or core.get("tenant_acl_qualified") is not False):
+        raise ValueError("unqualified Core receipt")
     return {"schema": "aiops.demo.storage-publication-receipt.v1",
             "classification": "SYNTHETIC_LAB_PUBLICATION",
             "scenario_id": scenario_id, "tick": tick,
