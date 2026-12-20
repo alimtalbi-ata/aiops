@@ -4,6 +4,7 @@ on:
     branches: [feat/v3-demo-lab-oci-addon-20261220]
     paths:
       - '.github/workflows/v3-demo-novashop-layout.yml'
+      - 'v3-spike/kit/release-lab/democtl.py'
       - 'v3-spike/kit/release-lab/novashop_demo_layout.py'
       - 'v3-spike/kit/release-lab/test_novashop_demo_layout.py'
       - 'v3-spike/kit/release-lab/novashop_demo_compose.py'
@@ -37,7 +38,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           cd v3-spike/kit/release-lab
-          python3 novashop_demo_layout.py "$RUNNER_TEMP/nova-source" "$RUNNER_TEMP/nova-native" \
+          python3 democtl.py prepare-novashop "$RUNNER_TEMP/nova-source" "$RUNNER_TEMP/nova-native" \
             941d9e70cb5452013614420ff3b0d86e6d48c6e0 f5c8a4f0-e844-4a68-8e0e-aef6d6f4d520 \
             sha256:930e3df2d44c7fd32698a282433cb14934012b00b8d493ac73eca4c361929df5
           python3 - "$RUNNER_TEMP/nova-native/receipt.json" <<'PY'
@@ -103,7 +104,7 @@ jobs:
         run: |
           set -euo pipefail
           cd v3-spike/kit/release-lab
-          python3 novashop_demo_compose.py "$RUNNER_TEMP/nova-source" "$RUNNER_TEMP/nova-compose" \
+          python3 democtl.py render-novashop "$RUNNER_TEMP/nova-source" "$RUNNER_TEMP/nova-compose" \
             941d9e70cb5452013614420ff3b0d86e6d48c6e0 f5c8a4f0-e844-4a68-8e0e-aef6d6f4d520 \
             sha256:930e3df2d44c7fd32698a282433cb14934012b00b8d493ac73eca4c361929df5
           cd "$RUNNER_TEMP/nova-compose"
