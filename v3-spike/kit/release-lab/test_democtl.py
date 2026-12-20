@@ -234,6 +234,24 @@ class DemoControllerTests(unittest.TestCase):
                 democtl.start_prepared_novashop(root, runner)
             self.assertEqual(runner.call_count, 1)  # read-only status, no OCI import
 
+    def test_novashop_start_rejects_foreign_compose_project_before_import(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            compose = root / "compose"
+            compose.mkdir()
+            raw = b'{"name":"aiops-enterprise"}'
+            (compose / "compose.json").write_bytes(raw)
+            (compose / ".env").write_bytes(b"")
+            (compose / "receipt.json").write_text(json.dumps({
+                "project": "aiops-demo-novashop",
+                "compose_sha256": "sha256:" + hashlib.sha256(raw).hexdigest(),
+                "env_sha256": "sha256:" + hashlib.sha256(b"").hexdigest()}))
+            runner = Mock()
+            runner.return_value.stdout = ""
+            with self.assertRaisesRegex(ValueError, "Unexpected NovaShop Compose project"):
+                democtl.start_prepared_novashop(root, runner)
+            self.assertEqual(runner.call_count, 1)  # status only, no import
+
     @patch.dict("os.environ", {"RUNNER_ENVIRONMENT": "github-hosted"})
     def test_novashop_install_refuses_existing_project(self):
         with tempfile.TemporaryDirectory() as tmp:
