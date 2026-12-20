@@ -10,7 +10,7 @@ permissions:
 jobs:
   transport:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -25,7 +25,7 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           umask 077
           root="$RUNNER_TEMP/enterprise-transport"
-          mkdir -m 700 "$root" "$root/receiver"
+          mkdir -m 700 "$root" /tmp/aiops-v3-rootless-ci
           gh api repos/alimtalbi-ata/aiops/actions/runs/50532633100 > "$root/run.json"
           gh api 'repos/alimtalbi-ata/aiops/actions/runs/50532633100/artifacts?per_page=100' > "$root/artifacts.json"
           PYTHONPATH=v3-spike/kit/release-lab python3 - "$root" <<'PY'
@@ -46,7 +46,7 @@ jobs:
           root="$RUNNER_TEMP/enterprise-transport"
           python3 v3-spike/kit/release-lab/full_enterprise_receiver_stage.py \
             .github/lab-pins/full-enterprise-7001b19.json "$root/run.json" \
-            "$root/artifacts.json" "$root" "$root/receiver" --qualified-gamma > "$root/staged.json"
+            "$root/artifacts.json" "$root" /tmp/aiops-v3-rootless-ci --qualified-gamma > "$root/staged.json"
           python3 - "$root/staged.json" <<'PY'
           import json, sys
           result = json.load(open(sys.argv[1]))
@@ -58,7 +58,7 @@ jobs:
       - name: Verify signed Enterprise support before Docker
         run: |
           set -euo pipefail
-          PYTHONPATH=v3-spike/kit/release-lab python3 - "$RUNNER_TEMP/enterprise-transport/receiver" <<'PY'
+          PYTHONPATH=v3-spike/kit/release-lab python3 - /tmp/aiops-v3-rootless-ci <<'PY'
           import json, sys, importlib.util
           from pathlib import Path
           from types import SimpleNamespace
@@ -78,4 +78,41 @@ jobs:
               "signature_verified":True, "support_verified":True, "sbom_verified":True,
               "images":24, "oci_imported":False, "runtime_qualified":False,
               "production_authorized":False}, sort_keys=True))
+          PY
+      - name: Start isolated rootless Docker
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          sudo timeout 240 apt-get install -y uidmap dbus-user-session docker-ce-rootless-extras
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          mkdir -p "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"/tmp/aiops-v3-rootless-ci/docker-data"}\n' > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Import and independently read back 24 signed images
+        env:
+          V3_ROOT: /tmp/aiops-v3-rootless-ci
+        run: |
+          set -euo pipefail
+          PYTHONPATH=v3-spike/kit/release-lab python3 - <<'PY'
+          import importlib, json
+          from pathlib import Path
+          from types import SimpleNamespace
+          from full_enterprise_producer_pins import read_json
+          pins = read_json(Path(".github/lab-pins/full-enterprise-7001b19.json"))
+          cold = importlib.import_module("full-enterprise-cold-oci")
+          args = SimpleNamespace(key_sha=pins["public_der_sha256"],
+              producer_daemon=pins["producer_daemon_id"],
+              bom_sha=pins["bom_sha256"], archive_sha=pins["content_tar_sha256"])
+          cold.readback(args, source=pins["source_sha"], producer_run=pins["producer_run"],
+              branch="feat/v3-demo-lab-oci-addon-20261220", named_e17=True)
+          receipt = read_json(cold.ROOT / "full-receiver-proof/receipt.json")
+          assert receipt["result"] == "PASS" and receipt["images"] == 24
+          assert receipt["production_authorized"] is False
+          print(json.dumps(receipt, sort_keys=True))
           PY
