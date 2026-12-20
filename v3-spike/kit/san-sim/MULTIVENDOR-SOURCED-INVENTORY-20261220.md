@@ -39,6 +39,14 @@ Recherche de code **sur les branches par défaut uniquement** de ces deux dépô
 
 Étape suivante : explorer les branches et arborescences historiques de StorageScope-Architecte, puis les autres dépôts d'infrastructure/observabilité, avant toute nouvelle implémentation.
 
+## Découverte historique concrète : StorageScope-Architecte
+
+La branche `feature/storagescope-v6.202-frozen-vendor-cli-20261023` contient `03-Sources/vendor_snapshot_import_v6201.py`, blob SHA **`86fe991a79a75dd36c931c8b11cb3e2fa1e682d0`**. Son code `VENDORS` gère `netapp_ontap`, `dell_powerscale`, `pure_flashblade`. Contrat source `storagescope.vendor-snapshot.v1`, sortie `storagescope.storage-topology.v1` et rapport `storagescope.vendor-import-report.v1`. Lecture de snapshots JSON fournis par opérateur uniquement, limite 5 Mo / 1000 systèmes / 10 000 partages ; clés JSON dupliquées et nombres non finis refusés ; contrôles identités, octets capacité/quota, NFS/SMB, horodatage UTC, quarantaine des ambiguïtés et `automatic_changes=0`.
+
+Le point d'entrée historique `03-Sources/storagescope_windows.py` de la même branche (blob SHA **`3b7db0867b5e9ae6e512958b8aace260a309b6b4`**) expose l'import de snapshot NAS et une commande `--vendor-snapshot-file`. La branche `feature/storagescope-v6.201-offline-vendor-snapshots-20261023` possède aussi cette intégration (blob SHA **`c6b3bf20feec0f1719edf7e495b64f47efe989f6`**).
+
+**Réutilisation candidate** : extraire ou adapter le normaliseur en module de lecture **optionnel Demo**, conserver les champs source/UTC/quarantaine et son schéma d'origine ; ne pas importer le frontend Tkinter/Windows dans l'OCI, ni publier de vraies Evidence sans liaison explicite de Run. Avant copie de code : vérifier licence et tests d'origine, comparer schémas avec le mock actuel, qualifier les fixtures positives et négatives. Cela n'ajoute **aucun** profil HPE/Hitachi/IBM ; la recherche de ces familles demeure ouverte.
+
 ## Architecture d'intégration et critères d'admission
 
 1. **OCI Demo optionnel** : modules `demo-storage-block`, `demo-storage-nas`, `demo-san-fabric` et `demo-storage-observer` ; dépendances uniquement internes à Demo et adaptateur sortant. Aucun service Enterprise ne doit importer un module, une image ou un secret Demo. Images, BOM, signatures et installation indépendants ; pas de port public implicite.
