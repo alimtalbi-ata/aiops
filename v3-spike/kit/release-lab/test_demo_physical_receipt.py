@@ -3,10 +3,10 @@ from demo_physical_receipt import summarize
 
 def sample():
     redis={"classification":"NOVASHOP_PHYSICAL_LAB_CAMPAIGN","production_authorized":False,
-           "aiops_verify_attested":False,"before":{},"during":{"redis":{"triggered":True}},"after":{}}
+           "aiops_verify_attested":False,"before":{"redis":{"triggered":False}},"during":{"redis":{"triggered":True}},"after":{"redis":{"triggered":False}}}
     s3={"classification":"NOVASHOP_S3_PHYSICAL_LAB","production_authorized":False,
-        "aiops_verify_attested":False,"before":{},"during":{"observation":{"triggered":True}},
-        "after":{},"persistent_objects":"VERIFIED_SHA256"}
+        "aiops_verify_attested":False,"before":{"media":[{"status":200}]*3},"during":{"observation":{"triggered":True}},
+        "after":{"observation":{"triggered":False},"media":[{"status":200}]*3},"persistent_objects":"VERIFIED_SHA256"}
     return redis,s3
 
 class PhysicalReceiptTests(unittest.TestCase):
@@ -23,6 +23,14 @@ class PhysicalReceiptTests(unittest.TestCase):
 
     def test_rejects_unsafe_authority(self):
         a,b=sample();a["production_authorized"]=True
+        with self.assertRaises(ValueError):summarize(a,b)
+
+    def test_rejects_unrecovered_redis(self):
+        a,b=sample();a["after"]["redis"]["triggered"]=True
+        with self.assertRaises(ValueError):summarize(a,b)
+
+    def test_rejects_unrecovered_s3(self):
+        a,b=sample();b["after"]["observation"]["triggered"]=True
         with self.assertRaises(ValueError):summarize(a,b)
 
     def test_rejects_missing_observation(self):
