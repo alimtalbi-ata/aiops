@@ -316,7 +316,7 @@ jobs:
           set -euo pipefail
           umask 077
           python3 - "$V3_ROOT" <<'PY'
-          import json, os, pathlib, re, sys
+          import hashlib, json, os, pathlib, re, struct, sys
           root = pathlib.Path(sys.argv[1])
           def receipt(name):
               return json.loads((root / name).read_text())
@@ -348,6 +348,15 @@ jobs:
           for c in captures:
               assert c["run_id"] == functional["run_id"] and c["source_sha"] == functional["source_sha"]
               assert re.fullmatch(r"[a-f0-9]{64}",c["sha256"])
+              # The producer's metadata is insufficient without the original bytes.
+              path = root / c["file"]
+              assert not path.is_symlink() and path.is_file()
+              assert 24 < path.stat().st_size <= 2500000
+              png = path.read_bytes()
+              assert 24 < len(png) <= 2500000
+              assert png[:8] == b"\x89PNG\r\n\x1a\n" and png[12:16] == b"IHDR"
+              assert list(struct.unpack(">II", png[16:24])) == expected[c["file"]]
+              assert hashlib.sha256(png).hexdigest() == c["sha256"]
           business = rows["named-signed-business-consoles.json"]
           assert business["native_n8n_reads"] == 1 and business["ticket_id"]
           unified = {"classification":"E17_CURRENT_SIGNED_NATIVE_MULTICONSOLE_LAB",
@@ -361,6 +370,19 @@ jobs:
           (root/"named-current-multiconsole-result.json").write_text(json.dumps(unified,sort_keys=True)+"\n")
           print("Six native consoles bound to one recovered LAB incident; production and Learn NOT qualified")
           PY
+      - name: Preserve verified native GAMMA and Temporal capture bytes
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: e17-current-multiconsole-captures-${{ github.sha }}
+          path: |
+            /tmp/aiops-v3-rootless-ci/named-current-multiconsole-result.json
+            /tmp/aiops-v3-rootless-ci/gamma-context-1920x1080.png
+            /tmp/aiops-v3-rootless-ci/gamma-verify-1920x1080.png
+            /tmp/aiops-v3-rootless-ci/gamma-verify-1440x900.png
+            /tmp/aiops-v3-rootless-ci/temporal-history-1920x1080.png
+          if-no-files-found: error
+          retention-days: 7
       - name: Preserve allowlisted transport, functional and companion receipts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
