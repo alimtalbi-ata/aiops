@@ -26,6 +26,34 @@ with sync_playwright() as pw:
         assert page.get_by_text("Evidence identifiers and SHA-256", exact=True).count() == 1
         assert page.locator("body").evaluate("(el) => el.scrollWidth <= window.innerWidth + 2"), "Horizontal page overflow"
         page.screenshot(path=str(out / f"gamma-noc-{width}x{height}.png"), full_page=True)
+        # Presentation-only fixture: expose the selected-case workspace without
+        # creating a backend Run, evidence, approval or recovery receipt.
+        page.evaluate("""() => {
+            document.getElementById("overview-identity").textContent = "RUN-0000000000000000";
+            document.getElementById("overview-content").hidden = false;
+        }""")
+        evidence_drawer = page.locator(".gamma-evidence-drawer")
+        expect(evidence_drawer).to_be_visible()
+        expect(evidence_drawer).not_to_have_attribute("open", "")
+        page.locator(".gamma-case-evidence-link").click()
+        expect(evidence_drawer).to_have_attribute("open", "")
+        menu = page.locator("header details")
+        for button, target in (
+            ("#overview-timeline-open", "#enterprise-workbench"),
+            ("#overview-verify-open", "#e17-recovery"),
+            ("#overview-hitl-open", "#dynamic-ingestion"),
+        ):
+            if button == "#overview-hitl-open":
+                page.locator(".gamma-journey [data-ux='2']").click()
+            expect(page.locator(target)).to_be_hidden()
+            page.locator(button).click()
+            expect(menu).to_have_attribute("open", "")
+            expect(page.locator(target)).to_be_visible()
+            menu.locator("summary").click()
+            expect(page.locator(target)).to_be_hidden()
+        # The presentation fixture has not set the real selectedDynamicRun.
+        expect(page.locator("#e17-original")).to_have_value("")
+        expect(page.locator("#e17-state")).to_contain_text("UNKNOWN / DENY")
         page.close()
     browser.close()
-print(f"PASS static Chromium GAMMA UI smoke and screenshots: {out}")
+print(f"PASS static Chromium GAMMA UI smoke, navigation and screenshots: {out}")
