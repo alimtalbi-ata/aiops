@@ -196,7 +196,8 @@ def preflight_all(storage_bundle, storage_key, nova_bundle, destination,
 
 
 def install_all(storage_bundle, storage_key, nova_bundle, destination,
-                source, producer, key_sha, runner=subprocess.run):
+                source, producer, key_sha, runner=subprocess.run, *, enterprise_contract):
+    compatibility = check_enterprise_contract(enterprise_contract)
     root = Path(destination).resolve()
     preflight_all(storage_bundle, storage_key, nova_bundle, root,
                   source, producer, key_sha, runner)
@@ -215,7 +216,7 @@ def install_all(storage_bundle, storage_key, nova_bundle, destination,
         record("partial-failure-inspect-before-retry")
         raise
     record("both-start-commands-completed")
-    return {"modules": sorted(MODULES), "runtime_qualified": False,
+    return {"modules": sorted(MODULES), "compatibility": compatibility, "runtime_qualified": False,
             "enterprise_interop_qualified": False, "production_authorized": False}
 
 
@@ -288,9 +289,9 @@ def main():
     elif args.command in ("stop-novashop", "remove-novashop"):
         result = novashop_lifecycle(args.command.split("-")[0], args.destination)
     elif args.command == "install-all":
-        check_enterprise_contract(args.enterprise_contract)
         result = install_all(args.storage_bundle, args.storage_key, args.nova_bundle,
-                             args.destination, args.source, args.producer, args.trusted_key_sha)
+                             args.destination, args.source, args.producer, args.trusted_key_sha,
+                             enterprise_contract=args.enterprise_contract)
     elif args.command == "preflight-all":
         if args.enterprise_contract:
             check_enterprise_contract(args.enterprise_contract)
