@@ -771,6 +771,45 @@ class GammaHttpTests(unittest.TestCase):
                 http.shutdown()
                 worker.join(5)
 
+    def test_e17_verify_open_desktop_navigation(self):
+        """Real GAMMA HTML, synthetic selected Run; navigation must not call Verify."""
+        from pathlib import Path
+        from playwright.sync_api import sync_playwright, expect
+        html=Path(__file__).with_name("operator.html").read_text()
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch(headless=True)
+            try:
+                for width,height in ((1920,1080),(1440,900)):
+                    with self.subTest(width=width,height=height):
+                        page=browser.new_page(viewport={"width":width,"height":height})
+                        requests=[]
+                        try:
+                            page.route("**/*",lambda route:(requests.append(route.request.url),route.abort()))
+                            page.set_content(html)
+                            for rid in ("RUN-"+"A"*16,"RUN-"+"B"*16):
+                                # Inject only the selection, not the navigation or Verify outcome.
+                                page.evaluate("""rid=>{
+                                    selectedDynamicRun=rid;
+                                    document.querySelector('#overview-identity').textContent=rid+' · INC-FIXTURE';
+                                    document.querySelector('#overview-content').hidden=false;
+                                }""",rid)
+                                expect(page.locator("#overview-verify-open")).to_be_visible()
+                                expect(page.locator("#e17-recovery")).to_be_hidden()
+                                requests.clear()
+                                page.locator("#overview-verify-open").click()
+                                expect(page.locator("#e17-original")).to_have_value(rid)
+                                expect(page.locator("#e17-comparison")).to_have_value("")
+                                expect(page.locator("#e17-catalog-read")).to_be_visible()
+                                expect(page.locator("#e17-recovery")).to_be_focused()
+                                expect(page.locator("#e17-state")).to_contain_text("UNKNOWN / DENY")
+                                self.assertEqual(requests,[])
+                                page.locator("header details > summary").click()
+                                expect(page.locator("#e17-recovery")).to_be_hidden()
+                        finally:
+                            page.close()
+            finally:
+                browser.close()
+
     def test_e17_operator_explicit_controls_and_selection_fence(self):
         self._e17_operator_controls(390,800)
 
