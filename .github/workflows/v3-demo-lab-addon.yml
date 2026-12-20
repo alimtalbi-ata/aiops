@@ -123,6 +123,17 @@ jobs:
           python3 acme_san_catalog.py | diff - acme-san.json
           python3 enterprise_compat.py --selftest
           python3 demo_catalog.py | diff - catalog.json
+          python3 demo_catalog.py --datacenter --tick 1 > "$RUNNER_TEMP/datacenter-events.json"
+          python3 - "$RUNNER_TEMP/datacenter-events.json" <<'PY'
+          import json,sys
+          doc=json.load(open(sys.argv[1]))
+          assert doc["production_authorized"] is False
+          assert len(doc["batches"])==8
+          records=[r for b in doc["batches"] for r in b]
+          assert len(records)==len({r["id"] for r in records})==32
+          assert all(r["synthetic"] and r["tenant"]=="synthetic-demo" for r in records)
+          assert all([r["kind"] for r in b]==["metric","metric","log","event"] for b in doc["batches"])
+          PY
           python3 - <<'PY'
           import json, subprocess
           seen=set()
