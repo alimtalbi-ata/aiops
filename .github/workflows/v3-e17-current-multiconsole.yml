@@ -52,6 +52,8 @@ jobs:
           exit 1
       - name: Test current native companion profile admission
         run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_named_e17_signed_companion.py -v
+      - name: Test measured companion bind permissions under private receiver umask
+        run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_named_e17_measured_bind_permissions.py -v
       - name: Validate exact producer metadata before any download
         env:
           GH_TOKEN: ${{ github.token }}
