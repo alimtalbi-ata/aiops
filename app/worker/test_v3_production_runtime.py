@@ -16,7 +16,13 @@ class ProductionRuntimeTests(unittest.IsolatedAsyncioTestCase):
             "AIOPS_INTERNAL_TOKEN": "x" * 32,
         }
 
-    def test_deployment_identifier_matches_workflow_bounds(self):\n        for deployment_id in (" " , "x" * 129, " prod-example", "prod-example "):\n            with self.subTest(deployment_id=deployment_id), self.assertRaises(ValueError):\n                runtime.settings(dict(self.env, AIOPS_V3_DEPLOYMENT_ID=deployment_id))\n        self.assertEqual(runtime.settings(dict(self.env, AIOPS_V3_DEPLOYMENT_ID="x" * 128))["deployment_id"], "x" * 128)\n\n    def test_temporal_tls_required(self):
+    def test_deployment_identifier_matches_workflow_bounds(self):
+        for deployment_id in (" ", "x" * 129, " prod-example", "prod-example "):
+            with self.subTest(deployment_id=deployment_id), self.assertRaises(ValueError):
+                runtime.settings(dict(self.env, AIOPS_V3_DEPLOYMENT_ID=deployment_id))
+        self.assertEqual(runtime.settings(dict(self.env, AIOPS_V3_DEPLOYMENT_ID="x" * 128))["deployment_id"], "x" * 128)
+
+    def test_temporal_tls_required(self):
         with self.assertRaises(ValueError):
             runtime.settings(dict(self.env, AIOPS_V3_TEMPORAL_TLS="0"))
 
