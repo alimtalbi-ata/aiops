@@ -423,6 +423,162 @@
         },
         "overrides": []
       }
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Prometheus scrape failures (1 = failed scrape)",
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "v3-lab-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1 - up{job=~\"v3-(core|twin|evidence|policy|worker)\"}",
+          "legendFormat": "{{job}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "description": "Prometheus target scrape result for the five existing V3 jobs: 1 means the scrape failed, not that the application is proven down. A target absent from Prometheus discovery has no time series here."
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "Prometheus scrape success — 15 min (%)",
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "v3-lab-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * avg_over_time(up{job=~\"v3-(core|twin|evidence|policy|worker)\"}[15m])",
+          "legendFormat": "{{job}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "description": "Percentage of successful Prometheus scrapes per discovered V3 target over the preceding 15 minutes. This measures telemetry continuity, not service availability or SLO compliance."
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "Prometheus scrape duration — seconds",
+      "gridPos": {
+        "x": 0,
+        "y": 31,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "v3-lab-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "scrape_duration_seconds{job=~\"v3-(core|twin|evidence|policy|worker)\"}",
+          "legendFormat": "{{job}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "description": "Native Prometheus scrape_duration_seconds per discovered V3 target. Measures collector request duration, not application response latency or E17 verified user experience."
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "Prometheus scrape samples — observed",
+      "gridPos": {
+        "x": 12,
+        "y": 31,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "v3-lab-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "scrape_samples_scraped{job=~\"v3-(core|twin|evidence|policy|worker)\"}",
+          "legendFormat": "{{job}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "description": "Native Prometheus scrape_samples_scraped per discovered V3 target. Tracks samples obtained during a scrape, not incidents, coverage guarantees, or evidence quality."
     }
   ],
   "schemaVersion": 39,
