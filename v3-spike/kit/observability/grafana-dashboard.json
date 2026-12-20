@@ -427,7 +427,7 @@
     {
       "id": 13,
       "type": "timeseries",
-      "title": "Service health — targets unavailable (0 = healthy)",
+      "title": "Prometheus scrape failures (1 = failed scrape)",
       "gridPos": {
         "x": 0,
         "y": 24,
@@ -465,7 +465,7 @@
     {
       "id": 14,
       "type": "timeseries",
-      "title": "Service scrape continuity — 15 min (%)",
+      "title": "Prometheus scrape success — 15 min (%)",
       "gridPos": {
         "x": 12,
         "y": 24,
