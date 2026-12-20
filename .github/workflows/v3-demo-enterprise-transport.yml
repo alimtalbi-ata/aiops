@@ -1,0 +1,57 @@
+name: V3 Demo Enterprise transport
+on:
+  push:
+    branches: [feat/v3-demo-lab-oci-addon-20261220]
+    paths:
+      - '.github/workflows/v3-demo-enterprise-transport.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  transport:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify checkout
+        run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Admit and download exact original ZIPs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          umask 077
+          root="$RUNNER_TEMP/enterprise-transport"
+          mkdir -m 700 "$root" "$root/receiver"
+          gh api repos/alimtalbi-ata/aiops/actions/runs/50532633100 > "$root/run.json"
+          gh api 'repos/alimtalbi-ata/aiops/actions/runs/50532633100/artifacts?per_page=100' > "$root/artifacts.json"
+          PYTHONPATH=v3-spike/kit/release-lab python3 - "$root" <<'PY'
+          import sys
+          from pathlib import Path
+          from full_enterprise_producer_pins import read_json, verify_qualified_gamma_oci
+          root = Path(sys.argv[1])
+          result = verify_qualified_gamma_oci(
+              read_json(Path(".github/lab-pins/full-enterprise-7001b19.json")),
+              read_json(root / "run.json"), read_json(root / "artifacts.json"))
+          assert result["stage"] == "METADATA_VERIFIED_ONLY"
+          PY
+          gh api repos/alimtalbi-ata/aiops/actions/artifacts/17328226301/zip > "$root/v3-full-enterprise-release-signed-producer.zip"
+          gh api repos/alimtalbi-ata/aiops/actions/artifacts/17328481544/zip > "$root/v3-full-enterprise-release-oci-content.zip"
+      - name: Verify original ZIP bytes and stage with existing receiver
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/enterprise-transport"
+          python3 v3-spike/kit/release-lab/full_enterprise_receiver_stage.py \
+            .github/lab-pins/full-enterprise-7001b19.json "$root/run.json" \
+            "$root/artifacts.json" "$root" "$root/receiver" --qualified-gamma > "$root/staged.json"
+          python3 - "$root/staged.json" <<'PY'
+          import json, sys
+          result = json.load(open(sys.argv[1]))
+          assert result["stage"] == "ZIP_BYTES_VERIFIED"
+          assert result["signature_verified"] is False
+          assert result["production_authorized"] is False
+          print(json.dumps(result, sort_keys=True))
+          PY
