@@ -4,6 +4,7 @@ import csv
 import json
 from pathlib import Path
 from enterprise_scenarios import batches, describe
+import enterprise_datacenter_scenarios as dc
 
 def catalog():
     with Path(__file__).with_name("scenario-matrix.csv").open(newline="") as f:
@@ -17,15 +18,17 @@ def catalog():
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--tick", type=int)
+    p.add_argument("--datacenter", action="store_true")
     p.add_argument("--at", default="2026-01-01T12:00:00Z")
     a = p.parse_args()
     if a.tick is None:
-        result = catalog()
+        result = dc.definitions() if a.datacenter else catalog()
     else:
         if not 1 <= a.tick <= 10000:
             p.error("tick outside supported range")
+        records = [dc.batch(row["scenario_id"], a.tick, a.at) for row in dc.definitions()["items"]] if a.datacenter else batches({"tick":a.tick,"simulated_at":a.at})
         result = {"classification":"MODEL_GENERATED", "production_authorized":False,
-                  "batches":batches({"tick":a.tick,"simulated_at":a.at})}
+                  "batches":records}
     print(json.dumps(result, sort_keys=True))
 
 if __name__ == "__main__":
