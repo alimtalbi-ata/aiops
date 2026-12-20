@@ -1,5 +1,11 @@
 name: V3 full Enterprise signed OCI producer
 on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: 'Exact 40-character candidate commit SHA; refuse moving branch'
+        required: true
+        type: string
   push:
     branches: ['archive/v3-enterprise-integrated-prep-20261208', 'archive/v3-e17-named-signed-product-20261209', 'archive/v3-e17-named-signed-product-read-20261210', 'archive/v3-oci-named-gamma-status-producer-20261211', 'v3-spike/po-enterprise-convergence-20261211', 'fix/enterprise-verify-regression-20261219', 'fix/enterprise-consensus-verdict-20261219', 'feat/grafana-command-center-convergence-20261220']
     paths:
@@ -22,6 +28,14 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - name: Refuse moving or foreign manual producer candidate
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          [[ "$GITHUB_REF_NAME" == feat/grafana-command-center-convergence-20261220 ]]
+          [[ "$EXPECTED_SHA" =~ ^[a-f0-9]{40}$ ]]
+          test "$EXPECTED_SHA" = "$GITHUB_SHA"
       - name: Materialize exact candidate source tree
         run: |
           git cat-file -e "$GITHUB_SHA^{commit}"
