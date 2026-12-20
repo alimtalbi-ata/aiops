@@ -44,6 +44,24 @@ class ViewerTests(unittest.TestCase):
                 server.server_close()
                 thread.join(timeout=3)
 
+    def test_rejects_forged_view_before_bind(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "gamma-storage-catalog.html").write_text("<h1>Storage</h1>")
+            original = view(catalog())
+            for mutation in ("source", "coverage", "authority"):
+                with self.subTest(mutation=mutation):
+                    doc = json.loads(json.dumps(original))
+                    if mutation == "source":
+                        doc["source_blob_sha"] = "0" * 40
+                    elif mutation == "coverage":
+                        doc["scenarios"].pop()
+                    else:
+                        doc["enterprise_evidence_qualified"] = True
+                    (root / "gamma-storage-view.json").write_text(json.dumps(doc))
+                    with self.assertRaises(ValueError):
+                        handler_for(root)
+
     def test_rejects_missing_or_symlinked_assets(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
