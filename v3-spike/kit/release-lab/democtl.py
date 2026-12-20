@@ -220,9 +220,14 @@ def install_all(storage_bundle, storage_key, nova_bundle, destination,
     preflight_all(storage_bundle, storage_key, nova_bundle, root,
                   source, producer, key_sha, runner)
     journal = root / "install-state.json"
+    # Exclusive creation closes the race between the initial check and preflight.
+    # Existing or symlinked journals must never be truncated.
+    with journal.open("x") as stream:
+        stream.write(json.dumps({"state": "preflight-complete", "production_authorized": False}))
     def record(state):
+        if journal.is_symlink():
+            raise ValueError("Demo install journal changed to symlink")
         journal.write_text(json.dumps({"state": state, "production_authorized": False}))
-    record("preflight-complete")
     if status("storage", runner)["containers"]:
         raise ValueError("Existing Storage project")
     record("storage-starting")
