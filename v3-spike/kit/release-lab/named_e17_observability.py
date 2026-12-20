@@ -136,9 +136,8 @@ def observe_episode(docker, root, source, sql, emit, *, measured=False,
         source_ok=(os.getenv("GITHUB_REF_NAME")=="archive/v3-e17-glpi-native-live-20261209"
                    and os.getenv("GITHUB_SHA")==source and support_sha is None)
     else:
-        from full_enterprise_producer_pins import NAMED_SOURCE, NAMED_RECEIVER
-        source_ok=(os.getenv("GITHUB_REF_NAME")==NAMED_RECEIVER and source==NAMED_SOURCE
-                   and os.getenv("E17_SIGNED_COLD")=="1" and os.getenv("E17_SIGNED_CONSOLES")=="1")
+        from named_e17_signed_companion import source_allowed
+        source_ok=source_allowed(source, True)
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
             and source_ok and os.getuid()!=0
             and os.getenv("DOCKER_HOST")==f"unix:///run/user/{os.getuid()}/docker.sock"
