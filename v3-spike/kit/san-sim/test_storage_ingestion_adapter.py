@@ -5,7 +5,7 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[2] / "vertical"))
 from ingestion_demo import ingest
 from multivendor_catalog import catalog
-from storage_ingestion_adapter import records, preview
+from storage_ingestion_adapter import records, preview, publish_lab
 
 class StorageIngestionTests(unittest.TestCase):
     def test_all_42_scenarios_correlate_without_action(self):
@@ -37,6 +37,32 @@ class StorageIngestionTests(unittest.TestCase):
                 self.assertNotIn(incident["id"], identities)
                 identities.add(incident["id"])
         self.assertEqual(len(identities), 84)
+    def test_explicit_lab_publisher_contract_without_network(self):
+        calls = []
+        def publisher(batch, core_port, token, evidence_port):
+            calls.append((batch, core_port, evidence_port))
+            return {"core":{"run":{"mode":"DEMO","run_id":"RUN-STORAGE-1",
+                                    "incident_id":"INC-STORAGE-1"}},
+                    "stored_evidence":[{"id":i} for i in range(4)]}
+        key="storage.block.powermax.path-loss"
+        receipt=publish_lab(key,1,18110,18112,"x"*40,publisher=publisher)
+        self.assertEqual(len(calls),1)
+        self.assertEqual(len(calls[0][0]),4)
+        self.assertEqual(receipt["evidence_count"],4)
+        self.assertFalse(receipt["gamma_readback_qualified"])
+        self.assertFalse(receipt["verify_qualified"])
+        self.assertFalse(receipt["production_authorized"])
+        for ports,token in (((18110,18110),"x"*40),((80,18112),"x"*40),
+                            ((18110,18112),"short"),((True,18112),"x"*40)):
+            with self.subTest(ports=ports):
+                with self.assertRaises(ValueError):
+                    publish_lab(key,1,*ports,token,publisher=publisher)
+        self.assertEqual(len(calls),1)
+        with self.assertRaises(ValueError):
+            publish_lab(key,1,18110,18112,"x"*40,
+                        publisher=lambda *_:{"core":{"run":{"mode":"DEMO","run_id":"R"}},
+                                             "stored_evidence":[]})
+
     def test_tick_identity_is_deterministic_and_distinct(self):
         key="storage.nas.ontap-nas.quota-saturated"
         self.assertEqual(records(key,1),records(key,1))
