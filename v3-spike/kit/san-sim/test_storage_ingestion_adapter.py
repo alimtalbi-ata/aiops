@@ -105,6 +105,13 @@ class StorageIngestionTests(unittest.TestCase):
                     publish_lab(key,1,18110,18112,"x"*40,
                                 publisher=lambda *_:forged)
 
+    def test_standalone_addon_without_enterprise_source_fails_before_network(self):
+        from unittest.mock import patch
+        key="storage.block.powermax.path-loss"
+        with patch("pathlib.Path.is_file", return_value=False):
+            with self.assertRaisesRegex(ValueError, "Enterprise publisher unavailable"):
+                publish_lab(key,1,18110,18112,"x"*40)
+
     def test_tick_identity_is_deterministic_and_distinct(self):
         key="storage.nas.ontap-nas.quota-saturated"
         self.assertEqual(records(key,1),records(key,1))
