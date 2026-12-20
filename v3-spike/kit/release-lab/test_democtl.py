@@ -1,5 +1,6 @@
 import unittest
 import subprocess
+import hashlib
 import tempfile
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -75,6 +76,36 @@ class DemoControllerTests(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 democtl.verify_storage(tmp, key, runner)
             self.assertEqual(runner.call_count, 2)
+
+    def test_storage_real_crypto_and_tampering(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bundle = root / "bundle"
+            bundle.mkdir()
+            private = root / "private.pem"
+            public = root / "public.pem"
+            subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519",
+                            "-out", str(private)], check=True, capture_output=True)
+            subprocess.run(["openssl", "pkey", "-in", str(private), "-pubout",
+                            "-out", str(public)], check=True, capture_output=True)
+            payload = bundle / "fixture.bin"
+            payload.write_bytes(b"demo fixture")
+            manifest = bundle / "SHA256SUMS"
+            manifest.write_text(hashlib.sha256(payload.read_bytes()).hexdigest()
+                                + "  fixture.bin\n")
+            subprocess.run(["openssl", "pkeyutl", "-sign", "-rawin",
+                            "-inkey", str(private), "-in", str(manifest),
+                            "-out", str(bundle / "SHA256SUMS.sig")],
+                           check=True, capture_output=True)
+            self.assertTrue(democtl.verify_storage(bundle, public)
+                            ["signature_and_checksums_verified"])
+            payload.write_bytes(b"tampered fixture")
+            with self.assertRaises(subprocess.CalledProcessError):
+                democtl.verify_storage(bundle, public)
+            payload.write_bytes(b"demo fixture")
+            manifest.write_text(manifest.read_text() + "\n")
+            with self.assertRaises(subprocess.CalledProcessError):
+                democtl.verify_storage(bundle, public)
 
     def test_unknown_module_rejected_before_docker(self):
         runner = Mock()
