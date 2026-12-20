@@ -1,5 +1,7 @@
 """Check all 42 Storage fixtures against the existing Enterprise synthetic ingest contract."""
 import sys
+import hashlib
+import json
 import unittest
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[2] / "vertical"))
@@ -41,10 +43,15 @@ class StorageIngestionTests(unittest.TestCase):
         calls = []
         def publisher(batch, core_port, token, evidence_port):
             calls.append((batch, core_port, evidence_port))
-            return {"core":{"run":{"mode":"DEMO","run_id":"RUN-1234567890ABCDEF",
-                                    "incident_id":"INC-CI-INGEST-"+"a"*32}},
-                    "correlation":ingest(batch),
-                    "stored_evidence":[{"id":i} for i in range(4)]}
+            correlation=ingest(batch)
+            digest=hashlib.sha256(json.dumps(correlation["incidents"][0],sort_keys=True,separators=(",",":")).encode()).hexdigest()
+            return {"core":{"classification":"SYNTHETIC_CANONICAL_RUN",
+                            "production_authorized":False,"tenant_acl_qualified":False,
+                            "run":{"mode":"DEMO","run_id":"RUN-1234567890ABCDEF",
+                                   "incident_id":"INC-CI-INGEST-"+digest[:32]}},
+                    "correlation":correlation,
+                    "stored_evidence":[{"evidence_id":f"EVIDENCE-{i}",
+                                        "payload_hash":f"{i:064x}"} for i in range(4)]}
         key="storage.block.powermax.path-loss"
         receipt=publish_lab(key,1,18110,18112,"x"*40,publisher=publisher)
         self.assertEqual(len(calls),1)
