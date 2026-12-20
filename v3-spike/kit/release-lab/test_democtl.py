@@ -247,7 +247,7 @@ class DemoControllerTests(unittest.TestCase):
             root.mkdir()
             journal = root / "install-state.json"
             journal.write_text('{"state":"partial-failure-inspect-before-retry"}')
-            with patch.object(democtl, "preflight_all") as preflight, \\
+            with patch.object(democtl, "preflight_all") as preflight, \
                  patch.object(democtl, "storage_lifecycle") as storage:
                 with self.assertRaisesRegex(ValueError, "Existing Demo install journal"):
                     democtl.install_all("storage", "key", "nova", root,
