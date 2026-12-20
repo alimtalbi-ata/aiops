@@ -271,6 +271,19 @@ jobs:
           assert cold["production_authorized"] is sealed["production_authorized"] is False
           print("Same-daemon cold and sealed admission PASS; runtime NOT_RUN")
           PY
+      - name: Test Verify navigation in the admitted Chromium image without network
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          browser="$(jq -er '."enterprise-browser".reference' "$V3_ROOT/full-receiver-proof/cold-images.json")"
+          expected="$(jq -er '."enterprise-browser".engine_image_id' "$V3_ROOT/full-receiver-proof/cold-images.json")"
+          test "$(docker image inspect --format '{{.Id}}' "$browser")" = "$expected"
+          python3 - <<'PY' | docker run --rm -i --network none --pull never --user 1000:1000 --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,nosuid,nodev,size=512m,mode=1777 --shm-size 256m -e HOME=/tmp --entrypoint python "$browser" -B -c 'import json,sys,types,unittest; p=json.load(sys.stdin); m=types.ModuleType("e17_demo_console_browser"); sys.modules[m.__name__]=m; exec(compile(p["probe"],"probe","exec"),m.__dict__); t=types.ModuleType("navigation_test"); exec(compile(p["test"],"navigation_test","exec"),t.__dict__); r=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromModule(t)); sys.exit(not r.wasSuccessful())'
+          import json, pathlib
+          root = pathlib.Path("v3-spike/kit/release-lab")
+          print(json.dumps({"probe":(root/"e17_demo_console_browser.py").read_text(),
+                            "test":(root/"test_e17_demo_console_browser_navigation.py").read_text()}))
+          PY
       - name: Execute a fresh signed E17 episode and native companion consoles
         timeout-minutes: 70
         env:
