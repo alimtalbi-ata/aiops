@@ -61,7 +61,9 @@ def check_claim(answer, probes):
             raise AdvisoryRejection("CITATION_SET_MISMATCH")
         if mismatch:
             conflicts.append(alias)
-    expected_verdict = "CHALLENGE_CANDIDATE" if conflicts else "AGREE_CANDIDATE"
+    if conflicts not in ([], ["O003"]):
+        raise AdvisoryRejection("CRITIC_SELECTION_OR_VERDICT_INVALID")
+    expected_verdict = "SERVICE_RESTORED" if conflicts else "OUTAGE_PERSISTS"
     if answer["verdict"] != expected_verdict:
         raise AdvisoryRejection("CRITIC_SELECTION_OR_VERDICT_INVALID")
     return answer["verdict"], conflicts
@@ -77,9 +79,9 @@ def evaluate(rows, model_digest):
     sys.addaudithook(trace)
     results = {}
     for label, ctx, probes in rows:
-        result, inv = call("CRITIC", config(C), ctx, 60, domain="VCENTER_CRITIC_LAB_V3")
+        result, inv = call("CRITIC", config(C), ctx, 60, domain="VCENTER_CRITIC_LAB_V4")
         require(len(hashes) == len(results)+1 and len(set(hashes)) == len(hashes), "request count")
-        require(inv["prompt_version"] == "E33_V6", "wrong experiment")
+        require(inv["prompt_version"] == "E33_V7", "wrong experiment")
         verdict, conflicts = None, None
         if inv["status"] == "RECEIVED":
             try:
@@ -93,15 +95,15 @@ def evaluate(rows, model_digest):
             for key in ("O001", "O002", "O003"):
                 if result.get(key) in ("HEALTHY", "UNAVAILABLE", "UNKNOWN"):
                     reported[key] = result[key]
-            if result.get("verdict") in ("ABSTAIN", "AGREE_CANDIDATE", "CHALLENGE_CANDIDATE"):
+            if result.get("verdict") in ("ABSTAIN", "OUTAGE_PERSISTS", "SERVICE_RESTORED"):
                 reported["verdict"] = result["verdict"]
         validate_receipt(inv)
         require(inv["retry_count"] == 0 and inv["request_count"] == 1, "unexpected retry")
         results[label] = dict(request_sha256=hashes[-1], probe_sha256=list(map(digest, probes)),
                               successes=list(map(count, probes)), conflicts=conflicts,
                               reported=reported, verdict=verdict, invocation=inv)
-    passed = (results["persistent"]["verdict"] == "AGREE_CANDIDATE" and
-              results["restored"]["verdict"] == "CHALLENGE_CANDIDATE" and
+    passed = (results["persistent"]["verdict"] == "OUTAGE_PERSISTS" and
+              results["restored"]["verdict"] == "SERVICE_RESTORED" and
               results["restored"]["conflicts"] == ["O003"])
     return dict(scope="ISOLATED_REAL_CRITIC_FIXED_ANALYST", revision=os.environ["GITHUB_SHA"],
                 source=SOURCE, model_digest=model_digest, results=results,

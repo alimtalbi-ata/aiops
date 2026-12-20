@@ -37,3 +37,9 @@ Aucune promotion E33_V4, aucun rejeu OCI. Le domaine expérimental reste sur la 
 [CI 50623333355](https://github.com/alimtalbi-ata/aiops/actions/runs/50623333355) · [reçu 17365395460](https://github.com/alimtalbi-ata/aiops/actions/runs/50623333355/artifacts/17365395460) · b494586. ZIP vérifié par SHA-256 c1cc7115c2dd6b2fb7cab98213825ca9f6b55441bc62a6c0bcf1c1bf8f9bf584.
 
 Panne persistante, abstention avec O002 et O003 inconnues. Après restauration, le modèle conteste mais signale O002 au lieu de O003. Le contrôle indépendant des échantillons refuse la citation. Le verdict isolé aurait masqué cette erreur. Aucune promotion. Essai suivant sur les états observés HTTP avec contrôle sur les échantillons d'origine. Le banc fixe toujours la sélection Analyst et interdit toute action.
+
+## E33_V6 · états HTTP observés
+
+[CI 50623595810](https://github.com/alimtalbi-ata/aiops/actions/runs/50623595810) · [reçu 17364684901](https://github.com/alimtalbi-ata/aiops/actions/runs/50623595810/artifacts/17364684901) · 25a2b45. ZIP vérifié par SHA-256 067a5f64c0de918f59beb8383fd2c06caa64841e7040f77c22c95df5f0a073a0.
+
+Les six états sont exacts. Restauration contestée avec O003 correctement identifié. Panne persistante contestée également, verdict incohérent refusé. Essai E33_V7 limité à la classification de l'état final par le modèle, sans conversion en autorisation ou en consensus produit.
