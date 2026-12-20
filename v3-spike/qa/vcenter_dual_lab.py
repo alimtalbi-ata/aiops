@@ -122,6 +122,9 @@ def run_case(restore, hashes):
         post = target.probe()
         report["post_probe_sha256"] = digest(post)
         report["post_successes"] = count(post)
+        if any(s["status"] not in ("SUCCESS", "UNAVAILABLE") for s in post["samples"]):
+            report["post_successes"] = None
+            report["reason"] = "INVALID_POST_PROBE"
         elapsed = time.monotonic() - start
         report["elapsed_seconds"] = round(elapsed, 6)
         report["passed"] = gate(label, (report["analyst"] or {}).get("verdict"), report["critic"],
