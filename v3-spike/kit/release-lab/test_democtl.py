@@ -274,6 +274,8 @@ class DemoControllerTests(unittest.TestCase):
     @patch.dict("os.environ", {"RUNNER_ENVIRONMENT": "github-hosted"})
     def test_preflight_rejects_foreign_novashop_project_before_compose(self):
         with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "storage").mkdir()
+            (Path(tmp) / "external-key").write_text("fixture")
             root = Path(tmp) / "prepared"
             compose = root / "compose"
             def render(*args, **kwargs):
