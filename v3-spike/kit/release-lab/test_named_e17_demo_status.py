@@ -69,5 +69,43 @@ class DemoStatusTests(unittest.TestCase):
                     self.check(rows)
 
 
+class DesktopStatusTests(unittest.TestCase):
+    def desktop(self):
+        return dict(classification='E17_CURRENT_SIGNED_DESKTOP_READ_ONLY_LAB', result='PASS',
+                    source_sha=demo.SOURCE, producer_run=demo.PRODUCER, receiver_sha='b'*40,
+                    bom_sha256=demo.BOM, profile_sha256=demo.PROFILE, receiver_daemon='desktop-daemon',
+                    run_id='read-only-episode', http_sequence=[403,200,403], anonymous_http=401,
+                    viewport=[1920,1080], command_attempts=0, capture_sha256='c'*64,
+                    browser_image='127.0.0.1:15080/aiops-v3/enterprise-browser@sha256:'+'d'*64,
+                    authenticated_human_approval=False, learn_qualified=False, production_authorized=False)
+
+    def test_separate_desktop_evidence(self):
+        original = demo.summarize(*receipts(), receiver_sha=SHA)
+        result = demo.add_desktop(original, self.desktop(), receiver_sha='b'*40)
+        self.assertEqual(result['browser'], 'READ_ONLY_HD_PASS')
+        self.assertEqual(result['functional_episode'], 'RECOVERED')
+        self.assertEqual(result['desktop_scope'], 'SEPARATE_READ_ONLY_LAB_EPISODE')
+        self.assertEqual(result['next_step'], 'QUALIFY_NATIVE_COMPANION_CONSOLES')
+        self.assertEqual(original['browser'], 'NOT_PROVEN')
+        self.assertEqual(result['l4'], 'HOLD')
+
+    def test_desktop_not_functional(self):
+        original = demo.summarize(*receipts()[:2], receiver_sha=SHA)
+        result = demo.add_desktop(original, self.desktop(), receiver_sha='b'*40)
+        self.assertEqual(result['functional_episode'], 'NOT_PROVEN')
+        self.assertEqual(result['next_step'], 'OBTAIN_COMPLETE_FUNCTIONAL_RECEIPTS')
+
+    def test_desktop_mismatch(self):
+        for key, value in (('receiver_sha','a'*40), ('source_sha','foreign'),
+                           ('http_sequence',[403,200,200]), ('viewport',[1440,900]),
+                           ('command_attempts',1), ('production_authorized',True),
+                           ('capture_sha256','bad'), ('browser_image','latest')):
+            with self.subTest(key=key):
+                row = self.desktop()
+                row[key] = value
+                with self.assertRaises(ValueError):
+                    demo.add_desktop({}, row, receiver_sha='b'*40)
+
+
 if __name__ == '__main__':
     unittest.main()
