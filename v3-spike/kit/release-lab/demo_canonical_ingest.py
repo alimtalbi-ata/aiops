@@ -16,23 +16,31 @@ def prepare_batches(document):
 
 def validate_result(result, expected_count=4):
     import re
-    core = result["core"]
+    if not isinstance(result, dict) or type(expected_count) is not int or expected_count != 4:
+        raise ValueError("Invalid canonical ingestion envelope")
+    core = result.get("core")
+    if not isinstance(core, dict) or not isinstance(core.get("run"), dict):
+        raise ValueError("Invalid canonical core or run")
     run = core["run"]
-    evidence = result["stored_evidence"]
+    evidence = result.get("stored_evidence")
+    def matches(pattern, value):
+        return isinstance(value, str) and re.fullmatch(pattern, value) is not None
     if (result.get("production_authorized") is not False
             or core.get("production_authorized") is not False
             or core.get("classification") != "SYNTHETIC_CANONICAL_RUN"
             or core.get("policy") != "DENY" or core.get("rca") != "UNKNOWN"
             or run.get("mode") != "DEMO"
-            or not re.fullmatch(r"RUN-[A-F0-9]{16}", run.get("run_id", ""))
-            or not re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}", run.get("incident_id", ""))
+            or not matches(r"RUN-[A-F0-9]{16}", run.get("run_id", ""))
+            or not matches(r"INC-CI-INGEST-[a-f0-9]{32}", run.get("incident_id", ""))
             or not isinstance(evidence, list) or len(evidence) != expected_count):
         raise ValueError("Invalid canonical ingestion result")
     ids = set()
     for item in evidence:
+        if not isinstance(item, dict):
+            raise ValueError("Invalid Evidence record")
         eid = item.get("evidence_id", "")
-        if (not re.fullmatch(r"EVD-[A-F0-9]{16}", eid) or eid in ids
-                or not re.fullmatch(r"[a-f0-9]{64}", item.get("payload_hash", ""))):
+        if (not matches(r"EVD-[A-F0-9]{16}", eid) or eid in ids
+                or not matches(r"[a-f0-9]{64}", item.get("payload_hash", ""))):
             raise ValueError("Invalid Evidence citation")
         ids.add(eid)
     return {"run_id": run["run_id"], "incident_id": run["incident_id"],
