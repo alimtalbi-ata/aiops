@@ -1,0 +1,88 @@
+name: V3 Demo NovaShop registry-free transport
+on:
+  push:
+    branches: [feat/v3-demo-lab-oci-addon-20261220]
+    paths:
+      - '.github/workflows/v3-demo-novashop-layout.yml'
+      - 'v3-spike/kit/release-lab/novashop_demo_layout.py'
+      - 'v3-spike/kit/release-lab/test_novashop_demo_layout.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native-layout:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Signed synthetic fixture and negative controls
+        run: |
+          cd v3-spike/kit/release-lab
+          python3 -m unittest -v test_novashop_demo_layout
+      - name: Recover original historical signed NovaShop distribution
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49042843966
+          name: novashop-signed-distribution-49042843966
+          path: ${{ runner.temp }}/nova-source
+      - name: Prepare eight verified OCI descriptors without registry
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          cd v3-spike/kit/release-lab
+          python3 novashop_demo_layout.py "$RUNNER_TEMP/nova-source" "$RUNNER_TEMP/nova-native" \
+            941d9e70cb5452013614420ff3b0d86e6d48c6e0 f5c8a4f0-e844-4a68-8e0e-aef6d6f4d520 \
+            sha256:930e3df2d44c7fd32698a282433cb14934012b00b8d493ac73eca4c361929df5
+          python3 - "$RUNNER_TEMP/nova-native/receipt.json" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1]))
+          assert len(r["images"])==8
+          assert r["bom_sha256"]=="sha256:126a90810254cd65f3b185de798b36a6cf33fd94a5bd0c5f090a75d22748d5bd"
+          assert r["archive_sha256"]=="sha256:85a63639475a21fbaf5dbe998697fe399105bde8a8806dab731662555e924ba8"
+          assert not r["registry_started"] and not r["docker_imported"]
+          PY
+      - name: Round-trip native transport into isolated image namespace
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y skopeo
+          root="$RUNNER_TEMP/nova-native"
+          proof="$RUNNER_TEMP/nova-layout-proof"
+          mkdir -p "$proof"
+          cp "$root/receipt.json" "$proof/layout-receipt.json"
+          python3 - "$root/receipt.json" <<'PY' > "$proof/inventory.tsv"
+          import json,sys
+          for i in json.load(open(sys.argv[1]))["images"]:
+              print(i["role"], i["manifest_digest"], i["candidate_local_tag"], sep="\t")
+          PY
+          while IFS=$'\t' read -r role digest tag; do
+            [[ "$tag" =~ ^aiops-demo-lab/nova-[a-z]+:[a-f0-9]{64}$ ]] || exit 1
+            if docker image inspect "$tag" >/dev/null 2>&1; then exit 1; fi
+            skopeo inspect --raw "oci:$root/oci:$role" > "$proof/$role.manifest"
+            test "sha256:$(sha256sum "$proof/$role.manifest" | cut -d' ' -f1)" = "$digest"
+            skopeo inspect --config "oci:$root/oci:$role" > "$proof/$role.config.json"
+            skopeo copy "oci:$root/oci:$role" "docker-daemon:$tag"
+            docker image inspect "$tag" > "$proof/$role.engine.json"
+            python3 - "$proof/$role.config.json" "$proof/$role.engine.json" <<'PY'
+          import json,sys
+          expected=json.load(open(sys.argv[1]))
+          actual=json.load(open(sys.argv[2]))[0]
+          assert actual["RootFS"]["Layers"]==expected["rootfs"]["diff_ids"]
+          assert (actual["Os"],actual["Architecture"])==("linux","amd64")
+          for key in ("User","Entrypoint","Cmd","Env","WorkingDir"):
+              assert actual["Config"].get(key)==expected["config"].get(key),key
+          PY
+          done < "$proof/inventory.tsv"
+          printf '%s\n' 'NOVASHOP_NATIVE_ROUNDTRIP_8_PASS; runtime not executed; production not authorized' > "$proof/result.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: novashop-demo-layout-proof
+          path: ${{ runner.temp }}/nova-layout-proof
+          if-no-files-found: warn
