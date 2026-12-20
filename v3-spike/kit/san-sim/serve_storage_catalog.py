@@ -48,6 +48,8 @@ def handler_for(directory):
         seen.add(identity)
     if seen != expected:
         raise ValueError("missing storage scenario")
+    # Snapshot validated assets once: never serve a file swapped after validation.
+    assets = {route: (root / name).read_bytes() for route, (name, _) in FILES.items()}
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             entry = FILES.get(self.path)
@@ -55,7 +57,7 @@ def handler_for(directory):
                 self.send_error(404)
                 return
             name, mime = entry
-            data = (root / name).read_bytes()
+            data = assets[self.path]
             if len(data) > MAX_BYTES:
                 self.send_error(413)
                 return
