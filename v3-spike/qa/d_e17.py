@@ -1,4 +1,6 @@
 """D #845. Offline recheck of independent Enterprise LAB episodes, no OCI download."""
+import base64
+import struct
 import copy
 import hashlib
 import json
@@ -12,6 +14,34 @@ import zipfile
 SOURCE = "e4e006cff5cd36828135a31c550b767aaad444d3"
 PROFILE = "sha256:ff4cbc53183f5ca2c141def907fbd40dbfa59341a3f1ceac5134048b95b39d58"
 PINS = {
+    "native": {
+        "run": 50640330916,
+        "job": 156258854818,
+        "sha": "94651868136448a1106e634d03ca03a2c5254b43",
+        "artifact": 17371613760,
+        "digest": "cb655ad418500b85c58e18ae6aeab886349f08968735f4a38137993038fad0f2"
+    },
+    "captures": {
+        "run": 50640330916,
+        "job": 156258854818,
+        "sha": "94651868136448a1106e634d03ca03a2c5254b43",
+        "artifact": 17371618680,
+        "digest": "ddcaafeb61e5de1d54ef39de07e7f1a5e9ac4b5ce59fbfcb81c6a712ed678053"
+    },
+    "successor": {
+        "run": 50654416833,
+        "job": 156302961648,
+        "sha": "2c1eccced86a98290c2aeac2715367a85838b5ee",
+        "artifact": 17378026588,
+        "digest": "5c9337c8e57cd38029bf600a9db4b8a15b46411574d137018a2a86d36f5efe43"
+    },
+    "viewer": {
+        "run": 50664199537,
+        "job": 156333522787,
+        "sha": "74918620e0061d55593e99c5b224f279f1010053",
+        "artifact": 17382095859,
+        "digest": "07b2bc01f71c1e33a08a40075294a8a81ca1d0cf1a69605938d86f9167396009"
+    },
     "producer": {
         "run": 50549280079,
         "job": 155974464258,
@@ -64,16 +94,21 @@ def read(root, key):
     path = root / (str(pin["artifact"]) + ".zip")
     check(digest(path.read_bytes()) == pin["digest"], key + " ZIP")
     with zipfile.ZipFile(path) as archive:
-        if key == "producer":
+        if key in ("producer", "successor"):
             return {name: archive.read("proof/" + name) for name in
                     ("auth/manifest.json", "auth/manifest.sig", "auth/public.der", "image-bom.json")}
+        if key == "viewer":
+            return archive.read("GAMMA-six-consoles.html")
+        if key == "captures":
+            return {n: json.loads(archive.read(n)) if n.endswith(".json") else archive.read(n)
+                    for n in archive.namelist()}
         if key == "payment":
             verify_png(archive)
         return {name.split("aiops-v3-rootless-ci/")[-1]: json.loads(archive.read(name))
                 for name in archive.namelist() if name.endswith(".json")}
 
 
-def authenticate(raw):
+def authenticate(raw, source=SOURCE):
     with tempfile.TemporaryDirectory() as work:
         for name, data in raw.items():
             (Path(work) / Path(name).name).write_bytes(data)
@@ -81,7 +116,7 @@ def authenticate(raw):
                         "-inkey", "public.der", "-rawin", "-in", "manifest.json",
                         "-sigfile", "manifest.sig"], cwd=work, check=True)
     m = json.loads(raw["auth/manifest.json"])
-    check(m["source_sha"] == SOURCE and m["production_authorized"] is False, "manifest")
+    check(m["source_sha"] == source and m["production_authorized"] is False, "manifest")
     check(m["bom_sha256"] == "sha256:" + digest(raw["image-bom.json"]), "BOM")
     return m, json.loads(raw["image-bom.json"])["images"], "sha256:" + digest(raw["auth/manifest.json"])
 
@@ -143,6 +178,8 @@ def episode(key, files, signed):
               and result["external_idp_in_signed_bom"] is False, "functional")
     if key == "payment":
         payment(files, run)
+    if key == "native":
+        native(files, images)
     return run, cold["receiver_daemon"]
 
 
@@ -201,6 +238,77 @@ def payment(files, run):
     check(ms["incident_ms"] > ms["recovery_ms"] > 0 and p["verification"] == "RECOVERED"
           and p["learn_qualified"] is False, "payment measurement")
 
+def native(files, images):
+    base = files["named-signed-cold-functional.json"]
+    ui = files["named-console-capture.json"]
+    final = files["named-current-multiconsole-result.json"]
+    run = base["run_id"]
+    check(run == "RUN-636A6156A9694FCB" and ui["comparison_run_id"] == "RUN-B635AD8C9FB0D5F6",
+          "native pair")
+    check(ui["run_id"] == run and ui["source_sha"] == SOURCE and ui["result"] == "PASS"
+          and ui["production_authorized"] is ui["named_operator_browser_qualified"] is False
+          and ui["same_origin_write_attempts"] == 0 and ui["phase"] == "FINAL_READBACK"
+          and ui["browser_id"] == images["enterprise-browser"]["engine_image_id"]
+          and ui["temporal_ui"] == images["temporal-ui"]["reference"], "native browser")
+    check(final["profile_sha256"] == PROFILE and final["learn_qualified"] is False
+          and final["verification"] == "RECOVERED" and final["consoles"] ==
+          ["gamma", "temporal-ui", "prometheus", "grafana", "glpi", "n8n"], "console scope")
+    specs = {"named-signed-console-result.json": ("temporal-ui", "enterprise-browser"),
+             "named-signed-observability-result.json": ("prometheus", "grafana", "enterprise-browser"),
+             "named-signed-business-consoles.json": ("glpi", "glpi-db", "n8n", "enterprise-browser")}
+    for row in [final, *(files[name] for name in specs)]:
+        check(row["result"] == "PASS" and row["production_authorized"] is False
+              and all(row[k] == base[k] for k in ("source_sha", "receiver_sha", "producer_run",
+                                                   "receiver_daemon", "bom_sha256", "run_id")), "console binding")
+    for name, roles in specs.items():
+        check(files[name]["images"] == {role: {k: images[role][k] for k in ("engine_image_id", "reference")}
+                                        for role in roles}, "companion image")
+    business = files["named-signed-business-consoles.json"]
+    check(business["ticket_id"] == 1 and business["native_n8n_reads"] == final["native_n8n_reads"] == 1,
+          "business receipt")
+    check(ui["captures"] == final["capture_metadata"] == files["named-signed-console-result.json"]["captures"],
+          "capture binding")
+
+
+def screenshots(files, photos, viewer):
+    for name in ("named-console-capture.json", "named-signed-console-result.json"):
+        check(photos[name] == files[name], "crossed screenshots")
+    expected = {"gamma-context-1920x1080.png", "gamma-verify-1920x1080.png",
+                "temporal-history-1920x1080.png", "gamma-verify-1440x900.png"}
+    captures = photos["named-console-capture.json"]["captures"]
+    check(len(captures) == 4 and {c["file"] for c in captures} == expected, "desktop views")
+    for c in captures:
+        name = c["file"]
+        raw = photos[name]
+        dims = [1440, 900] if "1440x900" in name else [1920, 1080]
+        check(raw.startswith(b"\x89PNG\r\n\x1a\n") and digest(raw) == c["sha256"]
+              and list(struct.unpack(">II", raw[16:24])) == c["viewport"] == dims
+              and c["run_id"] == files["named-signed-cold-functional.json"]["run_id"]
+              and c["source_sha"] == SOURCE, "native PNG")
+        check(viewer.count(base64.b64encode(raw)) == 1, "viewer PNG")
+    check(viewer.count(b"data:image/png;base64,") == 4
+          and b"RUN-636A6156A9694FCB" in viewer and b"RUN-B635AD8C9FB0D5F6" in viewer, "viewer identity")
+
+
+def compare_producers(root, suite, signed, successor, files):
+    old, new = signed[1], successor[1]
+    check(old.keys() == new.keys() and len(old) == 24, "producer role set")
+    changed = sorted(k for k in old if old[k]["manifest_digest"] != new[k]["manifest_digest"])
+    check(len(changed) == 12 and signed[0]["archive_sha256"] != successor[0]["archive_sha256"],
+          "distinct signed archives")
+    try:
+        episode("native", files, successor)
+    except ValueError as exc:
+        check(str(exc) == "manifest BOM", "unexpected rejection")
+    else:
+        raise AssertionError("foreign producer accepted")
+    ET.SubElement(suite, "testcase", name="reject_successor_bom_for_native_episode")
+    report = {"producer": PINS["producer"], "successor": PINS["successor"],
+              "native": PINS["native"], "changed_manifest_roles": changed,
+              "successor_runtime": "NOT_PROVEN", "l4": "HOLD", "production_authorized": False}
+    (root / "d-bom-delta.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+
+
 def verify(root):
     suite = ET.Element("testsuite", name="D845_E17")
     rows = {k: read(root, k) for k in PINS}
@@ -208,6 +316,19 @@ def verify(root):
     ET.SubElement(suite, "testcase", name="manifest_signature_and_bom")
     campaign(rows.pop("campaign"))
     ET.SubElement(suite, "testcase", name="incomplete_nas_vcenter_kept_on_hold")
+    successor = authenticate(rows.pop("successor"), PINS["successor"]["sha"])
+    compare_producers(root, suite, signed, successor, rows["native"])
+    photos, viewer = rows.pop("captures"), rows.pop("viewer")
+    screenshots(rows["native"], photos, viewer)
+    ET.SubElement(suite, "testcase", name="native_originals_and_viewer")
+    altered = dict(photos, **{"gamma-context-1920x1080.png": photos["gamma-context-1920x1080.png"][:-1]})
+    try:
+        screenshots(rows["native"], altered, viewer)
+    except ValueError as exc:
+        check(str(exc) == "native PNG", "unexpected rejection")
+    else:
+        raise AssertionError("truncated capture accepted")
+    ET.SubElement(suite, "testcase", name="reject_truncated_native_png")
     seen = {}
     for key, data in rows.items():
         run, daemon = episode(key, data, signed)
@@ -250,6 +371,19 @@ def verify(root):
     reject("payment", ["named-console-capture.json", "run_id"], seen["desktop"][0], "payment pair")
     reject("payment", [pg, "snapshot", "grants", 0, "run_id"], seen["desktop"][0], "payment grant snapshot")
     reject("payment", [pg, "snapshot", "policy", 0, "decision"], "ALLOW", "payment policy")
+    final = "named-current-multiconsole-result.json"
+    cap = "named-console-capture.json"
+    biz = "named-signed-business-consoles.json"
+    reject("native", [final, "learn_qualified"], True, "console scope")
+    reject("native", [final, "production_authorized"], True, "console binding")
+    reject("native", [cap, "comparison_run_id"], seen["payment"][0], "native pair")
+    reject("native", [cap, "same_origin_write_attempts"], 1, "native browser")
+    reject("native", [biz, "receiver_daemon"], seen["desktop"][1], "console binding")
+    reject("native", [biz, "native_n8n_reads"], 2, "business receipt")
+    reject("native", [biz, "ticket_id"], None, "business receipt")
+    reject("native", ["named-signed-console-result.json", "images", "enterprise-browser", "reference"],
+           successor[1]["enterprise-browser"]["reference"], "companion image")
+    reject("native", ["named-signed-observability-result.json", "run_id"], seen["payment"][0], "console binding")
     suite.set("tests", str(len(suite)))
     suite.set("failures", "0")
     ET.ElementTree(suite).write(root / "d-e17.xml", encoding="utf-8", xml_declaration=True)
