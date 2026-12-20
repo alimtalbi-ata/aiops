@@ -35,6 +35,23 @@ def phase(value):
     PHASE=value
 
 
+def select_gamma_verify(page,rid):
+    """Select the bound Run via the existing action, then reveal the read-only panel."""
+    page.locator("#overview-verify-open").click()
+    expect(page.locator("#e17-original")).to_have_value(rid)
+    section=page.locator("#e17-recovery")
+    if not section.is_visible():
+        # Current GAMMA hides the technical sections until user navigation.
+        # The overview button binds the Run but does not open that disclosure.
+        menu=page.locator("header details").first
+        if menu.get_attribute("open") is None:
+            menu.locator("summary").click()
+        menu.get_by_role("link",name="Measured E17 recovery",exact=True).click()
+    expect(section).to_be_visible(timeout=10000)
+    expect(page.locator("#e17-original")).to_have_value(rid)
+    expect(page.locator("#e17-catalog-read")).to_be_visible(timeout=10000)
+
+
 def main():
     global MODE,PINS,NAVIGATION_CODE
     raw=sys.stdin.buffer.read(65537)
@@ -152,8 +169,7 @@ def main():
                 phase("GAMMA_CONTEXT_CAPTURE")
                 capture("gamma-context-1920x1080.png","#overview-content")
                 phase("GAMMA_VERIFY_SELECTION")
-                page.locator("#overview-verify-open").click()
-                expect(page.locator("#e17-original")).to_have_value(rid)
+                select_gamma_verify(page,rid)
                 page.locator("#e17-catalog-read").click()
                 expect(page.locator("#e17-catalog-state")).to_contain_text("distinct candidates",timeout=30000)
                 page.locator("#e17-catalog-choice").select_option(other)
