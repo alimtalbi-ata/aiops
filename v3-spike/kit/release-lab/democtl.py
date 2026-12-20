@@ -153,6 +153,9 @@ def novashop_lifecycle(action, destination, runner=subprocess.run):
     raw = (compose / "compose.json").read_bytes()
     if receipt["project"] != MODULES["novashop"]["project"] or receipt["compose_sha256"] != "sha256:" + hashlib.sha256(raw).hexdigest():
         raise ValueError("Compose receipt mismatch")
+    env_path = compose / ".env"
+    if receipt.get("env_sha256") != "sha256:" + hashlib.sha256(env_path.read_bytes()).hexdigest():
+        raise ValueError("Environment receipt mismatch")
     model = json.loads(raw)
     if model["name"] != MODULES["novashop"]["project"]:
         raise ValueError("Unexpected project")
