@@ -222,7 +222,17 @@ def preflight_all(storage_bundle, storage_key, nova_bundle, destination,
     compose = root / "compose"
     # Reject an authenticated but foreign Compose project during preflight,
     # before the combined installer can start Storage or import OCI images.
-    compose_model = json.loads((compose / "compose.json").read_text())
+    for name in ("compose.json", ".env", "receipt.json"):
+        item = compose / name
+        if item.is_symlink() or not item.is_file():
+            raise ValueError("Missing regular lifecycle input: " + name)
+    compose_raw = (compose / "compose.json").read_bytes()
+    receipt = json.loads((compose / "receipt.json").read_text())
+    if (receipt.get("project") != MODULES["novashop"]["project"]
+            or receipt.get("compose_sha256") != "sha256:" + hashlib.sha256(compose_raw).hexdigest()
+            or receipt.get("env_sha256") != "sha256:" + hashlib.sha256((compose / ".env").read_bytes()).hexdigest()):
+        raise ValueError("NovaShop preflight receipt mismatch")
+    compose_model = json.loads(compose_raw)
     if compose_model.get("name") != MODULES["novashop"]["project"]:
         raise ValueError("Unexpected NovaShop Compose project")
     runner(["docker", "compose", "-p", MODULES["novashop"]["project"],
