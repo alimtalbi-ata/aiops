@@ -16,7 +16,8 @@ def records(scenario_id, tick=1):
     if len(match) != 1:
         raise ValueError("unknown or unqualified Storage scenario")
     scenario = match[0]
-    resource = "demo-storage-" + scenario["profile"]
+    # Correlation and Core incident identity include resource: isolate fault campaigns.
+    resource = "demo-storage-" + scenario_id.removeprefix("storage.").replace(".", "-") + f"-tick-{tick}"
     prefix = hashlib.sha256(f"{scenario_id}:{tick}".encode()).hexdigest()[:20]
     return [
         {"id":f"storage-{prefix}-{i}", "synthetic":True, "tenant":"synthetic-demo",
