@@ -202,9 +202,13 @@ def observe_episode(docker, root, source, sql, emit, *, measured=False,
     args=("compose","--project-name",project,"--env-file",str(envfile),"-f",str(path))
     def run(*a,**kw): return docker(*args,*a,**kw)
     def identity(role):
-        cid=run("ps","-q",role).decode().strip()
-        require(re.fullmatch(r"[a-f0-9]{64}",cid),"missing companion")
+        cid=run("ps","-a","-q",role).decode().strip()
+        require(re.fullmatch(r"[a-f0-9]{64}",cid),f"missing or duplicate companion: {role}")
         row,=json.loads(docker("inspect","--type","container",cid))
+        state=row["State"]
+        if state["Running"] is not True:
+            print("Companion stopped: "+json.dumps({"role":role,"exit_code":state["ExitCode"],"oom_killed":state["OOMKilled"]},sort_keys=True),flush=True)
+            raise ValueError(f"stopped companion: {role}")
         nets={project+"_observability"}|({NETWORK} if role=="prometheus" else set())
         require(row["State"]["Running"] is True and row["Image"]==images[role]["engine_image_id"]
                 and row["Config"]["Image"]==images[role]["reference"]
