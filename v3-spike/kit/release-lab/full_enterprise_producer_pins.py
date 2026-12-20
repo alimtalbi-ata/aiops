@@ -94,6 +94,12 @@ def verify(pins, run, listing, *, zip_dir=None, now=None, named_e17=False,
 
 def verify_qualified_gamma_oci(pins, run, listing, *, zip_dir=None, now=None):
     """Exact online LAB transport profile for the qualified GAMMA UX producer."""
+    if pins.get("source_sha") == "2c1eccced86a98290c2aeac2715367a85838b5ee":
+        reviewed = read_json(Path(__file__).resolve().parents[3] / ".github/lab-pins/full-enterprise-2c1eccce.json")
+        require(pins == reviewed, "current E17 producer pins mismatch")
+        return _verify_for_exact_producer(pins, run, listing,
+            ("2c1eccced86a98290c2aeac2715367a85838b5ee", 50654416833,
+             "lab/e17-current-pin-gate-20261220"), zip_dir=zip_dir, now=now)
     if pins.get("source_sha") == "e4e006cff5cd36828135a31c550b767aaad444d3":
         reviewed = read_json(Path(__file__).resolve().parents[3] / ".github/lab-pins/full-enterprise-e4e006c.json")
         require(pins == reviewed, "consensus producer pins mismatch")
