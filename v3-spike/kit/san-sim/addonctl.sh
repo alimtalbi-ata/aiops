@@ -3,12 +3,17 @@ set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 project=aiops-demo-lab
 compose=(docker compose -p "$project" -f compose.yml -f compose.mock.yml -f compose.observer.yml -f compose.offline.yml)
+verify_bundle() {
+  local key="${DEMO_TRUSTED_PUBLIC_KEY:?Set DEMO_TRUSTED_PUBLIC_KEY to an independently trusted public key (CI may explicitly use the LAB key)}"
+  openssl pkeyutl -verify -rawin -pubin -inkey "$key" -in SHA256SUMS -sigfile SHA256SUMS.sig
+  sha256sum -c SHA256SUMS
+}
 case "${1:-}" in
   verify)
-    sha256sum -c SHA256SUMS
+    verify_bundle
     ;;
   install)
-    sha256sum -c SHA256SUMS
+    verify_bundle
     # Never overwrite an existing image tag with different content.
     while read -r expected tag; do
       [[ "$tag" == aiops-demo-lab/*:local ]] || exit 1
