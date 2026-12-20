@@ -36,7 +36,7 @@ def summarize(redis, s3):
         raise ValueError("S3 media HTTP 503 outage not observed")
     for phase in ("before", "after"):
         media = s3[phase].get("media")
-        if not isinstance(media, list) or len(media) != 3 or any(x.get("status") != 200 for x in media):
+        if not isinstance(media, list) or len(media) != 3 or any(not isinstance(x, dict) or x.get("status") != 200 for x in media):
             raise ValueError("S3 baseline/recovery media not healthy")
     if s3.get("persistent_objects") != "VERIFIED_SHA256":
         raise ValueError("S3 persistence not verified")
