@@ -215,6 +215,8 @@ jobs:
           assert "gamma-storage-view.json" in html
           assert "connected_to_enterprise" in html and "read_only" in html
           assert "createElement" in html and "textContent" in html
+          assert "expected=new Set()" in html
+          assert "expected].some(id=>!seen.has(id))" in html
           PY
           python3 - <<'PY'
           import json
