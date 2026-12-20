@@ -64,7 +64,10 @@ def model(bom, *, loopback=False):
         "s3": service("s3", environment=s3, command=["mini", "-dir=/data"],
                       volumes=["s3data:/data"]),
         "s3-latency": service("api", entrypoint=["python"],
-                              command=["/app/s3_latency_proxy.py"], healthcheck={"disable": True},
+                              command=["/app/s3_latency_proxy.py"],
+                              healthcheck={"test": ["CMD", "python", "-c",
+                                  "import http.client; c=http.client.HTTPConnection('127.0.0.1',8333,timeout=5); c.request('GET','/'); r=c.getresponse(); assert 200 <= r.status < 500; c.close()"],
+                                  "interval": "5s", "timeout": "7s", "retries": 20},
                               deploy={"resources": {"limits": {"cpus": "0.5", "memory": "128M"}}}),
         "grafana": service("grafana", environment={
             "GF_AUTH_ANONYMOUS_ENABLED": "false", "GF_AUTH_DISABLE_LOGIN_FORM": "false",
