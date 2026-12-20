@@ -68,12 +68,20 @@ with sync_playwright() as pw:
     expect(page.locator("#overview-identity")).to_contain_text(report["action_receipt"]["binding"]["incident_id"])
     for ref in report["verification"]["original_evidence"]:
         expect(page.locator("#overview-evidence")).to_contain_text(ref["evidence_id"]+" · "+ref["payload_hash"])
-    page.get_by_text("Evidence identifiers and SHA-256",exact=True).evaluate("(e)=>e.parentElement.open=true")
-    captures.capture(page,"02-context","#overview-content",run_id=rid)
+    # Exercise the actual operator links: no DOM bypass of either disclosure.
+    drawer=page.locator(".gamma-evidence-drawer")
     menu=page.locator("header details")
-    if menu.count() and not menu.evaluate("(el) => el.open"):
-        menu.locator("summary").click()
+    expect(drawer).not_to_have_attribute("open","")
+    expect(menu).not_to_have_attribute("open","")
+    page.locator(".gamma-case-evidence-link").click()
+    expect(drawer).to_have_attribute("open","")
+    expect(page.locator("#overview-evidence")).to_be_visible()
+    captures.capture(page,"02-context","#overview-content",run_id=rid)
+    expect(menu).not_to_have_attribute("open","")
+    expect(page.locator("#e17-recovery")).to_be_hidden()
     page.locator("#overview-verify-open").click()
+    expect(menu).to_have_attribute("open","")
+    expect(page.locator("#e17-recovery")).to_be_focused()
     expect(page.locator("#e17-catalog-read")).to_be_visible()
     expect(page.locator("#e17-original")).to_have_value(rid)
     page.locator("#e17-catalog-read").click()
@@ -123,4 +131,5 @@ print(json.dumps({"classification":"V3_GAMMA_E17_OPERATOR_BROWSER","result":"PAS
                   "original_run_id":rid,"comparison_run_id":comparison,
                   "action_receipt_sha256":digest,"verification":status,
                   "stale_response_rejected":True,"catalogue_selection_without_typed_ids":True,
+                  "operator_evidence_and_verify_navigation":True,
                   "read_only_http":True,"production_authorized":False},sort_keys=True))
