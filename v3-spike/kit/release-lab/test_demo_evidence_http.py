@@ -25,7 +25,8 @@ class Handler(BaseHTTPRequestHandler):
         item = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         digest = hashlib.sha256(json.dumps(item["payload"], sort_keys=True,
                                           separators=(",", ":")).encode()).hexdigest()
-        receipt = {"evidence_id": "EVD-" + digest[:24], "payload_hash": digest}
+        identity = hashlib.sha256((item["source"] + ":" + digest).encode()).hexdigest()
+        receipt = {"evidence_id": "EVD-" + identity[:24], "payload_hash": digest}
         self.server.items[receipt["evidence_id"]] = {**item, **receipt}
         self.reply(201, receipt)
 
