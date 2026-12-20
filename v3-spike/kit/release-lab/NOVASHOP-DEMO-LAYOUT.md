@@ -30,16 +30,12 @@ The source archive is preserved. No existing destination is overwritten.
 The dedicated GitHub Actions workflow first runs a synthetic signed fixture with
 negative key, tamper and destination controls; then downloads the historical
 artifact, pins the expected BOM/archive hashes and compares original and derived manifest digests, config/layer descriptor identities,
-and imported rootfs/config after a skopeo round-trip. No application
-runtime is started by this workflow. Historical Docker manifest files remain available as proof; only derived manifests
+and imported rootfs/config after a skopeo round-trip. The workflow now also starts the isolated application runtime after transport verification. Historical Docker manifest files remain available as proof; only derived manifests
 are addressed by the native index. Run 50662881533 verified 82 blobs but Skopeo 1.13
 rejected Docker v2 MIME in an OCI index; this normalization addresses that failure.
 Transport compatibility is gated by the new round-trip, not assumed.
 
-Next gates: isolate the nine-service Compose project from Enterprise, generate
-Demo-owned secrets, map original Swarm DNS discovery to Compose, test
-NovaShop/S3/Redis and persistent-data uninstall behavior; only then incorporate
-this transport into the unified Demo installer. No production authorization.
+Next gates: incorporate the qualified standalone transport and Compose renderer into the unified Demo installer, then qualify coexistence and removal against Enterprise. No production authorization.
 
 ## Compose candidate
 
@@ -57,3 +53,10 @@ and PostgreSQL/S3 persistence across targeted down/up. It does not yet test
 fault campaigns on this Compose variant or Enterprise interoperability.
 Use the renderer only in a fresh destination; do not regenerate secrets over
 persisted volumes. No automatic installation or volume deletion is provided.
+
+## Recorded standalone qualification
+
+- Run 50670276487: PASS; evidence artifact 17383403536.
+- Run 50670372231: PASS; evidence artifact 17384415405; all 11 job steps succeeded, including offline startup and persistence.
+- Gateway waits for healthy API replicas; S3 latency proxy uses HTTP readiness on port 8333.
+- These receipts do not qualify a unified installer, Enterprise interoperability, fault campaigns or production.
