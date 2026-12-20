@@ -23,3 +23,15 @@ jobs:
           python3 -m unittest discover -s v3-spike/kit/release-lab -p test_democtl.py -v
           python3 -m unittest discover -s v3-spike/kit/release-lab -p test_demo_campaign_receipt.py -v
           python3 v3-spike/kit/release-lab/democtl.py inventory
+      - name: Validate receipt against actual Datacenter generator
+        run: |
+          set -euo pipefail
+          python3 v3-spike/kit/san-sim/demo_catalog.py --datacenter --tick 1 > "$RUNNER_TEMP/datacenter-events.json"
+          python3 v3-spike/kit/release-lab/demo_campaign_receipt.py "$RUNNER_TEMP/datacenter-events.json" > "$RUNNER_TEMP/datacenter-receipt.json"
+          python3 - "$RUNNER_TEMP/datacenter-receipt.json" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1]))
+          assert r["scenarios"]==8 and r["signals"]==32
+          assert r["enterprise_ingested"] is False
+          assert r["production_authorized"] is False
+          PY
