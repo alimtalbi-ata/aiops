@@ -207,7 +207,12 @@ def observe_episode(docker, root, source, sql, emit, *, measured=False,
         if not re.fullmatch(r"[a-f0-9]{64}",cid):
             # Compose ps -q omits stopped containers; keep a bounded lifecycle
             # witness for diagnosis while retaining the strict identity refusal.
-            rows=json.loads(run("ps","-a","--format","json").decode())
+            raw=run("ps","-a","--format","json").decode().strip()
+            # Compose versions may return a JSON array or one object per line.
+            try:
+                rows=json.loads(raw) if raw else []
+            except json.JSONDecodeError:
+                rows=[json.loads(line) for line in raw.splitlines() if line.strip()]
             if isinstance(rows,dict):
                 rows=[rows]
             emit("named-observability-companion-failure.json",{
