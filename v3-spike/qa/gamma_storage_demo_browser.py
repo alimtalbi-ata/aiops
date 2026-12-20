@@ -51,11 +51,16 @@ try:
                     expect(page.locator("#storage-demo-head th")).to_have_text(
                         ["Observation",*[f"Révision {r}" for r in revs]])
                     table=page.locator("#storage-demo-rows tr")
-                    expect(table.filter(has_text=metric).locator("td")).to_have_text(expected)
+                    def cells(label):
+                        return table.filter(has=page.locator("th",has_text=label)).locator("td")
+                    expect(cells(metric)).to_have_text(expected)
                     if family=="san":
-                        expect(table.filter(has_text="Lien réplication disponible").locator("td")).to_have_text(["Non","Oui","Oui"])
-                    if family=="nas":
-                        expect(table.filter(has_text="SMB disponible").locator("td")).to_have_text(["Oui","Oui","Oui"])
+                        expect(cells("Lien réplication disponible")).to_have_text(["Non","Oui","Oui"])
+                        symptoms=["Lien de réplication indisponible","Lien disponible · hors RPO","Lien disponible · dans le RPO"]
+                    else:
+                        expect(cells("SMB disponible")).to_have_text(["Oui","Oui","Oui"])
+                        symptoms=["NFS disponible","NFS indisponible","NFS disponible"]
+                    expect(cells("État du symptôme simulé")).to_have_text(symptoms)
                     page.locator("#storage-demo-title").evaluate("(e)=>e.scrollIntoView({block:'start'})")
                     name=f"storage-{family}-{width}x{height}.png"
                     page.screenshot(path=str(out/name))
