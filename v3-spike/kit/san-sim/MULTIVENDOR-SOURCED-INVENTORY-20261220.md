@@ -31,6 +31,14 @@ Recherche de code GitHub sur la **branche par défaut** de `alimtalbi-ata/aiops`
 
 Candidats **non qualifiés, non déclarés implémentés** : HPE 3PAR/Primera/Alletra ; Hitachi/HDS VSP ; IBM FlashSystem/SVC ; Dell Unity/PowerVault ; autres marques à découvrir. Rechercher d'abord leur code, interfaces et licences dans l'historique et les autres dépôts, puis décider **réutiliser / adapter / recoder**, sans fabriquer de compatibilité native.
 
+## Recherche inter-dépôts complémentaire (20 décembre 2026)
+
+La recherche des dépôts accessibles dont le nom ou la description contient `hpe`, `hitachi`, `ibm` ou `storage` a identifié deux dépôts pour `storage` : [StorageScope-Architecte](https://github.com/alimtalbi-ata/StorageScope-Architecte) et [openobserve](https://github.com/alimtalbi-ata/openobserve). Aucun dépôt n'a été retourné pour les trois autres termes. Cela **ne représente pas un inventaire exhaustif des dépôts** : un dépôt pertinent peut porter un autre nom.
+
+Recherche de code **sur les branches par défaut uniquement** de ces deux dépôts, pour `3PAR`, `Primera`, `Alletra`, `VSP`, `FlashSystem`, `PowerVault`, `Unity`, `SVC` : aucun fichier retourné par l'index. **Absence non démontrée** dans les branches historiques, fichiers non indexés et dépôts non retrouvés. Ne pas inférer qu'un profil manque à partir de ces seuls résultats.
+
+Étape suivante : explorer les branches et arborescences historiques de StorageScope-Architecte, puis les autres dépôts d'infrastructure/observabilité, avant toute nouvelle implémentation.
+
 ## Architecture d'intégration et critères d'admission
 
 1. **OCI Demo optionnel** : modules `demo-storage-block`, `demo-storage-nas`, `demo-san-fabric` et `demo-storage-observer` ; dépendances uniquement internes à Demo et adaptateur sortant. Aucun service Enterprise ne doit importer un module, une image ou un secret Demo. Images, BOM, signatures et installation indépendants ; pas de port public implicite.
