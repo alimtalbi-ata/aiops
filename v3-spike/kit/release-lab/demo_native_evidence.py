@@ -65,7 +65,10 @@ def readback(origin, source, producer, receipt):
     run = data["core"]["run"]
     require(run["run_id"]==rid and run["incident_id"]==receipt["incident_id"] and
             run["mode"]=="DEMO" and data["production_authorized"] is False and
-            data["copilot"]["operational_decision"]=="DENY", "readback authority")
+            data["copilot"]["operational_decision"]=="DENY" and
+            data["copilot"]["production_authorized"] is False and
+            data["copilot"]["run_id"]==rid and
+            data["copilot"]["incident_id"]==receipt["incident_id"], "readback authority")
     require(refs(data["context"]["evidence"])==receipt["evidence"]==
             refs(data["copilot"]["sources"]), "Evidence identity/hash continuity")
     return True
