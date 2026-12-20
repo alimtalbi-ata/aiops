@@ -41,5 +41,42 @@ class NativeEvidenceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 m.readback("unused",m.SOURCE,50532633100,receipt)
 
+class CampaignTests(unittest.TestCase):
+    def records(self):
+        return {scenario:{"run_id":"RUN-%016X"%i,"incident_id":"INC-%d"%i,
+                          "evidence":{"EVD-%016X"%(i*4+j):"%064x"%(i*4+j) for j in range(4)}}
+                for i,scenario in enumerate(m.SCENARIOS)}
+
+    def test_complete_campaign(self):
+        records=self.records()
+        with patch.object(m,"publish",side_effect=lambda o,s,p,k:records[k]) as publish:
+            self.assertEqual(m.publish_campaign("unused",m.SOURCE,50532633100),records)
+            self.assertEqual(publish.call_count,8)
+        with patch.object(m,"readback",return_value=True) as readback:
+            self.assertTrue(m.readback_campaign("unused",m.SOURCE,50532633100,records))
+            self.assertEqual(readback.call_count,8)
+
+    def test_duplicate_run(self):
+        records=self.records()
+        records[m.SCENARIOS[1]]["run_id"]=records[m.SCENARIOS[0]]["run_id"]
+        with patch.object(m,"publish",side_effect=lambda o,s,p,k:records[k]):
+            with self.assertRaises(ValueError):
+                m.publish_campaign("unused",m.SOURCE,50532633100)
+
+    def test_duplicate_evidence_across_scenarios(self):
+        records=self.records()
+        records[m.SCENARIOS[1]]["evidence"]=records[m.SCENARIOS[0]]["evidence"]
+        with patch.object(m,"publish",side_effect=lambda o,s,p,k:records[k]):
+            with self.assertRaises(ValueError):
+                m.publish_campaign("unused",m.SOURCE,50532633100)
+
+    def test_incomplete_campaign(self):
+        records=self.records()
+        records.pop(m.SCENARIOS[0])
+        with patch.object(m,"readback") as readback:
+            with self.assertRaises(ValueError):
+                m.readback_campaign("unused",m.SOURCE,50532633100,records)
+            readback.assert_not_called()
+
 if __name__=="__main__":
     unittest.main()
