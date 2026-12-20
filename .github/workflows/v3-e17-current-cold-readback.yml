@@ -38,14 +38,14 @@ jobs:
           umask 077
           mkdir -p "$RUNNER_TEMP/qualified-gamma"
           cd "$RUNNER_TEMP/qualified-gamma"
-          gh api repos/alimtalbi-ata/aiops/actions/runs/50549280079 > run.json
-          gh api 'repos/alimtalbi-ata/aiops/actions/runs/50549280079/artifacts?per_page=100' > artifacts.json
+          gh api repos/alimtalbi-ata/aiops/actions/runs/50654416833 > run.json
+          gh api 'repos/alimtalbi-ata/aiops/actions/runs/50654416833/artifacts?per_page=100' > artifacts.json
           python3 - "$GITHUB_WORKSPACE" <<'PY'
           import json, pathlib, sys
           root = pathlib.Path(sys.argv[1])
           sys.path.insert(0, str(root / "v3-spike/kit/release-lab"))
           from full_enterprise_producer_pins import verify_qualified_gamma_oci
-          pins = json.loads((root / ".github/lab-pins/full-enterprise-e4e006c.json").read_text())
+          pins = json.loads((root / ".github/lab-pins/full-enterprise-2c1eccce.json").read_text())
           result = verify_qualified_gamma_oci(pins, json.loads(pathlib.Path("run.json").read_text()),
                                                json.loads(pathlib.Path("artifacts.json").read_text()))
           assert result["stage"] == "METADATA_VERIFIED_ONLY"
@@ -61,7 +61,7 @@ jobs:
           cd "$RUNNER_TEMP/qualified-gamma"
           python3 - "$GITHUB_WORKSPACE" <<'PY'
           import json, pathlib, sys
-          pins = json.loads((pathlib.Path(sys.argv[1]) / ".github/lab-pins/full-enterprise-e4e006c.json").read_text())
+          pins = json.loads((pathlib.Path(sys.argv[1]) / ".github/lab-pins/full-enterprise-2c1eccce.json").read_text())
           for name, row in pins["artifacts"].items():
               print(f"{name} {row['id']} {row['size_in_bytes']} {row['digest']}", file=open("expected.txt", "a"))
           PY
@@ -80,7 +80,7 @@ jobs:
           root = pathlib.Path(sys.argv[1])
           sys.path.insert(0, str(root / "v3-spike/kit/release-lab"))
           from full_enterprise_producer_pins import verify_qualified_gamma_oci
-          pins = json.loads((root / ".github/lab-pins/full-enterprise-e4e006c.json").read_text())
+          pins = json.loads((root / ".github/lab-pins/full-enterprise-2c1eccce.json").read_text())
           result = verify_qualified_gamma_oci(pins, json.loads(pathlib.Path("run.json").read_text()),
                                                json.loads(pathlib.Path("artifacts.json").read_text()),
                                                zip_dir=pathlib.Path.cwd())
@@ -102,7 +102,7 @@ jobs:
           install -m 0700 -d "$root"
           cd "$RUNNER_TEMP/qualified-gamma"
           python3 "$GITHUB_WORKSPACE/v3-spike/kit/release-lab/full_enterprise_receiver_stage.py" \
-            "$GITHUB_WORKSPACE/.github/lab-pins/full-enterprise-e4e006c.json" \
+            "$GITHUB_WORKSPACE/.github/lab-pins/full-enterprise-2c1eccce.json" \
             run.json artifacts.json "$PWD" "$root" --qualified-gamma > staged.json
           python3 - <<'PY'
           import json
@@ -128,7 +128,7 @@ jobs:
           spec = spec_from_loader(loader.name, loader)
           module = module_from_spec(spec)
           loader.exec_module(module)
-          pins = read_json(checkout / ".github/lab-pins/full-enterprise-e4e006c.json")
+          pins = read_json(checkout / ".github/lab-pins/full-enterprise-2c1eccce.json")
           args = SimpleNamespace(key_sha=pins["public_der_sha256"],
                                  producer_daemon=pins["producer_daemon_id"],
                                  bom_sha=pins["bom_sha256"],
@@ -203,7 +203,7 @@ jobs:
           import os
           receiver_branch = os.environ["GITHUB_REF_NAME"]
           assert receiver_branch == "lab/e17-current-pin-gate-20261220"
-          pins = json.loads((checkout / ".github/lab-pins/full-enterprise-e4e006c.json").read_text())
+          pins = json.loads((checkout / ".github/lab-pins/full-enterprise-2c1eccce.json").read_text())
           args = SimpleNamespace(key_sha=pins["public_der_sha256"],
                                  producer_daemon=pins["producer_daemon_id"],
                                  bom_sha=pins["bom_sha256"],
