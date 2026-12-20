@@ -13,6 +13,15 @@ RUN = 50549280079
 RECEIVER = "lab/e17-current-pin-gate-20261220"
 
 
+def select_runtime_tuple(profile, receiver):
+    from full_enterprise_producer_pins import NAMED_SOURCE, NAMED_RUN, NAMED_RECEIVER
+    require(profile in ("historical", "current"), "unknown signed profile")
+    selected = (SOURCE, RUN, RECEIVER) if profile == "current" else (
+        NAMED_SOURCE, NAMED_RUN, NAMED_RECEIVER)
+    require(receiver == selected[2], "foreign signed receiver")
+    return selected
+
+
 def verify(pins, run, listing, *, zip_dir, receiver):
     require(receiver == RECEIVER, "foreign receiver")
     require(pins.get("source_sha") == SOURCE and
