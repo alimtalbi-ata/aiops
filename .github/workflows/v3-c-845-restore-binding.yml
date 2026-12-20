@@ -1,0 +1,35 @@
+name: C 845 offline signed E17 and restored dossier binding
+on:
+  push:
+    branches: ['qa/v3-c-845-restore-binding-20261220']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch signed support and D receipt only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git cat-file -p HEAD | sed -n 's/^parent //p')" = "0962563c77c2398701dc13e82aaeb6b9dffd2a75"
+          gh api repos/alimtalbi-ata/aiops/actions/artifacts/17334203676/zip > "$RUNNER_TEMP/support.zip"
+          gh api repos/alimtalbi-ata/aiops/actions/artifacts/17357391615/zip > "$RUNNER_TEMP/d.zip"
+      - name: Verify signature, render private profile and compare restored dossier
+        run: |
+          python3 -m pip install PyYAML==6.0.2
+          python3 v3-spike/kit/release-lab/check_845_named_support.py "$RUNNER_TEMP/support.zip" "$RUNNER_TEMP/d.zip"
+          echo "$GITHUB_SHA" > revision.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: C-845-binding-${{ github.sha }}
+          path: |
+            binding.json
+            revision.txt
+          if-no-files-found: error
