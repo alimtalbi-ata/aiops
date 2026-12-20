@@ -8,9 +8,15 @@ def source_allowed(source,signed):
     if not signed:
         return (os.getenv("GITHUB_REF_NAME")=="archive/v3-e17-glpi-native-live-20261209"
                 and os.getenv("GITHUB_SHA")==source)
-    from full_enterprise_producer_pins import NAMED_SOURCE,NAMED_RECEIVER
-    return (source==NAMED_SOURCE and os.getenv("GITHUB_REF_NAME")==NAMED_RECEIVER
-            and os.getenv("E17_SIGNED_COLD")=="1" and os.getenv("E17_SIGNED_CONSOLES")=="1")
+    from named_e17_current_gate import select_runtime_tuple
+    if not (os.getenv("E17_SIGNED_COLD")=="1" and os.getenv("E17_SIGNED_CONSOLES")=="1"):
+        return False
+    try:
+        selected_source, _, _ = select_runtime_tuple(
+            os.getenv("E17_SIGNED_PROFILE", "historical"), os.getenv("GITHUB_REF_NAME"))
+    except ValueError:
+        return False
+    return source == selected_source
 
 def admit_images(docker,images,roles,source):
     require(set(images)==set(roles),"exact signed roles required")
