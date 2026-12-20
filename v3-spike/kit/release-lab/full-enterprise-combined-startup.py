@@ -398,6 +398,12 @@ def main(args, *, demo_lab_callback=None):
                 evidence_before = evidence_snapshot()
                 demo_lab_callback()
                 readback_campaign(gamma, SOURCE, producer_run, demo_evidence)
+                require(evidence_snapshot() == evidence_before,
+                        "Existing Evidence inventory or sampled rows changed during Demo lifecycle")
+                require(bool(get(gamma, "/", parse=False)), "GAMMA unavailable after Demo removal")
+                require(get(gamma, "/api/v1/enterprise-discovery") == discovery_before,
+                        "GAMMA discovery changed after Demo removal")
+                require(counts() == counts_before, "Enterprise inventory changed during resource-only Demo lifecycle")
                 write(out/"demo-native-evidence-continuity.json", {
                     "classification":"LAB_MODELED_NATIVE_EVIDENCE_CONTINUITY",
                     "result":"PASS", "source_sha":SOURCE, "producer_run":producer_run,
@@ -405,12 +411,6 @@ def main(args, *, demo_lab_callback=None):
                     "campaign":"ENTERPRISE_DATACENTER_V3", "scenarios":demo_evidence,
                     "distinct_runs":8, "distinct_incidents":8, "distinct_evidence":32,
                     "physical_recovery_qualified":False, "production_authorized":False})
-                require(evidence_snapshot() == evidence_before,
-                        "Existing Evidence inventory or sampled rows changed during Demo lifecycle")
-                require(bool(get(gamma, "/", parse=False)), "GAMMA unavailable after Demo removal")
-                require(get(gamma, "/api/v1/enterprise-discovery") == discovery_before,
-                        "GAMMA discovery changed after Demo removal")
-                require(counts() == counts_before, "Enterprise inventory changed during resource-only Demo lifecycle")
                 write(out/"demo-enterprise-continuity.json", {
                     "classification":"LAB_ENTERPRISE_DISCOVERY_AND_INVENTORY_CONTINUITY_ONLY",
                     "result":"PASS", "source_sha":SOURCE, "producer_run":producer_run,
