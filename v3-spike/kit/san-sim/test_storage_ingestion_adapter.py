@@ -71,6 +71,40 @@ class StorageIngestionTests(unittest.TestCase):
                         publisher=lambda *_:{"core":{"run":{"mode":"DEMO","run_id":"R"}},
                                              "stored_evidence":[]})
 
+    def test_rejects_foreign_or_forged_publication_receipts(self):
+        import copy
+        key="storage.block.powermax.path-loss"
+        def valid(batch, *_):
+            correlation=ingest(batch)
+            digest=hashlib.sha256(json.dumps(correlation["incidents"][0],sort_keys=True,separators=(",",":")).encode()).hexdigest()
+            return {"core":{"classification":"SYNTHETIC_CANONICAL_RUN",
+                            "production_authorized":False,"tenant_acl_qualified":False,
+                            "run":{"mode":"DEMO","run_id":"RUN-1234567890ABCDEF",
+                                   "incident_id":"INC-CI-INGEST-"+digest[:32]}},
+                    "correlation":correlation,
+                    "stored_evidence":[{"evidence_id":f"EVIDENCE-{i}",
+                                        "payload_hash":f"{i:064x}"} for i in range(4)]}
+        source=valid(records(key),18110,"x"*40,18112)
+        for mutation in ("foreign-scenario","wrong-incident","duplicate-evidence",
+                         "production-authorized","wrong-classification","missing-evidence"):
+            with self.subTest(mutation=mutation):
+                forged=copy.deepcopy(source)
+                if mutation=="foreign-scenario":
+                    forged["correlation"]=ingest(records("storage.block.powerstore.capacity"))
+                elif mutation=="wrong-incident":
+                    forged["core"]["run"]["incident_id"]="INC-CI-INGEST-"+"a"*32
+                elif mutation=="duplicate-evidence":
+                    forged["stored_evidence"][1]=copy.deepcopy(forged["stored_evidence"][0])
+                elif mutation=="production-authorized":
+                    forged["core"]["production_authorized"]=True
+                elif mutation=="wrong-classification":
+                    forged["core"]["classification"]="UNVERIFIED"
+                else:
+                    forged["stored_evidence"].pop()
+                with self.assertRaises(ValueError):
+                    publish_lab(key,1,18110,18112,"x"*40,
+                                publisher=lambda *_:forged)
+
     def test_tick_identity_is_deterministic_and_distinct(self):
         key="storage.nas.ontap-nas.quota-saturated"
         self.assertEqual(records(key,1),records(key,1))
