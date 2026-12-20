@@ -89,6 +89,83 @@ with sync_playwright() as pw:
         expect(page.locator("#noc-selected-run")).to_have_text("RUN-0000000000000000")
         expect(page.locator("#noc-selected-state")).to_have_text("CREATED")
         expect(page.locator("#noc-selected-evidence")).to_have_text("0")
+        # Exercise only the actual presentation functions after the existing
+        # validation of an explicitly fictitious, locally constructed receipt.
+        page.evaluate("""() => {
+            const nodes = [
+                {node_id:"NODE-CI-FIXTURE-ROOT",depth:0},
+                {node_id:"NODE-CI-FIXTURE-CACHE",depth:1},
+                {node_id:"NODE-CI-FIXTURE-DB",depth:1},
+                {node_id:"NODE-CI-FIXTURE-APP",depth:1},
+                {node_id:"NODE-CI-FIXTURE-QUEUE",depth:1},
+                {node_id:"NODE-CI-FIXTURE-USERS",depth:2}
+            ];
+            renderTwinScope(nodes,document.getElementById("overview-twin-levels"));
+            const list=document.getElementById("overview-impact");
+            for(const n of nodes){const li=document.createElement("li");li.textContent=n.node_id+" · depth "+n.depth;list.append(li);}
+            document.getElementById("overview-impact-count").textContent=String(nodes.length);
+            document.getElementById("overview-identity").textContent="RUN-0000000000000000 · INC-CI-INGEST-00000000000000000000000000000000";
+            document.getElementById("overview-context-summary").textContent="FIXTURE VISUELLE · portée Twin et reçus IA fictifs · aucun backend ni diagnostic attesté · DENY";
+            document.getElementById("overview-hypothesis").textContent="Rule-based hypothesis: INCIDENT_OBSERVED (fixture)";
+            document.getElementById("overview-critic").textContent="Rule-based critic: SUPPORTED (fixture)";
+            window.fixtureReview={
+                classification:"SYNTHETIC_GAMMA_AI_RUNTIME_E27",production_authorized:false,tenant_acl_qualified:false,
+                operational_decision:"DENY",review_id:"AI-"+"1".repeat(32),receipt_sha256:"2".repeat(64),
+                run_ids:["RUN-0000000000000000","RUN-0000000000000001"],
+                assessment:{classification:"SYNTHETIC_RAG_ADVISORY_E24",production_authorized:false,
+                    operational_decision:"DENY",tenant_acl_qualified:false,root_cause:"UNKNOWN",confidence:null,
+                    causality_established:false,model_independence_attested:false,context_sha256:"3".repeat(64),
+                    rag_sha256:"4".repeat(64),state:"UNKNOWN",invocations:[],reference_reviews:{},
+                    analyst:null,critic:null}
+            };
+            window.drawFixture=()=>{
+                verifyAIReview(window.fixtureReview,window.fixtureReview.run_ids);
+                renderOverviewAIcards(window.fixtureReview,document.getElementById("overview-ai-cards"));
+                document.getElementById("overview-ai-scope").textContent="FIXTURE VISUELLE · reçu fictif, aucune inférence réelle · DENY";
+            };
+            window.drawFixture();
+        }""")
+        twin = page.locator("#overview-twin-levels")
+        expect(twin.locator(".gamma-twin-metrics strong")).to_have_text(["1","5","2"])
+        expect(twin.locator(".gamma-twin-level")).to_have_count(3)
+        expect(twin.locator(".gamma-twin-truncated")).to_contain_text("+1")
+        expect(page.locator("#overview-impact li")).to_have_count(6)
+        cards = page.locator("#overview-ai-cards")
+        expect(cards.locator(".gamma-model-state")).to_have_text(["NON INVOQUÉ","NON INVOQUÉ"])
+        expect(cards.locator(".gamma-model-measures")).to_have_count(0)
+        page.evaluate("""() => {
+            const a=window.fixtureReview.assessment;
+            const call=(role,model,latency,tokens)=>({
+                role,model,latency_ms:latency,status:"VALIDATED",prompt_version:"E27_V1",
+                request_count:1,retry_count:0,request_bytes:256,provider_identity_attested:false,
+                cost:null,ttft_ms:null,usage_source:tokens?"provider_reported":"unavailable",
+                prompt_tokens:tokens?120:null,completion_tokens:tokens?30:null,total_tokens:tokens?150:null
+            });
+            a.invocations=[call("ANALYST","fixture-analyst",1420,true),call("CRITIC","fixture-critic",803,false)];
+            a.analyst={verdict:"SELECT_CANDIDATE",candidate_id:"C001",evidence_ids:["EVD-FIXTURE"],reference_ids:[]};
+            a.critic={verdict:"CHALLENGE_CANDIDATE",candidate_id:"C001",evidence_ids:["EVD-FIXTURE"],reference_ids:[]};
+            a.reference_reviews={ANALYST:{},CRITIC:{}};a.state="DISPUTED";window.drawFixture();
+        }""")
+        expect(cards.locator(".gamma-receipt-metrics strong")).to_have_text(["DISPUTED","UNKNOWN","Non disponible","2"])
+        expect(cards.locator('[data-role="ANALYST"] .gamma-model-measures dd')).to_have_text(["1.42 s","150","0"])
+        expect(cards.locator('[data-role="CRITIC"] .gamma-model-measures dd')).to_have_text(["803 ms","—","0"])
+        expect(cards.locator('[data-role="CRITIC"] .gamma-model-verdict')).to_contain_text("CHALLENGE_CANDIDATE")
+        page.locator(".gamma-journey [data-ux='1']").click()
+        assert page.locator("body").evaluate("(el) => el.scrollWidth <= window.innerWidth + 2"), "Horizontal overflow in investigation"
+        page.locator(".gamma-studio-context").screenshot(path=str(out / f"gamma-diagnostic-fixture-{width}x{height}.png"))
+        page.locator(".gamma-review-panel").screenshot(path=str(out / f"gamma-ai-review-fixture-{width}x{height}.png"))
+        page.evaluate("""() => {
+            const a=window.fixtureReview.assessment;
+            a.invocations=a.invocations.slice(0,1);a.state="UNKNOWN";a.critic=null;
+            a.analyst={verdict:"ABSTAIN",candidate_id:null,evidence_ids:[],reference_ids:[]};
+            a.reference_reviews={ANALYST:{}};window.drawFixture();
+        }""")
+        expect(cards.locator('[data-role="ANALYST"] .gamma-model-verdict')).to_contain_text("Abstention explicite")
+        expect(cards.locator('[data-role="CRITIC"] .gamma-model-state')).to_have_text("NON INVOQUÉ")
+        expect(cards.locator('[data-role="CRITIC"] .gamma-model-measures')).to_have_count(0)
+        page.evaluate("clearOverviewAI()")
+        expect(cards).to_be_hidden()
+        expect(cards.locator(".gamma-model-card")).to_have_count(0)
         evidence_drawer = page.locator(".gamma-evidence-drawer")
         expect(evidence_drawer).to_be_visible()
         expect(evidence_drawer).not_to_have_attribute("open", "")
