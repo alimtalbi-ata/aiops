@@ -42,6 +42,31 @@ jobs:
           name: v3-demo-lab-offline-candidate
           path: ${{ runner.temp }}/demo-lab
           if-no-files-found: error
+  storage-gamma-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: a48a29d7c80db905f512878a5e6bb3006b78b3fe
+          path: historical-gamma
+          persist-credentials: false
+      - name: Test recovered GAMMA reader against current simulator models
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Historical UI is a test reference only, never installed over Enterprise.
+          cp historical-gamma/v3-spike/vertical/operator.html v3-spike/vertical/operator.html
+          cd v3-spike/kit/san-sim
+          STORAGE_DEMO_FIXTURE_DIR="$RUNNER_TEMP/storage-fixtures" node test-gamma-storage-reader.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: storage-gamma-modeled-fixtures
+          path: ${{ runner.temp }}/storage-fixtures
+          if-no-files-found: error
   receiver:
     needs: package
     runs-on: ubuntu-24.04
