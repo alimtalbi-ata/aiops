@@ -41,8 +41,9 @@ class StorageIngestionTests(unittest.TestCase):
         calls = []
         def publisher(batch, core_port, token, evidence_port):
             calls.append((batch, core_port, evidence_port))
-            return {"core":{"run":{"mode":"DEMO","run_id":"RUN-STORAGE-1",
-                                    "incident_id":"INC-STORAGE-1"}},
+            return {"core":{"run":{"mode":"DEMO","run_id":"RUN-1234567890ABCDEF",
+                                    "incident_id":"INC-CI-INGEST-"+"a"*32}},
+                    "correlation":ingest(batch),
                     "stored_evidence":[{"id":i} for i in range(4)]}
         key="storage.block.powermax.path-loss"
         receipt=publish_lab(key,1,18110,18112,"x"*40,publisher=publisher)
