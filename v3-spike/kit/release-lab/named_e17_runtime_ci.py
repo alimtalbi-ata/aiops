@@ -75,7 +75,12 @@ def main():
     require(not read_only or console_mode=="0","no companion replay during read-only witness")
     signed_console_images=None
     if cold_mode:
-        from full_enterprise_producer_pins import NAMED_SOURCE, NAMED_RUN, NAMED_RECEIVER
+        import e17_payment_845 as payment
+        payment_mode = os.getenv("GITHUB_REF_NAME") == payment.BRANCH
+        if payment_mode:
+            NAMED_SOURCE, NAMED_RUN, NAMED_RECEIVER = payment.SOURCE, payment.RUN, payment.BRANCH
+        else:
+            from full_enterprise_producer_pins import NAMED_SOURCE, NAMED_RUN, NAMED_RECEIVER
         require(os.getenv("GITHUB_REF_NAME")==NAMED_RECEIVER
                 and all(os.getenv(k,"0")=="0" for k in ("E17_NATIVE_OBSERVABILITY",
                     "E17_NATIVE_MEASURED","E17_NATIVE_GLPI","E17_NATIVE_N8N_HANDOFF")),
@@ -84,6 +89,8 @@ def main():
         received=ROOT/"named-receiver-profile"
         cold=json.loads((restored/"receipt.json").read_text())
         sealed=json.loads((received/"receipt.json").read_text())
+        if payment_mode:
+            payment.bind(os.environ, cold, sealed)
         daemon=docker("info","--format","{{.ID}}").decode().strip()
         require(cold["classification"]=="V3_FULL_ENTERPRISE_COLD_OCI_READBACK_ONLY"
                 and cold["result"]=="PASS" and cold["source_sha"]==NAMED_SOURCE
@@ -133,13 +140,13 @@ def main():
             require(full["source_sha"]==expected_source,"foreign browser source")
             browser_row=full["images"]["enterprise-browser"]
             selected["enterprise-browser"]=browser_row
-        if console_mode=="1":
+        if console_mode=="1" or payment_mode:
             from oci_transport import read_bom, digest
             raw=(ROOT/"receiver-inbox/bundle/full-enterprise-bom.json").read_bytes()
             require(digest(raw)==cold["bom_sha256"],"foreign full BOM")
             full=read_bom(raw)
             require(full["source_sha"]==expected_source,"foreign companion source")
-            roles=("temporal-ui","enterprise-browser","prometheus","grafana","glpi","glpi-db","n8n")
+            roles=("temporal-ui","enterprise-browser") if payment_mode else ("temporal-ui","enterprise-browser","prometheus","grafana","glpi","glpi-db","n8n")
             selected.update({name:full["images"][name] for name in roles})
             signed_console_images={name:{k:full["images"][name][k] for k in ("reference","engine_image_id")}
                                    for name in roles}
@@ -259,7 +266,7 @@ def main():
         measured_mode=os.getenv("E17_NATIVE_MEASURED","0")
         require(obs_mode in ("0","1") and measured_mode in ("0","1")
                 and (measured_mode=="0" or obs_mode=="1"),"explicit native observability mode")
-        if signed_console_images is not None:
+        if signed_console_images is not None and not payment_mode:
             from named_e17_observability import observe_episode
             statement=json.loads((restored/"signature.json").read_text())["statement"]
             observe=observers.enter_context(observe_episode(docker,ROOT,expected_source,sql,emit,measured=True,
@@ -391,6 +398,17 @@ FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND te
                 "product_build":False,"application_images_from_signed_archive":len(images),
                 "external_idp_reference":IDP,"external_idp_in_signed_bom":False,
                 "companion_consoles_replayed":False,"production_authorized":False})
+            if payment_mode:
+                v=report["verification"]["verification"]
+                emit("payment-845.json",{
+                    "source_sha":expected_source,"receiver_sha":os.environ["GITHUB_SHA"],
+                    "producer_run":NAMED_RUN,"job_run":os.environ["GITHUB_RUN_ID"],
+                    "run_id":rid,"incident_id":iid,"comparison_run_id":v["comparison_run_id"],
+                    "measurements":{k:v["measurements"][k] for k in ("baseline_ms","incident_ms","recovery_ms")},
+                    "original_evidence":v["original_evidence"],"comparison_evidence":v["comparison_evidence"],
+                    "action_receipt_sha256":v["action_receipt_sha256"],"history_events":report["history_events"],
+                    "verification":v["status"],"production_authorized":False,"learn_qualified":False,
+                    "operator":"SCRIPTED_DISPOSABLE_LAB","l4":"HOLD"})
             if signed_console_images is not None:
                 ui_images={k:signed_console_images[k] for k in ("temporal-ui","enterprise-browser")}
                 capture_consoles(docker,ROOT,NETWORK,emit,episode,report,expected_source,
@@ -406,6 +424,8 @@ FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND te
                     "bom_sha256":cold["bom_sha256"],"run_id":rid,
                     "images":ui_images,"captures":captures["captures"],
                     "result":"PASS","production_authorized":False})
+                if payment_mode:
+                    return
                 measured_finish=observe(episode)
                 require(callable(measured_finish),"missing signed measured companion")
                 measured_finish(core_readback,report)

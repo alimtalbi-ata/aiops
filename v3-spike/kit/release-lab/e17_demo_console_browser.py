@@ -148,11 +148,18 @@ def main():
                     expect(page.locator("#overview-identity")).to_contain_text(identity)
                 for ref in p["original_evidence"]:
                     expect(page.locator("#overview-evidence")).to_contain_text(ref["evidence_id"]+" · "+ref["payload_hash"])
-                page.get_by_text("Evidence identifiers and SHA-256",exact=True).evaluate("(e)=>e.parentElement.open=true")
+                if not page.locator("#overview-evidence").is_visible():
+                    page.get_by_text("Evidence identifiers and SHA-256", exact=True).click()
+                expect(page.locator("#overview-evidence")).to_be_visible()
                 phase("GAMMA_CONTEXT_CAPTURE")
                 capture("gamma-context-1920x1080.png","#overview-content")
                 phase("GAMMA_VERIFY_SELECTION")
+                if not page.locator("#overview-verify-open").is_visible():
+                    page.locator(".gamma-journey [data-ux='4']").click()
                 page.locator("#overview-verify-open").click()
+                if not page.locator("#e17-catalog-read").is_visible():
+                    page.locator("header details > summary").first.click()
+                expect(page.locator("#e17-catalog-read")).to_be_visible()
                 expect(page.locator("#e17-original")).to_have_value(rid)
                 page.locator("#e17-catalog-read").click()
                 expect(page.locator("#e17-catalog-state")).to_contain_text("distinct candidates",timeout=30000)
