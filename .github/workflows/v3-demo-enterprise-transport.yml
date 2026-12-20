@@ -322,3 +322,9 @@ jobs:
           name: demo-enterprise-functional-continuity
           path: /tmp/aiops-v3-rootless-ci/full-receiver-proof/demo-enterprise-continuity.json
           if-no-files-found: error
+      - name: Preserve native Evidence continuity receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: demo-native-evidence-continuity
+          path: /tmp/aiops-v3-rootless-ci/full-receiver-proof/demo-native-evidence-continuity.json
+          if-no-files-found: error
