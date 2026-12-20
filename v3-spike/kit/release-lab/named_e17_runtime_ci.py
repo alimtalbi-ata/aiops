@@ -499,6 +499,30 @@ FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND te
                 diagnostic["events"].append(event)
         except Exception:
             pass
+        # Reuse the existing explicitly uploaded failure artifact: a separate
+        # companion receipt is not on the workflow's artifact allowlist.
+        try:
+            companion=json.loads((ROOT/"named-observability-companion-failure.json").read_text())
+            if (type(companion) is dict
+                    and companion.get("classification")=="V3_E17_OBSERVABILITY_COMPANION_FAILURE"
+                    and companion.get("role") in ("grafana","prometheus")
+                    and companion.get("diagnostic") in ("CAPTURED","UNAVAILABLE")
+                    and companion.get("result")=="FAIL"
+                    and type(companion.get("services")) is list):
+                services=[]
+                for item in companion["services"][:2]:
+                    if (type(item) is dict and item.get("service") in ("grafana","prometheus")
+                            and (item.get("state") is None or
+                                 item.get("state") in ("running","exited","created","restarting","paused","dead"))
+                            and (item.get("exit_code") is None or
+                                 (type(item.get("exit_code")) is int and 0<=item["exit_code"]<=255))):
+                        services.append({"service":item["service"],"state":item.get("state"),
+                                         "exit_code":item.get("exit_code")})
+                diagnostic["observability_companion"]={
+                    "role":companion["role"],"diagnostic":companion["diagnostic"],
+                    "services":services}
+        except (OSError,ValueError,TypeError,KeyError):
+            pass  # Never mask the original E17 failure.
         emit("named-failure-diagnostic.json",diagnostic)
         print(json.dumps(diagnostic,sort_keys=True),flush=True)
         raise
