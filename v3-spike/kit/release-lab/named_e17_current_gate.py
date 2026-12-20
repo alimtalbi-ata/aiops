@@ -8,9 +8,9 @@ from full_enterprise_producer_pins import (
     read_json, require, verify_qualified_gamma_oci,
 )
 
-SOURCE = "2c1eccced86a98290c2aeac2715367a85838b5ee"
-RUN = 50654416833
-RECEIVER = "lab/e17-current-pin-gate-20261220"
+SOURCE = "7b3b9c0b1d9d72a3209e8c60ccc960030e2e4c94"
+RUN = 50677159799
+RECEIVER = "lab/e17-1140-receiver-20261221"
 
 
 def select_runtime_tuple(profile, receiver):
@@ -22,10 +22,14 @@ def select_runtime_tuple(profile, receiver):
     return selected
 
 
-def verify(pins, run, listing, *, zip_dir, receiver):
+def check_identity(pins, receiver):
     require(receiver == RECEIVER, "foreign receiver")
     require(pins.get("source_sha") == SOURCE and
             pins.get("producer_run") == RUN, "foreign E17 producer")
+
+
+def verify(pins, run, listing, *, zip_dir, receiver):
+    check_identity(pins, receiver)
     require(isinstance(zip_dir, Path) and zip_dir.is_dir(),
             "both original ZIPs required")
     result = verify_qualified_gamma_oci(pins, run, listing, zip_dir=zip_dir)

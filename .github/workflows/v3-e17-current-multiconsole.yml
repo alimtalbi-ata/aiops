@@ -2,7 +2,7 @@ name: E17 current signed native multiconsole LAB
 on:
   workflow_dispatch:
   push:
-    branches: ['lab/e17-current-pin-gate-20261220']
+    branches: ['lab/e17-1140-receiver-20261221']
     paths: ['.github/workflows/v3-e17-current-multiconsole.yml']
 permissions:
   contents: read
@@ -13,7 +13,7 @@ concurrency:
 jobs:
   multiconsole:
     # Allow explicit retries after transient runner or checkout failures.
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_name == 'lab/e17-current-pin-gate-20261220'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_name == 'lab/e17-1140-receiver-20261221'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
@@ -65,14 +65,17 @@ jobs:
           umask 077
           mkdir -p "$RUNNER_TEMP/qualified-gamma"
           cd "$RUNNER_TEMP/qualified-gamma"
-          gh api repos/alimtalbi-ata/aiops/actions/runs/50549280079 > run.json
-          gh api 'repos/alimtalbi-ata/aiops/actions/runs/50549280079/artifacts?per_page=100' > artifacts.json
+          gh api repos/alimtalbi-ata/aiops/actions/runs/50677159799 > run.json
+          gh api 'repos/alimtalbi-ata/aiops/actions/runs/50677159799/artifacts?per_page=100' > artifacts.json
           python3 - "$GITHUB_WORKSPACE" <<'PY'
           import json, pathlib, sys
           root = pathlib.Path(sys.argv[1])
           sys.path.insert(0, str(root / "v3-spike/kit/release-lab"))
           from full_enterprise_producer_pins import verify_qualified_gamma_oci
-          pins = json.loads((root / ".github/lab-pins/full-enterprise-e4e006c.json").read_text())
+          pins = json.loads((root / ".github/lab-pins/full-enterprise-7b3b9c0b.json").read_text())
+          import os
+          from named_e17_current_gate import check_identity
+          check_identity(pins, os.environ["GITHUB_REF_NAME"])
           result = verify_qualified_gamma_oci(pins, json.loads(pathlib.Path("run.json").read_text()),
                                                json.loads(pathlib.Path("artifacts.json").read_text()))
           assert result["stage"] == "METADATA_VERIFIED_ONLY"
@@ -88,7 +91,7 @@ jobs:
           cd "$RUNNER_TEMP/qualified-gamma"
           python3 - "$GITHUB_WORKSPACE" <<'PY'
           import json, pathlib, sys
-          pins = json.loads((pathlib.Path(sys.argv[1]) / ".github/lab-pins/full-enterprise-e4e006c.json").read_text())
+          pins = json.loads((pathlib.Path(sys.argv[1]) / ".github/lab-pins/full-enterprise-7b3b9c0b.json").read_text())
           for name, row in pins["artifacts"].items():
               print(f"{name} {row['id']} {row['size_in_bytes']} {row['digest']}", file=open("expected.txt", "a"))
           PY
@@ -107,7 +110,7 @@ jobs:
           root = pathlib.Path(sys.argv[1])
           sys.path.insert(0, str(root / "v3-spike/kit/release-lab"))
           from full_enterprise_producer_pins import verify_qualified_gamma_oci
-          pins = json.loads((root / ".github/lab-pins/full-enterprise-e4e006c.json").read_text())
+          pins = json.loads((root / ".github/lab-pins/full-enterprise-7b3b9c0b.json").read_text())
           result = verify_qualified_gamma_oci(pins, json.loads(pathlib.Path("run.json").read_text()),
                                                json.loads(pathlib.Path("artifacts.json").read_text()),
                                                zip_dir=pathlib.Path.cwd())
@@ -129,7 +132,7 @@ jobs:
           install -m 0700 -d "$root"
           cd "$RUNNER_TEMP/qualified-gamma"
           python3 "$GITHUB_WORKSPACE/v3-spike/kit/release-lab/full_enterprise_receiver_stage.py" \
-            "$GITHUB_WORKSPACE/.github/lab-pins/full-enterprise-e4e006c.json" \
+            "$GITHUB_WORKSPACE/.github/lab-pins/full-enterprise-7b3b9c0b.json" \
             run.json artifacts.json "$PWD" "$root" --qualified-gamma > staged.json
           python3 - <<'PY'
           import json
@@ -155,7 +158,7 @@ jobs:
           spec = spec_from_loader(loader.name, loader)
           module = module_from_spec(spec)
           loader.exec_module(module)
-          pins = read_json(checkout / ".github/lab-pins/full-enterprise-e4e006c.json")
+          pins = read_json(checkout / ".github/lab-pins/full-enterprise-7b3b9c0b.json")
           args = SimpleNamespace(key_sha=pins["public_der_sha256"],
                                  producer_daemon=pins["producer_daemon_id"],
                                  bom_sha=pins["bom_sha256"],
@@ -229,8 +232,8 @@ jobs:
           loader.exec_module(module)
           import os
           receiver_branch = os.environ["GITHUB_REF_NAME"]
-          assert receiver_branch == "lab/e17-current-pin-gate-20261220"
-          pins = json.loads((checkout / ".github/lab-pins/full-enterprise-e4e006c.json").read_text())
+          assert receiver_branch == "lab/e17-1140-receiver-20261221"
+          pins = json.loads((checkout / ".github/lab-pins/full-enterprise-7b3b9c0b.json").read_text())
           args = SimpleNamespace(key_sha=pins["public_der_sha256"],
                                  producer_daemon=pins["producer_daemon_id"],
                                  bom_sha=pins["bom_sha256"],
@@ -248,14 +251,15 @@ jobs:
           import json, pathlib, sys
           checkout, receiver = map(pathlib.Path, sys.argv[1:])
           sys.path.insert(0, str(checkout / "v3-spike/kit/release-lab"))
-          pins = json.loads((checkout / ".github/lab-pins/full-enterprise-e4e006c.json").read_text())
+          pins = json.loads((checkout / ".github/lab-pins/full-enterprise-7b3b9c0b.json").read_text())
           out = receiver / "named-receiver-profile"
           receipt = json.loads((out / "receipt.json").read_text())
           profile = json.loads((out / "profile/compose.named.json").read_text())
           assert receipt["classification"] == "V3_E17_SIGNED_NAMED_RENDER_ONLY"
           assert receipt["result"] == "PASS" and receipt["source_sha"] == pins["source_sha"]
           assert receipt["bom_sha256"] == pins["bom_sha256"]
-          assert receipt["profile_sha256"] == "sha256:ff4cbc53183f5ca2c141def907fbd40dbfa59341a3f1ceac5134048b95b39d58"
+          assert receipt["profile_sha256"] == "sha256:6904acd1ed66a9174ef0f7abf440b51909c634ea2037036a9c75dbefbe621203"
+          assert receipt["statement_sha256"] == "sha256:2bb8f93783c951eb7f024c8e3ccc0f3fc5497263a8d3b4be747788b0aa300f6b"
           assert receipt["runtime_qualified"] is receipt["production_authorized"] is False
           assert len(profile["services"]) == 10 and all(not row.get("ports") for row in profile["services"].values())
           PY
@@ -319,7 +323,7 @@ jobs:
           assert functional["result"] == installed["result"] == "PASS"
           assert functional["verification"] == installed["verification"] == "RECOVERED"
           assert functional["source_sha"] == installed["source_sha"] == cold["source_sha"] == sealed["source_sha"]
-          assert functional["producer_run"] == cold["producer_run"] == 50549280079
+          assert functional["producer_run"] == cold["producer_run"] == 50677159799
           assert functional["receiver_sha"] == os.environ["GITHUB_SHA"]
           assert functional["receiver_daemon"] == cold["receiver_daemon"]
           assert functional["bom_sha256"] == cold["bom_sha256"]

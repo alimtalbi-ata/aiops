@@ -77,6 +77,16 @@ class CurrentGateTests(unittest.TestCase):
 
 
 class RuntimeProfileTests(unittest.TestCase):
+    def test_reviewed_receiver_before_download(self):
+        pins = gate.read_json(Path(__file__).resolve().parents[3] / ".github/lab-pins/full-enterprise-7b3b9c0b.json")
+        gate.check_identity(pins, "lab/e17-1140-receiver-20261221")
+        for wrong in (dict(pins, producer_run=50549280079),
+                      dict(pins, source_sha="2c1eccced86a98290c2aeac2715367a85838b5ee")):
+            with self.assertRaisesRegex(ValueError, "foreign E17 producer"):
+                gate.check_identity(wrong, gate.RECEIVER)
+        with self.assertRaisesRegex(ValueError, "foreign receiver"):
+            gate.check_identity(pins, "lab/e17-current-pin-gate-20261220")
+
     def test_current(self):
         self.assertEqual(gate.select_runtime_tuple("current", gate.RECEIVER),
                          (gate.SOURCE, gate.RUN, gate.RECEIVER))
