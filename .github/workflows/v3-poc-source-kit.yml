@@ -158,6 +158,8 @@ jobs:
           path: ${{ runner.temp }}/storage-demo-captures/
           if-no-files-found: warn
           retention-days: 90
+      - name: Verify direct E17 navigation at desktop sizes (synthetic selection)
+        run: python3 -m unittest discover -s v3-spike/vertical -p test_gamma_http.py -k test_e17_verify_open_desktop_navigation -v
       - name: Verify explicit E17 operator browser controls (fixture transport)
         run: |
           set -euo pipefail
